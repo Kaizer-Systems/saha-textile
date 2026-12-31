@@ -6,19 +6,22 @@ import { codedRefusal } from './coded-refusal';
 
 /** The longest wait for a turn. The edge gives up on the API after 60 s. */
 const WAIT_MS = 30_000;
-/** The longest turn. A file of 20,000 rows takes about 2 s; a body that comes in slowly doesn't keep the others out. */
-const TURN_MS = 10_000;
+/** The longest a body may take to come in once it is its turn: a slow line doesn't keep the others out. */
+const BODY_MS = 10_000;
+/** The longest the work with its rows may take: the edge has given up on it by then, and one that hangs keeps nobody out. */
+const WORK_MS = 60_000;
 
 interface Turn {
 	/** Lets the next one have its turn. A second call does nothing. */
 	over(): void;
-	/** Its rows have been read, and the route's work with them has begun. */
+	/** The body has come in and the route's work begins: the turn lasts until that is done, for the rows are there until then. */
+	begins(): void;
 	working: boolean;
 }
 const turns = new WeakMap<FastifyRequest, Turn>();
 
-/** Gives a large request's turn to the next one, for work that goes on without its rows. Any other request has none to give. */
-export const turnOver = (request: FastifyRequest): void => turns.get(request)?.over();
+/** Gives a large request's turn to the next one. Any other request has none to give. */
+const turnOver = (request: FastifyRequest): void => turns.get(request)?.over();
 
 /**
  * Large requests take turns: a list sent to become a file, a file of books to import. The rows of one of 20,000 fill this
@@ -38,7 +41,8 @@ export class LargeRequests {
 	constructor(
 		private readonly signedIn: (request: FastifyRequest) => Promise<boolean>,
 		private readonly waitMs = WAIT_MS,
-		private readonly turnMs = TURN_MS,
+		private readonly bodyMs = BODY_MS,
+		private readonly workMs = WORK_MS,
 	) {}
 
 	attach(instance: Pick<FastifyInstance, 'addHook'>): void {
@@ -60,8 +64,7 @@ export class LargeRequests {
 		const work = route.handler;
 		route.handler = async function (request, reply) {
 			// From here on the work gives the turn back, also when its caller has left: its rows are still there until then.
-			const turn = turns.get(request);
-			if (turn) turn.working = true;
+			turns.get(request)?.begins();
 			try {
 				return await work.call(this, request, reply);
 			} finally {
@@ -76,14 +79,22 @@ export class LargeRequests {
 			const next = () =>
 				new Promise<void>((over) => {
 					if (!waits) return over();
-					// Stopped with the turn: while it runs it holds on to the request, so the rows of every turn of the last
-					// ten seconds would stay in memory together.
-					const long = setTimeout(over, this.turnMs).unref();
-					const ends = () => {
-						clearTimeout(long);
-						over();
+					// Stopped with the turn: while it runs it holds on to the request, so the rows of the turns before would
+					// stay in memory together.
+					let long = setTimeout(over, this.bodyMs).unref();
+					const own: Turn = {
+						over: () => {
+							clearTimeout(long);
+							over();
+						},
+						begins: () => {
+							own.working = true;
+							clearTimeout(long);
+							long = setTimeout(over, this.workMs).unref();
+						},
+						working: false,
 					};
-					turns.set(request, { over: ends, working: false });
+					turns.set(request, own);
 					comes('turn');
 				});
 			this.before = this.before.then(next);

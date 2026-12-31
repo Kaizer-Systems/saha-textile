@@ -1418,22 +1418,32 @@
 		},
 		{
 			"file": "apps/api/src/common/large-requests.ts",
-			"line": 88,
+			"line": 84,
+			"rule": "timer",
+			"symbol": "LargeRequests.wait",
+			"text": "let long = setTimeout(over, this.bodyMs).unref();",
+			"fix": "F-LEASE",
+			"reason": "the longest time one request’s body may take to come in during its turn in this copy",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 93,
+			"rule": "timer",
+			"symbol": "LargeRequests.wait",
+			"text": "long = setTimeout(over, this.workMs).unref();",
+			"fix": "F-LEASE",
+			"reason": "the longest time one request’s work may keep its turn in this copy",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 106,
 			"rule": "timer",
 			"symbol": "LargeRequests.wait",
 			"text": "new Promise<'late'>((wait) => (late = setTimeout(() => wait('late'), this.waitMs))),",
 			"fix": "F-LEASE",
 			"reason": "the longest wait of one request for its turn in this copy",
-			"acceptedBy": "lead, 31 Dec 2026"
-		},
-		{
-			"file": "apps/api/src/common/large-requests.ts",
-			"line": 104,
-			"rule": "timer",
-			"symbol": "LargeRequests.wait",
-			"text": "setTimeout(() => turnOver(request), this.turnMs).unref();",
-			"fix": "F-LEASE",
-			"reason": "the longest turn of one request in this copy",
 			"acceptedBy": "lead, 31 Dec 2026"
 		},
 		{

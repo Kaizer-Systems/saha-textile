@@ -168,7 +168,7 @@ One import takes a file of up to 5 MB. That is the one ceiling (`IMPORT_FILE_MAX
 
 The import routes name their own request limit with `@RouteConfig({ bodyLimit })`, and `bodyLimitFromRouteConfig` (`apps/api/src/common/route-body-limit.ts`) copies it onto the route when the API starts. The edge has a location for the import's address that is `location /` of the API with the larger limit (`docker/production/nginx/edge.conf.template`, and `docker/stack/nginx/edge.conf` for the local stack). Every other route and address keeps the ordinary limits ([Request lifecycle](../backend/request-lifecycle.md)). `scripts/deploy/edge-config.test.mjs` fails when the contract, the two edge files and the location drift apart.
 
-A large file waits for its turn among the other large requests before it is read ([Request lifecycle](../backend/request-lifecycle.md)). Bringing in gives the turn on once the file is read and checked, before the first ledger is made.
+A large file waits for its turn among the other large requests before it is read ([Request lifecycle](../backend/request-lifecycle.md)). Bringing in keeps its turn until every ledger is made and the journal is posted, because the file's rows stay in memory until then.
 
 A request that is still too large (a file full of characters that JSON writes at length) is answered `413`, and the page says the same words.
 

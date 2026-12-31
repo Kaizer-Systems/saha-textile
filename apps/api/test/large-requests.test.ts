@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SessionRefusal } from '../src/auth/session-refusal';
 import { HttpExceptionFilter } from '../src/common/http-exception.filter';
-import { LargeRequests, turnOver } from '../src/common/large-requests';
+import { LargeRequests } from '../src/common/large-requests';
 import { bodyLimitFromRouteConfig } from '../src/common/route-body-limit';
 
 /**
@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 /** A server with one route for files and one ordinary one. The work on a file goes on until the test ends it. */
-async function shop({ waitMs, turnMs }: { waitMs?: number; turnMs?: number } = {}) {
+async function shop({ waitMs, bodyMs, workMs }: { waitMs?: number; bodyMs?: number; workMs?: number } = {}) {
 	const server = Fastify({ bodyLimit: 1_000, forceCloseConnections: true });
 	open.push(server);
 	const refused: unknown[] = [];
@@ -48,17 +48,14 @@ async function shop({ waitMs, turnMs }: { waitMs?: number; turnMs?: number } = {
 	});
 	server.addHook('onRoute', bodyLimitFromRouteConfig);
 	const signedIn = vi.fn(async (request: FastifyRequest) => request.headers.cookie === STAFF);
-	new LargeRequests(signedIn, waitMs, turnMs).attach(server);
+	new LargeRequests(signedIn, waitMs, bodyMs, workMs).attach(server);
 	const works = new Map<string, { request: FastifyRequest; ends(): void; fails(error: Error): void }>();
 	server.post('/files', { config: { bodyLimit: 1_000_000 } }, async (request) => {
 		const { name } = request.body as { name: string };
 		await new Promise<void>((ends, fails) => works.set(name, { request, ends, fails }));
 		return `${name} is made`;
 	});
-	server.post('/notes', async (request) => {
-		turnOver(request);
-		return `${(request.body as { name: string }).name} is noted`;
-	});
+	server.post('/notes', async (request) => `${(request.body as { name: string }).name} is noted`);
 	await server.listen({ port: 0, host: '127.0.0.1' });
 	const { port } = server.server.address() as AddressInfo;
 
@@ -240,18 +237,26 @@ describe('large requests', () => {
 		expect(await second.answer).toEqual([200, 'second is made']);
 	});
 
-	it('give the turn on when the work fails, and before it ends when it goes on without the rows', async () => {
+	it('give the turn on when the work fails', async () => {
 		const { post, work } = await shop();
 		const first = await post('first');
 		const second = await post('second');
-		const third = await post('third');
 		(await work('first')).fails(new Error('no such sheet'));
 		expect((await first.answer)[0]).toBe(400);
-		const posting = await work('second');
-		turnOver(posting.request);
-		(await work('third')).ends();
-		expect(await third.answer).toEqual([200, 'third is made']);
-		posting.ends();
+		(await work('second')).ends();
+		expect(await second.answer).toEqual([200, 'second is made']);
+	});
+
+	it('keep the turn for as long as the work takes, however short a time a body has to come in', async () => {
+		const { read, post, work } = await shop({ bodyMs: 100 });
+		const first = await post('first');
+		const second = await post('second');
+		const long = await work('first');
+		await new Promise((done) => setTimeout(done, 300));
+		expect(read).toEqual(['first']);
+		long.ends();
+		expect(await first.answer).toEqual([200, 'first is made']);
+		(await work('second')).ends();
 		expect(await second.answer).toEqual([200, 'second is made']);
 	});
 
@@ -269,7 +274,7 @@ describe('large requests', () => {
 	});
 
 	it('don’t wait for ever behind a body that comes in slowly, nor behind work that hangs', async () => {
-		const { read, send, post, work } = await shop({ turnMs: 200 });
+		const { read, send, post, work } = await shop({ bodyMs: 200, workMs: 300 });
 		const slow = send('/files', { 'content-length': 5_000 });
 		slow.on('error', () => undefined);
 		slow.write('{"name":"slow","rows":"');

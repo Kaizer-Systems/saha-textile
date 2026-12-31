@@ -12,7 +12,7 @@ export class MongoCartRepository implements CartRepository {
 	}
 
 	async findByUserId(userId: string): Promise<Cart | null> {
-		const doc = await CartModel.findOne({ userId }).lean<CartDoc>().exec();
+		const doc = await CartModel.findOne({ userId }, null, { session: sessionFrom() }).lean<CartDoc>().exec();
 		return doc ? toCart(doc) : null;
 	}
 

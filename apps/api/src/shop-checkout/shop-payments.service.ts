@@ -97,6 +97,9 @@ const SYSTEM: Actor = { id: null, name: 'System' };
 const PAID = new Set<PaymentAttempt['state']>(['authorized', 'captured']);
 /** The flags an attempt leaves on its order that its own final answer takes off again. */
 const UNTIL_ANSWERED = new Set(['paymentNotRecorded', 'paymentNotFinal']);
+/** Whether the order still carries the flag this attempt left on it until its final answer. */
+const flaggedUntilAnswered = ({ paymentReview: review }: Order, attempt: PaymentAttempt): boolean =>
+	review?.attemptId === attempt.id && UNTIL_ANSWERED.has(review.reason);
 
 /** A PayPal webhook event, as far as this code reads it. */
 interface PayPalEvent {
@@ -418,13 +421,15 @@ export class ShopPaymentsService {
 	 *
 	 * Once, whoever asks. The order is read again inside the transaction and placed by a write guarded by its
 	 * revision, so a second press, another tab or another API copy at the same moment either is run again by the
-	 * database and finds the order placed, or is refused as stale and reads it again here. The steps after placing
-	 * (the bag, gift cards, "Order confirmed") are claimed by `placedOnce`, so they run once too.
+	 * database and finds the order placed, or is refused as stale and reads it again here. The bag is emptied in the
+	 * step that places it; gift cards and "Order confirmed" follow from the one call that placed it.
 	 */
 	async placeWhenNothingDue(order: Order, now: Date): Promise<Order> {
 		const at = now.toISOString();
+		let placed = false;
 		try {
 			await this.transactions.withTransaction(async (context) => {
+				placed = false;
 				const current = await this.orders.get(order.id);
 				if (current.status !== 'awaiting_payment') return;
 				const { paymentStatus, balance } = await this.orders.summary(current, now);
@@ -439,10 +444,11 @@ export class ShopPaymentsService {
 				};
 				// What paid it, for the order's history: the balances' own payments, or nothing at all.
 				const paidINR = balance?.paidINR ?? 0;
-				await this.orders.settle(kept, kept.revision, SYSTEM, at, context, {
+				const settled = await this.orders.settle(kept, kept.revision, SYSTEM, at, context, {
 					kind: 'payment',
 					detail: paidINR > 0 ? { method: 'wallet', amountINR: paidINR } : { nothingDue: true },
 				});
+				placed = await this.placedWithin(settled, at, context);
 			});
 		} catch (error) {
 			// Another press or API copy changed the order at this moment. When it placed the order, that is this
@@ -450,7 +456,7 @@ export class ShopPaymentsService {
 			if ((await this.orders.get(order.id)).status === 'awaiting_payment') throw error;
 		}
 		const after = await this.orders.get(order.id);
-		if (after.status === 'placed') await this.placedOnce(order, after, now);
+		if (placed) await this.afterPlaced(order, after);
 		return after;
 	}
 
@@ -796,13 +802,15 @@ export class ShopPaymentsService {
 
 	/** `review`: change nothing, flag the order for staff, keep asking (the record may just be late). */
 	private async review(attempt: PaymentAttempt, reason: string, now: Date): Promise<PaymentAttempt> {
-		const saved = await this.attempts.answered(attempt.id, [attempt.state], {
-			...this.asked(attempt, now),
-			reviewReason: reason,
+		// The reason on the attempt and the flag on its order are one step: staff see the flag, never the attempt alone.
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const answer = { ...this.asked(attempt, now), reviewReason: reason };
+			const moved = await this.attempts.answered(attempt.id, [attempt.state], answer, context);
+			if (moved) await this.flagWithin(await this.orders.get(attempt.orderId), attempt.id, reason, now, context);
+			return moved;
 		});
 		if (!saved) return this.asItStands(attempt);
 		this.logger.warn(`Attempt ${attempt.id} needs a person: ${reason}`);
-		await this.flag(attempt.orderId, attempt.id, reason, now);
 		return saved;
 	}
 
@@ -812,9 +820,20 @@ export class ShopPaymentsService {
 
 	/** The flag on the order as it was read: one that changed since is left as it is. */
 	private async flagAsRead(order: Order, attemptId: string, reason: string, now: Date): Promise<void> {
+		await this.flagWithin(order, attemptId, reason, now).catch(() => undefined);
+	}
+
+	/** The flag on the order, in the step of what it tells about when there is one: it is saved, or nothing is. */
+	private async flagWithin(
+		order: Order,
+		attemptId: string,
+		reason: string,
+		now: Date,
+		context?: TransactionContext,
+	): Promise<void> {
 		if (order.paymentReview?.attemptId === attemptId && order.paymentReview.reason === reason) return;
 		const next: Order = { ...order, paymentReview: { attemptId, reason, at: now.toISOString() } };
-		await this.orderRepo.update(next, order.revision, undefined, metaOf(next)).catch(() => undefined);
+		await this.orderRepo.update(next, order.revision, context, metaOf(next));
 	}
 
 	/* ------------------------------------------------------------------ paid */
@@ -866,8 +885,7 @@ export class ShopPaymentsService {
 
 	/** The attempt has its final answer after all: the flag it left on its order until then comes off. */
 	private async answeredAfterAll(order: Order, attempt: PaymentAttempt): Promise<void> {
-		const review = order.paymentReview;
-		if (review?.attemptId !== attempt.id || !UNTIL_ANSWERED.has(review.reason)) return;
+		if (!flaggedUntilAnswered(order, attempt)) return;
 		const next: Order = { ...order, paymentReview: null };
 		await this.orderRepo.update(next, order.revision, undefined, metaOf(next)).catch(() => undefined);
 	}
@@ -941,18 +959,31 @@ export class ShopPaymentsService {
 		const placedBefore = order.status !== 'awaiting_payment' && !reopen;
 		// The order another payment with this gateway reference belongs to, when it is not this one (below).
 		let onAnotherOrder: string | null = null;
+		let placed = false;
+		// What follows from the payment is in its step: a server that stops leaves it unrecorded, to be asked about again.
+		const follow = async (paid: Order, context: TransactionContext) => {
+			await this.flagAfterPaid(paid, attempt, placedBefore, now, context);
+			if (!placedBefore) placed = await this.placedWithin(paid, at, context);
+		};
 		const save = async (context: TransactionContext) => {
 			onAnotherOrder = null;
+			placed = false;
 			// A newer answer has settled this attempt: its payment, its order and what follows are that answer's.
 			const savedAttempt = await this.move(attempt, context);
 			if (!savedAttempt) return null;
 			// A gateway reference is recorded once. Found on this order, it is this payment reported again (the return
 			// and the server notice, a second API copy): nothing more to save. Found on another order, it is not this
-			// payment: nothing is saved here either, and this order is flagged for a person below, because the gateway
+			// payment: nothing is saved here either, and this order is flagged for a person with it, because the gateway
 			// says this attempt is paid and no payment of it is on this order.
 			const recorded = await this.payments.findByGatewayReference(attempt.gateway, reference);
 			if (recorded) {
-				if (recorded.orderId !== order.id) onAnotherOrder = recorded.orderId;
+				const asItIs = await this.orders.get(order.id);
+				if (recorded.orderId === order.id) {
+					await follow(asItIs, context);
+				} else {
+					onAnotherOrder = recorded.orderId;
+					await this.flagWithin(asItIs, attempt.id, 'referenceOnAnotherOrder', now, context);
+				}
 				return savedAttempt;
 			}
 			// The order as it is now, before the payment is saved: staff may have cancelled it since it was read.
@@ -978,7 +1009,7 @@ export class ShopPaymentsService {
 					})),
 				};
 			}
-			await this.orders.settle(current, current.revision, SYSTEM, at, context, {
+			const settled = await this.orders.settle(current, current.revision, SYSTEM, at, context, {
 				kind: 'payment',
 				detail: {
 					gateway: attempt.gateway,
@@ -988,6 +1019,7 @@ export class ShopPaymentsService {
 					...(reopen ? { afterCancel: true } : {}),
 				},
 			});
+			await follow(settled, context);
 			return savedAttempt;
 		};
 		const saved = await this.overSaves(() => this.transactions.withTransaction(save));
@@ -996,16 +1028,29 @@ export class ShopPaymentsService {
 			this.logger.warn(
 				`Attempt ${attempt.id} is paid at ${attempt.gateway} under a reference already recorded on order ${onAnotherOrder}`,
 			);
-			await this.flag(order.id, attempt.id, 'referenceOnAnotherOrder', now);
-			return saved;
 		}
-		const after = await this.orders.get(order.id);
-		await this.answeredAfterAll(after, attempt);
-		if (placedBefore && after.paymentReview?.reason !== 'paidTwice' && (after.balance?.paidAheadINR ?? 0) > 0) {
-			await this.flag(order.id, attempt.id, 'paidTwice', now);
-		}
-		if (!placedBefore && after.status === 'placed') await this.placedOnce(order, after, now);
+		if (placed) await this.afterPlaced(order, await this.orders.get(order.id));
 		return saved;
+	}
+
+	/**
+	 * The order's flag for a person once a payment is on it: "Paid twice" when the order was paid already and money now
+	 * lies over, and off again for what this attempt had left there until its answer. In the payment's own step.
+	 */
+	private async flagAfterPaid(
+		order: Order,
+		attempt: PaymentAttempt,
+		placedBefore: boolean,
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		const paidAhead = placedBefore && (order.balance?.paidAheadINR ?? 0) > 0;
+		if (paidAhead && order.paymentReview?.reason !== 'paidTwice') {
+			await this.flagWithin(order, attempt.id, 'paidTwice', now, context);
+		} else if (flaggedUntilAnswered(order, attempt)) {
+			const next: Order = { ...order, paymentReview: null };
+			await this.orderRepo.update(next, order.revision, context, metaOf(next));
+		}
 	}
 
 	private async paymentOf(
@@ -1066,23 +1111,33 @@ export class ShopPaymentsService {
 
 	/**
 	 * MC-12 (owner, 12 Dec 2026): the order is placed, by this settler or by another at the same moment (CCAvenue's return
-	 * and its server notice, a second API copy). The one whose conditional write marks the order runs the after-placing
-	 * steps and sends Order confirmed; every other stops here, so each runs once.
+	 * and its server notice, a second API copy). The one whose conditional write marks the order empties the bag, in the
+	 * step that placed it, and runs what follows (`afterPlaced`); every other gets false here, so each runs once. False
+	 * too while the money doesn't place it yet.
 	 */
-	private async placedOnce(before: Order, after: Order, now: Date): Promise<void> {
-		if (!(await this.orderRepo.markPlacedEffects(after.id, now.toISOString()))) return;
-		await this.afterPlaced(after);
-		// Placed by its payment: Order confirmed, once the change is saved.
+	private async placedWithin(order: Order, at: string, context: TransactionContext): Promise<boolean> {
+		if (order.status !== 'placed' || !(await this.orderRepo.markPlacedEffects(order.id, at))) return false;
+		await this.takeFromBag(order, context);
+		return true;
+	}
+
+	/** After the step that placed the order: its gift cards, and Order confirmed. */
+	private async afterPlaced(before: Order, after: Order): Promise<void> {
+		// Its gift cards are issued now (and sent, unless they wait for their day); a failure is left for the round.
+		if (after.giftCards?.length)
+			await this.giftCards?.issueForOrder(after.id).catch((error: unknown) => {
+				this.logger.warn(`Gift cards on ${after.orderNumber} not issued yet: ${reasonOf(error)}`);
+			});
 		await this.orders.tell(before, after);
 	}
 
 	/**
-	 * The order is placed: its lines leave the shopper's bag. Its coupon uses were spent in the step that placed it
+	 * The lines of a placed order leave the shopper's bag, in the step that placed it, as its coupon uses are spent there
 	 * (`AdminOrdersService.settle`), whoever recorded the money. A bag line is known by its
 	 * own id, which the order's line keeps from the moment it was made (`lineId`), so exactly the lines that were
 	 * ordered go, however the product or its variation is named on either side; a line added since stays.
 	 */
-	private async afterPlaced(order: Order): Promise<void> {
+	private async takeFromBag(order: Order, context: TransactionContext): Promise<void> {
 		const customerId = order.buyer?.customerId ?? order.userId;
 		if (customerId) {
 			const cart = await this.carts.findByUserId(customerId);
@@ -1096,14 +1151,9 @@ export class ShopPaymentsService {
 				const kept = cart.lines.filter(
 					(line) => !ordered.has(line.id) && !orderedByName.has(named(line)) && !cards.has(line.id),
 				);
-				if (kept.length !== cart.lines.length) await this.carts.save({ ...cart, lines: kept });
+				if (kept.length !== cart.lines.length) await this.carts.save({ ...cart, lines: kept }, context);
 			}
 		}
-		// Its gift cards are issued now (and sent, unless they wait for their day); a failure is left for the round.
-		if (order.giftCards?.length)
-			await this.giftCards?.issueForOrder(order.id).catch((error: unknown) => {
-				this.logger.warn(`Gift cards on ${order.orderNumber} not issued yet: ${reasonOf(error)}`);
-			});
 	}
 
 	/**

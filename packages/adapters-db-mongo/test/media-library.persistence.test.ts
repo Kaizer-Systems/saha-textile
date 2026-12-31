@@ -203,6 +203,21 @@ describe.runIf(hasMongoEnv())('media library persistence (rs0)', () => {
 		expect(await assets.listUnfinishedBefore('2000-01-01T00:00:00.000Z', 10)).toEqual([]);
 		await assets.hardDelete('med_unfinished');
 
+		// Deleting for good takes only what is in Trash at that moment.
+		await assets.create(file('med_leaving', { folderId: 'fld_banarasi', trashedAt: NOW }));
+		await assets.create(file('med_staying', { folderId: 'fld_banarasi' }));
+		expect(await assets.trashedIn(['fld_banarasi', 'fld_missing'])).toEqual([
+			{ id: 'med_leaving', trashedAt: NOW },
+		]);
+		const gone = (id: string, trashedAt = NOW) => ({ id, trashedAt });
+		await assets.hardDeleteTrashed([gone('med_leaving', '2026-01-01T00:00:00.000Z')]);
+		expect(await assets.findById('med_leaving')).not.toBeNull();
+		await assets.hardDeleteTrashed([gone('med_missing'), gone('med_staying'), gone('med_leaving')]);
+		expect((await assets.findManyByIds(['med_leaving', 'med_staying'])).map((row) => row.id)).toEqual([
+			'med_staying',
+		]);
+		await assets.hardDelete('med_staying');
+
 		await assets.moveTo(['med_blue'], 'fld_banarasi');
 		await assets.rename('med_blue', 'blue tant (1).jpg');
 		expect((await page({ folderId: 'fld_banarasi' })).items.map((row) => row.displayName)).toEqual([

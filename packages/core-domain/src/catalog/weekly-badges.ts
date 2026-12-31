@@ -46,24 +46,63 @@ export function insightWeekId(now = new Date()): string {
 	return `insight_${year}_w${String(week).padStart(2, '0')}`;
 }
 
-/** Products bought in the same order. A product is never paired with itself. */
-export function boughtTogetherPairs(
-	orders: readonly { productIds: readonly string[] }[],
-): Array<{ sourceProductId: string; targetId: string }> {
-	const pairs = new Map<string, { sourceProductId: string; targetId: string; count: number }>();
-	for (const order of orders) {
-		const ids = [...new Set(order.productIds)].sort();
-		for (const sourceProductId of ids) {
-			for (const targetId of ids) {
-				if (sourceProductId === targetId) continue;
-				const key = `${sourceProductId}>${targetId}`;
-				const pair = pairs.get(key) ?? { sourceProductId, targetId, count: 0 };
-				pairs.set(key, { ...pair, count: pair.count + 1 });
+/** One pair of products is one number: this many products fit before two pairs could share one. */
+const PRODUCTS_MAX = 2 ** 26;
+
+interface CountedPair {
+	sourceProductId: string;
+	targetId: string;
+	count: number;
+}
+
+const pairName = (pair: CountedPair): string => `${pair.sourceProductId}>${pair.targetId}`;
+const byCount = (a: CountedPair, b: CountedPair): number => b.count - a.count || pairName(a).localeCompare(pairName(b));
+
+/**
+ * Which products were bought in the same order, counted order by order. A product is never paired with itself. Two
+ * products are held once, as one number and not as text in both directions: a shop has far more pairs than products, and
+ * they are all held until the last order is read.
+ */
+export class BoughtTogether {
+	private readonly numbers = new Map<string, number>();
+	private readonly products: string[] = [];
+	private readonly counts = new Map<number, number>();
+
+	add(productIds: Iterable<string>): void {
+		const numbers = [...new Set(productIds)].map((id) => this.numberOf(id)).sort((a, b) => a - b);
+		numbers.forEach((first, at) => {
+			for (const second of numbers.slice(at + 1)) {
+				const pair = first * PRODUCTS_MAX + second;
+				this.counts.set(pair, (this.counts.get(pair) ?? 0) + 1);
+			}
+		});
+	}
+
+	/** The pairs bought together most often, each in both directions; those bought as often by their ids. */
+	top(limit: number): Array<{ sourceProductId: string; targetId: string }> {
+		const best: CountedPair[] = [];
+		for (const [pair, count] of this.counts) {
+			const one = this.products[Math.floor(pair / PRODUCTS_MAX)] as string;
+			const other = this.products[pair % PRODUCTS_MAX] as string;
+			for (const next of [
+				{ sourceProductId: one, targetId: other, count },
+				{ sourceProductId: other, targetId: one, count },
+			]) {
+				const last = best[limit - 1];
+				if (last && byCount(next, last) > 0) continue;
+				best.push(next);
+				best.sort(byCount);
+				best.length = Math.min(best.length, limit);
 			}
 		}
+		return best.map(({ sourceProductId, targetId }) => ({ sourceProductId, targetId }));
 	}
-	return [...pairs.entries()]
-		.sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
-		.slice(0, 24)
-		.map(([, { sourceProductId, targetId }]) => ({ sourceProductId, targetId }));
+
+	private numberOf(productId: string): number {
+		const known = this.numbers.get(productId);
+		if (known !== undefined) return known;
+		const next = this.products.push(productId) - 1;
+		this.numbers.set(productId, next);
+		return next;
+	}
 }

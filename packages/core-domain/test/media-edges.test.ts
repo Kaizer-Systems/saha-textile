@@ -99,6 +99,9 @@ class FakeAssets implements MediaAssetRepository {
 	async list() {
 		return { items: [...this.rows.values()], total: this.rows.size, page: 1, pageSize: 24 };
 	}
+	async listAfter() {
+		return [];
+	}
 	async create(row: MediaAsset) {
 		this.rows.set(row.id, row);
 		return row;
@@ -163,6 +166,7 @@ class FakeAssets implements MediaAssetRepository {
 		const row = this.rows.get(id);
 		if (row) this.rows.set(id, { ...row, deletedAt: null });
 	}
+	async hardDeleteTrashed() {}
 	async hardDelete(id: string) {
 		this.rows.delete(id);
 	}

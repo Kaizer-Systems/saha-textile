@@ -37,7 +37,9 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		},
 		MongoLanguageRepository: plain,
 		MongoProductRepository: class {
-			list = async () => ({ items: h.products, total: h.products.length });
+			listAfter = async (id: string) => h.products.filter((row) => row.id > id);
+			listStandings = async (which: { ids?: string[]; after?: string }) =>
+				h.products.filter((row) => which.ids?.includes(row.id) ?? row.id > (which.after ?? ''));
 			findById = async (id: string) => h.products.find((row) => row.id === id) ?? null;
 		},
 		MongoProductVariantRepository: class {
@@ -106,14 +108,20 @@ type State = 'ready' | 'missing' | 'down';
 /** A search index with two copies, each answering as told. */
 function search(states: Record<string, State>, records: Record<string, { startedAt: string } | null> = {}) {
 	const names = [A, B];
+	const built: unknown[] = [];
 	return {
+		built,
 		index: 'products_v1',
 		copies: names.map((name) => ({ name })),
 		copyNames: names,
 		copyStates: vi.fn(async () => ({ ...states })),
 		applyCurrentSettings: vi.fn(async (copies: string[]) => copies),
 		updateSynonyms: vi.fn(async () => undefined),
-		rebuildCopies: vi.fn(async (_entries: unknown[], copies: string[]) => copies),
+		// Like the real index: reads every page before it answers.
+		rebuildCopies: vi.fn(async (pages: AsyncIterable<unknown[]>, copies: string[]) => {
+			for await (const page of pages) built.push(...page);
+			return copies;
+		}),
 		buildRecord: vi.fn(async (copy: string) =>
 			copy in records ? records[copy] : { startedAt: new Date(0).toISOString() },
 		),
@@ -124,7 +132,10 @@ function search(states: Record<string, State>, records: Record<string, { started
 			if (!took.length) throw new Error('Search is unavailable');
 			return took;
 		}),
-		indexedIds: vi.fn(async (copy?: string) => (copy === B ? ['p1', 'zombie'] : ['p1'])),
+		indexedIds: vi.fn(async function* (copy?: string) {
+			yield copy === B ? ['p1', 'zombie'] : ['p1'];
+		}),
+		indexedAmong: vi.fn(async (ids: string[], _copy?: string) => ids),
 	};
 }
 type Search = ReturnType<typeof search>;
@@ -175,7 +186,8 @@ describe('the release with two copies', () => {
 		const said = await prepareSearchIndex(as(index), { release: true });
 		expect(index.applyCurrentSettings).toHaveBeenCalledWith([A]);
 		expect(index.updateSynonyms).toHaveBeenCalledWith(expect.anything(), [A]);
-		expect(index.rebuildCopies).toHaveBeenCalledWith(expect.any(Array), [B]);
+		expect(index.rebuildCopies).toHaveBeenCalledWith(expect.anything(), [B]);
+		expect(index.built).toMatchObject([{ product: { id: 'p1' } }]);
 		expect(said).toBe(
 			`Search index products_v1 is already built on ${A}; settings and search words applied. Indexed 1 live products of 1 into products_v1 on ${B}; replayed 0 changes saved meanwhile.`,
 		);
@@ -193,7 +205,7 @@ describe('the worker repairing copies', () => {
 	it('rebuilds a copy without this version, or one behind too long, and leaves the rest', async () => {
 		const index = search({ [A]: 'ready', [B]: 'missing' });
 		await expect(repairSearchCopies(as(index))).resolves.toEqual([B]);
-		expect(index.rebuildCopies).toHaveBeenCalledWith(expect.any(Array), [B]);
+		expect(index.rebuildCopies).toHaveBeenCalledWith(expect.anything(), [B]);
 		expect(index.recordCatchUp).toHaveBeenCalledWith(expect.any(Date), [B]);
 		// Behind, but within the limit: left to the queue.
 		const late = new Date(Date.now() - 60_000);
@@ -220,6 +232,10 @@ describe('the nightly check with two copies', () => {
 		const index = search({ [A]: 'ready', [B]: 'ready' });
 		await expect(nightlySearchCheck(as(index))).resolves.toMatchObject({ indexed: 2, extra: 1 });
 		expect(index.indexedIds.mock.calls.map((call) => call[0])).toEqual([A, B]);
+		expect(index.indexedAmong.mock.calls).toEqual([
+			[['p1'], A],
+			[['p1'], B],
+		]);
 		expect(h.checks).toHaveLength(2);
 		const none = search({ [A]: 'missing', [B]: 'down' });
 		await expect(nightlySearchCheck(as(none))).rejects.toThrow('No search copy has this version built to check');

@@ -120,6 +120,15 @@ export class MongoMediaAssetRepository
 		return docs.map(toAsset);
 	}
 
+	async listAfter(assetId: string, limit: number): Promise<MediaAsset[]> {
+		const docs = await MediaAssetModel.find({ _id: { $gt: assetId } })
+			.sort({ _id: 1 })
+			.limit(limit)
+			.lean<MediaAssetDoc[]>()
+			.exec();
+		return docs.map(toAsset);
+	}
+
 	async list(filter: MediaAssetFilter): Promise<Paginated<MediaAsset>> {
 		const query: Record<string, unknown> = {};
 		if (filter.kind) query.kind = filter.kind;
@@ -465,6 +474,16 @@ export class MongoMediaAssetRepository
 	async hardDelete(assetId: string): Promise<void> {
 		await MediaAssetModel.deleteOne({ _id: assetId }).exec();
 	}
+
+	async hardDeleteTrashed(photos: ReadonlyArray<{ id: string; trashedAt: string }>): Promise<void> {
+		await MediaAssetModel.bulkWrite(
+			photos.map(({ id, trashedAt }) => ({
+				deleteOne: { filter: { _id: id, trashedAt: new Date(trashedAt) } },
+			})),
+			{ ordered: false },
+		);
+	}
+
 	// --- The Media page (step 1) ------------------------------------------------------------
 
 	async browse(filter: MediaBrowseFilter): Promise<Paginated<MediaAsset>> {
@@ -716,6 +735,16 @@ export class MongoMediaAssetRepository
 			}
 		}
 		return found;
+	}
+
+	async trashedIn(folderIds: readonly string[]): Promise<Array<{ id: string; trashedAt: string }>> {
+		const docs = await MediaAssetModel.find(
+			{ folderId: { $in: [...folderIds] }, trashedAt: { $ne: null }, deletedAt: null },
+			{ trashedAt: 1 },
+		)
+			.lean<Array<{ _id: string; trashedAt: Date }>>()
+			.exec();
+		return docs.map((doc) => ({ id: doc._id, trashedAt: doc.trashedAt.toISOString() }));
 	}
 
 	async listInFolders(folderIds: readonly string[]): Promise<MediaAsset[]> {

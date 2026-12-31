@@ -70,11 +70,21 @@ const until = async (host: string, path: string, done: (status: number) => boole
 const titles = async (search: MeilisearchSearch, q: string) =>
 	(await search.search({ q } as never)).items.map((row) => row.title['en']);
 
+/** The catalogue as a rebuild reads it: one product a page. */
+async function* pages() {
+	for (const row of catalogue.values()) yield [entry(row)];
+}
+const ids = async (search: MeilisearchSearch, copy: string) => {
+	const found: string[] = [];
+	for await (const page of search.indexedIds(copy)) found.push(...page);
+	return found.sort();
+};
+
 describe.skipIf(!process.env['RUN_SEARCH_COPIES_IT'] || hosts.length < 2)('two real Meilisearch copies', () => {
 	const search = make([A, B]);
 
 	beforeAll(async () => {
-		await search.rebuildCopies([...catalogue.values()].map(entry));
+		await search.rebuildCopies(pages());
 	}, 60_000);
 
 	afterAll(async () => {
@@ -86,8 +96,9 @@ describe.skipIf(!process.env['RUN_SEARCH_COPIES_IT'] || hosts.length < 2)('two r
 
 	it('builds the same index on both copies', async () => {
 		expect(await search.copyStates()).toEqual({ [A]: 'ready', [B]: 'ready' });
-		expect((await search.indexedIds(A)).sort()).toEqual(['prd_1', 'prd_2']);
-		expect((await search.indexedIds(B)).sort()).toEqual(['prd_1', 'prd_2']);
+		expect(await ids(search, A)).toEqual(['prd_1', 'prd_2']);
+		expect(await ids(search, B)).toEqual(['prd_1', 'prd_2']);
+		expect((await search.indexedAmong(['prd_2', 'prd_1', 'prd_9'], B)).sort()).toEqual(['prd_1', 'prd_2']);
 		expect(await search.indexStatus()).toEqual({ up: true, detail: '2 of 2 search copies ready' });
 	});
 
@@ -109,9 +120,9 @@ describe.skipIf(!process.env['RUN_SEARCH_COPIES_IT'] || hosts.length < 2)('two r
 		await send(B, `/indexes/${search.index}`, 'DELETE');
 		await until(B, `/indexes/${search.index}`, (status) => status === 404);
 		expect(await search.copyStates()).toEqual({ [A]: 'ready', [B]: 'missing' });
-		expect(await search.rebuildCopies([...catalogue.values()].map(entry), [B])).toEqual([B]);
+		expect(await search.rebuildCopies(pages(), [B])).toEqual([B]);
 		expect(await search.copyStates()).toEqual({ [A]: 'ready', [B]: 'ready' });
-		expect((await search.indexedIds(B)).sort()).toEqual(['prd_1', 'prd_2', 'prd_3']);
+		expect(await ids(search, B)).toEqual(['prd_1', 'prd_2', 'prd_3']);
 	}, 60_000);
 
 	it('skips a copy that does not answer, and says a change did not reach it', async () => {

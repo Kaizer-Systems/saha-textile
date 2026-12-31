@@ -197,10 +197,11 @@ describe('deleting media for good: the remaining cases', () => {
 				listTrashed: async () => [],
 				hardDelete: vi.fn(),
 			},
-			files: { listInFolders: vi.fn(), listTrashedBefore: async () => assets },
+			files: { trashedIn: vi.fn(), listTrashedBefore: async () => assets },
 			assets: {
 				findManyByIds: async (ids: readonly string[]) => ids.flatMap((id) => files.get(id) ?? []),
-				hardDelete: vi.fn(),
+				hardDeleteTrashed: async (rows: ReadonlyArray<{ id: string }>) =>
+					rows.forEach((row) => files.delete(row.id)),
 			},
 			stars: { removeTargets: vi.fn() },
 			links: { removeForAssets: vi.fn() },
@@ -227,7 +228,7 @@ describe('deleting media for good: the remaining cases', () => {
 		expect(publicKeys(video)).toEqual(['media/med_v/card-old.webp']);
 	});
 
-	it('keeps leaving email pictures, and queues nothing when nothing is stored', async () => {
+	it('notes leaving email pictures, with or without a place for them', async () => {
 		const mailed = photo('med_m', {
 			originalStorageKey: null,
 			derivatives: [
@@ -239,15 +240,34 @@ describe('deleting media for good: the remaining cases', () => {
 			ok: true,
 			done: 1,
 		});
-		expect(d.emailPictures.keep).toHaveBeenCalled();
+		const noted = [expect.objectContaining({ key: 'email/med_m/thumb.jpg', assetId: 'med_m', goneBy: null })];
+		expect(d.emailPictures.keep).toHaveBeenCalledWith(noted);
+		// The worker notes them as well, should the request stop before it has.
+		expect(d.queue.enqueue).toHaveBeenCalledWith({
+			type: 'delete-media',
+			photos: [{ id: 'med_m', trashedAt: expect.any(String), keys: [], urls: [], emailPictures: noted }],
+		});
+		expect(d.files.trashedIn).not.toHaveBeenCalled();
+		// A script has no place for them.
+		const script = deps([mailed], { emailPictures: undefined });
+		expect(await deleteMediaForever(script as never, { fileIds: ['med_m'], folderIds: [] })).toMatchObject({
+			ok: true,
+		});
+	});
+
+	it('refuses a folder that is not in Trash, whatever else is chosen', async () => {
+		const d = deps([photo('med_a')]);
+		const folders = { ...d.folders, findManyByIds: async () => [{ id: 'fld_a', trashedAt: null }] };
+		expect(
+			await deleteMediaForever({ ...d, folders } as never, { fileIds: ['med_a'], folderIds: ['fld_a'] }),
+		).toEqual({ ok: false, reason: 'not_in_trash' });
 		expect(d.queue.enqueue).not.toHaveBeenCalled();
-		expect(d.files.listInFolders).not.toHaveBeenCalled();
 	});
 
 	it('removes nothing when the purge finds the file restored meanwhile', async () => {
 		const restored = photo('med_r');
 		const d = deps([restored], {
-			assets: { findManyByIds: async () => [{ ...restored, trashedAt: null }], hardDelete: vi.fn() },
+			assets: { findManyByIds: async () => [{ ...restored, trashedAt: null }], hardDeleteTrashed: vi.fn() },
 		});
 		expect(await purgeMediaTrash(d as never, new Date('2026-11-20T00:00:00Z'))).toEqual({ files: 0, folders: 0 });
 	});
@@ -295,15 +315,24 @@ describe('the nightly storage check, roles and search words: the remaining cases
 		const result = await checkSpaces(
 			{
 				listKeys: async function* () {},
-				referencedIds: async () => [...ids, 'med_fine'],
+				listAfter: async (after, limit) =>
+					[...ids, 'med_fine']
+						.filter((id) => id > after)
+						.slice(0, limit)
+						.map(ready),
 				findManyByIds: async (asked) => asked.map(ready),
-				whereUsed: async () => new Map(),
+				whereUsed: async (asked) => new Map(asked.map((id) => [id, ['page · Home']])),
 			},
 			new Date('2026-11-20T00:00:00Z'),
 		);
 		expect(result.missingCount).toBe(502);
 		expect(result.missing).toHaveLength(50);
-		expect(result.missing[0]).toEqual({ assetId: 'med_000', name: 'med_000', usedOn: [], files: 1 });
+		expect(result.missing[0]).toEqual({
+			assetId: 'med_000',
+			name: 'med_000',
+			usedOn: ['page · Home'],
+			files: 1,
+		});
 	});
 
 	it('reads a stored role without an inset as inset 0', async () => {

@@ -10,6 +10,8 @@ import {
 	searchRetryDelayMs,
 	type SearchSyncDeps,
 } from '../src/catalog/search-sync';
+import { isShownOnShop } from '../src/catalog/product-visibility';
+import type { ProductStanding } from '../src/ports/catalog.repository';
 import type {
 	SearchCheckResult,
 	SearchOutboxEntry,
@@ -225,6 +227,54 @@ describe('search sync with several search copies (R2-D a)', () => {
 	});
 });
 
+/** The shop's products and the search index as the nightly check reads them, both a page at a time. */
+function twoSides(products: readonly ProductStanding[], indexed: readonly string[]) {
+	const inOrder = [...products].sort((a, b) => (a.id < b.id ? -1 : 1));
+	const pages: number[] = [];
+	return {
+		pages,
+		products: {
+			listStandings: async (which: { ids: readonly string[] } | { after: string; limit: number }) => {
+				const rows =
+					'ids' in which
+						? products.filter((product) => which.ids.includes(product.id))
+						: inOrder.filter((product) => product.id > which.after).slice(0, which.limit);
+				pages.push(rows.length);
+				return rows;
+			},
+		},
+		indexedIds: async function* () {
+			for (let at = 0; at < indexed.length; at += 1_000) yield indexed.slice(at, at + 1_000);
+		},
+		indexedAmong: async (ids: readonly string[]) => ids.filter((id) => indexed.includes(id)),
+	};
+}
+
+/** How the check worked until 31 Dec 2026, from both sides held whole. */
+function heldWhole(products: readonly ProductStanding[], indexedIds: readonly string[], now: Date) {
+	const indexed = new Set(indexedIds);
+	const live = products.filter((product) => isShownOnShop(product));
+	const liveIds = new Set(live.map((product) => product.id));
+	const missing = live.filter((product) => !indexed.has(product.id)).map((product) => product.id);
+	const extra = [...indexed].filter((id) => !liveIds.has(id));
+	const recent = products
+		.filter((product) => product.updatedAt && now.getTime() - Date.parse(product.updatedAt) <= 26 * 3_600_000)
+		.map((product) => product.id);
+	const requested = [...new Set([...missing, ...extra, ...recent])];
+	return {
+		result: {
+			checkedAt: now,
+			live: live.length,
+			indexed: indexed.size,
+			missing: missing.length,
+			extra: extra.length,
+			recent: recent.length,
+			requested: requested.length,
+		},
+		requested: requested.sort(),
+	};
+}
+
 describe('the nightly check', () => {
 	it('queues missing, extra and recently changed products, and records the run', async () => {
 		const { outbox, rows, lastCheck } = memoryOutbox();
@@ -232,13 +282,15 @@ describe('the nightly check', () => {
 		const result = await checkSearchIndex({
 			outbox,
 			now: () => now,
-			products: async () => [
-				product('a', 'live', '2026-11-01T00:00:00Z'),
-				product('b', 'live', '2026-11-09T20:00:00Z'),
-				product('c', 'live'),
-				product('d', 'draft', '2026-11-01T00:00:00Z'),
-			],
-			indexedIds: async () => ['a', 'b', 'd', 'zombie'],
+			...twoSides(
+				[
+					product('a', 'live', '2026-11-01T00:00:00Z'),
+					product('b', 'live', '2026-11-09T20:00:00Z'),
+					product('c', 'live'),
+					product('d', 'draft', '2026-11-01T00:00:00Z'),
+				],
+				['a', 'b', 'd', 'zombie'],
+			),
 		});
 		expect(result).toEqual({ checkedAt: now, live: 3, indexed: 4, missing: 1, extra: 2, recent: 1, requested: 4 });
 		expect([...rows.keys()].sort()).toEqual(['b', 'c', 'd', 'zombie']);
@@ -250,10 +302,39 @@ describe('the nightly check', () => {
 		const result = await checkSearchIndex({
 			outbox,
 			now: () => new Date(0),
-			products: async () => [product('a', 'live')],
-			indexedIds: async () => ['a'],
+			...twoSides([product('a', 'live')], ['a']),
 		});
 		expect(result.requested).toBe(0);
 		expect(rows.size).toBe(0);
+	});
+
+	it('finds what holding both sides whole finds, a page at a time', async () => {
+		const now = new Date('2026-12-31T03:00:00Z');
+		const products = Array.from({ length: 2_300 }, (_, at): ProductStanding => ({
+			id: `prd_${(at * 7_919) % 100_003}`,
+			status: at % 5 === 0 ? 'draft' : 'live',
+			showOnShop: at % 13 !== 0,
+			...(at % 17 ? { updatedAt: new Date(now.getTime() - (at % 200) * 3_600_000).toISOString() } : {}),
+		}));
+		// Some live products are missing from the index; some drafts, hidden and deleted ones are still in it.
+		const indexed = [
+			...products.filter((_, at) => at % 11).map((product) => product.id),
+			...Array.from({ length: 40 }, (_, at) => `gone_${at}`),
+		];
+		const { outbox, rows } = memoryOutbox();
+		const sides = twoSides(products, indexed);
+		const before = heldWhole(products, indexed, now);
+		await expect(checkSearchIndex({ outbox, now: () => now, ...sides })).resolves.toEqual(before.result);
+		expect([...rows.keys()].sort()).toEqual(before.requested);
+		expect(before.result.missing * before.result.extra * before.result.recent).toBeGreaterThan(0);
+		expect(Math.max(...sides.pages)).toBeLessThanOrEqual(1_000);
+	});
+
+	it('asks search nothing about a page with no product on the shop', async () => {
+		const { outbox } = memoryOutbox();
+		const sides = twoSides([product('a', 'draft')], []);
+		const indexedAmong = vi.fn(sides.indexedAmong);
+		await checkSearchIndex({ outbox, now: () => new Date(0), ...sides, indexedAmong });
+		expect(indexedAmong).not.toHaveBeenCalled();
 	});
 });

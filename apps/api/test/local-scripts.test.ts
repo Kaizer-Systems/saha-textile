@@ -282,14 +282,19 @@ vi.mock('../src/search/meilisearch-search', () => ({
 			h.search.settings?.();
 			return this.copyNames;
 		};
-		rebuildCopies = async (entries: unknown[], copies: string[]) => {
+		rebuildCopies = async (pages: AsyncIterable<unknown[]>, copies: string[]) => {
+			const entries: unknown[] = [];
+			for await (const page of pages) entries.push(...page);
 			await h.search.rebuild(entries);
 			return copies;
 		};
 		buildRecord = async () => h.search.record ?? null;
 		recordCatchUp = async (at: Date) => h.search.caughtUp?.(at);
 		applyChanges = async () => undefined;
-		indexedIds = async () => ['p1', 'zombie'];
+		async *indexedIds() {
+			yield ['p1', 'zombie'];
+		}
+		indexedAmong = async (ids: string[]) => ids.filter((id) => id === 'p1');
 	},
 }));
 vi.mock('../src/openapi', () => ({ createOpenApiDocument: (...args: unknown[]) => h.openapi(...args) }));
@@ -541,16 +546,16 @@ describe('rebuild-search-index', () => {
 
 	it('as a release step, skips the build when this search version is already built', async () => {
 		h.search.state = 'ready';
-		h.products.list = vi.fn();
+		h.products.listAfter = vi.fn();
 		const result = await run('rebuild', ['--release']);
 		expect(result.out).toContain('products_v1 is already built');
 		expect(h.search.settings).toHaveBeenCalledOnce();
-		expect(h.products.list).not.toHaveBeenCalled();
+		expect(h.products.listAfter).not.toHaveBeenCalled();
 		expect(h.search.rebuild).not.toHaveBeenCalled();
 	});
 
 	it('as a release step, builds a search version that is missing', async () => {
-		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 0 });
+		h.products.listAfter = vi.fn(async () => []);
 		const result = await run('rebuild', ['--release']);
 		expect(result.out).toContain('into products_v1;');
 		expect(h.search.built).toBe(1);
@@ -560,43 +565,41 @@ describe('rebuild-search-index', () => {
 
 	it('rebuilds by hand even when the version is built', async () => {
 		h.search.state = 'ready';
-		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 0 });
+		h.products.listAfter = vi.fn(async () => []);
 		await run('rebuild');
 		expect(h.search.rebuild).toHaveBeenCalledOnce();
 	});
 
-	it('reads every page and stops at the total', async () => {
-		h.products.list = vi
+	it('reads the products page after page, each from the last id of the one before, until none is left', async () => {
+		h.products.listAfter = vi
 			.fn()
-			.mockResolvedValueOnce({
-				items: [{ id: 'p1', status: 'live', categoryIds: ['cat_1', 'gone'], optionGroups: [] }],
-				total: 2,
-			})
-			.mockResolvedValueOnce({
-				items: [{ id: 'p2', status: 'live', categoryIds: [], optionGroups: [] }],
-				total: 2,
-			});
+			.mockResolvedValueOnce([{ id: 'p1', status: 'live', categoryIds: ['cat_1', 'gone'], optionGroups: [] }])
+			.mockResolvedValueOnce([
+				{ id: 'p2', status: 'live', categoryIds: [], optionGroups: [] },
+				{ id: 'p3', status: 'draft', categoryIds: [], optionGroups: [] },
+			])
+			.mockResolvedValueOnce([{ id: 'p4', status: 'live', showOnShop: false, categoryIds: [], optionGroups: [] }])
+			.mockResolvedValueOnce([]);
 		const result = await run('rebuild');
-		expect(h.products.list).toHaveBeenCalledTimes(2);
+		expect(h.products.listAfter?.mock.calls).toEqual([
+			['', 200],
+			['p1', 200],
+			['p3', 200],
+			['p4', 200],
+		]);
 		expect(result.out).toContain(
-			'Indexed 2 live products of 2 into products_v1; replayed 0 changes saved meanwhile.',
+			'Indexed 2 live products of 4 into products_v1; replayed 0 changes saved meanwhile.',
 		);
 		expect(h.search.rebuild.mock.calls[0]?.[0]).toMatchObject([{ categoryNames: ['Sarees', 'শাড়ি'] }, {}]);
 		await expect(h.search.categories?.()).resolves.toEqual([]);
 		expect(h.mongo.disconnect).toHaveBeenCalledOnce();
 	});
 
-	it('stops at an empty page', async () => {
-		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 5 });
-		const result = await run('rebuild');
-		expect(result.out).toContain('of 0 into');
-	});
-
 	it.each([
 		[new Error('down'), 'down'],
 		['text', 'text'],
 	])('reports a failure', async (failure, text) => {
-		h.products.list = vi.fn().mockRejectedValue(failure);
+		h.products.listAfter = vi.fn().mockRejectedValue(failure);
 		const result = await run('rebuild');
 		expect(result.err).toBe(`${text}\n`);
 		expect(result.code).toBe(1);
@@ -723,7 +726,7 @@ describe('release-steps', () => {
 		h.search.record = { startedAt: '2026-11-10T00:00:00.000Z', caughtUpAt: null };
 		h.search.changes = [{ productId: 'p1', changedAt: new Date() }];
 		h.search.caughtUp = vi.fn();
-		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 0 });
+		h.products.listAfter = vi.fn(async () => []);
 		h.products.findById = vi.fn(async () => null);
 		const result = await run('rebuild', ['--release']);
 		expect(result.out).toContain('replayed 1 changes saved meanwhile');
@@ -732,7 +735,7 @@ describe('release-steps', () => {
 
 	it('builds a new search version and fails when it is not recorded', async () => {
 		h.search.state = 'missing';
-		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 0 });
+		h.products.listAfter = vi.fn(async () => []);
 		const result = await run('releaseSteps');
 		expect(result.out).toContain('search version 1 is new: full build of products_v1');
 		expect(result.err).toContain('products_v1 was not recorded as built: no build record');
@@ -759,13 +762,10 @@ describe('search queue pass and nightly check', () => {
 			failed: 0,
 			rebuilt: [],
 		});
-		h.products.list = vi.fn().mockResolvedValue({
-			items: [
-				{ id: 'p1', status: 'live' },
-				{ id: 'p2', status: 'live' },
-			],
-			total: 2,
-		});
+		const live = ['p1', 'p2'].map((id) => ({ id, status: 'live' }));
+		h.products.listStandings = vi.fn(async (which: { ids?: string[]; after?: string }) =>
+			live.filter((row) => which.ids?.includes(row.id) ?? row.id > (which.after ?? '')),
+		);
 		await expect(release.nightlySearchCheck(search)).resolves.toMatchObject({
 			live: 2,
 			indexed: 2,

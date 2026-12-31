@@ -1,11 +1,14 @@
+// @vitest-environment node
 /**
  * The critical CSS plugin's request flow, with Beasties' worker and the page helpers stood in for. This file sits beside
- * `critical-css.ts`, never in `plugins/`: Nitro registers every file in that folder as a plugin.
+ * `critical-css.ts`, never in `plugins/`: Nitro registers every file in that folder as a plugin. It runs in Node, as the
+ * plugin does: a timer there can be told not to keep the server running.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import criticalCss, {
 	WORKER_NICENESS,
+	WORKER_QUIET_MS,
 	WARM_GAP_MS,
 	WARM_HEADER,
 	WARM_HOME_LIMIT_MS,
@@ -39,6 +42,7 @@ const fake = vi.hoisted(() => ({
 		listeners: Record<string, (value: unknown) => void>;
 		posted: unknown[];
 		unref: () => void;
+		terminate: () => Promise<number>;
 	}>,
 }));
 
@@ -51,6 +55,7 @@ vi.mock('node:worker_threads', () => ({
 		listeners: Record<string, Listener> = {};
 		posted: unknown[] = [];
 		unref = vi.fn();
+		terminate = vi.fn(async () => 0);
 		constructor(
 			public source: string,
 			public options: { eval: boolean; workerData: Record<string, unknown> },
@@ -481,6 +486,33 @@ describe('critical CSS plugin', () => {
 		expect(visit(hook, '/a').header).toBe('pending');
 		expect(fake.workers).toHaveLength(2);
 		expect(fake.workers[1]?.posted).toEqual([{ key: 'key:/a', html: 'doc:s1' }]);
+	});
+
+	it('ends the worker after five minutes with nothing to work out, and starts another for the next new page', () => {
+		vi.useFakeTimers();
+		const hook = boot() as Hook;
+		visit(hook, '/a');
+		// A run takes as long as it takes: the worker isn't ended while it has one.
+		vi.advanceTimersByTime(2 * WORKER_QUIET_MS);
+		answer({ key: 'key:/a', html: 'css-a' });
+		vi.advanceTimersByTime(WORKER_QUIET_MS - 1);
+		// A new page in the last moment: the five minutes begin again after it.
+		visit(hook, '/b');
+		answer({ key: 'key:/b', html: 'css-b' });
+		vi.advanceTimersByTime(WORKER_QUIET_MS - 1);
+		expect(fake.workers[0]?.terminate).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(fake.workers[0]?.terminate).toHaveBeenCalledTimes(1);
+		// The answers stay, and a page with something new gets a worker of its own.
+		expect(visit(hook, '/a')).toEqual({ header: 'inlined', body: '<!doctype html>inlined:css-a' });
+		visit(hook, '/c');
+		expect(fake.workers).toHaveLength(2);
+		expect(fake.workers[1]?.posted).toEqual([{ key: 'key:/c', html: 'doc:s1' }]);
+		// One that failed on its own meanwhile needs no ending.
+		answer({ key: 'key:/c', html: 'css-c' });
+		fake.workers[1]?.listeners['error']?.(new Error('crashed'));
+		vi.advanceTimersByTime(WORKER_QUIET_MS);
+		expect(fake.workers[1]?.terminate).not.toHaveBeenCalled();
 	});
 });
 

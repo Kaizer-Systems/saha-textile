@@ -1,6 +1,11 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { type AuditLog, MediaAsset, type MediaFolder, type MediaVersion } from '@saha-textile/contracts';
-import { type MediaBrowseFilter, SEEDED_MEDIA_PROFILES, mediaCategory } from '@saha-textile/core-domain';
+import {
+	type DeletedMedia,
+	type MediaBrowseFilter,
+	SEEDED_MEDIA_PROFILES,
+	mediaCategory,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LanguageStore } from '../src/languages/language-store';
@@ -149,6 +154,8 @@ function harness() {
 			new Map(ids.filter((id) => used.has(id)).map((id) => [id, used.get(id) as string[]])),
 		listInFolders: async (ids: readonly string[]) =>
 			[...files.values()].filter((asset) => ids.includes(asset.folderId ?? '')),
+		trashedIn: async (ids: readonly string[]) =>
+			[...files.values()].filter((asset) => asset.trashedAt && ids.includes(asset.folderId ?? '')),
 	};
 	const assetRepo = {
 		create: async (asset: MediaAsset) => (files.set(asset.id, MediaAsset.parse(asset)), asset),
@@ -157,6 +164,8 @@ function harness() {
 		findManyByIds: async (ids: readonly string[]) =>
 			ids.flatMap((id) => (files.has(id) ? [files.get(id) as MediaAsset] : [])),
 		hardDelete: async (id: string) => void files.delete(id),
+		hardDeleteTrashed: async (rows: ReadonlyArray<{ id: string; trashedAt: string }>) =>
+			rows.forEach((row) => files.get(row.id)?.trashedAt === row.trashedAt && files.delete(row.id)),
 		// Same rules as the Mongo write: new ones still missing, retried ones still failed, or nothing changes.
 		addVersions: async (input: { assetId: string; add: MediaVersion[]; retry: MediaVersion[] }) => {
 			const asset = files.get(input.assetId);
@@ -224,12 +233,13 @@ function harness() {
 				`https://spaces.test/${input.key}?for=${input.expiresInSeconds}&as=${input.disposition}&name=${input.fileName}`,
 		),
 	};
-	const jobs: { type: string; keys?: string[]; urls: string[] }[] = [];
+	const jobs: { type: string; keys?: string[]; urls: string[]; photos?: DeletedMedia[] }[] = [];
 	// Deleting goes through a queued job that removes the objects and clears the CDN.
 	const queue = {
-		enqueue: async (job: { type: string; keys?: string[]; urls: string[] }) => {
+		enqueue: async (job: { type: string; keys?: string[]; urls: string[]; photos?: DeletedMedia[] }) => {
 			jobs.push(job);
 			if (job.type === 'delete-objects') deletedKeys.push(...(job.keys ?? []));
+			for (const photo of job.photos ?? []) deletedKeys.push(...photo.keys);
 		},
 	};
 	const storageCheck = { admit: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
@@ -903,7 +913,8 @@ describe('the lists that only fill with folders, stars and older trash', () => {
 			trashedAt: '2026-01-01T00:00:00.000Z',
 		});
 		expect(await h.service.purgeTrash(NOW)).toBeGreaterThan(0);
-		expect(h.jobs.flatMap((job) => job.urls).some((url) => url.startsWith('https://cdn.test/'))).toBe(true);
+		const urls = h.jobs.flatMap((job) => job.photos ?? []).flatMap((photo) => photo.urls);
+		expect(urls.some((url) => url.startsWith('https://cdn.test/'))).toBe(true);
 	});
 
 	it('looks up the folders of files that would be uploaded twice, and of the clean-up lists', async () => {

@@ -44,6 +44,9 @@ import {
 	STORAGE_PORT,
 } from '../infra/tokens';
 
+/** So many signatures' pictures stay in memory, the ones read last: the shop has a handful. Another is read again when a print needs it. */
+const MOST_IMAGES = 20;
+
 /** Where a saved signature's file lives: private storage, never a public address like product photos. */
 export const signatureKey = (id: string) => `document-signatures/${id}.png`;
 
@@ -56,7 +59,7 @@ const signed = (block: DocumentBlock) => block.fields.some((field) => SIGNATORY_
  */
 @Injectable()
 export class DocumentSignaturesService {
-	/** Saved files never change, so a print reads each once. */
+	/** Saved files never change, so a print reads each once, as long as it is among the last ones. */
 	private readonly images = new Map<string, string>();
 
 	constructor(
@@ -186,6 +189,7 @@ export class DocumentSignaturesService {
 		try {
 			const src = `data:image/png;base64,${Buffer.from(await this.storage.download(signatureKey(id))).toString('base64')}`;
 			this.images.set(id, src);
+			if (this.images.size > MOST_IMAGES) this.images.delete(this.images.keys().next().value as string);
 			return src;
 		} catch {
 			return null;

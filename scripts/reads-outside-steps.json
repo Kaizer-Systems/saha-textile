@@ -62,7 +62,7 @@
 		{
 			"store": "MongoBooksImportRepository.list",
 			"in": ["BooksImportService.refuseInUse"],
-			"reason": "Outside on purpose: read after the step's own entry took its number, which every import and undo takes too, so none can end before this step has."
+			"reason": "Outside on purpose: read after the step's own entry took its number from the counter of the year before the books start, which every import and undo takes too, so none can end before this step has."
 		},
 		{
 			"store": "MongoBusinessRepository.findById",
@@ -191,7 +191,7 @@
 		{
 			"store": "MongoGeneralLedgerRepository.listVouchers",
 			"in": ["BooksImportService.voucherCount"],
-			"reason": "Outside on purpose: the entries others have saved, without the step's own. They are counted after the step's own entry took its number, and no other can be given one until the step has ended."
+			"reason": "Outside on purpose: the entries others have saved, without the step's own. Another import or undo waits for this step's number. An entry of a later books year has another counter and doesn't: one being saved at this very moment isn't counted, and both entries are right by themselves."
 		},
 		{
 			"store": "MongoGeneralLedgerRepository.postedDays",

@@ -219,8 +219,10 @@ export class BooksImportService {
 	}
 
 	/**
-	 * The entries saved so far. Read in a step after its own entry has its number, the count has every entry before that
-	 * one and not the step's own: the next number is given only when the step has ended.
+	 * The entries saved so far, without the step's own. An import and an undo are dated on the books' eve and take their
+	 * numbers from the same year's counter, so of two of these the second waits for the first. An entry of a later year
+	 * has another counter and waits for neither: one being saved at this very moment isn't counted. At an import it then
+	 * counts as posted after it; at an undo it stands beside the reversal. Either way both entries are right by themselves.
 	 */
 	private async voucherCount(): Promise<number> {
 		const found = await this.books.listVouchers({
@@ -372,7 +374,7 @@ export class BooksImportService {
 				{ date: dayBefore(entry.startOn), reason: 'Import undone', idempotencyKey: `booksImportUndo:${id}` },
 				principal,
 			);
-			// Again, now that no entry can come before the reversal: one posted since the look above keeps the import.
+			// Again, now that no other import or undo can come between: an entry saved since the first look keeps it.
 			await this.refuseInUse(entry);
 			await this.store.save(undone, context);
 			await this.log('accounts.import.undo', undone.undoneBy, id, {}, context);

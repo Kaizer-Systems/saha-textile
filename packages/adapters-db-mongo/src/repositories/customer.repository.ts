@@ -80,7 +80,10 @@ const PATCHABLE_ADDRESS_FIELDS = [
 
 export class MongoCustomerRepository implements CustomerRepository {
 	async findById(id: string): Promise<Customer | null> {
-		const doc = await CustomerModel.findById(id).lean<CustomerDoc>().exec();
+		const doc = await CustomerModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<CustomerDoc>()
+			.exec();
 		return doc ? mapCustomer(doc) : null;
 	}
 
@@ -180,7 +183,11 @@ export class MongoCustomerRepository implements CustomerRepository {
 		if (Object.keys($set).length === 0) {
 			return this.findById(customerId);
 		}
-		const doc = await CustomerModel.findByIdAndUpdate(customerId, { $set }, { returnDocument: 'after' })
+		const doc = await CustomerModel.findByIdAndUpdate(
+			customerId,
+			{ $set },
+			{ returnDocument: 'after', session: sessionFrom() },
+		)
 			.lean<CustomerDoc>()
 			.exec();
 		return doc ? mapCustomer(doc) : null;
@@ -328,6 +335,7 @@ export class MongoCustomerRepository implements CustomerRepository {
 		// mistyped update document. It applies only to the default-claiming branch above.
 		const doc = await CustomerModel.findByIdAndUpdate(customerId, update, {
 			returnDocument: 'after',
+			session: sessionFrom(),
 			updatePipeline: Array.isArray(update),
 		})
 			.lean<CustomerDoc>()
@@ -400,7 +408,7 @@ export class MongoCustomerRepository implements CustomerRepository {
 		const doc = await CustomerModel.findOneAndUpdate(
 			{ _id: customerId, 'addresses.id': addressId },
 			{ $pull: { addresses: { id: addressId } } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<CustomerDoc>()
 			.exec();
@@ -415,7 +423,7 @@ export class MongoCustomerRepository implements CustomerRepository {
 			set['addresses.$[other].isDefault'] = false;
 			arrayFilters.push({ 'other.id': { $ne: address.id } });
 		}
-		const options: Record<string, unknown> = { returnDocument: 'after', arrayFilters };
+		const options: Record<string, unknown> = { returnDocument: 'after', session: sessionFrom(), arrayFilters };
 		const doc = await CustomerModel.findOneAndUpdate(
 			{ _id: customerId, 'addresses.id': address.id },
 			{ $set: set },

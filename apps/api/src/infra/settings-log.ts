@@ -67,6 +67,8 @@ export interface SettingsLine {
 	/** Who saved it; null for a caller with nobody signed in (a script). */
 	by: string | null;
 	retentionTier: AuditRetentionTier;
+	/** Whose account it is about, where a member of staff changed somebody else's. */
+	about?: string;
 }
 
 /** What a save answers, and what it changed. */
@@ -104,6 +106,7 @@ export class SettingsLog implements SettingsSteps {
 					AuditLog.parse({
 						id: `audit_${randomUUID()}`,
 						actorUserId: line.by,
+						targetUserId: line.about,
 						audience: 'admin',
 						action: line.action,
 						entityType: line.entityType,

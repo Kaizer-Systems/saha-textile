@@ -63,6 +63,12 @@ export class AdminCustomerAddressBookController {
 		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
 	) {}
 
+	/** Who changes it: the line in the edit log names them. */
+	private staffId(principal: AuthenticatedPrincipal | undefined): string {
+		if (!principal) throw new UnauthorizedException('Authentication required');
+		return principal.userId;
+	}
+
 	private async existing(customerId: string): Promise<void> {
 		const customer = await this.customers.findById(customerId);
 		if (!customer || customer.status === 'deleted')
@@ -75,9 +81,11 @@ export class AdminCustomerAddressBookController {
 	async add(
 		@Param('customerId') customerId: string,
 		@Body(new ZodValidationPipe(SavedAddressWrite)) body: SavedAddressWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<Customer> {
+		const staff = this.staffId(principal);
 		await this.existing(customerId);
-		return this.book.add(customerId, body);
+		return this.book.add(customerId, body, staff);
 	}
 
 	@Put(':addressId')
@@ -90,8 +98,10 @@ export class AdminCustomerAddressBookController {
 		@Param('customerId') customerId: string,
 		@Param('addressId') addressId: string,
 		@Body(new ZodValidationPipe(SavedAddressWrite)) body: SavedAddressWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<Customer> {
+		const staff = this.staffId(principal);
 		await this.existing(customerId);
-		return this.book.replace(customerId, addressId, body);
+		return this.book.replace(customerId, addressId, body, staff);
 	}
 }

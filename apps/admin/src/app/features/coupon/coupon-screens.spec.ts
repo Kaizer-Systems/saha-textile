@@ -323,6 +323,9 @@ describe('the coupon builder', () => {
 		c.setScope('categories');
 		c.setScopeIds({ value: ['1', 2] } as never);
 		expect(c.scopeIds()).toEqual(['1', '2']);
+		// The list that is emptied gives nothing at all.
+		c.setScopeIds({ value: null } as never);
+		expect(c.scopeIds()).toEqual([]);
 		c.setScope('products');
 		expect(c.scopeIds()).toEqual([]);
 		c.setScopeProducts(['p1']);

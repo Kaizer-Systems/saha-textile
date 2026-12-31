@@ -1,5 +1,6 @@
 import type { AttributeDefinition, Category, CategoryUseKind, Product, ProductStatus } from '@saha-textile/contracts';
 
+import type { ValueCorrection } from '../catalog/attribute-values';
 import type { CategoryPlace } from '../catalog/category-places';
 import type { CatalogAudience } from '../catalog/product-visibility';
 import type { PageQuery, Paginated } from './pagination';
@@ -84,8 +85,20 @@ export interface ProductRepository {
 	 * visitors go to another product keeps it.
 	 */
 	leaveCollection(ids: readonly string[], context?: TransactionContext): Promise<void>;
-	/** Writes an attribute's name, and the names of its values, to every product that offers it. */
-	renameOption(attribute: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>): Promise<void>;
+	/** The products that offer an attribute, whatever their status, each with the values of it that it offers. */
+	offering(
+		attributeCode: string,
+		context?: TransactionContext,
+	): Promise<{ productId: string; valueCodes: string[] }[]>;
+	/**
+	 * Writes an attribute's name, and the names of its values, to every product that offers it; and each correction to
+	 * the products whose value still has what it corrects. What a product chose itself stays.
+	 */
+	followAttribute(
+		attribute: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>,
+		corrections: readonly ValueCorrection[],
+		context?: TransactionContext,
+	): Promise<void>;
 	/**
 	 * The categories a product is filed under as stored now, read inside the running transaction: what a save in that
 	 * transaction replaces, even when somebody else saved the product a moment before. Empty for an unknown product.

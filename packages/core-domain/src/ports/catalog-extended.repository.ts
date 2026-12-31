@@ -67,10 +67,10 @@ export interface CategoryFacetConfigRepository {
 
 /** Reusable attribute definitions (`attributeDefinitions`) — the option-group master. */
 export interface AttributeDefinitionRepository {
-	findByCode(code: string): Promise<AttributeDefinition | null>;
+	findByCode(code: string, context?: TransactionContext): Promise<AttributeDefinition | null>;
 	listAll(): Promise<AttributeDefinition[]>;
-	save(definition: AttributeDefinition): Promise<AttributeDefinition>;
-	deleteByCode(code: string): Promise<void>;
+	save(definition: AttributeDefinition, context?: TransactionContext): Promise<AttributeDefinition>;
+	deleteByCode(code: string, context?: TransactionContext): Promise<void>;
 }
 
 export interface VariantFilter extends PageQuery {

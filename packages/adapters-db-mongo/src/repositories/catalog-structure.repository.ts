@@ -296,8 +296,11 @@ const toAttributeDefinition = (doc: AttributeDefinitionDoc): AttributeDefinition
 });
 
 export class MongoAttributeDefinitionRepository implements AttributeDefinitionRepository {
-	async findByCode(code: string): Promise<AttributeDefinition | null> {
-		const doc = await AttributeDefinitionModel.findOne({ code }).lean<AttributeDefinitionDoc>().exec();
+	async findByCode(code: string, context?: TransactionContext): Promise<AttributeDefinition | null> {
+		const doc = await AttributeDefinitionModel.findOne({ code })
+			.session(sessionFrom(context) ?? null)
+			.lean<AttributeDefinitionDoc>()
+			.exec();
 		return doc ? toAttributeDefinition(doc) : null;
 	}
 
@@ -306,17 +309,17 @@ export class MongoAttributeDefinitionRepository implements AttributeDefinitionRe
 		return docs.map(toAttributeDefinition);
 	}
 
-	async save(definition: AttributeDefinition): Promise<AttributeDefinition> {
+	async save(definition: AttributeDefinition, context?: TransactionContext): Promise<AttributeDefinition> {
 		const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = definition;
 		await AttributeDefinitionModel.findByIdAndUpdate(
 			id,
 			{ $set: rest },
-			{ upsert: true, setDefaultsOnInsert: true },
+			{ upsert: true, setDefaultsOnInsert: true, session: sessionFrom(context) },
 		).exec();
 		return definition;
 	}
 
-	async deleteByCode(code: string): Promise<void> {
-		await AttributeDefinitionModel.deleteOne({ code }).exec();
+	async deleteByCode(code: string, context?: TransactionContext): Promise<void> {
+		await AttributeDefinitionModel.deleteOne({ code }, { session: sessionFrom(context) }).exec();
 	}
 }

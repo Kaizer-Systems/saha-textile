@@ -510,6 +510,7 @@ describe('categories and attributes', () => {
 			{
 				inTransaction: async (work: () => Promise<unknown>) => work(),
 				record: async () => undefined,
+				askForSearch: async () => undefined,
 				searchNow: async () => undefined,
 				pricesMoved: async () => undefined,
 				dropLeftBehindSwatches: async () => undefined,
@@ -534,7 +535,8 @@ describe('categories and attributes', () => {
 			{
 				list: async () => ({ items: [], total: 0 }),
 				listByMainCategory: async () => [],
-				renameOption: async () => undefined,
+				offering: async () => [],
+				followAttribute: async () => undefined,
 			} as never,
 			{} as never,
 			null,

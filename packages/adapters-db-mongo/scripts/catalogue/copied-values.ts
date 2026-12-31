@@ -67,11 +67,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'employees.salaryHistory.acceptedByName': asIssued('adminUsers.displayName', `${API}/payroll/salary-revisions.ts`),
 
 	// Catalogue, search, pictures
-	'products.optionGroups': open(
-		'attributeDefinitions.terms',
-		`${API}/catalog/taxonomy.service.ts`,
-		'Names, shades and pictures of the values: three steps, and only the names follow.',
-	),
+	// The names always; a shade, picture or second line where the product still has what the attribute had.
+	'products.optionGroups': sameStep('attributeDefinitions.terms', `${STORE}/product.repository.ts`),
 	'products.ratingsSummary': sameStep('reviews.rating', `${API}/media/reviews.service.ts`),
 	'ratingAggregates.count': sameStep('reviews.rating', `${API}/media/reviews.service.ts`),
 	'products.basePriceINR': sameStep('productVariants.priceINR', `${API}/catalog/catalog.service.ts`),

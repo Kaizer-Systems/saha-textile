@@ -13,6 +13,7 @@ import {
 	istDay,
 	type PaidSaleLine,
 	type ShopEventRepository,
+	type TransactionalWork,
 } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -1614,7 +1615,7 @@ describe('the clock edges', () => {
 	it('writes the edit log in the step of the change itself, in the office and by the clock', async () => {
 		const context = { step: 1 };
 		const steps = {
-			withTransaction: vi.fn(<T>(work: (step: never) => Promise<T>): Promise<T> => work(context as never)),
+			withTransaction: vi.fn(<T>(work: TransactionalWork<T>): Promise<T> => work(context as never)),
 		};
 		const log = audit();
 		const clock = new EventClock(

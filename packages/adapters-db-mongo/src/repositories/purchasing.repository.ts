@@ -1617,19 +1617,14 @@ async function savedOverRead(
 	expectedUpdatedAt: string | null,
 	context?: TransactionContext,
 ): Promise<boolean> {
-	try {
-		const result = await model
-			.updateOne(
-				{ _id: id, updatedAt: expectedUpdatedAt },
-				{ $set: next },
-				{ upsert: expectedUpdatedAt === null, session: sessionFrom(context) },
-			)
-			.exec();
-		return result.matchedCount === 1 || result.upsertedCount === 1;
-	} catch (error) {
-		if ((error as { code?: number }).code !== 11000) throw error;
-		return false;
-	}
+	const session = sessionFrom(context);
+	const result = await model.updateOne({ _id: id, updatedAt: expectedUpdatedAt }, { $set: next }, { session }).exec();
+	if (result.matchedCount === 1) return true;
+	if (expectedUpdatedAt !== null) return false;
+	// Saved for the first time. A row somebody else added since is left as it is, never met as a duplicate key: that
+	// would end the step, and who saved it could not be read any more.
+	const added = await model.updateOne({ _id: id }, { $setOnInsert: next }, { upsert: true, session }).exec();
+	return added.upsertedCount === 1;
 }
 
 /** The refusal of a save over a record someone changed since: who saved the newer copy, and when. */

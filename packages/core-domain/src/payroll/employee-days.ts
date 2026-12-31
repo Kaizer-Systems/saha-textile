@@ -14,6 +14,13 @@ const agedOn = (bornOn: string, years: number): string => addMonths(bornOn, year
 const onDay = (ages: readonly WorkingAge[], day: string): WorkingAge | undefined =>
 	ages.find(({ from, to }) => from <= day && (to === null || day <= to));
 
+/** The years an age rule names on a day; null when none is in force on it. */
+export const ageOnDay = (ages: readonly WorkingAge[], day: string): number | null => onDay(ages, day)?.years ?? null;
+
+/** Whether somebody has completed so many years by a day; no for somebody whose birth date isn't known. */
+export const reachedAge = (bornOn: string | null, years: number, day: string): boolean =>
+	!!bornOn && agedOn(bornOn, years) <= day;
+
 /**
  * The youngest age asked of a joining day: the law's in force on it or the company's own, whichever is more. Before the
  * law data begins only somebody too young on its first day is asked: `from` is the day the age is counted from at the

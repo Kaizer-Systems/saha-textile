@@ -209,6 +209,10 @@ export const EmployeeDayRules = z.object({
 	youngest: z.array(WorkingAge),
 	/** From the youngest age to this one a person is an adolescent, whose own rules apply. */
 	adult: z.array(WorkingAge),
+	/** The age at which somebody stops being a member of the pension scheme (EPS). */
+	pensionUntil: z.array(WorkingAge),
+	/** The age up to which somebody who puts the pension off may go on paying into the scheme. */
+	pensionPutOffUntil: z.array(WorkingAge),
 	own: z.number().int().nullable(),
 });
 export type EmployeeDayRules = z.infer<typeof EmployeeDayRules>;
@@ -263,6 +267,13 @@ export const EmployeeWrite = z.object({
 	bankAccount: z.string().trim().max(20).default(''),
 	ifsc: z.string().trim().toUpperCase().max(11).default(''),
 	pfOn: z.boolean().default(true),
+	/**
+	 * Whether somebody in PF is also in the pension scheme (EPS), as nearly everybody has to be; absent on a record saved
+	 * before it was asked, which reads as in it. With false the whole employer's share goes to their PF.
+	 */
+	inPensionScheme: z.boolean().optional(),
+	/** Somebody past the scheme's age who has put the pension off and goes on paying into the scheme. */
+	pensionPutOff: z.boolean().optional(),
 	esiOn: z.boolean().default(true),
 	structure: SalaryStructureWrite,
 	/** Brief 26 SR1: the structure template the pay is split by, and the yearly CTC when it is built from one. */
@@ -929,6 +940,11 @@ export const PayrollRow = z.object({
 	 * before it was kept has none and is read with the rules its run used (`rulesFrom`).
 	 */
 	pfBasePaise: z.number().int().nonnegative().optional(),
+	/**
+	 * Null for somebody in PF who isn't in the pension scheme: the whole employer's share is PF, on an edited payslip too.
+	 * A copy of the employee's tick: read again each time the draft is prepared, kept as prepared after.
+	 */
+	pensionTo: z.null().optional(),
 	pfEmployeePaise: z.number().int(),
 	pfEmployerPaise: z.number().int(),
 	epsPaise: z.number().int(),

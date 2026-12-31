@@ -15,22 +15,39 @@ export interface PfCeilingPart {
 	epsCapPaise: number;
 }
 
-/** A month whose ceiling changes inside it, for one person: its parts, and the ends of their employment inside it. */
+/**
+ * What a month's PF takes beside the wages and the rules, for one person: its parts when the ceiling changes inside it,
+ * the ends of their employment inside it, and whether they are in the pension scheme.
+ */
 export interface PfMonth {
 	ceilings: readonly PfCeilingPart[];
 	joinedOn: string | null;
 	leftOn: string | null;
+	/** Null for somebody who isn't in the pension scheme (EPS); absent for a member of it. */
+	pensionTo?: null;
 }
 
 /**
- * The part of a month's pay that says so: nothing when one ceiling holds the whole month. `employed` is as the run's row
- * keeps it, null or absent for someone employed all month.
+ * The part of a month's pay that says so: nothing when one ceiling holds the whole month for a member of the pension
+ * scheme. `employed` and `pensionTo` are as the run's row keeps them: null or absent for someone employed all month, and
+ * absent for a member of the scheme.
  */
 export const pfMonthOf = (
 	ceilings: readonly PfCeilingPart[],
 	employed?: Partial<Pick<PfMonth, 'joinedOn' | 'leftOn'>> | null,
+	pensionTo?: null,
 ): { pfMonth?: PfMonth } =>
-	ceilings.length ? { pfMonth: { ceilings, joinedOn: null, leftOn: null, ...employed } } : {};
+	ceilings.length || pensionTo === null
+		? {
+				pfMonth: {
+					ceilings,
+					joinedOn: null,
+					leftOn: null,
+					...employed,
+					...(pensionTo === null ? { pensionTo } : {}),
+				},
+			}
+		: {};
 
 /** What PF comes to on a month's wages. */
 export interface PfShares {
@@ -38,7 +55,7 @@ export interface PfShares {
 	basePaise: number;
 	employeePaise: number;
 	employerPaise: number;
-	/** The part of the employer's share that goes to the pension scheme. */
+	/** The part of the employer's share that goes to the pension scheme; nothing for somebody who isn't in it. */
 	epsPaise: number;
 }
 
@@ -114,7 +131,7 @@ export function pfShares(
 		basePaise,
 		employeePaise: share,
 		employerPaise: share,
-		epsPaise: Math.min(rupee((basePaise * rules.epsRatePct) / 100), epsCapPaise),
+		epsPaise: month?.pensionTo === null ? 0 : Math.min(rupee((basePaise * rules.epsRatePct) / 100), epsCapPaise),
 	};
 }
 

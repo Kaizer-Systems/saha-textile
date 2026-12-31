@@ -246,6 +246,19 @@ describe('the figures under the table', () => {
 		expect(text(older.fixture, 'run_rule_note')).toBe(`PF up to ${m(25_000_00)}, ESI up to ${m(21_000_00)}`);
 	});
 
+	it('name both ceilings, each with its days, for a month a new one starts inside, once the run used it', async () => {
+		const rules = vi.fn(() => of([version('2026-04-01', 15_000_00), version('2026-11-17', 25_000_00)]));
+		const two = { ...words, payroll_rule_note_two_ceilings: '{{first}} and {{second}}' };
+		const used = await opened(run({ rulesFrom: '2026-11-17' }), { gateway: { rules }, words: two });
+		const m = used.page.money;
+		expect(text(used.fixture, 'run_rule_note')).toBe(
+			`PF up to ${m(15_000_00)} (1–16 Nov 2026) and ${m(25_000_00)} (17–30 Nov 2026), ESI up to ${m(21_000_00)}`,
+		);
+		// A run worked out before the new ceiling was known names the one it used.
+		const before = await opened(run({ rulesFrom: '2026-04-01' }), { gateway: { rules }, words: two });
+		expect(text(before.fixture, 'run_rule_note')).toBe(`PF up to ${m(15_000_00)}, ESI up to ${m(21_000_00)}`);
+	});
+
 	it('are left out while there are no rules', async () => {
 		const { fixture } = await opened(run(), { words });
 		expect(text(fixture, 'run_rule_note')).toBeUndefined();

@@ -3,7 +3,7 @@ import { type AuditLog, DateRulesSettings, DateRulesWrite, InventorySettings } f
 import {
 	DUE_DATES_V2,
 	GST_LAW,
-	LABOUR_LAW,
+	LABOUR_LAW_V2,
 	LAW_YEARS,
 	LIMITS_V3,
 	StaleRevisionError,
@@ -22,7 +22,7 @@ const LAW: Record<string, unknown[]> = {
 	'RS-GST': GST_LAW.entries,
 	'RS-YEARS': LAW_YEARS.entries,
 	'RS-LIMITS': LIMITS_V3.entries,
-	'RS-LABOUR': LABOUR_LAW.entries,
+	'RS-LABOUR': LABOUR_LAW_V2.entries,
 	'RS-STOCK': STOCK_COUNT_DEFAULTS.entries,
 	'RS-DUE': DUE_DATES_V2.entries,
 };
@@ -89,6 +89,9 @@ describe('Settings › Date rules: what is shown', () => {
 		expect(await service.workingAges()).toEqual({
 			youngest: [{ ...law, years: 14 }],
 			adult: [{ ...law, years: 18 }],
+			// The Code’s own age for the provident fund and the pension, from the day the Code is in force.
+			pensionUntil: [{ from: '2025-11-21', to: null, years: 58 }],
+			pensionPutOffUntil: [{ from: '2026-06-29', to: null, years: 60 }],
 			own: null,
 		});
 		await service.save(write({ youngestAge: 18 }), 'adm_1', NOW);

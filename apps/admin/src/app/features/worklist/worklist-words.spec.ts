@@ -116,4 +116,14 @@ describe('a row from the go-live check', () => {
 		);
 		expect(page.what(row('setup', { check: 'messages_not_set_up' }))).toBe(en['wl_setup_messages_not_set_up']);
 	});
+
+	it('names who a new PF wage ceiling brings in, its day and amount in words', () => {
+		const joins = { day: '2026-09-17', cap: 25_000, count: 2, names: 'Asha Das, Rafiq Ali' };
+		expect(page.what(row('setup', { check: 'pf_must_join', ...joins }))).toBe(
+			'PF: must be members from 17 Sept 2026, because their PF wages are within ₹25,000 (2): Asha Das, Rafiq Ali. Tick PF for each one in Payroll › Employees',
+		);
+		expect(page.what(row('setup', { check: 'pf_pension_must_join', ...joins }))).toContain(
+			'were within ₹25,000 on that day (2): Asha Das, Rafiq Ali. Tick In the pension scheme',
+		);
+	});
 });

@@ -160,4 +160,23 @@ describe('the month’s pay and an edited payslip', () => {
 		});
 		expect(payslipFromLines({ ...slip, pfOn: false })).toMatchObject({ pfBasePaise: 0, pfEmployerPaise: 0 });
 	});
+
+	it('leave the whole employer’s share in PF for somebody who isn’t in the pension scheme, whatever the ceilings', () => {
+		expect(pfMonthOf([])).toEqual({});
+		expect(pfMonthOf([], null, null)).toEqual({
+			pfMonth: { ceilings: [], joinedOn: null, leftOn: null, pensionTo: null },
+		});
+		const paid = { ...input, paidDays: 30, pfOn: true };
+		// October: 12% of ₹20,000 from each side. September in its two parts: 12% of ₹17,333.33.
+		expect(monthPay({ ...paid, ...pfMonthOf([], null, null) })).toMatchObject({
+			pfEmployeePaise: rs(2_400),
+			pfEmployerPaise: rs(2_400),
+			epsPaise: 0,
+		});
+		expect(monthPay({ ...paid, ...pfMonthOf(september, null, null) })).toMatchObject({
+			pfBasePaise: 1_733_333,
+			pfEmployerPaise: rs(2_080),
+			epsPaise: 0,
+		});
+	});
 });

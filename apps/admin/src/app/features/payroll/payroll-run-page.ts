@@ -4,7 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { claimsOn } from '@saha-textile/core-domain/payroll-rules';
+import { claimsOn, pfCeilingParts } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -163,7 +163,16 @@ export class PayrollRunPage {
 		const versions = this.versions.data() ?? [];
 		const used = versions.find((v) => v.from === this.run.data()?.rulesFrom);
 		const version = used ?? inForce(versions, `${this.month()}-31`);
-		return version ? { pfCap: rupees(version.pfWageCapPaise), esiLimit: rupees(version.esiGrossLimitPaise) } : null;
+		if (!version) return null;
+		// A month a new PF ceiling starts inside names both, each with its days, once the run was worked out by it.
+		const known = versions.filter((v) => v.from <= version.from);
+		const [first, second] = pfCeilingParts(this.month(), known).map(
+			(part) => `${rupees(part.pfWageCapPaise)} (${rangeWords(part.from, part.to)})`,
+		);
+		const pfCap = second
+			? this.transloco.translate('payroll_rule_note_two_ceilings', { first, second })
+			: rupees(version.pfWageCapPaise);
+		return { pfCap, esiLimit: rupees(version.esiGrossLimitPaise) };
 	});
 	readonly banks = computed(() => {
 		const chart = this.chart.data();

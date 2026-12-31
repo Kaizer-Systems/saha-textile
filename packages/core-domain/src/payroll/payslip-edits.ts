@@ -12,9 +12,8 @@ import { grossFor, wagesWithCommission } from './commission-earning';
 import { onChangedPay, tdsOfYear, type IncomeTaxRules, type MonthFigures, type TaxYear } from './income-tax';
 import {
 	codeWages,
-	CODE_WAGE_HEADS,
-	BASIC_DA_HEADS,
 	esiCovers,
+	pfHeadsOf,
 	type PayrollRules,
 	type SalaryStructure,
 	type WageHead,
@@ -254,7 +253,7 @@ export interface PayslipInput {
 	pfOn: boolean;
 	esiOn: boolean;
 	rules: PayrollRules;
-	/** The month's PF ceilings when one starts inside it, as the run had them. */
+	/** The month's PF ceilings when one starts inside it, and somebody outside the pension scheme, as the run had them. */
 	pfMonth?: PfMonth;
 	ptFor: (grossPaise: number) => number;
 	/** The run's own TDS, kept while the pay is the rules'. */
@@ -279,13 +278,12 @@ function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 	const commission = kept.commission?.paise ?? 0;
 	const counts = kept.commission?.counts;
 	const grossPaise = ownPaise + kept.arrearsPaise + kept.extraDayPaise + commission;
-	const pfHeads = r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
 	const headTyped = HEADS.some((h) => edits.heads[h] !== undefined);
 	const pfWagesPaise =
 		(!headTyped && kept.pfWagesPaise !== undefined
 			? kept.pfWagesPaise
 			: wagesWithCommission(
-					codeWages(heads as SalaryStructure, pfHeads),
+					codeWages(heads as SalaryStructure, pfHeadsOf(r)),
 					headsPaise,
 					commission,
 					!!counts?.pfWages,

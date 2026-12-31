@@ -418,6 +418,10 @@ describe('Edit payslip (PE1, PE2)', () => {
 		const joiner = await september({ employed: { joinedOn: '2026-09-20', leftOn: null } });
 		await joiner.enter(joiner.find('#pe_line_basic'), '20000');
 		expect(joiner.page.lines()).toMatchObject({ pfBasePaise: 2_000_000, pfEmployeePaise: 240_000 });
+		// Not in the pension scheme, as the run's row says: the same wages, and none of the share to it.
+		const outside = await september({ pensionTo: null });
+		await outside.enter(outside.find('#pe_line_basic'), '20000');
+		expect(outside.page.lines()).toMatchObject({ pfBasePaise: 1_733_333, pfEmployerPaise: 208_000, epsPaise: 0 });
 	});
 
 	it('keeps the run’s arrears, extra-day pay and welfare fund, and adds a one-off line to that payslip (payfix)', async () => {

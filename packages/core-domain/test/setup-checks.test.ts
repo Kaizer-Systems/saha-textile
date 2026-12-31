@@ -320,6 +320,30 @@ describe('what was added to the setup list in December 2026', () => {
 		expect(missing({ booksStart: { on: '2026-04-01', confirmed: true } })).toEqual([]);
 	});
 
+	it('names the people a new PF wage ceiling puts in PF, and in its pension scheme, one row for each', () => {
+		const pfCeiling = {
+			from: '2026-09-17',
+			capPaise: 25_000_00,
+			pf: ['Asha Das', 'Rafiq Ali'],
+			pension: ['Dipa Sen'],
+		};
+		expect(setupItems(facts({ pfCeiling }))).toEqual([
+			{
+				check: 'pf_must_join',
+				key: '2026-09-17',
+				params: { day: '2026-09-17', cap: 25_000, count: 2, names: 'Asha Das, Rafiq Ali' },
+				recordId: null,
+			},
+			{
+				check: 'pf_pension_must_join',
+				key: '2026-09-17',
+				params: { day: '2026-09-17', cap: 25_000, count: 1, names: 'Dipa Sen' },
+				recordId: null,
+			},
+		]);
+		expect(missing({ pfCeiling: { ...pfCeiling, pf: [], pension: [] } })).toEqual([]);
+	});
+
 	it('names staff whose pay before the first run is missing, and tax invoices off for a GST-registered company', () => {
 		expect(missing({ openingPayMissing: { count: 2 } as never })).toEqual([['opening_pay_missing', 'payroll']]);
 		expect(missing({ openingPayMissing: { count: 0 } as never })).toEqual([]);

@@ -56,7 +56,7 @@ export interface SearchCheckResult {
 	missing: number;
 	/** Documents in search for products that are no longer live. */
 	extra: number;
-	/** Products changed in the last day, refreshed again as a safety net. */
+	/** Products changed since the last check, at least the last day's, refreshed again as a safety net. */
 	recent: number;
 	/** Products put back in the queue by this check. */
 	requested: number;

@@ -101,6 +101,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			tree: async () => [{ id: 'cat_1', name: { en: 'Sarees', bn: 'শাড়ি' }, ancestors: [] }],
 		})),
 		MongoSearchTermRepository: repository(() => ({ listLive: async () => [] })),
+		MongoShopEventRepository: repository(() => ({ listPublished: async () => [] })),
 		// Settings › Languages: a release reads the stored list (here: none yet, so it is seeded).
 		MongoLanguageRepository: repository(() => ({ seedIfEmpty: async () => true, list: async () => [] })),
 		MongoSiteSettingsRepository: repository(() => ({ get: async () => null })),
@@ -153,6 +154,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			markDone: async () => undefined,
 			markFailed: async () => undefined,
 			recordCheck: async () => undefined,
+			lastCheck: async () => null,
 			request: async () => undefined,
 		})),
 		lastBuiltSearchVersion: async () => h.search.built ?? null,

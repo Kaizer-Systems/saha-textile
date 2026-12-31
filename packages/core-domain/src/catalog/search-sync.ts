@@ -13,8 +13,9 @@ import { isShownOnShop } from './product-visibility';
 export const SEARCH_OUTBOX_BATCH = 200;
 const FIRST_RETRY_MS = 30_000;
 const MAX_RETRY_MS = 30 * 60_000;
-/** Products changed this recently are refreshed again by the nightly check. */
-const RECENT_MS = 26 * 60 * 60_000;
+/** Products changed this recently are refreshed again by the nightly check: a day, and an overlap for a late start. */
+const CHECK_OVERLAP_MS = 2 * 60 * 60_000;
+const RECENT_MS = 24 * 60 * 60_000 + CHECK_OVERLAP_MS;
 /** How many products the nightly check compares at once. */
 const CHECK_BATCH = 500;
 
@@ -171,8 +172,9 @@ export interface SearchCheckDeps {
 
 /**
  * The nightly safety net: compares the database with the search index, queues every
- * difference, and refreshes products changed in the last day again. The worker then repairs
- * them like any other change.
+ * difference, and refreshes products changed since the last check that finished again, at
+ * least the last day's: nights without one (search was down) leave nothing out. The worker
+ * then repairs them like any other change.
  *
  * Both sides are read a page at a time and neither is ever held whole: first what the index holds and the shop does not,
  * then what the shop holds and the index does not.
@@ -180,8 +182,9 @@ export interface SearchCheckDeps {
 export async function checkSearchIndex(deps: SearchCheckDeps): Promise<SearchCheckResult> {
 	const now = deps.now();
 	const result = { checkedAt: now, live: 0, indexed: 0, missing: 0, extra: 0, recent: 0, requested: 0 };
-	const isRecent = ({ updatedAt }: ProductStanding): boolean =>
-		!!updatedAt && now.getTime() - Date.parse(updatedAt) <= RECENT_MS;
+	const last = await deps.outbox.lastCheck();
+	const since = Math.min(now.getTime() - RECENT_MS, (last?.checkedAt ?? now).getTime() - CHECK_OVERLAP_MS);
+	const isRecent = ({ updatedAt }: ProductStanding): boolean => !!updatedAt && Date.parse(updatedAt) >= since;
 	const request = async (ids: readonly string[]): Promise<void> => {
 		// The moment of asking, not of the start: a product saved meanwhile keeps its own later request.
 		if (ids.length) await deps.outbox.request(ids, deps.now());

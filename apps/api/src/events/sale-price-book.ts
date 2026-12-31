@@ -101,6 +101,16 @@ export class SalePriceBook {
 		await this.remember();
 	}
 
+	/**
+	 * Reads every published sale now, or fails. For a pass that writes the prices it reads (the worker's search entries):
+	 * going on with an empty or older book would save its prices, so a failed read stops the pass, and the next one
+	 * tries again.
+	 */
+	async readNow(): Promise<void> {
+		this.loads.invalidate();
+		this.byProduct = await this.loads.get();
+	}
+
 	/** After a sale changed in this copy: read the book here and tell every other copy. */
 	async changed(): Promise<void> {
 		await this.refresh();
@@ -215,7 +225,17 @@ export class SalePriceBook {
 		return ends.length ? new Date(Math.min(...ends)).toISOString() : null;
 	}
 
-	/** Every product a sale touches, for re-indexing at its start and end. */
+	/**
+	 * Every product this sale reaches as the shop stands now, read afresh: whether it is published yet or not, and
+	 * whatever this copy's book holds. A failed read fails, so a sale never changes without its products being known.
+	 */
+	async reachedBy(sale: ShopEvent): Promise<string[]> {
+		const reached = new Map<string, BookEntry[]>();
+		await this.add(reached, sale, descendants(await this.categories.tree()));
+		return [...reached.keys()];
+	}
+
+	/** Every product a sale touches by the book held now, for search right after a start or a change. */
 	productsIn(eventId: string): string[] {
 		return [...this.byProduct].flatMap(([productId, entries]) =>
 			entries.some((entry) => entry.eventId === eventId) ? [productId] : [],

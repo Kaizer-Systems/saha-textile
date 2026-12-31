@@ -297,6 +297,28 @@ describe('the nightly check', () => {
 		expect(lastCheck()).toEqual(result);
 	});
 
+	it('sends again what changed since the last check that finished, however many nights search was down', async () => {
+		const { outbox, rows } = memoryOutbox();
+		const night = (day: number) => new Date(`2026-11-${String(day).padStart(2, '0')}T03:00:00Z`);
+		const sides = twoSides(
+			[
+				product('a', 'live', '2026-11-06T00:30:00Z'),
+				product('b', 'live', '2026-11-06T01:30:00Z'),
+				product('c', 'live', '2026-11-08T12:00:00Z'),
+			],
+			['a', 'b', 'c'],
+		);
+		const checked = async (day: number) => {
+			rows.clear();
+			await checkSearchIndex({ outbox, now: () => night(day), ...sides });
+			return [...rows.keys()].sort();
+		};
+		expect(await checked(6)).toEqual(['a', 'b', 'c']);
+		// The nights of the 7th to the 9th had no check. The two hours before the last one are looked at again.
+		expect(await checked(10)).toEqual(['b', 'c']);
+		expect(await checked(11)).toEqual([]);
+	});
+
 	it('records a clean run without queueing anything', async () => {
 		const { outbox, rows } = memoryOutbox();
 		const result = await checkSearchIndex({

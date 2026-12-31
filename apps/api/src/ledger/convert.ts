@@ -191,15 +191,16 @@ export class ConvertService {
 
 	/** The new kind's groups and ledgers the books don't have yet, added by key. */
 	private async addTemplate(chart: ChartOfAccounts, template: Template, now: string): Promise<Map<string, string>> {
-		const groupIds = new Map(chart.groups.map((g) => [String(g.systemKey), g.id]));
-		const natures = new Map(template.groups.map((g) => [g.key, g.nature]));
+		// Each group by its key, the books' own and the ones added here: a kind's ledgers also sit in groups every kind
+		// shares (Indirect expenses, Unsecured loans), which its template doesn't list and the books have from their start.
+		const groups = new Map(chart.groups.map((g) => [String(g.systemKey), g]));
 		for (const [index, group] of template.groups.entries()) {
-			if (groupIds.has(group.key)) continue;
+			if (groups.has(group.key)) continue;
 			const saved = AccountGroup.parse({
 				id: `grp_${group.key}`,
 				systemKey: group.key,
 				name: group.name,
-				parentId: group.parentKey ? (groupIds.get(group.parentKey) ?? `grp_${group.parentKey}`) : null,
+				parentId: group.parentKey ? (groups.get(group.parentKey)?.id ?? `grp_${group.parentKey}`) : null,
 				nature: group.nature,
 				tradingAccount: group.tradingAccount,
 				roles: group.roles,
@@ -208,17 +209,17 @@ export class ConvertService {
 				updatedAt: now,
 			});
 			await this.books.saveGroup(saved);
-			groupIds.set(group.key, saved.id);
+			groups.set(group.key, saved);
 		}
 		const ledgerIds = new Map(chart.ledgers.map((l) => [String(l.systemKey), l.id]));
 		for (const ledger of template.ledgers.filter((l) => !ledgerIds.has(l.key))) {
+			const group = groups.get(ledger.groupKey);
 			const saved = Ledger.parse({
 				id: `led_${ledger.key}`,
 				systemKey: ledger.key,
 				name: ledger.name,
-				// Every template ledger's group is in the template (mergeCharts checks), so it was added above.
-				groupId: groupIds.get(ledger.groupKey),
-				nature: natures.get(ledger.groupKey),
+				groupId: group?.id,
+				nature: group?.nature,
 				handPosting: ledger.handPosting,
 				roles: ledger.roles,
 				createdAt: now,

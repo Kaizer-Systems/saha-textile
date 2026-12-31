@@ -10,6 +10,7 @@ import {
 	BOOK_PARTS,
 	BusinessWrite,
 	CompanyProfileWrite,
+	ConvertWrite,
 	GstRegistrationWrite,
 	ImportBringIn,
 	JournalVoucherWrite,
@@ -23,6 +24,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { CompanyService } from '../src/company/company.service';
 import { BooksImportService } from '../src/ledger/books-import';
+import { ConvertService } from '../src/ledger/convert';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { YearCloseService } from '../src/ledger/year-close';
 import { LocationsService } from '../src/locations/locations.service';
@@ -281,5 +283,25 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		await closing.all;
 		expect([closing.early, judged(), await closed()]).toEqual([false, 2, true]);
 		expect(await OpeningStockModel.countDocuments({ on: EVE })).toBe(1);
+	});
+
+	// Last: from here on the company is a partnership, and the months are locked by the conversion.
+	it('converts the company with the balances brought in since they were read', async () => {
+		const convert = service(app, ConvertService);
+		const lastDay = '2027-03-31';
+		const { rows } = await convert.preview({ kind: 'partnership', lastDay }, owner);
+		const judged = onceJudged(() => broughtIn(700));
+		await convert.convert(
+			ConvertWrite.parse({
+				kind: 'partnership',
+				lastDay,
+				mapping: rows.map(({ from, name }) => ({ from, to: { newName: `Partner A · ${name}` } })),
+			}),
+			owner,
+		);
+		// The owner's account is empty: what was brought in meanwhile has moved to the partner's with the rest.
+		const after = await books.trial('2027-04-01');
+		expect([judged(), after['Capital'] ?? 0]).toEqual([2, 0]);
+		expect(await service(app, CompanyService).profile()).toMatchObject({ kind: 'partnership' });
 	});
 });

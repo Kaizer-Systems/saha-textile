@@ -857,16 +857,20 @@ export class MongoAccountsTemplateRepository implements AccountsTemplateReposito
 
 /** Which version of each template the books were installed from (T2). */
 export class MongoTemplateInstallRepository implements TemplateInstallRepository {
-	async list(): Promise<TemplateInstall[]> {
-		const docs = await TemplateInstallModel.find({}).sort({ _id: 1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<TemplateInstall[]> {
+		const docs = await TemplateInstallModel.find({})
+			.sort({ _id: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => TemplateInstall.parse(strip(doc)));
 	}
 
-	async save(install: TemplateInstall): Promise<void> {
+	async save(install: TemplateInstall, context?: TransactionContext): Promise<void> {
 		await TemplateInstallModel.replaceOne(
 			{ _id: install.code },
 			{ _id: install.code, ...install },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom(context) },
 		).exec();
 	}
 }

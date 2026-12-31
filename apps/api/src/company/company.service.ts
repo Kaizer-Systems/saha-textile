@@ -35,6 +35,8 @@ import {
 	type AuditLogRepository,
 	BOOKS_START_NEEDED,
 	type BooksFacts,
+	type CashRepository,
+	COMPANY_KIND_TURN,
 	type CompanyRepository,
 	FEATURE_NEEDS,
 	type GeneralLedgerRepository,
@@ -43,6 +45,7 @@ import {
 	type RoleRepository,
 	type ShopDetailsRepository,
 	type TransactionContext,
+	type TransactionManagerPort,
 	booksFactsOf,
 	booksStartForPosting,
 	booksStartMoveProblem,
@@ -51,6 +54,7 @@ import {
 	entryInForce,
 	istDay,
 	kindEffects,
+	kindStays,
 	companyProblems,
 	precedingFinancialYear,
 	proposeBooksStart,
@@ -69,11 +73,13 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import {
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
+	CASH_REPOSITORY,
 	COMPANY_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	GST_RETURN_REPOSITORY,
 	ROLE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -89,6 +95,10 @@ const refuse = (codes: readonly string[]) =>
 	});
 
 const profileChanged = savedMeanwhile('company_profile_changed');
+
+/** The kind of business as the books read it (`AccountsTemplatesService.kind`): a proprietorship until one is saved. */
+const kindOf = (profile: CompanyProfile | null): CompanyProfile['kind'] => profile?.kind ?? 'proprietorship';
+const kindLocked = () => new ConflictException(accountsRefusal('kind_locked_books_exist'));
 
 /**
  * Settings › Company, Registrations and Features (accounts brief J, CT, G1–G2; owner-approved
@@ -128,6 +138,9 @@ export class CompanyService implements OnModuleInit {
 		/** The day opening stock stands on follows the books' start. */
 		@Inject(OpeningStockDays)
 		private readonly openingStock: Pick<OpeningStockDays, 'refuseMove' | 'moveWith'> | null = null,
+		/** A save of another kind takes the kind's turn; the app always wires both, a unit test built by hand has nobody beside it. */
+		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** DT-03 runs at every start in every copy: the save is version-checked, so a second copy changes nothing. */
@@ -268,7 +281,8 @@ export class CompanyService implements OnModuleInit {
 
 	/**
 	 * Saves a profile, and with a books start that moves also the day opening stock stands on, in the same transaction
-	 * with the change's line in the edit log. A first start moves nothing: no load is posted before there is one.
+	 * with the change's line in the edit log. A first start moves nothing: no load is posted before there is one. Another
+	 * kind is saved in its turn, where the books are asked for once more: they may have been set up since.
 	 */
 	private async saveWithStart(
 		action: string,
@@ -279,12 +293,18 @@ export class CompanyService implements OnModuleInit {
 	): Promise<void> {
 		const current = before?.booksStartOn;
 		const start = next.booksStartOn;
+		const otherKind = kindOf(before) !== next.kind;
 		const write = async (context?: TransactionContext) => {
+			if (otherKind && context) {
+				await this.turns?.takeTurns([COMPANY_KIND_TURN], null, context);
+				if (await this.templates.booksSetUp(context)) throw kindLocked();
+			}
 			await this.repository.saveProfile(next, expectedUpdatedAt, context).catch(profileChanged);
 			await this.logChanges(action, 'companyProfile', 'profile', before, next, actorId, context);
 		};
-		if (!this.openingStock || !current || !start || start === current) return write();
-		return this.openingStock.moveWith({ from: current, to: start }, write);
+		if (this.openingStock && current && start && start !== current)
+			return this.openingStock.moveWith({ from: current, to: start }, write);
+		return otherKind && this.transactions ? this.transactions.withTransaction(write) : write();
 	}
 
 	/** The books start among the days it may be; `path` is what the route calls it. */
@@ -415,10 +435,16 @@ export class CompanyService implements OnModuleInit {
 			updatedAt: at,
 			updatedBy: actorId,
 		});
-		// AT-D3: once the books are installed, the kind changes only through Convert.
-		const kindBefore = before?.kind ?? 'proprietorship';
-		if (kindBefore !== next.kind && (await this.templates.booksSetUp()))
-			throw new ConflictException(accountsRefusal('kind_locked_books_exist'));
+		// A business never becomes another kind once it has its books: the new company starts in a new system.
+		if (
+			kindOf(before) !== next.kind &&
+			kindStays({
+				saved: !!before,
+				booksSetUp: await this.templates.booksSetUp(),
+				...(await this.booksFacts()),
+			})
+		)
+			throw kindLocked();
 		// A company's books year is the law's (Companies Act s.2(41)): the month from RS-YEARS, the rule from kind effects.
 		const years = await this.templates.ruleSetEntries('RS-YEARS');
 		const lawMonth =

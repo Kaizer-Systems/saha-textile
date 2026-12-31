@@ -1,6 +1,5 @@
 import { Component, computed, effect, inject, signal, untracked, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
@@ -8,6 +7,7 @@ import {
 	BUSINESS_KIND_LIST,
 	companyProblems,
 	kindEffects,
+	kindStays,
 	newDeedDays,
 	partnerRemunerationLimitINR,
 } from '@saha-textile/core-domain/company';
@@ -58,11 +58,11 @@ const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36
  * designated partners, or a company's directors, shareholders and capital (one-person company with
  * its nominee). The side says what the kind sets; problems show from the same rules the API uses.
  * The kind unlocks its accounts templates (AT1): "What opens" lists them, Save sets up the books from them, and once the
- * books exist the kind is changed only through Convert (AT-D3).
+ * company has its books the kind stays: another kind is a new company, in a new system (developer, 31 Dec 2026).
  */
 @Component({
 	selector: 'app-company-profile',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TitleCaseDirective, DateBox],
+	imports: [PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective, DateBox],
 	templateUrl: './company-profile.html',
 })
 export class CompanyProfileSettings {
@@ -93,12 +93,20 @@ export class CompanyProfileSettings {
 		queryKey: COMPANY_KEYS.booksStart,
 		queryFn: () => firstValueFrom(this.gateway.booksStart()),
 	}));
+	/** What the books hold besides, as the save reads it: their earliest entry, and balances brought in. */
+	private readonly facts = computed(() => {
+		const { earliestEntryOn = null, openingBalancesOn = null } = this.booksStart.data() ?? {};
+		return { earliestEntryOn, openingBalancesOn };
+	});
 	/** What limits the day the books start, by the rule the save goes by (core `booksStartDays`). */
 	readonly startDays = computed(() => {
-		const { booksStartOn = null, earliestEntryOn = null, openingBalancesOn = null } = this.booksStart.data() ?? {};
-		const superAdmin = this.auth.administrator();
-		return booksStartDays({ current: booksStartOn, superAdmin, earliestEntryOn, openingBalancesOn });
+		const current = this.booksStart.data()?.booksStartOn ?? null;
+		return booksStartDays({ current, superAdmin: this.auth.administrator(), ...this.facts() });
 	});
+	/** Whether the kind can't be picked any more, by the rule the save goes by (core `kindStays`). */
+	readonly kindStays = computed(() =>
+		kindStays({ saved: !!this.query.data()?.updatedAt, booksSetUp: this.booksSetUp(), ...this.facts() }),
+	);
 	/** Each director's first day as saved. */
 	readonly savedSince = computed(() => new Map(this.query.data()?.directors.map(({ id, since }) => [id, since])));
 	private readonly dateBoxes = viewChildren(DateBox);
@@ -191,7 +199,7 @@ export class CompanyProfileSettings {
 	}
 
 	pickKind(kind: BusinessKind): void {
-		if (this.canEdit() && !this.booksSetUp()) this.set('kind', kind);
+		if (this.canEdit() && !this.kindStays()) this.set('kind', kind);
 	}
 
 	setProprietor(change: Partial<NonNullable<CompanyProfile['proprietor']>>): void {

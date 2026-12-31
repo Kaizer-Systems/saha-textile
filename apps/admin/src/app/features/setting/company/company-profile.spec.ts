@@ -60,6 +60,8 @@ const started: BooksStartState = {
 	earliestEntryOn: '2026-04-05',
 	openingBalancesOn: '2026-03-31',
 };
+/** The same day, set before anything stands in the books. */
+const empty: BooksStartState = { ...started, earliestEntryOn: null, openingBalancesOn: null };
 
 function setup(
 	current: CompanyProfile | null,
@@ -133,7 +135,7 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 	});
 
 	it('a partnership needs two partners whose shares make 100%, then saves with the copy read', async () => {
-		const { fixture, page, gateway } = setup(profile());
+		const { fixture, page, gateway } = setup(profile(), undefined, { start: empty });
 		await settle(fixture);
 		page.pickKind('partnership');
 		page.addPartner();
@@ -157,7 +159,7 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		expect(fixture.nativeElement.querySelector('#co_save')).toBeNull();
 	});
 
-	it('says what the kind opens, sets up the books with the first save, then keeps the kind (AT1, AT-D3)', async () => {
+	it('says what the kind opens, sets up the books with the first save, then keeps the kind (AT1)', async () => {
 		const owner = { proprietor: { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 } };
 		const fresh = setup(profile(owner), ['setting.index', 'company.edit', 'accounts_template.edit']);
 		expect(fresh.page.booksSetUp()).toBe(false);
@@ -183,6 +185,32 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		await refused.page.save();
 		expect(refused.notifier.showError).toHaveBeenCalled();
 		expect(refused.page.saving()).toBe(false);
+	});
+
+	it('keeps the kind once the books are set up or an entry stands in them, and says what to do instead', async () => {
+		/** Whether another kind can be picked, how many boxes can't be ticked, and whether the page says why. */
+		const picked = async (current: CompanyProfile, options: { booksSetUp?: boolean; start?: BooksStartState }) => {
+			const { fixture, page } = setup(current, undefined, options);
+			await settle(fixture);
+			const el: HTMLElement = fixture.nativeElement;
+			const off = [...el.querySelectorAll<HTMLInputElement>('input[name="co_kind"]')].filter(
+				(box) => box.disabled,
+			);
+			page.pickKind('llp');
+			return [
+				page.form()?.kind,
+				off.length,
+				el.querySelector('#co_opens')?.textContent?.includes('co_kind_locked'),
+			];
+		};
+		const stays = ['proprietorship', 5, true];
+		const free = ['llp', 0, false];
+		expect(await picked(profile(), { start: empty })).toEqual(free);
+		expect(await picked(profile(), { start: empty, booksSetUp: true })).toEqual(stays);
+		expect(await picked(profile(), { start: { ...empty, earliestEntryOn: '2026-04-05' } })).toEqual(stays);
+		expect(await picked(profile(), { start: { ...empty, openingBalancesOn: '2026-03-31' } })).toEqual(stays);
+		// Nobody has said the kind yet: the first choice is free whatever stands in the books.
+		expect(await picked(profile({ updatedAt: null }), { start: started })).toEqual(free);
 	});
 
 	it('edits owners, directors, shareholders and other businesses, and does nothing before the profile is read', async () => {

@@ -908,9 +908,6 @@
 			"paysInto.razorpay[].from": "gatewayBank.from",
 			"paysInto.paypal[].from": "gatewayBank.from"
 		},
-		"POST /admin/company/convert": {
-			"lastDay": "companyConversion.month"
-		},
 		"POST /admin/payment-methods": {
 			"firstBank.from": "paymentMethod.bankFrom"
 		},

@@ -31,7 +31,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 
-/** Vouchers that bring in balances and entries kept elsewhere, taken as they were kept. */
+/** Vouchers that bring in balances and entries kept elsewhere, taken as they were kept (`convert` is on older books only). */
 export const AS_KEPT: ReadonlySet<string> = new Set<VoucherSourceType>(['import', 'convert']);
 
 /** What a manager did with a sheet's difference is the sheet's own: it explains nothing. */

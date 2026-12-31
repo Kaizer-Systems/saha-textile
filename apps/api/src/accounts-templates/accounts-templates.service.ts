@@ -60,6 +60,7 @@ import {
 	starterChanges,
 	starterTemplates,
 	type TemplateInstallRepository,
+	type TransactionContext,
 	unlockedFor,
 	entriesOn,
 	financialYearOfDay,
@@ -281,8 +282,8 @@ export class AccountsTemplatesService {
 	 * Whether the company's books are set up: a chart template recorded as installed (AT1 "Save and set up the books",
 	 * or books kept from before templates). A rule set recorded on its first use doesn't count.
 	 */
-	async booksSetUp(): Promise<boolean> {
-		const installs = await this.installs.list();
+	async booksSetUp(context?: TransactionContext): Promise<boolean> {
+		const installs = await this.installs.list(context);
 		if (!installs.length) return false;
 		const charts = new Set(
 			(await this.templates.list())
@@ -313,19 +314,23 @@ export class AccountsTemplatesService {
 
 	/**
 	 * T3: every template the kind unlocks is recorded as installed at its newest version, by the person who set up the
-	 * books (or converted them); installed ones keep theirs. RI: each is logged.
+	 * books; installed ones keep theirs. RI: each is logged. With the set-up's own `context` they are saved together.
 	 */
-	async installUnlocked(by: string | null, now = new Date()): Promise<void> {
+	async installUnlocked(by: string | null, now = new Date(), context?: TransactionContext): Promise<void> {
 		await this.ensureLibrary();
 		const [templates, installs, kind] = await Promise.all([
 			this.templates.list(),
-			this.installs.list(),
+			this.installs.list(context),
 			this.kind(),
 		]);
 		const have = new Set(installs.map((install) => install.code));
 		const actor: InstallActor = by ? { by: 'person', userId: by } : { by: 'system', reason: 'set_up' };
 		for (const template of published(unlockedFor(templates, kind)).filter((t) => !have.has(t.code)))
-			await this.recordInstall({ code: template.code, version: latestVersion(template).version, actor }, now);
+			await this.recordInstall(
+				{ code: template.code, version: latestVersion(template).version, actor },
+				now,
+				context,
+			);
 	}
 
 	/**
@@ -361,45 +366,51 @@ export class AccountsTemplatesService {
 	 * saved with who made it and any waiting mark or "Not now" taken off, and logged in Governance › Audit with the
 	 * version before and after, why, and what it changed.
 	 */
-	async recordInstall(record: InstallRecord, now = new Date()): Promise<void> {
+	async recordInstall(record: InstallRecord, now = new Date(), context?: TransactionContext): Promise<void> {
 		const at = now.toISOString();
-		const before = (await this.installs.list()).find((row) => row.code === record.code);
+		const before = (await this.installs.list(context)).find((row) => row.code === record.code);
 		const installedBy = installedByOf(record.actor);
-		await this.installs.save({
-			code: record.code,
-			version: record.version,
-			installedAt: at,
-			installedBy,
-			actor: record.actor,
-			reason: record.reason ?? '',
-			waiting: null,
-			notNow: null,
-		});
-		await this.audit?.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: installedBy ?? record.causedBy ?? null,
-			targetUserId: null,
-			audience: record.actor.by === 'person' ? 'admin' : 'system',
-			action: 'accounts.template.install',
-			entityType: 'accounts_template',
-			entityId: record.code,
-			severity: 'info',
-			retentionTier: 'books',
-			diffs: [
-				{ field: 'version', before: before ? String(before.version) : null, after: String(record.version) },
-			],
-			metadata: {
-				...actorMetadata(record.actor),
-				note: record.reason ?? '',
-				documents: record.documents ?? 0,
-				keptLocked: record.keptLocked ?? 0,
-				added: (record.added ?? []).join(', '),
+		await this.installs.save(
+			{
+				code: record.code,
+				version: record.version,
+				installedAt: at,
+				installedBy,
+				actor: record.actor,
+				reason: record.reason ?? '',
+				waiting: null,
+				notNow: null,
 			},
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: at,
-		});
+			context,
+		);
+		await this.audit?.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: installedBy ?? record.causedBy ?? null,
+				targetUserId: null,
+				audience: record.actor.by === 'person' ? 'admin' : 'system',
+				action: 'accounts.template.install',
+				entityType: 'accounts_template',
+				entityId: record.code,
+				severity: 'info',
+				retentionTier: 'books',
+				diffs: [
+					{ field: 'version', before: before ? String(before.version) : null, after: String(record.version) },
+				],
+				metadata: {
+					...actorMetadata(record.actor),
+					note: record.reason ?? '',
+					documents: record.documents ?? 0,
+					keptLocked: record.keptLocked ?? 0,
+					added: (record.added ?? []).join(', '),
+				},
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: at,
+			},
+			context,
+		);
 	}
 
 	/** One template with every version, by its reference code. */

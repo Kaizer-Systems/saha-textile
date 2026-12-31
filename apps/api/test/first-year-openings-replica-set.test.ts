@@ -13,7 +13,6 @@ import {
 	BOOK_PARTS,
 	BusinessWrite,
 	CompanyProfileWrite,
-	ConvertWrite,
 	GstRegistrationWrite,
 	ImportBringIn,
 	ImportInput,
@@ -29,7 +28,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { BanksService } from '../src/banks/banks.service';
 import { CompanyService } from '../src/company/company.service';
 import { BooksImportService } from '../src/ledger/books-import';
-import { ConvertService } from '../src/ledger/convert';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { YearCloseService } from '../src/ledger/year-close';
 import { LocationsService } from '../src/locations/locations.service';
@@ -43,9 +41,9 @@ import { meanwhile } from './accuracy/meanwhile';
 
 /**
  * What stood before the books started is final once their first year is closed. The books start on 1 April 2026, so it
- * stands on 31 March, in a month of no year of theirs. Whoever closes that year, or converts the company, takes that
- * month's turn too, on the whole API and the replica set: an opening balance or opening stock entered or undone at the
- * same moment is in the figures judged, or is refused.
+ * stands on 31 March, in a month of no year of theirs. Whoever closes that year takes that month's turn too, on the
+ * whole API and the replica set: an opening balance or opening stock entered or undone at the same moment is in the
+ * figures judged, or is refused.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_first_year_openings_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/first-year-openings-replica-set.test.ts
  */
@@ -168,7 +166,7 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 	/** Somebody's step done whole when a step has judged its months and is about to take their turns. */
 	const onceTakingTurns = (change: () => Promise<unknown>) =>
 		meanwhile(MongoCashRepository.prototype, 'takeTurns', 'before', change);
-	/** Somebody's step done whole once a year's close, or a conversion, is judged and about to be saved. */
+	/** Somebody's step done whole once a year's close is judged and about to be saved. */
 	const onceJudged = (change: () => Promise<unknown>) => {
 		const ledger = service(app, LedgerService);
 		const real = ledger.savedUnlessPosted.bind(ledger) as LedgerService['savedUnlessPosted'];
@@ -389,30 +387,5 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		await banks.edit(id, named('HDFC Counter'), owner);
 		await expect(banks.edit(id, named('HDFC Late'), owner)).rejects.toThrow('bank_account_changed');
 		expect([(await ledgersOf('HDFC Counter')).length, await ledgersOf('HDFC Late')]).toEqual([1, []]);
-	});
-
-	// Last: from here on the company is a partnership, and the months are locked by the conversion.
-	it('converts the company with the balances brought in since they were read', async () => {
-		const convert = service(app, ConvertService);
-		const lastDay = '2027-03-31';
-		const { rows } = await convert.preview({ kind: 'partnership', lastDay }, owner);
-		const write = ConvertWrite.parse({
-			kind: 'partnership',
-			lastDay,
-			mapping: rows.map(({ from }) => ({ from, to: { newName: 'Partner A' } })),
-		});
-		// Refused first, as when entries keep coming: nothing is converted, and the ledger named stays for the next press.
-		vi.spyOn(service(app, LedgerService), 'savedUnlessPosted').mockResolvedValueOnce(null);
-		expect(await refusal(convert.convert(write, owner))).toBe('convert_books_changed');
-		const [partner] = await ledgersOf('Partner A');
-		vi.restoreAllMocks();
-		const judged = onceJudged(() => broughtIn(700));
-		await convert.convert(write, owner);
-		// The owner's account is empty: what was brought in meanwhile has moved to the partner's with the rest.
-		const after = await books.trial('2027-04-01');
-		expect([judged(), after['Capital'] ?? 0]).toEqual([2, 0]);
-		// Every row went to the one ledger of the name.
-		expect([rows.length > 1, await ledgersOf('Partner A')]).toEqual([true, [partner]]);
-		expect(await service(app, CompanyService).profile()).toMatchObject({ kind: 'partnership' });
 	});
 });

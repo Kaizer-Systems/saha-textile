@@ -2568,9 +2568,9 @@ customizable and none of it stays baked in code." Plan published as the Accounts
 - **Shared and exclusive.** Company setup installs the shared templates and the chosen kind's own (proprietorship,
   partnership firm, LLP, private limited, one person company); the rest stay locked, visible and greyed with the reason.
 - **Decisions AT-D1 to AT-D8 approved as recommended:** starter packs authored in the builder and marked for CA review;
-  locked templates visible; changing the kind only through Convert (new books for a new legal person); a new "Accounts
-  templates" permission for the super admin and the CA login; law changes as new dated versions offered as "Update
-  available", never installed by themselves, the company's own changes kept; CA review before go-live; the report builder is
+  locked templates visible; changing the kind only through Convert (new books for a new legal person; **replaced on
+  2026-12-31: the kind never changes once the company has its books**); a new "Accounts templates" permission for the super
+  admin and the CA login; law changes as new dated versions offered as "Update available", never installed by themselves, the company's own changes kept; CA review before go-live; the report builder is
   part of this work; D4 (self-invoices, payment vouchers) built on roles and the reverse-charge rule set.
 - **Order:** T1 roles in the engine → T2 template store → D4 → T3 setup unlock → T4 builder screens → T5 tax rule sets →
   T6 report templates → T7 updates → T8 starter packs for all five kinds.
@@ -2608,9 +2608,10 @@ Convert" (https://claude.ai/artifact/76vgVJ5Ki6F4HRFd25iPV7); owner: "Approve al
   own date, once; locked months are skipped and listed, never unlocked.
 - **AC-D1:** Convert happens in the same deployment (AT-D3): the old books are locked read-only up to the last day, the new
   kind's templates are installed, and one opening voucher carries every balance, the owners' accounts mapped by a form. AD5's
-  "new deployment through Import" is not used for Convert.
+  "new deployment through Import" is not used for Convert. **Replaced on 2026-12-31: a company is never converted; see the
+  decision of that day.**
 - **AC-D2:** Convert is for the super admin only, with a Preview first, and is not undone (the opening voucher can be reversed
-  like any voucher while its month is open).
+  like any voucher while its month is open). **Replaced on 2026-12-31, as AC-D1.**
 - **Order:** N3a where money lands and the posting rules → N3b inline posting in the orders and purchases steps → N3c catch-up
   → N4 Convert → T4 builder screens.
 
@@ -4058,3 +4059,22 @@ type based normal datepickers any where."
   the Excel export are to be split at a complete day in the same way.
 - **The opening stock screen names the stock transfer and the purchase entry** as the ways to bring stock to a place later,
   in place of the words "or a new branch".
+
+## Developer decision (2026-12-31) — a company is never converted to another kind
+
+**Developer (31 Dec):** "Yes, no company conversion in the middle should be allowed. Close that type of company and then open
+a new one in a fresh system. There's no company conversion, no shortcuts there. This is company accounting and financial
+information, so these can't be done and uh, converted to something else just on the whim of it."
+
+It replaces AC-D1 and AC-D2 (2026-11-24, "Postings and Convert") and the part of AT-D3 that let the kind change through
+Convert.
+
+- **Taken out:** the Convert page and its button on Settings › Company, its two API routes and its rules. This is the written
+  say-so for the removal.
+- **No exception,** a one person company that becomes a private limited one included. The company closes these books, and the
+  new one starts in a new system with its own.
+- **What stays:** the kind is chosen at the first set-up, and a slip is put right while the company has no books. It has its
+  books once they are set up, or once an entry or balances brought in stand in them after its details were saved. From then
+  on every save of another kind is refused, also one that comes at the same moment as the set-up.
+- **The kinds themselves stay** (what each kind sets, its charts, its tax rules), and so do books converted before: their
+  opening voucher, locks and edit log are read as they are. No release step deletes anything.

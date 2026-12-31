@@ -261,7 +261,6 @@ export const BOOKS_DATE_FIELDS = [
 	'gstr2b.month',
 	'bookPeriod.month',
 	'yearClose.finalisedOn',
-	'companyConversion.month',
 	'gstRegistration.from',
 	'gstRegistration.lutValidTill',
 	'govCorrection.month',

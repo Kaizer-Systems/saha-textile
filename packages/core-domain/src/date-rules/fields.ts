@@ -328,8 +328,6 @@ const BOOKS_FIELDS = {
 		shut: null,
 		codes: { before_event: 'finalised_day_inside_year', after_today: 'finalised_day_in_future' },
 	},
-	// The old kind's books end with a month that is over; the new kind's open the next day (`convertProblems`).
-	'companyConversion.month': { meaning: 'period', grain: 'month' },
 	// The true day a GSTIN was registered, however long ago, or a change still to come; its filed months stay as they were.
 	'gstRegistration.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
 	'gstRegistration.lutValidTill': { meaning: 'validity', grain: 'day' },

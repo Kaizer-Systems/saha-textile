@@ -1,5 +1,7 @@
 import type { AccountsTemplate, LawUpdateSettings, TemplateInstall } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+
 /** The accounts templates library (accounts templates T2): every template with its dated versions. */
 export interface AccountsTemplateRepository {
 	list(): Promise<AccountsTemplate[]>;
@@ -12,8 +14,8 @@ export interface AccountsTemplateRepository {
 
 /** Which version of each template this company's books were installed from (one row per template code). */
 export interface TemplateInstallRepository {
-	list(): Promise<TemplateInstall[]>;
-	save(install: TemplateInstall): Promise<void>;
+	list(context?: TransactionContext): Promise<TemplateInstall[]>;
+	save(install: TemplateInstall, context?: TransactionContext): Promise<void>;
 }
 
 /**

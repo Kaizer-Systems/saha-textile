@@ -9,7 +9,7 @@ export type EmployeeDays = Pick<Employee, 'joinedOn' | 'leftOn' | 'dateOfBirth'>
 export type AgeRules = Pick<EmployeeDayRules, 'youngest' | 'adult' | 'own'>;
 
 /** The day a person completes so many years: their birthday, or 28 February for a 29th the year doesn't have. */
-const agedOn = (bornOn: string, years: number): string => addMonths(bornOn, years * 12);
+export const agedOn = (bornOn: string, years: number): string => addMonths(bornOn, years * 12);
 
 const onDay = (ages: readonly WorkingAge[], day: string): WorkingAge | undefined =>
 	ages.find(({ from, to }) => from <= day && (to === null || day <= to));

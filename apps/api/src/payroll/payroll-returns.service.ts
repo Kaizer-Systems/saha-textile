@@ -518,7 +518,8 @@ export class PayrollReturnsService {
 								name: r.name,
 								grossPaise: r.grossPaise,
 								epfWagesPaise: wages,
-								epsWagesPaise: r.epsPaise ? wages : 0,
+								// In the month the scheme ends for somebody, the wages of their days in it.
+								epsWagesPaise: r.epsWagesPaise ?? (r.epsPaise ? wages : 0),
 								edliWagesPaise: wages,
 								employeePaise: r.pfEmployeePaise,
 								epsPaise: r.epsPaise,

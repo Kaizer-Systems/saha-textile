@@ -13,6 +13,7 @@ source_of_truth:
     - packages/core-domain/src/payroll/payroll-rules.ts
     - packages/core-domain/src/payroll/opening-pay.ts
     - packages/core-domain/src/payroll/employee-days.ts
+    - packages/core-domain/src/payroll/pension-scheme.ts
     - packages/core-domain/src/ports/payroll.repository.ts
     - packages/adapters-db-mongo/src/repositories/payroll.repository.ts
     - apps/api/src/config/app-config.ts
@@ -80,7 +81,9 @@ Rules of the record:
 - **On**, the run puts the pension share of the employer's PF in the scheme and the rest in the fund.
 - **Off**, the whole employer's share goes to the person's PF. The deduction, the net pay and the company's cost are the same. The row keeps `pensionTo: null`, the payslip shows no pension share and the ECR file has 0 as EPS wages and contribution.
 - The sentence under the tick says who may be left out: somebody who has reached the scheme's age, or who never was a member. For a joining before the newest wage ceiling, the person's PF wages must also have been above that ceiling. The age comes from `RS-LABOUR` (`pension_scheme_age_upto`), the ceiling and its day from the [payroll rules](../accounts/payroll-rules.md).
-- **Past the scheme's age**, a second tick keeps that the person has put their pension off (`pensionPutOff`). It is shown while the law lets a pension be put off (`pension_put_off_age_upto`).
+- **At the scheme's age** the run ends the pension share by itself, the tick still on ([The month the scheme ends in](./statutory-returns-and-tax.md#the-month-the-pension-scheme-ends-in)). Nobody has to take the tick off on the birthday.
+- **The date of birth is asked for** when somebody in PF and in the pension scheme is saved without one (`employee_birth_date_needed`): the run ends the share by it. A record saved without one before the form asked is paid as it is, with the pension share.
+- **Past the scheme's age**, a second tick keeps that the person has put their pension off (`pensionPutOff`). The share then goes on to the later age. The tick is shown while the law lets a pension be put off (`pension_put_off_age_upto`).
 - A tick changed under a draft asks for a new preparation. An approved month keeps its figures.
 
 [Setup to finish](../admin/worklist.md) names the people a new wage ceiling puts in PF, and the PF members it puts in the pension scheme, until their tick is on.
@@ -100,7 +103,7 @@ Each day of the form is picked in the calendar, which offers only the days that 
 
 - **The youngest working age** is the law's on the joining day (`RS-LABOUR`, `youngest_working_age`), or the company's own where Settings › Date rules names a higher one. Both ages come with the law's dates from `GET /admin/payroll/employees/day-rules`, so a joining is judged by the law of its own day. The same answer carries the pension scheme's two ages for the form's ticks. The birth date itself is never sent to ask: the form works its limits with the server's own function (`employeeDays`).
 - **An adolescent** (at or above the youngest age and below `adolescent_age_upto`) may join: the form says that the rules for adolescents apply. The software doesn't check their hours.
-- **Without a date of birth** the age can't be checked, and the form says so for a new joining day.
+- **Without a date of birth** the age can't be checked, and the form says so for a new joining day. A member of the [pension scheme](#the-pension-schemes-tick) can't be saved without one.
 - **An approximate joining day** isn't held back by an advance given before it.
 
 ### Pay from before the books start

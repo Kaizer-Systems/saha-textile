@@ -185,6 +185,39 @@ describe('the pension scheme’s tick', () => {
 	});
 });
 
+describe('the birth date the pay run ends the pension share by', () => {
+	const save = async (redraw: () => Promise<void>) => press('emp_save', redraw);
+
+	it('is asked for under its box when a member of the scheme is saved without one, and nothing is sent', async () => {
+		const { form, redraw, updateEmployee, page } = await employees([person()]);
+		await form();
+		expect(field('emp_dob_needed')).toBeNull();
+		await save(redraw);
+		expect(words('emp_dob_needed')).toBe('Fill in the date of birth: the pay run ends the pension share by it.');
+		expect(field('emp_dob')?.classList.contains('is-invalid')).toBe(true);
+		expect(document.activeElement).toBe(field('emp_dob'));
+		expect(updateEmployee).not.toHaveBeenCalled();
+		// Filled in, the words go and the form is sent.
+		page.patch({ dateOfBirth: '1990-05-01' });
+		await redraw();
+		expect([field('emp_dob_needed'), field('emp_dob')?.classList.contains('is-invalid')]).toEqual([null, false]);
+		await save(redraw);
+		expect(updateEmployee.mock.calls[0]?.[1]).toMatchObject({ dateOfBirth: '1990-05-01' });
+	});
+
+	it('isn’t asked of somebody outside the scheme, and not again in the next form until Save is pressed', async () => {
+		const { form, redraw, updateEmployee } = await employees([person()]);
+		await form();
+		await save(redraw);
+		await press('emp_eps', redraw);
+		expect(field('emp_dob_needed')).toBeNull();
+		await save(redraw);
+		expect(updateEmployee.mock.calls[0]?.[1]).toMatchObject({ dateOfBirth: null, inPensionScheme: false });
+		await form();
+		expect(field('emp_dob_needed')).toBeNull();
+	});
+});
+
 describe('somebody past the scheme’s age', () => {
 	const PAST = person({ dateOfBirth: '1968-12-01', pensionPutOff: true });
 

@@ -114,6 +114,7 @@ describe.skipIf(!canRun())('a bill entered after a stock count', { timeout: 120_
 					name: 'Sohini Pal',
 					locationId,
 					joinedOn: '2026-04-01',
+					dateOfBirth: '1990-05-01',
 					ptState: '19',
 					structure: { basic: 9_000, special: 9_000 },
 				}),

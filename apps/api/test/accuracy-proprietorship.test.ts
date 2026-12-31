@@ -547,6 +547,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				name,
 				locationId: ids.store,
 				joinedOn: '2026-04-01',
+				dateOfBirth: '1990-05-01',
 				ptState: '19',
 				structure,
 				...over,

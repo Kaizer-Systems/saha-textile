@@ -311,7 +311,7 @@ describe('the second pass’s law values (Part 9 brief)', () => {
 		// How the month of either birthday is worked is our own reading, and says so.
 		expect(entryInForce(labour, 'pension_age_month', '2025-11-21')).toMatchObject({
 			code: 'by_days',
-			source: expect.stringContaining('No official text found; our reading'),
+			source: expect.stringContaining('No official text found. Our reading'),
 		});
 	});
 });

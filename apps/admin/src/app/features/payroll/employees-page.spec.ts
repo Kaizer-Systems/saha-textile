@@ -53,7 +53,7 @@ const employee = (id: string, over: Record<string, unknown> = {}) => ({
 	esiNumber: '',
 	ptState: '19',
 	taxRegime: 'new',
-	dateOfBirth: null,
+	dateOfBirth: '1990-05-01',
 	taxDeclarations: [],
 	bankAccount: 'XXXXXX7788',
 	ifsc: 'HDFC0001234',
@@ -346,6 +346,7 @@ describe('adding and changing an employee', () => {
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { fixture, page, opened, notifier } = await employees({ createEmployee });
 		(el(fixture, '#emp_add') as HTMLButtonElement).click();
+		page.patch({ pfOn: false });
 		await page.save();
 		expect(notifier.showError).toHaveBeenLastCalledWith('This login is already linked to another employee.');
 		await page.save();
@@ -356,6 +357,7 @@ describe('adding and changing an employee', () => {
 
 	it('saves with no form open', async () => {
 		const { page, notifier } = await employees();
+		page.patch({ pfOn: false });
 		await page.save();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_employee_saved');
 	});
@@ -403,7 +405,8 @@ describe('a person’s days beside one another (date rules, Q19)', () => {
 	});
 
 	it('refuses a leaving before the joining, and leaves an untouched record alone', async () => {
-		const { fixture, page, opened } = await employees({}, { ages });
+		const people = [{ ...(EMPLOYEES[0] as object), dateOfBirth: null }];
+		const { fixture, page, opened } = await employees({ employees: vi.fn(() => of(people)) }, { ages });
 		(all(fixture, 'button[title="edit"]')[0] as HTMLButtonElement).click();
 		const redraw = async () => {
 			await settle(fixture);

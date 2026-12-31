@@ -100,6 +100,10 @@ export function taxKept(year: TaxYear, rules: IncomeTaxRules): NonNullable<Payro
 	};
 }
 
+/** The pension share's own wages, where a payslip has them: in the month the scheme ends for the person. */
+const epsWagesOf = ({ epsWagesPaise }: { epsWagesPaise?: number }) =>
+	epsWagesPaise === undefined ? {} : { epsWagesPaise };
+
 /** The payslip as the rules made it, kept the first time it is edited (payfix: with its PF wages and pension). */
 export function byRulesOf(row: PayrollRow): PayslipByRules {
 	return {
@@ -116,6 +120,7 @@ export function byRulesOf(row: PayrollRow): PayslipByRules {
 		pfWagesPaise: row.pfWagesPaise,
 		epsPaise: row.epsPaise,
 		...(row.pfBasePaise === undefined ? {} : { pfBasePaise: row.pfBasePaise }),
+		...epsWagesOf(row),
 		...(row.tax ? { tax: row.tax } : {}),
 	};
 }
@@ -154,7 +159,7 @@ export function applyEdits(
 	const base: PayslipByRules = row.byRules ?? byRulesOf(row);
 	const { edits: _e, byRules: _b, checks: _c, otherDeductionsPaise: _o, reimbursementsPaise: _r, ...kept } = row;
 	// The wages PF is worked on are the edited payslip's, or the rules' again: never the last edit's.
-	const { pfBasePaise: _p, ...plain } = kept;
+	const { pfBasePaise: _p, epsWagesPaise: _w, ...plain } = kept;
 	if (unedited(edits)) return { ...plain, ...restore(base) };
 	const person = ptPersonOf(ctx.e, ctx.month);
 	// The State's tax on a changed gross; the run's own figure while the gross is the rules' (the gross professional
@@ -184,7 +189,7 @@ export function applyEdits(
 		pfOn: ctx.e.pfOn && !ctx.off.has('pf'),
 		esiOn: ctx.e.esiOn && !ctx.off.has('esi'),
 		rules: ctx.rules,
-		// The scheme as the run took the person to be in, or not: the row keeps it.
+		// The person's last day in the pension scheme as the run had it: the row keeps it.
 		...pfMonthOf(ctx.pfCeilings, row.employed, row.pensionTo),
 		ptFor,
 		tdsPaise: base.tdsPaise,
@@ -212,6 +217,7 @@ export function applyEdits(
 		pfEmployeePaise: lines.pfEmployeePaise,
 		pfEmployerPaise: lines.pfEmployerPaise,
 		epsPaise: lines.epsPaise,
+		...epsWagesOf(lines),
 		esiEmployeePaise: lines.esiEmployeePaise,
 		esiEmployerPaise: lines.esiEmployerPaise,
 		ptPaise: lines.ptPaise,
@@ -234,6 +240,7 @@ function restore(b: PayslipByRules): Partial<PayrollRow> {
 		...(b.pfWagesPaise === undefined ? {} : { pfWagesPaise: b.pfWagesPaise }),
 		...(b.epsPaise === undefined ? {} : { epsPaise: b.epsPaise }),
 		...(b.pfBasePaise === undefined ? {} : { pfBasePaise: b.pfBasePaise }),
+		...epsWagesOf(b),
 		...(b.tax ? { tax: b.tax } : {}),
 		headsPaise: b.headsPaise,
 		grossPaise: b.grossPaise,

@@ -387,6 +387,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 					name: 'Rina Das',
 					locationId: ids.store,
 					joinedOn: '2025-04-01',
+					dateOfBirth: '1990-05-01',
 					ptState: '19',
 					pan: 'ABCPD1234E',
 					structure: { basic: 10_000, hra: 3_000, special: 3_000 },

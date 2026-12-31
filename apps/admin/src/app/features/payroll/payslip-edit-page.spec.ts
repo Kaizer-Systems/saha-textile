@@ -422,6 +422,15 @@ describe('Edit payslip (PE1, PE2)', () => {
 		const outside = await september({ pensionTo: null });
 		await outside.enter(outside.find('#pe_line_basic'), '20000');
 		expect(outside.page.lines()).toMatchObject({ pfBasePaise: 1_733_333, pfEmployerPaise: 208_000, epsPaise: 0 });
+		// In the scheme to the 19th: (15,000 × 16 + 20,000 × 3) ÷ 30 = ₹10,000, and 8.33% of it.
+		const ends = await september({ pensionTo: '2026-09-19', epsWagesPaise: 500_000 });
+		await ends.enter(ends.find('#pe_line_basic'), '20000');
+		expect(ends.page.lines()).toMatchObject({
+			pfEmployerPaise: 208_000,
+			epsWagesPaise: 1_000_000,
+			epsPaise: 83_300,
+		});
+		expect(rulesOf(row({ epsWagesPaise: 500_000 })).epsWagesPaise).toBe(500_000);
 	});
 
 	it('keeps the run’s arrears, extra-day pay and welfare fund, and adds a one-off line to that payslip (payfix)', async () => {

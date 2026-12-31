@@ -47,7 +47,7 @@ const person = (over: Record<string, unknown> = {}) =>
 		esiNumber: '',
 		ptState: '19',
 		taxRegime: 'new',
-		dateOfBirth: null,
+		dateOfBirth: '1990-05-01',
 		taxDeclarations: [],
 		bankAccount: '',
 		ifsc: '',

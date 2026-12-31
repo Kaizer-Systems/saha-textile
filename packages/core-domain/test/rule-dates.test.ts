@@ -352,6 +352,8 @@ describe('documents keep the entry they used, and a newer version lists what it 
 				use('later', '2025-01-15'),
 				use('filed', '2024-11-05', true),
 				use('lockedmonth', '2024-12-10'),
+				// A document that read two entries of the set is kept once.
+				use('lockedmonth', '2024-12-10'),
 				{ ...use('other-set', '2024-12-01'), ref: { ...use('x', '2024-12-01').ref, setCode: 'RS-LIMITS' } },
 			],
 			scope: { kind: 'proprietorship' },

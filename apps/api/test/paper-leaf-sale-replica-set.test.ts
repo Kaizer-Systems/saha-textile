@@ -130,6 +130,7 @@ describe.skipIf(!canRun())('a sale entered from a paper leaf', { timeout: 120_00
 					name: 'Sohini Pal',
 					locationId: storeId,
 					joinedOn: START,
+					dateOfBirth: '1990-05-01',
 					ptState: '19',
 					structure: { basic: 9_000, special: 9_000 },
 				}),

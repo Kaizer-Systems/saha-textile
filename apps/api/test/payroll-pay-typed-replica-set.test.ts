@@ -31,6 +31,7 @@ describe.skipIf(!canRun())('a pay typed over after a pay change', { timeout: 90_
 				name,
 				locationId: shop.storeId,
 				joinedOn: START,
+				dateOfBirth: '1990-05-01',
 				structure: { basic: 12_000, special: 8_000 },
 			}),
 		);

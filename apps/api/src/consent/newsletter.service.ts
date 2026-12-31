@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
+
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
-	type ConsentLocale,
+	ConsentLocale,
 	type ConsentWording,
 	type Coupon,
 	type MarketingConsent,
@@ -23,8 +25,11 @@ import {
 	type CustomerRepository,
 	type MarketingConsentRepository,
 	type NotificationPort,
+	type NotificationResult,
 	type PageLayoutRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
@@ -38,6 +43,7 @@ import {
 	PAGE_LAYOUT_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { WaitingMessages, type WaitingMessageOutcome } from '../infra/waiting-messages';
 import { type ConsentRequestMeta, MarketingConsentService } from './marketing-consent.service';
 import { type ConfirmLink, OfferLinks, type ShownNewsletterWords } from './offer-links';
 
@@ -91,7 +97,10 @@ export class NewsletterService {
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		@Inject(PAGE_LAYOUT_REPOSITORY)
 		private readonly layouts: Pick<PageLayoutRepository, 'revision' | 'layout' | 'page'>,
-	) {}
+		private readonly waiting: WaitingMessages,
+	) {
+		waiting.onSend('newsletter_confirm', (message) => this.confirmEmail(message));
+	}
 
 	async subscribe(
 		body: NewsletterSubscribeRequest,
@@ -126,12 +135,24 @@ export class NewsletterService {
 		if (!body.email) throw domainRefusal('newsletter_no_email', 'Type an email address');
 		const email = body.email.trim().toLowerCase();
 
+		// The same request again (a double tap, a retry, another server) sends once; a new request is a new email.
+		const request = meta.requestKey ?? randomUUID();
+		const keyOf = (id: string) => `newsletter_confirm:${id}:${request}`;
 		const owner = await this.customers.findByEmail(email);
 		let subject: { kind: 'guest' | 'customer'; id: string };
 		if (owner) {
 			// The address already has an account: its owner confirms for the account's own record.
 			subject = { kind: 'customer', id: owner.id };
 		} else {
+			// A guest's request and its confirmation email are one: the email waits in the step that saves the request.
+			const emailFor = ({ id }: MarketingConsent): WaitingMessage => ({
+				id: keyOf(id),
+				kind: 'newsletter_confirm',
+				recordId: id,
+				about: { locale: meta.locale },
+			});
+			const wait = (record: MarketingConsent, context: TransactionContext) =>
+				this.waiting.keep(emailFor(record), context);
 			// Still waiting and joining again: other words (the popup after the box, the other language) are a row too.
 			const before = await this.records.findByGuestEmail(email);
 			const asked = before?.email.state === 'waiting' ? await this.guestWords(before, meta.locale) : null;
@@ -150,15 +171,56 @@ export class NewsletterService {
 								inOtherWords: asked !== null && !sameWords(asked, wording),
 								...this.consents.proofFor(meta, `newsletter:${email}`),
 							},
+				wait,
 			);
+			if (!result) await this.waitAgain(email, wait);
 			const record = result?.record ?? ((await this.records.findByGuestEmail(email)) as MarketingConsent);
-			// Asked again in the same words while waiting: the wait (and the new link) starts over.
-			if (!result && record.email.state === 'waiting') {
-				await this.records.save(refreshGuestWait(record, new Date().toISOString()), null, false);
+			if (record.email.state === 'waiting') {
+				await this.waiting.send(emailFor(record));
+				return { status: 'check_email' };
 			}
 			subject = { kind: 'guest', id: record.id };
 		}
 
+		await this.sendConfirm(subject, email, meta.locale, owner ? shown : null, keyOf(subject.id));
+		return { status: 'check_email' };
+	}
+
+	/**
+	 * Asked again in the same words while waiting: the wait (and the new link) starts over. The record is read in the
+	 * step, so a guest who confirms at this very moment stays confirmed.
+	 */
+	private async waitAgain(
+		email: string,
+		wait: (record: MarketingConsent, context: TransactionContext) => Promise<void>,
+	): Promise<void> {
+		await this.transactions.withTransaction(async (context) => {
+			const record = await this.records.findByGuestEmail(email);
+			if (record?.email.state !== 'waiting') return;
+			await this.records.save(refreshGuestWait(record, new Date().toISOString()), null, false, context);
+			await wait(record, context);
+		});
+	}
+
+	/**
+	 * The confirmation email of a guest's request, right after its step or by the round of another copy. Nothing goes
+	 * once the guest confirmed, stopped or joined an account, or the request was removed: there is nothing to confirm.
+	 */
+	private async confirmEmail({ id, recordId, about }: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const guest = await this.records.findById(recordId);
+		if (guest?.email.state !== 'waiting' || !guest.guestEmail) return 'done';
+		const locale = ConsentLocale.parse(about['locale']);
+		const { status } = await this.sendConfirm({ kind: 'guest', id: guest.id }, guest.guestEmail, locale, null, id);
+		return status === 'queued' ? 'held' : 'done';
+	}
+
+	private async sendConfirm(
+		subject: { kind: 'guest' | 'customer'; id: string },
+		email: string,
+		locale: ConsentLocale,
+		words: ShownNewsletterWords | null,
+		idempotencyKey: string,
+	): Promise<NotificationResult> {
 		const offered = welcomeCouponOnOffer(await this.coupons.findWelcome(), new Date().toISOString());
 		const token = this.links.sign({
 			kind: 'confirm',
@@ -167,23 +229,21 @@ export class NewsletterService {
 			fingerprint: this.links.fingerprint(email),
 			issuedAt: Date.now(),
 			couponMentioned: offered,
-			words: owner ? shown : null,
+			words,
 		});
 		// A transactional email: no offers and no Unsubscribe in it. Its coupon line shows only while a welcome coupon is
 		// offered, and names no code or amount. Copied values, kept as issued on purpose: a sent email never changes.
-		await this.notifications.send({
+		return this.notifications.send({
 			channel: 'email',
 			category: 'transactional',
 			templateKey: 'newsletter_confirm',
 			destination: email,
 			variables: {
-				confirm_url: shopLink(this.config.media.shopOrigin, meta.locale, `/offers?confirm=${token}`),
+				confirm_url: shopLink(this.config.media.shopOrigin, locale, `/offers?confirm=${token}`),
 				has_welcome_coupon: offered,
 			},
-			// The same request again (a double tap, a retry, another server) sends once; a new request is a new email.
-			...(meta.requestKey ? { idempotencyKey: `newsletter_confirm:${subject.id}:${meta.requestKey}` } : {}),
+			idempotencyKey,
 		});
-		return { status: 'check_email' };
 	}
 
 	/** The confirm link, sent by the page after it opens: email offers on, and the welcome coupon read now. */

@@ -8,6 +8,7 @@ import { AdminAuthController } from './admin-auth.controller';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminSecurityService } from './admin-security.service';
 import { AuthService } from './auth.service';
+import { ContactChangeNotices } from './contact-change-notices';
 import { SessionService } from './session.service';
 import { OAuthService } from './oauth.service';
 import { SignInAuditService } from './sign-in-audit';
@@ -34,8 +35,17 @@ import { StorefrontAuthController } from './storefront-auth.controller';
 		OAuthService,
 		AdminInviteService,
 		AdminSecurityService,
+		ContactChangeNotices,
 		SignInAuditService,
 	],
-	exports: [AuthService, SessionService, SignupService, OAuthService, AdminInviteService, AdminSecurityService],
+	exports: [
+		AuthService,
+		SessionService,
+		SignupService,
+		OAuthService,
+		AdminInviteService,
+		AdminSecurityService,
+		ContactChangeNotices,
+	],
 })
 export class AuthModule {}

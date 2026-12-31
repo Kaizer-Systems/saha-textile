@@ -910,6 +910,7 @@ export class AdminOrderCreateService {
 							context,
 						);
 					else await this.accountHold?.moneyFollows(saved, actor.id, at, context);
+					if (saved.status === 'placed') await this.notices?.wait(saved, ['order_confirmed'], {}, context);
 					return saved;
 				});
 				await this.saveNewAddresses(input, built.buyer);

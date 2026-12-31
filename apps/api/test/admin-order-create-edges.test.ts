@@ -188,6 +188,7 @@ function harness(options: Options = {}) {
 			: {
 					plan: (_order: unknown, templates: string[]) =>
 						templates.map((template) => ({ channel: 'email' as const, template })),
+					wait: async () => undefined,
 					send: async () => undefined,
 				}) as never,
 	);

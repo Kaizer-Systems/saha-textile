@@ -39,6 +39,7 @@ export * from './oauth-verifier.port';
 export * from './pending-signup.repository';
 export * from './pending-contact-change.repository';
 export * from './pending-account-message.repository';
+export * from './waiting-message.repository';
 export * from './auth-identity.repository';
 export * from './dashboard.repository';
 export * from './insights.repository';

@@ -15,6 +15,7 @@ import { AdminUsersService } from '../src/admin/admin-users.service';
 import { RolesService } from '../src/admin/roles.service';
 import { AdminInviteService } from '../src/auth/admin-invite.service';
 import type { AuthService } from '../src/auth/auth.service';
+import { waitingMessagesInMemory } from './waiting-messages-copy';
 
 /**
  * An office kept in memory: its people, roles, extra permissions, places, invitations and audit rows, behind the same
@@ -402,6 +403,8 @@ export function invitations() {
 	const auth = {
 		normalizeEmail: (email: string) => email.trim().toLowerCase(),
 		hash: (value: string) => `hash(${value})`,
+		hashMatches: (value: string, stored: string) => stored === `hash(${value})`,
+		messageSecrets: vi.fn((id: string) => [`secret-of-${id}`]),
 		findByHash: (value: string, lookup: (hash: string) => unknown) => lookup(`hash(${value})`),
 		hashPassword: vi.fn(async (value: string) => `argon2(${value})`),
 		accountLink: (audience: string, page: string, token: string) =>
@@ -413,6 +416,7 @@ export function invitations() {
 			return { status: 'sent' as const, providerMessageId: 'p', outboxEntryId: 'o' };
 		}),
 	};
+	const waiting = waitingMessagesInMemory();
 	const service = new AdminInviteService(
 		auth as unknown as AuthService,
 		o.invitesRepo as never,
@@ -427,6 +431,7 @@ export function invitations() {
 		o.locationsRepo as never,
 		o.access,
 		o.staffIds,
+		waiting.service,
 	);
 	const ask = (over: object = {}) =>
 		({
@@ -440,5 +445,5 @@ export function invitations() {
 		service.create({ request: ask(over), invitedByUserId, requestId });
 	const accept = (over: object = {}) =>
 		service.accept({ token: sent.at(-1)?.variables.token, password: INVITED_PASSWORD, ...over } as never);
-	return { ...o, service, auth, sent, create, accept };
+	return { ...o, service, auth, sent, create, accept, waiting, notifications };
 }

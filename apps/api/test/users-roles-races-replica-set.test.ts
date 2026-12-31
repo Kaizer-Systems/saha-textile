@@ -22,6 +22,7 @@ import {
 	MongoRoleRepository,
 	MongoStaffIdReservationRepository,
 	MongoTransactionManager,
+	MongoWaitingMessageRepository,
 	PasswordCredentialModel,
 	PinCredentialModel,
 	RoleModel,
@@ -45,6 +46,7 @@ import { AdminUsersService } from '../src/admin/admin-users.service';
 import { RolesService } from '../src/admin/roles.service';
 import { AdminInviteService } from '../src/auth/admin-invite.service';
 import { AuthService, PIN_MAX_ATTEMPTS } from '../src/auth/auth.service';
+import { WaitingMessages } from '../src/infra/waiting-messages';
 
 /**
  * Users and Roles raced on the real replica set (owner's rule "right with any number of copies"; the review of 23 Dec
@@ -110,6 +112,8 @@ function copy(sent: NotificationMessage[] = []) {
 	const authForInvites = {
 		normalizeEmail: (value: string) => value.trim().toLowerCase(),
 		hash: (value: string) => `h:${value}`,
+		hashMatches: (value: string, stored: string) => stored === `h:${value}`,
+		messageSecrets: (id: string) => [`secret-of-${id}`],
 		findByHash: (value: string, lookup: (hash: string) => Promise<unknown>) => lookup(`h:${value}`),
 		hashPassword: async (value: string) => `pw:${value}`,
 		accountLink: (_audience: string, page: string, token: string) => `https://admin.test${page}?token=${token}`,
@@ -147,6 +151,7 @@ function copy(sent: NotificationMessage[] = []) {
 			locations,
 			access,
 			staffIds,
+			new WaitingMessages(new MongoWaitingMessageRepository()),
 		),
 	};
 }

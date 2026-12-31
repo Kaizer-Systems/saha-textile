@@ -18,12 +18,15 @@ import {
 	MongoPasswordResetTokenRepository,
 	MongoPendingContactChangeRepository,
 	MongoTransactionManager,
+	MongoWaitingMessageRepository,
 } from '@saha-textile/adapters-db-mongo';
 import type { NotificationMessage } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
+import { ContactChangeNotices } from '../src/auth/contact-change-notices';
+import { WaitingMessages } from '../src/infra/waiting-messages';
 
 // Its own database: other test files run beside this one and empty theirs.
 process.env.MONGODB_DB_NAME = 'saha_textile_it_address_change';
@@ -57,6 +60,12 @@ const actor = { actorUserId: 'adm_support', requestId: null };
 
 /** One API copy: its own service and repositories over the shared database. */
 function copy(sent: NotificationMessage[]) {
+	const notifications = {
+		send: async (message: NotificationMessage) => {
+			sent.push(message);
+			return { status: 'sent' as const, providerMessageId: 'test', outboxEntryId: 'test' };
+		},
+	};
 	return new CustomerLifecycleService(
 		new MongoTransactionManager(),
 		new MongoCustomerRepository(),
@@ -68,13 +77,13 @@ function copy(sent: NotificationMessage[]) {
 		new MongoPendingContactChangeRepository(),
 		new MongoAuditLogRepository(),
 		null,
-		{
-			send: async (message: NotificationMessage) => {
-				sent.push(message);
-				return { status: 'sent' as const, providerMessageId: 'test', outboxEntryId: 'test' };
-			},
-			isChannelEnabled: async () => true,
-		},
+		new ContactChangeNotices(
+			new WaitingMessages(new MongoWaitingMessageRepository()),
+			notifications,
+			new MongoCustomerRepository(),
+			new MongoPendingContactChangeRepository(),
+			new MongoAuditLogRepository(),
+		),
 	);
 }
 

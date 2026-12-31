@@ -212,6 +212,8 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 	let books: Map<string, unknown>;
 	let numbers: number;
 	let told: string[];
+	/** Written down to be told, in the steps that were saved or begun. */
+	let waiting: string[];
 
 	/** One API copy on the shared database; `tx` lets a test stand between a read and its transaction. */
 	function copy(tx: TransactionManagerPort = new MongoTransactionManager()) {
@@ -340,7 +342,10 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 			{ recordUse: async () => undefined } as never,
 			{ getSettings: async () => null } as never,
 			new MongoTransactionManager(),
-			{ send: async (_order: Order, templates: string[]) => void told.push(...templates) } as never,
+			{
+				wait: async (_order: Order, templates: string[]) => void waiting.push(...templates),
+				send: async (_order: Order, templates: string[]) => void told.push(...templates),
+			} as never,
 			null,
 			refunds,
 		);
@@ -394,7 +399,7 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 		shelf = { sold: ['a'], onKeep: async () => undefined };
 		books = new Map();
 		numbers = 0;
-		told = [];
+		[told, waiting] = [[], []];
 	});
 
 	afterAll(async () => {
@@ -434,6 +439,7 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 			soldOutLineIds: ['a'],
 		});
 		expect(told).toEqual(['order_refunded_sold_out']);
+		expect(new Set(waiting)).toEqual(new Set(told));
 		// The same answer again, later: the attempt is settled, nothing more is asked or made.
 		await copy().shop.settle((await attempts.findById(ATTEMPT_ID)) as PaymentAttempt, undefined, minutesLater(5));
 		expect(gateway.asked).toBe(1);

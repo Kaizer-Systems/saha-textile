@@ -26,6 +26,7 @@ import {
 	MongoPendingSignupRepository,
 	MongoPendingContactChangeRepository,
 	MongoPendingAccountMessageRepository,
+	MongoWaitingMessageRepository,
 	MongoAuthIdentityRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
@@ -210,6 +211,7 @@ import { Argon2JwtAuth } from './argon2-jwt.auth';
 import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
 import { buildInrPaymentGateway, payPalConfigOf } from './payment-gateway-factory';
 import { PAYPAL_SIGN_IN, ProviderSignIns } from './provider-sign-ins';
+import { WaitingMessages } from './waiting-messages';
 import { buildMailboxPort, buildMailboxTokenStore } from './mail-adapters-factory';
 import { UnavailableYouTubeAdapter } from './unavailable-youtube.adapter';
 import { UnconfiguredStorageAdapter } from './unconfigured-storage.adapter';
@@ -360,6 +362,7 @@ import {
 	PENDING_SIGNUP_REPOSITORY,
 	PENDING_CONTACT_CHANGE_REPOSITORY,
 	PENDING_ACCOUNT_MESSAGE_REPOSITORY,
+	WAITING_MESSAGE_REPOSITORY,
 	AUTH_IDENTITY_REPOSITORY,
 	MESSAGE_OUTBOX_REPOSITORY,
 	NOTIFICATION_PORT,
@@ -550,6 +553,8 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: PENDING_SIGNUP_REPOSITORY, useClass: MongoPendingSignupRepository },
 		{ provide: PENDING_CONTACT_CHANGE_REPOSITORY, useClass: MongoPendingContactChangeRepository },
 		{ provide: PENDING_ACCOUNT_MESSAGE_REPOSITORY, useClass: MongoPendingAccountMessageRepository },
+		{ provide: WAITING_MESSAGE_REPOSITORY, useClass: MongoWaitingMessageRepository },
+		WaitingMessages,
 		{ provide: AUTH_IDENTITY_REPOSITORY, useClass: MongoAuthIdentityRepository },
 		{ provide: PASSWORD_RESET_TOKEN_REPOSITORY, useClass: MongoPasswordResetTokenRepository },
 		{ provide: EMAIL_VERIFICATION_TOKEN_REPOSITORY, useClass: MongoEmailVerificationTokenRepository },
@@ -934,6 +939,7 @@ import { LanguageStore } from '../languages/language-store';
 		PENDING_SIGNUP_REPOSITORY,
 		PENDING_CONTACT_CHANGE_REPOSITORY,
 		PENDING_ACCOUNT_MESSAGE_REPOSITORY,
+		WaitingMessages,
 		AUTH_IDENTITY_REPOSITORY,
 		PASSWORD_RESET_TOKEN_REPOSITORY,
 		EMAIL_VERIFICATION_TOKEN_REPOSITORY,

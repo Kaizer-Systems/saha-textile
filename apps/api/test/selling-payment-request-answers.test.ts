@@ -190,7 +190,11 @@ function setup(over: Options = {}) {
 			jwt: { refreshSecret: 'unit-test-refresh-key' },
 		} as never,
 		{ isChannelEnabled: async () => true } as never,
-		{ plan: () => [], send: async (...args: unknown[]) => void told.push(args) } as never,
+		{
+			plan: () => [],
+			wait: async () => undefined,
+			send: async (...args: unknown[]) => void told.push(args),
+		} as never,
 		(over.books ?? null) as never,
 		null,
 		over.refunds ? ({ get: () => over.refunds } as never) : null,

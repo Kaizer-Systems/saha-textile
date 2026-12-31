@@ -628,7 +628,7 @@ export class AuthService {
 		if (user?.status !== 'active' || !user.email) return null;
 		const audience = admin ? 'admin' : 'storefront';
 		return this.issueResetToken(user.id, this.normalizeEmail(user.email), audience, {
-			token: this.messageSecret(message.id),
+			token: this.messageSecrets(message.id)[0],
 			sendKey: message.id,
 		});
 	}
@@ -638,7 +638,7 @@ export class AuthService {
 		identifier: string,
 		userId: string,
 	): Promise<NotificationResult | null> {
-		const digits = BigInt(`0x${this.messageSecret(message.id).slice(0, 16)}`) % 1_000_000n;
+		const digits = BigInt(`0x${this.messageSecrets(message.id)[0].slice(0, 16)}`) % 1_000_000n;
 		const code = this.config.otp.localFixedCode ?? String(digits).padStart(6, '0');
 		const input = { identifier, purpose: 'login', channel: codeChannelOf(identifier), userId } as const;
 		const open = await this.findByHash(identifier, (hash) => this.otps.findActive(hash, 'login'));
@@ -657,12 +657,13 @@ export class AuthService {
 	/**
 	 * What a message carries, made from its id with a key only the server holds: the same whenever and wherever it is
 	 * made, so a copy that takes a message over sends the very code or link the first one wrote down, and neither is
-	 * stored anywhere.
+	 * stored anywhere. Today's secret first; then, for the 30 days after a planned key change, the one made with the key
+	 * before it, for a link that was sent with that one.
 	 */
-	private messageSecret(messageId: string): string {
-		return createHmac('sha256', this.messageKeys('codes and links')[0] as Buffer)
-			.update(messageId)
-			.digest('hex');
+	messageSecrets(messageId: string): readonly [string, ...string[]] {
+		return this.messageKeys('codes and links').map((key) =>
+			createHmac('sha256', key).update(messageId).digest('hex'),
+		) as [string, ...string[]];
 	}
 
 	/**

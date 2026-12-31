@@ -3,6 +3,7 @@ import { DuplicateIdentifierError, type SignInAddressChange } from '@saha-textil
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
+import { contactNoticesInMemory, wholeRound } from './waiting-messages-copy';
 
 /**
  * Staff change a customer's sign-in email or mobile: the write and its record together, every way in ended before and
@@ -52,12 +53,19 @@ describe('a customer’s sign-in address changed by staff', () => {
 	const linksEnded = { revokeAllForUser: vi.fn(async () => 0) };
 	const otps = { revokeOpenFor: vi.fn(async () => 0) };
 	const pending = { findByCustomerId: vi.fn(async () => null), deleteByCustomerId: vi.fn(async () => true) };
-	const audit = { append: vi.fn(async (_entry: AuditLog, _context: unknown) => undefined) };
+	const audit = {
+		append: vi.fn(async (_entry: AuditLog, _context: unknown) => undefined),
+		findById: vi.fn(async (id: string) =>
+			audit.append.mock.calls.map(([line]) => line).find((line) => line.id === id),
+		),
+	};
 	const consents = { contactChanged: vi.fn(async () => undefined) };
 	const notifications = { send: vi.fn(async (_message: Record<string, unknown>) => ({ status: 'sent' }) as unknown) };
 	const countries = { refuseMobile: vi.fn(async () => undefined) };
 
-	const service = (wired: { notifications?: unknown; consents?: unknown; countries?: unknown } = {}) =>
+	let { waiting, notices } = contactNoticesInMemory({ notifications, customers, audit });
+
+	const service = (wired: { notices?: unknown; consents?: unknown; countries?: unknown } = {}) =>
 		new CustomerLifecycleService(
 			transactions as never,
 			customers as never,
@@ -69,7 +77,7 @@ describe('a customer’s sign-in address changed by staff', () => {
 			pending as never,
 			audit as never,
 			(wired.consents === undefined ? consents : wired.consents) as never,
-			(wired.notifications === undefined ? notifications : wired.notifications) as never,
+			(wired.notices === undefined ? notices : wired.notices) as never,
 			(wired.countries === undefined ? countries : wired.countries) as never,
 		);
 	const codeOf = (work: Promise<unknown>) =>
@@ -82,6 +90,7 @@ describe('a customer’s sign-in address changed by staff', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		steps.length = 0;
+		({ waiting, notices } = contactNoticesInMemory({ notifications, customers, audit }));
 	});
 
 	it('writes both with one record, ends every way in with it and after it, stops offers there and warns the old details', async () => {
@@ -110,6 +119,31 @@ describe('a customer’s sign-in address changed by staff', () => {
 			['sms', '+91 98300 12345'],
 			['email', 'old@example.test'],
 		]);
+		// Each once, whoever sends it.
+		expect(notifications.send.mock.calls.map(([message]) => message['idempotencyKey'])).toEqual(
+			['email:email', 'phone:sms', 'phone:email'].map((which) => `contact_change:${entry.id}:${which}`),
+		);
+		expect(waiting.rows.size).toBe(0);
+	});
+
+	it('leaves the warning for another copy when this one stops after the change, and warns what the account held', async () => {
+		const stopped = vi.spyOn(notices, 'send').mockResolvedValue(undefined);
+		await service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);
+		stopped.mockRestore();
+		const [row] = waiting.rows.values();
+		expect(JSON.stringify(row)).not.toContain('example.test');
+		waiting.rows.forEach((one) => (one.heldUntil = 0));
+		// By now the account holds the new address.
+		customers.findById.mockResolvedValueOnce(held({ email: 'new@example.test' }));
+		expect(await waiting.service.round(wholeRound)).toBe('finished 1');
+		expect(notifications.send.mock.calls.map(([message]) => message['destination'])).toEqual(['old@example.test']);
+	});
+
+	it('warns nobody of a change the edit log does not know', async () => {
+		audit.findById.mockResolvedValueOnce(undefined);
+		await service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);
+		expect(notifications.send).not.toHaveBeenCalled();
+		expect(waiting.rows.size).toBe(0);
 	});
 
 	it('changes one alone, and keeps the change when the warning cannot be delivered', async () => {
@@ -144,7 +178,7 @@ describe('a customer’s sign-in address changed by staff', () => {
 		expect(await codeOf(change())).toBe('customer_not_found');
 		customers.findByEmail.mockResolvedValueOnce({ id: 'cus_2' });
 		expect(await codeOf(change())).toBe('customer_identifier_taken');
-		const silent = service({ notifications: null });
+		const silent = service({ notices: null });
 		expect(await codeOf(silent.changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR))).toBe(
 			'customer_contact_change_unavailable',
 		);

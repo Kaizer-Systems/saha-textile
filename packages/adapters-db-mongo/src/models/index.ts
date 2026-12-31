@@ -61,6 +61,7 @@ export * from './stock-alert.model';
 export * from './pending-signup.model';
 export * from './pending-contact-change.model';
 export * from './pending-account-message.model';
+export * from './waiting-message.model';
 export * from './blog.model';
 export * from './legal-page.model';
 export * from './product-draft.model';

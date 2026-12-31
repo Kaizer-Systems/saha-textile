@@ -193,7 +193,7 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { homeCountryOf } from '../shipping/home-country';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { orderMoved, parcelMoved, refuseIfMoved } from './order-moved';
-import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
+import { OrderNoticesService, type OrderNoticeFacts, parcelFactsOf } from './order-notices.service';
 import { giveCouponUsesBack, spendCouponUses } from './coupon-uses';
 import { OrderStock } from './order-stock';
 import { ParcelChallansService } from './parcel-challans.service';
@@ -1520,6 +1520,12 @@ export class AdminOrdersService implements OnModuleInit {
 					},
 					context,
 				);
+			await this.notices?.wait(
+				updated,
+				tells,
+				leaving.parcel ? { shipmentId: leaving.parcel.shipment.id } : {},
+				context,
+			);
 			return leaving.parcel && leaving.parcel.shipment.extraDeliveryINR > 0
 				? this.chargeSplit(updated, leaving.parcel, actor, at, context)
 				: updated;
@@ -2198,6 +2204,7 @@ export class AdminOrdersService implements OnModuleInit {
 				messages: this.notices?.plan(order, receipt) ?? [],
 				detail: { paymentId, received: true, reference: input.reference },
 			});
+			await this.notices?.wait(saved, receipt, { paymentId }, context, paymentId);
 			return { saved, received };
 		});
 		await this.tell(order, saved);
@@ -2572,22 +2579,7 @@ export class AdminOrdersService implements OnModuleInit {
 
 	/** What the parcel messages carry: this parcel and the order ("2 of 5 items shipped"). */
 	private async parcelFacts(order: Order, parcel: Shipment | null | undefined): Promise<OrderNoticeFacts> {
-		if (!parcel) return {};
-		const progress = shipmentProgress(order.lines, await this.shipments.listByOrder(order.id));
-		return {
-			shipment: {
-				courierName: parcel.courierName,
-				trackingNumber: parcel.trackingNumber,
-				trackingUrl: parcel.trackingUrl ?? null,
-			},
-			parcel: {
-				number: parcel.number,
-				items: itemsIn(order.lines, parcel),
-				orderItems: progress.orderItems,
-				shippedItems: progress.shippedItems,
-				deliveredItems: progress.deliveredItems,
-			},
-		};
+		return parcel ? parcelFactsOf(order, await this.shipments.listByOrder(order.id), parcel) : {};
 	}
 
 	/** OD11: another parcel leaves for pieces still at the shop, once the order has shipped. */
@@ -2749,6 +2741,7 @@ export class AdminOrdersService implements OnModuleInit {
 		// The order's status is what its parcels make it, by the one rule every parcel step uses.
 		const reached = orderMovedByParcels(order, after, at);
 		const tells = input.to === 'delivered' ? ['order_delivered'] : [];
+		const place = `parcel:${shipmentId}:delivered`;
 		const saved = await this.transactions.withTransaction(async (context) => {
 			// The same check on the parcel read inside the step's own transaction: of two copies moving one parcel at
 			// once, the one that loses the save is run again by the database and is refused here by name.
@@ -2799,18 +2792,14 @@ export class AdminOrdersService implements OnModuleInit {
 					...(reached ? [historyEntry(actor, at, 'status', { from: order.status, to: reached.status })] : []),
 				],
 			};
-			return refuseStale(
+			const updated = await refuseStale(
 				() => this.orders.update(next, input.revision, context, metaOf(next)),
 				'Someone else changed this order first',
 			);
+			await this.notices?.wait(updated, tells, { shipmentId }, context, place);
+			return updated;
 		});
-		if (tells.length)
-			await this.notices?.send(
-				saved,
-				tells,
-				await this.parcelFacts(saved, moved),
-				`parcel:${shipmentId}:delivered`,
-			);
+		if (tells.length) await this.notices?.send(saved, tells, await this.parcelFacts(saved, moved), place);
 		return this.detail(id, now);
 	}
 
@@ -2868,6 +2857,7 @@ export class AdminOrdersService implements OnModuleInit {
 			);
 		}
 		const at = now.toISOString();
+		const place = `order:${id}:delivered`;
 		const cancelled = order.lines.flatMap((line) => {
 			const count = line.lineId ? (taking.get(line.lineId) ?? 0) : 0;
 			return count ? [{ line, count }] : [];
@@ -2949,7 +2939,7 @@ export class AdminOrdersService implements OnModuleInit {
 			// (review A5), as a parcel's own end would have made it: Delivered, or Not delivered when each parcel came
 			// back or was lost.
 			const reached = orderMovedByParcels(settled, shipments, at);
-			if (!reached) return { order: settled, delivered: false };
+			if (!reached) return { order: settled, came: undefined };
 			const done: Order = {
 				...settled,
 				...reached,
@@ -2958,22 +2948,22 @@ export class AdminOrdersService implements OnModuleInit {
 					historyEntry(actor, at, 'status', { from: settled.status, to: reached.status }),
 				],
 			};
-			return {
-				order: await this.orders.update(done, settled.revision, context, metaOf(done)),
-				delivered: reached.status === 'delivered',
-			};
+			const updated = await this.orders.update(done, settled.revision, context, metaOf(done));
+			// Delivered is told for the last parcel that came.
+			const came =
+				reached.status === 'delivered'
+					? shipments.findLast((row) => shipmentStatusOf(row) === 'delivered')
+					: undefined;
+			if (came) await this.notices?.wait(updated, ['order_delivered'], { shipmentId: came.id }, context, place);
+			return { order: updated, came };
 		});
-		if (saved.delivered) {
+		if (saved.came)
 			await this.notices?.send(
 				saved.order,
 				['order_delivered'],
-				await this.parcelFacts(
-					saved.order,
-					shipments.findLast((row) => shipmentStatusOf(row) === 'delivered'),
-				),
-				`order:${id}:delivered`,
+				await this.parcelFacts(saved.order, saved.came),
+				place,
 			);
-		}
 		return saved.order;
 	}
 
@@ -3091,6 +3081,7 @@ export class AdminOrdersService implements OnModuleInit {
 		);
 		// B-11: placed by this money, whoever recorded it: the order's coupon uses are spent in the same step.
 		if (this.coupons && placeNow) await spendCouponUses(this.coupons, saved, context);
+		if (placeNow) await this.notices?.wait(saved, ['order_confirmed'], {}, context);
 		// R1-02: whoever recorded the payment, a business's account follows it in the same transaction.
 		await this.accountHold?.moneyFollows(saved, actor.id, at, context);
 		return saved;

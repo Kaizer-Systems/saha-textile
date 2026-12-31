@@ -332,11 +332,13 @@ export class BundleAdminService {
 		if (await this.methods.findByCode(body.code))
 			throw new ConflictException(codedRefusal('price_method_code_taken', 'That code is already used', 'code'));
 		this.checkMethod(body);
-		const saved = await this.methods.save(
-			BundlePriceMethod.parse({ ...body, id: `bpm_${randomUUID().slice(0, 8)}`, seeded: false, version: 1 }),
-		);
-		await this.catalog.record(actor, 'catalog.bundle-method.create', saved.id, { code: saved.code });
-		return saved;
+		const made = BundlePriceMethod.parse({
+			...body,
+			id: `bpm_${randomUUID().slice(0, 8)}`,
+			seeded: false,
+			version: 1,
+		});
+		return this.withItsLine(actor, 'create', made.id, { code: made.code }, () => this.methods.save(made));
 	}
 
 	async updateMethod(id: string, body: BundlePriceMethodWrite, actor: string | null): Promise<BundlePriceMethod> {
@@ -347,17 +349,14 @@ export class BundleAdminService {
 		if (clash && clash.id !== id)
 			throw new ConflictException(codedRefusal('price_method_code_taken', 'That code is already used', 'code'));
 		this.checkMethod(body);
-		const saved = await this.methods.save(
-			BundlePriceMethod.parse({
-				...body,
-				id,
-				seeded: current.seeded,
-				version: current.version + 1,
-				createdAt: current.createdAt,
-			}),
-		);
-		await this.catalog.record(actor, 'catalog.bundle-method.update', id, { version: saved.version });
-		return saved;
+		const next = BundlePriceMethod.parse({
+			...body,
+			id,
+			seeded: current.seeded,
+			version: current.version + 1,
+			createdAt: current.createdAt,
+		});
+		return this.withItsLine(actor, 'update', id, { version: next.version }, () => this.methods.save(next));
 	}
 
 	/** A method still pricing a bundle can't be removed; switch it off instead. */
@@ -372,8 +371,22 @@ export class BundleAdminService {
 					count: used,
 				}),
 			);
-		await this.methods.deleteById(id);
-		await this.catalog.record(actor, 'catalog.bundle-method.delete', id, { code: current.code });
+		await this.withItsLine(actor, 'delete', id, { code: current.code }, () => this.methods.deleteById(id));
+	}
+
+	/** A change of a price method and its line in the edit log, in one step: the method itself names nobody. */
+	private withItsLine<T>(
+		actor: string | null,
+		what: 'create' | 'update' | 'delete',
+		id: string,
+		facts: Record<string, unknown>,
+		change: () => Promise<T>,
+	): Promise<T> {
+		return this.catalog.inTransaction(async (context) => {
+			const done = await change();
+			await this.catalog.record(actor, `catalog.bundle-method.${what}`, id, facts, undefined, context);
+			return done;
+		});
 	}
 
 	/** A fixed base must name one of the method's own inputs, and every rule amount an input it has. */

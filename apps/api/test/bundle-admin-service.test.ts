@@ -489,9 +489,16 @@ describe('bundle price methods', () => {
 		expect(made).toMatchObject({ code: 'new_method', seeded: false, version: 1 });
 		expect(made.id).toMatch(/^bpm_[0-9a-f]{8}$/);
 		expect(methods.save).toHaveBeenCalledOnce();
-		expect(catalog.record).toHaveBeenCalledWith('adm_1', 'catalog.bundle-method.create', made.id, {
-			code: 'new_method',
-		});
+		expect(catalog.record).toHaveBeenCalledWith(
+			'adm_1',
+			'catalog.bundle-method.create',
+			made.id,
+			{
+				code: 'new_method',
+			},
+			undefined,
+			TX,
+		);
 		await expect(service.createMethod(body({ code: 'fixed_price' }), null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'price_method_code_taken' }] },
 		});
@@ -531,9 +538,16 @@ describe('bundle price methods', () => {
 			version: 5,
 			createdAt: '2026-11-01T00:00:00.000Z',
 		});
-		expect(catalog.record).toHaveBeenCalledWith('adm_1', 'catalog.bundle-method.update', 'bpm_fixed', {
-			version: 5,
-		});
+		expect(catalog.record).toHaveBeenCalledWith(
+			'adm_1',
+			'catalog.bundle-method.update',
+			'bpm_fixed',
+			{
+				version: 5,
+			},
+			undefined,
+			TX,
+		);
 		expect((await service.updateMethod('bpm_fixed', body({ code: 'brand_new' }), null)).code).toBe('brand_new');
 		await expect(service.updateMethod('bpm_fixed', body({ code: 'other_method' }), null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'price_method_code_taken' }] },
@@ -558,8 +572,15 @@ describe('bundle price methods', () => {
 		});
 		await service.deleteMethod('bpm_fixed', 'adm_1');
 		expect(methods.deleteById).toHaveBeenCalledWith('bpm_fixed');
-		expect(catalog.record).toHaveBeenCalledWith('adm_1', 'catalog.bundle-method.delete', 'bpm_fixed', {
-			code: 'fixed_price',
-		});
+		expect(catalog.record).toHaveBeenCalledWith(
+			'adm_1',
+			'catalog.bundle-method.delete',
+			'bpm_fixed',
+			{
+				code: 'fixed_price',
+			},
+			undefined,
+			TX,
+		);
 	});
 });

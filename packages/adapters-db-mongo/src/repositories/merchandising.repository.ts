@@ -358,13 +358,13 @@ export class MongoBundlePriceMethodRepository implements BundlePriceMethodReposi
 		await BundlePriceMethodModel.findByIdAndUpdate(
 			id,
 			{ $set: rest },
-			{ upsert: true, setDefaultsOnInsert: true },
+			{ upsert: true, setDefaultsOnInsert: true, session: sessionFrom() },
 		).exec();
 		return method;
 	}
 
 	async deleteById(id: string): Promise<void> {
-		await BundlePriceMethodModel.deleteOne({ _id: id }).exec();
+		await BundlePriceMethodModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 }
 

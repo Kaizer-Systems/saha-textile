@@ -291,9 +291,14 @@ export function importCheck(imported: readonly ImportedLedger[], matches: readon
 	return { debitPaise, creditPaise, balanced: debitPaise === creditPaise, toChoose };
 }
 
-/** What one voucher and its ledgers hold: the most money, and letters of a line's narration and a ledger's name. */
+/**
+ * What one voucher and its ledgers hold: the most money, letters of a line's narration and of a ledger's name, and what it
+ * may take in the database, where a line takes `lineBytes` beside its narration.
+ */
 export interface OpeningLimits {
 	paise: number;
+	bytes: number;
+	lineBytes: number;
 	narration: number;
 	ledgerName: { min: number; max: number };
 }
@@ -301,14 +306,28 @@ export interface OpeningLimits {
 /** What an import can't hold, with the figures its words name. */
 export type ImportTooMuch =
 	| { code: 'import_name_length'; name: string; min: number; max: number }
-	| { code: 'import_too_large'; limitINR: number };
+	| { code: 'import_too_large'; limitINR: number }
+	| { code: 'import_too_many_rows'; limit: number };
 
 const OPENING_WORDS = 'Opening balance';
 const partyWords = (name: string) => `${OPENING_WORDS} · ${name}`;
+/** A line's words: a customer or supplier is named in them, since the ledger is one for all. */
+const lineWords = (name: string, party: boolean) => (party ? partyWords(name) : OPENING_WORDS);
+
+/** What words take in the database: one byte a letter in English, three in Bengali. */
+function bytesOf(words: string): number {
+	let bytes = 0;
+	for (const letter of words) {
+		const code = letter.codePointAt(0) as number;
+		bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+	}
+	return bytes;
+}
 
 /**
  * What stands in the way of one opening journal, whatever the balances say: a name its new ledger or its party's line
- * can't hold, or more money than the books take on one entry. Null when all fits.
+ * can't hold, more money than the books take on one entry, or names so long that the entry outgrows its record in the
+ * database (then as many such rows as fit are named). Null when all fits.
  */
 export function importTooMuch(
 	imported: readonly ImportedLedger[],
@@ -328,7 +347,13 @@ export function importTooMuch(
 		if (held && (name.length < held.min || name.length > held.max))
 			return { code: 'import_name_length', name, ...held };
 	}
-	return null;
+	const lines = imported.flatMap(({ name, openingPaise }, i) =>
+		openingPaise ? [limits.lineBytes + bytesOf(lineWords(name, (matches[i] as LedgerMatch).how === 'party'))] : [],
+	);
+	const bytes = lines.reduce((sum, line) => sum + line, 0);
+	return bytes > limits.bytes
+		? { code: 'import_too_many_rows', limit: Math.floor((lines.length * limits.bytes) / bytes) }
+		: null;
 }
 
 /**
@@ -353,7 +378,7 @@ export function openingLines(
 	return imported.flatMap((l, i) => {
 		const id = ledgerIds[i];
 		if (!l.openingPaise || !id) return [];
-		const narration = parties[i] ? partyWords(l.name) : OPENING_WORDS;
+		const narration = lineWords(l.name, !!parties[i]);
 		return [
 			l.openingPaise > 0
 				? { ledgerId: id, narration, debitPaise: l.openingPaise }

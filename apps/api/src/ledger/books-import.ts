@@ -24,6 +24,8 @@ import {
 	LEDGER_NAME_MAX,
 	LEDGER_NAME_MIN,
 	LINE_NARRATION_MAX,
+	VOUCHER_BYTES_MAX,
+	VOUCHER_LINE_BYTES,
 	VOUCHER_LINES_MAX,
 	VoucherKind,
 	type ChartOfAccounts,
@@ -93,6 +95,8 @@ export function applyChoices(matches: readonly LedgerMatch[], choices: ImportBri
 /** What one line of the opening journal and a ledger made for it hold, as their contracts say. */
 const OPENING_LIMITS = {
 	paise: BOOKS_PAISE_MAX,
+	bytes: VOUCHER_BYTES_MAX,
+	lineBytes: VOUCHER_LINE_BYTES,
 	narration: LINE_NARRATION_MAX,
 	ledgerName: { min: LEDGER_NAME_MIN, max: LEDGER_NAME_MAX },
 };

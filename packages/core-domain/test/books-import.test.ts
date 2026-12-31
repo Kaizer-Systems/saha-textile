@@ -360,7 +360,7 @@ describe('the checks before bringing in, and the opening voucher', () => {
 	});
 
 	it('says what one opening voucher can’t hold: its money, or a name', () => {
-		const limits = { paise: 1_000, narration: 30, ledgerName: { min: 2, max: 10 } };
+		const limits = { paise: 1_000, narration: 30, ledgerName: { min: 2, max: 10 }, bytes: 1_000, lineBytes: 10 };
 		const said = (...rows: ImportedLedger[]) => importTooMuch(rows, matchLedgers(rows, chart), limits);
 		const cash = (openingPaise: number) => ledger('Cash', 'Cash-in-Hand', openingPaise);
 		expect(said(cash(1), cash(1), cash(-2), cash(0))).toBeNull();
@@ -388,6 +388,26 @@ describe('the checks before bringing in, and the opening voucher', () => {
 		expect(said(long)).toBeNull();
 		const placed = { ...(matchLedgers([long], chart)[0] as LedgerMatch), how: 'by_name' as const };
 		expect(importTooMuch([long], [placed], limits)).toBeNull();
+	});
+
+	it('says how many rows fit when their names make the voucher outgrow its record', () => {
+		const held = (bytes: number, ...rows: ImportedLedger[]) =>
+			importTooMuch(rows, matchLedgers(rows, chart), {
+				...{ paise: 1_000, narration: 200, ledgerName: { min: 2, max: 80 } },
+				...{ bytes, lineBytes: 10 },
+			});
+		const cash = ledger('Cash', 'Cash-in-Hand', 5);
+		// "Opening balance" takes 15, and 10 beside it: no name is said on a ledger's own line.
+		expect(held(50, cash, ledger('Capital', 'Capital Account', 5), { ...cash, openingPaise: 0 })).toBeNull();
+		expect(held(49, cash, cash)).toEqual({ code: 'import_too_many_rows', limit: 1 });
+		// " · " takes 4, and a party's name 1, 2, 3 or 4 a letter: English, é, Bengali, a letter beyond the first 65,536.
+		const party = (name: string) => ledger(name, 'Sundry Debtors', 5);
+		expect(held(39, party('aéক𝒮'))).toBeNull();
+		expect(held(38, party('aéক𝒮'))).toEqual({ code: 'import_too_many_rows', limit: 0 });
+		expect(held(100, ...Array.from({ length: 4 }, () => party('ab')))).toEqual({
+			code: 'import_too_many_rows',
+			limit: 3,
+		});
 	});
 
 	it('writes a line per ledger with a balance and a place, parties named in the narration', () => {

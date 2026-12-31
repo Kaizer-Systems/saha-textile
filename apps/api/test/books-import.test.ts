@@ -441,6 +441,17 @@ describe('what one opening journal can’t hold', () => {
 		expect(await answer('<LEDGER NAME="a">'.repeat(VOUCHER_LINES_MAX + 1), 'tally_xml')).toEqual(many);
 	});
 
+	it('so many long names that the journal would outgrow its record, with how many such rows fit', async () => {
+		const names = Array.from({ length: 19_000 }, (_, i) => `${i} `.padEnd(100, 'ক'));
+		const [code, params] = (await answer(csv(...names.map((name) => `${name},Sundry Debtors,1,`)))) as [
+			string,
+			object,
+		];
+		expect([code, params]).toEqual(['import_too_many_rows', { limit: expect.any(Number) }]);
+		const { limit } = params as { limit: number };
+		expect([limit > 14_000, limit < 19_000]).toEqual([true, true]);
+	});
+
 	it('a name its new ledger can’t have, shown as far as it helps to find it, or its line can’t hold', async () => {
 		const name = `Rent ${'of the godown '.repeat(20)}`.trim();
 		expect(await answer(csv(`${name},Bank Accounts,5,`, 'Capital,Capital Account,,5'))).toEqual([

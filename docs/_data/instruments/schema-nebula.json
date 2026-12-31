@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-30",
+	"lastVerified": "2026-12-31",
 	"route": "/database/schema-nebula",
 	"title": "Schema Nebula",
 	"summary": "A map of existing and planned MongoDB collections, with one star per collection.",
@@ -2651,10 +2651,10 @@
 			"targetAction": "refactor",
 			"owningChunks": ["G"],
 			"blockingDecisions": [],
-			"purpose": "Every entry that moved a wallet; one per document and kind.",
+			"purpose": "Every entry that moved a wallet, with the payments whose money it is; one per document and kind.",
 			"source": "decisions § accounts, orders and wallet",
 			"currentModel": "packages/adapters-db-mongo/src/models/wallet.model.ts",
-			"references": ["customerWallets", "customers", "orders"]
+			"references": ["customerWallets", "customers", "orders", "payments"]
 		},
 		{
 			"id": "paypalRefunds",

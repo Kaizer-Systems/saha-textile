@@ -102,7 +102,7 @@ export class InsightsStoreService {
 				{
 					action: 'settings.insights.update',
 					entityType: 'insights_settings',
-					by: principal?.userId ?? null,
+					by: viewer.userId,
 					retentionTier: 'financial_security',
 				},
 				async (context) => {

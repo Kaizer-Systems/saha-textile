@@ -16,7 +16,7 @@ const isFields = (value: unknown): value is Fields =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** As it is stored: a field left out and one that is null are the same, and a day is its text. */
-const asStored = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null));
+const asStored = (value: object): Fields => JSON.parse(JSON.stringify(value));
 
 /** A list of things that each have a name of their own (`id` or `path`), by that name; null for any other list. */
 function byName(value: unknown): Map<string, unknown> | null {
@@ -53,7 +53,7 @@ function compare(before: unknown, after: unknown, field: string): AuditFieldDiff
  * in a list by its own name (`loaders.ldr_1.active`). Null before is a new record, null after one that was removed.
  */
 export function changedFields(before: object | null, after: object | null): AuditFieldDiff[] {
-	const [was, is] = [asStored(before ?? {}) as Fields, asStored(after ?? {}) as Fields];
+	const [was, is] = [asStored(before ?? {}), asStored(after ?? {})];
 	return [...new Set([...Object.keys(was), ...Object.keys(is)])]
 		.filter((name) => !OF_THE_RECORD.has(name))
 		.flatMap((name) => compare(was[name], is[name], name));

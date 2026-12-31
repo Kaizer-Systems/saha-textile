@@ -272,7 +272,7 @@ describe('BrandService', () => {
 			parts.settings.get.mockImplementation(async (key: string) =>
 				key === 'youtube' ? null : kit({ shopName: 'Saha Textile' }),
 			);
-			await here.save(kit({ shopName: 'Saha Textile' }));
+			await here.save(kit({ shopName: 'Saha Textile' }), null);
 			expect(a.records.versionsOf.get(BRAND_TOPIC)).toBe(1);
 			await vi.waitFor(async () => expect((await there.storefront()).shopName).toBe('Saha Textile'));
 		} finally {

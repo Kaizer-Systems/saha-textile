@@ -841,7 +841,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			expect(update).toHaveBeenCalledTimes(1);
 			update.mockRestore();
 			const read = vi.spyOn(SiteSettingModel, 'findById').mockReturnValue({
-				lean: () => ({ exec: async () => ({ _id: 'youtube', value }) }),
+				session: () => ({ lean: () => ({ exec: async () => ({ _id: 'youtube', value }) }) }),
 			} as never);
 			expect(await repo.get('youtube')).toMatchObject({ channelHandle: '@SahaTextile' });
 			read.mockRestore();

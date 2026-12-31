@@ -275,6 +275,11 @@ describe('e-document settings without a GSTIN, and their keys (addendum 2)', () 
 		await service.removeKeys('irpDirect', null);
 		await service.removeKeys('ewbDirect', null);
 		expect(settings()).toMatchObject({ eInvoicePath: 'manual', eWayBillPath: 'manual', keys: [] });
+		// Once more, with no keys there: nothing to name, and nothing changes.
+		expect((await service.removeKeys('irpDirect', null)).settings).toMatchObject({
+			eInvoicePath: 'manual',
+			keys: [],
+		});
 	});
 
 	it('needs keys and a buildable adapter to Test, and records each kind of failure', async () => {

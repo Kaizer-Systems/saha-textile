@@ -310,11 +310,31 @@ describe('storefront settings › search', () => {
 		const { service, outbox, settings } = setup();
 		expect(await service.getSearchSettings()).toEqual({ showFirstCategoryIds: [] });
 		await service.saveSearchSettings({ showFirstCategoryIds: ['cat_sarees', 'cat_sarees'] }, 'admin_1');
-		expect(settings.set).toHaveBeenCalledWith('storefront.search', { showFirstCategoryIds: ['cat_sarees'] });
+		expect(settings.set).toHaveBeenCalledWith(
+			'storefront.search',
+			{ showFirstCategoryIds: ['cat_sarees'] },
+			undefined,
+		);
 		expect(queued(outbox.request.mock.calls[0])).toEqual(['prd_1', 'prd_2', 'prd_3']);
 		expect(await service.getSearchSettings()).toEqual({ showFirstCategoryIds: ['cat_sarees'] });
 		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['nope'] }, null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'picked_category_not_found' }] },
+		});
+	});
+
+	it('lets go of a category that was deleted earlier, in a word and in “Show first”, and refuses one newly picked', async () => {
+		const { service, stored, settings } = setup();
+		const { id } = await service.save(null, body(), 'admin_1');
+		stored.set(id, { ...(stored.get(id) as SearchTerm), categoryIds: ['cat_gone', 'cat_red_white'] });
+		const again = (...categoryIds: string[]) => service.save(id, body({ categoryIds, revision: 1 }), null);
+		await expect(again('cat_gone', 'nope')).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_category_not_found', path: 'categoryIds' }] },
+		});
+		await again('cat_gone', 'cat_red_white');
+		expect(stored.get(id)?.categoryIds).toEqual(['cat_red_white']);
+		await settings.set('storefront.search', { showFirstCategoryIds: ['cat_gone', 'cat_suits'] });
+		expect(await service.saveSearchSettings({ showFirstCategoryIds: ['cat_gone', 'cat_suits'] }, null)).toEqual({
+			showFirstCategoryIds: ['cat_suits'],
 		});
 	});
 
@@ -324,7 +344,11 @@ describe('storefront settings › search', () => {
 		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['cat_suits'] }, null)).resolves.toEqual({
 			showFirstCategoryIds: ['cat_suits'],
 		});
-		expect(settings.set).toHaveBeenCalledWith('storefront.search', { showFirstCategoryIds: ['cat_suits'] });
+		expect(settings.set).toHaveBeenCalledWith(
+			'storefront.search',
+			{ showFirstCategoryIds: ['cat_suits'] },
+			undefined,
+		);
 	});
 });
 

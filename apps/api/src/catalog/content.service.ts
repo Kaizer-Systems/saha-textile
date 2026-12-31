@@ -91,7 +91,7 @@ export class ContentService {
 				newlyNamed(stored?.categoryIds ?? [], gone).length || !left(gone).length
 					? pickedCategoryGone('categoryIds')
 					: null,
-			(gone) => faqs.save({ ...entry, categoryIds: left(gone) }),
+			(gone) => faqs.save(gone.length ? { ...entry, categoryIds: left(gone) } : entry),
 		);
 		await this.record(actorUserId, 'catalog.faq.save', saved.id, { scope: saved.scope, status: saved.status });
 		return saved;

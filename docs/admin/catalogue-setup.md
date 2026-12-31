@@ -108,7 +108,7 @@ Its places in the menu, the category and the audit line `catalog.category.delete
 - A coupon, a price zone, a rule set, a set's steps, a question, a search word and **Show first** are refused with `picked_category_not_found`, a sale or launch with `unknown_item`, and a delivery exception with `unknown_category`.
 - A page's layout is saved all the same, as a layout may hold a row that shows nothing yet. The builder says beside the row that the category is gone.
 
-A save that leaves a product's categories as they are holds nothing, so such saves never wait for each other. A question, a search word and **Show first** that still name a category deleted before this check existed lose it at their next save, because their forms no longer show it.
+A save that leaves a product's categories as they are holds nothing, so such saves never wait for each other. A question, a search word and **Show first** that still name a category deleted before this check existed lose it at their next save, because their forms leave it out.
 
 | Method and path                                | Permission         |
 | ---------------------------------------------- | ------------------ |

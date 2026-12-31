@@ -640,15 +640,22 @@ export class MongoMediaAssetRepository
 		from: ReadonlyMap<string, string | null>,
 		restoreTo?: ReadonlyMap<string, string | null>,
 	): Promise<void> {
+		// One write for all the files of one place, so a folder with thousands of them takes as many writes as it has
+		// folders in it. `undefined`: the file comes back where it lies.
+		const places = new Map<string | null | undefined, string[]>();
 		for (const id of ids) {
-			const set = at
-				? { trashedAt: new Date(at), trashedFrom: from.get(id) ?? null }
-				: {
-						trashedAt: null,
-						trashedFrom: null,
-						...(restoreTo?.has(id) ? { folderId: restoreTo.get(id) ?? null } : {}),
-					};
-			await MediaAssetModel.updateOne({ _id: id }, { $set: set }, { session: sessionFrom() }).exec();
+			const place = at ? (from.get(id) ?? null) : restoreTo?.get(id);
+			const files = places.get(place);
+			if (files) files.push(id);
+			else places.set(place, [id]);
+		}
+		for (const [place, files] of places) {
+			const back = { trashedAt: null, trashedFrom: null, ...(place === undefined ? {} : { folderId: place }) };
+			await MediaAssetModel.updateMany(
+				{ _id: { $in: files } },
+				{ $set: at ? { trashedAt: new Date(at), trashedFrom: place } : back },
+				{ session: sessionFrom() },
+			).exec();
 		}
 	}
 
@@ -769,6 +776,7 @@ export class MongoMediaAssetRepository
 			{ folderId: { $in: [...folderIds] }, trashedAt: { $ne: null }, deletedAt: null },
 			{ trashedAt: 1 },
 		)
+			.session(sessionFrom() ?? null)
 			.lean<Array<{ _id: string; trashedAt: Date }>>()
 			.exec();
 		return docs.map((doc) => ({ id: doc._id, trashedAt: doc.trashedAt.toISOString() }));

@@ -444,6 +444,32 @@ describe('the Media page', () => {
 		expect(h.folders.get(box.id)?.trashedAt).toBeNull();
 	});
 
+	it('brings a folder back with everything that went with it, and leaves what was in Trash before', async () => {
+		const h = harness();
+		const box = await h.service.createFolder('adm_1', { name: 'Box', parentId: null });
+		const inner = await h.service.createFolder('adm_1', { name: 'Inner', parentId: box.id });
+		const deep = await h.service.createFolder('adm_1', { name: 'Deep', parentId: inner.id });
+		h.file('med_before', { folderId: inner.id });
+		h.file('med_inner', { folderId: inner.id });
+		h.file('med_deep', { folderId: deep.id });
+		const at = (second: number) => new Date(Date.UTC(2026, 11, 31, 10, 0, second));
+		await h.service.trash('adm_1', { fileIds: ['med_before'], folderIds: [] }, at(0));
+		await h.service.trash('adm_1', { fileIds: [], folderIds: [box.id] }, at(1));
+		// The second part of the same change names what went with the first: nothing is marked twice.
+		expect((await h.service.trash('adm_1', { fileIds: [], folderIds: [deep.id] }, at(2))).done).toBe(0);
+		// Its middle folder is deleted for good meanwhile.
+		h.folders.delete(inner.id);
+		await h.service.restore('adm_1', { fileIds: [], folderIds: [box.id], whenFolderGone: 'restore_folder' });
+		expect(h.folders.get(box.id)?.trashedAt).toBeNull();
+		expect(h.folders.get(deep.id)).toMatchObject({ trashedAt: null, parentId: null, ancestors: [] });
+		expect(h.files.get('med_deep')).toMatchObject({ trashedAt: null, folderId: deep.id });
+		expect(h.files.get('med_before')?.trashedAt).toBeTruthy();
+		expect(h.audit[0]).toMatchObject({
+			action: 'media.restore',
+			metadata: { files: [], folders: [box.id], inside: ['med_deep'] },
+		});
+	});
+
 	it('checks before Trash which images the website uses, folders’ contents included, and moves nothing (A26)', async () => {
 		const h = harness();
 		const box = await h.service.createFolder('adm_1', { name: 'Box', parentId: null });

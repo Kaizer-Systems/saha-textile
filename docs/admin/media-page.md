@@ -86,11 +86,12 @@ Move to Trash comes from the menu, the bulk bar or the Delete key.
 - An image the website uses cannot go to Trash (a product draft's photos count as used). Whenever a folder or a used image is picked, the page asks `POST /trash/check` first. If anything is used, a popup lists each image with where it is used and offers to move the others; a folder holding a used image stays with everything in it. When nothing else could go, the popup only closes.
 - Otherwise a folder, or the Delete key, asks first ("Move this folder to Trash?", with its files and size). Files picked from a menu or the bulk bar go at once, and Undo brings them back.
 - Items stay in Trash for 30 days. Trash lists folders and files with where they were and the days left, and each row restores or deletes for good. A file deleted for good is gone from Trash at once, and the worker then deletes what is stored of it; one that another admin restores in that moment stays whole. Restoring a file whose folder is also in Trash asks whether to restore the folder too or use My files.
+- A folder comes back with everything that went to Trash in the same action: its files, its sub-folders and theirs, each in its place, in one step with the folders' figures and the edit log's line. What was in Trash on its own before stays there and is restored by itself. A sub-folder whose own folder was deleted for good meanwhile comes back at the top level, with its files in it. One action is known by its moment (`trashedAt`), which is why a folder already in Trash with the one above it is not marked again.
 - **Empty Trash** counts and deletes everything the view holds, also what isn't loaded yet; with a search in Trash, everything the search finds. When the list can't be read to its end, nothing is deleted.
 
 ## Bulk changes
 
-Moves, Trash, Empty Trash and Undo of a big change run in parts of 50, folders first. A change still running after 0.3 s gets a row in the tray that counts as each part is answered (“31 of 48”) and then reads Done; a quicker one shows no bar.
+Moves, Trash, Empty Trash and Undo of a big change run in parts of 50, folders first and upper folders before the folders in them. A change still running after 0.3 s gets a row in the tray that counts as each part is answered (“31 of 48”) and then reads Done; a quicker one shows no bar.
 
 ## Undo
 

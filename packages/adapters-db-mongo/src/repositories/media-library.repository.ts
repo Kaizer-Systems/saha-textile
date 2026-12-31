@@ -90,6 +90,7 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 
 	async listSubtree(id: string): Promise<MediaFolder[]> {
 		const docs = await MediaFolderModel.find({ $or: [{ _id: id }, { ancestors: id }] })
+			.session(sessionFrom() ?? null)
 			.lean<MediaFolderDoc[]>()
 			.exec();
 		return docs.map(toFolder);

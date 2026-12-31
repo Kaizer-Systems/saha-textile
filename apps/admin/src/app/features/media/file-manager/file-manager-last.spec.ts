@@ -835,6 +835,25 @@ describe('the Media page: the last cases', () => {
 			expect(toastr.success).not.toHaveBeenCalled();
 		});
 
+		it('sends upper folders first, so what lies in a folder goes with it and not in a part before it', async () => {
+			const inner = Array.from({ length: 50 }, (_, at) =>
+				folder(`fld_in${at}`, { ancestors: ['fld_b', 'fld_top'] }),
+			);
+			const { page, gateway } = setup({
+				answers: [true],
+				browse: { folders: [...inner, folder('fld_top')], files: [] },
+			});
+			await ready(page);
+			pickOnly(page, [...inner.map((row) => row.id), 'fld_top'], []);
+			await page.trashChosen(false);
+			const parts = (gateway.trash.mock.calls as unknown as [{ folderIds: string[] }][]).map(
+				([part]) => part.folderIds,
+			);
+			expect(parts.map((part) => part.length)).toEqual([50, 1]);
+			expect(parts[0]?.slice(0, 2)).toEqual(['fld_top', 'fld_in0']);
+			expect(parts[1]).toEqual(['fld_in49']);
+		});
+
 		it('a failure moves nothing and clears no picks', async () => {
 			const { page } = setup({
 				answers: [true],

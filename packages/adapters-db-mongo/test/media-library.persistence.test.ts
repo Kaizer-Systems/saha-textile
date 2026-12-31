@@ -1,5 +1,5 @@
 import { MediaAsset, MediaFolder } from '@saha-textile/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildMongoConfig } from '../src/config';
 import { connectMongo, disconnectMongo, getMongoose } from '../src/connection';
@@ -261,6 +261,53 @@ describe.runIf(hasMongoEnv())('media library persistence (rs0)', () => {
 		await folders.recount(['fld_banarasi']);
 		expect(await folders.findById('fld_banarasi')).toMatchObject({ files: 1, bytes: 1200 });
 		expect(await folders.findById('fld_docs')).toMatchObject({ files: 1, bytes: 1200 });
+	});
+
+	it('goes to Trash and comes back with one write for the files of each place', async () => {
+		const ids = ['med_t1', 'med_t2', 'med_t3', 'med_t4'];
+		for (const [at, id] of ids.entries())
+			await assets.create(file(id, { folderId: at < 2 ? 'fld_a' : at === 2 ? 'fld_b' : null }));
+		const write = vi.spyOn(MediaAssetModel, 'updateMany');
+		const rows = async () =>
+			(await assets.findManyByIds(ids))
+				.map(({ id, folderId, trashedAt, trashedFrom }) => [id, folderId, trashedAt, trashedFrom])
+				.sort();
+		await assets.setTrashed(
+			ids,
+			NOW,
+			new Map([
+				['med_t1', 'fld_a'],
+				['med_t2', 'fld_a'],
+				['med_t3', 'fld_b'],
+			]),
+		);
+		expect(write).toHaveBeenCalledTimes(3);
+		expect(await rows()).toEqual([
+			['med_t1', 'fld_a', NOW, 'fld_a'],
+			['med_t2', 'fld_a', NOW, 'fld_a'],
+			['med_t3', 'fld_b', NOW, 'fld_b'],
+			['med_t4', null, NOW, null],
+		]);
+		write.mockClear();
+		// One goes elsewhere, one to My files; the others come back where they lie.
+		await assets.setTrashed(
+			ids,
+			null,
+			new Map(),
+			new Map([
+				['med_t2', 'fld_b'],
+				['med_t3', null],
+			]),
+		);
+		expect(write).toHaveBeenCalledTimes(3);
+		expect(await rows()).toEqual([
+			['med_t1', 'fld_a', null, null],
+			['med_t2', 'fld_b', null, null],
+			['med_t3', null, null, null],
+			['med_t4', null, null, null],
+		]);
+		write.mockRestore();
+		for (const id of ids) await assets.hardDelete(id);
 	});
 
 	describe('what a folder says it holds', () => {

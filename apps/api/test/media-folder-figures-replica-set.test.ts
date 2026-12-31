@@ -65,6 +65,18 @@ describe.skipIf(!canRun())('what a Media folder says it holds', { timeout: 60_00
 				...more,
 			}),
 		);
+	const folder = (id: string, name: string, ancestors: string[]) =>
+		folders.save({
+			id,
+			name,
+			ancestors,
+			parentId: ancestors.at(-1) ?? null,
+			files: 0,
+			bytes: 0,
+			trashedAt: null,
+			trashedFrom: null,
+			createdBy: ACTOR,
+		});
 	const figures = async () =>
 		Object.fromEntries((await folders.listAll()).map(({ name, files, bytes }) => [name, [files, bytes]]));
 	const lines = (action: string) => AuditLogModel.countDocuments({ action }).exec();
@@ -87,18 +99,6 @@ describe.skipIf(!canRun())('what a Media folder says it holds', { timeout: 60_00
 	beforeEach(async () => {
 		for (const model of [MediaAssetModel, MediaFolderModel, AuditLogModel]) await model.deleteMany({});
 		queue.enqueue.mockClear();
-		const folder = (id: string, name: string, ancestors: string[]) =>
-			folders.save({
-				id,
-				name,
-				ancestors,
-				parentId: ancestors.at(-1) ?? null,
-				files: 0,
-				bytes: 0,
-				trashedAt: null,
-				trashedFrom: null,
-				createdBy: ACTOR,
-			});
 		await folder('fld_docs', 'Documents', []);
 		await folder('fld_bills', 'Bills', ['fld_docs']);
 		await folder('fld_photos', 'Photos', []);
@@ -163,6 +163,119 @@ describe.skipIf(!canRun())('what a Media folder says it holds', { timeout: 60_00
 		expect(await figures()).toMatchObject({ Photos: [2, 200] });
 		expect(await lines('media.upload')).toBe(2);
 		expect(queue.enqueue).toHaveBeenCalledTimes(1);
+	});
+
+	describe('a folder brought back from Trash', () => {
+		const back = (folderId: string) =>
+			library.restore(ACTOR, { fileIds: [], folderIds: [folderId], whenFolderGone: 'restore_folder' });
+		const places = async (...ids: string[]) =>
+			Object.fromEntries(
+				(await assets.findManyByIds(ids)).map(({ id, folderId, trashedAt }) => [
+					id,
+					trashedAt ? 'in Trash' : folderId,
+				]),
+			);
+
+		beforeEach(async () => {
+			// Documents › Bills › 2026 › April, a file in each.
+			await folder('fld_2026', '2026', ['fld_docs', 'fld_bills']);
+			await folder('fld_april', 'April', ['fld_docs', 'fld_bills', 'fld_2026']);
+			await file('med_docs', 'fld_docs');
+			await file('med_2026', 'fld_2026');
+			await file('med_april', 'fld_april');
+			await folders.recount(['fld_docs', 'fld_bills', 'fld_2026', 'fld_april']);
+		});
+
+		it('has everything that went to Trash with it, in its sub-folders and their places', async () => {
+			const before = await figures();
+			expect(before).toMatchObject({ Documents: [6, 600], Bills: [5, 500], 2026: [2, 200], April: [1, 100] });
+			// Bills is picked beside the folder it is in, as with "select all" in a search.
+			await library.trash(ACTOR, { fileIds: [], folderIds: ['fld_docs', 'fld_bills'] });
+			expect(await figures()).toEqual({ Photos: [0, 0], 2026: [0, 0], April: [0, 0] });
+			await stopped(() => back('fld_docs'));
+			expect(await places('med_docs', 'med_1', 'med_april')).toEqual({
+				med_docs: 'in Trash',
+				med_1: 'in Trash',
+				med_april: 'in Trash',
+			});
+			await back('fld_docs');
+			expect(await places('med_docs', 'med_1', 'med_2', 'med_3', 'med_2026', 'med_april')).toEqual({
+				med_docs: 'fld_docs',
+				med_1: 'fld_bills',
+				med_2: 'fld_bills',
+				med_3: 'fld_bills',
+				med_2026: 'fld_2026',
+				med_april: 'fld_april',
+			});
+			expect(await folders.findById('fld_april')).toMatchObject({
+				parentId: 'fld_2026',
+				ancestors: ['fld_docs', 'fld_bills', 'fld_2026'],
+			});
+			expect(await figures()).toEqual(before);
+			expect(await folders.recountWrong()).toBe(0);
+		});
+
+		it('has all of it when the page sent the action in parts, the upper folder first', async () => {
+			const before = await figures();
+			await library.trash(ACTOR, { fileIds: [], folderIds: ['fld_docs'] }, new Date('2026-12-31T10:00:00.000Z'));
+			const second = await library.trash(
+				ACTOR,
+				{ fileIds: ['med_april'], folderIds: ['fld_april', 'fld_photos'] },
+				new Date('2026-12-31T10:00:01.000Z'),
+			);
+			// April and its file lay in Trash already, with Documents.
+			expect(second.done).toBe(1);
+			expect((await folders.findById('fld_april'))?.trashedAt).toBeNull();
+			await back('fld_docs');
+			expect(await places('med_docs', 'med_1', 'med_2026', 'med_april')).toEqual({
+				med_docs: 'fld_docs',
+				med_1: 'fld_bills',
+				med_2026: 'fld_2026',
+				med_april: 'fld_april',
+			});
+			await back('fld_photos');
+			expect(await figures()).toEqual(before);
+			expect(await folders.recountWrong()).toBe(0);
+		});
+
+		it('leaves in Trash what was there on its own before', async () => {
+			await library.trash(ACTOR, { fileIds: ['med_1', 'med_docs'], folderIds: ['fld_april'] });
+			await library.trash(ACTOR, { fileIds: [], folderIds: ['fld_docs'] });
+			await back('fld_docs');
+			expect(await places('med_docs', 'med_1', 'med_2', 'med_2026', 'med_april')).toEqual({
+				med_docs: 'in Trash',
+				med_1: 'in Trash',
+				med_2: 'fld_bills',
+				med_2026: 'fld_2026',
+				med_april: 'in Trash',
+			});
+			expect((await folders.findById('fld_april'))?.trashedAt).toBeTruthy();
+			expect(await figures()).toMatchObject({ Documents: [3, 300], Bills: [3, 300], 2026: [1, 100] });
+			// Each of them comes back by itself, as it went.
+			await back('fld_april');
+			expect(await places('med_april')).toEqual({ med_april: 'fld_april' });
+			expect(await folders.recountWrong()).toBe(0);
+		});
+
+		it('puts a file where it comes back to by itself when a folder above its own is gone for good', async () => {
+			await library.trash(ACTOR, { fileIds: [], folderIds: ['fld_docs'] });
+			// A delete for good that stopped after the first of its folders.
+			await folders.hardDelete(['fld_2026']);
+			await back('fld_docs');
+			expect(await places('med_docs', 'med_1', 'med_april')).toEqual({
+				med_docs: 'fld_docs',
+				med_1: 'fld_bills',
+				med_april: 'fld_april',
+			});
+			// Its folder is shown at the top, where a folder comes back to whose own place is gone.
+			expect(await folders.findById('fld_april')).toMatchObject({ parentId: null, ancestors: [] });
+			expect(await figures()).toMatchObject({ Documents: [4, 400], Bills: [3, 300], April: [1, 100] });
+			expect(await folders.recountWrong()).toBe(0);
+			// By itself it goes to the same folder.
+			await library.trash(ACTOR, { fileIds: ['med_april'], folderIds: [] });
+			await library.restore(ACTOR, { fileIds: ['med_april'], folderIds: [], whenFolderGone: 'restore_folder' });
+			expect(await places('med_april')).toEqual({ med_april: 'fld_april' });
+		});
 	});
 
 	it('is right when files are moved into and out of the same folder at one moment', async () => {

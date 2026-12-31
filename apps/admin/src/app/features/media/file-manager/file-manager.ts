@@ -1150,7 +1150,9 @@ export class FileManager {
 		viaKey: boolean,
 	): Promise<void> {
 		if (!folders.length && !files.length) return;
-		const body: MediaSelection = { folderIds: folders.map((row) => row.id), fileIds: files.map((row) => row.id) };
+		// Upper folders first: sent in parts, a folder then takes along what lies in it, and all of that comes back with it.
+		const topDown = [...folders].sort((a, b) => a.ancestors.length - b.ancestors.length);
+		const body: MediaSelection = { folderIds: topDown.map((row) => row.id), fileIds: files.map((row) => row.id) };
 		if (folders.length || files.some((row) => row.usedOn > 0)) {
 			const check = await this.change(this.gateway.checkTrash(body));
 			if (!check) return;

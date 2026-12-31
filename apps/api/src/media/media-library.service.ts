@@ -540,6 +540,10 @@ export class MediaLibraryService {
 		return this.step(async (context) => {
 			let done = 0;
 			const restoredFolders = new Set<string>();
+			/** The files that came back with a folder. */
+			const inside = new Set<string>();
+			/** The folders whose figures are counted again: a restored one and every folder in it. */
+			const counted = new Set<string>();
 			const bringBack = async (folder: MediaFolder) => {
 				// A folder comes back with its own old parent, or to My files when that is gone too.
 				const parent = folder.trashedFrom ? await this.folders.findById(folder.trashedFrom) : null;
@@ -551,14 +555,23 @@ export class MediaLibraryService {
 						target.folderId,
 						ancestorsUnder(target.folderId ? parent : null),
 					);
-				await this.folders.setTrashed([folder.id], null, new Map());
-				const inside = await this.files.listInFolders([folder.id]);
-				await this.files.setTrashed(
-					inside.filter((asset) => asset.trashedAt).map((asset) => asset.id),
-					null,
-					new Map(),
-				);
-				restoredFolders.add(folder.id);
+				// With it comes everything that went to Trash in the same action, each to its place in the folder. One
+				// action gives all of it one moment; what was in Trash on its own before has another, and stays.
+				const together = (rows: readonly { id: string; trashedAt: string | null }[]) =>
+					rows.filter((row) => row.trashedAt === folder.trashedAt).map((row) => row.id);
+				const subtree = await this.folders.listSubtree(folder.id);
+				const ids = subtree.map((row) => row.id);
+				const foldersBack = together(subtree);
+				const filesBack = together(await this.files.trashedIn(ids));
+				await this.folders.setTrashed(foldersBack, null, new Map());
+				await this.files.setTrashed(filesBack, null, new Map());
+				// A sub-folder whose own folder is gone for good comes back at the top, as it does when restored alone.
+				const there = new Set<string | null>(ids);
+				for (const row of subtree)
+					if (row.id !== folder.id && !there.has(row.parentId)) await this.folders.move(row.id, null, []);
+				for (const id of foldersBack) restoredFolders.add(id);
+				for (const id of filesBack) inside.add(id);
+				for (const id of ids) counted.add(id);
 			};
 			for (const folder of await this.folders.findManyByIds(request.folderIds)) {
 				if (!folder.trashedAt) continue;
@@ -575,8 +588,8 @@ export class MediaLibraryService {
 			}
 			await this.files.setTrashed([...restoreTo.keys()], null, new Map(), restoreTo);
 			done += restoreTo.size;
-			await this.recount([...restoreTo.values(), ...restoredFolders]);
-			const back = { files: [...restoreTo.keys()], folders: [...restoredFolders] };
+			await this.recount([...restoreTo.values(), ...counted]);
+			const back = { files: [...restoreTo.keys()], folders: [...restoredFolders], inside: [...inside] };
 			await this.record(actor, 'media.restore', back, null, context);
 			return { done, inUse: [], undoId: null };
 		});
@@ -1328,7 +1341,14 @@ export class MediaLibraryService {
 			const folder = (await this.folders.findById(owner.folderId)) as MediaFolder;
 			for (const id of [folder.id, ...folder.ancestors]) blockedFolders.add(id);
 		}
-		const trashFolders = folders.filter((folder) => !blockedFolders.has(folder.id) && !folder.trashedAt);
+		// A folder that went to Trash with one above it is there already. Marked again it would have a moment of its own,
+		// and would stay in Trash when that one comes back with everything that went with it.
+		const above = await this.folders.findManyByIds([...new Set(folders.flatMap((folder) => folder.ancestors))]);
+		const inTrash = new Set(above.filter((folder) => folder.trashedAt).map((folder) => folder.id));
+		const trashFolders = folders.filter(
+			(folder) =>
+				!blockedFolders.has(folder.id) && !folder.trashedAt && !folder.ancestors.some((id) => inTrash.has(id)),
+		);
 		const blockedIds = new Set(inUse.map((row) => row.id));
 		const trashFiles = chosen.filter((asset) => !blockedIds.has(asset.id) && !asset.trashedAt);
 		// Files found by their folders always sit in one.

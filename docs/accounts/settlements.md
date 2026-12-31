@@ -129,6 +129,10 @@ Files write a charge with or without a minus. The sign that most payments' charg
 
 A row without a payout reference is left out and named by its number: that money is not paid out yet. When the day's heading says that the money was paid out on it (**Settlement date**, **Payout date**, **Remittance date**) and the row names a payment on the day of a payout, it was paid out that day, but the file doesn't say in which payout. Every payout of that day waits then. A plain **Date** may be the day of the sale, so there nothing waits.
 
+Some files name a payout only on its first row, for example a sheet whose payout cells were joined before it was saved as CSV. When no payout reference of the file stands on two payments, nothing tells the rest of such a payout from money that is not paid out yet. A payout with a payment without a reference under it waits then, and the page names those rows. Fill in the reference on each row of the payout, or take the rows that are not paid out yet out of the file, and choose it again. A note without money holds nothing back. When a reference does stand on two payments, the file names it on every row, and a row without one is only left out.
+
+A total line and the heading said again are no payments. They are left out and named by their numbers, also where a total carries the payout's reference or stands in the payment's column. A total with a payout's reference is checked: when it says another sum than the payout's rows above it, in its amount or in a charge, one of them is missing and the payout waits. Its amount may have the refunds taken off or not.
+
 The API refuses an amount below nothing. It can't tell the rest from the rows it is sent: they carry no currency, and a row left out is not among them.
 
 Rows with the same payout reference make one payout, dated by its latest row (`payoutsOf`). A file is refused whole, and

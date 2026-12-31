@@ -11,7 +11,8 @@ const PART_STYLE = `tr{break-inside:avoid}
 .part-widths *{height:0!important;min-height:0!important;line-height:0!important;margin-block:0!important;padding-block:0!important;border-block-width:0!important}
 .part-before{height:1px;break-after:page}
 .part-places{display:none}
-.part-margins{position:absolute;visibility:hidden}`;
+.part-margins{position:absolute;visibility:hidden}
+.part-beside{position:absolute;visibility:hidden;width:100%;height:1px;contain:size;overflow-x:visible;overflow-y:clip}`;
 
 const IN_MARGINS = /content:"((?:[^"\\]|\\.)*)"/g;
 const ESCAPED = /\\(?:[0-9a-f]+ ?|.)/g;
@@ -104,6 +105,8 @@ export class PaperParts {
 	private readonly tables = new Map<Around, { from: number; to: number; widest: string[] | null }>();
 	/** A name for each table's heading. */
 	private readonly headings = new Map<Around, string>();
+	/** What stands above, between and below the tables. */
+	private readonly beside: string;
 
 	constructor(private readonly paper: LongPaper) {
 		for (const [at, { around, begins }] of paper.pieces.entries()) {
@@ -115,6 +118,35 @@ export class PaperParts {
 				this.headings.set(around, `part-heading-${this.headings.size}`);
 			}
 		}
+		this.beside = this.laid(
+			paper.pieces.filter(({ begins }) => !begins),
+			({ html }) => html,
+			({ open }) => open,
+			({ close }) => close,
+		);
+	}
+
+	/** Pieces one after another, each within what stands around it. */
+	private laid(
+		pieces: readonly Piece[],
+		written: (piece: Piece, at: number) => string,
+		opened: (around: Around) => string,
+		closed: (around: Around) => string,
+	): string {
+		const html: string[] = [];
+		const open: Around[] = [];
+		const leave = () => html.push(closed(open.pop() as Around));
+		for (const [at, piece] of pieces.entries()) {
+			const wanted = surroundings(piece.around);
+			while (open.some((around, depth) => wanted[depth] !== around)) leave();
+			for (const around of wanted.slice(open.length)) {
+				html.push(opened(around));
+				open.push(around);
+			}
+			html.push(written(piece, at));
+		}
+		while (open.length) leave();
+		return html.join('');
 	}
 
 	get pieces(): number {
@@ -154,6 +186,8 @@ export class PaperParts {
 	/**
 	 * The page of a part: the pieces from `from` up to, and without, `to`. Before a later part stands one page that is dropped: the
 	 * words above the later pages, a table's heading and the line between two rows are all as they would be in the whole paper.
+	 * Where something is wider than the paper, such as a long number that can't be broken, a browser prints every page smaller, so
+	 * that it fits: each part therefore holds, unseen, what stands beside the rows.
 	 */
 	page(from: number, to: number): string {
 		const { head, pieces } = this.paper;
@@ -162,28 +196,29 @@ export class PaperParts {
 		/** The row before the first one stands on the page that is dropped. */
 		const afterRow = from > 0 && row.begins === 'row' && before?.begins === 'row' && before.around === row.around;
 		const style = afterRow ? `${PART_STYLE}#${pieceName(from)}{break-before:page}` : PART_STYLE;
-		const html = [head.replace('</head>', `<style>${style}</style></head>`), marginWords(head)];
+		const beside = this.beside && `<div class="part-beside">${this.beside}</div>`;
+		const html = [head.replace('</head>', `<style>${style}</style></head>`), beside, marginWords(head)];
 		if (from > 0 && !afterRow) html.push('<div class="part-before"></div>');
-		const open: Around[] = [];
 		const names: string[] = [];
-		const leave = () => {
-			const around = open.pop() as Around;
-			html.push(this.widths(around, from, to), around.close);
-		};
-		for (let at = afterRow ? from - 1 : from; at < to; at += 1) {
-			const piece = pieces[at] as Piece;
-			const wanted = surroundings(piece.around);
-			while (open.some((around, depth) => wanted[depth] !== around)) leave();
-			for (const around of wanted.slice(open.length)) {
-				const name = this.headings.get(around);
-				if (name) names.push(name);
-				html.push(name ? namedHeading(around.open, name) : around.open);
-				open.push(around);
-			}
-			if (piece.begins) names.push(pieceName(at));
-			html.push(piece.begins ? piece.html.replace(/^\s*<\w+/, `$& id="${pieceName(at)}"`) : piece.html);
-		}
-		while (open.length) leave();
+		const start = afterRow ? from - 1 : from;
+		html.push(
+			this.laid(
+				pieces.slice(start, to),
+				(piece, place) => {
+					if (!piece.begins) return piece.html;
+					const name = pieceName(start + place);
+					names.push(name);
+					return piece.html.replace(/^\s*<\w+/, `$& id="${name}"`);
+				},
+				(around) => {
+					const name = this.headings.get(around);
+					if (!name) return around.open;
+					names.push(name);
+					return namedHeading(around.open, name);
+				},
+				(around) => `${this.widths(around, from, to)}${around.close}`,
+			),
+		);
 		// The browser says where something stands that a link leads to: where the part begins, and where it can be cut.
 		const wanted = this.endsWhole(to) ? [pieceName(from)] : names;
 		html.push(`<div class="part-places">${wanted.map((name) => `<a href="#${name}"></a>`).join('')}</div>`);

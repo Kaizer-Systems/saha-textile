@@ -61,7 +61,8 @@ export async function readPdf(pdf: Uint8Array) {
 const TOKENS = new RegExp(
 	[
 		/<style>(?<style>.*?)<\/style>/,
-		/<tbody class="part-widths">.*?(?=<\/tbody>)|<div class="part-margins">.*?<\/div>/,
+		/<tbody class="part-widths">.*?(?=<\/tbody>)|<div class="part-beside">.*?(?=<div class="part-margins">)/,
+		/<div class="part-margins">.*?<\/div>/,
 		/<div class="part-places">(?<links>.*?)<\/div>/,
 		/<thead>(?<heading><tr.*?<\/tr>)<\/thead>/,
 		/<\/(?<tableEnds>table)>/,

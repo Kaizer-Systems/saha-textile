@@ -127,7 +127,8 @@ describe('a paper too long for one go', () => {
 		expect(pages).toEqual(inOneGo(long.html, 45));
 		// Three papers of 1,800 elements to a part: no part begins or ends inside one.
 		expect(drawn).toHaveLength(5);
-		expect(drawn.slice(0, 4).map(({ html }) => html.match(/<h1/g)?.length)).toEqual([3, 3, 3, 3]);
+		const shown = (html: string) => html.slice(html.indexOf('class="part-margins"'));
+		expect(drawn.slice(0, 4).map(({ html }) => shown(html).match(/<h1/g)?.length)).toEqual([3, 3, 3, 3]);
 		expect(drawn.slice(0, 4).every(({ html }) => !html.includes('class="part-widths"'))).toBe(true);
 	});
 

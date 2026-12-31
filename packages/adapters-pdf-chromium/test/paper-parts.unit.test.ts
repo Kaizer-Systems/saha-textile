@@ -68,6 +68,26 @@ describe('a paper divided', () => {
 	});
 });
 
+describe('something wider than the page', () => {
+	const wide = '<svg width="900"></svg>';
+	const unseen = (page: string) => /<div class="part-beside">(.*?)<\/div><div class="part-margins">/s.exec(page)?.[1];
+
+	it('is in every part, unseen, within what stands around it: a browser prints the whole paper smaller for it', () => {
+		const inside = `<h1>Invoice</h1>${wide}${table(count(0, 200))}<p>Signed</p>`;
+		const parts = new PaperParts(read(cutInside('<div class="paper">', inside, '</div>')));
+		for (const [from, to] of [
+			[0, 60],
+			[59, 140],
+			[139, parts.pieces],
+		] as const)
+			expect(unseen(parts.page(from, to))).toBe(`<div class="paper"><h1>Invoice</h1>${wide}<p>Signed</p></div>`);
+	});
+
+	it('is not looked for in a paper of rows alone, whose widest cells are in each part', () => {
+		expect(new PaperParts(read(table(count(0, 200)))).page(50, 100)).not.toContain('<div class="part-beside">');
+	});
+});
+
 describe('a printed part', () => {
 	const parts = new PaperParts(read(`<h1>Count</h1>${table(count(0, 30))}`));
 	const heading = { 'part-heading-0': { page: 0, y: 780 } };

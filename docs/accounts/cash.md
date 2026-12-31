@@ -35,6 +35,8 @@ Every location keeps its cash in boxes: a till counted every day, or a petty cas
 
 **Notes and coins to count**: what is in circulation is on; the ₹2000 note and the rare ₹5, ₹2 and ₹1 notes are off and can be switched on. **Rules**: the amount above which a petty expense needs a bill, how many days an unexplained excess stays in suspense, and the difference a close accepts by itself (0: every difference goes to a manager).
 
+**Save** keeps the boxes, the notes and coins and the rules together. When one row is refused (a location that is gone, a box moved while its sheet is open), nothing is saved and no ledger is renamed. The ledger of a new box is made first, on its own: after a refusal it stays in the chart with nothing on it, and the next Save under the same name uses it.
+
 ## The day's sheet
 
 1. **Open**: the cashier counts the float by note and coin. It is compared, silently, with what the books expect. An earlier day's sheet still open must be closed first ("closed late", for a manager to check). A difference nobody has settled waits for the manager, or the cashier opens anyway and it is carried on every sheet until settled.

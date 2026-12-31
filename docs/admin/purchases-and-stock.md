@@ -4,7 +4,7 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
@@ -649,7 +649,7 @@ It also never starts for a product's first stock (no units received before) or f
 - **Received on** is the day the goods came, by the [date rule](./date-rules.md) `openingStock.receivedOn`: any day up to that day, with no first day. It places the pieces in the ageing bands and in the order they are sold, oldest first. A later day shows as Date wrong: those goods belong on a purchase entry.
 - **A branch opened later** gets its goods by a stock transfer or a purchase entry, on their real day. An item that has ever had stock or a movement, at any location, is refused here.
 - **When the start moves later or earlier**, every load's day, moves, layers and the rows left blank move with it in the same transaction (`OpeningStockDays`). Numbers already given stay. A start on or before a received day typed on a load is refused, with the number of such rows.
-- **A closed or signed-off first year** takes no more opening stock. Months locked and Books closed up to don't stop a load.
+- **A closed or signed-off first year** takes no more opening stock. Months locked and Books closed up to don't stop a load. A load posted while the year is being closed is counted in what the close checked, or is refused.
 - **Loads keyed before loads had a day of their own** stand on their keying day until a person runs the [opening stock release step](../deployment/release-steps.md#opening-stocks-day).
 
 Posting moves stock only: it makes no voucher. The load is placed at the default stock location, on its cost layers and its moves alike. Layers and moves saved with no location are placed at the default stock location by migration 0023 and again by the first stock move after every API start (`LocationStockMovement`, `placeUnlocatedStock`), so none stays unplaced.

@@ -344,6 +344,26 @@ describe('the files kept with a bill (H6)', () => {
 		expect(gateway['attachments'].mock.calls.length).toBeGreaterThan(1);
 	});
 
+	it('are the bill’s own, with the links as they are read', async () => {
+		const attachments = [
+			{ assetId: 'a1', name: 'bill.pdf' },
+			{ assetId: 'a3', name: 'terms.pdf' },
+		];
+		const some = await opened({
+			bill: bill({ attachments }),
+			gateway: { attachments: vi.fn(() => of([{ assetId: 'a1', name: 'bill.pdf', url: 'https://cdn/a1' }])) },
+		});
+		expect(some.page.keptFiles()).toEqual([
+			{ assetId: 'a1', name: 'bill.pdf', url: 'https://cdn/a1' },
+			{ assetId: 'a3', name: 'terms.pdf', url: null },
+		]);
+		const unread = await opened({
+			bill: bill({ attachments }),
+			gateway: { attachments: vi.fn(() => throwError(() => new Error('unread'))) },
+		});
+		expect(unread.page.keptFiles().map((file) => file.name)).toEqual(['bill.pdf', 'terms.pdf']);
+	});
+
 	it('keeps the first 15CB file picked, or none', async () => {
 		const { page } = await opened();
 		expect(page.form15cbFiles()).toEqual([]);

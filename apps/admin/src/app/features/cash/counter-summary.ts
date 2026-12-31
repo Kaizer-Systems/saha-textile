@@ -9,6 +9,7 @@ import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { istTime } from './cash-format';
 
@@ -21,7 +22,7 @@ import type { CounterSummaryQuery } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-counter-summary',
 	templateUrl: './counter-summary.html',
-	imports: [DateBox, TranslocoModule, FormsModule, PageWrapper],
+	imports: [DateBox, TranslocoModule, FormsModule, PageWrapper, ReadFailed],
 })
 export class CounterSummaryPage {
 	private readonly gateway = inject(CounterGateway);

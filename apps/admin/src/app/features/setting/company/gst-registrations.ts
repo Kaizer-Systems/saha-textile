@@ -23,6 +23,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 /** The refusals of a save with words of their own. */
@@ -60,7 +61,7 @@ interface Draft {
  */
 @Component({
 	selector: 'app-gst-registrations',
-	imports: [DateBox, WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective],
+	imports: [DateBox, WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective, ReadFailed],
 	templateUrl: './gst-registrations.html',
 })
 export class GstRegistrationsSettings {

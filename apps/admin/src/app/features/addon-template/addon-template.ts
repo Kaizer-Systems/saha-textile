@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { Select2, type Select2Data } from 'ng-select2-component';
+import { map } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import {
@@ -15,6 +16,7 @@ import {
 } from '@core/i18n/localized-fields';
 import { injectMissingLanguage, keepMissing } from '@core/i18n/missing-language';
 import { AuthStore } from '@core/state/auth.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { AddonTemplateRow, AddonTemplateService } from '@data-access/services/addon-template.service';
@@ -24,6 +26,7 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { MissingLanguageNotice } from '@shared/ui/missing-language-notice/missing-language-notice';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { Table } from '@shared/ui/table/table';
 import { omit } from '@shared/util/omit';
 
@@ -58,6 +61,7 @@ const SAVE_NEEDS = ['product.edit', 'product.price'];
 		RouterLink,
 		LanguageSwitch,
 		Select2,
+		RecordMissing,
 	],
 })
 export class AddonTemplate {
@@ -76,6 +80,10 @@ export class AddonTemplate {
 	readonly maySave = computed(() => SAVE_NEEDS.every((code) => this.auth.permissions().includes(code)));
 	readonly formOnly = signal(this.router.url.includes('/create') || this.router.url.includes('/edit/'));
 
+	/** The template a form was opened for. */
+	readonly opened = new OpenedRecord();
+	/** Its code, which a saved template keeps: under another code a save would add a second one. */
+	readonly code = signal<string | null>(null);
 	readonly rows = signal<AddonTemplateRow[]>([]);
 	readonly measures = signal<Measure[]>([]);
 	readonly sizeGuide = signal<AddonTemplateRow['sizeGuide']>([]);
@@ -138,22 +146,28 @@ export class AddonTemplate {
 	}
 
 	reload() {
-		this.api.list().subscribe({
-			next: (rows) => {
-				this.rows.set(rows);
-				this.show(rows);
-				const encoded = this.router.url.split('/edit/')[1]?.split('?')[0];
-				if (!encoded) return;
-				const row = rows.find((item) => item.code === decodeURIComponent(encoded));
-				if (!row) return;
+		const encoded = this.router.url.split('/edit/')[1]?.split('?')[0];
+		if (!encoded) {
+			this.api.list().subscribe({
+				next: (rows) => {
+					this.rows.set(rows);
+					this.show(rows);
+				},
+				error: () => this.show([]),
+			});
+			return;
+		}
+		const code = decodeURIComponent(encoded);
+		this.code.set(code);
+		this.opened
+			.read(this.api.list().pipe(map((rows) => rows.find((item) => item.code === code))))
+			.subscribe((row) => {
 				this.form.patchValue({ code: row.code, priceINR: row.priceINR });
 				this.text.load({ label: row.label });
 				this.measures.set(row.fields);
 				this.sizeGuide.set(row.sizeGuide);
 				this.refreshMissing();
-			},
-			error: () => this.show([]),
-		});
+			});
 	}
 
 	switchLanguage(locale: string) {
@@ -256,6 +270,7 @@ export class AddonTemplate {
 	}
 
 	save() {
+		if (this.opened.waiting()) return;
 		const label = this.text.text('label');
 		if (!label[SOURCE_LOCALE]?.trim()) {
 			this.switchLanguage(SOURCE_LOCALE);

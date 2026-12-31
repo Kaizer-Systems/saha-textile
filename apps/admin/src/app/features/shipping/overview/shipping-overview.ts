@@ -17,6 +17,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { ShippingCartTester } from './cart-tester';
 
@@ -35,7 +36,7 @@ import type {
 @Component({
 	selector: 'app-shipping-overview',
 	templateUrl: './shipping-overview.html',
-	imports: [PageWrapper, FormFields, FormsModule, RouterLink, TranslocoModule],
+	imports: [PageWrapper, FormFields, FormsModule, ReadFailed, RouterLink, TranslocoModule],
 })
 export class ShippingOverview {
 	private readonly gateway = inject(ShippingGateway);

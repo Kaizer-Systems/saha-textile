@@ -1,6 +1,14 @@
 import { ConflictException } from '@nestjs/common';
-import { BOOK_PARTS } from '@saha-textile/contracts';
-import { istDay, monthEnd, StaleVersionError } from '@saha-textile/core-domain';
+import { type AccountsTemplate, BOOK_PARTS, BusinessKind, type ChartTemplateContent } from '@saha-textile/contracts';
+import {
+	istDay,
+	latestVersion,
+	mergeCharts,
+	monthEnd,
+	StaleVersionError,
+	starterTemplates,
+	unlockedFor,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConvertController, ConvertService, lockFrom } from '../src/ledger/convert';
@@ -116,11 +124,15 @@ interface Options {
 	profile?: Row | null;
 	setUp?: boolean;
 	chart?: unknown;
+	/** The new kind's chart template; CH-FIRM above unless given. */
+	template?: (code: string) => unknown;
 	balances?: (day: string, places: Places) => Record<string, number>;
 	locks?: Row[];
 	booksStartOn?: string;
 	/** What saving the company's profile meets, press by press; it is saved once none is left. */
 	profileFails?: Error[];
+	/** An entry came into the old months each time they were judged. */
+	postedMeanwhile?: boolean;
 }
 
 function setup(o: Options = {}) {
@@ -132,10 +144,12 @@ function setup(o: Options = {}) {
 		audit: [] as Row[],
 	};
 	const posted: Row[] = [];
+	/** The months whose entries the opening voucher rests on, each time they were judged. */
+	const judged: string[][] = [];
 	const chart = o.chart ?? chartOf();
 	const templates = {
 		booksSetUp: vi.fn(async () => o.setUp ?? true),
-		get: vi.fn(async () => firm),
+		get: vi.fn(async (code: string) => o.template?.(code) ?? firm),
 		installUnlocked: vi.fn(async () => undefined),
 	};
 	const service = new ConvertService(
@@ -143,6 +157,11 @@ function setup(o: Options = {}) {
 			isSuperAdmin: async () => o.superAdmin ?? true,
 			chart: async () => chart,
 			post: async (request: Row) => (posted.push(request), { id: 'jv_open' }),
+			savedUnlessPosted: async (months: string[], work: () => Promise<(context: object) => Promise<unknown>>) => {
+				judged.push(months);
+				const save = await work();
+				return o.postedMeanwhile ? null : { saved: await save({ session: 's' }) };
+			},
 		} as never,
 		templates as never,
 		{
@@ -177,10 +196,9 @@ function setup(o: Options = {}) {
 			],
 		} as never,
 		{ append: async (entry: Row) => void saves.audit.push(entry) } as never,
-		{ withTransaction: <T>(work: (context: object) => Promise<T>) => work({ session: 's' }) } as never,
 		dayChecks({ booksStartOn: o.booksStartOn ?? null }),
 	);
-	return { service, saves, posted, templates };
+	return { service, saves, posted, templates, judged };
 }
 
 const owner = { userId: 'adm_owner', permissions: ['accounts.lock'] } as never;
@@ -329,6 +347,15 @@ describe('converting', () => {
 		expect(new Set(posted.map((request) => request['idempotencyKey']))).toEqual(new Set(['convert:2026-10-31']));
 	});
 
+	it('opens and locks nothing when an entry came into the old months each time, and says so', async () => {
+		const { service, saves, posted, judged } = setup({ postedMeanwhile: true });
+		await expect(service.convert({ ...query, mapping } as never, owner)).rejects.toMatchObject({
+			response: { issues: [{ code: 'convert_books_changed' }] },
+		});
+		expect([judged[0]?.length, judged[0]?.at(-1)]).toEqual([19, '2026-10']);
+		expect([posted, saves.locks, saves.profiles, saves.audit]).toEqual([[], [], [], []]);
+	});
+
 	it('posts no voucher when nothing has a balance at any location, and names no one without a session', async () => {
 		const { service, posted, saves } = setup({
 			balances: (_day, places): Record<string, number> => (places.every ? { led_capital: -1_000 } : {}),
@@ -351,11 +378,96 @@ describe('converting', () => {
 		expect(saves.audit[0]).toMatchObject({ actorUserId: null, metadata: { voucherId: 'jv_open' } });
 	});
 
+	it('makes a ledger named for two rows once, and uses one of the name the owners’ accounts have already', async () => {
+		const named = (...names: string[]) =>
+			['led_capital', 'led_drawings', 'profit'].map((from, i) => ({ from, to: { newName: names[i] } }));
+		const { service, saves, posted } = setup();
+		await service.convert({ ...query, mapping: named('Partner A', ' partner a', 'LED_CAPITAL') } as never, owner);
+		const made = saves.ledgers.filter((row) => row['systemKey'] === null);
+		expect(made.map((row) => row['name'])).toEqual(['Partner A']);
+		// Capital and drawings went to the one made; the profit to the owner's own Capital, which has that name.
+		const lines = (posted[0] as { lines: { ledger: { id: string }; creditPaise: number; debitPaise: number }[] })
+			.lines;
+		expect(lines.map(({ ledger: { id }, debitPaise, creditPaise }) => [id, debitPaise - creditPaise])).toEqual([
+			['led_capital', 1_000],
+			[made[0]?.['id'], -1_000],
+			['led_drawings', -300],
+			[made[0]?.['id'], 300],
+			['led_sales', 500],
+			['led_capital', -500],
+		]);
+	});
+
 	it('can’t make a new owners’ ledger in books with no owners’ group', async () => {
 		const { service } = setup({ chart: chartOf({ noOwners: true }), balances: () => ({ led_sales: -500 }) });
 		await expect(
 			service.convert({ ...query, mapping: [{ from: 'profit', to: { newName: 'Partner A' } }] } as never, owner),
 		).rejects.toThrow();
+	});
+});
+
+/** The shipped library: the charts the books start from and Convert adds. */
+const library = starterTemplates(at);
+const shippedCharts = (kind: BusinessKind) =>
+	mergeCharts(
+		unlockedFor(
+			library.filter((template) => template.kind === 'chart'),
+			kind,
+		).map((template) => latestVersion(template).content as ChartTemplateContent),
+	);
+/** The books of a kind as setting them up seeds them. */
+const booksOf = (kind: BusinessKind) => {
+	const chart = shippedCharts(kind);
+	const natures = new Map(chart.groups.map((g) => [g.key, g.nature]));
+	return {
+		groups: chart.groups.map((g) => ({
+			...group(`grp_${g.key}`, g.key, g.parentKey && `grp_${g.parentKey}`, g.nature),
+			roles: g.roles,
+		})),
+		ledgers: chart.ledgers.map((l) =>
+			ledger(`led_${l.key}`, l.key, `grp_${l.groupKey}`, String(natures.get(l.groupKey))),
+		),
+	};
+};
+const pairs = BusinessKind.options.flatMap((from) =>
+	BusinessKind.options.filter((to) => to !== from).map((to) => ({ from, to })),
+);
+
+describe('every kind to every other, with the shipped charts', () => {
+	it.each(pairs)('$from to $to', async ({ from, to }) => {
+		const chart = booksOf(from);
+		const { service, saves } = setup({
+			chart,
+			template: (code) => library.find((template: AccountsTemplate) => template.code === code),
+			profile: { kind: from, legalName: 'K.R. Marketing', updatedAt: at },
+			balances: () => ({ led_sales: -500 }),
+		});
+		const asked = { kind: to, lastDay: query.lastDay };
+		const { problems, rows, targets } = await service.preview(asked, owner);
+		expect([problems, rows.map((row) => row.from)]).toEqual([[], ['profit']]);
+		const target = targets.find((t) => t.key) ?? targets[0];
+		await service.convert(
+			{
+				...asked,
+				mapping: [
+					{
+						from: 'profit',
+						to: target?.key ? { key: target.key } : { ledgerId: String(target?.ledgerId) },
+					},
+				],
+			} as never,
+			owner,
+		);
+		// The books now hold the whole chart of the new kind, each ledger they took with the nature of the group it is in.
+		const groups = [...chart.groups, ...saves.groups];
+		const ledgers = [...chart.ledgers, ...saves.ledgers];
+		const have = new Set([...groups, ...ledgers].map((row) => row['systemKey']));
+		const wanted = shippedCharts(to);
+		expect([...wanted.groups, ...wanted.ledgers].filter((row) => !have.has(row.key))).toEqual([]);
+		expect(saves.ledgers.map((l) => l['nature'])).toEqual(
+			saves.ledgers.map((l) => groups.find((g) => g['id'] === l['groupId'])?.['nature']),
+		);
+		expect(saves.profiles).toMatchObject([{ kind: to }]);
 	});
 });
 

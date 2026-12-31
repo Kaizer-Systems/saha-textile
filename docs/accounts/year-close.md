@@ -3,7 +3,7 @@ title: Year close
 description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), how a closed year is reopened or marked finalised, and how reports read the years after.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: year close reopen closed year second person approve request lapse finalised finalise accounts approved audited income-tax return filed years close in order history capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -84,6 +84,21 @@ for a year that has not reached its last day (`year_not_over`) or that ended bef
 waits for the year before it when that year lies inside the books (it ends on or after the books start) and is not
 closed: `year_before_not_closed`, with the year to close first. The first year in the books waits for none. The
 preparing steps (confirming, the marks, the closing entries) never wait; the page says which year is waited for.
+
+**The close saves what was checked.** The twelve months' locks, the closed record and its line in the edit log are saved
+in one transaction, and only while no entry came into the year since the ten checks were read. When one did, the checks
+are read again; an entry the closing entries leave out holds the close back (`year_close_checks_open`) until they are
+posted again. When entries keep coming in, it is refused with `year_close_changed`.
+
+The first year of the books rests on what stood the day before they started too, so its close also reads the checks
+again when an opening balance or opening stock came in since. One being entered or undone while the year closes is
+refused once it is closed: `opening_year_closed`, and `books_eve_shut` for an import undone or an entry older than the
+books reversed on that day.
+
+Those figures are final from then on, since every later year carries them on. `LedgerService` refuses them with
+`opening_year_closed` whatever enters them: a customer's or supplier's opening bill, balances brought in on Accounts ›
+Import, a bank account's opening balance dated before the books, and opening stock. While the first year is
+[reopened](#after-the-close-reopening-and-the-finalised-mark) they are taken again.
 
 ## After the close: reopening and the finalised mark
 

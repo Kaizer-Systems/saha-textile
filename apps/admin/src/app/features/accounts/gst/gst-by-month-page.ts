@@ -9,10 +9,12 @@ import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway'
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { injectOpeningRange } from '@core/date-rules/opening-range';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
+import { unreadOf } from '@core/state/opened-record';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { GstMonthRow, GstYear } from '@saha-textile/contracts';
 
@@ -28,7 +30,7 @@ export function financialYearMonths(year: Pick<GstYear, 'from' | 'to'>): { from:
  */
 @Component({
 	selector: 'app-gst-by-month-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, ReadFailed],
 	templateUrl: './gst-by-month-page.html',
 })
 export class GstByMonthPage {
@@ -64,6 +66,10 @@ export class GstByMonthPage {
 			enabled: !!query.gstRegistrationId && !!query.from && !!query.to && query.from <= query.to,
 		};
 	});
+	/** What failed: the months are read for a GSTIN and a year. */
+	readonly unread = computed(() => unreadOf(this.registrations, this.gstYears, this.rows));
+	/** Whether it is known what the months hold: they have come, or the company has no GSTIN to read them for. */
+	readonly answered = computed(() => !!this.rows.data() || (!!this.registrations.data() && !this.active().length));
 
 	constructor() {
 		effect(() => {

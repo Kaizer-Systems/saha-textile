@@ -16,6 +16,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { periodRange } from './edoc-list';
 import { rupees } from './ledger-helpers';
@@ -30,7 +31,16 @@ const PAGE_SIZE = 25;
  */
 @Component({
 	selector: 'app-payment-vouchers-list',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, ExportMenu],
+	imports: [
+		WholeNumbersPipe,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		PeriodPicker,
+		ExportMenu,
+		ReadFailed,
+	],
 	templateUrl: './payment-vouchers-list.html',
 })
 export class PaymentVouchersListPage {

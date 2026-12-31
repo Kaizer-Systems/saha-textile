@@ -32,6 +32,7 @@ import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { AdjustPopup } from './adjust-popup';
 
@@ -99,6 +100,7 @@ export const rowFromAgeing = (row: AgeingRow): StockListRow => ({
 		StockQuantityPipe,
 		TranslocoModule,
 		ExportMenu,
+		ReadFailed,
 	],
 })
 export class Reports {

@@ -43,6 +43,7 @@ const invoice = (patch: Record<string, unknown> = {}) => ({
 	paidINR: 0,
 	late: false,
 	cancelReason: null,
+	attachments: [{ assetId: 'a1', name: 'invoice.pdf' }],
 	...patch,
 });
 
@@ -296,6 +297,28 @@ describe('an issued self-invoice (D3)', () => {
 		await vi.waitFor(() => expect(cancelled.page.files.data()).toHaveLength(1));
 		cancelled.fixture.detectChanges();
 		expect((cancelled.fixture.nativeElement as HTMLElement).querySelector('#si_attach')).toBeNull();
+	});
+
+	it('keeps the files it has when another is added before their links are read, or without them', async () => {
+		const added = [{ assetId: 'a2', name: 'bill.jpg', versionId: null, thumbnailUrl: null }];
+		const { fixture, gateway } = setup({ cancelResult: added });
+		gateway.attachments.mockImplementation(() => throwError(() => new Error('unread')) as never);
+		const element = fixture.nativeElement as HTMLElement;
+		fixture.detectChanges();
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(element.querySelector('app-attachments-box')?.textContent).toContain('invoice.pdf');
+		});
+		element.querySelector<HTMLElement>('#si_attach')?.click();
+		await vi.waitFor(() =>
+			expect(gateway.attach).toHaveBeenCalledWith('si_1', {
+				attachments: [
+					{ assetId: 'a1', name: 'invoice.pdf' },
+					{ assetId: 'a2', name: 'bill.jpg' },
+				],
+				version: 1,
+			}),
+		);
 	});
 
 	it('says why a payment was refused, in words when it knows the refusal', async () => {

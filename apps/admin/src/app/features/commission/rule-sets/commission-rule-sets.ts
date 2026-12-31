@@ -19,6 +19,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { AdminCommissionRuleSetRow } from '@saha-textile/contracts';
 
@@ -38,7 +39,7 @@ export function commissionRuleSetNameKey(ruleSet: { kind: string; premadeKey: st
 @Component({
 	selector: 'app-commission-rule-sets',
 	templateUrl: './commission-rule-sets.html',
-	imports: [NgTemplateOutlet, PageWrapper, RouterLink, TranslocoModule],
+	imports: [NgTemplateOutlet, PageWrapper, ReadFailed, RouterLink, TranslocoModule],
 })
 export class CommissionRuleSets {
 	private readonly gateway = inject(CommissionGateway);

@@ -16,6 +16,7 @@
 	</div>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="query"
 		[searchPlaceholder]="'supplier_search_placeholder'"
 		[deleteMessage]="'supplier_delete_message'"
 		(tableChanged)="onTableChange($event)"

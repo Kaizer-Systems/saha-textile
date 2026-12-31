@@ -419,16 +419,18 @@
 			</div>
 			}
 			<h6>{{ 'inc_checks' | transloco }}</h6>
-			@for (c of checks(); track $index) {
+			@if (unread(); as failed) {
+			<app-read-failed (again)="failed.refetch()" />
+			} @for (c of checks(); track $index) {
 			<div
 				[class]="'alert py-2 mb-2 ' + (c.blocking ? 'alert-danger' : 'alert-warning')"
 				[id]="'pe_check_' + c.code + (c.line ? '_' + c.line : '')"
 			>
 				{{ 'pe_check_' + c.code | transloco: { line: c.line ? (lineWord(c.line) | transloco) : '' } }}
 			</div>
-			} @empty {
+			} @empty { @if (l) {
 			<p class="text-muted">{{ 'pe_checks_none' | transloco }}</p>
-			}
+			} }
 		</div>
 	</div>
 </app-page-wrapper>

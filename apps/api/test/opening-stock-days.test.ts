@@ -103,6 +103,12 @@ describe('the day opening stock stands on', () => {
 		]);
 	});
 
+	it('holds the start for a load, and the month its day lies in, which the first year’s close takes too', async () => {
+		const { days, done } = setup();
+		await days.hold({} as TransactionContext, '2026-03-31');
+		expect(done).toEqual([['turn', OPENING_STOCK_TURN, 'books-month:2026-03', null, false]]);
+	});
+
 	it('refuses a start before goods a load says came later, saying how many rows', async () => {
 		const { days, done } = setup({ received: [3] });
 		await expect(days.refuseMove('2026-04-01', '2025-10-01')).rejects.toMatchObject(

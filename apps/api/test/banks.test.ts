@@ -34,7 +34,20 @@ const write = (patch: Record<string, unknown> = {}) =>
 		...patch,
 	}) as never;
 
-function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Record<string, unknown> | null } = {}) {
+interface SetupOptions {
+	groups?: string[];
+	locations?: unknown[];
+	landing?: Record<string, unknown> | null;
+	/** The books start on this day and their first year is closed: no opening balance before it goes in. */
+	finalBefore?: string;
+	/** Ledgers the chart has already; those named in `inUse` have entries. */
+	chart?: unknown[];
+	inUse?: string[];
+	/** How often the database runs a step: again after somebody else saved what it writes. */
+	runs?: number;
+}
+
+function setup(options: SetupOptions = {}) {
 	const store = new Map<string, BankAccount>();
 	const posted: {
 		kind: string;
@@ -48,19 +61,28 @@ function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Re
 			get: async (id: string) => store.get(id) ?? null,
 			insert: async (a: BankAccount) => void store.set(a.id, a),
 			save: async (a: BankAccount, v: number) => {
+				if (store.get(a.id)?.version !== v) throw new Error('bank_account_changed');
 				const next = { ...a, version: v + 1 };
 				store.set(a.id, next);
 				return next;
 			},
 		} as never,
-		{ balanceBefore: async (ledgerId: string) => (ledgerId === 'led_1' ? 31_200_000 : -3_00_00_000) } as never,
+		{
+			balanceBefore: async (ledgerId: string) => (ledgerId === 'led_1' ? 31_200_000 : -3_00_00_000),
+			ledgerInUse: async (ledgerId: string) => !!options.inUse?.includes(ledgerId),
+		} as never,
 		{
 			get: async () =>
 				options.landing === undefined
 					? { receivedByGateway: 'led_1', paidByBank: 'led_1', receivedByUpi: null }
 					: options.landing,
 		} as never,
-		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		{
+			withTransaction: async (work: (context: object) => Promise<unknown>) => {
+				for (let run = 1; run < (options.runs ?? 1); run += 1) await work({});
+				return work({});
+			},
+		} as never,
 		{
 			list: async () =>
 				options.locations ?? [
@@ -73,7 +95,7 @@ function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Re
 					id: `g_${key}`,
 					systemKey: key,
 				})),
-				ledgers: [],
+				ledgers: options.chart ?? [],
 			}),
 			addLedger: vi.fn(
 				async (w: { name: string; groupId: string }) => (
@@ -88,6 +110,9 @@ function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Re
 			post: vi.fn(
 				async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
 			),
+			refuseOpeningOnceFinal: async (on: string) => {
+				if (options.finalBefore && on < options.finalBefore) throw new Error('opening_year_closed');
+			},
 		} as never,
 		{
 			summary: async () =>
@@ -141,6 +166,50 @@ describe('adding a bank account (BA2)', () => {
 				.openingVoucherId,
 		).toBeNull();
 		expect(empty.posted).toHaveLength(0);
+	});
+
+	it('makes its ledger once, however often the database runs the step', async () => {
+		const s = setup({ runs: 2 });
+		expect(await s.service.add(write(), manager, NOW)).toMatchObject({ ledgerId: 'led_1' });
+		expect([s.ledgers.length, s.posted.length]).toEqual([1, 2]);
+	});
+
+	it('takes a ledger of its name that a refused save left empty: none with entries, an account or a job of its own', async () => {
+		const ledger = (id: string, patch: object = {}) => ({
+			id,
+			systemKey: null,
+			name: ' HDFC BANK · barasat',
+			groupId: 'g_bank_accounts',
+			active: true,
+			...patch,
+		});
+		const s = setup({
+			chart: [
+				ledger('led_system', { systemKey: 'bank' }),
+				ledger('led_other', { groupId: 'g_bank_od' }),
+				ledger('led_off', { active: false }),
+				ledger('led_name', { name: 'HDFC Bank' }),
+				ledger('led_used'),
+				ledger('led_left'),
+			],
+			inUse: ['led_used'],
+		});
+		const add = async (patch: object) => (await s.service.add(write(patch as never), manager, NOW)).ledgerId;
+		expect([await add({}), s.ledgers]).toEqual(['led_left', []]);
+		// Taken by now, so another account of the same name gets its own; so does one that is not in use.
+		expect(await add({ number: '50200099887766' })).toBe('led_1');
+		const off = setup({ chart: [ledger('led_left')] });
+		expect((await off.service.add(write({ active: false }), manager, NOW)).ledgerId).toBe('led_1');
+	});
+
+	it('takes no opening balance from before books whose first year is closed, but one on a later day, or none', async () => {
+		const s = setup({ finalBefore: '2026-04-01' });
+		const eve = { openingOn: '2026-03-31' };
+		await expect(s.service.add(write(eve), manager, NOW)).rejects.toThrow('opening_year_closed');
+		expect([s.store.size, s.ledgers, s.posted]).toEqual([0, [], []]);
+		await s.service.add(write({ ...eve, openingINR: 0 }), manager, NOW);
+		await s.service.add(write({ number: '50200099887766' }), manager, NOW);
+		expect([s.store.size, s.posted.map((voucher) => voucher.date)]).toEqual([2, ['2026-11-01']]);
 	});
 
 	it('refuses an opening with no date or nowhere to post it, and a chart without the group', async () => {
@@ -264,6 +333,17 @@ describe('changing a bank account (BA2)', () => {
 		expect(
 			(await s.service.edit(account.id, { ...(write() as object), version: 1 } as never, undefined)).updatedBy,
 		).toBeNull();
+		// Somebody saved it since it was opened: refused, and its ledger keeps its name.
+		const named = s.ledgers.length;
+		await expect(
+			s.service.edit(
+				account.id,
+				{ ...(write() as object), shortName: 'Late', version: 1 } as never,
+				manager,
+				NOW,
+			),
+		).rejects.toThrow('bank_account_changed');
+		expect(s.ledgers).toHaveLength(named);
 	});
 });
 

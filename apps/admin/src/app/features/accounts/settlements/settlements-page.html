@@ -119,6 +119,9 @@
 			{{ 'fee_add' | transloco }}
 		</button>
 	</div>
+	@if (fees.isLoadingError()) {
+	<app-read-failed (again)="fees.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table mb-2">
 		<table
 			class="all-package theme-table no-footer table"
@@ -198,7 +201,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (fees.data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -207,11 +210,14 @@
 						{{ 'fee_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<small class="help-text d-block">{{ 'fee_list_help' | transloco }}</small>
+	} @else { @if (query.isLoadingError()) {
+	<app-read-failed (again)="query.refetch()" />
 	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
@@ -299,7 +305,7 @@
 						</ul>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (query.data()) {
 				<tr>
 					<td
 						[attr.colspan]="kind() === 'card_machine' ? 11 : kind() === 'gateway' ? 9 : 8"
@@ -308,11 +314,11 @@
 						{{ 'stl_empty' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	@if ((query.data()?.total ?? 0) > pageSize) {
+	} @if ((query.data()?.total ?? 0) > pageSize) {
 	<nav class="custom-pagination">
 		<app-pagination
 			[total]="query.data()?.total ?? 0"

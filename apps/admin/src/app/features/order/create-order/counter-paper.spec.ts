@@ -44,7 +44,7 @@ vi.mock('@core/orders/orders.gateway', async (original) => {
 	const { signal: make } = await import('@angular/core');
 	return {
 		...(await original<typeof import('@core/orders/orders.gateway')>()),
-		injectAdminCardsQuery: () => ({ data: cards, isPending: () => false }),
+		injectAdminCardsQuery: () => ({ data: cards, isPending: () => false, isLoadingError: () => false }),
 		injectAdminCartQuery: () => ({ data: make(undefined), isFetching: () => false }),
 	};
 });

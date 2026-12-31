@@ -1,4 +1,11 @@
-import type { CashBox, CashSheet, CashSheetLine, ExpenseClaim, PettyExpense } from '@saha-textile/contracts';
+import {
+	type CashBox,
+	CashSettings,
+	type CashSheet,
+	type CashSheetLine,
+	type ExpenseClaim,
+	type PettyExpense,
+} from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -168,6 +175,13 @@ describe.skipIf(!hasMongoEnv())('cash boxes, sheets, petty expenses and claims (
 			updatedAt: at,
 		});
 		expect((await repo.settings())?.rules.suspenseDays).toBe(30);
+		// Within a step, what the step itself has saved.
+		const inStep = await tx.withTransaction(async (context) => {
+			const now = CashSettings.parse(await repo.settings(context));
+			await repo.saveSettings({ ...now, rules: { ...now.rules, suspenseDays: 45 } }, context);
+			return repo.settings(context);
+		});
+		expect(inStep?.rules.suspenseDays).toBe(45);
 		await tx.withTransaction((context) => repo.saveBox(box('box_till'), context));
 		await repo.saveBox(box('box_petty', { name: 'Petty cash', kind: 'fixed_float' }));
 		await repo.saveBox(box('box_till', { floatPaise: 250_000 }));

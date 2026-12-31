@@ -255,8 +255,12 @@
 </app-page-wrapper>
 } @else if (query.isError()) {
 <div class="container-fluid">
+	@if (nobodyHasIt(query.error())) {
 	<div class="no-data-added">
 		<h4>{{ 'stock_item_not_found' | transloco }}</h4>
 	</div>
+	} @else {
+	<app-read-failed (again)="query.refetch()" />
+	}
 </div>
 }

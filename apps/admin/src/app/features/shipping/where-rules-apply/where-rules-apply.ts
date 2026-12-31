@@ -20,6 +20,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type {
 	AdminProductRow,
@@ -57,7 +58,7 @@ const choiceOf = (value: string): ShippingExceptionChoice =>
 @Component({
 	selector: 'app-where-rules-apply',
 	templateUrl: './where-rules-apply.html',
-	imports: [PageWrapper, FormFields, FormsModule, TranslocoModule],
+	imports: [PageWrapper, FormFields, FormsModule, TranslocoModule, ReadFailed],
 })
 export class WhereRulesApply {
 	private readonly gateway = inject(ShippingGateway);

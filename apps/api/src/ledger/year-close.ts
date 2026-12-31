@@ -210,7 +210,14 @@ export class YearCloseService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'chart' | 'post' | 'reverseForDocument' | 'lockPeriods' | 'ensureRoleLedger' | 'isSuperAdmin' | 'nameOf'
+			| 'chart'
+			| 'post'
+			| 'reverseForDocument'
+			| 'lockPeriods'
+			| 'savedUnlessPosted'
+			| 'ensureRoleLedger'
+			| 'isSuperAdmin'
+			| 'nameOf'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** B13 note 5: who was employed in March, so a year with payroll but nobody on it then needs no March run. */
@@ -1237,37 +1244,44 @@ export class YearCloseService {
 	 * opening is its closing). C-10: the close is a claimed step. The record is read once; the months are locked
 	 * (locking again changes nothing); and the record is saved as closed only while it is still the revision read, so
 	 * of two closes at the same moment one is refused (`year_close_changed`) and the history gets one line.
+	 *
+	 * The ten checks are too much work for a transaction, so they are judged first, and the locks, the record and its
+	 * line in the edit log are then saved in one step, only while no entry came into the year's months since: else the
+	 * checks are judged again. After a few times it is refused, and the page shows the checks as they now stand.
 	 */
 	async close(year: string, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		await this.mayWork(year, now);
-		const record = this.record(year, await this.store.get(year));
-		const view = await this.view(year, now);
-		if (record.closedAt || view.closedAt) throw refuse('year_closed');
-		if (view.waitsForYear) throw refuse('year_before_not_closed', { year: view.waitsForYear });
-		if (!view.canClose) throw refuse('year_close_checks_open');
-		await this.ledger.lockPeriods(
-			{
-				months: (await this.span(year)).months,
-				parts: [...BOOK_PARTS],
-				state: 'locked',
-				reason: `Year ${year} closed`,
-			},
-			principal,
-		);
 		const by = principal?.userId ?? null;
-		await this.saveRecord({
-			...record,
-			// A-27: how each warehouse's stock was settled, as the statements' notes will say it.
-			...(view.stock ? { stockBasis: view.stock.locations } : {}),
-			closedBy: by,
-			closedAt: now.toISOString(),
-			history: [
-				...(await this.historyOf(record)),
-				this.event('closed', { by, byName: by ? await this.ledger.nameOf(by) : '', at: now.toISOString() }),
-			],
-			updatedAt: now.toISOString(),
+		const { months } = await this.span(year);
+		const closed = await this.ledger.savedUnlessPosted(months, async () => {
+			const record = this.record(year, await this.store.get(year));
+			const view = await this.view(year, now);
+			if (record.closedAt || view.closedAt) throw refuse('year_closed');
+			if (view.waitsForYear) throw refuse('year_before_not_closed', { year: view.waitsForYear });
+			if (!view.canClose) throw refuse('year_close_checks_open');
+			const next: YearCloseRecord = {
+				...record,
+				// A-27: how each warehouse's stock was settled, as the statements' notes will say it.
+				...(view.stock ? { stockBasis: view.stock.locations } : {}),
+				closedBy: by,
+				closedAt: now.toISOString(),
+				history: [
+					...(await this.historyOf(record)),
+					this.event('closed', { by, byName: by ? await this.ledger.nameOf(by) : '', at: now.toISOString() }),
+				],
+				updatedAt: now.toISOString(),
+			};
+			return async (context) => {
+				await this.ledger.lockPeriods(
+					{ months, parts: [...BOOK_PARTS], state: 'locked', reason: `Year ${year} closed` },
+					principal,
+					context,
+				);
+				await this.saveRecord(next, context);
+				await this.log(by, 'accounts.year.closed', year, {}, context);
+			};
 		});
-		await this.log(by, 'accounts.year.closed', year, {});
+		if (!closed) throw new ConflictException(accountsRefusal('year_close_changed'));
 		return this.view(year);
 	}
 }

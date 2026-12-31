@@ -3,7 +3,7 @@ title: Periods and locks
 description: How a month of the books is closed for staff and locked part by part, the table that places every posting in a part, what a filed GST return shuts, where a late document posts, the checks before a lock, and who may reopen a month.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: periods and locks month lock close month closed for staff locked reopen parts of the books sales purchases stock cash bank payroll journals receipts refunds voucher sources GST return filed gst_filed late document first open day book on GST input awaiting claim lock checks period_locked period_closed_for_staff reopen_super_admin_only reopen_gst_filed year_closed_reopen_year_first year_finalised reopenedOn close the year closed year finalised year
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -101,6 +101,19 @@ A voucher typed by hand, or one whose source is not in the table, goes by its ki
 The API answers a refused posting with `voucher_problem:<problem>`. The voucher form shows the same checks before **Post**: "Period open", "Month closed for staff" or "Month locked".
 
 One posting passes a lock by rule: a year-end stock count's differences, booked to the closing year's last day by someone who holds `accounts.lock` while the year is open (`yearEndAdjustment`). It carries no GST; the input tax it takes back posts as a voucher of its own in the first open GST month.
+
+### An entry and the shutting of its month at the same moment
+
+Every entry takes the turn of the month it is dated in (`booksMonthTurn`), in the transaction that saves it, and so do a change of a lock, a return marked filed (for each month it covers), the close of a year and a conversion. The locks and the filed returns are read in that same transaction. So of two at once one is whole first, and the other starts again on what it left:
+
+- the entry first: it is in the month before the month shuts, and the return's or the year's checks count it;
+- the shutting first: the entry finds the month shut. One typed by hand is refused with the reason, and a document's own entry goes to the first open day, as any [late document](#late-documents) does.
+
+What stood before the books started, the opening balances and the opening stock, stands on the day before, in a month of no year of theirs. The close of their first year, and a conversion that reaches back to it, take that month's turn as well (`LedgerService.savedUnlessPosted`). So an opening entered, brought in or undone at that moment is counted in what they checked, or is [refused](./year-close.md#which-years-can-be-worked-on). The reversal of an entry older than the books takes the turn of their first month beside its own.
+
+An edit takes the turns of the month the voucher leaves and the month it goes to. The turns are rows of `cashTurns`, so they hold on any number of copies ([Turns](../maintenance/any-number-of-copies.md#turns)).
+
+A month's pay run, an opening import and a year's closing entries are each saved in one transaction, so they are whole on one side of the shutting. Bank drafts confirmed together, the reversals due today and **Post them** save each entry in a transaction of its own: those saved before the month shuts stay in it, and each later one meets the shut month as above.
 
 ## What a filed GST return shuts
 

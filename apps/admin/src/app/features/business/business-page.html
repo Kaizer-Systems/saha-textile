@@ -243,6 +243,9 @@
 					</div>
 					} } } } @case ('supplier') {
 					<p class="small text-muted">{{ 'biz_supplier_statement_note' | transloco }}</p>
+					@if (supplierSummary.isLoadingError()) {
+					<app-read-failed (again)="supplierSummary.refetch()" />
+					} @else {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
@@ -290,7 +293,7 @@
 										} @else { {{ row.balanceINR | rupees }} }
 									</td>
 								</tr>
-								} @empty {
+								} @empty { @if (supplierSummary.data()) {
 								<tr>
 									<td colspan="6">
 										<div class="no-data-added">
@@ -298,11 +301,11 @@
 										</div>
 									</td>
 								</tr>
-								}
+								} }
 							</tbody>
 						</table>
 					</div>
-					@if (supplierEntries().length) {
+					} @if (supplierEntries().length) {
 					<p class="small text-muted mt-3 mb-2">{{ 'biz_setoff_same_entry_supplier' | transloco }}</p>
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
@@ -326,7 +329,9 @@
 							</tbody>
 						</table>
 					</div>
-					} } @case ('activity') {
+					} } @case ('activity') { @if (activityUnread(); as failed) {
+					<app-read-failed (again)="failed.refetch()" />
+					} @if (!activityUnread() || activity().length) {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
@@ -345,7 +350,7 @@
 									<td>{{ documentWords(row) }}</td>
 									<td class="text-end">{{ row.amountINR | rupees }}</td>
 								</tr>
-								} @empty {
+								} @empty { @if (!receivable.isLoading() && !payable.isLoading()) {
 								<tr>
 									<td
 										colspan="4"
@@ -354,11 +359,11 @@
 										{{ 'biz_no_activity' | transloco }}
 									</td>
 								</tr>
-								}
+								} }
 							</tbody>
 						</table>
 					</div>
-					} }
+					} } }
 				</div>
 			</div>
 			<!-- Order to Invoice round 4 (picture 31): money held for the business, under the tabs, only while held. -->
@@ -502,6 +507,10 @@
 			}
 		</div>
 	</div>
+</div>
+} @else if (query.isError() && !nobodyHasIt(query.error())) {
+<div class="container-fluid">
+	<app-read-failed (again)="query.refetch()" />
 </div>
 } @else {
 <div class="container-fluid">

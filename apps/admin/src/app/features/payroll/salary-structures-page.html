@@ -17,7 +17,9 @@
 							{{ 'payroll_add_structure' | transloco }}
 						</button>
 					</div>
-					@for (t of templates.data() ?? []; track t.id) {
+					@if (templates.isLoadingError()) {
+					<app-read-failed (again)="templates.refetch()" />
+					} @for (t of templates.data() ?? []; track t.id) {
 					<button
 						type="button"
 						class="btn btn-link d-block p-0 text-start"
@@ -26,9 +28,9 @@
 					>
 						{{ t.name }}
 					</button>
-					} @empty {
+					} @empty { @if (templates.data()) {
 					<small class="text-muted">{{ 'payroll_structures_none' | transloco }}</small>
-					}
+					} }
 				</div>
 			</div>
 		</div>

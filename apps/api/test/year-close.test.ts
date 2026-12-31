@@ -407,12 +407,24 @@ describe('closing and locking the year (T3)', () => {
 				reason: 'Year 2026-27 closed',
 			},
 			ca,
+			{ session: 'tx' },
 		);
 		expect(saved()).toMatchObject({ closedBy: 'adm_ca', closedAt: at, updatedAt: at, stockBasis: [] });
 		expect(view).toMatchObject({ closedAt: at, closedBy: 'adm_ca', canClose: false });
 		const nobody = ready();
 		await nobody.service.close(YEAR, undefined, now);
 		expect(nobody.saved()?.closedBy).toBeNull();
+	});
+
+	it('saves nothing when an entry came into the year each time the checks were judged, and says so', async () => {
+		const { service, ledger, store, saved } = ready();
+		ledger.savedUnlessPosted.mockImplementationOnce(async (_months, work) => {
+			await work();
+			return null;
+		});
+		await expect(service.close(YEAR, ca, now)).rejects.toMatchObject(refusal('year_close_changed'));
+		expect(ledger.savedUnlessPosted.mock.calls[0]?.[0]).toHaveLength(12);
+		expect([saved()?.closedAt, store.save.mock.calls, ledger.lockPeriods.mock.calls]).toEqual([null, [], []]);
 	});
 
 	it('refuses a year closed already and one whose closing entries aren’t posted', async () => {

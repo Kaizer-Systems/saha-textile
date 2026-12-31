@@ -100,7 +100,10 @@ export class BooksImportService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(LedgerService)
-		private readonly ledger: Pick<LedgerService, 'chart' | 'addLedger' | 'post' | 'reverse'>,
+		private readonly ledger: Pick<
+			LedgerService,
+			'chart' | 'addLedger' | 'post' | 'reverse' | 'refuseOpeningOnceFinal'
+		>,
 		/** DT-03: the opening balances and Settings › Company name one books start day. */
 		@Inject(CompanyService) private readonly company: Pick<CompanyService, 'startBooksFor'>,
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
@@ -122,8 +125,12 @@ export class BooksImportService {
 		};
 	}
 
-	/** W2–W3: what the file holds, where each ledger goes, and the checks. Nothing is saved. */
+	/**
+	 * W2–W3: what the file holds, where each ledger goes, and the checks. Nothing is saved. Books whose first year is
+	 * closed take no more balances, which is said here, before the person matches a single ledger.
+	 */
 	async check(input: ImportInput): Promise<ImportPreview> {
+		await this.ledger.refuseOpeningOnceFinal(null);
 		const rows = this.read(input);
 		return this.preview(rows, matchLedgers(rows, await this.ledger.chart()));
 	}
@@ -142,6 +149,7 @@ export class BooksImportService {
 
 	/** W3 Bring in: new ledgers made, then one opening journal in one transaction. */
 	async bringIn(write: ImportBringIn, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		await this.ledger.refuseOpeningOnceFinal(null);
 		await checkDay(this.dates, 'booksImport.startOn', write.startOn, principal, { now, path: 'startOn' });
 		const rows = this.read(write);
 		const chart = await this.ledger.chart();

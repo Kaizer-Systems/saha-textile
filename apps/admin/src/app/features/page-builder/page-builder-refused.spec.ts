@@ -146,8 +146,8 @@ describe.each(['en', 'bn'] as const)('a refused step in Page Builder, in %s', (l
 	it('in the history: the list, and a version that isn’t there any more', async () => {
 		const { page } = open(PbHistory, refusedStep('layout_revision_not_found'));
 		page.start({ layoutId: 'lay_1', pageType: 'home', locale: 'en', name: 'x', session: [], readOnly: false });
-		expect(page.error()).toBe(words('layout_revision_not_found'));
-		page.error.set(null);
+		// The list can only be read again; its reason is the toast's.
+		expect([page.problem(), page.error()]).toEqual(['failed', null]);
 		vi.spyOn(window, 'open').mockReturnValue(null);
 		await page.look({ id: 'rev_gone' } as never);
 		expect(page.error()).toBe(words('layout_revision_not_found'));

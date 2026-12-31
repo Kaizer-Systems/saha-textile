@@ -13,6 +13,7 @@ import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { periodRange } from './edoc-list';
 import { rupees } from './ledger-helpers';
@@ -27,7 +28,7 @@ const PAGE_SIZE = 25;
  */
 @Component({
 	selector: 'app-self-invoices-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, ReadFailed],
 	templateUrl: './self-invoices-list.html',
 })
 export class SelfInvoicesListPage {

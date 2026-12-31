@@ -141,15 +141,15 @@ export class OpeningStockService {
 
 		const record = await this.support
 			.inTransaction(async (context) => {
-				await this.days.hold(context);
-				// The start the rows were judged by may have moved since.
+				// A copy of the books' start, which moves it in its own transaction (`OpeningStockDays.moveWith`).
+				const { on } = checked;
+				await this.days.hold(context, on);
+				// The start the rows were judged by may have moved since, or its year been closed.
 				if ((await this.days.start()) !== booksStartOn)
 					throw refuse(
 						'opening_start_moved',
 						'The day the books start changed meanwhile. Check the rows again.',
 					);
-				// A copy of the books' start, which moves it in its own transaction (`OpeningStockDays.moveWith`).
-				const { on } = checked;
 				const id = `os_${randomUUID()}`;
 				// Kept as issued: a start moved later leaves the number in the year it was given in.
 				const number = await this.numbers.issue(

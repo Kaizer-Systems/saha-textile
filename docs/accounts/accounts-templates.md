@@ -3,7 +3,7 @@ title: Accounts templates
 description: Charts of accounts, tax rule sets and report layouts kept as templates with a reference code and dated versions, unlocked by the kind of company; the company's books are installed from them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 search_keywords: accounts templates chart of accounts template reference code version shared exclusive locked kind of business proprietorship partnership LLP private limited one person company install starter CH-COMMON CH-PROP roles rule dates law dates RS-TDS RS-LIMITS RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-YEARS RS-DOC-FIELDS RS-CASH-EXCEPTIONS deductor turnover books start release step law updates waiting not now always ask installed by
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
@@ -12,6 +12,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/repositories/ledger.repository.ts
     - apps/api/src/accounts-templates
     - apps/api/src/company
+    - apps/api/src/ledger/convert.ts
     - apps/api/src/ledger/ledger.service.ts
     - apps/api/src/ledger/template-updates.ts
     - apps/api/src/release-steps.ts
@@ -76,12 +77,12 @@ Payroll follows the switches for Provident fund, ESI, Labour welfare fund, Bonus
 
 Settings › Company › **Convert to another kind** (shown once the books exist) opens the Convert page: the new kind, the last month of the old books (one that is over, from the books' first), and where each owners' account with a balance goes, with one more row for the profit or loss so far. Each row can go to an owners' ledger already in the books, to one of the new kind's chart that the books don't have yet, or to a new ledger named on the page. **Preview** shows the rows, the opening date and how many months will be locked (from the start of the year before, or from the books' first month when they began later); **Convert** asks once more and then, in the same deployment:
 
-1. adds the new kind's chart template to the books (groups and ledgers missing by key), and any owners' ledger named on the page;
+1. adds the new kind's chart template to the books (groups and ledgers missing by key; a ledger can sit in a group every kind shares, which the books have already), and any owners' ledger named on the page: one ledger for each name, and one that the owners' accounts have already under that name (case doesn't count) is used as it is;
 2. posts one opening voucher the day after the last day (`convert:<last day>`), location by location: each owners' account moved to where it goes, and every income and expense ledger closed into where the profit goes; asset and liability ledgers carry on as they are;
-3. locks every part of every month in the Periods grid up to the last day;
+3. locks every part of every month in the Periods grid up to the last day, in the same transaction as the opening voucher, and only while no entry came into those months since their balances were read (else they are read again);
 4. changes the kind (only Convert may, once the books exist), records the new kind's templates as installed, and writes `company.convert` to the edit log with the kind before and after.
 
-Nothing is deleted and a conversion isn't undone; the opening voucher can be reversed like any voucher while its month is open. Only the super admin may preview or convert (`convert_super_admin_only`); other refusals are `convert_books_not_set_up`, `convert_same_kind`, `convert_last_day_not_month_end`, `convert_last_day_not_past`, `convert_row_not_mapped:<row>` and `convert_target_unknown:<row>`. When somebody saved Settings › Company while the business was being converted, their save stays, the kind doesn't change and the answer is a 409 `convert_company_changed`: preview and convert again, and the opening voucher and the locks aren't made twice. The rules are in `packages/core-domain/src/ledger/convert.ts`.
+Nothing is deleted and a conversion isn't undone; the opening voucher can be reversed like any voucher while its month is open. Only the super admin may preview or convert (`convert_super_admin_only`); other refusals are `convert_books_not_set_up`, `convert_same_kind`, `convert_last_day_not_month_end`, `convert_last_day_not_past`, `convert_row_not_mapped:<row>` and `convert_target_unknown:<row>`. When somebody saved Settings › Company while the business was being converted, their save stays, the kind doesn't change and the answer is a 409 `convert_company_changed`: preview and convert again, and the opening voucher and the locks aren't made twice. When entries keep coming into those months, no opening voucher, lock or new kind is saved and the answer is a 409 `convert_books_changed`. What step 1 added stays in the chart, empty, and converting again uses it. The rules are in `packages/core-domain/src/ledger/convert.ts`.
 
 ## The template library
 

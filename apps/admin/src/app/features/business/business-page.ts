@@ -24,6 +24,7 @@ import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, ShortDatePipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, injectSupplierSummaryQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { nobodyHasIt, unreadOf } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { askBounced } from '@features/accounts/receipt-bounced-popup';
@@ -33,6 +34,7 @@ import { statementLink } from '@features/purchasing/supplier/supplier-page';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { BusinessReceiptPopup } from './business-receipt-popup';
 import { BusinessSetOffPopup } from './business-setoff-popup';
@@ -92,9 +94,11 @@ export function statementCsv(
 		CustomerWallet,
 		CustomerMoneyHeld,
 		PartyOpeningsCard,
+		ReadFailed,
 	],
 })
 export class BusinessPage {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly modals = inject(NgbModal);
 	private readonly notifier = inject(NotificationService);
@@ -170,6 +174,8 @@ export class BusinessPage {
 		const limit = this.customer()?.creditLimitINR ?? 0;
 		return limit > 0 ? Math.min(100, (this.owesUs() / limit) * 100) : 0;
 	});
+	/** Of the accounts it has, those that couldn't be read: the other's rows still show. */
+	readonly activityUnread = computed(() => unreadOf(this.receivable, this.payable));
 	/** Activity: both accounts' entries, newest first. */
 	readonly activity = computed(() =>
 		[

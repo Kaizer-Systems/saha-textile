@@ -17,6 +17,7 @@ import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { VOUCHER_TABS } from './accounts-list-page';
 import { BeforeBooksTab } from './before-books-tab';
@@ -39,6 +40,7 @@ import type { DashboardPeriodQuery, VoucherKind } from '@saha-textile/contracts'
 		PeriodPicker,
 		RouterLink,
 		ShortDatePipe,
+		ReadFailed,
 	],
 	templateUrl: './vouchers-list.html',
 })

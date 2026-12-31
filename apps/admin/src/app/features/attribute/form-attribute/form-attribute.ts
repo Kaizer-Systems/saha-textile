@@ -21,6 +21,7 @@ import {
 	SOURCE_LOCALE,
 } from '@core/i18n/localized-fields';
 import { MediaGateway } from '@core/media/media.gateway';
+import { OpenedRecord } from '@core/state/opened-record';
 import { AttributeService } from '@data-access/services/attribute.service';
 import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -30,6 +31,7 @@ import { type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/
 import { ImageUpload } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { LookPreview, type LookPreviewValue } from '@shared/ui/look-preview/look-preview';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { SwatchCut, type SwatchCutResult } from '@shared/ui/swatch-cut/swatch-cut';
 import { omit } from '@shared/util/omit';
 
@@ -72,6 +74,7 @@ const blankTerm = (): AttributeDefinitionTerm => ({
 		LanguageSwitch,
 		ImageUpload,
 		LookPreview,
+		RecordMissing,
 	],
 })
 export class FormAttribute {
@@ -90,6 +93,7 @@ export class FormAttribute {
 	readonly type = input<string>(undefined);
 
 	public form: FormGroup;
+	readonly opened = new OpenedRecord();
 	readonly locales = inject(ActiveLanguages).list();
 	readonly fields: LocalizedFields;
 	readonly terms = signal<AttributeDefinitionTerm[]>([blankTerm()]);
@@ -259,9 +263,11 @@ export class FormAttribute {
 			.pipe(
 				switchMap((params) => {
 					if (!params['id']) return of(null);
-					return this.attributeService
-						.getDefinitions()
-						.pipe(map((rows) => rows.find((row) => row.code === params['id']) ?? null));
+					return this.opened.read(
+						this.attributeService
+							.getDefinitions()
+							.pipe(map((rows) => rows.find((row) => row.code === params['id']) ?? null)),
+					);
 				}),
 				takeUntil(this.destroy$),
 			)
@@ -365,6 +371,7 @@ export class FormAttribute {
 	}
 
 	submit() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		const label = this.fields.text('name');
 		const english = label['en']?.trim();

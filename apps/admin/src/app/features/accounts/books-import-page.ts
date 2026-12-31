@@ -20,6 +20,7 @@ import { drCr, rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { BooksImport, ImportPreview, ImportRow, ImportSource, ImportStart } from '@saha-textile/contracts';
 
@@ -55,7 +56,7 @@ export function stillToChoose(rows: readonly ImportRow[], chosen: Readonly<Recor
  */
 @Component({
 	selector: 'app-books-import-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, ReadFailed],
 	templateUrl: './books-import-page.html',
 })
 export class BooksImportPage {

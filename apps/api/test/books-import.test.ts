@@ -68,6 +68,7 @@ function build(options: { saved?: Record<string, unknown>[]; total?: number } = 
 		addLedger: vi.fn(async (_write: unknown, _by: string | null) => ({ id: `led_made_${++made}` })),
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_open' })),
 		reverse: vi.fn(async () => ({ id: 'jv_undo' })),
+		refuseOpeningOnceFinal: vi.fn(async (_on: string | null) => undefined),
 	};
 	const audit = { append: vi.fn(async () => undefined) };
 	const transactions = {
@@ -118,6 +119,19 @@ describe('reading a file and laying choices over the matches', () => {
 			{ name: 'To a ledger', how: 'by_name', ledgerId: 'led_cash', groupKey: null },
 			{ name: 'New', how: 'new', ledgerId: null, groupKey: 'sundry_debtors' },
 		]);
+	});
+});
+
+describe('books whose first year is closed', () => {
+	it('take no more balances: said at the check, and at Bring in before anything is saved', async () => {
+		const { service, ledger, company, store } = build();
+		ledger.refuseOpeningOnceFinal.mockRejectedValue(new Error('opening_year_closed'));
+		await expect(service.check(bringIn())).rejects.toThrow('opening_year_closed');
+		await expect(service.bringIn(bringIn(), undefined)).rejects.toThrow('opening_year_closed');
+		// Whatever start day was typed.
+		expect(ledger.refuseOpeningOnceFinal.mock.calls).toEqual([[null], [null]]);
+		for (const saves of [company.startBooksFor, ledger.addLedger, ledger.post, store.save])
+			expect(saves).not.toHaveBeenCalled();
 	});
 });
 

@@ -18,7 +18,7 @@ import { ImageProfileForm } from './image-profile-form';
 const query = vi.hoisted(() => ({ data: undefined as unknown as () => unknown }));
 vi.mock('@data-access/queries/media-profiles.queries', async (original) => ({
 	...(await original<object>()),
-	injectMediaProfileQuery: () => ({ data: query.data }),
+	injectMediaProfileQuery: () => ({ data: query.data, error: () => null }),
 }));
 vi.mock('@core/brand/brand.gateway', async (original) => ({
 	...(await original<object>()),

@@ -3,7 +3,7 @@ title: Books import and export
 description: Bringing opening balances in from another accounting program as one opening journal, undoing an import, and exporting the books as a Tally file, a trial balance, every ledger line or the edit log.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 search_keywords: import books bring your books in opening balances Tally TallyPrime XML masters Zoho Busy Marg CSV template trial balance match ledgers by name tax head parties new ledger opening journal undo import export the books ledger lines edit log CA auditor
 source_of_truth:
     - packages/contracts/src/books-import.ts
@@ -59,7 +59,7 @@ You need `accounts.post` and every location.
 5. Press **Next**. **Check** shows the two checks and what the import does.
 6. Press **Bring in**. **Brought in** shows the amount on each side, how many ledgers were made, and a link to the opening journal.
 
-Nothing is saved before **Bring in**.
+Nothing is saved before **Bring in**. Books whose first year is closed take no more balances, whatever start day is typed: **Next** on the first step says so, before any ledger is matched, and **Bring in** refuses it too ([Year close](./year-close.md#which-years-can-be-worked-on)).
 
 ### How a ledger is matched
 
@@ -183,6 +183,7 @@ A request that is still too large (a file full of characters that JSON writes at
 | `import_not_found`          | No such import (404)                                                                            |
 | `import_undone`             | The import is already undone                                                                    |
 | `import_books_in_use`       | Entries have been posted since the import                                                       |
+| `opening_year_closed`       | The first year of the books is closed, so what stood before it is final (409)                   |
 | `import_start_differs`      | The start day typed is not the books start day the company has, which the refusal names (409)   |
 | `import_already_brought_in` | The same balances already stand for the start day and location (409)                            |
 | `export_too_large`          | The period holds more than 20,000 vouchers, or more audit entries than the edit log reads whole |

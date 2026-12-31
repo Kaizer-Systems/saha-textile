@@ -74,6 +74,7 @@
 	</div>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="query"
 		[dateRange]="true"
 		[searchPlaceholder]="'ord_search_placeholder'"
 		(tableChanged)="onTableChange($event)"

@@ -4,7 +4,7 @@ wide: true
 description: State ownership, data sources, interceptors and runtime configuration in the admin application.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/app.config.ts
     - apps/admin/src/app/core/config/runtime-config.ts
@@ -69,6 +69,8 @@ flowchart LR
 ```
 
 Query keys usually include the full parameter object. Keep parameters stable and serializable, and do not create different shapes for the same resource. A gateway-backed query goes through a `Gateway` class (for example `OrdersGateway`, `MediaLibraryGateway`) bound in `app.config.ts` or provided in root; a JSON-backed query goes through a service in `data-access/services`.
+
+A query that never got an answer says so with `isLoadingError()`; `isError()` is also true when only a later refresh failed and the rows already read still stand. A part of a page made of several readings asks `unreadOf(...)` (`core/state/opened-record.ts`), whose **Try again** reads each of them that failed once more. What the page shows then is in [Forms, tables and CRUD](./forms-tables-and-crud.md).
 
 ## Write path
 

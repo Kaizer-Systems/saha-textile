@@ -382,6 +382,9 @@
 }
 <!-- A line about what the list is showing, between the search row and the rows (orders brief ol04). -->
 <ng-content select="[tableNote]"></ng-content>
+@if (unread(); as failed) {
+<app-read-failed (again)="failed.refetch()" />
+} @else {
 <div class="datatable-wrapper">
 	@if (loader.status() && loading()) {
 	<div class="table-loader">
@@ -497,13 +500,13 @@
 				</div>
 			</div>
 		</div>
-		} @empty {
+		} @empty { @if (answered()) {
 		<div class="col-12">
 			<div class="no-data-added">
 				<h4>{{ 'no_records_found' | transloco }}</h4>
 			</div>
 		</div>
-		}
+		} }
 	</div>
 	} @else {
 	<div class="table-responsive border-table">
@@ -607,7 +610,7 @@
 					</td>
 					}
 				</tr>
-				} @if (!tableConfig?.data?.length) {
+				} @if (!tableConfig?.data?.length && answered()) {
 				<tr>
 					<td
 						[attr.colspan]="hasCheckbox ? (tableConfig?.rowActions?.length ? (tableConfig?.columns?.length + 1) : tableConfig?.columns?.length) + 1 
@@ -624,7 +627,7 @@
 	</div>
 	}
 </div>
-@if (pagination()) {
+} @if (pagination() && !unread()) {
 <nav class="custom-pagination">
 	<app-pagination
 		[total]="tableConfig.total"

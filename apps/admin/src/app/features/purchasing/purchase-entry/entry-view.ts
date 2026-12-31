@@ -21,6 +21,7 @@ import {
 } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { payingLedgerNames } from '@features/accounts/cash-bank-ledgers';
 import { monthLabel } from '@features/payroll/payroll-format';
@@ -28,6 +29,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { ENTRY_STEPS, entryStep } from './entry-steps';
 import { VoidRefused } from './void-refused';
@@ -64,9 +66,11 @@ export type EntryTab = 'lines' | 'payments' | 'returns' | 'activity';
 		StockQuantityPipe,
 		TranslocoModule,
 		TwoPlaces,
+		ReadFailed,
 	],
 })
 export class EntryView {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);

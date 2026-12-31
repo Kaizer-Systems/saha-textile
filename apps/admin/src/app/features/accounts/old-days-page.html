@@ -50,6 +50,9 @@
 		</button>
 		}
 	</div>
+	@if (list.isLoadingError()) {
+	<app-read-failed (again)="list.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -104,7 +107,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (list.data()) {
 				<tr>
 					<td
 						colspan="5"
@@ -113,8 +116,9 @@
 						{{ 'old_days_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 </app-page-wrapper>

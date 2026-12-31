@@ -7,8 +7,10 @@ last_verified: '2026-12-31'
 search_keywords: import books bring your books in opening balances Tally TallyPrime XML masters Zoho Busy Marg CSV template trial balance match ledgers by name tax head parties new ledger opening journal undo import export the books ledger lines edit log CA auditor
 source_of_truth:
     - packages/contracts/src/books-import.ts
+    - packages/contracts/src/ledger.ts
     - packages/core-domain/src/ledger/books-import.ts
     - apps/api/src/ledger/books-import.ts
+    - apps/api/src/ledger/ledger.service.ts
     - apps/api/src/reports/books-export.ts
     - apps/api/src/reports/books-reports.service.ts
     - apps/api/src/common/route-body-limit.ts
@@ -73,6 +75,8 @@ Nothing is saved before **Bring in**. Books whose first year is closed take no m
 | New ledger       | `new`         | Its primary group has a group here: a ledger of the same name is made under it.                                                |
 | You choose       | `choose`      | None of the above: the person picks a ledger or a group.                                                                       |
 
+Only ledgers in use are matched: one switched off takes no new entries, so its name counts as a new ledger. A new ledger whose name an active ledger of that group already has, letter case aside, is that ledger; nothing is made twice.
+
 A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's primary groups sits in the chart. A party's balance posts to the control ledger with the party's name in the line's narration ("Opening balance · Sen Traders").
 
 ### The checks
@@ -84,13 +88,30 @@ A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's 
 
 **Bring in** is disabled until both pass. A file whose balances are all zero is refused with `import_nothing_to_bring`.
 
+What one import can't hold is said on the first step's **Next**, before any ledger is matched, and refused by **Bring in** too (`importTooMuch`):
+
+| What                                    | At most                                                            | Refused with               |
+| --------------------------------------- | ------------------------------------------------------------------ | -------------------------- |
+| Balances in one import                  | 20,000 (`VOUCHER_LINES_MAX`), one line each                        | `import_too_many_balances` |
+| The name of a new ledger                | 2 to 80 characters                                                 | `import_name_length`       |
+| A customer's or supplier's name         | 182 characters: with its first words it fills the line's narration | `import_name_length`       |
+| The total of either side of the journal | The largest amount an entry of the books holds                     | `import_too_large`         |
+
+A business with more balances splits its file into parts that each balance and brings them in one by one.
+
 ### What Bring in does
 
 1. Refuses balances that already stand ([The same balances are brought in once](#the-same-balances-are-brought-in-once)).
-2. Makes each ledger marked **New ledger** that has a balance, under its group.
+2. Makes each ledger marked **New ledger** that has a balance, under its group, all in one go, with a line in the audit log for each (`accounts.ledger.create`).
 3. Posts one journal dated the day before the books start, with one line per ledger that has a balance, at the location chosen. Its narration is "Opening balances brought in from" and the file's name; its source is `import`.
-4. Saves the import (`booksImports`) in the journal's own transaction: the file, the start day, the location, the journal, the ledgers made, how many vouchers the books held, and the name of what was brought in (`balancesKey`).
-5. Writes `accounts.import` to the audit log, in the same transaction: the journal, the import's record and this line stand together or not at all.
+4. Saves the import (`booksImports`): the file, the start day, the location, the journal, the ledgers made, how many vouchers the books held, and the name of what was brought in (`balancesKey`).
+5. Writes `accounts.import` to the audit log.
+
+Steps 2 to 5 are one transaction: the ledgers, the journal, the import's record and the log lines stand together or not at all. A refusal at any of them, such as a locked month, leaves no ledger behind.
+
+The journal is one entry however many balances the file has. A voucher holds up to 20,000 lines (`VOUCHER_LINES_MAX` in `packages/contracts/src/ledger.ts`); one typed by a person holds up to 100.
+
+**Two imports at one moment.** The groups that get new ledgers are read again inside the transaction (`ledgersIn`). When another import brought the same new name in meanwhile, the database runs the step again and it uses the ledger that import made.
 
 ### The same balances are brought in once
 
@@ -178,6 +199,9 @@ A request that is still too large (a file full of characters that JSON writes at
 | `import_ledgers_to_choose`  | A ledger with a balance has no place                                                            |
 | `import_not_balanced`       | Debits and credits differ                                                                       |
 | `import_nothing_to_bring`   | Every balance in the file is zero                                                               |
+| `import_too_many_balances`  | The file has more balances than one import takes; the refusal names both figures                |
+| `import_name_length`        | A new ledger's, customer's or supplier's name is shorter or longer than the books can hold      |
+| `import_too_large`          | The balances come to more than one entry of the books can hold                                  |
 | `location_unknown`          | The location does not exist                                                                     |
 | `import_group_unknown`      | A group chosen for a new ledger is not in the chart                                             |
 | `import_not_found`          | No such import (404)                                                                            |
@@ -201,4 +225,3 @@ A request that is still too large (a file full of characters that JSON writes at
 - Zoho, Busy and Marg files are read as the template's four columns; a file in the program's own layout is rearranged first.
 - A second import with other balances can be brought in after the first. Only the same balances for the same start day and location are held back; an import saved before imports were named is not compared.
 - The Tally export writes every voucher as a journal, whatever its kind here.
-- The ledgers an import makes are made before its journal is posted. An import refused at that last step leaves those ledgers in the chart, with no balance.

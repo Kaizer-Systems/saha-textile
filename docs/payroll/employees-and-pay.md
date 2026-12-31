@@ -135,7 +135,7 @@ It is **built from** one of two figures:
 
 Heads are whole rupees; the rest takes the rounding. A scheme switched off in Settings › Features is left out of the employer's share.
 
-The screen shows the structure on an example figure and, per line, whether the head **counts as wages**: **Yes** for Basic and DA, **No (excluded)** for the house rent allowance, **Over the 50% line** for the others. When Basic and DA come to under half the pay, the allowances above half count as wages for PF, gratuity and bonus, and the screen says how much.
+The screen shows the structure on an example figure and, per line, whether the head **counts as wages**: **Yes** for Basic and DA, **No (excluded)** for the house rent allowance, **Over the 50% line** for the others. Until the example is worked out, both are a dash. When Basic and DA come to under half the pay, the allowances above half count as wages for PF, gratuity and bonus, and the screen says how much.
 
 ### A CTC split, worked
 

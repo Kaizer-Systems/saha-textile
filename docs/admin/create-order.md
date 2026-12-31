@@ -74,7 +74,7 @@ The cart lists each line with its picture, options, add-ons such as stitching at
 
 The totals show **Subtotal**, **Shipping** ("At checkout") and **GST** ("Included": prices include GST). **Proceed to Checkout** stays off until a buyer is chosen.
 
-The order being built is kept for the browser tab, so going to the checkout and back, or reloading, keeps it. Prices are never kept: the server prices the cart on every change (`POST /admin/orders/cart`).
+The order being built is kept for the browser tab, so going to the checkout and back, or reloading, keeps it. Prices are never kept: the server prices the cart on every change (`POST /admin/orders/cart`). When it can't, the totals are dashes and the cart shows the server's reason above them, or **Try again** when there is none.
 
 A line the server cannot sell carries a `problem`:
 

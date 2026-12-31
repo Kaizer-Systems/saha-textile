@@ -1,8 +1,8 @@
+import type { HttpHeaders } from '@angular/common/http';
+
 import { REQUEST_LIMIT_HEADERS } from '@saha-textile/contracts/values';
 
 import { MINUTE_MS, told, waitAsked, waited } from '@core/lists/too-many-calls';
-
-import type { HttpHeaders } from '@angular/common/http';
 
 /** Between two calls of a series whose answers don't say what is left: half of the 100 a minute the API takes by itself. */
 const PAUSE_MS = MINUTE_MS / 50;

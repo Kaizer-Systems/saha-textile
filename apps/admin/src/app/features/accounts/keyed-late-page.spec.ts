@@ -21,7 +21,6 @@ import { Table } from '@shared/ui/table/table';
 
 import { accountsRange } from './accounts-period';
 import { KEYED_LATE_CHIPS, KeyedLatePage, lateLink, whatKey } from './keyed-late-page';
-
 import bn from '../../../../public/assets/i18n/bn.json';
 import en from '../../../../public/assets/i18n/en.json';
 

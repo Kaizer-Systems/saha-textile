@@ -332,7 +332,9 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		const paper = longPaper(request.html);
 		if (paper && isLongPaper(request.html)) return this.inParts(request, paper, DRAWN_IN_ONE_GO, progress);
 		try {
-			return await this.whole(request, limit);
+			const pdf = await this.whole(request, limit);
+			progress.drew(workOf(request.html));
+			return pdf;
 		} catch (error) {
 			// There was less room than there usually is.
 			if (paper && tooLarge(error)) return this.inParts(request, paper, elementsIn(request.html) / 2, progress);
@@ -354,29 +356,23 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			const turn: DocumentPages[] = [];
 			let work = 0;
 			for (const paper of papers.slice(at, at + together)) {
-				work += workOf(paper.html);
-				if (turn.length && work > DRAWN_IN_ONE_GO) break;
+				const its = workOf(paper.html);
+				if (turn.length && work + its > DRAWN_IN_ONE_GO) break;
 				turn.push(paper);
+				work += its;
 			}
+			const [paper, second] = turn as [DocumentPages, ...DocumentPages[]];
 			let pdfs: Uint8Array[];
-			try {
-				pdfs =
-					turn.length > 1
-						? await this.drawn({ ...page, papers: turn, part: true }, progress.until)
-						: [
-								await this.one(
-									{ ...page, ...(turn[0] as DocumentPages), part: true },
-									progress,
-									progress.until,
-								),
-							];
-			} catch (error) {
-				if (turn.length === 1 || !tooLarge(error)) throw error;
-				together = 1;
-				continue;
-			}
-			// A long one has said so itself, part by part.
-			if (turn.length > 1 || !isLongPaper(turn[0].html)) progress.drew(work);
+			if (second) {
+				try {
+					pdfs = await this.drawn({ ...page, papers: turn, part: true }, progress.until);
+				} catch (error) {
+					if (!tooLarge(error)) throw error;
+					together = 1;
+					continue;
+				}
+				progress.drew(work);
+			} else pdfs = [await this.one({ ...page, ...paper, part: true }, progress, progress.until)];
 			for (const pdf of pdfs) {
 				const part = await printedPart(pdf);
 				await joined.add(part, 0, part.pages);

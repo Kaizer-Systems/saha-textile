@@ -241,10 +241,10 @@ describe('several papers in one file', () => {
 		await expect(renderer.renderPdf(file([slip(0), slip(1)]))).rejects.toThrow('logo could not be read');
 	});
 
-	describe('two hundred of them, asked for by someone who waits a minute', () => {
-		const many = file(Array.from({ length: 200 }, (_, at) => slip(at, 5)));
+	describe('many of them, asked for by someone who waits a minute', () => {
+		const file200 = file(Array.from({ length: 200 }, (_, at) => slip(at, 5)));
 		/** Prints them with a browser that takes so long to start, and so long for each paper. */
-		const print = async (startMs: number, eachMs: number) => {
+		const print = async (startMs: number, eachMs: number, many = file200) => {
 			let now = 0;
 			const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
 			const drawn = smallBrowser(45, () => void (now += drawn.length === 1 ? startMs + eachMs : eachMs));
@@ -259,6 +259,14 @@ describe('several papers in one file', () => {
 			expect(await print(0, 600)).toMatchObject({
 				pdf: { fault: 'document_too_large', detail: '5 % drawn: all of it would take 120 s' },
 				drawn: 10,
+			});
+		});
+
+		it('counts only what is drawn: three of these fill a turn, and the fourth waits for the next', async () => {
+			const longer = file(Array.from({ length: 40 }, (_, at) => slip(at, 500)));
+			expect(await print(0, 3_000, longer)).toMatchObject({
+				pdf: { fault: 'document_too_large', detail: '7 % drawn: all of it would take 120 s' },
+				drawn: 3,
 			});
 		});
 

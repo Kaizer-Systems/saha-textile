@@ -1,4 +1,4 @@
-import { JournalVoucher, type Ledger } from '@saha-textile/contracts';
+import { JournalVoucher, type Ledger, type PeriodLock } from '@saha-textile/contracts';
 import { StaleRevisionError, EVERY_PLACE } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -160,31 +160,32 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		expect(await repo.balancesAt('2026-11-30', EVERY_PLACE)).toEqual({ rent: 1_750_000, cash: -1_750_000 });
 	});
 
-	it('keeps one lock per month and part', async () => {
+	it('keeps one lock per month and part, saved and read in the step that shuts it', async () => {
 		const locks = new MongoPeriodLockRepository();
-		await locks.save([
-			{
-				month: '2026-10',
-				part: 'sales',
-				state: 'closed_for_staff',
-				reason: 'October done',
-				by: 'adm_1',
-				at,
-				reopenedOn: null,
-			},
-		]);
-		await locks.save([
-			{
-				month: '2026-10',
-				part: 'sales',
-				state: 'locked',
-				reason: 'GSTR-1 filed',
-				by: 'adm_1',
-				at,
-				reopenedOn: null,
-			},
-		]);
+		const lock = (state: PeriodLock['state'], reason: string): PeriodLock => ({
+			month: '2026-10',
+			part: 'sales',
+			state,
+			reason,
+			by: 'adm_1',
+			at,
+			reopenedOn: null,
+		});
+		const save = (...rows: PeriodLock[]) =>
+			new MongoTransactionManager().withTransaction((context) => locks.save(rows, undefined, context));
+		await save(lock('closed_for_staff', 'October done'));
+		await save(lock('locked', 'GSTR-1 filed'));
+		await save();
 		expect(await locks.list()).toMatchObject([{ month: '2026-10', part: 'sales', state: 'locked' }]);
+		// A step sees its own rows; undone with the step, they were never there.
+		const undone = new MongoTransactionManager().withTransaction(async (context) => {
+			await locks.save([{ ...lock('locked', 'November done'), month: '2026-11' }], undefined, context);
+			expect((await locks.list(context)).map((row) => row.month)).toEqual(['2026-10', '2026-11']);
+			expect(await locks.list()).toHaveLength(2);
+			throw new Error('not kept');
+		});
+		await expect(undone).rejects.toThrow('not kept');
+		expect(await locks.list()).toHaveLength(1);
 	});
 
 	it('gives a document lock to one person, lets them keep it, and frees it when stale', async () => {
@@ -461,7 +462,6 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			['', 0, 0],
 			['From the voucher', 5, 0],
 		]);
-		await new MongoPeriodLockRepository().save([]);
 	});
 
 	it('takes over a lock, records a release asked for, and says when a lock vanished or failed', async () => {

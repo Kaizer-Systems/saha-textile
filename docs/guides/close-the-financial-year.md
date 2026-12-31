@@ -3,7 +3,7 @@ title: Close the financial year
 description: Work through the ten checks of a financial year, settle the four exceptions on the page, choose where the year's profit goes, post the closing entries and close and lock the year, then reopen it with a second person's approval or mark it finalised.
 status: scaffolded
 audience: [beginner, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: close the year year end financial year ten checks cash sheets banks reconciled year-end stock count transfers in transit depreciation payroll gratuity GST returns filed idle bank account statement balance confirm far count accept not counted note paid outside the app suspense clearing accruals prepaid closing entries profit and loss capital drawings partners deed general reserve close and lock the year reopen closed year prior period
 source_of_truth:
     - apps/admin/src/app/features/accounts/year-close-page.html
@@ -187,30 +187,30 @@ The card **History** lists every close, request, answer, reopening and the final
 
 ## What can go wrong
 
-| The screen says                                                                        | What it means                                                     | What to do                                                   |
-| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------ |
-| "This year isn't over yet. Close it from its last day."                                | The year chosen is still running.                                 | Wait for its last day, or choose the year before.            |
-| "This year ended before the books start."                                              | The year is older than the books.                                 | Nothing to close here.                                       |
-| "Some checks are still open. Finish them first."                                       | A red check holds the step.                                       | Finish the check, then press again.                          |
-| "That choice isn't offered for this kind of business."                                 | The kind of business changed after the choice was picked.         | Pick one of the choices shown.                               |
-| "A partner has no capital ledger yet. Add it from Settings › Company, then try again." | The deed names a partner the books have no ledger for.            | Save the partner on **Settings › Company**.                  |
-| "The partners' shares in a deed don't add up to 100%."                                 | The deed's profit shares are incomplete.                          | Correct the shares on **Settings › Company**.                |
-| "Add a location first: the owners' accounts are kept at the head office."              | The books have no location to post the owners' entries at.        | Add a location in **Settings › Locations**.                  |
-| "Nothing to close: no income or expense this year."                                    | The year has no income or expense entries.                        | Check that the right year is chosen.                         |
-| "Only the super admin can post the closing entries again."                             | Closing entries stand, and posting again would reverse them.      | Ask the Administrator to press **Post the closing entries**. |
-| "This year is already closed."                                                         | The year was closed and locked before.                            | Nothing, or reopen it (below).                               |
-| "Close (the year before) first: this year opens with that year's closing figures."     | The year before is inside the books and still open.               | Close that year first.                                       |
-| "Reopen (the later year) first: it opened with this year's closing figures."           | A later year is closed.                                           | Reopen the later year first.                                 |
-| "That count needs no reason: it is near the year's end, or it is not a full count."    | The count already settles its warehouse, or cannot.               | Reload the page; nothing to accept.                          |
-| "Only the owner or a super admin can say a warehouse was not physically counted."      | Someone other than the Administrator sent the not-counted note.   | Ask the Administrator to record it.                          |
-| "Pick months of this year."                                                            | A month outside the chosen year was sent.                         | Reload the page and pick again.                              |
-| "A request to reopen this year is already waiting for its answer."                     | The Administrator asked before and nobody has answered.           | Ask the second person to answer it.                          |
-| "That request has lapsed: nobody answered it in time."                                 | The request waited longer than its days.                          | The Administrator asks again.                                |
-| "The person who asked can't answer their own request."                                 | The asker pressed Approve or Refuse.                              | Someone else who may lock months answers.                    |
-| "This year is finalised. Nothing in it can change…"                                    | The year carries the finalised mark.                              | Put the correction in the open year.                         |
-| "Someone else changed this year just now."                                             | Two people pressed at the same moment.                            | Read the page again and press again.                         |
-| "That didn't go through. Try again."                                                   | Another person pressed at the same moment, or the request failed. | Reload the page and read the checks again.                   |
-| "Set up the books first (Settings › Company)."                                         | The books do not exist.                                           | Ask the Administrator to set them up.                        |
+| The screen says                                                                        | What it means                                                                                          | What to do                                                   |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| "This year isn't over yet. Close it from its last day."                                | The year chosen is still running.                                                                      | Wait for its last day, or choose the year before.            |
+| "This year ended before the books start."                                              | The year is older than the books.                                                                      | Nothing to close here.                                       |
+| "Some checks are still open. Finish them first."                                       | A red check holds the step.                                                                            | Finish the check, then press again.                          |
+| "That choice isn't offered for this kind of business."                                 | The kind of business changed after the choice was picked.                                              | Pick one of the choices shown.                               |
+| "A partner has no capital ledger yet. Add it from Settings › Company, then try again." | The deed names a partner the books have no ledger for.                                                 | Save the partner on **Settings › Company**.                  |
+| "The partners' shares in a deed don't add up to 100%."                                 | The deed's profit shares are incomplete.                                                               | Correct the shares on **Settings › Company**.                |
+| "Add a location first: the owners' accounts are kept at the head office."              | The books have no location to post the owners' entries at.                                             | Add a location in **Settings › Locations**.                  |
+| "Nothing to close: no income or expense this year."                                    | The year has no income or expense entries.                                                             | Check that the right year is chosen.                         |
+| "Only the super admin can post the closing entries again."                             | Closing entries stand, and posting again would reverse them.                                           | Ask the Administrator to press **Post the closing entries**. |
+| "This year is already closed."                                                         | The year was closed and locked before.                                                                 | Nothing, or reopen it (below).                               |
+| "Close (the year before) first: this year opens with that year's closing figures."     | The year before is inside the books and still open.                                                    | Close that year first.                                       |
+| "Reopen (the later year) first: it opened with this year's closing figures."           | A later year is closed.                                                                                | Reopen the later year first.                                 |
+| "That count needs no reason: it is near the year's end, or it is not a full count."    | The count already settles its warehouse, or cannot.                                                    | Reload the page; nothing to accept.                          |
+| "Only the owner or a super admin can say a warehouse was not physically counted."      | Someone other than the Administrator sent the not-counted note.                                        | Ask the Administrator to record it.                          |
+| "Pick months of this year."                                                            | A month outside the chosen year was sent.                                                              | Reload the page and pick again.                              |
+| "A request to reopen this year is already waiting for its answer."                     | The Administrator asked before and nobody has answered.                                                | Ask the second person to answer it.                          |
+| "That request has lapsed: nobody answered it in time."                                 | The request waited longer than its days.                                                               | The Administrator asks again.                                |
+| "The person who asked can't answer their own request."                                 | The asker pressed Approve or Refuse.                                                                   | Someone else who may lock months answers.                    |
+| "This year is finalised. Nothing in it can change…"                                    | The year carries the finalised mark.                                                                   | Put the correction in the open year.                         |
+| "Someone else changed this year just now."                                             | Two people pressed at the same moment, or entries kept coming into the year while it was being closed. | Read the page again and press again.                         |
+| "That didn't go through. Try again."                                                   | Another person pressed at the same moment, or the request failed.                                      | Reload the page and read the checks again.                   |
+| "Set up the books first (Settings › Company)."                                         | The books do not exist.                                                                                | Ask the Administrator to set them up.                        |
 
 ## Limitations
 

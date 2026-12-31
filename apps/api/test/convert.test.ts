@@ -121,6 +121,8 @@ interface Options {
 	booksStartOn?: string;
 	/** What saving the company's profile meets, press by press; it is saved once none is left. */
 	profileFails?: Error[];
+	/** An entry came into the old months each time they were judged. */
+	postedMeanwhile?: boolean;
 }
 
 function setup(o: Options = {}) {
@@ -132,6 +134,8 @@ function setup(o: Options = {}) {
 		audit: [] as Row[],
 	};
 	const posted: Row[] = [];
+	/** The months whose entries the opening voucher rests on, each time they were judged. */
+	const judged: string[][] = [];
 	const chart = o.chart ?? chartOf();
 	const templates = {
 		booksSetUp: vi.fn(async () => o.setUp ?? true),
@@ -143,6 +147,11 @@ function setup(o: Options = {}) {
 			isSuperAdmin: async () => o.superAdmin ?? true,
 			chart: async () => chart,
 			post: async (request: Row) => (posted.push(request), { id: 'jv_open' }),
+			savedUnlessPosted: async (months: string[], work: () => Promise<(context: object) => Promise<unknown>>) => {
+				judged.push(months);
+				const save = await work();
+				return o.postedMeanwhile ? null : { saved: await save({ session: 's' }) };
+			},
 		} as never,
 		templates as never,
 		{
@@ -177,10 +186,9 @@ function setup(o: Options = {}) {
 			],
 		} as never,
 		{ append: async (entry: Row) => void saves.audit.push(entry) } as never,
-		{ withTransaction: <T>(work: (context: object) => Promise<T>) => work({ session: 's' }) } as never,
 		dayChecks({ booksStartOn: o.booksStartOn ?? null }),
 	);
-	return { service, saves, posted, templates };
+	return { service, saves, posted, templates, judged };
 }
 
 const owner = { userId: 'adm_owner', permissions: ['accounts.lock'] } as never;
@@ -327,6 +335,15 @@ describe('converting', () => {
 		expect(saves.profiles).toMatchObject([{ kind: 'partnership', expected: at }]);
 		// The books keep one voucher to a key, so the three presses are one opening voucher.
 		expect(new Set(posted.map((request) => request['idempotencyKey']))).toEqual(new Set(['convert:2026-10-31']));
+	});
+
+	it('opens and locks nothing when an entry came into the old months each time, and says so', async () => {
+		const { service, saves, posted, judged } = setup({ postedMeanwhile: true });
+		await expect(service.convert({ ...query, mapping } as never, owner)).rejects.toMatchObject({
+			response: { issues: [{ code: 'convert_books_changed' }] },
+		});
+		expect([judged[0]?.length, judged[0]?.at(-1)]).toEqual([19, '2026-10']);
+		expect([posted, saves.locks, saves.profiles, saves.audit]).toEqual([[], [], [], []]);
 	});
 
 	it('posts no voucher when nothing has a balance at any location, and names no one without a session', async () => {

@@ -35,6 +35,13 @@ export function voucherTotals(lines: readonly LineAmounts[]): { debitPaise: numb
 /** "2026-11-23" → "2026-11". */
 export const monthOf = (day: string): string => day.slice(0, 7);
 
+/**
+ * The turn (`CashRepository.takeTurns`) of one month of the books. Every entry dated in the month takes it, and so do
+ * shutting the month, marking a return that covers it filed and closing its year, each in the transaction that saves it.
+ * So an entry never lands in a month just shut: of the two, one is whole first and the other starts again on it.
+ */
+export const booksMonthTurn = (month: string): string => `books-month:${month}`;
+
 /** Whether a ledger sits under a group playing the cash role, or the bank or overdraft role (contras, receipts): Cash in hand, or under Bank accounts or a bank overdraft (contras, receipts). */
 export function ledgerClass(
 	ledger: Pick<Ledger, 'groupId'>,

@@ -134,6 +134,7 @@ runs the other again on what the first one saved.
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ledger:<ledger>`                   | What a cash box should hold: a payment out of it, and an entry of an earlier day in it                                                                                    |
 | `account:<business>`                | What a business owes and is owed                                                                                                                                          |
+| `books-month:<month>`               | Whether a month of the books takes an entry: each entry dated in it, a change of its locks, a return that covers it marked filed, the close of its year and a conversion  |
 | `gst-returns:<registration>`        | The papers of a GST return being closed, and those issued under its GSTIN meanwhile                                                                                       |
 | `stockCount`                        | A stock count being posted, and goods counted before their bill was entered                                                                                               |
 | `openingStock`, `broughtInBalances` | The day the books start, and the balances brought in from before it                                                                                                       |

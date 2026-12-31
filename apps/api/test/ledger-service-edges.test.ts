@@ -614,6 +614,47 @@ describe('month locks and filings', () => {
 		expect(audit.append).not.toHaveBeenCalled();
 	});
 
+	it('takes the turn of the month with an entry, a lock and a filing, in the step that saves it', async () => {
+		const turns = {
+			takeTurns: vi.fn(async (_names: readonly string[], _day: string | null, _context: unknown) => undefined),
+			turnsTaken: vi.fn(async (_name: string, _context?: unknown) => 0),
+		};
+		const months = () => turns.takeTurns.mock.calls.splice(0).map(([names, day]) => [names, day]);
+		const company = { getRegistration: async () => ({ id: 'reg_wb', gstin: '19DBYPS6736R1ZZ', terms: [] }) };
+		const { service, periods, gstReturns, audit } = ledgerBench({ parts: { turns } });
+		await service.post(bill(), TX, 'adm_ca');
+		expect(months()).toEqual([[['books-month:2026-10'], null]]);
+
+		await service.lockPeriods(
+			{ months: ['2026-09', '2026-10'], parts: ['cash'], state: 'locked', reason: 'Checked' } as never,
+			administrator,
+			TX,
+		);
+		expect(months()).toEqual([[['books-month:2026-09', 'books-month:2026-10'], null]]);
+		expect([periods.list.mock.lastCall, periods.save.mock.lastCall?.[2]]).toEqual([[TX], TX]);
+		expect(audit.append.mock.lastCall?.[1]).toEqual(TX);
+
+		Object.assign(service, { company: { getProfile: async () => null, ...company } });
+		const write = {
+			gstRegistrationId: 'reg_wb',
+			returnType: 'PMT-06',
+			month: '2026-11',
+			arn: 'AA1912260012345',
+			filedOn: '2026-12-15',
+		};
+		await service.markFiled(write as never, administrator);
+		expect(months()).toEqual([[['books-month:2026-11'], null]]);
+		expect(gstReturns.insert).toHaveBeenCalledWith(expect.objectContaining({ month: '2026-11' }), TX);
+
+		// A year's close or a conversion: saved in the turns of its months; without them (a test by hand) nobody is beside it.
+		const save = vi.fn(async () => 'saved');
+		expect(await service.savedUnlessPosted(['2026-09'], async () => save)).toEqual({ saved: 'saved' });
+		expect(months()).toEqual([[['books-month:2026-09'], null]]);
+		expect(await ledgerBench().service.savedUnlessPosted(['2026-09'], async () => save)).toEqual({
+			saved: 'saved',
+		});
+	});
+
 	it('takes a filing back only for an Administrator, once, and only one that is there', async () => {
 		const write = { gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-10', reason: 'Wrong month' };
 		const { service, gstReturns, audit } = ledgerBench({ filings: [filed('GSTR-3B', '2026-10')] });

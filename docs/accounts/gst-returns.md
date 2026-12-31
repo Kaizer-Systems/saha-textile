@@ -3,7 +3,7 @@ title: GST returns
 description: How each GSTIN's returns are prepared from the books, approved, filed and locked, for monthly, quarterly (QRMP), composition and input service distributor registrations.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: gst returns gstr-1 gstr-3b gstr-2b gstr-9 iff pmt-06 qrmp quarterly composition cmp-08 gstr-4 bill of supply isd input service distributor gstr-6 gstr-6a due dates set-off challan cash ledger lock arn rule 37 rule 37a tds table 4b 4d reclaim amendment b2ba cdnra ims give back opening credit first gstr-3b table 5 exempt nil non-gst negative liability branch invoice location gstin
 source_of_truth:
     - packages/contracts/src/gst-returns.ts
@@ -623,7 +623,9 @@ ISD's credited at its own. Recipients' GSTR-3B take the credit in 4A(4).
 | GSTR-6          | purchases           |
 | PMT-06, GSTR-4  | nothing             |
 
-A filing stores the months it covers (`months`), so a quarterly return locks all three.
+A filing stores the months it covers (`months`), so a quarterly return locks all three. An entry posted in one of them at
+the same moment is in it before the return is marked filed, or finds it filed
+([Periods and locks](./periods-and-locks.md#an-entry-and-the-shutting-of-its-month-at-the-same-moment)).
 
 ## Limitations
 

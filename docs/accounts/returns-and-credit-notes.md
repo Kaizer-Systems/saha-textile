@@ -3,7 +3,7 @@ title: Returns and credit notes
 description: Returns checked piece by piece, credit notes taken from the invoice line, price adjustments, parcels brought back, Cancel and debit notes, Refund now, the edit log, one editor at a time, and the order's Documents card.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 search_keywords: return credit note debit note extra charge supplementary invoice split delivery price adjustment undelivered parcel refund s.34 deadline commercial credit note late rule 53 restock damaged write off input tax s.17(5)(h) cancel super admin edit log document lock take over return note documents card buyer asked wallet refund to wallet at your request
 source_of_truth:
     - packages/contracts/src/returns.ts
@@ -211,7 +211,7 @@ The issued note's page shows its edit log: When, Who (with their role the first 
 
 A draft is held by the person editing it (document locks). They keep it while they are active on the page; it is released when they leave or after 2 minutes without activity. Everyone else reads the draft under a banner naming the holder and their role, since when and how long ago they were last active, with Save and Issue switched off. They can:
 
-- **Ask them to release it**: the holder's page shows who asked and a Release it button.
+- **Ask them to release it**: the holder's page shows who asked and a Release it button. The ask and its line in the edit log are saved together, or neither is.
 - **Take over** (super admin): logged with both names.
 
 ## Documents on the order page

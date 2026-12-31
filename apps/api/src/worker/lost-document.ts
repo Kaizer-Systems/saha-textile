@@ -3,7 +3,7 @@ import { DocumentRenderError } from '@saha-textile/core-domain';
 /** The part of a render job that its line in the log is made of. */
 interface LostDocument {
 	id?: string | undefined;
-	data: { kind: string; html: string };
+	data: { kind: string; tableRows: number; letters: number };
 }
 
 /**
@@ -14,7 +14,6 @@ export function lostDocument(job: LostDocument | undefined, error: Error): strin
 	const why =
 		error instanceof DocumentRenderError && error.detail ? `${error.message}: ${error.detail}` : error.message;
 	if (!job) return `A document failed: ${why}`;
-	const { kind, html } = job.data;
-	const rows = html.split('<tr').length - 1;
-	return `Document ${job.id} (${kind}, ${rows} table rows, ${Math.ceil(html.length / 1000)} thousand letters) failed: ${why}`;
+	const { kind, tableRows, letters } = job.data;
+	return `Document ${job.id} (${kind}, ${tableRows} table rows, ${Math.ceil(letters / 1000)} thousand letters) failed: ${why}`;
 }

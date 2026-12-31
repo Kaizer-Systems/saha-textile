@@ -39,18 +39,24 @@ Background work runs in the worker process (`node --expose-gc dist/worker.js`, t
 
 A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original. Versions asked for while a `reprocess` job is making the ones asked for before are queued the same way, because that job took its list when it began.
 
+A job carries only what names its work, and a handler answers with counts and ids, never with a file. BullMQ writes a job's data into its record and its answer into the record and into the queue's list of events, which holds about 10,000 of them, and a server's Redis has 192 MB and refuses writes once it is full (`noeviction`). What is larger waits under a key of its own that ends by itself, as a document does.
+
 The queue counts on the operations address (`BullMqQueueStats`) read the media and document queues.
 
 ## PDFs in the worker
 
 The worker draws one document at a time, in one Chromium that opens on the first PDF and closes after a minute without work. Laying a page out takes memory by the cell of its tables, so the longest export is limited to what fits beside the worker's other work ([Exports](../admin/exports.md)).
 
+The page and its PDF never go into the job. The API puts the page and its pictures under `saha-textile-documents:page:<job>`, which lasts as long as the API waits, and the worker deletes it when it begins to draw. The PDF waits under `saha-textile-documents:pdf:<job>` for two minutes at most, and the API deletes it once it is read. The job says which paper it is and how many table rows and letters its page has, and answers with the name of the PDF's key. Its id is random, so the keys can't be guessed from one another. When a key has ended before it is read, the document ends as `document_too_slow`.
+
+Until 31 December 2026 both were in the job, and 112 invoices made at once filled Redis. At its start a worker lets go of what an older release left there (`clearOldDocuments`): events older than two minutes and finished jobs past their time. Several workers can do it at once.
+
 A document that can't be drawn ends by name (`DocumentRenderError`), and the API answers 503 with that code:
 
 - `document_too_large`: the worker's memory was about to run out, or the browser ended for want of it. The job isn't given to another worker (`maxStalledCount: 0`), which it would take down as well.
 - `document_too_slow`: it took longer than `PDF_RENDER_TIMEOUT_MS` to be drawn, or it wasn't done within the API's wait, 15 seconds more (`PDF_WAIT_MS`): no worker took it, or other work left it no room. A document still in the queue is then taken out.
 
-After either, the browser is ended at once with all its parts and the next document gets a new one. It isn't only asked to close: in a container that is nearly full it never gets to it, and goes on growing. A failed job stays in Redis for a day. The log has one line on it: which paper (`stockCount`, `labels`, `export`), its table rows and letters, and the memory that was held. The title stays out, because a statement's names a person.
+After either, the browser is ended at once with all its parts and the next document gets a new one. It isn't only asked to close: in a container that is nearly full it never gets to it, and goes on growing. A failed job stays in Redis for a day, without its page. The log has one line on it: which paper (`stockCount`, `labels`, `export`), its table rows and letters, and the memory that was held. The title stays out, because a statement's names a person.
 
 The memory is looked at before it is full. While a document is drawn, a thread of its own reads fifty times a second what the container's programs hold for themselves and share with each other (`anon`, `shmem` and `kernel` in cgroup v2's `memory.stat`; `kernel` is there since Linux 5.18, and our servers run Ubuntu 26.04 with Linux 7). Once less than 200 MB of the container's limit is left beside it (`FOR_PROGRAM_FILES` in `container-memory.ts`), the browser is ended at once with all its parts (`SIGKILL` to its process group). That room is needed by the files of the programs themselves. Without it the kernel drops and reads them again without end, no program is out of memory by its count, and the whole worker stands still: neither the document's time limit nor any other job runs. The room is a fixed amount, because it doesn't grow with the container. Where there is no such limit, as on a developer's Mac, nothing is looked at.
 

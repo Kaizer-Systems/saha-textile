@@ -1598,7 +1598,7 @@
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
-			"line": 41,
+			"line": 94,
 			"rule": "service-state",
 			"symbol": "BullMqDocumentRenderer.queue",
 			"text": "private queue: Queue<RenderJobData, RenderJobResult> | null = null;",
@@ -1608,13 +1608,23 @@
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
-			"line": 42,
+			"line": 95,
 			"rule": "service-state",
 			"symbol": "BullMqDocumentRenderer.events",
 			"text": "private events: QueueEvents | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
+			"line": 96,
+			"rule": "service-state",
+			"symbol": "BullMqDocumentRenderer.keys",
+			"text": "private keys: Redis | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own lazily opened connection for the pages and PDFs, beside its queue’s; what it reads and writes lies in Redis under a random job id",
+			"acceptedBy": "asked of the lead on 31 Dec 2026"
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-gift-card-queue.ts",

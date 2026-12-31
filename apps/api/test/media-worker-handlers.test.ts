@@ -91,6 +91,7 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 		h.started.push(input);
 		return { close: vi.fn(async () => undefined), pause: h.pause.media, resume: h.resume.media };
 	},
+	clearOldDocuments: async () => ({ events: 0, jobs: 0 }),
 	startDocumentWorker: () => ({
 		close: vi.fn(async () => undefined),
 		on: (_event: string, listener: (job: unknown, error: Error) => void) => void h.documentFailed.push(listener),

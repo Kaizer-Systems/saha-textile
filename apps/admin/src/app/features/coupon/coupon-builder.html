@@ -1,5 +1,10 @@
 @let d = draft();
 <div class="container-fluid">
+	@if (opened.missing()) {
+	<app-record-missing words="setup_problem_coupon_not_found" />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else {
 	<div class="row g-2">
 		<div class="col-xxl-8">
 			<div class="card">
@@ -7,8 +12,8 @@
 					<div class="title-header">
 						<div class="d-flex align-items-center">
 							<h5>
-								@if (d.code) { {{ d.code }}@if (d.title) { · {{ d.title }} } } @else { {{ 'cpn_new' |
-								transloco }} }
+								@if (d.code) { {{ d.code }}@if (d.title) { · {{ d.title }} } } @else { {{ (id() ?
+								'edit_coupon' : 'cpn_new') | transloco }} }
 							</h5>
 						</div>
 						<div class="d-flex flex-wrap gap-2">
@@ -609,7 +614,7 @@
 					</div>
 					<h6 class="mb-2">{{ 'zone_in_plain_words' | transloco }}</h6>
 					<ul class="small mb-3 ps-3">
-						@for (line of words(); track $index) {
+						@for (line of opened.waiting() ? [] : words(); track $index) {
 						<li class="mb-1">{{ line }}</li>
 						}
 					</ul>
@@ -701,4 +706,5 @@
 			</div>
 		</div>
 	</div>
+	}
 </div>

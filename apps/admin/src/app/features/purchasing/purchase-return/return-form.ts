@@ -7,16 +7,19 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { computeReturnTotals, keptOutAtCheck } from '@saha-textile/core-domain/purchasing';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
-import { firstValueFrom } from 'rxjs';
+import { defer, firstValueFrom } from 'rxjs';
 
 import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import { RupeesPipe, StockQuantityPipe, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { OpenedRecord } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { CapPopup } from './cap-popup';
 import { ReturnSend } from './return-send';
@@ -68,6 +71,8 @@ export function unitsOf(row: ReturnRow): number {
 		FormFields,
 		FormsModule,
 		PageWrapper,
+		ReadFailed,
+		RecordMissing,
 		RouterModule,
 		RupeesPipe,
 		Select2,
@@ -84,6 +89,9 @@ export class ReturnForm {
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = inject(QueryClient);
 
+	/** The draft in the address: until it is read with its entry, a save would make a second draft beside it. */
+	readonly id = this.route.snapshot.paramMap.get('id');
+	readonly opened = new OpenedRecord();
 	readonly existing = signal<PurchaseReturn | null>(null);
 	/** A draft the goods check made: its pieces and its location stay; only the reason, the note and photos change. */
 	readonly checked = computed(() => {
@@ -159,6 +167,7 @@ export class ReturnForm {
 	readonly canSave = computed(
 		() =>
 			!this.saving() &&
+			!this.opened.waiting() &&
 			this.draftsSeen() &&
 			!!this.entry() &&
 			!!this.locationId() &&
@@ -174,11 +183,16 @@ export class ReturnForm {
 			const id = this.places.pick(this.places.current(), this.places.home());
 			if (id) this.locationId.set(id);
 		});
-		const id = this.route.snapshot.paramMap.get('id');
-		const entryId = this.route.snapshot.queryParamMap.get('entry');
 		const reason = this.route.snapshot.queryParamMap.get('reason') as PurchaseReturnReason | null;
 		if (reason && RETURN_REASONS.includes(reason)) this.reason.set(reason);
-		if (id) void this.loadExisting(id);
+		this.load();
+	}
+
+	/** What the address names: a draft, with its entry and what can still go back, or the entry of a new return. */
+	load(): void {
+		const id = this.id;
+		const entryId = this.route.snapshot.queryParamMap.get('entry');
+		if (id) this.opened.read(defer(() => this.readDraft(id))).subscribe();
 		else if (entryId) void this.useEntry(entryId);
 		// From held stock (i06): look for the entry the pieces came on by their SKU.
 		else
@@ -187,22 +201,19 @@ export class ReturnForm {
 			} as Select2SearchEvent);
 	}
 
-	private async loadExisting(id: string): Promise<void> {
-		try {
-			const doc = await firstValueFrom(this.gateway.returnDoc(id));
-			if (doc.status !== 'draft') {
-				void this.router.navigate(['/purchase-returns', id], { replaceUrl: true });
-				return;
-			}
-			this.existing.set(doc);
-			this.reason.set(doc.reason);
-			this.note.set(doc.noteToSupplier ?? '');
-			this.photos.set(doc.photoAssetIds.map((assetId) => ({ assetId, name: assetId })));
-			this.holdId.set(doc.holdId);
-			await this.useEntry(doc.purchaseEntryId, doc);
-		} catch (error) {
-			this.notifier.showError(purchaseRefusal(error, this.transloco));
+	private async readDraft(id: string): Promise<PurchaseReturn> {
+		const doc = await firstValueFrom(this.gateway.returnDoc(id));
+		if (doc.status !== 'draft') {
+			void this.router.navigate(['/purchase-returns', id], { replaceUrl: true });
+			return doc;
 		}
+		this.existing.set(doc);
+		this.reason.set(doc.reason);
+		this.note.set(doc.noteToSupplier ?? '');
+		this.photos.set(doc.photoAssetIds.map((assetId) => ({ assetId, name: assetId })));
+		this.holdId.set(doc.holdId);
+		await this.readEntry(doc.purchaseEntryId, doc);
+		return doc;
 	}
 
 	async searchEntries(event: Select2SearchEvent): Promise<void> {
@@ -224,42 +235,47 @@ export class ReturnForm {
 		if (value && value !== this.entry()?.id) void this.useEntry(value);
 	}
 
+	/** The entry of the return, or the same one read again for another location or reason. */
+	async useEntry(entryId: string, doc: PurchaseReturn | null = null): Promise<void> {
+		try {
+			await this.readEntry(entryId, doc);
+		} catch (error) {
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
+		}
+	}
+
 	/**
 	 * Loads the entry and what each of its lines can still give back from Sent from: the draft's, else where the pieces
 	 * are held, else the entry's Received at (else the reader's first location).
 	 */
-	async useEntry(entryId: string, doc: PurchaseReturn | null = null): Promise<void> {
-		try {
-			const entry = await firstValueFrom(this.gateway.entry(entryId));
-			const kept = this.entry()?.id === entryId ? this.locationId() : '';
-			const from = kept || doc?.locationId || this.heldAt || entry.locationId || '';
-			const locationId = this.places.pick(from) || from;
-			const lines = await firstValueFrom(
-				this.gateway.returnable(entryId, this.kind(), this.holdId(), doc?.id ?? null, locationId || null),
-			);
-			this.entry.set(entry);
-			this.locationId.set(locationId);
-			const typed = new Map((doc?.lines ?? []).map((line) => [line.entryLineId, line.quantity]));
-			// The check's own lines were never in stock: what stock has free says nothing about them.
-			const shown =
-				doc && keptOutAtCheck(doc)
-					? lines.flatMap((line) => {
-							const units = typed.get(line.entryLineId);
-							return units === undefined ? [] : [{ ...line, freeToReturn: units }];
-						})
-					: lines;
-			this.rows.set(
-				shown.map((line) => {
-					const units = typed.get(line.entryLineId) ?? (this.holdId() ? line.freeToReturn : 0);
-					return {
-						line,
-						quantity: units ? (line.soldBy === 'metre' ? (units / 10).toFixed(1) : String(units)) : '',
-					};
-				}),
-			);
-		} catch (error) {
-			this.notifier.showError(purchaseRefusal(error, this.transloco));
-		}
+	private async readEntry(entryId: string, doc: PurchaseReturn | null): Promise<void> {
+		const entry = await firstValueFrom(this.gateway.entry(entryId));
+		const kept = this.entry()?.id === entryId ? this.locationId() : '';
+		const from = kept || doc?.locationId || this.heldAt || entry.locationId || '';
+		const locationId = this.places.pick(from) || from;
+		const lines = await firstValueFrom(
+			this.gateway.returnable(entryId, this.kind(), this.holdId(), doc?.id ?? null, locationId || null),
+		);
+		this.entry.set(entry);
+		this.locationId.set(locationId);
+		const typed = new Map((doc?.lines ?? []).map((line) => [line.entryLineId, line.quantity]));
+		// The check's own lines were never in stock: what stock has free says nothing about them.
+		const shown =
+			doc && keptOutAtCheck(doc)
+				? lines.flatMap((line) => {
+						const units = typed.get(line.entryLineId);
+						return units === undefined ? [] : [{ ...line, freeToReturn: units }];
+					})
+				: lines;
+		this.rows.set(
+			shown.map((line) => {
+				const units = typed.get(line.entryLineId) ?? (this.holdId() ? line.freeToReturn : 0);
+				return {
+					line,
+					quantity: units ? (line.soldBy === 'metre' ? (units / 10).toFixed(1) : String(units)) : '',
+				};
+			}),
+		);
 	}
 
 	/** Another Sent from: what can go back is read again for that location. */

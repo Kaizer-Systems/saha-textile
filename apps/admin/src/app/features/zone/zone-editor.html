@@ -1,4 +1,9 @@
 <div class="container-fluid">
+	@if (opened.missing()) {
+	<app-record-missing words="setup_problem_zone_not_found" />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else {
 	<div class="row g-2">
 		<div class="col-xxl-8">
 			<div class="card">
@@ -425,6 +430,7 @@
 								<h5>{{ 'zone_in_plain_words' | transloco }}</h5>
 							</div>
 						</div>
+						@if (!opened.waiting()) {
 						<div class="srb-words">
 							<p class="small text-muted">{{ 'zone_words_intro' | transloco }}</p>
 							<ol class="small mb-0 ps-3">
@@ -434,6 +440,7 @@
 							</ol>
 							<p class="small text-muted mt-2 mb-0">{{ 'zone_words_otherwise' | transloco }}</p>
 						</div>
+						}
 					</div>
 				</div>
 				<div class="card">
@@ -521,4 +528,5 @@
 			</div>
 		</div>
 	</div>
+	}
 </div>

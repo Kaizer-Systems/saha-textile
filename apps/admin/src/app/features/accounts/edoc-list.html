@@ -49,6 +49,9 @@
 		/>
 		<app-period-picker (changed)="setPeriod($event)" />
 	</div>
+	@if (query.isLoadingError()) {
+	<app-read-failed (again)="query.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -112,7 +115,7 @@
 					</td>
 					}
 				</tr>
-				} @empty {
+				} @empty { @if (query.data()) {
 				<tr>
 					<td
 						colspan="8"
@@ -121,11 +124,11 @@
 						{{ 'edoc_list_empty' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	@if (pages() > 1) {
+	} @if (pages() > 1) {
 	<nav class="custom-pagination">
 		<ul class="pagination justify-content-center">
 			@for (p of [].constructor(pages()); track $index) {

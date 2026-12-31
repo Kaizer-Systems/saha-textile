@@ -31,6 +31,9 @@
 		</button>
 		}
 	</div>
+	@if (query.isLoadingError()) {
+	<app-read-failed (again)="query.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		@if (query.isPending()) {
 		<div class="table-loader">
@@ -123,7 +126,7 @@
 						</ul>
 					</td>
 				</tr>
-				} @empty { @if (!query.isPending()) {
+				} @empty { @if (query.data()) {
 				<tr>
 					<td
 						colspan="7"
@@ -136,4 +139,5 @@
 			</tbody>
 		</table>
 	</div>
+	}
 </app-page-wrapper>

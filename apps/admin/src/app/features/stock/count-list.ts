@@ -11,6 +11,7 @@ import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Pagination } from '@shared/ui/pagination/pagination';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { CountStart } from './count-start';
 
@@ -24,6 +25,7 @@ import type { CountAgainItem, StockCount, StockCountListQuery } from '@saha-text
 		HasPermissionDirective,
 		PageWrapper,
 		Pagination,
+		ReadFailed,
 		RouterModule,
 		ShortDatePipe,
 		StockQuantityPipe,

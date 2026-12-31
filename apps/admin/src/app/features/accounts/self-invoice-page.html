@@ -126,6 +126,9 @@
 					<div class="title-header">
 						<h5>{{ 'si_payment_vouchers' | transloco }}</h5>
 					</div>
+					@if (vouchers.isLoadingError()) {
+					<app-read-failed (again)="vouchers.refetch()" />
+					} @else {
 					<!-- B9-HIST: columns sized to what they hold (`holds-…`), so a voucher number stays on one line. -->
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
@@ -164,7 +167,7 @@
 									</td>
 									<td class="text-end text-nowrap">{{ inr(s.amountINR) }}</td>
 								</tr>
-								} @if (!vouchers.data()?.length && !invoice.data()?.businessSetOffs?.length) {
+								} @if (vouchers.data()?.length === 0 && !invoice.data()?.businessSetOffs?.length) {
 								<tr>
 									<td
 										colspan="5"
@@ -177,6 +180,7 @@
 							</tbody>
 						</table>
 					</div>
+					}
 				</div>
 			</div>
 			<div class="card">

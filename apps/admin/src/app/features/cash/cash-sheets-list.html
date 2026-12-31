@@ -5,6 +5,7 @@
 	<p class="small text-muted mb-3">{{ (differences ? 'cash_differences_sub' : 'cash_sheets_sub') | transloco }}</p>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="list"
 		[searchPlaceholder]="'cash_sheets_search'"
 		(tableChanged)="onTableChange($event)"
 		(rowClicked)="open($event)"

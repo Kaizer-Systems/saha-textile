@@ -52,7 +52,7 @@ export class ShopAnswers {
 	readonly late = new Map<string, number>();
 	/** Whether a read by ids is refused. */
 	refusesIds = false;
-	/** Addresses whose reading is refused, with the status it is refused with. */
+	/** Addresses that are refused, with the status they are refused with; a change under its method. */
 	readonly refuses = new Map<string, number>();
 	/** What the forms sent, the newest last. */
 	readonly sent: { url: string; body: unknown }[] = [];
@@ -73,18 +73,19 @@ export class ShopAnswers {
 	}
 
 	readonly intercept: HttpInterceptorFn = (req) => {
-		const path = req.url.replace(/^.*\/(admin\/|(?=geo\/))/, '');
+		const path = req.url.replace(/^.*\/(admin\/|(?=geo\/))/, '').replace(/\?.*$/, '');
 		const reply = (body: unknown) =>
 			of(new HttpResponse({ status: 200, body })).pipe(delay(this.late.get(path) ?? 0));
+		const refuse = (status: number) =>
+			timer(0).pipe(switchMap(() => throwError(() => new HttpErrorResponse({ status, url: req.url }))));
+		const refused = this.refuses.get(req.method === 'GET' ? path : `${req.method} ${path}`);
 		if (req.method !== 'GET') {
 			this.sent.push({ url: path, body: req.body });
+			if (refused) return refuse(refused);
 			return reply(
 				this.answers.get(`${req.method} ${path}`) ?? { shared: [], rules: [], ...(req.body as object) },
 			);
 		}
-		const refuse = (status: number) =>
-			timer(0).pipe(switchMap(() => throwError(() => new HttpErrorResponse({ status, url: req.url }))));
-		const refused = this.refuses.get(path);
 		if (refused) return refuse(refused);
 		const ids = req.params.get('ids')?.split(',');
 		if (ids) {
@@ -117,6 +118,10 @@ export interface OpenWith {
 	id?: string;
 	/** The id's name in the address, when it isn't `id`. */
 	param?: string;
+	/** The other parts of the address, by name. */
+	params?: Record<string, string>;
+	/** What the route itself says: which of its lists a page shows. */
+	data?: Record<string, unknown>;
 	/** The address itself, for a form that reads its record from it. */
 	url?: string;
 	inputs?: Record<string, unknown>;
@@ -136,7 +141,8 @@ export interface OpenWith {
 export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: OpenWith) {
 	/** What drawing the page threw: the page itself goes on, as it does in a browser. */
 	const errors: string[] = [];
-	const params: Record<string, string> = options.id ? { [options.param ?? 'id']: options.id } : {};
+	const params = { ...options.params, ...(options.id ? { [options.param ?? 'id']: options.id } : {}) };
+	const data = options.data ?? {};
 	const threw = (error: unknown) => void errors.push(String(error).split('\n')[0] as string);
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -173,8 +179,10 @@ export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: Ope
 				useValue: {
 					params: of(params),
 					paramMap: of(convertToParamMap(params)),
+					data: of(data),
 					snapshot: {
 						params,
+						data,
 						paramMap: convertToParamMap(params),
 						queryParamMap: convertToParamMap(options.query ?? {}),
 					},

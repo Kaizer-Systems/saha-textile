@@ -534,7 +534,7 @@
 										</p>
 										} } @else if (quote.isError()) {
 										<p class="small text-danger mb-0">{{ unpriced() }}</p>
-										} @else {
+										} @else if (!quote.isLoading()) {
 										<p class="small text-muted mb-0">
 											{{ 'ord_choose_delivery_first' | transloco }}
 										</p>
@@ -1356,7 +1356,9 @@
 								{{ placeWords() }}
 							</button>
 						</ng-container>
-						} @else {
+						} @else if (quote.isError()) {
+						<p class="text-danger mb-0">{{ unpriced() }}</p>
+						} @else if (!quote.isLoading()) {
 						<p class="text-muted mb-0">{{ 'ord_choose_delivery_first' | transloco }}</p>
 						}
 					</div>

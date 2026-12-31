@@ -9,6 +9,21 @@ export const nobodyHasIt = (error: unknown): boolean => error instanceof HttpErr
 /** A query's `retry` for one record: a failed reading is asked for three times more, one that nobody has is not. */
 export const askAgain = (failures: number, error: unknown): boolean => failures < 3 && !nobodyHasIt(error);
 
+/** A reading as the pages' queries have it. */
+interface Reading {
+	isLoadingError: () => boolean;
+	refetch: () => unknown;
+}
+
+/**
+ * Of the readings one part of a page is made of, those that failed: null when none did, else Try again's own reading,
+ * which asks for each of them once more.
+ */
+export function unreadOf(...readings: readonly Reading[]): { refetch: () => void } | null {
+	const failed = readings.filter((reading) => reading.isLoadingError());
+	return failed.length ? { refetch: () => failed.forEach((reading) => void reading.refetch()) } : null;
+}
+
 /**
  * The record a form was opened for by the id in its address. An empty form that could be saved would write over that
  * record, or add a second one: so nothing is saved until the record is read, also when its reading failed.

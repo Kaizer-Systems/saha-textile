@@ -30,6 +30,9 @@
 			{{ 'export' | transloco }}
 		</button>
 	</div>
+	@if (rows.isLoadingError()) {
+	<app-read-failed (again)="rows.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
 			class="all-package theme-table no-footer table"
@@ -85,7 +88,7 @@
 					</td>
 					<td>{{ r.differReason ?? '—' }}</td>
 				</tr>
-				} @empty {
+				} @empty { @if (rows.data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -94,9 +97,10 @@
 						{{ 'pe_diff_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<small class="help-text d-block">{{ 'pe_diff_help' | transloco }}</small>
 </app-page-wrapper>

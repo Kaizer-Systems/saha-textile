@@ -17,6 +17,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { GstCalendarChip, GstCalendarRow, GstReturnChange } from '@saha-textile/contracts';
 
@@ -182,7 +183,7 @@ export function gstRefusalWords(
  */
 @Component({
 	selector: 'app-gst-returns-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ReadFailed],
 	templateUrl: './gst-returns-page.html',
 })
 export class GstReturnsPage {
@@ -219,6 +220,11 @@ export class GstReturnsPage {
 			enabled: !!query.gstRegistrationId,
 		};
 	});
+
+	/** Whether it is known what is due: the calendar has come, or the company has no GSTIN to read one for. */
+	readonly answered = computed(
+		() => !!this.calendar.data() || (!!this.registrations.data() && !this.active().length),
+	);
 
 	/** Why the calendar can't show: due dates not installed has its own words. */
 	readonly calendarProblem = computed(() => {

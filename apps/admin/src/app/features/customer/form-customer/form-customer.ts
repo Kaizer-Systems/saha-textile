@@ -172,7 +172,7 @@ export class FormCustomer {
 		...(this.canResendActivation() ? [{ key: 'security' as const, label: 'cust_tab_security' }] : []),
 	]);
 	private readonly ordersParams = signal<Params>({});
-	private readonly ordersQuery = injectAdminCustomerOrdersQuery(
+	readonly ordersQuery = injectAdminCustomerOrdersQuery(
 		() => (this.type() === 'edit' && this.tab() === 'orders' ? this.customerId() : null),
 		() => {
 			const page = tablePage(this.ordersParams());

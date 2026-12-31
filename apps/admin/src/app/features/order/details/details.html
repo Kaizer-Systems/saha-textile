@@ -4,7 +4,11 @@
 		<div class="card-body text-muted">{{ 'loading' | transloco }}</div>
 	</div>
 </div>
-} @else if (query.isError()) {
+} @else if (query.isLoadingError() && !nobodyHasIt(query.error())) {
+<div class="container-fluid">
+	<app-read-failed (again)="query.refetch()" />
+</div>
+} @else if (query.isLoadingError()) {
 <div class="container-fluid">
 	<div
 		class="alert alert-warning d-flex align-items-start gap-2"

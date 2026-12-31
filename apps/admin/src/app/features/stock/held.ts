@@ -12,6 +12,7 @@ import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Pagination } from '@shared/ui/pagination/pagination';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { AdjustPopup, HOLD_REASONS } from './adjust-popup';
 import { injectStockPlaces } from './stock-places';
@@ -65,6 +66,7 @@ export function rowFromHold(hold: StockHold): StockListRow {
 		HasPermissionDirective,
 		PageWrapper,
 		Pagination,
+		ReadFailed,
 		RouterModule,
 		ShortDatePipe,
 		StockQuantityPipe,

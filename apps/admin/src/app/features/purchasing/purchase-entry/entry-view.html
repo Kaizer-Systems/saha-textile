@@ -244,7 +244,9 @@
 					</tbody>
 				</table>
 			</div>
-			} @case ('payments') {
+			} @case ('payments') { @if (payments.isLoadingError()) {
+			<app-read-failed (again)="payments.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -322,7 +324,7 @@
 							</td>
 							<td></td>
 						</tr>
-						} @if (!payments.data()?.length && !current.businessSetOffs?.length) {
+						} @if (payments.data()?.length === 0 && !current.businessSetOffs?.length) {
 						<tr>
 							<td colspan="7">
 								<div class="no-data-added">
@@ -334,7 +336,9 @@
 					</tbody>
 				</table>
 			</div>
-			} @case ('returns') {
+			} } @case ('returns') { @if (returns.isLoadingError()) {
+			<app-read-failed (again)="returns.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -361,7 +365,7 @@
 								</div>
 							</td>
 						</tr>
-						} @empty {
+						} @empty { @if (returns.data()) {
 						<tr>
 							<td colspan="4">
 								<div class="no-data-added">
@@ -369,11 +373,13 @@
 								</div>
 							</td>
 						</tr>
-						}
+						} }
 					</tbody>
 				</table>
 			</div>
-			} @case ('activity') {
+			} } @case ('activity') { @if (activity.isLoadingError()) {
+			<app-read-failed (again)="activity.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -407,7 +413,7 @@
 							</td>
 							<td>{{ row.text }}</td>
 						</tr>
-						} @empty {
+						} @empty { @if (activity.data()) {
 						<tr>
 							<td colspan="3">
 								<div class="no-data-added">
@@ -415,11 +421,11 @@
 								</div>
 							</td>
 						</tr>
-						}
+						} }
 					</tbody>
 				</table>
 			</div>
-			} }
+			} } }
 		</app-page-wrapper>
 	</div>
 	<div class="col-xxl-3">
@@ -570,8 +576,12 @@
 </div>
 } @else if (query.isError()) {
 <div class="container-fluid">
+	@if (nobodyHasIt(query.error())) {
 	<div class="no-data-added">
 		<h4>{{ 'pe_not_found' | transloco }}</h4>
 	</div>
+	} @else {
+	<app-read-failed (again)="query.refetch()" />
+	}
 </div>
 }

@@ -78,6 +78,7 @@
 		(tableChanged)="onTableChange($event)"
 		[dateRange]="true"
 		[tableConfig]="tableConfig"
+		[reading]="customerId() ? ordersQuery : null"
 	/>
 </app-page-wrapper>
 

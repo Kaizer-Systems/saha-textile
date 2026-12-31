@@ -42,6 +42,7 @@ import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox, filesOf } from '@shared/ui/attachments-box/attachments-box';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type {
 	AttachmentLink,
@@ -186,6 +187,7 @@ export function expenseLineWrite(
 		Select2,
 		ShortDatePipe,
 		TdsDeduct,
+		ReadFailed,
 	],
 	templateUrl: './bill-form.html',
 })

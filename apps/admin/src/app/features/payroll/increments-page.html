@@ -257,7 +257,9 @@
 			{{ 'inc_band_add' | transloco }}
 		</button>
 	</div>
-	}
+	} @if (unread(); as failed) {
+	<app-read-failed (again)="failed.refetch()" />
+	} @else {
 	<div
 		class="table-responsive datatable-wrapper border-table"
 		[class.opacity-50]="!current()"
@@ -349,7 +351,7 @@
 						</button>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (peopleKnown()) {
 				<tr>
 					<td
 						colspan="9"
@@ -358,7 +360,7 @@
 						{{ 'payroll_no_employees' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 			<tfoot>
 				<tr>
@@ -374,5 +376,6 @@
 			</tfoot>
 		</table>
 	</div>
+	}
 	<small class="text-muted d-block mt-2">{{ 'inc_note' | transloco }}</small>
 </app-page-wrapper>

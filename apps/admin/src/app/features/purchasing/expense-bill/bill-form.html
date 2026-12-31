@@ -595,6 +595,9 @@
 					{{ 'eb_paid_of' | transloco: { paid: inr(v.paidINR), total: inr(v.totalINR) } }}
 				</small>
 			</div>
+			@if (vouchers.isLoadingError()) {
+			<app-read-failed (again)="vouchers.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -661,7 +664,7 @@
 							<td class="text-end text-nowrap">{{ inr(s.amountINR) }}</td>
 							<td></td>
 						</tr>
-						} @if (!vouchers.data()?.length && !v.setOffs?.length && !v.businessSetOffs?.length) {
+						} @if (vouchers.data()?.length === 0 && !v.setOffs?.length && !v.businessSetOffs?.length) {
 						<tr>
 							<td
 								colspan="6"
@@ -674,6 +677,7 @@
 					</tbody>
 				</table>
 			</div>
+			}
 		</div>
 	</div>
 	} } @if (bill.data(); as v) { @if (v.status === 'posted') {

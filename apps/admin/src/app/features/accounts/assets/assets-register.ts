@@ -9,6 +9,7 @@ import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { RegisterTie } from './register-tie';
 
@@ -27,7 +28,7 @@ type AssetChip = FixedAsset['status'];
  */
 @Component({
 	selector: 'app-assets-register',
-	imports: [PageWrapper, RegisterTie, TranslocoModule, RouterLink],
+	imports: [PageWrapper, RegisterTie, TranslocoModule, RouterLink, ReadFailed],
 	templateUrl: './assets-register.html',
 })
 export class AssetsRegisterPage {

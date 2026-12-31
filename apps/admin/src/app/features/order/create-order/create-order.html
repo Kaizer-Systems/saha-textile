@@ -143,7 +143,9 @@
 								(setPage)="setPaginate($event)"
 							/>
 						</nav>
-						} @if (!cards.isPending() && !(cards.data()?.items?.length)) {
+						} @if (cards.isLoadingError()) {
+						<app-read-failed (again)="cards.refetch()" />
+						} @else if (cards.data()?.items?.length === 0) {
 						<app-no-data
 							[class]="'no-data-added shipping-no-data'"
 							[image]="'assets/svg/no-product.svg'"

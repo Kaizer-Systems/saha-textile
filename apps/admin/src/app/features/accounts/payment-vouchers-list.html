@@ -57,6 +57,9 @@
 			/>
 		</div>
 	</div>
+	@if (list.isLoadingError()) {
+	<app-read-failed (again)="list.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -125,7 +128,7 @@
 						</ul>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (list.data()) {
 				<tr>
 					<td
 						colspan="10"
@@ -134,11 +137,11 @@
 						{{ 'pv_list_empty' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	@if (pages() > 1) {
+	} @if (pages() > 1) {
 	<nav class="custom-pagination">
 		<ul class="pagination justify-content-center">
 			@for (p of [].constructor(pages()); track $index) {

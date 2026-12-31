@@ -21,6 +21,7 @@ import {
 import { PURCHASING_KEYS, PurchasingGateway, injectSupplierSummaryQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { inWords } from '@features/business/opening-words';
@@ -32,6 +33,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { termsText } from './supplier-list';
 import { SupplierPrepayPopup, type PrepayStep } from './supplier-prepay-popup';
@@ -94,9 +96,11 @@ export function statementLink(row: SupplierStatementRow, supplierId: string): st
 		ShortDateTimePipe,
 		TranslocoModule,
 		ExportMenu,
+		ReadFailed,
 	],
 })
 export class SupplierPage {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);

@@ -334,6 +334,9 @@
 	</div>
 	} } }
 	<h6 class="mt-4">{{ 'import_past' | transloco }}</h6>
+	@if (imports.isLoadingError()) {
+	<app-read-failed (again)="imports.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -368,7 +371,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (imports.data()) {
 				<tr>
 					<td
 						colspan="5"
@@ -377,8 +380,9 @@
 						{{ 'import_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 </app-page-wrapper>

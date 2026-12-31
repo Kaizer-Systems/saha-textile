@@ -8,6 +8,7 @@ import { EDOC_KEYS, EDocsGateway } from '@core/edocs/edocs.gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 /**
  * Settings › E-invoice and e-way bill › Activity (accounts brief addendum 2, EI14): every call and every by-hand
@@ -15,7 +16,7 @@ import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
  */
 @Component({
 	selector: 'app-edoc-activity',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, AdminDatePipe],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, AdminDatePipe, ReadFailed],
 	templateUrl: './edoc-activity.html',
 })
 export class EDocActivityPage {

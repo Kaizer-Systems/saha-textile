@@ -30,6 +30,7 @@ import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown
 import { Button } from '@shared/ui/button/button';
 import { NoData } from '@shared/ui/no-data/no-data';
 import { Pagination } from '@shared/ui/pagination/pagination';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { ProductBoxSkeleton } from '@shared/ui/skeleton/product-box-skeleton/product-box-skeleton';
 
 import { cartKidRows, CartKidRow } from './cart-kids';
@@ -104,6 +105,7 @@ export interface ShownRow {
 		CounterSoldBy,
 		CounterPaper,
 		NumberDirective,
+		ReadFailed,
 	],
 })
 export class CreateOrder {

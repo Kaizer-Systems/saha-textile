@@ -2,14 +2,14 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { pill } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { LoaderStore } from '@core/state/loader.store';
 import { NarrowScreen } from '@shared/util/narrow-screen';
 
-import { Table } from './table';
+import { Table, type TableReading } from './table';
 
 import type { IBaseRow, ITableColumn, ITableConfig } from '@data-access/interfaces/table.interface';
 
@@ -30,7 +30,7 @@ const ROW = {
 };
 
 /** The shared list as a page draws it: rows of a table, or cards below desktop width. */
-function draw(cards: boolean, tableConfig: ITableConfig<IBaseRow>) {
+function draw(cards: boolean, tableConfig: ITableConfig<IBaseRow>, reading: TableReading | null = null) {
 	TestBed.configureTestingModule({
 		imports: [Table, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
@@ -41,6 +41,7 @@ function draw(cards: boolean, tableConfig: ITableConfig<IBaseRow>) {
 	});
 	const fixture = TestBed.createComponent(Table);
 	fixture.componentRef.setInput('tableConfig', tableConfig);
+	fixture.componentRef.setInput('reading', reading);
 	fixture.detectChanges();
 	return { fixture, page: fixture.nativeElement as HTMLElement };
 }
@@ -79,5 +80,32 @@ describe.each([
 		expect(status.querySelector('.status-pending > span')?.textContent).toBe('Waiting & checking');
 		expect(products.querySelector('a.theme-color')?.textContent?.trim()).toBe(ROW.products);
 		expect(on.querySelector<HTMLInputElement>('.switch input')?.checked).toBe(true);
+	});
+
+	it('says there are none only after an answer, and shows a reading that failed in place of the rows', () => {
+		const [answer, failed, refetch] = [signal<unknown>(undefined), signal(true), vi.fn()];
+		const { fixture, page } = draw(
+			cards,
+			{ columns: COLUMNS, data: [], total: 0 },
+			{ data: answer, isLoadingError: failed, refetch },
+		);
+		const said = () => {
+			fixture.detectChanges();
+			return [
+				!!page.querySelector('app-read-failed'),
+				page.textContent?.includes('no_records_found'),
+				!!page.querySelector('.custom-pagination'),
+			];
+		};
+		expect(said()).toEqual([true, false, false]);
+		page.querySelector<HTMLButtonElement>('app-read-failed button')?.click();
+		expect(refetch).toHaveBeenCalledOnce();
+		failed.set(false);
+		expect(said()).toEqual([false, false, true]);
+		answer.set({ items: [] });
+		expect(said()).toEqual([false, true, true]);
+		answer.set(undefined);
+		fixture.componentRef.setInput('reading', null);
+		expect(said()).toEqual([false, true, true]);
 	});
 });

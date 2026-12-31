@@ -12,6 +12,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { savedMonth } from '@features/payroll/payroll-format';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { VOUCHER_TABS } from './accounts-list-page';
 import { BeforeBooksTab } from './before-books-tab';
@@ -46,7 +47,7 @@ const KIND_WORDS: Partial<Record<OldDayKind, string>> = {
  */
 @Component({
 	selector: 'app-old-days-page',
-	imports: [BeforeBooksTab, OldDaysTab, PageWrapper, RouterLink, TranslocoModule],
+	imports: [BeforeBooksTab, OldDaysTab, PageWrapper, ReadFailed, RouterLink, TranslocoModule],
 	templateUrl: './old-days-page.html',
 })
 export class OldDaysPage {

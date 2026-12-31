@@ -10,6 +10,7 @@ import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { refusalCode } from '@core/accounts/books-refusal';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { GATEWAY_NAMES, TOP_UP_GATEWAYS, type TopUpGateway } from './gateway-names';
 import { statementProblem } from './statement-import';
@@ -31,7 +32,7 @@ export interface LinkStart {
 @Component({
 	selector: 'app-link-popup',
 	templateUrl: './link-popup.html',
-	imports: [TranslocoModule, FormsModule],
+	imports: [TranslocoModule, FormsModule, ReadFailed],
 })
 export class LinkPopup {
 	readonly modal = inject(NgbActiveModal);

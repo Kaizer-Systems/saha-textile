@@ -4,7 +4,7 @@ import { signal } from '@angular/core';
 import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { OpenedRecord, askAgain, nobodyHasIt, openedByQuery } from './opened-record';
+import { OpenedRecord, askAgain, nobodyHasIt, openedByQuery, unreadOf } from './opened-record';
 
 const answered = (status: number) => new HttpErrorResponse({ status });
 
@@ -70,5 +70,19 @@ describe('the record a form was opened for', () => {
 		data.set({ id: 'one' });
 		error.set(answered(404));
 		expect(state()).toEqual([false, false]);
+	});
+});
+
+describe('the readings a part of a page is made of', () => {
+	const reading = (failed: boolean) => ({ isLoadingError: () => failed, refetch: vi.fn() });
+
+	it('are fine while none has failed', () => {
+		expect(unreadOf(reading(false), reading(false))).toBeNull();
+	});
+
+	it('are each asked for once more when they failed, and only those', () => {
+		const [good, first, second] = [reading(false), reading(true), reading(true)];
+		unreadOf(first, good, second)?.refetch();
+		expect([first, good, second].map((one) => one.refetch.mock.calls.length)).toEqual([1, 0, 1]);
 	});
 });

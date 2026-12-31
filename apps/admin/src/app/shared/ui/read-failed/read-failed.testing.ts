@@ -1,0 +1,147 @@
+import type { Type } from '@angular/core';
+
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { AuthStore } from '@core/state/auth.store';
+import { type OpenWith, ShopAnswers, openForm } from '@shared/ui/pick-box/saved-picks.testing';
+
+/** Someone who may do everything. */
+const EVERYTHING = Object.assign(['everything'], { includes: () => true, some: () => true, every: () => true });
+const everyRight = { provide: AuthStore, useValue: { permissions: () => EVERYTHING, principal: () => null } };
+const popup = { provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } };
+
+/** What the date boxes read: today, and no first or last day. */
+export const TODAY = {
+	'date-rules/bounds': {
+		grain: 'day',
+		first: null,
+		last: null,
+		shut: [],
+		posts: [],
+		asOf: '2026-12-31T06:00:00.000Z', // law-values:allow an example day for specs
+		today: '2026-12-31', // law-values:allow an example day for specs
+		opensOn: '2026-12-31', // law-values:allow an example day for specs
+		horizonMonths: 18,
+		staffBackDays: 7,
+	},
+};
+
+/** What a page needs to be opened: what the API answers, and what a person presses to get to the part meant. */
+export interface Opening<T> {
+	type: Type<T>;
+	with?: OpenWith;
+	answers?: Record<string, unknown>;
+	open?: (page: T) => void;
+}
+export interface Opened {
+	el: HTMLElement;
+	settle: (ms?: number) => Promise<void>;
+}
+export async function openPage<T>(shop: ShopAnswers, one: Opening<T>): Promise<Opened> {
+	for (const [path, answer] of Object.entries(one.answers ?? {}))
+		if (!shop.answers.has(path)) shop.answers.set(path, answer);
+	const form = await openForm(shop, one.type, {
+		id: 'one',
+		...one.with,
+		providers: [everyRight, popup, ...(one.with?.providers ?? [])],
+	});
+	if (one.open) {
+		one.open(form.page);
+		await form.settle();
+	}
+	// A page that could not be drawn would say nothing at all: that is a fault of the test's answers.
+	expect(form.errors).toEqual([]);
+	return form;
+}
+
+/** A list on a page: where its rows are read from, and what it says when there are none. */
+export interface UnreadList {
+	name: string;
+	read: string;
+	none: string;
+	/** Its own words for a reading that failed. */
+	failed?: string;
+	/** The title of the card it stands in, when another list of the page says the same. */
+	card?: string;
+	/** An answer with no rows, when an empty list isn't one. */
+	empty?: unknown;
+	openIt: (shop: ShopAnswers) => Promise<Opened>;
+}
+export const list = <T>(one: Omit<UnreadList, 'openIt'> & Opening<T>): UnreadList => ({
+	...one,
+	openIt: (shop) => openPage(shop, one),
+});
+
+/** A page of one record: where it is read from, and what it says when nobody has the record. */
+export interface UnreadRecord {
+	name: string;
+	read: string;
+	gone: string;
+	openIt: (shop: ShopAnswers) => Promise<Opened>;
+}
+export const record = <T>(one: Omit<UnreadRecord, 'openIt'> & Opening<T>): UnreadRecord => ({
+	...one,
+	openIt: (shop) => openPage(shop, one),
+});
+
+const FAILED = 'something_went_wrong_please_try_again';
+let shop: ShopAnswers;
+function inAShop(): void {
+	beforeEach(() => {
+		vi.useFakeTimers();
+		shop = new ShopAnswers();
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+}
+const words = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+/** "There are none" is said only once the API has said so: not while it is asked, and not when it couldn't be read. */
+export function saysNoneOnlyWhenRead(lists: UnreadList[]): void {
+	inAShop();
+	it.each(lists)(
+		'$name: "none" is said only after an answer',
+		async ({ read, none, failed, card, empty, openIt }) => {
+			shop.refuses.set(read, 500);
+			const { el, settle } = await openIt(shop);
+			const cards = () => [...el.querySelectorAll('app-page-wrapper')];
+			const part = () => (card ? cards().find((one) => words(one).startsWith(card)) : el);
+			const said = () => [words(part()?.querySelector('app-read-failed')), words(part()).includes(none)];
+			expect(said()).toEqual([`${failed ?? FAILED} try_again`, false]);
+			shop.refuses.delete(read);
+			shop.late.set(read, 5000);
+			if (empty !== undefined) shop.answers.set(read, empty);
+			part()?.querySelector<HTMLButtonElement>('app-read-failed button')?.click();
+			await settle();
+			expect(said()).toEqual(['', false]);
+			await settle(6000);
+			expect(said()).toEqual(['', true]);
+		},
+	);
+}
+
+/** "Not found" is said only of a record that nobody has; any other failure can be read again. */
+export function saysGoneOnlyWhenGone(records: UnreadRecord[]): void {
+	inAShop();
+	it.each(records)('$name: "not found" is said only when nobody has it', async ({ read, gone, openIt }) => {
+		shop.refuses.set(read, 404);
+		const missing = await openIt(shop);
+		expect([words(missing.el.querySelector('app-read-failed')), words(missing.el).includes(gone)]).toEqual([
+			'',
+			true,
+		]);
+		shop.refuses.set(read, 500);
+		const { el, settle } = await openIt(shop);
+		expect([words(el.querySelector('app-read-failed')), words(el).includes(gone)]).toEqual([
+			`${FAILED} try_again`,
+			false,
+		]);
+		shop.late.set(read, 60_000);
+		shop.refuses.delete(read);
+		el.querySelector<HTMLButtonElement>('app-read-failed button')?.click();
+		await settle();
+		expect([words(el.querySelector('app-read-failed')), words(el).includes(gone)]).toEqual(['', false]);
+	});
+}

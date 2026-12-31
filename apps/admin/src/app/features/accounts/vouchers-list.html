@@ -60,7 +60,9 @@
 			</a>
 		</li>
 	</ul>
-	} @if (tab() === 'drafts') {
+	} @if (tab() === 'drafts') { @if (drafts.isLoadingError()) {
+	<app-read-failed (again)="drafts.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -100,7 +102,7 @@
 						</a>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (drafts.data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -109,11 +111,11 @@
 						{{ 'accounts_no_drafts' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	} @else {
+	} } @else {
 	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
 		<div class="d-flex flex-wrap gap-2">
 			<input
@@ -148,6 +150,9 @@
 		</a>
 		}
 	</div>
+	@if (query.isLoadingError()) {
+	<app-read-failed (again)="query.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -180,7 +185,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (query.data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -189,11 +194,11 @@
 						{{ 'accounts_no_vouchers' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	@if (pages() > 1) {
+	} @if (pages() > 1) {
 	<nav class="custom-pagination">
 		<ul class="pagination justify-content-center">
 			@for (p of [].constructor(pages()); track $index) {

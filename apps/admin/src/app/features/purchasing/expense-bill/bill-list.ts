@@ -14,6 +14,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { DashboardPeriodQuery, ExpenseBill, ExpenseBillStatus } from '@saha-textile/contracts';
 
@@ -26,7 +27,7 @@ export type ExpenseBillChip = ExpenseBillStatus | 'all';
  */
 @Component({
 	selector: 'app-expense-bill-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, ExportMenu],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, ExportMenu, ReadFailed],
 	templateUrl: './bill-list.html',
 })
 export class ExpenseBillListPage {

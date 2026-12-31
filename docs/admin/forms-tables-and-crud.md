@@ -12,6 +12,7 @@ source_of_truth:
     - apps/admin/src/app/shared/ui/form-fields
     - apps/admin/src/app/shared/ui/image-upload
     - apps/admin/src/app/shared/ui/record-missing
+    - apps/admin/src/app/shared/ui/read-failed
     - apps/admin/src/app/core/state/opened-record.ts
     - apps/admin/src/app/core/media/saved-pictures.ts
     - apps/admin/src/app/shared/ui/tool-row
@@ -141,9 +142,15 @@ list it is read from), `<app-record-missing>` (`shared/ui/record-missing`) stand
 with an id never adds a record, and an empty form never writes over a saved one. The Brand Kit, which is saved whole,
 follows the same rule, and the Page Builder's **Go Live** and **Add section** wait for the layout.
 
+**A page that can't be read ends its waiting.** `<app-read-failed>` (`shared/ui/read-failed`), an amber line with
+**Try again**, stands in place of "Please wait..." on Shipping › Overview, Payment method, Currencies and the shipping
+and commission rule builders; the two builders show `<app-record-missing>` for a rule set nobody has. An employee's calendar says that the person
+is gone, that attendance is closed to the reader, or that something went wrong, as the server answered.
+
 **Saved pictures and files stay by their ids.** `showSavedPictures` (`core/media/saved-pictures.ts`) puts every saved
 picture in its tile at once, in its order and with the version it was chosen with; the picture itself follows. One that
-can't be read keeps a placeholder tile until someone takes it off, so a save never drops a picture unseen. A category
+can't be read keeps a placeholder tile until someone takes it off, so a save never drops a picture unseen. A banner's
+picture that was chosen or taken off while the saved one was still being read stays as the person left it. A category
 sends its picture or icon only when someone changed it. `<app-attachments-box>` lists the files its document holds
 (`filesOf`), also while their links are being read.
 

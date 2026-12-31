@@ -4,7 +4,7 @@ wide: true
 description: What the Store Front screens control, with the three groups of Storefront settings (Search, YouTube, Sharing), the Theme Options form, and the settings file the shop reads for its top bar, footer, product page helpers and contact page.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 search_keywords: store front storefront settings theme options show first search youtube sharing share menu x account hashtags site-config top bar footer copyright back to top cart style contact page
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting
@@ -124,7 +124,7 @@ The shop uses these values from it:
 | `footer`     | `useful_link`, `customer_service`, `help_center`              | The footer's three link lists; a list with no links is left out                                                         |
 | `footer`     | `about_address`, `about_email`                                | The address (with its map link) and email under the footer logo                                                         |
 | `footer`     | `support_number`, `support_email`                             | The footer's contact block                                                                                              |
-| `footer`     | `footer_copyright`, `copyright_content`                       | The copyright line                                                                                                      |
+| `footer`     | `footer_copyright`, `copyright_content`                       | The copyright line; `{{year}}` in it shows the running year in India                                                    |
 | `footer`     | `social_media_enable`                                         | Shows the social icons, whose addresses come from the Brand Kit                                                         |
 | `product`    | `is_trending_product`                                         | Shows the trending products block beside a product                                                                      |
 | `blog`       | `blog_author_enable`, `read_more_enable`                      | The author line and the Read more link on blog cards                                                                    |

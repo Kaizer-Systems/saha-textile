@@ -280,11 +280,6 @@
 			"reason": "Read after the step has claimed the supplier's record (claimPrepayments), which everything that uses an advance writes too."
 		},
 		{
-			"store": "MongoProductBundleRepository.findByProductId",
-			"in": ["CatalogPublicService.bundleFor"],
-			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
-		},
-		{
 			"store": "MongoProductRepository.findById",
 			"in": ["BackInStockMovement.move"],
 			"reason": "Read before the move on purpose, for the Back in stock badge; the badge is saved over the product just read."

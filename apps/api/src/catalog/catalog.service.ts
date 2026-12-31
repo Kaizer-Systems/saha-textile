@@ -288,28 +288,26 @@ export class CatalogService {
 	}
 
 	/**
-	 * Deletes a product that never went live, was never stocked and is on no order, with its rows,
-	 * its own questions and the links it offers. The caller has checked that it may.
+	 * Deletes a product that never went live, was never stocked and is on no order, in one step with all that is its
+	 * own: its rows, its set, its questions and the links it offers. They are listed in the step, so that one a save
+	 * adds at the same moment goes with it. The caller has checked that it may.
 	 */
 	async removeNeverLive(product: Product, actorUserId: string | null): Promise<void> {
-		const variants = await this.variants.listForProduct(product.id, 'admin');
-		const faq = this.faqs ? await this.faqs.listForProduct(product.id) : [];
-		const relations: ProductRelation[] = [];
-		if (this.relations) {
-			for (const relationType of RELATION_TYPES) {
-				relations.push(
-					...(await this.relations.listForProduct({
-						sourceProductId: product.id,
-						relationType,
-						audience: 'admin',
-						pageSize: 100,
-					})),
-				);
-			}
-		}
 		await this.inTransaction(async (context) => {
-			for (const row of variants) await this.variants.deleteById(row.id);
-			for (const row of relations) await this.relations?.deleteById(row.id);
+			await this.variants.deleteForProduct(product.id, context);
+			const set = product.type === 'bundle' ? await this.bundleRepo?.findByProductId(product.id, 'admin') : null;
+			if (set) await this.bundleRepo?.deleteById(set.id, context);
+			for (const entry of await this.productFaq(product.id))
+				if (entry.productIds.length === 1) await this.faqs?.deleteById(entry.id);
+			for (const relationType of RELATION_TYPES) {
+				const offered = await this.relations?.listForProduct({
+					sourceProductId: product.id,
+					relationType,
+					audience: 'admin',
+					pageSize: 100,
+				});
+				for (const row of offered ?? []) await this.relations?.deleteById(row.id);
+			}
 			// Others stop offering it as related, upsell or cross-sell.
 			await this.relations?.disableForTarget(product.id);
 			await this.products.deleteById(product.id);
@@ -322,7 +320,6 @@ export class CatalogService {
 				context,
 			);
 		});
-		for (const entry of faq) if (entry.productIds.length === 1) await this.faqs?.deleteById(entry.id);
 	}
 
 	/** A copy gets the original's own questions and the products it offers (related, upsell, cross-sell). */
@@ -982,6 +979,7 @@ export class CatalogService {
 					categoryHsn: (await this.mainCategoryOf(next))?.hsnCode ?? null,
 				},
 			);
+		await this.promotePrimaryImage(next);
 		const stored = await this.inTransaction(async (context) => {
 			// A template named now is held first, so it can't be deleted in the same moment. One already gone stays savable.
 			const template = next.addonTemplateCode;
@@ -1006,6 +1004,11 @@ export class CatalogService {
 			if (body.tagChange) await this.changeTags(product.id, body.tagChange);
 			for (const row of nextRows) await this.variants.save(row);
 			for (const row of synced) await this.variants.save(row);
+			// With the product or not at all: its own questions, and the products it offers.
+			if (body.content) await this.syncProductFaq(product.id, body.content.faq);
+			await this.replaceManualRelations(product.id, 'related', body.relatedProductIds);
+			await this.replaceManualRelations(product.id, 'upsell', body.upsellProductIds);
+			await this.replaceManualRelations(product.id, 'cross_sell', body.crossSellProductIds);
 			// One locale-free row: the resolver gives each language its own target.
 			if (renamed || (isShownOnShop(next) && !isShownOnShop(product)))
 				await this.followAddresses(
@@ -1046,12 +1049,7 @@ export class CatalogService {
 		// It went live, was taken off, was discontinued or was given another address since it was read: the save is judged
 		// again as it stands now.
 		if (!stored) return this.updateMerchandising(product.id, body, actorUserId, rights);
-		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
-		await this.promotePrimaryImage(stored);
 		await this.syncSaved(product, stored);
-		await this.replaceManualRelations(product.id, 'related', body.relatedProductIds);
-		await this.replaceManualRelations(product.id, 'upsell', body.upsellProductIds);
-		await this.replaceManualRelations(product.id, 'cross_sell', body.crossSellProductIds);
 		await this.dropLeftBehindSwatches(swatchIdsOf(product), swatchIdsOf(stored));
 		return { id: product.id, slug: stored.slug };
 	}
@@ -1195,20 +1193,18 @@ export class CatalogService {
 
 	/**
 	 * The product's first photo gets the sizes only a main photo needs: the 1200×630 link-preview
-	 * card, the shopping-feed square and the email thumbnail. Marking it queues a background
-	 * reprocess (a photo whose files are being made asks for it itself, at the end of that run); a
-	 * photo already marked is left alone. A photo that stops being first keeps its extra sizes,
-	 * which cost a few files and keep any link already shared working.
+	 * card, the shopping-feed square and the email thumbnail. The worker marks the photo and makes
+	 * them (`processMainPhoto`); a photo already marked is left alone. Call it before the save: a server
+	 * that stops in between leaves a photo with a few files more, never a first photo without them. For
+	 * the same reason a photo that stops being first keeps its extra sizes, which also keeps any link
+	 * already shared working.
 	 */
 	private async promotePrimaryImage(product: Product): Promise<void> {
 		const assetId = productGallery(product)[0];
 		if (!assetId || !this.media || !this.mediaJobs) return;
 		const asset = await this.media.findById(assetId);
-		if (!asset || asset.servesAsPrimary) return;
-		const marked = await this.media.change(assetId, { servesAsPrimary: true });
-		if (marked?.processing.state === 'ready') {
+		if (asset && !asset.servesAsPrimary)
 			await this.mediaJobs.enqueue({ type: 'reprocess', assetId, reason: 'primary' });
-		}
 	}
 
 	private async imageTiles(product: Product, variantImages: readonly string[] = []) {

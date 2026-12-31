@@ -60,6 +60,7 @@ import {
 	deliverStockAlerts,
 	cutSwatch,
 	dropUnusedCut,
+	processMainPhoto,
 	processMediaAsset,
 	sweepUnusedCuts,
 	replaceMediaAsset,
@@ -308,7 +309,10 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			return result;
 		},
 		process: (job) => processMediaAsset(processDeps, { assetId: job.assetId, reprocess: false }),
-		reprocess: (job) => processMediaAsset(processDeps, { assetId: job.assetId, reprocess: true }),
+		reprocess: ({ assetId, reason }) =>
+			reason === 'primary'
+				? processMainPhoto(processDeps, { assetId })
+				: processMediaAsset(processDeps, { assetId, reprocess: true }),
 		replace: (job) => replaceMediaAsset(processDeps, { assetId: job.assetId }),
 		// A cut replaced on a value (owner, 22 Nov 2026): deleted for good, with its files, once nothing uses it.
 		'drop-cut': async (job) => {

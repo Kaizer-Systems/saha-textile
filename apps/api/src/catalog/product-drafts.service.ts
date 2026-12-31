@@ -150,10 +150,16 @@ export class ProductDraftsService {
 	async remove(id: string, principal: AuthenticatedPrincipal): Promise<void> {
 		const draft = await this.get(id);
 		this.allow(draft.kind, principal);
-		await this.drafts.remove(id);
-		await this.catalog.record(principal.userId, 'catalog.product-draft.discard', id, {
-			kind: draft.kind,
-			productId: draft.productId,
+		await this.catalog.inTransaction(async (context) => {
+			await this.drafts.remove(id);
+			await this.catalog.record(
+				principal.userId,
+				'catalog.product-draft.discard',
+				id,
+				{ kind: draft.kind, productId: draft.productId },
+				undefined,
+				context,
+			);
 		});
 	}
 

@@ -2,6 +2,7 @@ import { ProductDraft } from '@saha-textile/contracts';
 import type { Paginated, ProductDraftFilter, ProductDraftRepository } from '@saha-textile/core-domain';
 
 import { ProductDraftModel, type ProductDraftDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 
@@ -75,11 +76,11 @@ export class MongoProductDraftRepository implements ProductDraftRepository {
 	}
 
 	async remove(id: string): Promise<void> {
-		await ProductDraftModel.deleteOne({ _id: id }).exec();
+		await ProductDraftModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 
 	async removeForProduct(productId: string): Promise<number> {
-		const result = await ProductDraftModel.deleteMany({ productId }).exec();
+		const result = await ProductDraftModel.deleteMany({ productId }, { session: sessionFrom() }).exec();
 		// Never-run line removed: the driver always reports how many it deleted.
 		return result.deletedCount;
 	}

@@ -132,8 +132,10 @@ export class ProductBulkService {
 			if (facts.hasStock || facts.hasMovements) return row(product, 'refused', 'has_stock');
 			if (named.has(product.id)) return row(product, 'refused', 'in_event');
 			if (body.dryRun) return row(product, 'done');
-			await this.catalog.removeNeverLive(product, actor);
-			await this.drafts?.removeForProduct(product.id);
+			await this.catalog.inTransaction(async () => {
+				await this.catalog.removeNeverLive(product, actor);
+				await this.drafts?.removeForProduct(product.id);
+			});
 			return row(product, 'done');
 		});
 	}

@@ -203,6 +203,10 @@ export class MongoProductVariantRepository implements ProductVariantRepository {
 	async deleteById(variantId: string, context?: TransactionContext): Promise<void> {
 		await ProductVariantModel.deleteOne({ _id: variantId }, { session: sessionFrom(context) }).exec();
 	}
+
+	async deleteForProduct(productId: string, context?: TransactionContext): Promise<void> {
+		await ProductVariantModel.deleteMany({ productId }, { session: sessionFrom(context) }).exec();
+	}
 }
 
 const toBundle = (doc: ProductBundleDoc): ProductBundle =>
@@ -229,6 +233,7 @@ const memberIdsOf = (bundle: ProductBundle): string[] => [
 export class MongoProductBundleRepository implements ProductBundleRepository {
 	async findByProductId(productId: string, audience: CatalogAudience = 'public'): Promise<ProductBundle | null> {
 		const doc = await ProductBundleModel.findOne({ productId, ...statusClause(audience) })
+			.session(sessionFrom() ?? null)
 			.lean<ProductBundleDoc>()
 			.exec();
 		return doc ? toBundle(doc) : null;
@@ -404,6 +409,7 @@ export class MongoProductRelationRepository implements ProductRelationRepository
 		const docs = await ProductRelationModel.find(query)
 			.sort({ rank: 1 })
 			.limit(filter.pageSize && filter.pageSize > 0 ? filter.pageSize : 24)
+			.session(sessionFrom() ?? null)
 			.lean<ProductRelationDoc[]>()
 			.exec();
 		return docs.map(toRelation);

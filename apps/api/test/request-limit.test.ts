@@ -170,7 +170,7 @@ describe('the general request limit', () => {
 		const app = Fastify();
 		apps.push(app);
 		await app.register(rateLimit, requestLimitOptions(config({ RATE_LIMIT_MAX: '100' })));
-		const reads = ['/storefront/brand', '/currency', '/catalog/categories/menu', '/catalog/products/x/view'];
+		const reads = ['/storefront/brand', '/currency', '/storefront/pages/home/layout', '/catalog/home'];
 		for (const path of [...reads, '/geo/countries']) app.get(path, async () => ({ ok: true }));
 		await app.ready();
 		const ask = async (url: string) =>

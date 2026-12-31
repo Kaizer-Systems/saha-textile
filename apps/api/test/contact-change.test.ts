@@ -4,6 +4,7 @@ import type { Customer } from '@saha-textile/contracts';
 import { DuplicateIdentifierError, type PendingContactChange } from '@saha-textile/core-domain';
 
 import { ContactChangeService } from '../src/storefront/contact-change.service';
+import { contactNoticesInMemory, wholeRound } from './waiting-messages-copy';
 
 /**
  * Moving the email or phone on an account.
@@ -52,6 +53,8 @@ type Harness = {
 	sent: Array<{ identifier: string; purpose: string; channel: string }>;
 	/** Every non-OTP notification — the warning to the value being replaced. */
 	notified: Array<{ channel: string; destination: string; templateKey: string; variables: Record<string, unknown> }>;
+	/** What was sent, in order. */
+	order: Array<'warned' | 'code'>;
 	audits: Array<{ action: string; before: unknown; after: unknown; retentionTier: string }>;
 	/** What the customer row now holds — the thing that must not move early. */
 	row: Customer;
@@ -62,6 +65,11 @@ type Harness = {
 	givenBack: number;
 	/** The accounts whose older links and codes were ended. */
 	ended: string[];
+	/** The warnings still to send. */
+	waiting: ReturnType<typeof contactNoticesInMemory>['waiting'];
+	notices: ReturnType<typeof contactNoticesInMemory>['notices'];
+	/** What the sender answers for a warning. */
+	answer: string;
 };
 
 /**
@@ -96,6 +104,8 @@ function harness(
 		reserved: [],
 		givenBack: 0,
 		ended: [],
+		order: [],
+		answer: 'sent',
 	} as unknown as Harness;
 
 	const auth = {
@@ -122,6 +132,7 @@ function harness(
 		},
 		issueOtp: async (input: { identifier: string; purpose: string; channel: string }) => {
 			result.sent.push(input);
+			result.order.push('code');
 			return 'sent';
 		},
 		canSend: async (_purpose: string, channel: string) => channel !== options.codesOff,
@@ -167,7 +178,11 @@ function harness(
 	};
 
 	const owner = options.takenBy ? { id: options.takenBy } : null;
-	const customers = { findByEmail: async () => owner, findByPhone: async () => owner };
+	const customers = {
+		findById: async () => result.row,
+		findByEmail: async () => owner,
+		findByPhone: async () => owner,
+	};
 
 	const customerAuth = {
 		moveToProvenEmail: async (_id: string, move: { from: string | null; to: string }) => {
@@ -197,7 +212,8 @@ function harness(
 				templateKey: message.templateKey,
 				variables: message.variables ?? {},
 			});
-			return { status: 'sent', providerMessageId: 'x', outboxEntryId: 'y' };
+			result.order.push('warned');
+			return { status: result.answer, providerMessageId: 'x', outboxEntryId: 'y' };
 		},
 	};
 
@@ -225,10 +241,10 @@ function harness(
 	 * something named `withTransaction`.
 	 */
 	const transactions = {
-		withTransaction: async <T>(work: () => Promise<T>): Promise<T> => {
+		withTransaction: async <T>(work: (context: object) => Promise<T>): Promise<T> => {
 			const before = { row: result.row, pending: result.pending, audits: [...result.audits] };
 			try {
-				return await work();
+				return await work({});
 			} catch (error) {
 				result.row = before.row;
 				result.pending = before.pending;
@@ -238,11 +254,13 @@ function harness(
 		},
 	};
 
+	const { waiting, notices } = contactNoticesInMemory({ notifications, customers, pending });
+	Object.assign(result, { waiting, notices });
 	result.service = new ContactChangeService(
 		pending as never,
 		customers as never,
 		customerAuth as never,
-		notifications as never,
+		notices,
 		audit as never,
 		transactions as never,
 		auth as never,
@@ -594,7 +612,7 @@ describe('the rest of the promise', () => {
 		await startEmail(h);
 		// The warning is the one message that reaches the person being displaced; by the swap it
 		// would be a receipt rather than a warning.
-		expect(h.notified).toHaveLength(1);
+		expect(h.order).toEqual(['warned', 'code']);
 		expect(h.row.email).toBe('old@example.test');
 	});
 
@@ -694,5 +712,79 @@ describe('the rest of the promise', () => {
 
 		await expect(h.service.resend(CUSTOMER_ID, IP)).rejects.toThrow();
 		expect(h.sent).toHaveLength(1);
+	});
+});
+
+describe('a warning the server stopped before sending', () => {
+	/** A change asked for on a server that stopped right after writing it down. */
+	const left = async (over: Parameters<typeof startEmail>[1] = {}) => {
+		const h = harness();
+		vi.spyOn(h.notices, 'send').mockRejectedValueOnce(new Error('the server stopped'));
+		await expect(startEmail(h, over)).rejects.toThrow('the server stopped');
+		expect([h.notified, h.sent, h.waiting.rows.size]).toEqual([[], [], 1]);
+		return h;
+	};
+	/** The time that server held it passes, and another copy looks. */
+	const round = (h: Harness) => {
+		h.waiting.rows.forEach((row) => (row.heldUntil = 0));
+		return h.waiting.service.round(wholeRound);
+	};
+
+	it('is sent by another copy, and names no address while it waits', async () => {
+		const h = await left();
+		expect(JSON.stringify([...h.waiting.rows.values()])).not.toContain('example.test');
+		expect(await round(h)).toBe('finished 1');
+		expect(h.notified.map(({ destination, variables }) => [destination, variables['masked_value']])).toEqual([
+			['old@example.test', 'ne•••@example.test'],
+		]);
+		expect(h.waiting.rows.size).toBe(0);
+	});
+
+	it('goes before the code when they press "send again" first', async () => {
+		const h = await left();
+		await h.service.resend(CUSTOMER_ID, IP);
+		expect(h.order).toEqual(['warned', 'code']);
+		expect(h.waiting.rows.size).toBe(0);
+	});
+
+	it('stays while another copy is sending it', async () => {
+		const h = await left();
+		h.answer = 'queued';
+		expect(await round(h)).toBeUndefined();
+		expect(h.waiting.rows.size).toBe(1);
+	});
+
+	it.each<[string, (h: Harness) => unknown]>([
+		['cancelled', (h) => h.service.cancel(CUSTOMER_ID)],
+		[
+			'run out',
+			(h) => (h.pending = { ...(h.pending as PendingContactChange), expiresAt: new Date(0).toISOString() }),
+		],
+		[
+			'started again',
+			(h) =>
+				(h.pending = { ...(h.pending as PendingContactChange), absoluteExpiresAt: '2100-01-01T00:00:00.000Z' }),
+		],
+		['on an account that is closed', (h) => (h.row = customer({ status: 'deleted' }))],
+		['on an account that is gone', (h) => (h.row = null as never)],
+	])('is left out when the change is %s', async (_, meanwhile) => {
+		const h = await left();
+		await meanwhile(h);
+		expect(await round(h)).toBe('finished 1');
+		expect(h.notified).toEqual([]);
+	});
+
+	it('warns nobody on an account that held no such detail', async () => {
+		const h = harness();
+		h.row = customer({ email: null });
+		await startEmail(h);
+		expect([h.notified, h.waiting.rows.size, h.sent.length]).toEqual([[], 0, 1]);
+	});
+
+	it('does not stop the change when it cannot be sent', async () => {
+		const h = harness();
+		h.answer = 'failed';
+		await startEmail(h);
+		expect([h.sent.length, h.waiting.rows.size]).toEqual([1, 0]);
 	});
 });

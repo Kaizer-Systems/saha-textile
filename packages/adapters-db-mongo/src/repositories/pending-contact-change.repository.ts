@@ -20,7 +20,7 @@ export class MongoPendingContactChangeRepository implements PendingContactChange
 		const doc = await PendingContactChangeModel.findOneAndUpdate(
 			{ customerId: pending.customerId },
 			{ $set: mutable, $setOnInsert: { _id } },
-			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
+			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, session: sessionFrom() },
 		)
 			.lean<PendingContactChangeDoc>()
 			.exec();

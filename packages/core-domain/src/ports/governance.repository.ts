@@ -29,6 +29,7 @@ export interface AuditLogRepository {
 	/** Several rows of one step, in one go. */
 	appendAll(entries: readonly AuditLog[], context: TransactionContext): Promise<void>;
 	list(query: AuditLogListQuery): Promise<Paginated<AuditLog>>;
+	findById(id: string): Promise<AuditLog | null>;
 	/** Retention job: removes rows of one tier older than the cutoff. */
 	purgeOlderThan(input: { retentionTier: AuditLog['retentionTier']; before: string }): Promise<number>;
 }

@@ -38,6 +38,7 @@ import {
 	type OfferChange,
 	type OfferChangeResult,
 	type TermsAcceptanceRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -128,15 +129,16 @@ export class MarketingConsentService {
 	/**
 	 * Reads the record, asks what changes and writes the record with its row, in one transaction. A first write that
 	 * loses the race for the person's record is applied once more to the record that won; a repeated request key means
-	 * the request was already saved, so nothing more is written (null).
+	 * the request was already saved, so nothing more is written (null). `also` is written in the same transaction.
 	 */
 	private async write(
 		load: () => Promise<MarketingConsent | null>,
 		create: (() => MarketingConsent) | null,
 		changeOf: (record: MarketingConsent) => OfferChange | null,
+		also?: (record: MarketingConsent, context: TransactionContext) => Promise<void>,
 	): Promise<OfferChangeResult | null> {
 		const attempt = () =>
-			this.transactions.withTransaction(async () => {
+			this.transactions.withTransaction(async (context) => {
 				const found = await load();
 				const record = found ?? create?.() ?? null;
 				if (!record) return null;
@@ -148,6 +150,7 @@ export class MarketingConsentService {
 				});
 				if (!result) return null;
 				await this.records.save(result.record, result.event, !found);
+				await also?.(result.record, context);
 				return result;
 			});
 		try {
@@ -618,8 +621,9 @@ export class MarketingConsentService {
 		load: () => Promise<MarketingConsent | null>,
 		create: (() => MarketingConsent) | null,
 		changeOf: (record: MarketingConsent) => OfferChange | null,
+		also?: (record: MarketingConsent, context: TransactionContext) => Promise<void>,
 	): Promise<OfferChangeResult | null> {
-		return this.write(load, create, changeOf);
+		return this.write(load, create, changeOf, also);
 	}
 
 	/** A new record for a guest email or a customer, for the write path. */

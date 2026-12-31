@@ -23,6 +23,7 @@ import {
 	MongoPendingContactChangeRepository,
 	MongoPendingSignupRepository,
 	MongoTransactionManager,
+	MongoWaitingMessageRepository,
 	OtpChallengeModel,
 	PasswordResetTokenModel,
 	PendingAccountMessageModel,
@@ -39,10 +40,12 @@ import type {
 } from '@saha-textile/core-domain';
 
 import { AuthService } from '../src/auth/auth.service';
+import { ContactChangeNotices } from '../src/auth/contact-change-notices';
 import { SignupService } from '../src/auth/signup.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
 import { cookieNames } from '../src/common/cookies';
 import { loadConfig } from '../src/config/app-config';
+import { WaitingMessages } from '../src/infra/waiting-messages';
 import { LanguageStore } from '../src/languages/language-store';
 import { ContactChangeService } from '../src/storefront/contact-change.service';
 
@@ -113,11 +116,22 @@ export interface IdentityCopyOptions {
 /** One API copy. `sent` holds every message handed to the provider, in order. */
 export function identityCopy(options: IdentityCopyOptions = {}) {
 	const sent: NotificationMessage[] = [];
+	/** The keys already sent: like the outbox, one message goes once under its key, and a failed one may go again. */
+	const keys = new Set<string>();
 	const notifications = {
 		send: async (message: NotificationMessage): Promise<NotificationResult> => {
+			const answer = (status: NotificationResult['status']) => ({
+				status,
+				providerMessageId: 'test',
+				outboxEntryId: `outbox_${randomUUID()}`,
+			});
+			const key = message.idempotencyKey ?? randomUUID();
+			if (keys.has(key)) return answer('sent');
+			keys.add(key);
 			const status = (await options.delivery?.(message)) ?? 'sent';
+			if (status !== 'sent') keys.delete(key);
 			if (!status.startsWith('suppressed')) sent.push(message);
-			return { status, providerMessageId: 'test', outboxEntryId: `outbox_${randomUUID()}` };
+			return answer(status);
 		},
 		isChannelEnabled: async () => true,
 	};
@@ -167,11 +181,18 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 		config,
 		LanguageStore.fixed(['en', 'bn']),
 	);
+	const pendingContact = options.pendingContact ?? new MongoPendingContactChangeRepository();
 	const contact = new ContactChangeService(
-		options.pendingContact ?? new MongoPendingContactChangeRepository(),
+		pendingContact,
 		customers,
 		customerAuth,
-		notifications,
+		new ContactChangeNotices(
+			new WaitingMessages(new MongoWaitingMessageRepository()),
+			notifications,
+			customers,
+			pendingContact,
+			new MongoAuditLogRepository(),
+		),
 		new MongoAuditLogRepository(),
 		new MongoTransactionManager(),
 		auth,

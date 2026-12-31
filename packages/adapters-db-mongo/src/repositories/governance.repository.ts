@@ -115,6 +115,11 @@ export class MongoAuditLogRepository implements AuditLogRepository {
 		return { items: docs.map(toAuditLog), total, page: query.page, pageSize: query.pageSize };
 	}
 
+	async findById(id: string): Promise<AuditLog | null> {
+		const doc = await AuditLogModel.findById(id).lean<AuditLogDoc>().exec();
+		return doc ? toAuditLog(doc) : null;
+	}
+
 	/** Retention job: one tier at a time, because the windows differ (7 years vs 5). */
 	async purgeOlderThan(input: { retentionTier: AuditLog['retentionTier']; before: string }): Promise<number> {
 		const result = await AuditLogModel.deleteMany({

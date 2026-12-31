@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
+import { PickedCategories } from '../catalog/picked-categories';
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { GstModule } from '../gst/gst.module';
@@ -39,6 +40,7 @@ import { ZonesService } from './zones.service';
 		PaperBooksController,
 	],
 	providers: [
+		PickedCategories,
 		CouponsService,
 		ZonesService,
 		ZonePricingService,

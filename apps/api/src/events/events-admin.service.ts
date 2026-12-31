@@ -32,8 +32,10 @@ import {
 	type ShopEventRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	eventCategories,
 } from '@saha-textile/core-domain';
 
+import { HOLDING_NOTHING, newlyNamed, PickedCategories } from '../catalog/picked-categories';
 import { codedRefusal } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
@@ -111,6 +113,7 @@ export class EventsAdminService {
 		/** Not optional where the app wires them. */
 		@Inject(PRODUCT_TAG_REPOSITORY) private readonly tags: Pick<ProductTagRepository, 'hold'> | null = null,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 	) {}
 
 	async list(query: AdminShopEventListQuery): Promise<AdminShopEventListResponse> {
@@ -125,25 +128,27 @@ export class EventsAdminService {
 	}
 
 	/**
-	 * Writes an event and its line in the edit log in one transaction, holding each tag it names: a tag deleted at this
-	 * moment either is found gone here, and the save is refused, or finds this event using it, and the delete is refused.
+	 * Writes an event and its line in the edit log in one transaction, holding each tag it names and each category it
+	 * comes to name: one deleted at this moment either is found gone here, and the save is refused, or finds this event
+	 * using it, and the delete is refused.
 	 */
-	private async holdingTags<T>(
-		setup: Pick<ShopEventWrite, 'launch' | 'sale'>,
-		type: ShopEvent['type'],
+	private async holdingPicks<T>(
+		next: ShopEvent,
+		stored: ShopEvent | null,
 		write: (context?: TransactionContext) => Promise<T>,
 	): Promise<T> {
-		const tagIds = type === 'sale' ? setup.sale.tags.map((line) => line.tagId) : setup.launch.tagIds;
+		const { type, sale, launch } = next;
+		const tagIds = type === 'sale' ? sale.tags.map((line) => line.tagId) : launch.tagIds;
+		const categoryIds = newlyNamed(stored ? eventCategories(stored) : [], eventCategories(next));
+		const unknown = (ids: readonly string[]) =>
+			refusal(ids.map((target) => ({ code: 'unknown_item', target, locale: null, gaps: [], detail: '' })));
 		const { tags, transactions } = this;
 		if (!transactions) return write();
 		return transactions.withTransaction(async (context) => {
 			const held = new Set((await tags?.hold(tagIds)) ?? tagIds);
 			const gone = tagIds.filter((id) => !held.has(id));
-			if (gone.length)
-				throw refusal(
-					gone.map((target) => ({ code: 'unknown_item', target, locale: null, gaps: [], detail: '' })),
-				);
-			return write(context);
+			if (gone.length) throw unknown(gone);
+			return this.picked.holding(categoryIds, unknown, () => write(context));
 		});
 	}
 
@@ -181,7 +186,7 @@ export class EventsAdminService {
 			...this.fields(body),
 			...(body.type === 'launch' ? { endsAt: null } : { launch: undefined }),
 		});
-		return this.holdingTags(body, body.type, async (context) => {
+		return this.holdingPicks(event, null, async (context) => {
 			const saved = await this.events.create(event);
 			await this.record(actor, `event.${saved.type}.create`, saved.id, { name: saved.name }, context);
 			return saved;
@@ -233,7 +238,7 @@ export class EventsAdminService {
 				codedRefusal('event_is_over', 'This event can no longer be changed', 'event'),
 			);
 		}
-		const saved = await this.holdingTags(body, current.type, async (context) => {
+		const saved = await this.holdingPicks({ ...current, ...patch }, current, async (context) => {
 			const written = await this.events.transition(id, current.status, patch, body.revision);
 			if (!written) throw stale();
 			await this.record(actor, `event.${written.type}.save`, written.id, { status: written.status }, context);

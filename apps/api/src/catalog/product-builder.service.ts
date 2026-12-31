@@ -24,6 +24,7 @@ import {
 	type ProductBundleRepository,
 	type ProductRepository,
 	type ProductVariantRepository,
+	bundleCategories,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -40,6 +41,7 @@ import {
 	PRODUCT_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
 } from '../infra/tokens';
+import { HOLDING_NOTHING, PickedCategories, pickedCategoryGone } from './picked-categories';
 import { priceNotAllowed, type ProductRights } from './product-rights';
 
 export const slugFrom = (title: string): string =>
@@ -73,6 +75,8 @@ export class ProductBuilderService {
 		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'ratesToday'> | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 	) {}
 
 	/** A new product starts disabled with one base row. The form finishes it. */
@@ -318,7 +322,12 @@ export class ProductBuilderService {
 			: null;
 		const saved = { ...next, stock };
 		await this.catalog.inTransaction(async (context) => {
-			await bundles.save(saved);
+			// Every category a step is filled from is there, as every product picked for one is.
+			await this.picked.holding(
+				bundleCategories(saved),
+				() => pickedCategoryGone('levels'),
+				() => bundles.save(saved),
+			);
 			// Its pieces' stock was read before this save: the worker works it out once more after it.
 			await this.catalog.askForSets(product.id);
 			await this.catalog.record(

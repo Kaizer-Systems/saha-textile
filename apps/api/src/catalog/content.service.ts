@@ -2,6 +2,7 @@ import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } f
 
 import { codedRefusal } from '../common/coded-refusal';
 import { localized } from './catalog-locale';
+import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from './picked-categories';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -11,12 +12,13 @@ import {
 	type AdminQuestionListResponse,
 	type FaqEntry,
 } from '@saha-textile/contracts';
-import type {
-	AuditLogRepository,
-	FaqRepository,
-	NotificationPort,
-	ProductQuestionRepository,
-	ProductRepository,
+import {
+	type AuditLogRepository,
+	faqCategories,
+	type FaqRepository,
+	type NotificationPort,
+	type ProductQuestionRepository,
+	type ProductRepository,
 } from '@saha-textile/core-domain';
 
 import { shopLink } from '../common/shop-link';
@@ -42,6 +44,8 @@ export class ContentService {
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 		/** The shop's address, for the answer email's link to the product page; last, as it is optional. */
 		@Optional() @Inject(APP_CONFIG) private readonly config: AppConfig | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 	) {}
 
 	async publicFaq(input: { productId?: string; categoryId?: string }) {
@@ -70,12 +74,25 @@ export class ContentService {
 	 * not a person (a script) passes none and is not asked.
 	 */
 	async saveFaq(entry: FaqEntry, actorUserId: string | null, held?: readonly string[]) {
-		if (!this.faqs) throw new NotFoundException('FAQ is unavailable');
+		const { faqs } = this;
+		if (!faqs) throw new NotFoundException('FAQ is unavailable');
+		const stored = await faqs.findById(entry.id);
 		if (held) {
-			const needs = (await this.faqs.findById(entry.id)) ? 'faq.edit' : 'faq.create';
+			const needs = stored ? 'faq.edit' : 'faq.create';
 			if (!held.includes(needs)) throw new ForbiddenException('Insufficient permissions');
 		}
-		const saved = await this.faqs.save(entry);
+		const { categoryIds } = entry;
+		const left = (gone: readonly string[]) => categoryIds.filter((id) => !gone.includes(id));
+		// A category deleted before categories were held falls out of the entry here: the form no longer shows it. One the
+		// entry comes to name, or the only one it had, is asked for again.
+		const saved = await this.picked.holding(
+			faqCategories(entry),
+			(gone) =>
+				newlyNamed(stored?.categoryIds ?? [], gone).length || !left(gone).length
+					? pickedCategoryGone('categoryIds')
+					: null,
+			(gone) => faqs.save({ ...entry, categoryIds: left(gone) }),
+		);
 		await this.record(actorUserId, 'catalog.faq.save', saved.id, { scope: saved.scope, status: saved.status });
 		return saved;
 	}

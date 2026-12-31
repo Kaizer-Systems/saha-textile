@@ -56,8 +56,10 @@ import {
 	type LocationRepository,
 	type ProductRepository,
 	type SiteSettingsRepository,
+	ruleSetCategories,
 } from '@saha-textile/core-domain';
 
+import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from '../catalog/picked-categories';
 import { AdminCartService } from '../admin-orders/admin-cart.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { adminNames } from '../common/admin-names';
@@ -121,6 +123,8 @@ export class CommissionRulesService {
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 	) {}
 
 	/* ------------------------------------------------------------------ rule sets */
@@ -192,7 +196,12 @@ export class CommissionRulesService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		await this.rules.createRuleSet(ruleSet);
+		// A copy starts with whatever its original names, also a category that is gone from there.
+		await this.picked.holding(
+			ruleSetCategories(ruleSet.draft),
+			() => null,
+			() => this.rules.createRuleSet(ruleSet),
+		);
 		await this.record(actor, 'commission_rule_set.create', ruleSet.id, { copiedFromId: ruleSet.copiedFromId });
 		return this.detail(ruleSet.id);
 	}
@@ -217,8 +226,12 @@ export class CommissionRulesService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		if (!(await this.rules.saveRuleSet(next, current.revision)))
-			throw await this.clash(await this.require(id), actor);
+		const saved = await this.picked.holding(
+			newlyNamed(ruleSetCategories(current.draft), ruleSetCategories(next.draft)),
+			() => pickedCategoryGone('draft'),
+			() => this.rules.saveRuleSet(next, current.revision),
+		);
+		if (!saved) throw await this.clash(await this.require(id), actor);
 		await this.record(actor, 'commission_rule_set.save', id, { revision: next.revision });
 		return this.detail(id);
 	}

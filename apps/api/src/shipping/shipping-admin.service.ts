@@ -46,11 +46,14 @@ import {
 	PREMADE_RULE_SETS,
 	evaluateShippingRuleSet,
 	priceShipping,
+	ruleSetCategories,
 	ruleSetReadsWeight,
+	shippingRuleSetsInUse,
 	shippingZoneFor,
 	validateShippingRuleSet,
 } from '@saha-textile/core-domain';
 
+import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from '../catalog/picked-categories';
 import { adminNames } from '../common/admin-names';
 import { codedRefusal, staleSaveRefusal } from '../common/coded-refusal';
 import {
@@ -92,6 +95,8 @@ export class ShippingAdminService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 	) {}
 
 	/* ------------------------------------------------------------------ rule sets */
@@ -151,7 +156,12 @@ export class ShippingAdminService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		await this.rules.createRuleSet(ruleSet);
+		// A copy starts with whatever its original names, also a category that is gone from there.
+		await this.picked.holding(
+			ruleSetCategories(ruleSet.draft),
+			() => null,
+			() => this.rules.createRuleSet(ruleSet),
+		);
 		await this.record(actor, 'shipping_rule_set.create', ruleSet.id, { copiedFromId: ruleSet.copiedFromId });
 		return this.detail(ruleSet.id);
 	}
@@ -173,8 +183,12 @@ export class ShippingAdminService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		if (!(await this.rules.saveRuleSet(next, current.revision)))
-			throw await this.clash(await this.require(id), actor);
+		const saved = await this.picked.holding(
+			newlyNamed(ruleSetCategories(current.draft), ruleSetCategories(next.draft)),
+			() => pickedCategoryGone('draft'),
+			() => this.rules.saveRuleSet(next, current.revision),
+		);
+		if (!saved) throw await this.clash(await this.require(id), actor);
 		await this.record(actor, 'shipping_rule_set.save', id, { revision: next.revision });
 		return this.detail(id);
 	}
@@ -291,7 +305,7 @@ export class ShippingAdminService {
 			this.categories.tree(),
 		]);
 		const settings = stored ?? DEFAULT_SHIPPING_SETTINGS;
-		const inUse = ruleSetIdsInUse(settings, exceptions);
+		const inUse = shippingRuleSetsInUse(settings, exceptions);
 		const [active, productsWithoutBox] = await Promise.all([
 			this.rules.activeVersions(inUse),
 			this.rules.countProductsWithoutBox(categoriesWithBox(categories)),
@@ -336,7 +350,7 @@ export class ShippingAdminService {
 			input.shopper,
 			settings.defaultCharges,
 		);
-		const versions = await this.rules.activeVersions(ruleSetIdsInUse(settings, exceptions));
+		const versions = await this.rules.activeVersions(shippingRuleSetsInUse(settings, exceptions));
 		const active = new Map<string, ActiveRuleSet>(
 			versions.map((v) => [v.ruleSetId, { ruleSetId: v.ruleSetId, version: v.version, body: v.body }]),
 		);
@@ -452,11 +466,12 @@ export class ShippingAdminService {
 	): Promise<ShippingException> {
 		if (id !== null && !(await this.rules.listExceptions()).some((e) => e.id === id))
 			throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
-		if (input.target.kind === 'category' && !(await this.categories.findById(input.target.categoryId))) {
-			throw new BadRequestException({
+		const unknownCategory = () =>
+			new BadRequestException({
 				issues: [{ path: 'target.categoryId', message: 'Category not found', code: 'unknown_category' }],
 			});
-		}
+		if (input.target.kind === 'category' && !(await this.categories.findById(input.target.categoryId)))
+			throw unknownCategory();
 		if (input.target.kind === 'product' && !(await this.products.findById(input.target.productId, 'admin'))) {
 			throw new BadRequestException({
 				issues: [{ path: 'target.productId', message: 'Product not found', code: 'unknown_product' }],
@@ -486,7 +501,11 @@ export class ShippingAdminService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		await this.rules.saveException(exception);
+		await this.picked.holding(
+			input.target.kind === 'category' ? [input.target.categoryId] : [],
+			unknownCategory,
+			() => this.rules.saveException(exception),
+		);
 		await this.record(actor, id ? 'shipping_exception.update' : 'shipping_exception.create', exception.id, {
 			target: input.target,
 		});
@@ -690,19 +709,6 @@ export function overviewChecks(
 		}
 	}
 	return checks;
-}
-
-/** Every rule set a zone or an exception points at (site-wide, courier fallback, exception choices). */
-export function ruleSetIdsInUse(settings: ShippingSettings, exceptions: readonly ShippingException[]): string[] {
-	const ids = new Set<string>();
-	for (const method of [settings.domestic, settings.international]) {
-		const id = method.kind === 'ruleSet' ? method.ruleSetId : method.fallbackRuleSetId;
-		if (id) ids.add(id);
-	}
-	for (const exception of exceptions)
-		for (const choice of [exception.domestic, exception.international])
-			if (choice.kind === 'ruleSet') ids.add(choice.ruleSetId);
-	return [...ids];
 }
 
 /** Categories that give their products a weight or a full box, themselves or through a parent. */

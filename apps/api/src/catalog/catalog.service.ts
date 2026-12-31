@@ -485,6 +485,8 @@ export class CatalogService {
 			...product,
 			status: 'discontinued',
 			lifecycle: { ...product.lifecycle, discontinuedAt: new Date().toISOString() },
+			// Copied value, kept as it was chosen on purpose: what a visitor follows is the row for the old address below,
+			// and that one is pointed at the replacement's new address in the step that gives it one (`followAddresses`).
 			replacementTarget: replacement,
 		};
 		const statusCode = replacement ? 301 : 410;
@@ -507,7 +509,9 @@ export class CatalogService {
 				},
 				context,
 			);
-			// Auto-pause: other products stop offering this one as related, upsell or cross-sell.
+			// Auto-pause: other products stop offering this one as related, upsell or cross-sell. Copied value (the link's
+			// status), for good on purpose: a discontinued product never comes back. One taken off the shop keeps its links,
+			// which the shop leaves out until it is live again.
 			await this.relations?.disableForTarget(product.id);
 			// In the same transaction, so a committed change is never missing from the queue, for its sets as well.
 			await this.searchOutbox?.requestStockMoved([product.id], new Date());

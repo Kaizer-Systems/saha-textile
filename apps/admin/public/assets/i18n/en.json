@@ -12179,6 +12179,7 @@
 	"cv_problem_convert_super_admin_only": "Only the super admin can convert the business.",
 	"cv_problem_convert_books_not_set_up": "The books aren't set up yet: change the kind on Company instead.",
 	"cv_problem_convert_company_changed": "Someone else saved the company's settings meanwhile. Preview again and convert once more.",
+	"cv_problem_convert_books_changed": "Entries came into these months while the company was being converted. Preview again and convert once more.",
 	"at_import": "Import",
 	"at_new": "New template",
 	"at_new_save": "Make the draft",

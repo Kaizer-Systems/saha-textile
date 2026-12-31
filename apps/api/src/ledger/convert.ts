@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
 	BadRequestException,
 	Body,
+	ConflictException,
 	Controller,
 	ForbiddenException,
 	Get,
@@ -43,7 +44,6 @@ import {
 	type GeneralLedgerRepository,
 	type LocationRepository,
 	type PeriodLockRepository,
-	type TransactionManagerPort,
 	EVERY_PLACE,
 	dayAfter,
 } from '@saha-textile/core-domain';
@@ -61,7 +61,6 @@ import {
 	GENERAL_LEDGER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PERIOD_LOCK_REPOSITORY,
-	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal, savedMeanwhile } from './accounts-refusal';
@@ -107,7 +106,6 @@ export class ConvertService {
 		@Inject(PERIOD_LOCK_REPOSITORY) private readonly periods: Pick<PeriodLockRepository, 'list' | 'save'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
-		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
@@ -285,61 +283,67 @@ export class ConvertService {
 			}
 		}
 
-		// 2. One opening voucher the next day, location by location.
+		// 2. One opening voucher the next day, location by location, and 3. the old books locked up to the last day, every
+		// part: saved together, only while no entry came into those months since the balances were read, else read again.
 		const chart = await this.ledger.chart();
-		const lines: ConvertLine[] = [];
-		for (const location of (await this.locations.list()).filter((l) => l.active)) {
-			const balances = await this.books.balancesAt(write.lastDay, { every: false, ids: [location.id] });
-			lines.push(
-				...convertLines({
-					locationId: location.id,
-					ledgers: chart.ledgers,
-					balances,
-					rows: plan.rows,
-					mapping,
-				}),
-			);
-		}
-		const voucher = lines.length
-			? await this.tx.withTransaction((context) =>
-					this.ledger.post(
-						{
-							kind: 'opening',
-							date: dayAfter(write.lastDay),
-							narration: `Opening balances after converting to ${write.kind}`,
-							source: { type: 'convert', id: `convert:${write.lastDay}` },
-							idempotencyKey: `convert:${write.lastDay}`,
-							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-							lines: lines.map((line) => ({
-								ledger: { id: line.ledgerId },
-								locationId: line.locationId,
-								debitPaise: line.debitPaise,
-								creditPaise: line.creditPaise,
-							})),
-						},
-						context,
-						by,
+		const opened = await this.ledger.savedUnlessPosted(plan.months, async () => {
+			const lines: ConvertLine[] = [];
+			for (const location of (await this.locations.list()).filter((l) => l.active)) {
+				const balances = await this.books.balancesAt(write.lastDay, { every: false, ids: [location.id] });
+				lines.push(
+					...convertLines({
+						locationId: location.id,
+						ledgers: chart.ledgers,
+						balances,
+						rows: plan.rows,
+						mapping,
+					}),
+				);
+			}
+			return async (context) => {
+				const posted = lines.length
+					? await this.ledger.post(
+							{
+								kind: 'opening',
+								date: dayAfter(write.lastDay),
+								narration: `Opening balances after converting to ${write.kind}`,
+								source: { type: 'convert', id: `convert:${write.lastDay}` },
+								idempotencyKey: `convert:${write.lastDay}`,
+								mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+								lines: lines.map((line) => ({
+									ledger: { id: line.ledgerId },
+									locationId: line.locationId,
+									debitPaise: line.debitPaise,
+									creditPaise: line.creditPaise,
+								})),
+							},
+							context,
+							by,
+						)
+					: null;
+				const locks = await this.periods.list(context);
+				await this.periods.save(
+					plan.months.flatMap((month) =>
+						PARTS.filter(
+							(part) => !locks.some((l) => l.month === month && l.part === part && l.state === 'locked'),
+						).map((part) => ({
+							month,
+							part,
+							state: 'locked' as const,
+							reason: `Converted to ${write.kind}`,
+							by,
+							at: now,
+							reopenedOn: null,
+						})),
 					),
-				)
-			: null;
-
-		// 3. The old books locked up to the last day, every part.
-		const locks = await this.periods.list();
-		await this.periods.save(
-			plan.months.flatMap((month) =>
-				PARTS.filter(
-					(part) => !locks.some((l) => l.month === month && l.part === part && l.state === 'locked'),
-				).map((part) => ({
-					month,
-					part,
-					state: 'locked' as const,
-					reason: `Converted to ${write.kind}`,
-					by,
-					at: now,
-					reopenedOn: null,
-				})),
-			),
-		);
+					undefined,
+					context,
+				);
+				return posted;
+			};
+		});
+		if (!opened) throw new ConflictException(accountsRefusal('convert_books_changed'));
+		const voucher = opened.saved;
 
 		// 4. The kind changes (only Convert may), and the new kind's templates are recorded as installed. When somebody saved
 		// Settings › Company meanwhile, their save stays: Convert is pressed again, and the steps above do nothing twice.

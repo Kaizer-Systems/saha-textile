@@ -37,7 +37,7 @@ function build(options: { ledgers?: unknown[]; groups?: unknown[] } = {}) {
 		unused,
 		{ getRegistration: async (id: string) => registrations[id] ?? null, getProfile: async () => null } as never,
 		unused,
-		unused,
+		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({ session: 'tx' }) } as never,
 		audit as never,
 		unused,
 		unused,

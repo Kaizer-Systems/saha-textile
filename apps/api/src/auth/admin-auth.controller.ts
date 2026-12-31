@@ -29,6 +29,7 @@ import {
 	AdminResumeRequest,
 	AdminPinSetupRequest,
 	AdminSelfProfileUpdateRequest,
+	type AdminUserAuthState,
 	type GenericAcceptedResponse,
 	AdminPasswordChangeRequest,
 	AdminPinRemovalRequest,
@@ -143,6 +144,53 @@ export class AdminAuthController {
 	}
 
 	/**
+	 * Opens the session of a person whose password or PIN was right. The time of it, the end of a PIN lock and the line in
+	 * the audit trail are saved with it. An account that got a new password or was switched off since the check opens
+	 * nothing, its PIN stays suspended, and the try is recorded as a failed one.
+	 */
+	private async open(
+		user: AdminUserAuthState,
+		by: 'password' | 'pin',
+		request: FastifyRequest,
+		reply: FastifyReply,
+	): Promise<AdminAuthSessionResponse> {
+		const { session } = await this.sessions
+			.establish({
+				user: {
+					id: user.id,
+					role: user.role,
+					tokenVersion: user.tokenVersion,
+					permissionsVersion: user.permissionsVersion,
+				},
+				audience: 'admin',
+				request,
+				reply,
+				// Operators get no "remember me": the hour-long idle TTL bounds the session either
+				// way, and a dated cookie is what admin had before the flag existed. Stated so this
+				// is a decision rather than a default nobody looked at.
+				persistent: true,
+				alongside: async () => {
+					await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString(), by);
+					await this.signIn(request, 'success', user.id, by);
+				},
+			})
+			.catch(async (error: unknown) => {
+				if (error instanceof UnauthorizedException) await this.signIn(request, 'failed', user.id, by);
+				throw error;
+			});
+		rememberDevice(request, reply, this.config, user.id);
+
+		return {
+			user: await this.auth.publicAdminUser(user.id),
+			session: {
+				audience: session.audience,
+				expiresAt: session.expiresAt,
+				refreshExpiresAt: session.absoluteExpiresAt,
+			},
+		};
+	}
+
+	/**
 	 * The admin's CSRF token. Same policy as `GET /auth/csrf`, but bound to the admin session's
 	 * own cookie (`st_admin_csrf`), so a storefront session in the same browser never replaces it.
 	 */
@@ -224,33 +272,7 @@ export class AdminAuthController {
 		// The right password ends a PIN lock, this browser's own as well as the shared one.
 		if (device) await this.auth.clearDevicePinTries(user.id, device);
 
-		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString(), 'password');
-		await this.signIn(request, 'success', user.id, 'password');
-		rememberDevice(request, reply, this.config, user.id);
-		const { session } = await this.sessions.establish({
-			user: {
-				id: user.id,
-				role: user.role,
-				tokenVersion: user.tokenVersion,
-				permissionsVersion: user.permissionsVersion,
-			},
-			audience: 'admin',
-			request,
-			reply,
-			// Operators get no "remember me": the hour-long idle TTL bounds the session either
-			// way, and a dated cookie is what admin had before the flag existed. Stated so this
-			// is a decision rather than a default nobody looked at.
-			persistent: true,
-		});
-
-		return {
-			user: await this.auth.publicAdminUser(user.id),
-			session: {
-				audience: session.audience,
-				expiresAt: session.expiresAt,
-				refreshExpiresAt: session.absoluteExpiresAt,
-			},
-		};
+		return this.open(user, 'password', request, reply);
 	}
 
 	@Post('login/pin')
@@ -325,33 +347,7 @@ export class AdminAuthController {
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
-		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString(), 'pin');
-		await this.signIn(request, 'success', user.id, 'pin');
-		rememberDevice(request, reply, this.config, user.id);
-		const { session } = await this.sessions.establish({
-			user: {
-				id: user.id,
-				role: user.role,
-				tokenVersion: user.tokenVersion,
-				permissionsVersion: user.permissionsVersion,
-			},
-			audience: 'admin',
-			request,
-			reply,
-			// Operators get no "remember me": the hour-long idle TTL bounds the session either
-			// way, and a dated cookie is what admin had before the flag existed. Stated so this
-			// is a decision rather than a default nobody looked at.
-			persistent: true,
-		});
-
-		return {
-			user: await this.auth.publicAdminUser(user.id),
-			session: {
-				audience: session.audience,
-				expiresAt: session.expiresAt,
-				refreshExpiresAt: session.absoluteExpiresAt,
-			},
-		};
+		return this.open(user, 'pin', request, reply);
 	}
 
 	@Post('pin')

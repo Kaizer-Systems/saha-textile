@@ -35,7 +35,10 @@ const harness = (withAudit = true) => {
 		publicAdminUser: vi.fn(async () => ({ id: 'adm_1' })),
 	};
 	const sessions = {
-		establish: vi.fn(async () => ({ session })),
+		establish: vi.fn(async (input: { alongside?: () => Promise<void> }) => {
+			await input.alongside?.();
+			return { session };
+		}),
 		revoke: vi.fn(async () => 'adm_1' as string | null),
 	};
 	const signIns = { record: vi.fn(async () => {}) };
@@ -126,13 +129,25 @@ describe('password sign-in records', () => {
 		expect(h.auth.recordRateLimitFailure).toHaveBeenCalledTimes(3);
 	});
 
-	it('records a sign-in by password, with no reason, before the session opens', async () => {
+	it('records a sign-in by password, with no reason, in the save of its session', async () => {
 		const h = harness();
 		await h.controller.login(login as never, request, reply());
 		expect(h.signIns.record.mock.calls).toEqual([['success', { userId: 'adm_1', method: 'password', ...seen }]]);
-		expect(h.signIns.record.mock.invocationCallOrder[0]).toBeLessThan(
-			h.sessions.establish.mock.invocationCallOrder[0] as number,
-		);
+		h.sessions.establish.mockRejectedValueOnce(new Error('the database is away'));
+		await expect(h.controller.login(login as never, request, reply())).rejects.toThrow('the database is away');
+		expect(h.signIns.record).toHaveBeenCalledTimes(1);
+	});
+
+	it('records a failed one when the account changed since its password or PIN was checked', async () => {
+		const h = harness();
+		h.sessions.establish.mockRejectedValue(new UnauthorizedException('Invalid credentials'));
+		await expect(h.controller.login(login as never, request, reply())).rejects.toThrow('Invalid credentials');
+		await expect(h.controller.pinLogin(pin as never, request, reply())).rejects.toThrow('Invalid credentials');
+		expect(h.signIns.record.mock.calls).toEqual([
+			['failed', { userId: 'adm_1', method: 'password', ...seen }],
+			['failed', { userId: 'adm_1', method: 'pin', ...seen }],
+		]);
+		expect(h.auth.adminAuthRepository.recordSuccessfulLogin).not.toHaveBeenCalled();
 	});
 });
 

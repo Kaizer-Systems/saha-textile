@@ -961,7 +961,6 @@ export class StorefrontAuthController {
 		await this.auth.clearRateLimitIdentifier('storefront_login', counted);
 
 		// A storefront password login must never mint an admin session.
-		await this.auth.customerAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
 		const { session } = await this.sessions.establish({
 			user: {
 				id: user.id,
@@ -974,6 +973,7 @@ export class StorefrontAuthController {
 			reply,
 			// The one place the person actually answered the question.
 			persistent: body.rememberMe === true,
+			alongside: () => this.auth.customerAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString()),
 		});
 		await this.adoptGuestCart(user.id, request, reply);
 

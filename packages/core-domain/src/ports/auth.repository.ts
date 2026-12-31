@@ -45,6 +45,7 @@ export interface AuthSessionRepository {
 	/** Matches the token a session was rotated AWAY from — a hit means replay. */
 	findByPreviousRefreshTokenHash(hash: string): Promise<AuthSession | null>;
 	listActiveForUser(userId: string, audience?: SessionAudience): Promise<AuthSession[]>;
+	/** Joins the caller's transaction. */
 	create(session: AuthSession): Promise<AuthSession>;
 	/**
 	 * Atomic rotation: consume the current token, issue the next one in the family, and
@@ -290,6 +291,13 @@ export interface CustomerAuthRepository {
 	 * transaction. False when the account is not waiting for activation: an account staff blocked stays blocked.
 	 */
 	activatePending(customerId: string): Promise<boolean>;
+	/**
+	 * First command of the step that opens a session: true while the account is still active and its token version is
+	 * the one the sign-in was proved against. It also writes the account's own row, so a new password, a block or a
+	 * deletion saved in the same moment meets this step: one of the two runs again and sees the other.
+	 */
+	holdForSignIn(customerId: string, tokenVersion: number, context?: TransactionContext): Promise<boolean>;
+
 	/** Invalidates every existing access token for this customer. */
 	bumpTokenVersion(customerId: string): Promise<number>;
 	recordSuccessfulLogin(customerId: string, at: string): Promise<void>;
@@ -317,6 +325,15 @@ export interface AdminUserAuthRepository {
 	 * transaction (Users and Roles Q4: the level comes from the role).
 	 */
 	setLevel(adminUserId: string, level: AdminUserAuthState['role'], context?: TransactionContext): Promise<void>;
+	/**
+	 * The same as a customer's `holdForSignIn`; answers with the level and the permission version of that moment, which
+	 * are the ones the session gets. Null when the account was switched off or got a new password meanwhile.
+	 */
+	holdForSignIn(
+		adminUserId: string,
+		tokenVersion: number,
+		context?: TransactionContext,
+	): Promise<Pick<AdminUserAuthState, 'role' | 'permissionsVersion'> | null>;
 	/**
 	 * Changes the status only while it is still `from`. False when it changed meanwhile, so two requests switching the
 	 * same person write one change and one audit row.

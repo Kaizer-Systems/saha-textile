@@ -53,7 +53,10 @@ const harness = () => {
 	};
 	const sessions = {
 		issueCsrfToken: vi.fn(async () => 'token'),
-		establish: vi.fn(async () => ({ session })),
+		establish: vi.fn(async (input: { alongside?: () => Promise<void> }) => {
+			await input.alongside?.();
+			return { session };
+		}),
 		refresh: vi.fn(async () => ({ session })),
 		revoke: vi.fn(async () => {}),
 		revokeAllForUser: vi.fn(async () => {}),

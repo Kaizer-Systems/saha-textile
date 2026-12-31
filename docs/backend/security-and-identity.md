@@ -123,6 +123,12 @@ Access tokens last 15 minutes by default. Without "remember me", cookies have no
 
 The device list (`GET /auth/{audience}/sessions`) shows a label, country and timestamps. It leaves out every token hash and the device hashes.
 
+### A sign-in while the account changes
+
+A new password, a switch-off and a deletion end every session there is. A sign-in whose password, PIN, code or provider was checked a moment earlier must not add one after that, so `SessionService.establish` saves the session in a transaction that begins with `holdForSignIn`: the account must still be active and hold the `tokenVersion` the proof was checked against, and its own row is written. The transaction that changes the account writes that row too, so one of the two runs again and sees the other. The sign-in is then refused as a wrong password is. Several sign-ins to one account at the same moment all succeed; each waits for the one before it.
+
+Refreshing needs no such hold. Rotation and the end of a session write the same session row, so a session that was ended is not rotated.
+
 ### Refresh rotation
 
 Refresh tokens are 256-bit opaque values stored as hashes. Each refresh issues a new token and CSRF value, and stores the previous hash. Presenting a previous token proves a leak, so `RefreshReuseGuard` revokes the whole token family, ahead of the CSRF check. Two concurrent refreshes are safe: one wins, and the loser counts as reuse.

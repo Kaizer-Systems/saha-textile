@@ -63,12 +63,14 @@ const harness = (overrides: Record<string, unknown> = {}) => {
 	};
 	const customerAuth = {
 		findAuthStateById: vi.fn(async () => ({ id: 'cus_1', status: 'active', tokenVersion: 1 }) as unknown),
+		holdForSignIn: vi.fn(async () => true),
 	};
 	const adminAuth = {
 		findAuthStateById: vi.fn(
 			async () =>
 				({ id: 'adm_1', status: 'active', role: 'admin', tokenVersion: 1, permissionsVersion: 2 }) as unknown,
 		),
+		holdForSignIn: vi.fn(async () => ({ role: 'staff', permissionsVersion: 7 }) as unknown),
 	};
 	const service = new SessionService(
 		config,
@@ -76,6 +78,7 @@ const harness = (overrides: Record<string, unknown> = {}) => {
 		sessions as never,
 		customerAuth as never,
 		adminAuth as never,
+		{ withTransaction: (work: (context: object) => unknown) => work({}) } as never,
 	);
 	return { service, auth, sessions, customerAuth, adminAuth };
 };
@@ -235,13 +238,14 @@ describe('refresh', () => {
 });
 
 describe('establishing a session', () => {
-	const establish = (headers: Record<string, unknown>) =>
+	const establish = (headers: Record<string, unknown>, over: object = {}) =>
 		h.service.establish({
 			user: { id: 'cus_1', role: null, tokenVersion: 1, permissionsVersion: 0 },
 			audience: 'storefront',
 			request: request({}, headers),
 			reply: reply() as never,
 			persistent: true,
+			...over,
 		});
 
 	it('reads a user agent given as a list, and copes with none', async () => {
@@ -250,6 +254,27 @@ describe('establishing a session', () => {
 		const device = (h.sessions.create.mock.calls[1] as unknown as [{ device: { userAgentHash: unknown } }])[0]
 			.device;
 		expect(device.userAgentHash).toBeNull();
+	});
+
+	it('gives an operator the level and permissions of that moment, and saves what goes with the sign-in', async () => {
+		const alongside = vi.fn(async () => {});
+		const user = { id: 'adm_1', role: 'admin', tokenVersion: 1, permissionsVersion: 2 };
+		const { session } = await establish({}, { audience: 'admin', user, alongside });
+		expect(h.adminAuth.holdForSignIn).toHaveBeenCalledWith('adm_1', 1, {});
+		expect(session.roleAtLogin).toBe('staff');
+		expect(h.auth.signAccessToken).toHaveBeenCalledWith(
+			expect.objectContaining({ role: 'staff', tokenVersion: 1, permissionsVersion: 7 }),
+		);
+		expect(alongside).toHaveBeenCalledOnce();
+	});
+
+	it('opens nothing for an account that changed since the check', async () => {
+		h.customerAuth.holdForSignIn.mockResolvedValue(false);
+		h.adminAuth.holdForSignIn.mockResolvedValue(null);
+		await expect(establish({})).rejects.toThrow('Invalid credentials');
+		await expect(establish({}, { audience: 'admin' })).rejects.toThrow('Invalid credentials');
+		expect(h.sessions.create).not.toHaveBeenCalled();
+		expect(h.auth.signAccessToken).not.toHaveBeenCalled();
 	});
 });
 

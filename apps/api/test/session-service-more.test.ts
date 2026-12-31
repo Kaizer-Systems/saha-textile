@@ -75,6 +75,7 @@ const harness = (overrides: Record<string, unknown> = {}, settings: unknown = co
 		sessions as never,
 		customerAuth as never,
 		adminAuth as never,
+		{ withTransaction: (work: (context: object) => unknown) => work({}) } as never,
 	);
 	return { service, auth, sessions, customerAuth, adminAuth };
 };

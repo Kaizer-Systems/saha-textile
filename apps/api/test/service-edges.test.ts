@@ -402,7 +402,7 @@ describe('small rules', () => {
 
 	it('peppers tokens with the refresh secret when there is no CSRF secret', () => {
 		const config = { cookies: {}, jwt: { refreshSecret: 'refresh' } } as never;
-		const sessions = new SessionService(config, {} as never, {} as never, {} as never, {} as never);
+		const sessions = new SessionService(config, {} as never, {} as never, {} as never, {} as never, {} as never);
 		expect(sessions.hashOpaqueToken('t')).toHaveLength(64);
 		expect(new CartService({} as never, config).hashGuestToken('t')).toHaveLength(64);
 	});

@@ -130,19 +130,22 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 	async create(session: AuthSession): Promise<AuthSession> {
 		const { id, createdAt, lastSeenAt, expiresAt, absoluteExpiresAt, revokedAt, lastActiveAt, lockedAt, ...rest } =
 			session;
-		await AuthSessionModel.create([
-			{
-				_id: id,
-				...rest,
-				createdAt: new Date(createdAt),
-				lastSeenAt: new Date(lastSeenAt),
-				expiresAt: new Date(expiresAt),
-				absoluteExpiresAt: new Date(absoluteExpiresAt),
-				revokedAt: revokedAt ? new Date(revokedAt) : null,
-				lastActiveAt: lastActiveAt ? new Date(lastActiveAt) : null,
-				lockedAt: lockedAt ? new Date(lockedAt) : null,
-			},
-		]);
+		await AuthSessionModel.create(
+			[
+				{
+					_id: id,
+					...rest,
+					createdAt: new Date(createdAt),
+					lastSeenAt: new Date(lastSeenAt),
+					expiresAt: new Date(expiresAt),
+					absoluteExpiresAt: new Date(absoluteExpiresAt),
+					revokedAt: revokedAt ? new Date(revokedAt) : null,
+					lastActiveAt: lastActiveAt ? new Date(lastActiveAt) : null,
+					lockedAt: lockedAt ? new Date(lockedAt) : null,
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return session;
 	}
 
@@ -970,6 +973,18 @@ async function loadPinCredential(adminUserId: string): Promise<PinCredentialLean
 	return doc ?? null;
 }
 
+/**
+ * What `holdForSignIn` finds and writes. The row's own save counter goes up: a write that changes nothing would not be
+ * noticed by a password change or a switch-off running beside it. The day the row was last changed stays as it was.
+ */
+const provedAgainst = (id: string, tokenVersion: number) => ({
+	_id: id,
+	status: 'active',
+	// An account saved before the version was kept counts as version 0.
+	tokenVersion: tokenVersion === 0 ? { $in: [0, null] } : tokenVersion,
+});
+const HOLD = { $inc: { __v: 1 } };
+
 export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	async findAuthStateById(customerId: string): Promise<CustomerAuthState | null> {
 		const doc = await CustomerModel.findById(customerId, null, { session: sessionFrom() })
@@ -1075,6 +1090,14 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		await CustomerModel.updateOne({ _id: customerId }, { $set: { status } }).exec();
 	}
 
+	async holdForSignIn(customerId: string, tokenVersion: number, context?: TransactionContext): Promise<boolean> {
+		const result = await CustomerModel.updateOne(provedAgainst(customerId, tokenVersion), HOLD, {
+			session: sessionFrom(context),
+			timestamps: false,
+		}).exec();
+		return result.matchedCount === 1;
+	}
+
 	async activatePending(customerId: string): Promise<boolean> {
 		const result = await CustomerModel.updateOne(
 			{ _id: customerId, status: 'pending' },
@@ -1099,6 +1122,7 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		await CustomerModel.updateOne(
 			{ _id: customerId },
 			{ $set: { lastLoginAt: new Date(at), failedLoginAttempts: 0 } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 }
@@ -1189,6 +1213,21 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 			{ $set: { role: level }, $inc: { permissionsVersion: 1 } },
 			{ session: within(context) },
 		).exec();
+	}
+
+	async holdForSignIn(
+		adminUserId: string,
+		tokenVersion: number,
+		context?: TransactionContext,
+	): Promise<Pick<AdminUserAuthState, 'role' | 'permissionsVersion'> | null> {
+		const doc = await AdminUserModel.findOneAndUpdate(provedAgainst(adminUserId, tokenVersion), HOLD, {
+			returnDocument: 'after',
+			session: sessionFrom(context),
+			timestamps: false,
+		})
+			.lean<AdminUserAuthLean>()
+			.exec();
+		return doc && { role: doc.role as AdminUserAuthState['role'], permissionsVersion: doc.permissionsVersion ?? 0 };
 	}
 
 	async changeStatus(
@@ -1328,12 +1367,14 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 		await AdminUserModel.updateOne(
 			{ _id: adminUserId },
 			{ $set: { lastLoginAt: new Date(at), failedLoginAttempts: 0 } },
+			{ session: sessionFrom() },
 		).exec();
 		if (by === 'pin') return;
 		// A successful password login is exactly the proof a post-reset PIN suspension waits for.
 		await PinCredentialModel.updateOne(
 			{ _id: pinCredentialId(adminUserId) },
 			{ $set: { failedPinAttempts: 0, pinLockedUntil: null, pinRevalidationRequiredAt: null } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 

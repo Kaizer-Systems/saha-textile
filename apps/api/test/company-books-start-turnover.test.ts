@@ -178,7 +178,7 @@ describe('the books start day (DT-03)', () => {
 	});
 
 	it('reads balances brought in from another program as the opening, and lets their day be confirmed', async () => {
-		const { service, repo } = setup([
+		const { service, repo, rows } = setup([
 			{ date: '2025-03-31', kind: 'journal', from: 'import' },
 			{ date: '2025-04-03', kind: 'document', from: 'taxInvoice' },
 			// A bank account added later, with what it held that evening: not the day the books start.
@@ -197,6 +197,10 @@ describe('the books start day (DT-03)', () => {
 		await expect(service.startBooksFor('2025-05-01', 'usr_m')).rejects.toMatchObject({
 			response: { message: 'import_start_differs' },
 		});
+		// A second import from the same day finds it set, and writes nothing.
+		const written = rows.length;
+		await service.startBooksFor('2025-04-01', 'usr_m');
+		expect(rows).toHaveLength(written);
 		const state = await service.confirmBooksStart('2025-04-01', 'usr_m', true, repo.profile?.updatedAt ?? null);
 		expect(state.booksStartOn).toBe('2025-04-01');
 		expect(state.confirmedAt).not.toBeNull();

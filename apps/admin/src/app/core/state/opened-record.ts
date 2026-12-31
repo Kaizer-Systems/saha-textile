@@ -33,6 +33,8 @@ export interface Opened {
 	readonly waiting: Signal<boolean>;
 	/** Nobody has it: the page says so in place of the form (`app-record-missing`). */
 	readonly missing: Signal<boolean>;
+	/** It couldn't be read: the page says so in place of the form, with Try again (`app-read-failed`). */
+	readonly failed: Signal<boolean>;
 }
 
 /** The record of a form that reads it itself: `opened.read(answer).subscribe(...)`. */
@@ -40,6 +42,7 @@ export class OpenedRecord implements Opened {
 	private readonly state = signal<'new' | 'reading' | 'read' | 'failed' | 'missing'>('new');
 	readonly waiting = computed(() => this.state() !== 'new' && this.state() !== 'read');
 	readonly missing = computed(() => this.state() === 'missing');
+	readonly failed = computed(() => this.state() === 'failed');
 
 	/**
 	 * The record once it is there. An answer of nothing (the id is not in the list that was read) is a missing record.
@@ -63,8 +66,6 @@ export class OpenedRecord implements Opened {
 /** The record of a form that reads it by a query; `edits` is false while the form adds a new one. */
 export function openedByQuery(edits: () => boolean, query: { data: () => unknown; error: () => unknown }): Opened {
 	const waiting = computed(() => edits() && !query.data());
-	return {
-		waiting,
-		missing: computed(() => waiting() && (query.data() === null || nobodyHasIt(query.error()))),
-	};
+	const missing = computed(() => waiting() && (query.data() === null || nobodyHasIt(query.error())));
+	return { waiting, missing, failed: computed(() => waiting() && !missing() && !!query.error()) };
 }

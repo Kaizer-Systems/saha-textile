@@ -9,7 +9,10 @@ import { type OpenWith, ShopAnswers, openForm } from '@shared/ui/pick-box/saved-
 
 /** Someone who may do everything. */
 const EVERYTHING = Object.assign(['everything'], { includes: () => true, some: () => true, every: () => true });
-const everyRight = { provide: AuthStore, useValue: { permissions: () => EVERYTHING, principal: () => null } };
+const everyRight = {
+	provide: AuthStore,
+	useValue: { permissions: () => EVERYTHING, principal: () => null, user: () => null, administrator: () => true },
+};
 const popup = { provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } };
 
 /** What the date boxes read: today, and no first or last day. */
@@ -194,5 +197,70 @@ export function showsFiguresOnlyWhenRead(figures: UnreadFigure[]): void {
 		expect(shown(el)).toEqual(asked(0));
 		await settle(61_000);
 		expect([...errors, ...shown(el)]).toEqual(asked(1));
+	});
+}
+
+/** A form opened for a saved record, by the id in its address. */
+export interface UnreadForm {
+	name: string;
+	read: string;
+	/** The list it is read out of, without it, where the others answer 404. */
+	gone?: unknown;
+	save: string;
+	/** Where Save sends it, and what of the record goes with it. */
+	saved: { url: string; body: object };
+	/** What it asks by sending (a preview), which saves nothing. */
+	asks?: string;
+	openIt: (shop: ShopAnswers) => Promise<Opened>;
+}
+/** `fill` is what a person types into the form while the record isn't there, or is typed over once it is. */
+export const form = <T>(one: Omit<UnreadForm, 'openIt'> & Opening<T> & { fill: (page: T) => void }): UnreadForm => ({
+	...one,
+	openIt: (shop) => openPage(shop, { ...one, open: one.fill }),
+});
+
+/** A form saves over its record, or beside it, only once the record is read into it: until then nothing is sent. */
+export function savesOnlyWhatWasRead(forms: UnreadForm[]): void {
+	inAShop();
+	it.each(forms)('$name: nothing is saved before it is read', async ({ read, gone, save, saved, asks, openIt }) => {
+		const button = (el: HTMLElement) => el.querySelector<HTMLButtonElement>(save);
+		const press = async ({ el, settle }: Opened) => {
+			button(el)?.click();
+			await settle();
+			return shop.sent.filter(({ url }) => url !== asks);
+		};
+		const said = ({ el }: Opened) => [
+			words(el.querySelector('app-read-failed')),
+			words(el.querySelector('app-record-missing')),
+			!!button(el),
+		];
+		const answers = shop.answers;
+		shop.refuses.set(read, 500);
+		const form = await openIt(shop);
+		expect(await press(form)).toEqual([]);
+		// A record's reading is asked for three times more before it counts as failed.
+		await form.settle(10_000);
+		expect(await press(form)).toEqual([]);
+		expect(said(form)).toEqual([`${FAILED} try_again`, '', false]);
+
+		shop.refuses.delete(read);
+		shop.late.set(read, 60_000);
+		form.el.querySelector<HTMLButtonElement>('app-read-failed button')?.click();
+		await form.settle();
+		expect([...form.errors, button(form.el)?.disabled]).toEqual([true]);
+		await form.settle(61_000);
+		// What the record itself makes the form ask, such as the choices of its day.
+		await form.settle();
+		expect([...form.errors, button(form.el)?.disabled]).toEqual([false]);
+		expect(await press(form)).toMatchObject([saved]);
+
+		shop.late.clear();
+		if (gone === undefined) shop.refuses.set(read, 404);
+		else answers.set(read, gone);
+		expect(said(await openIt(shop))).toEqual([
+			'',
+			expect.stringMatching(/^(answer_not_found|ur_role_missing)$/),
+			false,
+		]);
 	});
 }

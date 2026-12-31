@@ -34,8 +34,8 @@
 		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
 	},
 	"inventory": {
-		"nodeCount": 241,
-		"existingModelCount": 225,
+		"nodeCount": 242,
+		"existingModelCount": 226,
 		"targetOnlyCount": 16,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, waitingMessages, releaseMigrations, releaseMarkers, searchChecks, searchRequestLists, insightOrderChanges, cashTurns, storageReservations, mailboxOutbox, giftCardWrongCodes, supplierBillKeys and supplierReturnNotes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -1419,6 +1419,19 @@
 			"purpose": "One change record per topic, whose version a save raises; every API copy follows the records through a change stream, reads them again every 30 seconds and drops what changed.",
 			"source": "decisions § deployment (2026-11-08), two copies of each app; droplet scaling brief, R3-B d",
 			"currentModel": "packages/adapters-db-mongo/src/models/cluster.model.ts",
+			"references": []
+		},
+		{
+			"id": "onceKeys",
+			"label": "onceKeys",
+			"cluster": "platform-sequencing",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["J"],
+			"blockingDecisions": [],
+			"purpose": "The once-only keys of saves that add something: one row per person, route and key, written in the same transaction as the record it guards, with a hash of what was sent and the ids and numbers of what was added. No names, no amounts and no copy of the answer. The same form sent again finds its row and is answered with the record as it is now. A row removes itself after 7 days.",
+			"source": "decisions § every save that adds something happens once (developer, 31 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/once-key.model.ts",
 			"references": []
 		},
 		{

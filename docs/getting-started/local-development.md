@@ -84,6 +84,7 @@ pnpm turbo run lint typecheck test
 | `check:refusal-words`       | A refusal of the API, or a request check, said as an English sentence, or with no words for its screen |
 | `check:date-boxes`          | A browser date, month or time box, which takes typing, in the admin, the shop or the Release Console   |
 | `check:day-rules`           | A day a writing route takes, with no date rule or refusal that holds it and no reason written down     |
+| `check:adds-once`           | A route that adds something and would add it twice when Save is pressed twice                          |
 | `check:days`                | A day, a month or an hour read by another clock than India's                                           |
 | `check:infisical-names`     | API settings that differ from the Infisical name inventory                                             |
 | `check:e2e-types`           | Type errors in the Playwright specs and their helpers                                                  |

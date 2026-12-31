@@ -4097,3 +4097,22 @@ Convert.
   payment system that needs the RBI's approval. Paragraph 13.1: the kinds that do fall under the Directions are valid for at
   least one year from the last loading, and longer is allowed. Our sold cards are valid for 12, 24 or 36 months from the sale,
   so both limits keep to it. A promotional card is given free and not sold.
+
+## Developer decision (2026-12-31) — every save that adds something happens once
+
+**Developer (31 Dec):** "yes. whatever you think is the industry standard way to prevent such a thing, and the next generation
+way of maintaining consistency and avoiding such error scenarios." And on which saves: "fix it everywhere."
+
+- **One way for all.** Every form carries a once-only key (`Idempotency-Key`, IETF draft "The Idempotency-Key HTTP Header
+  Field"). Save pressed twice, or again after the answer got lost, adds one record, and the person sees the usual "saved".
+- **One step.** The key, the record, what it also writes and its line in the edit log are saved together, or none of them.
+- **Something changed in between** is neither a second record nor silently the first one: the page says that it was saved the
+  first time, and under which number.
+- **A save without a key is refused** where the route adds something, from the first day.
+- **The key is kept 7 days**, without names, amounts or a copy of the answer.
+- **What stays without a key has its reason written down** in `scripts/adds-once.json`: it adds nothing, it writes over the
+  record it names, a unique number allows one, or it has a key of its own that is kept for good. A new route with neither
+  fails the build (`pnpm check:adds-once`).
+- **Not part of it:** a second piece put into the cart, which is meant as a second piece, and an email sent again.
+
+How it is built: [Saves that add something once](../backend/adds-once.md).

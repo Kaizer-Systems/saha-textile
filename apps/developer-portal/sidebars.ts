@@ -398,6 +398,7 @@ const sidebars: SidebarsConfig = {
 				'backend/security-and-identity',
 				'backend/queues-and-worker',
 				'backend/many-copies',
+				'backend/adds-once',
 				'backend/search-index',
 				'backend/media-pipeline',
 				'backend/notifications',

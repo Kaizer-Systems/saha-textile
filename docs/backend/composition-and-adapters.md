@@ -168,7 +168,7 @@ Every worker start registers the schedules again (idempotently) in the `Asia/Kol
 | `cut-sweep`            | 03:52 daily      | Deletes swatch cuts nothing uses, made over a day ago                                                                                                      |
 | `kept-files-sweep`     | 03:55 daily      | Deletes files kept after a Replace once their 7 days are over                                                                                              |
 | `youtube-refresh`      | 00:00 daily      | Refreshes the YouTube rail                                                                                                                                 |
-| `spaces-check`         | 04:15 daily      | Finds pictures the website uses with files gone, and files no record knows                                                                                 |
+| `spaces-check`         | 04:15 daily      | Finds pictures the website uses with files gone, and files no record knows; counts Media folders again whose files or size are wrong                       |
 | `page-builder-nightly` | 04:30 daily      | Page Builder nightly check and History upkeep                                                                                                              |
 | `balance-check`        | 05:00 daily      | Compares kept balances with their entries and names what differs; corrects nothing                                                                         |
 | `weekly-insight`       | Monday 04:00     | The weekly insight                                                                                                                                         |

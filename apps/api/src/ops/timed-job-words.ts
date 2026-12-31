@@ -158,7 +158,7 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	},
 	'worker-spaces-check': {
 		title: 'Photo storage check',
-		about: 'Compares the photo storage with the records and lists what is missing or unknown',
+		about: 'Compares the photo storage with the records, lists what is missing or unknown, and counts a Media folder again whose number of files or size is wrong',
 	},
 	'worker-page-builder-nightly': {
 		title: 'Page Builder nightly clean-up',

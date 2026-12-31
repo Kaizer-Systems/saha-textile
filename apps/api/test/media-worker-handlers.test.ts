@@ -22,7 +22,9 @@ const h = vi.hoisted(() => ({
 		findManyByIds: vi.fn(async () => []),
 		whereUsed: vi.fn(async () => new Map()),
 		listStaleForRole: vi.fn(async () => []),
+		findById: vi.fn(async (): Promise<unknown> => null),
 	},
+	folders: { recount: vi.fn(async (_ids: string[]) => undefined), recountWrong: vi.fn(async () => 0) },
 	languagesList: vi.fn(async (): Promise<unknown[]> => []),
 	locales: null as null | (() => string[]),
 	jobs: { waiting: vi.fn(async () => 0), nightly: vi.fn(async () => ({ withProblems: 0, pruned: 0, warms: 0 })) },
@@ -178,9 +180,13 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			findManyByIds = h.assets.findManyByIds;
 			whereUsed = h.assets.whereUsed;
 			listStaleForRole = h.assets.listStaleForRole;
+			findById = h.assets.findById;
 		},
 		MongoMediaFavouriteRepository: plain,
-		MongoMediaFolderRepository: plain,
+		MongoMediaFolderRepository: class {
+			recount = h.folders.recount;
+			recountWrong = h.folders.recountWrong;
+		},
 		MongoMediaProfileRepository: plain,
 		MongoEmailPictureRepository: plain,
 		MongoMediaRoleRepository: class {
@@ -324,6 +330,19 @@ describe('the media worker’s jobs', () => {
 		expect(await run(all, 'word-spots', { assetId: 'med_1', versionId: 'ver_1' })).toEqual({ outcome: 'measured' });
 	});
 
+	it('counts a photo’s folder again once its sizes are made, and is done without it when that fails', async () => {
+		const all = await handlers();
+		await run(all, 'process', { assetId: 'med_gone' });
+		h.assets.findById.mockResolvedValueOnce({ folderId: null });
+		await run(all, 'reprocess', { assetId: 'med_loose' });
+		expect(h.folders.recount).not.toHaveBeenCalled();
+		h.assets.findById.mockResolvedValue({ folderId: 'fld_1' });
+		await run(all, 'replace', { assetId: 'med_1' });
+		expect(h.folders.recount).toHaveBeenCalledExactlyOnceWith(['fld_1']);
+		h.folders.recount.mockRejectedValueOnce(new Error('database down'));
+		expect(await run(all, 'process', { assetId: 'med_1' })).toBe('#417394');
+	});
+
 	it('settles waiting Go Lives, quietly when none went, and runs the nightly page check', async () => {
 		const all = await handlers();
 		expect(await run(all, 'page-go-live-waiting')).toEqual({ went: 0 });
@@ -457,7 +476,9 @@ describe('the media worker’s jobs', () => {
 
 	it('checks Spaces against the records and keeps the answer for the Media page', async () => {
 		const all = await handlers();
-		expect(await run(all, 'spaces-check')).toEqual({ missing: 1, unrecorded: 2 });
+		expect(await run(all, 'spaces-check')).toEqual({ missing: 1, unrecorded: 2, recounted: 0 });
+		h.folders.recountWrong.mockResolvedValueOnce(3);
+		expect(await run(all, 'spaces-check')).toMatchObject({ recounted: 3 });
 		expect(h.settings.set).toHaveBeenCalledWith(
 			'media_nightly_check',
 			expect.objectContaining({ missingCount: 1 }),

@@ -119,6 +119,7 @@ export class MongoMediaAssetRepository
 
 	async findManyByIds(assetIds: readonly string[]): Promise<MediaAsset[]> {
 		const docs = await MediaAssetModel.find({ _id: { $in: [...assetIds] } })
+			.session(sessionFrom() ?? null)
 			.lean<MediaAssetDoc[]>()
 			.exec();
 		return docs.map(toAsset);
@@ -595,6 +596,7 @@ export class MongoMediaAssetRepository
 	async namesIn(folderId: string | null): Promise<string[]> {
 		const docs = await MediaAssetModel.find({ folderId, deletedAt: null, trashedAt: null })
 			.select({ displayName: 1, slug: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<Pick<MediaAssetDoc, 'displayName' | 'slug'>[]>()
 			.exec();
 		return docs.map((doc) => doc.displayName ?? doc.slug);
@@ -617,11 +619,19 @@ export class MongoMediaAssetRepository
 	}
 
 	async moveTo(ids: readonly string[], folderId: string | null): Promise<void> {
-		await MediaAssetModel.updateMany({ _id: { $in: [...ids] } }, { $set: { folderId } }).exec();
+		await MediaAssetModel.updateMany(
+			{ _id: { $in: [...ids] } },
+			{ $set: { folderId } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async rename(id: string, name: string): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: id }, { $set: { displayName: name } }).exec();
+		await MediaAssetModel.updateOne(
+			{ _id: id },
+			{ $set: { displayName: name } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async setTrashed(
@@ -638,7 +648,7 @@ export class MongoMediaAssetRepository
 						trashedFrom: null,
 						...(restoreTo?.has(id) ? { folderId: restoreTo.get(id) ?? null } : {}),
 					};
-			await MediaAssetModel.updateOne({ _id: id }, { $set: set }).exec();
+			await MediaAssetModel.updateOne({ _id: id }, { $set: set }, { session: sessionFrom() }).exec();
 		}
 	}
 
@@ -766,6 +776,7 @@ export class MongoMediaAssetRepository
 
 	async listInFolders(folderIds: readonly string[]): Promise<MediaAsset[]> {
 		const docs = await MediaAssetModel.find({ folderId: { $in: [...folderIds] }, deletedAt: null })
+			.session(sessionFrom() ?? null)
 			.lean<MediaAssetDoc[]>()
 			.exec();
 		return docs.map(toAsset);

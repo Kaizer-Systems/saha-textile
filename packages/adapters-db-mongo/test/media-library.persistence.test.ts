@@ -1,5 +1,5 @@
 import { MediaAsset, MediaFolder } from '@saha-textile/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildMongoConfig } from '../src/config';
 import { connectMongo, disconnectMongo, getMongoose } from '../src/connection';
@@ -11,6 +11,7 @@ import {
 	MongoStorageLedgerRepository,
 } from '../src/repositories/media-library.repository';
 import { MongoMediaAssetRepository } from '../src/repositories/media.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv } from './mongo-test-env';
 
 /**
@@ -260,6 +261,82 @@ describe.runIf(hasMongoEnv())('media library persistence (rs0)', () => {
 		await folders.recount(['fld_banarasi']);
 		expect(await folders.findById('fld_banarasi')).toMatchObject({ files: 1, bytes: 1200 });
 		expect(await folders.findById('fld_docs')).toMatchObject({ files: 1, bytes: 1200 });
+	});
+
+	describe('what a folder says it holds', () => {
+		const figures = async (...ids: string[]) =>
+			Object.fromEntries((await folders.findManyByIds(ids)).map(({ id, files, bytes }) => [id, [files, bytes]]));
+		const top = folder('fld_top', 'Sarees');
+		const left = folder('fld_left', 'Banarasi', top);
+		const inner = folder('fld_inner', 'Red', left);
+		const right = folder('fld_right', 'Tant', top);
+
+		beforeEach(async () => {
+			await MediaFolderModel.deleteMany({});
+			await MediaAssetModel.deleteMany({});
+			for (const row of [top, left, inner, right]) await folders.save(row);
+			await assets.create(file('med_top', { folderId: 'fld_top' }));
+			await assets.create(file('med_left', { folderId: 'fld_left' }));
+			await assets.create(file('med_inner', { folderId: 'fld_inner' }));
+			await folders.recount(['fld_top', 'fld_left', 'fld_inner', 'fld_right']);
+		});
+
+		it('is its own files and those of every folder in it, without what is in Trash', async () => {
+			expect(await figures('fld_top', 'fld_left', 'fld_inner', 'fld_right')).toEqual({
+				fld_top: [3, 3600],
+				fld_left: [2, 2400],
+				fld_inner: [1, 1200],
+				fld_right: [0, 0],
+			});
+			await assets.setTrashed(['med_inner'], NOW, new Map([['med_inner', 'fld_inner']]));
+			await folders.recount(['fld_inner']);
+			expect(await figures('fld_top', 'fld_left', 'fld_inner')).toEqual({
+				fld_top: [2, 2400],
+				fld_left: [1, 1200],
+				fld_inner: [0, 0],
+			});
+			await folders.setTrashed(['fld_left'], NOW, new Map([['fld_left', 'fld_top']]));
+			await folders.recount(['fld_top']);
+			expect(await figures('fld_top')).toEqual({ fld_top: [1, 1200] });
+		});
+
+		it('counts every change of files that land in it at one moment', async () => {
+			const loose = Array.from({ length: 8 }, (_, at) => `med_loose_${at}`);
+			for (const id of loose) await assets.create(file(id));
+			await Promise.all(
+				loose.map((id, at) =>
+					new MongoTransactionManager().withTransaction(async () => {
+						const into = at % 2 ? 'fld_inner' : 'fld_right';
+						await assets.moveTo([id], into);
+						await folders.recount([into]);
+					}),
+				),
+			);
+			expect(await figures('fld_top', 'fld_left', 'fld_inner', 'fld_right')).toEqual({
+				fld_top: [11, 13_200],
+				fld_left: [6, 7200],
+				fld_inner: [5, 6000],
+				fld_right: [4, 4800],
+			});
+		});
+
+		it('is put right at night where it is wrong, and only there', async () => {
+			expect(await folders.recountWrong()).toBe(0);
+			// A stop between a photo's sizes and the count, and a file cleaned up: neither counted again.
+			await assets.change('med_inner', { originalByteSize: 5000 });
+			await assets.softDelete('med_top', NOW);
+			await MediaFolderModel.updateOne({ _id: 'fld_right' }, { $set: { files: 7 } });
+			await folders.save(folder('fld_new', 'New', right));
+			await folders.setTrashed(['fld_new'], NOW, new Map([['fld_new', 'fld_right']]));
+			expect(await folders.recountWrong()).toBe(4);
+			expect(await figures('fld_top', 'fld_left', 'fld_inner', 'fld_right')).toEqual({
+				fld_top: [2, 6400],
+				fld_left: [2, 6400],
+				fld_inner: [1, 5200],
+				fld_right: [0, 0],
+			});
+			expect(await folders.recountWrong()).toBe(0);
+		});
 	});
 
 	it('keeps each admin’s stars and everyone’s together', async () => {

@@ -218,6 +218,21 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		cuts: assets,
 		warn: (message: string) => logger.warn(message),
 	};
+	const folders = new MongoMediaFolderRepository();
+	/**
+	 * A photo's made sizes are part of the size its folder shows: once they are made the folder is counted again. The
+	 * photo is ready without it, so a count that fails is left to the nightly storage check.
+	 */
+	const andCount = async <T>(assetId: string, making: Promise<T>): Promise<T> => {
+		const made = await making;
+		try {
+			const folderId = (await assets.findById(assetId))?.folderId;
+			if (folderId) await folders.recount([folderId]);
+		} catch (error) {
+			logger.warn(`The folder of ${assetId} is counted again tonight: ${String(error)}`);
+		}
+		return made;
+	};
 	// The worker reads Settings › Languages too: search documents carry every added language.
 	const languages = new LanguageStore(new MongoLanguageRepository(), config);
 	await languages.refresh().catch((error: unknown) => logger.warn(`Languages from ACTIVE_LOCALES: ${String(error)}`));
@@ -240,7 +255,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	const ledger = new MongoStorageLedgerRepository();
 	const zipDeps = {
 		zips: zipRecords,
-		folders: new MongoMediaFolderRepository(),
+		folders,
 		browse: assets,
 		assets,
 		storage,
@@ -312,9 +327,9 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			);
 			return result;
 		},
-		process: (job) => processMediaAsset(processDeps, { assetId: job.assetId, reprocess: false }),
-		reprocess: (job) => processMediaAsset(processDeps, { assetId: job.assetId, reprocess: true }),
-		replace: (job) => replaceMediaAsset(processDeps, { assetId: job.assetId }),
+		process: ({ assetId }) => andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: false })),
+		reprocess: ({ assetId }) => andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: true })),
+		replace: ({ assetId }) => andCount(assetId, replaceMediaAsset(processDeps, { assetId })),
 		// A cut replaced on a value (owner, 22 Nov 2026): deleted for good, with its files, once nothing uses it.
 		'drop-cut': async (job) => {
 			const outcome = await dropUnusedCut({ assets, storage, queue }, { assetId: job.assetId });
@@ -364,10 +379,13 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				now(),
 			);
 			await settings.set('media_nightly_check', result);
+			// The files and size each folder shows (`mediaFolders`): whatever a stop or a clean-up left out of them.
+			const recounted = await folders.recountWrong();
+			if (recounted) logger.log(`Media folders: ${recounted} counted again`);
 			logger.log(
 				`Spaces check: ${result.filesInSpaces} files, ${result.missingCount} used photos missing files, ${result.unrecorded.count} files without a record`,
 			);
-			return { missing: result.missingCount, unrecorded: result.unrecorded.count };
+			return { missing: result.missingCount, unrecorded: result.unrecorded.count, recounted };
 		},
 		'kept-files-sweep': async () => {
 			const swept = await sweepKeptFiles({ assets, queue, storage: processDeps.storage }, now());
@@ -493,7 +511,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				{
 					emailPictures,
 					actor: null,
-					folders: new MongoMediaFolderRepository(),
+					folders,
 					files: assets,
 					assets,
 					stars: new MongoMediaFavouriteRepository(),

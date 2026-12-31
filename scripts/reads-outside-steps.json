@@ -190,11 +190,6 @@
 			"reason": "The account has its turn first."
 		},
 		{
-			"store": "MongoMediaAssetRepository.findManyByIds",
-			"in": ["CatalogPublicService.assetsFor", "LedgerService.attachmentLinks", "PurchasingSupport.thumbnails"],
-			"reason": "Pictures and files for a page or a link; the step decides nothing by them."
-		},
-		{
 			"store": "MongoNumberAllocator.findIssued",
 			"in": ["DocumentNumbersService.refundRegistration"],
 			"reason": "The number a receipt was given, which never changes."

@@ -288,7 +288,15 @@ From 85% of the storage plan the Media page shows the theme's warning banner wit
 
 When a Media picture fails to load on the shop or in the admin (a deleted or missing file), it becomes the bundled placeholder: a grey box with the image icon, in the shape nearest the picture's box (3:4, 4:5, 9:16, 1:1, 4:3, 16:9, 1.91:1, 2:1 or 21:9), light or dark with the page. The box keeps its size, so nothing moves; each picture is swapped once, and pictures that failed before the app started are swapped too. Only Media pictures (`…/media/med_…/…`) are swapped. The shape choice is `@saha-textile/core-domain/media-placeholder`; each app installs `installPictureFallback` at start-up, and the files are in `public/assets/images/placeholder/`. The swap happens in the browser only. Nothing at the edge replaces a missing file: email pictures are never deleted, and search engines and link previews get a true "not found".
 
-Every night at 04:15 IST the worker runs the Spaces check: it lists what Spaces holds under `media/` (`StoragePort.listKeys`) and keeps one result in the `media_nightly_check` setting. It names the photos the website uses whose files are gone, with where they are used, and counts the files Spaces holds that no record knows (made by other tools, or left behind). It changes nothing. The Media page shows the missing pictures in a warning banner, the bell counts them for people who use Media, and Storage details lists the files without a record (`GET /nightly-check`).
+Every night at 04:15 IST the worker runs the Spaces check: it lists what Spaces holds under `media/` (`StoragePort.listKeys`) and keeps one result in the `media_nightly_check` setting. It names the photos the website uses whose files are gone, with where they are used, and counts the files Spaces holds that no record knows (made by other tools, or left behind). It changes nothing in Spaces. The Media page shows the missing pictures in a warning banner, the bell counts them for people who use Media, and Storage details lists the files without a record (`GET /nightly-check`).
+
+## What a folder says it holds
+
+The number of files and the size on a folder card, in the picker and in the sidebar are kept on the folder (`mediaFolders.files`, `.bytes`): its own files and those of every folder in it, without what is in Trash. They follow the files:
+
+- **A move, Move to Trash, a restore, Undo and a finished upload** count the folders they touch, and the folders above those, in the database step that moves the files and writes the line in Activity. All of it is saved or none, and of two moves at one moment the later one counts what the first saved.
+- **A photo's made sizes** count once the worker has made them.
+- **The nightly Spaces check** works every folder's figures out from its files and counts again the folders that are wrong (`recountWrong`), for whatever a stop or a clean-up left out.
 
 ## On a phone
 

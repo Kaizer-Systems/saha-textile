@@ -17,12 +17,14 @@ import {
 	saveBlob,
 } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { OrderSend } from './order-send';
 import { askReason } from '../shared/popups';
@@ -67,9 +69,11 @@ export const stillToCome = (line: PurchaseOrderLine) => Math.max(0, line.quantit
 		ShortDateTimePipe,
 		StockQuantityPipe,
 		TranslocoModule,
+		ReadFailed,
 	],
 })
 export class OrderView {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);

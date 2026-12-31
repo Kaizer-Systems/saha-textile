@@ -247,7 +247,10 @@ describe('BullMqDocumentRenderer', () => {
 		await renderer.renderPdf({ ...request, more: more(49) }).catch(() => undefined);
 		expect(queue.opened.mock.calls.map(([name]) => name)).toEqual([DOCUMENT_QUEUE_NAME, LONG_DOCUMENT_QUEUE_NAME]);
 		const rows = request.html.split('<tr').length - 1;
-		expect(queue.add.mock.calls.map(([, data]) => data.tableRows)).toEqual([rows + 2, rows + 49]);
+		expect(queue.add.mock.calls.map(([, data]) => data)).toMatchObject([
+			{ tableRows: rows + 2 },
+			{ tableRows: rows + 49 },
+		]);
 	});
 
 	it('gives a paper that is drawn in parts to a queue of its own, and says for how long somebody waits', async () => {

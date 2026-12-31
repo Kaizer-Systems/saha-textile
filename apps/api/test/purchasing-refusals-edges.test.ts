@@ -106,13 +106,10 @@ describe('refusals of purchases and stock, edges', () => {
 						lines: [{ lineId: 'l1', missing: 2 }],
 					}),
 				} as never,
-				{
-					today: () => '2026-11-24',
-					settings: async () => ({ booksClosedUpTo: parts.closed ? '2026-11-30' : null }),
-				} as never,
+				{ today: () => '2026-11-24' } as never,
 				{ defaultId: async () => null, registrationIdAt: async () => null } as never,
 				{} as never,
-				{ undoHold: async () => parts.held ?? null, dayOpenFor: async () => true } as never,
+				{ undoHold: async () => parts.held ?? null, dayOpenFor: async () => !parts.closed } as never,
 			);
 		const writtenOff = { writeOff: { id: 'prw_1', on: '2026-11-22', valueINR: 200, inputTaxINR: 0 } };
 		const said = async (work: Promise<unknown>) =>

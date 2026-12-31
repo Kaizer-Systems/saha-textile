@@ -1601,13 +1601,14 @@ async function savedOverRead(
 	id: string,
 	next: object,
 	expectedUpdatedAt: string | null,
+	context?: TransactionContext,
 ): Promise<boolean> {
 	try {
 		const result = await model
 			.updateOne(
 				{ _id: id, updatedAt: expectedUpdatedAt },
 				{ $set: next },
-				{ upsert: expectedUpdatedAt === null },
+				{ upsert: expectedUpdatedAt === null, session: sessionFrom(context) },
 			)
 			.exec();
 		return result.matchedCount === 1 || result.upsertedCount === 1;
@@ -1637,8 +1638,12 @@ export class MongoInventorySettingsRepository implements InventorySettingsReposi
 		return InventorySettings.parse(rest);
 	}
 
-	async save(settings: InventorySettings, expectedUpdatedAt: string | null): Promise<void> {
-		if (await savedOverRead(InventorySettingsModel, 'inventory', settings, expectedUpdatedAt)) return;
+	async save(
+		settings: InventorySettings,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		if (await savedOverRead(InventorySettingsModel, 'inventory', settings, expectedUpdatedAt, context)) return;
 		throw changedSince('inventory_settings', 'inventory', await this.get());
 	}
 

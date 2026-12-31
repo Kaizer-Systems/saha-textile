@@ -76,6 +76,8 @@ export interface DateField extends Partial<DateMeaningRule> {
 	 * hour and minute. A plan is set to a quarter hour.
 	 */
 	exact?: true;
+	/** Only a month's last day can be chosen: what it closes is closed a whole month at a time. */
+	monthEnds?: true;
 	/** The part of the books whose month locks count, for a field that always posts to the same one. */
 	part?: BookPart;
 	/** Refusals that keep the name they had before the date rules, so a screen or a script that knows it still does. */
@@ -422,8 +424,8 @@ const BOOKS_FIELDS = {
 	// A bill's own day may be long before the books.
 	'purchaseDifference.billedOn': { meaning: 'view', grain: 'day', floor: null },
 	'feeInvoiceList.month': { meaning: 'view', grain: 'month' },
-	// Purchases and stock shut together, up to the end of a month that is over; an early day shuts nothing.
-	'inventory.booksClosedUpTo': { meaning: 'period', grain: 'day', floor: null },
+	// Purchases and stock shut together, up to the end of a month that is over.
+	'inventory.booksClosedUpTo': { meaning: 'period', grain: 'day', monthEnds: true },
 	// Often after today, but also the day it truly was: what money already did says how far back it goes.
 	'gatewayBank.from': { meaning: 'plan', grain: 'day', floor: 'books' },
 	'paymentMethod.bankFrom': { meaning: 'plan', grain: 'day', floor: 'books' },

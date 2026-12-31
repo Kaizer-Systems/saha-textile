@@ -108,7 +108,6 @@ interface Options {
 	hold?: Row | null;
 	voucher?: Row | null;
 	booksOpen?: boolean;
-	settings?: Row;
 	outbox?: 'none' | 'fails';
 	stale?: boolean;
 }
@@ -162,7 +161,6 @@ function setup(o: Options = {}) {
 		} as never,
 		{
 			today: () => TODAY,
-			settings: async () => ({ booksClosedUpTo: null, ...o.settings }),
 			nameOf: async (id: string | null) => (id === 'adm_owner' ? 'Owner' : 'Someone'),
 			inTransaction: (work: (context: object) => Promise<unknown>) => work({}),
 			guardStale: async (work: () => Promise<unknown>) => {
@@ -241,7 +239,7 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 			itcClaimable: true,
 			allowed: true,
 		});
-		const closed = setup({ settings: { booksClosedUpTo: '2026-12-31' }, voucher: null, entry: null });
+		const closed = setup({ booksOpen: false, voucher: null, entry: null });
 		expect(await closed.service.checks('pr_1', '2026-12-22')).toMatchObject({
 			booksOpen: false,
 			entry: null,

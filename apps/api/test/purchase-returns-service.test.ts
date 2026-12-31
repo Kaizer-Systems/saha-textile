@@ -132,7 +132,6 @@ interface Options {
 	claim?: 'new' | 'seen';
 	moveFails?: unknown;
 	saveFails?: unknown;
-	settings?: Row;
 	outbox?: 'none' | 'fails';
 	/** Each variant's stock split by location (§1); none: not split yet. */
 	split?: Row[];
@@ -188,11 +187,6 @@ function setup(o: Options = {}) {
 		{ registrationIdAt: async () => null, home: async () => null },
 		{ listForOrder: async () => [] },
 	);
-	const settings = {
-		numberFormats: { debitNote: 'DN/{fy}/{seq6}', deliveryChallan: 'DC/{fy}/{seq6}' },
-		booksClosedUpTo: null,
-		...o.settings,
-	};
 	const service = new PurchaseReturnsService(
 		{
 			findById: async (id: string) => returns.get(id) ?? null,
@@ -234,7 +228,6 @@ function setup(o: Options = {}) {
 			locationStock: async () => o.split ?? [],
 		} as never,
 		{
-			settings: async () => settings,
 			today: () => TODAY,
 			guardStale: async <T>(work: () => Promise<T>) => {
 				try {
@@ -675,10 +668,7 @@ describe('sending a debit note', () => {
 		).toEqual(['return_already_sent']);
 	});
 
-	it('refuses closed books and a send already under way', async () => {
-		expect(
-			await refusal(setup({ settings: { booksClosedUpTo: TODAY } }).service.send('pr_1', send(), null)),
-		).toEqual(['books_closed']);
+	it('refuses a send already under way', async () => {
 		expect(await refusal(setup({ claim: 'seen' }).service.send('pr_1', send(), null))).toEqual([
 			'send_in_progress',
 		]);
@@ -819,15 +809,6 @@ describe('settling a debit note', () => {
 		expect((await words(sent(), settle({ date: '2026-11-19' })))?.code).toBe('settled_before_sent');
 		const theirs = settle({ how: 'credit_note', reference: 'CN-7', noteDate: '2026-12-02' });
 		expect((await words(sent(), theirs))?.code).toBe('note_date_in_future');
-		expect(
-			await refusal(
-				setup({ returns: [sent()], settings: { booksClosedUpTo: '2026-11-23' } }).service.settle(
-					'pr_1',
-					settle(),
-					null,
-				),
-			),
-		).toEqual(['books_closed']);
 	});
 
 	it('keeps the bank a refund arrived in, and asks for none on a credit note', async () => {

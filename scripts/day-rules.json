@@ -889,7 +889,8 @@
 			"filedOn": "tdsFiling.filedOn"
 		},
 		"POST /admin/settings/inventory": {
-			"booksClosedUpTo": "inventory.booksClosedUpTo"
+			"booksClosedUpTo": "inventory.booksClosedUpTo",
+			"booksClosedSeen": "free: version"
 		},
 		"PUT /admin/company/turnover": {
 			"financialYear": "yearTurnover.financialYear"

@@ -5,6 +5,7 @@ import { takeBackChargesOfOrdersNotOnAccount } from '../migrations/account-hold-
 import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
 import { listBillsToCheck } from '../migrations/bills-to-check';
 import { keepBonusesPaidInOneEntry } from '../migrations/bonus-paid-in-one-entry';
+import { closedDayToMonthLocks } from '../migrations/closed-day-to-month-locks';
 import { listCountriesNotOnMsg91 } from '../migrations/countries-not-offered';
 import { compareBooksStartWithImport } from '../migrations/books-start-with-import';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
@@ -889,5 +890,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Categories under a moved one (27 Dec 2026): a category given another parent took its new place, but those under it kept the line of the old one, so their products went on taking the delivery charges, zone prices and sales of the parent the branch had left. A category’s save takes those under it along now. This step works out the line of every category from its parent alone and writes only the ones that say something else. Prices change with it: each corrected category is named with its old and its new line, and with how many of its live products have another delivery charge, zone price or sale price. The search entries of its products and the Insights rows of the orders that sold from it are asked for in the same transaction. Named for a person and never changed: categories standing under one another in a circle, one whose parent is not there, and a place in the menu that is not where its category says. No product, charge, zone, sale, order or menu place is written. Safe to run twice: a line already right is left alone',
 		half: 'expand',
 		up: () => putCategoryPlacesRight(),
+	},
+	{
+		id: '0150-closed-day-to-month-locks',
+		description:
+			'Books closed up to (26 Dec 2026): the day in Settings › Purchases and stock was a lock of its own beside Accounts › Periods and locks, and refused what the month locks let onto the first open day. The box now sets and reads the ordinary month locks of purchases and stock. This step turns the day already saved into those locks: every month from the start of the books up to it, that isn’t locked yet, with a row in Governance › Audit. A day inside a month closes the months before it, and the days left open are named here. The saved day stays for a rollback; no entry, bill, stock or amount changes. Safe to run twice: a lock that stands is left alone',
+		half: 'expand',
+		up: () => closedDayToMonthLocks(),
 	},
 ];

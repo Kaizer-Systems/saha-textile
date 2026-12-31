@@ -252,6 +252,21 @@ describe('the one line of limits', () => {
 			expect(line({ shut })).toBe('4 May – 8 May 2026: from the order day to today.');
 	});
 
+	it('starts at the first month’s end where only a month’s last day can be picked', () => {
+		const ends = {
+			first: { on: '2026-04-01', why: 'before_books' },
+			last: { on: '2026-05-31', why: 'not_ended' },
+			shut: [
+				{ from: '2026-05-01', to: '2026-05-30', why: 'not_month_end' },
+				{ from: '2026-04-01', to: '2026-04-29', why: 'not_month_end' },
+			],
+		} satisfies Partial<DateBounds>;
+		expect(line(ends)).toBe("30 Apr – 31 May 2026: from the first month's end to the last one that is over.");
+		expect(inBengali((bangla) => line(ends, bangla))).toBe(
+			'30 এপ্রিল – 31 মে 2026: প্রথম মাসের শেষ দিন থেকে শেষ হয়ে যাওয়া শেষটা পর্যন্ত।',
+		);
+	});
+
 	it('says a limit on one side only, and nothing where there is none', () => {
 		expect(line({ last: null })).toBe('From 4 May 2026: the limit is the order day.');
 		expect(line({ first: null })).toBe('Up to 8 May 2026: the limit is today.');

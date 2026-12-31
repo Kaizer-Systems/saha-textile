@@ -42,7 +42,6 @@ import {
 	type SupplierPaymentRepository,
 	type SupplierRepository,
 	addDays,
-	booksClosedProblem,
 	computeReturnTotals,
 	describeUnits,
 	entryPiecesLeft,
@@ -1057,15 +1056,6 @@ export class PurchaseEntriesService {
 		const entry = await this.load(id);
 		if (entry.status !== 'posted')
 			throw refuse('void_posted_only', 'Only a posted entry can be voided; a draft is deleted.');
-		const settings = await this.support.settings();
-		const closed = booksClosedProblem([entry.billDate], settings.booksClosedUpTo);
-		if (closed)
-			throw refuse(
-				'void_books_closed',
-				`${closed.detail} Voiding would change closed books.`,
-				null,
-				closed.values,
-			);
 		const setOff = setOffStanding(entry.businessSetOffs);
 		if (setOff)
 			throw refuse(
@@ -1331,8 +1321,6 @@ export class PurchaseEntriesService {
 		}
 		const stamp = await checkDay(this.dates, 'purchasePayment.paidOn', write.paidOn, how.principal);
 		const settings = await this.support.settings();
-		const closed = booksClosedProblem([write.paidOn], settings.booksClosedUpTo);
-		if (closed) throw refuseProblem(closed, 'paidOn');
 		await this.refuseStepRole(actor, 'payment');
 		const person = samePersonProblem({
 			required: settings.stepRules.paymentByDifferentPerson,
@@ -1448,9 +1436,6 @@ export class PurchaseEntriesService {
 		const payment = await this.payments.findById(paymentId);
 		if (!payment || payment.purchaseEntryId !== id) throw missing('Payment');
 		if (payment.reversedAt) throw refuse('already_reversed', 'This payment is already reversed.');
-		const settings = await this.support.settings();
-		const closed = booksClosedProblem([payment.paidOn], settings.booksClosedUpTo);
-		if (closed) throw refuseProblem(closed);
 		const now = new Date().toISOString();
 		return this.support.guardStale(() =>
 			this.support.inTransaction(async (context) => {

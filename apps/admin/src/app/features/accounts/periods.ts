@@ -9,11 +9,12 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
+import { lockRefusal } from '@core/accounts/lock-refusal';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { wordsOfDay } from '@core/i18n/date-language';
-import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
+import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -46,16 +47,6 @@ export const PERIOD_COLUMNS: { key: string; parts: BookPart[] }[] = [
 	{ key: 'money', parts: ['money'] },
 	{ key: 'journal', parts: ['journal'] },
 ];
-
-/** The words of each refusal the lock pop-up can meet (core `lockChangeRefusal`, and a lock changed meanwhile). */
-export const LOCK_REFUSALS: Readonly<Record<string, string>> = {
-	reopen_super_admin_only: 'accounts_reopen_super_admin',
-	reopen_gst_filed: 'accounts_reopen_gst_filed',
-	year_closed_reopen_year_first: 'accounts_reopen_year_closed',
-	year_finalised: 'accounts_reopen_year_finalised',
-	period_lock_changed: 'accounts_period_lock_changed',
-	location_out_of_scope: 'accounts_period_out_of_scope',
-};
 
 /** A column's state in a month: the strictest of its parts (locked > closed for staff > open). */
 export function columnState(locks: readonly PeriodLock[], month: string, parts: readonly BookPart[]): PeriodState {
@@ -347,20 +338,13 @@ export class PeriodsPage {
 			this.modal?.close();
 		} catch (error) {
 			// The refusal's own words, with the month, the part and the year it names.
-			const code = apiProblem(error, '');
-			const params = apiIssueParams(error);
-			const key = LOCK_REFUSALS[code] ?? 'accounts_period_failed';
-			const day = dateRefusal(error, (word, values) => this.transloco.translate(word, values));
 			this.notifier.showError(
-				day ??
-					this.transloco.translate(key, {
-						...params,
-						month: typeof params['month'] === 'string' ? this.monthWords(params['month']) : '',
-						part: this.transloco.translate(`accounts_part_${params['part'] ?? ''}`),
-					}),
+				dateRefusal(error, (word, values) => this.transloco.translate(word, values)) ??
+					lockRefusal(error, this.transloco) ??
+					this.transloco.translate('accounts_period_failed'),
 			);
 			// Someone else changed a lock: the grid reads again, so the next change is made on what stands.
-			if (code === 'period_lock_changed')
+			if (apiProblem(error, '') === 'period_lock_changed')
 				await this.queryClient.invalidateQueries({ queryKey: LEDGER_KEYS.periods });
 		} finally {
 			this.busy.set(false);

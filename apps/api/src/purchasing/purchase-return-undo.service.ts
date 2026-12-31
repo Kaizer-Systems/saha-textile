@@ -16,7 +16,6 @@ import {
 	type StockMovementPort,
 	type StockReadRepository,
 	type TransactionContext,
-	booksClosedProblem,
 	describeUnits,
 	entryPaymentStatus,
 	formatRupees,
@@ -124,12 +123,9 @@ export class PurchaseReturnUndoService {
 		mayPost = false,
 	): Promise<PurchaseReturnUndoChecks> {
 		const voucher = await this.ledger.voucherByKey(`purchaseReturn:${doc.id}`);
-		const settings = await this.support.settings();
 		// The registration the debit note's entry posted under; a filed GSTR-3B or CMP-08 for the month locks it.
 		const registration = voucher?.lines[0]?.gstRegistrationId ?? null;
-		const booksOpen =
-			!booksClosedProblem([on], settings.booksClosedUpTo) &&
-			(await this.ledger.dayOpenFor(on, 'purchaseReturn', registration, mayPost));
+		const booksOpen = await this.ledger.dayOpenFor(on, 'purchaseReturn', registration, mayPost);
 		const settled = doc.status === 'settled' || doc.settledINR > 0 || doc.settlements.length > 0;
 		const layerFound = !movedStock(doc) || doc.lines.every((line) => layers.has(line.lineId));
 		return {

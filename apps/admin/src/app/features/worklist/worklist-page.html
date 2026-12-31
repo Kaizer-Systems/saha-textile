@@ -60,6 +60,9 @@
 		}
 	</div>
 	<!-- Payfix (REQUEST-24): columns sized to what they hold; the row's actions as three icons in one row. -->
+	@if (reading().isLoadingError()) {
+	<app-read-failed (again)="reading().refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
 			class="all-package theme-table no-footer table"
@@ -143,7 +146,7 @@
 						</ul>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (reading().data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -152,9 +155,10 @@
 						{{ 'wl_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<small class="text-muted d-block mt-2">{{ 'wl_note' | transloco }}</small>
 </app-page-wrapper>

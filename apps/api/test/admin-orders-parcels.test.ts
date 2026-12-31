@@ -130,6 +130,7 @@ function build(
 	const soldOn: Array<string | undefined> = [];
 	const notices = {
 		plan: vi.fn(() => []),
+		wait: vi.fn(async () => undefined),
 		send: vi.fn(async () => undefined),
 	};
 	const service = new AdminOrdersService(

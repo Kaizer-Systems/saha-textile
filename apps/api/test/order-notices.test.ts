@@ -8,6 +8,7 @@ import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.s
 import { noticeMoney, OrderNoticesService, shippingNote } from '../src/admin-orders/order-notices.service';
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
+import { waitingMessagesInMemory } from './waiting-messages-copy';
 
 const address = {
 	fullName: 'Rina Das',
@@ -86,6 +87,7 @@ function harness(fail = false) {
 			isChannelEnabled: async () => true,
 		},
 		{ media: { shopOrigin: 'https://shop.example/' } } as never,
+		waitingMessagesInMemory().service,
 	);
 	return { svc, sent };
 }

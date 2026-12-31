@@ -254,6 +254,7 @@ function harness(
 		{
 			plan: (_order: unknown, templates: string[]) =>
 				templates.map((template) => ({ channel: 'email' as const, template })),
+			wait: async () => undefined,
 			send: async (order: { orderNumber: string }, templates: string[]) =>
 				void told.push(...templates.map((template) => `${order.orderNumber}:${template}`)),
 		} as never,

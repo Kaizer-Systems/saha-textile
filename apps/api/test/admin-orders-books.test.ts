@@ -168,6 +168,7 @@ function harness(options: Options = {}) {
 			templates.map((template) => ({ template, channel: 'email' })),
 		),
 		afterChange: vi.fn(async () => undefined),
+		wait: vi.fn(async () => undefined),
 		send: vi.fn(async () => undefined),
 	};
 	const books = {

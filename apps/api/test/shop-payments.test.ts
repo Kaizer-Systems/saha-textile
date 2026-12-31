@@ -58,6 +58,10 @@ describe('shop payments (OD1 hold, shop04/shop05 popups, decidePaymentResult)', 
 		const outcome = await h.service.outcomeFor(attempt.id, h.shopper);
 		expect(outcome).toMatchObject({ result: 'failed', popup: 'switchToRegionCurrency', firstCurrency: 'EUR' });
 		expect(h.calls.told).toEqual(['payment_not_completed']);
+		// Written down in the step that saved the refusal.
+		expect(h.calls.waiting).toEqual([
+			{ template: 'payment_not_completed', place: `failed:${attempt.id}`, attemptId: attempt.id },
+		]);
 	});
 
 	it('failed: the same refusal while the shop sells rupees alone (PayPal off) gets no popup (6 Dec)', async () => {

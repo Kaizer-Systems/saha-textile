@@ -176,6 +176,7 @@ function setup(o: Options = {}) {
 			? null
 			: ({
 					plan: () => [{ channel: 'email' }],
+					wait: async () => undefined,
 					send: async (...args: unknown[]) => void noticed.push(args),
 				} as never),
 		o.noBooks ? null : ({ paymentReceived: async (...args: unknown[]) => void posted.push(args) } as never),

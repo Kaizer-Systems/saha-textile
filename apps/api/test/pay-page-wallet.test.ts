@@ -154,6 +154,7 @@ const setup = ({
 	};
 	const noticeService = {
 		plan: vi.fn((_o: unknown, templates: readonly string[]) => templates.map((template) => ({ template }))),
+		wait: vi.fn(async (...args: unknown[]) => void calls.push(['wait', ...args])),
 		send: vi.fn(async (...args: unknown[]) => void calls.push(['send', ...args])),
 	};
 	const service = new PayPageWalletService(

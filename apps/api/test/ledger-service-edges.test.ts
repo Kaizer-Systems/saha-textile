@@ -711,6 +711,18 @@ describe('month locks and filings', () => {
 		]);
 	});
 
+	it('names the eve of books that start inside a year with the months of that year', async () => {
+		const taken: string[][] = [];
+		const takeTurns = async (names: string[]) => void taken.push(names);
+		const { service } = ledgerBench({
+			profile: { kind: 'proprietorship', booksStartOn: '2026-07-01' },
+			parts: { turns: { takeTurns, turnsTaken: async () => 0 } },
+		});
+		await service.savedUnlessPosted(['2026-06', '2026-07'], async () => async () => undefined);
+		// June twice: the store takes each name once (`takeTurns`), and `savedUnlessMoved` counts it alike before and after.
+		expect(taken).toEqual([['books-month:2026-06', 'books-month:2026-06', 'books-month:2026-07']]);
+	});
+
 	it('takes a filing back only for an Administrator, once, and only one that is there', async () => {
 		const write = { gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-10', reason: 'Wrong month' };
 		const { service, gstReturns, audit } = ledgerBench({ filings: [filed('GSTR-3B', '2026-10')] });

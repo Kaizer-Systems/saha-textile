@@ -26,6 +26,20 @@ describe('saving what was judged outside a transaction', () => {
 		expect([save.mock.calls, taken]).toEqual([[[{ session: 'tx' }]], [['a', 'b']]]);
 	});
 
+	it('reads a turn named twice the same way both times: books from 1 July name June as their eve and as a month', async () => {
+		const counts: Record<string, number> = { june: 4 };
+		const { turns, transactions } = bench(counts);
+		const work = vi.fn(async () => async () => 'done');
+		expect(await savedUnlessMoved(turns, transactions, ['june', 'june', 'july'], work)).toEqual({ saved: 'done' });
+		expect(work).toHaveBeenCalledTimes(1);
+		work.mockImplementationOnce(async () => {
+			counts['june'] = (counts['june'] ?? 0) + 1;
+			return async () => 'done';
+		});
+		expect(await savedUnlessMoved(turns, transactions, ['june', 'june', 'july'], work)).toEqual({ saved: 'done' });
+		expect(work).toHaveBeenCalledTimes(3);
+	});
+
 	it('judges again when one of them was taken meanwhile, and gives up after three times with nothing saved', async () => {
 		const counts: Record<string, number> = {};
 		const { turns, transactions, taken } = bench(counts);

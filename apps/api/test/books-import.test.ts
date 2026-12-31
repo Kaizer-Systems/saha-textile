@@ -2,9 +2,12 @@ import { NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { ImportBringIn } from '@saha-textile/contracts';
 import type { LedgerMatch } from '@saha-textile/core-domain';
+import Fastify, { type FastifyRequest } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { LargeRequests } from '../src/common/large-requests';
+import { bodyLimitFromRouteConfig } from '../src/common/route-body-limit';
 import { BooksImportController, BooksImportService, applyChoices, readFile } from '../src/ledger/books-import';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { dayChecks, dayRefusal } from './day-checks';
@@ -421,6 +424,41 @@ describe('the imports and undoing one (W3)', () => {
 	});
 });
 
+describe('the turn of a large import', () => {
+	it('is over once the file is read and checked, before the first ledger is made', async () => {
+		const { service, ledger } = build();
+		const checked = vi.fn();
+		await expect(
+			service.bringIn(bringIn({ text: 'Name,Amount\nCash,5' }), owner, now, checked),
+		).rejects.toBeDefined();
+		expect(checked).not.toHaveBeenCalled();
+		await service.bringIn(bringIn(), owner, now, checked);
+		expect(checked).toHaveBeenCalledBefore(ledger.addLedger);
+	});
+
+	it('is given back by the route', async () => {
+		const bringingIn = vi.fn(async (...[, , , checked]: Parameters<BooksImportService['bringIn']>) => checked?.());
+		const server = Fastify({ bodyLimit: 100 });
+		server.addHook('onRoute', bodyLimitFromRouteConfig);
+		new LargeRequests(async () => true).attach(server);
+		const controller = new BooksImportController({ bringIn: bringingIn } as never);
+		const posted: (() => void)[] = [];
+		server.post('/', { config: { bodyLimit: 10_000 } }, async (request) => {
+			await controller.bringIn(bringIn(), owner, request);
+			// Its ledgers are still being made when the next one is read.
+			if (!posted.length) await new Promise<void>((done) => posted.push(done));
+			return 'brought in';
+		});
+		const send = async () =>
+			(await server.inject({ method: 'POST', url: '/', payload: { text: 'x'.repeat(200) } })).body;
+		const first = send();
+		expect(await send()).toBe('brought in');
+		posted[0]?.();
+		expect(await first).toBe('brought in');
+		await server.close();
+	});
+});
+
 describe('the import routes', () => {
 	it('hand each call to the service: listing needs accounts.index, checking and bringing in accounts.post, undoing accounts.lock', () => {
 		const imports = new Proxy(
@@ -433,18 +471,19 @@ describe('the import routes', () => {
 		);
 		const c = new BooksImportController(imports as never);
 		const body = bringIn();
+		const asked = {} as FastifyRequest;
 		expect([
 			c.list(),
 			c.check(body),
-			c.bringIn(body, owner),
-			c.bringIn(body),
+			c.bringIn(body, owner, asked),
+			c.bringIn(body, undefined, asked),
 			c.undo('imp_1', owner),
 			c.undo('imp_1'),
 		]).toEqual([
 			['list'],
 			['check', body],
-			['bringIn', body, owner],
-			['bringIn', body, undefined],
+			['bringIn', body, owner, undefined, expect.any(Function)],
+			['bringIn', body, undefined, undefined, expect.any(Function)],
 			['undo', 'imp_1', owner],
 			['undo', 'imp_1', undefined],
 		]);

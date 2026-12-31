@@ -383,6 +383,9 @@ export const SCREENS = [
 		named: [`${ADMIN}/shared/ui/export-menu/export-source.ts`, 'EXPORT_NAMED'],
 		contracts: { files: ['exports.ts'], start: /^export_/ },
 	},
+	// An export or an import of books that waited its longest: Export ▾ and the import's page say that it didn't go through
+	// and to try again (`export_problem_failed`, `import_problem_failed`).
+	{ file: 'common/large-requests.ts', prefix: '', without: ['large_request_waited'] },
 	// `transferProblem` (core/transfers/transfers.gateway.ts), and the till's `counterProblemKey`, which says a refusal
 	// of the cash box or its day's sheet as the cash screens do.
 	{

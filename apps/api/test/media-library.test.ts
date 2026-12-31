@@ -796,6 +796,9 @@ describe('plain files', () => {
 		expect(await photo([{ profileKey: 'product_3x4', fill: 'as_is' }], { width: 8200, height: 10933 })).toBe(
 			'too_many_pixels',
 		);
+		expect(await photo([{ profileKey: 'product_3x4', fill: 'as_is' }], { byteSize: 101 * 1024 * 1024 })).toBe(
+			'too_large',
+		);
 		// The refusal names the limit of the photo's own type.
 		for (const [contentType, mp] of [
 			['image/jpeg', 50],

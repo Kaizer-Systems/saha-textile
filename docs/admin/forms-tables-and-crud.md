@@ -57,7 +57,7 @@ A feature declares row actions in `tableConfig.rowActions` (`ITableAction`, `app
 | `confirm`         | boolean            | Open the shared confirmation modal before emitting                                             |
 | `rowStatuses`     | string[]           | Show only on rows whose `status` is one of these values                                        |
 
-Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange`, `searchPlaceholder` (a translation key saying what the search box looks for), `selectionKey` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
+Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange`, `searchPlaceholder` (a translation key saying what the search box looks for), `reading` (the query its rows come from), `selectionKey` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
 
 Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, data, total })` from the query effect. An effect runs while the page is being drawn, so rows it writes into `tableConfig.data` ask for no further drawing, and the table keeps showing the previous ones after a refetch.
 
@@ -150,6 +150,15 @@ is gone, that attendance is closed to the reader, or that something went wrong, 
 Three pop-ups follow the same rule: choosing a set in a new order, what is left to write in a language, and the Page
 Builder's **History**. A set that nobody has or that has nothing left to sell, and a layout that is gone, show
 `<app-record-missing>` with their own words.
+
+**"None" is an answer.** A list says that it is empty only after the API has said so. While it is being read it says
+nothing, and when it can't be read `<app-read-failed>` stands in place of the rows: "No payments yet" on a bill whose
+payments can't be read would be false, and somebody could pay the bill twice. In a table a page draws itself, the
+sentence stands behind the query's `data()`; one made of several readings asks `unreadOf`. The shared table does the rest for a page that hands it the query,
+`[reading]="query"`; rows already read stay when reading them once more fails. The lists of payments, books, stock,
+attendance, payroll and orders all follow it. In the same way the page of an order, a business, a supplier, a purchase, a
+location or an item of the stock says "not found" only when the API answers that nobody has it (`nobodyHasIt`). In tests,
+`saysNoneOnlyWhenRead` and `saysGoneOnlyWhenGone` (`read-failed.testing.ts`) check a list or a record in one entry each.
 
 **Saved pictures and files stay by their ids.** `showSavedPictures` (`core/media/saved-pictures.ts`) puts every saved
 picture in its tile at once, in its order and with the version it was chosen with; the picture itself follows. One that

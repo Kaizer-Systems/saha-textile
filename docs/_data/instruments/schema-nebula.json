@@ -2651,10 +2651,10 @@
 			"targetAction": "refactor",
 			"owningChunks": ["G"],
 			"blockingDecisions": [],
-			"purpose": "Every entry that moved a wallet; one per document and kind.",
+			"purpose": "Every entry that moved a wallet, with the payments whose money it is; one per document and kind.",
 			"source": "decisions § accounts, orders and wallet",
 			"currentModel": "packages/adapters-db-mongo/src/models/wallet.model.ts",
-			"references": ["customerWallets", "customers", "orders"]
+			"references": ["customerWallets", "customers", "orders", "payments"]
 		},
 		{
 			"id": "paypalRefunds",

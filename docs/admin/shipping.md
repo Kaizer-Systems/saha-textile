@@ -4,7 +4,7 @@ wide: true
 description: Shipping Overview, Rule sets and the rule builder, Where rules apply, Couriers, and Orders sent abroad — how staff set up how shipping is charged.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/features/shipping
     - apps/admin/src/app/core/shipping
@@ -18,7 +18,7 @@ source_of_truth:
 
 # Shipping screens
 
-Shipping is set up under five pages in the Shipping menu. How the engine prices a cart is described in [Shipping rule sets](../business-flows/shipping-rules). Every page reads `/admin/shipping`; reading needs `shipping.index`, and each change needs `shipping.create`, `shipping.edit` or `shipping.destroy`.
+Shipping is set up under five pages in the Shipping menu. How the engine prices a cart is described in [Shipping rule sets](../business-flows/shipping-rules). Every page reads `/admin/shipping`; reading needs `shipping.index`, and each change needs `shipping.create`, `shipping.edit` or `shipping.destroy`. When the Overview or a rule set can't be read, the page shows an amber line with **Try again**; the builder says when nobody has the rule set of its address.
 
 ## Overview
 

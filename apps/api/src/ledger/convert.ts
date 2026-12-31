@@ -65,6 +65,7 @@ import {
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal, savedMeanwhile } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { ledgersNamed } from './ledgers-named';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** Every part of the books (contracts `BOOK_PARTS`): a part added there is locked here too. */
@@ -263,11 +264,18 @@ export class ConvertService {
 		// 1. The new kind's chart, and any owners' ledger named on the form.
 		const byKey = await this.addTemplate(plan.chart, plan.template, now);
 		const owners = plan.chart.groups.find((g) => g.systemKey === 'capital_account');
+		const ledgers = [...(await this.ledger.chart()).ledgers];
 		const mapping: Record<string, string> = {};
 		for (const [from, to] of given) {
 			if ('ledgerId' in to) mapping[from] = to.ledgerId;
 			else if ('key' in to) mapping[from] = String(byKey.get(to.key));
 			else {
+				// One of the name is used when there is one: left by a refused conversion, or named by another row.
+				const [there] = ledgersNamed(ledgers, owners?.id, to.newName);
+				if (there) {
+					mapping[from] = there.id;
+					continue;
+				}
 				const made = Ledger.parse({
 					id: `led_${randomUUID()}`,
 					systemKey: null,
@@ -280,6 +288,7 @@ export class ConvertService {
 					updatedBy: by,
 				});
 				await this.books.saveLedger(made, null);
+				ledgers.push(made);
 				mapping[from] = made.id;
 			}
 		}

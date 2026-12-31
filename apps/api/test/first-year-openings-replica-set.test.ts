@@ -2,6 +2,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	BankAccountModel,
 	DATA_MIGRATIONS,
+	MongoBankRepository,
 	MongoCashRepository,
 	MongoNumberAllocator,
 	MongoPartyOpeningRepository,
@@ -145,6 +146,8 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		);
 	/** Each case starts with the year ready to be closed, and its months open. */
 	beforeEach(async () => {
+		// Closing the year asks for every bank account's statements.
+		await BankAccountModel.deleteMany({});
 		const { closedAt } = await years().view(YEAR);
 		if (closedAt) await years().askReopen(YEAR, { reason: 'To go on with the next case' }, owner);
 		await setMonths(MONTHS, 'open');
@@ -311,21 +314,23 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		expect(await imports().list()).toHaveLength(standing);
 	});
 
+	const bankOf = (number: string, openingINR: number, openingOn: string | null, shortName = `HDFC ${number}`) =>
+		BankAccountWrite.parse({
+			kind: 'current',
+			ifsc: 'HDFC0000145',
+			bankName: 'HDFC Bank',
+			holder: 'Saha Textile',
+			number,
+			shortName,
+			openingINR,
+			openingOn,
+		});
+	const add = (...bank: Parameters<typeof bankOf>) => service(app, BanksService).add(bankOf(...bank), owner);
+	/** The ledgers of the chart that carry a name. */
+	const ledgersOf = async (name: string) =>
+		(await service(app, LedgerService).chart()).ledgers.filter((ledger) => ledger.name === name);
+
 	it('adds a bank account with no opening balance from before the books once the year is closed', async () => {
-		const add = (number: string, openingINR: number, openingOn: string | null) =>
-			service(app, BanksService).add(
-				BankAccountWrite.parse({
-					kind: 'current',
-					ifsc: 'HDFC0000145',
-					bankName: 'HDFC Bank',
-					holder: 'Saha Textile',
-					number,
-					shortName: `HDFC ${number}`,
-					openingINR,
-					openingOn,
-				}),
-				owner,
-			);
 		const before = await books.trial(EVE);
 		onceNumbered(close);
 		expect(await refusal(add('50200011220001', 5_000, EVE))).toBe('opening_year_closed');
@@ -339,8 +344,51 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		const { items } = await service(app, BanksService).list(owner);
 		expect(items.map((item) => item.balancePaise).sort()).toEqual([0, rs(5_000)]);
 		expect([await books.trial(EVE), await closed()]).toEqual([before, true]);
-		// The next case closes the year again, which asks for every bank account's statements.
-		await BankAccountModel.deleteMany({});
+	});
+
+	it('gives a new bank account one ledger, whoever posts at the same moment and however often it is refused', async () => {
+		const tea = () =>
+			service(app, LedgerService).postByHand(
+				JournalVoucherWrite.parse({
+					kind: 'journal',
+					date: '2027-04-06',
+					narration: 'Tea for the shop',
+					lines: [
+						{ ledgerId: books.ledgerId('Rent'), locationId: storeId, debitPaise: rs(100), creditPaise: 0 },
+						{
+							ledgerId: books.ledgerId('Capital'),
+							locationId: storeId,
+							debitPaise: 0,
+							creditPaise: rs(100),
+						},
+					],
+					idempotencyKey: key(),
+				}),
+				owner,
+			);
+		// The entry takes the next number first, so the account's step is run a second time.
+		onceNumbered(tea);
+		const first = await add('50200011220005', 5_000, '2027-04-05', 'HDFC Tea');
+		expect((await ledgersOf('HDFC Tea')).map((ledger) => ledger.id)).toEqual([first.ledgerId]);
+		// Refused at its end, pressed again: the ledger made the first time is the account's.
+		vi.spyOn(MongoBankRepository.prototype, 'insert').mockRejectedValueOnce(new Error('the server stopped'));
+		await expect(add('50200011220006', 0, null, 'HDFC Till')).rejects.toThrow('the server stopped');
+		const [left] = await ledgersOf('HDFC Till');
+		const again = await add('50200011220006', 0, null, 'HDFC Till');
+		expect([again.ledgerId, (await ledgersOf('HDFC Till')).length]).toEqual([left?.id, 1]);
+		// A second account of the same name has a ledger of its own.
+		const second = await add('50200011220007', 0, null, 'HDFC Till');
+		const both = (await ledgersOf('HDFC Till')).map((ledger) => ledger.id);
+		expect([left?.id !== second.ledgerId, both.sort()]).toEqual([true, [left?.id, second.ledgerId].sort()]);
+	});
+
+	it('leaves the ledger of a bank account as it is when somebody changed the account meanwhile', async () => {
+		const banks = service(app, BanksService);
+		const { id, version } = await add('50200011220008', 0, null, 'HDFC Shop');
+		const named = (shortName: string) => ({ ...bankOf('50200011220008', 0, null, shortName), version });
+		await banks.edit(id, named('HDFC Counter'), owner);
+		await expect(banks.edit(id, named('HDFC Late'), owner)).rejects.toThrow('bank_account_changed');
+		expect([(await ledgersOf('HDFC Counter')).length, await ledgersOf('HDFC Late')]).toEqual([1, []]);
 	});
 
 	// Last: from here on the company is a partnership, and the months are locked by the conversion.
@@ -348,18 +396,23 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		const convert = service(app, ConvertService);
 		const lastDay = '2027-03-31';
 		const { rows } = await convert.preview({ kind: 'partnership', lastDay }, owner);
+		const write = ConvertWrite.parse({
+			kind: 'partnership',
+			lastDay,
+			mapping: rows.map(({ from }) => ({ from, to: { newName: 'Partner A' } })),
+		});
+		// Refused first, as when entries keep coming: nothing is converted, and the ledger named stays for the next press.
+		vi.spyOn(service(app, LedgerService), 'savedUnlessPosted').mockResolvedValueOnce(null);
+		expect(await refusal(convert.convert(write, owner))).toBe('convert_books_changed');
+		const [partner] = await ledgersOf('Partner A');
+		vi.restoreAllMocks();
 		const judged = onceJudged(() => broughtIn(700));
-		await convert.convert(
-			ConvertWrite.parse({
-				kind: 'partnership',
-				lastDay,
-				mapping: rows.map(({ from, name }) => ({ from, to: { newName: `Partner A · ${name}` } })),
-			}),
-			owner,
-		);
+		await convert.convert(write, owner);
 		// The owner's account is empty: what was brought in meanwhile has moved to the partner's with the rest.
 		const after = await books.trial('2027-04-01');
 		expect([judged(), after['Capital'] ?? 0]).toEqual([2, 0]);
+		// Every row went to the one ledger of the name.
+		expect([rows.length > 1, await ledgersOf('Partner A')]).toEqual([true, [partner]]);
 		expect(await service(app, CompanyService).profile()).toMatchObject({ kind: 'partnership' });
 	});
 });

@@ -1,4 +1,4 @@
-import { OrderModel, PaymentModel, TaxInvoiceModel } from '@saha-textile/adapters-db-mongo';
+import { OrderModel, PaymentModel, ProductModel, TaxInvoiceModel } from '@saha-textile/adapters-db-mongo';
 import {
 	CashSettingsWrite,
 	CounterExchangeWrite,
@@ -9,7 +9,7 @@ import {
 } from '@saha-textile/contracts';
 import { istDay } from '@saha-textile/core-domain';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CashService } from '../src/cash/cash.service';
@@ -33,6 +33,7 @@ import {
 } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore } from './accuracy/one-store';
+import { sideBySide } from './accuracy/side-by-side';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
@@ -100,6 +101,7 @@ describe.skipIf(!canRun())('a counter bill sent twice', () => {
 		await cash.open({ boxId: box?.id ?? '', count: count(0), carryDifference: false }, owner);
 		await books.load();
 	}, 240_000);
+	afterEach(() => vi.restoreAllMocks());
 	afterAll(async () => shutDown(app));
 
 	/** The same call from two presses at once, then once more: the one answer they all got. */
@@ -269,5 +271,35 @@ describe.skipIf(!canRun())('a counter bill sent twice', () => {
 		expect(
 			await refusal(service(app, CounterSalesService).sell(bill({ lines: [{ productId, quantity: 1 }] }), owner)),
 		).toMatch(/^counter_line_problem:/);
+	});
+
+	it('exchanges an item of two categories, its step reading one thing at a time', { timeout: 120_000 }, async () => {
+		const exchanges = service(app, CounterExchangeService);
+		const { productId, priceINR } = CATALOGUE.kurta;
+		await ProductModel.updateOne(
+			{ _id: productId },
+			{ $set: { categoryIds: ['cat_acc_kurtas', 'cat_acc_sarees'], faqEnabled: true } },
+		);
+		const sold = await service(app, CounterSalesService).sell(
+			bill({
+				lines: [{ productId, quantity: 1 }],
+				payments: [{ method: 'upi', amountINR: priceINR, reference: 'UPI 4' }],
+				cashHandedINR: 0,
+				expectedTotalINR: priceINR,
+			}),
+			owner,
+		);
+		const line = (await exchanges.bill(sold.orderId, owner)).lines[0];
+		const write = CounterExchangeWrite.parse({
+			back: [{ lineId: line?.lineId, quantity: 1, goes: 'stock' }],
+			out: [{ productId, quantity: 1 }],
+			settle: 'cash',
+			expectedBackINR: priceINR,
+			expectedOutINR: priceINR,
+			requestKey: key(),
+		});
+		const together = sideBySide();
+		expect(await exchanges.exchange(sold.orderId, write, owner)).toMatchObject({ differenceINR: 0 });
+		expect(together).toEqual([]);
 	});
 });

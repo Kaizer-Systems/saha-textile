@@ -378,6 +378,26 @@ describe('converting', () => {
 		expect(saves.audit[0]).toMatchObject({ actorUserId: null, metadata: { voucherId: 'jv_open' } });
 	});
 
+	it('makes a ledger named for two rows once, and uses one of the name the owners’ accounts have already', async () => {
+		const named = (...names: string[]) =>
+			['led_capital', 'led_drawings', 'profit'].map((from, i) => ({ from, to: { newName: names[i] } }));
+		const { service, saves, posted } = setup();
+		await service.convert({ ...query, mapping: named('Partner A', ' partner a', 'LED_CAPITAL') } as never, owner);
+		const made = saves.ledgers.filter((row) => row['systemKey'] === null);
+		expect(made.map((row) => row['name'])).toEqual(['Partner A']);
+		// Capital and drawings went to the one made; the profit to the owner's own Capital, which has that name.
+		const lines = (posted[0] as { lines: { ledger: { id: string }; creditPaise: number; debitPaise: number }[] })
+			.lines;
+		expect(lines.map(({ ledger: { id }, debitPaise, creditPaise }) => [id, debitPaise - creditPaise])).toEqual([
+			['led_capital', 1_000],
+			[made[0]?.['id'], -1_000],
+			['led_drawings', -300],
+			[made[0]?.['id'], 300],
+			['led_sales', 500],
+			['led_capital', -500],
+		]);
+	});
+
 	it('can’t make a new owners’ ledger in books with no owners’ group', async () => {
 		const { service } = setup({ chart: chartOf({ noOwners: true }), balances: () => ({ led_sales: -500 }) });
 		await expect(

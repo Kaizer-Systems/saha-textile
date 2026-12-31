@@ -267,7 +267,7 @@ A due day that the following month does not have falls on that month's last day.
 
 ### Marking a return filed
 
-**Mark filed** (`payroll.post`) asks for the portal's reference (TRRN, challan or acknowledgement number) and the day filed (`POST /admin/payroll/statutory/:kind/:period/filed`). That day is one from the last day the return covers (`date_before_event`) to today in India (`date_after_today`), and somebody without the Post vouchers permission may date it back only as far as the date rules let staff (`date_past_role_limit`). A return is marked once (`statutory_already_filed`, 409) and only when it is ready (`statutory_not_due_yet`). For professional tax and the welfare fund the State is named; a month with one State's return needs none, and a month with several refuses without it (`statutory_state_needed`).
+**Mark filed** (`payroll.post`) asks for the portal's reference (TRRN, challan or acknowledgement number) and the day filed (`POST /admin/payroll/statutory/:kind/:period/filed`). That day is one from the last day the return covers (`date_before_event`) to today in India (`date_after_today`), and somebody without the Post vouchers permission may date it back only as far as the date rules let staff (`date_past_role_limit`). A return is marked once (`statutory_already_filed`, 409) and only when it is ready (`statutory_not_due_yet`). For professional tax and the welfare fund the State is named; a month with one State's return needs none, and a month with several refuses without it (`statutory_state_needed`). The mark and its line in the audit trail (`payroll.statutory.filed`: who, the return, the day and the reference) are saved in one transaction.
 
 ### Paying a return
 

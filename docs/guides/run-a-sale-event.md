@@ -158,7 +158,7 @@ Open an ended sale and go to the **Review** tab. **Results** shows the sale's **
 | **Items**        | Takes the place of Discounts. Pick draft **Categories** (they go live at the start, with their draft products), **Tags** (the draft products with the tag go live at the start) and single draft **Products**. The table shows each item's **Readiness**: **Ready**, or what is **Missing** before it can go live. |
 | **Review**       | A product that is not ready holds the publish. After the start, **Launch report** says how many products went live, how many already were, and any that stayed draft.                                                                                                                                              |
 
-At the start, each draft product is checked once more. One that was edited since the publish and has become incomplete stays draft and is named in the report. A launch that has started cannot be undone as a whole: take a product off the shop from the product itself.
+At the start, each draft product is checked once more. One that was edited since the publish and has become incomplete stays draft and is named in the report. A launch that has started cannot be undone as a whole: take a product off the shop from the product itself. Cancelling it while its products are still going live stops the rest; what is live stays.
 
 ## What can go wrong
 

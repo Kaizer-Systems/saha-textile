@@ -1,4 +1,4 @@
-import { PopupImageSide, ShopEventStatus, ShopEventType } from '@saha-textile/contracts';
+import { type LaunchList, PopupImageSide, ShopEventStatus, ShopEventType } from '@saha-textile/contracts';
 import { type Model, Schema, model, models } from 'mongoose';
 
 /**
@@ -36,6 +36,8 @@ export interface ShopEventDoc {
 	cancelledAt: Date | null;
 	messageQueuedAt?: Date | null;
 	messageSentAt: Date | null;
+	/** A launch's items, saved with its start; absent on one started before the list was kept. */
+	launchList?: LaunchList | null;
 	launchReport: unknown;
 	saleRecord: unknown;
 	/** Counts the event's changes; missing (an event made before it was counted) reads as 0. */
@@ -46,6 +48,16 @@ export interface ShopEventDoc {
 	createdAt?: Date;
 	updatedAt?: Date;
 }
+
+const LaunchListSchema = new Schema<LaunchList>(
+	{
+		liveCategoryIds: { type: [String], default: [] },
+		productIds: { type: [String], default: [] },
+		liveProductIds: { type: [String], default: [] },
+		skippedProductIds: { type: [String], default: [] },
+	},
+	{ _id: false },
+);
 
 const ShopEventSchema = new Schema<ShopEventDoc>(
 	{
@@ -73,6 +85,7 @@ const ShopEventSchema = new Schema<ShopEventDoc>(
 		cancelledAt: { type: Date, default: null },
 		messageQueuedAt: { type: Date, default: null },
 		messageSentAt: { type: Date, default: null },
+		launchList: { type: LaunchListSchema, default: null },
 		launchReport: { type: Schema.Types.Mixed, default: null },
 		saleRecord: { type: Schema.Types.Mixed, default: null },
 		revision: { type: Number, default: 0 },

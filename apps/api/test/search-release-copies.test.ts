@@ -24,6 +24,9 @@ const h = vi.hoisted(() => ({
 	built: [] as number[],
 	checks: [] as unknown[],
 	settled: [] as string[][],
+	/** The products of large asks, not yet rows. */
+	lists: [] as string[][],
+	sales: async (): Promise<unknown[]> => [],
 }));
 
 vi.mock('@saha-textile/adapters-db-mongo', () => {
@@ -48,6 +51,9 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoSearchTermRepository: class {
 			listLive = async () => [];
 		},
+		MongoShopEventRepository: class {
+			listPublished = async () => h.sales();
+		},
 		MongoSiteSettingsRepository: class {
 			get = async () => null;
 		},
@@ -63,6 +69,11 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 						doneAt: null,
 						copiesDone: [],
 					});
+			};
+			writeLists = async (now: () => Date) => {
+				const ids = h.lists.splice(0).flat();
+				if (ids.length) await this.request(ids, now());
+				return ids.length;
 			};
 			due = async (_now: Date, _limit: number, copy?: string) =>
 				[...h.rows.values()].filter((row) => !row.doneAt && !(copy && row.copiesDone.includes(copy)));
@@ -95,6 +106,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 				return 0;
 			};
 			recordCheck = async (result: unknown) => void h.checks.push(result);
+			lastCheck = async () => null;
 		},
 		lastBuiltSearchVersion: async () => 1,
 		recordSearchVersionBuilt: async (version: number) => void h.built.push(version),
@@ -116,7 +128,7 @@ function search(states: Record<string, State>, records: Record<string, { started
 		copyNames: names,
 		copyStates: vi.fn(async () => ({ ...states })),
 		applyCurrentSettings: vi.fn(async (copies: string[]) => copies),
-		updateSynonyms: vi.fn(async () => undefined),
+		updateSynonyms: vi.fn(async (_synonyms: unknown, _copies?: string[]) => undefined),
 		// Like the real index: reads every page before it answers.
 		rebuildCopies: vi.fn(async (pages: AsyncIterable<unknown[]>, copies: string[]) => {
 			for await (const page of pages) built.push(...page);
@@ -147,9 +159,31 @@ beforeEach(() => {
 	h.built = [];
 	h.checks = [];
 	h.settled = [];
+	h.sales = async () => [];
+	h.lists = [];
 });
 
 describe('the search change queue with two copies', () => {
+	it('writes nothing while the running sales cannot be read, and leaves the change waiting', async () => {
+		h.sales = async () => {
+			throw new Error('the database is away');
+		};
+		const at = new Date();
+		h.rows.set('p1', {
+			productId: 'p1',
+			changedAt: at,
+			attempts: 0,
+			nextAttemptAt: at,
+			lastError: null,
+			doneAt: null,
+			copiesDone: [],
+		});
+		const index = search({ [A]: 'ready', [B]: 'ready' });
+		await expect(drainSearchQueue(as(index))).resolves.toMatchObject({ indexed: 0, failed: 2 });
+		expect(index.applyChanges).not.toHaveBeenCalled();
+		expect(h.rows.get('p1')?.doneAt).toBeNull();
+	});
+
 	it('tells the queue every copy, and records the copies that took each change', async () => {
 		const index = search({ [A]: 'ready', [B]: 'down' });
 		const deps = searchSyncDeps(as(index));
@@ -177,6 +211,14 @@ describe('the search change queue with two copies', () => {
 		expect(index.applyChanges).toHaveBeenCalledWith(expect.any(Array), [], [B]);
 		expect(index.recordCatchUp).toHaveBeenCalledWith(expect.any(Date), [B]);
 		expect(h.rows.get('p1')?.copiesDone).toEqual([B]);
+	});
+
+	it('replays the products of a large ask that still wait in their list', async () => {
+		const index = search({ [A]: 'ready', [B]: 'ready' });
+		h.lists = [['p1']];
+		await expect(catchUpSearch(as(index), [A])).resolves.toBe(1);
+		expect(index.applyChanges).toHaveBeenCalledWith([expect.anything()], [], [A]);
+		expect(h.lists).toEqual([]);
 	});
 });
 
@@ -239,5 +281,12 @@ describe('the nightly check with two copies', () => {
 		expect(h.checks).toHaveLength(2);
 		const none = search({ [A]: 'missing', [B]: 'down' });
 		await expect(nightlySearchCheck(as(none))).rejects.toThrow('No search copy has this version built to check');
+		expect(none.updateSynonyms).not.toHaveBeenCalled();
+	});
+
+	it('sends the search words again as synonyms, to the copies it compared', async () => {
+		const index = search({ [A]: 'ready', [B]: 'down' });
+		await nightlySearchCheck(as(index));
+		expect(index.updateSynonyms.mock.calls).toEqual([[{}, [A]]]);
 	});
 });

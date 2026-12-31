@@ -127,6 +127,11 @@ export class EventsAdminService {
 		return event;
 	}
 
+	/** A change of an event and its line in the edit log are one step: neither is ever there without the other. */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
+	}
+
 	/**
 	 * Writes an event and its line in the edit log in one transaction, holding each tag it names and each category it
 	 * comes to name: one deleted at this moment either is found gone here, and the save is refused, or finds this event
@@ -238,24 +243,30 @@ export class EventsAdminService {
 				codedRefusal('event_is_over', 'This event can no longer be changed', 'event'),
 			);
 		}
+		// A running sale's prices change with it: the products it had, and those it has now, are asked for in search.
+		const reached = current.status === 'live' ? await this.clock.reached(current, { ...current, ...patch }) : [];
 		const saved = await this.holdingPicks({ ...current, ...patch }, current, async (context) => {
 			const written = await this.events.transition(id, current.status, patch, body.revision);
 			if (!written) throw stale();
+			await this.clock.askForSearch(reached);
 			await this.record(actor, `event.${written.type}.save`, written.id, { status: written.status }, context);
 			return written;
 		});
 		if (saved.status !== 'draft') await this.clock.poke();
+		if (current.status === 'live') await this.clock.reindexSale(id, reached);
 		return saved;
 	}
 
 	/** Drafts only. A published event is cancelled instead, so its record stays. */
 	async remove(id: string, actor: string | null): Promise<void> {
 		const event = await this.detail(id);
-		if (event.status !== 'draft' || !(await this.events.remove(id)))
-			throw new BadRequestException(
-				codedRefusal('event_not_a_draft', 'Only a draft can be deleted; cancel it instead', 'event'),
-			);
-		await this.record(actor, `event.${event.type}.delete`, id, { name: event.name });
+		await this.step(async (context) => {
+			if (event.status !== 'draft' || !(await this.events.remove(id)))
+				throw new BadRequestException(
+					codedRefusal('event_not_a_draft', 'Only a draft can be deleted; cancel it instead', 'event'),
+				);
+			await this.record(actor, `event.${event.type}.delete`, id, { name: event.name }, context);
+		});
 	}
 
 	/** Refuses a changed time of a published event in the calendar's words, with the days that work. */
@@ -330,20 +341,23 @@ export class EventsAdminService {
 			const problems = await this.publishProblems(event);
 			if (problems.length) return { published: false, problems, event };
 			const now = new Date().toISOString();
-			const won = await this.events.transition(
-				id,
-				'draft',
-				{
-					status: 'scheduled',
-					publishedAt: now,
-					// The message goes once, on the first Publish. Unpublish and Publish again only finishes one that had not
-					// reached everyone; nobody gets it twice.
-					...(event.messageSentAt ? {} : { messageQueuedAt: now }),
-				},
-				event.revision,
-			);
+			const won = await this.step(async (context) => {
+				const armed = await this.events.transition(
+					id,
+					'draft',
+					{
+						status: 'scheduled',
+						publishedAt: now,
+						// The message goes once, on the first Publish. Unpublish and Publish again only finishes one that had
+						// not reached everyone; nobody gets it twice.
+						...(event.messageSentAt ? {} : { messageQueuedAt: now }),
+					},
+					event.revision,
+				);
+				if (armed) await this.record(actor, `event.${armed.type}.publish`, id, {}, context);
+				return armed;
+			});
 			if (!won) continue;
-			await this.record(actor, `event.${won.type}.publish`, id, {});
 			await this.clock.poke();
 			return { published: true, problems: [], event: await this.detail(id) };
 		}
@@ -353,13 +367,16 @@ export class EventsAdminService {
 	/** Back to draft before the start: the countdown goes. The message is not sent again. */
 	async unpublish(id: string, actor: string | null): Promise<ShopEvent> {
 		const event = await this.detail(id);
-		const won = await this.events.transition(id, 'scheduled', { status: 'draft', publishedAt: null });
-		if (!won)
-			throw new BadRequestException(
-				codedRefusal('event_not_waiting', 'Only an event that has not started can be unpublished', 'event'),
-			);
+		const won = await this.step(async (context) => {
+			const waiting = await this.events.transition(id, 'scheduled', { status: 'draft', publishedAt: null });
+			if (!waiting)
+				throw new BadRequestException(
+					codedRefusal('event_not_waiting', 'Only an event that has not started can be unpublished', 'event'),
+				);
+			await this.record(actor, `event.${event.type}.unpublish`, id, {}, context);
+			return waiting;
+		});
 		await this.clock.poke();
-		await this.record(actor, `event.${event.type}.unpublish`, id, {});
 		return won;
 	}
 
@@ -369,33 +386,46 @@ export class EventsAdminService {
 	 */
 	async cancel(id: string, actor: string | null): Promise<ShopEvent> {
 		const event = await this.detail(id);
+		const line = (context?: TransactionContext) =>
+			this.record(actor, `event.${event.type}.cancel`, id, { from: event.status }, context);
 		// Scheduled or running, whichever it is at the write: a sale that starts at this moment is cancelled all the same.
 		const cancelled =
 			event.type === 'sale'
-				? await this.clock.end(event, new Date(), true)
-				: !!(await this.events.transition(id, ['scheduled', 'live'], {
-						status: 'cancelled',
-						cancelledAt: new Date().toISOString(),
-					}));
+				? await this.clock.end(event, new Date(), { cancelled: true, line })
+				: await this.step(async (context) => {
+						const stopped = await this.events.transition(id, ['scheduled', 'live'], {
+							status: 'cancelled',
+							cancelledAt: new Date().toISOString(),
+						});
+						if (stopped) await line(context);
+						return !!stopped;
+					});
 		if (!cancelled)
 			throw new BadRequestException(
 				codedRefusal('event_not_published', 'Only a published event can be cancelled', 'event'),
 			);
 		if (event.type === 'launch') await this.clock.poke();
-		await this.record(actor, `event.${event.type}.cancel`, id, { from: event.status });
 		return this.detail(id);
 	}
 
-	/** Ends a running sale now: prices go back and the record is written. */
+	/**
+	 * Ends a running sale now: prices go back and the record is written. The new end and who set it are one step; the
+	 * end itself is the clock's, whose next pass does it when this server stops before it has.
+	 */
 	async endNow(id: string, actor: string | null): Promise<ShopEvent> {
 		const event = await this.detail(id);
 		const now = new Date();
-		const shortened =
-			event.type === 'sale' ? await this.events.transition(id, 'live', { endsAt: now.toISOString() }) : null;
-		if (!shortened)
-			throw new BadRequestException(codedRefusal('sale_not_running', 'Only a running sale can end now', 'event'));
+		const shortened = await this.step(async (context) => {
+			const running =
+				event.type === 'sale' ? await this.events.transition(id, 'live', { endsAt: now.toISOString() }) : null;
+			if (!running)
+				throw new BadRequestException(
+					codedRefusal('sale_not_running', 'Only a running sale can end now', 'event'),
+				);
+			await this.record(actor, 'event.sale.end-now', id, {}, context);
+			return running;
+		});
 		await this.clock.end(shortened, now);
-		await this.record(actor, 'event.sale.end-now', id, {});
 		return this.detail(id);
 	}
 

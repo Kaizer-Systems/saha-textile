@@ -138,7 +138,7 @@ Every reset is one conditional update that matches only while the record's state
 Work the safety net does not need to cover:
 
 - **Gift cards sent at a moment.** The gift-card round (every 5 minutes, in the API) sends every card whose moment has passed straight from the database, whether or not its delayed job survived.
-- **Search changes.** They wait in the `searchOutbox` collection; the drain is a recurring job, which step 1 brings back.
+- **Search changes.** They wait in the `searchOutbox` collection, those of a very large ask in `searchRequestLists` until the drain turns them into rows; the drain is a recurring job, which step 1 brings back.
 - **PDFs.** The API waits for each one; a lost job ends that request, and the person presses again ([PDFs in the worker](#pdfs-in-the-worker)).
 - **Page warms, purges and file deletes.** A lost warm leaves a page cold for its first visitor; a lost delete leaves files the nightly Spaces check reports. A delete is tried for nearly two days before it is given up.
 

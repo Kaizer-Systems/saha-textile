@@ -269,11 +269,7 @@ export class TaxonomyService {
 			// "show first" and sale price that reach it from the categories above. They follow a new name or a new place by
 			// the search queue: asked for here (what is saved is never missing from the queue), then sent at once.
 			const inSearch = await this.productsIn([...new Set([...renamed, ...moved.map((row) => row.id)])]);
-			if (inSearch.length)
-				await this.searchOutbox?.request(
-					inSearch.map((product) => product.id),
-					new Date(),
-				);
+			if (inSearch.length) await this.searchOutbox?.request(inSearch, new Date());
 			await this.catalog.record(
 				actorUserId,
 				'catalog.category.save',
@@ -299,14 +295,14 @@ export class TaxonomyService {
 		// Every copy's search words are read again now the tree is saved, before the entries are written with them.
 		this.vocabulary?.invalidate();
 		if (moved.length) await this.catalog.pricesMoved(inSearch);
-		else if (inSearch.length) await this.catalog.syncSearchMany(inSearch);
+		else if (inSearch.length) await this.catalog.searchNow(inSearch);
 		const hsnWithoutRate = await this.hsnRates?.categoryNote(category);
 		return { id: categoryId, ...(hsnWithoutRate ? { hsnWithoutRate } : {}) };
 	}
 
-	/** Every product filed in one of the categories (any status), read a page at a time. */
-	private async productsIn(categoryIds: string[]): Promise<Product[]> {
-		const found: Product[] = [];
+	/** Every product filed in one of the categories (any status), read a page at a time: their ids alone are kept. */
+	private async productsIn(categoryIds: string[]): Promise<string[]> {
+		const found: string[] = [];
 		if (!categoryIds.length) return found;
 		for (let page = 1; ; page += 1) {
 			const { items } = await this.products.list({
@@ -315,7 +311,7 @@ export class TaxonomyService {
 				page,
 				pageSize: PRODUCT_PAGE,
 			});
-			found.push(...items);
+			found.push(...items.map((product) => product.id));
 			if (items.length < PRODUCT_PAGE) return found;
 		}
 	}

@@ -37,7 +37,7 @@ The table shows **Consumer Name**, **Product Name**, **Review** (title and text)
 - **Photos** (`review.index`) opens **Review photos**, every photo of the review. Pending photos are shown through short-lived signed links.
 - **Approve** and **Reject** (`review.edit`).
 
-Approving publishes the review's photos. Rejecting discards them and clears the review's photo list. In both cases the decision and the product's rating aggregate are saved in one transaction, so the public rating always matches the approved reviews behind it. Only approved reviews count towards ratings and the shop's review data.
+Approving publishes the review's photos. Rejecting discards them and clears the review's photo list. In both cases the decision, the product's rating aggregate, the request to refresh the product in search and the audit line (`review.approve` or `review.reject`, with who decided and the status, note and number of photos before and after) are saved in one transaction, so the public rating always matches the approved reviews behind it, and the shop's star filter follows within the worker's next pass. Only approved reviews count towards ratings and the shop's review data.
 
 | Method and path                            | Permission     | Purpose                                                                                     |
 | ------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------- |

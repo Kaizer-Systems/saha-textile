@@ -11,6 +11,7 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	releaseMigrations: 'platform-sequencing',
 	releaseMarkers: 'platform-sequencing',
 	searchChecks: 'search-discovery',
+	searchRequestLists: 'search-discovery',
 	storageReservations: 'content-seo-media',
 	mailboxOutbox: 'governance-messaging',
 	giftCardWrongCodes: 'commerce-fulfilment',

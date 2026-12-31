@@ -9,12 +9,24 @@ import type {
 } from '../ports/search-outbox.repository';
 import { isShownOnShop } from './product-visibility';
 
-/** How many queued changes one pass takes. */
+/** How many queued changes are taken at a time. */
 export const SEARCH_OUTBOX_BATCH = 200;
+/**
+ * How many products a save sends to search itself, right after it. The rest of a large one (a sale over the whole shop)
+ * waits for the worker, so that a copy of the API never builds the entries of thirty thousand products in one go.
+ */
+export const SEARCH_AT_ONCE = 200;
+/**
+ * How long one pass of the worker goes on while whole batches are waiting. It runs every 30 seconds: with one batch a
+ * pass, a sale over thirty thousand products would take more than an hour to reach search. Shorter than those 30
+ * seconds, so that the next pass seldom runs beside it.
+ */
+const DRAIN_MS = 20_000;
 const FIRST_RETRY_MS = 30_000;
 const MAX_RETRY_MS = 30 * 60_000;
-/** Products changed this recently are refreshed again by the nightly check. */
-const RECENT_MS = 26 * 60 * 60_000;
+/** Products changed this recently are refreshed again by the nightly check: a day, and an overlap for a late start. */
+const CHECK_OVERLAP_MS = 2 * 60 * 60_000;
+const RECENT_MS = 24 * 60 * 60_000 + CHECK_OVERLAP_MS;
 /** How many products the nightly check compares at once. */
 const CHECK_BATCH = 500;
 
@@ -94,7 +106,7 @@ export async function flushSearchChanges(
 	return { indexed: live.length, removed: removed.length, failed: entries.length };
 }
 
-/** Queues these products and tries to send them at once; what fails waits for the worker. */
+/** Queues these products and tries to send the first of them at once; the rest and what fails wait for the worker. */
 export async function requestSearchSync(
 	deps: SearchSyncDeps,
 	productIds: readonly string[],
@@ -105,25 +117,32 @@ export async function requestSearchSync(
 	await deps.outbox.request(ids, at);
 	return flushSearchChanges(
 		deps,
-		ids.map((productId) => ({ productId, changedAt: at })),
+		ids.slice(0, SEARCH_AT_ONCE).map((productId) => ({ productId, changedAt: at })),
 	);
 }
 
 /**
- * One worker pass over the queue. With several copies, each copy takes the changes it has not taken yet, on its own,
- * so a copy that is down never holds the others back.
+ * One worker pass over the queue: the lists of large asks become rows first, then the changes go to search a batch at a
+ * time, until none is left or the pass has run for `DRAIN_MS`. With several copies, each copy takes the changes it has
+ * not taken yet, on its own, so a copy that is down never holds the others back.
  */
 export async function drainSearchOutbox(deps: SearchSyncDeps, limit = SEARCH_OUTBOX_BATCH): Promise<SearchFlushResult> {
-	if (!deps.copies) {
-		const due: SearchOutboxEntry[] = await deps.outbox.due(deps.now(), limit);
-		return flushSearchChanges(deps, due);
-	}
 	const total: SearchFlushResult = { indexed: 0, removed: 0, failed: 0 };
-	for (const copy of deps.copies) {
-		const result = await flushSearchChanges(deps, await deps.outbox.due(deps.now(), limit, copy), [copy]);
-		total.indexed += result.indexed;
-		total.removed += result.removed;
-		total.failed += result.failed;
+	const until = deps.now().getTime() + DRAIN_MS;
+	await deps.outbox.writeLists(deps.now);
+	let waiting: ReadonlyArray<string | undefined> = deps.copies ?? [undefined];
+	while (waiting.length && deps.now().getTime() < until) {
+		const more: Array<string | undefined> = [];
+		for (const copy of waiting) {
+			const due: SearchOutboxEntry[] = await deps.outbox.due(deps.now(), limit, copy);
+			const result = await flushSearchChanges(deps, due, copy === undefined ? undefined : [copy]);
+			total.indexed += result.indexed;
+			total.removed += result.removed;
+			total.failed += result.failed;
+			// A whole batch that went in: more may wait. After one that failed the next pass tries again.
+			if (due.length === limit && !result.failed) more.push(copy);
+		}
+		waiting = more;
 	}
 	return total;
 }
@@ -171,8 +190,9 @@ export interface SearchCheckDeps {
 
 /**
  * The nightly safety net: compares the database with the search index, queues every
- * difference, and refreshes products changed in the last day again. The worker then repairs
- * them like any other change.
+ * difference, and refreshes products changed since the last check that finished again, at
+ * least the last day's: nights without one (search was down) leave nothing out. The worker
+ * then repairs them like any other change.
  *
  * Both sides are read a page at a time and neither is ever held whole: first what the index holds and the shop does not,
  * then what the shop holds and the index does not.
@@ -180,8 +200,9 @@ export interface SearchCheckDeps {
 export async function checkSearchIndex(deps: SearchCheckDeps): Promise<SearchCheckResult> {
 	const now = deps.now();
 	const result = { checkedAt: now, live: 0, indexed: 0, missing: 0, extra: 0, recent: 0, requested: 0 };
-	const isRecent = ({ updatedAt }: ProductStanding): boolean =>
-		!!updatedAt && now.getTime() - Date.parse(updatedAt) <= RECENT_MS;
+	const last = await deps.outbox.lastCheck();
+	const since = Math.min(now.getTime() - RECENT_MS, (last?.checkedAt ?? now).getTime() - CHECK_OVERLAP_MS);
+	const isRecent = ({ updatedAt }: ProductStanding): boolean => !!updatedAt && Date.parse(updatedAt) >= since;
 	const request = async (ids: readonly string[]): Promise<void> => {
 		// The moment of asking, not of the start: a product saved meanwhile keeps its own later request.
 		if (ids.length) await deps.outbox.request(ids, deps.now());

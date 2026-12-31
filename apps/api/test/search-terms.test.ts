@@ -8,6 +8,7 @@ import {
 	AdminStorefrontSettingsController,
 } from '../src/catalog/admin-search-terms.controller';
 import { CatalogService } from '../src/catalog/catalog.service';
+import { PickedCategories } from '../src/catalog/picked-categories';
 import { SearchTermsService } from '../src/catalog/search-terms.service';
 import {
 	SEARCH_VOCABULARY_MAX_AGE_MS,
@@ -35,7 +36,7 @@ const catalogue = [
 	product('prd_3', ['cat_sarees']),
 ];
 
-function setup(options: { audit?: boolean } = {}) {
+function setup(options: { audit?: boolean; picked?: PickedCategories; steps?: boolean } = {}) {
 	const stored = new Map<string, SearchTerm>();
 	const terms = {
 		list: vi.fn(async () => ({ items: [...stored.values()], total: stored.size, page: 1, pageSize: 20 })),
@@ -89,6 +90,9 @@ function setup(options: { audit?: boolean } = {}) {
 	};
 	const search = { updateSynonyms: vi.fn(async () => undefined) };
 	const audit = { append: vi.fn(async () => undefined) };
+	const transactions = {
+		withTransaction: vi.fn(async (work: (context: unknown) => Promise<unknown>) => work({ step: 1 })),
+	};
 	const cluster = clusterHarness();
 	const vocabulary = new SearchVocabularyService(
 		terms as never,
@@ -107,6 +111,9 @@ function setup(options: { audit?: boolean } = {}) {
 		vocabulary,
 		search as never,
 		options.audit === false ? null : (audit as never),
+		null,
+		options.picked,
+		options.steps === false ? null : (transactions as never),
 	);
 	return {
 		service,
@@ -150,6 +157,7 @@ describe('search words', () => {
 		expect(queued(outbox.request.mock.calls[0])).toEqual(['prd_1']);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'catalog.search_term.save', actorUserId: 'admin_1' }),
+			{ step: 1 },
 		);
 	});
 
@@ -313,13 +321,35 @@ describe('storefront settings › search', () => {
 		expect(settings.set).toHaveBeenCalledWith(
 			'storefront.search',
 			{ showFirstCategoryIds: ['cat_sarees'] },
-			undefined,
+			{ step: 1 },
 		);
 		expect(queued(outbox.request.mock.calls[0])).toEqual(['prd_1', 'prd_2', 'prd_3']);
 		expect(await service.getSearchSettings()).toEqual({ showFirstCategoryIds: ['cat_sarees'] });
 		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['nope'] }, null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'picked_category_not_found' }] },
 		});
+	});
+
+	it('refuses a category deleted at the very moment of the save, in a word and in “Show first”', async () => {
+		const step = { withTransaction: <T>(work: (context: never) => Promise<T>) => work({ step: 1 } as never) };
+		const { service, stored, settings, outbox } = setup({
+			picked: new PickedCategories({ hold: async () => [] }, step),
+		});
+		const gone = { response: { issues: [{ code: 'picked_category_not_found', path: 'categoryIds' }] } };
+		await expect(service.save(null, body(), null)).rejects.toMatchObject(gone);
+		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['cat_suits'] }, null)).rejects.toMatchObject(
+			gone,
+		);
+		expect(stored.size).toBe(0);
+		expect(settings.set).not.toHaveBeenCalled();
+		expect(outbox.request).not.toHaveBeenCalled();
+	});
+
+	it('saves a word made by hand, without a database behind it', async () => {
+		const { service, stored, outbox } = setup({ steps: false });
+		await service.save(null, body(), null);
+		expect(stored.size).toBe(1);
+		expect(outbox.request).toHaveBeenCalledTimes(1);
 	});
 
 	it('lets go of a category that was deleted earlier, in a word and in “Show first”, and refuses one newly picked', async () => {
@@ -338,17 +368,13 @@ describe('storefront settings › search', () => {
 		});
 	});
 
-	it('keeps the saved settings and logs when the shop cannot be queued for re-indexing', async () => {
-		const { service, outbox, settings } = setup();
-		outbox.request.mockRejectedValueOnce(new Error('down'));
-		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['cat_suits'] }, null)).resolves.toEqual({
-			showFirstCategoryIds: ['cat_suits'],
-		});
-		expect(settings.set).toHaveBeenCalledWith(
-			'storefront.search',
-			{ showFirstCategoryIds: ['cat_suits'] },
-			undefined,
-		);
+	it('is not saved when its products cannot be asked for: a word or the order would never reach search', async () => {
+		const { service, outbox, search, audit } = setup();
+		outbox.request.mockRejectedValue(new Error('down'));
+		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['cat_suits'] }, null)).rejects.toThrow('down');
+		await expect(service.save(null, body(), null)).rejects.toThrow('down');
+		expect(audit.append).not.toHaveBeenCalled();
+		expect(search.updateSynonyms).not.toHaveBeenCalled();
 	});
 });
 

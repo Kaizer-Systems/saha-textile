@@ -56,14 +56,13 @@ function build(options: { products?: number; outbox?: boolean } = {}) {
 			steps.push('commit');
 			return answer;
 		}),
-		pricesMoved: vi.fn(async (products: readonly unknown[]) => {
-			steps.push(`prices ${products.length}`);
+		pricesMoved: vi.fn(async (productIds: readonly string[]) => {
+			steps.push(`prices ${productIds.length}`);
 		}),
 		record: vi.fn(async () => undefined),
 		followAddresses: vi.fn(async () => undefined),
-		syncSearchMany: vi.fn(async (products: readonly unknown[]) => {
-			steps.push(`send ${products.length}`);
-			return products.length;
+		searchNow: vi.fn(async (productIds: readonly string[]) => {
+			steps.push(`send ${productIds.length}`);
 		}),
 	};
 	const rows = [category()];
@@ -158,7 +157,7 @@ describe('renaming a category refreshes its products’ search entries (copy che
 		await empty.service.saveCategory('cat_1', body({ name: { en: 'Saris', bn: 'শাড়ি' } }), null);
 		for (const h of [same, fresh, empty]) {
 			expect(h.outbox.request).not.toHaveBeenCalled();
-			expect(h.catalog.syncSearchMany).not.toHaveBeenCalled();
+			expect(h.catalog.searchNow).not.toHaveBeenCalled();
 		}
 		expect(fresh.products.list).not.toHaveBeenCalled();
 	});

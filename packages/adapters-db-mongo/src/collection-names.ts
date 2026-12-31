@@ -91,10 +91,12 @@ export const COLLECTION_NAMES = {
 	SharedCertificate: 'sharedCertificates',
 	/** The shop's critical CSS answers, shared by every shop copy (F-SHARED-CSS); rebuilt from pages, kept a month. */
 	CriticalCss: 'criticalCssAnswers',
-	/** Products whose search entry waits to be refreshed (search change queue). */
 	/** Facts a release remembers, such as the last search version built. */
 	ReleaseMarker: 'releaseMarkers',
+	/** Products whose search entry waits to be refreshed (search change queue). */
 	SearchOutbox: 'searchOutbox',
+	/** The products of a large ask, until the worker has put each on the search change queue. */
+	SearchRequestList: 'searchRequestLists',
 	/** Runs of the nightly search check. */
 	SearchCheck: 'searchChecks',
 	/**
@@ -437,6 +439,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'pendingAccountMessages',
 	'releaseMigrations',
 	'searchOutbox',
+	'searchRequestLists',
 	'searchChecks',
 	'insightOrderChanges',
 	'cashTurns',

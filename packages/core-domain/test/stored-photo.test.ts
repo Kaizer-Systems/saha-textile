@@ -5,6 +5,7 @@ import {
 	MEGAPIXELS_BY_TYPE,
 	SEEDED_MEDIA_PROFILES,
 	SEEDED_MEDIA_ROLES,
+	canBeMadeAgain,
 	lookAtStoredPhoto,
 	processMediaAsset,
 	refusalBeforeOpening,
@@ -379,5 +380,17 @@ describe('a Replace that may not be opened', () => {
 			replacing: { ...before.replacing, phase: 'failed', error: 'too_many_pixels' },
 		});
 		expect(run.jobs).toEqual([{ type: 'delete-objects', keys: [], urls: [] }]);
+	});
+});
+
+describe('an existing photo whose sizes would be made again', () => {
+	const photo = { originalFormat: 'image/jpeg', originalByteSize: 1, width: 5000, height: 4000 };
+
+	it('is left as it is once it is over the limit of its kind', () => {
+		expect(canBeMadeAgain(photo)).toBe(true);
+		expect(canBeMadeAgain({ ...photo, originalFormat: 'image/avif' })).toBe(true);
+		expect(canBeMadeAgain({ ...photo, originalFormat: 'image/avif', height: 4001 })).toBe(false);
+		// An old record without its size: only opening the photo tells.
+		expect(canBeMadeAgain({ ...photo, originalFormat: 'image/jxl', width: null, height: null })).toBe(true);
 	});
 });

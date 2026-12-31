@@ -3,9 +3,10 @@ import { PAPER_BOOKS_NAMED } from '@core/accounts/page-refusals';
 import { cashProblemKey } from '@core/cash/cash-refusal';
 import { dateSaid } from '@core/date-rules/date-refusal';
 import { dateText } from '@core/date-rules/date-text';
-import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 
 import type { Say } from '@core/date-rules/date-words';
+import type { TranslocoService } from '@jsverse/transloco';
 
 /** Refusals the counter words itself; the rest are the cash screens' own. */
 export const COUNTER_CODES: ReadonlySet<string> = new Set([
@@ -96,6 +97,10 @@ export const counterProblem = (error: unknown, say: Say): RefusalWords =>
 	leafProblem(error, say) ??
 	dateSaid(error, say) ??
 	counterProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error));
+
+/** Why a bill has no price, in the till's words; null when the API gave no reason (no network, a server fault). */
+export const unpricedReason = (error: unknown, transloco: Pick<TranslocoService, 'translate'>): RefusalWords | null =>
+	apiIssues(error).length ? counterProblem(error, (key, params) => transloco.translate(key, params)) : null;
 
 /** The words of a refusal only the counter sends (`counter_…`, less cash handed over than the bill's cash part), else null. */
 export function counterRefusalKey(

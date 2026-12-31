@@ -18,7 +18,6 @@ import {
 	type AdminCategorySaved,
 	type AdminCategoryWrite,
 	type CategoryHsnImpact,
-	type Product,
 } from '@saha-textile/contracts';
 import {
 	categoryPlaces,

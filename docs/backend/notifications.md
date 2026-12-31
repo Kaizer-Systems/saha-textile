@@ -5,7 +5,7 @@ description: How the system sends email and SMS through NotificationPort - the M
 status: implemented
 audience: [backend, operator]
 last_verified: '2026-12-31'
-search_keywords: notifications NotificationPort MSG91 email SMS WhatsApp template DLT sender SAHAT outbox messageOutbox idempotency key send once claim kill switch plan limit communications switch group consent marketing offer promotional hours held SMS short link attachment console provider sandbox delivery report webhook undelivered MSG91_RECEIPT_TOKEN
+search_keywords: notifications NotificationPort MSG91 email SMS WhatsApp template DLT sender SAHAT outbox messageOutbox idempotency key send once claim kill switch plan limit communications switch group consent marketing offer promotional hours held SMS short link attachment console provider sandbox delivery report webhook undelivered MSG91_RECEIPT_TOKEN waiting message waitingMessages waiting-message-round lost message server stopped late
 source_of_truth:
     - packages/core-domain/src/ports/notification.port.ts
     - packages/core-domain/src/ports/governance.repository.ts
@@ -21,6 +21,9 @@ source_of_truth:
     - packages/adapters-db-mongo/src/repositories/governance.repository.ts
     - apps/api/src/delivery-reports
     - apps/api/src/infra/notification-factory.ts
+    - apps/api/src/infra/waiting-messages.ts
+    - apps/api/src/admin-orders/late-order-notices.ts
+    - apps/api/src/auth/contact-change-notices.ts
     - apps/api/src/infra/console-notification.adapter.ts
     - apps/api/src/infra/unavailable-notification.adapter.ts
     - apps/api/src/sandbox/sandbox-outbox.adapters.ts
@@ -203,22 +206,55 @@ Every part of the system runs as several copies, and a caller may retry. Two mec
 
 The timed job `notification-plan-round` (`apps/api/src/admin/notification-plan-round.ts`) keeps the periods. `startPeriod` puts a count back to nothing only while the row still carries the start it was read with, and `stopAtLimit` turns a used-up row off only while it is on and set to, so two copies do each once. The audit row is written in the same transaction as the switch. Saving a row from the admin writes only the fields a person chose (`saveChoices`), never the count.
 
-| Sender                                             | Messages                                                                                                                                                                                          | Send key                                                                                    |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `AuthService`                                      | `otp_register`, `otp_login`, `otp_step_up`, `otp_change_contact`, `password_reset`, `verify_email`                                                                                                | None: each code is a new message, limited by the code's own rules                           |
-| `ContactChangeService`, `CustomerLifecycleService` | `contact_change_requested`                                                                                                                                                                        | None                                                                                        |
-| `AdminInviteService`, `AdminCustomersService`      | `admin_invite`, `customer_activation`                                                                                                                                                             | None                                                                                        |
-| `OrderNoticesService`                              | `order_confirmed`, `order_shipped`, `order_delivered`, `order_cancelled`, `order_refunded_sold_out`, `refund_processed`, `payment_not_completed`, and `payment_receipt` for a payment on an order | `order:<orderId>:<template>:<channel>:<step>`                                               |
-| `OrderNoticesService`                              | `payment_receipt` for a receipt on a business's customer account                                                                                                                                  | `receipt:<receiptId>:email`                                                                 |
-| `CreditRemindersService`                           | `tax_invoice`, when staff press Send tax invoice, and `payment_reminder`, by the timed job `credit-reminder-round` or when staff press Send a reminder now; both by email with the invoice's PDF  | `invoice:<invoiceId>:<template>:<which message>:<day>`                                      |
-| `PaymentRequestsService`                           | `order_payment_link`, when staff press Send as SMS or Send as email                                                                                                                               | `<requestId>:<channel>:<number of this send>`                                               |
-| `EventMessenger`                                   | `sale_announcement`, `new_launch_announcement`                                                                                                                                                    | `event:<eventId>:email:<consentRecordId>` and `event:<eventId>:sms:<consentRecordId>`       |
-| `GiftCardNotices`                                  | `gift_card_received`, `gift_card_to_give`, `gift_card_reminder`                                                                                                                                   | `giftCard:<cardId>:<channel>:<sentAt>` and `giftCardLot:<lotId>:remind:<30 or 7>:<channel>` |
-| `ContentService`                                   | `product_question_answered`                                                                                                                                                                       | `question-answer:<answerId>`                                                                |
-| `NewsletterService`                                | `newsletter_confirm`                                                                                                                                                                              | `newsletter_confirm:<subjectId>:<requestKey>` when the request carries a key                |
-| `deliverStockAlerts` (worker)                      | `back_in_stock`                                                                                                                                                                                   | One key per alert                                                                           |
+| Sender                                             | Messages                                                                                                                                                                                          | Send key                                                                                                      |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `AuthService`                                      | `otp_register`, `otp_login`, `otp_step_up`, `otp_change_contact`, `password_reset`, `verify_email`                                                                                                | None: each code is a new message, limited by the code's own rules                                             |
+| `ContactChangeService`, `CustomerLifecycleService` | `contact_change_requested`                                                                                                                                                                        | `contact_change:<changeId>:<its end>:<field>:<channel>`, or with the edit-log line's id for a change by staff |
+| `AdminInviteService`                               | `admin_invite`                                                                                                                                                                                    | `admin_invite:<inviteId>`                                                                                     |
+| `AdminCustomersService`                            | `customer_activation`                                                                                                                                                                             | None                                                                                                          |
+| `OrderNoticesService`                              | `order_confirmed`, `order_shipped`, `order_delivered`, `order_cancelled`, `order_refunded_sold_out`, `refund_processed`, `payment_not_completed`, and `payment_receipt` for a payment on an order | `order:<orderId>:<template>:<channel>:<step>`                                                                 |
+| `OrderNoticesService`                              | `payment_receipt` for a receipt on a business's customer account                                                                                                                                  | `receipt:<receiptId>:email`                                                                                   |
+| `CreditRemindersService`                           | `tax_invoice`, when staff press Send tax invoice, and `payment_reminder`, by the timed job `credit-reminder-round` or when staff press Send a reminder now; both by email with the invoice's PDF  | `invoice:<invoiceId>:<template>:<which message>:<day>`                                                        |
+| `PaymentRequestsService`                           | `order_payment_link`, when staff press Send as SMS or Send as email                                                                                                                               | `<requestId>:<channel>:<number of this send>`                                                                 |
+| `EventMessenger`                                   | `sale_announcement`, `new_launch_announcement`                                                                                                                                                    | `event:<eventId>:email:<consentRecordId>` and `event:<eventId>:sms:<consentRecordId>`                         |
+| `GiftCardNotices`                                  | `gift_card_received`, `gift_card_to_give`, `gift_card_reminder`                                                                                                                                   | `giftCard:<cardId>:<channel>:<sentAt>` and `giftCardLot:<lotId>:remind:<30 or 7>:<channel>`                   |
+| `ContentService`                                   | `product_question_answered`                                                                                                                                                                       | `question-answer:<answerId>`                                                                                  |
+| `NewsletterService`                                | `newsletter_confirm`                                                                                                                                                                              | `newsletter_confirm:<subjectId>:<requestKey>`; the request gets a key of its own when it carries none         |
+| `deliverStockAlerts` (worker)                      | `back_in_stock`                                                                                                                                                                                   | One key per alert                                                                                             |
 
-The order, gift card and event senders catch a failed send, log the template and channel without the destination, and carry on: a message that cannot go never rolls back the order or the payment it reports.
+The order, gift card and event senders catch a failed send, log the template and channel without the destination, and carry on: a message that cannot go never rolls back the order or the payment it reports. An order's messages also survive a server that stops; see [Messages that follow a change](#messages-that-follow-a-change).
+
+### Messages that follow a change
+
+A message such as "Order confirmed" follows a change that is already saved. A server that stops between the two would lose it, so the message is written down in the change's own transaction and sent right after it. `WaitingMessages` (`apps/api/src/infra/waiting-messages.ts`) keeps the list, `waitingMessages`.
+
+1. **In the transaction:** `keep` adds a row. It names the kind of message and the record it is about, by id. It never holds an address, a name, an amount or a text: they are read when the message is sent, so the row is no copy of anything. A change that is not saved leaves no row.
+2. **After the transaction:** the same copy sends the message and deletes the row.
+3. **When that copy stopped:** the job `waiting-message-round` (every 20 seconds, one API copy at a time) takes the rows nobody holds. A row is held for one minute, on the database's clock, by the copy that wrote it or took it.
+
+The row's id is made from the change, and the send key is the same whichever copy sends. A copy that was only slow and is overtaken finds the outbox row claimed, so the person still gets one message.
+
+The round looks at the record first and sends only what is still true:
+
+| Message                          | Kind                 | Not sent when                                                                                                     |
+| -------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Order confirmed                  | `order`              | The order was cancelled, or waits for its payment again                                                           |
+| Shipped, delivered               | `order`              | The parcel is no longer on its way, or no longer stands as delivered                                              |
+| Cancelled                        | `order`              | The order is no longer cancelled                                                                                  |
+| Payment received                 | `order`              | The payment no longer stands                                                                                      |
+| Refund processed, sold out       | `order`              | The refund was refused or paid by hand. While the gateway has not answered, the row waits five more minutes       |
+| Payment not completed            | `order`              | The order is paid or cancelled, or the shopper has started another payment                                        |
+| Admin invitation                 | `admin_invite`       | The invitation was accepted, withdrawn or has run out, or its role is gone                                        |
+| Warning of a new sign-in address | `contact_change`     | The change was cancelled, started again (which has a warning of its own) or has run out, or the account is closed |
+| Newsletter confirmation          | `newsletter_confirm` | The guest confirmed, turned offers off or opened an account, or the request was removed                           |
+
+A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened.
+
+An invitation's link is worked out from its id with the server's key (`AuthService.messageSecrets`) and only its hash is stored, so another copy sends the same link.
+
+To add such a message: call `keep` inside the transaction, `send` after it, and register how the kind is sent with `sentBy`. The sender reads the record, answers `done` when there is nothing left to say, and gives every send a key. `apps/api/test/whole-messages-replica-set.test.ts` stops the server before and after each change.
+
+These messages are not on the list yet: the shipped email of a new parcel, the receipt of a payment recorded by hand and of a business's account, a customer's activation link, and the answer to a product question.
 
 ### Delivery reports
 

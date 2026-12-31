@@ -9,6 +9,11 @@ describe('which requests skip the shared rate limit', () => {
 		['HEAD', '/catalog/products/x/view'],
 		['GET', '/storefront/banners'],
 		['GET', '/storefront/youtube?limit=2'],
+		// What the shop's page server reads for every page, all from its one address.
+		['GET', '/storefront/brand'],
+		['HEAD', '/storefront/brand'],
+		['GET', '/currency'],
+		['GET', '/currency?status=1'],
 	])('%s %s is a public read', (method, url) => {
 		expect(isPublicRead(method, url)).toBe(true);
 	});
@@ -20,6 +25,24 @@ describe('which requests skip the shared rate limit', () => {
 		['GET', '/auth/storefront/me'],
 		['GET', '/cart/abc'],
 		['GET', '/catalogue'],
+		// Beside, under and spelled like the reads of every page.
+		['POST', '/storefront/brand'],
+		['GET', '/storefront/brand/'],
+		['GET', '/storefront/brand/x'],
+		['GET', '/storefront/brands'],
+		['GET', '/storefront/%62rand'],
+		['GET', '/admin/brand'],
+		['GET', '/admin/storefront/brand'],
+		['PUT', '/currency'],
+		['GET', '/currency/'],
+		['GET', '/currency/convert?amountINR=100&code=USD'],
+		['GET', '/admin/currency'],
+		['GET', '/storefront/preview/layout?token=x&locale=en'],
+		['POST', '/storefront/preview/exchange'],
+		['GET', '/storefront/gift-cards/page'],
+		['GET', '/storefront/wishlist'],
+		['GET', '/storefront/account/addresses'],
+		['GET', '/geo/countries'],
 	])('%s %s stays limited', (method, url) => {
 		expect(isPublicRead(method, url)).toBe(false);
 	});

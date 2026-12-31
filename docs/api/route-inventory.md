@@ -1912,7 +1912,7 @@ The stop page and the newsletter. These routes are public: a personal link, sign
 `apps/api/src/bootstrap.ts` applies these to every request:
 
 - Helmet security headers.
-- A rate limit keyed by client IP. Cacheable public reads under `/catalog`, `/storefront/banners`, `/storefront/youtube` and `/storefront/languages` are exempt, except search; search and all writes count.
+- A rate limit keyed by client IP. Cacheable public reads under `/catalog`, `/storefront/banners`, `/storefront/youtube` and `/storefront/languages` are exempt, except search. So are `/storefront/brand` and `/currency`, which the shop's page server reads for every page it draws, all from its one address. Search and all writes count.
 - CORS with exact allowed origins and credentials.
 - A correlation id in the `x-request-id` header, and `X-Robots-Tag: noindex, nofollow` on every answer.
 - Log redaction for credentials and sensitive body fields.

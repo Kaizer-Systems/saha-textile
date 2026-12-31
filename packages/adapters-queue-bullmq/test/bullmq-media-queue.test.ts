@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Queue } from 'bullmq';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
 	BullMqMediaJobQueue,
@@ -237,4 +238,80 @@ describe.runIf(process.env.RUN_REDIS_IT === '1')('BullMQ media queue (integratio
 			await queue.close();
 		},
 	);
+
+	describe('deleting photos for good', () => {
+		const photos = (trashedAt: string) => ({
+			type: 'delete-media' as const,
+			photos: ['a', 'b'].map((name) => ({
+				id: `it-deleted-${started}-${name}`,
+				trashedAt,
+				keys: [`media/${started}/${name}.webp`],
+				urls: [`https://cdn.test/media/${started}/${name}.webp`],
+				emailPictures: [],
+			})),
+		});
+		const started = Date.now();
+		let inRedis: Queue;
+		const kept = async () =>
+			(await inRedis.getJobs(['waiting', 'prioritized', 'active', 'delayed', 'completed', 'failed'])).filter(
+				(job) => job.name === 'delete-media',
+			);
+		const workerFor = (deletion: MediaJobHandlers['delete-media']) =>
+			startMediaWorker({
+				connection,
+				concurrency: 1,
+				handlers: new Proxy({} as MediaJobHandlers, {
+					get: (_target, type) => (type === 'delete-media' ? deletion : async () => {}),
+				}),
+			});
+
+		// Opened only when these tests run: skipped ones reach for no Redis.
+		beforeAll(() => {
+			inRedis = new Queue('saha-textile-media', { connection });
+		});
+		afterEach(async () => {
+			for (const job of await kept()) await job.remove();
+		});
+		afterAll(() => inRedis.close());
+
+		it(
+			'deletes the same photos once, and once more when asked for again meanwhile',
+			{ timeout: 20_000 },
+			async () => {
+				const queue = new BullMqMediaJobQueue(connection);
+				const [first, anew] = [photos('2026-12-30T10:00:00.000Z'), photos('2026-12-31T10:00:00.000Z')];
+				await queue.enqueue(first);
+				await queue.enqueue(first);
+				expect(await kept()).toHaveLength(1);
+				// Put back, then deleted anew: another day in Trash, so a job of its own.
+				await queue.enqueue(anew);
+				expect(await kept()).toHaveLength(2);
+				const runs: string[] = [];
+				const worker = workerFor(async ({ photos: deleted }) => {
+					runs.push(String(deleted[0]?.trashedAt));
+					// Asked for again while this very deletion is under way.
+					if (runs.length === 1) await queue.enqueue(first);
+				});
+				await vi.waitFor(() => expect(runs).toHaveLength(3), { timeout: 10_000 });
+				// A deletion that is done leaves the queue at once.
+				await vi.waitFor(async () => expect(await kept()).toEqual([]), { timeout: 5_000 });
+				await worker.close();
+				const [day, other] = [first, anew].map((job) => job.photos[0]?.trashedAt);
+				expect([...runs].sort()).toEqual([day, day, other]);
+				await queue.close();
+			},
+		);
+
+		it('comes again by itself when the storage was away, for nearly two days', { timeout: 20_000 }, async () => {
+			const queue = new BullMqMediaJobQueue(connection);
+			await queue.enqueue(photos('2026-12-30T10:00:00.000Z'));
+			const worker = workerFor(async () => Promise.reject(new Error('the storage is away')));
+			await vi.waitFor(async () => expect((await kept())[0]?.attemptsMade).toBe(1), { timeout: 10_000 });
+			await worker.close();
+			const [waiting] = await kept();
+			expect(await waiting?.getState()).toBe('delayed');
+			expect(waiting?.opts).toMatchObject({ attempts: 15, backoff: { type: 'exponential', delay: 10_000 } });
+			await queue.close();
+		});
+	});
 });

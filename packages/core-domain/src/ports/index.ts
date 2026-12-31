@@ -112,3 +112,4 @@ export * from './stock-out-note.repository';
 export * from './date-rules.repository';
 export * from './keyed-late.repository';
 export * from './paper-book.repository';
+export * from './balance-comparison.port';

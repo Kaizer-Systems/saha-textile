@@ -19,6 +19,7 @@ import {
 	monthsOf,
 } from '../src/payroll/attendance-calendars';
 import { AttendanceDaysService, shiftWords } from '../src/payroll/attendance-days';
+import { inSteps } from './steps';
 
 /**
  * The attendance calendars (Portal Animation Brief section 14, K A): the organisation calendar's days across the
@@ -206,6 +207,7 @@ function build(options: Options = {}) {
 		rules as never,
 		monthStore as never,
 		runStore as never,
+		inSteps,
 		audit as never,
 		null,
 		calendarStore as never,

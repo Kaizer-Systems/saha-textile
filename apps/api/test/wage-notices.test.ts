@@ -7,6 +7,7 @@ import { BUILT_IN_PAYROLL_RULES, PayrollRulesService } from '../src/payroll/payr
 import { SalaryRevisionsService } from '../src/payroll/salary-revisions';
 import { WageNoticesController, WageNoticesService } from '../src/payroll/wage-notices';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
+import { inSteps, STEP } from './steps';
 
 import type {
 	Employee,
@@ -91,6 +92,7 @@ function build(
 		{ list: async () => [...versions] } as never,
 		runs,
 		{ append: async () => undefined } as never,
+		inSteps,
 		null,
 		null,
 		null,
@@ -122,6 +124,7 @@ function build(
 		runs,
 		revisions,
 		{ append: audit } as never,
+		inSteps,
 		dateRulesOver(),
 	);
 	return { service, rules, versions, saved, audit };
@@ -187,6 +190,7 @@ describe('a minimum-wage notice', () => {
 					before: null,
 				},
 			}),
+			STEP,
 		);
 	});
 

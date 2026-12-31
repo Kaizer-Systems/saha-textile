@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BUILT_IN_PAYROLL_RULES, PayrollRulesService, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollSetupController } from '../src/payroll/payroll-setup.controller';
 import { PayrollService } from '../src/payroll/payroll.service';
+import { inSteps } from './steps';
 
 /**
  * Brief 26 PT1–PT3 in the run: women's slabs and a State's exemptions read from the person, and a half-yearly State
@@ -165,6 +166,7 @@ describe('saving rules past the Constitution’s cap (PT1)', () => {
 			{ list: async () => [], insert: vi.fn(async () => undefined) } as never,
 			{ list: async () => [] } as never,
 			{ append: vi.fn(async () => undefined) } as never,
+			inSteps,
 			null,
 			null,
 			null,
@@ -181,6 +183,7 @@ describe('saving rules past the Constitution’s cap (PT1)', () => {
 			{ list: async () => [], insert: vi.fn(async () => undefined) } as never,
 			{ list: async () => [] } as never,
 			{ append: vi.fn(async () => undefined) } as never,
+			inSteps,
 		);
 		await expect(bare.add(write([MAHARASHTRA]), undefined, now)).rejects.toMatchObject(
 			refusal('pt_year_cap_not_installed'),
@@ -201,6 +204,7 @@ describe('saving rules past the Constitution’s cap (PT1)', () => {
 			{ list: async () => [] } as never,
 			{ list: async () => [] } as never,
 			{ append: vi.fn(async () => undefined) } as never,
+			inSteps,
 			null,
 			null,
 			null,
@@ -213,7 +217,7 @@ describe('saving rules past the Constitution’s cap (PT1)', () => {
 		await expect(routes.ptYearCap({ on: '2027-04-01' })).resolves.toEqual({ capINR: 3_000 });
 		expect(limitOn).toHaveBeenCalledWith('professional_tax_year_cap', '2027-04-01');
 		await expect(
-			new PayrollRulesService({} as never, {} as never, {} as never).ptYearCap('2026-12-01'),
+			new PayrollRulesService({} as never, {} as never, {} as never, inSteps).ptYearCap('2026-12-01'),
 		).resolves.toEqual({ capINR: null });
 	});
 });

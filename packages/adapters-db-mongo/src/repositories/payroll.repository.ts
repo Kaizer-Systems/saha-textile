@@ -72,6 +72,10 @@ const open = (key: Buffer, sealed: Sealed): string | null => {
 	}
 };
 
+const duplicate = (code: string) => (error: { code?: number }) => {
+	throw error.code === 11000 ? new Error(code, { cause: error }) : error;
+};
+
 /**
  * Employees in MongoDB (`employees`). Aadhaar and the bank account are sealed with `PAYROLL_PII_KEY` (AES-256-GCM, a
  * fresh IV per write, decision D29); without the key they can't be saved, and read back empty. A save never replaces
@@ -131,8 +135,10 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 		throw error;
 	}
 
-	async insert(employee: Employee): Promise<void> {
-		await EmployeeModel.create(this.toDoc(employee)).catch(MongoEmployeeRepository.loginTaken);
+	async insert(employee: Employee, context?: TransactionContext): Promise<void> {
+		await EmployeeModel.create([this.toDoc(employee)], { session: sessionFrom(context) }).catch(
+			MongoEmployeeRepository.loginTaken,
+		);
 	}
 
 	/**
@@ -199,7 +205,10 @@ export class MongoAttendanceDayRepository implements AttendanceDayRepository {
 	}
 
 	async get(employeeId: string, day: string): Promise<AttendanceDay | null> {
-		const doc = await AttendanceDayModel.findById(`${employeeId}_${day}`).lean<AggregateDoc>().exec();
+		const doc = await AttendanceDayModel.findById(`${employeeId}_${day}`)
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? MongoAttendanceDayRepository.read(doc) : null;
 	}
 
@@ -210,37 +219,53 @@ export class MongoAttendanceDayRepository implements AttendanceDayRepository {
 		const query: Record<string, unknown> = { day: { $gte: `${month}-01`, $lte: `${month}-31` } };
 		if (filter.employeeIds) query['employeeId'] = { $in: [...filter.employeeIds] };
 		if (filter.locationId) query['locationId'] = filter.locationId;
-		const docs = await AttendanceDayModel.find(query).sort({ day: 1 }).lean<AggregateDoc[]>().exec();
+		const docs = await AttendanceDayModel.find(query)
+			.sort({ day: 1 })
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((d) => MongoAttendanceDayRepository.read(d));
 	}
 
 	async pending(locationIds: readonly string[] | null): Promise<AttendanceDay[]> {
 		const query: Record<string, unknown> = { pending: { $ne: null } };
 		if (locationIds) query['locationId'] = { $in: [...locationIds] };
-		const docs = await AttendanceDayModel.find(query).sort({ day: 1 }).lean<AggregateDoc[]>().exec();
+		const docs = await AttendanceDayModel.find(query)
+			.sort({ day: 1 })
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((d) => MongoAttendanceDayRepository.read(d));
 	}
 
 	async range(employeeId: string, from: string, to: string): Promise<AttendanceDay[]> {
 		const docs = await AttendanceDayModel.find({ employeeId, day: { $gte: from, $lte: to } })
 			.sort({ day: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((d) => MongoAttendanceDayRepository.read(d));
 	}
 
-	async save(day: AttendanceDay, expectedVersion: number | null): Promise<AttendanceDay> {
+	async save(
+		day: AttendanceDay,
+		expectedVersion: number | null,
+		context?: TransactionContext,
+	): Promise<AttendanceDay> {
 		const { id, ...rest } = day;
+		const session = sessionFrom(context) ?? null;
 		if (expectedVersion === null) {
-			await AttendanceDayModel.create({ _id: id, ...rest, version: 0 }).catch((error: { code?: number }) => {
-				throw error.code === 11000 ? new Error('attendance_day_changed', { cause: error }) : error;
-			});
+			await AttendanceDayModel.create([{ _id: id, ...rest, version: 0 }], { session }).catch(
+				duplicate('attendance_day_changed'),
+			);
 			return { ...day, version: 0 };
 		}
 		const result = await AttendanceDayModel.updateOne(
 			{ _id: id, version: expectedVersion },
 			{ $set: { ...rest, version: expectedVersion + 1 } },
-		).exec();
+		)
+			.session(session)
+			.exec();
 		if (!result.matchedCount) throw new Error('attendance_day_changed');
 		return { ...day, version: expectedVersion + 1 };
 	}
@@ -256,13 +281,17 @@ export class MongoPenaltyMonthRepository implements PenaltyMonthRepository {
 	private static async find(query: Record<string, unknown>): Promise<PenaltyMonth[]> {
 		const docs = await PenaltyMonthModel.find(query)
 			.sort({ month: 1, employeeId: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((d) => MongoPenaltyMonthRepository.read(d));
 	}
 
 	async get(employeeId: string, month: string): Promise<PenaltyMonth | null> {
-		const doc = await PenaltyMonthModel.findById(`${employeeId}_${month}`).lean<AggregateDoc>().exec();
+		const doc = await PenaltyMonthModel.findById(`${employeeId}_${month}`)
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? MongoPenaltyMonthRepository.read(doc) : null;
 	}
 
@@ -282,18 +311,25 @@ export class MongoPenaltyMonthRepository implements PenaltyMonthRepository {
 		return MongoPenaltyMonthRepository.find({ employeeId, month: { $gte: fromMonth, $lte: toMonth } });
 	}
 
-	async save(record: PenaltyMonth, expectedVersion: number | null): Promise<PenaltyMonth> {
+	async save(
+		record: PenaltyMonth,
+		expectedVersion: number | null,
+		context?: TransactionContext,
+	): Promise<PenaltyMonth> {
 		const { id, ...rest } = record;
+		const session = sessionFrom(context) ?? null;
 		if (expectedVersion === null) {
-			await PenaltyMonthModel.create({ _id: id, ...rest, version: 0 }).catch((error: { code?: number }) => {
-				throw error.code === 11000 ? new Error('penalty_month_changed', { cause: error }) : error;
-			});
+			await PenaltyMonthModel.create([{ _id: id, ...rest, version: 0 }], { session }).catch(
+				duplicate('penalty_month_changed'),
+			);
 			return { ...record, version: 0 };
 		}
 		const result = await PenaltyMonthModel.updateOne(
 			{ _id: id, version: expectedVersion },
 			{ $set: { ...rest, version: expectedVersion + 1 } },
-		).exec();
+		)
+			.session(session)
+			.exec();
 		if (!result.matchedCount) throw new Error('penalty_month_changed');
 		return { ...record, version: expectedVersion + 1 };
 	}
@@ -309,33 +345,43 @@ export class MongoCalendarDayRepository implements CalendarDayRepository {
 	async month(month: string, locationIds?: readonly string[] | null): Promise<CalendarDay[]> {
 		const query: Record<string, unknown> = { day: { $gte: `${month}-01`, $lte: `${month}-31` } };
 		if (locationIds) query['locationId'] = { $in: [...locationIds] };
-		const docs = await CalendarDayModel.find(query).sort({ day: 1, locationId: 1 }).lean<AggregateDoc[]>().exec();
+		const docs = await CalendarDayModel.find(query)
+			.sort({ day: 1, locationId: 1 })
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((d) => MongoCalendarDayRepository.read(d));
 	}
 
 	async get(locationId: string, day: string): Promise<CalendarDay | null> {
-		const doc = await CalendarDayModel.findById(`${locationId}_${day}`).lean<AggregateDoc>().exec();
+		const doc = await CalendarDayModel.findById(`${locationId}_${day}`)
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? MongoCalendarDayRepository.read(doc) : null;
 	}
 
-	async save(day: CalendarDay, expectedVersion: number | null): Promise<CalendarDay> {
+	async save(day: CalendarDay, expectedVersion: number | null, context?: TransactionContext): Promise<CalendarDay> {
 		const { id, ...rest } = day;
+		const session = sessionFrom(context) ?? null;
 		if (expectedVersion === null) {
-			await CalendarDayModel.create({ _id: id, ...rest, version: 0 }).catch((error: { code?: number }) => {
-				throw error.code === 11000 ? new Error('calendar_day_changed', { cause: error }) : error;
-			});
+			await CalendarDayModel.create([{ _id: id, ...rest, version: 0 }], { session }).catch(
+				duplicate('calendar_day_changed'),
+			);
 			return { ...day, version: 0 };
 		}
 		const result = await CalendarDayModel.updateOne(
 			{ _id: id, version: expectedVersion },
 			{ $set: { ...rest, version: expectedVersion + 1 } },
-		).exec();
+		)
+			.session(session)
+			.exec();
 		if (!result.matchedCount) throw new Error('calendar_day_changed');
 		return { ...day, version: expectedVersion + 1 };
 	}
 
-	async remove(locationId: string, day: string): Promise<void> {
-		await CalendarDayModel.deleteOne({ _id: `${locationId}_${day}` }).exec();
+	async remove(locationId: string, day: string, context?: TransactionContext): Promise<void> {
+		await CalendarDayModel.deleteOne({ _id: `${locationId}_${day}` }, { session: sessionFrom(context) }).exec();
 	}
 }
 
@@ -357,8 +403,11 @@ export class MongoIssuedDocumentRepository implements IssuedDocumentRepository {
 }
 
 export class MongoAttendanceRepository implements AttendanceRepository {
-	async get(month: string): Promise<Attendance | null> {
-		const doc = await PayrollAttendanceModel.findById(month).lean<AggregateDoc>().exec();
+	async get(month: string, context?: TransactionContext): Promise<Attendance | null> {
+		const doc = await PayrollAttendanceModel.findById(month)
+			.session((context && sessionFrom(context)) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		if (!doc) return null;
 		const { _id, ...rest } = doc;
 		return Attendance.parse({ ...rest, month: _id });
@@ -416,8 +465,11 @@ export class MongoPayrollRunRepository implements PayrollRunRepository {
 		return (await PayrollRunModel.distinct('month').exec()).map(String);
 	}
 
-	async get(month: string): Promise<PayrollRun | null> {
-		const doc = await PayrollRunModel.findOne({ month }).lean<AggregateDoc>().exec();
+	async get(month: string, context?: TransactionContext): Promise<PayrollRun | null> {
+		const doc = await PayrollRunModel.findOne({ month })
+			.session((context && sessionFrom(context)) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		if (!doc) return null;
 		const { _id, ...rest } = doc;
 		return PayrollRun.parse({ ...rest, id: _id });
@@ -445,10 +497,6 @@ export class MongoPayrollRunRepository implements PayrollRunRepository {
 	}
 }
 
-const duplicate = (code: string) => (error: { code?: number }) => {
-	throw error.code === 11000 ? new Error(code, { cause: error }) : error;
-};
-
 /** Payroll rule versions in MongoDB (`payrollRules`, keyed by the day each starts). */
 export class MongoPayrollRulesRepository implements PayrollRulesRepository {
 	async list(): Promise<PayrollRulesVersion[]> {
@@ -456,9 +504,11 @@ export class MongoPayrollRulesRepository implements PayrollRulesRepository {
 		return docs.map(({ _id, ...rest }) => PayrollRulesVersion.parse({ ...rest, id: _id }));
 	}
 
-	async insert(version: PayrollRulesVersion): Promise<void> {
+	async insert(version: PayrollRulesVersion, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = version;
-		await PayrollRulesModel.create({ _id: id, ...rest }).catch(duplicate('payroll_rules_from_taken'));
+		await PayrollRulesModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) }).catch(
+			duplicate('payroll_rules_from_taken'),
+		);
 	}
 }
 
@@ -476,9 +526,13 @@ export class MongoWageNoticeRepository implements WageNoticeRepository {
 		return WageNotice.parse({ ...rest, id: _id });
 	}
 
-	async save(notice: WageNotice): Promise<void> {
+	async save(notice: WageNotice, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = notice;
-		await WageNoticeModel.updateOne({ _id: id }, { $set: rest }, { upsert: true }).exec();
+		await WageNoticeModel.updateOne(
+			{ _id: id },
+			{ $set: rest },
+			{ upsert: true, session: sessionFrom(context) },
+		).exec();
 	}
 }
 

@@ -641,10 +641,14 @@ export class PayrollService {
 		};
 		await this.personDays?.check(null, employee, datePersonOf(principal), now);
 		if (birthDateNeeded(employee)) throw refuse('employee_birth_date_needed');
-		await this.keyed(() => this.employees.insert(employee));
-		await this.openingPay?.log(null, employee, principal, now);
-		await this.logLogin(null, employee, principal, now);
-		return employee;
+		return this.keyed(() =>
+			this.transactions.withTransaction(async (context) => {
+				await this.employees.insert(employee, context);
+				await this.openingPay?.log(null, employee, principal, now, context);
+				await this.logLogin(null, employee, principal, now, context);
+				return employee;
+			}),
+		);
 	}
 
 	/** A masked number sent back unchanged keeps the stored one. */

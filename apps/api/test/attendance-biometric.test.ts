@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
+import { inSteps, STEP } from './steps';
 
 /**
  * Brief 26 B1: a store's month from its biometric machine's report. The report's headings are matched once to Machine
@@ -184,6 +185,7 @@ function build(options: Options = {}) {
 		rules as never,
 		months as never,
 		{ get: async () => null } as never,
+		inSteps,
 		audit as never,
 	);
 	return { service, store, days, locations, audit };
@@ -369,7 +371,12 @@ describe('Confirm (B1)', () => {
 		expect(locations.save).toHaveBeenCalledWith(
 			{ ...LOCATIONS[0], biometricColumns: COLUMNS },
 			'2026-11-01T06:00:00.000Z',
+			{},
+			STEP,
 		);
+		// The days, the columns and the line are one step.
+		expect(days.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'rina_2026-11-02' }), 1, STEP);
+		expect(audit.append).toHaveBeenCalledWith(expect.anything(), STEP);
 		expect(audit.append).toHaveBeenCalledOnce();
 		expect(audit.append.mock.calls[0]?.[0]).toMatchObject({
 			actorUserId: 'adm_accountant',

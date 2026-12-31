@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PageGoLiveService } from '../src/page-builder/page-go-live.service';
 import { WorklistService } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /**
  * Brief 26 N2, the worklist's last two rows: page layouts asked for review or waiting for pictures before they go
@@ -58,6 +59,7 @@ function worklist(options: { pages?: boolean; locks?: unknown[] | null } = {}) {
 		{ forMonth: async () => ({ states: [] }) } as never,
 		{ list: async () => ({ items: [] }) } as never,
 		{ append: vi.fn() } as never,
+		inSteps,
 		null,
 		null,
 		null,

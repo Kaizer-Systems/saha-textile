@@ -294,7 +294,7 @@ export class LeaveRequestsService {
 		if (problem) throw refuse(problem);
 		const askedAt = now.toISOString();
 		const reason = write.reason || 'Leave asked for';
-		const out: AttendanceDay[] = [];
+		const next: { day: AttendanceDay; over: number | null }[] = [];
 		for (const p of check.counted) {
 			const before = saved.get(p.day) ?? null;
 			const change: DayChange = {
@@ -306,34 +306,36 @@ export class LeaveRequestsService {
 				halfOf: p.part === 'full' ? null : p.part,
 			};
 			const base = before ?? blankDay(e, p.day);
-			out.push(
-				await this.attendance.saveOrConflict(
-					direct
-						? {
-								...changedDay(base, change, shifts.get(p.day.slice(0, 7)) as Shift, true),
-								changedBy: userId,
-								pending: null,
-							}
-						: { ...base, pending: { ...change, askedBy: userId, askedAt } },
-					before ? before.version : null,
-				),
-			);
+			next.push({
+				day: direct
+					? {
+							...changedDay(base, change, shifts.get(p.day.slice(0, 7)) as Shift, true),
+							changedBy: userId,
+							pending: null,
+						}
+					: { ...base, pending: { ...change, askedBy: userId, askedAt } },
+				over: before ? before.version : null,
+			});
 		}
-		await this.attendance.log(
-			userId,
-			direct ? 'attendance.leave.apply' : 'attendance.leave.ask',
-			{ type: 'employee', id: e.id },
-			[],
-			{
-				leaveKey: write.leaveKey,
-				days: check.counted.map((p) => (p.part === 'full' ? p.day : `${p.day} ${p.part} half`)),
-				skipped: check.skipped,
-				total: check.days,
-				reason: write.reason,
-			},
-			now,
-		);
-		return out;
+		return this.attendance.inStep(async (step) => {
+			const done = await this.attendance.saveDays(next, step);
+			await this.attendance.log(
+				userId,
+				direct ? 'attendance.leave.apply' : 'attendance.leave.ask',
+				{ type: 'employee', id: e.id },
+				[],
+				{
+					leaveKey: write.leaveKey,
+					days: check.counted.map((p) => (p.part === 'full' ? p.day : `${p.day} ${p.part} half`)),
+					skipped: check.skipped,
+					total: check.days,
+					reason: write.reason,
+				},
+				now,
+				step,
+			);
+			return done;
+		});
 	}
 
 	/** Withdraw my own waiting request (the one holding the day). */
@@ -362,16 +364,23 @@ export class LeaveRequestsService {
 		const list = (await this.days.range(e.id, e.joinedOn, FAR)).filter(
 			(d) => !!d.pending && isLeave(d.pending) && requestKey(d) === key,
 		);
-		for (const d of list) await this.attendance.saveOrConflict({ ...d, pending: null }, d.version);
-		await this.attendance.log(
-			userId,
-			'attendance.leave.withdraw',
-			{ type: 'employee', id: e.id },
-			[],
-			{ leaveKey: held.pending.leaveKey, days: list.map((d) => d.day) },
-			now,
-		);
-		return { withdrawn: list.length };
+		const { leaveKey } = held.pending;
+		return this.attendance.inStep(async (step) => {
+			await this.attendance.saveDays(
+				list.map((d) => ({ day: { ...d, pending: null }, over: d.version })),
+				step,
+			);
+			await this.attendance.log(
+				userId,
+				'attendance.leave.withdraw',
+				{ type: 'employee', id: e.id },
+				[],
+				{ leaveKey, days: list.map((d) => d.day) },
+				now,
+				step,
+			);
+			return { withdrawn: list.length };
+		});
 	}
 }
 

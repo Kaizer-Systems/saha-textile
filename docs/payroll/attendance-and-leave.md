@@ -368,7 +368,7 @@ It keeps the month in `payrollAttendance` with who locked it and when, keeps eac
 
 ### After the lock
 
-A locked month changes only by someone with `attendance.edit`, and only while the month has no run or its run is a draft (`attendance_locked`, `attendance_run_not_draft`). A day changed, a request approved, a penalty corrected or a calendar day marked in a locked month counts the affected people's rows again; the month stays locked and the audit entry says the change came after the lock. Preparing the draft again then picks the rows up.
+A locked month changes only by someone with `attendance.edit`, and only while the month has no run or its run is a draft (`attendance_locked`, `attendance_run_not_draft`). A day changed, a request approved, a penalty corrected or a calendar day marked in a locked month counts the affected people's rows again; the month stays locked and the audit entry says the change came after the lock. The day, the penalties, the rows counted again and the audit entry are saved in one transaction, so a day is never changed in a locked month whose rows still count the old one, and two people's days changed at the same moment are both counted. Preparing the draft again then picks the rows up.
 
 ## The month's payroll sheet
 

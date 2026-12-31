@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
 import { PenaltiesService } from '../src/payroll/penalties';
+import { inSteps, STEP } from './steps';
 
 /**
  * A location's calendar and hours (brief 26 N4-N8): named shifts and the days a location is closed as its weekly offs,
@@ -201,6 +202,7 @@ function build(options: Options = {}) {
 		rules as never,
 		monthStore as never,
 		{ get: async () => null } as never,
+		inSteps,
 		audit as never,
 		options.penalties === false
 			? null
@@ -410,8 +412,8 @@ describe('marking a calendar day (N6, N7)', () => {
 		expect(code(locked)).toBe('attendance_locked');
 		const { service, months, monthStore, audit } = build({ month: NOV_LOCKED() });
 		await service.markDay(accountant, '2026-11-12', { ...closed, locationIds: ['loc_gariahat'] }, now);
-		// On the roll at Gariahat in November: Priya, Amit, Rina, the newcomer, the leaver and Ravi.
-		expect(monthStore.save).toHaveBeenCalledTimes(6);
+		// On the roll at Gariahat in November: Priya, Amit, Rina, the newcomer, the leaver and Ravi, in one save.
+		expect(monthStore.save).toHaveBeenCalledOnce();
 		expect(months.get('2026-11')?.rows.map((r) => r.employeeId)).toEqual([
 			'priya',
 			'amit',
@@ -439,7 +441,7 @@ describe('taking a mark off a day (N6, N7)', () => {
 	it('removes the mark, logged with what it was; refuses a day with no mark', async () => {
 		const { service, calendarStore, audit } = build({ calendar: [EXTRA] });
 		expect(await service.unmarkDay(accountant, 'loc_gariahat', '2026-11-15', now)).toEqual({ done: true });
-		expect(calendarStore.remove).toHaveBeenCalledWith('loc_gariahat', '2026-11-15');
+		expect(calendarStore.remove).toHaveBeenCalledWith('loc_gariahat', '2026-11-15', STEP);
 		expect(auditOf(audit)).toMatchObject({
 			action: 'attendance.calendar.remove',
 			entityId: 'loc_gariahat_2026-11-15',
@@ -452,7 +454,7 @@ describe('taking a mark off a day (N6, N7)', () => {
 	it('counts the location’s people again in a locked month', async () => {
 		const { service, monthStore } = build({ calendar: [CLOSED], month: NOV_LOCKED() });
 		await service.unmarkDay(accountant, 'loc_gariahat', '2026-11-12', now);
-		expect(monthStore.save).toHaveBeenCalledTimes(6);
+		expect(monthStore.save).toHaveBeenCalledOnce();
 	});
 });
 
@@ -516,7 +518,7 @@ describe('marking everyone not yet marked on a day (N8)', () => {
 	it('counts the location’s people again in a locked month', async () => {
 		const { service, monthStore } = build({ month: NOV_LOCKED() });
 		await service.markEveryone(accountant, 'loc_gariahat', '2026-11-18', { status: 'present', reason }, now);
-		expect(monthStore.save).toHaveBeenCalledTimes(6);
+		expect(monthStore.save).toHaveBeenCalledOnce();
 	});
 });
 

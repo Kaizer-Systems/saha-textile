@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { LeaveRequestsController, LeaveRequestsService, givenOf, requestsOf } from '../src/payroll/leave-requests';
+import { inSteps } from './steps';
 
 /**
  * The leave forms (Portal Animation Brief section 15, L A): the form's reads for yourself and for someone, a request
@@ -171,6 +172,7 @@ function build(options: Options = {}) {
 		rules as never,
 		months as never,
 		{ get: async () => null } as never,
+		inSteps,
 		audit as never,
 		null,
 		calendarStore as never,

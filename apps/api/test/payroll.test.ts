@@ -239,7 +239,7 @@ describe('employees (S3): personal numbers shown masked unless the person may lo
 		const added = await service.createEmployee(write, now);
 		expect(added).toMatchObject({ name: 'Meera', createdAt: at, updatedAt: at, version: 0 });
 		expect(added.id).toMatch(/^emp_/);
-		expect(employees.insert).toHaveBeenCalledWith(added);
+		expect(employees.insert).toHaveBeenCalledWith(added, { session: 'tx' });
 		expect((await service.createEmployee(write)).name).toBe('Meera');
 		const refused = build({ employeeFails: new Error('payroll_pii_key_missing') }).service.createEmployee(write);
 		await expect(refused).rejects.toBeInstanceOf(BadRequestException);

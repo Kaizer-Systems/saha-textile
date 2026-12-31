@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { RuleUseRegistry } from '../src/accounts-templates/rule-use-registry';
 import { labourRuleUseSource, pensionLawOn } from '../src/payroll/pension-law';
 import { PayrollRulesService } from '../src/payroll/payroll-rules.service';
+import { inSteps } from './steps';
 
 /**
  * The pension scheme's age, read from the labour law rule set (RS-LABOUR) by the month's last day, and the payrolls a
@@ -42,6 +43,7 @@ describe('the pension scheme’s age', () => {
 			{ list: async () => [] } as never,
 			{ list: async () => RUNS } as never,
 			{ append: async () => undefined } as never,
+			inSteps,
 			null,
 			null,
 			null,

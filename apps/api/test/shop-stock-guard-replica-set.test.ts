@@ -23,6 +23,7 @@ import { OrderStock } from '../src/admin-orders/order-stock';
 import { LocationStockMovement } from '../src/infra/location-stock-movement';
 import { WorklistService } from '../src/payroll/worklist';
 import { NOW, checkoutCopy, request, shopper, type World } from './checkout-copy';
+import { inSteps } from './steps';
 
 /**
  * The shop sells only pieces the website may sell, each from a place that has it, on the real replica set: the real
@@ -357,6 +358,7 @@ describe.skipIf(!hasMongoEnv())('the shop sells what the website may sell, from 
 				none,
 				none,
 				none,
+				inSteps,
 			);
 			Reflect.set(worklist, 'stockAt', new MongoLocationUse());
 			Reflect.set(worklist, 'reach', { scope: async () => ({ all: false, ids }) });

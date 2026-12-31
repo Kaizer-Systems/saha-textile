@@ -46,6 +46,7 @@ import {
 	type PfCeilingPart,
 	type ShopDetailsRepository,
 	type StateRules,
+	type TransactionManagerPort,
 	type WageNoticeRepository,
 } from '@saha-textile/core-domain';
 
@@ -63,6 +64,7 @@ import {
 	PAYROLL_RULES_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
+	TRANSACTION_MANAGER,
 	WAGE_NOTICE_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -238,6 +240,7 @@ export class PayrollRulesService {
 		@Inject(PAYROLL_RULES_REPOSITORY) private readonly store: PayrollRulesRepository,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'list'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** Brief 26 B8: who and what still uses a leave type or a penalty rule set. */
 		@Optional()
 		@Inject(EMPLOYEE_REPOSITORY)
@@ -436,28 +439,34 @@ export class PayrollRulesService {
 			createdAt: now.toISOString(),
 		};
 		try {
-			await this.store.insert(version);
+			await this.transactions.withTransaction(async (context) => {
+				await this.store.insert(version, context);
+				await this.audit.append(
+					{
+						id: `aud_${randomUUID()}`,
+						actorUserId: version.createdBy,
+						targetUserId: null,
+						audience: 'admin',
+						action: 'payroll.rules.add',
+						entityType: 'payrollRules',
+						entityId: version.id,
+						severity: 'info',
+						retentionTier: 'financial_security',
+						diffs: [],
+						metadata: { from: version.from },
+						requestId: null,
+						ipHash: null,
+						userAgentHash: null,
+						createdAt: version.createdAt,
+					},
+					context,
+				);
+			});
 		} catch (error) {
 			if (error instanceof Error && error.message === 'payroll_rules_from_taken')
 				throw new ConflictException(accountsRefusal('payroll_rules_from_taken'));
 			throw error;
 		}
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: version.createdBy,
-			targetUserId: null,
-			audience: 'admin',
-			action: 'payroll.rules.add',
-			entityType: 'payrollRules',
-			entityId: version.id,
-			severity: 'info',
-			retentionTier: 'financial_security',
-			diffs: [],
-			metadata: { from: version.from },
-			requestId: null,
-			ipHash: null,
-			createdAt: version.createdAt,
-		} as never);
 		return version;
 	}
 }

@@ -402,8 +402,9 @@ const FORMS: RangeForm[] = [
 		what: 'The days of a festival season',
 		path: /^\/admin\/insights\/settings$/,
 		open: async (page, api) => {
-			const settings = () => api.ok<Json & { seasons: Json[] }>('GET', '/admin/insights/settings');
-			const before = await settings();
+			const saved = async () =>
+				(await api.ok<{ settings: Json & { seasons: Json[] } }>('GET', '/admin/insights/access')).settings;
+			const before = await saved();
 			await page.goto(`${ADMIN}/setting/insights`);
 			await page.locator('#ins_season_add').click();
 			const at = before.seasons.length;
@@ -412,10 +413,7 @@ const FORMS: RangeForm[] = [
 				box: `#ins_season_days_${at}`,
 				save: () => page.locator('#ins_settings_save').click(),
 				done: async () =>
-					api.ok('PUT', '/admin/insights/settings', {
-						...before,
-						revision: (await settings())['revision'],
-					}),
+					api.ok('PUT', '/admin/insights/settings', { ...before, revision: (await saved())['revision'] }),
 			};
 		},
 		holder: (body) => (body['seasons'] as Json[]).at(-1),

@@ -216,7 +216,7 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 			expect.objectContaining({ status: 'filed', filedOn: TODAY }),
 		]);
 		const { items } = await new MongoAuditLogRepository().list({
-			action: 'statutory.return.filed',
+			action: 'payroll.statutory.filed',
 			audience: 'admin',
 			page: 1,
 			pageSize: 10,
@@ -226,6 +226,7 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 				actorUserId: owner.userId,
 				entityType: 'statutoryReturn',
 				entityId: 'pt:2026-11:19',
+				metadata: { kind: 'pt', period: '2026-11', stateCode: '19', month: '2026-11' },
 				diffs: [
 					{ field: 'filedOn', before: null, after: TODAY },
 					{ field: 'reference', before: null, after: 'GRIPS-1' },

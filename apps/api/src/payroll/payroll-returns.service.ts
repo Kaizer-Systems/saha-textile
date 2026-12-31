@@ -605,7 +605,7 @@ export class PayrollReturnsService {
 		const { filedOn, reference } = write;
 		return this.log
 			.step<StatutoryReturn>(
-				{ action: 'statutory.return.filed', entityType: 'statutoryReturn', by, retentionTier: 'books' },
+				{ action: 'payroll.statutory.filed', entityType: 'statutoryReturn', by, retentionTier: 'books' },
 				async (context) => {
 					await this.filings.insert(
 						{ kind, period, stateCode: state, filedOn, reference, filedBy: by, filedAt: now.toISOString() },
@@ -614,6 +614,8 @@ export class PayrollReturnsService {
 					return {
 						result: { ...found, status: 'filed', filedOn, reference },
 						entityId: filingKey(kind, period, state),
+						// The trail names the return by its kind and the last month it is for.
+						metadata: { kind, period, stateCode: state, month: found.periodTo.slice(0, 7) },
 						diffs: changedFields(null, { filedOn, reference }),
 					};
 				},

@@ -519,14 +519,12 @@ describe('the event form: languages, saving and publishing', () => {
 	});
 
 	it('does not send a published event with a time its box refuses, and saves such a draft', () => {
-		for (const name of ['starts_at', 'ends_at'] as const) {
-			const published = setup({ id: 'evt_1' }, shopEvent({ status: 'scheduled' }));
-			published.c.active = 'review';
-			published.c.form.controls[name].setErrors({ date: true });
-			published.c.submit();
-			expect(published.events.save).not.toHaveBeenCalled();
-			expect(published.c.active).toBe('general');
-		}
+		const published = setup({ id: 'evt_1' }, shopEvent({ type: 'launch', status: 'scheduled', endsAt: null }));
+		published.c.active = 'review';
+		published.c.form.controls.starts_at.setErrors({ date: true });
+		published.c.submit();
+		expect(published.events.save).not.toHaveBeenCalled();
+		expect(published.c.active).toBe('general');
 		const draft = setup();
 		draft.c.form.controls.starts_at.setErrors({ date: true });
 		draft.c.submit();

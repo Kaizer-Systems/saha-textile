@@ -339,32 +339,20 @@
 										(change)="update(rule, { minQuantityPerLine: amount($any($event.target).value) || null })"
 									/>
 								</div>
-								<div class="input-group">
-									<span class="input-group-text">{{ 'zone_valid_from' | transloco }}</span>
-									<app-date-box
-										class="flex-grow-1"
-										field="zoneRule.validFrom"
-										[label]="'zone_valid_from' | transloco"
-										[disabled]="readOnly()"
-										[value]="toLocal(rule.validFrom)"
-										[saved]="savedAt(rule, 'validFrom')"
-										[end]="toLocal(rule.validUntil)"
-										(valueChange)="update(rule, { validFrom: fromLocal($event) })"
-									/>
-								</div>
-								<div class="input-group">
-									<span class="input-group-text">{{ 'zone_valid_until' | transloco }}</span>
-									<app-date-box
-										class="flex-grow-1"
-										field="zoneRule.validUntil"
-										[label]="'zone_valid_until' | transloco"
-										[disabled]="readOnly()"
-										[value]="toLocal(rule.validUntil)"
-										[saved]="savedAt(rule, 'validUntil')"
-										[start]="toLocal(rule.validFrom)"
-										(valueChange)="update(rule, { validUntil: fromLocal($event) })"
-									/>
-								</div>
+								<app-range-box
+									class="flex-grow-1"
+									fromField="zoneRule.validFrom"
+									toField="zoneRule.validUntil"
+									[boxId]="'zone_window_' + rule.id"
+									[label]="'cpn_window' | transloco"
+									[noEnd]="true"
+									[disabled]="readOnly()"
+									[from]="toLocal(rule.validFrom)"
+									[to]="toLocal(rule.validUntil)"
+									[savedFrom]="savedAt(rule, 'validFrom')"
+									[savedTo]="savedAt(rule, 'validUntil')"
+									(changed)="setWindow(rule, $event)"
+								/>
 							</div>
 							@for (problem of problemsOf(rule); track problem) {
 							<p class="srb-err small mb-0">

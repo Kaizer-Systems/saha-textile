@@ -376,15 +376,13 @@ describe('the bundle builder: details, sale window, checks and saving (A05, A07)
 
 	it('keeps a sale window in India time, and drops it when both days are cleared', async () => {
 		const { page } = await ready();
-		page.setWindow('from', '2026-12-01');
-		expect(page.windowDay('from')).toBe('2026-12-01');
-		expect(page.draft()?.saleWindow?.from).toBe('2026-11-30T18:30:00.000Z');
-		page.setWindow('to', '2026-12-10');
+		page.setWindow({ from: '2026-12-01', to: '' });
+		expect(page.draft()?.saleWindow).toEqual({ from: '2026-11-30T18:30:00.000Z', to: null });
+		expect([page.windowDay('from'), page.windowDay('to')]).toEqual(['2026-12-01', '']);
+		page.setWindow({ from: '2026-12-01', to: '2026-12-10' });
 		expect(page.draft()?.saleWindow?.to).toBe('2026-12-10T18:29:00.000Z');
 		expect(page.windowDay('to')).toBe('2026-12-10');
-		page.setWindow('from', '');
-		expect(page.windowDay('from')).toBe('');
-		page.setWindow('to', '');
+		page.setWindow({ from: '', to: '' });
 		expect(page.draft()?.saleWindow).toBeNull();
 	});
 

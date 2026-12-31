@@ -52,35 +52,19 @@
 			}
 		</div>
 		<div class="col-md-6">
-			<label
-				class="form-label-title mb-1"
-				for="h_from"
-			>
-				{{ 'sms_hours_from' | transloco }}
-			</label>
-			<app-date-box
-				boxId="h_from"
-				field="smsHours.from"
-				[(value)]="from"
-				[limits]="fromLimits()"
-				[end]="to()"
+			<app-range-box
+				boxId="h_days"
+				fromField="smsHours.from"
+				toField="smsHours.to"
+				labelClass="form-label-title mb-1"
+				[label]="'sms_hours_col_in_force' | transloco"
+				[(from)]="from"
+				[(to)]="to"
+				[fromLimits]="fromLimits()"
+				[noEnd]="true"
 				[required]="true"
 			/>
 			<p class="help-text mb-0">{{ 'sms_hours_from_help' | transloco }}</p>
-		</div>
-		<div class="col-md-6">
-			<label
-				class="form-label-title mb-1"
-				for="h_to"
-			>
-				{{ 'sms_hours_until' | transloco }}
-			</label>
-			<app-date-box
-				boxId="h_to"
-				field="smsHours.to"
-				[(value)]="to"
-				[start]="from()"
-			/>
 			<p class="help-text mb-0">{{ 'sms_hours_until_help' | transloco }}</p>
 		</div>
 		<div class="col-12">

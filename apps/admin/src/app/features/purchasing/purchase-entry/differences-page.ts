@@ -10,7 +10,7 @@ import { injectOpeningRange } from '@core/date-rules/opening-range';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 export function yearStart(day: string, startMonth = yearStartMonth()): string {
@@ -23,7 +23,7 @@ export function yearStart(day: string, startMonth = yearStartMonth()): string {
  */
 @Component({
 	selector: 'app-purchase-differences',
-	imports: [DateBox, PageWrapper, ReadFailed, TranslocoModule],
+	imports: [RangeBox, PageWrapper, ReadFailed, TranslocoModule],
 	templateUrl: './differences-page.html',
 })
 export class DifferencesPage {

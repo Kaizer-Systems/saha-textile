@@ -32,6 +32,7 @@ import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { AdjustPopup } from './adjust-popup';
@@ -88,6 +89,7 @@ export const rowFromAgeing = (row: AgeingRow): StockListRow => ({
 	imports: [
 		WholeNumbersPipe,
 		DateBox,
+		RangeBox,
 		FormsModule,
 		HasPermissionDirective,
 		PageWrapper,

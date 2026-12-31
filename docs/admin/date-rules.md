@@ -14,6 +14,7 @@ source_of_truth:
     - apps/admin/src/app/features/setting/date-rules
     - apps/admin/src/app/shared/ui/date-box
     - apps/admin/src/app/shared/ui/period-picker
+    - apps/admin/src/app/shared/ui/range-box
 ---
 
 # Date rules
@@ -100,12 +101,13 @@ The shop has no calendar of the admin's. A gift card's page gets the last moment
 
 A draft keeps the day its goods truly came, however long ago; posting judges it. So the calendar of **Goods received on** and the two lines under it leave out how far back staff may date an entry (`draft` among the record's facts), and **Post to stock** keeps it. Its refusal names the people who may post an older day: those with both `purchase.post` and `accounts.post`.
 
-An unchanged day on an edit passes, whatever the limits say now. A new field is one entry in `DATE_FIELDS`, the facts of its record in `apps/api/src/date-rules`, and `app-date-box` with the field's name on the page; [Engineering standards](../governance/engineering-standards.md) has the rules for the screen side.
+An unchanged day on an edit passes, whatever the limits say now. A new field is one entry in `DATE_FIELDS`, the facts of its record in `apps/api/src/date-rules`, and `app-date-box` with the field's name on the page, or `app-range-box` with both names; [Engineering standards](../governance/engineering-standards.md) has the rules for the screen side.
 
 ## The calendars
 
-- `app-date-box` picks a day, a day with its time, a month or a financial year. Its text can't be typed into. The calendar lies on the page itself and keeps its own presses and Esc: a menu or a pop-up the box stands in stays open while a day is picked, and hears of the next Esc. Times come every 15 minutes, with the saved time and the end of the day in the list too. A field marked `exact`, one that copies a real minute from another party's paper such as an e-way bill's end, has an hour and a minute in two lists instead.
+- `app-date-box` picks a day, a day with its time, a month or a financial year. Its text can't be typed into. In a box too narrow for all of it the weekday is left out and shown on hover, so the day, the year and the time are always whole. Where the day still doesn't fit beside the cross, the calendar's button goes too: a click on the box opens the calendar. A day needs a column of about 165 px; `expectWhole` in `e2e/date-box.ts` checks a box. The calendar lies on the page itself and keeps its own presses and Esc: a menu or a pop-up the box stands in stays open while a day is picked, and hears of the next Esc. Times come every 15 minutes, with the saved time and the end of the day in the list too. A field marked `exact`, one that copies a real minute from another party's paper such as an e-way bill's end, has an hour and a minute in two lists instead.
 - A form's button asks the box whether its day stands (`invalid()`), and a day the API refused marks its box (`[refused]`), with the reason under it. `[filled]` starts a new entry on the day its calendar opens on.
-- `app-period-picker` picks a from and a to. With `[noEnd]` it offers **No end** for a rule that runs on, and an open range is `{ from, to: null }`.
-- Both write days in words in the reader's language ("8 May 2026"), and shut days are grey with their reason on hover. When the first days are shut, the line of limits starts at the first day that can be picked and says why: "1 Apr – 8 May 2026: from the first open day (2025-26 is closed) to today."
+- `app-range-box` is a form's one box for a from and an until that belong together (a coupon's days, a set's sale, a season): the first click is the first day, the second the last, and a cross empties it. It takes the field of each end (`fromField`, `toField`), so each has its own limits and its own reasons. With `[noEnd]` it offers **No end**. Where the two are moments, two time lists stand beside it, or both under it where the page has no room: until a time is picked, the range counts from its first day's first minute to 11:59 pm on its last day. A saved day that can't be picked again stays, and the next click is then the end. `[fixedStart]` locks the start alone, as for a sale that is running. The form gets both ends at once (`changed`), and asks `invalid()` before it is sent. An end nobody changed keeps the moment it was saved with, to the second (`istInputKept`).
+- `app-period-picker` is the calendar of `app-range-box`, and by itself the period of a list or a report. With `[noEnd]` an open range is `{ from, to: null }`.
+- All of them write days in words in the reader's language ("8 May 2026"), and shut days are grey with their reason on hover. When the first days are shut, the line of limits starts at the first day that can be picked and says why: "1 Apr – 8 May 2026: from the first open day (2025-26 is closed) to today."
 - An end is measured from its start, and the reason says "the start". Where the start is something that happened the field names it (`startIs` in `DATE_FIELDS`), and the calendar and the refusal say that instead: "the limit is the day the e-way bill was made."

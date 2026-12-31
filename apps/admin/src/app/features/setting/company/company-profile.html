@@ -202,7 +202,7 @@
 								(ngModelChange)="set('udyam', text($event))"
 							/>
 						</div>
-						<div class="col-md-4">
+						<div class="col-md-4 col-xl-6 col-xxl-4">
 							<label
 								class="form-label-title"
 								for="co_fy"
@@ -221,7 +221,7 @@
 								}
 							</select>
 						</div>
-						<div class="col-md-4">
+						<div class="col-md-4 col-xl-6 col-xxl-4">
 							<label
 								class="form-label-title"
 								for="co_books_start"
@@ -671,7 +671,7 @@
 					<h6>{{ 'co_directors' | transloco }}</h6>
 					@for (d of f.directors; track d.id) {
 					<div class="row g-2 align-items-end mb-2">
-						<div class="col-md-4">
+						<div class="col-md-6">
 							<input
 								class="form-control"
 								[attr.aria-label]="'co_director' | transloco"
@@ -681,7 +681,7 @@
 								(ngModelChange)="patchDirector(d.id, { name: $event })"
 							/>
 						</div>
-						<div class="col-md-2">
+						<div class="col-md-6">
 							<input
 								class="form-control"
 								placeholder="DIN"
@@ -690,7 +690,7 @@
 								(ngModelChange)="patchDirector(d.id, { din: $event.trim() })"
 							/>
 						</div>
-						<div class="col-md-3">
+						<div class="col-md-5">
 							<app-date-box
 								field="company.directorSince"
 								[boxId]="'co_since_' + d.id"
@@ -703,7 +703,7 @@
 								[disabled]="!canEdit()"
 							/>
 						</div>
-						<div class="col-md-2">
+						<div class="col-md-5">
 							<select
 								class="form-select"
 								[attr.aria-label]="'co_paid_as' | transloco"
@@ -716,7 +716,7 @@
 								<option value="sitting_fees">{{ 'co_paid_sitting' | transloco }}</option>
 							</select>
 						</div>
-						<div class="col-md-1">
+						<div class="col-md-2">
 							@if (canEdit()) {
 							<button
 								type="button"

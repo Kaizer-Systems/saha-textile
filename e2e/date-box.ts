@@ -20,13 +20,35 @@ export function dayInWords(day: string): string {
 	return `${WEEKDAYS[at.getUTCDay()]}, ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
 }
 
-/** Known by the line that says its limits, or why a pressed day can't be: one of the two always stands there. */
-export const calendar = (page: Page): Locator =>
-	page.locator('[ngbDropdownMenu].show', { has: page.locator('p[aria-live="polite"]') });
+/** What a box shows of a day, and of its time: a narrow one leaves the weekday out, never anything else. */
+export const shownDay = (day: string, time?: string): RegExp => {
+	const [weekday, rest] = dayInWords(day).split(', ');
+	return new RegExp(`^(${weekday}, )?${rest}${time ? ` · ${time}` : ''}$`);
+};
 
-/** Opens the calendar of the box and waits for its limits. A date that has none says none: its row for today comes with them. */
-export async function openCalendar(page: Page, box: Locator): Promise<Locator> {
+/** The box shows its whole text: nothing of it is cut at either end. */
+export const expectWhole = async (box: Locator): Promise<void> => {
+	const cut = () => box.evaluate((input: HTMLInputElement) => input.scrollWidth - input.clientWidth);
+	await expect.poll(cut).toBeLessThanOrEqual(0);
+};
+
+/**
+ * Known by the line that says its limits, or why a pressed day can't be. A box for a from and an until whose days have
+ * no limits has no line: its days say what it is.
+ */
+export const calendar = (page: Page): Locator =>
+	page.locator('[ngbDropdownMenu].show', { has: page.locator('p[aria-live="polite"], ngb-datepicker') });
+
+/**
+ * Opens the calendar of the box and waits for its limits. A date that has none says none: its row for today comes with
+ * them. A box for a from and an until without `limits` has neither, only its days.
+ */
+export async function openCalendar(page: Page, box: Locator, limits = true): Promise<Locator> {
 	await box.click();
+	if (!limits) {
+		await expect(firstDrawn(page)).toBeVisible();
+		return calendar(page);
+	}
 	const line = 'p[aria-live="polite"]';
 	await expect(calendar(page).locator(`${line} b, button:has(~ ${line})`).first()).toBeVisible();
 	return calendar(page);
@@ -113,7 +135,7 @@ export async function pickMonth(page: Page, box: Locator, month: string): Promis
 
 /** Picks a day in the box's calendar, and a time where it has one ("4:15 pm"). */
 export async function pickDay(page: Page, box: Locator, day: string, time?: string): Promise<void> {
-	const picked = time ? `${dayInWords(day)} · ${time}` : dayInWords(day);
+	const picked = shownDay(day, time);
 	await openCalendar(page, box);
 	await (await dayCell(page, day)).locator('.custom-day').click();
 	if (time) {
@@ -133,6 +155,29 @@ export async function pickDay(page: Page, box: Locator, day: string, time?: stri
 	await expect(calendar(page)).toHaveCount(0);
 }
 
+/** What a box for a from and an until shows: "1 May – 31 May 2026", with the year on the first day too where it is another. */
+export const shownRange = (from: string, to: string): string => {
+	const [first, last] = [from, to].map((day) => dayInWords(day).split(', ')[1] as string) as [string, string];
+	return `${from.slice(0, 4) === to.slice(0, 4) ? first.slice(0, -5) : first} – ${last}`;
+};
+
+/** One of the two times beside the box ("4:15 pm"). */
+export async function pickTimeBeside(page: Page, list: Locator, time: string): Promise<void> {
+	await list.locator('.select2-selection').click();
+	// The other time's list stays on the page once it was open: the row is looked for in this one's own.
+	await list.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${time}`) }).click();
+	await expect(list.locator('.select2-selection__rendered')).toContainText(time);
+}
+
+/** Picks a first and a last day in one box: two clicks in its calendar, which then shuts. */
+export async function pickRange(page: Page, box: Locator, from: string, to: string, limits = true): Promise<void> {
+	await openCalendar(page, box, limits);
+	await (await dayCell(page, from)).locator('.custom-day').click();
+	await (await dayCell(page, to)).locator('.custom-day').click();
+	await expect(calendar(page)).toHaveCount(0);
+	await expect(box).toHaveText(shownRange(from, to));
+}
+
 /** What someone could change with the browser's own tools: the box made typable, and filled. */
 export async function tamper(page: Page, selector: string, value: string): Promise<void> {
 	await page.locator(selector).evaluate((box: HTMLInputElement, typed) => {
@@ -141,4 +186,37 @@ export async function tamper(page: Page, selector: string, value: string): Promi
 		box.dispatchEvent(new Event('input', { bubbles: true }));
 		box.dispatchEvent(new Event('change', { bubbles: true }));
 	}, value);
+}
+
+/**
+ * The same for a box for a from and an until, which is no input: a day that can't be is made to look like one that can
+ * and pressed, and the box is made to say another range.
+ */
+export async function tamperRange(page: Page, box: Locator, shut: string | null, says: string): Promise<void> {
+	const shown = ((await box.textContent()) ?? '').trim();
+	if (shut) {
+		await openCalendar(page, box);
+		const place = await dayCell(page, shut);
+		// On the last day of a month tomorrow is on the next page, which can't be opened: nothing there to press.
+		if (await place.locator('.custom-day').count()) {
+			await expect(place).toHaveClass(/disabled/);
+			await place.evaluate((cell) => {
+				for (const part of [cell, ...cell.querySelectorAll('*')]) {
+					part.classList.remove('disabled', 'pe-none', 'text-muted');
+					part.removeAttribute('aria-disabled');
+				}
+			});
+			await place.locator('.custom-day').click();
+		}
+		await page.keyboard.press('Escape');
+		await expect(calendar(page)).toHaveCount(0);
+		await expect(box).toHaveText(shown);
+	}
+	await box.evaluate((link, typed) => {
+		const texts = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+		while (texts.nextNode()) if (texts.currentNode.nodeValue?.trim()) texts.currentNode.nodeValue = typed;
+	}, says);
+	await expect(box).toHaveText(says);
+	// Days of two different years are the longest words it can have: they go on a second line before they are cut.
+	expect(await box.evaluate((link) => link.scrollWidth - link.clientWidth)).toBeLessThanOrEqual(0);
 }

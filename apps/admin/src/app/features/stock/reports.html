@@ -174,7 +174,7 @@
 	</div>
 	} @case ('value') {
 	<div class="row g-2 align-items-end mb-3">
-		<div class="col-md-3">
+		<div class="col-md-4 col-xl-3">
 			<label
 				class="form-label-title"
 				for="value_as_on"
@@ -188,7 +188,7 @@
 				[(value)]="asOn"
 			/>
 		</div>
-		<div class="col-md-3">
+		<div class="col-md-4 col-xl-3">
 			<label
 				class="form-label-title"
 				for="value_group"
@@ -206,7 +206,7 @@
 				<option value="product">{{ 'group_product' | transloco }}</option>
 			</select>
 		</div>
-		<div class="col-md-6 text-end">
+		<div class="col-md-4 col-xl-6 text-end">
 			<app-export-menu
 				*hasPermission="'stock_report.export'"
 				id="stock_valuation_export"
@@ -253,33 +253,15 @@
 	<p class="small text-muted mt-3 mb-0">{{ 'value_on_date_note' | transloco }}</p>
 	} @case ('movements') {
 	<div class="row g-2 align-items-end mb-3">
-		<div class="col-md-3">
-			<label
-				class="form-label-title"
-				for="moves_from"
-			>
-				{{ 'from_date' | transloco }}
-			</label>
-			<app-date-box
-				boxId="moves_from"
-				field="stockReport.asOn"
-				[value]="movementFrom()"
-				(valueChange)="movementFrom.set($event); movementPage.set(1)"
-			/>
-		</div>
-		<div class="col-md-3">
-			<label
-				class="form-label-title"
-				for="moves_to"
-			>
-				{{ 'to_date' | transloco }}
-			</label>
-			<app-date-box
-				boxId="moves_to"
-				field="stockReport.asOn"
-				[start]="movementFrom()"
-				[value]="movementTo()"
-				(valueChange)="movementTo.set($event); movementPage.set(1)"
+		<div class="col-md-6 col-xl-4">
+			<app-range-box
+				boxId="moves_days"
+				fromField="stockReport.asOn"
+				toField="stockReport.asOn"
+				[label]="'export_period' | transloco"
+				[from]="movementFrom()"
+				[to]="movementTo()"
+				(changed)="movementFrom.set($event.from); movementTo.set($event.to); movementPage.set(1)"
 			/>
 		</div>
 		<div class="col-md-6">
@@ -357,7 +339,7 @@
 	</nav>
 	} } @case ('register') {
 	<div class="row g-2 align-items-end mb-3">
-		<div class="col-md-3">
+		<div class="col-md-4 col-xl-3">
 			<label
 				class="form-label-title"
 				for="register_month"
@@ -371,7 +353,7 @@
 				[(value)]="month"
 			/>
 		</div>
-		<div class="col-md-9 text-end">
+		<div class="col-md-8 col-xl-9 text-end">
 			<app-export-menu
 				*hasPermission="'stock_report.export'"
 				id="stock_register_export"

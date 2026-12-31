@@ -19,6 +19,7 @@ import {
 	openCalendar,
 	pickDay,
 	pickMonth,
+	shownDay,
 	tamper,
 } from './date-box';
 import { ADMIN, ADMIN_STATE, API_URL } from './support';
@@ -295,7 +296,7 @@ test.describe('The days of the books', () => {
 		}) => {
 			const { save } = await form.open(page, api);
 			const box = page.locator(form.day);
-			const starts = form.starts && dayInWords(form.starts);
+			const starts = form.starts && shownDay(form.starts);
 			await expect(box).toHaveValue(starts);
 
 			// The keyboard types nothing into it, and a day that can't be is grey.

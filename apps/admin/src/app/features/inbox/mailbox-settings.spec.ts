@@ -276,11 +276,10 @@ describe('MailboxSettingsPanel (G1)', () => {
 		await page.saveVacation();
 		expect(page.problem()?.key).toBe('inbox_vacation_need_message');
 		page.editVacation('message', 'Closed for Puja');
-		page.setDay('startTime', '2026-10-25');
-		page.setDay('endTime', '2026-10-20');
+		page.setDays({ from: '2026-10-25', to: '2026-10-20' });
 		await page.saveVacation();
 		expect(page.problem()?.key).toBe('inbox_vacation_end_before_start');
-		page.setDay('endTime', '2026-10-28');
+		page.setDays({ from: '2026-10-25', to: '2026-10-28' });
 		await page.saveVacation();
 		expect(gateway.saveVacation).toHaveBeenCalledWith(
 			'mbx-care',

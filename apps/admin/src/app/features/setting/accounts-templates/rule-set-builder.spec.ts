@@ -11,7 +11,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
-import { pickDay } from '@core/date-rules/day-limits.testing';
+import { pickRange, rangeSaid } from '@core/date-rules/day-limits.testing';
 import { dayRefused } from '@core/date-rules/day-refused.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
@@ -66,6 +66,7 @@ function setup(options: { template?: unknown; code?: string | null; fail?: unkno
 				langs: {
 					en: {
 						rs_new_entry: 'New entry',
+						date_range_no_end: 'From {{day}}, no end',
 						rs_all: 'All',
 						co_kind_llp: 'LLP',
 						co_kind_partnership: 'Firm',
@@ -347,11 +348,11 @@ describe('an entry with the key of another period', () => {
 	it('opens the period that was pressed, and a change stays in it', async () => {
 		const { page, fixture } = await loaded({ template: set() });
 		await press(fixture, 1);
-		expect(find<HTMLInputElement>(fixture, '#rs_from_input')?.value).toBe('Wed, 1 Apr 2026');
+		expect(rangeSaid(find(fixture, '#rs_in_force')).days).toBe('From 1 Apr 2026, no end');
 		expect(find<HTMLInputElement>(fixture, '#rs_limit_input')?.value).toBe('200');
 		expect(fixture.nativeElement.querySelectorAll('tr.table-active')).toHaveLength(1);
 		await type(fixture, 'rs_limit_input', '250');
-		pickDay(find(fixture, '#rs_to'), '2027-03-31');
+		pickRange(find(fixture, '#rs_in_force'), '2026-04-01', '2027-03-31');
 		expect(page.content()?.entries).toEqual([old, { ...now, limitINR: 250, to: '2027-03-31' }, other]);
 	});
 

@@ -22,16 +22,18 @@
 			[disabled]="off()"
 			[required]="required()"
 			[value]="text()"
+			[attr.title]="text() === whole() ? null : whole()"
 			readonly
 			(blur)="touched()"
 			(click)="open(menu)"
 			(keydown)="keyed($event, menu)"
 			#shown
 		/>
-		@if (!required() && !off() && value()) {
+		@if (clearable()) {
 		<button
 			type="button"
 			class="btn"
+			[class.rounded-end]="crowded()"
 			[title]="'date_clear' | transloco"
 			(click)="clear()"
 		>
@@ -42,6 +44,7 @@
 			type="button"
 			class="btn"
 			[title]="'date_open' | transloco"
+			[hidden]="crowded()"
 			[disabled]="off()"
 			(click)="toggle(menu, $event)"
 			#opener

@@ -17,7 +17,7 @@ import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { pickDay } from '@core/date-rules/day-limits.testing';
+import { pickRange } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -383,9 +383,8 @@ describe('adding and changing an entry', () => {
 		opened[0]?.view.detectChanges();
 		(modal('#rec_active') as HTMLInputElement).dispatchEvent(new Event('change'));
 		(modal('#rec_reverse') as HTMLInputElement).dispatchEvent(new Event('change'));
-		pickDay(modal('#rec_end'), '2027-03-31');
+		pickRange(modal('#rec_days'), '2026-05-01', '2027-03-31');
 		enter(modal('#rec_day'), '10');
-		pickDay(modal('#rec_start'), '2026-05-01');
 		await recurring.save();
 		expect(calls.updateRecurring).toHaveBeenCalledWith(
 			'r3',

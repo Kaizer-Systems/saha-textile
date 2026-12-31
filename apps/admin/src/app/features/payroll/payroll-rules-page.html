@@ -100,7 +100,7 @@
 		</div>
 		<div class="modal-body theme-form theme-form-2">
 			<div class="row g-3">
-				<div class="col-md-4">
+				<div class="col-md-6 col-lg-4">
 					<label
 						class="form-label fs-6 fw-semibold"
 						for="pr_from"
@@ -116,7 +116,7 @@
 						(valueChange)="patch({ from: $event })"
 					/>
 				</div>
-				<div class="col-md-8">
+				<div class="col-md-6 col-lg-8">
 					<label
 						class="form-label fs-6 fw-semibold"
 						for="pr_note"
@@ -1022,7 +1022,7 @@
 					<tbody>
 						@for (h of st.holidays; track $index; let i = $index) {
 						<tr>
-							<td>
+							<td style="min-width: 210px">
 								<!-- A holiday the version in force already has keeps its day; a new one is given today, if these rules are in force then. -->
 								<app-date-box
 									field="payrollRules.holiday"
@@ -1106,7 +1106,7 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th class="holds-entry">{{ 'payroll_wages_from' | transloco }}</th>
+							<th class="holds-choice">{{ 'payroll_wages_from' | transloco }}</th>
 							@for (l of skillLevels; track l) {
 							<th class="holds-entry">{{ 'payroll_skill_' + l | transloco }}</th>
 							}
@@ -1116,7 +1116,7 @@
 					<tbody>
 						@for (w of st.minimumWages; track $index; let i = $index) {
 						<tr>
-							<td>
+							<td style="min-width: 210px">
 								<!-- Any day may start a notice, so one that stands asks for nothing; a new one is given today. -->
 								<app-date-box
 									field="payrollRules.wagesFrom"

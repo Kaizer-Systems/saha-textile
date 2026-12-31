@@ -25,7 +25,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { ProductService } from '@data-access/services/product.service';
 
 import { ZoneConditions, startValue } from './zone-conditions';
-import { ZoneEditor, isoToLocalInput, localInputToIso, zoneProblemsOf } from './zone-editor';
+import { ZoneEditor, isoToLocalInput, zoneProblemsOf } from './zone-editor';
 import { ZoneFormula } from './zone-formula';
 import { ZoneList, zonePill } from './zone-list';
 
@@ -310,7 +310,6 @@ describe('the zone editor (DEC-B2B-ZONES)', () => {
 		expect(words[3]).toContain('Silk, name of p1, zz');
 		expect(words[2]).toContain('zone_words_scope_categories(Silk)');
 		expect(c.toLocal(null)).toBe('');
-		expect(c.fromLocal('')).toBeNull();
 		expect(c.canPriceAddOns(rule)).toBe(true);
 		expect(c.addOnWords({ kind: 'noPrice', reason: 'noRule' } as never)).toBe('zone_try_addons_listed');
 	});
@@ -461,7 +460,6 @@ describe('zone helpers', () => {
 		expect([...zoneProblemsOf({ error: { issues: [{ code: 'zone_rule_problems', message: 'Fix' }] } })]).toEqual([
 			['', ['']],
 		]);
-		expect(localInputToIso('not-a-date')).toBeNull();
 		expect(isoToLocalInput(null)).toBe('');
 	});
 

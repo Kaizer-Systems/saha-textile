@@ -413,38 +413,21 @@
 						</label>
 						} }
 					</div>
-					<div class="col-md-3">
-						<label
-							class="form-label-title"
-							for="rs_from_input"
-						>
-							{{ 'rs_from' | transloco }}
-						</label>
-						<app-date-box
-							boxId="rs_from_input"
-							field="ruleData.from"
+					<div class="col-md-12 col-xl-6">
+						<app-range-box
+							boxId="rs_in_force"
+							fromField="ruleData.from"
+							toField="ruleData.to"
+							[label]="'payroll_rules_in_force' | transloco"
+							[noEnd]="true"
 							[required]="true"
 							[disabled]="!canEdit()"
-							[value]="e.from"
-							(valueChange)="patch({ from: $event })"
+							[from]="e.from"
+							[to]="e.to ?? ''"
+							(changed)="patch({ from: $event.from, to: $event.to || null })"
 						/>
 					</div>
-					<div class="col-md-3">
-						<label
-							class="form-label-title"
-							for="rs_to"
-						>
-							{{ 'rs_to' | transloco }}
-						</label>
-						<app-date-box
-							boxId="rs_to"
-							field="ruleData.to"
-							[disabled]="!canEdit()"
-							[value]="e.to ?? ''"
-							(valueChange)="patch({ to: $event || null })"
-						/>
-					</div>
-					<div class="col-md-6">
+					<div class="col-md-12 col-xl-6">
 						<label
 							class="form-label-title"
 							for="rs_source_input"

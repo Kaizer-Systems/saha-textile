@@ -29,6 +29,7 @@ import {
 	type EWayBillGateway,
 	type MediaAssetRepository,
 	type StoragePort,
+	type TransactionManagerPort,
 	type TransferRepository,
 } from '@saha-textile/core-domain';
 
@@ -41,6 +42,7 @@ import {
 	EDOC_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 	TRANSFER_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -80,6 +82,7 @@ export class EWayBillActionsService {
 		>,
 		@Inject(EDocsService) private readonly edocs: Pick<EDocsService, 'automatic' | 'log' | 'eWayBillChanged'>,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Optional()
 		@Inject(MEDIA_ASSET_REPOSITORY)
 		private readonly media: Pick<MediaAssetRepository, 'findManyByIds'> | null = null,
@@ -218,9 +221,11 @@ export class EWayBillActionsService {
 	}
 
 	/**
-	 * Saves what the action changed, logs a by-hand change, and tells the order or transfer holding its copy. The bill was
+	 * Saves what the action changed, logs a by-hand change, and tells the order or transfer holding its copy, all in one
+	 * step: a cancelled bill is never still on an order that could then leave with it. The bill was
 	 * read before the e-way bill system answered, which takes seconds, so only the action's own fields are written: a
-	 * vehicle change and an extension at one moment both stay. A bill cancelled meanwhile stays cancelled.
+	 * vehicle change and an extension at one moment both stay. A bill cancelled meanwhile stays cancelled. The system's
+	 * answer to a step that isn't saved stays in the activity log, and is then saved by hand.
 	 */
 	private async saved(
 		doc: EDocument,
@@ -238,23 +243,26 @@ export class EWayBillActionsService {
 			...change,
 			...(change.partB ? { partB: { distanceKm: 0, ...doc.partB, ...change.partB } } : {}),
 		});
-		const next = await this.repo.change(doc.id, change);
-		if (!next) throw refuse(`ewb_${action}_closed:cancelled`);
-		if (write.byHand) await this.logged(doc, action, by, 'manual', true, null, null, null);
-		const part = next.partB;
-		await this.edocs.eWayBillChanged({
-			orderId: next.orderId,
-			transferId: next.orderId ? null : next.documentId,
-			action,
-			ewbNumber: next.ewbNumber as string,
-			validUntil: next.status === 'cancelled' ? null : next.validUntil,
-			vehicleOrDocumentNo: part ? (part.vehicleNo ?? part.transportDocNo) : null,
-			...where,
-			reason: write.reason,
-			remark: write.remark,
-			byHand: write.byHand,
-			by,
-			at: now.toISOString(),
+		const next = await this.transactions.withTransaction(async () => {
+			const changed = await this.repo.change(doc.id, change);
+			if (!changed) throw refuse(`ewb_${action}_closed:cancelled`);
+			if (write.byHand) await this.logged(doc, action, by, 'manual', true, null, null, null);
+			const part = changed.partB;
+			await this.edocs.eWayBillChanged({
+				orderId: changed.orderId,
+				transferId: changed.orderId ? null : changed.documentId,
+				action,
+				ewbNumber: changed.ewbNumber as string,
+				validUntil: changed.status === 'cancelled' ? null : changed.validUntil,
+				vehicleOrDocumentNo: part ? (part.vehicleNo ?? part.transportDocNo) : null,
+				...where,
+				reason: write.reason,
+				remark: write.remark,
+				byHand: write.byHand,
+				by,
+				at: now.toISOString(),
+			});
+			return changed;
 		});
 		return this.view(next, principal, now);
 	}

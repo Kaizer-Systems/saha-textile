@@ -149,11 +149,6 @@
 			"reason": "Only the lock of a number format is written, and a second write of it changes nothing. A format changed in the very moment of the first number prints the old format on that one paper."
 		},
 		{
-			"store": "MongoEDocRepository.findActive",
-			"in": ["EDocsService.invoicesWithoutIrn"],
-			"reason": "A step takes only which invoices are issued from this, never whether an e-invoice number is missing."
-		},
-		{
 			"store": "MongoExpenseBillRepository.get",
 			"in": ["SelfInvoicesService.unpayExpenseBill", "SetOffBills.change"],
 			"reason": "The paper is saved over the version just read, so a change meanwhile stops the save or runs the step again."
@@ -403,6 +398,11 @@
 			"store": "MongoStockReadRepository.items",
 			"in": ["StockCountsService.apply", "TransfersService.hsnNow"],
 			"reason": "Only the item's HSN is read here, which no step of the stock changes."
+		},
+		{
+			"store": "MongoStockReadRepository.items",
+			"in": ["TransfersService.start"],
+			"reason": "Only the item's name, code and kind are read here, which no step of the stock changes; its HSN is read again at Dispatch."
 		},
 		{
 			"store": "MongoStockReadRepository.items",

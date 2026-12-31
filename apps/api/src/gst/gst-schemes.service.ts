@@ -14,6 +14,7 @@ import {
 	oldestOpenYearStart,
 	isdDistribution,
 	isQuarterEnd,
+	PaperAmountError,
 	parseGstr6a,
 	pmt06,
 	previousQuarterEnd,
@@ -51,7 +52,8 @@ import { gstLaw } from './gst-law-entries';
 import { GstLocations } from './gst-locations';
 import { Gstr3bInputs, type Gstr3bBooks } from './gstr3b-inputs';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, string>) =>
+	new BadRequestException(accountsRefusal(code, params));
 const paise = (inr: number) => Math.round(inr * 100);
 const zero = (): TaxHeads => ({ igst: 0, cgst: 0, sgst: 0 });
 const add = (a: TaxHeads, b: TaxHeads): TaxHeads => ({
@@ -423,7 +425,7 @@ export class GstSchemesService {
 		try {
 			parsed = parseGstr6a(file);
 		} catch (error) {
-			throw refuse((error as Error).message);
+			throw refuse((error as Error).message, error instanceof PaperAmountError ? error.paper : undefined);
 		}
 		if (parsed.gstin !== registration.gstin) throw refuse('gstr6a_other_gstin');
 		if (parsed.month !== write.month) throw refuse('gstr6a_other_month');

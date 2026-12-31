@@ -213,6 +213,7 @@ describe('the distribute route and the new refusals', () => {
 			['gstr6a_other_month', 'gst_problem_gstr6a_other_month'],
 			['gstr6a_file_unreadable', 'gst_problem_gstr6a_file_unreadable'],
 			['gstr6a_line_unreadable', 'gst_problem_gstr6a_line_unreadable'],
+			['gst_paper_amount_unreadable', 'gst_problem_paper_amount_unreadable'],
 			['gst_distribution_not_isd', 'gst_problem_distribution_not_isd'],
 		];
 		expect(codes.map(([code]) => gstProblem(refusal(code as string)))).toEqual(codes.map(([, key]) => key));

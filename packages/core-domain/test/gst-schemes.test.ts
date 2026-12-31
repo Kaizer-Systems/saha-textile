@@ -522,6 +522,30 @@ describe('the input service distributor', () => {
 		expect(parseGstr6a(bare).lines[0]).toMatchObject({ supplierGstin: '', date: '2028-02-29' });
 	});
 
+	it('reads amounts written as text, and refuses a paper with one that says no number by its number', () => {
+		const one = (detail: object) => ({
+			gstin: '19AAACS1234K1ZD',
+			fp: '112026',
+			b2b: [{ ctin: '19AAACL5678M1Z2', inv: [{ inum: 'L-1', idt: '05-11-2026', itms: [{ itm_det: detail }] }] }],
+		});
+		expect(parseGstr6a(one({ txval: '10,000.00', iamt: '1800' })).lines[0]).toMatchObject({
+			taxable: 1_000_000,
+			igst: 180_000,
+			cgst: 0,
+			sgst: 0,
+		});
+		let refused: unknown;
+		try {
+			parseGstr6a(one({ txval: 10_000, iamt: '18%' }));
+		} catch (error) {
+			refused = error;
+		}
+		expect(refused).toMatchObject({
+			message: 'gst_paper_amount_unreadable',
+			paper: { number: 'L-1', supplier: '19AAACL5678M1Z2' },
+		});
+	});
+
 	it('refuses a file without a GSTIN and month, and a party or document it can’t read', () => {
 		expect(() => parseGstr6a({ ...file, gstin: '19aaacs1234k1zd' })).toThrow('gstr6a_file_unreadable');
 		expect(() => parseGstr6a({ ...file, fp: '2026-11' })).toThrow('gstr6a_file_unreadable');

@@ -13793,6 +13793,7 @@
 	"gst_problem_return_qrmp_later": "ত্রৈমাসিক (QRMP) GSTR-3B এখনও এখানে তৈরি হয় না।",
 	"gst_problem_gstr2b_file_unreadable": "এটা পোর্টালের GSTR-2B ফাইল (JSON) নয়।",
 	"gst_problem_gstr2b_line_unreadable": "ফাইলের একটি ডকুমেন্টে নম্বর বা তারিখ নেই।",
+	"gst_problem_paper_amount_unreadable": "{{supplier}}-এর {{number}} নম্বর ডকুমেন্টে একটি অঙ্ক সংখ্যা নয়, তাই ফাইল থেকে কিছুই নেওয়া হয়নি। পোর্টাল থেকে ফাইলটা আবার নামিয়ে নিন।",
 	"gst_problem_gstr2b_other_gstin": "এই 2B অন্য GSTIN-এর।",
 	"gst_problem_gstr2b_month_filed": "ওই মাসের GSTR-3B ফাইল হয়ে গেছে, তাই এর 2B বদলানো যাবে না।",
 	"gst_problem_gstr2b_not_imported": "আগে মাসের GSTR-2B ইমপোর্ট করুন।",

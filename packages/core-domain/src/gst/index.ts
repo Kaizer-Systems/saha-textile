@@ -26,4 +26,5 @@ export * from './location-gstin';
 export * from './gst-law';
 export * from './lapsed-credit';
 export * from './paper-months';
+export { PaperAmountError } from './portal-amounts';
 export * from './records-kept';

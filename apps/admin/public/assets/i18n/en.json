@@ -13781,6 +13781,7 @@
 	"gst_problem_return_qrmp_later": "Quarterly (QRMP) GSTR-3B isn't prepared here yet.",
 	"gst_problem_gstr2b_file_unreadable": "This isn't a GSTR-2B file from the portal (JSON).",
 	"gst_problem_gstr2b_line_unreadable": "A document in the file has no number or date.",
+	"gst_problem_paper_amount_unreadable": "Document {{number}} from {{supplier}} has an amount that isn't a number, so nothing was taken from the file. Download the file from the portal again.",
 	"gst_problem_gstr2b_other_gstin": "This 2B is for another GSTIN.",
 	"gst_problem_gstr2b_month_filed": "That month's GSTR-3B is filed, so its 2B can't change.",
 	"gst_problem_gstr2b_not_imported": "Import the month's GSTR-2B first.",

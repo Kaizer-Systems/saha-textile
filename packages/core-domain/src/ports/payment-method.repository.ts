@@ -23,5 +23,5 @@ export interface PaymentMethodRepository {
 	 * The last day these rows took money that still stands; null when none did. Read from what was recorded with them: a
 	 * payment on an order or at a counter, a receipt on a business's account, money paid back after a lost dispute.
 	 */
-	lastTaken(ids: readonly string[]): Promise<string | null>;
+	lastTaken(ids: readonly string[], context?: TransactionContext): Promise<string | null>;
 }

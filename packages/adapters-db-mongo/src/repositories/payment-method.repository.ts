@@ -81,32 +81,40 @@ export class MongoPaymentMethodRepository implements PaymentMethodRepository {
 		).exec();
 	}
 
-	async lastTaken(ids: readonly string[]): Promise<string | null> {
-		// The rows' ids aren't in these schemas; without strictQuery off, Mongoose would drop them from the filter.
-		const [payment, receipts, disputes] = await Promise.all([
-			PaymentModel.findOne(
-				{ ...takenBy(ids), state: { $in: ['received', 'refunded', 'partRefunded'] } },
-				{ receivedOn: 1 },
-			)
-				.setOptions({ strictQuery: false })
-				.sort({ receivedOn: -1 })
-				.lean<{ receivedOn: string }>()
-				.exec(),
-			LedgerEntryModel.find({ ...takenBy(ids, 'landsBy.'), kind: 'receipt' }, { documentId: 1, at: 1 })
-				.setOptions({ strictQuery: false })
-				.lean<{ documentId: string; at: string }[]>()
-				.exec(),
-			PaymentDisputeModel.find({ recoveries: { $elemMatch: takenBy(ids) } }, { recoveries: 1 })
-				.setOptions({ strictQuery: false })
-				.lean<{ recoveries: { on: string; methodId?: string; instrumentId?: string | null }[] }[]>()
-				.exec(),
-		]);
+	async lastTaken(ids: readonly string[], context?: TransactionContext): Promise<string | null> {
+		const session = sessionFrom(context) ?? null;
+		// The rows' ids aren't in these schemas; without strictQuery off, Mongoose would drop them from the filter. One after
+		// the other: a step's session takes one question at a time.
+		const payment = await PaymentModel.findOne(
+			{ ...takenBy(ids), state: { $in: ['received', 'refunded', 'partRefunded'] } },
+			{ receivedOn: 1 },
+		)
+			.setOptions({ strictQuery: false })
+			.sort({ receivedOn: -1 })
+			.session(session)
+			.lean<{ receivedOn: string }>()
+			.exec();
+		const receipts = await LedgerEntryModel.find(
+			{ ...takenBy(ids, 'landsBy.'), kind: 'receipt' },
+			{ documentId: 1, at: 1 },
+		)
+			.setOptions({ strictQuery: false })
+			.session(session)
+			.lean<{ documentId: string; at: string }[]>()
+			.exec();
+		const disputes = await PaymentDisputeModel.find({ recoveries: { $elemMatch: takenBy(ids) } }, { recoveries: 1 })
+			.setOptions({ strictQuery: false })
+			.session(session)
+			.lean<{ recoveries: { on: string; methodId?: string; instrumentId?: string | null }[] }[]>()
+			.exec();
 		// A cheque that came back, or a receipt entered wrongly: that money never went through the row.
 		const undone = new Set(
 			await LedgerEntryModel.distinct('documentId', {
 				kind: 'receiptReversed',
 				documentId: { $in: receipts.map(({ documentId }) => documentId) },
-			}).exec(),
+			})
+				.session(session)
+				.exec(),
 		);
 		const days = [
 			...(payment ? [payment.receivedOn] : []),

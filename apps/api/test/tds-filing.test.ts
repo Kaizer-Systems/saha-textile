@@ -7,6 +7,7 @@ import type { DayChecks } from '../src/date-rules/check-day';
 import { TdsService } from '../src/ledger/tds.service';
 import { TdsFilingService } from '../src/ledger/tds-filing.service';
 import { dayChecks, dayRefusal } from './day-checks';
+import { inSteps, STEP } from './steps';
 
 /**
  * A quarter's TDS return marked as filed (approved "TDS return filed", 26 December 2026), by its own example: October to
@@ -63,9 +64,6 @@ const CHALLAN = {
 } as TdsChallan;
 const NAMES: Record<string, string> = { adm_ca: 'Anil Dey', adm_mou: 'Mou Ghosh' };
 
-/** The step a filing and its line in the edit log are saved in. */
-const STEP = { session: 'tx' };
-
 function build(
 	options: {
 		deductions?: TdsDeduction[];
@@ -108,7 +106,7 @@ function build(
 		tds,
 		{ nameOf: async (id) => NAMES[id] as string },
 		log,
-		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work(STEP) },
+		inSteps,
 		options.dates === undefined ? dayChecks() : options.dates,
 	);
 	return { service, store, log, papers, kept, tds };

@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentLockAsksController, EditLogService } from '../src/ledger/edit-log';
+import { inSteps, STEP } from './steps';
 
 /** A document's edit log with its people, and "Ask them to release it" (accounts brief Q11, B5, B7). */
 
@@ -129,16 +130,15 @@ describe('who holds a document, and asking them to release it (B7)', () => {
 		releaseAskedAt: null as string | null,
 	};
 
-	/** The step the ask is saved in. */
-	const STEP = { session: 'tx' };
-
 	function routes(current: typeof lock | null, asked = true) {
 		const { service, appended } = setup();
 		const askRelease = vi.fn(async (..._ask: unknown[]) => asked);
 		const append = vi.spyOn(service, 'append');
-		const controller = new DocumentLockAsksController({ get: async () => current, askRelease } as never, service, {
-			withTransaction: async <T>(work: (context: object) => Promise<T>) => work(STEP),
-		});
+		const controller = new DocumentLockAsksController(
+			{ get: async () => current, askRelease } as never,
+			service,
+			inSteps,
+		);
 		return { controller, appended, askRelease, append };
 	}
 

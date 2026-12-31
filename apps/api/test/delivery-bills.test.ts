@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DeliveryBillsController } from '../src/delivery-bills/delivery-bills.controller';
 import { DeliveryBillsModule } from '../src/delivery-bills/delivery-bills.module';
 import { DeliveryBillsService } from '../src/delivery-bills/delivery-bills.service';
+import { inSteps } from './steps';
 
 /** Split-charge brief DB1–DB3 and MS1 (approved 30 Nov): partners' bills linked to parcels, and month-end shipping. */
 
@@ -152,7 +153,7 @@ function setup(options: Options = {}) {
 				return options.vouchers?.[id] ?? null;
 			},
 		} as never,
-		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({ session: 'tx' }) },
+		inSteps,
 	);
 	return { service, saved, steps, columns, audit, supplierReads, shipped, links, read, voucherReads };
 }

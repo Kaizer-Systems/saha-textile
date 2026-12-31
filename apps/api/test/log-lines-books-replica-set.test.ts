@@ -9,6 +9,7 @@ import {
 	MongoTdsRepository,
 	MongoTransactionManager,
 	MongoYearCloseRepository,
+	SYSTEM_ROLE_IDS,
 } from '@saha-textile/adapters-db-mongo';
 import {
 	AdminUser,
@@ -19,7 +20,6 @@ import {
 	type AccountGroup,
 } from '@saha-textile/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { SYSTEM_ROLE_IDS } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { DocumentLockAsksController } from '../src/ledger/edit-log';

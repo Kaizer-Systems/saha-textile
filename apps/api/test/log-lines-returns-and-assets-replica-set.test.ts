@@ -202,7 +202,7 @@ describe.skipIf(!canRun())('a paper and what it puts in the books', { timeout: 6
 		expect(posted).toMatchObject({ version: 1, challan: { number: 'CPIN26110001', amountPaise: rs(32) } });
 		expect([posted?.setOffVoucherId, posted?.challanVoucherId]).not.toContain(null);
 
-		const undo = () => returns.undo(draft.id, { on: null, reason: 'Paid from the wrong bank', version: 1 }, owner);
+		const undo = () => returns.undo(draft.id, { reason: 'Paid from the wrong bank', version: 1 }, owner);
 		await stopped(undo);
 		expect(await books.trial(TODAY)).toEqual({ ...before, ...paid });
 		expect(await drafts.get(draft.id)).toEqual(posted);

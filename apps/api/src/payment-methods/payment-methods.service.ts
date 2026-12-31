@@ -601,7 +601,7 @@ export class PaymentMethodsService {
 				await this.judge(
 					'paymentMethod.movesOn',
 					String(movesOn),
-					await methodPlaceFacts(this.methods, rows, current),
+					await methodPlaceFacts(this.methods, rows, current, context),
 					'movesOn',
 					now,
 				);
@@ -748,7 +748,7 @@ export class PaymentMethodsService {
 			if (!account || !account.active) throw refuse('pay_bank_unknown');
 			const last = current.paysInto.at(-1);
 			if (last && input.from <= last.from) throw refuse('pay_bank_dates_order');
-			const before = await methodBankFacts(this.methods, rows, id, istDay(now));
+			const before = await methodBankFacts(this.methods, rows, id, istDay(now), context);
 			await this.judge('paymentMethod.bankFrom', input.from, before, 'from', now);
 			const next = {
 				...current,

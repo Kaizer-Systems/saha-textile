@@ -2,6 +2,7 @@ import { StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { RolesController, RolesService } from '../src/ledger/roles';
+import { inSteps, STEP } from './steps';
 
 /** Roles in this company's books (accounts templates AT4). */
 
@@ -19,8 +20,6 @@ const ledger = (id: string, systemKey: string | null, roles: string[] = [], acti
 	updatedAt: at,
 	updatedBy: null,
 });
-
-const STEP = { session: 'tx' };
 
 function setup(options: { superAdmin?: boolean; saveFails?: Error } = {}) {
 	const chart = {
@@ -54,7 +53,7 @@ function setup(options: { superAdmin?: boolean; saveFails?: Error } = {}) {
 				steps.push(context);
 			},
 		} as never,
-		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work(STEP) },
+		inSteps,
 	);
 	return { service, saved, audit, steps };
 }

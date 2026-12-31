@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { OldDaysController, OldDaysService } from '../src/ledger/old-days';
+import { inSteps, STEP } from './steps';
 
 /**
  * "Days to put right" (approved 26 December 2026) over the stores: which days are asked for, which month's filed return
@@ -118,12 +119,10 @@ function setup(
 		{ getProfile: async () => (booksStartOn ? ({ booksStartOn } as never) : null) },
 		{ chart: async () => CHART as never, nameOf: async () => 'Anita Sen' },
 		log,
-		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work(STEP) },
+		inSteps,
 	);
 	return { service, books, purchases, expenses, store, log, kept };
 }
-/** The step a sign-off and its line in the edit log are saved in. */
-const STEP = { session: 'tx' };
 const administrator = { userId: 'adm_1', permissions: ['accounts.lock'] } as never;
 /** The approved picture's third row: goods received on 31 November, in a month whose return is filed. */
 const NOV_31 = () => ({

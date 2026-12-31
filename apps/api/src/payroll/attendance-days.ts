@@ -1071,7 +1071,7 @@ export class AttendanceDaysService {
 			)
 		)
 			throw refuse('attendance_days_unmarked');
-		const counted = [];
+		const counted: ({ e: Employee } & Awaited<ReturnType<AttendanceDaysService['row']>>)[] = [];
 		for (const e of (await this.employees.list()).filter((x) => onRoll(x, month)))
 			counted.push({
 				e,

@@ -214,6 +214,15 @@ describe('a total line that names its payout', () => {
 			});
 	});
 
+	it('makes its payout wait when it stands above all its rows: nothing it adds up has been read', () => {
+		expect(read([day, 'UTR1', 'Total', '', '300'], first, second)).toEqual({
+			taken: [],
+			net: 0,
+			problems: [2],
+			waiting: [{ payoutReference: 'UTR1', rows: [2] }],
+		});
+	});
+
 	it('is not held against a payout whose own row can’t be read, beyond that row', () => {
 		const unread = [day, 'UTR1', 'T2', '', 'two hundred'];
 		expect(read(first, unread, [day, 'UTR1', 'Total', '', '300']).waiting).toEqual([

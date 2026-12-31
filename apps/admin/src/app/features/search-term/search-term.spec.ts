@@ -170,12 +170,12 @@ describe('Search word form', () => {
 		const { page, fixture, router, toasts } = render(FormSearchTerm, service);
 		fixture.componentRef.setInput('id', 'sterm_1');
 		// Until the word is read nothing is saved over it.
-		expect(page.waiting()).toBe(true);
+		expect(page.opened.waiting()).toBe(true);
 		page.submit();
 		expect(service.save).not.toHaveBeenCalled();
 		detail.set({ term, products: [{ id: 'prd_1', name: 'Laal Paar', image: null }] });
 		TestBed.tick();
-		expect(page.waiting()).toBe(false);
+		expect(page.opened.waiting()).toBe(false);
 		expect(page.form.value).toMatchObject({
 			name: 'Puja',
 			spellings: 'pujo, pooja',

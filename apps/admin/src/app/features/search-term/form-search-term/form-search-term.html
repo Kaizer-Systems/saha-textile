@@ -1,3 +1,8 @@
+@if (opened.missing()) {
+<app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="termQuery.refetch()" />
+} @else {
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"
@@ -90,8 +95,9 @@
 	</app-form-fields>
 	<app-button
 		[id]="'search_word_btn'"
-		[disabled]="waiting()"
+		[disabled]="opened.waiting()"
 	>
 		{{ 'save' | transloco }}
 	</app-button>
 </form>
+}

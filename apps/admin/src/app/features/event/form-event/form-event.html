@@ -1,3 +1,8 @@
+@if (opened.missing()) {
+<app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="opened.again()" />
+} @else {
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"
@@ -977,13 +982,14 @@
 		@if (!readOnly()) {
 		<app-button
 			[id]="'event_btn'"
-			[disabled]="waiting()"
+			[disabled]="opened.waiting()"
 		>
 			{{ 'event_save' | transloco }}
 		</app-button>
 		}
 	</div>
 </form>
+}
 <app-confirmation-modal (confirmed)="confirmed($event)" />
 
 <ng-template

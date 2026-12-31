@@ -164,7 +164,8 @@ export const shownRange = (from: string, to: string): string => {
 /** One of the two times beside the box ("4:15 pm"). */
 export async function pickTimeBeside(page: Page, list: Locator, time: string): Promise<void> {
 	await list.locator('.select2-selection').click();
-	await page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${time}`) }).click();
+	// The other time's list stays on the page once it was open: the row is looked for in this one's own.
+	await list.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${time}`) }).click();
 	await expect(list.locator('.select2-selection__rendered')).toContainText(time);
 }
 

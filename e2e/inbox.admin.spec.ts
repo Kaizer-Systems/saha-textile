@@ -303,8 +303,8 @@ test.describe('the admin Inbox', () => {
 		await page.locator('.switch', { has: page.locator('#inbox_vacation_on') }).click();
 		const box = page.locator('#inbox_vacation_days');
 		await pickRange(page, box, indianDay(2), indianDay(9));
-		// Yesterday made to look open and pressed, and the box made to say other days: the reply keeps the two picked.
-		await tamperRange(page, box, indianDay(-1), shownRange(indianDay(700), indianDay(900)));
+		// The box made to say other days: the reply keeps the two picked. A reply may start on a day gone by, so none is shut.
+		await tamperRange(page, box, null, shownRange(indianDay(700), indianDay(900)));
 		await page.locator('#inbox_vacation_save').click();
 		await expect.poll(() => sent.length).toBe(1);
 		// From the first moment of the one in India to the last of the other.

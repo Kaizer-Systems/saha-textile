@@ -214,8 +214,12 @@ async function layout(id: string, section: Json): Promise<{ done: () => Promise<
 async function wentLive(api: AdminApi, { path, body }: Sent): Promise<Answer> {
 	const at = path.replace(/\/draft$/, '');
 	const { draft } = await api.ok<{ draft: { id: string } }>('GET', at);
-	const saved = await api.ok<{ draft: { id: string } }>('PUT', path, { ...body, expectedDraftId: draft.id });
-	const { status, body: refusal } = await api.try('POST', `${at}/go-live`, { expectedDraftId: saved.draft.id });
+	const saved = await api.try('PUT', path, { ...body, expectedDraftId: draft.id });
+	// A picture that stops before it starts is no draft either.
+	if (saved.status === 400) return saved;
+	expect(saved.status, JSON.stringify(saved.body).slice(0, 300)).toBeLessThan(300);
+	const expectedDraftId = (saved.body as { draft: { id: string } }).draft.id;
+	const { status, body: refusal } = await api.try('POST', `${at}/go-live`, { expectedDraftId });
 	expect(JSON.stringify(refusal)).toContain('"code":"show_days"');
 	return { status, body: await api.ok('GET', `${at}/go-live`) };
 }
@@ -306,7 +310,7 @@ const FORMS: RangeForm[] = [
 		names: ['startsAt', 'endsAt'],
 		moments: true,
 		shut: yesterday,
-		refused: PLAN_REFUSED,
+		refused: [...PLAN_REFUSED.slice(0, 2), [[indianDay(9), indianDay(2)], 'banner_ends_before_start']],
 	},
 	{
 		what: 'The days a section of a page shows',
@@ -314,8 +318,13 @@ const FORMS: RangeForm[] = [
 		open: async (page) => {
 			const { done } = await layout(`range_section_${run}`, NEWS);
 			await page.goto(`${ADMIN}/page-builder/home/layouts/lay_e2e_range_section_${run}`);
-			// It saves by itself, after each change.
-			return { box: '#pb_days', save: () => changed(page.locator('#pb_title'), 'Join our list'), done };
+			await page.locator('#pb_tab_look').click();
+			// It saves by itself, after each change: here of its title, on the other tab.
+			const save = async () => {
+				await page.locator('#pb_tab_content').click();
+				await changed(page.locator('#pb_title'), 'Join our list');
+			};
+			return { box: '#pb_days', save, done };
 		},
 		holder: (body) => (body['sections'] as Json[])[0],
 		names: ['from', 'until'],
@@ -338,7 +347,10 @@ const FORMS: RangeForm[] = [
 		names: ['from', 'until'],
 		moments: true,
 		shut: yesterday,
-		refused: SHOWN_REFUSED,
+		refused: [
+			...SHOWN_REFUSED.slice(0, 2),
+			[[indianDay(9), indianDay(2)], 'a picture must stop showing after it starts'],
+		],
 		judge: wentLive,
 		taken: false,
 	},
@@ -516,6 +528,24 @@ async function typesNothing(page: Page, box: Locator): Promise<void> {
 	await expect(calendar(page)).toHaveCount(0);
 }
 
+/** Both times stand on one line, and the open menu is as wide as its calendar: the limits above it make it no wider. */
+async function wellLaid(page: Page, box: Locator, limits = true): Promise<void> {
+	const id = await box.getAttribute('id');
+	const tops = await page
+		.locator(`[id="${id}_from_time"], [id="${id}_to_time"]`)
+		.evaluateAll((lists) => lists.map((list) => Math.round(list.getBoundingClientRect().top)));
+	expect(new Set(tops).size, 'lines the times stand on').toBeLessThanOrEqual(1);
+	await openCalendar(page, box, limits);
+	const widthOf = (part: string) =>
+		calendar(page)
+			.locator(part)
+			.first()
+			.evaluate((drawn) => drawn.getBoundingClientRect().width);
+	expect((await widthOf('ngb-datepicker')) - (await widthOf('.ngb-dp-week'))).toBeLessThan(16);
+	await page.keyboard.press('Escape');
+	await expect(calendar(page)).toHaveCount(0);
+}
+
 test.use({ storageState: ADMIN_STATE });
 
 test.describe('One box for a from and an until', () => {
@@ -558,6 +588,7 @@ test.describe('One box for a from and an until', () => {
 				const box = page.locator(id);
 				await expect(box).toBeVisible();
 				await typesNothing(page, box);
+				await wellLaid(page, box, !form.free);
 				await pickRange(page, box, ...PLANNED, !form.free);
 				await tamperRange(page, box, form.shut ?? null, TYPED);
 
@@ -608,7 +639,7 @@ test.describe('One box for a from and an until', () => {
 			path: '/admin/accounts/export',
 			ask: '#export_make',
 			early: 'date_after_today',
-			order: 'date_before_start',
+			order: 'report_period_backwards',
 		},
 		{
 			what: 'The stock report of CARO',
@@ -644,6 +675,7 @@ test.describe('One box for a from and an until', () => {
 			const box = page.locator(list.box);
 			await expect(box).toBeVisible();
 			await typesNothing(page, box);
+			await wellLaid(page, box);
 			// A day to come is grey, or on a page that can't be turned to.
 			await openCalendar(page, box);
 			const shut = await dayCell(page, tomorrow);

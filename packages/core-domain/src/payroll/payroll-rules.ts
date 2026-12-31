@@ -91,6 +91,10 @@ export function codeWages(s: SalaryStructure, heads: readonly WageHead[] = BASIC
 	return Math.max(included, Math.ceil(structureTotal(s) / 2));
 }
 
+/** The heads PF is worked on by a version of the rules: the Codes' once switched on, basic and DA before. */
+export const pfHeadsOf = (r: Pick<PayrollRules, 'pfUsesCodeWages' | 'wageHeads'>): readonly WageHead[] =>
+	r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
+
 /** The professional tax for a month's gross pay. */
 export function professionalTax(grossPaise: number, slabs: PayrollRules['ptSlabs']): number {
 	return slabs.find((s) => s.upToPaise === null || grossPaise <= s.upToPaise)?.taxPaise ?? 0;
@@ -106,7 +110,10 @@ export interface PayInput {
 	advanceDuePaise: number;
 	tdsPaise: number;
 	rules: PayrollRules;
-	/** The month's PF ceilings when one starts inside it; the rules' own ceiling for the whole month when absent. */
+	/**
+	 * The month's PF ceilings when one starts inside it, and somebody who isn't in the pension scheme; when absent, the
+	 * rules' own ceiling for the whole month and a member of the scheme.
+	 */
 	pfMonth?: PfMonth;
 	/** Professional tax on the month's gross by the person's State (brief 25 ST2); the rules' slabs when absent. */
 	ptFor?: (grossPaise: number) => number;
@@ -153,10 +160,9 @@ export function monthPay(input: PayInput): PayResult {
 	const earnedPaise = rupee(structureTotal(input.structure) * share);
 	const grossPaise = earnedPaise + (input.arrears?.grossPaise ?? 0) + (input.extraPaise ?? 0) + commission;
 	const r = input.rules;
-	const pfHeads = r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
 	const pfWagesPaise =
 		wagesWithCommission(
-			rupee(codeWages(input.structure, pfHeads) * share),
+			rupee(codeWages(input.structure, pfHeadsOf(r)) * share),
 			earnedPaise,
 			commission,
 			!!counts?.pfWages,

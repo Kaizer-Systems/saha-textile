@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { DATE_FIELDS, type DateFacts, dateBounds, dateProblem } from '../src/date-rules/index';
 import {
 	adolescentUnder,
+	ageOnDay,
 	type AgeRules,
 	bornBy,
 	type EmployeeDays,
 	employeeDays,
 	mayJoinFrom,
+	reachedAge,
 } from '../src/payroll/employee-days';
 
 /** The law's ages as the labour data holds them: 14 to work, 18 for an adult, both from 30 July 2016. */
@@ -152,6 +154,19 @@ describe('a person’s days beside one another', () => {
 			'joining',
 		]);
 		expect(refused('dateOfBirth', person({ joinedOn: '', dateOfBirth: '2026-12-27' }))?.[0]).toBe('after_today');
+	});
+
+	it('an age is read on a day by the law’s dates, and reached on the birthday', () => {
+		const ages = [
+			{ from: '2025-11-21', to: '2026-12-31', years: 58 },
+			{ from: '2027-01-01', to: null, years: 60 },
+		];
+		expect(['2025-11-20', '2025-11-21', '2027-01-01'].map((day) => ageOnDay(ages, day))).toEqual([null, 58, 60]);
+		expect(reachedAge('1969-01-10', 58, '2027-01-09')).toBe(false);
+		expect(reachedAge('1969-01-10', 58, '2027-01-10')).toBe(true);
+		// Born on 29 February: the year is complete on the 28th of a common one.
+		expect(reachedAge('1968-02-29', 58, '2026-02-28')).toBe(true);
+		expect(reachedAge(null, 58, '2027-01-10')).toBe(false);
 	});
 
 	it('with no joining day yet, the age is asked by today’s law', () => {

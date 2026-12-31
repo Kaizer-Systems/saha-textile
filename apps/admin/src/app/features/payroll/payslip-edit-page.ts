@@ -298,7 +298,7 @@ export class PayslipEditPage {
 			// The admin's compiler reads the contract's nested fields as optional; the version parsed by the API has them.
 			rules: v as unknown as Parameters<typeof payslipFromLines>[0]['rules'],
 			// A month a new PF ceiling starts inside is worked in parts, as the run works it.
-			...pfMonthOf(pfCeilingParts(this.month(), this.versionsRead()), row.employed),
+			...pfMonthOf(pfCeilingParts(this.month(), this.versionsRead()), row.employed, row.pensionTo),
 			ptFor: this.ptFor,
 			tdsPaise: base.tdsPaise,
 			// The year's tax worked again on the pay as edited, by the rules in force.

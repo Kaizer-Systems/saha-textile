@@ -48,6 +48,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { RuleUseRegistry } from '../accounts-templates/rule-use-registry';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -63,6 +64,7 @@ import {
 	WAGE_NOTICE_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { LABOUR_SET, labourRuleUseSource, NO_PENSION_LAW, pensionLawOn, type PensionLaw } from './pension-law';
 
 const refuse = (code: string, params?: Record<string, number>) =>
 	new BadRequestException(accountsRefusal(code, params));
@@ -167,11 +169,14 @@ export function rulesOf(
 	shifts: StoreShift[];
 	/** The month's PF ceilings when one starts inside it (`PayrollRulesService.forMonth`); none otherwise. */
 	pfCeilings: PfCeilingPart[];
+	/** What the labour law says of the pension scheme on the month's last day (`PayrollRulesService.forMonth`). */
+	pension: PensionLaw;
 	from: string;
 } {
 	return {
 		from: v.from,
 		pfCeilings: [],
+		pension: NO_PENSION_LAW,
 		// Brief 26 AT1: each store's shift; a store without one works the default shift.
 		shifts: v.shifts ?? [],
 		states: stateRulesOf(v, homeState),
@@ -245,14 +250,21 @@ export class PayrollRulesService {
 		@Optional()
 		@Inject(SHOP_DETAILS_REPOSITORY)
 		private readonly shop: Pick<ShopDetailsRepository, 'get'> | null = null,
-		/** Owner lock (12 Dec 2026): the Constitution's yearly most for professional tax, from RS-LIMITS. */
+		/** The Constitution's yearly most for professional tax (RS-LIMITS), and the pension scheme's age (RS-LABOUR). */
 		@Optional()
 		@Inject(AccountsTemplatesService)
-		private readonly templates: Pick<AccountsTemplatesService, 'limitOn'> | null = null,
+		private readonly templates: Pick<
+			AccountsTemplatesService,
+			'limitOn' | 'ruleSetEntries' | 'installedRuleSet'
+		> | null = null,
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 		/** The States' minimum-wage notices: they may start in a month already paid, where no version may. */
 		@Inject(WAGE_NOTICE_REPOSITORY) private readonly notices: Pick<WageNoticeRepository, 'list'> | null = null,
-	) {}
+		/** Where a newer labour law version finds the payrolls that read it; the app always wires it. */
+		@Inject(RuleUseRegistry) ruleUses: Pick<RuleUseRegistry, 'register'> | null = null,
+	) {
+		if (templates) ruleUses?.register(labourRuleUseSource(runs, templates));
+	}
 
 	/** The company's home State: its GST registration's (the shop's GSTIN's first two digits); null until one is saved. */
 	private async homeState(): Promise<string | null> {
@@ -341,7 +353,8 @@ export class PayrollRulesService {
 
 	/**
 	 * The rules in force on a month's last day; before every version, the built-in rules as they stood then (V-07). With
-	 * them, the month's PF ceilings when a new one starts inside it: those of every version in force in the month.
+	 * them, the month's PF ceilings when a new one starts inside it: those of every version in force in the month; and
+	 * the pension scheme's age, from the labour law rule set.
 	 */
 	async forMonth(month: string): Promise<ReturnType<typeof rulesOf>> {
 		const [start, end] = [`${month}-01`, monthEnd(month)];
@@ -349,7 +362,11 @@ export class PayrollRulesService {
 		const inForce =
 			versions.filter((v) => v.from <= end).at(-1) ?? (await this.noticesLaidIn())(builtInRulesOn(end));
 		const fromStart = versions.some((v) => v.from <= start) ? versions : [builtInRulesOn(start), ...versions];
-		return { ...rulesOf(inForce), pfCeilings: pfCeilingParts(month, fromStart) };
+		return {
+			...rulesOf(inForce),
+			pfCeilings: pfCeilingParts(month, fromStart),
+			pension: pensionLawOn((await this.templates?.ruleSetEntries(LABOUR_SET)) ?? [], end),
+		};
 	}
 
 	/**

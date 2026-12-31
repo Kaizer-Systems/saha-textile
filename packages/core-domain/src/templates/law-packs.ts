@@ -1642,6 +1642,42 @@ export const LABOUR_LAW: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * RS-LABOUR v2: the age at which somebody stops being a member of the pension scheme. The Employees' Pension Scheme 2026
+ * names no age of its own: it ends "on attaining the age of superannuation" (para 7), and takes that word from the Code.
+ * With it, the age up to which somebody who puts the pension off may go on paying into the scheme, and how the month of
+ * either birthday is worked.
+ */
+export const LABOUR_LAW_V2: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...LABOUR_LAW.entries,
+		labour({
+			key: 'pension_scheme_age_upto',
+			name: 'Somebody is in the pension scheme (EPS) until they reach this age',
+			count: { value: 58, unit: 'years' },
+			from: '2025-11-21',
+			source: `Code on Social Security 2020 s.2(82), proviso (in force from 21 Nov 2025, S.O. 5319(E)); Employees’ Pension Scheme 2026 (G.S.R. 527(E)) para 2(2) and para 7 (read 26 Dec 2026); ${CA}`,
+		}),
+		labour({
+			key: 'pension_put_off_age_upto',
+			name: 'Somebody who puts the pension off may go on paying into the scheme until this age',
+			count: { value: 60, unit: 'years' },
+			from: '2026-06-29',
+			source: `Employees’ Pension Scheme 2026 (G.S.R. 527(E) of 29 Jun 2026) para 12(9) (read 26 Dec 2026); ${CA}`,
+		}),
+		labour({
+			key: 'pension_age_month',
+			// `by_days`, `whole_month` (the pension share is paid for all of it) or `none` (it isn't paid for any of it).
+			code: 'by_days',
+			name: 'The month somebody reaches one of these ages: the pension share is paid on the wages of the days before the birthday',
+			from: '2025-11-21',
+			source: `No official text found; our reading of “on attaining the age” (Employees’ Pension Scheme 2026 para 7), by the days as the EPFO worked September 2026’s two wage ceilings; ${CA}`,
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-TDS-CHALLANS: the line of a TDS section a challan pays, and whose TDS goes on a challan apart  */
 /* ---------------------------------------------------------------------------------------------- */

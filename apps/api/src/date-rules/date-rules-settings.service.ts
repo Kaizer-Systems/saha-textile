@@ -10,7 +10,6 @@ import {
 	type DateRulesWrite,
 	type EmployeeDayRules,
 	type TaxRuleEntry,
-	type WorkingAge,
 } from '@saha-textile/contracts';
 import {
 	addDays,
@@ -44,9 +43,10 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { refuseStale } from '../orders-setup/orders-audit';
+import { agesIn, LABOUR_SET, PENSION_AGE, PENSION_PUT_OFF_AGE } from '../payroll/pension-law';
 
 /** The rule sets the page's values and locked rows are read from. */
-const LAW_SETS = ['RS-LIMITS', 'RS-LABOUR', 'RS-STOCK', ...RECORDS_KEPT_SETS] as const;
+const LAW_SETS = ['RS-LIMITS', LABOUR_SET, 'RS-STOCK', ...RECORDS_KEPT_SETS] as const;
 
 /** The settings a person changes, as the log of changes names them. */
 const flat = ({ lateAfterDays, ...own }: Omit<DateRulesSettings, 'revision' | 'updatedAt' | 'updatedBy'>) => ({
@@ -105,14 +105,13 @@ export class DateRulesSettingsService {
 
 	/** The ages for work on every joining day the law's data knows, with the company's own youngest age. */
 	async workingAges(): Promise<Omit<EmployeeDayRules, 'today'>> {
-		const entries = await this.templates.ruleSetEntries('RS-LABOUR');
-		const ages = (key: string): WorkingAge[] =>
-			entries.flatMap((entry) =>
-				entry.key === key && entry.count ? [{ from: entry.from, to: entry.to, years: entry.count.value }] : [],
-			);
+		const entries = await this.templates.ruleSetEntries(LABOUR_SET);
+		const ages = (key: string) => agesIn(entries, key);
 		return {
 			youngest: ages('youngest_working_age'),
 			adult: ages('adolescent_age_upto'),
+			pensionUntil: ages(PENSION_AGE),
+			pensionPutOffUntil: ages(PENSION_PUT_OFF_AGE),
 			own: (await this.settings.get()).youngestAge,
 		};
 	}

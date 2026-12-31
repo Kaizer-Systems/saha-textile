@@ -292,8 +292,8 @@ describe('what a kind opens (AT1)', () => {
 			// The two days, two sizes, traders left out, and the 2025 Act's section: the 1961 Act's ended on 31 March.
 			{ code: 'RS-MSME', name: 'Paying small suppliers in time', version: 1, entries: 6 },
 			{ code: 'RS-YEARS', name: 'Law years and dates', version: 3, entries: 4 },
-			// The Code on Wages' values begin on 21 Nov 2025: on 24 Nov 2026 all five labour values are in force.
-			{ code: 'RS-LABOUR', name: 'Labour law values', version: 1, entries: 5 },
+			// Every labour value, the pension scheme's three with them, is in force on 24 Nov 2026.
+			{ code: 'RS-LABOUR', name: 'Labour law values', version: 2, entries: 8 },
 			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 1, entries: 5 },
 			{
 				code: 'RS-GSTR1-DOCS',

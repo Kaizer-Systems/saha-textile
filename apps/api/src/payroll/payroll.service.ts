@@ -46,7 +46,6 @@ import {
 	incomeTaxDeducted,
 	structureTotal,
 	taxAdjustmentPaise,
-	BASIC_DA_HEADS,
 	bonusDue,
 	bonusEntryKey,
 	bonusInOneEntry,
@@ -79,6 +78,7 @@ import {
 	proofDue,
 	taxForYear,
 	pfBaseOf,
+	pfHeadsOf,
 	pfMonthOf,
 	ptPeriodMonths,
 	ptPersonOf,
@@ -1304,7 +1304,7 @@ export class PayrollService {
 				};
 			}),
 			dueOn,
-			pfHeads: rules.pfUsesCodeWages ? (rules.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS,
+			pfHeads: pfHeadsOf(rules),
 			arrearsPaid: (m) =>
 				mine.reduce(
 					(sum, { row }) =>
@@ -1468,9 +1468,11 @@ export class PayrollService {
 			// Paid with this month beside the heads: arrears (XA: extra days topped up ride with them, inside the gross and
 			// never in PF wages) and extra-day pay.
 			const part = partOfMonth(month, { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null });
+			const scheme = base.pfOn && e.inPensionScheme === false ? { pensionTo: null } : {};
 			const beside: Pick<PayInput, 'arrears' | 'extraPaise' | 'pfMonth'> = {
-				// This month's own PF ceilings; the months still to come have the rules' one ceiling.
-				...pfMonthOf(pfCeilings, part),
+				// This month's own PF ceilings; the months still to come have the rules' one ceiling. And whether the
+				// person is in the pension scheme, which moves only the employer's share between it and their PF.
+				...pfMonthOf(pfCeilings, part, scheme.pensionTo),
 				...(owed.paise || owed.extraPaise
 					? { arrears: { grossPaise: owed.paise + owed.extraPaise, pfWagesPaise: owed.pfWagesPaise } }
 					: {}),
@@ -1558,6 +1560,7 @@ export class PayrollService {
 				...(stateRules?.ptBasis === 'actual' && paidBefore ? { ptPeriodBeforePaise: paidBefore } : {}),
 				paidDays: a.paidDays,
 				...(part ? { employed: part } : {}),
+				...scheme,
 				monthSalaryPaise: structureTotal(structure),
 				...pay,
 				netPaise:

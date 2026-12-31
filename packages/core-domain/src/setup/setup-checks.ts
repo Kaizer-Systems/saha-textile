@@ -6,7 +6,8 @@ import type { MessagesNotReady } from '../communications/message-readiness';
  * The go-live question on document numbers (opening numbers confirmed, or every series starts at 1) is one of them, so
  * is the day the books start, until a person has set or confirmed it, so is the Tax invoices switch left off by a
  * shop that has its GST registration, and so is every message with no approved template or provider id on a channel.
- * A saved order setting that cannot be read is one more: what needs it waits until it is saved again.
+ * A saved order setting that cannot be read is one more: what needs it waits until it is saved again. So are the people a
+ * new PF wage ceiling puts in PF, or in its pension scheme, until their tick is on.
  */
 
 export type SetupCheck =
@@ -21,6 +22,8 @@ export type SetupCheck =
 	| 'message_templates_missing'
 	| 'pf_numbers_missing'
 	| 'esi_numbers_missing'
+	| 'pf_must_join'
+	| 'pf_pension_must_join'
 	| 'opening_numbers_not_confirmed'
 	| 'books_start_not_set'
 	| 'books_start_not_confirmed'
@@ -63,6 +66,11 @@ export interface SetupFacts {
 	/** People the latest payroll run took PF or ESI from, with no UAN or ESI number on their record. */
 	pfMissing: number;
 	esiMissing: number;
+	/**
+	 * The PF wage ceiling in force, the day it came, and the people it brings into PF or its pension scheme whose tick is
+	 * still off (`pfToJoin`). Left out: PF is switched off, or the law doesn't put this company in it.
+	 */
+	pfCeiling?: { from: string; capPaise: number; pf: readonly string[]; pension: readonly string[] };
 	/**
 	 * Go-live (numbering review, 23 Dec 2026, N6): whether the Administrator has answered, on Settings › Document
 	 * numbering, that every series starts at 1 or that the opening numbers saved are right. Left out: not asked here.
@@ -144,6 +152,20 @@ export function setupItems(facts: SetupFacts): SetupItem[] {
 		items.push({ check: 'pf_numbers_missing', key: 'uan', params: { count: facts.pfMissing }, recordId: null });
 	if (facts.esiMissing)
 		items.push({ check: 'esi_numbers_missing', key: 'esi', params: { count: facts.esiMissing }, recordId: null });
+	if (facts.pfCeiling) {
+		const { from, capPaise, pf, pension } = facts.pfCeiling;
+		const row = (check: 'pf_must_join' | 'pf_pension_must_join', names: readonly string[]) => {
+			if (!names.length) return;
+			items.push({
+				check,
+				key: from,
+				params: { day: from, cap: capPaise / 100, count: names.length, names: names.join(', ') },
+				recordId: null,
+			});
+		};
+		row('pf_must_join', pf);
+		row('pf_pension_must_join', pension);
+	}
 	if (facts.openingNumbersConfirmed === false)
 		items.push({ check: 'opening_numbers_not_confirmed', key: 'numbering', params: {}, recordId: null });
 	if (facts.booksStart && !facts.booksStart.on)

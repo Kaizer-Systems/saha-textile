@@ -266,7 +266,7 @@ describe('accounts templates library (T2)', () => {
 				{ code: 'RS-GSTR1-DOCS', name: 'GSTR-1 documents issued: the row of each paper', entries: 9 },
 				{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', entries: 19 },
 				{ code: 'RS-ITC-BLOCKED', name: 'Input tax credit usually blocked', entries: 2 },
-				{ code: 'RS-LABOUR', name: 'Labour law values', entries: 5 },
+				{ code: 'RS-LABOUR', name: 'Labour law values', entries: 8 },
 				{ code: 'RS-LIMITS', name: 'Limits', entries: 18 },
 				{ code: 'RS-MSME', name: 'Paying small suppliers in time', entries: 6 },
 				{ code: 'RS-RCM', name: 'Reverse-charge list', entries: 8 },

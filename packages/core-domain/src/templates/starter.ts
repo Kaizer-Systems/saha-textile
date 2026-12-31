@@ -34,6 +34,7 @@ import {
 	GSTR1_DOCUMENT_ROWS,
 	HSN_RATES,
 	LABOUR_LAW,
+	LABOUR_LAW_V2,
 	LAW_YEARS,
 	LAW_YEARS_V2,
 	LAW_YEARS_V3,
@@ -824,6 +825,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				LABOUR_LAW,
 				'Code on Wages 2019, Payment of Bonus Act 1965, Child and Adolescent Labour Act 1986; to be confirmed by the CA.',
 				PUBLISHED_ON,
+			),
+			version(
+				2,
+				LABOUR_LAW_V2,
+				'Adds the age the pension scheme ends at (Code on Social Security 2020 s.2(82), Employees’ Pension Scheme 2026 para 7) and how long somebody who puts the pension off may pay on (para 12(9)); to be confirmed by the CA.',
+				'2026-12-26',
 			),
 		]),
 		template('RS-DOC-FIELDS', 'taxRules', 'Document lines', { all: true, kinds: [] }, [

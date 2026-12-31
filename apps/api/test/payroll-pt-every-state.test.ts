@@ -170,7 +170,10 @@ describe('saving rules past the Constitution’s cap (PT1)', () => {
 			null,
 			null,
 			// RS-LIMITS' yearly most (Article 276(2)), read by the version's first day.
-			{ limitOn: async (key: string) => (key === 'professional_tax_year_cap' ? 2_500 : null) } as never,
+			{
+				limitOn: async (key: string) => (key === 'professional_tax_year_cap' ? 2_500 : null),
+				ruleSetEntries: async () => [],
+			} as never,
 		);
 
 	it('refuses a State whose year’s most is above RS-LIMITS’ ₹2,500, keeps one at it, and guesses no cap without the rule', async () => {
@@ -202,7 +205,7 @@ describe('saving rules past the Constitution’s cap (PT1)', () => {
 			null,
 			null,
 			null,
-			{ limitOn } as never,
+			{ limitOn, ruleSetEntries: async () => [] } as never,
 		);
 		const routes = new PayrollSetupController(rules, {} as never, {} as never, {} as never);
 		await expect(routes.ptYearCap({ on: '2026-12-01' })).resolves.toEqual({ capINR: 2_500 });

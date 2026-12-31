@@ -33,7 +33,16 @@ export function dayLimits(today: string, limits: Partial<DateBoundsView> = {}, a
 			...limits,
 		});
 	};
-	const employeeDayRules = () => of<EmployeeDayRules>({ today, youngest: [], adult: [], own: null, ...ages });
+	const employeeDayRules = () =>
+		of<EmployeeDayRules>({
+			today,
+			youngest: [],
+			adult: [],
+			pensionUntil: [],
+			pensionPutOffUntil: [],
+			own: null,
+			...ages,
+		});
 	return { asked, provider: { provide: DateRulesGateway, useValue: { bounds, employeeDayRules } } };
 }
 

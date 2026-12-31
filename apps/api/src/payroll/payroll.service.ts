@@ -145,6 +145,7 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { roleLedgerId } from '../ledger/ledgers-named';
 import { TdsService } from '../ledger/tds.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { AttendanceDaysService } from './attendance-days';
@@ -227,7 +228,8 @@ export const PAYROLL_LEDGERS = {
 
 /**
  * A payroll ledger by its role, else by name in its group, made (with its role) when the chart doesn't have it. The
- * run posts to these, and paying a return (F-19, audit 12 Dec 2026) clears the same payable.
+ * run posts to these, and paying a return (F-19, audit 12 Dec 2026) clears the same payable. It is made under a fixed id:
+ * two first uses at the same moment make one, or the run would owe the salaries on one and pay them from the other.
  */
 export async function payrollLedger(
 	ledger: Pick<LedgerService, 'chart' | 'saveLedger' | 'addLedger'>,
@@ -236,9 +238,12 @@ export async function payrollLedger(
 ): Promise<string> {
 	const entry: { name: string; group: string; role?: string } = PAYROLL_LEDGERS[which];
 	const { name, group, role } = entry;
+	const onceId = role ? roleLedgerId(role) : `led_payroll_${which}`;
 	const chart = await ledger.chart();
-	// An expense head is found by its role first, so a ledger renamed on Accounts › Ledgers is still the same one.
-	const playing = role && chart.ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
+	// Found first by its role, or by its id where it plays none, so one renamed on Accounts › Ledgers is still the same.
+	const playing = chart.ledgers.find(
+		(l) => l.active !== false && (role ? rolesOf(l).includes(role) : l.id === onceId),
+	);
 	if (playing) return playing.id;
 	const holder = chart.groups.find((g) => g.systemKey === group);
 	if (!holder) throw refuse('books_not_set_up');
@@ -253,7 +258,7 @@ export async function payrollLedger(
 		return old.id;
 	}
 	const write = { name, groupId: holder.id, active: true, expectedUpdatedAt: null };
-	return (await ledger.addLedger(write, by, role ? [role] : [])).id;
+	return (await ledger.addLedger(write, by, role ? [role] : [], onceId)).id;
 }
 
 /** The brought-in months from one month up to another (not counted). */

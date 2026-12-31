@@ -110,6 +110,47 @@ describe('a role’s first ledger made at the same moment twice (review B8)', ()
 	});
 });
 
+describe('a ledger the system adds the first time something posts to it', () => {
+	const PAYABLE = { name: 'PF payable', groupId: 'grp_duties_and_taxes', active: true, expectedUpdatedAt: null };
+	/** Books in which somebody else saved a ledger under the fixed id since they were read. */
+	const beaten = (standing: object[]) => {
+		const made = build();
+		made.books.chart
+			.mockResolvedValueOnce({ groups: GROUPS, ledgers: [] })
+			.mockResolvedValueOnce({ groups: GROUPS, ledgers: standing });
+		made.books.saveLedger.mockImplementationOnce(async () => {
+			throw new StaleRevisionError('ledger', 'taken');
+		});
+		return made;
+	};
+
+	it('is made under its fixed id, with its roles, and logged', async () => {
+		const { service, books, audit } = build();
+		const made = await service.addLedger(PAYABLE, 'adm_ca', ['pf'], 'led_role_pf');
+		expect(made).toMatchObject({ id: 'led_role_pf', name: 'PF payable', roles: ['pf'], active: true });
+		expect([books.saveLedger.mock.calls, audit.append.mock.calls.length]).toEqual([[[made, null]], 1]);
+	});
+
+	it('is the one somebody else made at that moment: by its id where it plays no role, renamed or not', async () => {
+		const other = { id: 'led_payroll_pfPayable', name: 'Provident fund', active: true };
+		const { service, books, audit } = beaten([{ id: 'led_else', active: true }, other]);
+		expect(await service.addLedger(PAYABLE, 'adm_ca', [], 'led_payroll_pfPayable')).toBe(other);
+		expect([books.saveLedger.mock.calls.length, audit.append.mock.calls.length]).toEqual([1, 0]);
+	});
+
+	it.each([
+		['switched off', [], { active: false }],
+		['of a ledger the role was taken from', ['pf'], { active: true, roles: [] }],
+	])('is a new one under an id of its own when the fixed one is %s', async (_, roles, over) => {
+		const { service, books, audit } = beaten([{ id: 'led_payroll_pfPayable', ...over }]);
+		const made = await service.addLedger(PAYABLE, 'adm_ca', roles, 'led_payroll_pfPayable');
+		expect(made).toMatchObject({ name: 'PF payable', roles, active: true });
+		expect(made.id).toMatch(/^led_[0-9a-f-]{36}$/);
+		expect(books.saveLedger).toHaveBeenLastCalledWith(made, null);
+		expect(audit.append).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('a ledger playing a role', () => {
 	it('is the active ledger with that role when the books have one', async () => {
 		const { service, books } = build({

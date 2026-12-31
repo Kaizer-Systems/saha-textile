@@ -266,7 +266,7 @@ A line of nothing is left out. The administration charges and EDLI are shared be
 
 In the same transaction the amount each person's advance was recovered by comes off what they owe, and the run becomes `posted` with the voucher's id. The journal belongs to the Payroll part of the books, so a month closed or locked for that part refuses it ([Periods and locks](../accounts/general-ledger.md#periods-and-locks)).
 
-The payroll ledgers are found by their role, else by name in their group, and made the first time they are needed:
+The payroll ledgers are found by their role, else by name in their group, and made the first time they are needed. Each is made under a fixed id, so two people who post the first payroll at the same moment make it once:
 
 | Group             | Ledgers                                                                                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -274,7 +274,7 @@ The payroll ledgers are found by their role, else by name in their group, and ma
 | Duties and taxes  | PF payable, ESI payable, Professional tax payable, Labour welfare fund payable                                                                                             |
 | Provisions        | Salary payable, Provision for gratuity, Bonus payable, Other salary deductions payable                                                                                     |
 
-The expense ledgers carry a role, so one renamed on Accounts › Ledgers is still found. TDS payable and Staff advance come from the chart by their roles (`tds_payable`, `staff_advance`).
+The expense ledgers carry a role, and the others are known by that fixed id, so one renamed on Accounts › Ledgers is still found. A ledger under Duties and taxes or Provisions that was made under another id is found by its name alone. TDS payable and Staff advance come from the chart by their roles (`tds_payable`, `staff_advance`).
 
 The example payslip above, for a business of one employee below the gratuity and bonus headcounts, posts:
 

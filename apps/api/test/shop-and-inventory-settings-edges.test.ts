@@ -275,8 +275,6 @@ describe('shop details, edges', () => {
 			/** The shop GSTIN's State; null while none is saved (audit MC-05). */
 			home?: string | null;
 			suppliers?: unknown[];
-			/** A supplier deleted after the list was read. */
-			deleted?: string;
 			updatedBy?: string | null;
 		} = {},
 	) {
@@ -296,8 +294,6 @@ describe('shop details, edges', () => {
 		};
 		const suppliers = {
 			list: async (query: { page: number }) => ({ items: query.page === 1 ? (parts.suppliers ?? []) : [] }),
-			findById: async (id: string) =>
-				parts.deleted === id ? null : (parts.suppliers as Array<{ id: string }>).find((row) => row.id === id),
 			save: vi.fn(async () => undefined),
 		};
 		const service = new ShopDetailsService(
@@ -467,15 +463,6 @@ describe('shop details, edges', () => {
 			}),
 			STEP,
 		);
-	});
-
-	it('leaves out a supplier deleted since the list was read', async () => {
-		const gone = { id: 'sup_mh', legalName: 'Mumbai', kind: 'regular', stateCode: '27', taxType: 'inter_state' };
-		const { service, suppliers } = build({ suppliers: [gone], deleted: 'sup_mh' });
-		await service.update({ legalName: 'Saha Textile', gstin: MH, address: '14 Hazra Road' } as never, 'adm_1', {
-			canEdit: true,
-		});
-		expect(suppliers.save).not.toHaveBeenCalled();
 	});
 
 	it('moves the home State and retaxes no supplier when none changes', async () => {

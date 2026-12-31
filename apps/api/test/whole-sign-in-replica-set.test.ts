@@ -10,6 +10,7 @@ import {
 	MongoAuthSessionRepository,
 	MongoCustomerAuthRepository,
 	MongoEmailVerificationTokenRepository,
+	MongoLegalPageRepository,
 	MongoMarketingConsentRepository,
 	MongoPasswordResetTokenRepository,
 	MongoPendingContactChangeRepository,
@@ -230,6 +231,20 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 		it('activates the account together with the password typed there', async () => {
 			const me = await shopper({ status: 'pending', emailVerified: false });
 			const token = await link(me.id, { purpose: 'activation', sentTo: me.email });
+			// The pages the shopper accepts there.
+			for (const slug of ['terms-conditions', 'privacy-policy'] as const)
+				await new MongoLegalPageRepository().createIfMissing({
+					slug,
+					title: { en: 'Terms' },
+					content: { en: '<p>Terms</p>' },
+					metaTitle: {},
+					metaDescription: {},
+					metaImageAssetId: null,
+					metaImageVersionId: null,
+					version: 1,
+					updatedAt: later(0),
+					updatedBy: null,
+				});
 			const activate = () =>
 				service(app, ActivationService).activate(
 					{

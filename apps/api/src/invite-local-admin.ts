@@ -9,6 +9,7 @@ import {
 	MongoAdminUserRoleAssignmentRepository,
 	MongoAuditLogRepository,
 	MongoAuthRateLimitRepository,
+	MongoAuthSessionRepository,
 	MongoCustomerAuthRepository,
 	MongoCustomerRepository,
 	MongoEmailVerificationTokenRepository,

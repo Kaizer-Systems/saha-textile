@@ -159,6 +159,15 @@ export function partyWords(text: string): string[] {
 		.filter((word) => word.length >= 4 && !/\d/.test(word) && !NOT_NAMES.has(word));
 }
 
+/** The words a month's pay goes by: the books say "Salaries paid for 2027-02", the bank's line SALARY or WAGES. */
+const PAY_WORDS = ['SALARIES', 'SALARY', 'WAGES'];
+
+/** Whether a line's text has a word of an entry's narration; a word for pay is found under any of its names. */
+const sharesWord = (text: string, narration: string) =>
+	partyWords(narration)
+		.flatMap((word) => (PAY_WORDS.includes(word) ? PAY_WORDS : [word]))
+		.some((word) => text.includes(word));
+
 const dayGap = (a: string, b: string) =>
 	Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
 
@@ -232,8 +241,7 @@ function trySplit(
 
 /** The entries a reference or party rule picks out among some, whatever their amount. */
 function finds(rule: Rule, date: string, text: string, among: readonly Candidate[]): Candidate[] {
-	if (rule.when === 'amount_party')
-		return among.filter((c) => dayGap(c.date, date) <= 3 && partyWords(c.text).some((word) => text.includes(word)));
+	if (rule.when === 'amount_party') return among.filter((c) => dayGap(c.date, date) <= 3 && sharesWord(text, c.text));
 	const kind = rule.when === 'gateway_ref' ? 'payout' : 'upi';
 	return among.filter((c) =>
 		c.references.some((r) => r.kind === kind && r.value.length >= 6 && text.includes(normalText(r.value))),

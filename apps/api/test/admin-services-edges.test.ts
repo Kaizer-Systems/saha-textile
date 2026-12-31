@@ -364,10 +364,10 @@ describe('AdminNotificationsService', () => {
 	});
 
 	it('toggles, writing only what was sent, and audits', async () => {
-		const { service, settings, audit } = harness();
+		const { service, settings, audit, context } = harness();
 		await service.toggle('a1', { channel: 'email', category: 'transactional' } as never, 'r1');
 		const place = { channel: 'email', category: 'transactional' };
-		expect(settings.saveChoices).toHaveBeenLastCalledWith(place, {});
+		expect(settings.saveChoices).toHaveBeenLastCalledWith(place, {}, context);
 		await service.toggle(
 			'a1',
 			{
@@ -381,14 +381,18 @@ describe('AdminNotificationsService', () => {
 			null,
 		);
 		// The count is never among them: a send may be adding to it.
-		expect(settings.saveChoices).toHaveBeenLastCalledWith(place, {
-			enabled: false,
-			planLimit: 5,
-			warnThresholdPct: 50,
-			autoDisableAtLimit: true,
-			// A person's own choice of on or off, so the limit no longer holds the channel off.
-			stoppedAtLimitAt: null,
-		});
+		expect(settings.saveChoices).toHaveBeenLastCalledWith(
+			place,
+			{
+				enabled: false,
+				planLimit: 5,
+				warnThresholdPct: 50,
+				autoDisableAtLimit: true,
+				// A person's own choice of on or off, so the limit no longer holds the channel off.
+				stoppedAtLimitAt: null,
+			},
+			context,
+		);
 		expect(audit.append).toHaveBeenCalledTimes(2);
 	});
 

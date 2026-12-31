@@ -198,11 +198,12 @@ export class MongoNotificationSettingsRepository implements NotificationSettings
 	async saveChoices(
 		row: Pick<NotificationChannelSettings, 'channel' | 'category'>,
 		choices: Partial<NotificationPlanChoices>,
+		context?: TransactionContext,
 	): Promise<NotificationChannelSettings | null> {
 		const doc = await NotificationChannelSettingsModel.findOneAndUpdate(
 			{ channel: row.channel, category: row.category },
 			{ $set: withDates(choices) },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom(context) },
 		)
 			.lean<NotificationChannelSettingsDoc>()
 			.exec();

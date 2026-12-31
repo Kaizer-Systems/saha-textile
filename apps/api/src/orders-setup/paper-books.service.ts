@@ -270,24 +270,16 @@ export class PaperBooksService {
 			updatedAt: at,
 			updatedBy: actor,
 		};
-		const saved = await this.store(book, current, write.revision);
-		await auditOrdersChange(
-			this.audit,
-			actor,
-			current ? 'paper_book.changed' : 'paper_book.added',
-			'paperBook',
-			saved.id,
-			{
-				after: { locationId: saved.locationId, ...numbers },
-				before: current && {
-					locationId: current.locationId,
-					prefix: current.prefix,
-					firstLeaf: current.firstLeaf,
-					lastLeaf: current.lastLeaf,
-					digits: current.digits,
-				},
+		const saved = await this.store(book, current, write.revision, {
+			after: { locationId: book.locationId, ...numbers },
+			before: current && {
+				locationId: current.locationId,
+				prefix: current.prefix,
+				firstLeaf: current.firstLeaf,
+				lastLeaf: current.lastLeaf,
+				digits: current.digits,
 			},
-		);
+		});
 		const tally = tallyOf(current ? await this.books.leaves(saved.id) : []);
 		return this.rowOf(saved, tally, places);
 	}
@@ -314,16 +306,36 @@ export class PaperBooksService {
 			);
 	}
 
-	/** Two people adding the same prefix at once: the store keeps one book, and the other is told as if it came later. */
-	private async store(book: PaperBook, current: PaperBook | null, revision: number | null): Promise<PaperBook> {
+	/**
+	 * The book and its line in the edit log, in one step. Two people adding the same prefix at once: the store keeps one
+	 * book, and the other is told as if it came later.
+	 */
+	private async store(
+		book: PaperBook,
+		current: PaperBook | null,
+		revision: number | null,
+		line: Record<string, unknown>,
+	): Promise<PaperBook> {
+		const action = current ? 'paper_book.changed' : 'paper_book.added';
 		try {
-			if (current)
-				return await refuseStale(
-					() => this.books.update(book, revision ?? 0),
-					'Someone else changed this paper book first',
-				);
-			await this.books.insert(book);
-			return book;
+			return await refuseStale(
+				() =>
+					this.tx.withTransaction(async (context) => {
+						const saved = current ? await this.books.update(book, revision ?? 0) : book;
+						if (!current) await this.books.insert(book);
+						await auditOrdersChange(
+							this.audit,
+							book.updatedBy,
+							action,
+							'paperBook',
+							book.id,
+							line,
+							context,
+						);
+						return saved;
+					}),
+				'Someone else changed this paper book first',
+			);
 		} catch (error) {
 			if (error instanceof PaperPrefixTakenError)
 				throw new BadRequestException(

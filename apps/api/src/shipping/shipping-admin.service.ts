@@ -43,6 +43,8 @@ import {
 	type ProductRepository,
 	type ShippingLineRoute,
 	type ShippingRuleRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 	PREMADE_RULE_SETS,
 	evaluateShippingRuleSet,
 	priceShipping,
@@ -56,12 +58,14 @@ import {
 import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from '../catalog/picked-categories';
 import { adminNames } from '../common/admin-names';
 import { codedRefusal, staleSaveRefusal } from '../common/coded-refusal';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CATEGORY_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { LanguageStore } from '../languages/language-store';
 import { ShippingSnapshotService } from './shipping-snapshot.service';
@@ -80,8 +84,8 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 
 /**
  * Shipping › Overview, Rule sets and Where rules apply (brief approved 2026-11-19). Every write
- * names the revision it started from, is refused on a clash, and is audited. Pre-made rule sets
- * are locked: they can be viewed, tried and copied, never changed or deleted.
+ * names the revision it started from, is refused on a clash, and is audited in the same step. Pre-made
+ * rule sets are locked: they can be viewed, tried and copied, never changed or deleted.
  */
 @Injectable()
 export class ShippingAdminService {
@@ -97,6 +101,8 @@ export class ShippingAdminService {
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	/* ------------------------------------------------------------------ rule sets */
@@ -157,12 +163,16 @@ export class ShippingAdminService {
 			updatedBy: actor,
 		};
 		// A copy starts with whatever its original names, also a category that is gone from there.
-		await this.picked.holding(
-			ruleSetCategories(ruleSet.draft),
-			() => null,
-			() => this.rules.createRuleSet(ruleSet),
-		);
-		await this.record(actor, 'shipping_rule_set.create', ruleSet.id, { copiedFromId: ruleSet.copiedFromId });
+		await this.transactions.withTransaction(async (context) => {
+			await this.picked.holding(
+				ruleSetCategories(ruleSet.draft),
+				() => null,
+				() => this.rules.createRuleSet(ruleSet),
+			);
+			await this.record(context, actor, 'shipping_rule_set.create', ruleSet.id, {
+				copiedFromId: ruleSet.copiedFromId,
+			});
+		});
 		return this.detail(ruleSet.id);
 	}
 
@@ -183,13 +193,16 @@ export class ShippingAdminService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		const saved = await this.picked.holding(
-			newlyNamed(ruleSetCategories(current.draft), ruleSetCategories(next.draft)),
-			() => pickedCategoryGone('draft'),
-			() => this.rules.saveRuleSet(next, current.revision),
-		);
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const kept = await this.picked.holding(
+				newlyNamed(ruleSetCategories(current.draft), ruleSetCategories(next.draft)),
+				() => pickedCategoryGone('draft'),
+				() => this.rules.saveRuleSet(next, current.revision),
+			);
+			if (kept) await this.record(context, actor, 'shipping_rule_set.save', id, { revision: next.revision });
+			return kept;
+		});
 		if (!saved) throw await this.clash(await this.require(id), actor);
-		await this.record(actor, 'shipping_rule_set.save', id, { revision: next.revision });
 		return this.detail(id);
 	}
 
@@ -249,13 +262,16 @@ export class ShippingAdminService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		const saved = await this.rules.activate(
-			next,
-			{ ruleSetId: id, version, body: current.draft, activatedAt: now, activatedBy: actor, acceptedChanges },
-			current.revision,
-		);
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const live = await this.rules.activate(
+				next,
+				{ ruleSetId: id, version, body: current.draft, activatedAt: now, activatedBy: actor, acceptedChanges },
+				current.revision,
+			);
+			if (live) await this.record(context, actor, 'shipping_rule_set.activate', id, { version, acceptedChanges });
+			return live;
+		});
 		if (!saved) throw await this.clash(await this.require(id), actor);
-		await this.record(actor, 'shipping_rule_set.activate', id, { version, acceptedChanges });
 		return { outcome: 'activated', version, detail: await this.detail(id) };
 	}
 
@@ -266,9 +282,14 @@ export class ShippingAdminService {
 		if (usage.zones.length > 0 || usage.exceptionIds.length > 0) {
 			throw new ConflictException(codedRefusal('rule_set_in_use', 'Change where this rule set is used first'));
 		}
-		if (revision !== current.revision || !(await this.rules.deleteRuleSet(id, revision)))
-			throw await this.clash(await this.require(id), actor);
-		await this.record(actor, 'shipping_rule_set.delete', id, { name: current.name });
+		const deleted =
+			revision === current.revision &&
+			(await this.transactions.withTransaction(async (context) => {
+				const gone = await this.rules.deleteRuleSet(id, revision);
+				if (gone) await this.record(context, actor, 'shipping_rule_set.delete', id, { name: current.name });
+				return gone;
+			}));
+		if (!deleted) throw await this.clash(await this.require(id), actor);
 	}
 
 	/** Prices a body on real products without saving anything (the builder's Try it). */
@@ -443,13 +464,18 @@ export class ShippingAdminService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		if (!(await this.rules.saveSettings(next, revision))) throw await this.settingsClash(actor);
-		await this.record(actor, 'shipping_settings.save', 'zones', {
-			domestic: input.domestic,
-			international: input.international,
-			mixedRuleSets: input.mixedRuleSets,
-			abroadPolicy: input.abroadPolicy,
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const kept = await this.rules.saveSettings(next, revision);
+			if (kept)
+				await this.record(context, actor, 'shipping_settings.save', 'zones', {
+					domestic: input.domestic,
+					international: input.international,
+					mixedRuleSets: input.mixedRuleSets,
+					abroadPolicy: input.abroadPolicy,
+				});
+			return kept;
 		});
+		if (!saved) throw await this.settingsClash(actor);
 		return this.overview();
 	}
 
@@ -501,21 +527,24 @@ export class ShippingAdminService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		await this.picked.holding(
-			input.target.kind === 'category' ? [input.target.categoryId] : [],
-			unknownCategory,
-			() => this.rules.saveException(exception),
-		);
-		await this.record(actor, id ? 'shipping_exception.update' : 'shipping_exception.create', exception.id, {
-			target: input.target,
+		const action = id ? 'shipping_exception.update' : 'shipping_exception.create';
+		await this.transactions.withTransaction(async (context) => {
+			await this.picked.holding(
+				input.target.kind === 'category' ? [input.target.categoryId] : [],
+				unknownCategory,
+				() => this.rules.saveException(exception),
+			);
+			await this.record(context, actor, action, exception.id, { target: input.target });
 		});
 		return exception;
 	}
 
 	async removeException(id: string, actor: string | null): Promise<void> {
-		if (!(await this.rules.deleteException(id)))
-			throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
-		await this.record(actor, 'shipping_exception.delete', id, {});
+		await this.transactions.withTransaction(async (context) => {
+			if (!(await this.rules.deleteException(id)))
+				throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
+			await this.record(context, actor, 'shipping_exception.delete', id, {});
+		});
 	}
 
 	/* ------------------------------------------------------------------ helpers */
@@ -614,7 +643,9 @@ export class ShippingAdminService {
 		);
 	}
 
+	/** The save's line in the edit log, in the save's own step. */
 	private async record(
+		context: TransactionContext,
 		actorUserId: string | null,
 		action: string,
 		entityId: string | null,
@@ -638,7 +669,7 @@ export class ShippingAdminService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }
 

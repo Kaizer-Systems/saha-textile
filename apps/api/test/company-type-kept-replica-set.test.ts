@@ -1,12 +1,13 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
-	AuditReportQuery,
+	AuditLogListQuery,
 	type BusinessKind,
 	CompanyProfileWrite,
 	ImportBringIn,
 	JournalVoucherWrite,
 	LedgerWrite,
 	LocationWrite,
+	Partner,
 	VoucherReverse,
 } from '@saha-textile/contracts';
 import type {
@@ -18,6 +19,7 @@ import type {
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
+import { AuditLogsService } from '../src/admin/audit-logs.service';
 import { CompanyService } from '../src/company/company.service';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -28,7 +30,6 @@ import {
 import { BooksImportService } from '../src/ledger/books-import';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { LocationsService } from '../src/locations/locations.service';
-import { BooksReportsService } from '../src/reports/books-reports.service';
 import { bootOn, Books, canRun, key, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
 
@@ -285,7 +286,10 @@ describe.skipIf(!canRun())('the type of a company once its books exist', { timeo
 		const company = store<CompanyRepository>(COMPANY_REPOSITORY);
 		const before = await company.getProfile();
 		if (!before) throw new Error('no company saved');
-		await company.saveProfile({ ...before, kind: 'partnership', partners, updatedAt: at }, before.updatedAt);
+		await company.saveProfile(
+			{ ...before, kind: 'partnership', partners: partners.map((one) => Partner.parse(one)), updatedAt: at },
+			before.updatedAt,
+		);
 		await store<AuditLogRepository>(AUDIT_LOG_REPOSITORY).append({
 			id: 'aud_converted',
 			actorUserId: OWNER_ID,
@@ -332,13 +336,13 @@ describe.skipIf(!canRun())('the type of a company once its books exist', { timeo
 		).toEqual(Array(3).fill(['locked', 'Converted to partnership']));
 		// The opening the conversion wrote says where nothing starts: the books' own start stays.
 		expect((await company().booksStart()).booksStartOn).toBe(START);
-		const report = await service(app, BooksReportsService).auditReport(
-			AuditReportQuery.parse({ from: '2026-10-01', to: '2026-10-01' }),
+		// Governance › Audit still lists it, with who and what.
+		const { items } = await service(app, AuditLogsService).list(
+			AuditLogListQuery.parse({ action: 'company.convert' }),
 		);
-		expect(report.rows.find(({ action }) => action === 'company.convert')).toMatchObject({
-			who: expect.any(String),
-			detail: expect.stringContaining('partnership'),
-		});
+		expect(items).toMatchObject([
+			{ actorUserId: OWNER_ID, diffs: [{ field: 'kind', before: 'proprietorship', after: 'partnership' }] },
+		]);
 		expect((await saveAs('partnership')).kind).toBe('partnership');
 		expect(await refusal(saveAs('proprietorship'))).toBe(LOCKED);
 	});

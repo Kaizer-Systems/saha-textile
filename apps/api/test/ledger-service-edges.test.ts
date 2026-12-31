@@ -839,8 +839,9 @@ describe('month locks and filings', () => {
 		};
 		const once = settingUp(1);
 		expect(await once.service.setUpBooks('adm_owner')).toBe('library');
-		// Put together for the first kind, then again for the one that was saved: installed once, for that one.
-		expect(once.templates.startingChart).toHaveBeenCalledTimes(2);
+		// After the chart's own first reading, put together for the first kind and again for the one that was saved:
+		// installed once, for that one.
+		expect(once.templates.startingChart).toHaveBeenCalledTimes(3);
 		expect(once.templates.installUnlocked.mock.calls).toEqual([['adm_owner', expect.any(Date), TX]]);
 		expect(once.taken).toEqual([[['companyKind'], null, TX]]);
 		// Saved anew every time: nothing is set up, and the page asks to read again.

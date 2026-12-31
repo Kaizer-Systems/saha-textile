@@ -165,7 +165,8 @@ it('a sale that is running keeps its start: only its end moves', async () => {
 		why: undefined,
 	});
 	expect(at('event_days_clear')).toBeNull();
-	expect(at('event_days_from_time').classList).toContain('select2-container-disabled');
+	const shut = (id: string) => at(id).querySelector('[aria-haspopup="listbox"]')?.getAttribute('aria-disabled');
+	expect([shut('event_days_from_time'), shut('event_days_to_time')]).toEqual(['true', 'false']);
 	await pick('2026-12-20T10:00', '2027-01-05T23:59');
 	form.submit();
 	expect(events.save.mock.lastCall?.[1]).toMatchObject({ endsAt: '2027-01-05T18:29:00.000Z' });

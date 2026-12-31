@@ -72,6 +72,8 @@ interface Options {
 function setup(options: Options = {}) {
 	const links = new Map((options.links ?? []).map((link) => [link.expenseBillId, link]));
 	const saved: Array<[BillParcels, number | null]> = [];
+	/** The step each save was part of, the links' and their line's, in order. */
+	const steps: unknown[] = [];
 	const columns: DeliveryListColumns[] = [];
 	const audit: AuditLog[] = [];
 	const supplierReads: string[] = [];
@@ -82,7 +84,8 @@ function setup(options: Options = {}) {
 	const service = new DeliveryBillsService(
 		{
 			forBill: async (id: string) => links.get(id) ?? null,
-			save: async (link: BillParcels, version: number | null) => {
+			save: async (link: BillParcels, version: number | null, context?: unknown) => {
+				steps.push(context);
 				if (options.saveFails) throw new Error(options.saveFails);
 				saved.push([link, version]);
 				links.set(link.expenseBillId, link);
@@ -133,7 +136,7 @@ function setup(options: Options = {}) {
 			listRegistrations: async () => [{ gstin: '19AAPFU0939F1ZV' }, { gstin: '27AAPFU0939F1ZX' }],
 			getProfile: async () => null,
 		} as never,
-		{ append: async (row: AuditLog) => (audit.push(row), row) },
+		{ append: async (row: AuditLog, context?: unknown) => (steps.push(context), audit.push(row), row) },
 		{
 			listForGstin: async (gstin: string, _from: string, _to: string, also?: { commercial: true }) =>
 				gstin === '19AAPFU0939F1ZV' && also?.commercial ? (options.creditNotes ?? []) : [],
@@ -149,8 +152,9 @@ function setup(options: Options = {}) {
 				return options.vouchers?.[id] ?? null;
 			},
 		} as never,
+		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({ session: 'tx' }) },
 	);
-	return { service, saved, columns, audit, supplierReads, shipped, links, read, voucherReads };
+	return { service, saved, steps, columns, audit, supplierReads, shipped, links, read, voucherReads };
 }
 
 const upload = (rows: Array<{ trackingNumber: string; amountINR: number }>, version: number | null = null) => ({
@@ -227,6 +231,8 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 			actorUserId: 'adm_1',
 			metadata: { mode: 'itemised', rows: 3, matched: 2, withReason: 0, repeated: 0 },
 		});
+		// The links and their line in the edit log are one step.
+		expect(made.steps).toEqual([{ session: 'tx' }, { session: 'tx' }]);
 		// Read before this change: a stale version is refused.
 		await expect(
 			made.service.upload('eb_1', upload([{ trackingNumber: 'TRK1', amountINR: 1 }], null), null),

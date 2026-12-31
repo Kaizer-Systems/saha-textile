@@ -3,7 +3,7 @@ title: Delivery partners' bills and month-end shipping
 description: A delivery partner's posted bill linked to our parcels (by its list, by hand, or kept as one sum), and the month's shipping charged on our invoices against what partners billed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: delivery partner courier bill parcels tracking number match one sum month-end shipping charged paid input GST output GST delivers our parcels RTO weight difference
 source_of_truth:
     - packages/contracts/src/delivery-bills.ts
@@ -34,7 +34,7 @@ One link per expense bill (`billParcels`), itemised or kept as one sum:
 - **The sums.** The card counts matched rows and rows with a reason, and says whether the rows add up to the bill's taxable value.
 - **Kept as one sum.** The bill isn't split by parcel. It counts in full for its month and partner, and that partner's parcels that month show as paid in a bill kept as one sum (the parcel's typed courier names the partner).
 
-Every change is versioned (`bill_parcels_changed` when someone saved first) and written to the audit log under the bill.
+Every change is versioned (`bill_parcels_changed` when someone saved first) and saved in one step with its line in the audit log, under the bill.
 
 ## Month-end shipping
 

@@ -155,6 +155,19 @@ const goneOn = (asset: FixedAsset): string | null => asset.disposal?.bookedOn ??
 /** How many tags a new asset tries when others are being added at the same moment. */
 const TAG_ATTEMPTS = 5;
 
+const tagTaken = (error: unknown): boolean => error instanceof Error && error.message === 'fixed_asset_tag_taken';
+
+/** A new asset judged and complete but for its tag, which it gets as it is saved. */
+export interface NewAsset {
+	id: string;
+	write: FixedAssetWrite;
+	opening: { accumulatedPaise: number; depreciatedThrough: string | null };
+	assetLedgerId: string;
+	by: string | null;
+	/** A-22: the signed-in person may post into a month closed for staff. */
+	mayPost: boolean;
+}
+
 @Injectable()
 export class AssetsService {
 	constructor(
@@ -226,8 +239,10 @@ export class AssetsService {
 	 * H5: an asset line of a posted expense bill added to the register: its purchase is already in the books (the bill),
 	 * with its kind's Schedule II life, tax rate and the suggested residual. One put to use before the books start (an
 	 * old bill entered now) first comes into any books by this bill, so the earlier ones charged nothing on it.
+	 *
+	 * Everything is read and checked here, before the bill's step; `addForBill` then saves it in that step.
 	 */
-	async fromBill(
+	async forBill(
 		input: {
 			name: string;
 			categoryKey: string;
@@ -235,18 +250,17 @@ export class AssetsService {
 			costINR: number;
 			putToUseOn: string;
 			inputGst: 'claimed' | 'blocked';
-			reference: string;
 		},
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
-	): Promise<FixedAsset> {
+	): Promise<NewAsset> {
 		// The presets in force on the day it was put to use (dated rule data).
 		const rules = assetRulesOn(input.putToUseOn);
 		const preset = rules.categories.find((c) => c.key === input.categoryKey);
 		if (!preset) throw refuse('asset_category_unknown');
 		const booksStartOn = await this.booksStart();
 		const older = booksStartOn !== null && input.putToUseOn < booksStartOn;
-		return this.create(
+		return this.checked(
 			FixedAssetWrite.parse({
 				...input,
 				method: 'slm',
@@ -264,7 +278,25 @@ export class AssetsService {
 			}),
 			principal,
 			now,
+			`fa_${randomUUID()}`,
 		);
+	}
+
+	/**
+	 * The equipment of a posted bill, saved in the step that posts it: the bill is never in the books without it.
+	 * `reference` is the bill's number and supplier, kept as issued on purpose: a posted bill keeps both.
+	 */
+	async addForBill(
+		{ write, ...rest }: NewAsset,
+		reference: string,
+		now: Date,
+		context: TransactionContext,
+	): Promise<FixedAsset> {
+		try {
+			return await this.insertTagged({ ...rest, write: { ...write, reference } }, now, context);
+		} catch (error) {
+			throw tagTaken(error) ? new ConflictException(accountsRefusal('fixed_asset_changed')) : error;
+		}
 	}
 
 	/** F-06: a ledger the person named, refused unless it sits under Fixed assets (or a group within it). */
@@ -439,13 +471,13 @@ export class AssetsService {
 		return earlier;
 	}
 
-	/** An asset's tag, its ledger, and its purchase posted when it isn't in the books yet. */
-	async create(
+	/** A new asset judged against the rules and the books before anything of it is saved, with the ledger it sits in. */
+	private async checked(
 		write: FixedAssetWrite,
 		principal: AuthenticatedPrincipal | undefined,
-		now = new Date(),
-		id = `fa_${randomUUID()}`,
-	): Promise<FixedAsset> {
+		now: Date,
+		id: string,
+	): Promise<NewAsset> {
 		this.check(write, write.costINR, write.putToUseOn);
 		await checkDay(this.dates, 'asset.putToUseOn', write.putToUseOn, principal, { now });
 		const booksStartOn = await this.booksStart();
@@ -465,25 +497,25 @@ export class AssetsService {
 						FIXED_ASSET_LEDGERS[write.categoryKey] as { role: string; name: string },
 						by,
 					);
-		const { acquisition, ...fields } = write;
+		return { id, write, opening, assetLedgerId, by, mayPost: mayPostWhenClosed(principal) };
+	}
+
+	/** An asset's tag, its ledger, and its purchase posted when it isn't in the books yet. */
+	async create(
+		write: FixedAssetWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+		id = `fa_${randomUUID()}`,
+	): Promise<FixedAsset> {
+		const asset = await this.checked(write, principal, now, id);
 		// The tag is the count of assets plus one, and one asset per tag is a unique key (`once-per.ts`). Two assets saved
 		// at the same moment read the same count: the second's whole save is undone by the key and tried again with the
 		// next tag, so neither is refused and no tag is given twice. A tag is not a GST number, so it may skip one.
 		for (let attempt = 1; ; attempt++) {
 			try {
-				return await this.createTagged(
-					id,
-					write,
-					fields,
-					acquisition,
-					opening,
-					assetLedgerId,
-					by,
-					now,
-					mayPostWhenClosed(principal),
-				);
+				return await this.transactions.withTransaction((context) => this.insertTagged(asset, now, context));
 			} catch (error) {
-				if (!(error instanceof Error && error.message === 'fixed_asset_tag_taken')) throw error;
+				if (!tagTaken(error)) throw error;
 				// The key that was taken may be this asset's own id: the same form, sent twice at the same moment.
 				const earlier = await this.assets.get(id);
 				if (earlier) return this.sameAsset(earlier, write);
@@ -492,72 +524,67 @@ export class AssetsService {
 		}
 	}
 
-	/** One try at saving a new asset under the next tag: its purchase posted and the asset written, all or nothing. */
-	private async createTagged(
-		id: string,
-		write: FixedAssetWrite,
-		fields: Omit<FixedAssetWrite, 'acquisition'>,
-		acquisition: FixedAssetWrite['acquisition'],
-		opening: ReturnType<AssetsService['earlier']>,
-		assetLedgerId: string,
-		by: string | null,
+	/**
+	 * One try at saving a new asset under the next tag: its purchase posted and the asset written, in the running step.
+	 * The assets are counted in that step too, so each of two on one bill gets a tag of its own.
+	 */
+	private async insertTagged(
+		{ id, write, opening, assetLedgerId, by, mayPost }: NewAsset,
 		now: Date,
-		/** A-22: the signed-in person may post into a month closed for staff. */
-		mayPost = false,
+		context: TransactionContext,
 	): Promise<FixedAsset> {
-		const tag = `FA-${String((await this.assets.count()) + 1).padStart(4, '0')}`;
-		return this.transactions.withTransaction(async (context) => {
-			const voucher =
-				acquisition.kind === 'post'
-					? await this.ledger.post(
-							{
-								kind: 'journal',
-								date: write.putToUseOn,
-								narration: `Fixed asset ${tag} · ${write.name}`,
-								source: { type: 'fixedAsset', id, number: tag },
-								idempotencyKey: `fixedAsset:${id}`,
-								mayPostWhenClosed: mayPost,
-								lines: [
-									{
-										ledger: { id: assetLedgerId },
-										locationId: write.locationId,
-										debitPaise: paise(write.costINR),
-									},
-									{
-										ledger: { id: acquisition.ledgerId },
-										locationId: write.locationId,
-										creditPaise: paise(write.costINR),
-									},
-								],
-							},
-							context,
-							by,
-						)
-					: null;
-			const asset: FixedAsset = {
-				...fields,
-				id,
-				tag,
-				status: 'active',
-				disposedOn: null,
-				disposalINR: null,
-				charges: [],
-				disposal: null,
-				disposalRuns: 0,
-				salesTakenBack: [],
-				cancellation: null,
-				...opening,
-				assetLedgerId,
-				acquisitionVoucherId: voucher?.id ?? null,
-				createdBy: by,
-				createdAt: now.toISOString(),
-				updatedAt: now.toISOString(),
-				version: 0,
-			};
-			// Refused with `fixed_asset_tag_taken` when another asset took the tag meanwhile: `create` tries the next.
-			await this.assets.insert(asset, context);
-			return asset;
-		});
+		const { acquisition, ...fields } = write;
+		const tag = `FA-${String((await this.assets.count(context)) + 1).padStart(4, '0')}`;
+		const voucher =
+			acquisition.kind === 'post'
+				? await this.ledger.post(
+						{
+							kind: 'journal',
+							date: write.putToUseOn,
+							narration: `Fixed asset ${tag} · ${write.name}`,
+							source: { type: 'fixedAsset', id, number: tag },
+							idempotencyKey: `fixedAsset:${id}`,
+							mayPostWhenClosed: mayPost,
+							lines: [
+								{
+									ledger: { id: assetLedgerId },
+									locationId: write.locationId,
+									debitPaise: paise(write.costINR),
+								},
+								{
+									ledger: { id: acquisition.ledgerId },
+									locationId: write.locationId,
+									creditPaise: paise(write.costINR),
+								},
+							],
+						},
+						context,
+						by,
+					)
+				: null;
+		const asset: FixedAsset = {
+			...fields,
+			id,
+			tag,
+			status: 'active',
+			disposedOn: null,
+			disposalINR: null,
+			charges: [],
+			disposal: null,
+			disposalRuns: 0,
+			salesTakenBack: [],
+			cancellation: null,
+			...opening,
+			assetLedgerId,
+			acquisitionVoucherId: voucher?.id ?? null,
+			createdBy: by,
+			createdAt: now.toISOString(),
+			updatedAt: now.toISOString(),
+			version: 0,
+		};
+		// Refused with `fixed_asset_tag_taken` when another asset took the tag meanwhile: `create` tries the next.
+		await this.assets.insert(asset, context);
+		return asset;
 	}
 
 	private async save(asset: FixedAsset, version: number, context?: TransactionContext) {

@@ -150,6 +150,49 @@ describe('reading the controllers', () => {
 		assert.equal(routes[0].file, 'admin-orders/admin-orders.controller.ts');
 	});
 
+	test('a decorator with type arguments hides nothing of the route: its summary and its permission stay', () => {
+		const source = `
+@Audience('admin')
+@Controller('admin/suppliers')
+export class SuppliersController {
+	@Post()
+	@AddsOnce<SuppliersController, { id: string }>('supplier', (suppliers, { id }) => suppliers.get(id))
+	@RequirePermissions('supplier.create')
+	@ApiOperation({ summary: 'Add a supplier' })
+	create(@Body(new ZodValidationPipe(SupplierWrite)) body: SupplierWrite) {}
+}
+`;
+		const { routes, problems } = routesInSource(source, 'purchasing/suppliers.controller.ts');
+		assert.deepEqual(problems, []);
+		assert.equal(routes.length, 1);
+		assert.equal(routes[0].summary, 'Add a supplier');
+		assert.deepEqual(routes[0].permissions, [['supplier.create']]);
+	});
+
+	test('which route adds something once, and what', () => {
+		const { routes } = routesInSource(
+			`@Controller('things')
+export class Things {
+	@Post()
+	@AddsOnce<Things>('thing', (things, { id }) => things.get(id))
+	add() {}
+
+	@Post('copies')
+	@AddsEachOnce('copy')
+	copies() {}
+
+	@Post('check')
+	check() {}
+}
+`,
+			'things.ts',
+		);
+		assert.deepEqual(
+			routes.map(({ addsOnce }) => addsOnce),
+			['thing', 'copy', null],
+		);
+	});
+
 	test('what each route takes: its body, its query and its address, with the contract that validates each', () => {
 		const { routes } = routesInSource(
 			`const write = new ZodValidationPipe(PayWrite);

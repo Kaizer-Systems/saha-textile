@@ -18,6 +18,7 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	giftCardWrongCodes: 'commerce-fulfilment',
 	insightOrderChanges: 'analytics-reporting',
 	cashTurns: 'banking-cash',
+	onceKeys: 'platform-sequencing',
 	supplierBillKeys: 'inventory-procurement',
 	supplierReturnNotes: 'inventory-procurement',
 };

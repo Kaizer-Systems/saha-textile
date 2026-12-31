@@ -1659,7 +1659,8 @@ describe('the clock edges', () => {
 			'event.launch.cancel',
 		]);
 		for (const call of log.append.mock.calls) expect(call).toEqual([expect.anything(), context]);
-		expect(opened).toHaveBeenCalledTimes(5);
+		// One each; a new sale and a new launch ask twice: the step of the form's key, which the event's own joins.
+		expect(opened).toHaveBeenCalledTimes(7);
 	});
 
 	it('writes a record without order data, and audits the steps it runs', async () => {

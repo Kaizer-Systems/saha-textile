@@ -3,6 +3,7 @@ import { expect, type APIRequestContext } from '@playwright/test';
 import { todayInIndia } from '../packages/core-domain/src/days/days';
 
 import { withDatabase } from './database';
+import { formKey } from './form-key';
 import { API_URL } from './support';
 
 /**
@@ -40,7 +41,8 @@ export class AdminApi {
 		path: string,
 		data?: unknown,
 	): Promise<{ status: number; body: unknown }> {
-		const headers: Record<string, string> = method === 'GET' ? {} : { 'x-csrf-token': await this.csrf() };
+		const headers: Record<string, string> =
+			method === 'GET' ? {} : { 'x-csrf-token': await this.csrf(), ...formKey() };
 		const response = await this.request.fetch(`${API_URL}${path}`, { method, headers, data });
 		const text = await response.text();
 		let body: unknown = text;

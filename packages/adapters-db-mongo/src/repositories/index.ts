@@ -105,3 +105,4 @@ export * from './gift-card.repository';
 export * from './stock-events.repository';
 export * from './stock-out-note.repository';
 export * from './paper-book.repository';
+export * from './once-key.repository';

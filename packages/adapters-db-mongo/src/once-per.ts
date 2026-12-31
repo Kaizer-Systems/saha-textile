@@ -16,6 +16,7 @@ import {
 	TDS_CHALLAN_KEY,
 } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
+import { ONCE_KEY_KEY } from './models/once-key.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
 import { PAPER_BOOK_PREFIX_KEY, PAPER_LEAF_KEY } from './models/paper-book.model';
 import { PARTY_OPENING_KEY } from './models/party-openings.model';
@@ -67,6 +68,11 @@ export interface OncePerRule {
 const hasString = (field: string) => ({ [field]: IS_TEXT });
 
 export const ONCE_PER: readonly OncePerRule[] = [
+	{
+		rule: 'one done save per person, route and once-only key: a form saved twice, or again after a lost answer, adds one record (31 Dec 2026)',
+		collection: COLLECTION_NAMES.OnceKey,
+		key: ONCE_KEY_KEY.key,
+	},
 	{
 		rule: 'one live sold gift card per order line (MC-11, N-07)',
 		collection: SOLD_CARD_LINE_KEY.collection,

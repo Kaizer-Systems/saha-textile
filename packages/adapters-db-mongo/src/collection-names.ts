@@ -321,6 +321,8 @@ export const COLLECTION_NAMES = {
 	/** Paper invoice books for sales while the system is down, and one line per leaf entered or cancelled. */
 	PaperBook: 'paperBooks',
 	PaperLeaf: 'paperLeaves',
+	/** The once-only keys of saves that add something (31 Dec 2026): a form saved twice adds one record. */
+	OnceKey: 'onceKeys',
 	// --- Content -------------------------------------------------------------
 	FaqEntry: 'faqEntries',
 	ProductQuestion: 'productQuestions',
@@ -455,6 +457,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'giftCardWrongCodes',
 	'supplierBillKeys',
 	'supplierReturnNotes',
+	'onceKeys',
 ] as const;
 
 /**

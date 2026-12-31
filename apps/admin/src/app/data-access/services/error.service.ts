@@ -25,9 +25,10 @@ import { saidRefusalKey } from '@shared/util/said-refusals';
  * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field
  * rules (a price changed without Change prices; a product put live, taken off the shop or hidden without its
  * permission) and its checks that a live product can still be sold and invoiced (no selling price; a code with no GST rate,
- * or none), a category that is gone, or can't be deleted while categories or products are still in it or anything still names it, a product
- * tag that has a name already taken, was changed by someone else first, or is gone, and a saved order setting that cannot be read, so what
- * needs it waits. The place guard's refusals are found by `placeRefusalKey`.
+ * or none), a category that is gone, or can't be deleted while categories or products are still in it or anything
+ * still names it, a product tag that has a name already taken, was changed by someone else first, or is gone, a saved
+ * order setting that cannot be read, so what needs it waits, and a form that was saved already, is still being saved,
+ * or sent no once-only key. The place guard's refusals are found by `placeRefusalKey`.
  */
 const CODED_WORDS: Readonly<Record<string, string>> = {
 	product_price_not_allowed: 'prod_problem_product_price_not_allowed',
@@ -49,6 +50,11 @@ const CODED_WORDS: Readonly<Record<string, string>> = {
 	// Settings, Countries we don't offer: an address, account, supplier or gift card names a country on that list.
 	country_not_offered: 'country_not_offered',
 	order_settings_unreadable: 'order_settings_unreadable',
+	once_key_missing: 'refused_once_key_missing',
+	once_still_saving: 'refused_once_still_saving',
+	once_saved_already: 'refused_once_saved_already',
+	once_saved_already_unnumbered: 'refused_once_saved_already_unnumbered',
+	once_saved_removed: 'refused_once_saved_removed',
 };
 
 /**

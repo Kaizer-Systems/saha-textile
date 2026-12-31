@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { type APIRequestContext, expect, request as requests, test } from '@playwright/test';
 
 import { withDatabase } from './database';
+import { formKey } from './form-key';
 import { API_URL } from './support';
 
 /**
@@ -209,7 +210,7 @@ test.describe.serial('who may change each page (SG-19)', () => {
 		});
 		expect(putBack.status()).toBe(403);
 		const created = await request.post(`${API_URL}/admin/page-builder/pages/home/layouts`, {
-			headers: { 'x-csrf-token': token },
+			headers: { 'x-csrf-token': token, ...formKey() },
 			data: { name: 'Refused', start: 'blank', copyOf: null, template: null, bringPictures: false },
 		});
 		expect(created.status()).toBe(403);

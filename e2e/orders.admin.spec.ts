@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { AdminApi, ensureSahaTextileShipping, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
+import { formKey } from './form-key';
 import { takeByUpi } from './order-steps';
 import { ADMIN, ADMIN_STATE, API_URL, openDropdown, typeInPicker } from './support';
 
@@ -29,13 +30,13 @@ async function customer(page: Page, tag: string): Promise<{ id: string; name: st
 	// A phone number belongs to one customer, so each gets its own Indian mobile (9 and nine digits).
 	const mobile = `9${String(Date.now() + tag.length * 7_919).slice(-9)}`;
 	const created = await page.request.post(`${API_URL}/admin/customers`, {
-		headers: { 'x-csrf-token': token },
+		headers: { 'x-csrf-token': token, ...formKey() },
 		data: { displayName: name, email, phone: `+91 ${mobile}`, activationChannels: ['email'] },
 	});
 	expect(created.status(), await created.text()).toBeLessThan(300);
 	const { id } = (await created.json()) as { id: string };
 	const address = await page.request.post(`${API_URL}/admin/customers/${id}/address-book`, {
-		headers: { 'x-csrf-token': token },
+		headers: { 'x-csrf-token': token, ...formKey() },
 		data: {
 			label: 'Home',
 			fullName: name,

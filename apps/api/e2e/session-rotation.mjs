@@ -158,6 +158,8 @@ async function main() {
 		// Mirrors the browser client: the header goes on unsafe methods only, and only when
 		// there is a readable value to echo.
 		if (csrf && options.csrf !== false && method !== 'GET') headers['x-csrf-token'] = csrf;
+		// Each call is a form of its own: a save that adds something is refused without a once-only key.
+		if (method === 'POST') headers['idempotency-key'] = `"${options.onceKey ?? randomUUID()}"`;
 
 		const response = await app.inject({ method, url, headers, payload: options.payload });
 		jar.absorb(response);
@@ -174,8 +176,9 @@ async function main() {
 	 * a 401 for any OTHER reason, and every 403, still surfaces untouched.
 	 */
 	async function adminRequest(jar, method, url, options = {}) {
-		// Admin routes are not all under /admin (order status is /orders/:id/status), so say so.
-		options = { ...options, audience: 'admin' };
+		// Admin routes are not all under /admin (order status is /orders/:id/status), so say so. Sent again after the
+		// session was renewed, it is the same save: its once-only key stays.
+		options = { onceKey: randomUUID(), ...options, audience: 'admin' };
 		const first = await request(jar, method, url, options);
 		if (first.statusCode !== 401) return first;
 
@@ -194,6 +197,7 @@ async function main() {
 
 	/** Same 1s-access recovery as `adminRequest`, against the storefront refresh route. */
 	async function storefrontRequest(jar, method, url, options = {}) {
+		options = { onceKey: randomUUID(), ...options };
 		const first = await request(jar, method, url, options);
 		if (first.statusCode !== 401) return first;
 

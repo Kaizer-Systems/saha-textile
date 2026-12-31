@@ -160,6 +160,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	notificationTemplates: 'Versioned transactional and marketing message templates.',
 	oauthStates: 'Current hash-only OAuth state, nonce, and PKCE persistence capability.',
 	oldDaySignOffs: 'One entry saved on a day the date rules refuse, signed off as right, with the reason.',
+	onceKeys: 'One done save that added something, by person, route and form key; removed by itself after seven days.',
 	openingStocks: 'One opening stock entry that loads starting quantities.',
 	orderReturns: 'One return of goods on an order.',
 	orders: 'One order: what was bought, for whom, how it is paid and where it goes.',

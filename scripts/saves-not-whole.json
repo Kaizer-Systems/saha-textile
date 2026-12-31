@@ -207,7 +207,6 @@
 		},
 		"api/blog": {
 			"several": {
-				"BlogAdminService.create": 3,
 				"BlogAdminService.goLive": 2,
 				"BlogAdminService.remove": 2,
 				"BlogAdminService.removeTerm": 3,
@@ -239,7 +238,6 @@
 				"AdminBundleBuilderController.build": 2,
 				"BundleAdminService.saveDetails": 3,
 				"BundleStockService.refreshBundle": 2,
-				"CatalogService.copyExtras": 2,
 				"CatalogService.discontinue": 2,
 				"CatalogService.removeNeverLive": 2,
 				"CatalogService.replaceManualRelations": 2,
@@ -251,12 +249,9 @@
 				"ContentService.removeFaq": 2,
 				"ContentService.removeQuestion": 2,
 				"ContentService.saveFaq": 2,
-				"ProductBuilderService.create": 3,
 				"ProductBuilderService.goLive": 2,
-				"ProductBulkService.copy": 3,
 				"ProductBulkService.delete": 2,
 				"ProductDraftsService.remove": 2,
-				"ProductDraftsService.save": 2,
 				"ProductTagsService.change": 2,
 				"ProductTagsService.save": 2,
 				"ShareSettingsService.save": 3,
@@ -422,7 +417,6 @@
 				"MailboxesAdminService.completeSignIn": 2,
 				"MailboxesAdminService.disconnect": 2,
 				"MailboxesAdminService.setContactTarget": 2,
-				"SavedRepliesService.create": 2,
 				"SavedRepliesService.remove": 2,
 				"SavedRepliesService.update": 2
 			},
@@ -434,7 +428,6 @@
 				"EmailPicturesService.remove": 2,
 				"MediaLibraryService.addVersions": 3,
 				"MediaLibraryService.cancelUpload": 2,
-				"MediaLibraryService.createFolder": 2,
 				"MediaLibraryService.finalizeFile": 4,
 				"MediaLibraryService.finalizePhoto": 4,
 				"MediaLibraryService.makeCut": 2,
@@ -449,7 +442,6 @@
 				"MediaLibraryService.trash": 5,
 				"MediaLibraryService.undo": 3,
 				"MediaLibraryService.writeVersions": 2,
-				"MediaProfilesService.create": 2,
 				"MediaProfilesService.remove": 2,
 				"MediaProfilesService.update": 2,
 				"MediaReplaceService.cancel": 2,
@@ -469,19 +461,16 @@
 				"MediaStorageService.check": 3,
 				"MediaStorageService.saveSettings": 2,
 				"MediaZipsService.cancel": 2,
-				"MediaZipsService.create": 5,
+				"MediaZipsService.create": 2,
 				"ReviewsService.moderate": 2,
-				"ReviewsService.submit": 2,
 				"ReviewsService.update": 2
 			},
 			"each": []
 		},
 		"api/page-builder": {
 			"several": {
-				"PageBlocksService.create": 2,
 				"PageBlocksService.remove": 2,
 				"PageBlocksService.update": 2,
-				"PageBuilderService.createLayout": 3,
 				"PageBuilderService.rename": 2,
 				"PageBuilderService.saveDraft": 2,
 				"PageBuilderService.saveSettings": 2,
@@ -491,7 +480,6 @@
 				"PageGoLiveService.cancelWaiting": 2,
 				"PageGoLiveService.closeReview": 2,
 				"PageGoLiveService.goLive": 4,
-				"PageGoLiveService.import": 3,
 				"PageGoLiveService.putBack": 2,
 				"PageGoLiveService.safeMode": 2,
 				"PageGoLiveService.settleWaiting": 6,
@@ -508,7 +496,6 @@
 				"PayrollService.payBonus": 3,
 				"PayrollService.step": 18,
 				"PayslipEditsService.keep": 2,
-				"SalaryRevisionsService.accept": 3,
 				"StatutoryPaymentsService.pay": 2
 			},
 			"each": ["IncrementsService.accept", "PayrollDraftsService.makeDue", "WorklistService.answer"]
@@ -526,7 +513,7 @@
 				"PurchaseReturnsService.send": 2,
 				"StockService.adjust": 2
 			},
-			"each": ["PurchaseOrdersService.draftsFromReorder"]
+			"each": []
 		},
 		"api/returns": {
 			"several": {
@@ -537,12 +524,10 @@
 				"RefundVouchersService.sendAll": 2,
 				"ReturnsService.cancel": 2,
 				"ReturnsService.deleteDraft": 3,
-				"ReturnsService.priceAdjustment": 2,
 				"ReturnsService.refund": 2,
 				"ReturnsService.refundEach": 2,
 				"ReturnsService.saveDraft": 2,
 				"ReturnsService.saveReturn": 2,
-				"ReturnsService.start": 3,
 				"ReturnsService.withdraw": 2
 			},
 			"each": []

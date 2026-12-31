@@ -17,6 +17,7 @@ import { CashSheetReasonInterceptor } from '@core/interceptors/cash-sheet-reason
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
+import { OnceKeyInterceptor } from '@core/interceptors/once-key.interceptor';
 import { RefusalBodyInterceptor } from '@core/interceptors/refusal-body.interceptor';
 
 import { appConfig } from './app.config';
@@ -48,8 +49,10 @@ describe('the admin’s providers', () => {
 		expect(TestBed.inject(AdminRolesGateway)).toBeInstanceOf(HttpAdminRolesGateway);
 	});
 
-	it('handle a request in order: the session, the build, a refusal, a closed cash sheet’s reason, the loader, a refused download’s reason', () => {
+	it('handle a request in order: the form’s key, the session, the build, a refusal, a closed cash sheet’s reason, the loader, a refused download’s reason', () => {
 		expect(TestBed.inject(HTTP_INTERCEPTORS).map((interceptor) => interceptor.constructor)).toEqual([
+			// First, so that what the others send again is the same save and carries the same key.
+			OnceKeyInterceptor,
 			AuthInterceptor,
 			ClientBuildInterceptor,
 			GlobalErrorHandlerInterceptor,

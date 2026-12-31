@@ -55,6 +55,18 @@ describe('a books refusal in words (AP2)', () => {
 		expect(booksRefusalKey('opening_year_closed')).toEqual({ key: 'po_problem_opening_year_closed', params: {} });
 	});
 
+	it('says that a form was saved already, with its number, or could not be told apart', () => {
+		expect(booksRefusalKey('once_saved_already', { number: 'PO-0012' })).toEqual({
+			key: 'refused_once_saved_already',
+			params: { number: 'PO-0012' },
+		});
+		expect(booksRefusalKey('once_saved_already')).toEqual({
+			key: 'refused_once_saved_already_unnumbered',
+			params: {},
+		});
+		expect(booksRefusalKey('once_still_saving')).toEqual({ key: 'refused_once_still_saving', params: {} });
+	});
+
 	it('says that a document could not be drawn, on whatever page prints it', () => {
 		for (const code of ['documents_unavailable', 'document_format_missing'])
 			expect(booksRefusalKey(code)).toEqual({ key: `docf_problem_${code}`, params: {} });

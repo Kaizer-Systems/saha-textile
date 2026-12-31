@@ -4,6 +4,7 @@ import {
 	EmployeeEdit,
 	EmployeeWrite,
 	JournalVoucherWrite,
+	PayslipEditsInput,
 	StatutoryPaymentUndo,
 	StatutoryPaymentWrite,
 	type Employee,
@@ -13,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { PayrollService } from '../src/payroll/payroll.service';
+import { PayslipEditsService } from '../src/payroll/payslip-edits';
 import { StatutoryPaymentsService } from '../src/payroll/statutory-payments';
 import { addStaff, bootOn, canRun, key, OWNER_ID, owner, rs, service, shutDown } from './accuracy/boot';
 import { oneWithItsLine } from './accuracy/line-with-step';
@@ -20,8 +22,8 @@ import { TwoAccounts } from './accuracy/two-accounts';
 
 /**
  * Payroll's steps and their lines in the edit log are saved together, on the whole API and the replica set
- * (`oneWithItsLine`): a State's tax paid and that payment undone, an employee's pay from before the books, and the
- * login linked to them.
+ * (`oneWithItsLine`): a State's tax paid and that payment undone, an employee's pay from before the books, the login
+ * linked to them, and a payslip edited.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_log_lines_payroll_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/log-lines-payroll-replica-set.test.ts
  */
@@ -162,5 +164,30 @@ describe.skipIf(!canRun())('a payroll step and its line in the edit log', { time
 			diffs: [{ field: 'userId', before: null, after: 'adm_rina' }],
 			metadata: { name: 'Rina Das' },
 		});
+	});
+
+	it('a payslip edited on a draft', async () => {
+		const asha = await payroll().createEmployee(person({ name: 'Asha Sen' }));
+		// November is posted by now: the draft is December's, made once that month is over.
+		vi.setSystemTime(new Date('2027-01-01T06:30:00.000Z'));
+		const attendance = service(app, AttendanceDaysService);
+		for (let day = 1; day <= 31; day += 1)
+			await attendance.markEveryone(owner, shop.storeId, `2026-12-${String(day).padStart(2, '0')}`, {
+				status: 'present',
+				reason: 'Full attendance',
+			});
+		await attendance.lock(owner, '2026-12');
+		await payroll().prepare('2026-12');
+		const edits = PayslipEditsInput.parse({ heads: { special: rs(12_000) }, reasons: { special: 'Agreed' } });
+		const { done, line } = await oneWithItsLine('payroll.payslip.edit', () =>
+			service(app, PayslipEditsService).edit('2026-12', asha.id, edits, owner),
+		);
+		expect(line).toMatchObject({
+			actorUserId: OWNER_ID,
+			entityId: done.id,
+			metadata: { employeeId: asha.id, lines: ['special'], reasons: { special: 'Agreed' } },
+		});
+		const row = done.rows.find((each) => each.employeeId === asha.id);
+		expect(row?.netPaise).toBe((line.metadata as { netAfterPaise: number }).netAfterPaise);
 	});
 });

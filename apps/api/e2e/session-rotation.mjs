@@ -335,8 +335,13 @@ async function main() {
 	 */
 	await check('first-administrator bootstrap: creates one, then refuses forever (pass 6a)', async () => {
 		const { bootstrapFirstAdmin, FirstAdminAlreadyExistsError } = await import('../dist/first-admin.js');
-		const { ADMINISTRATOR_ROLE_KEY, AdminUserModel, ensureSystemRoles, AuditLogModel } = models;
-		const deps = { models: { AdminUserModel }, ensureSystemRoles, administratorRoleKey: ADMINISTRATOR_ROLE_KEY };
+		const { ADMINISTRATOR_ROLE_KEY, AdminUserModel, ensureSystemRoles, AuditLogModel, sessionFrom } = models;
+		const deps = {
+			models: { AdminUserModel },
+			sessionFrom,
+			ensureSystemRoles,
+			administratorRoleKey: ADMINISTRATOR_ROLE_KEY,
+		};
 
 		const email = `first-admin-${randomUUID()}@example.test`;
 		emails.push(email);

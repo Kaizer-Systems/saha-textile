@@ -62,6 +62,7 @@ describe('AdminSecurityService', () => {
 		emailVerified: true,
 	};
 	const BY = { device: 'dev_1', ip: '1.2.3.4', userAgent: 'Mozilla/5.0 (Macintosh) Chrome/131', requestId: 'r' };
+	const STEP = { session: 'the step' };
 	const build = () => {
 		const repo = {
 			findAuthStateById: vi.fn(async () => user as unknown),
@@ -81,7 +82,12 @@ describe('AdminSecurityService', () => {
 		const sessions = { countActiveForUser: vi.fn(async () => 2) };
 		const audit = { append: vi.fn(async () => {}) };
 		return {
-			service: new AdminSecurityService(auth as never, sessions as never, audit as never),
+			service: new AdminSecurityService(
+				auth as never,
+				sessions as never,
+				audit as never,
+				{ withTransaction: (work: (context: object) => Promise<unknown>) => work(STEP) } as never,
+			),
 			repo,
 			auth,
 			audit,
@@ -106,7 +112,7 @@ describe('AdminSecurityService', () => {
 			{ pin: '482915', currentPassword: 'p', preferredLoginMethod: 'pin' } as never,
 			BY,
 		);
-		expect(repo.setPreferredLoginMethod).toHaveBeenCalledWith('adm_1', 'pin');
+		expect(repo.setPreferredLoginMethod).toHaveBeenCalledWith('adm_1', 'pin', STEP);
 		expect(action(audit)).toMatchObject({ action: 'admin.security.pin.change' });
 		expect(action(audit).diffs).toHaveLength(2);
 		repo.findAuthStateById.mockResolvedValue({ ...user, pinHash: null });
@@ -119,8 +125,8 @@ describe('AdminSecurityService', () => {
 	it('removes a PIN and returns to password login', async () => {
 		const { service, repo } = build();
 		await service.removePin('adm_1', 'p', BY);
-		expect(repo.setPinHash).toHaveBeenCalledWith('adm_1', null);
-		expect(repo.setPreferredLoginMethod).toHaveBeenCalledWith('adm_1', 'password');
+		expect(repo.setPinHash).toHaveBeenCalledWith('adm_1', null, STEP);
+		expect(repo.setPreferredLoginMethod).toHaveBeenCalledWith('adm_1', 'password', STEP);
 	});
 
 	it('needs the password for every change', async () => {

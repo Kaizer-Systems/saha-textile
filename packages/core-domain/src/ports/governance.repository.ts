@@ -79,6 +79,7 @@ export interface NotificationSettingsRepository {
 	saveChoices(
 		row: Pick<NotificationChannelSettings, 'channel' | 'category'>,
 		choices: Partial<NotificationPlanChoices>,
+		context?: TransactionContext,
 	): Promise<NotificationChannelSettings | null>;
 	/**
 	 * Starts a plan's next period, only while the row still carries the start it was read with: the count goes back to

@@ -49,7 +49,11 @@ export class MongoAddonTemplateRepository implements AddonTemplateRepository {
 	}
 
 	async save(row: AddonTemplateRow) {
-		const existing = await AddonTemplateModel.findOne({ code: row.code }).lean<AddonTemplateDoc>().exec();
+		const session = sessionFrom();
+		const existing = await AddonTemplateModel.findOne({ code: row.code })
+			.session(session ?? null)
+			.lean<AddonTemplateDoc>()
+			.exec();
 		const fields = row.fields.map(({ code, label, unit, min, max, step }) => ({
 			code,
 			label,
@@ -65,7 +69,7 @@ export class MongoAddonTemplateRepository implements AddonTemplateRepository {
 		await AddonTemplateModel.updateOne(
 			{ _id: existing?._id ?? randomUUID() },
 			{ $set: { code: row.code, label: row.label, priceINR: row.priceINR, fields, sizeGuide: row.sizeGuide } },
-			{ upsert: true },
+			{ upsert: true, session },
 		).exec();
 		return row;
 	}

@@ -88,8 +88,10 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		await BankLineModel.replaceOne({ _id: line.id }, docOf(line), { session: sessionFrom(context) }).exec();
 	}
 
-	async removeLine(id: string): Promise<boolean> {
-		return (await BankLineModel.deleteOne({ _id: id, status: { $ne: 'accepted' } }).exec()).deletedCount === 1;
+	async removeLine(id: string, context?: TransactionContext): Promise<boolean> {
+		const session = sessionFrom(context);
+		const removed = await BankLineModel.deleteOne({ _id: id, status: { $ne: 'accepted' } }, { session }).exec();
+		return removed.deletedCount === 1;
 	}
 
 	async inPeriod(bankAccountId: string, from: string, to: string, open = false): Promise<BankLine[]> {

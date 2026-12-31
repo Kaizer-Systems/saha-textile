@@ -157,6 +157,7 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 		},
 		nameOf: async (actor: string | null) => actor ?? 'System',
 		record: vi.fn(async (r: { action: string; text: string }) => void records.push(r)),
+		inTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => work({ session: 'tx' })),
 		activity: vi.fn(async () => ['rows']),
 	};
 	const issued = [

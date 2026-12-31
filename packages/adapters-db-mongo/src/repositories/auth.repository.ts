@@ -203,9 +203,11 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 	}
 
 	async revokeAllForUser(userId: string, reason: SessionRevokeReason, at: string): Promise<number> {
+		// In the running step, if there is one: a new password and the end of every sign-in are one save.
 		const result = await AuthSessionModel.updateMany(
 			{ userId, revokedAt: null },
 			{ $set: { revokedAt: new Date(at), revokeReason: reason } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount;
 	}

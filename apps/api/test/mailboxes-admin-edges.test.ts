@@ -76,6 +76,7 @@ function setup(options: { users?: User[]; pages?: User[][]; superAdmins?: string
 		} as never,
 		config as never,
 		{ record, guard: async (_box: Mailbox, work: () => Promise<unknown>) => work() } as never,
+		{ withTransaction: async (work: (context: object) => Promise<unknown>) => work({ session: 'tx' }) } as never,
 		// An Administrator's role counts only on an active account.
 		options.superAdmins
 			? {
@@ -188,6 +189,7 @@ describe('Settings › Mailboxes: the remaining cases', () => {
 			'mailbox.access_changed',
 			'care',
 			expect.objectContaining({ added: 1, removed: 1, send: 1 }),
+			{ session: 'tx' },
 		);
 		await expect(
 			service.setAccess(
@@ -211,6 +213,16 @@ describe('Settings › Mailboxes: the remaining cases', () => {
 		expect(tokens.get('failed')).toBe('r1');
 		expect((await service.retryRevocation('failed', 'adm_1')).revocation).toBe('done');
 		expect(tokens.has('failed')).toBe(false);
+	});
+
+	it('reads as not withdrawn while Google is asked, so a stop then leaves the withdrawal to be tried again', async () => {
+		const { service, boxes, tokens, gmail } = setup();
+		boxes.set('care', mailbox('care'));
+		tokens.set('care', 'r1');
+		const meanwhile: unknown[] = [];
+		gmail.revoke.mockImplementationOnce(async () => void meanwhile.push({ ...boxes.get('care') }));
+		expect(await service.disconnect('care', 'adm_1')).toMatchObject({ status: 'disconnected', revocation: 'done' });
+		expect(meanwhile).toMatchObject([{ status: 'disconnected', revocation: 'failed' }]);
 	});
 
 	it('refuses to refresh the aliases of a disconnected mailbox', async () => {

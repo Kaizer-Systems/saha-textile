@@ -20,6 +20,8 @@ import {
 	type FxRatePort,
 	type RoleRepository,
 	type SiteSettingsRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 	foreignAmountFromINR,
 	inrPerUnitOf,
 	rateFromInrPerUnit,
@@ -32,6 +34,7 @@ import {
 	CURRENCY_REPOSITORY,
 	ROLE_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { AccessService } from '../access/access.service';
 import { adminNames } from '../common/admin-names';
@@ -72,6 +75,8 @@ export class FxAdminService {
 		@Optional()
 		@Inject(AccessService)
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** A super admin holds the system Administrator role. */
@@ -191,13 +196,17 @@ export class FxAdminService {
 			rateSetById: typed ? actor : (existing?.rateSetById ?? null),
 			rateSetAt: typed ? at : (existing?.rateSetAt ?? null),
 		};
-		await this.currencies.upsert(next);
-		await this.record(actor, 'fx.currency.update', code, {
+		const changed = {
 			inrPerUnit: typed
 				? { from: existing ? inrPerUnitOf(existing.rateFromINR) : null, to: input.inrPerUnit }
 				: undefined,
 			enabled: input.enabled !== undefined ? { from: existing?.enabled ?? false, to: input.enabled } : undefined,
-		});
+		};
+		const save = async (context?: TransactionContext) => {
+			await this.currencies.upsert(next, context);
+			await this.record(actor, 'fx.currency.update', code, changed, context);
+		};
+		await (this.transactions ? this.transactions.withTransaction(save) : save());
 		return this.overview(actor);
 	}
 
@@ -216,6 +225,7 @@ export class FxAdminService {
 		action: string,
 		entityId: string | null,
 		metadata: Record<string, unknown>,
+		context?: TransactionContext,
 	) {
 		if (!this.audit) return;
 		const entry: AuditLog = {
@@ -235,6 +245,6 @@ export class FxAdminService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

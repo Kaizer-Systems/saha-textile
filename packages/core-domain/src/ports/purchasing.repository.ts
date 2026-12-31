@@ -114,7 +114,11 @@ export interface SupplierRepository {
 	/** The parties under one PAN, suppliers or not. */
 	findByPan(pan: string): Promise<PartyIdentity[]>;
 	/** Parties that sell to us and whose supplier side is complete. */
-	list(filter: SupplierListFilter, owedBySupplier: ReadonlyMap<string, number>): Promise<ListPage<Supplier>>;
+	list(
+		filter: SupplierListFilter,
+		owedBySupplier: ReadonlyMap<string, number>,
+		context?: TransactionContext,
+	): Promise<ListPage<Supplier>>;
 	/**
 	 * The Udyam registration each of these suppliers answered with, by their id: null for one that has none, or is
 	 * outside India; one nobody has asked yet is left out.
@@ -584,7 +588,7 @@ export interface InventorySettingsRepository {
  */
 export interface ShopDetailsRepository {
 	get(): Promise<ShopDetails | null>;
-	save(details: ShopDetails, expectedUpdatedAt: string | null): Promise<void>;
+	save(details: ShopDetails, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
 }
 
 /**

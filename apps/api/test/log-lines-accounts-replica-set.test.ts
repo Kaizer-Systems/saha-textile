@@ -6,8 +6,10 @@ import {
 	MongoProductVariantRepository,
 	MongoShipmentRepository,
 	OrderModel,
+	MongoBankStatementRepository,
 } from '@saha-textile/adapters-db-mongo';
 import {
+	BankLine,
 	AccountMoneyWrite,
 	AdvanceUseWrite,
 	bankInvoiceOf,
@@ -44,6 +46,7 @@ import type { TransactionManagerPort } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
+import { StatementLineRemovalService } from '../src/banks/statement-line-removal';
 import { ledgersUnder } from '../src/cash/cash-books';
 import { CashMovesService } from '../src/cash/cash-moves.service';
 import { CashService } from '../src/cash/cash.service';
@@ -773,6 +776,35 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 		const undone = await oneWithItsLine('accounts.import.undo', () => imports.undo(done.id, owner));
 		expect(undone.done).toMatchObject({ undoneBy: OWNER_ID });
 		expect(undone.line).toMatchObject({ entityId: done.id, metadata: {} });
+	});
+
+	it('a bank line taken out: what the bank said stays in the edit log', async () => {
+		const wrong = {
+			date: START,
+			description: 'NEFT from the wrong file',
+			reference: 'N123',
+			outPaise: 0,
+			inPaise: rs(5_000),
+			importId: 'imp_wrong',
+		};
+		const lines = new MongoBankStatementRepository();
+		await lines.insertLines([
+			BankLine.parse({
+				...wrong,
+				id: 'bl_wrong',
+				bankAccountId: shop.bankId,
+				balancePaise: null,
+				key: 'k_wrong',
+				status: 'unmatched',
+				match: null,
+				createdAt: new Date().toISOString(),
+			}),
+		]);
+		const { line } = await oneWithItsLine('accounts.bank_line.remove', () =>
+			at(StatementLineRemovalService).remove(shop.bankId, 'bl_wrong', owner),
+		);
+		expect(line).toMatchObject({ actorUserId: OWNER_ID, entityId: 'bl_wrong', metadata: wrong });
+		expect(await lines.line('bl_wrong')).toBeNull();
 	});
 
 	it('the credit note a checked return makes', async () => {

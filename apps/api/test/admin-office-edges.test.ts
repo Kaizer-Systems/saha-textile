@@ -55,7 +55,7 @@ describe('a message channel changed by an admin', () => {
 			settings as never,
 			{} as never,
 			audit as never,
-			{} as never,
+			{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 		);
 		const toggle = (body: object, now?: Date) =>
 			service.toggle('adm_1', { channel: 'sms', category: 'marketing', ...body } as never, 'req-1', now);

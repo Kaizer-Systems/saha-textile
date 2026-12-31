@@ -1310,9 +1310,19 @@ export class CatalogService {
 
 	async saveAddonTemplate(input: AddonTemplateWrite, actorUserId: string | null = null) {
 		if (!this.addons) throw new NotFoundException('Add-on templates are unavailable');
-		const saved = await this.addons.save(input);
-		await this.record(actorUserId, 'catalog.addon-template.save', saved.code, { priceINR: saved.priceINR });
-		return saved;
+		const addons = this.addons;
+		return this.inTransaction(async (context) => {
+			const saved = await addons.save(input);
+			await this.record(
+				actorUserId,
+				'catalog.addon-template.save',
+				saved.code,
+				{ priceINR: saved.priceINR },
+				undefined,
+				context,
+			);
+			return saved;
+		});
 	}
 
 	/** Whether an add-on template is still there: a product whose template is gone can't go live. */

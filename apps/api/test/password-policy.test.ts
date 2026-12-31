@@ -83,6 +83,7 @@ function buildSecurityService() {
 		auth,
 		{ revokeAllForUser: async () => 0 } as never,
 		{ append: async (entry: AuditLog) => entry } as never,
+		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 	);
 	return { service, setPasswordHash, verifyPassword };
 }
@@ -161,6 +162,6 @@ describe('Security Settings — changePassword', () => {
 		const { service, setPasswordHash } = buildSecurityService();
 
 		await service.changePassword('user_admin', { currentPassword: 'pw', newPassword: STRONG }, BY);
-		expect(setPasswordHash).toHaveBeenCalledWith('user_admin', `argon2(${STRONG})`);
+		expect(setPasswordHash).toHaveBeenCalledWith('user_admin', `argon2(${STRONG})`, expect.anything());
 	});
 });

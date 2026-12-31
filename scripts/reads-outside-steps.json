@@ -84,8 +84,23 @@
 			"reason": "Only for the first stock location, put in on first use outside the step: the other copies hear of it then. A signal too many only makes them read again."
 		},
 		{
+			"store": "MongoCompanyRepository.saveFeatures",
+			"in": ["CompanyService.saveFeatures"],
+			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
+		},
+		{
 			"store": "MongoCompanyRepository.saveProfile",
-			"in": ["CompanyService.saveWithStart", "CompanyService.setBooksStart"],
+			"in": ["CompanyService.saveProfileWithLine", "CompanyService.setBooksStart"],
+			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
+		},
+		{
+			"store": "MongoCompanyRepository.saveRegistration",
+			"in": ["CompanyService.saveRegistration"],
+			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
+		},
+		{
+			"store": "MongoShopDetailsRepository.save",
+			"in": ["ShopDetailsService.update"],
 			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
 		},
 		{

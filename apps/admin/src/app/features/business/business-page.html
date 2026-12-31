@@ -134,7 +134,9 @@
 							</div>
 						</div>
 					</div>
-					@if (receivable.data(); as statement) {
+					@if (customerUnread()) {
+					<app-read-failed (again)="unread()?.refetch()" />
+					} @if (receivable.data(); as statement) {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
@@ -243,9 +245,9 @@
 					</div>
 					} } } } @case ('supplier') {
 					<p class="small text-muted">{{ 'biz_supplier_statement_note' | transloco }}</p>
-					@if (supplierSummary.isLoadingError()) {
-					<app-read-failed (again)="supplierSummary.refetch()" />
-					} @else {
+					@if (supplierUnread()) {
+					<app-read-failed (again)="unread()?.refetch()" />
+					} @if (!supplierSummary.isLoadingError()) {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
@@ -329,8 +331,8 @@
 							</tbody>
 						</table>
 					</div>
-					} } @case ('activity') { @if (activityUnread(); as failed) {
-					<app-read-failed (again)="failed.refetch()" />
+					} } @case ('activity') { @if (activityUnread()) {
+					<app-read-failed (again)="unread()?.refetch()" />
 					} @if (!activityUnread() || activity().length) {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
@@ -425,6 +427,7 @@
 						</button>
 						<app-export-menu
 							id="biz_supplier_statement_export"
+							[disabled]="!supplierSummary.data()"
 							[source]="supplierStatementSource"
 						/>
 					</div>

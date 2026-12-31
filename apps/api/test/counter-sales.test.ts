@@ -258,6 +258,19 @@ describe('a counter sale (P2)', () => {
 		expect(posted).toHaveLength(2);
 	});
 
+	it('says on the order itself that it is paid, with nothing left to pay', async () => {
+		const created: { balance: Record<string, number>; paymentStatus: string }[] = [];
+		const { service } = setup();
+		const orders = (service as unknown as { orders: { create: (o: never) => Promise<unknown> } }).orders;
+		const create = orders.create;
+		orders.create = async (o: never) => (created.push(o), create(o));
+		await service.sell(sale(), principal, NOW);
+		expect(created[0]).toMatchObject({
+			paymentStatus: 'paid',
+			balance: { totalINR: 1950, paidINR: 1950, dueINR: 0, paidAheadINR: 0 },
+		});
+	});
+
 	it('marks a sale that is the going-out half of an exchange', async () => {
 		const created: { history: { detail: Record<string, string> }[] }[] = [];
 		const { service } = setup();

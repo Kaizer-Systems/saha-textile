@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
 import { Observable } from 'rxjs';
@@ -55,8 +55,8 @@ export class HttpAdminCustomersGateway extends AdminCustomersGateway {
 		return this.http.get<AdminCustomer>(this.url(ROUTES.detail(customerId)));
 	}
 
-	override create(input: CreateCustomerInput): Observable<AdminCustomer> {
-		return this.http.post<AdminCustomer>(this.url(ROUTES.list), input);
+	override create(input: CreateCustomerInput, context = new HttpContext()): Observable<AdminCustomer> {
+		return this.http.post<AdminCustomer>(this.url(ROUTES.list), input, { context });
 	}
 
 	override update(customerId: string, input: UpdateCustomerInput): Observable<AdminCustomer> {
@@ -71,8 +71,12 @@ export class HttpAdminCustomersGateway extends AdminCustomersGateway {
 		return this.http.post<AdminCustomer>(this.url(ROUTES.resend(customerId)), input);
 	}
 
-	override addAddress(customerId: string, input: CreateCustomerAddressInput): Observable<AdminCustomer> {
-		return this.http.post<AdminCustomer>(this.url(ROUTES.addresses(customerId)), input);
+	override addAddress(
+		customerId: string,
+		input: CreateCustomerAddressInput,
+		context = new HttpContext(),
+	): Observable<AdminCustomer> {
+		return this.http.post<AdminCustomer>(this.url(ROUTES.addresses(customerId)), input, { context });
 	}
 
 	override updateAddress(

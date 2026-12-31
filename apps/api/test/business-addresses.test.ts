@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { BusinessAddressesService, withDefault } from '../src/admin-orders/business-addresses.service';
+import { plainSteps } from './plain-steps';
 
 const checked = {
 	fullName: 'Sumita Bose',
@@ -25,6 +26,7 @@ function harness() {
 			},
 		} as never,
 		{ check: async () => checked } as never,
+		plainSteps,
 	);
 	return { svc, get: () => stored };
 }

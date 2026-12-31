@@ -31,6 +31,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { addingOnce } from '../common/once/adding-once';
 import { checkDay } from '../date-rules/check-day';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -129,7 +130,7 @@ export class ClaimsService {
 		// in words, claimed in the claim's own transaction.
 		const photoKeys = await this.register.photoKeys(write.billMediaId);
 		await this.register.refuseIfSeen(photoKeys, null);
-		const claiming = this.tx.withTransaction(async (context) => {
+		const claimed = async (context: TransactionContext) => {
 			const row: ExpenseClaim = {
 				id,
 				number: await this.numbers.issue(
@@ -183,8 +184,8 @@ export class ClaimsService {
 				context,
 			);
 			return row;
-		});
-		return claiming.catch(this.register.rethrow(null));
+		};
+		return addingOnce(this.tx, 'cashClaim', claimed, (added) => added).catch(this.register.rethrow(null));
 	}
 
 	/**

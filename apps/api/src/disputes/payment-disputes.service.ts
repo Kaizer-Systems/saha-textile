@@ -74,6 +74,7 @@ import {
 import { AdminOrdersService } from '../admin-orders/admin-orders.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
+import { addingOnce } from '../common/once/adding-once';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { afterPaymentFacts, disputeStepFacts, paypalPaymentOf } from '../date-rules/records-money';
 import {
@@ -598,7 +599,7 @@ export class PaymentDisputesService {
 		const landed = write.method
 			? await this.pickedLanding(write.method, write, actorId)
 			: await this.listedLanding(write.ledgerId as string);
-		return this.tx.withTransaction(async (context) => {
+		const recovered = async (context: TransactionContext) => {
 			// A-65: cash paid back is cash received from the buyer, for this order: judged beside their other cash of the
 			// day and the order's cash of any day, before anything of it is written.
 			if (landed.facts.method === 'cash')
@@ -659,8 +660,13 @@ export class PaymentDisputesService {
 			);
 			// Copied value: the order's payment status counts what the buyer still owes on the case (A-46).
 			await this.orderMoney.moneyMoved(record.orderId, context, now);
-			return saved;
-		});
+			return { saved, receiptNumber };
+		};
+		const { saved } = await addingOnce(this.tx, 'disputeRecovery', recovered, (added) => ({
+			id: added.saved.id,
+			number: added.receiptNumber,
+		}));
+		return saved;
 	}
 
 	/**
@@ -1209,7 +1215,7 @@ export class PaymentDisputesService {
 		return order;
 	}
 
-	private async get(id: string): Promise<PaymentDispute> {
+	async get(id: string): Promise<PaymentDispute> {
 		const record = await this.records.get(id);
 		if (!record) throw new NotFoundException(accountsRefusal('payment_dispute_not_found'));
 		return record;

@@ -112,6 +112,7 @@ export interface CashRepository {
 
 	/** Refused with `duplicate_petty_expense` for a number used twice. */
 	insertPetty(expense: PettyExpense, context?: TransactionContext): Promise<void>;
+	petty(id: string): Promise<PettyExpense | null>;
 	/** Cash paid to one payee (matched loosely by name) on a day, across every box. */
 	pettyPaidOn(date: string, paidTo: string, context?: TransactionContext): Promise<number>;
 	/** The number of a petty expense that paid this payee this same amount on the day (the latest), or null. */

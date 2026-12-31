@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessAddressesService } from '../src/admin-orders/business-addresses.service';
 import { refusalsInWords } from './refusals-in-words';
+import { plainSteps } from './plain-steps';
 
 refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
@@ -15,6 +16,7 @@ function setup(addresses = [address('adr_home', true), address('adr_shop')], fou
 	const service = new BusinessAddressesService(
 		{ findById: async () => (found ? { id: 'biz_1', revision: 2, addresses } : null), save } as never,
 		{ check: async (input: Record<string, unknown>) => ({ ...input }) } as never,
+		plainSteps,
 	);
 	return { service, save };
 }

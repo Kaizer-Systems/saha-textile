@@ -46,6 +46,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 import { CountryOffer } from '../countries/country-offer';
 import { changedFields } from '../infra/settings-log';
 import { TURNS_BY_HAND } from '../infra/steps-by-hand';
@@ -263,6 +265,11 @@ export class BusinessesService {
 		return business;
 	}
 
+	/** A receipt's row of the account, as it is kept: the second answer to a save of it. */
+	async receiptRow(rowId: string): Promise<LedgerEntry> {
+		return stillThere(await this.ledger.findById(rowId));
+	}
+
 	/** What the businesses a form has saved are called now: the ones the search offers, and nothing but the name. */
 	async buyerNames(ids: readonly string[]): Promise<BuyerName[]> {
 		const found = await this.businesses.buyersByIds(ids);
@@ -354,20 +361,30 @@ export class BusinessesService {
 				createdAt: now,
 				updatedAt: now,
 			});
+		// The clash is caught round the whole step: a refused write ends it, so nothing in it could go on.
 		return this.gstinClash(gstin, () =>
-			this.transactions.withTransaction(async (context) => {
-				const saved = await this.businesses.save(build(await this.gstSideOf(input, context)), null, context);
-				await auditOrdersChange(
-					this.audit,
-					actor,
-					'business.create',
-					'business',
-					saved.id,
-					{ legalName: saved.legalName, roles: saved.roles },
-					context,
-				);
-				return saved;
-			}),
+			addingOnce(
+				this.transactions,
+				'business',
+				async (context) => {
+					const saved = await this.businesses.save(
+						build(await this.gstSideOf(input, context)),
+						null,
+						context,
+					);
+					await auditOrdersChange(
+						this.audit,
+						actor,
+						'business.create',
+						'business',
+						saved.id,
+						{ legalName: saved.legalName, roles: saved.roles },
+						context,
+					);
+					return saved;
+				},
+				(added) => ({ id: added.id }),
+			),
 		);
 	}
 

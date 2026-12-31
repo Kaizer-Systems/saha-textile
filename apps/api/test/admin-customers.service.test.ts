@@ -4,6 +4,7 @@ import type { Customer } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
+import { plainSteps } from './plain-steps';
 
 const customerFixture = (overrides: Partial<Customer> = {}): Customer => ({
 	id: 'cus_test_1',
@@ -54,6 +55,7 @@ describe('AdminCustomersService', () => {
 			resets as never,
 			notifications as never,
 			orders as never,
+			plainSteps,
 		);
 
 	beforeEach(() => {
@@ -226,6 +228,7 @@ describe('AdminCustomersService', () => {
 				resets as never,
 				notifications as never,
 				orders as never,
+				plainSteps,
 				null,
 				consents as never,
 			);

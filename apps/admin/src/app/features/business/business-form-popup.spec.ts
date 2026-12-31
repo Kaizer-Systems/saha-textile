@@ -1,3 +1,4 @@
+import { HttpContext } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
@@ -87,7 +88,11 @@ describe('the business form in a pop-up', () => {
 			kind: 'unregistered',
 		});
 		await form.save();
-		expect(gateway.save).toHaveBeenCalledWith(null, expect.objectContaining({ legalName: 'Nandini Boutique LLP' }));
+		expect(gateway.save).toHaveBeenCalledWith(
+			null,
+			expect.objectContaining({ legalName: 'Nandini Boutique LLP' }),
+			expect.any(HttpContext),
+		);
 		expect(notifier.showSuccess).toHaveBeenCalled();
 		expect(saved).toHaveBeenCalledWith(SAVED);
 		form.cancel();

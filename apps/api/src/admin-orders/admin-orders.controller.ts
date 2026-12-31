@@ -50,6 +50,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { seeList } from '../locations/location-reach.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
@@ -307,6 +308,7 @@ export class AdminOrdersController {
 
 	@AtPlace('order', 'act')
 	@Post(':id/parcels')
+	@AddsOnce<AdminOrdersController>('orderParcel', ({ orders }, { params }) => orders.detail(String(params.id)))
 	@HttpCode(200)
 	@RequirePermissions('order.ship')
 	@ApiOperation({
@@ -340,6 +342,7 @@ export class AdminOrdersController {
 
 	@AtPlace('order', 'act')
 	@Post(':id/comments')
+	@AddsOnce<AdminOrdersController>('orderComment', ({ orders }, { params }) => orders.detail(String(params.id)))
 	@HttpCode(200)
 	@RequirePermissions('order.edit')
 	@ApiOperation({ operationId: 'commentOnAdminOrder', summary: 'Add a staff comment to the order history' })
@@ -405,6 +408,7 @@ export class AdminOrdersController {
 
 	@AtPlace('order', 'act')
 	@Post(':id/payments')
+	@AddsOnce<AdminOrdersController>('orderPayment', ({ orders }, { params }) => orders.detail(String(params.id)))
 	@HttpCode(200)
 	@RequirePermissions('order.payment')
 	@ApiOperation({
@@ -561,6 +565,7 @@ export class AdminOrdersController {
 
 	@AtPlace('order', 'act')
 	@Post(':id/open/lines')
+	@AddsOnce<AdminOrdersController>('openOrderLines', ({ orders }, { params }) => orders.detail(String(params.id)))
 	@HttpCode(200)
 	@RequirePermissions('order.open')
 	@ApiOperation({ operationId: 'addOpenOrderLines', summary: 'Add pieces to an open order (kept from now on)' })
@@ -713,6 +718,7 @@ export class AdminBusinessReceiptsController {
 	}
 
 	@Post(':id/receipts')
+	@AddsOnce<AdminBusinessReceiptsController>('businessReceipt', ({ receipts }, { id }) => receipts.recorded(id))
 	@RequirePermissions('order.payment')
 	@ApiOperation({
 		operationId: 'recordBusinessReceipt',
@@ -736,6 +742,9 @@ export class AdminBusinessAddressesController {
 	constructor(private readonly addresses: BusinessAddressesService) {}
 
 	@Post(':id/addresses')
+	@AddsOnce<AdminBusinessAddressesController>('businessAddress', ({ addresses }, { id, params }) =>
+		addresses.withAddress(String(params.id), id),
+	)
 	@RequirePermissions('business.edit')
 	@ApiOperation({ operationId: 'addBusinessAddress', summary: 'Add a delivery address to a business' })
 	add(@Param('id') id: string, @Body(new ZodValidationPipe(BusinessAddressWrite)) body: BusinessAddressWrite) {

@@ -22,6 +22,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CashMovesService } from './cash-moves.service';
@@ -124,6 +125,9 @@ export class CashController {
 
 	@AtPlace('cashSheet', 'act')
 	@Post('sheets/:id/count')
+	@AddsOnce<CashController>('cashCount', ({ cash }, { id, params, principal }) =>
+		cash.countAnswer(String(params.id), id, principal),
+	)
 	@HttpCode(200)
 	@RequirePermissions('cash.count')
 	@ApiOperation({
@@ -153,6 +157,9 @@ export class CashController {
 
 	@AtPlace('cashSheet', 'act')
 	@Post('sheets/:id/moves')
+	@AddsOnce<CashController>('cashSheetMove', ({ cash }, { params, principal }) =>
+		cash.view(String(params.id), principal),
+	)
 	@RequirePermissions('cash.count')
 	@ApiOperation({ operationId: 'moveCash', summary: 'A bank deposit, cash from the bank, or a move to another box' })
 	move(
@@ -241,6 +248,7 @@ export class CashController {
 
 	@WithinReach('act')
 	@Post('petty')
+	@AddsOnce<CashController>('pettyExpense', ({ petty }, { id, principal }) => petty.one(id, principal))
 	@RequirePermissions('cash.count')
 	@ApiOperation({ operationId: 'payPettyExpense', summary: 'Pay a petty expense from a box with its sheet open' })
 	pay(
@@ -261,6 +269,9 @@ export class CashController {
 
 	@AtPlace('cashBox', 'act')
 	@Post('boxes/:id/refill')
+	@AddsOnce<CashController>('pettyRefill', ({ petty }, { params, principal }) =>
+		petty.refillPreview(String(params.id), principal),
+	)
 	@HttpCode(200)
 	@RequirePermissions('cash.manage')
 	@ApiOperation({ operationId: 'refillPettyCash', summary: 'Refill a fixed float from a bank' })
@@ -286,6 +297,7 @@ export class CashController {
 
 	@PlaceNamed('act', 'body', 'locationId')
 	@Post('claims')
+	@AddsOnce<CashController>('cashClaim', ({ claims }, { id, principal }) => claims.get(id, principal))
 	@RequirePermissions('expense_claim.create')
 	@ApiOperation({ operationId: 'createExpenseClaim', summary: 'A staff member’s own-pocket spend with its bill' })
 	createClaim(

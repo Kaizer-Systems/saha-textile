@@ -17,6 +17,7 @@ import {
 	injectSetOffSwitchQuery,
 	injectZoneChoicesQuery,
 } from '@core/business/businesses.gateway';
+import { eachOnce, onceStep } from '@core/interceptors/once-saves';
 import { orderProblem } from '@core/orders/order-refusal';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -69,6 +70,12 @@ export const BUSINESS_TYPES: readonly BusinessType[] = [
 	'other',
 ];
 const RETAIL_ZONE = 'zone_retail';
+
+/** A delivery address typed before the business exists: what is saved, and a name of its own while the form is open. */
+interface DraftAddress {
+	readonly id: string;
+	readonly body: SavedAddressWrite;
+}
 
 /**
  * Add or edit a business (bz02): the supplier form's fields and GSTIN check, plus the customer side
@@ -352,13 +359,11 @@ export class BusinessForm {
 
 	/** Saved delivery addresses; on a business not saved yet, the typed ones wait for the save. */
 	readonly addresses = signal<CustomerAddressRow[]>([]);
-	readonly draftAddresses = signal<SavedAddressWrite[]>([]);
+	readonly draftAddresses = signal<DraftAddress[]>([]);
 	readonly addressRows = computed<CustomerAddressRow[]>(() =>
 		this.id()
 			? this.addresses()
-			: this.draftAddresses().map(
-					(row, index) => ({ ...row, id: `draft_${index}`, country: row.countryCode }) as never,
-				),
+			: this.draftAddresses().map(({ id, body }) => ({ ...body, id, country: body.countryCode }) as never),
 	);
 
 	addressLine(row: CustomerAddressRow): string {
@@ -391,11 +396,14 @@ export class BusinessForm {
 		if (!body) return;
 		const id = this.id();
 		if (!id) {
-			const index = row ? Number(row.id.replace('draft_', '')) : -1;
+			const typed: DraftAddress = { id: row?.id ?? `draft_${crypto.randomUUID()}`, body };
 			this.draftAddresses.update((rows) => {
-				const next =
-					index >= 0 ? rows.map((existing, at) => (at === index ? body : existing)) : [...rows, body];
-				return body.isDefault ? next.map((existing) => ({ ...existing, isDefault: existing === body })) : next;
+				const next = row
+					? rows.map((existing) => (existing.id === typed.id ? typed : existing))
+					: [...rows, typed];
+				return body.isDefault
+					? next.map(({ id: at, body: own }) => ({ id: at, body: { ...own, isDefault: at === typed.id } }))
+					: next;
 			});
 			return;
 		}
@@ -414,8 +422,7 @@ export class BusinessForm {
 	async removeAddress(row: CustomerAddressRow): Promise<void> {
 		const id = this.id();
 		if (!id) {
-			const index = Number(row.id.replace('draft_', ''));
-			this.draftAddresses.update((rows) => rows.filter((_, at) => at !== index));
+			this.draftAddresses.update((rows) => rows.filter((existing) => existing.id !== row.id));
 			return;
 		}
 		const yes = await askConfirm(this.modals, {
@@ -566,16 +573,21 @@ export class BusinessForm {
 		this.saving.set(true);
 		this.serverErrors.set({});
 		try {
-			let saved = await firstValueFrom(this.gateway.save(this.id(), this.body()));
+			// Pressed again after a later step failed, the business and the addresses that went are found, not added again.
+			let saved = await firstValueFrom(this.gateway.save(this.id(), this.body(), onceStep()));
 			if (reason) saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
 			if (setOff && this.setOffChanged(setOff)) {
 				saved = await firstValueFrom(this.gateway.setSetOff(saved.id, setOff));
 			}
 			// A new business: the delivery addresses typed before it existed are saved now (bz02).
 			if (!this.id()) {
-				for (const address of this.draftAddresses()) {
-					saved = await firstValueFrom(this.gateway.addAddress(saved.id, address));
-				}
+				const { id } = saved;
+				const additions = eachOnce(
+					this.draftAddresses(),
+					(address) => address.id,
+					({ body }, context) => this.gateway.addAddress(id, body, onceStep(context)),
+				);
+				for (const addition of additions) saved = await firstValueFrom(addition);
 			}
 			void this.queryClient.invalidateQueries({ queryKey: [...BUSINESSES_KEY] });
 			void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });

@@ -1,10 +1,11 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { queryParams } from '@core/purchasing/purchasing.gateway';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
@@ -50,10 +51,11 @@ export class BusinessesGateway {
 		return this.http.get<Business>(this.api(`/${this.id(id)}`));
 	}
 
-	save(id: string | null, body: BusinessWrite): Observable<Business> {
+	/** `context`: what the form says of this save when it sends more than one (`once-saves.ts`). */
+	save(id: string | null, body: BusinessWrite, context = new HttpContext()): Observable<Business> {
 		return id
 			? this.http.put<Business>(this.api(`/${this.id(id)}`), body, PAGE_EXPLAINS_ERRORS)
-			: this.http.post<Business>(this.api(), body, PAGE_EXPLAINS_ERRORS);
+			: this.http.post<Business>(this.api(), body, { context: context.set(QUIET_ERRORS, true) });
 	}
 
 	setStanding(id: string, body: BusinessStandingWrite): Observable<Business> {
@@ -69,8 +71,10 @@ export class BusinessesGateway {
 	}
 
 	/** bz02: a business's delivery addresses, checked against the country rules on the server. */
-	addAddress(id: string, body: BusinessAddressWrite): Observable<Business> {
-		return this.http.post<Business>(this.api(`/${this.id(id)}/addresses`), body, PAGE_EXPLAINS_ERRORS);
+	addAddress(id: string, body: BusinessAddressWrite, context = new HttpContext()): Observable<Business> {
+		return this.http.post<Business>(this.api(`/${this.id(id)}/addresses`), body, {
+			context: context.set(QUIET_ERRORS, true),
+		});
 	}
 
 	replaceAddress(id: string, addressId: string, body: BusinessAddressWrite): Observable<Business> {

@@ -6,6 +6,7 @@ import type { CustomerRepository } from '@saha-textile/core-domain';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { CUSTOMER_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
@@ -30,6 +31,9 @@ export class StorefrontAddressBookController {
 	}
 
 	@Post()
+	@AddsOnce<StorefrontAddressBookController>('customerAddress', ({ book }, { id, principal }) =>
+		book.withAddress(String(principal?.userId), id),
+	)
 	@ApiOperation({
 		operationId: 'addOwnCheckedAddress',
 		summary: 'Save a named address, checked against the country rules',
@@ -76,6 +80,9 @@ export class AdminCustomerAddressBookController {
 	}
 
 	@Post()
+	@AddsOnce<AdminCustomerAddressBookController>('customerAddress', ({ book }, { id, params }) =>
+		book.withAddress(String(params.customerId), id),
+	)
 	@RequirePermissions('customer.update')
 	@ApiOperation({ operationId: 'addCustomerCheckedAddress', summary: 'Add a named address for a customer, checked' })
 	async add(

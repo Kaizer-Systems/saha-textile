@@ -166,6 +166,7 @@ import { refuseStale } from '../orders-setup/orders-audit';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
 import type { DatePerson } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { courierClaimFacts } from '../date-rules/records-money';
@@ -707,14 +708,30 @@ export class ReturnsService {
 			createdBy: actorId,
 			updatedAt: at,
 		});
-		await this.returns.insert(entry);
-		await this.log(actorId, 'returns.start', 'orderReturn', entry.id, { number: entry.number, orderId });
-		if (buyerAsked)
-			await this.log(actorId, 'orderReturn.buyer_asked', 'orderReturn', entry.id, {
-				how: buyerAsked.how,
-				words: buyerAsked.words,
-			});
-		return entry;
+		const asked = async (context: TransactionContext) => {
+			// Judged above on the order as it stood then: a return asked for meanwhile has this one's number, and the
+			// unique number refuses the second.
+			await this.returns.insert(entry, context);
+			await this.log(
+				actorId,
+				'returns.start',
+				'orderReturn',
+				entry.id,
+				{ number: entry.number, orderId },
+				context,
+			);
+			if (buyerAsked)
+				await this.log(
+					actorId,
+					'orderReturn.buyer_asked',
+					'orderReturn',
+					entry.id,
+					{ how: buyerAsked.how, words: buyerAsked.words },
+					context,
+				);
+			return entry;
+		};
+		return addingOnce(this.tx, 'orderReturn', asked, (added) => added);
 	}
 
 	async getReturn(id: string): Promise<OrderReturn> {
@@ -968,12 +985,20 @@ export class ReturnsService {
 			now,
 		);
 		this.refuseIfProblems(note, invoice, before);
-		await this.notes.insert(note);
-		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, {
-			kind: 'price_adjustment',
-			...(fault ? { fault: fault.reason } : {}),
-		});
-		return note;
+		const drafted = async (context: TransactionContext) => {
+			// Judged above on the invoice as it stood then; what a draft may credit is judged again when it is issued.
+			await this.notes.insert(note, context);
+			await this.log(
+				actorId,
+				'creditNote.draft',
+				'creditNote',
+				note.id,
+				{ kind: 'price_adjustment', ...(fault ? { fault: fault.reason } : {}) },
+				context,
+			);
+			return note;
+		};
+		return addingOnce(this.tx, 'creditNote', drafted, (added) => added);
 	}
 
 	/**

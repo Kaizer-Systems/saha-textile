@@ -20,6 +20,7 @@ import { AddressBookService } from '../src/addresses/address-book.service';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
 import { invitations, office } from './office-memory';
+import { plainSteps } from './plain-steps';
 import { contactNoticesInMemory } from './waiting-messages-copy';
 
 const secrets = { JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32) };
@@ -352,7 +353,12 @@ describe('storefront controllers', () => {
 		};
 		const controller = new StorefrontAddressesController(
 			customers as never,
-			new AddressBookService(geo as never, customers as never, { refuseAddress: async () => undefined }),
+			new AddressBookService(
+				geo as never,
+				customers as never,
+				{ refuseAddress: async () => undefined },
+				plainSteps,
+			),
 		);
 		const address = {
 			label: 'Home',

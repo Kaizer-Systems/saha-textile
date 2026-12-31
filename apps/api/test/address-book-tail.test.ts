@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomerAddressBookController } from '../src/addresses/address-book.controller';
 import { AddressBookService } from '../src/addresses/address-book.service';
+import { plainSteps } from './plain-steps';
 
 const singapore: GeoCountry = {
 	code: 'SG',
@@ -37,6 +38,7 @@ function book(added: unknown = null) {
 		} as never,
 		{ addAddress: async () => added } as never,
 		{ refuseAddress: async () => undefined },
+		plainSteps,
 	);
 }
 
@@ -77,6 +79,7 @@ describe('the address book: the last cases', () => {
 					replaceAddress: written,
 				} as never,
 				{ refuseAddress: async () => undefined },
+				plainSteps,
 			);
 		await service('active').patch('cus_1', 'adr_1', { line1: '9 Raffles Place' });
 		expect(written).toHaveBeenCalledWith(

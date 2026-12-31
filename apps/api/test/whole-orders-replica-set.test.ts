@@ -4,6 +4,7 @@ import {
 	CustomerModel,
 	EDocumentModel,
 	getMongoose,
+	InsightOrderChangeModel,
 	MongoAdminOrderRepository,
 	MongoCartRepository,
 	MongoEDocRepository,
@@ -31,6 +32,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { OrderStock } from '../src/admin-orders/order-stock';
 import { EWayBillActionsService } from '../src/edocs/ewb-actions.service';
 import { LocationsService } from '../src/locations/locations.service';
 import { OrderShipsFromService } from '../src/routing/order-ships-from.service';
@@ -78,6 +80,9 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
+		// Orders and transfers listen for a changed e-way bill from the server's start on.
+		at(AdminOrdersService).onModuleInit();
+		at(TransfersService).onModuleInit();
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(NOW);
 		({ storeId: store } = await oneStore(app, '2026-04-01'));
@@ -127,7 +132,11 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 	}
 
 	/** An order of one tant saree for Priya, placed and unpaid unless said. */
-	async function order(over: Record<string, unknown> = {}, item = tant, quantity = 1): Promise<Order> {
+	async function order(
+		over: Record<string, unknown> = {},
+		item: (typeof CATALOGUE)[keyof typeof CATALOGUE] = tant,
+		quantity = 1,
+	): Promise<Order> {
 		made += 1;
 		const totalINR = item.priceINR * quantity;
 		return orders.create(
@@ -255,9 +264,10 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 			await nothingOfItStays([MongoAdminOrderRepository.prototype, 'update'], vehicle('WB02AK2222'));
 			for (let round = 0; round < 10; round += 1) {
 				const vehicleNo = `WB02AK30${10 + round}`;
-				const both = await raceAtOnce(2, (index) =>
-					index ? OrderModel.updateOne({ _id: id }, { $inc: { revision: 1 } }).exec() : vehicle(vehicleNo)(),
-				);
+				const both = await raceAtOnce(2, async (index) => {
+					if (index) await OrderModel.updateOne({ _id: id }, { $inc: { revision: 1 } });
+					else await vehicle(vehicleNo)();
+				});
 				expect(both.filter((one) => !one.ok)).toEqual([]);
 				expect((await stored(id)).eWayBill?.vehicleOrDocumentNo).toBe(vehicleNo);
 			}
@@ -299,8 +309,8 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 				);
 			await nothingOfItStays([MongoTransferRepository.prototype, 'save'], cancel);
 			await cancel();
-			const without = await at(TransfersService).get(gone.id);
-			expect(without.ewayBillNumber).toBeNull();
+			const without = await new MongoTransferRepository().get(gone.id);
+			expect(without?.ewayBillNumber).toBeNull();
 
 			const enter = () =>
 				at(TransfersService).enterEWayBill(
@@ -309,7 +319,7 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 						ewayBillNumber: '191234567891',
 						ewayBillMadeAt: NOW.toISOString(),
 						ewayBillValidUntil: TOMORROW,
-						version: without.version,
+						version: without?.version,
 					}),
 					owner,
 					NOW,
@@ -343,6 +353,8 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 		await bought('WO-2', near, banarasi.variantId, 2);
 		await bought('WO-3', far, banarasi.variantId, 1);
 		const { id, revision } = await order({}, banarasi, 3);
+		// No PIN directory here: the pieces come from the one other place.
+		answeredBy(at(OrderStock), 'geo', { pin: async () => null });
 		const assign = () =>
 			at(OrderShipsFromService).assign(
 				id,
@@ -449,12 +461,15 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 			const { id } = await checkout();
 			const attempt = await attemptOn(id);
 			// The payment not saved is told to staff on the order itself, which is the one thing that stays.
+			const flag = [OrderModel, InsightOrderChangeModel];
 			for (const stop of [
 				() =>
-					nothingOfItStays([MongoAdminOrderRepository.prototype, 'markPlacedEffects'], () => ask(attempt), [
-						OrderModel,
-					]),
-				() => nothingOfItStays([MongoCartRepository.prototype, 'save'], () => ask(attempt), [OrderModel]),
+					nothingOfItStays(
+						[MongoAdminOrderRepository.prototype, 'markPlacedEffects'],
+						() => ask(attempt),
+						flag,
+					),
+				() => nothingOfItStays([MongoCartRepository.prototype, 'save'], () => ask(attempt), flag),
 			]) {
 				await stop();
 				expect(await stored(id)).toMatchObject({

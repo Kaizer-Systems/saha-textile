@@ -72,7 +72,7 @@ describe('an order with nothing left to pay', () => {
 		expect(h.calls.entries).toEqual([{ kind: 'payment', detail: { nothingDue: true } }]);
 	});
 
-	it('answers with the order another press placed at this moment, and does its own steps after placing once', async () => {
+	it('answers with the order another press placed at this moment, whose own steps after placing are that press’s', async () => {
 		const h = harness({ order: free() });
 		const placed = { ...free(), status: 'placed' as const };
 		swap(h, 'transactions', {
@@ -81,9 +81,8 @@ describe('an order with nothing left to pay', () => {
 				throw new Error('stale');
 			},
 		});
-		await h.service.placeWhenNothingDue(free(), NOW);
 		await expect(h.service.placeWhenNothingDue(free(), NOW)).resolves.toBe(placed);
-		expect(h.calls.told).toEqual(['awaiting_payment→placed']);
+		expect(h.calls.told).toEqual([]);
 	});
 
 	it('stays unpaid and says so when it could not be saved', async () => {

@@ -447,37 +447,23 @@
 											</a>
 											<ng-template ngbNavContent>
 												<div class="row g-3">
-													<div class="col-md-6 col-lg-12 col-xl-6 col-xxl-12">
-														<label
-															class="form-label"
-															for="cpn_from"
-														>
-															{{ 'zone_valid_from' | transloco }}
-														</label>
-														<app-date-box
-															boxId="cpn_from"
-															field="coupon.validFrom"
-															[value]="toLocal(d.validFrom)"
-															[saved]="toLocal(saved()?.validFrom ?? null)"
-															[end]="toLocal(d.validUntil)"
-															(valueChange)="patch({ validFrom: fromLocal($event) })"
+													<div class="col-12">
+														<app-range-box
+															boxId="cpn_window"
+															fromField="coupon.validFrom"
+															toField="coupon.validUntil"
+															labelClass="form-label"
+															[label]="'cpn_window' | transloco"
+															[noEnd]="true"
+															[from]="toLocal(d.validFrom)"
+															[to]="toLocal(d.validUntil)"
+															[savedFrom]="toLocal(saved()?.validFrom ?? null)"
+															[savedTo]="toLocal(saved()?.validUntil ?? null)"
+															(changed)="setWindow($event)"
 														/>
-													</div>
-													<div class="col-md-6 col-lg-12 col-xl-6 col-xxl-12">
-														<label
-															class="form-label"
-															for="cpn_until"
-														>
-															{{ 'zone_valid_until' | transloco }}
-														</label>
-														<app-date-box
-															boxId="cpn_until"
-															field="coupon.validUntil"
-															[value]="toLocal(d.validUntil)"
-															[saved]="toLocal(saved()?.validUntil ?? null)"
-															[start]="toLocal(d.validFrom)"
-															(valueChange)="patch({ validUntil: fromLocal($event) })"
-														/>
+														<p class="help-text mt-1 mb-0">
+															{{ 'cpn_window_help' | transloco }}
+														</p>
 													</div>
 													<div class="col-md-6">
 														<label

@@ -31,8 +31,7 @@ export interface RangeDays {
  * day, and then what can't be the last. A saved day stays, also an end without a beginning. The form gets both ends at
  * once, as `DateBox` writes one: `changed`, or `[(from)]` and `[(to)]`. A form asks `invalid` before it is sent.
  *
- * The label is the page's own, put between the tags. No CSS class of its own: the period picker's calendar, the theme's
- * dropdown and the form's own texts.
+ * No CSS class of its own: the period picker's calendar, the theme's dropdown and the form's own texts.
  */
 @Component({
 	selector: 'app-range-box',
@@ -56,13 +55,15 @@ export class RangeBox implements OnInit {
 	readonly fromLimits = input<OwnLimits>({});
 	readonly toLimits = input<(from: string) => OwnLimits>(() => ({}));
 
-	/** What the box is, for its hover names and a screen reader ("Valid"). */
+	/** What the box is ("Valid"): above it, and for a screen reader. A page that says it elsewhere shows none here. */
 	readonly label = input.required<string>();
-	readonly boxId = input('');
-	/** The look of the time lists' labels: the page's own. */
+	readonly labelled = input(true);
 	readonly labelClass = input('form-label-title');
+	readonly boxId = input('');
 	readonly required = input(false);
 	readonly disabled = input(false);
+	/** The first day is as it was saved and can't change (a sale that is running): only the end is picked. */
+	readonly fixedStart = input(false);
 	/** The range may stay open: it runs until somebody ends it. */
 	readonly noEnd = input(false);
 	/** A new entry's box starts on the day its calendar opens on, and so does its end where it must have one. */
@@ -126,7 +127,7 @@ export class RangeBox implements OnInit {
 			`form-control d-flex align-items-center justify-content-between gap-2 text-nowrap${this.refusal() ? ' is-invalid' : ''}`,
 	);
 	protected readonly clearable = computed(
-		() => !this.disabled() && !!this.days() && (!this.required() || this.startStays()),
+		() => !this.disabled() && !this.fixedStart() && !!this.days() && (!this.required() || this.startStays()),
 	);
 
 	/* ------------------------------------------------------------ what the calendar may offer */
@@ -134,6 +135,7 @@ export class RangeBox implements OnInit {
 	/** What may be the first day, whatever the last one is now: the next click picks that anew. */
 	private readonly starts = computed(() => asDays(this.first.beside(this.fromLimits())));
 	private readonly startStays = computed(() => {
+		if (this.fixedStart()) return true;
 		const saved = this.first.savedDay();
 		return !!saved && this.from().slice(0, 10) === saved && dateProblem(saved, this.starts()) !== null;
 	});

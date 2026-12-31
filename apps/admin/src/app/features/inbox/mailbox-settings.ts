@@ -9,7 +9,7 @@ import {
 	linkedSignal,
 	signal,
 	untracked,
-	viewChildren,
+	viewChild,
 } from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 
@@ -23,7 +23,7 @@ import { type RefusalWords } from '@core/accounts/books-refusal';
 import { MAILBOXES_PAGES, pageRefusal } from '@core/accounts/page-refusals';
 import { INBOX_KEY, MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
@@ -58,7 +58,7 @@ const found = (key: string): RefusalWords => ({ key, params: {} });
 	selector: 'app-mailbox-settings',
 	templateUrl: './mailbox-settings.html',
 	styleUrls: ['./inbox.scss'],
-	imports: [DateBox, TranslocoModule, NgxEditorModule, Select2],
+	imports: [RangeBox, TranslocoModule, NgxEditorModule, Select2],
 })
 export class MailboxSettingsPanel {
 	private readonly gateway = inject(MailboxGateway);
@@ -155,7 +155,7 @@ export class MailboxSettingsPanel {
 		if (vacation) this.vacation.set({ ...vacation, [field]: value });
 	}
 
-	private readonly replyBoxes = viewChildren(DateBox);
+	private readonly replyDays = viewChild(RangeBox);
 
 	/** A day that may stay: one the reply is on with. A reply that is off holds any, so then its boxes judge nothing. */
 	keptDay(reply: MailboxVacation, field: 'startTime' | 'endTime'): string {
@@ -165,8 +165,9 @@ export class MailboxSettingsPanel {
 		return field === 'startTime' ? firstDay(kept.startTime) : lastDay(kept.endTime);
 	}
 
-	setDay(field: 'startTime' | 'endTime', day: string) {
-		this.editVacation(field, field === 'startTime' ? dayStart(day) : dayEnd(day));
+	setDays({ from, to }: RangeDays) {
+		this.editVacation('startTime', dayStart(from));
+		this.editVacation('endTime', dayEnd(to));
 	}
 
 	async saveVacation() {
@@ -176,7 +177,7 @@ export class MailboxSettingsPanel {
 			this.problem.set(found('inbox_vacation_need_message'));
 			return;
 		}
-		if (this.replyBoxes().some((box) => box.invalid())) return;
+		if (this.replyDays()?.invalid()) return;
 		if (vacation.startTime && vacation.endTime && vacation.endTime < vacation.startTime) {
 			this.problem.set(found('inbox_vacation_end_before_start'));
 			return;

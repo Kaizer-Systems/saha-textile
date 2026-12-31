@@ -52,27 +52,16 @@
 						</div>
 						<div class="col-md-6">
 							<h6>{{ 'export_period' | transloco }}</h6>
-							<div class="row g-2">
-								<div class="col-sm-6 col-md-12">
-									<app-date-box
-										boxId="exp_from"
-										field="booksView.asAt"
-										[label]="'export_from' | transloco"
-										[required]="true"
-										[(value)]="from"
-									/>
-								</div>
-								<div class="col-sm-6 col-md-12">
-									<app-date-box
-										boxId="exp_to"
-										field="booksView.asAt"
-										[label]="'export_to' | transloco"
-										[required]="true"
-										[start]="from()"
-										[(value)]="to"
-									/>
-								</div>
-							</div>
+							<app-range-box
+								boxId="exp_days"
+								fromField="booksView.asAt"
+								toField="booksView.asAt"
+								[label]="'export_period' | transloco"
+								[labelled]="false"
+								[required]="true"
+								[(from)]="from"
+								[(to)]="to"
+							/>
 							<label
 								class="form-label-title mt-3"
 								for="exp_loc"

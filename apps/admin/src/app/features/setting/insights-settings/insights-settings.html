@@ -36,8 +36,7 @@
 				<thead>
 					<tr>
 						<th>{{ 'ins_season_name' | transloco }}</th>
-						<th>{{ 'ins_season_from' | transloco }}</th>
-						<th>{{ 'ins_season_to' | transloco }}</th>
+						<th>{{ 'ins_dates' | transloco }}</th>
 						<th></th>
 					</tr>
 				</thead>
@@ -53,31 +52,21 @@
 								(change)="setSeasonName(season, $any($event.target).value)"
 							/>
 						</td>
-						<td style="min-width: 210px">
-							<app-date-box
-								field="insightSeason.from"
-								[boxId]="'ins_season_from_' + $index"
-								[label]="'ins_season_from' | transloco"
-								[value]="season.from"
-								[saved]="savedSeason(season.id)?.from"
+						<td style="min-width: 260px">
+							<app-range-box
+								fromField="insightSeason.from"
+								toField="insightSeason.to"
+								[boxId]="'ins_season_days_' + $index"
+								[label]="'ins_dates' | transloco"
+								[labelled]="false"
+								[from]="season.from"
+								[to]="season.to"
+								[savedFrom]="savedSeason(season.id)?.from"
+								[savedTo]="savedSeason(season.id)?.to"
 								[filled]="!savedSeason(season.id)"
-								[end]="season.to"
+								[toLimits]="longest"
 								[required]="true"
-								(valueChange)="setSeason(season.id, { from: $event })"
-							/>
-						</td>
-						<td style="min-width: 210px">
-							<app-date-box
-								field="insightSeason.to"
-								[boxId]="'ins_season_to_' + $index"
-								[label]="'ins_season_to' | transloco"
-								[value]="season.to"
-								[saved]="savedSeason(season.id)?.to"
-								[filled]="!savedSeason(season.id)"
-								[start]="season.from"
-								[limits]="longest()[$index]!"
-								[required]="true"
-								(valueChange)="setSeason(season.id, { to: $event })"
+								(changed)="setSeason(season.id, $event)"
 							/>
 						</td>
 						<td class="text-end">

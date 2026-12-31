@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, input, output, signal } from '@angular/core';
+import { Component, OnInit, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -6,7 +6,7 @@ import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
-import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
+import { istInputKept, utcToIstInput } from '@core/i18n/ist-time';
 import { type ContentBlock, ContentBlocksGateway, type ContentBlockInput } from '@core/media/content-blocks.gateway';
 import { MediaGateway } from '@core/media/media.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
@@ -14,9 +14,9 @@ import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Button } from '@shared/ui/button/button';
-import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 
 type Band = 'desktop' | 'tablet' | 'phone';
@@ -54,7 +54,7 @@ const clean = (map: Record<string, string>) =>
 		Button,
 		Select2,
 		HasPermissionDirective,
-		DateBox,
+		RangeBox,
 	],
 })
 export class BannerSlotForm implements OnInit {
@@ -148,15 +148,21 @@ export class BannerSlotForm implements OnInit {
 		return toLocal(this.existing()?.[end] ?? null);
 	}
 
+	private readonly days = viewChild(RangeBox);
+
+	setDays({ from, to }: RangeDays): void {
+		this.form.patchValue({ startsAt: from, endsAt: to });
+		this.form.markAsDirty();
+	}
+
 	/** What a box says, to the second it was saved with while nobody picks another. */
 	private momentOf(end: 'startsAt' | 'endsAt'): string | null {
-		const local = this.form.controls[end].value;
-		return local === this.shownAt(end) ? (this.existing()?.[end] ?? null) : istInputToUtc(local);
+		return istInputKept(this.form.controls[end].value, this.existing()?.[end]);
 	}
 
 	async save(): Promise<void> {
 		// A day that can't be used says so under its own box.
-		if (this.form.invalid) return;
+		if (this.form.invalid || this.days()?.invalid()) return;
 		const value = this.form.getRawValue();
 		if (!value.desktop) return this.notifications.showError(this.transloco.translate('banner_need_desktop'));
 		if (this.phoneRequired && !value.phone)

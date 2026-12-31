@@ -4,7 +4,14 @@
 		class="mw-100"
 		style="flex: 2 1 220px"
 	>
-		<ng-content />
+		@if (labelled()) {
+		<span
+			class="d-block"
+			[class]="labelClass()"
+		>
+			{{ label() }}
+		</span>
+		}
 		<div class="d-flex align-items-center gap-2">
 			<app-period-picker
 				class="flex-grow-1"
@@ -48,7 +55,7 @@
 			[noResultMessage]="'no_data_found' | transloco"
 			[data]="first.times()"
 			[value]="from().slice(11)"
-			[disabled]="disabled() || !from()"
+			[disabled]="disabled() || fixedStart() || !from()"
 			(update)="pickTime('from', $event.value)"
 		/>
 	</div>

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, viewChildren } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
@@ -10,7 +10,7 @@ import { lastValueFrom } from 'rxjs';
 
 import { OFFER_SMS_HOURS_KEYS, OfferSmsHoursGateway } from '@core/offer-sms-hours/offer-sms-hours.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { TimeBox } from '@shared/ui/time-box/time-box';
 
@@ -100,7 +100,7 @@ export function typedWindows(days: readonly TypedDay[]): SmsSendingWindow[] | nu
 @Component({
 	selector: 'app-offer-sms-hours-popup',
 	templateUrl: './hours-popup.html',
-	imports: [DateBox, Select2, TimeBox, TranslocoModule],
+	imports: [RangeBox, Select2, TimeBox, TranslocoModule],
 })
 export class HoursPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -160,13 +160,12 @@ export class HoursPopup {
 			this.today(),
 		),
 	);
-	private readonly dayBoxes = viewChildren(DateBox);
+	private readonly days = viewChild(RangeBox);
 
 	/** The hours as entered, once they are whole and their days can be used. */
 	readonly draft = computed<OfferSmsHoursDraft | null>(() => {
 		const windows = typedWindows(this.days());
-		if (!this.country() || !this.from() || !windows?.length || this.dayBoxes().some((box) => box.invalid()))
-			return null;
+		if (!this.country() || !this.from() || !windows?.length || this.days()?.invalid()) return null;
 		return {
 			country: this.forDefault() ? null : this.country(),
 			from: this.from(),

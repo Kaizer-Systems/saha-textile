@@ -19,6 +19,7 @@ import {
 import { CommissionPicks } from '@core/commission/commission-picks';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 
 import type {
 	CommissionCondition,
@@ -54,7 +55,7 @@ const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'frida
 @Component({
 	selector: 'app-crb-group',
 	templateUrl: './crb-group.html',
-	imports: [DateBox, FormsModule, NgbDropdownModule, NumberDirective, Select2, TranslocoModule],
+	imports: [DateBox, FormsModule, NgbDropdownModule, NumberDirective, RangeBox, Select2, TranslocoModule],
 })
 export class CrbGroup {
 	private readonly transloco = inject(TranslocoService);
@@ -257,21 +258,16 @@ export class CrbGroup {
 		this.setValue(index, condition, range[0] !== null && range[1] !== null ? [range[0], range[1]] : null);
 	}
 
-	/** The two days of a "between" on a date; a half-filled pair is kept on the screen until both are there. */
-	private readonly halfDays = new Map<string, [string, string]>();
-
+	/** The two days of a "between" on a date: both, or none. */
 	daysOf(condition: CommissionCondition): [string, string] {
 		const value = condition.value;
 		if (Array.isArray(value) && value.length === 2 && value.every((v) => typeof v === 'string'))
 			return [value[0] as string, value[1] as string];
-		return this.halfDays.get(condition.id) ?? ['', ''];
+		return ['', ''];
 	}
 
-	setDay(index: number, condition: CommissionCondition, side: 0 | 1, day: string): void {
-		const days = [...this.daysOf(condition)] as [string, string];
-		days[side] = day;
-		this.halfDays.set(condition.id, days);
-		this.setValue(index, condition, days[0] && days[1] ? [days[0], days[1]] : null);
+	setDays(index: number, condition: CommissionCondition, { from, to }: RangeDays): void {
+		this.setValue(index, condition, from && to ? [from, to] : null);
 	}
 
 	asCondition(item: CommissionCondition | CommissionConditionGroup): CommissionCondition {

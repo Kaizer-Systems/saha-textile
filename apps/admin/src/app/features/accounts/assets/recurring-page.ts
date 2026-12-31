@@ -17,7 +17,7 @@ import { rupees, toPaise, type JournalRow } from '@features/accounts/ledger-help
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { RecurringEntry } from '@saha-textile/contracts';
@@ -40,7 +40,7 @@ const blank = (): JournalRow => ({ ledgerId: '', locationId: '', debit: '', cred
  */
 @Component({
 	selector: 'app-recurring-page',
-	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ReadFailed],
+	imports: [RangeBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ReadFailed],
 	templateUrl: './recurring-page.html',
 })
 export class RecurringPage {

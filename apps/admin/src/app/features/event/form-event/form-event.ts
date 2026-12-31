@@ -42,6 +42,7 @@ import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
 import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
@@ -143,6 +144,7 @@ function flatten(rows: readonly ICategory[] = []): ICategory[] {
 		NgxEditorModule,
 		Button,
 		DateBox,
+		RangeBox,
 		ConfirmationModal,
 		HasPermissionDirective,
 		PickBox,
@@ -275,6 +277,8 @@ export class FormEvent {
 		return { start: kept(event?.startsAt), end: kept(event?.endsAt) };
 	});
 
+	private readonly days = viewChild(RangeBox);
+
 	ngOnInit() {
 		this.route.params
 			.pipe(
@@ -398,6 +402,12 @@ export class FormEvent {
 	/** A product's name and SKU; one that is gone, or that could not be read, says so. */
 	productName(id: string): string {
 		return this.titles().get(id) ?? this.picks.nameOf('product', id);
+	}
+
+	/** A sale's start and end, from their one box. */
+	setDays({ from, to }: RangeDays): void {
+		this.form.patchValue({ starts_at: from, ends_at: to });
+		this.form.markAsDirty();
 	}
 
 	istText(local: string): string {
@@ -717,9 +727,8 @@ export class FormEvent {
 			this.form.controls.name.markAsTouched();
 			return;
 		}
-		const { starts_at, ends_at } = this.form.controls;
 		// A draft holds any time. A published event isn't sent with one that can't be used: the box says why.
-		if (this.status() !== 'draft' && (starts_at.invalid || ends_at.invalid)) {
+		if (this.status() !== 'draft' && (this.form.controls.starts_at.invalid || this.days()?.invalid())) {
 			this.active = 'general';
 			return;
 		}

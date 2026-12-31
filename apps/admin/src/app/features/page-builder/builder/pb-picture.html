@@ -265,41 +265,20 @@
 			</label>
 		</div>
 		}
-		<div class="row g-2 mt-2">
-			<div class="col-md-6">
-				<label
-					class="form-label-title"
-					for="pb_pic_from"
-				>
-					{{ 'pb_show_from' | transloco }}
-				</label>
-				<app-date-box
-					field="pageSection.from"
-					boxId="pb_pic_from"
-					[saved]="when('from', opened())"
-					[end]="when('until')"
-					[disabled]="readOnly()"
-					[value]="when('from')"
-					(valueChange)="setWhen('from', $event)"
-				/>
-			</div>
-			<div class="col-md-6">
-				<label
-					class="form-label-title"
-					for="pb_pic_until"
-				>
-					{{ 'pb_show_until' | transloco }}
-				</label>
-				<app-date-box
-					field="pageSection.until"
-					boxId="pb_pic_until"
-					[saved]="when('until', opened())"
-					[start]="when('from')"
-					[disabled]="readOnly()"
-					[value]="when('until')"
-					(valueChange)="setWhen('until', $event)"
-				/>
-			</div>
+		<div class="mt-2">
+			<app-range-box
+				fromField="pageSection.from"
+				toField="pageSection.until"
+				boxId="pb_pic_days"
+				[label]="'ins_dates' | transloco"
+				[noEnd]="true"
+				[disabled]="readOnly()"
+				[from]="when('from')"
+				[to]="when('until')"
+				[savedFrom]="when('from', opened())"
+				[savedTo]="when('until', opened())"
+				(changed)="setDays($event)"
+			/>
 		</div>
 	</fieldset>
 </div>

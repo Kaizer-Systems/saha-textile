@@ -801,7 +801,6 @@ describe('the days of the books, as their calendars ask for them', () => {
 			'govCorrection.month',
 			'govCorrection.quarter',
 			'bookPeriod.month',
-			'companyConversion.month',
 			'depreciation.month',
 		];
 		const running = [

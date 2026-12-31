@@ -11,6 +11,7 @@ const GROUPS = [
 	{ id: 'grp_capital_account', systemKey: 'capital_account', nature: 'liability' },
 	{ id: 'grp_partners_current', systemKey: 'partners_current', nature: 'liability' },
 ];
+const TX = { session: 'tx' };
 /** A partner id long enough that its role is cut at 60 characters. */
 const LONG_ID = `Partner-${'9'.repeat(60)}`;
 
@@ -35,7 +36,7 @@ function build(profile: unknown, groups: readonly unknown[] = GROUPS) {
 		unused,
 		{ getProfile: async () => profile } as never,
 		unused,
-		unused,
+		{ withTransaction: (work: (context: object) => Promise<unknown>) => work(TX) } as never,
 		{ append: async () => undefined } as never,
 		unused,
 		unused,
@@ -65,7 +66,7 @@ describe('partners’ ledgers at set-up', () => {
 			],
 		});
 		expect(await service.setUpBooks('adm_owner')).toBe('library');
-		expect(templates.installUnlocked).toHaveBeenCalledWith('adm_owner');
+		expect(templates.installUnlocked).toHaveBeenCalledWith('adm_owner', expect.any(Date), TX);
 		const cut = `partner_capital_partner_${'9'.repeat(60)}`.slice(0, 60);
 		expect(cut).toHaveLength(60);
 		expect(made(saved)).toEqual([

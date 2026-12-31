@@ -191,6 +191,7 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	yearClose: ownPosting('journal', 'document'),
 	profitShare: ownPosting('journal', 'document'),
 	import: ownPosting('journal', 'document'),
+	// Read, no longer written: the opening voucher of books whose kind of business was changed before 31 Dec 2026.
 	convert: ownPosting('journal', 'by_hand'),
 };
 

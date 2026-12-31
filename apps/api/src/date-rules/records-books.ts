@@ -391,7 +391,6 @@ export class BooksDateRecords {
 			'gstr2b.month': plain('accounts.index'),
 			'bookPeriod.month': plain('accounts.lock'),
 			'yearClose.finalisedOn': plain('accounts.lock'),
-			'companyConversion.month': plain('accounts_template.edit'),
 			'gstRegistration.from': {
 				...plain('company.edit'),
 				read: async ({ record }) => termsFacts(record ? await filings.list() : [], record),

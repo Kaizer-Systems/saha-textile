@@ -8,7 +8,7 @@ export const nameInGroup = ({ groupId, name }: { groupId: string | undefined; na
 	`${groupId}\n${name.trim().toLowerCase()}`;
 
 /** The active ledgers of a group that carry a name. */
-export function ledgersNamed(ledgers: readonly Ledger[], groupId: string | undefined, name: string): Ledger[] {
+function ledgersNamed(ledgers: readonly Ledger[], groupId: string | undefined, name: string): Ledger[] {
 	const wanted = nameInGroup({ groupId, name });
 	return ledgers.filter((ledger) => ledger.active && nameInGroup(ledger) === wanted);
 }

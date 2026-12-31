@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { calendarDayOf, tallyDay, type CalendarRecord } from '../src/payroll/attendance-calendars';
+import { calendarDayOf, closedDay, tallyDay, type CalendarRecord } from '../src/payroll/attendance-calendars';
 import type { Shift, StoreCalendar } from '../src/payroll/attendance-days';
 
 /** Section 14 (K A): what one person's day is on the calendars, and a day counted across people. */
@@ -154,5 +154,25 @@ describe('a day counted across people (K A)', () => {
 			asked: 1,
 			leave: { SL: 2 },
 		});
+	});
+
+	it('is closed for somebody when it is off, a holiday, shut or outside their employment, never when it is worked by some', () => {
+		const closed = (day: string, record: CalendarRecord | null = null) => closedDay(of(day, record));
+		expect(['2026-11-24', '2026-11-26', '2026-11-29', '2026-11-01'].map((day) => closed(day))).toEqual([
+			true,
+			true,
+			true,
+			true,
+		]);
+		// An ordinary day to come, a day of leave, and the extra working day, whoever has it off.
+		const leave = rec('2026-11-20', { inAt: null, status: 'leave', leaveKey: 'EL' });
+		expect([closed('2026-12-05'), closed('2026-11-20', leave), closed('2026-11-22')]).toEqual([
+			false,
+			false,
+			false,
+		]);
+		expect(of('2026-11-22', null)).toMatchObject({ kind: 'off', extra: true });
+		// Not employed on it, the extra day asks nothing of them.
+		expect(closedDay(of('2026-11-22', null, { roll: { joinedOn: '2026-11-23', leftOn: null } }))).toBe(true);
 	});
 });

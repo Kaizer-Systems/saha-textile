@@ -241,7 +241,7 @@ describe('BrandService', () => {
 			await service.storefront();
 			expect(reads()).toBe(2);
 			expect(await service.save(value, null)).toEqual(value);
-			expect(settings.set).toHaveBeenCalledWith('brand', value);
+			expect(settings.set).toHaveBeenCalledWith('brand', value, undefined);
 			// The save reads the old logo once; the next page read is fresh, not cached.
 			expect(reads()).toBe(3);
 			await service.storefront();
@@ -405,6 +405,7 @@ describe('BrandService', () => {
 		expect(settings.set).toHaveBeenCalledWith(
 			'brand',
 			expect.objectContaining({ imageVersions: { b: 'logo_keep_shape.as_is' } }),
+			undefined,
 		);
 	});
 

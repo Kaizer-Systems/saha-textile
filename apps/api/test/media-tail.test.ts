@@ -1,6 +1,7 @@
 import { GIB } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { NO_SETTINGS_LOG } from '../src/infra/settings-log';
 import { AdminMediaLibraryController } from '../src/media/admin-media-library.controller';
 import { checkAppLink } from '../src/media/app-link-check';
 import { BrandService } from '../src/media/brand.service';
@@ -215,6 +216,7 @@ describe('store links, image profiles, the Brand Kit and share links: the last c
 		const brand = withParts(BrandService, {
 			settings: { get: async () => null, set },
 			kit: { invalidate: vi.fn() },
+			log: NO_SETTINGS_LOG,
 		});
 		expect(
 			(await brand.save({ logoAssetId: null, imageVersions: { med_old: 'v2' } } as never, null)).imageVersions,

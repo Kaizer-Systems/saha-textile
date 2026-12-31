@@ -815,7 +815,9 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 
 		it('treats an unreadable stored value as unset', async () => {
 			const spy = vi.spyOn(SiteSettingModel, 'findById').mockReturnValue({
-				lean: () => ({ exec: async () => ({ _id: 'youtube', value: { channelHandle: 5 } }) }),
+				session: () => ({
+					lean: () => ({ exec: async () => ({ _id: 'youtube', value: { channelHandle: 5 } }) }),
+				}),
 			} as never);
 			expect(await repo.get('youtube')).toBeNull();
 			spy.mockRestore();
@@ -823,7 +825,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 
 		it('writes and reads a value, and answers null when none is stored', async () => {
 			const spy = vi.spyOn(SiteSettingModel, 'findById').mockReturnValue({
-				lean: () => ({ exec: async () => null }),
+				session: () => ({ lean: () => ({ exec: async () => null }) }),
 			} as never);
 			expect(await repo.get('youtube')).toBeNull();
 			spy.mockRestore();

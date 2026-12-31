@@ -823,6 +823,7 @@ describe('ContentBlocksService', () => {
 		expect(saved.imageVersions).toEqual({ m1: 'banner_keep_shape.as_is' });
 		expect(blocks.save).toHaveBeenCalledWith(
 			expect.objectContaining({ imageVersions: { m1: 'banner_keep_shape.as_is' } }),
+			undefined,
 		);
 	});
 
@@ -838,7 +839,7 @@ describe('ContentBlocksService', () => {
 		});
 		const { service, blocks } = build([], { id: 'x' });
 		await service.remove('k', null);
-		expect(blocks.deleteByKey).toHaveBeenCalledWith('k');
+		expect(blocks.deleteByKey).toHaveBeenCalledWith('k', undefined);
 	});
 
 	it('reads and sets the hero layout', async () => {
@@ -847,7 +848,7 @@ describe('ContentBlocksService', () => {
 		settings.get.mockResolvedValue({ heroLayout: 'hero_split' });
 		expect(await service.heroLayout()).toBe('hero_split');
 		expect(await service.setHeroLayout('hero_full' as never, null)).toBe('hero_full');
-		expect(settings.set).toHaveBeenCalledWith('storefront.home', { heroLayout: 'hero_full' });
+		expect(settings.set).toHaveBeenCalledWith('storefront.home', { heroLayout: 'hero_full' }, undefined);
 	});
 
 	const block = (overrides: Record<string, unknown> = {}) => ({

@@ -462,7 +462,7 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 
 	it('finds them all in the audit trail under Settings', async () => {
 		const { items } = await trail.list({ module: 'settings', audience: 'admin', page: 1, pageSize: 200 });
-		expect(new Set(items.map(({ entityType }) => entityType)).size).toBe(14);
+		expect(new Set(items.map(({ entityType }) => entityType)).size).toBe(13);
 		expect(
 			items.every(({ action, actorUserId }) => action.startsWith('settings.') && actorUserId === OWNER_ID),
 		).toBe(true);

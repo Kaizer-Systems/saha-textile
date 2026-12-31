@@ -91,8 +91,8 @@ describe.skipIf(!hasMongoEnv())('settings saved in a step (integration, rs0)', (
 			({
 				id: `${P}${name}`,
 				doc: `${P}doc`,
-				name: { en: name, bn: name },
-				paper: 'A4',
+				name,
+				paper: 'a4',
 				output: 'pdf',
 				active: false,
 				blocks: [],
@@ -106,7 +106,7 @@ describe.skipIf(!hasMongoEnv())('settings saved in a step (integration, rs0)', (
 		await stopped(async (step) => {
 			await repo.create(format('old', { active: true }), step);
 			await repo.create(format('new'), step);
-			expect((await repo.update(format('new', { paper: 'A5' }), 1, step))?.version).toBe(2);
+			expect((await repo.update(format('new', { paper: 'a5' }), 1, step))?.version).toBe(2);
 			expect(await repo.update(format('new'), 1, step)).toBeNull();
 			const switched = await repo.switchOn(`${P}new`, `${P}staff`, step);
 			expect(switched).toMatchObject({ on: { id: `${P}new`, active: true }, off: { id: `${P}old` } });

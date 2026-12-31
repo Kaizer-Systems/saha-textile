@@ -142,16 +142,17 @@ describe('reading a Tally export', () => {
 			{ name: 'Tea', group: '', primary: null, openingPaise: 0 },
 			...read,
 		]);
-		// One opened inside another: the first close ends the first, and reading goes on after it.
-		expect(parseTallyMasters(`<LEDGER NAME="Shop">${cash}</LEDGER>${cash}`)).toEqual([
-			{ ...(read[0] as ImportedLedger), name: 'Shop' },
+		// One that isn't closed before the next opens is left out, and the next is read as its own.
+		expect(parseTallyMasters(`<LEDGER NAME="Shop"><PARENT>Suspense A/c</PARENT>${cash}</LEDGER>${cash}`)).toEqual([
+			...read,
 			...read,
 		]);
 	});
 
 	it('counts the rows of a file before it reads one', () => {
 		expect(importRowCount(TALLY, true)).toBe(parseTallyMasters(TALLY).length);
-		expect(importRowCount('<ledger  name="a"><LEDGER NAME="b">', true)).toBe(2);
+		expect(importRowCount('<ledger  name="a"><LEDGER NAME="b"><GROUP NAME="c"></LEDGER>', true)).toBe(2);
+		expect(importRowCount('<GROUP NAME="a"/><group name="b"/><LEDGER NAME="c"/>', true)).toBe(2);
 		expect(importRowCount('Ledger,Group,Debit,Credit\r\nCash,Cash-in-Hand,5,\r\n \t\r\n\nCapital,,,5', false)).toBe(
 			2,
 		);

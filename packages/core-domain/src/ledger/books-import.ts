@@ -63,44 +63,46 @@ export function xmlText(raw: string): string {
 		.trim();
 }
 
-/**
- * What stands between an element's opening and its next close, and where that ends. Null when it is never closed. Each
- * look goes on from where the last one ended, so a damaged file is gone through once, never once for every opening.
- */
-function inside(xml: string, name: string, from: number): { text: string; end: number } | null {
-	const close = new RegExp(`</${name}>`, 'gi');
-	close.lastIndex = from;
-	const found = close.exec(xml);
-	return found && { text: xml.slice(from, found.index), end: close.lastIndex };
-}
-
 const tag = (block: string, name: string): string | null => {
 	const open = new RegExp(`<${name}[^<>]*>`, 'gi');
-	const found = open.exec(block) && inside(block, name, open.lastIndex);
-	return found ? xmlText(found.text) : null;
+	if (!open.test(block)) return null;
+	// Its first close after that; with none, a later opening has none either.
+	const close = new RegExp(`</${name}>`, 'gi');
+	close.lastIndex = open.lastIndex;
+	const end = close.exec(block);
+	return end && xmlText(block.slice(open.lastIndex, end.index));
 };
 
-/** Every group, or every ledger, of a Tally export: its name as written, and what it holds. */
+/**
+ * Every group, or every ledger, of a Tally export: its name, and what it holds up to its close. The openings and closes
+ * are gone through once, in their order, so a damaged file takes no longer than a whole one; what isn't closed before
+ * the next opens is left out, and the next one is read as its own.
+ */
 function* mastersOf(xml: string, element: 'GROUP' | 'LEDGER'): Generator<{ name: string; body: string }> {
-	const open = new RegExp(`<${element}\\s+NAME="([^"<]*)"[^<>]*>`, 'gi');
-	for (let at = open.exec(xml); at; at = open.exec(xml)) {
-		const found = inside(xml, element, open.lastIndex);
-		if (!found) return;
-		open.lastIndex = found.end;
-		yield { name: xmlText(at[1] as string), body: found.text };
+	let open: { name: string; from: number } | null = null;
+	for (const found of xml.matchAll(new RegExp(`<${element}\\s+NAME="([^"<]*)"[^<>]*>|</${element}>`, 'gi'))) {
+		const [mark, name] = found;
+		if (name !== undefined) open = { name, from: found.index + mark.length };
+		else if (open) {
+			yield { name: xmlText(open.name), body: xml.slice(open.from, found.index) };
+			open = null;
+		}
 	}
 }
 
 /**
- * How many rows a file would be read into, at most: the ledgers a Tally export opens, or a CSV's lines under its
- * heading that aren't empty. Counted on the text as it is, so a file of too many is refused before one of them is read.
+ * How many rows a file would be read into, at most: the ledgers a Tally export opens, or its groups when they are more,
+ * or a CSV's lines under its heading that aren't empty. Counted on the text as it is, so a file of too many is refused
+ * before one of them is read.
  */
 export function importRowCount(text: string, tally: boolean): number {
-	let rows = 0;
 	if (tally) {
-		for (const open = /<LEDGER\s+NAME="/gi; open.test(text);) rows += 1;
-		return rows;
+		const opened = { GROUP: 0, LEDGER: 0 };
+		for (const [, element] of text.matchAll(/<(GROUP|LEDGER)\s+NAME="/gi))
+			opened[(element as string).toUpperCase() as keyof typeof opened] += 1;
+		return Math.max(opened.GROUP, opened.LEDGER);
 	}
+	let rows = 0;
 	let filled = 0;
 	for (let i = 0; i < text.length; i++) {
 		const letter = text.charCodeAt(i);

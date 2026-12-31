@@ -551,6 +551,32 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 		expect(await PriceZoneModel.findById(ended.id).lean()).toMatchObject({ name: 'Old prices' });
 	});
 
+	it('is copied with a rule set that still names it, though it was deleted before anything held it', async () => {
+		const id = await added('Silk');
+		const delivery = service(app, ShippingAdminService);
+		const commission = service(app, CommissionRulesService);
+		const heavy = { name: `Heavy sarees ${round}`, description: '', use: 'both' as const };
+		const counter = { name: `Counter ${round}`, description: '', use: 'counter' as const };
+		const { ruleSet: sent } = await delivery.create({ ...heavy, copyFromId: null }, OWNER_ID);
+		const { ruleSet: paid } = await commission.create({ ...counter, copyFromId: null }, OWNER_ID);
+		await delivery.save(
+			sent.id,
+			ShippingRuleSetSave.parse({ ...heavy, draft: stepOn(id), revision: sent.revision }),
+			OWNER_ID,
+		);
+		await commission.save(
+			paid.id,
+			CommissionRuleSetSave.parse({ ...counter, draft: stepOn(id), revision: paid.revision }),
+			OWNER_ID,
+		);
+		await CategoryModel.deleteOne({ _id: id });
+		const copies = [
+			await delivery.create({ ...heavy, name: `Copy ${round}`, copyFromId: sent.id }, OWNER_ID),
+			await commission.create({ ...counter, name: `Copy ${round}`, copyFromId: paid.id }, OWNER_ID),
+		];
+		for (const { ruleSet } of copies) expect(JSON.stringify(ruleSet.draft)).toContain(id);
+	});
+
 	describe('whose page the visitors of a discontinued product are sent to', () => {
 		const discontinued = async (categoryId: string) => {
 			const home = await added('Home');

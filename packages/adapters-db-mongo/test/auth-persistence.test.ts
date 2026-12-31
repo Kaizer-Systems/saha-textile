@@ -107,6 +107,12 @@ describe.skipIf(!hasMongoEnv())('auth persistence (integration, rs0)', () => {
 			expect((await sessions.findById(session.id))?.refreshTokenHash).toBe(session.refreshTokenHash);
 		});
 
+		it('saves a session as it is handed over, also the time it was used and locked', async () => {
+			const used = sessionFixture({ lastActiveAt: now(), lockedAt: now() });
+			await sessions.create(used as never);
+			expect(await sessions.findById(used.id)).toMatchObject(used);
+		});
+
 		it('rotates atomically and records the previous hash for reuse detection', async () => {
 			const session = sessionFixture();
 			await sessions.create(session);

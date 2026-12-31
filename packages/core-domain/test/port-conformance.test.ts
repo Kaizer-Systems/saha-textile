@@ -163,6 +163,7 @@ const fakeCustomerAuth = {
 	setStatus: notImplemented,
 	activatePending: notImplemented,
 	bumpTokenVersion: notImplemented,
+	holdForSignIn: notImplemented,
 	recordSuccessfulLogin: notImplemented,
 } as CustomerAuthRepository;
 
@@ -182,6 +183,7 @@ const fakeAdminUserAuth = {
 	setStatus: notImplemented,
 	bumpTokenVersion: notImplemented,
 	bumpPermissionsVersion: notImplemented,
+	holdForSignIn: notImplemented,
 	recordSuccessfulLogin: notImplemented,
 	recordFailedPinAttempt: notImplemented,
 	lockPinUntil: notImplemented,

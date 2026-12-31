@@ -1,6 +1,8 @@
 <app-page-wrapper [title]="storeId() ? 'edit_store' : 'add_store'">
 	@if (opened.missing()) {
 	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="opened.again()" />
 	} @else {
 	<form
 		class="theme-form theme-form-2 mega-form"

@@ -21,6 +21,7 @@ import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@co
 import { MediaGateway } from '@core/media/media.gateway';
 import { showSavedPictures } from '@core/media/saved-pictures';
 import { PickNames, type PickRow } from '@core/picks/pick-names';
+import { OpenedRecord } from '@core/state/opened-record';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { ITableClickedAction } from '@data-access/interfaces/table.interface';
@@ -41,6 +42,8 @@ import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
 import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { istLabel } from '../events';
 
@@ -145,6 +148,8 @@ function flatten(rows: readonly ICategory[] = []): ICategory[] {
 		PickBox,
 		TagBox,
 		TranslocoModule,
+		ReadFailed,
+		RecordMissing,
 	],
 	providers: [PickNames],
 })
@@ -187,8 +192,7 @@ export class FormEvent {
 	active = 'general';
 	readonly type = signal<ShopEventType>('sale');
 	readonly event = signal<ShopEvent | null>(null);
-	/** The event this page was opened for is still on its way, or could not be read: nothing can be saved over it. */
-	readonly waiting = signal(false);
+	readonly opened = new OpenedRecord();
 	readonly review = signal<ShopEventReview | null>(null);
 	readonly problems = signal<ShopEventProblem[]>([]);
 	readonly locales = inject(ActiveLanguages).list();
@@ -276,8 +280,7 @@ export class FormEvent {
 			.pipe(
 				switchMap((params) => {
 					if (params['type'] === 'launch' || params['type'] === 'sale') this.type.set(params['type']);
-					this.waiting.set(!!params['id']);
-					return params['id'] ? this.events.get(params['id']) : of(null);
+					return params['id'] ? this.opened.read(this.events.get(params['id'])) : of(null);
 				}),
 				takeUntil(this.destroy$),
 			)
@@ -307,7 +310,6 @@ export class FormEvent {
 
 	private load(event: ShopEvent) {
 		this.event.set(event);
-		this.waiting.set(false);
 		this.type.set(event.type);
 		this.form.patchValue({
 			name: event.name,
@@ -708,7 +710,7 @@ export class FormEvent {
 	}
 
 	submit() {
-		if (this.readOnly() || this.waiting()) return;
+		if (this.readOnly() || this.opened.waiting()) return;
 		if (!this.form.controls.name.value.trim()) {
 			this.active = 'general';
 			this.form.controls.name.setErrors({ required: true });

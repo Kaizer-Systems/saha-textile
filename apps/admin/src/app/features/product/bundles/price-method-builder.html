@@ -18,6 +18,8 @@
 	</div>
 	@if (opened.missing()) {
 	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="opened.again()" />
 	} @else {
 	<div class="btn-group mb-3">
 		@for (code of ['en', 'bn']; track code) {

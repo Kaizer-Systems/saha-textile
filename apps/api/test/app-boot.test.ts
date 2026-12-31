@@ -2,6 +2,8 @@ import { HttpException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../src/app.module';
+import { SessionRefusal } from '../src/auth/session-refusal';
+import { SessionService } from '../src/auth/session.service';
 import { buildAdapter, createApp } from '../src/bootstrap';
 import { loadConfig } from '../src/config/app-config';
 import { ConfigModule } from '../src/config/config.module';
@@ -174,6 +176,32 @@ describe('createApp', () => {
 		expect(reply.header).toHaveBeenCalledWith(expect.any(String), 'r1');
 		expect(reply.header).toHaveBeenCalledWith('X-Robots-Tag', 'noindex, nofollow');
 		expect(done).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads a large request only from somebody signed in to the admin', async () => {
+		hooks.length = 0;
+		await createApp(config);
+		const sessions = {
+			resolveLiveSessionFromRequest: vi.fn(async ({ cookieAudience, cookies }: Record<string, unknown>) =>
+				cookieAudience === 'admin' && cookies ? { id: 'ses_1' } : null,
+			),
+		};
+		const get = vi.spyOn(app, 'get').mockReturnValue(sessions as never);
+		const route = { config: { bodyLimit: 5_000 }, handler: vi.fn() } as unknown as {
+			bodyLimit?: number;
+			preParsing(request: unknown, reply: unknown): Promise<void>;
+		};
+		for (const [name, hook] of hooks) if (name === 'onRoute') hook(route);
+		expect(route.bodyLimit).toBe(5_000);
+		const asked = (cookies?: object) =>
+			route.preParsing(
+				{ headers: { 'content-length': '2000' }, server: { initialConfig: { bodyLimit: 1_000 } }, cookies },
+				{ raw: { once: vi.fn() } },
+			);
+		await expect(asked()).rejects.toBeInstanceOf(SessionRefusal);
+		await expect(asked({ st_admin_access: 'a' })).resolves.toBeUndefined();
+		expect(get).toHaveBeenCalledWith(SessionService);
+		get.mockRestore();
 	});
 });
 

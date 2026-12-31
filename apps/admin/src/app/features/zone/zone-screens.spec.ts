@@ -203,7 +203,7 @@ describe('the zone editor (DEC-B2B-ZONES)', () => {
 		TestBed.overrideComponent(ZoneEditor, { set: { imports: [], template: '' } });
 		const c = TestBed.createComponent(ZoneEditor).componentInstance;
 		await settle();
-		expect(c.error()).toBe('Refused here');
+		expect([c.opened.failed(), c.canSave()]).toEqual([true, false]);
 		expect(c.readOnly()).toBe(true);
 		expect(c.mayReadCost()).toBe(false);
 	});

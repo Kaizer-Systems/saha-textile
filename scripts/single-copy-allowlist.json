@@ -1377,6 +1377,46 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 18,
+			"rule": "module-state",
+			"symbol": "turns",
+			"text": "const turns = new WeakMap<FastifyRequest, Turn>();",
+			"fix": "F-SIGNAL",
+			"reason": "whose turn each request of this copy holds, dropped with the request; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 36,
+			"rule": "service-state",
+			"symbol": "LargeRequests.before",
+			"text": "private before: Promise<void> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the large request this copy reads and answers now, for its next one to wait for: each takes the container’s own memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 88,
+			"rule": "timer",
+			"symbol": "LargeRequests.wait",
+			"text": "new Promise<'late'>((wait) => (late = setTimeout(() => wait('late'), this.waitMs))),",
+			"fix": "F-LEASE",
+			"reason": "the longest wait of one request for its turn in this copy",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 104,
+			"rule": "timer",
+			"symbol": "LargeRequests.wait",
+			"text": "setTimeout(() => turnOver(request), this.turnMs).unref();",
+			"fix": "F-LEASE",
+			"reason": "the longest turn of one request in this copy",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
 			"file": "apps/api/src/gift-cards/gift-card-pictures.service.ts",
 			"line": 101,
 			"rule": "service-state",

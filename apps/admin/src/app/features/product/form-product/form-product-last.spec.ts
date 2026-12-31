@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormGroup } from '@angular/forms';
@@ -6,7 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { BehaviorSubject, NEVER, type Observable, of, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, type Observable, defer, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { refused as refusedWith } from '@core/accounts/cash-short.testing';
@@ -655,23 +655,23 @@ describe('FormProduct: drafts', () => {
 		expect(page.wasFor(['variations', '9', 'price'])).toBeNull();
 	});
 
-	it('says a draft is gone only when it is, and that it could not be opened when reading failed', async () => {
+	it('says a draft is gone only when it is, and not when reading it failed', async () => {
 		const said = async (get: () => unknown) => {
 			const drafts = { get: vi.fn(get) };
 			const created = render({ type: 'create', query: { draft: 'pdr_1' }, drafts });
 			await settle();
 			const edited = render({ params: { id: 'p1' }, query: { draft: 'pdr_2' }, drafts });
 			await settle();
-			return [created, edited].map(({ toasts }) => toasts.showError.mock.calls);
+			// The page itself says that one couldn't be read, with Try again in place of the form.
+			return [created, edited].map(({ page, toasts }) => [...toasts.showError.mock.calls, page.waiting()]);
 		};
-		expect(await said(() => throwError(() => ({ status: 503 })))).toEqual([[['draft_unread']], [['draft_unread']]]);
-		expect(await said(() => throwError(() => ({ status: 404 })))).toEqual([
-			[['draft_not_found']],
-			[['draft_not_found']],
-		]);
+		const answered = (status: number) => () => throwError(() => new HttpErrorResponse({ status }));
+		expect(await said(answered(503))).toEqual([[true], [true]]);
+		const gone = [['draft_not_found'], false];
+		expect(await said(answered(404))).toEqual([gone, gone]);
 		// A draft of another product is not this one's.
 		const other = { id: 'pdr_1', kind: 'edit', productId: 'p9', form: {}, updatedAt: 'u', createdAt: 'c' };
-		expect(await said(() => of(other))).toEqual([[['draft_not_found']], [['draft_not_found']]]);
+		expect(await said(() => of(other))).toEqual([gone, gone]);
 	});
 
 	it('continues only your own waiting draft', async () => {
@@ -686,7 +686,7 @@ describe('FormProduct: drafts', () => {
 		expect(drafts.get).toHaveBeenCalledWith('pdr_x');
 	});
 
-	it('discarding: says when it fails, leaves a new draft for the list, and keeps the form when the product cannot be read again', async () => {
+	it('discarding: says when it fails, leaves a new draft for the list, and reads the product again', async () => {
 		const failing = render({
 			type: 'create',
 			drafts: { discard: vi.fn(() => throwError(() => new Error('down'))) },
@@ -708,11 +708,20 @@ describe('FormProduct: drafts', () => {
 		expect(fresh.router.navigateByUrl).toHaveBeenCalledWith('/product/drafts', { onSameUrlNavigation: 'reload' });
 		const saved = editing();
 		saved.page.draft.set({ id: 'pdr_2', kind: 'edit', savedAt: 'x', createdAt: 'y' });
-		saved.service.getCatalogProduct.mockReturnValueOnce(throwError(() => new Error('down')) as never);
-		saved.drafts.list.mockReturnValueOnce(throwError(() => new Error('down')) as never);
-		await saved.page.discardDraft();
+		const answers = [throwError(() => new Error('down')), of(detail())];
+		saved.service.getCatalogProduct.mockReturnValueOnce(
+			defer(() => answers.shift() as Observable<unknown>) as never,
+		);
+		saved.page.form.get('weight')?.setValue(650);
+		const discarded = saved.page.discardDraft();
+		await settle();
 		expect(saved.router.navigateByUrl).toHaveBeenCalledWith('/product/edit/p1', { onSameUrlNavigation: 'reload' });
-		expect(saved.page.catalogProduct?.id).toBe('p1');
+		// The boxes still hold the draft that is gone: nothing is saved from them until the product is there again.
+		saved.page.submit();
+		expect(saved.service.saveCatalogProduct).not.toHaveBeenCalled();
+		saved.page.opened.again();
+		await discarded;
+		expect([saved.page.opened.waiting(), saved.page.form.get('weight')?.value]).toEqual([false, 500]);
 	});
 
 	it('the conflict question: closed asks nothing more, and keeping mine saves without putting anything back', async () => {

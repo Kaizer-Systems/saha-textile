@@ -12,6 +12,7 @@ import {
 	NotFoundException,
 	Param,
 	Post,
+	Req,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RouteConfig } from '@nestjs/platform-fastify';
@@ -40,9 +41,11 @@ import {
 	type TransactionManagerPort,
 	dayBefore,
 } from '@saha-textile/core-domain';
+import type { FastifyRequest } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { turnOver } from '../common/large-requests';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -147,8 +150,16 @@ export class BooksImportService {
 		return found.total;
 	}
 
-	/** W3 Bring in: new ledgers made, then one opening journal in one transaction. */
-	async bringIn(write: ImportBringIn, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+	/**
+	 * W3 Bring in: new ledgers made, then one opening journal in one transaction. `checked` hears when the file has been read
+	 * and checked: making a few thousand ledgers takes far longer than that.
+	 */
+	async bringIn(
+		write: ImportBringIn,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+		checked: () => void = () => {},
+	) {
 		await this.ledger.refuseOpeningOnceFinal(null);
 		await checkDay(this.dates, 'booksImport.startOn', write.startOn, principal, { now, path: 'startOn' });
 		const rows = this.read(write);
@@ -166,6 +177,7 @@ export class BooksImportService {
 			.digest('hex');
 		if ((await this.store.list()).some((kept) => !kept.undoneAt && kept.balancesKey === balancesKey))
 			throw new ConflictException(accountsRefusal('import_already_brought_in'));
+		checked();
 		const by = principal?.userId ?? null;
 		// The day the books start is one day: set from this import when none is set, refused when another is. It is saved
 		// before the transaction below, because the posting reads it with a read of its own; should the posting then
@@ -339,9 +351,11 @@ export class BooksImportController {
 	@ApiOperation({ operationId: 'booksImportBringIn', summary: 'Bring the books in as one opening journal (W3)' })
 	bringIn(
 		@Body(new ZodValidationPipe(ImportBringIn)) body: ImportBringIn,
-		@Principal() principal?: AuthenticatedPrincipal,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 	) {
-		return this.imports.bringIn(body, principal);
+		// The next large request needn't wait until every ledger is made.
+		return this.imports.bringIn(body, principal, undefined, () => turnOver(request));
 	}
 
 	@EveryPlaceOnly('act')

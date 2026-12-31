@@ -1,3 +1,5 @@
+import { HttpErrorResponse } from '@angular/common/http';
+
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -33,6 +35,9 @@ const settle = async () => {
 };
 const products: [typeof ProductService, object] = [ProductService, { getCatalogProducts: () => of({ items: [] }) }];
 
+/** The answer for a record that nobody has: the form says so in its place, in the words of `<app-record-missing>`. */
+const nobodyHas = new HttpErrorResponse({ status: 404 });
+
 describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, in %s', (lang) => {
 	const setup = (code: string, params?: Record<string, unknown>) => said(lang, `setup_problem_${code}`, params);
 
@@ -44,9 +49,9 @@ describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, 
 				permissions: ['price_zone.edit', 'price_zone.create'],
 				id,
 			});
-		const gone = editor(refusedStep('zone_not_found'));
+		const gone = editor(nobodyHas);
 		await settle();
-		expect(gone.page.error()).toBe(setup('zone_not_found'));
+		expect([gone.page.opened.missing(), gone.page.error()]).toEqual([true, null]);
 
 		const cost = editor(refusedStep('cost_permission_needed'), null);
 		cost.page.tryItems.set([{ productId: 'p1', label: 'Silk', quantity: 1 }]);
@@ -79,9 +84,9 @@ describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, 
 				gateways: [[CouponsGateway], [OrdersGateway], products as never, [CategoryService]],
 				id,
 			});
-		const gone = builder(refusedStep('coupon_not_found'));
+		const gone = builder(nobodyHas);
 		await settle();
-		expect(gone.page.error()).toBe(setup('coupon_not_found'));
+		expect([gone.page.opened.missing(), gone.page.error()]).toEqual([true, null]);
 
 		const lost = builder(refusedStep('product_variant_missing'), null);
 		lost.page.tryItems.set([{ productId: 'p1', label: 'Silk', quantity: 1 }]);

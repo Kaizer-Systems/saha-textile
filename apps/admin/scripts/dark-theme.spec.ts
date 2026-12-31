@@ -335,6 +335,16 @@ describe('the real admin theme', () => {
 		},
 	);
 
+	it('writes the hint of the header’s search box in the light words, not in the colour of the box', () => {
+		const header = 'body.dark-only .page-wrapper .page-header .header-wrapper';
+		const ground = declared(`${header} .search-full input`, 'background-color') as string;
+		const hint = declared(`${header} .search-full input::placeholder`, 'color') as string;
+		expect(ground).toMatch(HEX);
+		expect(contrast(asSeen(hint, document.body, ground), ground)).toBeGreaterThanOrEqual(AA_TEXT);
+		// As the theme's other search box in the header has it.
+		expect(hint).toBe(declared(`${header} .left-header ul li .search-form input::placeholder`, 'color'));
+	});
+
 	it('writes a marked card of a phone’s list in the light words, not in black on the dark card', () => {
 		inTheDark('<div class="h-100 rounded border p-2 table-danger">Invoice address needed</div>', (at) => {
 			const card = at.querySelector('.table-danger') as Element;

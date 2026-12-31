@@ -17,6 +17,7 @@ import {
 } from '@core/coupons/coupons.gateway';
 import { PickNames } from '@core/picks/pick-names';
 import { rupees } from '@core/purchasing/purchasing-format';
+import { OpenedRecord } from '@core/state/opened-record';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
@@ -26,6 +27,8 @@ import { TagBox } from '@features/tag/tag-box/tag-box';
 import { isoToLocalInput, localInputToIso } from '@features/zone/zone-editor';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import type { Coupon, CouponFields, CouponTryResult, CouponWrite, OfferChannel } from '@saha-textile/contracts';
 
@@ -173,7 +176,17 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 @Component({
 	selector: 'app-coupon-builder',
 	templateUrl: './coupon-builder.html',
-	imports: [DateBox, NgbNavModule, PickBox, RouterModule, Select2, TagBox, TranslocoModule],
+	imports: [
+		DateBox,
+		NgbNavModule,
+		PickBox,
+		ReadFailed,
+		RecordMissing,
+		RouterModule,
+		Select2,
+		TagBox,
+		TranslocoModule,
+	],
 	providers: [PickNames],
 })
 export class CouponBuilder {
@@ -195,8 +208,8 @@ export class CouponBuilder {
 	readonly draft = signal<CouponWrite>(blankCoupon());
 	active: CouponTab = 'discount';
 	readonly saving = signal(false);
-	/** The coupon this page was opened for (or from) is still on its way, or could not be read: nothing is saved yet. */
-	readonly waiting = signal(false);
+	/** The coupon this page was opened for, or the one it copies. */
+	readonly opened = new OpenedRecord();
 	readonly error = signal<string | null>(null);
 
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product' }));
@@ -269,27 +282,22 @@ export class CouponBuilder {
 				);
 			});
 		this.productSearch.next('');
-		const id = this.id();
-		const from = this.route.snapshot.queryParamMap.get('from');
-		this.waiting.set(!!(id ?? from));
-		if (id) void this.load(id, false);
-		else if (from) void this.load(from, true);
+		this.load();
 	}
 
 	/** Edit loads the coupon; Duplicate loads a copy with an empty code and no days, switched off. */
-	private async load(id: string, copy: boolean): Promise<void> {
-		try {
-			const coupon = await firstValueFrom(this.gateway.get(id));
+	load(): void {
+		const copy = !this.id();
+		const id = this.id() ?? this.route.snapshot.queryParamMap.get('from');
+		if (!id) return;
+		this.opened.read(this.gateway.get(id)).subscribe((coupon) => {
 			this.draft.set({
 				...couponFieldsOf(coupon),
 				enabled: copy ? false : coupon.enabled,
 				...(copy ? { code: '', validFrom: null, validUntil: null } : {}),
 			});
 			if (!copy) this.saved.set(coupon);
-			this.waiting.set(false);
-		} catch (error) {
-			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
-		}
+		});
 	}
 
 	money(amount: number): string {
@@ -429,7 +437,7 @@ export class CouponBuilder {
 		const d = this.draft();
 		return (
 			!this.saving() &&
-			!this.waiting() &&
+			!this.opened.waiting() &&
 			/^[A-Z0-9][A-Z0-9-]{2,23}$/.test(d.code) &&
 			!!d.title.trim() &&
 			(d.channels.shop || d.channels.admin) &&

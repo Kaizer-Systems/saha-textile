@@ -13,6 +13,7 @@ import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { PickNames } from '@core/picks/pick-names';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import {
 	ZONE_TIERS,
 	newZoneGroup,
@@ -31,6 +32,8 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { ProductService } from '@data-access/services/product.service';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { ZoneConditions } from './zone-conditions';
@@ -85,6 +88,8 @@ export function localInputToIso(value: string): string | null {
 		CdkDropList,
 		DateBox,
 		PickBox,
+		ReadFailed,
+		RecordMissing,
 		RouterModule,
 		Select2,
 		TranslocoModule,
@@ -113,8 +118,8 @@ export class ZoneEditor {
 	readonly rules = signal<ZoneRule[]>([]);
 	readonly tiers = ZONE_TIERS;
 	readonly saving = signal(false);
-	/** The zone this page was opened for is still on its way, or could not be read: nothing can be saved over it. */
-	readonly waiting = signal(false);
+	/** The zone this page was opened for: nothing can be saved over it until it is read. */
+	readonly opened = new OpenedRecord();
 	readonly error = signal<string | null>(null);
 	/** Rules the server's checks flagged, with what is wrong. */
 	readonly problems = signal<Map<string, string[]>>(new Map());
@@ -178,23 +183,19 @@ export class ZoneEditor {
 		this.productSearch.next('');
 		// The plain words name a condition's products too.
 		effect(() => this.picks.need('product', this.rules().flatMap(zoneProductIds)));
-		const id = this.id();
-		this.waiting.set(!!id);
-		if (id) void this.load(id);
+		this.load();
 	}
 
-	private async load(id: string): Promise<void> {
-		try {
-			const zone = await firstValueFrom(this.gateway.get(id));
+	load(): void {
+		const id = this.id();
+		if (!id) return;
+		this.opened.read(this.gateway.get(id)).subscribe((zone) => {
 			this.zone.set(zone);
 			this.name.set(zone.name);
 			this.code.set(zone.code);
 			this.description.set(zone.description);
 			this.rules.set(zone.rules);
-			this.waiting.set(false);
-		} catch (error) {
-			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
-		}
+		});
 	}
 
 	/* ------------------------------------------------------------------ rules */
@@ -377,7 +378,7 @@ export class ZoneEditor {
 	canSave(): boolean {
 		return (
 			!this.saving() &&
-			!this.waiting() &&
+			!this.opened.waiting() &&
 			!this.readOnly() &&
 			!!this.name().trim() &&
 			/^[A-Z][A-Z0-9-]{1,23}$/.test(this.code()) &&

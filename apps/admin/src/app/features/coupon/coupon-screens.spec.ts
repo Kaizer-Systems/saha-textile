@@ -299,7 +299,7 @@ describe('the coupon builder', () => {
 		TestBed.overrideComponent(CouponBuilder, { set: { imports: [], template: '' } });
 		const c = TestBed.createComponent(CouponBuilder).componentInstance;
 		await settle();
-		expect(c.error()).toBe('Refused here');
+		expect([c.opened.failed(), c.canSave()]).toEqual([true, false]);
 	});
 
 	it('changes the kind, scope and audience, and reads numbers', async () => {

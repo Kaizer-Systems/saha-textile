@@ -1,5 +1,7 @@
 @if (opened.missing()) {
 <app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="customerQuery.refetch()" />
 } @else { @if (type() === 'edit') {
 <div class="title-header">
 	<div class="d-flex align-items-center">

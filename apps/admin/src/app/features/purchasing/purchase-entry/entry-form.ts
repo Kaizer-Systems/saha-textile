@@ -24,6 +24,7 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { DraftProductPopup } from './draft-product-popup';
@@ -100,6 +101,7 @@ export function freightRate(lines: readonly EntryFormLine[]): number {
 		Select2,
 		StockQuantityPipe,
 		TranslocoModule,
+		ReadFailed,
 		RecordMissing,
 	],
 })

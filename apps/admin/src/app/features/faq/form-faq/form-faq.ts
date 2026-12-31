@@ -15,6 +15,7 @@ import {
 	SOURCE_LOCALE,
 } from '@core/i18n/localized-fields';
 import { PickNames } from '@core/picks/pick-names';
+import { OpenedRecord } from '@core/state/opened-record';
 import { FaqScope, IFaq } from '@data-access/interfaces/faq.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { FaqService } from '@data-access/services/faq.service';
@@ -23,6 +24,7 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 const idList = (value: unknown): string[] => (Array.isArray(value) ? value.map(String).filter(Boolean) : []);
@@ -40,6 +42,7 @@ const idList = (value: unknown): string[] => (Array.isArray(value) ? value.map(S
 		LanguageSwitch,
 		AdvancedDropdown,
 		PickBox,
+		ReadFailed,
 		RecordMissing,
 	],
 	providers: [PickNames],
@@ -63,10 +66,7 @@ export class FormFaq {
 	public form: FormGroup;
 	/** The question being edited; none on the page that adds one. */
 	public faq: IFaq | undefined;
-	/** The question this page was opened for is still on its way, or could not be read: nothing can be saved over it. */
-	readonly waiting = signal(false);
-	/** Nobody has the question this page was opened for: the page says so in place of the form. */
-	readonly missing = signal(false);
+	readonly opened = new OpenedRecord();
 	readonly fields: LocalizedFields;
 	readonly locales = inject(ActiveLanguages).list();
 	readonly gaps = signal<Record<string, LanguageGap[]>>({});
@@ -117,17 +117,16 @@ export class FormFaq {
 		this.route.params
 			.pipe(
 				switchMap((params) => {
-					this.waiting.set(!!params['id']);
-					this.missing.set(false);
 					if (!params['id']) return of();
-					return this.faqService
-						.getFaqs()
-						.pipe(map((res) => res.data.find((faq) => faq.id === params['id']) ?? null));
+					return this.opened.read(
+						this.faqService
+							.getFaqs()
+							.pipe(map((res) => res.data.find((faq) => faq.id === params['id']) ?? null)),
+					);
 				}),
 				takeUntil(this.destroy$),
 			)
 			.subscribe((faq) => {
-				if (!faq) return this.missing.set(true);
 				this.faq = faq;
 				this.form.patchValue({
 					status: faq.status,
@@ -136,7 +135,6 @@ export class FormFaq {
 					productIds: faq.productIds ?? [],
 				});
 				this.selectedCategories.set(faq.categoryIds ?? []);
-				this.waiting.set(false);
 				this.fields.load({
 					title: { en: faq.title, bn: faq.titleBn ?? '' },
 					description: { en: faq.description, bn: faq.descriptionBn ?? '' },
@@ -147,7 +145,7 @@ export class FormFaq {
 	}
 
 	submit() {
-		if (this.waiting()) return;
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		const title = this.fields.text('title');
 		const description = this.fields.text('description');

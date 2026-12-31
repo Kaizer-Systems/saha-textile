@@ -87,6 +87,14 @@ const figuresOf = (balances: object, ledger: object) => ({
 
 showsFiguresOnlyWhenRead([
 	figure({
+		name: 'the supplier statement to export',
+		read: 'suppliers/one/summary',
+		waits: ['#biz_supplier_statement_export button'],
+		type: BusinessPage,
+		answers: figuresOf({ theyOweUsINR: 0, weOweThemINR: 0, setOffOpen: false }, statement),
+		open: (page) => page.tab.set('supplier'),
+	}),
+	figure({
 		name: 'what we owe a business',
 		read: 'businesses/one/balances',
 		says: { [owes(2)]: ['— (biz_side_supplier)', '₹0 (biz_side_supplier)'] },
@@ -137,6 +145,48 @@ it('one account that can’t be read says so above the other’s rows', async ()
 		el.textContent?.includes('biz_no_activity'),
 	]).toEqual([1, true, false]);
 });
+
+it.each<{ tab: BusinessTab; also: string }>([
+	{ tab: 'customer', also: 'account-money' },
+	{ tab: 'supplier', also: 'ledger' },
+	{ tab: 'activity', also: 'account-money' },
+])('Try again under $tab asks for whatever of the page couldn’t be read, the balances too', async ({ tab, also }) => {
+	const shop = new ShopAnswers();
+	const unread = [
+		'businesses/one/balances',
+		'businesses/one/ledger',
+		'suppliers/one/summary',
+		`businesses/one/${also}`,
+	];
+	for (const path of unread) shop.refuses.set(path, 500);
+	const { el, settle } = await openPage(shop, {
+		...inBusiness(tab),
+		with: { providers: [valuesShown] },
+		answers: {
+			...figuresOf({ theyOweUsINR: 40_000, weOweThemINR: 900, setOffOpen: false }, statement),
+			'businesses/one/account-money': { unspentINR: 700, papers: [] },
+		},
+	});
+	const stands = () => [...el.querySelectorAll('.tracking-wrapper h4')].map((one) => one.textContent?.trim());
+	expect([el.querySelectorAll('app-read-failed').length, stands()[0]]).toEqual([1, '— (biz_side_customer)']);
+	shop.refuses.clear();
+	el.querySelector<HTMLButtonElement>('app-read-failed button')?.click();
+	await settle();
+	expect([el.querySelectorAll('app-read-failed').length, stands()]).toEqual([
+		0,
+		['₹40,000 (biz_side_customer)', '₹700', '₹900 (biz_side_supplier)'],
+	]);
+});
+
+it.each<BusinessTab>(['customer', 'supplier'])(
+	'balances alone that can’t be read are said on the %s tab, over what was read',
+	async (tab) => {
+		const shop = new ShopAnswers();
+		shop.refuses.set('businesses/one/balances', 500);
+		const { el } = await openPage(shop, { ...inBusiness(tab), answers: figuresOf({}, statement) });
+		expect([el.querySelectorAll('app-read-failed').length, !!el.querySelector('.theme-table')]).toEqual([1, true]);
+	},
+);
 
 /** The figures of a business as customer: what they owe, their credit used and free, and their money on no order. */
 async function standing(refused: string[], answers: Record<string, unknown> = {}) {

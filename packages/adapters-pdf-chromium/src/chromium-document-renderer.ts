@@ -287,7 +287,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		request: DocumentRenderRequest,
 		paper: LongPaper,
 		elements: number,
-		{ gone, ms, since }: { gone: AbortSignal | undefined; ms: number; since: number },
+		{ gone, ms, since }: { gone: DocumentAsker['gone']; ms: number; since: number },
 	): Promise<Uint8Array> {
 		const until = () => since + ms;
 		const { footerHtml, ...page } = request;

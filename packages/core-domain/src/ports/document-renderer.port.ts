@@ -57,8 +57,11 @@ export class DocumentRenderError extends Error {
 
 /** Whoever waits for a document. */
 export interface DocumentAsker {
-	/** Aborted once nobody waits any more: what is left of a long document isn't drawn then. */
-	gone?: AbortSignal;
+	/** Aborted once nobody waits any more: what is left of a long document isn't drawn then. An `AbortSignal` is one. */
+	gone?: {
+		readonly aborted: boolean;
+		addEventListener(name: 'abort', left: () => void, options: { once: boolean }): void;
+	};
 	/** How long they wait, in milliseconds; a long document that can't be ready by then is refused at once. */
 	waitsMs?: number;
 }

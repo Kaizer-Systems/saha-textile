@@ -193,7 +193,7 @@ function mount(
 			ExportMenu,
 			TranslocoTestingModule.forRoot({
 				langs: {
-					[lang]: shippedWords(lang, /^export_problem_|^export_span|^import_problem_export_too_large$/),
+					[lang]: shippedWords(lang, /^export_(?!as_|menu$)|^import_problem_export_too_large$/),
 				},
 				translocoConfig: { availableLangs: [lang], defaultLang: lang },
 				preloadLangs: true,
@@ -308,10 +308,10 @@ describe('the Export menu', () => {
 		['en', 'Too many entries for one file; choose a shorter period.'],
 		['bn', 'একটি ফাইলের জন্য বেশি এন্ট্রি; ছোট সময়কাল বাছুন।'],
 	] as const)(
-		'says a list is too long for one file: over the rows one takes, or refused by the server for its size, in %s',
+		'says a paper that is never cut is too long for one file, and a list the server refuses for its size, in %s',
 		async (lang, tooLong) => {
 			const rows = Array.from({ length: EXPORT_ROWS_MAX + 1 }, () => ['Cash']);
-			const long = mount(() => ({ ...SOURCE, header: ['Ledger'], rows }), {}, lang);
+			const long = mount(() => ({ ...SOURCE, header: ['Ledger'], rows, whole: true }), {}, lang);
 			await long.menu.run('csv');
 			long.http.expectNone(exportsUrl);
 			expect(long.notifier.showError).toHaveBeenLastCalledWith(tooLong);
@@ -335,14 +335,19 @@ describe('the Export menu', () => {
 		['en', 'This list has 20,001 rows, more than one file can take. Narrow the filters, then export again.'],
 		['bn', 'এই তালিকায় 20,001টি সারি, একটি ফাইলে এত ধরে না। ফিল্টার দিয়ে তালিকাটি ছোট করে আবার এক্সপোর্ট করুন।'],
 	] as const)('tells the reader of a list without a period to narrow its filters, in %s', async (lang, words) => {
+		// It comes in two files; the server refuses the first of them for its size.
 		const rows = Array.from({ length: EXPORT_ROWS_MAX + 1 }, () => ['ST-1']);
 		const { menu, http, notifier } = mount(
 			() => ({ ...SOURCE, header: ['SKU'], rows, narrowedBy: 'filters' }),
 			{},
 			lang,
 		);
-		await menu.run('csv');
-		http.expectNone(exportsUrl);
+		const refused = menu.run('csv');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const request = http.expectOne(exportsUrl);
+		expect(request.request.body.rows).toHaveLength(EXPORT_ROWS_MAX);
+		request.error({} as never, { status: 413, statusText: 'Refused' });
+		await refused;
 		expect(notifier.showError).toHaveBeenLastCalledWith(words);
 	});
 

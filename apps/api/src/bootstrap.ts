@@ -11,7 +11,7 @@ import rateLimit from '@fastify/rate-limit';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule } from '@nestjs/swagger';
-import { CASH_SHEET_REASON_HEADER } from '@saha-textile/contracts';
+import { CASH_SHEET_REASON_HEADER, REQUEST_LIMIT_HEADERS } from '@saha-textile/contracts';
 
 import { AppModule, type AppModuleOptions } from './app.module';
 import { SessionService } from './auth/session.service';
@@ -209,7 +209,8 @@ export async function createApp(config: AppConfig, options: AppModuleOptions = {
 			CLIENT_BUILD_HEADER,
 			CASH_SHEET_REASON_HEADER,
 		],
-		exposedHeaders: [REQUEST_ID_HEADER],
+		// A browser reads only these of another origin's answer. By the limit's own a long export keeps out of the way.
+		exposedHeaders: [REQUEST_ID_HEADER, ...Object.values(REQUEST_LIMIT_HEADERS)],
 		maxAge: 600,
 	});
 

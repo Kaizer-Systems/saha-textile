@@ -306,6 +306,9 @@
 		</div>
 	</ng-template>
 
+	@if (view.isLoadingError()) {
+	<app-read-failed (again)="view.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table d-none d-md-block">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -371,7 +374,7 @@
 						<ng-container *ngTemplateOutlet="draftPanel; context: { $implicit: row }" />
 					</td>
 				</tr>
-				} } @empty {
+				} } @empty { @if (view.data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -380,7 +383,7 @@
 						{{ 'bank_rec_empty' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
@@ -420,8 +423,9 @@
 		</div>
 		@if (draft(row)) {
 		<ng-container *ngTemplateOutlet="draftPanel; context: { $implicit: row }" />
-		} } @empty {
+		} } @empty { @if (view.data()) {
 		<p class="text-muted">{{ 'bank_rec_empty' | transloco }}</p>
-		}
+		} }
 	</div>
+	}
 </app-page-wrapper>

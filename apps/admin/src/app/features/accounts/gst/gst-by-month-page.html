@@ -41,6 +41,9 @@
 			{{ 'export' | transloco }}
 		</button>
 	</div>
+	@if (unread(); as failed) {
+	<app-read-failed (again)="failed.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
 			class="all-package theme-table no-footer table"
@@ -82,7 +85,7 @@
 						<small class="d-block text-muted">{{ split(r.carried) }}</small>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (answered()) {
 				<tr>
 					<td
 						colspan="6"
@@ -91,9 +94,10 @@
 						{{ 'gst_by_month_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<small class="help-text d-block">{{ 'gst_by_month_help' | transloco }}</small>
 </app-page-wrapper>

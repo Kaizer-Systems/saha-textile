@@ -64,6 +64,9 @@
 		</button>
 		}
 	</div>
+	@if (entries.isLoadingError()) {
+	<app-read-failed (again)="entries.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -127,7 +130,7 @@
 						</button>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (entries.data()) {
 				<tr>
 					<td
 						colspan="7"
@@ -136,10 +139,11 @@
 						{{ 'recurring_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<ng-template
 		#form
 		let-modal

@@ -16,6 +16,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { EWayBillActionsView, ewbWhen } from '@shared/ui/ewb-actions/ewb-actions';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { DashboardPeriodQuery, EWayBillEnding } from '@saha-textile/contracts';
 
@@ -58,6 +59,7 @@ export function periodRange(q: DashboardPeriodQuery, now = new Date()): { from?:
 		AdminDatePipe,
 		DecimalPipe,
 		EWayBillActionsView,
+		ReadFailed,
 	],
 	templateUrl: './edoc-list.html',
 })

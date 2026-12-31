@@ -75,9 +75,9 @@ export class ContentService {
 	}
 
 	/**
-	 * Adds an entry or changes one, with its line in the edit log. `held` is the signed-in person's permissions when a person is saving (the route
-	 * passes them): an entry that is not stored yet needs Add FAQs, a stored one needs Edit FAQs. A caller that is
-	 * not a person (a script) passes none and is not asked.
+	 * Adds an entry or changes one, with its line in the edit log. `held` is the signed-in person's permissions when a
+	 * person is saving (the route passes them): an entry that is not stored yet needs Add FAQs, a stored one needs Edit
+	 * FAQs. A caller that is not a person (a script) passes none and is not asked.
 	 */
 	async saveFaq(entry: FaqEntry, actorUserId: string | null, held?: readonly string[]) {
 		const { faqs } = this;

@@ -196,6 +196,7 @@ function harness() {
 		save: vi.fn(async (row: ProductVariant) => row),
 		saveMany: vi.fn(async (rows: readonly ProductVariant[]) => [...rows]),
 		deleteById: vi.fn(async () => undefined),
+		deleteForProduct: vi.fn(async () => undefined),
 	};
 	const placements = {
 		listForCategory: async (id: string) =>
@@ -1034,6 +1035,8 @@ describe('shop reads of variants during a sale', () => {
 		await repo.deleteById('v_P3-A');
 		expect(h.variantRepo.saveMany).toHaveBeenCalled();
 		expect(h.variantRepo.deleteById).toHaveBeenCalledWith('v_P3-A', undefined);
+		await repo.deleteForProduct('p3');
+		expect(h.variantRepo.deleteForProduct).toHaveBeenCalledWith('p3', undefined);
 	});
 });
 

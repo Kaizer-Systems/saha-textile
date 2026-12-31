@@ -4,10 +4,12 @@ import '@angular/localize/init';
 import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 import {
 	TODAY,
+	figure,
 	list,
 	record,
 	saysGoneOnlyWhenGone,
 	saysNoneOnlyWhenRead,
+	showsFiguresOnlyWhenRead,
 } from '@shared/ui/read-failed/read-failed.testing';
 
 import { ExpenseBillFormPage } from './expense-bill/bill-form';
@@ -193,4 +195,39 @@ saysGoneOnlyWhenGone([
 	record({ name: 'a purchase order', read: 'purchase-orders/one', gone: 'po_not_found', type: OrderView }),
 	record({ name: 'a purchase return', read: 'purchase-returns/one', gone: 'pr_not_found', type: ReturnView }),
 	record({ name: 'a supplier', read: 'suppliers/one/summary', gone: 'supplier_not_found', type: SupplierPage }),
+]);
+
+const prepaidBy = (rechargeStyle: string | null) => ({
+	type: SupplierPage,
+	read: 'suppliers/one/prepayments',
+	answers: {
+		'suppliers/one/summary': { ...summary, supplier: { ...summary.supplier, rechargeStyle } },
+		'suppliers/one/prepayments': {
+			advances: [],
+			used: [],
+			uses: [],
+			openingINR: 0,
+			advanceHeldINR: 5_000,
+			prepaidINR: 0,
+		},
+	},
+});
+
+showsFiguresOnlyWhenRead([
+	figure({
+		name: 'the advance a supplier holds',
+		says: { '#supplier_advance_held': ['—', '₹5,000'] },
+		...prepaidBy('postpaid'),
+	}),
+	figure({
+		name: 'what is still prepaid with a supplier',
+		says: { '#supplier_still_prepaid': ['—', '₹0'] },
+		...prepaidBy('prepaid'),
+	}),
+	figure({
+		name: 'the expense bills as a file',
+		read: 'expense-bills',
+		waits: ['#eb_export button'],
+		type: ExpenseBillListPage,
+	}),
 ]);

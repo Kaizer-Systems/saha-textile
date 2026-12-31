@@ -490,7 +490,7 @@
 						<li>
 							<label>{{ 'supplier_advance_held' | transloco }}:</label>
 							<h4 id="supplier_advance_held">
-								{{ (pre?.advanceHeldINR ?? 0) | rupees }} @if (pre?.openingINR; as opened) {
+								{{ pre?.advanceHeldINR | rupees }} @if (pre?.openingINR; as opened) {
 								<small class="d-block text-muted">
 									{{ 'supplier_advance_from_before' | transloco: { amount: (opened | rupees) } }}
 								</small>
@@ -517,7 +517,7 @@
 						} } @if (data.supplier.rechargeStyle === 'prepaid') {
 						<li>
 							<label>{{ 'supplier_still_prepaid' | transloco }}:</label>
-							<h4 id="supplier_still_prepaid">{{ (pre?.prepaidINR ?? 0) | rupees }}</h4>
+							<h4 id="supplier_still_prepaid">{{ pre?.prepaidINR | rupees }}</h4>
 						</li>
 						} @for (use of usesShown(); track use.id) {
 						<li>

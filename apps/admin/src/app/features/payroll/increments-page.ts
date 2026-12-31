@@ -237,13 +237,14 @@ export class IncrementsPage {
 
 	readonly chosen = computed(() => this.people().filter((e) => this.selected(e.id)));
 
-	/** The cycle's cost a year for the rows selected (the budget). */
-	readonly yearCost = computed(() =>
-		this.chosen().reduce((sum, e) => {
-			const r = this.rowOf(e.id);
-			return sum + (r ? r.ctcYearNewINR - r.ctcYearNowINR : 0);
-		}, 0),
-	);
+	/** The cycle's cost a year for the rows selected (the budget); null until every one of them is worked out. */
+	readonly yearCost = computed(() => {
+		if (!this.peopleKnown()) return null;
+		const rows = this.chosen().map((e) => this.rowOf(e.id));
+		return rows.every((r) => r !== null)
+			? rows.reduce((sum, r) => sum + r.ctcYearNewINR - r.ctcYearNowINR, 0)
+			: null;
+	});
 
 	/** Another plan for everybody, or its figure: a notice's own raises give way to it. */
 	setKind(kind: PlanKind): void {

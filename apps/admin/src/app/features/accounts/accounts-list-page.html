@@ -79,8 +79,8 @@
 		class="small mb-2"
 		id="al_totals"
 	>
-		{{ 'al_totals_credit_notes' | transloco: { taxable: inr(totals()['taxableINR']), tax: inr(totals()['taxINR']),
-		count: totals()['count'] ?? 0 } }}
+		{{ 'al_totals_credit_notes' | transloco: { taxable: figure('taxableINR'), tax: figure('taxINR'), count: totals()
+		? (totals()?.['count'] ?? 0) : '—' } }}
 	</p>
 	}
 	<app-table

@@ -1,5 +1,6 @@
 import type { Type } from '@angular/core';
 
+import { TRANSLOCO_MISSING_HANDLER } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -36,6 +37,8 @@ export interface Opening<T> {
 }
 export interface Opened {
 	el: HTMLElement;
+	/** What drawing the page has thrown. */
+	errors: string[];
 	settle: (ms?: number) => Promise<void>;
 }
 export async function openPage<T>(shop: ShopAnswers, one: Opening<T>): Promise<Opened> {
@@ -143,5 +146,53 @@ export function saysGoneOnlyWhenGone(records: UnreadRecord[]): void {
 		el.querySelector<HTMLButtonElement>('app-read-failed button')?.click();
 		await settle();
 		expect([words(el.querySelector('app-read-failed')), words(el).includes(gone)]).toEqual(['', false]);
+	});
+}
+
+/** What a page works out from a reading: its figures and counts, and the buttons that act on what was read. */
+export interface UnreadFigure {
+	name: string;
+	/** Where it is read from; a reading that is sent has its method (`POST counter/quote`). */
+	read: string;
+	/** By what the part matches: its text while the reading isn't there, and once it is. */
+	says?: Record<string, readonly [unread: string, read: string]>;
+	/** Buttons that are off until it is there. */
+	waits?: readonly string[];
+	openIt: (shop: ShopAnswers) => Promise<Opened>;
+}
+/** A sentence's own values are shown after its key: a figure inside a sentence is a figure too. */
+export const valuesShown = {
+	provide: TRANSLOCO_MISSING_HANDLER,
+	useValue: {
+		handle: (key: string, _: unknown, values?: Record<string, unknown>) =>
+			[key, ...Object.values(values ?? {})].join(' '),
+	},
+};
+export const figure = <T>(one: Omit<UnreadFigure, 'openIt'> & Opening<T>): UnreadFigure => ({
+	...one,
+	openIt: (shop) =>
+		openPage(shop, { ...one, with: { ...one.with, providers: [valuesShown, ...(one.with?.providers ?? [])] } }),
+});
+
+/** A nought is a figure like any other: it is shown, exported and acted on only once the API has answered. */
+export function showsFiguresOnlyWhenRead(figures: UnreadFigure[]): void {
+	inAShop();
+	it.each(figures)('$name: no figure before its answer', async ({ read, says = {}, waits = [], openIt }) => {
+		const shown = (el: HTMLElement) => [
+			...Object.keys(says).map((at) => `${at}: ${words(el.querySelector(at))}`),
+			...waits.map((at) => `${at}: ${el.querySelector<HTMLButtonElement>(at)?.disabled ? 'off' : 'on'}`),
+		];
+		const asked = (at: 0 | 1) => [
+			...Object.entries(says).map(([part, text]) => `${part}: ${text[at]}`),
+			...waits.map((part) => `${part}: ${at ? 'on' : 'off'}`),
+		];
+		shop.refuses.set(read, 500);
+		expect(shown((await openIt(shop)).el)).toEqual(asked(0));
+		shop.refuses.delete(read);
+		shop.late.set(read.replace(/^\w+ /, ''), 60_000);
+		const { el, errors, settle } = await openIt(shop);
+		expect(shown(el)).toEqual(asked(0));
+		await settle(61_000);
+		expect([...errors, ...shown(el)]).toEqual(asked(1));
 	});
 }

@@ -375,6 +375,7 @@
 			<app-export-menu
 				*hasPermission="'stock_report.export'"
 				id="stock_register_export"
+				[disabled]="!register.data()"
 				[source]="exportRegisterSource()"
 			/>
 		</div>

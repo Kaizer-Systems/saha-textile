@@ -170,8 +170,9 @@ export class CreateOrder {
 		}));
 	});
 	readonly subtotal = computed(() => {
+		if (!this.draft.count()) return this.money(0);
 		const view = this.cart.data();
-		return view && this.draft.count() ? this.money(view.subtotal) : this.money(0);
+		return view ? this.money(view.subtotal) : '—';
 	});
 	/** The cart's rows: the counter's bill while counter mode is on, else the order's draft. */
 	readonly shownRows = computed<ShownRow[]>(() =>

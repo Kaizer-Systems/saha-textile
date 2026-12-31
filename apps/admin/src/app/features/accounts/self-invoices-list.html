@@ -46,8 +46,9 @@
 			[class.btn-outline]="filter() !== c"
 			(click)="setFilter(c)"
 		>
-			{{ 'si_chip_' + c | transloco }}
+			{{ 'si_chip_' + c | transloco }} @if (list.data()) {
 			<span class="ms-1">{{ list.data()?.counts?.[c] ?? 0 }}</span>
+			}
 		</button>
 		}
 		<div class="d-flex ms-auto flex-wrap gap-2">

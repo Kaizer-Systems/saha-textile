@@ -192,7 +192,9 @@
 				{{ node.group.name }}
 			</a>
 		</td>
-		<td class="fw-semibold text-end text-nowrap">{{ node.balancePaise ? drCr(node.balancePaise) : '' }}</td>
+		<td class="fw-semibold text-end text-nowrap">
+			{{ !balances.data() ? '—' : node.balancePaise ? drCr(node.balancePaise) : '' }}
+		</td>
 		<td></td>
 	</tr>
 	@if (isOpen(node.group.id, depth)) { @for (child of node.groups; track child.group.id) {
@@ -213,7 +215,7 @@
 			<span class="badge bg-light text-dark ms-1">{{ 'accounts_switched_off' | transloco }}</span>
 			}
 		</td>
-		<td class="text-end text-nowrap">{{ drCr(row.balancePaise) }}</td>
+		<td class="text-end text-nowrap">{{ balances.data() ? drCr(row.balancePaise) : '—' }}</td>
 		<td class="text-end">
 			@if (canEdit()) {
 			<a

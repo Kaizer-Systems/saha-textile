@@ -217,7 +217,8 @@ export class AccountsListPage {
 		queryFn: () => firstValueFrom(this.places.list()),
 		enabled: this.kind() === 'taxInvoices',
 	}));
-	readonly totals = computed(() => this.list.data()?.totals ?? {});
+	/** The period's figures above the table; none until the list is read. */
+	readonly totals = computed(() => this.list.data()?.totals);
 
 	readonly tableConfig = computed((): ITableConfig<ListTableRow> => {
 		this.lang();
@@ -260,7 +261,11 @@ export class AccountsListPage {
 	});
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
 
-	readonly inr = (value: number | undefined) => rupees(value ?? 0);
+	/** One of the period's figures; a period without a note has none of them, so each is a true nought. */
+	readonly figure = (key: 'taxableINR' | 'taxINR') => {
+		const totals = this.totals();
+		return totals ? rupees(totals[key] ?? 0) : '—';
+	};
 
 	private fetch(query: Partial<AccountsListQuery>) {
 		const kind = this.kind();

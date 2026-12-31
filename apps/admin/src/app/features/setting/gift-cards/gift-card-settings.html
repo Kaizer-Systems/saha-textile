@@ -206,7 +206,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="gc_settings_save"
-				[disabled]="busy()"
+				[disabled]="busy() || !settings.data()"
 				(click)="save()"
 			>
 				{{ 'save' | transloco }}

@@ -50,17 +50,18 @@
 	</div>
 	}
 	<div class="d-flex mb-3 flex-wrap gap-2">
-		@for (c of ['all', 'week']; track c) {
+		@for (c of chips; track c) {
 		<button
 			type="button"
 			class="align-items-center btn btn-sm d-flex"
 			[id]="'recurring_chip_' + c"
 			[class.btn-theme]="chip() === c"
 			[class.btn-outline]="chip() !== c"
-			(click)="chip.set($any(c))"
+			(click)="chip.set(c)"
 		>
-			{{ 'recurring_chip_' + c | transloco }}
-			<span class="ms-1">{{ c === 'all' ? (entries.data()?.length ?? 0) : weekCount() }}</span>
+			{{ 'recurring_chip_' + c | transloco }} @if (counts(); as read) {
+			<span class="ms-1">{{ read[c] }}</span>
+			}
 		</button>
 		}
 	</div>

@@ -4,7 +4,14 @@ import '@angular/localize/init';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ShopAnswers } from '@shared/ui/pick-box/saved-picks.testing';
-import { TODAY, list, openPage, saysNoneOnlyWhenRead } from '@shared/ui/read-failed/read-failed.testing';
+import {
+	TODAY,
+	figure,
+	list,
+	openPage,
+	saysNoneOnlyWhenRead,
+	showsFiguresOnlyWhenRead,
+} from '@shared/ui/read-failed/read-failed.testing';
 
 import { AdvancesPage } from './advances-page';
 import { AttendancePenalties } from './attendance-penalties';
@@ -141,6 +148,78 @@ saysNoneOnlyWhenRead([
 	}),
 	list({ name: 'the checks of a payslip, its month', read: 'payroll/runs/2026-11', ...payslip }),
 	list({ name: 'the checks of a payslip, its rules', read: 'payroll/rules', ...payslip }),
+]);
+
+const cycle = {
+	...TODAY,
+	'payroll/employees/day-rules': { today: '2026-12-31', youngest: [], adult: [], own: null },
+};
+const owedReturn = { kind: 'pf', stateCode: null, period: '2026-11', periodTo: '2026-11', due: '2026-12-15' };
+const raise = {
+	employeeId: 'e1',
+	ctcYearNowINR: 240_000,
+	ctcYearNewINR: 252_000,
+	changeMonthINR: 1_000,
+	changePct: 5,
+	checks: [],
+	arrearsINR: 0,
+	extraDays: [],
+	extraINR: 0,
+	paidIn: '',
+};
+
+showsFiguresOnlyWhenRead([
+	figure({
+		name: 'the advances',
+		read: 'payroll/advances',
+		says: { '#adv_tab_advances': ['payroll_advances', 'payroll_advances 0'] },
+		type: AdvancesPage,
+	}),
+	figure({
+		name: 'what was paid over',
+		read: 'payroll/overpayments',
+		says: { '#adv_tab_paid_over': ['payroll_paid_over', 'payroll_paid_over 0'] },
+		type: AdvancesPage,
+	}),
+	figure({
+		name: 'the returns of the payroll',
+		read: 'payroll/statutory',
+		says: {
+			'button.btn-sm:nth-child(1)': ['payroll_statutory_due', 'payroll_statutory_due 1'],
+			'button.btn-sm:nth-child(2)': ['payroll_statutory_filed', 'payroll_statutory_filed 0'],
+		},
+		type: StatutoryReturnsPage,
+		answers: {
+			'payroll/statutory': [
+				{ ...owedReturn, amountPaise: 90_000, status: 'ready', filedOn: null, reference: '', payments: [] },
+			],
+		},
+	}),
+	figure({
+		name: 'a structure’s part of the example pay',
+		read: 'POST payroll/structures/preview',
+		says: {
+			'table.table-sm tbody tr:nth-child(1) td:nth-child(4)': ['—', '₹8,000.00'],
+			'table.table-sm tbody tr:nth-child(2) td:nth-child(4)': ['—', '₹0.00'],
+		},
+		type: SalaryStructuresPage,
+		answers: { 'POST payroll/structures/preview': { structure: { basic: 8_000 }, lines: [] } },
+	}),
+	figure({
+		name: 'a year’s cost of the increments',
+		read: 'POST payroll/increments/preview',
+		says: { '#inc_year_cost': ['—', '12,000'] },
+		waits: ['#inc_export button'],
+		type: IncrementsPage,
+		answers: { ...cycle, 'payroll/employees': [employee], 'POST payroll/increments/preview': [raise] },
+	}),
+	figure({
+		name: 'the people of an increment',
+		read: 'payroll/employees',
+		says: { 'small.text-muted': ['inc_sub — 1 Apr 2027', 'inc_sub 0 1 Apr 2027'] },
+		type: IncrementsPage,
+		answers: cycle,
+	}),
 ]);
 
 beforeEach(() => {

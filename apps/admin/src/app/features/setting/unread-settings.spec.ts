@@ -5,16 +5,21 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ShopAnswers } from '@shared/ui/pick-box/saved-picks.testing';
 import {
+	figure,
 	list,
 	openPage,
 	record,
 	saysGoneOnlyWhenGone,
 	saysNoneOnlyWhenRead,
+	showsFiguresOnlyWhenRead,
 } from '@shared/ui/read-failed/read-failed.testing';
 
+import { CashBoxesSettings } from './cash-boxes/cash-boxes';
 import { GstRegistrationsSettings } from './company/gst-registrations';
 import { EDocActivityPage } from './edocs/edoc-activity';
+import { GiftCardSettingsPage } from './gift-cards/gift-card-settings';
 import { LocationPageView, type LocationTab } from './locations/location-page';
+import { LocationsListPage } from './locations/locations-list';
 import { PaymentMethodsPage } from './payment-methods/payment-methods-page';
 
 /** A location's stock and cash, and the company's GSTINs, are "nothing" only after an answer. */
@@ -45,7 +50,23 @@ const inLocation = (tab: LocationTab) => ({
 	open: (page: LocationPageView) => page.tab.set(tab),
 });
 
+const cash = {
+	settings: {
+		denominations: [{ kind: 'note', valuePaise: 50_000, on: true }],
+		rules: { billPhotoOverPaise: 50_000, suspenseDays: 30, autoAcceptUpToPaise: 1_000 },
+		updatedAt: null,
+	},
+	boxes: [],
+};
+
 saysNoneOnlyWhenRead([
+	list({
+		name: 'the cash boxes',
+		read: 'cash/settings',
+		none: 'cash_no_boxes',
+		empty: cash,
+		type: CashBoxesSettings,
+	}),
 	list({ name: 'the stock of a location', read: 'locations/one/stock', ...inLocation('stock') }),
 	list({ name: 'the cash sheets of a location', read: 'cash/sheets', ...inLocation('cash') }),
 	list({ name: 'the profit of a location', read: 'accounts/reports/pl-by-location', ...inLocation('pl') }),
@@ -60,6 +81,41 @@ saysNoneOnlyWhenRead([
 		read: 'edocs/activity',
 		none: 'edoc_activity_empty',
 		type: EDocActivityPage,
+	}),
+]);
+
+/** What a form saves is what it was filled with: a form that couldn't be filled would save over what is there. */
+showsFiguresOnlyWhenRead([
+	figure({
+		name: 'the cash boxes, their Add and Save',
+		read: 'cash/settings',
+		waits: ['#cash_box_add', '#cash_settings_save'],
+		type: CashBoxesSettings,
+		answers: { 'cash/settings': cash },
+	}),
+	figure({
+		name: 'the gift cards’ rules, their Save',
+		read: 'gift-cards/settings',
+		waits: ['#gc_settings_save'],
+		type: GiftCardSettingsPage,
+		answers: {
+			'gift-cards/settings': {
+				sellOnWebsite: false,
+				validityMonths: 24,
+				amountsINR: [1_000],
+				minINR: 500,
+				maxINR: 5_000,
+			},
+		},
+	}),
+	figure({
+		name: 'the locations',
+		read: 'locations',
+		says: {
+			'#locations_chip_all': ['locations_chip_all', 'locations_chip_all 0'],
+			'#locations_chip_inactive': ['locations_chip_inactive', 'locations_chip_inactive 0'],
+		},
+		type: LocationsListPage,
 	}),
 ]);
 

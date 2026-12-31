@@ -13,8 +13,9 @@
 				[class.btn-outline]="chip() !== c.key"
 				(click)="chip.set(c.key)"
 			>
-				{{ 'assets_chip_' + c.key | transloco }}
+				{{ 'assets_chip_' + c.key | transloco }} @if (c.count !== undefined) {
 				<span class="ms-1">{{ c.count }}</span>
+				}
 			</button>
 			}
 		</div>

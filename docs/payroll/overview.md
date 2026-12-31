@@ -112,7 +112,7 @@ flowchart LR
 2. **After the month's last day** every day needs an answer at every location: a mark, leave, a weekly off, a holiday or a closure. Someone with `attendance.edit` then locks the month. The lock counts each person's paid days, leave and penalties into one row per person, which is all the run reads.
 3. **A draft run** is prepared from the locked rows with the payroll rules in force on the month's last day. The timed job `payroll-drafts` prepares it from 06:00 on the 1st, India time, or as soon as the month is locked, however late that is, the oldest month first. A month from before the books start gets none; **Prepare** on Payroll › Payroll runs does the same by hand.
 4. **Payslips are checked and, where needed, edited** on the draft. A payslip with a blocking check holds the run. So does a change since the draft was prepared to anything it was worked out from (attendance, a salary, a leaving date, an advance, a declaration, the rules): the run page names whom it changes, and the draft is prepared again before it is approved.
-5. **Approve** fixes the figures. **Post** writes one journal dated the month's last day. **Publish** on the run page does both in one press.
+5. **Approve** fixes the figures. **Post** writes one journal dated the month's last day, or [the day it is posted on](./payroll-runs-and-payslips.md#the-day-it-is-booked-on) when only closed days are left. **Publish** on the run page does both in one press.
 6. **Mark paid** records the payment of the net pay, from a bank account or in cash, and gives each payslip its number.
 7. **Statutory returns** for the month appear on Payroll › Statutory returns once the run is posted: PF, ESI, professional tax and the welfare fund each month, salary TDS by its return period.
 

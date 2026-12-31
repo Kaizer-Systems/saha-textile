@@ -32,7 +32,7 @@
 		>
 			{{ short(monthValue()) }}
 		</span>
-		} @else { {{ label() || (noEnd() ? hintOfDays() : (labelPrefix() + selected() | transloco)) }} }
+		} @else { {{ label() || (ends() || noEnd() ? hintOfDays() : (labelPrefix() + selected() | transloco)) }} }
 	</a>
 	<div
 		ngbDropdownMenu
@@ -95,6 +95,7 @@
 				class="d-flex justify-content-between mb-2 gap-3"
 				[class.active]="endless()"
 				[disabled]="!fromDate()"
+				[attr.disabled]="fromDate() ? null : ''"
 				[attr.aria-disabled]="fromDate() ? null : true"
 				(click)="chooseNoEnd(dropdown)"
 			>

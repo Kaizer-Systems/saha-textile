@@ -90,6 +90,11 @@ const testing = (language: 'en' | 'bn' = 'en') => {
 	setDateLanguage(language);
 };
 
+/** What a list of times says of itself: its name, and whether it is off. */
+const listed = (list: HTMLElement) => {
+	const box = list.querySelector('[aria-haspopup="listbox"]') as HTMLElement;
+	return [box.title, box.getAttribute('aria-disabled') === 'true'];
+};
 const text = (part: Element | null | undefined) => part?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 
 function setup(inputs: Record<string, unknown> = {}, language: 'en' | 'bn' = 'en') {
@@ -272,8 +277,10 @@ describe('one box for a from and an until', () => {
 			noEnd: true,
 		});
 		expect(clear()).toBeNull();
-		expect(time('from').classList).toContain('select2-container-disabled');
-		expect(time('to').classList).not.toContain('select2-container-disabled');
+		expect([listed(time('from')), listed(time('to'))]).toEqual([
+			['Starts at', true],
+			['Ends at', false],
+		]);
 		click(box);
 		answer(moments(), moments({ first: null }));
 		turnTo('2027-01-05');
@@ -393,11 +400,13 @@ describe('one box for a from and an until', () => {
 });
 
 describe('a range of moments', () => {
-	const labels = (list: HTMLElement) => list.getAttribute('title');
-
 	it('counts from the first day’s first minute to the last one’s end, and its times stand beside it', () => {
 		const { box, click, answer, cell, turnTo, sent, time, draw } = setup({ ...COUPON, noEnd: true });
-		expect([labels(time('from')), labels(time('to'))]).toEqual(['Starts at', 'Ends at']);
+		// Without a day there is no time to pick.
+		expect([listed(time('from')), listed(time('to'))]).toEqual([
+			['Starts at', true],
+			['Ends at', true],
+		]);
 		pickRow(time('from'), '10:00');
 		pickRow(time('to'), '21:00');
 		expect(sent).toEqual([]);
@@ -440,9 +449,10 @@ describe('a range of moments', () => {
 
 	it('the end has no time while there is no end', () => {
 		const { time } = setup({ ...COUPON, from: '2027-01-08T10:00', savedFrom: '2027-01-08T10:00', noEnd: true });
-		expect(
-			time('to').classList.contains('select2-container-disabled') || time('to').getAttribute('aria-disabled'),
-		).toBeTruthy();
+		expect([listed(time('from')), listed(time('to'))]).toEqual([
+			['Starts at', false],
+			['Ends at', true],
+		]);
 	});
 });
 

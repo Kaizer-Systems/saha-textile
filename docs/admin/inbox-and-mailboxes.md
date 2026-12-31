@@ -3,7 +3,7 @@ title: Inbox and mailboxes
 description: How staff read and answer the shop's Gmail mailboxes in the admin, how mailboxes are connected and shared, and how Contact Us messages reach them.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/mailbox.ts
     - packages/core-domain/src/mailbox
@@ -52,7 +52,7 @@ A super admin connects a mailbox once through Google's own sign-in. Every Settin
 - **Allowed addresses.** Only addresses on `MAILBOX_DOMAIN` are accepted.
 - **Tokens.** The refresh token is encrypted before it is stored. See [Mailbox tokens](../backend/security-and-identity#mailbox-tokens). Access tokens live in memory only: calls at the same moment share one refresh, a refresh that fails or gets no answer in 15 seconds is not kept, and when Gmail refuses a token, a new one is fetched and the call is made once more.
 - **Aliases.** The mailbox's Gmail send-as addresses, with their display names and signatures, are read at connection. **Refresh aliases** reads them again; it is separate from the Inbox's Refresh. An alias that Gmail refuses during a send is dropped from the stored list.
-- **Disconnecting.** **Disconnect** stops the mailbox at once, then asks Google to withdraw the grant. When Google confirms, the token is forgotten (`revocation: done`). When it does not, the encrypted token is kept only so **Try again** (`withdraw-again`) can ask once more (`revocation: failed`); the mailbox cannot be used either way.
+- **Disconnecting.** **Disconnect** stops the mailbox at once, then asks Google to withdraw the grant. When Google confirms, the token is forgotten (`revocation: done`). When it does not, the encrypted token is kept only so **Try again** (`withdraw-again`) can ask once more (`revocation: failed`); the mailbox cannot be used either way. Until Google has answered, the withdrawal reads `failed`, so a stop in between leaves it ready for **Try again**.
 - **Withdrawn grants.** When Google withdraws a grant, the mailbox is marked as needing reconnection and its calls answer 409.
 
 ### Access
@@ -74,7 +74,7 @@ Each mailbox has its own access list. A person's rights in one mailbox come from
 - **Unknown mailboxes.** A mailbox the operator has no right in answers 404, so its existence is not revealed. A missing right answers 403.
 - **Super admin.** The super admin manages mailboxes but reads one only when its access list names them.
 - **Editing the list.** The Access popup lists the people the server names, then adds people found by `GET /admin/mailboxes/people`, which searches every page of the admin directory. Save sends the list with the version it was read at; a newer version answers 409 and nothing is written. Save stays off until the current list has loaded.
-- **Access changes.** Every access change is written to the audit trail with counts, and kept as long as security records.
+- **Access changes.** Every access change is written to the audit trail with counts, and kept as long as security records. The new list and its audit record are saved in one transaction, as are connecting and disconnecting a mailbox: neither is kept without the other.
 
 ### Reading
 

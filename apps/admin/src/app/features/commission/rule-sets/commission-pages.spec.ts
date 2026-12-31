@@ -97,7 +97,7 @@ async function open<T>(type: Type<T>, options: Options = {}) {
 	const gateway = {
 		ruleSets: vi.fn(() => answer(options.sets === undefined ? SETS : options.sets)),
 		where: vi.fn(() => answer(options.where === undefined ? WHERE : options.where)),
-		create: vi.fn((_body: unknown) => of({ ruleSet: { id: 'made' } }) as never),
+		create: vi.fn((_body: unknown, _copyOf?: string) => of({ ruleSet: { id: 'made' } }) as never),
 		remove: vi.fn((_id: string, _revision: number) => of({ ok: true }) as never),
 		setSwitch: vi.fn((_body: unknown) => of(WHERE) as never),
 		saveShops: vi.fn((_body: unknown) => of(WHERE) as never),
@@ -198,16 +198,16 @@ describe('the rule sets', () => {
 	it('are copied under their own name, the copy opening at once', async () => {
 		const { c, gateway, router, notifier } = await open(CommissionRuleSets);
 		await c.copy(SETS[0] as never);
-		expect(gateway.create).toHaveBeenLastCalledWith({
-			name: 'ship_copy_name(Set a)',
-			description: 'words',
-			use: 'counter',
-			copyFromId: 'a',
-		});
+		// Named by the set it copies: the page stays open over the copies of several.
+		expect(gateway.create).toHaveBeenLastCalledWith(
+			{ name: 'ship_copy_name(Set a)', description: 'words', use: 'counter', copyFromId: 'a' },
+			'a',
+		);
 		expect(router.navigate).toHaveBeenCalledWith(['/setting/commission-rules', 'made']);
 		await c.copy(SETS[2] as never);
 		expect(gateway.create).toHaveBeenLastCalledWith(
 			expect.objectContaining({ name: 'ship_copy_name(scm_premade_same-percent)' }),
+			expect.any(String),
 		);
 		gateway.create.mockReturnValueOnce(refusal('rule_set_not_active'));
 		await c.copy(SETS[0] as never);

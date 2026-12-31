@@ -107,12 +107,15 @@ export class ShippingRuleSets {
 	async copy(row: AdminShippingRuleSetRow) {
 		try {
 			const copy = await firstValueFrom(
-				this.gateway.create({
-					name: this.transloco.translate('ship_copy_name', { name: row.ruleSet.name }).slice(0, 80),
-					description: row.ruleSet.description,
-					use: row.ruleSet.use,
-					copyFromId: row.ruleSet.id,
-				}),
+				this.gateway.create(
+					{
+						name: this.transloco.translate('ship_copy_name', { name: row.ruleSet.name }).slice(0, 80),
+						description: row.ruleSet.description,
+						use: row.ruleSet.use,
+						copyFromId: row.ruleSet.id,
+					},
+					row.ruleSet.id,
+				),
 			);
 			void this.queryClient.invalidateQueries({ queryKey: SHIPPING_KEY });
 			void this.router.navigate(['/shipping/rule-sets', copy.ruleSet.id]);

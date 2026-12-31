@@ -34,6 +34,7 @@ import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { ShippingAdminService } from './shipping-admin.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -99,6 +100,7 @@ export class AdminShippingController {
 	}
 
 	@Post('rule-sets')
+	@AddsOnce<AdminShippingController>('shippingRuleSet', ({ shipping }, { id }) => shipping.detail(id))
 	@HttpCode(200)
 	@RequirePermissions('shipping.create')
 	@Returns(AdminShippingRuleSetDetail)
@@ -211,6 +213,7 @@ export class AdminShippingController {
 	}
 
 	@Post('exceptions')
+	@AddsOnce<AdminShippingController>('shippingException', ({ shipping }, { id }) => shipping.exception(id))
 	@HttpCode(200)
 	@RequirePermissions('shipping.create')
 	@Returns(ShippingException)

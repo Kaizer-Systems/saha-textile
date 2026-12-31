@@ -84,6 +84,8 @@ import { InvoicesService } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
 import { commissionSaleOf, type SoldLine } from './commission-sale';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 /** What a business starts from before Where commission rules apply is first saved: Sales commission off. */
 export const DEFAULT_COMMISSION_SETTINGS: CommissionSettings = CommissionSettings.parse({});
@@ -203,16 +205,21 @@ export class CommissionRulesService {
 			updatedBy: actor,
 		};
 		// A copy starts with whatever its original names, also a category that is gone from there.
-		await this.transactions.withTransaction(async (context) => {
-			await this.picked.holding(
-				ruleSetCategories(ruleSet.draft),
-				() => null,
-				() => this.rules.createRuleSet(ruleSet),
-			);
-			await this.record(context, actor, 'commission_rule_set.create', ruleSet.id, {
-				copiedFromId: ruleSet.copiedFromId,
-			});
-		});
+		await addingOnce(
+			this.transactions,
+			'commissionRuleSet',
+			async (context) => {
+				await this.picked.holding(
+					ruleSetCategories(ruleSet.draft),
+					() => null,
+					() => this.rules.createRuleSet(ruleSet),
+				);
+				await this.record(context, actor, 'commission_rule_set.create', ruleSet.id, {
+					copiedFromId: ruleSet.copiedFromId,
+				});
+			},
+			() => ({ id: ruleSet.id, number: ruleSet.name }),
+		);
 		return this.detail(ruleSet.id);
 	}
 
@@ -546,18 +553,28 @@ export class CommissionRulesService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		await this.transactions.withTransaction(async (context) => {
-			await this.rules.saveException(exception);
-			await this.record(
-				context,
-				actor,
-				id ? 'commission_exception.update' : 'commission_exception.create',
-				exception.id,
-				{ target: input.target, locationId: input.locationId, choice: input.choice },
-				'financial_security',
-			);
-		});
+		await addingOnce(
+			this.transactions,
+			'commissionException',
+			async (context) => {
+				await this.rules.saveException(exception);
+				await this.record(
+					context,
+					actor,
+					id ? 'commission_exception.update' : 'commission_exception.create',
+					exception.id,
+					{ target: input.target, locationId: input.locationId, choice: input.choice },
+					'financial_security',
+				);
+			},
+			() => ({ id: exception.id }),
+		);
 		return exception;
+	}
+
+	/** One exception as it is now: the second answer to the save that made it. */
+	async exception(id: string): Promise<CommissionException> {
+		return stillThere((await this.rules.listExceptions()).find((exception) => exception.id === id));
 	}
 
 	async removeException(id: string, actor: string | null): Promise<void> {

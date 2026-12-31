@@ -225,6 +225,13 @@ describe('marking one’s own day (AT1)', () => {
 			reason: 'Doctor',
 		});
 		expect(half[0]).toMatchObject({ version: 1, pending: { status: 'half', leaveKey: 'SL', reason: 'Doctor' } });
+		// The second answer: the request's days as they are now.
+		const days = await service.requested(asked);
+		expect(days.map((d) => [d.day, d.pending?.leaveKey])).toEqual([
+			['2026-12-03', 'SL'],
+			['2026-12-04', 'CL'],
+		]);
+		await expect(service.requested([{ id: 'priya_2026-12-30' }])).rejects.toMatchObject({ status: 404 });
 	});
 });
 

@@ -69,6 +69,8 @@ import {
 } from '../infra/tokens';
 import { LanguageStore } from '../languages/language-store';
 import { ShippingSnapshotService } from './shipping-snapshot.service';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 /** What a shop starts from before its zone settings are first saved. */
 export const DEFAULT_SHIPPING_SETTINGS: ShippingSettings = ShippingSettings.parse({
@@ -163,16 +165,21 @@ export class ShippingAdminService {
 			updatedBy: actor,
 		};
 		// A copy starts with whatever its original names, also a category that is gone from there.
-		await this.transactions.withTransaction(async (context) => {
-			await this.picked.holding(
-				ruleSetCategories(ruleSet.draft),
-				() => null,
-				() => this.rules.createRuleSet(ruleSet),
-			);
-			await this.record(context, actor, 'shipping_rule_set.create', ruleSet.id, {
-				copiedFromId: ruleSet.copiedFromId,
-			});
-		});
+		await addingOnce(
+			this.transactions,
+			'shippingRuleSet',
+			async (context) => {
+				await this.picked.holding(
+					ruleSetCategories(ruleSet.draft),
+					() => null,
+					() => this.rules.createRuleSet(ruleSet),
+				);
+				await this.record(context, actor, 'shipping_rule_set.create', ruleSet.id, {
+					copiedFromId: ruleSet.copiedFromId,
+				});
+			},
+			() => ({ id: ruleSet.id, number: ruleSet.name }),
+		);
 		return this.detail(ruleSet.id);
 	}
 
@@ -528,15 +535,25 @@ export class ShippingAdminService {
 			updatedBy: actor,
 		};
 		const action = id ? 'shipping_exception.update' : 'shipping_exception.create';
-		await this.transactions.withTransaction(async (context) => {
-			await this.picked.holding(
-				input.target.kind === 'category' ? [input.target.categoryId] : [],
-				unknownCategory,
-				() => this.rules.saveException(exception),
-			);
-			await this.record(context, actor, action, exception.id, { target: input.target });
-		});
+		await addingOnce(
+			this.transactions,
+			'shippingException',
+			async (context) => {
+				await this.picked.holding(
+					input.target.kind === 'category' ? [input.target.categoryId] : [],
+					unknownCategory,
+					() => this.rules.saveException(exception),
+				);
+				await this.record(context, actor, action, exception.id, { target: input.target });
+			},
+			() => ({ id: exception.id }),
+		);
 		return exception;
+	}
+
+	/** One exception as it is now: the second answer to the save that made it. */
+	async exception(id: string): Promise<ShippingException> {
+		return stillThere((await this.rules.listExceptions()).find((exception) => exception.id === id));
 	}
 
 	async removeException(id: string, actor: string | null): Promise<void> {

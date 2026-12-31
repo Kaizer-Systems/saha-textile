@@ -413,6 +413,7 @@ describe('a leave request (L A)', () => {
 		};
 		const { service, audit } = build({ records: [set], scope: { worksAt: [], maySeeAll: true } });
 		const done = await service.askFor(owner, 'moumita', write('CL', [['2026-12-14', 'second']], 'Bank work'), NOW);
+		expect(await service.requested(done)).toEqual(done);
 		expect(done[0]).toMatchObject({
 			status: 'half',
 			halfOf: 'second',

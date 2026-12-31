@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
@@ -6,6 +6,8 @@ import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateRefusal } from '@core/date-rules/date-refusal';
+import { onceFor } from '@core/interceptors/once-saves';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PAGE_EXPLAINS_ERRORS, refusalCodes, staleSave, staleSaveText } from '@core/shipping/shipping.gateway';
 import { saidRefusalKey } from '@shared/util/said-refusals';
@@ -64,8 +66,12 @@ export class CommissionGateway {
 		return this.http.get<AdminCommissionRuleSetDetail>(this.base(`/rule-sets/${this.id(id)}`));
 	}
 
-	create(body: CommissionRuleSetCreate): Observable<AdminCommissionRuleSetDetail> {
-		return this.http.post<AdminCommissionRuleSetDetail>(this.base('/rule-sets'), body, PAGE_EXPLAINS_ERRORS);
+	/** `copyOf` names the rule set a page copies when it lists several: each copy is a save of its own. */
+	create(body: CommissionRuleSetCreate, copyOf?: string): Observable<AdminCommissionRuleSetDetail> {
+		const quiet = new HttpContext().set(QUIET_ERRORS, true);
+		return this.http.post<AdminCommissionRuleSetDetail>(this.base('/rule-sets'), body, {
+			context: copyOf ? onceFor(copyOf, quiet) : quiet,
+		});
 	}
 
 	save(id: string, body: CommissionRuleSetSave): Observable<AdminCommissionRuleSetDetail> {

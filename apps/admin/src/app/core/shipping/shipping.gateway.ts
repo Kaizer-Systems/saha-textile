@@ -6,6 +6,7 @@ import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateWords } from '@core/i18n/date-language';
+import { onceFor } from '@core/interceptors/once-saves';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { saidRefusalKey } from '@shared/util/said-refusals';
 
@@ -65,8 +66,12 @@ export class ShippingGateway {
 		return this.http.get<AdminShippingRuleSetDetail>(this.base(`/rule-sets/${this.id(id)}`));
 	}
 
-	create(body: ShippingRuleSetCreate): Observable<AdminShippingRuleSetDetail> {
-		return this.http.post<AdminShippingRuleSetDetail>(this.base('/rule-sets'), body, PAGE_EXPLAINS_ERRORS);
+	/** `copyOf` names the rule set a page copies when it lists several: each copy is a save of its own. */
+	create(body: ShippingRuleSetCreate, copyOf?: string): Observable<AdminShippingRuleSetDetail> {
+		const quiet = new HttpContext().set(QUIET_ERRORS, true);
+		return this.http.post<AdminShippingRuleSetDetail>(this.base('/rule-sets'), body, {
+			context: copyOf ? onceFor(copyOf, quiet) : quiet,
+		});
 	}
 
 	save(id: string, body: ShippingRuleSetSave): Observable<AdminShippingRuleSetDetail> {

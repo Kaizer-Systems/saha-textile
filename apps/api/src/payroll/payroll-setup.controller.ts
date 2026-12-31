@@ -27,6 +27,7 @@ import { PayrollReturnsService } from './payroll-returns.service';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SalaryTemplatesService } from './salary-templates.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 /** Payroll rules (S1), schemes (S2), structure templates (S4), payslips (S6), statutory returns (S7), advances (S9). */
 @ApiTags(API_TAGS.payroll)
@@ -101,6 +102,7 @@ export class PayrollSetupController {
 	}
 
 	@Post('structures')
+	@AddsOnce<PayrollSetupController>('salaryTemplate', ({ templates }, { id }) => templates.one(id))
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollStructureCreate', summary: 'Add a salary structure template' })
 	createStructure(@Body(new ZodValidationPipe(SalaryTemplateWrite)) body: SalaryTemplateWrite) {

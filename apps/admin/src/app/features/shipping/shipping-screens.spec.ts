@@ -59,7 +59,7 @@ const gateway = {
 	ruleSets: vi.fn(() => of([])),
 	exceptions: vi.fn(() => of([])),
 	saveSettings: vi.fn((_body: unknown) => of({})),
-	create: vi.fn((_body: unknown) => of({ ruleSet: { id: 'rs_new' } })),
+	create: vi.fn((_body: unknown, _copyOf?: string) => of({ ruleSet: { id: 'rs_new' } })),
 	remove: vi.fn(() => of({ ok: true })),
 	saveException: vi.fn((_id: string | null, _body: unknown) => of({})),
 	removeException: vi.fn(() => of({ ok: true })),
@@ -289,6 +289,11 @@ describe('Shipping › Rule sets (rl01, rb01)', () => {
 		const { c } = make(ShippingRuleSets);
 		await c.copy(row({ name: 'x'.repeat(100) }));
 		expect((gateway.create.mock.calls[0]?.[0] as { name: string }).name).toHaveLength(80);
+		// Named by the rule set it copies: the page stays open over the copies of several.
+		expect(gateway.create).toHaveBeenLastCalledWith(
+			expect.objectContaining({ copyFromId: row().ruleSet.id }),
+			row().ruleSet.id,
+		);
 		expect(router.navigate).toHaveBeenCalledWith(['/shipping/rule-sets', 'rs_new']);
 		gateway.create.mockReturnValueOnce(throwError(() => failure));
 		await c.copy(row());

@@ -768,6 +768,9 @@ describe('exceptions', () => {
 		const made = await service.saveException(null, write({ locationId: 'loc_mad' }), 'adm_1');
 		expect(made).toMatchObject({ id: expect.stringMatching(/^cex_/), locationId: 'loc_mad', updatedBy: 'adm_1' });
 		expect(made.since).toBe(made.updatedAt);
+		// The second answer to the save that made it.
+		expect(await service.exception(made.id)).toEqual(made);
+		await expect(service.exception('cex_gone')).rejects.toMatchObject({ status: 404 });
 		memory.exceptions = [exception()];
 		const none = await service.saveException('cex_1', write({ choice: { kind: 'none' } }), null);
 		expect(none).toMatchObject({ id: 'cex_1', choice: { kind: 'none' }, since: '2026-05-01T00:00:00.000Z' });

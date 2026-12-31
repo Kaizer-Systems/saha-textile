@@ -196,12 +196,10 @@ export class ShopDetailsService {
 		name: string,
 		context: TransactionContext,
 	): Promise<void> {
-		const moves = await this.taxMoves(to);
+		const moves = await this.taxMoves(to, context);
 		const now = new Date().toISOString();
-		for (const { id } of [...moves.toIntraState, ...moves.toInterState]) {
-			// Read again in the step: a supplier saved by someone else meanwhile keeps that save, or the step runs again.
-			const supplier = await this.suppliers.findById(id, context);
-			if (!supplier) continue;
+		// Listed in this step: a supplier somebody else saves meanwhile makes the step run again on that save.
+		for (const supplier of [...moves.toIntraState, ...moves.toInterState]) {
 			const taxType = purchaseTaxType(supplier.kind, supplier.stateCode, to);
 			await this.suppliers.save({ ...supplier, taxType, updatedAt: now }, context);
 		}
@@ -229,11 +227,14 @@ export class ShopDetailsService {
 	 * the new State gives. Read from the record, so it holds when there was no home State before (MC-05). Composition
 	 * and unregistered suppliers carry no GST whatever the State.
 	 */
-	private async taxMoves(to: string): Promise<{ toIntraState: Supplier[]; toInterState: Supplier[] }> {
+	private async taxMoves(
+		to: string,
+		context?: TransactionContext,
+	): Promise<{ toIntraState: Supplier[]; toInterState: Supplier[] }> {
 		const toIntraState: Supplier[] = [];
 		const toInterState: Supplier[] = [];
 		for (let page = 1; ; page += 1) {
-			const listed = await this.suppliers.list({ filter: 'all', page, pageSize: PAGE }, new Map());
+			const listed = await this.suppliers.list({ filter: 'all', page, pageSize: PAGE }, new Map(), context);
 			for (const supplier of listed.items) {
 				if (supplier.kind !== 'regular') continue;
 				const before = supplier.taxType;

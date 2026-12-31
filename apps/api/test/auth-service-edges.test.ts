@@ -41,7 +41,7 @@ const harness = (overrides: { csrfSecret?: string; csrfSecretPrevious?: string; 
 	const resets = {
 		create: vi.fn(async () => {}),
 		consume: vi.fn(async () => null as unknown),
-		findByHash: vi.fn(async () => ({ id: 'prt_1' }) as unknown),
+		findByHash: vi.fn(async () => null as unknown),
 	};
 	const verifications = { create: vi.fn(async () => {}), consume: vi.fn(async () => null as unknown) };
 	const rateLimits = {
@@ -337,6 +337,9 @@ describe('password reset', () => {
 		await vi.waitFor(() => expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenCalledTimes(before + 1));
 	};
 
+	/** The link of this token is on record. */
+	const sent = () => h.resets.findByHash.mockResolvedValue({ id: 'prt_1' });
+
 	it('starts only for an active account with an email', async () => {
 		await reset('a');
 		h.customerAuth.findAuthStateByIdentifier.mockResolvedValue({ status: 'disabled', email: 'a@example.test' });
@@ -361,9 +364,9 @@ describe('password reset', () => {
 
 	it('refuses a token it cannot use', async () => {
 		// One nobody sent costs no password hash.
-		h.resets.findByHash.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
 		expect(await h.service.completePasswordReset('unknown', ok, 'storefront')).toBeNull();
 		expect(h.authPort.hashPassword).not.toHaveBeenCalled();
+		sent();
 		expect(await h.service.completePasswordReset('t', ok, 'storefront')).toBeNull();
 		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
 		expect(await h.service.completePasswordReset('t', ok, 'admin')).toBeNull();
@@ -372,6 +375,7 @@ describe('password reset', () => {
 
 	it('sets the password for the right kind of account, ends its sessions and holds back a staff PIN', async () => {
 		const at = expect.any(String);
+		sent();
 		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
 		await h.service.completePasswordReset('t', ok, 'storefront');
 		expect(h.customerAuth.setPasswordHash).toHaveBeenCalledExactlyOnceWith('cus_1', 'hashed');
@@ -390,6 +394,7 @@ describe('password reset', () => {
 		'sets no %s password from a link sent to an address left since',
 		async (audience) => {
 			const accounts = audience === 'admin' ? h.adminAuth : h.customerAuth;
+			sent();
 			h.resets.consume.mockResolvedValue({ userId: 'u_1', audience, sentTo: 'old@example.test' });
 			for (const holder of [null, { email: null }, { email: 'new@example.test' }]) {
 				accounts.findAuthStateById.mockResolvedValue(holder);

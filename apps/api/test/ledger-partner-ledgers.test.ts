@@ -20,7 +20,8 @@ function build(profile: unknown, groups: readonly unknown[] = GROUPS) {
 	const books = {
 		seedChart: async () => undefined,
 		chart: async () => ({ groups, ledgers: [...saved] }),
-		saveLedger: vi.fn(async (ledger: (typeof saved)[number]) => void saved.push(ledger)),
+		addLedger: vi.fn(async (ledger: (typeof saved)[number]) => void saved.push(ledger)),
+		addLedgers: async () => undefined,
 		saveGroup: async () => undefined,
 	};
 	const templates = {
@@ -116,7 +117,7 @@ describe('partners’ ledgers at set-up', () => {
 		for (const profile of [null, { kind: 'proprietorship', partners: [{ id: 'p1', name: 'Owner' }] }]) {
 			const { service, books } = build(profile);
 			expect(await service.setUpBooks(null)).toBe('library');
-			expect(books.saveLedger).not.toHaveBeenCalled();
+			expect(books.addLedger).not.toHaveBeenCalled();
 		}
 	});
 });

@@ -9,6 +9,7 @@ import { ExpenseBillModel, PurchaseInvoiceModel } from '../src/models/index';
 import { MongoExpenseBillRepository } from '../src/repositories/expense-bill.repository';
 import { MongoGeneralLedgerRepository, MongoOldDayRepository } from '../src/repositories/ledger.repository';
 import { MongoPurchaseEntryRepository } from '../src/repositories/purchasing.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
 
@@ -178,10 +179,18 @@ describe.skipIf(!hasMongoEnv())('days to put right (integration, rs0)', () => {
 		expect(await expenses.postedOn([])).toEqual([]);
 	});
 
-	it('keeps a sign-off once: two people at the same moment leave one, and a later one changes nothing', async () => {
+	it('keeps a sign-off once, with its step: two people at the same moment leave one, a later one changes nothing', async () => {
 		const people = ['Anita Sen', 'Mou Ghosh'];
+		const steps = new MongoTransactionManager();
+		await expect(
+			steps.withTransaction(async (context) => {
+				await signOffs.sign(signOff(), context);
+				throw new Error('no line in the edit log');
+			}),
+		).rejects.toThrow('no line in the edit log');
+		expect(await signOffs.signOffs()).toEqual([]);
 		const { winner } = await expectOneWinner(2, (index: number) =>
-			signOffs.sign(signOff({ byName: people[index] as string })),
+			steps.withTransaction((context) => signOffs.sign(signOff({ byName: people[index] as string }), context)),
 		);
 		expect(await signOffs.sign(signOff({ reason: 'Another reason' }))).toBe(false);
 		expect(await signOffs.signOffs()).toEqual([signOff({ byName: people[winner.index] as string })]);

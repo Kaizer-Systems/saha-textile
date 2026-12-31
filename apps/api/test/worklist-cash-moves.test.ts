@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CashController } from '../src/cash/cash.controller';
 import { WorklistService } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /**
  * Brief 26 B4, B5 on the worklist: cash above a location's limit, deposits and moves to approve, cash arriving, for
@@ -34,6 +35,7 @@ const build = (withMoves = true) => {
 		{} as never,
 		{ list: async () => ({ items: [] }) } as never,
 		{} as never,
+		inSteps,
 		null,
 		null,
 		null,

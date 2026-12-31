@@ -105,7 +105,7 @@ function build(options: { draft?: GstReturnDraft; locations?: unknown[]; saveFai
 		ensureRoleLedger: vi.fn(async (role: string) => `led_${role}`),
 	};
 	const drafts = {
-		save: vi.fn(async (next: GstReturnDraft, expectedVersion: number) => {
+		save: vi.fn(async (next: GstReturnDraft, expectedVersion: number, _context: unknown) => {
 			if (options.saveFails !== undefined) throw options.saveFails;
 			return { ...next, version: expectedVersion + 1 };
 		}),
@@ -175,7 +175,10 @@ describe('posting a GSTR-3B’s set-off and challan (Q7)', () => {
 			{ session: 'tx' },
 			'adm_ca',
 		]);
-		expect(drafts.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved' }), 3);
+		// The draft is saved in the step of the entries.
+		expect(drafts.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'approved' }), 3, {
+			session: 'tx',
+		});
 		expect(saved).toMatchObject({
 			status: 'approved',
 			arn: null,

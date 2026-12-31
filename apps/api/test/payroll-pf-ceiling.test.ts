@@ -14,6 +14,7 @@ import {
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
 import { dateRulesOver } from './date-rules-memory';
 import { AT, countedBooks, memoryStores, NOW, payrollDesk, person, sheetOf, step } from './payroll-desk';
+import { inSteps } from './steps';
 
 /**
  * The PF wage ceiling of 17 September 2026, ₹25,000 in place of ₹15,000 (S.O. 5109(E)), from the dated versions to the
@@ -36,6 +37,7 @@ const versionsOver = (stored: PayrollRulesVersion[] = []) =>
 		{ list: async () => [...stored] } as never,
 		{ list: async () => [] } as never,
 		{ append: async () => undefined } as never,
+		inSteps,
 	);
 const own = (from: string, over: Partial<PayrollRulesVersion> = {}): PayrollRulesVersion => ({
 	...BUILT_IN_PAYROLL_RULES,

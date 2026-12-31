@@ -22,6 +22,7 @@ import {
 	type OldDayRepository,
 	type PurchaseEntryRepository,
 	type TdsRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
@@ -35,6 +36,7 @@ import {
 	OLD_DAY_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	TDS_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 import { API_TAGS } from '../openapi-tags';
@@ -74,6 +76,7 @@ export class OldDaysService {
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile'>,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'chart' | 'nameOf'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 	) {}
 
 	/** Every entry still on such a day, and those signed off, newest day first. */
@@ -143,13 +146,12 @@ export class OldDaysService {
 			byName: by ? await this.ledger.nameOf(by) : '',
 			at: now.toISOString(),
 		};
-		if (await this.store.sign(signOff))
-			await this.log.append(by, 'accounts.old_day.signed_off', LOGGED[kind] ?? 'journalVoucher', recordId, [], {
-				number,
-				day,
-				why,
-				reason: write.reason,
-			});
+		const said = { number, day, why, reason: write.reason };
+		await this.transactions.withTransaction(async (context) => {
+			if (!(await this.store.sign(signOff, context))) return;
+			const signed = LOGGED[kind] ?? 'journalVoucher';
+			await this.log.append(by, 'accounts.old_day.signed_off', signed, recordId, [], said, context);
+		});
 		return this.list(now);
 	}
 }

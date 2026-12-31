@@ -12,22 +12,16 @@ import {
 	Post,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import {
-	TemplateInstallWrite,
-	type ChartTemplateContent,
-	type TemplateLibraryRow,
-	type TemplateUpdate,
-} from '@saha-textile/contracts';
-import { keptChanges, latestVersion, versionChanges, type GeneralLedgerRepository } from '@saha-textile/core-domain';
+import { TemplateInstallWrite, type TemplateLibraryRow, type TemplateUpdate } from '@saha-textile/contracts';
+import { keptChanges, latestVersion, versionChanges, type TransactionManagerPort } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { GENERAL_LEDGER_REPOSITORY } from '../infra/tokens';
+import { TRANSACTION_MANAGER } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
-import { addChartItems } from './chart-additions';
 import { LedgerService } from './ledger.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
@@ -48,8 +42,7 @@ export class TemplateUpdatesService {
 	constructor(
 		@Inject(LedgerService) private readonly ledger: LedgerService,
 		@Inject(AccountsTemplatesService) private readonly templates: AccountsTemplatesService,
-		@Inject(GENERAL_LEDGER_REPOSITORY)
-		private readonly books: Pick<GeneralLedgerRepository, 'saveGroup' | 'saveLedger'>,
+		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 	) {}
 
 	/**
@@ -111,26 +104,26 @@ export class TemplateUpdatesService {
 		if (write.version !== newest.version) throw new ConflictException(accountsRefusal('template_update_changed'));
 		const impact =
 			newest.content.kind === 'taxRules' ? await this.templates.ruleImpact(code, newest.version) : null;
-		const added = newest.content.kind === 'chart' ? await this.addToBooks(newest.content, now.toISOString()) : [];
 		const by = principal?.userId ?? null;
-		await this.templates.recordInstall(
-			{
-				code,
-				version: newest.version,
-				actor: by ? { by: 'person', userId: by } : { by: 'system', reason: 'unrecorded' },
-				reason: write.reason,
-				documents: impact?.documents.length ?? 0,
-				keptLocked: impact?.keptLocked ?? 0,
-				added,
-			},
-			now,
-		);
+		// What the version adds to the books and the install itself are one save: both, or neither.
+		await this.tx.withTransaction(async (context) => {
+			const added =
+				newest.content.kind === 'chart' ? await this.ledger.addToChart(newest.content, now, context) : [];
+			await this.templates.recordInstall(
+				{
+					code,
+					version: newest.version,
+					actor: by ? { by: 'person', userId: by } : { by: 'system', reason: 'unrecorded' },
+					reason: write.reason,
+					documents: impact?.documents.length ?? 0,
+					keptLocked: impact?.keptLocked ?? 0,
+					added,
+				},
+				now,
+				context,
+			);
+		});
 		return this.templates.library();
-	}
-
-	/** The chart version's groups and ledgers the books lack, by key; returns their names. */
-	private async addToBooks(content: ChartTemplateContent, at: string): Promise<string[]> {
-		return addChartItems(this.books, content, await this.ledger.chart(), at);
 	}
 }
 

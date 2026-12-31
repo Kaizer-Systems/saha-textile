@@ -438,10 +438,16 @@ describe('the register’s own checks', () => {
 			costINR: 12_000,
 			putToUseOn: '2026-08-05',
 			inputGst: 'claimed',
-			reference: 'EB/26-27/000004',
 		} as const;
 		for (const principal of [owner, undefined])
-			expect(await world.service.fromBill(line, principal, NOW)).toMatchObject({
+			expect(
+				await world.service.addForBill(
+					await world.service.forBill(line, principal, NOW),
+					'EB/26-27/000004',
+					NOW,
+					{},
+				),
+			).toMatchObject({
 				depreciationBeforeBooksINR: 0,
 				depreciatedThrough: '2026-09',
 				accumulatedPaise: 0,

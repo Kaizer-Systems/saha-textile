@@ -1139,7 +1139,7 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 			new Date('2027-02-01T06:00:00.000Z'),
 		);
 		expect(store.receivables).toHaveBeenCalledWith('2026-10-01', '2027-03-31');
-		expect(store.markIn26as).toHaveBeenCalledWith('tdsr_1', true, '2027-02-01');
+		expect(store.markIn26as).toHaveBeenCalledWith('tdsr_1', true, '2027-02-01', { session: 'tx' });
 		expect(store.markIn26as).toHaveBeenCalledTimes(1);
 		expect(result).toEqual({
 			format: '26as',
@@ -1176,6 +1176,8 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 				rows: 2,
 				ticked: 1,
 			},
+			// In the step of the ticks: a file half ticked, or ticked with no line, is never kept.
+			{ session: 'tx' },
 		);
 	});
 

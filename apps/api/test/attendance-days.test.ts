@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
 import { penaltyDay } from '../src/payroll/penalties';
+import { inSteps } from './steps';
 
 /**
  * Brief 26 AT1-AT3: marking one's own day at the server's time, asking for leave, a store's month for those in charge
@@ -145,6 +146,7 @@ function build(
 		rules as never,
 		monthStore as never,
 		{ get: async () => options.run ?? null } as never,
+		inSteps,
 		...(options.audited ? [audit as never] : []),
 		...(options.closed
 			? [

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { WorklistService, asksOf } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /**
  * Payfix (T A, bug 7): one leave request is one worklist row, answered for every day it asked for, and the Asked by
@@ -58,6 +59,7 @@ function build(admins: unknown = undefined) {
 		{ forMonth: async () => ({ states: [] }) } as never,
 		{ list: async () => ({ items: [] }) } as never,
 		{ append: vi.fn() } as never,
+		inSteps,
 		null,
 		null,
 		null,

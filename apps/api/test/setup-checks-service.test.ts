@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SetupChecksService } from '../src/payroll/setup-checks';
 import { WorklistService } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /** Brief 26 B7, B8: the worklist's "Setup to finish" tab, read where each fact is kept, for administrators only. */
 
@@ -282,6 +283,7 @@ describe('the "Setup to finish" rows on the worklist', () => {
 			{} as never,
 			{} as never,
 			{} as never,
+			inSteps,
 			null,
 			null,
 			setup as never,

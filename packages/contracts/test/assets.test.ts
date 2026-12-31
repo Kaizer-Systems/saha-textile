@@ -76,10 +76,11 @@ describe('adding an asset', () => {
 		});
 	});
 
-	it('takes a name of 2 to 120 letters and a category of 2 to 40', () => {
-		refused(FixedAssetWrite.safeParse({ ...write, name: ' A ' }).success);
-		accepted(FixedAssetWrite.safeParse({ ...write, name: 'x'.repeat(120) }).success);
-		refused(FixedAssetWrite.safeParse({ ...write, name: 'x'.repeat(121) }).success);
+	it('takes a name of 1 to 200 letters, as a bill’s line does, and a category of 2 to 40', () => {
+		refused(FixedAssetWrite.safeParse({ ...write, name: '  ' }).success);
+		accepted(FixedAssetWrite.safeParse({ ...write, name: 'A' }).success);
+		accepted(FixedAssetWrite.safeParse({ ...write, name: 'x'.repeat(200) }).success);
+		refused(FixedAssetWrite.safeParse({ ...write, name: 'x'.repeat(201) }).success);
 		refused(FixedAssetWrite.safeParse({ ...write, categoryKey: 'p' }).success);
 		refused(FixedAssetWrite.safeParse({ ...write, categoryKey: 'x'.repeat(41) }).success);
 		refused(FixedAssetWrite.safeParse({ ...write, locationId: '' }).success);
@@ -111,7 +112,8 @@ describe('adding an asset', () => {
 		refused(FixedAssetWrite.safeParse({ ...write, run: 'weekly' }).success);
 		refused(FixedAssetWrite.safeParse({ ...write, inputGst: 'partial' }).success);
 		refused(FixedAssetWrite.safeParse({ ...write, putToUseOn: '15-08-2026' }).success);
-		refused(FixedAssetWrite.safeParse({ ...write, reference: 'x'.repeat(121) }).success);
+		accepted(FixedAssetWrite.safeParse({ ...write, reference: 'x'.repeat(260) }).success);
+		refused(FixedAssetWrite.safeParse({ ...write, reference: 'x'.repeat(261) }).success);
 	});
 });
 

@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { WorklistService } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /**
  * The worklist's rows that nobody asked for, worked out at each read: items short at a location (A-13), planned
@@ -76,6 +77,7 @@ const build = (parts: Parts) =>
 		{} as never,
 		{ list: async () => ({ items: [] }) } as never,
 		{} as never,
+		inSteps,
 		null,
 		null,
 		null,

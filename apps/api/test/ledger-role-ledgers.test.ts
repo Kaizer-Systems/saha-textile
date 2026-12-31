@@ -13,15 +13,20 @@ const GROUPS = [
 	{ id: 'grp_loans_and_advances', systemKey: 'loans_and_advances', nature: 'asset' },
 	{ id: 'grp_duties_and_taxes', systemKey: 'duties_and_taxes', nature: 'liability' },
 ];
+/** The step a new ledger and its line in the edit log are saved in. */
+const STEP = { session: 'tx' };
 const terms = (from: string, scheme: string) => ({ from, kind: 'regular', scheme });
 
 function build(options: { ledgers?: unknown[]; groups?: unknown[] } = {}) {
 	const books = {
 		seedChart: vi.fn(async () => undefined),
 		chart: vi.fn(async () => ({ groups: options.groups ?? GROUPS, ledgers: options.ledgers ?? [] })),
-		saveLedger: vi.fn(async () => undefined),
+		addLedger: vi.fn(async (_ledger: unknown, _context: unknown) => undefined),
 	};
-	const audit = { append: vi.fn(async () => undefined) };
+	const audit = { append: vi.fn(async (_line: unknown, _context: unknown) => undefined) };
+	const withTransaction = vi.fn(async (work: (context: object) => Promise<unknown>, _options?: { apart?: boolean }) =>
+		work(STEP),
+	);
 	// C-18: Mark filed reads the GSTIN's earlier filings first (none here).
 	const gstReturns = { list: vi.fn(async () => []), insert: vi.fn(async () => undefined) };
 	const registrations: Record<string, unknown> = {
@@ -37,7 +42,7 @@ function build(options: { ledgers?: unknown[]; groups?: unknown[] } = {}) {
 		unused,
 		{ getRegistration: async (id: string) => registrations[id] ?? null, getProfile: async () => null } as never,
 		unused,
-		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({ session: 'tx' }) } as never,
+		{ withTransaction } as never,
 		audit as never,
 		unused,
 		unused,
@@ -51,13 +56,13 @@ function build(options: { ledgers?: unknown[]; groups?: unknown[] } = {}) {
 		unused,
 		{ startingChart: async () => ({ chart: { groups: [], ledgers: [] } }) } as never,
 	);
-	return { service, books, audit, gstReturns };
+	return { service, books, audit, gstReturns, withTransaction };
 }
 
 describe('a role’s first ledger made at the same moment twice (review B8)', () => {
 	it('is made once: the second finds the first, and any other failure is passed on', async () => {
 		const made = build();
-		made.books.saveLedger.mockImplementationOnce(async () => {
+		made.books.addLedger.mockImplementationOnce(async () => {
 			throw new StaleRevisionError('ledger', 'led_role_customer_wallet');
 		});
 		made.books.chart
@@ -81,7 +86,7 @@ describe('a role’s first ledger made at the same moment twice (review B8)', ()
 		const off = build({
 			groups: [...GROUPS, { id: 'grp_cl', systemKey: 'current_liabilities', nature: 'liability' }],
 		});
-		off.books.saveLedger.mockImplementationOnce(async () => {
+		off.books.addLedger.mockImplementationOnce(async () => {
 			throw new StaleRevisionError('ledger', 'led_role_customer_wallet');
 		});
 		const id = await off.service.ensureRoleLedger(
@@ -91,17 +96,17 @@ describe('a role’s first ledger made at the same moment twice (review B8)', ()
 			null,
 		);
 		expect(id).toMatch(/^led_[0-9a-f-]{36}$/);
-		expect(off.books.saveLedger).toHaveBeenCalledTimes(2);
-		expect(off.books.saveLedger).toHaveBeenLastCalledWith(
+		expect(off.books.addLedger).toHaveBeenCalledTimes(2);
+		expect(off.books.addLedger).toHaveBeenLastCalledWith(
 			expect.objectContaining({ id, roles: ['customer_wallet'], active: true }),
-			null,
+			STEP,
 		);
 		// Any other failure is passed on.
 		const down = build({
 			groups: [...GROUPS, { id: 'grp_cl', systemKey: 'current_liabilities', nature: 'liability' }],
 		});
 		const failure = new Error('db down');
-		down.books.saveLedger.mockImplementationOnce(async () => {
+		down.books.addLedger.mockImplementationOnce(async () => {
 			throw failure;
 		});
 		await expect(
@@ -118,7 +123,7 @@ describe('a ledger the system adds the first time something posts to it', () => 
 		made.books.chart
 			.mockResolvedValueOnce({ groups: GROUPS, ledgers: [] })
 			.mockResolvedValueOnce({ groups: GROUPS, ledgers: standing });
-		made.books.saveLedger.mockImplementationOnce(async () => {
+		made.books.addLedger.mockImplementationOnce(async () => {
 			throw new StaleRevisionError('ledger', 'taken');
 		});
 		return made;
@@ -128,14 +133,28 @@ describe('a ledger the system adds the first time something posts to it', () => 
 		const { service, books, audit } = build();
 		const made = await service.addLedger(PAYABLE, 'adm_ca', ['pf'], 'led_role_pf');
 		expect(made).toMatchObject({ id: 'led_role_pf', name: 'PF payable', roles: ['pf'], active: true });
-		expect([books.saveLedger.mock.calls, audit.append.mock.calls.length]).toEqual([[[made, null]], 1]);
+		expect([books.addLedger.mock.calls, audit.append.mock.calls.length]).toEqual([[[made, STEP]], 1]);
+	});
+
+	it.each([
+		['made for a role', (s: LedgerService) => s.ensureRoleLedger('pf', 'PF payable', 'duties_and_taxes', 'adm_ca')],
+		['added by a person', (s: LedgerService) => s.addLedger(PAYABLE, 'adm_ca')],
+	])('is saved with its line in one step, its own whatever step runs: one %s', async (_, add) => {
+		const { service, books, audit, withTransaction } = build();
+		await add(service);
+		expect(withTransaction.mock.calls.map(([, options]) => options)).toEqual([{ apart: true }]);
+		expect([books.addLedger.mock.calls[0]?.[1], audit.append.mock.calls[0]?.[1]]).toEqual([STEP, STEP]);
+		// Its line can't be written: whoever asked for the ledger hears so.
+		const full = build();
+		full.audit.append.mockRejectedValueOnce(new Error('disk_full'));
+		await expect(add(full.service)).rejects.toThrow('disk_full');
 	});
 
 	it('is the one somebody else made at that moment: by its id where it plays no role, renamed or not', async () => {
 		const other = { id: 'led_payroll_pfPayable', name: 'Provident fund', active: true };
 		const { service, books, audit } = beaten([{ id: 'led_else', active: true }, other]);
 		expect(await service.addLedger(PAYABLE, 'adm_ca', [], 'led_payroll_pfPayable')).toBe(other);
-		expect([books.saveLedger.mock.calls.length, audit.append.mock.calls.length]).toEqual([1, 0]);
+		expect([books.addLedger.mock.calls.length, audit.append.mock.calls.length]).toEqual([1, 0]);
 	});
 
 	it.each([
@@ -146,7 +165,7 @@ describe('a ledger the system adds the first time something posts to it', () => 
 		const made = await service.addLedger(PAYABLE, 'adm_ca', roles, 'led_payroll_pfPayable');
 		expect(made).toMatchObject({ name: 'PF payable', roles, active: true });
 		expect(made.id).toMatch(/^led_[0-9a-f-]{36}$/);
-		expect(books.saveLedger).toHaveBeenLastCalledWith(made, null);
+		expect(books.addLedger).toHaveBeenLastCalledWith(made, STEP);
 		expect(audit.append).toHaveBeenCalledTimes(1);
 	});
 });
@@ -167,7 +186,7 @@ describe('a ledger playing a role', () => {
 				'adm_ca',
 			),
 		).toBe('led_gst_cash');
-		expect(books.saveLedger).not.toHaveBeenCalled();
+		expect(books.addLedger).not.toHaveBeenCalled();
 	});
 
 	it('is made once in the group with the system key, with that role, and logged', async () => {
@@ -181,7 +200,7 @@ describe('a ledger playing a role', () => {
 			'adm_ca',
 		);
 		expect(id).toMatch(/^led_/);
-		expect(books.saveLedger).toHaveBeenCalledWith(
+		expect(books.addLedger).toHaveBeenCalledWith(
 			expect.objectContaining({
 				id,
 				name: 'Composition tax payable',
@@ -191,7 +210,7 @@ describe('a ledger playing a role', () => {
 				active: true,
 				updatedBy: 'adm_ca',
 			}),
-			null,
+			STEP,
 		);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -200,7 +219,7 @@ describe('a ledger playing a role', () => {
 				entityType: 'ledger',
 				entityId: id,
 			}),
-			undefined,
+			STEP,
 		);
 	});
 
@@ -215,12 +234,12 @@ describe('a ledger playing a role', () => {
 			null,
 			['payment_method_clearing'],
 		);
-		expect(books.saveLedger).toHaveBeenCalledWith(
+		expect(books.addLedger).toHaveBeenCalledWith(
 			expect.objectContaining({
 				groupId: 'grp_money',
 				roles: ['payment_method_clearing_pm_pine', 'payment_method_clearing'],
 			}),
-			null,
+			STEP,
 		);
 	});
 

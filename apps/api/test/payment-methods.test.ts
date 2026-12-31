@@ -4,11 +4,12 @@ import type { PaymentMethodNode, PaymentMethodWrite } from '@saha-textile/contra
 import type { DateFacts } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PAYMENT_METHOD_REPOSITORY } from '../src/infra/tokens';
+import { PAYMENT_METHOD_REPOSITORY, TRANSACTION_MANAGER } from '../src/infra/tokens';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { EVERYONE_SETS_UP, PaymentMethodsService, SEEDS } from '../src/payment-methods/payment-methods.service';
 import { dayChecks, dayRefusal } from './day-checks';
+import { inSteps, STEP } from './steps';
 
 /** Brief 26 revision 9: Settings › Payment methods, set up by staff (owner, 30 Nov 2026). */
 
@@ -51,6 +52,7 @@ function setup(
 			rows = rows.map((r) => (r.id === row.id ? { ...row, version: version + 1 } : r));
 			return row;
 		}),
+		hold: vi.fn(async () => undefined),
 		remove: vi.fn(async (id: string) => {
 			rows = rows.filter((r) => r.id !== id);
 		}),
@@ -79,6 +81,7 @@ function setup(
 		locations as never,
 		landing as never,
 		ledger as never,
+		inSteps,
 		(options.audit === false ? null : audit) as never,
 		null,
 		null,
@@ -339,7 +342,7 @@ describe('where a payment’s money waits', () => {
 
 describe('adding and changing rows', () => {
 	it('adds a provider with its bank at the end of its method, and logs it', async () => {
-		const { service, current, audit } = await seeded();
+		const { service, current, audit, repo } = await seeded();
 		await service.add(
 			add({ takenAt: { counter: true, recordPayment: true, businessReceipt: true } }),
 			'adm_1',
@@ -356,7 +359,10 @@ describe('adding and changing rows', () => {
 		expect(pine?.paysInto).toEqual([{ bankAccountId: 'bank_hdfc', from: '2026-11-30' }]);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'paymentMethod.add', entityId: pine?.id }),
+			STEP,
 		);
+		// Its method is held for the step, so another change inside Card at the same moment comes after it.
+		expect(repo.hold.mock.calls).toEqual([['pm_card', STEP]]);
 		await service.add(
 			add({
 				parentId: null,
@@ -610,8 +616,9 @@ describe('wiring', () => {
 			expect.arrayContaining([
 				{ index: 0, param: PAYMENT_METHOD_REPOSITORY },
 				{ index: 4, param: LedgerService },
+				{ index: 5, param: TRANSACTION_MANAGER },
 			]),
 		);
-		expect(Reflect.getMetadata('optional:paramtypes', PaymentMethodsService)).toContain(5);
+		expect(Reflect.getMetadata('optional:paramtypes', PaymentMethodsService)).toContain(6);
 	});
 });

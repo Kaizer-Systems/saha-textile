@@ -32,6 +32,7 @@ import {
 	type LocationRepository,
 	type MinimumWages,
 	type PayrollRunRepository,
+	type TransactionManagerPort,
 	type WageNoticeRepository,
 } from '@saha-textile/core-domain';
 
@@ -45,6 +46,7 @@ import {
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
+	TRANSACTION_MANAGER,
 	WAGE_NOTICE_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -74,6 +76,7 @@ export class WageNoticesService {
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'list'>,
 		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'preview'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
@@ -215,31 +218,36 @@ export class WageNoticesService {
 			createdBy: principal?.userId ?? null,
 			createdAt: now.toISOString(),
 		};
-		await this.store.save(notice);
 		const { dated, number, levels, stateCode, from } = notice;
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: notice.createdBy,
-			targetUserId: null,
-			audience: 'admin',
-			action: 'payroll.wage_notice.save',
-			entityType: 'payrollRules',
-			entityId: id,
-			severity: 'info',
-			retentionTier: 'financial_security',
-			diffs: [],
-			metadata: {
-				stateCode,
-				from,
-				dated,
-				number,
-				levels,
-				before: before && { dated: before.dated, number: before.number, levels: before.levels },
-			},
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: notice.createdAt,
+		await this.transactions.withTransaction(async (context) => {
+			await this.store.save(notice, context);
+			await this.audit.append(
+				{
+					id: `aud_${randomUUID()}`,
+					actorUserId: notice.createdBy,
+					targetUserId: null,
+					audience: 'admin',
+					action: 'payroll.wage_notice.save',
+					entityType: 'payrollRules',
+					entityId: id,
+					severity: 'info',
+					retentionTier: 'financial_security',
+					diffs: [],
+					metadata: {
+						stateCode,
+						from,
+						dated,
+						number,
+						levels,
+						before: before && { dated: before.dated, number: before.number, levels: before.levels },
+					},
+					requestId: null,
+					ipHash: null,
+					userAgentHash: null,
+					createdAt: notice.createdAt,
+				},
+				context,
+			);
 		});
 		return this.view(id);
 	}

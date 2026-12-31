@@ -136,21 +136,27 @@ export class MongoTdsRepository implements TdsRepository {
 		return docs.map(({ _id, ...rest }) => TdsFiling.parse({ ...rest, quarter: _id }));
 	}
 
-	async insertFiling({ quarter, ...rest }: TdsFiling): Promise<boolean> {
+	async insertFiling({ quarter, ...rest }: TdsFiling, context?: TransactionContext): Promise<boolean> {
 		// The quarter is the document's own key, so two presses at once leave one filing: the second writes nothing.
 		const { upsertedCount } = await TdsFilingModel.updateOne(
 			{ _id: quarter },
 			{ $setOnInsert: rest },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom(context) },
 		).exec();
 		return upsertedCount === 1;
 	}
 
-	async addCorrection(quarter: string, filed: number, correction: TdsFiledReturn): Promise<boolean> {
+	async addCorrection(
+		quarter: string,
+		filed: number,
+		correction: TdsFiledReturn,
+		context?: TransactionContext,
+	): Promise<boolean> {
 		// The claim: only while the quarter holds as many returns as the caller read, so two presses at once add one.
 		const { modifiedCount } = await TdsFilingModel.updateOne(
 			{ _id: quarter, returns: { $size: filed } },
 			{ $push: { returns: correction } },
+			{ session: sessionFrom(context) },
 		)
 			// Never without its filter: a path the schema does not declare must not be dropped from it.
 			.setOptions({ strictQuery: false })

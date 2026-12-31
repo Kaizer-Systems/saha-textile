@@ -978,11 +978,11 @@ export class TdsService {
 			(day) => tdsReturnPeriod(rules, day.slice(0, 7))?.to ?? null,
 		);
 		const today = istDay(now);
-		for (const tick of ticked) await this.store.markIn26as(tick.receivableId, true, today);
-		await this.log.append(by, 'tds.receivable.import', 'tdsReceivable', write.fileName, [], {
-			format: read.format,
-			rows,
-			ticked: ticked.length,
+		const said = { format: read.format, rows, ticked: ticked.length };
+		// Every tick of the file and its one line, or none of them: a file half ticked would show no import at all.
+		await this.tx.withTransaction(async (context) => {
+			for (const tick of ticked) await this.store.markIn26as(tick.receivableId, true, today, context);
+			await this.log.append(by, 'tds.receivable.import', 'tdsReceivable', write.fileName, [], said, context);
 		});
 		const byId = new Map(receivables.map((r) => [r.id, r]));
 		return {

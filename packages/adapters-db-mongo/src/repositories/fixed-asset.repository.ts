@@ -43,8 +43,10 @@ export class MongoFixedAssetRepository implements FixedAssetRepository {
 		return docs.map(assetOf);
 	}
 
-	count(): Promise<number> {
-		return FixedAssetModel.countDocuments({}).exec();
+	count(context?: TransactionContext): Promise<number> {
+		return FixedAssetModel.countDocuments({})
+			.session(sessionFrom(context) ?? null)
+			.exec();
 	}
 
 	async insert(asset: FixedAsset, context?: TransactionContext): Promise<void> {

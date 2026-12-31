@@ -1,8 +1,9 @@
 import { BillParcels, DeliveryListColumns } from '@saha-textile/contracts';
-import type { BillParcelsRepository } from '@saha-textile/core-domain';
+import type { BillParcelsRepository, TransactionContext } from '@saha-textile/core-domain';
 
 import { BillParcelsModel, DeliveryListColumnsModel } from '../models/bill-parcels.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { sessionFrom } from '../transaction-manager';
 
 const linkOf = (doc: AggregateDoc): BillParcels => {
 	const { _id, ...rest } = doc;
@@ -16,7 +17,8 @@ export class MongoBillParcelsRepository implements BillParcelsRepository {
 		return doc ? linkOf(doc) : null;
 	}
 
-	async save(link: BillParcels, expectedVersion: number | null): Promise<BillParcels> {
+	async save(link: BillParcels, expectedVersion: number | null, context?: TransactionContext): Promise<BillParcels> {
+		const session = sessionFrom(context);
 		const parsed = BillParcels.parse(link);
 		const { id, ...rest } = parsed;
 		if (expectedVersion === null) {
@@ -24,12 +26,16 @@ export class MongoBillParcelsRepository implements BillParcelsRepository {
 			const made = await BillParcelsModel.updateOne(
 				{ expenseBillId: rest.expenseBillId },
 				{ $setOnInsert: { _id: id, ...rest } },
-				{ upsert: true },
+				{ upsert: true, session },
 			).exec();
 			if (!made.upsertedCount) throw new Error('bill_parcels_changed');
 			return parsed;
 		}
-		const done = await BillParcelsModel.updateOne({ _id: id, version: expectedVersion }, { $set: rest }).exec();
+		const done = await BillParcelsModel.updateOne(
+			{ _id: id, version: expectedVersion },
+			{ $set: rest },
+			{ session },
+		).exec();
 		if (done.matchedCount === 0) throw new Error('bill_parcels_changed');
 		return parsed;
 	}

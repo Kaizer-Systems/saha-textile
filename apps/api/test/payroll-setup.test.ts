@@ -19,6 +19,7 @@ import {
 import { PayrollSetupController } from '../src/payroll/payroll-setup.controller';
 import { SalaryTemplatesService } from '../src/payroll/salary-templates.service';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
+import { inSteps, STEP } from './steps';
 
 /** Payroll rules (accounts brief S1), structure templates (S4) and the setup routes. */
 
@@ -54,6 +55,7 @@ function rulesBuild(
 		store as never,
 		{ list: async () => options.runs ?? [] } as never,
 		audit as never,
+		inSteps,
 		null,
 		null,
 		null,
@@ -156,7 +158,7 @@ describe('payroll rule versions (S1)', () => {
 		const { id: _id, builtIn: _b, createdBy: _c, createdAt: _a, ...write } = version('2026-11-01');
 		const added = await service.add(write, ca, now);
 		expect(added).toMatchObject({ id: 'prs_2026-11-01', builtIn: false, createdBy: 'adm_ca', createdAt: at });
-		expect(store.insert).toHaveBeenCalledWith(added);
+		expect(store.insert).toHaveBeenCalledWith(added, STEP);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({
 				actorUserId: 'adm_ca',
@@ -167,6 +169,7 @@ describe('payroll rule versions (S1)', () => {
 				metadata: { from: '2026-11-01' },
 				createdAt: at,
 			}),
+			STEP,
 		);
 		expect((await service.add(write, undefined)).createdBy).toBeNull();
 	});
@@ -269,6 +272,7 @@ describe('payroll rule versions (S1)', () => {
 				{ list: async () => [], insert: async () => undefined } as never,
 				{ list: async () => [] } as never,
 				{ append: async () => undefined } as never,
+				inSteps,
 				null,
 				null,
 				null,

@@ -12,6 +12,7 @@ import {
 	rulesOf,
 } from '../src/payroll/payroll-rules.service';
 import { PayrollService, taxWorkingFor, yearToDate } from '../src/payroll/payroll.service';
+import { inSteps } from './steps';
 
 /**
  * Income tax on salary under both regimes (brief 25 TX1, TX2): the year so far from earlier runs, an employee's year
@@ -309,6 +310,7 @@ describe('income tax as part of the payroll rules (TX2)', () => {
 			{ list: async () => [own, older] } as never,
 			{ list: async () => [] } as never,
 			{ append: async () => undefined } as never,
+			inSteps,
 		);
 		const versions = await service.list();
 		expect(versions.map((v) => [v.id, v.incomeTax?.cessPct])).toEqual([

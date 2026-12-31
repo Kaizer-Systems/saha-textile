@@ -55,6 +55,7 @@ import {
 	type PaymentMethodRepository,
 	type SupplierRepository,
 	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import {
@@ -64,6 +65,7 @@ import {
 	MONEY_LANDING_REPOSITORY,
 	PAYMENT_METHOD_REPOSITORY,
 	SUPPLIER_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { methodBankFacts, methodPlaceFacts } from '../date-rules/bank-switch';
@@ -268,6 +270,7 @@ export class PaymentMethodsService {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(MONEY_LANDING_REPOSITORY) private readonly landing: Pick<MoneyLandingRepository, 'get'>,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'ensureRoleLedger' | 'chart'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Optional()
 		@Inject(AUDIT_LOG_REPOSITORY)
 		private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
@@ -542,33 +545,30 @@ export class PaymentMethodsService {
 		now = new Date(),
 		who: PaymentMethodsWho = EVERYONE_SETS_UP,
 	): Promise<PaymentMethodsView> {
-		const rows = await this.rows(undefined, now);
-		this.mayWrite(rows, input, null, who);
-		const refusal = methodWriteRefusal(rows, input, null);
-		if (refusal) throw refuse(refusal);
-		const at = now.toISOString();
-		const { firstBank, isDefault, ...fields } = input;
-		if (firstBank) await this.judge('paymentMethod.bankFrom', firstBank.from, {}, 'firstBank.from', now);
 		const id = `pm_${randomUUID()}`;
-		const defaults = defaultsAfter(rows, input.parentId ?? id, !!isDefault, input.usedAt?.locationIds ?? []);
-		const row = PaymentMethodNode.parse({
-			...fields,
-			id,
-			systemKey: null,
-			order: childrenOf(rows, input.parentId).length,
-			takenAt: input.parentId ? null : input.takenAt,
-			paysInto: firstBank ? [firstBank] : [],
-			...(input.parentId && defaults.own.length ? { defaultAt: defaults.own } : {}),
-			createdAt: at,
-			updatedAt: at,
-			updatedBy: by,
-		});
-		await this.methods.insert([row]);
-		await this.clearDefaults(rows, defaults.cleared, by, now);
-		await this.record(by, 'paymentMethod.add', row.id, {
-			name: row.name.en,
-			kind: row.kind,
-			parentId: row.parentId,
+		await this.change([input.parentId], by, now, async (rows, context) => {
+			this.mayWrite(rows, input, null, who);
+			const refusal = methodWriteRefusal(rows, input, null);
+			if (refusal) throw refuse(refusal);
+			const at = now.toISOString();
+			const { firstBank, isDefault, ...fields } = input;
+			if (firstBank) await this.judge('paymentMethod.bankFrom', firstBank.from, {}, 'firstBank.from', now);
+			const defaults = defaultsAfter(rows, input.parentId ?? id, !!isDefault, input.usedAt?.locationIds ?? []);
+			const row = PaymentMethodNode.parse({
+				...fields,
+				id,
+				systemKey: null,
+				order: childrenOf(rows, input.parentId).length,
+				takenAt: input.parentId ? null : input.takenAt,
+				paysInto: firstBank ? [firstBank] : [],
+				...(input.parentId && defaults.own.length ? { defaultAt: defaults.own } : {}),
+				createdAt: at,
+				updatedAt: at,
+				updatedBy: by,
+			});
+			await this.methods.insert([row], context);
+			await this.clearDefaults(rows, defaults.cleared, by, now, context);
+			return ['paymentMethod.add', id, { name: row.name.en, kind: row.kind, parentId: row.parentId }];
 		});
 		return this.view(now, who);
 	}
@@ -581,46 +581,47 @@ export class PaymentMethodsService {
 		now = new Date(),
 		who: PaymentMethodsWho = EVERYONE_SETS_UP,
 	): Promise<PaymentMethodsView> {
-		const rows = await this.rows(undefined, now);
-		const current = this.found(rows, id);
-		// L3: a store manager sees a row under the nearest row they see; sending that one back is no move.
-		const shownUnder =
-			!who.full &&
-			!!current.parentId &&
-			!!edit.parentId &&
-			edit.parentId !== current.parentId &&
-			chainOf(rows, current.parentId).some((level) => level.id === edit.parentId);
-		const input = shownUnder ? { ...edit, parentId: current.parentId } : edit;
-		this.mayWrite(rows, input, current, who);
-		const refusal = methodWriteRefusal(rows, input, current);
-		if (refusal) throw refuse(refusal);
-		const { version, firstBank: _ignored, isDefault, movesOn, ...fields } = input;
-		const move = current.parentId ? placeMove(current, fields.usedAt, movesOn) : null;
-		if (typeof move === 'string') throw refuse(move);
-		if (move)
-			await this.judge(
-				'paymentMethod.movesOn',
-				String(movesOn),
-				await methodPlaceFacts(this.methods, rows, current),
-				'movesOn',
-				now,
-			);
-		const moved = fields.parentId !== current.parentId;
-		const defaults = defaultsAfter(rows, id, !!isDefault, fields.usedAt?.locationIds ?? []);
-		const { defaultAt: _before, ...kept } = current;
-		const next = PaymentMethodNode.parse({
-			...kept,
-			...fields,
-			...(move ?? {}),
-			...(current.parentId && defaults.own.length ? { defaultAt: defaults.own } : {}),
-			takenAt: fields.parentId ? null : fields.takenAt,
-			order: moved ? childrenOf(rows, fields.parentId).length : current.order,
-			updatedAt: now.toISOString(),
-			updatedBy: by,
+		await this.change([id, edit.parentId], by, now, async (rows, context) => {
+			const current = this.found(rows, id);
+			// L3: a store manager sees a row under the nearest row they see; sending that one back is no move.
+			const shownUnder =
+				!who.full &&
+				!!current.parentId &&
+				!!edit.parentId &&
+				edit.parentId !== current.parentId &&
+				chainOf(rows, current.parentId).some((level) => level.id === edit.parentId);
+			const input = shownUnder ? { ...edit, parentId: current.parentId } : edit;
+			this.mayWrite(rows, input, current, who);
+			const refusal = methodWriteRefusal(rows, input, current);
+			if (refusal) throw refuse(refusal);
+			const { version, firstBank: _ignored, isDefault, movesOn, ...fields } = input;
+			const move = current.parentId ? placeMove(current, fields.usedAt, movesOn) : null;
+			if (typeof move === 'string') throw refuse(move);
+			if (move)
+				await this.judge(
+					'paymentMethod.movesOn',
+					String(movesOn),
+					await methodPlaceFacts(this.methods, rows, current, context),
+					'movesOn',
+					now,
+				);
+			const moved = fields.parentId !== current.parentId;
+			const defaults = defaultsAfter(rows, id, !!isDefault, fields.usedAt?.locationIds ?? []);
+			const { defaultAt: _before, ...kept } = current;
+			const next = PaymentMethodNode.parse({
+				...kept,
+				...fields,
+				...(move ?? {}),
+				...(current.parentId && defaults.own.length ? { defaultAt: defaults.own } : {}),
+				takenAt: fields.parentId ? null : fields.takenAt,
+				order: moved ? childrenOf(rows, fields.parentId).length : current.order,
+				updatedAt: now.toISOString(),
+				updatedBy: by,
+			});
+			await this.save(next, version, context);
+			await this.clearDefaults(rows, defaults.cleared, by, now, context);
+			return ['paymentMethod.edit', id, { from: current, to: next }];
 		});
-		await this.save(next, version);
-		await this.clearDefaults(rows, defaults.cleared, by, now);
-		await this.record(by, 'paymentMethod.edit', id, { from: current, to: next });
 		return this.view(now, who);
 	}
 
@@ -663,12 +664,14 @@ export class PaymentMethodsService {
 		cleared: readonly { id: string; defaultAt: string[] }[],
 		by: string | null,
 		now: Date,
+		context: TransactionContext,
 	): Promise<void> {
 		for (const change of cleared) {
 			const row = this.found(rows, change.id);
 			await this.save(
 				{ ...row, defaultAt: change.defaultAt, updatedAt: now.toISOString(), updatedBy: by },
 				row.version,
+				context,
 			);
 		}
 	}
@@ -685,22 +688,13 @@ export class PaymentMethodsService {
 		who: PaymentMethodsWho = EVERYONE_SETS_UP,
 	): Promise<PaymentMethodsView> {
 		if (!who.full) throw refuse('payment_method_owner_only');
-		const rows = await this.rows(undefined, now);
-		const current = this.found(rows, id);
+		const { feeInvoicesFrom, chargesLedgerId, version } = input;
+		this.found(await this.rows(undefined, now), id);
 		await this.checkFees(input);
-		await this.save(
-			{
-				...current,
-				feeInvoicesFrom: input.feeInvoicesFrom,
-				chargesLedgerId: input.chargesLedgerId,
-				updatedAt: now.toISOString(),
-				updatedBy: by,
-			},
-			input.version,
-		);
-		await this.record(by, 'paymentMethod.fees', id, {
-			feeInvoicesFrom: input.feeInvoicesFrom,
-			chargesLedgerId: input.chargesLedgerId,
+		await this.change([id], by, now, async (rows, context) => {
+			const said = { feeInvoicesFrom, chargesLedgerId, updatedAt: now.toISOString(), updatedBy: by };
+			await this.save({ ...this.found(rows, id), ...said }, version, context);
+			return ['paymentMethod.fees', id, { feeInvoicesFrom, chargesLedgerId }];
 		});
 		return this.view(now, who);
 	}
@@ -745,20 +739,24 @@ export class PaymentMethodsService {
 		now: Date,
 		who: PaymentMethodsWho,
 	): Promise<PaymentMethodsView> {
-		const rows = await this.rows(undefined, now);
-		const current = this.found(rows, id);
-		this.mayChange(rows, current, who);
-		if (current.gateway || current.kind === 'gateway') throw refuse('payment_method_gateway_elsewhere');
-		if (!kindNeedsBank(current.kind)) throw refuse('payment_method_needs_no_bank');
 		const account = (await this.banks.list()).find((bank) => bank.id === input.bankAccountId);
-		if (!account || !account.active) throw refuse('pay_bank_unknown');
-		const last = current.paysInto.at(-1);
-		if (last && input.from <= last.from) throw refuse('pay_bank_dates_order');
-		const before = await methodBankFacts(this.methods, rows, id, istDay(now));
-		await this.judge('paymentMethod.bankFrom', input.from, before, 'from', now);
-		const next = { ...current, paysInto: [...current.paysInto, { bankAccountId: account.id, from: input.from }] };
-		await this.save({ ...next, updatedAt: now.toISOString(), updatedBy: by }, input.version);
-		await this.record(by, 'paymentMethod.bank', id, { bankAccountId: account.id, from: input.from });
+		await this.change([id], by, now, async (rows, context) => {
+			const current = this.found(rows, id);
+			this.mayChange(rows, current, who);
+			if (current.gateway || current.kind === 'gateway') throw refuse('payment_method_gateway_elsewhere');
+			if (!kindNeedsBank(current.kind)) throw refuse('payment_method_needs_no_bank');
+			if (!account || !account.active) throw refuse('pay_bank_unknown');
+			const last = current.paysInto.at(-1);
+			if (last && input.from <= last.from) throw refuse('pay_bank_dates_order');
+			const before = await methodBankFacts(this.methods, rows, id, istDay(now), context);
+			await this.judge('paymentMethod.bankFrom', input.from, before, 'from', now);
+			const next = {
+				...current,
+				paysInto: [...current.paysInto, { bankAccountId: account.id, from: input.from }],
+			};
+			await this.save({ ...next, updatedAt: now.toISOString(), updatedBy: by }, input.version, context);
+			return ['paymentMethod.bank', id, { bankAccountId: account.id, from: input.from }];
+		});
 		return this.view(now, who);
 	}
 
@@ -770,32 +768,57 @@ export class PaymentMethodsService {
 		now: Date,
 		who: PaymentMethodsWho,
 	): Promise<PaymentMethodsView> {
-		const rows = await this.rows(undefined, now);
-		const current = this.found(rows, id);
-		this.mayChange(rows, current, who);
-		if (current.used) throw refuse('payment_method_bank_in_use');
-		const next = { ...current, paysInto: [], updatedAt: now.toISOString(), updatedBy: by };
-		if (next.on && kindNeedsBank(current.kind) && !(current.parentId && bankHolder(rows, current.parentId)))
-			throw refuse('payment_method_needs_bank');
-		await this.save(next, version);
-		await this.record(by, 'paymentMethod.bankCleared', id, {});
+		await this.change([id], by, now, async (rows, context) => {
+			const current = this.found(rows, id);
+			this.mayChange(rows, current, who);
+			if (current.used) throw refuse('payment_method_bank_in_use');
+			const next = { ...current, paysInto: [], updatedAt: now.toISOString(), updatedBy: by };
+			if (next.on && kindNeedsBank(current.kind) && !(current.parentId && bankHolder(rows, current.parentId)))
+				throw refuse('payment_method_needs_bank');
+			await this.save(next, version, context);
+			return ['paymentMethod.bankCleared', id, {}];
+		});
 		return this.view(now, who);
 	}
 
 	/** A row no payment used, with nothing inside, that staff added: removed for good. */
 	async remove(id: string, by: string | null, now: Date, who: PaymentMethodsWho): Promise<PaymentMethodsView> {
-		const rows = await this.rows(undefined, now);
-		const current = this.found(rows, id);
-		this.mayChange(rows, current, who);
-		if (current.systemKey || SEEDS.some((seed) => seed.id === id)) throw refuse('payment_method_set_up');
-		if (current.used) throw refuse('payment_method_used');
-		if (rows.some((row) => row.parentId === id)) throw refuse('payment_method_has_rows');
-		await this.methods.remove(id);
-		await this.record(by, 'paymentMethod.remove', id, {
-			name: current.name.en,
-			path: chainOf(rows, id).map((r) => r.name.en),
+		await this.change([id], by, now, async (rows, context) => {
+			const current = this.found(rows, id);
+			this.mayChange(rows, current, who);
+			if (current.systemKey || SEEDS.some((seed) => seed.id === id)) throw refuse('payment_method_set_up');
+			if (current.used) throw refuse('payment_method_used');
+			if (rows.some((row) => row.parentId === id)) throw refuse('payment_method_has_rows');
+			await this.methods.remove(id, context);
+			return [
+				'paymentMethod.remove',
+				id,
+				{ name: current.name.en, path: chainOf(rows, id).map((r) => r.name.en) },
+			];
 		});
 		return this.view(now, who);
+	}
+
+	/**
+	 * One change of the tree and its line in the edit log, in one step: judged on the rows as they stand in it, with the
+	 * methods it touches held, so a change of the same method at the same moment comes after it and sees it.
+	 */
+	private async change(
+		touched: readonly (string | null)[],
+		by: string | null,
+		now: Date,
+		save: (
+			rows: readonly PaymentMethodNode[],
+			context: TransactionContext,
+		) => Promise<[action: string, id: string, said: Record<string, unknown>]>,
+	): Promise<void> {
+		// The methods set up by us are made before the step, by whoever reads them first.
+		const before = await this.rows(undefined, now);
+		const held = new Set(touched.flatMap((id) => (id ? (methodOf(before, id)?.id ?? []) : [])));
+		await this.transactions.withTransaction(async (context) => {
+			for (const id of held) await this.methods.hold(id, context);
+			await this.record(by, ...(await save(await this.methods.list(context), context)), context);
+		});
 	}
 
 	/** A day of a row's bank or place, by what money already did (`date-rules/bank-switch.ts`). Nobody's rights change it. */
@@ -815,9 +838,9 @@ export class PaymentMethodsService {
 		return row;
 	}
 
-	private async save(row: PaymentMethodNode, version: number): Promise<void> {
+	private async save(row: PaymentMethodNode, version: number, context: TransactionContext): Promise<void> {
 		try {
-			await this.methods.save(row, version);
+			await this.methods.save(row, version, context);
 		} catch (error) {
 			if ((error as Error).message === 'payment_method_changed')
 				throw new ConflictException(accountsRefusal('payment_method_changed'));
@@ -826,7 +849,13 @@ export class PaymentMethodsService {
 	}
 
 	/** The edit log records every change to a method, an instrument, a bank or a charge. */
-	private async record(by: string | null, action: string, entityId: string, metadata: Record<string, unknown>) {
+	private async record(
+		by: string | null,
+		action: string,
+		entityId: string,
+		metadata: Record<string, unknown>,
+		context: TransactionContext,
+	): Promise<void> {
 		if (!this.audit) return;
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
@@ -845,7 +874,7 @@ export class PaymentMethodsService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }
 

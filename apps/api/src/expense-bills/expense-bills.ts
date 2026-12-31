@@ -37,6 +37,7 @@ import {
 	type ChartOfAccounts,
 	type ExpenseBill,
 	type ExpenseBillForm,
+	type FixedAsset,
 	ExpenseBillEditRequest,
 	ExpenseBillCancelRequest,
 	ExpenseBillListQuery,
@@ -213,7 +214,10 @@ export class ExpenseBillsService {
 		/** H5: equipment on a bill goes to Accounts › Fixed assets. */
 		@Optional()
 		@Inject(AssetsService)
-		private readonly assets: Pick<AssetsService, 'assetLedgerFor' | 'fromBill' | 'cancelWithBill'> | null = null,
+		private readonly assets: Pick<
+			AssetsService,
+			'assetLedgerFor' | 'forBill' | 'addForBill' | 'cancelWithBill'
+		> | null = null,
 		/**
 		 * Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. Not
 		 * optional to the API: a missing provider stops the start, so a wiring mistake can never switch the rate check
@@ -561,31 +565,40 @@ export class ExpenseBillsService {
 	}
 
 	/**
-	 * H5: once posted, each asset line joins the register at its cost (the taxable value, with the tax when its credit is
-	 * blocked), its purchase already in the books through the bill.
+	 * H5: each asset line of a bill as the register will take it: at its cost (the taxable value, with the tax when its
+	 * credit is blocked), its purchase coming into the books through the bill. Judged before the bill is posted, so a
+	 * line the register refuses leaves the bill a draft.
 	 */
-	private async registerAssets(bill: ExpenseBill, principal: AuthenticatedPrincipal | undefined, now: Date) {
-		const made: NonNullable<ExpenseBill['assets']> = [];
-		for (const [index, line] of bill.lines.entries()) {
-			if (!line.asset || !this.assets) continue;
-			const blocked = line.credit === 'blocked' ? Math.round(line.taxableINR * line.gstRatePct) / 100 : 0;
-			const asset = await this.assets.fromBill(
+	private async equipmentOf(bill: ExpenseBill, principal: AuthenticatedPrincipal | undefined, now: Date) {
+		const equipment: {
+			line: number;
+			save: (number: string, context: TransactionContext) => Promise<FixedAsset>;
+		}[] = [];
+		const register = this.assets;
+		if (!register) return equipment;
+		for (const [line, { asset, ...bought }] of bill.lines.entries()) {
+			if (!asset) continue;
+			if (bought.taxableINR <= 0) throw refuse('expense_bill_asset_no_cost');
+			const blocked = bought.credit === 'blocked' ? Math.round(bought.taxableINR * bought.gstRatePct) / 100 : 0;
+			const judged = await register.forBill(
 				{
-					name: line.what,
-					categoryKey: line.asset.categoryKey,
-					locationId: line.asset.locationId ?? bill.locationId,
-					costINR: roundMoney(line.taxableINR + blocked),
-					putToUseOn: line.asset.putToUseOn,
-					inputGst: line.credit === 'blocked' ? 'blocked' : 'claimed',
-					// A posted bill has its number.
-					reference: [bill.number, bill.supplierName].filter(Boolean).join(' · '),
+					name: bought.what,
+					categoryKey: asset.categoryKey,
+					locationId: asset.locationId ?? bill.locationId,
+					costINR: roundMoney(bought.taxableINR + blocked),
+					putToUseOn: asset.putToUseOn,
+					inputGst: bought.credit === 'blocked' ? 'blocked' : 'claimed',
 				},
 				principal,
 				now,
 			);
-			made.push({ id: asset.id, tag: asset.tag, line: index });
+			equipment.push({
+				line,
+				save: (number, context) =>
+					register.addForBill(judged, [number, bill.supplierName].filter(Boolean).join(' · '), now, context),
+			});
 		}
-		return made;
+		return equipment;
 	}
 
 	/**
@@ -618,6 +631,7 @@ export class ExpenseBillsService {
 		const billKeys = await this.paperKeys(bill);
 		const own = { kind: 'expenseBill' as const, id: bill.id };
 		await this.register.refuseIfSeen(billKeys, own);
+		const equipment = await this.equipmentOf(bill, principal, now);
 		const posting = this.transactions.withTransaction(async (context) => {
 			const number = await this.numbers.issue(
 				'expenseBill',
@@ -649,12 +663,20 @@ export class ExpenseBillsService {
 					: null;
 			// The register names the bill by its EB number from now (same transaction as the number).
 			await this.register.hold(this.holderOf({ ...bill, number }), billKeys, context, now);
+			// H5: its equipment joins the asset register with it, or the bill is not posted. One after the other: each tag
+			// counts the asset before it.
+			const assets: NonNullable<ExpenseBill['assets']> = [];
+			for (const { line, save } of equipment) {
+				const asset = await save(number, context);
+				assets.push({ id: asset.id, tag: asset.tag, line });
+			}
 			return this.saved(
 				{
 					...bill,
 					number,
 					status: 'posted',
 					voucherId: voucher.id,
+					...(bill.lines.some((line) => line.asset) ? { assets } : {}),
 					...(selfInvoice ? { selfInvoiceId: selfInvoice.id, selfInvoiceNumber: selfInvoice.number } : {}),
 					postedAt: now.toISOString(),
 					postedBy: by,
@@ -664,11 +686,7 @@ export class ExpenseBillsService {
 				context,
 			);
 		});
-		const posted = await posting.catch(this.register.rethrow(own));
-		// H5: the register gets its asset lines once the bill is in the books.
-		if (!posted.lines.some((line) => line.asset)) return posted;
-		const assets = await this.registerAssets(posted, principal, now);
-		return this.saved({ ...posted, assets, updatedAt: now.toISOString() }, posted.version);
+		return posting.catch(this.register.rethrow(own));
 	}
 
 	/**
@@ -1393,14 +1411,21 @@ export class ExpenseBillsService {
 		const bill = await this.get(id);
 		if (bill.status === 'cancelled') throw refuse('expense_bill_cancelled');
 		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
-		const saved = await this.saved(
-			{ ...bill, attachments: write.attachments, updatedAt: new Date().toISOString() },
-			bill.version,
-		);
-		await this.log.append(principal?.userId ?? null, 'expenseBill.attachments', 'expenseBill', id, [], {
-			files: write.attachments.map((a) => a.name),
+		const next = { ...bill, attachments: write.attachments, updatedAt: new Date().toISOString() };
+		const files = write.attachments.map((a) => a.name);
+		return this.transactions.withTransaction(async (context) => {
+			const saved = await this.saved(next, bill.version, context);
+			await this.log.append(
+				principal?.userId ?? null,
+				'expenseBill.attachments',
+				'expenseBill',
+				id,
+				[],
+				{ files },
+				context,
+			);
+			return saved;
 		});
-		return saved;
 	}
 
 	/** H6: the bill's files with links to open them. */

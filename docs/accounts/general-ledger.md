@@ -43,6 +43,8 @@ Ledgers with `handPosting: false` are control ledgers: only documents post to th
 | Opening  | the system                     | opening balances             |
 | Document | a document's posting           | may use control ledgers      |
 
+A voucher typed by a person holds up to 100 lines. One the system posts holds up to 20,000 (`VOUCHER_LINES_MAX` in `packages/contracts/src/ledger.ts`): the opening journal of a [books import](./books-import-and-export.md#what-bring-in-does), the closing entries of a year and the entries of a conversion have a line or two for every ledger used at every location.
+
 Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is posted. **Reverse** posts the opposite entry on a chosen date with a reason, and only a super admin (the Administrator role) may do it. A voucher typed by hand may carry a reversal date (**Reverse on**), as an accrual undone in the next month does.
 
 **A planned reversal posts by itself.** The hourly timed job `voucher-reversals` (`apps/api/src/ledger/voucher-reversals.ts`), one API copy at a time under its lease, posts the opposite entry of every voucher whose day has come (`LedgerService.runDueReversals`):
@@ -249,6 +251,8 @@ await ledger.post(
 ```
 
 If the document's transaction fails, neither the document nor its voucher is saved.
+
+A document that also needs new ledgers makes them in the same transaction with `LedgerService.ledgersFor`, which returns the ledger to use for each name and the ones it made; `post` takes those as its last argument, since the chart it reads does not show them before the transaction ends.
 
 ## Roles
 

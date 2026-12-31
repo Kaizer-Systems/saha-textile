@@ -34,6 +34,7 @@ import {
 	NotificationTemplateModel,
 	type NotificationTemplateDoc,
 } from '../models/index';
+import { insertInGroups } from '../insert-in-groups';
 import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date): string => new Date(value).toISOString();
@@ -71,6 +72,15 @@ export class MongoAuditLogRepository implements AuditLogRepository {
 			session: sessionFrom(context),
 		});
 		return entry;
+	}
+
+	async appendAll(entries: readonly AuditLog[], context: TransactionContext): Promise<void> {
+		await insertInGroups(
+			AuditLogModel,
+			entries,
+			({ id, createdAt, ...rest }) => ({ _id: id, ...rest, createdAt: new Date(createdAt) }),
+			sessionFrom(context),
+		);
 	}
 
 	async list(query: AuditLogListQuery): Promise<Paginated<AuditLog>> {

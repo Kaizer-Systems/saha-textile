@@ -6,6 +6,7 @@ import { claimKey, type PostingRequest } from '../src/ledger/ledger.service';
 import {
 	accountant,
 	administrator,
+	BOOK_GROUPS,
 	entry,
 	filed,
 	ledgerBench,
@@ -140,6 +141,111 @@ describe('a document saved after its month was shut (owner, 23 Dec 2026)', () =>
 		expect(await service.post(bill(), TX)).toBe(vouchers[0]);
 		expect(vouchers).toHaveLength(1);
 		expect(await service.vouchersOfSource('purchaseEntry', 'pe_1')).toEqual(vouchers);
+	});
+});
+
+describe('new ledgers made with the entry that needs them', () => {
+	const inGroup = (id: string) => BOOK_GROUPS.find((g) => g.id === id) as never;
+	const names = [
+		{ name: ' Tea and snacks ', group: inGroup('g_costs') },
+		{ name: 'Old loan', group: inGroup('g_loans') },
+	];
+
+	it('are saved in one go in its step, each with its line in the edit log; asked for none, nothing is read', async () => {
+		const { service, books, audit } = ledgerBench();
+		const { ids, made } = await service.ledgersFor([null, ...names], 'adm_ca', TX);
+		expect(ids).toEqual([null, ...made.map((l) => l.id)]);
+		expect(made.map((l) => [l.name, l.groupId, l.nature, l.systemKey, l.roles, l.active, l.updatedBy])).toEqual([
+			['Tea and snacks', 'g_costs', 'expense', null, [], true, 'adm_ca'],
+			['Old loan', 'g_loans', 'asset', null, [], true, 'adm_ca'],
+		]);
+		expect(books.ledgersIn.mock.calls).toEqual([[['g_costs', 'g_loans'], TX]]);
+		expect(books.addLedgers.mock.calls).toEqual([[made, TX]]);
+		const inLog = made.map((l) =>
+			expect.objectContaining({
+				actorUserId: 'adm_ca',
+				action: 'accounts.ledger.create',
+				entityType: 'ledger',
+				entityId: l.id,
+				diffs: [{ field: 'name', after: l.name }],
+			}),
+		);
+		expect(audit.appendAll.mock.calls).toEqual([[inLog, TX]]);
+		expect(await service.ledgersFor([null], 'adm_ca', TX)).toEqual({ ids: [null], made: [] });
+		expect(books.ledgersIn).toHaveBeenCalledTimes(1);
+	});
+
+	it('are one for each name in a group, and none for a name an active ledger there has', async () => {
+		const { service, books, audit, ledgers } = ledgerBench();
+		const [costs, loans] = [inGroup('g_costs'), inGroup('g_loans')];
+		const asked = (...given: [string, never][]) =>
+			service.ledgersFor(
+				given.map(([name, group]) => ({ name, group })),
+				null,
+				TX,
+			);
+		const { ids, made } = await asked(['Tea', costs], ['RENT', costs], [' tea', costs], ['Rent', loans]);
+		expect(made.map((l) => [l.name, l.groupId])).toEqual([
+			['Tea', 'g_costs'],
+			['Rent', 'g_loans'],
+		]);
+		expect(ids).toEqual([made[0]?.id, 'led_rent', made[0]?.id, made[1]?.id]);
+		// All of them stand already: nothing is written.
+		expect(await asked(['rent', costs])).toEqual({ ids: ['led_rent'], made: [] });
+		expect([books.addLedgers, audit.appendAll].map((write) => write.mock.calls.length)).toEqual([1, 1]);
+		// One switched off takes no entry.
+		Object.assign(ledgers, [...ledgers.map((l) => ({ ...l, active: l['id'] !== 'led_rent' }))]);
+		expect((await asked(['Rent', costs])).made).toHaveLength(1);
+	});
+
+	it('take the entry though the chart doesn’t show them yet, on its own day and on a later one', async () => {
+		const { service, vouchers } = ledgerBench({ locks: [lock('2026-10', 'journal', 'locked')] });
+		const { ids, made } = await service.ledgersFor(names, 'adm_ca', TX);
+		const [tea, loan] = ids as [string, string];
+		const opening = (date: string, idempotencyKey: string): PostingRequest => ({
+			date,
+			kind: 'journal',
+			narration: 'Opening balances',
+			lines: [
+				{ ledger: { id: tea }, debitPaise: 50_00, locationId: 'loc_shop' },
+				{ ledger: { id: loan }, creditPaise: 50_00, locationId: 'loc_shop' },
+			],
+			source: { type: 'import', id: 'imp_1', number: null },
+			idempotencyKey,
+			late: 'automatic',
+		});
+		await service.post(opening('2026-11-05', 'booksImport:1'), TX, 'adm_ca', made);
+		await service.post(opening('2026-10-05', 'booksImport:2'), TX, 'adm_ca', made);
+		expect(vouchers.map((v) => [v.date, v.lines.map((l) => l.ledgerId)])).toEqual([
+			['2026-11-05', [tea, loan]],
+			['2026-11-01', [tea, loan]],
+		]);
+		expect(await refusal(service.post(opening('2026-11-05', 'booksImport:3'), TX, 'adm_ca'))).toBe(
+			'voucher_problem:ledger_unknown',
+		);
+	});
+
+	it('take the entries that follow it too, and stand beside one its waiting tax makes', async () => {
+		const { service, vouchers, ledgers } = ledgerBench({ filings: [filed('GSTR-3B', '2026-10')] });
+		const { ids, made } = await service.ledgersFor([{ name: 'Cloth', group: inGroup('g_costs') }], null, TX);
+		const cloth = ids[0] as string;
+		const [, ...taxAndSupplier] = BILL;
+		const lines = [{ ledger: { id: cloth }, debitPaise: 10_000_00, locationId: 'loc_shop' }, ...taxAndSupplier];
+		const then = {
+			date: '2026-11-10',
+			narration: 'Paid before it came',
+			lines: [
+				{ ledger: { id: 'led_creditors' }, debitPaise: 100_00, locationId: 'loc_shop' },
+				{ ledger: { id: cloth }, creditPaise: 100_00, locationId: 'loc_shop' },
+			],
+		};
+		await service.post(bill({ lines, then } as never), TX, 'adm_ca', made);
+		const waiting = ledgers.find((l) => l['name'] === 'GST input awaiting claim')?.['id'];
+		expect(vouchers.map((v) => [v.date, v.lines.map((l) => l.ledgerId)])).toEqual([
+			['2026-10-05', [cloth, waiting, waiting, 'led_creditors']],
+			['2026-11-01', ['led_cgst_in', waiting, 'led_sgst_in', waiting]],
+			['2026-11-10', ['led_creditors', cloth]],
+		]);
 	});
 });
 
@@ -709,6 +815,14 @@ describe('month locks and filings', () => {
 			['books-month:2026-03', 'books-month:2026-04', 'books-month:2026-05'],
 			['books-month:2027-04'],
 		]);
+	});
+
+	it('takes the turns when the save is written, for one that nobody else should wait for', async () => {
+		const order: string[] = [];
+		const takeTurns = async () => void order.push('turns');
+		const { service } = ledgerBench({ parts: { turns: { takeTurns, turnsTaken: async () => 0 } } });
+		await service.savedUnlessPosted(['2026-09'], async () => async () => order.push('save'), 'last');
+		expect(order).toEqual(['save', 'turns']);
 	});
 
 	it('names the eve of books that start inside a year with the months of that year', async () => {

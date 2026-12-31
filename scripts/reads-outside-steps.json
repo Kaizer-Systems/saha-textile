@@ -175,13 +175,17 @@
 			"store": "MongoGeneralLedgerRepository.getVoucher",
 			"in": [
 				"LedgerService.entryHolds",
-				"LedgerService.reverse",
 				"LedgerService.reverseByKey",
 				"LedgerService.reverseForDocument",
 				"LedgerService.voucher",
 				"ReconcileService.entryOf"
 			],
 			"reason": "A voucher is turned round only while nobody has done it (reversedById is empty)."
+		},
+		{
+			"store": "MongoGeneralLedgerRepository.listVouchers",
+			"in": ["BooksImportService.voucherCount"],
+			"reason": "Outside on purpose: the entries others have saved, without the step's own. One of another books year that is being saved at this very moment may be missing; the import then counts it as posted after itself and can't be undone, as after any later entry."
 		},
 		{
 			"store": "MongoGeneralLedgerRepository.postedDays",

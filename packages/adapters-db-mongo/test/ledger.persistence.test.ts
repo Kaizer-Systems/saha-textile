@@ -3,6 +3,7 @@ import { StaleRevisionError, EVERY_PLACE } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { ROWS_AT_A_TIME } from '../src/insert-in-groups';
 import {
 	AccountGroupModel,
 	DocumentLockModel,
@@ -113,6 +114,28 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		await expect(repo.saveLedger({ ...renamed, name: 'Again' }, at)).rejects.toBeInstanceOf(StaleRevisionError);
 	});
 
+	it('adds many ledgers in one go with the step they are made for, or none of them', async () => {
+		const tx = new MongoTransactionManager();
+		const many = ['tea', 'loan', 'van'].map((id) => ledger(id, null));
+		const standing = async () => (await repo.chart()).ledgers.filter((l) => many.some((m) => m.id === l.id));
+		await expect(
+			tx.withTransaction(async (context) => {
+				await repo.addLedgers(many, context);
+				// Nobody else sees them before the step is saved, the chart included; the step itself does.
+				expect(await standing()).toEqual([]);
+				const inStep = await repo.ledgersIn(['g_cash'], context);
+				expect(inStep).toEqual(expect.arrayContaining(many));
+				expect(await repo.ledgersIn(['g_other'], context)).toEqual([]);
+				throw new Error('journal_refused');
+			}),
+		).rejects.toThrow('journal_refused');
+		expect(await standing()).toEqual([]);
+		await tx.withTransaction((context) => repo.addLedgers(many, context));
+		expect(await standing()).toEqual(expect.arrayContaining(many));
+		expect(await standing()).toHaveLength(3);
+		await LedgerModel.deleteMany({ _id: { $in: many.map((l) => l.id) } });
+	});
+
 	it('writes a voucher with its lines in one transaction and refuses a repeated key', async () => {
 		const tx = new MongoTransactionManager();
 		await tx.withTransaction((context) =>
@@ -134,6 +157,43 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		).rejects.toThrow('document_failed');
 		expect(await JournalVoucherModel.exists({ _id: 'v9' })).toBeNull();
 		expect(await JournalLineModel.countDocuments({ voucherId: 'v9' })).toBe(0);
+	});
+
+	it('saves a voucher of very many lines a group after the other, and all of them with its step or none', async () => {
+		const tx = new MongoTransactionManager();
+		const small = voucher('v8', 'key-eight-0008', '2026-10-05', 100);
+		const long = {
+			...small,
+			lines: Array.from({ length: 2 * ROWS_AT_A_TIME + 2 }, (_, at) => ({
+				...(small.lines[at % 2] as JournalVoucher['lines'][number]),
+				narration: `Line ${at}`,
+			})),
+		};
+		const saves = vi.spyOn(JournalLineModel, 'insertMany');
+		const lines = () => JournalLineModel.find({ voucherId: 'v8' }).lean();
+		await expect(
+			tx.withTransaction(async (context) => {
+				await repo.insertVoucher(long, context);
+				throw new Error('document_failed');
+			}),
+		).rejects.toThrow('document_failed');
+		expect(await lines()).toEqual([]);
+		await tx.withTransaction((context) => repo.insertVoucher(long, context));
+		expect(saves.mock.calls.map(([rows]) => (rows as unknown as unknown[]).length)).toEqual([
+			ROWS_AT_A_TIME,
+			ROWS_AT_A_TIME,
+			2,
+			ROWS_AT_A_TIME,
+			ROWS_AT_A_TIME,
+			2,
+		]);
+		saves.mockRestore();
+		// Each line has its place in the voucher as its id, whichever group it came in.
+		const narrations = new Map((await lines()).map((line) => [line._id, line['narration']]));
+		expect(narrations.size).toBe(long.lines.length);
+		expect(long.lines.every(({ narration }, at) => narrations.get(`v8:${at}`) === narration)).toBe(true);
+		await JournalLineModel.deleteMany({ voucherId: 'v8' });
+		await JournalVoucherModel.deleteOne({ _id: 'v8' });
 	});
 
 	it('reads balances, statement lines, the list and due reversals', async () => {

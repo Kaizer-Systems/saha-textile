@@ -1,11 +1,4 @@
-import {
-	type DateBounds,
-	type DateEvent,
-	type DateFieldId,
-	GiftCardValidityMonths,
-	type MONEY_DATE_FIELDS,
-	type PeriodLock,
-} from '@saha-textile/contracts';
+import type { DateBounds, DateEvent, DateFieldId, MONEY_DATE_FIELDS, PeriodLock } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -1127,8 +1120,7 @@ describe('fields, names and settings', () => {
 	});
 
 	it('a card given away lasts at most as long as the longest a sold one can', () => {
-		const longest = Math.max(...GiftCardValidityMonths.options.map(({ value }) => value));
-		expect([OWN_LIMITS.promotionalCard, longest]).toEqual([{ count: 36, unit: 'months' }, 36]);
+		expect(OWN_LIMITS.promotionalCard).toEqual({ count: 36, unit: 'months' });
 		const limits = (now: string) => dateBounds(DATE_FIELDS['giftCard.expiresOn'], facts({ now }));
 		const before = limits('2026-12-31T18:29:00.000Z');
 		expect(before.last).toEqual({

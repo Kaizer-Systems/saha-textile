@@ -235,6 +235,10 @@ describe('the one line of limits', () => {
 		const sent: DateLimit = { on: '2026-08-06', why: 'beyond_own_limit', ahead: { count: 90, unit: 'days' } };
 		expect(line({ first: now, last: sent })).toBe('From now to 6 Aug 2026 (up to 90 days ahead).');
 		expect(line({ last: sent })).toBe('4 May – 6 Aug 2026: from the order day to the last day it may have.');
+		// From now on, but ending for another reason: both ends are named, and nothing is said of how far ahead.
+		expect(line({ first: now, last: { on: '2026-05-20', why: 'after_today' } })).toBe(
+			"8 May – 20 May 2026: from now to the entry's own day.",
+		);
 	});
 
 	it('says which day a list starts on, and an entry’s own day ahead', () => {

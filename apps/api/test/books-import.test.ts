@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { BOOKS_PAISE_MAX, type ImportBringIn, VOUCHER_LINES_MAX } from '@saha-textile/contracts';
+import { BOOKS_PAISE_MAX, IMPORT_ROWS_MAX, type ImportBringIn } from '@saha-textile/contracts';
 import type { LedgerMatch } from '@saha-textile/core-domain';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
@@ -437,22 +437,17 @@ describe('what one opening journal can’t hold', () => {
 	};
 	const csv = (...rows: string[]) => ['Ledger,Group,Debit,Credit', ...rows].join('\n');
 
-	it('is said by the check: more rows than one voucher has lines, whatever they are, and none of them is read', async () => {
-		const many = ['import_too_many_rows', { limit: VOUCHER_LINES_MAX }];
-		const parties = Array.from({ length: VOUCHER_LINES_MAX }, (_, i) => `Party ${i},Sundry Debtors,0,`);
+	it('is said by the check: more rows than one import takes, whatever they are, and none of them is read', async () => {
+		const many = ['import_too_many_rows', { limit: IMPORT_ROWS_MAX }];
+		const parties = Array.from({ length: IMPORT_ROWS_MAX }, (_, i) => `Party ${i},Sundry Debtors,0,`);
 		expect(await answer(csv(...parties, 'Cash,Cash-in-Hand,,0'))).toEqual(many);
-		expect(await answer('<LEDGER NAME="a">'.repeat(VOUCHER_LINES_MAX + 1), 'tally_xml')).toEqual(many);
+		expect(await answer('<LEDGER NAME="a">'.repeat(IMPORT_ROWS_MAX + 1), 'tally_xml')).toEqual(many);
 	});
 
-	it('so many long names that the journal would outgrow its record, with how many such rows fit', async () => {
-		const names = Array.from({ length: 19_000 }, (_, i) => `${i} `.padEnd(100, 'ক'));
-		const [code, params] = (await answer(csv(...names.map((name) => `${name},Sundry Debtors,1,`)))) as [
-			string,
-			object,
-		];
-		expect([code, params]).toEqual(['import_too_many_rows', { limit: expect.any(Number) }]);
-		const { limit } = params as { limit: number };
-		expect([limit > 14_000, limit < 19_000]).toEqual([true, true]);
+	it('isn’t the longest names there are in as many rows as an import takes: the entry still fits its record', async () => {
+		const names = Array.from({ length: IMPORT_ROWS_MAX }, (_, i) => `${i} `.padEnd(182, 'ক'));
+		const text = csv(...names.map((name) => `${name},Sundry Debtors,1,`));
+		expect((await build().service.check(bringIn({ text }))).rows).toHaveLength(IMPORT_ROWS_MAX);
 	});
 
 	it('a name its new ledger can’t have, shown as far as it helps to find it, or its line can’t hold', async () => {

@@ -90,15 +90,18 @@ A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's 
 
 What one import can't hold is said on the first step's **Next**, before any ledger is matched, and refused by **Bring in** too (`importRowCount` for the rows, `importTooMuch` for the rest):
 
-| What                                    | At most                                                                                                                                          | Refused with           |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
-| Rows in one file                        | 20,000 (`VOUCHER_LINES_MAX`), whether they have a balance or not; in a Tally export, its ledgers or its groups, whichever are more               | `import_too_many_rows` |
-| The journal's size in the database      | 8 MB (`VOUCHER_BYTES_MAX`), half of what a record holds; only thousands of very long names come near it. The refusal says how many such rows fit | `import_too_many_rows` |
-| The name of a new ledger                | 2 to 80 characters                                                                                                                               | `import_name_length`   |
-| A customer's or supplier's name         | 182 characters: with its first words it fills the line's narration                                                                               | `import_name_length`   |
-| The total of either side of the journal | The largest amount an entry of the books holds                                                                                                   | `import_too_large`     |
+| What                                    | At most                                                                                                                          | Refused with           |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Rows in one file                        | 10,000 (`IMPORT_ROWS_MAX`), whether they have a balance or not; in a Tally export, its ledgers or its groups, whichever are more | `import_too_many_rows` |
+| The name of a new ledger                | 2 to 80 characters                                                                                                               | `import_name_length`   |
+| A customer's or supplier's name         | 182 characters: with its first words it fills the line's narration                                                               | `import_name_length`   |
+| The total of either side of the journal | The largest amount an entry of the books holds                                                                                   | `import_too_large`     |
 
-The rows are counted on the text as it is, before one of them is read: a file of 5 MB can have two hundred thousand short rows, more than a copy of the API has memory for. A larger business splits its file into parts that each balance and brings them in one by one, for the same start day and location. Each part is an import of its own, with its own opening journal, and is undone by itself, the later one first.
+The rows are counted on the text as it is, before one of them is read: a file of 5 MB can have two hundred thousand short rows, more than a copy of the API has memory for.
+
+The number comes from the database. MongoDB keeps all that a transaction writes in its cache until the transaction is saved, and for a new ledger that is the ledger, its journal line and its log line. With the cache of a 4 GB server (0.5 GB), 10,000 new ledgers go in and 20,000 are refused ("transaction is too large and will not fit in the storage engine cache"). An entry of that many rows also fits its own record, however long the names are (`importTooMuch` measures it against `VOUCHER_BYTES_MAX`, 8 MB).
+
+A larger business splits its file into parts that each balance and brings them in one by one, for the same start day and location. Each part is an import of its own, with its own opening journal, and is undone by itself, the later one first.
 
 A Tally export is gone through once, from top to bottom. A ledger or group that isn't closed before the next one opens (a damaged or cut-off file) is left out.
 
@@ -112,7 +115,7 @@ A Tally export is gone through once, from top to bottom. A ledger or group that 
 
 Steps 2 to 5 are one transaction: the ledgers, the journal, the import's record and the log lines stand together or not at all. A refusal at any of them, such as a locked month, leaves no ledger behind. The ledgers, their log lines and the journal's lines are saved 500 at a time inside it (`insertInGroups` in `packages/adapters-db-mongo`), so a large import is never held in memory as documents all at once.
 
-The journal is one entry however many balances the file has. A voucher holds up to 20,000 lines (`VOUCHER_LINES_MAX` in `packages/contracts/src/ledger.ts`); one typed by a person holds up to 100.
+The journal is one entry however many balances the file has. A voucher holds up to 20,000 lines (`VOUCHER_LINES_MAX` in `packages/contracts/src/ledger.ts`), more than an import has rows; one typed by a person holds up to 100.
 
 **Two imports at one moment.** The groups that get new ledgers are read again inside the transaction (`ledgersIn`). When another import brought the same new name in meanwhile, the database runs the step again and it uses the ledger that import made.
 

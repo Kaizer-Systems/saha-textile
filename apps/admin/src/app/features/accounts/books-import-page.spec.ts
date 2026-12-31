@@ -308,7 +308,7 @@ describe('a refusal that names days', () => {
 			await page.check();
 			return notifier.showError.mock.calls[0]?.[0];
 		};
-		expect(await said('import_too_many_rows', { limit: 20_000 })).toBe('One sheet can hold up to 20,000 rows.');
+		expect(await said('import_too_many_rows', { limit: 10_000 })).toBe('One sheet can hold up to 10,000 rows.');
 		expect(await said('import_name_length', { name: 'Godown rent 2026', min: 2, max: 80 })).toBe(
 			'“Godown rent 2026”: 2 to 80 characters.',
 		);

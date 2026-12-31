@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	IMPORT_ROWS_MAX,
 	IMPORT_TEXT_MAX_CHARS,
 	BooksExportFile,
 	BooksExportFormat,
@@ -87,10 +88,10 @@ describe('bringing books in', () => {
 			{ name: 'Machinery', ledgerId: null, groupKey: null },
 			{ name: 'Tea', ledgerId: null, groupKey: 'indirect_expenses' },
 		]);
-		// As many choices as one opening journal has lines.
+		// As many choices as one import has rows.
 		const choices = (length: number) => Array.from({ length }, () => ({ name: 'x' }));
-		accepted(ImportBringIn.safeParse({ ...bringIn, choices: choices(VOUCHER_LINES_MAX) }).success);
-		refused(ImportBringIn.safeParse({ ...bringIn, choices: choices(VOUCHER_LINES_MAX + 1) }).success);
+		accepted(ImportBringIn.safeParse({ ...bringIn, choices: choices(IMPORT_ROWS_MAX) }).success);
+		refused(ImportBringIn.safeParse({ ...bringIn, choices: choices(IMPORT_ROWS_MAX + 1) }).success);
 		refused(ImportBringIn.safeParse(input).success);
 	});
 

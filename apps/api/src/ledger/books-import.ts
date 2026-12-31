@@ -20,6 +20,7 @@ import {
 	BOOKS_PAISE_MAX,
 	BooksImport,
 	IMPORT_BODY_MAX_BYTES,
+	IMPORT_ROWS_MAX,
 	ImportBringIn,
 	ImportInput,
 	LEDGER_NAME_MAX,
@@ -27,7 +28,6 @@ import {
 	LINE_NARRATION_MAX,
 	VOUCHER_BYTES_MAX,
 	VOUCHER_LINE_BYTES,
-	VOUCHER_LINES_MAX,
 	VoucherKind,
 	type ChartOfAccounts,
 	type ImportPreview,
@@ -136,12 +136,12 @@ export class BooksImportService {
 	) {}
 
 	/**
-	 * The file read, once its rows are counted: each may be a line of the one opening journal, and a file of 5 MB can have
-	 * two hundred thousand of them, which this copy of the API has no memory to read.
+	 * The file read, once its rows are counted: a file of 5 MB can have two hundred thousand of them, which this copy of the
+	 * API has no memory to read and the database none to save in one step.
 	 */
 	private read(input: Pick<ImportInput, 'source' | 'text'>): ImportedLedger[] {
-		if (importRowCount(input.text, input.source === 'tally_xml') > VOUCHER_LINES_MAX)
-			throw new BadRequestException(accountsRefusal('import_too_many_rows', { limit: VOUCHER_LINES_MAX }));
+		if (importRowCount(input.text, input.source === 'tally_xml') > IMPORT_ROWS_MAX)
+			throw new BadRequestException(accountsRefusal('import_too_many_rows', { limit: IMPORT_ROWS_MAX }));
 		const rows = readFile(input);
 		if (!rows.length) throw refuse('import_nothing_read');
 		return rows;

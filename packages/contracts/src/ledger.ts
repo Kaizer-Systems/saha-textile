@@ -199,16 +199,15 @@ export const VoucherAttachment = z.object({ assetId: Id, name: z.string().trim()
 export type VoucherAttachment = z.infer<typeof VoucherAttachment>;
 
 /**
- * The most lines one voucher holds. The largest voucher there is brings in another program's balances, with a line for each
- * (Accounts › Import). A voucher of so many lines takes 4 to 5 MB in the database. A person types at most 100
+ * The most lines one voucher holds: one of so many takes 4 to 5 MB in the database. The largest there is brings in another
+ * program's balances, with a line for each (Accounts › Import, at most `IMPORT_ROWS_MAX`). A person types at most 100
  * (`JournalVoucherWrite`).
  */
 export const VOUCHER_LINES_MAX = 20_000;
 
 /**
  * The most one voucher may take in the database: half of the 16 MB a record there holds. Only an import can come near it,
- * with thousands of long names in its lines, so an import is measured before it is posted. A line takes
- * `VOUCHER_LINE_BYTES` beside the words of its narration.
+ * so an import is measured before it is posted. A line takes `VOUCHER_LINE_BYTES` beside the words of its narration.
  */
 export const VOUCHER_BYTES_MAX = 8 * 1024 * 1024;
 export const VOUCHER_LINE_BYTES = 240;

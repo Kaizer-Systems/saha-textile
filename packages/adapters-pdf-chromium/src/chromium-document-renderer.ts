@@ -180,48 +180,45 @@ const named = (error: unknown): unknown => {
 	return STOPPED.test(error.message) ? new DocumentRenderError('document_too_large') : error;
 };
 
-/** How a file that takes several turns gets on, for whoever waits for it. */
-class Progress {
-	private readonly since = performance.now();
-	/** When the turn in hand came, and how long the turns before it took. */
-	private turn = this.since;
-	private drawing = 0;
-	private done = 0;
-
-	constructor(
-		private readonly gone: DocumentAsker['gone'],
-		private readonly ms: number,
-		/** All there is to draw, as `workOf` counts it. */
-		private readonly all: number,
-	) {}
-
+/** How one file that takes several turns gets on, for whoever waits for it. */
+interface Progress {
 	/** Until when the turn that has just come may draw. */
-	readonly until = (): number => {
-		this.turn = performance.now();
-		return this.since + this.ms;
-	};
-
+	until: () => number;
 	/** The turn in hand has drawn so much. */
-	drew(work: number): void {
-		this.done += work;
-		this.drawing += performance.now() - this.turn;
-	}
+	drew: (work: number) => void;
+	/** Before each turn: throws when nobody waits for the file any more, or when it is plain that it can't be done in time. */
+	goOn: () => void;
+}
 
-	/**
-	 * Before each turn: whether anybody waits for it still, and whether it can be done in time. They are told as soon as it is plain,
-	 * not when the time is over. What it waited for others is over; what is to come takes as long as what is done. The first
-	 * moments say little: they hold the browser's own start.
-	 */
-	goOn(): void {
-		if (this.gone?.aborted) throw new DocumentRenderError('document_too_slow', 'nobody waits for it any more');
-		if (this.drawing < this.ms / 10) return;
-		const inAll = performance.now() - this.since + (this.drawing * (this.all - this.done)) / this.done;
-		if (inAll > this.ms * 1.5)
-			throw new DocumentRenderError(
-				'document_too_large',
-				`${Math.floor((this.done / this.all) * 100)} % drawn: all of it would take ${Math.round(inAll / 1000)} s`,
-			);
-	}
+/** `all` is all there is to draw, as `workOf` counts it. */
+function progressOf(gone: DocumentAsker['gone'], ms: number, all: number): Progress {
+	const since = performance.now();
+	/** When the turn in hand came, and how long the turns before it took. */
+	let turn = since;
+	let drawing = 0;
+	let done = 0;
+	return {
+		until() {
+			turn = performance.now();
+			return since + ms;
+		},
+		drew(work) {
+			done += work;
+			drawing += performance.now() - turn;
+		},
+		goOn() {
+			if (gone?.aborted) throw new DocumentRenderError('document_too_slow', 'nobody waits for it any more');
+			// The first moments say little: they hold the browser's own start.
+			if (drawing < ms / 10) return;
+			// What it waited for others is over; what is to come takes as long as what is done.
+			const inAll = performance.now() - since + (drawing * (all - done)) / done;
+			if (inAll > ms * 1.5)
+				throw new DocumentRenderError(
+					'document_too_large',
+					`${Math.floor((done / all) * 100)} % drawn: all of it would take ${Math.round(inAll / 1000)} s`,
+				);
+		},
+	};
 }
 
 export class ChromiumDocumentRenderer implements DocumentRendererPort {
@@ -321,7 +318,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		const { more = [], ...first } = request;
 		const mostMs = this.config.timeoutMs + (this.config.waitMs ?? 0);
 		const all = [first, ...more].reduce((work, { html }) => work + workOf(html), 0);
-		const progress = new Progress(asker.gone, asker.waitsMs ?? mostMs, all);
+		const progress = progressOf(asker.gone, asker.waitsMs ?? mostMs, all);
 		return more.length
 			? this.several(first, more, progress)
 			: this.one(first, progress, () => performance.now() + mostMs);

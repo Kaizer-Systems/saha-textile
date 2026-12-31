@@ -20,10 +20,10 @@ function objectsOf(pdf: Uint8Array): Map<number, PdfObject> {
 	const start = /(\d+) 0 obj\s*/g;
 	for (let object = start.exec(text); object; object = start.exec(text)) {
 		const end = text.indexOf('endobj', start.lastIndex);
-		const opens = text.indexOf('stream\n', start.lastIndex);
-		const about = text.slice(start.lastIndex, opens >= 0 && opens < end ? opens : end);
-		const length = opens >= 0 && opens < end ? Number(/\/Length (\d+)/.exec(about)?.[1] ?? 0) : 0;
-		const from = opens + 'stream\n'.length;
+		// Looked for in this object alone: a file with tags has many thousand objects after its last stream.
+		const [about = '', stream] = text.slice(start.lastIndex, end).split('stream\n', 2);
+		const length = stream === undefined ? 0 : Number(/\/Length (\d+)/.exec(about)?.[1] ?? 0);
+		const from = start.lastIndex + about.length + 'stream\n'.length;
 		const packed = file.subarray(from, from + length);
 		// Only a page's drawing, a font's map and packed objects are read, and all are plain text.
 		const contents = (about.includes('/FlateDecode') && length ? inflateSync(packed) : packed).toString('latin1');
@@ -110,6 +110,33 @@ export function pagesIn(pdf: Uint8Array): string[] {
 }
 
 const isPage = ({ about }: PdfObject) => /\/Type \/Page\b/.test(about);
+
+/**
+ * Where on each page the stretches of its text begin, in points from its lower left corner. What is laid over a page, as a joined
+ * paper's numbers are, is not among them.
+ */
+export function placesIn(pdf: Uint8Array): string[][] {
+	const objects = objectsOf(pdf);
+	return [...objects.values()].filter(isPage).map(({ about }) => {
+		const own = /\/Contents \[?((?:\s*\d+ 0 R)+)/.exec(about)?.[1] ?? '';
+		const drawn = [...own.matchAll(/(\d+) 0 R/g)].map(([, id]) => objects.get(Number(id))?.contents).join('\n');
+		// What a drawing's own measure is on the page: how large, and from where. Nothing on a paper is turned.
+		let now = { across: 1, up: 1, x: 0, y: 0 };
+		const kept: Array<typeof now> = [];
+		const places = new Set<string>();
+		for (const [sign, , numbers = '', what] of drawn.matchAll(/\b([qQ])\b|((?:-?[\d.]+ ){6})(cm|Tm)\b/g)) {
+			if (sign === 'q') kept.push(now);
+			else if (sign === 'Q') now = kept.pop() ?? now;
+			else {
+				const [across = 0, , , up = 0, x = 0, y = 0] = numbers.split(' ').map(Number);
+				const at = { x: now.x + x * now.across, y: now.y + y * now.up };
+				if (what === 'cm') now = { across: now.across * across, up: now.up * up, ...at };
+				else places.add(`${at.x.toFixed(1)}, ${at.y.toFixed(1)}`);
+			}
+		}
+		return [...places];
+	});
+}
 
 /** Each page's width and height in whole millimetres. */
 export const sizesIn = (pdf: Uint8Array): string[] =>

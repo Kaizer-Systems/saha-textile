@@ -12,7 +12,7 @@ import {
 import { type Browser, type LaunchOptions, type Page, chromium } from 'playwright-core';
 
 import { type ContainerMemory, FOR_A_SHORT_PAPER, MORE_THAN_BEFORE, containerMemory, inMb } from './container-memory';
-import { JoinedPdf, printedPart } from './joined-pdf';
+import { joinedPdf, printedPart } from './joined-pdf';
 import { type Full, MemoryWatch } from './memory-watch';
 import { LOOK_EVERY_MS } from './memory-watch-thread';
 import { PaperParts, numberPages } from './paper-parts';
@@ -292,7 +292,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		const until = () => since + ms;
 		const { footerHtml, ...page } = request;
 		const parts = new PaperParts(paper);
-		const joined = await JoinedPdf.begin();
+		const joined = await joinedPdf();
 		for (let from = 0; from < parts.pieces;) {
 			if (gone?.aborted) throw new DocumentRenderError('document_too_slow', 'nobody waits for it any more');
 			const to = parts.reach(from, elements);

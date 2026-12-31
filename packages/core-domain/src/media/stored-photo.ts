@@ -1,15 +1,7 @@
 import { PHOTO_FORMATS } from '../catalog/media-files';
-import {
-	HEADER_MEASURED_KINDS,
-	type PhotoKind,
-	SNIFF_BYTES,
-	bytesReader,
-	measureFromHeader,
-	pixelsInHead,
-	sniffPhotoKind,
-} from '../catalog/photo-header';
+import { type PhotoKind, SNIFF_BYTES, pixelsInHead, sniffPhotoKind } from '../catalog/photo-header';
 import type { StoragePort } from '../ports/storage.port';
-import { checkCaps } from './policy';
+import { maxMegapixels } from './policy';
 
 /**
  * What an uploaded photo really is, before it is downloaded whole or opened. An upload address takes any file of the right type
@@ -68,17 +60,28 @@ export const tooLong = (bytes: number | null, limit: number, said: number): bool
 	bytes !== null && (bytes > limit || (said > 0 && bytes > said));
 
 /**
- * Why a downloaded photo may not be opened: another kind than it was sent as, or more pixels than its kind may have. For the kinds
- * the worker unpacks whole as soon as it opens them; any other tells its size when it is opened, before anything is unpacked.
+ * Why a downloaded photo may not be opened: another kind than it was sent as, or more pixels than its kind may have. Asked before
+ * the image library sees it, because some kinds are unpacked whole as soon as they are opened.
  */
 export async function refusalBeforeOpening(
 	bytes: Uint8Array,
 	contentType: string,
 ): Promise<'content_does_not_match_declared_type' | 'too_many_pixels' | null> {
-	const kind = sniffPhotoKind(bytes.subarray(0, SNIFF_BYTES));
+	const { kind, pixels } = await tell(bytes);
 	// Not a photo it knows: opening it says what it is instead.
 	if (!kind) return null;
 	if (kind !== PHOTO_FORMATS[contentType]) return 'content_does_not_match_declared_type';
-	const size = HEADER_MEASURED_KINDS.includes(kind) ? await measureFromHeader(bytesReader(bytes), kind) : null;
-	return size && checkCaps({ contentType, byteSize: bytes.byteLength, ...size }) ? 'too_many_pixels' : null;
+	return pixels !== null && pixels > maxMegapixels(contentType) * 1_000_000 ? 'too_many_pixels' : null;
+}
+
+/** A photo's original, downloaded to be opened, or why it may not be. One too long isn't downloaded at all. */
+export async function originalToOpen(
+	storage: Pick<StoragePort, 'listKeys' | 'download'>,
+	original: { key: string; contentType: string; limit: number; said: number },
+): Promise<{ bytes: Uint8Array } | { refused: string }> {
+	const { key, contentType, limit, said } = original;
+	if (tooLong(await storedLength(storage, key), limit, said)) return { refused: 'too_large' };
+	const bytes = await storage.download(key);
+	const refused = await refusalBeforeOpening(bytes, contentType);
+	return refused ? { refused } : { bytes };
 }

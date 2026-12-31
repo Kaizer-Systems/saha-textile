@@ -191,9 +191,13 @@ describe('pixelsInHead: how many pixels a photo of any kind says it has', () => 
 		['an ordinary WebP with no size', 'webp', webp('VP8 ', 26, [0, 0, 0, 0]), null],
 		['a WebP cut off before its size', 'webp', concat('RIFF', [0, 0, 0, 0], 'WEBPVP8 '), null],
 		[
-			'an AVIF, by the whole picture and not by a part of it',
+			'an AVIF, by the whole picture and not by a part of it, nor by bytes that only look like a size',
 			'avif',
-			concat('ispe', be32(0), be32(300), be32(200), 'ispe', be32(0), be32(64), be32(64)),
+			concat(
+				...[be32(20), 'ispe', be32(0), be32(300), be32(200)],
+				...[be32(20), 'ispe', be32(0), be32(64), be32(64)],
+				...[be32(9), 'ispe', be32(0), be32(9000), be32(9000)],
+			),
 			60_000,
 		],
 		['an AVIF that doesn’t name a size', 'avif', concat('ftypavif'), null],

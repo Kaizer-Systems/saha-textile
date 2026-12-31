@@ -290,12 +290,12 @@ function webpPixels(head: Uint8Array): number | null {
 	return (readU16(head, 26, true) & 0x3fff) * (readU16(head, 28, true) & 0x3fff) || null;
 }
 
-/** AVIF: the largest picture its boxes name; the parts it is put together from are named beside it. */
+/** AVIF: the largest picture its size boxes name, each 20 bytes long; the parts it is put together from have theirs beside it. */
 function heifPixels(head: Uint8Array): number | null {
-	const text = latin1(head);
+	const text = latin1(head.subarray(0, 65536));
 	let most = 0;
-	for (let at = text.indexOf('ispe'); at >= 0; at = text.indexOf('ispe', at + 4))
-		most = Math.max(most, readU32(head, at + 8, false) * readU32(head, at + 12, false));
+	for (let at = text.indexOf('\0\0\0\x14ispe'); at >= 0; at = text.indexOf('\0\0\0\x14ispe', at + 20))
+		most = Math.max(most, readU32(head, at + 12, false) * readU32(head, at + 16, false));
 	return most || null;
 }
 

@@ -126,13 +126,14 @@ describe('what is refused before a photo is opened', () => {
 		expect(tooLong(bytes, limit, said)).toBe(expected);
 	});
 
-	it('is another kind than it was sent as, and more pixels than the kinds unpacked at once may have', async () => {
+	it('is another kind than it was sent as, and more pixels than its kind may have', async () => {
 		const most = (MEGAPIXELS_BY_TYPE['image/jxl'] as number) * 1_000_000;
 		expect(await refusalBeforeOpening(jxl(4000, most / 4000), 'image/jxl')).toBeNull();
 		expect(await refusalBeforeOpening(jxl(4000, most / 4000 + 1), 'image/jxl')).toBe('too_many_pixels');
 		expect(await refusalBeforeOpening(jxl(100, 100), 'image/jpeg')).toBe('content_does_not_match_declared_type');
-		// Any other kind tells its size when it is opened, and one it doesn’t know tells what it is instead.
-		expect(await refusalBeforeOpening(jpeg(9000, 9000), 'image/jpeg')).toBeNull();
+		expect(await refusalBeforeOpening(jpeg(8000, 6250), 'image/jpeg')).toBeNull();
+		expect(await refusalBeforeOpening(jpeg(8000, 6251), 'image/jpeg')).toBe('too_many_pixels');
+		// One it doesn’t know tells what it is instead when it is opened.
 		expect(await refusalBeforeOpening(file([1, 2, 3]), 'image/jpeg')).toBeNull();
 		// A size that can’t be read is the decoder’s to refuse.
 		expect(await refusalBeforeOpening(file([0xff, 0x0a]), 'image/jxl')).toBeNull();

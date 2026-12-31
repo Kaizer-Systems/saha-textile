@@ -7,7 +7,7 @@ import { MEDIA_INGEST_POLICY, checkCaps } from './policy';
 import { type ProcessMediaAssetDeps, type ProcessOutcome, renderPhoto } from './process-asset';
 import { emailPicturesLeaving } from './email-pictures';
 import { isEmailPictureKey } from './storage-keys';
-import { refusalBeforeOpening, storedLength, tooLong } from './stored-photo';
+import { originalToOpen } from './stored-photo';
 import { checkVersionRequest } from './version-plan';
 
 /** Old files stay this long after a Replace, so pages already open keep their pictures (decision 11). */
@@ -174,17 +174,14 @@ export const replaceMediaAsset = async (
 		return { status: 'rejected', reason };
 	};
 
-	let bytes: Uint8Array;
-	try {
-		const length = await storedLength(deps.storage, next.key);
-		// The photo's own original was ready once; only a new one has a length to keep to.
-		if (tooLong(length, MEDIA_INGEST_POLICY.maxBytes, sameOriginal ? 0 : next.byteSize)) return fail('too_large');
-		bytes = await deps.storage.download(next.key);
-	} catch {
-		return fail('upload_missing');
-	}
-	const refused = await refusalBeforeOpening(bytes, next.contentType);
-	if (refused) return fail(refused);
+	const original = await originalToOpen(deps.storage, {
+		key: next.key,
+		contentType: next.contentType,
+		limit: MEDIA_INGEST_POLICY.maxBytes,
+		said: sameOriginal ? 0 : next.byteSize,
+	}).catch(() => ({ refused: 'upload_missing' }));
+	if ('refused' in original) return fail(original.refused);
+	const { bytes } = original;
 	let probe;
 	try {
 		probe = await deps.codec.probe(bytes);

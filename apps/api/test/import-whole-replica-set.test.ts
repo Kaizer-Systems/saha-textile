@@ -2,18 +2,16 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AuditLogModel,
 	DATA_MIGRATIONS,
-	MongoCashRepository,
+	MongoBooksImportRepository,
 	MongoGeneralLedgerRepository,
 } from '@saha-textile/adapters-db-mongo';
 import {
-	BOOK_PARTS,
 	CompanyProfileWrite,
 	ConvertWrite,
 	GstRegistrationWrite,
 	ImportBringIn,
 	JournalVoucherWrite,
 	LocationWrite,
-	PeriodLockWrite,
 	ShopDetailsWrite,
 } from '@saha-textile/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -127,11 +125,6 @@ describe.skipIf(!canRun())('entries of more lines than anybody types', { timeout
 	};
 	const inLog = (ids: readonly string[]) =>
 		AuditLogModel.countDocuments({ action: 'accounts.ledger.create', entityId: { $in: [...ids] } });
-	const setApril = (state: 'open' | 'locked') =>
-		ledger().lockPeriods(
-			PeriodLockWrite.parse({ months: ['2026-04'], parts: [...BOOK_PARTS], state, reason: 'Checked' }),
-			owner,
-		);
 
 	it('brings in more balances than a person could type, each new ledger with them, and takes them back whole', async () => {
 		const before = await books.trial(EVE);
@@ -153,15 +146,13 @@ describe.skipIf(!canRun())('entries of more lines than anybody types', { timeout
 		await imports().undo(again.id, owner);
 	});
 
-	it('leaves no ledger when its journal is refused', async () => {
-		const had = (await imports().list()).length;
-		// The books' first month is locked at the moment the journal is about to go in.
-		meanwhile(MongoCashRepository.prototype, 'takeTurns', 'before', () => setApril('locked'));
-		expect(await refusal(imports().bringIn(file(100, list(10, newLedger('b'))), owner))).toMatch(
-			/^voucher_problem:/,
-		);
-		await setApril('open');
+	it('leaves no ledger and no journal when its record can’t be saved', async () => {
+		const [had, stood] = [(await imports().list()).length, await books.trial(EVE)];
+		const lost = new Error('the database went away');
+		vi.spyOn(MongoBooksImportRepository.prototype, 'save').mockRejectedValueOnce(lost);
+		await expect(imports().bringIn(file(100, list(10, newLedger('b'))), owner)).rejects.toBe(lost);
 		expect([await ledgersOf('b'), (await imports().list()).length]).toEqual([[0, 0], had]);
+		expect(await books.trial(EVE)).toEqual(stood);
 	});
 
 	it('makes its ledgers once when the same file is sent twice at the same moment', async () => {

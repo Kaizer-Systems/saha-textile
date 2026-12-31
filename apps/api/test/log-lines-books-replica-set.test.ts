@@ -216,7 +216,8 @@ describe.skipIf(!canRun())('a change in the books and its line in the edit log',
 				amountINR: 1_000,
 				noPan: false,
 				source: { type: 'expenseBillPayment', id: 'pay_lines', number: 'PV/26-27/000001' },
-				createdAt: AT,
+				// Entered before the return was filed, so the return holds it.
+				createdAt: '2026-05-05T05:00:00.000Z',
 				createdBy: null,
 			}),
 		);

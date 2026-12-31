@@ -97,6 +97,7 @@ describe.skipIf(!hasMongoEnv())('payroll’s records in a step (integration, rs0
 		joinedOn: '2026-04-01',
 		ptState: '19',
 		structure: { basic: 15_000 },
+		version: 0,
 		createdAt: at,
 		updatedAt: at,
 	});

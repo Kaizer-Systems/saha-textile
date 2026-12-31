@@ -374,7 +374,8 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				await pickOneMore(page, 'zone_products_r1');
 				// Three long names on the rule's card, and its switch and its bin are still within the screen.
 				const card = page.locator('#zone_rule_r1');
-				await card.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+				// The card is taller than a phone: its head is what is looked at.
+				await card.locator('.srb-step-head').evaluate((element) => element.scrollIntoView({ block: 'center' }));
 				await expect(card.locator('.srb-step-head .switch')).toBeInViewport({ ratio: 1 });
 				await expect(card.locator('.srb-step-head [title="Delete"]')).toBeInViewport({ ratio: 1 });
 				// Beside a long name the switch keeps the width of the card's other one, and so stays off the handle.

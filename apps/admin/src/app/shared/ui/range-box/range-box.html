@@ -1,16 +1,19 @@
-<!-- As wide as its place: the time lists stand beside the box where there is room, else under it. -->
-<div class="d-flex align-items-end flex-wrap gap-3">
+<!-- As wide as its place: the two time lists stand beside the box where there is room, else both under it. -->
+<div
+	class="d-flex flex-wrap gap-3"
+	[class]="labelled() ? 'align-items-start' : 'align-items-end'"
+>
 	<div
 		class="mw-100"
-		style="flex: 2 1 220px"
+		style="flex: 1 1 270px"
 	>
 		@if (labelled()) {
-		<span
-			class="d-block"
+		<label
 			[class]="labelClass()"
+			[attr.for]="boxId() || null"
 		>
 			{{ label() }}
-		</span>
+		</label>
 		}
 		<div class="d-flex align-items-center gap-2">
 			<app-period-picker
@@ -41,41 +44,46 @@
 		</div>
 	</div>
 	@if (timed()) {
-	<div style="flex: 1 1 110px">
-		<span
-			class="d-block"
-			[class]="labelClass()"
-		>
-			{{ 'range_starts_at' | transloco }}
-		</span>
-		<select2
-			class="custom-select keep-case"
-			[id]="boxId() + '_from_time'"
-			[title]="'range_starts_at' | transloco"
-			[noResultMessage]="'no_data_found' | transloco"
-			[data]="first.times()"
-			[value]="from().slice(11)"
-			[disabled]="disabled() || fixedStart() || !from()"
-			(update)="pickTime('from', $event.value)"
-		/>
-	</div>
-	<div style="flex: 1 1 110px">
-		<span
-			class="d-block"
-			[class]="labelClass()"
-		>
-			{{ 'range_ends_at' | transloco }}
-		</span>
-		<select2
-			class="custom-select keep-case"
-			[id]="boxId() + '_to_time'"
-			[title]="'range_ends_at' | transloco"
-			[noResultMessage]="'no_data_found' | transloco"
-			[data]="last.times()"
-			[value]="to().slice(11)"
-			[disabled]="disabled() || !to()"
-			(update)="pickTime('to', $event.value)"
-		/>
+	<div
+		class="d-flex mw-100 gap-3"
+		style="flex: 1 1 270px"
+	>
+		<div class="w-50">
+			<label
+				[class]="labelClass()"
+				[attr.for]="boxId() + '_from_time'"
+			>
+				{{ 'range_starts_at' | transloco }}
+			</label>
+			<select2
+				class="custom-select keep-case"
+				[id]="boxId() + '_from_time'"
+				[title]="'range_starts_at' | transloco"
+				[noResultMessage]="'no_data_found' | transloco"
+				[data]="first.times()"
+				[value]="from().slice(11)"
+				[disabled]="disabled() || fixedStart() || !from()"
+				(update)="pickTime('from', $event.value)"
+			/>
+		</div>
+		<div class="w-50">
+			<label
+				[class]="labelClass()"
+				[attr.for]="boxId() + '_to_time'"
+			>
+				{{ 'range_ends_at' | transloco }}
+			</label>
+			<select2
+				class="custom-select keep-case"
+				[id]="boxId() + '_to_time'"
+				[title]="'range_ends_at' | transloco"
+				[noResultMessage]="'no_data_found' | transloco"
+				[data]="last.times()"
+				[value]="to().slice(11)"
+				[disabled]="disabled() || !to()"
+				(update)="pickTime('to', $event.value)"
+			/>
+		</div>
 	</div>
 	}
 </div>

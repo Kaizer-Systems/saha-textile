@@ -303,6 +303,17 @@ describe('one box for a from and an until', () => {
 		expect(box.getAttribute('aria-label')).toBe('Sells: Start date → End date');
 	});
 
+	it('keeps both times together, so neither falls to a line of its own, each under its own label', () => {
+		const { root } = setup(COUPON);
+		const [first, last] = [...root.querySelectorAll('select2')];
+		expect(first?.parentElement?.parentElement).toBe(last?.parentElement?.parentElement);
+		expect([...root.querySelectorAll('label')].map((label) => [label.htmlFor, text(label)])).toEqual([
+			['cpn', 'Valid'],
+			[first?.id, 'Starts at'],
+			[last?.id, 'Ends at'],
+		]);
+	});
+
 	it('an end without a beginning shows and stays; a beginning without its end says that one is still to come', () => {
 		const until = setup({ to: '2027-01-31', savedTo: '2027-01-31', noEnd: true });
 		expect(text(until.box)).toBe('Until 31 Jan 2027');

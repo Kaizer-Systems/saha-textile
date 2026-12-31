@@ -71,8 +71,10 @@
 		-->
 		<div class="px-3 pt-2 pb-2">
 			@if (line(); as limits) {
+			<!-- As wide as the calendar, never wider: the menu keeps the calendar's own width. -->
 			<p
 				class="help-text mb-2"
+				style="width: 0; min-width: 100%"
 				aria-live="polite"
 			>
 				<b>{{ limits.strong }}</b>

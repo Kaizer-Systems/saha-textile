@@ -1,4 +1,7 @@
 <!-- Brief 26 PN3: the month's penalties at the store, person by person, with their corrections. -->
+@if (view.isLoadingError()) {
+<app-read-failed (again)="view.refetch()" />
+} @else {
 <div class="table-responsive datatable-wrapper border-table mb-2">
 	<table class="all-package theme-table no-footer table">
 		<thead>
@@ -77,7 +80,7 @@
 				</td>
 				}
 			</tr>
-			} @empty {
+			} @empty { @if (view.data()) {
 			<tr>
 				<td
 					colspan="6"
@@ -86,11 +89,11 @@
 					{{ 'pnc_nobody' | transloco }}
 				</td>
 			</tr>
-			}
+			} }
 		</tbody>
 	</table>
 </div>
-@if (mayAsk()) {
+} @if (mayAsk()) {
 <p class="help-text">{{ (mayEdit() ? 'pnc_help_edit' : 'pnc_help_ask') | transloco }}</p>
 }
 

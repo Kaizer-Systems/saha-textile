@@ -16,6 +16,9 @@
 		</button>
 	</div>
 	<!-- Payfix (REQUEST-24): columns sized to what they hold, the code under the name, the actions in one row. -->
+	@if (employees.isLoadingError()) {
+	<app-read-failed (again)="employees.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -117,7 +120,7 @@
 						</ul>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (employees.data()) {
 				<tr>
 					<td
 						colspan="7"
@@ -126,10 +129,11 @@
 						{{ 'payroll_no_employees' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<h6 class="mt-4 mb-1">{{ 'payroll_schemes_title' | transloco }}</h6>
 	<small class="text-muted d-block mb-2">{{ 'payroll_schemes_sub' | transloco }}</small>
 	<div class="table-responsive datatable-wrapper border-table">
@@ -1353,6 +1357,9 @@
 		</div>
 		<div class="modal-body">
 			<p class="text-muted small">{{ 'emp_form16_note' | transloco }}</p>
+			@if (form16Years.isLoadingError()) {
+			<app-read-failed (again)="form16Years.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -1378,7 +1385,7 @@
 								</button>
 							</td>
 						</tr>
-						} @empty {
+						} @empty { @if (form16Years.data()) {
 						<tr>
 							<td
 								colspan="3"
@@ -1387,10 +1394,11 @@
 								{{ 'emp_form16_none' | transloco }}
 							</td>
 						</tr>
-						}
+						} }
 					</tbody>
 				</table>
 			</div>
+			}
 		</div>
 		}
 	</ng-template>

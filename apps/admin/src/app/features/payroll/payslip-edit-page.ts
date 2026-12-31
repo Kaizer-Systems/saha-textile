@@ -22,10 +22,12 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
+import { unreadOf } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { rangeWords, weekdayDate } from './attendance-words';
 import { monthLabel, payrollRefusal } from './payroll-format';
@@ -162,7 +164,7 @@ export function keptEarnings(row: PayrollRow, history: readonly Pick<SalaryVersi
  */
 @Component({
 	selector: 'app-payslip-edit-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink, ReadFailed],
 	templateUrl: './payslip-edit-page.html',
 })
 export class PayslipEditPage {
@@ -199,6 +201,9 @@ export class PayslipEditPage {
 		queryKey: PAYROLL_KEYS.rules,
 		queryFn: () => firstValueFrom(this.gateway.rules()),
 	}));
+
+	/** What couldn't be read: without any of the three the payslip can't be worked out, nor its checks. */
+	readonly unread = computed(() => unreadOf(this.run, this.employees, this.versions));
 
 	readonly row = computed(() => this.run.data()?.rows.find((r) => r.employeeId === this.employeeId()) ?? null);
 	readonly employee = computed(() => this.employees.data()?.find((e) => e.id === this.employeeId()) ?? null);

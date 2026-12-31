@@ -13,6 +13,7 @@ import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/tool-row';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
@@ -40,7 +41,7 @@ const PILL: Record<DayStatus, string> = {
  */
 @Component({
 	selector: 'app-my-attendance-page',
-	imports: [PageWrapper, TranslocoModule, PeriodPicker, ToolRow, ToolItemDirective, PersonCalendar],
+	imports: [PageWrapper, TranslocoModule, PeriodPicker, ToolRow, ToolItemDirective, PersonCalendar, ReadFailed],
 	templateUrl: './my-attendance-page.html',
 })
 export class MyAttendancePage {

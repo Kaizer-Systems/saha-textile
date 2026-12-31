@@ -71,6 +71,7 @@ export function rulesOf(row: PayrollRow): PayslipByRules {
 			pfWagesPaise: row.pfWagesPaise,
 			epsPaise: row.epsPaise,
 			...(row.pfBasePaise === undefined ? {} : { pfBasePaise: row.pfBasePaise }),
+			...(row.epsWagesPaise === undefined ? {} : { epsWagesPaise: row.epsWagesPaise }),
 			...(row.tax ? { tax: row.tax } : {}),
 		}
 	);

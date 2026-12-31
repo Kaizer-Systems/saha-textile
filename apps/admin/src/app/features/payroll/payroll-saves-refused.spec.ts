@@ -36,14 +36,20 @@ import { StatutoryReturnsPage } from './statutory-returns-page';
 /** Opens a page of its own, with nothing on screen: only what its button does. */
 type Open = <T>(page: Type<T>) => T;
 
+/** The form with the birth date a member of the pension scheme is saved with; without it nothing is sent. */
+const born = (page: EmployeesPage): EmployeesPage => {
+	page.form.update((form) => ({ ...form, dateOfBirth: '1990-05-04' }));
+	return page;
+};
+
 const SAVES: [name: string, method: string, path: string, press: (open: Open) => Promise<void>][] = [
-	['a new employee', 'POST', 'employees', (open) => open(EmployeesPage).save()],
+	['a new employee', 'POST', 'employees', (open) => born(open(EmployeesPage)).save()],
 	[
 		'an employee changed',
 		'PUT',
 		'employees/emp_1',
 		(open) => {
-			const page = open(EmployeesPage);
+			const page = born(open(EmployeesPage));
 			page.editing.set({ id: 'emp_1', version: 3 } as never);
 			return page.save();
 		},

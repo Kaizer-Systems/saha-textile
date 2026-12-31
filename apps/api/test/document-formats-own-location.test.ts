@@ -301,6 +301,7 @@ describe('a document’s seller details from its own location (§9b)', () => {
 		});
 		const seller = await blind.service.sellerOf({ doc: 'taxInvoice', id: 'ti_9', locationId: null });
 		expect(issuerOf(seller)).toMatchObject({ locationId: null, legalName: 'Saha Textile', gstin: null });
+		expect(blind.kept?.keep).not.toHaveBeenCalled();
 		const none = setup({ places: null, shop: null, company: 'none', kept: 'none', signatures: 'none' });
 		expect(
 			issuerOf(await none.service.sellerOf({ doc: 'taxInvoice', id: 'ti_9', locationId: 'loc_aga' })),
@@ -346,6 +347,33 @@ describe('a document’s seller details from its own location (§9b)', () => {
 		expect(
 			issuerOf(await lookupFails.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_mad' })).gstin,
 		).toBeNull();
+	});
+
+	it.each<[string, Options]>([
+		['the locations', { places: 'fails' }],
+		[
+			'the location as it was that day',
+			{ versionAt: vi.fn(async () => null).mockRejectedValueOnce(new Error('down')) },
+		],
+		['Shop details', { shopFails: true }],
+		['the company', { company: 'fails' }],
+		['the brand', { brandFails: true }],
+		['the signature', { signatures: 'fails' }],
+		['the registration', {}],
+	])('doesn’t keep a paper’s details when %s couldn’t be read; the next print does', async (what, broken) => {
+		const made = setup(broken);
+		if (what === 'the registration') made.company?.getRegistration.mockRejectedValueOnce(new Error('down'));
+		const ref = { doc: 'taxInvoice', id: 'ti_1', locationId: 'loc_aga' } as const;
+		await made.service.sellerOf(ref);
+		expect(made.kept?.keep).not.toHaveBeenCalled();
+		for (const key of ['places', 'shopFails', 'company', 'brandFails', 'signatures'] as const) delete broken[key];
+		const seller = await made.service.sellerOf(ref);
+		expect(made.kept?.keep).toHaveBeenCalledTimes(1);
+		expect(issuerOf(seller)).toMatchObject({
+			locationId: 'loc_aga',
+			gstin: '16DBYPS6736R1Z5',
+			signature: { id: 'dsg_aga' },
+		});
 	});
 
 	it('prints today’s details when the copy can’t be kept', async () => {

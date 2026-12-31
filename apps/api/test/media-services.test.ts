@@ -1,5 +1,5 @@
 import { HttpException, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { PHOTO_UPLOAD_MAX_BYTES, REVIEW_PHOTO_MAX_BYTES } from '@saha-textile/contracts';
+import { type AuditLog, PHOTO_UPLOAD_MAX_BYTES, REVIEW_PHOTO_MAX_BYTES } from '@saha-textile/contracts';
 import { maxMegapixels } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -449,7 +449,16 @@ describe('MediaService', () => {
 describe('ReviewsService', () => {
 	const product = { id: 'p1', title: { en: 'Red', bn: 'লাল' } };
 	const order = { id: 'o1', userId: 'c1', status: 'delivered', lines: [{ productId: 'p1' }] };
-	const review = { id: 'r1', productId: 'p1', userId: 'c1', imageAssetIds: ['m1'] };
+	const review = {
+		id: 'r1',
+		productId: 'p1',
+		userId: 'c1',
+		orderId: 'o1',
+		rating: 5,
+		status: 'pending',
+		moderationNote: null,
+		imageAssetIds: ['m1'],
+	};
 	const build = (
 		overrides: {
 			order?: unknown;
@@ -478,7 +487,11 @@ describe('ReviewsService', () => {
 			create: vi.fn(async (row: unknown) => row),
 			list: vi.fn(async () => ({ items: [review], total: 1, page: 1, pageSize: 20 })),
 			findById: vi.fn(async () => (overrides.review === undefined ? review : overrides.review)),
-			moderate: vi.fn(async () => (overrides.moderated === undefined ? { id: 'r1' } : overrides.moderated)),
+			moderate: vi.fn(async (decision: { status: string; note?: string; imageAssetIds?: string[] }) => {
+				const { status, note = null, imageAssetIds = review.imageAssetIds } = decision;
+				if (overrides.moderated !== undefined) return overrides.moderated;
+				return { ...review, status, moderationNote: note, imageAssetIds };
+			}),
 			recomputeAggregate: vi.fn(async () => {}),
 		};
 		const assets = {
@@ -502,6 +515,8 @@ describe('ReviewsService', () => {
 		const queue = { enqueue: vi.fn(async () => {}) };
 		const media = { presign: vi.fn(async () => 'presigned') };
 		const transactions = { withTransaction: vi.fn(async (work: () => Promise<unknown>) => work()) };
+		const outbox = { request: vi.fn(async (_ids: readonly string[], _at: Date) => undefined) };
+		const log = { append: vi.fn(async (entry: AuditLog, _context?: unknown) => entry) };
 		const service = new ReviewsService(
 			reviews as never,
 			assets as never,
@@ -513,8 +528,10 @@ describe('ReviewsService', () => {
 			media as never,
 			LanguageStore.fixed(overrides.locales ?? ['en', 'bn']),
 			overrides.transactional === false ? null : (transactions as never),
+			overrides.transactional === false ? null : outbox,
+			overrides.transactional === false ? null : log,
 		);
-		return { service, reviews, assets, products, customers, storage, media, transactions };
+		return { service, reviews, assets, products, customers, storage, media, transactions, outbox, log };
 	};
 	const submit = { orderId: 'o1', productId: 'p1', rating: 5, title: 'T', body: 'B', imageAssetIds: [] } as never;
 
@@ -627,13 +644,39 @@ describe('ReviewsService', () => {
 		expect((await gone.service.adminList({} as never)).items[0]?.customerName).toBeNull();
 	});
 
-	it('approves, keeping the photos', async () => {
-		const { service, reviews, transactions } = build();
+	it('approves, keeping the photos, with who, what, before and after in the edit log', async () => {
+		const { service, reviews, transactions, outbox, log } = build();
 		await service.moderate('a1', 'r1', { decision: 'approve', note: 'Good' } as never);
+		// The product's stars change, so its search entry is asked for.
+		expect(outbox.request).toHaveBeenCalledWith(['p1'], expect.any(Date));
 		expect(transactions.withTransaction).toHaveBeenCalledTimes(1);
 		expect(reviews.moderate).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved', note: 'Good' }));
 		expect(reviews.moderate.mock.calls[0]?.[0 as never]).not.toHaveProperty('imageAssetIds');
 		expect(reviews.recomputeAggregate).toHaveBeenCalledWith('p1');
+		expect(log.append).toHaveBeenCalledTimes(1);
+		expect(log.append.mock.calls[0]?.[0]).toMatchObject({
+			action: 'review.approve',
+			actorUserId: 'a1',
+			entityType: 'review',
+			entityId: 'r1',
+			diffs: [
+				{ field: 'status', before: 'pending', after: 'approved' },
+				{ field: 'note', before: null, after: 'Good' },
+			],
+			metadata: { productId: 'p1', orderId: 'o1', rating: 5 },
+		});
+	});
+
+	it('says in the edit log how many photos a rejection took off', async () => {
+		const { service, log } = build();
+		await service.moderate('a1', 'r1', { decision: 'reject', note: null } as never);
+		expect(log.append.mock.calls[0]?.[0]).toMatchObject({
+			action: 'review.reject',
+			diffs: [
+				{ field: 'status', before: 'pending', after: 'rejected' },
+				{ field: 'photos', before: 1, after: 0 },
+			],
+		});
 	});
 
 	it('rejects, dropping the photos, without a transaction manager too', async () => {

@@ -134,20 +134,27 @@ export class AdminNotificationsService {
 				? { periodResetAt: planPeriodAfter(body.planPeriod, now).toISOString() }
 				: {}),
 		};
-		const saved = await this.settings.saveChoices({ channel, category }, choices);
-		if (!saved) throw new NotFoundException('Channel settings missing');
-		await this.audit.append(
-			this.entry(actorUserId, 'notification.channel.toggle', saved.id, requestId, [
-				{ field: 'channel', after: saved.channel },
-				{ field: 'category', after: saved.category },
-				{ field: 'enabled', before: existing.enabled, after: saved.enabled },
-				{ field: 'stoppedAtLimitAt', before: existing.stoppedAtLimitAt, after: saved.stoppedAtLimitAt },
-				{ field: 'planLimit', before: existing.planLimit, after: saved.planLimit },
-				{ field: 'planPeriod', before: existing.planPeriod, after: saved.planPeriod },
-				{ field: 'autoDisableAtLimit', before: existing.autoDisableAtLimit, after: saved.autoDisableAtLimit },
-			]),
-		);
-		return saved;
+		return this.transactions.withTransaction(async (context) => {
+			const saved = await this.settings.saveChoices({ channel, category }, choices, context);
+			if (!saved) throw new NotFoundException('Channel settings missing');
+			await this.audit.append(
+				this.entry(actorUserId, 'notification.channel.toggle', saved.id, requestId, [
+					{ field: 'channel', after: saved.channel },
+					{ field: 'category', after: saved.category },
+					{ field: 'enabled', before: existing.enabled, after: saved.enabled },
+					{ field: 'stoppedAtLimitAt', before: existing.stoppedAtLimitAt, after: saved.stoppedAtLimitAt },
+					{ field: 'planLimit', before: existing.planLimit, after: saved.planLimit },
+					{ field: 'planPeriod', before: existing.planPeriod, after: saved.planPeriod },
+					{
+						field: 'autoDisableAtLimit',
+						before: existing.autoDisableAtLimit,
+						after: saved.autoDisableAtLimit,
+					},
+				]),
+				context,
+			);
+			return saved;
+		});
 	}
 
 	listTemplates(): Promise<NotificationTemplate[]> {

@@ -80,6 +80,8 @@ import {
 	taxForYear,
 	pfBaseOf,
 	pfHeadsOf,
+	birthDateNeeded,
+	pensionToOf,
 	pfMonthOf,
 	ptPeriodMonths,
 	ptPersonOf,
@@ -638,6 +640,7 @@ export class PayrollService {
 			version: 0,
 		};
 		await this.personDays?.check(null, employee, datePersonOf(principal), now);
+		if (birthDateNeeded(employee)) throw refuse('employee_birth_date_needed');
 		await this.keyed(() => this.employees.insert(employee));
 		await this.openingPay?.log(null, employee, principal, now);
 		await this.logLogin(null, employee, principal, now);
@@ -672,6 +675,7 @@ export class PayrollService {
 			updatedAt: now.toISOString(),
 		};
 		await this.personDays?.check(current, next, datePersonOf(principal), now);
+		if (birthDateNeeded(next)) throw refuse('employee_birth_date_needed');
 		return this.keyed(() =>
 			this.transactions.withTransaction(async (context) => {
 				// A run being approved on the old pay at this very moment: one of the two waits, then finds the other's.
@@ -1406,6 +1410,7 @@ export class PayrollService {
 		const {
 			pay: rules,
 			pfCeilings,
+			pension,
 			schemes,
 			states,
 			incomeTax,
@@ -1514,11 +1519,11 @@ export class PayrollService {
 			// Paid with this month beside the heads: arrears (XA: extra days topped up ride with them, inside the gross and
 			// never in PF wages) and extra-day pay.
 			const part = partOfMonth(month, { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null });
-			const scheme = base.pfOn && e.inPensionScheme === false ? { pensionTo: null } : {};
+			const pensionTo = base.pfOn ? pensionToOf(e, month, pension) : undefined;
 			const beside: Pick<PayInput, 'arrears' | 'extraPaise' | 'pfMonth'> = {
-				// This month's own PF ceilings; the months still to come have the rules' one ceiling. And whether the
-				// person is in the pension scheme, which moves only the employer's share between it and their PF.
-				...pfMonthOf(pfCeilings, part, scheme.pensionTo),
+				// This month's own PF ceilings; the months still to come have the rules' one ceiling. And the person's
+				// last day in the pension scheme, which moves only the employer's share between it and their PF.
+				...pfMonthOf(pfCeilings, part, pensionTo),
 				...(owed.paise || owed.extraPaise
 					? { arrears: { grossPaise: owed.paise + owed.extraPaise, pfWagesPaise: owed.pfWagesPaise } }
 					: {}),
@@ -1606,7 +1611,7 @@ export class PayrollService {
 				...(stateRules?.ptBasis === 'actual' && paidBefore ? { ptPeriodBeforePaise: paidBefore } : {}),
 				paidDays: a.paidDays,
 				...(part ? { employed: part } : {}),
-				...scheme,
+				...(pensionTo === undefined ? {} : { pensionTo }),
 				monthSalaryPaise: structureTotal(structure),
 				...pay,
 				netPaise:

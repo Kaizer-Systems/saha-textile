@@ -848,8 +848,9 @@ export const PayslipByRules = z.object({
 	 */
 	pfWagesPaise: z.number().int().optional(),
 	epsPaise: z.number().int().optional(),
-	/** The wages PF was worked on, given back with them when the edits are undone. */
+	/** The wages PF and its pension share were worked on, given back with them when the edits are undone. */
 	pfBasePaise: z.number().int().nonnegative().optional(),
+	epsWagesPaise: z.number().int().nonnegative().optional(),
 	/** The year's working by the rules, given back when the edits are undone. */
 	tax: PayrollRowTax.optional(),
 });
@@ -941,10 +942,13 @@ export const PayrollRow = z.object({
 	 */
 	pfBasePaise: z.number().int().nonnegative().optional(),
 	/**
-	 * Null for somebody in PF who isn't in the pension scheme: the whole employer's share is PF, on an edited payslip too.
-	 * A copy of the employee's tick: read again each time the draft is prepared, kept as prepared after.
+	 * The person's last day in the pension scheme when it ends inside the month, null for somebody in PF who isn't in it
+	 * on any day: from then on the whole employer's share is PF, on an edited payslip too. Worked out of the employee's
+	 * ticks and birth date and the law's ages: read again each time the draft is prepared, kept as prepared after.
 	 */
-	pensionTo: z.null().optional(),
+	pensionTo: IsoDate.nullable().optional(),
+	/** The wages of the days in the pension scheme, in the month it ends; the PF return names them. Kept with the row. */
+	epsWagesPaise: z.number().int().nonnegative().optional(),
 	pfEmployeePaise: z.number().int(),
 	pfEmployerPaise: z.number().int(),
 	epsPaise: z.number().int(),

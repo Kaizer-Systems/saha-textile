@@ -33,6 +33,8 @@ process.env.MONGODB_DB_NAME = 'saha_textile_it_contact_change';
 const ROUNDS = 30;
 const PASSWORD = 'the-shopper’s-own-passphrase';
 const NEW_PASSWORD = 'a-passphrase-from-the-old-mailbox';
+/** These shoppers are signed in nowhere else (`whole-sign-in-replica-set` signs other devices out). */
+const noOtherDevices = async () => 0;
 
 describe.runIf(hasMongoEnv())('a shopper’s change of email or mobile (rs0)', { timeout: 240_000 }, () => {
 	beforeAll(openDatabase, 180_000);
@@ -73,7 +75,7 @@ describe.runIf(hasMongoEnv())('a shopper’s change of email or mobile (rs0)', {
 			const code = codeSentTo(copy.sent, mine);
 
 			const [confirmed] = await raceAtOnce(2, (index): Promise<unknown> =>
-				index === 0 ? copy.contact.confirm(me.id, code, me.ip) : me.start(field, somebodyElses),
+				index === 0 ? copy.contact.confirm(me.id, code, me.ip, noOtherDevices) : me.start(field, somebodyElses),
 			);
 
 			const account = await me.account();
@@ -94,7 +96,7 @@ describe.runIf(hasMongoEnv())('a shopper’s change of email or mobile (rs0)', {
 			await me.start('email', mine);
 			const code = codeSentTo(copy.sent, mine);
 
-			const results = await raceAtOnce(4, () => copy.contact.confirm(me.id, code, me.ip));
+			const results = await raceAtOnce(4, () => copy.contact.confirm(me.id, code, me.ip, noOtherDevices));
 
 			expect(
 				results.filter((one) => one.ok),
@@ -122,7 +124,8 @@ describe.runIf(hasMongoEnv())('a shopper’s change of email or mobile (rs0)', {
 			await me.start('email', right);
 
 			const [confirmed] = await raceAtOnce(3, async (index): Promise<unknown> => {
-				if (index === 0) return copy.contact.confirm(me.id, codeSentTo(copy.sent, right), me.ip);
+				if (index === 0)
+					return copy.contact.confirm(me.id, codeSentTo(copy.sent, right), me.ip, noOtherDevices);
 				if (index === 1) return copy.auth.completeEmailVerification(opened);
 				return copy.auth.queuePasswordReset(mistyped);
 			});
@@ -143,7 +146,7 @@ describe.runIf(hasMongoEnv())('a shopper’s change of email or mobile (rs0)', {
 		const me = await signedInShopper(copy);
 		const right = newEmail('right');
 		await me.start('email', right);
-		await copy.contact.confirm(me.id, codeSentTo(copy.sent, right), me.ip);
+		await copy.contact.confirm(me.id, codeSentTo(copy.sent, right), me.ip, noOtherDevices);
 
 		// The request read the account before the change, and wrote its link after it.
 		const late = copy.auth as unknown as {
@@ -177,7 +180,9 @@ describe.runIf(hasMongoEnv())('a shopper’s change of email or mobile (rs0)', {
 			expect(copy.sent.length - before, `round ${round}`).toBe(1);
 			expect(presses.filter((one) => one.ok)).toHaveLength(1);
 			for (const one of presses) if (!one.ok) expect(refusalOf(one.error)).toBe('otp_just_sent');
-			expect((await copy.contact.confirm(me.id, codeSentTo(copy.sent, right), me.ip)).email).toBe(right);
+			expect((await copy.contact.confirm(me.id, codeSentTo(copy.sent, right), me.ip, noOtherDevices)).email).toBe(
+				right,
+			);
 		}
 	});
 });

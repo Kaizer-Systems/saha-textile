@@ -21,6 +21,7 @@ import {
 	type DocumentIssuer,
 	type DocumentOutput,
 	type DocumentPaper,
+	type Location,
 	type NumberedDocumentType,
 } from '@saha-textile/contracts';
 import {
@@ -216,42 +217,46 @@ export class DocumentFormatsService {
 	/**
 	 * §9b: a document's seller details: the copy kept for it (from its first print on), or its location's (as they were
 	 * when it was issued), that location's GST registration and the company's, kept now when the document has an id.
+	 * Kept as issued on purpose, so only when each of those records could be read: the next print keeps them otherwise.
 	 */
 	async sellerOf(ref: DocumentRef): Promise<DocumentData['seller']> {
 		const key = ref.id ? `${ref.doc}:${ref.id}` : null;
 		const kept = key && this.kept ? await this.kept.find(key).catch(() => null) : null;
 		if (kept) return issuerSeller(kept.issuer);
-		const issuer = await this.issuerOf(ref);
-		if (!key || !this.kept) return issuerSeller(issuer);
+		const { issuer, whole } = await this.issuerOf(ref);
+		if (!key || !this.kept || !whole) return issuerSeller(issuer);
 		const saved = await this.kept.keep(key, issuer, new Date().toISOString()).catch(() => null);
 		return issuerSeller(saved?.issuer ?? issuer);
 	}
 
-	private async issuerOf(ref: DocumentRef): Promise<DocumentIssuer> {
+	/** A document's details from what can be read now; not `whole` when one of the records could not be. */
+	private async issuerOf(ref: DocumentRef): Promise<{ issuer: DocumentIssuer; whole: boolean }> {
 		const at = ref.issuedAt ?? new Date().toISOString();
+		let whole = true;
+		const read = async <T>(record: Promise<T> | null | undefined, without: T): Promise<T> => {
+			try {
+				return (await record) ?? without;
+			} catch {
+				whole = false;
+				return without;
+			}
+		};
 		const [all, shop, profile, brand] = await Promise.all([
-			this.places?.list().catch(() => []) ?? Promise.resolve([]),
-			this.shop?.get().catch(() => null) ?? Promise.resolve(null),
-			this.company?.getProfile().catch(() => null) ?? Promise.resolve(null),
-			this.paperwork.brandFacts().catch(() => ({ shopName: 'Saha Textile', logoUrl: null })),
+			read(this.places?.list(), []),
+			read(this.shop?.get(), null),
+			read(this.company?.getProfile(), null),
+			read(this.paperwork.brandFacts(), { shopName: 'Saha Textile', logoUrl: null }),
 		]);
 		// A document that records no location prints the default stock location's, as before §9b.
 		const id = ref.companyWide ? null : (ref.locationId ?? defaultStockLocation(all));
 		const live = all.find((row) => row.id === id) ?? null;
-		const location =
-			live && this.places ? ((await this.places.versionAt?.(live.id, at).catch(() => null)) ?? live) : live;
+		const location = live ? await read<Location | null>(this.places?.versionAt?.(live.id, at), live) : null;
 		const registrationId = ref.registrationId ?? location?.gstRegistrationId ?? null;
-		let registration =
-			registrationId && this.company
-				? await this.company.getRegistration(registrationId).catch(() => null)
-				: null;
-		if (!registration && (!location || !location.gstRegistrationId) && shop?.gstin && this.company)
-			registration = await this.company.findRegistrationByGstin(shop.gstin).catch(() => null);
-		const signed =
-			location?.signatureId && this.signatures
-				? await this.signatures.findById(location.signatureId).catch(() => null)
-				: null;
-		return buildIssuer({
+		let registration = registrationId ? await read(this.company?.getRegistration(registrationId), null) : null;
+		if (!registration && (!location || !location.gstRegistrationId) && shop?.gstin)
+			registration = await read(this.company?.findRegistrationByGstin(shop.gstin), null);
+		const signed = location?.signatureId ? await read(this.signatures?.findById(location.signatureId), null) : null;
+		const issuer = buildIssuer({
 			location,
 			registration,
 			shop,
@@ -260,6 +265,7 @@ export class DocumentFormatsService {
 			signature: signed ? { id: signed.id, name: signed.name, title: signed.title } : null,
 			asOf: at,
 		});
+		return { issuer, whole };
 	}
 
 	/** §9b: a format saved before the seller lines reads with them (the release step saves them too). */

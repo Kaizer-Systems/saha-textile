@@ -81,10 +81,20 @@ export class MongoCompanyRepository implements CompanyRepository {
 		return doc ? GstRegistration.parse({ ...strip(doc), id: doc._id }) : null;
 	}
 
-	saveRegistration(registration: GstRegistration, expectedUpdatedAt: string | null): Promise<void> {
+	saveRegistration(
+		registration: GstRegistration,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
 		const { id, ...rest } = registration;
-		return guardedSave(GstRegistrationModel, id, 'gst_registration', rest, expectedUpdatedAt, () =>
-			this.getRegistration(id),
+		return guardedSave(
+			GstRegistrationModel,
+			id,
+			'gst_registration',
+			rest,
+			expectedUpdatedAt,
+			() => this.getRegistration(id),
+			context,
 		);
 	}
 
@@ -93,9 +103,19 @@ export class MongoCompanyRepository implements CompanyRepository {
 		return doc ? FeatureSwitches.parse(strip(doc)) : null;
 	}
 
-	saveFeatures(features: FeatureSwitches, expectedUpdatedAt: string | null): Promise<void> {
-		return guardedSave(FeatureSwitchesModel, 'features', 'feature_switches', features, expectedUpdatedAt, () =>
-			this.getFeatures(),
+	saveFeatures(
+		features: FeatureSwitches,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		return guardedSave(
+			FeatureSwitchesModel,
+			'features',
+			'feature_switches',
+			features,
+			expectedUpdatedAt,
+			() => this.getFeatures(),
+			context,
 		);
 	}
 }

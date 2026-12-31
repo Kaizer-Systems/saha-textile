@@ -13,6 +13,7 @@ import { StatementLineRemovalController, StatementLineRemovalService } from '../
 
 const at = '2026-05-02T06:00:00.000Z';
 const now = new Date(at);
+const STEP = { session: 'the step' };
 const accountant = { userId: 'adm_acc', permissions: ['accounts.edit'] } as never;
 const line = (over: Record<string, unknown> = {}) => ({
 	id: 'bl_1',
@@ -35,7 +36,9 @@ function build(found: unknown, options: { takenOut?: boolean; then?: unknown } =
 		removeLine: vi.fn(async () => options.takenOut ?? true),
 	};
 	const audit = { append: vi.fn(async () => undefined) };
-	return { service: new StatementLineRemovalService(statements as never, audit as never), statements, audit };
+	const transactions = { withTransaction: async (work: (context: object) => Promise<unknown>) => work(STEP) };
+	const service = new StatementLineRemovalService(statements as never, audit as never, transactions as never);
+	return { service, statements, audit };
 }
 
 describe('taking out a statement line (V-15)', () => {
@@ -43,7 +46,7 @@ describe('taking out a statement line (V-15)', () => {
 		for (const status of ['unmatched', 'suggested', 'rejected']) {
 			const { service, statements, audit } = build(line({ status }));
 			await service.remove('bank_hdfc', 'bl_1', accountant, now);
-			expect(statements.removeLine).toHaveBeenCalledWith('bl_1');
+			expect(statements.removeLine).toHaveBeenCalledWith('bl_1', STEP);
 			expect(audit.append).toHaveBeenCalledWith(
 				expect.objectContaining({
 					actorUserId: 'adm_acc',
@@ -62,11 +65,12 @@ describe('taking out a statement line (V-15)', () => {
 					},
 					createdAt: at,
 				}),
+				STEP,
 			);
 		}
 		const nobody = build(line());
 		await nobody.service.remove('bank_hdfc', 'bl_1', undefined);
-		expect(nobody.audit.append).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: null }));
+		expect(nobody.audit.append).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: null }), STEP);
 	});
 
 	it('refuses a line accepted against entries, one of another account, and one not there', async () => {

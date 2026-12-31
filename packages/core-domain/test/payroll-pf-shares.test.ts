@@ -100,6 +100,7 @@ describe('PF in a month with one ceiling', () => {
 			basePaise: rs(15_000),
 			employeePaise: rs(1_800),
 			employerPaise: rs(1_800),
+			epsWagesPaise: rs(15_000),
 			epsPaise: rs(1_250),
 		});
 		expect(pfShares(rs(20_000), after)).toMatchObject({ employeePaise: rs(2_400), epsPaise: rs(1_666) });
@@ -107,6 +108,7 @@ describe('PF in a month with one ceiling', () => {
 			basePaise: rs(25_000),
 			employeePaise: rs(3_000),
 			employerPaise: rs(3_000),
+			epsWagesPaise: rs(25_000),
 			epsPaise: rs(2_083),
 		});
 	});

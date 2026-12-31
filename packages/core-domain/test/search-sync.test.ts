@@ -21,8 +21,15 @@ import type {
 /** The queue's rules, in memory: one row per product, done only if unchanged. */
 function memoryOutbox() {
 	const rows = new Map<string, SearchOutboxEntry>();
+	/** Large asks that wait to become rows. */
+	const lists: string[][] = [];
 	let check: SearchCheckResult | null = null;
 	const outbox: SearchOutboxRepository = {
+		writeLists: async (now) => {
+			const ids = lists.splice(0).flat();
+			await outbox.request(ids, now());
+			return ids.length;
+		},
 		request: async (ids, at) => {
 			for (const productId of ids)
 				rows.set(productId, {
@@ -96,7 +103,7 @@ function memoryOutbox() {
 		},
 		lastCheck: async () => check,
 	};
-	return { outbox, rows, lastCheck: () => check };
+	return { outbox, rows, lists, lastCheck: () => check };
 }
 
 const product = (id: string, status: Product['status'] = 'live', updatedAt?: string) =>
@@ -160,6 +167,65 @@ describe('search sync through the queue', () => {
 		]);
 		expect(failed.failed).toBe(1);
 		expect(rows.get('a')?.lastError).toBe('plain');
+	});
+
+	describe('a large ask', () => {
+		const many = (count: number) => Array.from({ length: count }, (_, at) => `p${at}`);
+		const shop = (count: number) => Object.fromEntries(many(count).map((id) => [id, product(id)]));
+		const left = (rows: ReadonlyMap<string, SearchOutboxEntry>) =>
+			[...rows.values()].filter((row) => !row.doneAt).length;
+
+		it('sends its first few hundred at once, and the worker takes all the rest in one pass', async () => {
+			const { d, apply, rows } = deps(shop(650));
+			await expect(requestSearchSync(d, many(650))).resolves.toEqual({ indexed: 200, removed: 0, failed: 0 });
+			expect([rows.size, left(rows)]).toEqual([650, 450]);
+			await expect(drainSearchOutbox(d)).resolves.toEqual({ indexed: 450, removed: 0, failed: 0 });
+			expect(apply.mock.calls.map(([live]) => live.length)).toEqual([200, 200, 200, 50]);
+			expect(left(rows)).toBe(0);
+		});
+
+		it('becomes rows before the pass sends anything', async () => {
+			const { d, rows, lists } = deps(shop(3));
+			lists.push(['p0', 'p1'], ['p2']);
+			await expect(drainSearchOutbox(d)).resolves.toEqual({ indexed: 3, removed: 0, failed: 0 });
+			expect([lists.length, rows.size, left(rows)]).toEqual([0, 3, 0]);
+		});
+
+		it('leaves what a pass has no time for to the next one', async () => {
+			const { d, rows, outbox } = deps(shop(12));
+			await outbox.request(many(12), new Date(1));
+			// The clock here moves on a second whenever it is read.
+			const { indexed } = await drainSearchOutbox(d, 1);
+			expect(indexed).toBeGreaterThan(1);
+			expect(left(rows)).toBe(12 - indexed);
+			expect(indexed).toBeLessThan(12);
+			await expect(drainSearchOutbox(d)).resolves.toMatchObject({ indexed: 12 - indexed });
+		});
+
+		it('stops at a batch that search refused: the next pass tries again', async () => {
+			const apply = vi.fn<Apply>(async () => Promise.reject(new Error('search down')));
+			const { d, rows, outbox } = deps(shop(5), apply);
+			await outbox.request(many(5), new Date(1));
+			await expect(drainSearchOutbox(d, 2)).resolves.toEqual({ indexed: 0, removed: 0, failed: 2 });
+			expect(apply).toHaveBeenCalledTimes(1);
+			expect(left(rows)).toBe(5);
+		});
+
+		it('goes on with the copies that take it while one is down', async () => {
+			const apply = vi.fn<Apply>(async (_live, _removed, to) => to?.filter((copy) => copy !== 'search-b'));
+			const { d, rows, outbox } = deps(shop(5), apply);
+			await outbox.request(many(5), new Date(1));
+			await expect(drainSearchOutbox({ ...d, copies: ['search-a', 'search-b'] }, 2)).resolves.toMatchObject({
+				failed: 2,
+			});
+			expect(apply.mock.calls.map((call) => call[2]?.[0])).toEqual([
+				'search-a',
+				'search-b',
+				'search-a',
+				'search-a',
+			]);
+			expect([...rows.values()].every((row) => row.copiesDone.includes('search-a'))).toBe(true);
+		});
 	});
 
 	it('replays every change since a moment into a new index, page by page', async () => {
@@ -295,6 +361,28 @@ describe('the nightly check', () => {
 		expect(result).toEqual({ checkedAt: now, live: 3, indexed: 4, missing: 1, extra: 2, recent: 1, requested: 4 });
 		expect([...rows.keys()].sort()).toEqual(['b', 'c', 'd', 'zombie']);
 		expect(lastCheck()).toEqual(result);
+	});
+
+	it('sends again what changed since the last check that finished, however many nights search was down', async () => {
+		const { outbox, rows } = memoryOutbox();
+		const night = (day: number) => new Date(`2026-11-${String(day).padStart(2, '0')}T03:00:00Z`);
+		const sides = twoSides(
+			[
+				product('a', 'live', '2026-11-06T00:30:00Z'),
+				product('b', 'live', '2026-11-06T01:30:00Z'),
+				product('c', 'live', '2026-11-08T12:00:00Z'),
+			],
+			['a', 'b', 'c'],
+		);
+		const checked = async (day: number) => {
+			rows.clear();
+			await checkSearchIndex({ outbox, now: () => night(day), ...sides });
+			return [...rows.keys()].sort();
+		};
+		expect(await checked(6)).toEqual(['a', 'b', 'c']);
+		// The nights of the 7th to the 9th had no check. The two hours before the last one are looked at again.
+		expect(await checked(10)).toEqual(['b', 'c']);
+		expect(await checked(11)).toEqual([]);
 	});
 
 	it('records a clean run without queueing anything', async () => {

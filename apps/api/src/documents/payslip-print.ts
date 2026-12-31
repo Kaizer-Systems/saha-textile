@@ -322,7 +322,14 @@ export function payslipData(input: PayslipInput): DocumentData {
 			employerShare: {
 				rows: [
 					{ cells: { head: 'Provident fund (EPF)', thisMonth: money(employerPf) }, zero: !employerPf },
-					{ cells: { head: 'Pension (EPS)', thisMonth: money(row.epsPaise) }, zero: !row.epsPaise },
+					{
+						// In the month the pension scheme ends for the person, the line names their last day in it.
+						cells: {
+							head: row.pensionTo ? `Pension (EPS), to ${day(row.pensionTo)}` : 'Pension (EPS)',
+							thisMonth: money(row.epsPaise),
+						},
+						zero: !row.epsPaise,
+					},
 					{ cells: { head: 'PF admin charges and EDLI', thisMonth: money(pfCharges) }, zero: !pfCharges },
 					{ cells: { head: 'ESI', thisMonth: money(row.esiEmployerPaise) }, zero: !row.esiEmployerPaise },
 					{

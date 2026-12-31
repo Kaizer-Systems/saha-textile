@@ -462,5 +462,43 @@ describe.skipIf(!hasMongoEnv())('catalog persistence (integration, rs0)', () => 
 
 			expect((await attributes.findByCode(code))?.label.en).toBe('Colour');
 		});
+
+		it('are read by their codes, and held without a change of their own', async () => {
+			const held = `${TEST_PREFIX}held_${randomUUID().slice(0, 6)}`;
+			const [one, two] = [`${held}_a`, `${held}_b`];
+			for (const code of [two, one])
+				await attributes.save({
+					id: `${TEST_PREFIX}attr_${code}`,
+					code,
+					label: { en: code },
+					defaultRole: 'filter_only',
+					defaultDisplayStyle: 'rectangle',
+					valueType: 'term',
+					terms: [],
+				});
+			const codes = async (...asked: string[]) => (await attributes.listByCodes(asked)).map((row) => row.code);
+			expect(await codes(two, 'gone', one)).toEqual([one, two]);
+			expect(await codes()).toEqual([]);
+			const read = () => AttributeDefinitionModel.findOne({ code: one }).lean();
+			const before = await read();
+			await attributes.hold([]);
+			await attributes.hold([one, 'gone']);
+			expect(await read()).toEqual({ ...before, claims: 1 });
+			expect(await AttributeDefinitionModel.findOne({ code: two }).lean()).toMatchObject({ claims: 0 });
+			// Two steps that hold the same one never both go through as they stand: the second runs again.
+			let runs = 0;
+			await transactions.withTransaction(async (context) => {
+				runs += 1;
+				await attributes.listByCodes([one], context);
+				if (runs === 1)
+					await AttributeDefinitionModel.collection.updateOne(
+						{ code: one },
+						{ $set: { label: { en: 'New' } } },
+					);
+				await attributes.hold([one], context);
+				if (runs > 1) expect((await attributes.listByCodes([one], context))[0]?.label.en).toBe('New');
+			});
+			expect(runs).toBe(2);
+		});
 	});
 });

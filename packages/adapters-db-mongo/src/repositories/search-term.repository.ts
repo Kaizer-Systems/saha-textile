@@ -106,9 +106,11 @@ export class MongoSearchTermRepository implements SearchTermRepository {
 	}
 
 	async setStatus(id: string, status: SearchTermStatus, onRevision: number): Promise<boolean> {
-		const written = await SearchTermModel.updateOne(onVersion(id, onRevision), {
-			$set: { status, revision: onRevision + 1 },
-		}).exec();
+		const written = await SearchTermModel.updateOne(
+			onVersion(id, onRevision),
+			{ $set: { status, revision: onRevision + 1 } },
+			{ session: sessionFrom() },
+		).exec();
 		return written.matchedCount > 0;
 	}
 
@@ -127,6 +129,6 @@ export class MongoSearchTermRepository implements SearchTermRepository {
 	}
 
 	async remove(id: string): Promise<void> {
-		await SearchTermModel.deleteOne({ _id: id }).exec();
+		await SearchTermModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 }

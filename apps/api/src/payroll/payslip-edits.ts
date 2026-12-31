@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	type AuditLog,
 	PayslipEditsInput,
 	type Employee,
 	type PayrollRow,
@@ -50,6 +51,8 @@ import {
 	type StateRules,
 	type SwitchedScheme,
 	type TaxYear,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
@@ -57,7 +60,13 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { refusalCodeOf } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
+import {
+	AUDIT_LOG_REPOSITORY,
+	COMPANY_REPOSITORY,
+	EMPLOYEE_REPOSITORY,
+	PAYROLL_RUN_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollRulesService } from './payroll-rules.service';
@@ -91,6 +100,10 @@ export function taxKept(year: TaxYear, rules: IncomeTaxRules): NonNullable<Payro
 	};
 }
 
+/** The pension share's own wages, where a payslip has them: in the month the scheme ends for the person. */
+const epsWagesOf = ({ epsWagesPaise }: { epsWagesPaise?: number }) =>
+	epsWagesPaise === undefined ? {} : { epsWagesPaise };
+
 /** The payslip as the rules made it, kept the first time it is edited (payfix: with its PF wages and pension). */
 export function byRulesOf(row: PayrollRow): PayslipByRules {
 	return {
@@ -107,6 +120,7 @@ export function byRulesOf(row: PayrollRow): PayslipByRules {
 		pfWagesPaise: row.pfWagesPaise,
 		epsPaise: row.epsPaise,
 		...(row.pfBasePaise === undefined ? {} : { pfBasePaise: row.pfBasePaise }),
+		...epsWagesOf(row),
 		...(row.tax ? { tax: row.tax } : {}),
 	};
 }
@@ -145,7 +159,7 @@ export function applyEdits(
 	const base: PayslipByRules = row.byRules ?? byRulesOf(row);
 	const { edits: _e, byRules: _b, checks: _c, otherDeductionsPaise: _o, reimbursementsPaise: _r, ...kept } = row;
 	// The wages PF is worked on are the edited payslip's, or the rules' again: never the last edit's.
-	const { pfBasePaise: _p, ...plain } = kept;
+	const { pfBasePaise: _p, epsWagesPaise: _w, ...plain } = kept;
 	if (unedited(edits)) return { ...plain, ...restore(base) };
 	const person = ptPersonOf(ctx.e, ctx.month);
 	// The State's tax on a changed gross; the run's own figure while the gross is the rules' (the gross professional
@@ -175,7 +189,7 @@ export function applyEdits(
 		pfOn: ctx.e.pfOn && !ctx.off.has('pf'),
 		esiOn: ctx.e.esiOn && !ctx.off.has('esi'),
 		rules: ctx.rules,
-		// The scheme as the run took the person to be in, or not: the row keeps it.
+		// The person's last day in the pension scheme as the run had it: the row keeps it.
 		...pfMonthOf(ctx.pfCeilings, row.employed, row.pensionTo),
 		ptFor,
 		tdsPaise: base.tdsPaise,
@@ -203,6 +217,7 @@ export function applyEdits(
 		pfEmployeePaise: lines.pfEmployeePaise,
 		pfEmployerPaise: lines.pfEmployerPaise,
 		epsPaise: lines.epsPaise,
+		...epsWagesOf(lines),
 		esiEmployeePaise: lines.esiEmployeePaise,
 		esiEmployerPaise: lines.esiEmployerPaise,
 		ptPaise: lines.ptPaise,
@@ -225,6 +240,7 @@ function restore(b: PayslipByRules): Partial<PayrollRow> {
 		...(b.pfWagesPaise === undefined ? {} : { pfWagesPaise: b.pfWagesPaise }),
 		...(b.epsPaise === undefined ? {} : { epsPaise: b.epsPaise }),
 		...(b.pfBasePaise === undefined ? {} : { pfBasePaise: b.pfBasePaise }),
+		...epsWagesOf(b),
 		...(b.tax ? { tax: b.tax } : {}),
 		headsPaise: b.headsPaise,
 		grossPaise: b.grossPaise,
@@ -264,6 +280,8 @@ export class PayslipEditsService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/**
@@ -365,24 +383,14 @@ export class PayslipEditsService {
 		});
 		const rows = run.rows.map((r) => (r.employeeId === employeeId ? next : r));
 		const charges = chargesOf(rows, pay, schemes);
-		let saved: PayrollRun;
-		try {
-			saved = await this.runs.save(
-				{
-					...run,
-					rows,
-					pfAdminPaise: charges.adminPaise,
-					edliPaise: charges.edliPaise,
-					updatedAt: now.toISOString(),
-				},
-				run.version,
-			);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'payroll_run_changed')
-				throw new ConflictException(accountsRefusal('payroll_run_changed'));
-			throw error;
-		}
-		await this.audit.append({
+		const changed: PayrollRun = {
+			...run,
+			rows,
+			pfAdminPaise: charges.adminPaise,
+			edliPaise: charges.edliPaise,
+			updatedAt: now.toISOString(),
+		};
+		const line: AuditLog = {
 			id: `aud_${randomUUID()}`,
 			actorUserId: principal?.userId ?? null,
 			targetUserId: null,
@@ -409,8 +417,20 @@ export class PayslipEditsService {
 			ipHash: null,
 			userAgentHash: null,
 			createdAt: now.toISOString(),
-		});
-		return saved;
+		};
+		// The run names nobody for a payslip that differs from the worked-out pay: the edit and its line are one step.
+		const save = async (context?: TransactionContext) => {
+			const saved = await this.runs.save(changed, run.version, context);
+			await this.audit.append(line, context);
+			return saved;
+		};
+		try {
+			return await (this.transactions ? this.transactions.withTransaction(save) : save());
+		} catch (error) {
+			if (error instanceof Error && error.message === 'payroll_run_changed')
+				throw new ConflictException(accountsRefusal('payroll_run_changed'));
+			throw error;
+		}
 	}
 }
 

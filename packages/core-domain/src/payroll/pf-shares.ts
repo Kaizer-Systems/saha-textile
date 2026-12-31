@@ -23,28 +23,31 @@ export interface PfMonth {
 	ceilings: readonly PfCeilingPart[];
 	joinedOn: string | null;
 	leftOn: string | null;
-	/** Null for somebody who isn't in the pension scheme (EPS); absent for a member of it. */
-	pensionTo?: null;
+	/**
+	 * The last day in the pension scheme (EPS) when it ends inside the days they were employed, null for somebody who
+	 * isn't in it on any of them; absent for a member of it on all of them (`pensionToOf`).
+	 */
+	pensionTo?: string | null;
 }
 
 /**
  * The part of a month's pay that says so: nothing when one ceiling holds the whole month for a member of the pension
  * scheme. `employed` and `pensionTo` are as the run's row keeps them: null or absent for someone employed all month, and
- * absent for a member of the scheme.
+ * absent for a member of the scheme on every day.
  */
 export const pfMonthOf = (
 	ceilings: readonly PfCeilingPart[],
 	employed?: Partial<Pick<PfMonth, 'joinedOn' | 'leftOn'>> | null,
-	pensionTo?: null,
+	pensionTo?: string | null,
 ): { pfMonth?: PfMonth } =>
-	ceilings.length || pensionTo === null
+	ceilings.length || pensionTo !== undefined
 		? {
 				pfMonth: {
 					ceilings,
 					joinedOn: null,
 					leftOn: null,
 					...employed,
-					...(pensionTo === null ? { pensionTo } : {}),
+					...(pensionTo === undefined ? {} : { pensionTo }),
 				},
 			}
 		: {};
@@ -55,6 +58,8 @@ export interface PfShares {
 	basePaise: number;
 	employeePaise: number;
 	employerPaise: number;
+	/** The wages the pension share is worked on: the same, or those of the days in the pension scheme. */
+	epsWagesPaise: number;
 	/** The part of the employer's share that goes to the pension scheme; nothing for somebody who isn't in it. */
 	epsPaise: number;
 }
@@ -86,10 +91,26 @@ export function pfCeilingParts(
 }
 
 /** The days of a part the person was employed. */
-function employedDays(part: PfCeilingPart, { joinedOn, leftOn }: PfMonth): number {
+function employedDays(part: PfCeilingPart, { joinedOn, leftOn }: Pick<PfMonth, 'joinedOn' | 'leftOn'>): number {
 	const from = joinedOn && joinedOn > part.from ? joinedOn : part.from;
 	const to = leftOn && leftOn < part.to ? leftOn : part.to;
 	return Math.max(0, daysBetween(from, to) + 1);
+}
+
+/** So many days of a month with one ceiling. */
+interface PartDays {
+	part: Ceiling;
+	days: number;
+}
+
+/** The month's wages within the ceiling of each part and the most of the pension share, by its days out of `all`. */
+function byDays(wagesPaise: number, parts: readonly PartDays[], all: number) {
+	const sum = (of: (part: Ceiling) => number) =>
+		Math.round(parts.reduce((total, { part, days }) => total + of(part) * days, 0) / all);
+	return {
+		basePaise: sum((part) => Math.min(wagesPaise, part.pfWageCapPaise)),
+		epsCapPaise: rupee(sum((part) => part.epsCapPaise)),
+	};
 }
 
 /**
@@ -110,13 +131,30 @@ function withinCeiling(wagesPaise: number, rules: Ceiling, month: PfMonth | unde
 		const { pfWageCapPaise, epsCapPaise } = parts[0]?.part ?? rules;
 		return { basePaise: Math.min(wagesPaise, pfWageCapPaise), epsCapPaise };
 	}
-	const all = parts.reduce((sum, { days }) => sum + days, 0);
-	const byDays = (of: (part: PfCeilingPart) => number) =>
-		Math.round(parts.reduce((sum, { part, days }) => sum + of(part) * days, 0) / all);
-	return {
-		basePaise: byDays((part) => Math.min(wagesPaise, part.pfWageCapPaise)),
-		epsCapPaise: rupee(byDays((part) => part.epsCapPaise)),
-	};
+	return byDays(
+		wagesPaise,
+		parts,
+		parts.reduce((sum, { days }) => sum + days, 0),
+	);
+}
+
+/**
+ * The wages the pension share is worked on, and the most of it. In the month somebody's pension scheme ends the wages
+ * fall evenly on the days they were employed, and only those to their last day in it count, each within its day's
+ * ceiling. No official text says how that month is worked: this is our own reading, by the days as the EPFO worked
+ * September 2026's two ceilings, and a question for the CA (`pension_age_month` in the labour law rule set).
+ */
+function inScheme(wagesPaise: number, rules: Ceiling, month: PfMonth | undefined, whole: ReturnType<typeof byDays>) {
+	const to = month?.pensionTo;
+	if (!month || to === undefined) return whole;
+	if (to === null) return { basePaise: 0, epsCapPaise: 0 };
+	const on = to.slice(0, 7);
+	const parts = month.ceilings.length ? month.ceilings : [{ ...rules, from: `${on}-01`, to: monthEnd(on) }];
+	return byDays(
+		wagesPaise,
+		parts.map((part) => ({ part, days: employedDays(part, { joinedOn: month.joinedOn, leftOn: to }) })),
+		parts.reduce((sum, part) => sum + employedDays(part, month), 0),
+	);
 }
 
 /** PF on a month's wages: both shares of 12%, and the pension scheme's part of the employer's, each to the rupee. */
@@ -125,15 +163,27 @@ export function pfShares(
 	rules: Pick<PayrollRules, 'pfRatePct' | 'pfWageCapPaise' | 'epsRatePct' | 'epsCapPaise'>,
 	month?: PfMonth,
 ): PfShares {
-	const { basePaise, epsCapPaise } = withinCeiling(wagesPaise, rules, month);
+	const whole = withinCeiling(wagesPaise, rules, month);
+	const { basePaise } = whole;
+	const pension = inScheme(wagesPaise, rules, month, whole);
 	const share = rupee((basePaise * rules.pfRatePct) / 100);
 	return {
 		basePaise,
 		employeePaise: share,
 		employerPaise: share,
-		epsPaise: month?.pensionTo === null ? 0 : Math.min(rupee((basePaise * rules.epsRatePct) / 100), epsCapPaise),
+		epsWagesPaise: pension.basePaise,
+		epsPaise: Math.min(rupee((pension.basePaise * rules.epsRatePct) / 100), pension.epsCapPaise),
 	};
 }
+
+/**
+ * The wages a row keeps for its pension share: only where they are not the row's PF wages or nothing, in the month the
+ * scheme ends for somebody.
+ */
+export const epsWagesKept = (
+	pensionTo: string | null | undefined,
+	{ epsWagesPaise }: Pick<PfShares, 'epsWagesPaise'>,
+): { epsWagesPaise?: number } => (pensionTo ? { epsWagesPaise } : {});
 
 /**
  * The wages a row's PF was worked on: as the row keeps them, or, for a row made before rows kept them, its PF wages

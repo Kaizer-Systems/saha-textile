@@ -276,7 +276,10 @@ export const toReview = (doc: ReviewDoc): Review =>
 
 export class MongoReviewRepository implements ReviewRepository {
 	async findById(reviewId: string): Promise<Review | null> {
-		const doc = await ReviewModel.findById(reviewId).lean<ReviewDoc>().exec();
+		const doc = await ReviewModel.findById(reviewId)
+			.session(sessionFrom() ?? null)
+			.lean<ReviewDoc>()
+			.exec();
 		return doc ? toReview(doc) : null;
 	}
 

@@ -1673,7 +1673,7 @@ export const LABOUR_LAW_V2: TaxRuleSetContent = {
 			code: 'by_days',
 			name: 'The month somebody reaches one of these ages: the pension share is paid on the wages of the days before the birthday',
 			from: '2025-11-21',
-			source: `No official text found; our reading of “on attaining the age” (Employees’ Pension Scheme 2026 para 7), by the days as the EPFO worked September 2026’s two wage ceilings; ${CA}`,
+			source: `No official text found. Our reading: the age is reached on the day before the birthday (Prabhu Dayal Sesma, Supreme Court, 1986), the last day in the scheme (EPS 2026 para 7: “on attaining the age”); the month by its days, as the EPFO worked September 2026’s two ceilings; ${CA}`,
 		}),
 	],
 };

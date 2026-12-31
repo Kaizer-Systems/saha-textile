@@ -9,6 +9,7 @@ source_of_truth:
     - packages/contracts/src/payroll.ts
     - packages/core-domain/src/payroll/payroll-rules.ts
     - packages/core-domain/src/payroll/pf-shares.ts
+    - packages/core-domain/src/payroll/pension-scheme.ts
     - packages/core-domain/src/templates/pf-wage-ceilings.ts
     - packages/core-domain/src/payroll/payroll-statutory.ts
     - packages/core-domain/src/payroll/state-rules.ts
@@ -90,25 +91,46 @@ The cap on the pension share is shared by the same days. For someone who joined 
 
 Somebody who isn't in the pension scheme ([The pension scheme's tick](./employees-and-pay.md#the-pension-schemes-tick)) has no pension share: the employer's PF is the same amount, all of it to the fund. On ₹20,000 in October 2026 that is ₹2,400, in place of ₹1,666 to the scheme and ₹734 to the fund.
 
+### The month the pension scheme ends in
+
+A person's last day in the pension scheme is the day they reach its age: 58, or 60 for somebody who has put the pension off. An age is reached on the day before the birthday, the general rule that professional tax and income tax count by too; somebody born on 29 February reaches it on 28 February. Both ages stand in the labour law rule set (`RS-LABOUR`: `pension_scheme_age_upto`, `pension_put_off_age_upto`), read for the month's last day. From the birthday the employer's whole share goes to the person's PF.
+
+The month of the birthday is worked by the days: the wages fall evenly on the days the person was employed, and the pension share is worked on those before the birthday. No official text says how that month is worked. This is the software's own reading, after the EPFO's way of splitting September 2026, and it is data: `pension_age_month` is `by_days`, and `whole_month` (the share for all of the month) or `none` (for none of it) in a newer version of the rule set change it without a change of code.
+
+Born on 10 January 1969, so 58 on 9 January 2027, with PF wages of ₹25,000, in January 2027:
+
+| Step                  | Working                                    | Amount    |
+| --------------------- | ------------------------------------------ | --------- |
+| Employer's PF         | 12% of ₹25,000                             | ₹3,000    |
+| Wages in the scheme   | 25,000 × 9 ÷ 31, the 1st to the 9th        | ₹7,258.06 |
+| Pension share         | 8.33% of ₹7,258.06, at most 2,083 × 9 ÷ 31 | ₹605      |
+| The rest, to the fund | 3,000 less 605                             | ₹2,395    |
+
+In December the pension share is ₹2,083, from February nothing. The person's own PF, their net pay and the company's cost are the same in all three months.
+
+The row keeps the last day in the scheme (`pensionTo`, null when no day of the month is in it) and the wages the share was worked on (`epsWagesPaise`). An edited payslip works by the same day. The run shows **Pension share to 9 Jan 2027** under the person's name, and the payslip names the day on its **Pension (EPS)** line. A person without a date of birth on record keeps the pension share. `pensionToOf` in `packages/core-domain/src/payroll/pension-scheme.ts` works out the day, `pfShares` the amounts.
+
+### What a row keeps
+
 Each row keeps the wages its PF was worked on (`pfBasePaise`). The payslip, the ECR file, the administration charges, EDLI and their share between locations name those, so a ceiling notified later never changes them. A row that keeps none was made before rows did; it is read with the version its run used (`rulesFrom`).
 
 The administration charges and EDLI are worked once for the run and kept on it (`pfAdminPaise`, `edliPaise`). They are part of the PF return's amount and of the employer's PF expense.
 
 **The ECR file** (`ECR-<month>.txt`) has one line per member who pays PF, the fields joined by `#~#`, amounts in whole rupees:
 
-| Field              | Value                                             |
-| ------------------ | ------------------------------------------------- |
-| UAN                | The employee's UAN                                |
-| Member name        | In capitals                                       |
-| Gross wages        | The month's gross                                 |
-| EPF wages          | The capped PF wages                               |
-| EPS wages          | The same, or 0 for a member with no pension share |
-| EDLI wages         | The capped PF wages                               |
-| EPF contribution   | The employee's PF                                 |
-| EPS contribution   | The pension share                                 |
-| EPF EPS difference | The employer's PF less the pension share          |
-| NCP days           | The days in the month less the paid days          |
-| Refund of advances | 0                                                 |
+| Field              | Value                                                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- |
+| UAN                | The employee's UAN                                                                                          |
+| Member name        | In capitals                                                                                                 |
+| Gross wages        | The month's gross                                                                                           |
+| EPF wages          | The capped PF wages                                                                                         |
+| EPS wages          | The same, 0 for a member with no pension share, or the wages of the days in the scheme in the month it ends |
+| EDLI wages         | The capped PF wages                                                                                         |
+| EPF contribution   | The employee's PF                                                                                           |
+| EPS contribution   | The pension share                                                                                           |
+| EPF EPS difference | The employer's PF less the pension share                                                                    |
+| NCP days           | The days in the month less the paid days                                                                    |
+| Refund of advances | 0                                                                                                           |
 
 ## ESI
 

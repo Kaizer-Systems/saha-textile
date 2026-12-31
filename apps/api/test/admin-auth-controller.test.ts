@@ -50,7 +50,6 @@ const harness = () => {
 		queueAdminPasswordReset: vi.fn(),
 		canSend: vi.fn(async () => true),
 		completePasswordReset: vi.fn(async () => ({ userId: 'adm_1' }) as unknown),
-		requirePinRevalidation: vi.fn(async () => {}),
 	};
 	const sessions = {
 		issueCsrfToken: vi.fn(async () => 'token'),
@@ -324,10 +323,10 @@ describe('credentials', () => {
 		expect(h.auth.queueAdminPasswordReset).not.toHaveBeenCalled();
 	});
 
-	it('completes recovery, suspending the PIN', async () => {
+	it('completes recovery and clears this browser’s cookies', async () => {
 		await h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply());
-		expect(h.auth.requirePinRevalidation).toHaveBeenCalledWith('adm_1');
-		expect(h.sessions.revokeAllForUser).toHaveBeenCalledWith('adm_1', 'password_changed');
+		expect(h.auth.completePasswordReset).toHaveBeenCalledWith('t', 'n', 'admin');
+		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(1);
 		h.auth.completePasswordReset.mockResolvedValue(null);
 		expect(await statusOf(h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply()))).toBe(
 			401,

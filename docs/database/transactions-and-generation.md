@@ -67,8 +67,12 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | Workflow                                    | Records that commit together                                                                    |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Signup finalisation                         | Customer, password credential, provider identity                                                |
-| Contact-change confirmation                 | Proof consumption, identifier change, audit record                                              |
-| Customer soft delete and restore            | Status change, provider release, audit record                                                   |
+| Contact-change confirmation                 | Proof consumption, identifier change, other sessions ended, audit record                        |
+| Password reset                              | Link used up, password, staff PIN held back, every session ended                                |
+| Activation and email links                  | Link used up, status and proven address, terms and offers, the password typed                   |
+| A staff account switched off                | Status, invitations withdrawn, sessions ended, audit record                                     |
+| Customer soft delete and restore            | Status change, provider release, offers, sessions, links and codes ended, audit record          |
+| A customer's sign-in address, by staff      | Address, offers to the old one, sessions, links and codes ended, audit record                   |
 | Admin invite                                | Invite, audit record                                                                            |
 | Product save and discontinuation            | Product, variants, redirect for a changed address                                               |
 | Category save or deletion                   | Category, the line of parents of those under it, menu places, HSN of its products, audit record |
@@ -214,7 +218,7 @@ A Mongoose schema edit does not migrate existing documents.
 
 ## Generated catalogue
 
-The portal publishes a source-only database reference, the Schema Observatory, at `/database/catalogue/`. The generator finds every Mongoose model the adapter exports, without opening a connection, and describes each collection: its place on the cluster map, its fields (inside sub-documents too), defaults, enums and select rules, the collections its id fields point at, its indexes in plain words, and the API routes and jobs whose code reaches it. Paths with a `Mixed` shape are marked as having no fixed shape. Credential, PIN, token, code, state, nonce and private-contact fields are named but left out of the example document.
+The portal publishes a source-only database reference, the Schema Observatory, at `/database/catalogue/`. The generator finds every Mongoose model the adapter exports, without opening a connection, and describes each collection: its place on the cluster map, its fields (inside sub-documents too), defaults, enums and select rules, the collections its id fields point at, where a copied value comes from and how it follows its source, its indexes in plain words, and the API routes and jobs whose code reaches it. Paths with a `Mixed` shape are marked as having no fixed shape. Credential, PIN, token, code, state, nonce and private-contact fields are named but left out of the example document.
 
 The build stops and names what is missing when a collection has no description in `scripts/catalogue/collection-notes.ts` or no cluster, or when an id field cannot be placed. [Database catalogue](/tools/database-catalogue) explains each check.
 

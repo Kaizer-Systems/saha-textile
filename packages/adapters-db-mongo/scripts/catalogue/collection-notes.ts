@@ -220,6 +220,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	productTags: 'Staff tags for grouping products, never shown on the shop; products hold their ids.',
 	searchDictionary: 'Search dictionary: synonyms and spellings the shop search understands.',
 	searchOutbox: 'One pending change waiting to be sent to the search index, with its retry count.',
+	searchRequestLists:
+		'One part of a large ask to refresh the search index, such as a sale over the whole shop; the worker turns it into searchOutbox rows and takes it away.',
 	searchQueryAggregates: 'Search words and how often they were used or found nothing; totals only.',
 	selfInvoices: 'One invoice the business raises for itself for a supplier who issues none.',
 	sentStockAlerts:

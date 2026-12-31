@@ -14,6 +14,7 @@ import {
 	type AdminUserRepository,
 	type AuditLogRepository,
 	type MailboxRepository,
+	type TransactionContext,
 	MailboxAccessRevoked,
 } from '@saha-textile/core-domain';
 
@@ -177,6 +178,7 @@ export class MailboxBookkeeping {
 		action: string,
 		entityId: string | null,
 		metadata: Record<string, unknown>,
+		context?: TransactionContext,
 	): Promise<void> {
 		if (!this.audit) return;
 		const entry: AuditLog = {
@@ -196,6 +198,6 @@ export class MailboxBookkeeping {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

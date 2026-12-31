@@ -178,6 +178,8 @@ Option groups are added on the Inventory tab from the attributes defined under [
 | **Filter and product fact**            | `filter_only`             | Shows as a shop filter and in the product's facts                        |
 | **Bundle option**                      | `bundle_component_option` | Used by a set. Creates no rows                                           |
 
+The names of a group and of its values are always the attribute's. The form carries the names it was opened with, so a save that changes the options takes them from the attribute instead, in the save's own transaction, together with the colour and second line of a value that is picked now. A value that was deleted from its attribute meanwhile can't be picked or changed: the save is refused and names the attribute and the value. A product that has carried such a value for longer keeps it, and a save that leaves the value alone goes through.
+
 Looks drawn from a picture (picture swatch, picture tile, picture row, picture chip) add **Swatch pictures**: each value takes one of the product's own photos, a square cut of one, or any picture from the Media Library. Picture swatches and picture chips must have a picture for every value before Go Live; colour swatches and colour chips must have a colour. Cutting a swatch is described on [Swatch cuts and look previews](./swatch-cuts.md).
 
 ### How variant rows follow the options
@@ -371,6 +373,7 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 | `400 product_use_go_live`                                     | Sending status `live` for a product that is not live                                                                                         |
 | `400 published_sku_kept`                                      | Changing the SKU of a product, or of a variant, that has been live; `params` name it                                                         |
 | `400 product_category_missing`                                | A category newly chosen here was deleted meanwhile                                                                                           |
+| `400 product_value_missing`                                   | An option's value picked or changed here was deleted from its attribute; `params` name both                                                  |
 | `400 web_address_taken`                                       | The URL slug belongs to another product                                                                                                      |
 | `400 sold_by_fixed`                                           | Changing Sold by on a product with stock, stock history or orders                                                                            |
 | `400 metre_fields_needed`                                     | A metre product without its shortest cut or its weight per metre                                                                             |

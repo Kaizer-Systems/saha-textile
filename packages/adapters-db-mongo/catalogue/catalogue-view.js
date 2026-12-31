@@ -110,7 +110,7 @@ function typeWord(type) {
 
 const SHOWN_VALUES = 6;
 
-/** "string · required", "pending | paid | refunded", "list of ids", "number · default 0". */
+/** "string · required", "pending | paid | refunded", "list of ids", "number · default 0", "string · copied from …". */
 export function typeWords(field) {
 	const id = Array.isArray(field.pointsAt);
 	let base;
@@ -130,6 +130,8 @@ export function typeWords(field) {
 	}
 	if (field.default === '<generated>') parts.push('filled in automatically');
 	if (field.sensitive) parts.push('not returned unless asked for');
+	// Where a copied value comes from and how it follows its source (scripts/catalogue/copied-values.ts).
+	parts.push(...(field.copied ?? []));
 	return parts.join(' · ');
 }
 
@@ -267,9 +269,9 @@ function valueWords(value) {
 	return value === '<generated>' ? 'filled in automatically' : JSON.stringify(value);
 }
 
-/** A field's kind alone, without whether it is required, its default or whether it is hidden. */
+/** A field's kind alone, without whether it is required, its default, whether it is hidden or what it is copied from. */
 function kindWords(field) {
-	return typeWords({ ...field, required: false, default: undefined, sensitive: false });
+	return typeWords({ ...field, required: false, default: undefined, sensitive: false, copied: [] });
 }
 
 /** How one field changed, in words: "allowed values + store", "now required", "default 0 → 1", "was string, now …". */

@@ -17,6 +17,7 @@ import {
 	INCOME_TAX_2026,
 	PAYROLL_RULES_2026,
 	PAYROLL_SCHEMES_2026,
+	NO_PENSION_LAW,
 	PAYROLL_STATES_2026,
 	PF_WAGE_CEILINGS,
 	pfCeilingParts,
@@ -41,6 +42,7 @@ import {
 	type PayrollRulesRepository,
 	type PayrollRunRepository,
 	type PayrollSchemes,
+	type PensionLaw,
 	type PfCeilingPart,
 	type ShopDetailsRepository,
 	type StateRules,
@@ -64,7 +66,7 @@ import {
 	WAGE_NOTICE_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
-import { LABOUR_SET, labourRuleUseSource, NO_PENSION_LAW, pensionLawOn, type PensionLaw } from './pension-law';
+import { LABOUR_SET, labourRuleUseSource, pensionLawOn } from './pension-law';
 
 const refuse = (code: string, params?: Record<string, number>) =>
 	new BadRequestException(accountsRefusal(code, params));
@@ -354,7 +356,7 @@ export class PayrollRulesService {
 	/**
 	 * The rules in force on a month's last day; before every version, the built-in rules as they stood then (V-07). With
 	 * them, the month's PF ceilings when a new one starts inside it: those of every version in force in the month; and
-	 * the pension scheme's age, from the labour law rule set.
+	 * the pension scheme's ages, from the labour law rule set.
 	 */
 	async forMonth(month: string): Promise<ReturnType<typeof rulesOf>> {
 		const [start, end] = [`${month}-01`, monthEnd(month)];

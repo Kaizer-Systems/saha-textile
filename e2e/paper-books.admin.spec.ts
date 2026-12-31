@@ -1,11 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { AdminApi, ensureShopMakesTaxInvoices, type Json } from './business-setup';
+import { pastTheScreen } from './phone-width';
 import { ADMIN, ADMIN_STATE, openDropdown } from './support';
+import { wordKeysOn } from './word-keys';
 
 /**
  * The paper invoice books (date rules, version 2, approved 26 Dec 2026) on the real screens: one is set up under the
- * number series, a leaf that was passed over is marked cancelled on the book's own page, and the server takes a leaf once.
+ * number series, a leaf that was passed over is a row on the Worklist until it is marked cancelled on the book's own page,
+ * and the server takes a leaf once.
  */
 
 const run = Date.now().toString(36).slice(-3).toUpperCase();
@@ -82,15 +85,48 @@ test.describe('Paper invoice books', () => {
 		await expect(row.locator('td').nth(5)).toHaveText('100');
 	});
 
-	test('a leaf passed over is marked cancelled on the book’s page, once', async ({ page }) => {
+	/** This run's book, and a script that marks one of its leaves cancelled. */
+	const bookOf = async (page: Page) => {
 		const api = new AdminApi(page.request);
 		const { books } = await api.ok<{ books: { id: string; prefix: string }[] }>('GET', '/admin/paper-books');
 		const id = books.find((book) => book.prefix === PREFIX)?.id;
-		const cancel = (leaf: number) =>
-			api.try('POST', `/admin/paper-books/${id}/leaves/${leaf}/cancel`, { reason: 'Torn out' });
+		return {
+			id,
+			cancel: (leaf: number) =>
+				api.try('POST', `/admin/paper-books/${id}/leaves/${leaf}/cancel`, { reason: 'Torn out' }),
+		};
+	};
+	/** The book's row under Accounts on the Worklist. */
+	const waitingRow = async (page: Page) => {
+		await page.goto(`${ADMIN}/worklist`);
+		await page.locator('#wl_area_accounts').click();
+		await expect(page.locator('#wl_area_accounts')).toHaveClass(/btn-theme/);
+		await expect(page.locator('#wl_table tbody tr').first()).toBeVisible();
+		return page.locator('#wl_table tbody tr', { hasText: PREFIX });
+	};
+
+	test('leaves passed over are one row of the Worklist, whose eye opens them', async ({ page }) => {
+		const { id, cancel } = await bookOf(page);
 		// The third leaf is spoilt first, so the two before it are missing.
 		expect((await cancel(3)).status).toBe(204);
+		for (const width of [390, 1440]) {
+			await page.setViewportSize({ width, height: 900 });
+			const row = await waitingRow(page);
+			await expect(row).toHaveCount(1);
+			await expect(row).toContainText(
+				`${PREFIX}0001 to ${PREFIX}0100, ${SHOP}: 2 leaves missing, the first ${PREFIX}0001. Enter them or mark them cancelled`,
+			);
+			expect(await pastTheScreen(page), `what is out of reach at ${width} wide`).toEqual([]);
+			expect(await wordKeysOn(page)).toEqual([]);
+			await row.locator('.ri-eye-line').click();
+			await expect(page).toHaveURL(new RegExp(`/setting/document-numbering/paper-book/${id}\\?tab=missing$`));
+			await expect(page.locator('#pbl_tab_missing')).toContainText('(2)');
+			await expect(page.locator('table tbody tr')).toHaveCount(2);
+		}
+	});
 
+	test('a leaf passed over is marked cancelled on the book’s page, once', async ({ page }) => {
+		const { id, cancel } = await bookOf(page);
 		await page.goto(`${ADMIN}/setting/document-numbering`);
 		const row = page.locator('#pbk_card tbody tr', { hasText: PREFIX });
 		await expect(row.locator('.status-pending')).toHaveText('2');
@@ -130,5 +166,7 @@ test.describe('Paper invoice books', () => {
 				params: { first: `${PREFIX}0001`, last: `${PREFIX}0100` },
 			}),
 		]);
+		// Every leaf before the last one is written down now, so nothing waits on the Worklist.
+		await expect(await waitingRow(page)).toHaveCount(0);
 	});
 });

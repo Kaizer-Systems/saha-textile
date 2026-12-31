@@ -5,6 +5,8 @@ import { HttpStatus } from '@nestjs/common';
 import type {
 	AdminReviewListQuery,
 	AdminReviewListResponse,
+	AuditFieldDiff,
+	AuditLog,
 	MediaAsset,
 	MediaPresignResponse,
 	MyProductReview,
@@ -19,13 +21,16 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	MEDIA_INGEST_POLICY,
+	type AuditLogRepository,
 	type MediaAssetRepository,
 	type MediaJobQueuePort,
 	type CustomerRepository,
 	type OrderRepository,
 	type ProductRepository,
 	type ReviewRepository,
+	type SearchOutboxRepository,
 	type StoragePort,
+	type TransactionContext,
 	type TransactionManagerPort,
 	checkReviewPhotos,
 	discardReviewPhotos,
@@ -39,12 +44,14 @@ import { mediaRefusal } from './media-refusal';
 import { localized } from '../catalog/catalog-locale';
 import { LanguageStore } from '../languages/language-store';
 import {
+	AUDIT_LOG_REPOSITORY,
 	CUSTOMER_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
 	MEDIA_JOB_QUEUE,
 	ORDER_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	REVIEW_REPOSITORY,
+	SEARCH_OUTBOX,
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
@@ -59,6 +66,9 @@ const REVIEW_PHOTO_ALT: Record<string, string> = { en: 'customer photo', bn: 'à¦
  * Only a verified buyer may upload review photos at all â€” the upload path is not open image
  * hosting. Photos are processed private, shown to moderators through signed URLs, and become
  * public only on approval; a rejection deletes them and keeps the review text.
+ *
+ * Copied value: the product's stars (`ratingsSummary`) and its search entry hold the rating of the approved reviews. The
+ * product is written in the review's own step, and its search entry follows by the search change queue, asked for there.
  */
 @Injectable()
 export class ReviewsService {
@@ -73,6 +83,10 @@ export class ReviewsService {
 		private readonly media: MediaService,
 		private readonly languages: LanguageStore,
 		@Optional() @Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(SEARCH_OUTBOX) private readonly searchOutbox: Pick<SearchOutboxRepository, 'request'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
 	) {}
 
 	async presignPhoto(customerId: string, request: ReviewPhotoPresignRequest): Promise<MediaPresignResponse> {
@@ -189,7 +203,7 @@ export class ReviewsService {
 				imageAssetIds: next,
 			});
 			if (!saved) throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
-			if (current.status === 'approved') await this.reviews.recomputeAggregate(current.productId);
+			if (current.status === 'approved') await this.rateAgain(current.productId);
 			return saved;
 		};
 		return this.transactions ? this.transactions.withTransaction(save) : save();
@@ -280,9 +294,10 @@ export class ReviewsService {
 		if (request.decision === 'approve') await publishReviewPhotos(deps, review.imageAssetIds);
 		else await discardReviewPhotos(deps, review.imageAssetIds);
 
-		// The decision and the rating it changes commit together, so the public rating never
-		// disagrees with the approved reviews behind it.
-		const decide = async () => {
+		// The decision, the rating it changes and its line in the edit log commit together, so the public rating never
+		// disagrees with the approved reviews behind it, and nobody shows or hides a review without a line.
+		const decide = async (context?: TransactionContext) => {
+			const before = await this.reviews.findById(reviewId);
 			const moderated = await this.reviews.moderate({
 				reviewId,
 				status: request.decision === 'approve' ? 'approved' : 'rejected',
@@ -291,11 +306,53 @@ export class ReviewsService {
 				note: request.note ?? undefined,
 				...(request.decision === 'reject' ? { imageAssetIds: [] } : {}),
 			});
-			if (!moderated) throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
-			await this.reviews.recomputeAggregate(review.productId);
+			if (!before || !moderated)
+				throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
+			await this.rateAgain(review.productId);
+			await this.recordDecision(actorId, request.decision, before, moderated, context);
 			return moderated;
 		};
 		return this.transactions ? this.transactions.withTransaction(decide) : decide();
+	}
+
+	/** Who showed or hid which review, and the review before and after. */
+	private async recordDecision(
+		actorUserId: string,
+		decision: ReviewModerationRequest['decision'],
+		before: Review,
+		after: Review,
+		context?: TransactionContext,
+	): Promise<void> {
+		if (!this.audit) return;
+		const diffs: AuditFieldDiff[] = [
+			{ field: 'status', before: before.status, after: after.status },
+			{ field: 'note', before: before.moderationNote, after: after.moderationNote },
+			{ field: 'photos', before: before.imageAssetIds.length, after: after.imageAssetIds.length },
+		].filter((diff) => diff.before !== diff.after);
+		const entry: AuditLog = {
+			id: `audit_${randomUUID()}`,
+			actorUserId,
+			targetUserId: null,
+			audience: 'admin',
+			action: `review.${decision}`,
+			entityType: 'review',
+			entityId: after.id,
+			severity: 'info',
+			retentionTier: 'catalog_admin',
+			diffs,
+			metadata: { productId: after.productId, orderId: after.orderId, rating: after.rating },
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: new Date().toISOString(),
+		};
+		await this.audit.append(entry, context);
+	}
+
+	/** The product's rating worked out again and its search entry asked for. Call it inside the review's step. */
+	private async rateAgain(productId: string): Promise<void> {
+		await this.reviews.recomputeAggregate(productId);
+		await this.searchOutbox?.request([productId], new Date());
 	}
 
 	/**

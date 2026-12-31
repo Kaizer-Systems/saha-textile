@@ -331,6 +331,9 @@ describe('MailboxesAdminService', () => {
 			w.signInStates as never,
 			config,
 			books(w),
+			{
+				withTransaction: async (work: (context: object) => Promise<unknown>) => work({ session: 'tx' }),
+			} as never,
 			// The one answer to "is this person an Administrator".
 			{ isAdministrator: async (userId: string | null) => w.superAdmins.has(userId ?? '') },
 		);

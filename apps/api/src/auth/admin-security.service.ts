@@ -8,9 +8,9 @@ import type {
 	AuditLog,
 	SignInRefusal,
 } from '@saha-textile/contracts';
-import type { AuditLogRepository } from '@saha-textile/core-domain';
+import type { AuditLogRepository, TransactionManagerPort } from '@saha-textile/core-domain';
 
-import { AUDIT_LOG_REPOSITORY } from '../infra/tokens';
+import { AUDIT_LOG_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { AuthService } from './auth.service';
 import { labelFromUserAgent } from './device-label';
 import { passwordBudget, type PasswordTry } from './known-device';
@@ -28,7 +28,7 @@ import { SessionService } from './session.service';
  * mint an easier second one for itself.
  *
  * Every mutation is audited. A credential change is exactly the event somebody needs to find
- * afterwards when asking how an account was taken over.
+ * afterwards when asking how an account was taken over: it is one step with its line.
  */
 @Injectable()
 export class AdminSecurityService {
@@ -36,6 +36,7 @@ export class AdminSecurityService {
 		private readonly auth: AuthService,
 		private readonly sessions: SessionService,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 	) {}
 
 	/** What Security Settings renders. Says a PIN EXISTS, never anything about its value. */
@@ -69,21 +70,27 @@ export class AdminSecurityService {
 		const user = await this.requireRecentPasswordProof(userId, request.currentPassword, by);
 		const existed = user.pinHash !== null;
 
-		await this.auth.adminAuthRepository.setPinHash(user.id, await this.auth.hashPassword(request.pin));
+		const pinHash = await this.auth.hashPassword(request.pin);
+		await this.transactions.withTransaction(async (context) => {
+			await this.auth.adminAuthRepository.setPinHash(user.id, pinHash, context);
+			if (request.preferredLoginMethod)
+				await this.auth.adminAuthRepository.setPreferredLoginMethod(
+					user.id,
+					request.preferredLoginMethod,
+					context,
+				);
+			await this.audit.append(
+				this.entry(user.id, existed ? 'admin.security.pin.change' : 'admin.security.pin.set', by.requestId, [
+					{ field: 'hasPin', before: existed, after: true },
+					...(request.preferredLoginMethod
+						? [{ field: 'preferredLoginMethod', after: request.preferredLoginMethod }]
+						: []),
+				]),
+				context,
+			);
+		});
 		// A new PIN starts with no wrong tries, in this browser too.
 		await this.auth.clearDevicePinTries(user.id, by.device);
-		if (request.preferredLoginMethod) {
-			await this.auth.adminAuthRepository.setPreferredLoginMethod(user.id, request.preferredLoginMethod);
-		}
-
-		await this.audit.append(
-			this.entry(user.id, existed ? 'admin.security.pin.change' : 'admin.security.pin.set', by.requestId, [
-				{ field: 'hasPin', before: existed, after: true },
-				...(request.preferredLoginMethod
-					? [{ field: 'preferredLoginMethod', after: request.preferredLoginMethod }]
-					: []),
-			]),
-		);
 	}
 
 	/**
@@ -96,14 +103,16 @@ export class AdminSecurityService {
 	async removePin(userId: string, currentPassword: string, by: PasswordTry): Promise<void> {
 		const user = await this.requireRecentPasswordProof(userId, currentPassword, by);
 
-		await this.auth.adminAuthRepository.setPinHash(user.id, null);
-		await this.auth.adminAuthRepository.setPreferredLoginMethod(user.id, 'password');
-
-		await this.audit.append(
-			this.entry(user.id, 'admin.security.pin.remove', by.requestId, [
-				{ field: 'hasPin', before: user.pinHash !== null, after: false },
-			]),
-		);
+		await this.transactions.withTransaction(async (context) => {
+			await this.auth.adminAuthRepository.setPinHash(user.id, null, context);
+			await this.auth.adminAuthRepository.setPreferredLoginMethod(user.id, 'password', context);
+			await this.audit.append(
+				this.entry(user.id, 'admin.security.pin.remove', by.requestId, [
+					{ field: 'hasPin', before: user.pinHash !== null, after: false },
+				]),
+				context,
+			);
+		});
 	}
 
 	/**
@@ -130,15 +139,18 @@ export class AdminSecurityService {
 		assertPasswordAcceptable(request.newPassword);
 		const user = await this.requireRecentPasswordProof(userId, request.currentPassword, by);
 
-		await this.auth.adminAuthRepository.setPasswordHash(user.id, await this.auth.hashPassword(request.newPassword));
-		const revokedSessions = await this.sessions.revokeAllForUser(user.id, 'password_changed');
-
-		await this.audit.append(
-			this.entry(user.id, 'admin.security.password.change', by.requestId, [
-				{ field: 'revokedSessions', after: revokedSessions },
-			]),
-		);
-		return { revokedSessions };
+		const passwordHash = await this.auth.hashPassword(request.newPassword);
+		return this.transactions.withTransaction(async (context) => {
+			await this.auth.adminAuthRepository.setPasswordHash(user.id, passwordHash, context);
+			const revokedSessions = await this.sessions.revokeAllForUser(user.id, 'password_changed');
+			await this.audit.append(
+				this.entry(user.id, 'admin.security.password.change', by.requestId, [
+					{ field: 'revokedSessions', after: revokedSessions },
+				]),
+				context,
+			);
+			return { revokedSessions };
+		});
 	}
 
 	/**

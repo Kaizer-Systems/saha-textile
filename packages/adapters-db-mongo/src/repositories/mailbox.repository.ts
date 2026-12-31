@@ -28,6 +28,7 @@ import {
 	type MailboxOutboxDoc,
 	type SavedReplyDoc,
 } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 const date = (value: string | null | undefined): Date | null => (value ? new Date(value) : null);
@@ -55,7 +56,10 @@ export class MongoMailboxRepository implements MailboxRepository {
 	}
 
 	async findById(id: string): Promise<Mailbox | null> {
-		const doc = await MailboxModel.findById(id).lean<MailboxDoc>().exec();
+		const doc = await MailboxModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<MailboxDoc>()
+			.exec();
 		return doc ? toMailbox(doc) : null;
 	}
 
@@ -80,7 +84,7 @@ export class MongoMailboxRepository implements MailboxRepository {
 					revocation: parsed.revocation,
 				},
 			},
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return (await this.findById(parsed.id)) as Mailbox;
 	}
@@ -98,7 +102,10 @@ const toAccess = (doc: MailboxAccessDoc): MailboxAccess =>
 
 export class MongoMailboxAccessRepository implements MailboxAccessRepository {
 	async listForMailbox(mailboxId: string): Promise<MailboxAccess[]> {
-		const docs = await MailboxAccessModel.find({ mailboxId }).lean<MailboxAccessDoc[]>().exec();
+		const docs = await MailboxAccessModel.find({ mailboxId })
+			.session(sessionFrom() ?? null)
+			.lean<MailboxAccessDoc[]>()
+			.exec();
 		return docs.map(toAccess);
 	}
 
@@ -114,14 +121,15 @@ export class MongoMailboxAccessRepository implements MailboxAccessRepository {
 
 	/**
 	 * The version bump is the lock: only one of two saves made from the same version moves it, and
-	 * the loser writes nothing. A crash after the bump leaves the old list under a new version,
-	 * which the next editor simply reloads.
+	 * the loser writes nothing. The bump, the people taken off and the rights given are the caller's
+	 * one step: a stop leaves the old list under its old version.
 	 */
 	async replaceForMailbox(
 		mailboxId: string,
 		entries: readonly MailboxAccess[],
 		expectedVersion: number,
 	): Promise<number | null> {
+		const session = sessionFrom();
 		const current =
 			expectedVersion === 0
 				? { $or: [{ accessVersion: 0 }, { accessVersion: { $exists: false } }] }
@@ -129,10 +137,11 @@ export class MongoMailboxAccessRepository implements MailboxAccessRepository {
 		const bumped = await MailboxModel.updateOne(
 			{ _id: mailboxId, ...current },
 			{ $set: { accessVersion: expectedVersion + 1 } },
+			{ session },
 		).exec();
 		if (bumped.modifiedCount !== 1) return null;
 		const keep = entries.map((entry) => accessId(mailboxId, entry.adminUserId));
-		await MailboxAccessModel.deleteMany({ mailboxId, _id: { $nin: keep } }).exec();
+		await MailboxAccessModel.deleteMany({ mailboxId, _id: { $nin: keep } }, { session }).exec();
 		if (entries.length) {
 			await MailboxAccessModel.bulkWrite(
 				entries.map((entry) => {
@@ -152,6 +161,7 @@ export class MongoMailboxAccessRepository implements MailboxAccessRepository {
 						},
 					};
 				}),
+				{ session },
 			);
 		}
 		return expectedVersion + 1;
@@ -201,7 +211,7 @@ export class MongoMailboxTokenStore implements MailboxTokenStore {
 			tag: cipher.getAuthTag().toString('base64'),
 			data: data.toString('base64'),
 		};
-		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token } }).exec();
+		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token } }, { session: sessionFrom() }).exec();
 	}
 
 	async get(mailboxId: string): Promise<string | null> {
@@ -216,7 +226,7 @@ export class MongoMailboxTokenStore implements MailboxTokenStore {
 	}
 
 	async remove(mailboxId: string): Promise<void> {
-		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token: null } }).exec();
+		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token: null } }, { session: sessionFrom() }).exec();
 	}
 }
 

@@ -1,10 +1,11 @@
 import type { TaxRuleEntry, WorkingAge } from '@saha-textile/contracts';
 import {
 	ageOnDay,
-	entriesInForce,
+	entryInForce,
 	monthEnd,
 	ruleRef,
 	type PayrollRunRepository,
+	type PensionLaw,
 	type RuleUse,
 	type RuleUseSource,
 } from '@saha-textile/core-domain';
@@ -19,29 +20,30 @@ export const PENSION_AGE = 'pension_scheme_age_upto';
 /** The age up to which somebody who puts the pension off may go on paying into the scheme. */
 export const PENSION_PUT_OFF_AGE = 'pension_put_off_age_upto';
 
+/** How the month somebody reaches either age is worked: by the days, all of it or none of it. */
+export const PENSION_AGE_MONTH = 'pension_age_month';
+
+/** Every value a payroll's pension shares read. */
+const PENSION_VALUES = [PENSION_AGE, PENSION_PUT_OFF_AGE, PENSION_AGE_MONTH] as const;
+
 /** An age of the labour law rule set with the days each of its values is in force. */
 export const agesIn = (entries: readonly TaxRuleEntry[], key: string): WorkingAge[] =>
 	entries.flatMap((entry) =>
 		entry.key === key && entry.count ? [{ from: entry.from, to: entry.to, years: entry.count.value }] : [],
 	);
 
-/** What the labour law says of the pension scheme on a day; null where no rule in force names it. */
-export interface PensionLaw {
-	/** The age somebody stops being a member of the scheme at. */
-	age: number | null;
-}
-
-export const NO_PENSION_LAW: PensionLaw = { age: null };
-
+/** What the labour law says of the pension scheme on a day. */
 export const pensionLawOn = (entries: readonly TaxRuleEntry[], day: string): PensionLaw => ({
 	age: ageOnDay(agesIn(entries, PENSION_AGE), day),
+	putOffAge: ageOnDay(agesIn(entries, PENSION_PUT_OFF_AGE), day),
+	month: entryInForce(entries, PENSION_AGE_MONTH, day)?.code ?? null,
 });
 
 /**
  * Where a newer version of the labour law rule set (RS-LABOUR) finds the documents that read it: every payroll that left
- * draft, by its month's last day and the pension scheme's age of the installed version. Its shares were worked out by it
- * and are kept as issued, so each is `locked`; a draft is worked out again before it is approved, so it isn't listed. The
- * other ages limit the day a person may join and leave no figure on a document.
+ * draft, by its month's last day, with each value of the pension scheme in the installed version. Its shares were worked
+ * out by them and are kept as issued, so each is `locked`; a draft is worked out again before it is approved, so it isn't
+ * listed. The other ages limit the day a person may join and leave no figure on a document.
  */
 export function labourRuleUseSource(
 	runs: Pick<PayrollRunRepository, 'list'>,
@@ -59,20 +61,22 @@ export function labourRuleUseSource(
 			const set = await templates.installedRuleSet(LABOUR_SET);
 			const entries = set?.entries ?? [];
 			const version = set?.version ?? 1;
-			return kept.map(({ id, month, day }) => {
-				const used = entriesInForce(entries, day).find(({ key }) => key === PENSION_AGE);
-				return {
-					documentType: 'payrollRun',
-					documentId: id,
-					number: month,
-					date: day,
-					// A month approved before the age was in the data names none of the version's entries.
-					ref: used
-						? ruleRef(LABOUR_SET, version, entries, used)
-						: { setCode, version, entry: entries.length, key: PENSION_AGE, code: '', from: day },
-					locked: true,
-				};
-			});
+			return kept.flatMap(({ id, month, day }) =>
+				PENSION_VALUES.map((key) => {
+					const used = entryInForce(entries, key, day);
+					return {
+						documentType: 'payrollRun',
+						documentId: id,
+						number: month,
+						date: day,
+						// A month approved before the value was in the data names none of the version's entries.
+						ref: used
+							? ruleRef(LABOUR_SET, version, entries, used)
+							: { setCode, version, entry: entries.length, key, code: '', from: day },
+						locked: true,
+					};
+				}),
+			);
 		},
 	};
 }

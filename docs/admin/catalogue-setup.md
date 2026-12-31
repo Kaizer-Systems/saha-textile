@@ -70,7 +70,7 @@ Only the main place moves. A place under **Also appears under** stays where it i
 
 What else holds a category's place follows by a queue asked for in the same transaction: the search entries of the products in the moved categories, and the [Insights](./insights.md) rows of the orders that sold from them. The search words and sale prices the API keeps in memory are read again after the commit.
 
-A product's shop search entry holds the names of its categories, so a change to a category's name in any language refreshes the search entry of every product filed under it, whatever its status. The products join the search change queue in the save's own transaction, as a product save does, and are sent to search straight after the commit; whatever search refuses waits in the queue for the worker.
+A product's shop search entry holds the names of its categories, so a change to a category's name in any language refreshes the search entry of every product filed under it, whatever its status. The products join the search change queue in the save's own transaction, as a product save does, and the first 200 are sent to search straight after the commit; the rest and whatever search refuses wait for the worker (see [Change queue](../backend/search-index.md#change-queue)).
 
 A parent that is not there refuses the save (`picked_category_not_found`), under **Parent** as well as under **Also appears under**. A place left behind under a category that was deleted is the exception: the next save of what stands there takes it away.
 

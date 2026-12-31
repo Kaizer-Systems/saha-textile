@@ -88,6 +88,7 @@ export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'product_free_with_itself',
 	'product_not_found',
 	'product_use_go_live',
+	'product_value_missing',
 	'published_sku_kept',
 	'question_not_found',
 	'redirect_target_needed',

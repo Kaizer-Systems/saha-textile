@@ -22,6 +22,9 @@ const STRONG = '384917';
 /** The browser the password is typed in. */
 const BY = { device: 'dev_1', ip: '1.2.3.4', userAgent: undefined, requestId: null };
 
+/** The running step the change is handed. */
+const STEP = { session: 'the step' };
+
 function buildSecurityService() {
 	const audits: AuditLog[] = [];
 	const setPinHash = vi.fn(async () => undefined);
@@ -59,7 +62,8 @@ function buildSecurityService() {
 		},
 	};
 
-	const service = new AdminSecurityService(auth, sessions as never, audit as never);
+	const transactions = { withTransaction: (work: (context: object) => Promise<unknown>) => work(STEP) };
+	const service = new AdminSecurityService(auth, sessions as never, audit as never, transactions as never);
 	return { service, audits, setPinHash, setPreferredLoginMethod, verifyPassword };
 }
 
@@ -111,7 +115,7 @@ describe('Security Settings — setPin', () => {
 		const { service, setPinHash } = buildSecurityService();
 
 		await service.setPin('adm_admin', { currentPassword: 'pw', pin: STRONG }, BY);
-		expect(setPinHash).toHaveBeenCalledWith('adm_admin', `argon2(${STRONG})`);
+		expect(setPinHash).toHaveBeenCalledWith('adm_admin', `argon2(${STRONG})`, STEP);
 	});
 });
 

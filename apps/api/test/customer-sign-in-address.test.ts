@@ -30,7 +30,12 @@ const held = (over: Partial<Customer> = {}): Customer => ({
 describe('a customer’s sign-in address changed by staff', () => {
 	const steps: string[] = [];
 	const transactions = {
-		withTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => work({ session: 'tx' })),
+		withTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => {
+			steps.push('step begun');
+			const done = await work({ session: 'tx' });
+			steps.push('step saved');
+			return done;
+		}),
 	};
 	const customers = {
 		findById: vi.fn(async (): Promise<Customer | null> => held()),
@@ -79,14 +84,14 @@ describe('a customer’s sign-in address changed by staff', () => {
 		steps.length = 0;
 	});
 
-	it('writes both with one record, ends every way in before and after, stops offers there and warns the old details', async () => {
+	it('writes both with one record, ends every way in with it and after it, stops offers there and warns the old details', async () => {
 		const after = await service().changeSignInAddress(
 			'cus_1',
 			{ email: ' New@Example.test ', phone: ' +919000000001 ' },
 			ACTOR,
 		);
 		expect(after).toMatchObject({ email: 'new@example.test', phone: '+919000000001' });
-		expect(steps).toEqual(['sessions ended', 'written', 'sessions ended']);
+		expect(steps).toEqual(['step begun', 'written', 'sessions ended', 'step saved', 'sessions ended']);
 		expect(countries.refuseMobile).toHaveBeenCalledWith('+919000000001', 'phone', '+91 98300 12345');
 		const [entry, context] = audit.append.mock.calls[0] as [AuditLog, unknown];
 		expect(context).toEqual({ session: 'tx' });

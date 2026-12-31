@@ -10,6 +10,7 @@ import {
 	RENT_CITIES_2026,
 	adolescentUnder,
 	ageOnDay,
+	birthDateNeeded,
 	creditSoFar,
 	employeeDays,
 	healthByGroup,
@@ -674,6 +675,7 @@ export class EmployeesPage {
 
 	open(template: TemplateRef<unknown>, employee: EmployeeView | null): void {
 		this.editing.set(employee);
+		this.bornAsked.set(false);
 		this.taxView.set(null);
 		if (employee) {
 			this.form.set(employeeWrite(employee));
@@ -857,7 +859,16 @@ export class EmployeesPage {
 		};
 	}
 
+	/** Save was pressed without the birth date the pay run needs to end the pension share. */
+	private readonly bornAsked = signal(false);
+	readonly bornNeeded = computed(() => this.bornAsked() && birthDateNeeded(this.form()));
+
 	async save(): Promise<void> {
+		if (birthDateNeeded(this.form())) {
+			this.bornAsked.set(true);
+			document.getElementById('emp_dob')?.focus();
+			return;
+		}
 		this.busy.set(true);
 		try {
 			const editing = this.editing();

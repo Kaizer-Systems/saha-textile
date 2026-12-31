@@ -1038,10 +1038,20 @@
 						[saved]="editing()?.dateOfBirth"
 						[precedes]="near().dateOfBirth.precedes ?? []"
 						[limits]="near().dateOfBirth"
+						[refused]="bornNeeded()"
 						[value]="f.dateOfBirth ?? ''"
 						(valueChange)="patch({ dateOfBirth: $event || null })"
 						#bornBox
 					/>
+					@if (bornNeeded()) {
+					<small
+						class="text-danger"
+						id="emp_dob_needed"
+						role="alert"
+					>
+						{{ 'payroll_problem_employee_birth_date_needed' | transloco }}
+					</small>
+					}
 				</div>
 				<div class="col-md-4">
 					<label

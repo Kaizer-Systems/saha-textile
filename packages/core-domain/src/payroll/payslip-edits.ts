@@ -18,7 +18,7 @@ import {
 	type SalaryStructure,
 	type WageHead,
 } from './payroll-rules';
-import { pfShares, type PfMonth } from './pf-shares';
+import { epsWagesKept, pfShares, type PfMonth } from './pf-shares';
 
 /** PE2: what a line added to a payslip is. */
 export type AddedLineKind =
@@ -193,6 +193,8 @@ export interface PayslipLines {
 	pfEmployeePaise: number;
 	pfEmployerPaise: number;
 	epsPaise: number;
+	/** The wages the pension share was worked on, in the month the scheme ends for the person. */
+	epsWagesPaise?: number;
 	esiEmployeePaise: number;
 	esiEmployerPaise: number;
 	ptPaise: number;
@@ -253,7 +255,7 @@ export interface PayslipInput {
 	pfOn: boolean;
 	esiOn: boolean;
 	rules: PayrollRules;
-	/** The month's PF ceilings when one starts inside it, and somebody outside the pension scheme, as the run had them. */
+	/** The month's PF ceilings when one starts inside it, and the end of the pension scheme, as the run had them. */
 	pfMonth?: PfMonth;
 	ptFor: (grossPaise: number) => number;
 	/** The run's own TDS, kept while the pay is the rules'. */
@@ -333,6 +335,7 @@ function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 		pfEmployeePaise: take('pf'),
 		pfEmployerPaise: pf.employerPaise,
 		epsPaise: pf.epsPaise,
+		...epsWagesKept(input.pfMonth?.pensionTo, pf),
 		esiEmployeePaise: take('esi'),
 		esiEmployerPaise: esiDue ? rupeeUp((esiBase * r.esiEmployerPct) / 100) : 0,
 		lawPfPaise: ruled.pf,

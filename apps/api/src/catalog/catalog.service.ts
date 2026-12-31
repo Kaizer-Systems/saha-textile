@@ -21,6 +21,7 @@ import {
 	type MediaAsset,
 	type Product,
 	type ProductMerchandisingWrite,
+	type ProductOptionGroup,
 	type ProductTagChange,
 	type ProductVariant,
 	mainCategoryId,
@@ -28,7 +29,9 @@ import {
 	type SeoRedirectWrite,
 } from '@saha-textile/contracts';
 import {
+	attributesPickedAnew,
 	isShownOnShop,
+	optionGroupsAsSaved,
 	quoteBundle,
 	type ProductBundleRepository,
 	swatchesLeftBehind,
@@ -42,6 +45,7 @@ import {
 	type AddonTemplateRepository,
 	type AttributeDefinitionRepository,
 	requestSearchSync,
+	SEARCH_AT_ONCE,
 	type SearchOutboxRepository,
 	type SearchPort,
 	valueSearchWords,
@@ -213,9 +217,9 @@ export class CatalogService {
 	 * Products whose categories or tags changed may have joined or left a running sale: every API copy reads the sale
 	 * prices again, and search takes them from there.
 	 */
-	async pricesMoved(products: readonly Product[]): Promise<void> {
+	async pricesMoved(productIds: readonly string[]): Promise<void> {
 		await this.sales?.changed();
-		await this.syncSearchMany(products);
+		await this.searchNow(productIds);
 	}
 
 	/** Whether a save changed what a sale chooses its products by. */
@@ -775,6 +779,51 @@ export class CatalogService {
 	}
 
 	/**
+	 * Option groups with the names the attributes have now, in the running step (`optionGroupsAsSaved`). The attributes in
+	 * `held` are held: a new name given to one at the same moment reaches this product too, or this step runs again.
+	 */
+	private async optionsNamedNow(
+		product: Product,
+		asked: ProductOptionGroup[],
+		held: (stored: ProductOptionGroup[]) => string[],
+		context?: TransactionContext,
+	): Promise<ReturnType<typeof optionGroupsAsSaved>> {
+		if (!this.attributes) return { groups: asked, gone: null };
+		const stored = (await this.products.storedOptionGroups?.(product.id, context)) ?? product.optionGroups;
+		await this.attributes.hold(held(stored), context);
+		const codes = asked.map((group) => group.attributeCode);
+		return optionGroupsAsSaved(asked, stored, await this.attributes.listByCodes(codes, context));
+	}
+
+	/**
+	 * The option groups of a save of the product form, in its step. A form that left them alone writes none; one that
+	 * changed them still holds the names of the moment it was opened, so those come from the attributes. A value deleted
+	 * from its attribute is refused where the save picks it or changes it.
+	 */
+	private async optionsToSave(
+		before: Product,
+		asked: ProductOptionGroup[],
+		context?: TransactionContext,
+	): Promise<ProductOptionGroup[]> {
+		if (JSON.stringify(asked) === JSON.stringify(before.optionGroups)) return asked;
+		const pickedAnew = (stored: ProductOptionGroup[]) => attributesPickedAnew(asked, stored);
+		const { groups, gone } = await this.optionsNamedNow(before, asked, pickedAnew, context);
+		if (gone)
+			throw new BadRequestException(
+				codedRefusal('product_value_missing', 'This value was deleted from its attribute', 'optionGroups', {
+					...gone,
+				}),
+			);
+		return groups;
+	}
+
+	/** A product's options for a copy of it, in the copy's step: every attribute is new on the copy, so all are held. */
+	async optionsToCopy(product: Product, context?: TransactionContext): Promise<ProductOptionGroup[]> {
+		const every = () => product.optionGroups.map((group) => group.attributeCode);
+		return (await this.optionsNamedNow(product, product.optionGroups, every, context)).groups;
+	}
+
+	/**
 	 * Saves the admin product form. Status is live or disabled; discontinuing is its own
 	 * action. A published product keeps its SKUs, and every variant row is written.
 	 */
@@ -996,11 +1045,16 @@ export class CatalogService {
 			const filedUnder = await this.holdNewCategories(product, next, context);
 			// What the form leaves as it was is not written: a purchase entry, an attribute or the weekly badges may have
 			// changed it since it was read.
-			const saved = await this.products.change(product, next, {
-				// A new address leaves its old one a row: the one it has now, not one somebody else changed meanwhile.
-				while: { status: product.status, ...(renamed ? { slug: product.slug } : {}) },
-				context,
-			});
+			const optionGroups = await this.optionsToSave(product, next.optionGroups, context);
+			const saved = await this.products.change(
+				product,
+				{ ...next, optionGroups },
+				{
+					// A new address leaves its old one a row: the one it has now, not one somebody else changed meanwhile.
+					while: { status: product.status, ...(renamed ? { slug: product.slug } : {}) },
+					context,
+				},
+			);
 			if (!saved) return null;
 			if (body.tagChange) await this.changeTags(product.id, body.tagChange);
 			for (const row of nextRows) await this.variants.save(row);
@@ -1070,7 +1124,7 @@ export class CatalogService {
 	 * search change queue, the change waits there until search takes it.
 	 */
 	async syncSearch(product: Product): Promise<void> {
-		if (this.searchOutbox) return this.sendToSearch([product]);
+		if (this.searchOutbox) return this.sendToSearch([product.id]);
 		try {
 			if (isShownOnShop(product)) await this.indexLive([product]);
 			else await this.search?.removeProduct(product.id);
@@ -1080,31 +1134,27 @@ export class CatalogService {
 	}
 
 	/**
-	 * Re-indexes many products in one pass, for a search word or a Storefront setting that
-	 * changes how they are found. Products not on the shop leave the index.
+	 * Search at once, right after the step that asked for these products (`askForSearch`): the first of them, so that this
+	 * copy never holds the products of a whole shop. The worker sends the rest from the queue in its next passes.
 	 */
-	async syncSearchMany(products: readonly Product[]): Promise<number> {
-		const live = products.filter((product) => isShownOnShop(product));
-		if (this.searchOutbox) await this.sendToSearch(products);
-		else await this.indexLive(live);
-		return live.length;
+	async searchNow(productIds: readonly string[]): Promise<void> {
+		const first = [...new Set(productIds)].slice(0, SEARCH_AT_ONCE);
+		if (!first.length) return;
+		if (this.searchOutbox) return this.sendToSearch(first);
+		await this.indexLive((await this.productsById(first)).filter((product) => isShownOnShop(product)));
 	}
 
 	/**
 	 * Queues the products' search changes and sends them at once; what search refuses waits for the worker. Copied value:
-	 * the products are read again here, once they are in the queue, so whatever was saved last goes out, also by somebody
-	 * else since the save that asks for it.
+	 * the products are read here, once they are in the queue, so whatever was saved last goes out, also by somebody else
+	 * since the save that asks for it.
 	 */
-	private async sendToSearch(products: readonly Product[]): Promise<void> {
+	private async sendToSearch(ids: readonly string[]): Promise<void> {
 		const outbox = this.searchOutbox;
 		const search = this.search;
-		if (!outbox || !search || !products.length) return;
-		const ids = [...new Set(products.map((product) => product.id))];
+		if (!outbox || !search) return;
 		let stored: Promise<Map<string, Product>> | null = null;
-		const readAgain = async () => {
-			const { items } = await this.products.list({ audience: 'admin', ids, page: 1, pageSize: ids.length });
-			return new Map(items.map((product) => [product.id, product]));
-		};
+		const readAgain = async () => new Map((await this.productsById(ids)).map((product) => [product.id, product]));
 		try {
 			const result = await requestSearchSync(
 				{
@@ -1123,6 +1173,10 @@ export class CatalogService {
 			// Even the queue or the products are unreachable: what was queued waits, and the nightly check repairs the rest.
 			this.logger.warn(`Search change not queued for ${ids.join(', ')}: ${String(error)}`);
 		}
+	}
+
+	private async productsById(ids: readonly string[]): Promise<Product[]> {
+		return (await this.products.list({ audience: 'admin', ids, page: 1, pageSize: ids.length })).items;
 	}
 
 	private async indexLive(products: readonly Product[]): Promise<void> {
@@ -1162,6 +1216,15 @@ export class CatalogService {
 		context?: TransactionContext,
 	): Promise<void> {
 		await this.searchOutbox?.requestStockMoved([productId], new Date(), context, leftCategoryIds);
+	}
+
+	/**
+	 * Asks for these products' search entries to be written again. Call it inside the transaction of the change that
+	 * moves what the entries copy (a sale price, a tag, a rating, a name): the two are saved together, so a server that
+	 * stops right after the commit loses nothing. The worker reads the products, prices and words as they are then.
+	 */
+	async askForSearch(productIds: readonly string[]): Promise<void> {
+		await this.searchOutbox?.request([...new Set(productIds)], new Date());
 	}
 
 	async inTransaction<T>(write: (context?: TransactionContext) => Promise<T>): Promise<T> {
@@ -1310,9 +1373,19 @@ export class CatalogService {
 
 	async saveAddonTemplate(input: AddonTemplateWrite, actorUserId: string | null = null) {
 		if (!this.addons) throw new NotFoundException('Add-on templates are unavailable');
-		const saved = await this.addons.save(input);
-		await this.record(actorUserId, 'catalog.addon-template.save', saved.code, { priceINR: saved.priceINR });
-		return saved;
+		const addons = this.addons;
+		return this.inTransaction(async (context) => {
+			const saved = await addons.save(input);
+			await this.record(
+				actorUserId,
+				'catalog.addon-template.save',
+				saved.code,
+				{ priceINR: saved.priceINR },
+				undefined,
+				context,
+			);
+			return saved;
+		});
 	}
 
 	/** Whether an add-on template is still there: a product whose template is gone can't go live. */

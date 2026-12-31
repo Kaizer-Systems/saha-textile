@@ -82,6 +82,8 @@ const authCopy = (seen: Seen) =>
 		new MongoAuthRateLimitRepository(),
 		{} as never,
 		{} as never,
+		{} as never,
+		{} as never,
 		seen.audit as never,
 	);
 
@@ -123,7 +125,7 @@ async function operator(): Promise<{ id: string; email: string }> {
 
 const tryFrom = (device: string) => ({ device, ip: '192.0.2.1', userAgent: undefined, requestId: null });
 const proveOnCopy = (seen: Seen, id: string, password: string, device: string) =>
-	new AdminSecurityService(authCopy(seen), {} as never, seen.audit as never).confirmCurrentPassword(
+	new AdminSecurityService(authCopy(seen), {} as never, seen.audit as never, {} as never).confirmCurrentPassword(
 		id,
 		password,
 		tryFrom(device),

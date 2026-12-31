@@ -11,6 +11,7 @@ import {
 	AddonTemplateWrite,
 	AdminCategoryWrite,
 	BundleDetailsWrite,
+	BundlePriceMethodWrite,
 	type Product,
 	ProductBulkTagsWrite,
 	ProductBulkWrite,
@@ -268,7 +269,30 @@ describe.skipIf(!canRun())('a catalogue step and its line in the edit log', { ti
 		expect(deleted.line).toMatchObject({ entityId: tag.id, metadata: { name: 'Puja 2027', products: 1 } });
 	});
 
-	it('an old address sent to its new one, and a stitching template taken out', async () => {
+	it('a way of pricing a set made, changed and taken out', async () => {
+		const method = {
+			code: 'half_off',
+			name: { en: 'Half off', bn: 'অর্ধেক ছাড়' },
+			help: { en: 'Half of the pieces’ prices', bn: 'কাপড়ের দামের অর্ধেক' },
+			base: { kind: 'pieces' },
+		};
+		const sets = service(app, BundleAdminService);
+		const made = await oneWithItsLine('catalog.bundle-method.create', () =>
+			sets.createMethod(BundlePriceMethodWrite.parse(method), OWNER_ID),
+		);
+		const { id } = made.done;
+		expect(made.line).toMatchObject({ actorUserId: OWNER_ID, entityId: id, metadata: { code: 'half_off' } });
+		const changed = await oneWithItsLine('catalog.bundle-method.update', () =>
+			sets.updateMethod(id, BundlePriceMethodWrite.parse({ ...method, active: false }), OWNER_ID),
+		);
+		expect(changed.line).toMatchObject({ entityId: id, metadata: { version: 2 } });
+		expect(await sets.method(id)).toMatchObject({ active: false, version: 2 });
+		const gone = await oneWithItsLine('catalog.bundle-method.delete', () => sets.deleteMethod(id, OWNER_ID));
+		expect(gone.line).toMatchObject({ entityId: id, metadata: { code: 'half_off' } });
+		await expect(sets.method(id)).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('an old address sent to its new one, and a stitching template saved and taken out', async () => {
 		const redirect = SeoRedirectWrite.parse({
 			sourcePath: '/product/old-tant',
 			statusCode: 301,
@@ -280,10 +304,11 @@ describe.skipIf(!canRun())('a catalogue step and its line in the edit log', { ti
 			entityId: saved.done.id,
 			metadata: { sourcePath: '/product/old-tant', statusCode: 301, targetPath: '/product/acc-tant' },
 		});
-		await catalog().saveAddonTemplate(
-			AddonTemplateWrite.parse({ code: 'blouse_plain', label: { en: 'Blouse' }, priceINR: 500 }),
-			OWNER_ID,
+		const blouse = AddonTemplateWrite.parse({ code: 'blouse_plain', label: { en: 'Blouse' }, priceINR: 500 });
+		const priced = await oneWithItsLine('catalog.addon-template.save', () =>
+			catalog().saveAddonTemplate(blouse, OWNER_ID),
 		);
+		expect(priced.line).toMatchObject({ entityId: 'blouse_plain', metadata: { priceINR: 500 } });
 		const removed = await oneWithItsLine('catalog.addon-template.remove', () =>
 			catalog().removeAddonTemplate('blouse_plain', OWNER_ID),
 		);

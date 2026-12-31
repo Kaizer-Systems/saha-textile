@@ -67,7 +67,7 @@ describe.runIf(hasMongoEnv())('tags on products, two copies at once (rs0)', () =
 	const events = new MongoShopEventRepository();
 	const coupons = new MongoCouponRepository();
 	const transactions = new MongoTransactionManager();
-	const catalog = { pricesMoved: vi.fn(async () => undefined) };
+	const catalog = { pricesMoved: vi.fn(async () => undefined), askForSearch: vi.fn(async () => undefined) };
 
 	const copy = () => new ProductTagsService(tags, products, transactions, catalog as unknown as CatalogService, null);
 	const eventsCopy = () =>

@@ -1,25 +1,35 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { AuditLogModel } from '@saha-textile/adapters-db-mongo';
-import { PurchaseEntryWrite, PurchaseGoodsCheck, PurchaseOrderWrite, StockCountStart } from '@saha-textile/contracts';
+import { AuditLogModel, MongoSupplierRepository, SupplierModel } from '@saha-textile/adapters-db-mongo';
+import {
+	PurchaseEntryWrite,
+	PurchaseGoodsCheck,
+	PurchaseOrderWrite,
+	ShopDetailsWrite,
+	StockCountStart,
+	SupplierWrite,
+} from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
+import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
-import { bootOn, canRun, key, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
+import { SuppliersService } from '../src/purchasing/suppliers.service';
+import { bootOn, canRun, gstin, key, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
 import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneWithItsLine } from './accuracy/line-with-step';
 import { TwoAccounts } from './accuracy/two-accounts';
 
 /**
- * A purchase draft, a purchase order and a stock count are saved together with their line in the edit log, on the
- * whole API and the replica set (`oneWithItsLine`): the bill register's keys and the paper's number go with them.
+ * A purchase draft, a purchase order, a stock count, a supplier and the shop's own details are saved together with their
+ * line in the edit log, on the whole API and the replica set (`oneWithItsLine`): the bill register's keys and the paper's number go with them.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_log_lines_purchases_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/log-lines-purchases-replica-set.test.ts
  */
 const DATABASE = 'saha_textile_log_lines_purchases_test';
 const TODAY = '2026-11-20';
+const taxOf = (row: object) => (row as { taxType?: string }).taxType;
 
 describe.skipIf(!canRun())('a purchases step and its line in the edit log', { timeout: 90_000 }, () => {
 	let app: NestFastifyApplication;
@@ -144,5 +154,69 @@ describe.skipIf(!canRun())('a purchases step and its line in the edit log', { ti
 			entityId: done.id,
 			metadata: { text: expect.stringContaining(` started count ${done.number} (Tant): 1 SKUs, blind.`) },
 		});
+	});
+
+	it('a supplier changed, and one without bills deleted', async () => {
+		const suppliers = service(app, SuppliersService);
+		const saved = await suppliers.get(supplierId);
+		const { line } = await oneWithItsLine('purchase.supplier.update', () =>
+			suppliers.update(supplierId, SupplierWrite.parse({ ...saved, paymentTermsDays: 45 }), OWNER_ID),
+		);
+		expect(line).toMatchObject({
+			actorUserId: OWNER_ID,
+			entityId: supplierId,
+			metadata: { text: expect.stringContaining('paymentTermsDays 15 → 45') },
+		});
+		const unused = await shop.business({}, null);
+		await oneWithItsLine('purchase.supplier.delete', () => suppliers.remove(unused, OWNER_ID));
+		await expect(suppliers.get(unused)).rejects.toMatchObject({ status: 404 });
+		// Another party's GSTIN is told in words, and nothing of the save stays.
+		const other = await suppliers.get(await shop.business({}, null));
+		const { gstin: theirs, pan } = other;
+		vi.spyOn(MongoSupplierRepository.prototype, 'findByGstin').mockResolvedValueOnce(null);
+		const same = SupplierWrite.parse({ ...saved, gstin: theirs, pan });
+		expect(await refusal(suppliers.update(supplierId, same, OWNER_ID))).toBe('gstin_taken');
+		expect((await suppliers.get(supplierId)).gstin).toBe(saved.gstin);
+	});
+
+	// Last: from here the shop is in another State.
+	it('the shop’s own GSTIN in another State, with the tax type of every supplier it moves', async () => {
+		const details = service(app, ShopDetailsService);
+		const suppliers = service(app, SuppliersService);
+		expect((await suppliers.get(supplierId)).taxType).toBe('intra_state');
+		const { updatedAt } = await details.view(true);
+		const moved = ShopDetailsWrite.parse({
+			legalName: 'Sample Textile',
+			gstin: gstin('27', 'AABCS1234K'),
+			address: '1 Sample Road',
+			city: 'Mumbai',
+			pin: '400001',
+			expectedUpdatedAt: updatedAt,
+		});
+		// The server stops after the first supplier it moves: neither the shop nor any supplier is changed.
+		const taxes = async () => (await SupplierModel.find({}, { taxType: 1 }).sort({ _id: 1 }).lean()).map(taxOf);
+		const before = await taxes();
+		const save = MongoSupplierRepository.prototype.save;
+		let saves = 0;
+		const stopped = vi.spyOn(MongoSupplierRepository.prototype, 'save').mockImplementation(function (
+			this: MongoSupplierRepository,
+			supplier,
+			context,
+		) {
+			saves += 1;
+			if (saves === 2) throw new Error('the server stops');
+			return save.call(this, supplier, context);
+		});
+		await expect(details.update(moved, OWNER_ID, { canEdit: true })).rejects.toThrow('the server stops');
+		stopped.mockRestore();
+		expect(await taxes()).toEqual(before);
+		expect(await details.view(true)).toMatchObject({ homeStateCode: '19', updatedAt });
+
+		const { line } = await oneWithItsLine('shop_details.suppliers_retaxed', () =>
+			details.update(moved, OWNER_ID, { canEdit: true }),
+		);
+		expect(line.metadata).toMatchObject({ toInterState: expect.arrayContaining([supplierId]) });
+		expect((await suppliers.get(supplierId)).taxType).toBe('inter_state');
+		expect(await AuditLogModel.countDocuments({ action: 'shop_details.update' })).toBe(2);
 	});
 });

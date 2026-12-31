@@ -6,6 +6,7 @@ import {
 	MongoProductVariantRepository,
 	MongoSearchOutboxRepository,
 	MongoSearchTermRepository,
+	MongoShopEventRepository,
 	MongoSiteSettingsRepository,
 	lastBuiltSearchVersion,
 	recordSearchVersionBuilt,
@@ -28,6 +29,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import { loadConfig } from '../config/app-config';
+import { SaleAwareVariantRepository } from '../events/sale-aware-variant.repository';
+import { publishedSales } from '../events/sale-price-book';
 import { LanguageStore } from '../languages/language-store';
 import { MeilisearchSearch, noProductsLoaded } from './meilisearch-search';
 import { storedSynonyms } from './stored-synonyms';
@@ -77,24 +80,31 @@ async function vocabularyNow() {
 	return { tree, vocabulary };
 }
 
-/** What a product's entry takes from elsewhere in the catalogue: the category names, search words and attributes. */
-async function catalogueWords() {
+/**
+ * What a product's entry takes from elsewhere in the catalogue: the category names, search words, attributes and the
+ * running sales. Copied values, read again for every batch, so an entry written here says what one written by the API
+ * does: a sale's start, end and change queue their products (`EventClock`), and a sale that can't be read stops the
+ * batch instead of writing normal prices.
+ */
+async function catalogueFacts() {
 	const { tree, vocabulary } = await vocabularyNow();
 	return {
 		vocabulary,
 		names: new Map(tree.map((row) => [row.id, Object.values(row.name)])),
 		definitions: await new MongoAttributeDefinitionRepository().listAll(),
+		salesOver: await publishedSales(new MongoShopEventRepository(), tree),
 	};
 }
 
-/** Everything search needs about these products: variants, category names and search words. */
+/** Everything search needs about these products: variants at today's prices, category names and search words. */
 export async function searchEntriesFor(
 	products: readonly Product[],
-	words?: Awaited<ReturnType<typeof catalogueWords>>,
+	facts?: Awaited<ReturnType<typeof catalogueFacts>>,
 ): Promise<SearchEntry[]> {
 	if (!products.length) return [];
-	const { vocabulary, names, definitions } = words ?? (await catalogueWords());
-	const rows = await new MongoProductVariantRepository().listForProducts(
+	const { vocabulary, names, definitions, salesOver } = facts ?? (await catalogueFacts());
+	const variants = new SaleAwareVariantRepository(new MongoProductVariantRepository(), salesOver(products));
+	const rows = await variants.listForProducts(
 		products.map((product) => product.id),
 		'public',
 	);
@@ -131,6 +141,8 @@ export function searchSyncDeps(search: MeilisearchSearch): SearchSyncDeps {
 export async function catchUpSearch(search: MeilisearchSearch, copies = search.copyNames): Promise<number> {
 	const deps = searchSyncDeps(search);
 	let replayed = 0;
+	// The lists of large asks are changes as well: as rows they are replayed with the others.
+	await deps.outbox.writeLists(deps.now);
 	for (const copy of copies) {
 		const record = await search.buildRecord(copy);
 		if (!record) continue;
@@ -149,8 +161,8 @@ export async function catchUpSearch(search: MeilisearchSearch, copies = search.c
  */
 async function* livePages(read: { products: number; live: number }): AsyncGenerator<SearchEntry[]> {
 	const repository = new MongoProductRepository();
-	// Read once: a search word or a category changed meanwhile puts its products in the change queue.
-	const words = await catalogueWords();
+	// Read once: a search word, a category or a sale changed meanwhile puts its products in the change queue.
+	const facts = await catalogueFacts();
 	for (let after = ''; ;) {
 		const products = await repository.listAfter(after, PAGE_SIZE);
 		const last = products.at(-1);
@@ -158,7 +170,7 @@ async function* livePages(read: { products: number; live: number }): AsyncGenera
 		after = last.id;
 		const entries = await searchEntriesFor(
 			products.filter((product) => isShownOnShop(product)),
-			words,
+			facts,
 		);
 		read.products += products.length;
 		read.live += entries.length;
@@ -246,14 +258,17 @@ export async function drainSearchQueue(search: MeilisearchSearch): Promise<Searc
 /**
  * The nightly comparison of the database with the search index: with several copies, with each copy that has this
  * version's index (each run is recorded); a difference is queued for every copy.
+ *
+ * Copied value: an index holds the search words' synonyms. They follow a changed word right after it is saved
+ * (`SearchTermsService`); that send can fail or be cut off, so they are sent again here.
  */
 export async function nightlySearchCheck(search: MeilisearchSearch): Promise<SearchCheckResult> {
 	const outbox = new MongoSearchOutboxRepository();
 	const products = new MongoProductRepository();
 	const states = several(search) ? await search.copyStates() : null;
-	const copies = states ? search.copyNames.filter((name) => states[name] === 'ready') : [undefined];
+	const ready = states ? search.copyNames.filter((name) => states[name] === 'ready') : undefined;
 	let result: SearchCheckResult | null = null;
-	for (const copy of copies) {
+	for (const copy of ready ?? [undefined]) {
 		result = await checkSearchIndex({
 			outbox,
 			products,
@@ -263,6 +278,7 @@ export async function nightlySearchCheck(search: MeilisearchSearch): Promise<Sea
 		});
 	}
 	if (!result) throw new SearchUnavailableError('No search copy has this version built to check');
+	await search.updateSynonyms((await vocabularyNow()).vocabulary.synonyms, ready);
 	return result;
 }
 

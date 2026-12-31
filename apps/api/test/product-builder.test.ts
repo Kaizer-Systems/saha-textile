@@ -389,8 +389,8 @@ describe('TaxonomyService', () => {
 			record: vi.fn(async () => undefined),
 			followAddresses: vi.fn(async () => undefined),
 			pricesMoved: vi.fn(async () => undefined),
-			syncSearchMany: vi.fn(async () => 0),
-			syncSearch: vi.fn(async () => undefined),
+			askForSearch: vi.fn(async (_ids: readonly string[]) => undefined),
+			searchNow: vi.fn(async (_ids: readonly string[]) => undefined),
 			dropLeftBehindSwatches: vi.fn(async () => undefined),
 			leaveCollections: vi.fn(async () => undefined),
 		};
@@ -429,11 +429,12 @@ describe('TaxonomyService', () => {
 		};
 		const save = vi.fn(async (row: unknown) => row);
 		const products = {
-			list: vi.fn(async (): Promise<unknown> => ({ items: [], total: 0 })),
+			list: vi.fn(async (_filter: { ids: string[] }): Promise<unknown> => ({ items: [], total: 0 })),
 			anyInCategory: vi.fn(async () => false),
 			save,
 			change: changeThrough(save),
-			renameOption: vi.fn(async (_attribute: unknown) => undefined),
+			offering: vi.fn(async (_code: string): Promise<unknown> => []),
+			followAttribute: vi.fn(async () => undefined),
 			listByMainCategory: vi.fn(async (): Promise<unknown[]> => []),
 		};
 		const service = new TaxonomyService(
@@ -772,17 +773,7 @@ describe('TaxonomyService', () => {
 			terms: [{ code: 'red', label: { en: 'Red' }, slug: 'red', aliases: [], isBase: false, hidden: false }],
 			...over,
 		}) as never;
-	const using = {
-		items: [
-			{
-				optionGroups: [
-					{ attributeCode: 'color', terms: [{ code: 'red' }] },
-					{ attributeCode: 'size', terms: [{ code: 's' }] },
-				],
-			},
-		],
-		total: 1,
-	};
+	const using = [{ productId: 'p1', valueCodes: ['red'] }];
 
 	it('lists and saves attributes', async () => {
 		const { service, attributes, catalog } = repositories();
@@ -808,48 +799,56 @@ describe('TaxonomyService', () => {
 		});
 	});
 
-	it('refuses to drop a value a product uses, and pages through every product', async () => {
-		const { service, products } = repositories();
-		products.list.mockResolvedValueOnce({ items: [using.items[0], {}], total: 400 } as never);
-		products.list.mockResolvedValueOnce({ items: [], total: 400 });
-		const emptied = (products.list.mock.results, attribute({ terms: [] }));
-		const first = using.items[0] as { optionGroups: unknown[] };
-		products.list.mockReset();
-		products.list.mockResolvedValueOnce({ items: [first], total: 400 });
-		products.list.mockResolvedValueOnce({ items: [], total: 400 });
-		await expect(service.saveAttribute(emptied, null)).rejects.toMatchObject({
-			response: { issues: [{ code: 'attribute_values_in_use', params: { values: 'red' } }] },
+	it('refuses to drop a value a product uses, and saves nothing', async () => {
+		const { service, attributes, products, catalog } = repositories();
+		products.offering.mockResolvedValue([...using, { productId: 'p2', valueCodes: ['red', 'blue'] }]);
+		await expect(service.saveAttribute(attribute({ terms: [] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'attribute_values_in_use', params: { values: 'red, blue' } }] },
 		});
-		expect(products.list).toHaveBeenCalledTimes(2);
+		expect([attributes.save, products.followAttribute, catalog.record].map((call) => call.mock.calls)).toEqual([
+			[],
+			[],
+			[],
+		]);
 	});
 
-	it('writes a new name to every product using the value, then the products as they stand to search', async () => {
-		const { service, products, catalog } = repositories();
-		const used = {
-			id: 'p1',
-			optionGroups: [
-				{ attributeCode: 'color', terms: [{ code: 'red', label: { en: 'Old red' } }] },
-				{ attributeCode: 'size', terms: [] },
-			],
-		};
-		const other = { id: 'p2', optionGroups: [{ attributeCode: 'size', terms: [] }] };
-		products.list.mockResolvedValue({ items: [used, other], total: 2 });
+	it('writes a new name and a corrected shade to every product that offers it, all in the step of the save', async () => {
+		const { service, attributes, products, catalog } = repositories();
+		attributes.findByCode.mockResolvedValue({
+			id: 'attr_color',
+			terms: [{ code: 'red', label: { en: 'Old red' }, hex: '#b00020' }],
+		});
+		products.offering.mockResolvedValue(using);
 		const body = attribute({
-			code: 'color',
 			label: { en: 'Colour', bn: 'রং' },
-			terms: [{ code: 'red', slug: 'red', label: { en: 'Red', bn: 'লাল' }, aliases: [] }],
+			terms: [{ code: 'red', slug: 'red', label: { en: 'Red', bn: 'লাল' }, hex: '#c00020', aliases: [] }],
 		});
-		const renamed = { ...used, optionGroups: [{ ...used.optionGroups[0], label: { en: 'Colour', bn: 'রং' } }] };
-		products.renameOption.mockImplementationOnce(async () => {
-			products.list.mockResolvedValue({ items: [renamed, other], total: 2 });
-			return undefined;
-		});
-		const saved = await service.saveAttribute(body, null);
-		expect(products.renameOption).toHaveBeenCalledExactlyOnceWith(saved);
+		const saved = await service.saveAttribute(body, 'adm_1');
 		expect(saved).toMatchObject({ label: { en: 'Colour', bn: 'রং' }, terms: [{ label: { bn: 'লাল' } }] });
+		expect(products.followAttribute).toHaveBeenCalledExactlyOnceWith(
+			saved,
+			[{ termCode: 'red', was: { hex: '#b00020' }, becomes: { hex: '#c00020' } }],
+			TX,
+		);
+		expect(attributes.save).toHaveBeenCalledExactlyOnceWith(saved, TX);
+		expect(catalog.askForSearch).toHaveBeenCalledExactlyOnceWith(['p1']);
+		expect(catalog.record).toHaveBeenCalledExactlyOnceWith(
+			'adm_1',
+			'catalog.attribute.save',
+			'attr_color',
+			{ code: 'color' },
+			undefined,
+			TX,
+		);
 		// No product is written whole.
 		expect([products.save.mock.calls, products.change.mock.calls]).toEqual([[], []]);
-		expect(catalog.syncSearch.mock.calls).toEqual([[renamed]]);
+	});
+
+	it('sends the products that offer it to search after the save', async () => {
+		const { service, products, catalog } = repositories();
+		products.offering.mockResolvedValue(['p1', 'p2'].map((productId) => ({ productId, valueCodes: ['red'] })));
+		await service.saveAttribute(attribute(), null);
+		expect(catalog.searchNow).toHaveBeenCalledWith(['p1', 'p2']);
 	});
 
 	it('deletes only an unused attribute', async () => {
@@ -858,12 +857,12 @@ describe('TaxonomyService', () => {
 			response: { issues: [{ code: 'attribute_not_found' }] },
 		});
 		attributes.findByCode.mockResolvedValue({ id: 'attr_color' });
-		products.list.mockResolvedValueOnce(using);
+		products.offering.mockResolvedValueOnce(using);
 		await expect(service.deleteAttribute('color', null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'attribute_in_use' }] },
 		});
 		await service.deleteAttribute('color', 'adm_1');
-		expect(attributes.deleteByCode).toHaveBeenCalledWith('color');
+		expect(attributes.deleteByCode).toHaveBeenCalledExactlyOnceWith('color', TX);
 	});
 });
 

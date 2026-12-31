@@ -215,8 +215,8 @@ export class ContactChangeService {
 	 *
 	 * ## The writes commit together
 	 *
-	 * Spending the proof, moving the value, ending the older links and codes, and recording the audit
-	 * are ONE transaction. Run in
+	 * Spending the proof, moving the value, ending the older links and codes, signing the other devices out
+	 * (`endOtherDevices`) and recording the audit are ONE transaction. Run in
 	 * sequence they each failed differently and badly: a failed write left the proof spent and
 	 * the account unchanged, forcing the whole step-up dance again; and a failed audit left the
 	 * credential MOVED, the caller told it had not been, and no record of it — a changed recovery
@@ -225,7 +225,12 @@ export class ContactChangeService {
 	 * If the transaction aborts, the pending record is still there and the account is untouched:
 	 * the person needs a new code, not a new proof of identity.
 	 */
-	async confirm(customerId: string, code: string, ip: string): Promise<Customer> {
+	async confirm(
+		customerId: string,
+		code: string,
+		ip: string,
+		endOtherDevices: () => Promise<unknown>,
+	): Promise<Customer> {
 		const record = await this.require(customerId);
 
 		const verified = await this.auth.tryOtp({
@@ -267,6 +272,7 @@ export class ContactChangeService {
 				}
 				// Whatever was already sent to the old address stops working with the change, not after it.
 				await this.auth.endLinksAndCodes(customerId, new Date().toISOString());
+				await endOtherDevices();
 				// Same transaction: the switch's address follows the account's, and that channel's offers stop.
 				await this.consents?.contactChanged(
 					customerId,

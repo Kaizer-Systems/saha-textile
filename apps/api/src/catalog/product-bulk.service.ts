@@ -243,7 +243,8 @@ export class ProductBulkService {
 		await this.catalog.inTransaction(async (context) => {
 			// Held as in any save that files a product. One deleted since the original was read is left out, as its tags are.
 			const categoryIds = await this.catalog.holdCategories(copy.categoryIds, context);
-			await this.products.save({ ...copy, categoryIds });
+			const optionGroups = await this.catalog.optionsToCopy(product, context);
+			await this.products.save({ ...copy, categoryIds, optionGroups });
 			await this.catalog.changeTags(id, { putOn: product.tags, takeOff: [] });
 			for (const variant of variants) await this.variants.save(variant);
 			await this.catalog.record(

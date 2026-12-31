@@ -147,6 +147,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'ReleaseMigration',
 	'SearchCheck',
 	'SearchOutbox',
+	// The products of a large ask, until the worker has put them on the queue: read only inside the queue's repository.
+	'SearchRequestList',
 	'SearchQueryAggregate',
 	// Back-in-stock requests whose email went: only counted by Business Insights' demand score (owner, 23 Dec 2026).
 	'SentStockAlert',

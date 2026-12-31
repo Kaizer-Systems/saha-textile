@@ -55,7 +55,7 @@ An event is written whole once, when it is made. Every later change is one condi
 - **Save** names the `revision` the form was opened at. When someone else saved the event since, or the clock started or ended it, the save is refused (`stale_revision`) and the form says to open the event again. **Publish** checks an event again when it was edited while it was being checked.
 - **Cancel** stops the event whether it is scheduled or already running at that moment.
 - The clock starts and ends only the event it read, so a start or an end moved in the meantime is kept.
-- What takes a while leaves only its own note behind: `messageSentAt` when the message has gone to everyone, `launchReport` when a launch's items are done. A sale cancelled or corrected while its emails go out stays cancelled or corrected.
+- What takes a while leaves only its own note behind: `messageSentAt` when the message has gone to everyone, `launchReport` when a launch has gone through its items. A sale cancelled or corrected while its emails go out stays cancelled or corrected.
 
 ## Data
 
@@ -68,7 +68,7 @@ Events live in the `shopEvents` collection. Each document holds:
 - `popupAssetIds`: up to five media library pictures (`MAX_POPUP_PICTURES`), in slide order, and `popupImageSide` (`right` or `left`). Pictures are optional.
 - `launch`: `categoryIds`, `tagIds`, `productIds`, and `heldProductIds` (draft products inside a picked category or tag that stay draft).
 - `sale`: category lines, tag lines and product lines, each with a rule (below).
-- The lifecycle stamps (`publishedAt`, `startedAt`, `endedAt`, `cancelledAt`), when the message was asked for and had gone to everyone (`messageQueuedAt`, `messageSentAt`), the `launchReport` and the `saleRecord`.
+- The lifecycle stamps (`publishedAt`, `startedAt`, `endedAt`, `cancelledAt`), when the message was asked for and had gone to everyone (`messageQueuedAt`, `messageSentAt`), a launch's items as they were at its start (`launchList`), the `launchReport` and the `saleRecord`.
 - `revision`: goes up by one with every change (see [Changes made at the same time](#changes-made-at-the-same-time)).
 - `previewTokenHash` and its expiry for the admin's preview link. Only the hash is kept.
 
@@ -105,7 +105,7 @@ Sale prices never touch a product. `SalePriceBook` holds every published sale's 
 
 An entry applies from the sale's start to its end by the clock, whatever the stored status says, so the price changes on the second even before the clock writes `live`. `SaleAwareVariantRepository` wraps the variant repository: reads with the `public` audience get `salePriceINR` laid over them, while admin reads and every write go straight through. A sale price therefore cannot be saved onto a product, and nothing needs putting back when a sale ends.
 
-The cart and checkout are priced by the server, so a cart re-prices on its next read when a sale starts or ends. Search, price filters and sorting are re-indexed for the touched products at each start and end. The product page reads `saleEndsAt` from the catalogue to show its "Hurry up! Sale ends in" timer for the soonest-ending sale on that product.
+The cart and checkout are priced by the server, so a cart re-prices on its next read when a sale starts or ends. Search, price filters and sorting follow by the [search change queue](../backend/search-index.md#change-queue): a sale's start, end, cancel or change while it runs asks for its products in the same transaction, those it had and those it has now, and they are sent right after it. Every search entry the worker writes meanwhile, for example after a piece is sold, holds the running sale's price. The product page reads `saleEndsAt` from the catalogue to show its "Hurry up! Sale ends in" timer for the soonest-ending sale on that product.
 
 ### What an order keeps of the sale
 
@@ -151,10 +151,10 @@ The problems travel as field issues, which the API's error filter passes to the 
 
 Each start and end is one conditional write (`scheduled → live`, `live → ended`). When two passes meet at the same moment (two API copies, or the clock and an admin change in another copy), only the one whose write succeeds runs the step.
 
-- **Launch start.** The launch's draft categories go live in their canonical place on the shop menu. Every draft product in them or with one of the launch's tags, except the held ones, and every product picked alone is checked against Go Live again. The list is worked out once, at the start: a product that gets the tag later is not put live by it. A product edited since Publish so that it fails Go Live stays draft. A product someone put live by hand is left alone. `launchReport` lists what went live, what was skipped and what failed, with gaps.
+- **Launch start.** The launch's draft categories go live in their canonical place on the shop menu. Every draft product in them or with one of the launch's tags, except the held ones, and every product picked alone is checked against Go Live again. The list is worked out once and saved with the start (`launchList`), together with the categories and the line in the edit log: a product that gets the tag later is not put live by it. The products then go live one after another. When the API copy stops part-way, the clock goes on with the rest on its next run, in whichever copy that is: each product is noted on the launch in the step that puts it live, so it goes live once. One put live or taken off the shop by hand since the start is left as it is. Once the launch is cancelled, nothing more goes live; what was live stays. A product edited since Publish so that it fails Go Live stays draft. A product someone put live by hand is left alone. `launchReport` lists what went live, what was skipped and what failed, with gaps; it is noted once.
 - **Sale end.** `saleRecord` keeps each SKU's normal price, sale price, units sold, revenue and discount, with totals and the product's English title, from the paid order lines that name the sale (`saleRecordOf` in core-domain). Revenue is what those lines cost before coupons, and the discount is their price before the sale less their price in it. A cut of cloth is one unit; its prices are per metre. A set the sale lowered is one unit too, with its pieces' money. Pieces a stock-out note left out of the invoice were never sold, so they count for nothing, as in Insights: a line left out whole brings no money and no order, a cut that went shorter is still one unit, and as many sets are sold as had a piece that went. The record is worked out once, when the sale ends: pieces left out after that stay in it as recorded. A SKU of the sale that sold nothing has its row at 0, and one sold in the sale and taken out of it since has a row. The record holds the prices themselves, so it does not depend on the sale's rules. `listPaidLinesInSale` finds the orders through a partial index on `lines.pricing.saleEventId`, so it reads only orders with a line sold in the sale.
 
-Every clock step and every admin write leaves an audit record.
+Every clock step and every admin write is saved in one transaction with its line in the edit log.
 
 ## Customer message
 

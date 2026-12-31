@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
@@ -905,7 +905,7 @@ describe('FormProduct Save as draft (brief § 7)', () => {
 		const missing = render({
 			type: 'create',
 			query: { draft: 'gone' },
-			drafts: { get: vi.fn(() => throwError(() => ({ status: 404 }))) },
+			drafts: { get: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 }))) },
 		});
 		await flush();
 		expect(missing.toasts.showError).toHaveBeenCalledWith('draft_not_found');

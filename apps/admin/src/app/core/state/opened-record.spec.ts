@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 
-import { Subject, of, throwError } from 'rxjs';
+import { type Observable, Subject, defer, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OpenedRecord, askAgain, nobodyHasIt, openedByQuery, unreadOf } from './opened-record';
@@ -48,6 +48,30 @@ describe('the record a form was opened for', () => {
 			[true, false, true],
 		]);
 		expect(load).not.toHaveBeenCalled();
+	});
+
+	it('is asked for once more by Try again, as often as its reading fails', () => {
+		const opened = new OpenedRecord();
+		const load = vi.fn();
+		const asked = vi.fn();
+		const answers = [throwError(() => answered(503)), throwError(() => answered(503)), of({ id: 'one' })];
+		opened.read(defer(() => (asked(), answers.shift() as Observable<{ id: string }>))).subscribe(load);
+		opened.again();
+		expect([opened.failed(), asked.mock.calls.length, load.mock.calls.length]).toEqual([true, 2, 0]);
+		opened.again();
+		expect([opened.waiting(), opened.failed(), load.mock.calls]).toEqual([false, false, [[{ id: 'one' }]]]);
+		// It is there: there is nothing to ask for any more.
+		opened.again();
+		expect(asked).toHaveBeenCalledTimes(3);
+	});
+
+	it('gives its place to the next one read by the same form', () => {
+		const opened = new OpenedRecord();
+		const [first, second] = [vi.fn(), vi.fn()];
+		opened.read(defer(() => (first(), throwError(() => answered(503))))).subscribe();
+		opened.read(defer(() => (second(), throwError(() => answered(503))))).subscribe();
+		opened.again();
+		expect([first, second].map((read) => read.mock.calls.length)).toEqual([1, 2]);
 	});
 
 	it('read by a query follows its data and its error', () => {

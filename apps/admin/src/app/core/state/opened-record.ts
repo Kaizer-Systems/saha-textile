@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { type Signal, computed, signal } from '@angular/core';
 
-import { EMPTY, type Observable, catchError, filter, tap } from 'rxjs';
+import { EMPTY, type Observable, Subject, filter, retry, tap } from 'rxjs';
 
 /** Whether the API answered that nobody has what was asked for. Any other failure says nothing about the record. */
 export const nobodyHasIt = (error: unknown): boolean => error instanceof HttpErrorResponse && error.status === 404;
@@ -37,27 +37,38 @@ export interface Opened {
 	readonly failed: Signal<boolean>;
 }
 
-/** The record of a form that reads it itself: `opened.read(answer).subscribe(...)`. */
+/** The record of a form that reads it itself: `opened.read(answer).subscribe(...)`, and Try again is `opened.again()`. */
 export class OpenedRecord implements Opened {
 	private readonly state = signal<'new' | 'reading' | 'read' | 'failed' | 'missing'>('new');
 	readonly waiting = computed(() => this.state() !== 'new' && this.state() !== 'read');
 	readonly missing = computed(() => this.state() === 'missing');
 	readonly failed = computed(() => this.state() === 'failed');
+	private asked = new Subject<void>();
+
+	/** Try again: the reading that failed is asked for once more. */
+	again(): void {
+		this.asked.next();
+	}
 
 	/**
 	 * The record once it is there. An answer of nothing (the id is not in the list that was read) is a missing record.
-	 * A failed reading ends without a record: the notice of the failed call has said why.
+	 * A failed reading gives no record until Try again: the notice of the failed call has said why. One of a record that
+	 * nobody has ends without it. A new reading takes the place of one that failed before it.
 	 */
 	read<T>(answer: Observable<T | null | undefined>): Observable<T> {
+		const asked = (this.asked = new Subject<void>());
 		return answer.pipe(
 			tap({
 				subscribe: () => this.state.set('reading'),
 				next: (record) => this.state.set(record ? 'read' : 'missing'),
 			}),
 			filter((record): record is T & NonNullable<unknown> => !!record),
-			catchError((error: unknown) => {
-				this.state.set(nobodyHasIt(error) ? 'missing' : 'failed');
-				return EMPTY;
+			retry({
+				delay: (error: unknown) => {
+					const gone = nobodyHasIt(error);
+					this.state.set(gone ? 'missing' : 'failed');
+					return gone ? EMPTY : asked;
+				},
 			}),
 		);
 	}

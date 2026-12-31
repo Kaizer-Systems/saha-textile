@@ -69,6 +69,16 @@ describe('the period picker as a form field', () => {
 		expect(root.querySelectorAll('[ngbdropdownitem]')).toHaveLength(0);
 	});
 
+	it('leaves a press in its menu to the page around it: only a box for a from and an until keeps it', () => {
+		const { root } = setup({ choices: [], start: 'custom' });
+		const heard = vi.fn();
+		root.addEventListener('mousedown', heard);
+		(root.querySelector('[ngbdropdownmenu]') as HTMLElement).dispatchEvent(
+			new MouseEvent('mousedown', { bubbles: true }),
+		);
+		expect(heard).toHaveBeenCalledOnce();
+	});
+
 	it('lets days ahead be picked when asked, still within the range limit', () => {
 		vi.useFakeTimers({ now: new Date(2026, 11, 2, 12) });
 		const { picker } = setup({ future: true });

@@ -214,6 +214,13 @@ describe('one box for a from and an until', () => {
 		expect(text(box)).toBe('8 Jan – 14 Jan 2027');
 		expect(menu().classList.contains('show')).toBe(false);
 		expect(document.activeElement).toBe(box);
+		// The same two days again change nothing, so the form hears nothing.
+		click(box);
+		answer(days(), days({ field: 'bundle.sellsUntil', first: null }));
+		click(cell('2027-01-08'));
+		click(cell('2027-01-14'));
+		expect(sent).toHaveLength(1);
+		expect(text(box)).toBe('8 Jan – 14 Jan 2027');
 	});
 
 	it('runs without an end by its own row, once the first day is there', () => {

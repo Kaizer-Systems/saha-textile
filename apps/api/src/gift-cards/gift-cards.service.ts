@@ -1407,7 +1407,9 @@ export class GiftCardsService {
 	private async holdersNow(cards: readonly GiftCard[]): Promise<(card: GiftCard) => GiftCard['heldBy']> {
 		const ids = [...new Set(cards.flatMap((card) => card.heldBy?.customerId ?? []))];
 		const accounts = ids.length ? await this.customers.findManyByIds(ids) : [];
-		const names = new Map<string | null, string>(accounts.map((account) => [account.id, account.displayName]));
+		const names = new Map<string | null, string | undefined>(
+			accounts.map(({ id, displayName }) => [id, displayName]),
+		);
 		return ({ heldBy }) => heldBy && { ...heldBy, name: names.get(heldBy.customerId) ?? heldBy.name };
 	}
 

@@ -63,22 +63,23 @@ export async function categoriesMoved(
  * counted where its product stands, so only the orders with such a line of it are listed, on the session that files it.
  * They are found by the product's items, which the rows are indexed by; a line that names no item stands under none.
  */
-export async function productRefiled(productId: string, session: ClientSession | null | undefined): Promise<void> {
-	const items = await ProductVariantModel.distinct('_id', { productId })
-		.session(session ?? null)
-		.exec();
-	const rows = await AnalyticsDailyAggregateModel.aggregate<{ _id: string }>([
-		{ $match: { grain: 'sales', 'dims.variantId': { $in: [...items, null] }, 'dims.productId': productId } },
-		{ $group: { _id: '$dims.orderId' } },
-	])
-		.session(session ?? null)
-		.exec();
-	const unfiled = await OrderModel.distinct('_id', {
-		_id: { $in: rows.map((row) => row._id) },
-		lines: { $elemMatch: { productId, mainCategoryId: null, 'categoryIds.0': { $exists: false } } },
-	})
-		.session(session ?? null)
-		.exec();
+export async function productRefiled(productId: string, session: ClientSession | undefined): Promise<void> {
+	const items = await ProductVariantModel.distinct('_id', { productId }, { session }).exec();
+	const rows = await AnalyticsDailyAggregateModel.aggregate<{ _id: string }>(
+		[
+			{ $match: { grain: 'sales', 'dims.variantId': { $in: [...items, null] }, 'dims.productId': productId } },
+			{ $group: { _id: '$dims.orderId' } },
+		],
+		{ session },
+	).exec();
+	const unfiled = await OrderModel.distinct(
+		'_id',
+		{
+			_id: { $in: rows.map((row) => row._id) },
+			lines: { $elemMatch: { productId, mainCategoryId: null, 'categoryIds.0': { $exists: false } } },
+		},
+		{ session },
+	).exec();
 	await orderChanged(unfiled, session);
 }
 

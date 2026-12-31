@@ -35,7 +35,7 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 		GiftCardSettingModel,
 		GiftCardWrongCodeModel,
 	];
-	const wipe = () => Promise.all(models.map((model) => model.deleteMany({})));
+	const wipe = () => Promise.all(models.map((model) => model.collection.deleteMany({})));
 
 	const card = (over: Partial<GiftCard> = {}): GiftCard => ({
 		id: 'gc_1',

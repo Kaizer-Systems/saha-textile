@@ -107,7 +107,11 @@ export class MongoFaqRepository implements FaqRepository {
 
 	async save(entry: FaqEntry): Promise<FaqEntry> {
 		const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = entry;
-		await FaqEntryModel.findByIdAndUpdate(id, { $set: rest }, { upsert: true, setDefaultsOnInsert: true }).exec();
+		await FaqEntryModel.findByIdAndUpdate(
+			id,
+			{ $set: rest },
+			{ upsert: true, setDefaultsOnInsert: true, session: sessionFrom() },
+		).exec();
 		return entry;
 	}
 

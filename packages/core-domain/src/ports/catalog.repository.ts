@@ -1,4 +1,4 @@
-import type { AttributeDefinition, Category, Product, ProductStatus } from '@saha-textile/contracts';
+import type { AttributeDefinition, Category, CategoryUseKind, Product, ProductStatus } from '@saha-textile/contracts';
 
 import type { CategoryPlace } from '../catalog/category-places';
 import type { CatalogAudience } from '../catalog/product-visibility';
@@ -79,6 +79,11 @@ export interface ProductRepository {
 	): Promise<Product | null>;
 	/** Adds stock units that came in to those the product has received, so two arrivals at once both count. */
 	addReceived(id: string, units: number, context?: TransactionContext): Promise<void>;
+	/**
+	 * Takes the collection their visitors are sent to off these discontinued products, as it is being deleted. One whose
+	 * visitors go to another product keeps it.
+	 */
+	leaveCollection(ids: readonly string[], context?: TransactionContext): Promise<void>;
 	/** Writes an attribute's name, and the names of its values, to every product that offers it. */
 	renameOption(attribute: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>): Promise<void>;
 	/**
@@ -123,6 +128,20 @@ export interface ProductRepository {
 	setInsightBadges(input: { bestseller: readonly string[]; trending: readonly string[] }): Promise<void>;
 }
 
+/** One thing that names a category and holds it. */
+export interface CategoryUse {
+	kind: CategoryUseKind;
+	/**
+	 * What people call it: an event, a rule set, a layout or a set by its name, a coupon by its code, a question or a
+	 * search word by its words. Null for "Show first" and for a delivery exception, which has no name of its own.
+	 */
+	name: string | null;
+	/** False for one that is not in use at present: a draft, one switched off, a rule set that applies nowhere. */
+	inUse: boolean;
+	/** The page a layout arranges; for `page` alone. */
+	pageType?: string;
+}
+
 /** Persistence port for the category taxonomy. */
 export interface CategoryRepository {
 	findById(id: string): Promise<Category | null>;
@@ -141,6 +160,12 @@ export interface CategoryRepository {
 	 * same moment touches them too, so whatever is about to name one finds it gone, or the delete finds what names it.
 	 */
 	hold(ids: readonly string[], context?: TransactionContext): Promise<string[]>;
+	/**
+	 * What still names this category, so that it cannot be deleted: kind by kind in the order of `CategoryUseKind`, and by
+	 * name within a kind. What holds a category is told in `catalog/category-uses.ts`. A delete reads it in its own step,
+	 * where a save that comes to name the category meets it (`hold`).
+	 */
+	uses(id: string, now: Date, context?: TransactionContext): Promise<CategoryUse[]>;
 	/**
 	 * Writes where these categories stand and nothing else of them, and says so to whatever keeps a copy of it by a
 	 * queue: the Insights rows of the orders that sold from them.

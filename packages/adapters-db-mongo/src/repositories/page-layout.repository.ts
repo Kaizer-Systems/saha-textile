@@ -12,12 +12,15 @@ import {
 	type SavedBlock,
 	type ScheduleEntry,
 } from '@saha-textile/contracts';
-import type {
-	HeldLock,
-	PageLayoutRepository,
-	PreviewTokenRepository,
-	SavedBlockRepository,
+import {
+	type HeldLock,
+	linkedBlockIds,
+	type PageLayoutRepository,
+	type PreviewTokenRepository,
+	type SavedBlockRepository,
+	withLinkedBlocks,
 } from '@saha-textile/core-domain';
+import type { ClientSession } from 'mongoose';
 
 import {
 	BuilderPageModel,
@@ -31,6 +34,8 @@ import {
 	type PreviewCodeDoc,
 	type SavedBlockDoc,
 } from '../models/index';
+import { MongoCategoryRepository } from './category.repository';
+import { rowIds } from './layouts-naming';
 
 /** Every photo a section shows: each piece's pictures in every band, and their art per language. */
 export function sectionAssetIds(sections: readonly PageSection[]): string[] {
@@ -46,6 +51,21 @@ export function sectionAssetIds(sections: readonly PageSection[]): string[] {
 		}
 	}
 	return [...ids];
+}
+
+/**
+ * Holds the categories whose products these sections show, a linked one as its saved block stands now, in the step that
+ * saves them: a category deleted at the same moment meets the hold, so its delete finds the row and is refused. One
+ * already gone holds nothing up: the builder says so beside the row.
+ */
+async function holdRowCategories(sections: readonly PageSection[], session: ClientSession): Promise<void> {
+	const blocks = await SavedBlockModel.find({ _id: { $in: linkedBlockIds(sections) } }, { section: 1 }, { session })
+		.lean<Array<Pick<SavedBlockDoc, '_id' | 'section'>>>()
+		.exec();
+	const linked = new Map(blocks.map((block) => [block._id, { section: block.section as PageSection }]));
+	await new MongoCategoryRepository().hold(rowIds([...sections, ...withLinkedBlocks(sections, linked)], 'category'), {
+		session,
+	});
 }
 
 const iso = (date: Date | null | undefined): string | null => (date ? new Date(date).toISOString() : null);
@@ -214,6 +234,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 					createdBy: input.by,
 					wentLiveAt: null,
 				};
+				await holdRowCategories(input.sections, session);
 				await PageLayoutRevisionModel.create([doc], { session });
 				written = doc;
 			});
@@ -234,11 +255,24 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 		try {
 			await session.withTransaction(async () => {
 				const at = new Date(input.at);
+				const schedule = [input.entry, ...(input.also ?? [])];
+				// A version put back may be one that only History still held.
+				const revisions = await PageLayoutRevisionModel.find(
+					{ _id: { $in: schedule.map((entry) => entry.revisionId) } },
+					{ sections: 1 },
+					{ session },
+				)
+					.lean<Array<Pick<LayoutRevisionDoc, 'sections'>>>()
+					.exec();
+				await holdRowCategories(
+					revisions.flatMap((revision) => revision.sections as PageSection[]),
+					session,
+				);
 				await BuilderPageModel.updateOne(
 					{ _id: pageId(input.pageType, input.target) },
 					{
 						$setOnInsert: { pageType: input.pageType, target: input.target },
-						$push: { schedule: { $each: [input.entry, ...(input.also ?? [])].map(fromEntry) } },
+						$push: { schedule: { $each: schedule.map(fromEntry) } },
 						$set: { updatedAt: at },
 					},
 					{ upsert: true, session },
@@ -529,20 +563,28 @@ export class MongoSavedBlockRepository implements SavedBlockRepository {
 	}
 
 	async save(block: SavedBlock): Promise<void> {
-		await SavedBlockModel.updateOne(
-			{ _id: block.id },
-			{
-				$set: {
-					name: block.name,
-					section: block.section,
-					assetIds: sectionAssetIds([block.section]),
-					updatedAt: new Date(block.updatedAt),
-					updatedBy: block.updatedBy,
-				},
-				$setOnInsert: { createdAt: new Date(block.createdAt) },
-			},
-			{ upsert: true },
-		).exec();
+		const session = await SavedBlockModel.db.startSession();
+		try {
+			await session.withTransaction(async () => {
+				await holdRowCategories([block.section], session);
+				await SavedBlockModel.updateOne(
+					{ _id: block.id },
+					{
+						$set: {
+							name: block.name,
+							section: block.section,
+							assetIds: sectionAssetIds([block.section]),
+							updatedAt: new Date(block.updatedAt),
+							updatedBy: block.updatedBy,
+						},
+						$setOnInsert: { createdAt: new Date(block.createdAt) },
+					},
+					{ upsert: true, session },
+				).exec();
+			});
+		} finally {
+			await session.endSession();
+		}
 	}
 
 	async remove(id: string): Promise<void> {

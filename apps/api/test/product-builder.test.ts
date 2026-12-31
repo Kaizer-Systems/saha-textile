@@ -392,8 +392,10 @@ describe('TaxonomyService', () => {
 			syncSearchMany: vi.fn(async () => 0),
 			syncSearch: vi.fn(async () => undefined),
 			dropLeftBehindSwatches: vi.fn(async () => undefined),
+			leaveCollections: vi.fn(async () => undefined),
 		};
 		const categories = {
+			uses: vi.fn(async (): Promise<unknown[]> => []),
 			tree: vi.fn(async () => rows),
 			findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
 			findBySlug: vi.fn(async (slug: string) => rows.find((row) => row.slug === slug) ?? null),
@@ -696,7 +698,7 @@ describe('TaxonomyService', () => {
 	});
 
 	it('deletes only an empty category', async () => {
-		const { service, categories, placements, products } = repositories();
+		const { service, catalog, categories, placements, products } = repositories();
 		await expect(service.deleteCategory('nope', null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'category_not_found', path: 'id' }] },
 		});
@@ -718,9 +720,46 @@ describe('TaxonomyService', () => {
 		await expect(service.deleteCategory('cat_1', null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'category_has_products' }] },
 		});
+		expect(categories.uses).not.toHaveBeenCalled();
 		await service.deleteCategory('cat_1', 'adm_1');
+		expect(categories.uses).toHaveBeenCalledExactlyOnceWith('cat_1', expect.any(Date), TX);
 		expect(placements.deleteById).toHaveBeenCalledWith('plc_1', TX);
+		expect(catalog.leaveCollections).toHaveBeenCalledExactlyOnceWith(['/collections/sarees'], TX);
 		expect(categories.deleteById).toHaveBeenCalledWith('cat_1');
+	});
+
+	it('says what still names a category that is not deleted, by kind, and what of it is not in use at present', async () => {
+		const { service, categories, placements } = repositories();
+		const long = 'A question that goes on and on '.repeat(5);
+		categories.uses.mockResolvedValueOnce([
+			{ kind: 'sale', name: 'Puja', inUse: true },
+			{ kind: 'sale', name: 'Diwali', inUse: true },
+			{ kind: 'sale', name: 'Eid', inUse: false },
+			{ kind: 'delivery_exception', name: null, inUse: true },
+			{ kind: 'faq', name: long, inUse: true },
+			{ kind: 'page', name: 'Winter', inUse: true, pageType: 'home' },
+			{ kind: 'page', name: 'Story', inUse: true, pageType: 'about' },
+		]);
+		const issue = (kind: string, names: string, over: object = {}) => ({
+			code: 'category_in_use',
+			path: 'id',
+			message: `Still named by ${kind}: ${names}`,
+			params: { kind, names, resting: 0, ...over },
+		});
+		await expect(service.deleteCategory('cat_1', null)).rejects.toMatchObject({
+			status: 409,
+			response: {
+				issues: [
+					issue('sale', 'Puja, Diwali'),
+					issue('sale', 'Eid', { resting: 1 }),
+					issue('delivery_exception', ''),
+					issue('faq', `${long.slice(0, 99)}…`),
+					issue('page', 'Winter', { pageType: 'home' }),
+					issue('page', 'Story', { pageType: 'about' }),
+				],
+			},
+		});
+		expect([placements.deleteById, categories.deleteById].map((call) => call.mock.calls.length)).toEqual([0, 0]);
 	});
 
 	const attribute = (over: Record<string, unknown> = {}) =>

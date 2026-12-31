@@ -146,6 +146,8 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		);
 	/** Each case starts with the year ready to be closed, and its months open. */
 	beforeEach(async () => {
+		// Closing the year asks for every bank account's statements.
+		await BankAccountModel.deleteMany({});
 		const { closedAt } = await years().view(YEAR);
 		if (closedAt) await years().askReopen(YEAR, { reason: 'To go on with the next case' }, owner);
 		await setMonths(MONTHS, 'open');
@@ -342,8 +344,6 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		const { items } = await service(app, BanksService).list(owner);
 		expect(items.map((item) => item.balancePaise).sort()).toEqual([0, rs(5_000)]);
 		expect([await books.trial(EVE), await closed()]).toEqual([before, true]);
-		// The next case closes the year again, which asks for every bank account's statements.
-		await BankAccountModel.deleteMany({});
 	});
 
 	it('gives a new bank account one ledger, whoever posts at the same moment and however often it is refused', async () => {
@@ -378,8 +378,8 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		expect([again.ledgerId, (await ledgersOf('HDFC Till')).length]).toEqual([left?.id, 1]);
 		// A second account of the same name has a ledger of its own.
 		const second = await add('50200011220007', 0, null, 'HDFC Till');
-		expect((await ledgersOf('HDFC Till')).map((ledger) => ledger.id)).toEqual([left?.id, second.ledgerId]);
-		await BankAccountModel.deleteMany({});
+		const both = (await ledgersOf('HDFC Till')).map((ledger) => ledger.id);
+		expect([left?.id !== second.ledgerId, both.sort()]).toEqual([true, [left?.id, second.ledgerId].sort()]);
 	});
 
 	it('leaves the ledger of a bank account as it is when somebody changed the account meanwhile', async () => {
@@ -389,7 +389,6 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		await banks.edit(id, named('HDFC Counter'), owner);
 		await expect(banks.edit(id, named('HDFC Late'), owner)).rejects.toThrow('bank_account_changed');
 		expect([(await ledgersOf('HDFC Counter')).length, await ledgersOf('HDFC Late')]).toEqual([1, []]);
-		await BankAccountModel.deleteMany({});
 	});
 
 	// Last: from here on the company is a partnership, and the months are locked by the conversion.

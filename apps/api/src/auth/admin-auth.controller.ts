@@ -526,8 +526,6 @@ export class AdminAuthController {
 		// Expired, already-used, unknown and wrong-audience tokens fail identically.
 		if (!result) throw new UnauthorizedException('Invalid or expired reset token');
 
-		await this.auth.requirePinRevalidation(result.userId);
-		await this.sessions.revokeAllForUser(result.userId, 'password_changed');
 		this.sessions.clearCookies(reply);
 	}
 

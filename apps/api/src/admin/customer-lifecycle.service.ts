@@ -36,6 +36,13 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
+/** How much of what let a customer in was ended. */
+interface EndedAccess {
+	sessions: number;
+	links: number;
+	codes: number;
+}
+
 /** Who asked, for the audit row. */
 export interface LifecycleActor {
 	actorUserId: string;
@@ -50,17 +57,14 @@ export interface LifecycleActor {
  * sessions, single-use links, one-time codes, provider links and the audit log. The directory
  * service stays about the directory.
  *
- * ## What a delete commits together, and what follows it
+ * ## What a delete commits together
  *
- * The status flip (which also bumps the token version), the provider release and the audit row
- * are ONE transaction: a customer must never be deleted with their Google link still attached,
- * nor lose the link without the record of whose it was.
- *
- * Ending sessions and spending links and codes runs after the commit. Each step is idempotent
- * and none of them is what makes the account unusable — the status and the token version
- * already are, on the next request — so a failure there leaves dead credentials lying around
- * for their TTL rather than a half-deleted customer. Doing them inside the transaction would
- * have needed every one of those repositories to join it for no gain in safety.
+ * The status flip (which also bumps the token version), the provider release, the end of the
+ * customer's offers, sessions, links and codes, and the audit row are ONE transaction: a customer
+ * must never be deleted with their Google link still attached, nor lose the link without the
+ * record of whose it was. Nor may a session or an offer outlive the delete: a server that stopped
+ * between the two would leave the sessions to work again after a restore, and nothing would look
+ * for them.
  */
 @Injectable()
 export class CustomerLifecycleService {
@@ -100,11 +104,12 @@ export class CustomerLifecycleService {
 	 * written for a move that did not happen. The write is made only while the account still holds the value read
 	 * here, so two saves at once, or on two API copies, change it once, write one row and send one warning.
 	 *
-	 * Before the transaction and again after the commit (each step is idempotent): every session ends; unused reset,
-	 * activation and "verify your email" links are spent, so a link mailed to the old address opens nothing; open
-	 * codes to the old details are spent; a change the customer had in flight is dropped. After the commit: offers to
-	 * the changed channel stop (its yes named the old address), and the old details are warned by the same message a
-	 * customer's own change sends, which shows only a recognisable part of the new value.
+	 * In the same transaction every session ends; unused reset, activation and "verify your email" links are spent, so a
+	 * link mailed to the old address opens nothing; open codes to the old details are spent; a change the customer had
+	 * in flight is dropped; and offers to the changed channel stop (its yes named the old address). Access is ended once
+	 * more after the commit (each step is idempotent), for what was started while the transaction ran. After it the old
+	 * details are warned by the same message a customer's own change sends, which shows only a recognisable part of the
+	 * new value.
 	 *
 	 * Refused when the warning cannot be sent from this process at all (no notifier wired): never a silent change.
 	 */
@@ -142,12 +147,10 @@ export class CustomerLifecycleService {
 		}
 
 		const at = new Date().toISOString();
-		// Access ends BEFORE the write as well as after it. Unlike a delete, the account stays usable after this
-		// change, and a session's refresh mints a new access token from the raised token version: if the process
-		// stopped between the commit and the revoke below, a session or a code of the old details would live on.
-		// Ending them first leaves no such gap; a change refused below has only signed the customer out.
-		const ended = await this.revokeAccess(before, at);
-		let after: Customer | null;
+		// Access ends in the step of the write. Unlike a delete, the account stays usable after this change, and a
+		// session's refresh mints a new access token from the raised token version: a session or a code of the old
+		// details that outlived the write would live on.
+		let after: { customer: Customer; ended: EndedAccess } | null;
 		try {
 			after = await this.transactions.withTransaction(async (context) => {
 				const row = await this.customers.changeSignInAddress(customerId, change);
@@ -164,7 +167,10 @@ export class CustomerLifecycleService {
 					]),
 					context,
 				);
-				return row;
+				const ended = await this.revokeAccess(before, at);
+				if (change.email) await this.consents?.contactChanged(customerId, 'email', change.email.to);
+				if (change.phone) await this.consents?.contactChanged(customerId, 'sms', change.phone.to);
+				return { customer: row, ended };
 			});
 		} catch (error) {
 			if (error instanceof DuplicateIdentifierError) {
@@ -179,15 +185,14 @@ export class CustomerLifecycleService {
 			return current;
 		}
 
-		// Again after the commit: whatever was started between the first pass and the write.
+		// Again after the commit: whatever was started while the step ran, which its own pass did not see.
+		const { customer, ended } = after;
 		const again = await this.revokeAccess(before, at);
 		const revoked = {
 			sessions: ended.sessions + again.sessions,
 			links: ended.links + again.links,
 			codes: ended.codes + again.codes,
 		};
-		if (change.email) await this.consents?.contactChanged(customerId, 'email', change.email.to);
-		if (change.phone) await this.consents?.contactChanged(customerId, 'sms', change.phone.to);
 		// Best-effort, like the customer's own change: a bounced warning must not undo a change already made and
 		// recorded. Each send is kept in the outbox, so a failed delivery is visible there.
 		const warnings = [
@@ -201,7 +206,7 @@ export class CustomerLifecycleService {
 				`changed by ${actor.actorUserId}: ${revoked.sessions} session(s), ${revoked.links} link(s), ` +
 				`${revoked.codes} code(s) ended, ${warnings.length} warning(s) sent`,
 		);
-		return after;
+		return customer;
 	}
 
 	async softDelete(customerId: string, actor: LifecycleActor): Promise<Customer> {
@@ -210,7 +215,7 @@ export class CustomerLifecycleService {
 			throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 
 		const at = new Date().toISOString();
-		const { deleted, released } = await this.transactions.withTransaction(async (context) => {
+		const { deleted, released, revoked } = await this.transactions.withTransaction(async (context) => {
 			const row = await this.customers.softDelete(customerId, at);
 			// Lost a race with another delete: nothing was changed, so nothing is released.
 			if (!row) throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
@@ -233,12 +238,10 @@ export class CustomerLifecycleService {
 				),
 				context,
 			);
-			return { deleted: row, released: links };
+			await this.consents?.accountClosed(customerId);
+			return { deleted: row, released: links, revoked: await this.revokeAccess(before, at) };
 		});
 
-		// After the commit, like the access below: the account is already unusable, and stopping its offers is idempotent.
-		await this.consents?.accountClosed(customerId);
-		const revoked = await this.revokeAccess(before, at);
 		this.logger.log(
 			`Customer ${customerId} soft-deleted: ${released.length} provider link(s) released, ` +
 				`${revoked.sessions} session(s), ${revoked.links} link(s), ${revoked.codes} code(s) revoked`,
@@ -296,10 +299,7 @@ export class CustomerLifecycleService {
 	 * customer had not proved and somebody else may now register. The addresses themselves would end nothing: a code
 	 * is stored under a hash of its address.
 	 */
-	private async revokeAccess(
-		customer: Customer,
-		at: string,
-	): Promise<{ sessions: number; links: number; codes: number }> {
+	private async revokeAccess(customer: Customer, at: string): Promise<EndedAccess> {
 		const pending = await this.contactChanges.findByCustomerId(customer.id);
 		const sessions = await this.sessions.revokeAllForUser(customer.id, 'admin_action', at);
 		const links =

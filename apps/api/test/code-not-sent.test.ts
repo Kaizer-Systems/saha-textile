@@ -77,6 +77,8 @@ function shop(templates: NotificationTemplate[], msg91: { status: number; body: 
 		} as never,
 		notifications,
 		pendingMessagesInMemory().repository,
+		{} as never,
+		{} as never,
 	);
 	const none = {} as never;
 	const controller = new StorefrontAuthController(auth, none, none, none, none, none, none, none);

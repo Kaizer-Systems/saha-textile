@@ -145,7 +145,7 @@ export interface OAuthStateRepository {
 export interface PasswordResetTokenRepository {
 	/** Joins the caller's transaction when there is one. */
 	create(token: PasswordResetToken): Promise<PasswordResetToken>;
-	/** Spends a password-reset link once (never an activation link). */
+	/** Spends a password-reset link once (never an activation link). Joins the caller's transaction. */
 	consume(tokenHash: string, at: string): Promise<PasswordResetToken | null>;
 	/** Reads a link by its hash without spending it: what the activation page shows, and why a link did nothing. */
 	findByHash(tokenHash: string): Promise<PasswordResetToken | null>;
@@ -166,6 +166,7 @@ export interface PasswordResetTokenRepository {
 
 export interface EmailVerificationTokenRepository {
 	create(token: EmailVerificationToken): Promise<EmailVerificationToken>;
+	/** Spends a "verify your email" link once. Joins the caller's transaction. */
 	consume(tokenHash: string, at: string): Promise<EmailVerificationToken | null>;
 	/** Reads a link by its hash without spending it, to tell the toast why it did nothing. */
 	findByHash(tokenHash: string): Promise<EmailVerificationToken | null>;

@@ -1,0 +1,367 @@
+import { randomUUID } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+	AdminUserModel,
+	AuthSessionModel,
+	CustomerModel,
+	MongoAdminUserAuthRepository,
+	MongoAuthIdentityRepository,
+	MongoAuthSessionRepository,
+	MongoCustomerAuthRepository,
+	MongoEmailVerificationTokenRepository,
+	MongoLegalPageRepository,
+	MongoMarketingConsentRepository,
+	MongoPasswordResetTokenRepository,
+	MongoPendingContactChangeRepository,
+	OtpChallengeModel,
+} from '@saha-textile/adapters-db-mongo';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { AdminUsersService } from '../src/admin/admin-users.service';
+import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
+import { ActivationService } from '../src/auth/activation.service';
+import { AdminAuthController } from '../src/auth/admin-auth.controller';
+import { AuthService } from '../src/auth/auth.service';
+import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
+import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
+import { MarketingConsentService } from '../src/consent/marketing-consent.service';
+import { StorefrontContactController } from '../src/storefront/storefront-contact.controller';
+import { addStaff, bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { nothingOfItStays } from './accuracy/line-with-step';
+
+/**
+ * Whoever can sign in, changed whole or not at all, on the whole API and the replica set. A server that stops between
+ * two saves of such a change leaves everything as it was: the link still opens, the old password still counts, nobody
+ * who should be signed out stays signed in beside a new password, address or status.
+ *
+ *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_whole_sign_in_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/whole-sign-in-replica-set.test.ts
+ */
+const DATABASE = 'saha_textile_whole_sign_in_test';
+const HOUR_MS = 3_600_000;
+const OLD_PASSWORD = 'the-old-harbour-tram-4';
+const NEW_PASSWORD = 'a-new-harbour-tram-19';
+
+const later = (ms: number) => new Date(Date.now() + ms).toISOString();
+const newPhone = () => `+9198${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+
+describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout: 120_000 }, () => {
+	let app: NestFastifyApplication;
+	const customers = new MongoCustomerAuthRepository();
+	const staff = new MongoAdminUserAuthRepository();
+	const reply = { setCookie: () => reply, clearCookie: () => reply, header: () => reply } as never;
+	const request = (body: Record<string, unknown> = {}) =>
+		({ ip: `10.1.${Math.floor(Math.random() * 250)}.7`, cookies: {}, headers: {}, query: {}, ...body }) as never;
+
+	beforeAll(async () => {
+		app = await bootOn(DATABASE);
+	}, 240_000);
+	afterEach(() => vi.restoreAllMocks());
+	afterAll(() => shutDown(app));
+
+	/** A shopper, signed in on this browser and on another. */
+	async function shopper(over: Record<string, unknown> = {}) {
+		const id = `cus_${randomUUID()}`;
+		const [email, phone] = [`${id}@example.test`, newPhone()];
+		await CustomerModel.create({
+			_id: id,
+			email,
+			emailVerified: true,
+			phone,
+			phoneVerified: true,
+			displayName: 'Ananya Das',
+			status: 'active',
+			tokenVersion: 0,
+			...over,
+		});
+		await customers.setPasswordHash(id, await service(app, AuthService).hashPassword(OLD_PASSWORD));
+		return { id, email, phone, here: await signedIn(id, 'storefront'), there: await signedIn(id, 'storefront') };
+	}
+
+	async function signedIn(userId: string, audience: 'storefront' | 'admin'): Promise<string> {
+		const id = `ses_${randomUUID()}`;
+		await AuthSessionModel.create({
+			_id: id,
+			userId,
+			audience,
+			refreshTokenHash: `refresh-${id}`,
+			refreshFamilyId: `fam_${id}`,
+			csrfSecretHash: `csrf-${id}`,
+			device: { label: 'Phone', userAgentHash: 'ua' },
+			createdAt: new Date(),
+			lastSeenAt: new Date(),
+			expiresAt: new Date(Date.now() + HOUR_MS),
+			absoluteExpiresAt: new Date(Date.now() + 24 * HOUR_MS),
+			revokedAt: null,
+		});
+		return id;
+	}
+	const live = async (userId: string) =>
+		(await AuthSessionModel.find({ userId, revokedAt: null }).sort({ _id: 1 }).lean()).map((one) =>
+			String(one._id),
+		);
+
+	const here = (person: { id: string; here: string }) =>
+		({
+			userId: person.id,
+			sessionId: person.here,
+			audience: 'storefront',
+			role: null,
+			permissions: [],
+		}) as never as AuthenticatedPrincipal;
+
+	/** Whether the account's password is this one. */
+	const passwordIs = (state: Parameters<AuthService['verifyPassword']>[0], plain: string) =>
+		service(app, AuthService).verifyPassword(state, plain);
+
+	/** A link as it lies in a mailbox: its token, and the row that knows its hash. */
+	async function link(
+		userId: string,
+		kind: { audience?: 'storefront' | 'admin'; purpose?: 'password_reset' | 'activation'; sentTo: string },
+	): Promise<string> {
+		const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
+		await new MongoPasswordResetTokenRepository().create({
+			id: `prt_${randomUUID()}`,
+			userId,
+			tokenHash: service(app, AuthService).hash(token),
+			audience: kind.audience ?? 'storefront',
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: later(0),
+			expiresAt: later(HOUR_MS),
+			consumedAt: null,
+			purpose: kind.purpose ?? 'password_reset',
+			channel: kind.purpose === 'activation' ? 'email' : null,
+			sentTo: kind.sentTo,
+			usableUntil: null,
+		});
+		return token;
+	}
+
+	describe('a new password from a link', () => {
+		it('in the shop: link, password and sessions together, and the same link works after a stop', async () => {
+			const me = await shopper();
+			const token = await link(me.id, { sentTo: me.email });
+			const reset = () =>
+				service(app, StorefrontAuthController).resetPassword(
+					{ token, newPassword: NEW_PASSWORD } as never,
+					reply,
+				);
+			await nothingOfItStays([MongoCustomerAuthRepository.prototype, 'setPasswordHash'], reset);
+			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revokeAllForUser'], reset);
+			expect(await live(me.id)).toHaveLength(2);
+
+			await reset();
+			const after = await customers.findAuthStateById(me.id);
+			expect(await passwordIs(after, NEW_PASSWORD)).toBe(true);
+			expect(await live(me.id)).toEqual([]);
+			await expect(reset()).rejects.toMatchObject({ status: 401 });
+		});
+
+		it('in the admin: the PIN is held back with it', async () => {
+			const id = `adm_${randomUUID()}`;
+			await addStaff(app, id, 'Riya', [], []);
+			await staff.setPasswordHash(id, await service(app, AuthService).hashPassword(OLD_PASSWORD));
+			await staff.setPinHash(id, 'the-hash-of-a-pin');
+			await signedIn(id, 'admin');
+			const token = await link(id, { audience: 'admin', sentTo: `${id}@example.test` });
+			const reset = () =>
+				service(app, AdminAuthController).resetPassword({ token, newPassword: NEW_PASSWORD } as never, reply);
+			await nothingOfItStays([MongoAdminUserAuthRepository.prototype, 'setPinRevalidationRequired'], reset);
+			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revokeAllForUser'], reset);
+
+			await reset();
+			const after = await staff.findAuthStateById(id);
+			expect(await passwordIs(after, NEW_PASSWORD)).toBe(true);
+			expect(after).toMatchObject({
+				pinHash: 'the-hash-of-a-pin',
+				pinRevalidationRequiredAt: expect.any(String),
+			});
+			expect(await live(id)).toEqual([]);
+		});
+
+		it('is set once when the link is used four times at that moment', async () => {
+			const me = await shopper();
+			const token = await link(me.id, { sentTo: me.email });
+			const versionBefore = (await customers.findAuthStateById(me.id))!.tokenVersion;
+			const uses = await raceAtOnce(4, () =>
+				service(app, AuthService).completePasswordReset(token, NEW_PASSWORD, 'storefront'),
+			);
+			expect(uses.map((one) => one.ok && one.value).filter(Boolean)).toEqual([{ userId: me.id }]);
+			expect((await customers.findAuthStateById(me.id))!.tokenVersion).toBe(versionBefore + 1);
+		});
+
+		it('leaves a link used that was opened on the wrong page, or whose address the account has left', async () => {
+			const me = await shopper();
+			const auth = service(app, AuthService);
+			for (const [token, page] of [
+				[await link(me.id, { sentTo: me.email }), 'admin'],
+				[await link(me.id, { sentTo: 'left@example.test' }), 'storefront'],
+			] as const) {
+				expect(await auth.completePasswordReset(token, NEW_PASSWORD, page)).toBeNull();
+				const row = await new MongoPasswordResetTokenRepository().findByHash(auth.hash(token));
+				expect(row?.consumedAt).toEqual(expect.any(String));
+			}
+			expect(await live(me.id)).toHaveLength(2);
+		});
+	});
+
+	describe('a link that proves an address', () => {
+		it('"verify your email" can be opened again when the mark was not saved', async () => {
+			const me = await shopper({ emailVerified: false });
+			const auth = service(app, AuthService);
+			const token = randomUUID();
+			await new MongoEmailVerificationTokenRepository().create({
+				id: `evt_${randomUUID()}`,
+				userId: me.id,
+				emailNormalized: me.email,
+				tokenHash: auth.hash(token),
+				createdAt: later(0),
+				expiresAt: later(HOUR_MS),
+				consumedAt: null,
+				usableUntil: later(HOUR_MS),
+			});
+			const open = () => service(app, ActivationService).verifyEmail(token);
+			await nothingOfItStays([MongoCustomerAuthRepository.prototype, 'markEmailVerified'], open);
+			expect(await open()).toEqual({ userId: me.id });
+			expect((await customers.findAuthStateById(me.id))?.emailVerified).toBe(true);
+		});
+
+		it('activates the account together with the password typed there', async () => {
+			const me = await shopper({ status: 'pending', emailVerified: false });
+			const token = await link(me.id, { purpose: 'activation', sentTo: me.email });
+			// The pages the shopper accepts there.
+			for (const slug of ['terms-conditions', 'privacy-policy'] as const)
+				await new MongoLegalPageRepository().createIfMissing({
+					slug,
+					title: { en: 'Terms' },
+					content: { en: '<p>Terms</p>' },
+					metaTitle: {},
+					metaDescription: {},
+					metaImageAssetId: null,
+					metaImageVersionId: null,
+					version: 1,
+					updatedAt: later(0),
+					updatedBy: null,
+				});
+			const activate = () =>
+				service(app, ActivationService).activate(
+					{
+						token,
+						termsAccepted: true,
+						offers: true,
+						password: NEW_PASSWORD,
+						passwordConfirm: NEW_PASSWORD,
+					},
+					{ locale: 'en' },
+				);
+			await nothingOfItStays([MongoCustomerAuthRepository.prototype, 'setPasswordHash'], activate);
+			expect(await activate()).toEqual({ userId: me.id });
+			const after = await customers.findAuthStateById(me.id);
+			expect(after).toMatchObject({ status: 'active', emailVerified: true });
+			expect(await passwordIs(after, NEW_PASSWORD)).toBe(true);
+			expect(await service(app, MarketingConsentService).offersOf(me.id)).toEqual({ email: true, sms: true });
+		});
+	});
+
+	describe('a shopper’s own change', () => {
+		it('of the password signs the other device out with it, never this one', async () => {
+			const me = await shopper();
+			const change = () =>
+				service(app, StorefrontAuthController).setPassword(
+					{ newPassword: NEW_PASSWORD, password: OLD_PASSWORD } as never,
+					here(me),
+				);
+			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revoke'], change);
+			await change();
+			expect(await passwordIs(await customers.findAuthStateById(me.id), NEW_PASSWORD)).toBe(true);
+			expect(await live(me.id)).toEqual([me.here]);
+		});
+
+		it('of the email signs the other device out with it', async () => {
+			const me = await shopper();
+			const auth = service(app, AuthService);
+			const wanted = `new-${me.email}`;
+			await new MongoPendingContactChangeRepository().start({
+				id: `pcc_${randomUUID()}`,
+				customerId: me.id,
+				field: 'email',
+				newValue: wanted,
+				sends: 1,
+				lastSentAt: later(0),
+				createdAt: later(0),
+				expiresAt: later(HOUR_MS),
+				absoluteExpiresAt: later(HOUR_MS),
+			});
+			// The code itself is tried and used before the step: a wrong one must count as a try.
+			vi.spyOn(auth, 'tryOtp').mockResolvedValue({ userId: me.id });
+			const confirm = () =>
+				service(app, StorefrontContactController).confirm({ code: '135790' }, here(me), request(), reply);
+			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revoke'], confirm, [OtpChallengeModel]);
+			expect((await confirm()).email).toBe(wanted);
+			expect(await live(me.id)).toEqual([me.here]);
+		});
+	});
+
+	describe('staff', () => {
+		const actor = { actorUserId: OWNER_ID, requestId: null };
+
+		it('switch a person off together with every place they are signed in', async () => {
+			const id = `adm_${randomUUID()}`;
+			await addStaff(app, id, 'Tuli', [], []);
+			await signedIn(id, 'admin');
+			const off = () => service(app, AdminUsersService).setStatus(OWNER_ID, id, 'disabled', 'left', null);
+			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revokeAllForUser'], off);
+			await off();
+			expect((await AdminUserModel.findById(id).lean())?.status).toBe('disabled');
+			expect(await live(id)).toEqual([]);
+		});
+
+		async function reachable() {
+			const me = await shopper();
+			const offers = service(app, MarketingConsentService);
+			await offers.setFromAccount(me.id, { channel: 'email', on: true }, { locale: 'en' });
+			await new MongoAuthIdentityRepository().link({
+				id: `aid_${randomUUID()}`,
+				subjectType: 'customer',
+				subjectId: me.id,
+				provider: 'google',
+				providerSubject: `google-${me.id}`,
+				email: me.email,
+				emailVerified: true,
+				linkedAt: later(0),
+				lastLoginAt: null,
+			} as never);
+			const token = await link(me.id, { sentTo: me.email });
+			return { me, token, offers };
+		}
+
+		it('delete a customer with the offers, sessions and links', async () => {
+			const { me, token, offers } = await reachable();
+			const remove = () => service(app, CustomerLifecycleService).softDelete(me.id, actor);
+			await nothingOfItStays([MongoMarketingConsentRepository.prototype, 'save'], remove);
+			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revokeAllForUser'], remove);
+			await nothingOfItStays([MongoPasswordResetTokenRepository.prototype, 'revokeAllForUser'], remove);
+			expect((await remove()).status).toBe('deleted');
+			expect(await offers.offersOf(me.id)).toEqual({ email: false, sms: false });
+			expect(await live(me.id)).toEqual([]);
+			expect(await service(app, AuthService).completePasswordReset(token, NEW_PASSWORD, 'storefront')).toBeNull();
+			// Brought back, the account has no session of before: the person signs in again.
+			await service(app, CustomerLifecycleService).restore(me.id, actor);
+			expect(await live(me.id)).toEqual([]);
+		});
+
+		it('change a customer’s sign-in email with the offers and sessions of the old one', async () => {
+			const { me, token, offers } = await reachable();
+			const email = `corrected-${me.email}`;
+			const change = () => service(app, CustomerLifecycleService).changeSignInAddress(me.id, { email }, actor);
+			await nothingOfItStays([MongoMarketingConsentRepository.prototype, 'save'], change);
+			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revokeAllForUser'], change);
+			expect((await change()).email).toBe(email);
+			expect((await offers.offersOf(me.id)).email).toBe(false);
+			expect(await live(me.id)).toEqual([]);
+			expect(await service(app, AuthService).completePasswordReset(token, NEW_PASSWORD, 'storefront')).toBeNull();
+		});
+	});
+});

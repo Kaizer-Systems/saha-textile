@@ -117,10 +117,8 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 	}
 
 	async listActiveForUser(userId: string, audience?: SessionAudience): Promise<AuthSession[]> {
-		const docs = await AuthSessionModel.find({
-			userId,
-			revokedAt: null,
-			...(audience ? { audience } : {}),
+		const docs = await AuthSessionModel.find({ userId, revokedAt: null, ...(audience ? { audience } : {}) }, null, {
+			session: sessionFrom(),
 		})
 			.select(SESSION_SECRETS)
 			.sort({ lastSeenAt: -1 })
@@ -191,6 +189,7 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 		await AuthSessionModel.updateOne(
 			{ _id: sessionId, revokedAt: null },
 			{ $set: { revokedAt: new Date(at), revokeReason: reason } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 
@@ -488,7 +487,7 @@ export class MongoPasswordResetTokenRepository implements PasswordResetTokenRepo
 		const doc = await PasswordResetTokenModel.findOneAndUpdate(
 			{ tokenHash, consumedAt: null, purpose: { $ne: 'activation' }, ...usableAt(when) },
 			{ $set: { consumedAt: when } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.select('+tokenHash')
 			.lean<ResetTokenLean>()
@@ -601,7 +600,7 @@ export class MongoEmailVerificationTokenRepository implements EmailVerificationT
 		const doc = await EmailVerificationTokenModel.findOneAndUpdate(
 			{ tokenHash, consumedAt: null, ...usableAt(when) },
 			{ $set: { consumedAt: when } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.select('+tokenHash')
 			.lean<VerificationTokenLean>()
@@ -964,7 +963,7 @@ const toAdminUserAuthState = (
 });
 
 async function loadPinCredential(adminUserId: string): Promise<PinCredentialLean | null> {
-	const doc = await PinCredentialModel.findById(pinCredentialId(adminUserId))
+	const doc = await PinCredentialModel.findById(pinCredentialId(adminUserId), null, { session: sessionFrom() })
 		.select('+pinHash')
 		.lean<PinCredentialLean>()
 		.exec();
@@ -973,7 +972,9 @@ async function loadPinCredential(adminUserId: string): Promise<PinCredentialLean
 
 export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	async findAuthStateById(customerId: string): Promise<CustomerAuthState | null> {
-		const doc = await CustomerModel.findById(customerId).lean<CustomerAuthLean>().exec();
+		const doc = await CustomerModel.findById(customerId, null, { session: sessionFrom() })
+			.lean<CustomerAuthLean>()
+			.exec();
 		if (!doc) return null;
 		return toCustomerAuthState(doc, await loadPasswordHash('customer', customerId));
 	}
@@ -1011,6 +1012,7 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		await CustomerModel.updateOne(
 			{ _id: customerId },
 			{ $set: { failedLoginAttempts: 0 }, $inc: { tokenVersion: 1 } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 
@@ -1103,13 +1105,13 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 
 export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 	async findAuthStateById(adminUserId: string): Promise<AdminUserAuthState | null> {
-		const doc = await AdminUserModel.findById(adminUserId).lean<AdminUserAuthLean>().exec();
+		const doc = await AdminUserModel.findById(adminUserId, null, { session: sessionFrom() })
+			.lean<AdminUserAuthLean>()
+			.exec();
 		if (!doc) return null;
-		const [passwordHash, pin] = await Promise.all([
-			loadPasswordHash('admin_user', adminUserId),
-			loadPinCredential(adminUserId),
-		]);
-		return toAdminUserAuthState(doc, passwordHash, pin);
+		// One after the other: read inside a step, which takes one command at a time.
+		const passwordHash = await loadPasswordHash('admin_user', adminUserId);
+		return toAdminUserAuthState(doc, passwordHash, await loadPinCredential(adminUserId));
 	}
 
 	/**
@@ -1364,6 +1366,7 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 		await PinCredentialModel.updateOne(
 			{ _id: pinCredentialId(adminUserId) },
 			{ $set: { pinRevalidationRequiredAt: at ? new Date(at) : null } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 }

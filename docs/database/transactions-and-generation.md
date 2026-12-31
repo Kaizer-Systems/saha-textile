@@ -67,8 +67,12 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | Workflow                                    | Records that commit together                                                                    |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Signup finalisation                         | Customer, password credential, provider identity                                                |
-| Contact-change confirmation                 | Proof consumption, identifier change, audit record                                              |
-| Customer soft delete and restore            | Status change, provider release, audit record                                                   |
+| Contact-change confirmation                 | Proof consumption, identifier change, other sessions ended, audit record                        |
+| Password reset                              | Link used up, password, staff PIN held back, every session ended                                |
+| Activation and email links                  | Link used up, status and proven address, terms and offers, the password typed                   |
+| A staff account switched off                | Status, invitations withdrawn, sessions ended, audit record                                     |
+| Customer soft delete and restore            | Status change, provider release, offers, sessions, links and codes ended, audit record          |
+| A customer's sign-in address, by staff      | Address, offers to the old one, sessions, links and codes ended, audit record                   |
 | Admin invite                                | Invite, audit record                                                                            |
 | Product save and discontinuation            | Product, variants, redirect for a changed address                                               |
 | Category save or deletion                   | Category, the line of parents of those under it, menu places, HSN of its products, audit record |

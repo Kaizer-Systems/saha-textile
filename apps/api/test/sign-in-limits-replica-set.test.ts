@@ -91,6 +91,8 @@ function authCopy(parts: { auth?: object; customerAuth?: object; customers?: obj
 		new MongoAuthRateLimitRepository(),
 		{} as never,
 		{} as never,
+		{} as never,
+		{} as never,
 	);
 }
 

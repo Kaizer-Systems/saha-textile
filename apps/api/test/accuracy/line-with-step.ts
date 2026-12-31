@@ -30,6 +30,32 @@ async function everything(): Promise<Map<string, string>> {
 const changed = (before: Map<string, string>, after: Map<string, string>) =>
 	[...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)).sort();
 
+/**
+ * A step the server stops half way through is not begun at all. `at` names the save it stops at, as a store and its
+ * method; `step` is refused there and not one document of the database is changed, but in the collections of `apart`
+ * (counts of tries, a code spent before the step). The same step sent again is then the caller's to make.
+ */
+export async function nothingOfItStays<Store extends object>(
+	at: [store: Store, method: keyof Store & string],
+	step: () => Promise<unknown>,
+	apart: readonly { collection: { collectionName: string } }[] = [],
+): Promise<void> {
+	const [store, method] = at;
+	const stop = vi.spyOn(store as Record<string, () => Promise<unknown>>, method).mockImplementation(async () => {
+		throw new Error(`the server stopped at ${method}`);
+	});
+	try {
+		const before = await everything();
+		await expect(step()).rejects.toThrow(`the server stopped at ${method}`);
+		const left = changed(before, await everything());
+		expect(
+			left.filter((id) => !apart.some(({ collection }) => id.startsWith(`${collection.collectionName}:`))),
+		).toEqual([]);
+	} finally {
+		stop.mockRestore();
+	}
+}
+
 /** What MongoDB answers when another transaction changed the same document first: the driver runs the step again. */
 function writeConflict(): Error {
 	const conflict = new (getMongoose().mongo.MongoServerError)({ message: 'WriteConflict', code: 112 });

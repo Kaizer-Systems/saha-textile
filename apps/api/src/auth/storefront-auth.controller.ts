@@ -1135,8 +1135,7 @@ export class StorefrontAuthController {
 		const result = await this.auth.completePasswordReset(body.token, body.newPassword, 'storefront');
 		if (!result) throw new UnauthorizedException('Invalid or expired reset token');
 
-		// A reset answers a suspected compromise: every other signed-in device is signed out.
-		await this.sessions.revokeAllForUser(result.userId, 'password_changed');
+		// Every signed-in device was signed out with it; this browser keeps no cookies of a session that is gone.
 		this.sessions.clearCookies(reply);
 	}
 
@@ -1171,20 +1170,20 @@ export class StorefrontAuthController {
 			 */
 			assertPasswordAcceptable(body.newPassword);
 
-			await this.auth.customerAuthRepository.setPasswordHash(
-				principal.userId,
-				await this.auth.hashPassword(body.newPassword),
-			);
+			const passwordHash = await this.auth.hashPassword(body.newPassword);
 
 			/**
-			 * Other devices are signed out; THIS one is deliberately kept.
+			 * Other devices are signed out in the step that sets the password; THIS one is deliberately kept.
 			 *
 			 * A full revoke would log the person out of the screen they just used, which reads as a
 			 * failure. Unlike `password/reset` — which answers a suspected compromise and cannot
 			 * trust any session including the caller's — this request arrived on a session that
 			 * just proved itself.
 			 */
-			await this.sessions.revokeOtherSessions(principal);
+			await this.transactions.withTransaction(async () => {
+				await this.auth.customerAuthRepository.setPasswordHash(principal.userId, passwordHash);
+				await this.sessions.revokeOtherSessions(principal);
+			});
 			return this.loginMethods(principal);
 		} catch (error) {
 			return this.refuse(error);

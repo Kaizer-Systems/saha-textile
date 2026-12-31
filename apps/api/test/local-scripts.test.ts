@@ -141,6 +141,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoAdminUserRepository: blank,
 		MongoAuditLogRepository: blank,
 		MongoAuthRateLimitRepository: blank,
+		MongoAuthSessionRepository: blank,
 		MongoEmailVerificationTokenRepository: blank,
 		MongoOtpChallengeRepository: blank,
 		MongoPasswordResetTokenRepository: blank,

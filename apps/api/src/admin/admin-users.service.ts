@@ -486,8 +486,8 @@ export class AdminUsersService {
 	 * Changes an account's lifecycle status — the offboarding path.
 	 *
 	 * Switching a person off also withdraws the invitations they sent that still wait (an invitation is that
-	 * person's grant, and is checked against them again when it is accepted), bumps their token version, and after
-	 * the transaction ends every session outright, so the refresh tokens are dead too.
+	 * person's grant, and is checked against them again when it is accepted), bumps their token version, and ends
+	 * every session outright in the same transaction, so none of them is there when the account is switched on again.
 	 */
 	async setStatus(
 		actorUserId: string,
@@ -501,18 +501,19 @@ export class AdminUsersService {
 		if (actorUserId === targetUserId && status !== 'active') {
 			throw new ForbiddenException(codedRefusal('own_account', 'You cannot disable your own account', 'status'));
 		}
-		const changed = await this.transactions.withTransaction(async (context) => {
+		await this.transactions.withTransaction(async (context) => {
 			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
 			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
-			if (target.status === status) return false;
+			if (target.status === status) return;
 			if (status !== 'active' && target.administrator)
 				await this.access.assertAdministratorRemains(targetUserId, context);
 			// Only while the status is still the one read in this transaction.
-			if (!(await this.users.changeStatus(targetUserId, target.status, status, context))) return false;
+			if (!(await this.users.changeStatus(targetUserId, target.status, status, context))) return;
 
 			const at = new Date().toISOString();
 			if (status !== 'active') {
 				await this.users.bumpTokenVersion(targetUserId, context);
+				await this.sessions.revokeAllForUser(targetUserId, 'disabled_user', at);
 				for (const invite of await this.invites.listPending(context)) {
 					if (invite.invitedByUserId !== targetUserId) continue;
 					if (!(await this.invites.revoke(invite.id, at, context))) continue;
@@ -538,10 +539,7 @@ export class AdminUsersService {
 				]),
 				context,
 			);
-			return true;
 		});
-		if (changed && status !== 'active')
-			await this.sessions.revokeAllForUser(targetUserId, 'disabled_user', new Date().toISOString());
 		return this.authority(targetUserId);
 	}
 

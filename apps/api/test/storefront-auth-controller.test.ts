@@ -787,10 +787,9 @@ describe('session and password routes', () => {
 		expect(h.auth.queuePasswordReset).toHaveBeenCalledExactlyOnceWith('a@example.test');
 	});
 
-	it('completes a reset, signing everyone out', async () => {
+	it('completes a reset and clears this browser’s cookies', async () => {
 		await h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply() as never);
 		expect(h.auth.completePasswordReset).toHaveBeenCalledWith('t', 'n', 'storefront');
-		expect(h.sessions.revokeAllForUser).toHaveBeenCalledTimes(1);
 		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(1);
 	});
 

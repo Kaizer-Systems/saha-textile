@@ -147,6 +147,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		AdminUserModel: {},
 		ADMINISTRATOR_ROLE_KEY: 'administrator',
 		ensureSystemRoles: async () => undefined,
+		sessionFrom: () => undefined,
 		MongoSearchOutboxRepository: repository(() => ({
 			changedSince: async () => h.search.changes?.splice(0) ?? [],
 			due: async () => h.search.changes?.splice(0) ?? [],

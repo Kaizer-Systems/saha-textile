@@ -293,23 +293,29 @@ export class CatalogService {
 	 * adds at the same moment goes with it. The caller has checked that it may.
 	 */
 	async removeNeverLive(product: Product, actorUserId: string | null): Promise<void> {
+		const { bundleRepo, faqs, relations } = this;
 		await this.inTransaction(async (context) => {
 			await this.variants.deleteForProduct(product.id, context);
-			const set = product.type === 'bundle' ? await this.bundleRepo?.findByProductId(product.id, 'admin') : null;
-			if (set) await this.bundleRepo?.deleteById(set.id, context);
-			for (const entry of await this.productFaq(product.id))
-				if (entry.productIds.length === 1) await this.faqs?.deleteById(entry.id);
-			for (const relationType of RELATION_TYPES) {
-				const offered = await this.relations?.listForProduct({
-					sourceProductId: product.id,
-					relationType,
-					audience: 'admin',
-					pageSize: 100,
-				});
-				for (const row of offered ?? []) await this.relations?.deleteById(row.id);
+			if (bundleRepo && product.type === 'bundle') {
+				const set = await bundleRepo.findByProductId(product.id, 'admin');
+				if (set) await bundleRepo.deleteById(set.id, context);
 			}
-			// Others stop offering it as related, upsell or cross-sell.
-			await this.relations?.disableForTarget(product.id);
+			if (faqs)
+				for (const { id, productIds } of await faqs.listForProduct(product.id))
+					if (productIds.length === 1) await faqs.deleteById(id);
+			if (relations) {
+				for (const relationType of RELATION_TYPES) {
+					const offered = await relations.listForProduct({
+						sourceProductId: product.id,
+						relationType,
+						audience: 'admin',
+						pageSize: 100,
+					});
+					for (const row of offered) await relations.deleteById(row.id);
+				}
+				// Others stop offering it as related, upsell or cross-sell.
+				await relations.disableForTarget(product.id);
+			}
 			await this.products.deleteById(product.id);
 			await this.record(
 				actorUserId,

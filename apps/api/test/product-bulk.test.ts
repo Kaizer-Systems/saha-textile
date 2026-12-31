@@ -243,7 +243,7 @@ describe('CatalogService bulk helpers', () => {
 		const products = { save, change: changeThrough(save), deleteById: vi.fn(async () => undefined) };
 		const variants = {
 			listForProduct: vi.fn(async () => [variant('p1')]),
-			deleteById: vi.fn(async () => undefined),
+			deleteForProduct: vi.fn(async () => undefined),
 		};
 		const audit = { append: vi.fn(async () => undefined) };
 		const relations = {
@@ -325,7 +325,7 @@ describe('CatalogService bulk helpers', () => {
 	it('removes a never-live product with its rows, links and own questions', async () => {
 		const { service, products, variants, relations, faqs } = build();
 		await service.removeNeverLive(product('p1'), 'adm');
-		expect(variants.deleteById).toHaveBeenCalledWith('var_p1');
+		expect(variants.deleteForProduct).toHaveBeenCalledWith('p1', undefined);
 		expect(relations.deleteById).toHaveBeenCalledTimes(3);
 		expect(relations.disableForTarget).toHaveBeenCalledWith('p1');
 		expect(products.deleteById).toHaveBeenCalledWith('p1');

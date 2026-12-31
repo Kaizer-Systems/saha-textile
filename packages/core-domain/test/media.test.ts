@@ -329,6 +329,7 @@ class FakeAssets implements MediaAssetRepository {
 		const row = this.rows.get(id);
 		if (row) this.rows.set(id, { ...row, deletedAt: null });
 	}
+	async hardDeleteTrashed() {}
 	async hardDelete(id: string) {
 		this.rows.delete(id);
 	}

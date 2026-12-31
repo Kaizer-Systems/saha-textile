@@ -1,3 +1,17 @@
+import type { EmailPicture } from '@saha-textile/contracts';
+
+/**
+ * One photo or file on its way out: its record's id and since when it was in Trash, its stored objects, the public
+ * addresses the CDN may hold, and its email pictures, which stay and are noted for Clean up once the photo has gone.
+ */
+export interface DeletedMedia {
+	id: string;
+	trashedAt: string;
+	keys: string[];
+	urls: string[];
+	emailPictures: EmailPicture[];
+}
+
 /** Background media work. Each job is idempotent: running it twice leaves the same state. */
 export type MediaJob =
 	/** Decode, validate, and render every role for a freshly uploaded asset. */
@@ -13,6 +27,12 @@ export type MediaJob =
 	| { type: 'cut'; assetId: string }
 	/** A swatch cut replaced on a value: deleted for good, with its files, once nothing uses it. */
 	| { type: 'drop-cut'; assetId: string }
+	/**
+	 * Photos deleted for good: the records of those still in Trash as they were (should the request have stopped before
+	 * it removed them), then each one's stored files and their public URLs at the CDN. A photo put back meanwhile keeps
+	 * all.
+	 */
+	| { type: 'delete-media'; photos: DeletedMedia[] }
 	/** Delete storage objects, then purge their public URLs from the CDN. */
 	| { type: 'delete-objects'; keys: string[]; urls: string[] }
 	| { type: 'purge'; urls: string[] }

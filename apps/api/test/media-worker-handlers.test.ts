@@ -67,6 +67,7 @@ const h = vi.hoisted(() => ({
 				return { files: 0, folders: 0 };
 			},
 		),
+		finishDeletion: vi.fn(async () => ({ photos: 1, files: 40 })),
 		sweepUnfinishedUploads: vi.fn(
 			async (deps: {
 				release(id: string): Promise<unknown>;
@@ -236,6 +237,7 @@ vi.mock('@saha-textile/core-domain', async (original) => ({
 	sweepZips: h.use.sweepZips,
 	checkSpaces: h.use.checkSpaces,
 	sweepKeptFiles: h.use.sweepKeptFiles,
+	finishDeletion: h.use.finishDeletion,
 	purgeMediaTrash: h.use.purgeMediaTrash,
 	sweepUnfinishedUploads: h.use.sweepUnfinishedUploads,
 	measureWordSpots: vi.fn(async () => 'measured'),
@@ -431,6 +433,15 @@ describe('the media worker’s jobs', () => {
 		expect(await run(all, 'kept-files-sweep')).toBe(0);
 		h.use.sweepKeptFiles.mockResolvedValueOnce(4);
 		expect(await run(all, 'kept-files-sweep')).toBe(4);
+		const deletion = {
+			type: 'delete-media',
+			photos: [{ id: 'med_1', trashedAt: 't', keys: ['k'], urls: [], emailPictures: [] }],
+		};
+		expect(await run(all, 'delete-media', deletion)).toEqual({ photos: 1, files: 40 });
+		expect(h.use.finishDeletion).toHaveBeenCalledWith(
+			expect.objectContaining({ storage: expect.anything(), cdn: expect.anything() }),
+			expect.objectContaining(deletion),
+		);
 		expect(await run(all, 'trash-purge')).toEqual({ files: 0, folders: 0 });
 		h.use.purgeMediaTrash.mockResolvedValueOnce({ files: 2, folders: 1 });
 		expect(await run(all, 'trash-purge')).toEqual({ files: 2, folders: 1 });

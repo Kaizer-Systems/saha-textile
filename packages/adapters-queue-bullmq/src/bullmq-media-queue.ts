@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { MediaJob, MediaJobPresencePort, MediaJobQueuePort, QueuedJobState } from '@saha-textile/core-domain';
 import { type Job, Queue, Worker } from 'bullmq';
 import { z } from 'zod';
@@ -112,6 +114,14 @@ const DEFAULT_JOB_OPTIONS = {
 } as const;
 
 /**
+ * Deletions carry long lists of files and nobody looks at one that is done, so it leaves the queue at once. Their
+ * records are gone by then: a storage that is away gets them asked again for nearly two days (each wait is twice the
+ * one before), and what is still there after that is in the nightly storage check's list.
+ */
+const DELETION_OPTIONS = { attempts: 15, removeOnComplete: true } as const;
+const DELETIONS = new Set<MediaQueueJob['type']>(['delete-media', 'delete-objects']);
+
+/**
  * A stable id per record, so a double-clicked "finalize" or a reprocess requested while one is still waiting collapses
  * into a single job, and the safety net can ask whether a record's job is still there. Separators are `-`: BullMQ
  * reserves `:`.
@@ -122,6 +132,12 @@ const jobIdFor = (job: MediaQueueJob): string | undefined => {
 	if (job.type === 'replace') return `replace-${job.assetId}`;
 	if (job.type === 'cut') return `cut-${job.assetId}`;
 	if (job.type === 'zip') return `zip-${job.zipId}`;
+	// The same photos asked for twice while the first job waits are deleted once. One put back, changed and deleted
+	// anew has other files or another day in Trash, so it gets a job of its own.
+	if (job.type === 'delete-media') {
+		const what = JSON.stringify(job.photos.map((photo) => [photo.id, photo.trashedAt, photo.keys]));
+		return `delete-media-${createHash('sha256').update(what).digest('hex').slice(0, 32)}`;
+	}
 	// One warm per page and switch moment, however often the schedule is saved (Page Builder FX-8).
 	if (job.type === 'page-warm') return `page-warm-${job.pageType}-${Date.parse(job.at)}`;
 	return undefined;
@@ -131,11 +147,15 @@ const jobIdFor = (job: MediaQueueJob): string | undefined => {
  * Keyed work a person (or a Replace) can ask for again on the same record. A finished job keeps its id for a day of
  * history, which would silently swallow the next request, so a finished or failed one is cleared first.
  */
-const ASKED_AGAIN = new Set<MediaQueueJob['type']>(['reprocess', 'replace', 'cut']);
+const ASKED_AGAIN = new Set<MediaQueueJob['type']>(['reprocess', 'replace', 'cut', 'delete-media']);
 
 /** Work that a run already going has not seen, so it needs a run of its own after that one. */
 const runsAfter = (job: MediaJob): boolean =>
-	job.type === 'cut' || (job.type === 'reprocess' && job.reason === 'versions');
+	job.type === 'cut' ||
+	// A deletion under way has already asked which photos are still there; one of them may have been put back and
+	// deleted anew.
+	job.type === 'delete-media' ||
+	(job.type === 'reprocess' && job.reason === 'versions');
 
 const keyOf = (job: MediaJob): string => {
 	const jobId = jobIdFor(job);
@@ -206,6 +226,7 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 			if (earlier && runsAfter(job) && (await earlier.isActive())) jobId = `${jobId}-${Date.now()}`;
 		}
 		await this.queue.add(job.type, job, {
+			...(DELETIONS.has(job.type) ? DELETION_OPTIONS : {}),
 			...(jobId ? { jobId } : {}),
 			...(options?.delayMs ? { delay: options.delayMs } : {}),
 		});

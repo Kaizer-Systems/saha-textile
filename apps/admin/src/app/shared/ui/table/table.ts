@@ -1,6 +1,7 @@
 import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import {
 	Component,
+	computed,
 	DOCUMENT,
 	effect,
 	inject,
@@ -36,6 +37,7 @@ import { CellWordsDirective } from '@shared/directives/cell-words.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 import { dayShown } from '@shared/ui/date-box/date-box-i18n';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { NarrowScreen } from '@shared/util/narrow-screen';
 
 import { ConfirmationModal } from '../modal/confirmation-modal/confirmation-modal';
@@ -77,6 +79,13 @@ const DRAWN = new Set(['no', 'image', 'switch', 'price', 'date', 'rating']);
 const CHIP_LIMIT = 6;
 const STORE_PREFIX = 'saha-textile:table-picks:';
 
+/** The query a table's rows come from, as TanStack gives it. */
+export interface TableReading {
+	data: () => unknown;
+	isLoadingError: () => boolean;
+	refetch: () => unknown;
+}
+
 @Component({
 	selector: 'app-table',
 	templateUrl: './table.html',
@@ -96,6 +105,7 @@ const STORE_PREFIX = 'saha-textile:table-picks:';
 		TranslocoModule,
 		CurrencySymbolPipe,
 		Select2,
+		ReadFailed,
 	],
 })
 export class Table<T extends IBaseRow = IBaseRow> {
@@ -164,6 +174,13 @@ export class Table<T extends IBaseRow = IBaseRow> {
 	readonly deleteMessage = input<string>('deleted_message');
 	/** What the search box looks for, as a translation key ("Name, GSTIN or city"). */
 	readonly searchPlaceholder = input<string>('');
+	/**
+	 * What the rows are read from. With it, "No Records Found" waits for an answer, and a reading that failed says so in
+	 * place of the rows. Rows already read stay when reading them once more fails.
+	 */
+	readonly reading = input<TableReading | null>(null);
+	readonly unread = computed(() => (this.reading()?.isLoadingError() ? this.reading() : null));
+	readonly answered = computed(() => !this.reading() || !!this.reading()?.data());
 	/** Keeps the ticks for this browser tab under this name, so they survive opening a row and coming back. */
 	readonly selectionKey = input<string>('');
 

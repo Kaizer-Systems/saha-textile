@@ -67,7 +67,7 @@ export interface CashRepository {
 	 */
 	cashPaid(from: string, to: string, context?: TransactionContext): Promise<CashPaid[]>;
 
-	settings(): Promise<CashSettings | null>;
+	settings(context?: TransactionContext): Promise<CashSettings | null>;
 	saveSettings(settings: CashSettings, context?: TransactionContext): Promise<void>;
 
 	boxes(): Promise<CashBox[]>;

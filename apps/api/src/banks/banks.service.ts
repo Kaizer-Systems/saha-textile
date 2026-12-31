@@ -55,7 +55,7 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
-import { ledgersNamed } from '../ledger/ledgers-named';
+import { ledgerOfItsOwn } from '../ledger/ledgers-named';
 import { seenRows } from '../locations/location-reach.guard';
 import { everyPage } from '../common/every-page';
 
@@ -213,20 +213,6 @@ export class BanksService {
 		return group.id;
 	}
 
-	/** A new account's ledger: one of its name that a refused save left with nothing on it, else a new one. */
-	private async ledgerFor(
-		write: Pick<BankAccountWrite, 'shortName' | 'active'>,
-		groupId: string,
-		by: string | null,
-	): Promise<string> {
-		const taken = new Set((await this.repo.list()).map((account) => account.ledgerId));
-		if (write.active)
-			for (const { id, systemKey } of ledgersNamed((await this.ledger.chart()).ledgers, groupId, write.shortName))
-				if (!systemKey && !taken.has(id) && !(await this.books.ledgerInUse(id))) return id;
-		const fields = { name: write.shortName, groupId, active: write.active, expectedUpdatedAt: null };
-		return (await this.ledger.addLedger(fields, by)).id;
-	}
-
 	/** A loan falls due, and a deposit matures, on or after the day it was opened; a day already saved stands. */
 	private async maturesAfter(
 		write: Pick<BankAccountWrite, 'maturesOn' | 'openingOn'>,
@@ -260,8 +246,9 @@ export class BanksService {
 		const locationId = write.locationId ?? defaultStockLocation(await this.locations.list());
 		if (write.openingINR && !locationId) throw refuse('books_need_a_location');
 		const at = now.toISOString();
-		// Made before the step: a ledger is saved on its own, and the step runs again when somebody posts at that moment.
-		const ledgerId = await this.ledgerFor(write, groupId, by);
+		const taken = new Set((await this.repo.list()).map((account) => account.ledgerId));
+		const own = { name: write.shortName, groupId, active: write.active };
+		const ledgerId = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by);
 		return this.tx.withTransaction(async (context) => {
 			const id = `bank_${randomUUID()}`;
 			let openingVoucherId: string | null = null;

@@ -8,11 +8,12 @@ import { widthOf } from './letter-widths';
  */
 const PART_STYLE = `tr{break-inside:avoid}
 .part-widths{visibility:collapse}
-.part-widths *{height:0!important;min-height:0!important;line-height:0!important;margin-block:0!important;padding-block:0!important;border-block-width:0!important}
+.part-widths *{vertical-align:top!important;height:0!important;min-height:0!important;line-height:0!important;margin-block:0!important;padding-block:0!important;border-block-width:0!important}
 .part-before{height:1px;break-after:page}
 .part-places{display:none}
 .part-margins{position:absolute;visibility:hidden}
-.part-beside{position:absolute;visibility:hidden;width:100%;height:1px;contain:size;overflow-x:visible;overflow-y:clip}`;
+.part-beside{position:relative}
+.part-beside>div{position:absolute;visibility:hidden;width:100%;height:1px;contain:size;overflow-x:visible;overflow-y:clip}`;
 
 const IN_MARGINS = /content:"((?:[^"\\]|\\.)*)"/g;
 const ESCAPED = /\\(?:[0-9a-f]+ ?|.)/g;
@@ -196,7 +197,7 @@ export class PaperParts {
 		/** The row before the first one stands on the page that is dropped. */
 		const afterRow = from > 0 && row.begins === 'row' && before?.begins === 'row' && before.around === row.around;
 		const style = afterRow ? `${PART_STYLE}#${pieceName(from)}{break-before:page}` : PART_STYLE;
-		const beside = this.beside && `<div class="part-beside">${this.beside}</div>`;
+		const beside = this.beside && `<div class="part-beside"><div>${this.beside}</div></div>`;
 		const html = [head.replace('</head>', `<style>${style}</style></head>`), beside, marginWords(head)];
 		if (from > 0 && !afterRow) html.push('<div class="part-before"></div>');
 		const names: string[] = [];

@@ -70,7 +70,8 @@ describe('a paper divided', () => {
 
 describe('something wider than the page', () => {
 	const wide = '<svg width="900"></svg>';
-	const unseen = (page: string) => /<div class="part-beside">(.*?)<\/div><div class="part-margins">/s.exec(page)?.[1];
+	const unseen = (page: string) =>
+		/<div class="part-beside"><div>(.*?)<\/div><\/div><div class="part-margins">/s.exec(page)?.[1];
 
 	it('is in every part, unseen, within what stands around it: a browser prints the whole paper smaller for it', () => {
 		const inside = `<h1>Invoice</h1>${wide}${table(count(0, 200))}<p>Signed</p>`;

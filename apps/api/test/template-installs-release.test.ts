@@ -84,7 +84,15 @@ describe('the law rule sets release step (RI)', () => {
 		made.classes = [];
 		// TDS names the deductions a newer version would touch, and payroll its runs, each read from its own store.
 		expect(releaseRuleUseSources().map((source) => source.sets)).toEqual([['RS-TDS'], ['RS-LABOUR']]);
-		expect([...made.classes].sort()).toEqual(['company', 'installs', 'runs', 'tds', 'templates']);
+		expect([...made.classes].sort()).toEqual([
+			'audit',
+			'company',
+			'installs',
+			'runs',
+			'tds',
+			'templates',
+			'transactions',
+		]);
 		made.classes = [];
 		const step = templateInstallsReleaseStep(RELEASE, [{ sets: ['RS-RCM'], usesOf: async () => [] }]);
 		expect(step.key).toBe('accounts-templates');

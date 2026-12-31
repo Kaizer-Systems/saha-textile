@@ -252,12 +252,12 @@ describe('AdminCustomersService', () => {
 		});
 
 		it('deletes one, refusing a stranger', async () => {
-			expect(await h.service.deleteAddress('cus_1', 'addr_1')).toBeDefined();
-			await expect(h.service.deleteAddress('cus_1', 'other')).rejects.toMatchObject({
+			expect(await h.service.deleteAddress('cus_1', 'addr_1', 'adm_1')).toBeDefined();
+			await expect(h.service.deleteAddress('cus_1', 'other', 'adm_1')).rejects.toMatchObject({
 				response: { issues: [{ code: 'address_not_found' }] },
 			});
 			h.customers.deleteAddress.mockResolvedValue(null);
-			await expect(h.service.deleteAddress('cus_1', 'addr_1')).rejects.toMatchObject({
+			await expect(h.service.deleteAddress('cus_1', 'addr_1', 'adm_1')).rejects.toMatchObject({
 				response: { issues: [{ code: 'customer_not_found' }] },
 			});
 		});

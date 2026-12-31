@@ -115,11 +115,14 @@ describe('folders and Trash', () => {
 	it('restores to the old folder, brings a trashed folder back, or uses My files', () => {
 		const live = { id: 'f1', trashedAt: null };
 		const trashed = { id: 'f1', trashedAt: daysAgo(1) };
-		expect(restoreTarget('f1', live, 'restore_folder')).toEqual({ folderId: 'f1', restoreFolder: false });
-		expect(restoreTarget('f1', trashed, 'restore_folder')).toEqual({ folderId: 'f1', restoreFolder: true });
-		expect(restoreTarget('f1', trashed, 'my_files')).toEqual({ folderId: null, restoreFolder: false });
-		expect(restoreTarget('f1', null, 'restore_folder')).toEqual({ folderId: null, restoreFolder: false });
-		expect(restoreTarget(null, live, 'restore_folder')).toEqual({ folderId: null, restoreFolder: false });
+		expect(restoreTarget('f1', live, 'restore_folder', null)).toEqual({ folderId: 'f1', restoreFolder: false });
+		expect(restoreTarget('f1', trashed, 'restore_folder', trashed)).toEqual({
+			folderId: 'f1',
+			restoreFolder: true,
+		});
+		expect(restoreTarget('f1', trashed, 'my_files', trashed)).toEqual({ folderId: null, restoreFolder: false });
+		expect(restoreTarget('f1', null, 'restore_folder', null)).toEqual({ folderId: null, restoreFolder: false });
+		expect(restoreTarget(null, live, 'restore_folder', null)).toEqual({ folderId: null, restoreFolder: false });
 	});
 });
 

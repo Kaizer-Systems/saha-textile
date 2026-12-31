@@ -74,6 +74,7 @@ import {
 	NO_SELECTION,
 	blockedTargets,
 	commonPlace,
+	heldInTrash,
 	isPicked,
 	pickHow,
 	pickItem,
@@ -1601,22 +1602,14 @@ export class FileManager {
 
 	// --- Trash (A18, A19) ------------------------------------------------------------------------
 
-	/** Puts an item back. A file whose folder is in Trash too asks where it should go first (A19). */
+	/** Puts an item back. A file whose folder is in Trash too, or inside one that is, asks where it should go first (A19). */
 	async restoreItem(item: TrashItem): Promise<void> {
-		const parent =
-			item.type === 'file' && item.folderId
-				? this.result()?.folders.find((row) => row.id === item.folderId)
+		const folderName =
+			item.type === 'file'
+				? heldInTrash(item.folderId, this.result()?.folders ?? [], this.tree.data()?.folders ?? [])
 				: null;
 		this.restoreChoice.set('restore_folder');
-		if (
-			parent &&
-			!(await this.confirm({
-				kind: 'restore',
-				item,
-				folderName: parent.location === '' ? parent.name : `${parent.location} › ${parent.name}`,
-			}))
-		)
-			return;
+		if (folderName && !(await this.confirm({ kind: 'restore', item, folderName }))) return;
 		await this.run(
 			this.gateway.restore({ ...selection(item), whenFolderGone: this.restoreChoice() }),
 			'fm_restored',

@@ -156,15 +156,17 @@ export function trashPurgeDue(trashedAt: string | null, now: Date): boolean {
 /**
  * Where a restored item goes (A19): its old folder when that folder is still there and not in
  * Trash; when the folder is in Trash too, either that folder comes back as well or the item goes
- * to My files; when the folder is gone for good, My files.
+ * to My files; when the folder is gone for good, My files. A folder is in Trash also when one above
+ * it is: `held` is the one that has to come back.
  */
 export function restoreTarget(
 	trashedFrom: string | null,
-	folder: Pick<MediaFolder, 'id' | 'trashedAt'> | null,
+	folder: Pick<MediaFolder, 'id'> | null,
 	whenFolderGone: 'restore_folder' | 'my_files',
+	held: Pick<MediaFolder, 'id'> | null,
 ): { folderId: string | null; restoreFolder: boolean } {
 	if (!trashedFrom || !folder) return { folderId: null, restoreFolder: false };
-	if (!folder.trashedAt) return { folderId: folder.id, restoreFolder: false };
+	if (!held) return { folderId: folder.id, restoreFolder: false };
 	return whenFolderGone === 'restore_folder'
 		? { folderId: folder.id, restoreFolder: true }
 		: { folderId: null, restoreFolder: false };

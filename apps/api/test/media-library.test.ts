@@ -470,6 +470,25 @@ describe('the Media page', () => {
 		});
 	});
 
+	it('asks for a folder above the old one too: with it, or to My files', async () => {
+		const h = harness();
+		const top = await h.service.createFolder('adm_1', { name: 'Top', parentId: null });
+		const box = await h.service.createFolder('adm_1', { name: 'Box', parentId: top.id });
+		const inner = await h.service.createFolder('adm_1', { name: 'Inner', parentId: box.id });
+		h.file('med_inner', { folderId: inner.id });
+		const one = { fileIds: ['med_inner'], folderIds: [] };
+		await h.service.trash('adm_1', one);
+		await h.service.trash('adm_1', { fileIds: [], folderIds: [box.id] });
+		await h.service.restore('adm_1', { ...one, whenFolderGone: 'my_files' });
+		expect(h.files.get('med_inner')).toMatchObject({ trashedAt: null, folderId: null });
+		expect(h.folders.get(box.id)?.trashedAt).toBeTruthy();
+		h.files.set('med_inner', { ...(h.files.get('med_inner') as MediaAsset), folderId: inner.id });
+		await h.service.trash('adm_1', one);
+		await h.service.restore('adm_1', { ...one, whenFolderGone: 'restore_folder' });
+		expect(h.files.get('med_inner')).toMatchObject({ trashedAt: null, folderId: inner.id });
+		expect(h.folders.get(box.id)?.trashedAt).toBeNull();
+	});
+
 	it('checks before Trash which images the website uses, folders’ contents included, and moves nothing (A26)', async () => {
 		const h = harness();
 		const box = await h.service.createFolder('adm_1', { name: 'Box', parentId: null });

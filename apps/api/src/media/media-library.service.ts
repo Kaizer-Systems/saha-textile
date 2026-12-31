@@ -546,9 +546,9 @@ export class MediaLibraryService {
 			const counted = new Set<string>();
 			const bringBack = async (folder: MediaFolder) => {
 				// A folder comes back with its own old parent, or to My files when that is gone too.
-				const parent = folder.trashedFrom ? await this.folders.findById(folder.trashedFrom) : null;
-				const target = restoreTarget(folder.trashedFrom, parent, request.whenFolderGone);
-				if (target.restoreFolder && parent) await bringBack(parent);
+				const { folder: parent, held } = await this.placeOf(folder.trashedFrom);
+				const target = restoreTarget(folder.trashedFrom, parent, request.whenFolderGone, held);
+				if (target.restoreFolder && held) await bringBack(held);
 				if (target.folderId !== folder.parentId)
 					await this.folders.move(
 						folder.id,
@@ -581,9 +581,10 @@ export class MediaLibraryService {
 			const files = await this.assets.findManyByIds(request.fileIds);
 			const restoreTo = new Map<string, string | null>();
 			for (const asset of files.filter((row) => row.trashedAt)) {
-				const folder = asset.trashedFrom ? await this.folders.findById(asset.trashedFrom) : null;
-				const target = restoreTarget(asset.trashedFrom ?? null, folder, request.whenFolderGone);
-				if (target.restoreFolder && folder && !restoredFolders.has(folder.id)) await bringBack(folder);
+				const from = asset.trashedFrom ?? null;
+				const { folder, held } = await this.placeOf(from);
+				const target = restoreTarget(from, folder, request.whenFolderGone, held);
+				if (target.restoreFolder && held) await bringBack(held);
 				restoreTo.set(asset.id, target.folderId);
 			}
 			await this.files.setTrashed([...restoreTo.keys()], null, new Map(), restoreTo);
@@ -1362,6 +1363,18 @@ export class MediaLibraryService {
 		const cleaned = cleanMediaName(typed);
 		if (!cleaned.ok) throw refuse(cleaned.reason);
 		return cleaned.name;
+	}
+
+	/**
+	 * The folder something was in, and what holds it in Trash: that folder itself, or the nearest one above it. A folder
+	 * goes to Trash with everything in it, and only the one that was picked is marked.
+	 */
+	private async placeOf(id: string | null): Promise<{ folder: MediaFolder | null; held: MediaFolder | null }> {
+		const folder = id ? await this.folders.findById(id) : null;
+		if (!folder) return { folder: null, held: null };
+		const above = await this.folders.findManyByIds(folder.ancestors);
+		const upwards = [folder, ...folder.ancestors.map((up) => above.find((row) => row.id === up)).reverse()];
+		return { folder, held: upwards.find((row) => row?.trashedAt) ?? null };
 	}
 
 	private async requireFolder(id: string): Promise<MediaFolder> {

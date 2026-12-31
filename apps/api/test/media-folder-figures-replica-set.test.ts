@@ -257,6 +257,37 @@ describe.skipIf(!canRun())('what a Media folder says it holds', { timeout: 60_00
 			expect(await folders.recountWrong()).toBe(0);
 		});
 
+		it('comes back with one of its files when that file’s own folder lies inside it, unless My files is chosen', async () => {
+			const alone = { fileIds: ['med_april'], folderIds: [] };
+			await library.trash(ACTOR, alone);
+			await library.trash(ACTOR, { fileIds: [], folderIds: ['fld_docs'] });
+			// Its folder, April, carries no mark of its own: Documents does.
+			await library.restore(ACTOR, { ...alone, whenFolderGone: 'my_files' });
+			expect(await places('med_april')).toEqual({ med_april: null });
+			expect((await folders.findById('fld_docs'))?.trashedAt).toBeTruthy();
+
+			await assets.moveTo(['med_april'], 'fld_april');
+			await library.trash(ACTOR, alone);
+			await library.restore(ACTOR, { ...alone, whenFolderGone: 'restore_folder' });
+			expect(await places('med_docs', 'med_1', 'med_april')).toEqual({
+				med_docs: 'fld_docs',
+				med_1: 'fld_bills',
+				med_april: 'fld_april',
+			});
+			expect((await folders.findById('fld_docs'))?.trashedAt).toBeNull();
+			expect(await figures()).toMatchObject({ Documents: [6, 600], April: [1, 100] });
+			expect(await folders.recountWrong()).toBe(0);
+		});
+
+		it('brings the folder it lies in back too when it is restored by itself', async () => {
+			await library.trash(ACTOR, { fileIds: [], folderIds: ['fld_april'] });
+			await library.trash(ACTOR, { fileIds: [], folderIds: ['fld_docs'] });
+			await back('fld_april');
+			expect((await folders.findById('fld_docs'))?.trashedAt).toBeNull();
+			expect(await places('med_docs', 'med_april')).toEqual({ med_docs: 'fld_docs', med_april: 'fld_april' });
+			expect(await folders.recountWrong()).toBe(0);
+		});
+
 		it('puts a file where it comes back to by itself when a folder above its own is gone for good', async () => {
 			await library.trash(ACTOR, { fileIds: [], folderIds: ['fld_docs'] });
 			// A delete for good that stopped after the first of its folders.

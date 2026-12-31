@@ -790,6 +790,56 @@ describe('the Media page: the last cases', () => {
 		expect(page.chosenCount()).toBe(0);
 	});
 
+	describe('restoring a file whose folder lies inside one in Trash (A19)', () => {
+		const trash = {
+			params: { view: 'trash' },
+			browse: { folder: null, folders: [folder('fld_top', { name: 'Sarees', location: '' })], files: [] },
+		};
+		const tree = (...rows: [id: string, parentId: string | null, name: string][]) => ({
+			tree: vi.fn(() =>
+				of({ folders: rows.map(([id, parentId, name]) => ({ id, parentId, name, files: 1, bytes: 1 })) }),
+			),
+		});
+		const item = { type: 'file' as const, id: 'med_1', name: 'red.jpg', folderId: 'fld_red' };
+
+		it('asks where it should go, and names the way to its folder', async () => {
+			const { page, gateway } = setup({
+				...trash,
+				answers: [new Error('closed')],
+				gateway: tree(['fld_red', 'fld_silk', 'Red'], ['fld_silk', 'fld_top', 'Silk']),
+			});
+			await loaded(page);
+			await page.restoreItem(item);
+			expect(page.ask()).toMatchObject({ kind: 'restore', folderName: 'Sarees › Silk › Red' });
+			expect(gateway.restore).not.toHaveBeenCalled();
+		});
+
+		it('asks nothing when no folder above it is in Trash, one is gone, or two hold each other', async () => {
+			for (const rows of [
+				tree(['fld_red', 'fld_silk', 'Red'], ['fld_silk', null, 'Silk']),
+				tree(['fld_red', 'fld_gone', 'Red']),
+				tree(['fld_red', 'fld_silk', 'Red'], ['fld_silk', 'fld_red', 'Silk']),
+			]) {
+				const { page, gateway, modals } = setup({ ...trash, gateway: rows });
+				await loaded(page);
+				await page.restoreItem(item);
+				expect(modals.open).not.toHaveBeenCalled();
+				expect(gateway.restore).toHaveBeenCalledWith({
+					fileIds: ['med_1'],
+					folderIds: [],
+					whenFolderGone: 'restore_folder',
+				});
+			}
+		});
+
+		it('leaves the folders to the API while neither the list nor the tree is there', async () => {
+			const { page, gateway, modals } = setup({ params: { view: 'trash' }, browse: 'never', tree: 'never' });
+			await page.restoreItem(item);
+			expect(modals.open).not.toHaveBeenCalled();
+			expect(gateway.restore).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe('Move to Trash (A25, A26)', () => {
 		it('from Clean up; nothing picked does nothing; a failed check stops', async () => {
 			const { page, gateway, notifications } = setup({

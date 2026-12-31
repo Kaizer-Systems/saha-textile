@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	type AuditLog,
 	PayslipEditsInput,
 	type Employee,
 	type PayrollRow,
@@ -50,6 +51,8 @@ import {
 	type StateRules,
 	type SwitchedScheme,
 	type TaxYear,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
@@ -57,7 +60,13 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { refusalCodeOf } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
+import {
+	AUDIT_LOG_REPOSITORY,
+	COMPANY_REPOSITORY,
+	EMPLOYEE_REPOSITORY,
+	PAYROLL_RUN_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollRulesService } from './payroll-rules.service';
@@ -264,6 +273,8 @@ export class PayslipEditsService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/**
@@ -365,24 +376,14 @@ export class PayslipEditsService {
 		});
 		const rows = run.rows.map((r) => (r.employeeId === employeeId ? next : r));
 		const charges = chargesOf(rows, pay, schemes);
-		let saved: PayrollRun;
-		try {
-			saved = await this.runs.save(
-				{
-					...run,
-					rows,
-					pfAdminPaise: charges.adminPaise,
-					edliPaise: charges.edliPaise,
-					updatedAt: now.toISOString(),
-				},
-				run.version,
-			);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'payroll_run_changed')
-				throw new ConflictException(accountsRefusal('payroll_run_changed'));
-			throw error;
-		}
-		await this.audit.append({
+		const changed: PayrollRun = {
+			...run,
+			rows,
+			pfAdminPaise: charges.adminPaise,
+			edliPaise: charges.edliPaise,
+			updatedAt: now.toISOString(),
+		};
+		const line: AuditLog = {
 			id: `aud_${randomUUID()}`,
 			actorUserId: principal?.userId ?? null,
 			targetUserId: null,
@@ -409,8 +410,20 @@ export class PayslipEditsService {
 			ipHash: null,
 			userAgentHash: null,
 			createdAt: now.toISOString(),
-		});
-		return saved;
+		};
+		// The run names nobody for a payslip that differs from the worked-out pay: the edit and its line are one step.
+		const save = async (context?: TransactionContext) => {
+			const saved = await this.runs.save(changed, run.version, context);
+			await this.audit.append(line, context);
+			return saved;
+		};
+		try {
+			return await (this.transactions ? this.transactions.withTransaction(save) : save());
+		} catch (error) {
+			if (error instanceof Error && error.message === 'payroll_run_changed')
+				throw new ConflictException(accountsRefusal('payroll_run_changed'));
+			throw error;
+		}
 	}
 }
 

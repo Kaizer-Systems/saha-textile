@@ -12,12 +12,12 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Id } from '@saha-textile/contracts';
-import type { AuditLogRepository, BankStatementRepository } from '@saha-textile/core-domain';
+import type { AuditLogRepository, BankStatementRepository, TransactionManagerPort } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { AUDIT_LOG_REPOSITORY, BANK_STATEMENT_REPOSITORY } from '../infra/tokens';
+import { AUDIT_LOG_REPOSITORY, BANK_STATEMENT_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { AtPlace } from '../locations/place.decorator';
@@ -34,6 +34,7 @@ export class StatementLineRemovalService {
 		@Inject(BANK_STATEMENT_REPOSITORY)
 		private readonly statements: Pick<BankStatementRepository, 'line' | 'removeLine'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 	) {}
 
 	async remove(
@@ -46,37 +47,43 @@ export class StatementLineRemovalService {
 		if (!line || line.bankAccountId !== bankAccountId)
 			throw new NotFoundException(accountsRefusal('bank_line_not_found'));
 		if (line.status === 'accepted') throw new BadRequestException(accountsRefusal('bank_line_accepted'));
-		// Matched by somebody since it was read, or taken out by a second press: nothing is taken out and nothing logged.
-		if (!(await this.statements.removeLine(lineId))) {
-			if (await this.statements.line(lineId))
-				throw new BadRequestException(accountsRefusal('bank_line_accepted'));
-			throw new NotFoundException(accountsRefusal('bank_line_not_found'));
-		}
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: principal?.userId ?? null,
-			targetUserId: null,
-			audience: 'admin',
-			action: 'accounts.bank_line.remove',
-			entityType: 'bankLine',
-			entityId: lineId,
-			severity: 'info',
-			// The books' edit log is kept 8 years (owner, 2026-11-23).
-			retentionTier: 'books',
-			diffs: [],
-			metadata: {
-				bankAccountId,
-				importId: line.importId,
-				date: line.date,
-				description: line.description,
-				reference: line.reference,
-				outPaise: line.outPaise,
-				inPaise: line.inPaise,
-			},
-			requestId: null,
-			ipHash: null,
-			createdAt: now.toISOString(),
-		} as never);
+		// What the bank said is kept nowhere but in the line of the edit log: the two are one step.
+		await this.transactions.withTransaction(async (context) => {
+			// Matched by somebody since it was read, or taken out by a second press: nothing is taken out and nothing logged.
+			if (!(await this.statements.removeLine(lineId, context))) {
+				if (await this.statements.line(lineId, context))
+					throw new BadRequestException(accountsRefusal('bank_line_accepted'));
+				throw new NotFoundException(accountsRefusal('bank_line_not_found'));
+			}
+			await this.audit.append(
+				{
+					id: `aud_${randomUUID()}`,
+					actorUserId: principal?.userId ?? null,
+					targetUserId: null,
+					audience: 'admin',
+					action: 'accounts.bank_line.remove',
+					entityType: 'bankLine',
+					entityId: lineId,
+					severity: 'info',
+					// The books' edit log is kept 8 years (owner, 2026-11-23).
+					retentionTier: 'books',
+					diffs: [],
+					metadata: {
+						bankAccountId,
+						importId: line.importId,
+						date: line.date,
+						description: line.description,
+						reference: line.reference,
+						outPaise: line.outPaise,
+						inPaise: line.inPaise,
+					},
+					requestId: null,
+					ipHash: null,
+					createdAt: now.toISOString(),
+				} as never,
+				context,
+			);
+		});
 	}
 }
 

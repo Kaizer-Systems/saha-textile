@@ -191,6 +191,7 @@ describe('a payslip edited on a draft (PE2)', () => {
 		expect(row.headsPaise?.basic).toBe(900_000);
 		expect(audit).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'payroll.payslip.edit', actorUserId: 'adm_acc' }),
+			undefined,
 		);
 		// Undone, the payslip is the rules' again.
 		const undone = await editor.edit('2026-11', 'emp_priya', edits({}), undefined, now);

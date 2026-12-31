@@ -23,7 +23,7 @@ export interface BankStatementRepository {
 	 * V-15: a statement line taken out (imported by mistake); the books never held it. Only while it isn't matched:
 	 * false, and nothing is taken out, when somebody matched it meanwhile or it is gone already.
 	 */
-	removeLine(id: string): Promise<boolean>;
+	removeLine(id: string, context?: TransactionContext): Promise<boolean>;
 	/**
 	 * Every line of the account in the period, however many there are, oldest first (BA7 works them all): a list cut
 	 * short would leave the newest lines out of what is reconciled. `open`: only the lines not accepted yet.

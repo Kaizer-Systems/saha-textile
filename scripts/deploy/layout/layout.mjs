@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 import { REGION, SERVERS } from '../../server/servers.mjs';
 import { CHECKS } from './checks-list.mjs';
-import { layoutMemory } from './memory.mjs';
+import { copiesThatFit, layoutMemory } from './memory.mjs';
 import { orderScaling, readScaling } from './scaling.mjs';
 import {
 	COMPOSE_ORDER,
@@ -296,7 +296,8 @@ export function validateLayout(raw, expect = {}) {
 /**
  * Today's arrangement, used wherever an environment has no layout file: every part on the environment's one server,
  * named as `pnpm server:create` names it (saha-textile-<environment>), so its /servers folder is the one its agent's
- * key already lives in.
+ * key already lives in. The shop and the API run in two copies each where the server has room for them (production on
+ * 8 GB), and in as many as fit elsewhere: one of each on 4 GB (staging and development).
  * @param {string} environment
  * @returns {Layout}
  */
@@ -308,19 +309,20 @@ export function defaultLayout(environment) {
 	const server = tools ? TOOLS_SERVER : SERVERS[/** @type {keyof typeof SERVERS} */ (environment)];
 	// The size it runs at: production is made smaller and resized before it takes visitors (droplet brief SC1).
 	const size = ('runsAt' in server && server.runsAt) || server.size;
+	const only = {
+		name: `saha-textile-${environment}`,
+		region: REGION,
+		size,
+		parts: tools ? [...TOOL_PARTS] : [...REQUIRED_SHOP_PARTS],
+		volume: null,
+	};
 	const copies = { ...DEFAULT_COPIES };
+	const room = copiesThatFit(only, { copies, edge: true, link: false, scaler: true });
+	for (const part of /** @type {const} */ (['api', 'shop'])) copies[part] = room?.[part] ?? copies[part];
 	return {
 		version: 1,
 		environment,
-		servers: [
-			{
-				name: `saha-textile-${environment}`,
-				region: REGION,
-				size,
-				parts: tools ? [...TOOL_PARTS] : [...REQUIRED_SHOP_PARTS],
-				volume: null,
-			},
-		],
+		servers: [only],
 		copies,
 		// The environment's own modes and maximums (scaling.mjs): production on from the first day.
 		scaling: readScaling(undefined, { environment, copies }, []),
@@ -332,10 +334,11 @@ export function defaultLayout(environment) {
 
 /**
  * Reads an environment's layout: its file when there is one, else today's arrangement.
- * @param {{ root: string, environment: string, file?: string }} options
+ * @param {{ root: string, environment: string, file?: string, fit?: boolean }} options
+ *   fit: false reads a layout whose memory doesn't fit (any more) as it is: for work on servers that run it already
  * @returns {{ layout: Layout | null, problems: string[], text: string }}
  */
-export function loadLayout({ root, environment, file }) {
+export function loadLayout({ root, environment, file, fit = true }) {
 	const path = file ?? join(root, LAYOUTS_DIR, `${environment}.yaml`);
 	if (!file && !existsSync(path)) {
 		const layout = defaultLayout(environment);
@@ -343,7 +346,7 @@ export function loadLayout({ root, environment, file }) {
 	}
 	const text = readFileSync(path, 'utf8');
 	try {
-		return { ...validateLayout(parseYaml(text), { environment }), text };
+		return { ...validateLayout(parseYaml(text), { environment, fit }), text };
 	} catch (error) {
 		if (error instanceof LayoutError) return { layout: null, problems: [error.message], text };
 		throw error;

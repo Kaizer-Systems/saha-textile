@@ -29,8 +29,9 @@
 			[class.btn-outline]="filter() !== chip"
 			(click)="setFilter(chip)"
 		>
-			{{ 'govc_chip_' + chip | transloco }}
+			{{ 'govc_chip_' + chip | transloco }} @if (list.data()) {
 			<span class="ms-1">{{ list.data()?.counts?.[chip] ?? 0 }}</span>
+			}
 		</button>
 		}
 	</div>

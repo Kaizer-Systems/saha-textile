@@ -447,6 +447,21 @@ test('plan-layout: plan, servers, where, compose and firewall', (context) => {
 		'web-1\napp-1\ndb-1',
 	);
 	assert.equal(run(['where', 'production', 'redis', '--layout', join(EXAMPLES, 'grouped.yaml')]).out, 'db-1');
+	// A live layout that wouldn't be accepted any more still says its servers, so a rollback, a restart or a key rotation can reach
+	// them; what would be deployed is refused as before.
+	const tight = join(dir, 'tight.yaml');
+	writeFileSync(
+		tight,
+		readFileSync(join(EXAMPLES, 'one-server.yaml'), 'utf8').replace('size: s-4vcpu-8gb', 'size: s-2vcpu-4gb'),
+	);
+	assert.equal(run(['servers', 'production', '--layout', tight]).out, 'saha-textile-production');
+	assert.equal(run(['where', 'production', 'redis', '--layout', tight]).out, 'saha-textile-production');
+	assert.match(run(['gather', 'production', '--layout', tight]).err, /gather needs --private/);
+	for (const command of ['plan', 'compose', 'firewall', 'prepare']) {
+		const refused = run([command, 'production', '--layout', tight]);
+		assert.equal(refused.code, 1, command);
+		assert.match(refused.err, /cannot hold its parts/, command);
+	}
 	assert.match(run(['where', 'production', 'nothing']).err, /does not place nothing/);
 	assert.match(run(['where', 'production']).err, /does not place a part/);
 	assert.equal(

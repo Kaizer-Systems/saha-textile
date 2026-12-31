@@ -157,7 +157,7 @@ describe('the rule sets', () => {
 		expect(c.rows().map((row) => row.ruleSet.id)).toEqual(['b']);
 		expect(c.off()).toBe(false);
 		const unread = await open(CommissionRuleSets, { sets: null, where: null });
-		expect([unread.c.rows(), unread.c.count('all'), unread.c.off()]).toEqual([[], 0, false]);
+		expect([unread.c.rows(), unread.c.count('all'), unread.c.off()]).toEqual([[], '—', false]);
 		const off = await open(CommissionRuleSets, {
 			where: { ...WHERE, settings: { enabled: false, revision: 7 } },
 		});

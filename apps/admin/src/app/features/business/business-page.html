@@ -129,7 +129,7 @@
 							>
 								<div
 									class="progress-bar bg-warning"
-									[style.width.%]="usedPercent()"
+									[style.width.%]="usedPercent() ?? 0"
 								></div>
 							</div>
 						</div>
@@ -388,7 +388,7 @@
 								<label>{{ 'biz_they_owe_us' | transloco }}:</label>
 								<h4>{{ owesUs() | rupees }} ({{ 'biz_side_customer' | transloco }})</h4>
 							</li>
-							} @if (unspent() > 0) {
+							} @if (unspent() !== 0) {
 							<li>
 								<label>{{ 'ahead_on_account' | transloco }}:</label>
 								<h4 id="biz_account_money">{{ unspent() | rupees }}</h4>
@@ -459,7 +459,7 @@
 							[disabled]="!receivable.data()"
 							[source]="statementSource"
 						/>
-						@if (unspent() > 0 && accountMoney.data()?.papers?.length) {
+						@if (unspent() && accountMoney.data()?.papers?.length) {
 						<button
 							type="button"
 							class="btn btn-outline"

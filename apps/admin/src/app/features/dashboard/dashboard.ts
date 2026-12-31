@@ -246,7 +246,7 @@ export class Dashboard {
 
 	/** The Stores tile: how many stores show on Contact Us. */
 	private readonly storesQuery = injectStoreLocationsQuery(() => this.can('setting.index'));
-	readonly activeStores = computed(() => (this.storesQuery.data() ?? []).filter((row) => row.store.active).length);
+	readonly activeStores = computed(() => this.storesQuery.data()?.filter((row) => row.store.active).length);
 
 	private readonly categoriesQuery = injectCategoriesQuery(
 		() => ({ type: 'product', status: 1 }),

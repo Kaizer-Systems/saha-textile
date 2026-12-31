@@ -84,9 +84,11 @@ export class WorklistPage {
 		),
 	);
 
-	/** N1: a tab's count ('' for All). */
-	countIn(area: (typeof WORKLIST_AREAS)[number] | ''): number {
-		return this.source().filter((r) => !area || r.area === area).length;
+	/** N1: a tab's count ('' for All); none until the rows are read. */
+	countIn(area: (typeof WORKLIST_AREAS)[number] | ''): number | undefined {
+		return this.reading()
+			.data()
+			?.filter((r) => !area || r.area === area).length;
 	}
 	countOf(need: (typeof WORKLIST_NEEDS)[number] | ''): number {
 		return (this.list.data() ?? []).filter((r) => !need || r.needs === need).length;

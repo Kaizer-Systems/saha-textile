@@ -2,6 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="id() ? 'bank_edit' : 'bank_add'"
 >
+	@if (account.missing()) {
+	<app-record-missing />
+	} @else if (account.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else {
 	<div class="theme-form theme-form-2">
 		<h5 class="mb-3">{{ 'bank_the_account' | transloco }}</h5>
 		<div class="row g-3 mb-4">
@@ -294,4 +299,5 @@
 			</button>
 		</div>
 	</div>
+	}
 </app-page-wrapper>

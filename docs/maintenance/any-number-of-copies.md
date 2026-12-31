@@ -27,8 +27,8 @@ source_of_truth:
 
 Every part of the platform must stay correct with 1, 2 or N copies, on one server or several. Redis runs as one main
 with up to three standbys and three Sentinels on three servers (`docker/production/layouts/README.md`,
-"Redis standbys and Sentinels"): code reaches it only through `createRedisClient`, which follows the Sentinels. Staging
-and production run two copies of the API and of the shop. Code that is right only while one copy runs is
+"Redis standbys and Sentinels"): code reaches it only through `createRedisClient`, which follows the Sentinels. Production
+runs two copies of the API and of the shop, and staging one of each on its 4 GB server. Code that is right only while one copy runs is
 caught in four places:
 
 | Guard rail                | Where                                                                           | When                                  |

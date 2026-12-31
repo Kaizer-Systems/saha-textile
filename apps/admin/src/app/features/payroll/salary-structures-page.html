@@ -207,10 +207,10 @@
 											}
 										</div>
 									</td>
-									<td class="text-nowrap">{{ money(preview.data()?.structure?.[c.head] ?? 0) }}</td>
+									<td class="text-nowrap">{{ part(c.head) }}</td>
 									<td>
-										{{ 'payroll_wages_' + (preview.data()?.lines?.[i]?.treatment ?? 'yes') |
-										transloco }}
+										@if (preview.data(); as example) { {{ 'payroll_wages_' +
+										(example.lines[i]?.treatment ?? 'yes') | transloco }} } @else { — }
 									</td>
 									<td>
 										<button

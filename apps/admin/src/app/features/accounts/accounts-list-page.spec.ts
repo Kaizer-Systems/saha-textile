@@ -346,7 +346,7 @@ describe('the accounts list page', () => {
 		expect((fixture.nativeElement as HTMLElement).querySelector('#al_totals')?.textContent).toContain(
 			'al_totals_credit_notes',
 		);
-		expect(page.inr(undefined)).toBe('₹0');
+		expect([page.figure('taxableINR'), page.figure('taxINR')]).toEqual(['₹12,180', '₹608.86']);
 		page.setChip('issued');
 		page.setReason('damage');
 		page.setReason('');

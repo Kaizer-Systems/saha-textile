@@ -1,6 +1,8 @@
 <div class="container-fluid">
 	@if (missing()) {
 	<app-record-missing [words]="'ur_role_missing'" />
+	} @else if (savedRole.failed()) {
+	<app-read-failed (again)="rolesQuery.refetch()" />
 	} @else {
 	<div class="row">
 		<div class="col-xl-8">
@@ -353,7 +355,7 @@
 							type="button"
 							class="btn btn-theme"
 							id="role_save"
-							[disabled]="busy()"
+							[disabled]="savedRole.waiting() || busy()"
 							(click)="submit()"
 						>
 							{{ 'ur_role_save' | transloco }}

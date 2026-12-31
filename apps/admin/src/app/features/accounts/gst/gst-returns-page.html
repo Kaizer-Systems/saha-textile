@@ -38,8 +38,9 @@
 			[attr.aria-pressed]="chip() === c"
 			(click)="chip.set(c)"
 		>
-			{{ 'gst_chip_' + c | transloco }}
+			{{ 'gst_chip_' + c | transloco }} @if (calendar.data()) {
 			<span class="ms-1">{{ calendar.data()?.counts?.[c] ?? 0 }}</span>
+			}
 		</button>
 		}
 	</div>

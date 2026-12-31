@@ -8,7 +8,7 @@ import { partOfInvoiceLine, returnTaken } from '@saha-textile/core-domain/order-
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { counterProblemKey } from '@core/counter/counter-refusal';
+import { counterProblemKey, unpricedReason } from '@core/counter/counter-refusal';
 import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import {
@@ -25,6 +25,7 @@ import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type {
 	AdminCartLine,
@@ -95,6 +96,7 @@ let counter = 0;
 		FormsModule,
 		PageWrapper,
 		StockQuantityPipe,
+		ReadFailed,
 	],
 })
 export class CounterExchangePage {
@@ -166,11 +168,24 @@ export class CounterExchangePage {
 			enabled: !!write,
 		};
 	});
-	readonly outINR = computed(() => (this.out().length ? (this.quote.data()?.totalINR ?? 0) : 0));
-	/** Positive: the buyer pays it; negative: given back in cash. */
-	readonly differenceINR = computed(() => round2(this.outINR() - this.backINR()));
+	/** Why the new items have no price, when the API said so. */
+	readonly unpriced = computed(() => unpricedReason(this.quote.error(), this.transloco));
+	/** Null while the new items' price isn't there: being worked out, or not read. */
+	readonly outINR = computed(() => (this.out().length ? (this.quote.data()?.totalINR ?? null) : 0));
+	/** Positive: the buyer pays it; negative: given back in cash; null until the new items have their price. */
+	readonly differenceINR = computed(() => {
+		const out = this.outINR();
+		return out === null ? null : round2(out - this.backINR());
+	});
+	/** What the buyer pays, and what they are given back: nothing of either until the difference is known. */
+	readonly buyerPaysINR = computed(() => Math.max(0, this.differenceINR() ?? 0));
+	readonly givenBackINR = computed(() => Math.max(0, -(this.differenceINR() ?? 0)));
+	/** What the till takes in for the new items: the part paid by UPI or card stays out of it. */
+	readonly tillInINR = computed(() =>
+		this.buyerPaysINR() && this.settle() !== 'cash' ? this.backINR() : this.outINR(),
+	);
 	/** Money goes back to the buyer and the person may not give money back: the server would refuse the exchange. */
-	readonly moneyBackRefused = computed(() => this.differenceINR() < 0 && !this.mayGiveBack());
+	readonly moneyBackRefused = computed(() => this.givenBackINR() > 0 && !this.mayGiveBack());
 	readonly canExchange = computed(
 		() =>
 			this.mayExchange() &&
@@ -180,11 +195,11 @@ export class CounterExchangePage {
 			// What goes out is a new bill: it waits for its price and for who sold it.
 			(!this.out().length ||
 				(!this.quote.isFetching() && !!this.quote.data()?.lines.length && !!this.salesman())) &&
-			(this.differenceINR() <= 0 || this.settle() === 'cash' || this.reference().trim().length > 0),
+			(!this.buyerPaysINR() || this.settle() === 'cash' || this.reference().trim().length > 0),
 	);
 
-	rupees(amount: number): string {
-		return money(amount, 'INR');
+	rupees(amount: number | null): string {
+		return amount === null ? '—' : money(amount, 'INR');
 	}
 
 	date(value: string | null): string {
@@ -287,7 +302,8 @@ export class CounterExchangePage {
 
 	async exchange(): Promise<void> {
 		const orderId = this.orderId();
-		if (!orderId || !this.canExchange()) return;
+		const outINR = this.outINR();
+		if (!orderId || outINR === null || !this.canExchange()) return;
 		const salesman = this.out().length ? this.salesman() : null;
 		const write: CounterExchangeWrite = {
 			back: this.rows().flatMap((row) => {
@@ -303,10 +319,10 @@ export class CounterExchangePage {
 				scanned: true,
 			})),
 			reason: this.reason(),
-			settle: this.differenceINR() > 0 ? this.settle() : 'cash',
+			settle: this.buyerPaysINR() ? this.settle() : 'cash',
 			reference: this.reference().trim(),
 			expectedBackINR: this.backINR(),
-			expectedOutINR: this.outINR(),
+			expectedOutINR: outINR,
 			...(salesman ? { salesmanEmployeeId: salesman.employeeId } : {}),
 			requestKey: this.exchangeKey,
 		};

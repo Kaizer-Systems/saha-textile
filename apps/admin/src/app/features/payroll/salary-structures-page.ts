@@ -50,6 +50,11 @@ export class SalaryStructuresPage {
 	private readonly queries = inject(QueryClient);
 
 	readonly money = (inr: number) => rupees(Math.round(inr * 100));
+	/** A head's part of the example pay; a dash until the example is worked out. */
+	readonly part = (head: SalaryHead) => {
+		const parts = this.preview.data()?.structure;
+		return parts ? this.money(parts[head] ?? 0) : '—';
+	};
 	readonly heads = SALARY_HEADS;
 	readonly templates = injectQuery(() => ({
 		queryKey: PAYROLL_KEYS.structures,

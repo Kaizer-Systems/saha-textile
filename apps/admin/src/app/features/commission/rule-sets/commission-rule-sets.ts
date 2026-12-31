@@ -71,8 +71,8 @@ export class CommissionRuleSets {
 	};
 	readonly rows = computed(() => (this.query.data() ?? []).filter(this.matches[this.filter()]));
 
-	count(filter: Filter): number {
-		return (this.query.data() ?? []).filter(this.matches[filter]).length;
+	count(filter: Filter): number | '—' {
+		return this.query.data()?.filter(this.matches[filter]).length ?? '—';
 	}
 
 	inUse(row: AdminCommissionRuleSetRow): boolean {

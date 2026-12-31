@@ -27,8 +27,10 @@ import { injectGiver } from '@core/admin-users/giver';
 import { refusalCode, refusalKey } from '@core/admin-users/refusals';
 import { everyRow } from '@core/lists/every-row';
 import { AuthStore } from '@core/state/auth.store';
+import { openedByQuery } from '@core/state/opened-record';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { ADMINISTRATOR_ONLY_STEPS } from '../../user/person-access/person-access';
@@ -74,7 +76,7 @@ const KEY_TRIES = 6;
 @Component({
 	selector: 'app-role-page',
 	templateUrl: './role-page.html',
-	imports: [RecordMissing, RouterModule, TranslocoModule, Select2],
+	imports: [ReadFailed, RecordMissing, RouterModule, TranslocoModule, Select2],
 })
 export class RolePage {
 	private readonly gateway = inject(AdminRolesGateway);
@@ -129,7 +131,12 @@ export class RolePage {
 	readonly saved = computed(() =>
 		this.mode() === 'edit' ? (this.roles().find((role) => role.id === this.roleId()) ?? null) : null,
 	);
-	readonly missing = computed(() => this.mode() === 'edit' && !!this.rolesQuery.data() && !this.saved());
+	/** Edit role: a role saved before it was read would be left with no permission at all. */
+	readonly savedRole = openedByQuery(() => this.mode() === 'edit', {
+		data: () => this.rolesQuery.data() && this.saved(),
+		error: () => this.rolesQuery.error(),
+	});
+	readonly missing = this.savedRole.missing;
 	readonly system = computed(() => this.saved()?.isSystem === true);
 	readonly readOnly = computed(() => this.system() || !this.mayWrite());
 
@@ -353,7 +360,7 @@ export class RolePage {
 	/** Save role: a role people hold asks first when its permissions change (picture 8). */
 	submit(): void {
 		this.touched.set(true);
-		if (this.readOnly() || !this.name().trim() || this.busy()) return;
+		if (this.savedRole.waiting() || this.readOnly() || !this.name().trim() || this.busy()) return;
 		const changes = this.changes();
 		const reaches =
 			this.mode() === 'edit' && this.holderCount() > 0 && changes.added.length + changes.removed.length > 0;

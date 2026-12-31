@@ -69,7 +69,9 @@ export class OldDaysPage {
 		queryFn: () => firstValueFrom(this.gateway.oldDays()),
 	}));
 	private readonly rows = computed(() => this.list.data() ?? []);
+	/** How many days each chip holds; none until they are read. */
 	readonly counts = computed(() => {
+		if (!this.list.data()) return null;
 		const signed = this.rows().filter((row) => row.signed).length;
 		return { open: this.rows().length - signed, signed, all: this.rows().length };
 	});

@@ -63,8 +63,9 @@ export class ShippingRuleSets {
 		}
 	});
 
-	count(filter: Filter): number {
-		const rows = this.query.data() ?? [];
+	count(filter: Filter): number | '—' {
+		const rows = this.query.data();
+		if (!rows) return '—';
 		if (filter === 'own') return rows.filter((row) => row.ruleSet.kind === 'own').length;
 		if (filter === 'premade') return rows.filter((row) => row.ruleSet.kind === 'premade').length;
 		if (filter === 'drafts') return rows.filter((row) => row.ruleSet.activeVersion === null).length;

@@ -14,6 +14,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { paiseOf } from '@features/cash/cash-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { CashBoxWrite, CashRules, Denomination } from '@saha-textile/contracts';
 
@@ -38,7 +39,7 @@ const blankBox = (): BoxRow => ({
  */
 @Component({
 	selector: 'app-cash-boxes-settings',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [PageWrapper, TranslocoModule, FormsModule, ReadFailed],
 	templateUrl: './cash-boxes.html',
 })
 export class CashBoxesSettings {

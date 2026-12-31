@@ -137,10 +137,15 @@ Large forms such as product editing combine:
 
 **Save waits for the record.** A form opened for a record by the id in its address keeps Save off, and sends nothing,
 until that record is read (`OpenedRecord` and `openedByQuery`, `core/state/opened-record.ts`). When the reading failed,
-the notice of the failed call says so and Save stays off. When nobody has the record (`404`, or an id that is not in the
+Save stays off: `<app-read-failed>` with **Try again** stands in place of the form (`opened.failed`), or the notice of
+the failed call says so. When nobody has the record (`404`, or an id that is not in the
 list it is read from), `<app-record-missing>` (`shared/ui/record-missing`) stands in place of the form. So an address
 with an id never adds a record, and an empty form never writes over a saved one. The Brand Kit, which is saved whole,
 follows the same rule, and the Page Builder's **Go Live** and **Add section** wait for the layout.
+A saved draft counts as such a record: posting a voucher removes the draft it was finished from, so neither **Post** nor
+**Save draft** works before that draft is in the form, and an expense bill or a self-invoice entered over an unread
+draft would be entered twice. In tests, `savesOnlyWhatWasRead` checks a form in one entry: nothing is sent while its
+record can't be read or is on its way, and what is sent afterwards is that record.
 
 **A page that can't be read ends its waiting.** `<app-read-failed>` (`shared/ui/read-failed`), an amber line with
 **Try again**, stands in place of "Please wait..." on Shipping › Overview, Payment method, Currencies and the shipping
@@ -159,6 +164,17 @@ sentence stands behind the query's `data()`; one made of several readings asks `
 attendance, payroll and orders all follow it. In the same way the page of an order, a business, a supplier, a purchase, a
 location or an item of the stock says "not found" only when the API answers that nobody has it (`nobodyHasIt`). In tests,
 `saysNoneOnlyWhenRead` and `saysGoneOnlyWhenGone` (`read-failed.testing.ts`) check a list or a record in one entry each.
+
+**A nought is an answer too.** A balance, a total or a count shows "₹0.00" or "0" only after the API has said so. Until
+then the figure is the page's own dash (—), and a chip shows no count. "₹0.00 owed, the whole limit free" on a business
+whose balance can't be read would be false, and more goods could go out on credit. What is worked out from several
+readings is a dash as long as one of them is missing: the yearly cost of an increment waits for every person chosen, and
+the counter offers no money back for an exchange before the new items have their price. A true nought stays a nought: an
+empty bill is ₹0, and a period without a credit note has none. The value itself is `null` or `undefined` until it is
+read, never `?? 0`, so an export, a warning or a button can't act on it. Where the price of a bill or a cart is a dash
+because the server refused it, the reason stands above the totals; without a reason it is `<app-read-failed>`. An **Export** of figures that aren't there is
+off, and so is the **Save** of a form that could not be filled (**Cash boxes**, the gift cards' settings). In tests,
+`showsFiguresOnlyWhenRead` checks a figure, a count or a button in one entry.
 
 **Saved pictures and files stay by their ids.** `showSavedPictures` (`core/media/saved-pictures.ts`) puts every saved
 picture in its tile at once, in its order and with the version it was chosen with; the picture itself follows. One that

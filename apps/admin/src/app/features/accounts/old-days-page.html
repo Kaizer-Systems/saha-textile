@@ -46,7 +46,7 @@
 			[attr.aria-pressed]="chip() === item"
 			(click)="chip.set(item)"
 		>
-			{{ 'old_days_chip_' + item | transloco }} {{ counts()[item] }}
+			{{ 'old_days_chip_' + item | transloco }} {{ counts()?.[item] }}
 		</button>
 		}
 	</div>

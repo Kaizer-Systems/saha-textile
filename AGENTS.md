@@ -94,9 +94,37 @@ project-context/   nextjs-context/ (superseded — ignore)
     - request limits are counted in one shared place;
     - nothing is kept on a server's own disk, and every part is reached by a configured name, never a fixed address.
 
-  `pnpm check:single-copy` (in `pnpm lint` and CI) refuses anything else. An exception goes in
-  `scripts/single-copy-allowlist.json` with its reason and who accepted it. The rules, the race-test helper and the
-  two-copies test run are in `docs/maintenance/any-number-of-copies.md`.
+    `pnpm check:single-copy` (in `pnpm lint` and CI) refuses anything else. An exception goes in
+    `scripts/single-copy-allowlist.json` with its reason and who accepted it. The rules, the race-test helper and the
+    two-copies test run are in `docs/maintenance/any-number-of-copies.md`.
+
+- **Every save is saved whole, once, and never over somebody else's (developer, 2026-12-31).** "make sure every such
+  operation in our whole codebase is like that so that consistency is maintained and duplicacy or reverts are done cleanly
+  even in data that has propagated to other collections". It holds for every new or changed request, form, job, import,
+  command and release step, whoever writes it:
+    - **Whole.** Everything one press saves is one step (`withTransaction`; a setting and its log line: `SettingsLog.step`):
+      the record, other records, copies in other collections, the edit-log line, the request to refresh the search. Hand
+      the step's context to every store call, read in the step what the step decides on, and never use `Promise.all` in it.
+    - **Another system is never called inside a step.** A payment, refund, file or portal call is claimed first and carries
+      a key. A message to a customer or a job is a row written in the step (`WaitingMessages.keep`, a queued job) and sent
+      after it, so a server that stops in between loses nothing and sends nothing twice.
+    - **Once.** Save pressed twice, or again after a lost answer, adds one record. A route that adds carries `@AddsOnce` and
+      its service adds inside `addingOnce` (`docs/backend/adds-once.md`; both come with `work/save-once`). Where a unique
+      index or a key of its own already guards it, `scripts/adds-once.json` names the route and says so.
+    - **Never over somebody else's.** A save of what somebody read before carries that copy's revision, and an older one is
+      refused in plain words. A counted value (stock, balance, usage) is changed by a guarded `$inc` or in a step that
+      also writes the row it decided on, never read, worked out and written back.
+    - **Undone as cleanly.** An undo, reversal, cancel or delete takes back in one step everything the save wrote, copies
+      included, and a second one does nothing.
+    - **On the form.** The button is off while it saves. A refusal or a lost answer keeps what was typed and says in plain
+      words, in English and Bengali, what to do. "Saved" is shown only after the API has said so.
+    - **Proved, not assumed.** A new save has a replica-set test (`apps/api/test/*-replica-set.test.ts`) that sends it twice
+      at the same moment, stops it between its writes, and changes the record beside it.
+
+    Enforced in `pnpm lint` and CI by `check:steps-read-inside`, `check:saves-whole`, `check:adds-once` and
+    `check:single-copy`, and by the register of copied values. An exception stands in the check's JSON with its reason. The
+    `toDo` lists there hold older places still being repaired: they only get shorter, and nothing new is ever added to them.
+
 - **No `mock` in shipping names (owner lock 2026-08-16).** No class, service, function, variable, file, route or CSS class that ships may contain `mock`, `fake`, `dummy` or `stub`. Those words belong only inside `*.test.ts` / `*.spec.ts` and test helpers, where something is genuinely being mocked. Everything written here goes to production; a name that is only defensible because the code is temporary is an argument for **deleting the code**, not labelling it. Name the thing for what it IS — an SSR interceptor returning an empty 200 is `emptyResponse`, not `mockResponse` — and when the honest name would need "mock", delete instead of renaming. Vendor demo JSON under `public/assets/data/` is data, not a name, and is out of scope.
 - **Brand naming law (owner lock 2026-07-24): never bare `saha`.** Every identifier — containers, volumes, DB names, env values, service names, paths, mock-data strings — and all prose uses the full brand: `saha-textile` / `saha_textile` / "Saha Textile". Enforced by `scripts/check-naming.sh` in `pnpm lint`. Exceptions: geography data (Sahara/Saharsa/the town "Saha"), the TRAI DLT SMS header `SAHAT` (registered 26 Nov 2026; `SAHATX` was taken), and compact `st_*` cookie names. See owner-decisions-log §2026-07-24. <!-- naming-law:allow -->
 

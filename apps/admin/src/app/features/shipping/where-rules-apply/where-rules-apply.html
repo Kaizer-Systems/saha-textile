@@ -55,6 +55,9 @@
 	</div>
 
 	<h6 class="mb-2">{{ 'ship_exceptions' | transloco }}</h6>
+	@if (exceptions.isLoadingError()) {
+	<app-read-failed (again)="exceptions.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -120,7 +123,7 @@
 						</ul>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (exceptions.data()) {
 				<tr>
 					<td
 						colspan="5"
@@ -129,10 +132,11 @@
 						{{ 'ship_no_exceptions' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<div class="row g-3 mt-1">
 		<div class="col-lg-7">
 			<div

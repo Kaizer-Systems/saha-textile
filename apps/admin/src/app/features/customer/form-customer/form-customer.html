@@ -359,6 +359,7 @@
 } @if (type() === 'edit' && tab() === 'orders') {
 <app-table
 	[tableConfig]="ordersTable()"
+	[reading]="ordersQuery"
 	(tableChanged)="onOrdersTableChange($event)"
 	(rowClicked)="openOrder($event)"
 />

@@ -310,7 +310,7 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 			const [first] = sent;
 			sent = [];
 			await tells('admin_invite', email, () => at(AdminInviteService).resend(invited.id, OWNER_ID));
-			expect(sent[0]?.variables['token']).not.toBe(first?.variables['token']);
+			expect(sent[0]?.variables?.['token']).not.toBe(first?.variables?.['token']);
 		});
 
 		/** A shopper with an account and a password. */

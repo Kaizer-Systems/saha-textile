@@ -344,7 +344,7 @@ const FORMS: RangeForm[] = [
 	},
 	{
 		what: 'The days a set is sold',
-		path: /^\/admin\/products\/[^/]+\/bundle\/build$/,
+		path: /^\/admin\/catalog\/products\/[^/]+\/bundle\/build$/,
 		open: async (page) => {
 			const kept = await withDatabase((db) => db.collection('productBundles').findOne({ productId: SET }));
 			await page.goto(`${ADMIN}/product/bundle/${SET}`);

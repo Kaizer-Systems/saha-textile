@@ -80,6 +80,7 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 			locationId: storeId,
 			joinedOn: '2026-04-01',
 			ptState: '19',
+			dateOfBirth: '1990-05-14',
 			structure: { basic: 15_000 },
 			...over,
 		});

@@ -129,6 +129,8 @@ async function main(): Promise<void> {
 			new MongoAuthRateLimitRepository(),
 			notifications,
 			new MongoPendingAccountMessageRepository(),
+			new MongoTransactionManager(),
+			new MongoAuthSessionRepository(),
 		);
 		const roles = new MongoRoleRepository();
 		const assignments = new MongoAdminUserRoleAssignmentRepository();

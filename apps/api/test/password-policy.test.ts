@@ -25,9 +25,16 @@ const WEAK = 'Password1234';
 const STRONG = 'harbour-tram-19';
 
 function buildAuthService(consumed: unknown = { userId: 'user_1', audience: 'admin' }) {
-	const resets = { create: vi.fn(), consume: vi.fn().mockResolvedValue(consumed) };
+	const resets = {
+		create: vi.fn(),
+		consume: vi.fn().mockResolvedValue(consumed),
+		findByHash: vi.fn().mockResolvedValue({ id: 'prt_1' }),
+	};
 	const customerAuth = { setPasswordHash: vi.fn().mockResolvedValue(undefined) };
-	const adminAuth = { setPasswordHash: vi.fn().mockResolvedValue(undefined) };
+	const adminAuth = {
+		setPasswordHash: vi.fn().mockResolvedValue(undefined),
+		setPinRevalidationRequired: vi.fn().mockResolvedValue(undefined),
+	};
 	const authPort = { hashPassword: vi.fn().mockResolvedValue('$argon2id$hash') };
 
 	const service = new AuthService(
@@ -47,6 +54,8 @@ function buildAuthService(consumed: unknown = { userId: 'user_1', audience: 'adm
 		{} as never,
 		{ send: vi.fn() } as never,
 		pendingMessagesInMemory().repository,
+		{ withTransaction: async (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		{ revokeAllForUser: vi.fn(async () => 0) } as never,
 	);
 
 	return { service, resets, customerAuth, adminAuth };

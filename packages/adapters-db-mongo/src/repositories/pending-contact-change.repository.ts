@@ -28,7 +28,9 @@ export class MongoPendingContactChangeRepository implements PendingContactChange
 	}
 
 	async findByCustomerId(customerId: string): Promise<PendingContactChange | null> {
-		const doc = await PendingContactChangeModel.findOne({ customerId }).lean<PendingContactChangeDoc>().exec();
+		const doc = await PendingContactChangeModel.findOne({ customerId }, null, { session: sessionFrom() })
+			.lean<PendingContactChangeDoc>()
+			.exec();
 		return doc ? toDomain(doc) : null;
 	}
 
@@ -78,7 +80,7 @@ export class MongoPendingContactChangeRepository implements PendingContactChange
 	}
 
 	async deleteByCustomerId(customerId: string): Promise<boolean> {
-		const result = await PendingContactChangeModel.deleteOne({ customerId }).exec();
+		const result = await PendingContactChangeModel.deleteOne({ customerId }, { session: sessionFrom() }).exec();
 		return (result.deletedCount ?? 0) > 0;
 	}
 }

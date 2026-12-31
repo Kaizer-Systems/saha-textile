@@ -25,6 +25,8 @@ function build(notifications: object = {}) {
 		none,
 		notifications as never,
 		none,
+		none,
+		none,
 	);
 	return { service, resets, verifications, otps };
 }

@@ -94,7 +94,7 @@ describe('CustomerLifecycleService', () => {
 	});
 
 	describe('softDelete', () => {
-		it('flips the row, releases provider links and audits in one transaction, then revokes access', async () => {
+		it('flips the row, releases provider links, audits and revokes access in one transaction', async () => {
 			const result = await service().softDelete('cus_life_1', ACTOR);
 
 			expect(result.status).toBe('deleted');
@@ -103,11 +103,11 @@ describe('CustomerLifecycleService', () => {
 				'customer:delete',
 				'identities:release',
 				'audit:customer.delete',
-				'tx:commit',
 				'sessions',
 				'resets',
 				'verifications',
 				'otps',
+				'tx:commit',
 			]);
 		});
 

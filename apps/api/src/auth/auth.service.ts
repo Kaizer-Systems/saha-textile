@@ -27,6 +27,7 @@ import type {
 	AdminUserRepository,
 	AuthPort,
 	AuthRateLimitRepository,
+	AuthSessionRepository,
 	CustomerAuthRepository,
 	CustomerRepository,
 	EmailVerificationTokenRepository,
@@ -38,6 +39,7 @@ import type {
 	PendingAccountMessage,
 	PendingAccountMessageKind,
 	PendingAccountMessageRepository,
+	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { purposeKeys, seal, unseal } from '../common/sealing';
@@ -50,6 +52,7 @@ import {
 	ADMIN_USER_REPOSITORY,
 	AUTH_PORT,
 	AUTH_RATE_LIMIT_REPOSITORY,
+	AUTH_SESSION_REPOSITORY,
 	CUSTOMER_AUTH_REPOSITORY,
 	CUSTOMER_REPOSITORY,
 	EMAIL_VERIFICATION_TOKEN_REPOSITORY,
@@ -57,6 +60,7 @@ import {
 	OTP_CHALLENGE_REPOSITORY,
 	PASSWORD_RESET_TOKEN_REPOSITORY,
 	PENDING_ACCOUNT_MESSAGE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
@@ -142,6 +146,9 @@ export class AuthService {
 		private readonly notifications: NotificationPort & Partial<NotificationReadiness>,
 		@Inject(PENDING_ACCOUNT_MESSAGE_REPOSITORY)
 		private readonly pendingMessages: PendingAccountMessageRepository,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		/** Ended by a password reset, in its step. Sessions live in the database only: no copy keeps one of its own. */
+		@Inject(AUTH_SESSION_REPOSITORY) private readonly sessions: AuthSessionRepository,
 		/** Refused proofs of a signed-in shopper (optional for setups that keep no audit log). */
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 	) {}
@@ -707,9 +714,12 @@ export class AuthService {
 	}
 
 	/**
-	 * Completes a password reset. `setPasswordHash` bumps `tokenVersion` in the same write,
-	 * and the caller revokes every session: a reset is the response to a suspected
-	 * compromise, so whoever else was signed in must be signed out.
+	 * Completes a password reset in one step: the link is used up, the new password is set (which bumps
+	 * `tokenVersion`) and every session ends. A reset is the response to a suspected compromise, so nobody else may
+	 * stay signed in with the new password in force, and a server that stops half way leaves the link usable and the
+	 * account as it was. An operator's PIN use is suspended with it: a PIN somebody else knows would still open the
+	 * account the reset was meant to secure. The PIN's hash is kept, so it can be used again after a sign-in with the
+	 * new password.
 	 */
 	async completePasswordReset(
 		token: string,
@@ -729,30 +739,39 @@ export class AuthService {
 		 */
 		assertPasswordAcceptable(newPassword);
 
-		const consumed = await this.findByHash(token, (hash) => this.resets.consume(hash, new Date().toISOString()));
-		if (!consumed) return null;
-
-		// A storefront recovery token must not reset an admin password, or vice versa. The
-		// token is consumed either way — it is single-use by construction, and returning it
-		// to the pool after an audience mismatch would let it be retried against the right
-		// surface.
-		if (consumed.audience !== expectedAudience) return null;
-
-		// The link proves the mailbox it was sent to. Once the account's email is another one, whoever reads the
-		// old mailbox may not set its password.
-		if (consumed.sentTo) {
-			const accounts = consumed.audience === 'admin' ? this.adminAuth : this.customerAuth;
-			const holder = await accounts.findAuthStateById(consumed.userId);
-			if (!holder?.email || this.normalizeEmail(holder.email) !== consumed.sentTo) return null;
-		}
-
+		// The slow hash is worked out before the step, and only for a link that exists.
+		if (!(await this.findByHash(token, (hash) => this.resets.findByHash(hash)))) return null;
+		const at = new Date().toISOString();
 		const passwordHash = await this.auth.hashPassword(newPassword);
-		if (consumed.audience === 'admin') {
-			await this.adminAuth.setPasswordHash(consumed.userId, passwordHash);
-		} else {
-			await this.customerAuth.setPasswordHash(consumed.userId, passwordHash);
-		}
-		return { userId: consumed.userId };
+
+		return this.transactions.withTransaction(async (context) => {
+			const consumed = await this.findByHash(token, (hash) => this.resets.consume(hash, at));
+			if (!consumed) return null;
+
+			// A storefront recovery token must not reset an admin password, or vice versa. The
+			// token is consumed either way — it is single-use by construction, and returning it
+			// to the pool after an audience mismatch would let it be retried against the right
+			// surface.
+			if (consumed.audience !== expectedAudience) return null;
+
+			// The link proves the mailbox it was sent to. Once the account's email is another one, whoever reads the
+			// old mailbox may not set its password.
+			if (consumed.sentTo) {
+				const accounts = consumed.audience === 'admin' ? this.adminAuth : this.customerAuth;
+				const holder = await accounts.findAuthStateById(consumed.userId);
+				if (!holder?.email || this.normalizeEmail(holder.email) !== consumed.sentTo) return null;
+			}
+
+			const { userId } = consumed;
+			if (consumed.audience === 'admin') {
+				await this.adminAuth.setPasswordHash(userId, passwordHash, context);
+				await this.adminAuth.setPinRevalidationRequired(userId, at);
+			} else {
+				await this.customerAuth.setPasswordHash(userId, passwordHash);
+			}
+			await this.sessions.revokeAllForUser(userId, 'password_changed', at);
+			return { userId };
+		});
 	}
 
 	/**
@@ -776,14 +795,6 @@ export class AuthService {
 			await this.customerAuth.markEmailVerified(result.userId, this.normalizeEmail(state.email));
 		}
 		return result;
-	}
-
-	/**
-	 * Suspends PIN use after a privileged reset. The hash is kept, not deleted: the owner
-	 * decision requires an explicit revalidation state whose transitions can be audited.
-	 */
-	async requirePinRevalidation(userId: string): Promise<void> {
-		await this.adminAuth.setPinRevalidationRequired(userId, new Date().toISOString());
 	}
 
 	async issueEmailVerification(userId: string, email: string): Promise<void> {
@@ -816,18 +827,21 @@ export class AuthService {
 
 	/**
 	 * Spends a "verify your email" link. `used` when it was already spent, `not_held` when the account's email is no
-	 * longer the address the link was sent to: the link proves that address only, so the account is left as it is.
+	 * longer the address the link was sent to: the link proves that address only, so the account is left as it is. The
+	 * link and the mark are one step: a server that stops in between leaves the link to be opened again.
 	 */
-	async completeEmailVerification(token: string): Promise<'verified' | 'used' | 'not_held'> {
-		const consumed = await this.findByHash(token, (hash) =>
-			this.verifications.consume(hash, new Date().toISOString()),
-		);
-		if (!consumed) return 'used';
-		// Storefront-only: tokens are issued at customer registration. Fail closed if a row
-		// ever points at an operator id — email verification has no audience field.
-		if (consumed.userId.startsWith('adm_')) return 'not_held';
-		const marked = await this.customerAuth.markEmailVerified(consumed.userId, consumed.emailNormalized);
-		return marked ? 'verified' : 'not_held';
+	completeEmailVerification(token: string): Promise<'verified' | 'used' | 'not_held'> {
+		return this.transactions.withTransaction(async () => {
+			const consumed = await this.findByHash(token, (hash) =>
+				this.verifications.consume(hash, new Date().toISOString()),
+			);
+			if (!consumed) return 'used';
+			// Storefront-only: tokens are issued at customer registration. Fail closed if a row
+			// ever points at an operator id — email verification has no audience field.
+			if (consumed.userId.startsWith('adm_')) return 'not_held';
+			const marked = await this.customerAuth.markEmailVerified(consumed.userId, consumed.emailNormalized);
+			return marked ? 'verified' : 'not_held';
+		});
 	}
 
 	/**

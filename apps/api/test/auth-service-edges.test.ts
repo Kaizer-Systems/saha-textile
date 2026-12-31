@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../src/auth/auth.service';
 import { pendingMessagesInMemory } from './pending-messages-copy';
 
+/** What a step hands to the saves made in it. */
+const STEP = { step: 'one' };
+
 const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) => {
 	const authPort = {
 		verifyPassword: vi.fn(async () => true),
@@ -21,6 +24,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		findAuthStateByIdentifier: vi.fn(async () => 'admin-state' as unknown),
 		findAuthStateById: vi.fn(async () => 'admin-state' as unknown),
 		setPasswordHash: vi.fn(async () => {}),
+		setPinRevalidationRequired: vi.fn(async () => {}),
 		clearPinLock: vi.fn(async () => {}),
 		reservePinAttempt: vi.fn(async () => 1 as number | null),
 	};
@@ -37,7 +41,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 	const resets = {
 		create: vi.fn(async () => {}),
 		consume: vi.fn(async () => null as unknown),
-		findByHash: vi.fn(async () => null as unknown),
+		findByHash: vi.fn(async () => ({ id: 'prt_1' }) as unknown),
 	};
 	const verifications = { create: vi.fn(async () => {}), consume: vi.fn(async () => null as unknown) };
 	const rateLimits = {
@@ -50,6 +54,8 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 	const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
 	const audit = { append: vi.fn(async (entry: { action: string }) => entry) };
 	const pendingMessages = pendingMessagesInMemory();
+	const transactions = { withTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => work(STEP)) };
+	const sessions = { revokeAllForUser: vi.fn(async () => 1) };
 	const service = new AuthService(
 		{
 			jwt: { refreshSecret: 'refresh-pepper' },
@@ -69,6 +75,8 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		rateLimits as never,
 		notifications as never,
 		pendingMessages.repository,
+		transactions as never,
+		sessions as never,
 		audit as never,
 	);
 	return {
@@ -85,6 +93,8 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		rateLimits,
 		notifications,
 		pendingMessages,
+		transactions,
+		sessions,
 	};
 };
 
@@ -350,18 +360,30 @@ describe('password reset', () => {
 	});
 
 	it('refuses a token it cannot use', async () => {
+		// One nobody sent costs no password hash.
+		h.resets.findByHash.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+		expect(await h.service.completePasswordReset('unknown', ok, 'storefront')).toBeNull();
+		expect(h.authPort.hashPassword).not.toHaveBeenCalled();
 		expect(await h.service.completePasswordReset('t', ok, 'storefront')).toBeNull();
 		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
 		expect(await h.service.completePasswordReset('t', ok, 'admin')).toBeNull();
+		expect(h.sessions.revokeAllForUser).not.toHaveBeenCalled();
 	});
 
-	it('sets the password for the right kind of account', async () => {
+	it('sets the password for the right kind of account, ends its sessions and holds back a staff PIN', async () => {
+		const at = expect.any(String);
 		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
 		await h.service.completePasswordReset('t', ok, 'storefront');
-		expect(h.customerAuth.setPasswordHash).toHaveBeenCalledTimes(1);
+		expect(h.customerAuth.setPasswordHash).toHaveBeenCalledExactlyOnceWith('cus_1', 'hashed');
+		expect(h.adminAuth.setPinRevalidationRequired).not.toHaveBeenCalled();
 		h.resets.consume.mockResolvedValue({ userId: 'adm_1', audience: 'admin' });
 		await h.service.completePasswordReset('t', ok, 'admin');
-		expect(h.adminAuth.setPasswordHash).toHaveBeenCalledTimes(1);
+		expect(h.adminAuth.setPasswordHash).toHaveBeenCalledExactlyOnceWith('adm_1', 'hashed', STEP);
+		expect(h.adminAuth.setPinRevalidationRequired).toHaveBeenCalledExactlyOnceWith('adm_1', at);
+		expect(h.sessions.revokeAllForUser.mock.calls).toEqual([
+			['cus_1', 'password_changed', at],
+			['adm_1', 'password_changed', at],
+		]);
 	});
 
 	it.each(['storefront', 'admin'] as const)(

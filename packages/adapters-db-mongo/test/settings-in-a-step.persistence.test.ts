@@ -122,7 +122,7 @@ describe.skipIf(!hasMongoEnv())('settings saved in a step (integration, rs0)', (
 
 	it('the e-invoice settings, and the keys of a path', async () => {
 		const repo = new MongoEDocRepository();
-		const GSTIN = '19ZZZZZ0000Z1Z5'; // no other suite's
+		const GSTIN = '19ZZZZZ0000Z1ZN'; // no other suite's
 		const [current, previous] = [randomBytes(32), randomBytes(32)];
 		const keys = new MongoEDocKeyStore(current, previous);
 		const settings = EDocSettings.parse({ gstin: GSTIN, updatedAt: at });

@@ -1624,7 +1624,7 @@
 			"text": "private keys: Redis | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own lazily opened connection for the pages and PDFs, beside its queue’s; what it reads and writes lies in Redis under a random job id",
-			"acceptedBy": "asked of the lead on 31 Dec 2026"
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-gift-card-queue.ts",

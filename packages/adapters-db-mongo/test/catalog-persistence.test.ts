@@ -464,10 +464,8 @@ describe.skipIf(!hasMongoEnv())('catalog persistence (integration, rs0)', () => 
 		});
 
 		it('are read by their codes, and held without a change of their own', async () => {
-			const [one, two] = ['a', 'b'].map((last) => `${TEST_PREFIX}held_${randomUUID().slice(0, 6)}_${last}`) as [
-				string,
-				string,
-			];
+			const held = `${TEST_PREFIX}held_${randomUUID().slice(0, 6)}`;
+			const [one, two] = [`${held}_a`, `${held}_b`];
 			for (const code of [two, one])
 				await attributes.save({
 					id: `${TEST_PREFIX}attr_${code}`,

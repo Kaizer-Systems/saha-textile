@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -9,6 +10,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
+import { askAgain, nobodyHasIt } from '@core/state/opened-record';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
@@ -63,7 +65,15 @@ export class EmployeeCalendarPage {
 				),
 			),
 		enabled: !!this.employeeId(),
+		retry: askAgain,
 	}));
+	/** Why there is no calendar: the person is gone, their shop is closed to the reader, or the reading failed. */
+	readonly problemKey = computed(() => {
+		const error = this.cal.error();
+		if (nobodyHasIt(error)) return 'payroll_problem_employee_not_found';
+		const refused = error instanceof HttpErrorResponse && error.status === 403;
+		return refused ? 'att_no_access' : 'something_went_wrong_please_try_again';
+	});
 	readonly person = computed(() => this.cal.data()?.employee ?? null);
 	readonly stores = injectQuery(() => ({
 		queryKey: ATTENDANCE_KEYS.stores,

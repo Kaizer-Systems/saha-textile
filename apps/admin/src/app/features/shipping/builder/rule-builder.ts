@@ -32,12 +32,15 @@ import {
 	shippingProblemText,
 } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { askAgain, openedByQuery } from '@core/state/opened-record';
 import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
 import { CategoryService } from '@data-access/services/category.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPhone } from '@features/media/file-manager/fm-phone';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { SrbNode } from './srb-node';
 import { SrbTry } from './srb-try';
@@ -69,6 +72,8 @@ const HISTORY = 50;
 	imports: [
 		FormFields,
 		FormsModule,
+		ReadFailed,
+		RecordMissing,
 		RouterLink,
 		TranslocoModule,
 		NgbDropdownModule,
@@ -103,7 +108,10 @@ export class RuleBuilder {
 		queryKey: [...SHIPPING_KEY, 'rule-set', this.id()],
 		queryFn: () => firstValueFrom(this.gateway.ruleSet(this.id())),
 		staleTime: SHIPPING_STALE_MS,
+		retry: askAgain,
 	}));
+	/** Nobody has the rule set in the address: the page says so in place of the builder. */
+	readonly opened = openedByQuery(() => true, this.query);
 	readonly categoryRows = injectQuery(() => ({
 		queryKey: ['shipping', 'category-rows'],
 		queryFn: () => firstValueFrom(this.categoriesService.getCategoryRows()),

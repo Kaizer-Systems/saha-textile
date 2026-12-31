@@ -281,7 +281,9 @@
 		[ngbNavOutlet]="gatewayNav"
 	></div>
 </div>
-} } @else {
+} } @else if (query.isError()) {
+<app-read-failed (again)="query.refetch()" />
+} @else {
 <div class="table-loader">
 	<span>{{ 'please_wait' | transloco }}...</span>
 </div>

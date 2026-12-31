@@ -145,8 +145,11 @@ export class ProductBuilderService {
 		}
 	}
 
-	/** The one check behind Go Live, whether pressed on the form or in the list. */
-	async goLive(idOrSlug: string, actorUserId: string | null): Promise<GoLiveResult> {
+	/**
+	 * The one check behind Go Live, whether pressed on the form or in the list. `inStep` runs in the step that puts the
+	 * product live, for a launch that notes it there; when it throws, the product stays as it was.
+	 */
+	async goLive(idOrSlug: string, actorUserId: string | null, inStep?: () => Promise<void>): Promise<GoLiveResult> {
 		const product = await this.catalog.getProduct(idOrSlug, 'admin');
 		if (product.status === 'discontinued') {
 			throw new BadRequestException(
@@ -175,6 +178,7 @@ export class ProductBuilderService {
 					? await this.products.change(product, next, { while: { updatedAt: product.updatedAt }, context })
 					: product;
 				if (!live) return null;
+				await inStep?.();
 				// The set follows its product onto the shop.
 				if (setGoesLive) await this.bundles?.putLive(setGoesLive.id, context);
 				// The sets holding it can be made now, and a set's own stock, read before this, may have moved since.
@@ -198,7 +202,7 @@ export class ProductBuilderService {
 				}
 				return live;
 			});
-			if (!stored) return this.goLive(product.id, actorUserId);
+			if (!stored) return this.goLive(product.id, actorUserId, inStep);
 			if (goesLive) await this.catalog.syncSaved(product, stored);
 		}
 		return GoLiveResult.parse({ live: true, gaps: [] });

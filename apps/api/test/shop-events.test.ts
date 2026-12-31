@@ -48,7 +48,15 @@ const category = (id: string, parentId: string | null = null): Category =>
 	}) as never;
 
 const product = (id: string, categoryIds: string[], status = 'live'): Product =>
-	({ id, sku: id.toUpperCase(), title: { en: `Saree ${id}` }, categoryIds, tags: [], status }) as never;
+	({
+		id,
+		sku: id.toUpperCase(),
+		title: { en: `Saree ${id}` },
+		categoryIds,
+		tags: [],
+		status,
+		lifecycle: { liveAt: null, disabledAt: null },
+	}) as never;
 
 const variant = (
 	productId: string,
@@ -92,9 +100,19 @@ class MemoryEvents implements ShopEventRepository {
 		const row = this.rows.get(id);
 		if (row && !row.messageSentAt) await this.save({ ...row, messageSentAt: at });
 	}
+	async noteLaunched(id: string, productId: string) {
+		const row = this.rows.get(id);
+		if (!row?.launchList || row.status !== 'live' || row.launchReport) return false;
+		const { liveProductIds } = row.launchList;
+		if (liveProductIds.includes(productId)) return false;
+		await this.save({ ...row, launchList: { ...row.launchList, liveProductIds: [...liveProductIds, productId] } });
+		return true;
+	}
 	async noteLaunch(id: string, report: LaunchReport) {
 		const row = this.rows.get(id);
-		if (row && !row.launchReport) await this.save({ ...row, launchReport: report });
+		if (!row || row.launchReport) return false;
+		await this.save({ ...row, launchReport: report });
+		return true;
 	}
 	async remove(id: string) {
 		return this.rows.get(id)?.status === 'draft' && this.rows.delete(id);
@@ -181,13 +199,17 @@ function harness() {
 	const book = new SalePriceBook(events, productRepo as never, categoryRepo as never);
 	const builder = {
 		gapsFor: vi.fn(async (row: Product) => (row.id === 'd2' ? [{ field: 'description', locale: 'bn' }] : [])),
-		goLive: vi.fn(async (id: string) => {
+		goLive: vi.fn(async (id: string, _actor: string | null, inStep?: () => Promise<void>) => {
 			if (id === 'd2') return { live: false, gaps: [{ field: 'description', locale: 'bn' }] };
+			await inStep?.();
 			products.set(id, { ...(products.get(id) as Product), status: 'live' });
 			return { live: true, gaps: [] };
 		}),
 	};
-	const catalogService = { syncSearchMany: vi.fn(async (rows: readonly Product[]) => rows.length) };
+	const catalogService = {
+		syncSearchMany: vi.fn(async (rows: readonly Product[]) => rows.length),
+		askForSearch: vi.fn(async (_productIds: readonly string[]) => undefined),
+	};
 	const orders = {
 		listPaidLinesInSale: vi.fn(async (_saleEventId: string) => [soldInSale({})]),
 	};
@@ -658,19 +680,27 @@ describe('an event changed while something long runs on it', () => {
 		});
 	});
 
-	it('writes a launch’s report alone, so a launch cancelled while its items go live stays cancelled', async () => {
+	it('puts nothing more live once a launch is cancelled, and its report leaves it cancelled', async () => {
 		const h = harness();
-		const launch = await h.admin.create(launchBody(h), null);
+		for (const id of ['d3', 'd4']) h.products.set(id, product(id, [], 'draft'));
+		const launch = await h.admin.create(
+			launchBody(h, { categoryIds: [], tagIds: [], productIds: ['d1', 'd3', 'd4'], heldProductIds: [] }),
+			null,
+		);
 		await h.events.save({ ...launch, status: 'scheduled' });
-		h.builder.goLive.mockImplementationOnce(async () => {
+		const real = h.builder.goLive.getMockImplementation() as typeof h.builder.goLive;
+		h.builder.goLive.mockImplementationOnce(real);
+		h.builder.goLive.mockImplementationOnce(async (id, actor, inStep) => {
 			await h.admin.cancel(launch.id, null);
-			return { live: true, gaps: [] };
+			return real(id, actor, inStep);
 		});
 		await h.clock.sweep(new Date(h.now + HOUR));
 		expect(await h.admin.detail(launch.id)).toMatchObject({
 			status: 'cancelled',
-			launchReport: { liveProductIds: ['d1'] },
+			launchReport: { liveProductIds: ['d1'], skippedProductIds: [], failed: [] },
 		});
+		expect(h.builder.goLive).toHaveBeenCalledTimes(2);
+		expect(['d1', 'd3', 'd4'].map((id) => h.products.get(id)?.status)).toEqual(['live', 'draft', 'draft']);
 	});
 
 	it('does not start or end an event by a time that was moved, and cancels a sale the clock just started', async () => {
@@ -1403,6 +1433,76 @@ describe('the clock edges', () => {
 		await h.clock.end(sale, new Date(h.now + HOUR));
 		expect(h.events.rows.get(sale.id)?.status).toBe('live');
 		await h.clock.reindex([]);
+	});
+
+	it('goes on with a launch left half done, and leaves what went live or came off since its start', async () => {
+		const at = (ms: number) => new Date(ms).toISOString();
+		const [before, since] = [at(h.now - 48 * HOUR), at(h.now - HOUR / 2)];
+		const put = (id: string, status: Product['status'], lifecycle: Partial<Product['lifecycle']> = {}) => {
+			const made = product(id, [], status);
+			h.products.set(id, { ...made, lifecycle: { ...made.lifecycle, ...lifecycle } });
+		};
+		put('launched', 'live', { liveAt: since });
+		put('launched-then-off', 'disabled', { liveAt: before, disabledAt: since });
+		put('waiting', 'draft', { liveAt: before, disabledAt: before });
+		put('elsewhere', 'draft');
+		put('live-by-hand', 'live', { liveAt: before });
+		put('live-then-draft', 'draft', { liveAt: since });
+		put('off-by-hand', 'disabled', { disabledAt: since });
+		put('at-this-moment', 'draft');
+		put('ended', 'discontinued');
+		const productIds = [...h.products.keys()].filter((id) => !/^[pd]\d$/.test(id));
+		const launch = await h.admin.create(launchBody(h), null);
+		await h.events.save({
+			...launch,
+			status: 'live',
+			startsAt: at(h.now - HOUR),
+			startedAt: at(h.now - HOUR),
+			launchList: {
+				liveCategoryIds: ['cat_new'],
+				productIds: [...productIds, 'gone'],
+				liveProductIds: ['launched', 'launched-then-off'],
+				skippedProductIds: ['p1'],
+			},
+		});
+		const real = h.builder.goLive.getMockImplementation() as typeof h.builder.goLive;
+		h.builder.goLive.mockImplementationOnce(real);
+		// Another server puts the next one live first; somebody presses Go Live on the one after it.
+		h.builder.goLive.mockImplementationOnce(async (id, actor, inStep) => {
+			await h.events.noteLaunched(launch.id, id);
+			return real(id, actor, inStep);
+		});
+		h.builder.goLive.mockImplementationOnce(async () => ({ live: true, gaps: [] }));
+		await h.clock.sweep(new Date(h.now));
+		expect(h.builder.goLive.mock.calls.map(([id]) => id)).toEqual(['waiting', 'elsewhere', 'at-this-moment']);
+		expect(h.events.rows.get(launch.id)?.launchReport).toEqual({
+			liveProductIds: ['launched', 'launched-then-off', 'waiting', 'elsewhere'],
+			liveCategoryIds: ['cat_new'],
+			skippedProductIds: ['p1', 'live-by-hand', 'at-this-moment'],
+			failed: [],
+		});
+		await h.clock.sweep(new Date(h.now));
+		expect(h.builder.goLive).toHaveBeenCalledTimes(3);
+	});
+
+	it('writes one line about a launch two servers went through', async () => {
+		const log = audit();
+		const clock = new EventClock(
+			h.events,
+			h.book,
+			h.productRepo as never,
+			h.catalog,
+			h.builder as never,
+			h.catalogService as never,
+			null,
+			log as never,
+		);
+		const launch = await h.admin.create(launchBody(h), null);
+		await h.events.save({ ...launch, status: 'scheduled' });
+		// The other server noted the report while this one was at its last product.
+		vi.spyOn(h.events, 'noteLaunch').mockResolvedValueOnce(false);
+		await clock.start(await h.admin.detail(launch.id), new Date(h.now + HOUR));
+		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual(['event.launch.start']);
 	});
 
 	it('writes a record without order data, and audits the steps it runs', async () => {

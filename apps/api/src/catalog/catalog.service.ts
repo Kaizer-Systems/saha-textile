@@ -1164,6 +1164,15 @@ export class CatalogService {
 		await this.searchOutbox?.requestStockMoved([productId], new Date(), context, leftCategoryIds);
 	}
 
+	/**
+	 * Asks for these products' search entries to be written again. Call it inside the transaction of the change that
+	 * moves what the entries copy (a sale price, a tag, a rating, a name): the two are saved together, so a server that
+	 * stops right after the commit loses nothing. The worker reads the products, prices and words as they are then.
+	 */
+	async askForSearch(productIds: readonly string[]): Promise<void> {
+		await this.searchOutbox?.request([...new Set(productIds)], new Date());
+	}
+
 	async inTransaction<T>(write: (context?: TransactionContext) => Promise<T>): Promise<T> {
 		return this.transactions ? this.transactions.withTransaction(write) : write();
 	}

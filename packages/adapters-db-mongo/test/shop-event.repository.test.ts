@@ -117,14 +117,48 @@ describe.skipIf(!hasMongoEnv())('shop event repository (integration, rs0)', () =
 		const report = { liveProductIds: ['p1'], liveCategoryIds: [], skippedProductIds: [], failed: [] };
 		await repo.markMessageSent(`${P}n`, '2027-09-21T01:00:00.000Z');
 		await repo.markMessageSent(`${P}n`, '2027-09-22T01:00:00.000Z');
-		await repo.noteLaunch(`${P}n`, report);
-		await repo.noteLaunch(`${P}n`, { ...report, liveProductIds: [] });
+		expect(await repo.noteLaunch(`${P}n`, report)).toBe(true);
+		expect(await repo.noteLaunch(`${P}n`, { ...report, liveProductIds: [] })).toBe(false);
 		expect(await repo.findById(`${P}n`)).toMatchObject({
 			status: 'cancelled',
 			messageSentAt: '2027-09-21T01:00:00.000Z',
 			launchReport: { liveProductIds: ['p1'] },
 			revision: 1,
 		});
+	});
+
+	it('keeps the list a launch started with, and none on any other event', async () => {
+		const launchList = {
+			liveCategoryIds: ['c1'],
+			productIds: ['p1', 'p2'],
+			liveProductIds: [],
+			skippedProductIds: ['p3'],
+		};
+		await repo.create(event('l', { type: 'launch', endsAt: null, status: 'live' }));
+		expect((await repo.findById(`${P}l`))?.launchList).toBeNull();
+		await repo.transition(`${P}l`, 'live', { launchList });
+		expect((await repo.findById(`${P}l`))?.launchList).toEqual(launchList);
+	});
+
+	it('notes a product of a launch as put live once, of its list only, and none once the launch is over', async () => {
+		const launchList = {
+			liveCategoryIds: [],
+			productIds: ['p1', 'p2', 'p3'],
+			liveProductIds: [],
+			skippedProductIds: [],
+		};
+		await repo.create(event('o', { type: 'launch', endsAt: null, status: 'live', launchList }));
+		const noted = await raceAtOnce(4, () => repo.noteLaunched(`${P}o`, 'p1'));
+		expect(noted.filter((one) => one.ok && one.value).length).toBe(1);
+		expect(await repo.noteLaunched(`${P}o`, 'other')).toBe(false);
+		await repo.transition(`${P}o`, 'live', { status: 'cancelled' });
+		expect(await repo.noteLaunched(`${P}o`, 'p2')).toBe(false);
+		expect((await repo.findById(`${P}o`))?.launchList?.liveProductIds).toEqual(['p1']);
+
+		await repo.create(event('d', { type: 'launch', endsAt: null, status: 'live', launchList }));
+		const report = { liveProductIds: [], liveCategoryIds: [], skippedProductIds: [], failed: [] };
+		await repo.noteLaunch(`${P}d`, report);
+		expect(await repo.noteLaunched(`${P}d`, 'p3')).toBe(false);
 	});
 
 	it('finds an event by its preview link until the link expires', async () => {

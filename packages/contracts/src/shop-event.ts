@@ -111,11 +111,23 @@ export const LaunchSetup = z.object({
 });
 export type LaunchSetup = z.infer<typeof LaunchSetup>;
 
+/** A launch's items as they were at its start, saved with the start: whatever is tagged or filed later is not one of them. */
+export const LaunchList = z.object({
+	liveCategoryIds: z.array(Id).default([]),
+	/** The products the launch puts live. A launch stopped part-way goes on with those it has not put live yet. */
+	productIds: z.array(Id).default([]),
+	/** Those it has put live so far, each noted in the same step: none is put live twice, or once the launch is over. */
+	liveProductIds: z.array(Id).default([]),
+	/** Already live by hand before the start: left alone. */
+	skippedProductIds: z.array(Id).default([]),
+});
+export type LaunchList = z.infer<typeof LaunchList>;
+
 /** What the start of a launch did, item by item. */
 export const LaunchReport = z.object({
 	liveProductIds: z.array(Id).default([]),
 	liveCategoryIds: z.array(Id).default([]),
-	/** Already live by hand before the start: left alone. */
+	/** Already live by hand: left alone. */
 	skippedProductIds: z.array(Id).default([]),
 	/** Edited since Publish and no longer ready: still draft. */
 	failed: z.array(z.object({ productId: Id, gaps: z.array(GoLiveGap) })).default([]),
@@ -186,6 +198,9 @@ export const ShopEvent = z.object({
 	messageQueuedAt: IsoDateTime.nullable().default(null),
 	/** When the message had gone to everyone. */
 	messageSentAt: IsoDateTime.nullable().default(null),
+	/** A launch's items, from its start on; null before it, and on a launch started before the list was kept. */
+	launchList: LaunchList.nullable().default(null),
+	/** What the launch did, once it has gone through its list. */
 	launchReport: LaunchReport.nullable().default(null),
 	saleRecord: SaleRecord.nullable().default(null),
 	/** Goes up by one with every change; a save names the one it was made from, so an older copy is refused. */

@@ -38,8 +38,17 @@ export interface ShopEventRepository {
 	): Promise<ShopEvent | null>;
 	/** Notes once that the customer message has gone to everyone; that field alone, whatever happened to the event. */
 	markMessageSent(id: string, at: string): Promise<void>;
-	/** Notes once what a launch's start did; that field alone, whatever happened to the event. */
-	noteLaunch(id: string, report: LaunchReport): Promise<void>;
+	/**
+	 * Notes a product of the launch's list as put live, in the step that puts it live. False when the launch is over
+	 * (cancelled, or its report noted) or has put it live already: the step is then given up. A cancel at the same
+	 * moment meets this write, so whichever comes later sees the other.
+	 */
+	noteLaunched(id: string, productId: string): Promise<boolean>;
+	/**
+	 * Notes once what a launch did; that field alone, whatever happened to the event. False when it is noted already:
+	 * another server has gone through the same list.
+	 */
+	noteLaunch(id: string, report: LaunchReport): Promise<boolean>;
 	/** Deletes a draft; false when it is no longer one. */
 	remove(id: string): Promise<boolean>;
 	/** Keeps the hash of the event's popup preview link until it expires; a new link replaces it. */

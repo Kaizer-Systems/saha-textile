@@ -334,8 +334,10 @@ export function reportRows(
 			...overdrafts.filter((id, at) => overdrafts.indexOf(id) === at).map((id) => byId.get(id) as Ledger),
 			...listed.values(),
 		];
-		const inLine = (ledger: Ledger, column: ReportColumn, moved: ReadonlySet<string>) =>
-			ownIn(line.key, moved).has(ledger.id) ? shown(figure(ledger, column)) : 0;
+		// Worked out once for the line: a chart of thousands of ledgers has thousands on one.
+		const [heldNow, heldBefore] = [ownIn(line.key, away.thisYear), ownIn(line.key, away.lastYear)];
+		const inLine = (ledger: Ledger, column: ReportColumn, held: ReadonlyMap<string, Ledger>) =>
+			held.has(ledger.id) ? shown(figure(ledger, column)) : 0;
 		return {
 			key: line.key,
 			label: line.label,
@@ -352,8 +354,8 @@ export function reportRows(
 					name: ledger.name,
 					overdraft: overdrafts.includes(ledger.id),
 					...(caught.has(ledger.id) ? { caught: true } : {}),
-					thisYearPaise: inLine(ledger, thisYear, away.thisYear),
-					lastYearPaise: lastYear ? inLine(ledger, lastYear, away.lastYear) : null,
+					thisYearPaise: inLine(ledger, thisYear, heldNow),
+					lastYearPaise: lastYear ? inLine(ledger, lastYear, heldBefore) : null,
 				})),
 		};
 	});

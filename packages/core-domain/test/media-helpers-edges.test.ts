@@ -295,15 +295,24 @@ describe('the nightly storage check, roles and search words: the remaining cases
 		const result = await checkSpaces(
 			{
 				listKeys: async function* () {},
-				referencedIds: async () => [...ids, 'med_fine'],
+				listAfter: async (after, limit) =>
+					[...ids, 'med_fine']
+						.filter((id) => id > after)
+						.slice(0, limit)
+						.map(ready),
 				findManyByIds: async (asked) => asked.map(ready),
-				whereUsed: async () => new Map(),
+				whereUsed: async (asked) => new Map(asked.map((id) => [id, ['page · Home']])),
 			},
 			new Date('2026-11-20T00:00:00Z'),
 		);
 		expect(result.missingCount).toBe(502);
 		expect(result.missing).toHaveLength(50);
-		expect(result.missing[0]).toEqual({ assetId: 'med_000', name: 'med_000', usedOn: [], files: 1 });
+		expect(result.missing[0]).toEqual({
+			assetId: 'med_000',
+			name: 'med_000',
+			usedOn: ['page · Home'],
+			files: 1,
+		});
 	});
 
 	it('reads a stored role without an inset as inset 0', async () => {

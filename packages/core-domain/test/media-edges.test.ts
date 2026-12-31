@@ -99,6 +99,9 @@ class FakeAssets implements MediaAssetRepository {
 	async list() {
 		return { items: [...this.rows.values()], total: this.rows.size, page: 1, pageSize: 24 };
 	}
+	async listAfter() {
+		return [];
+	}
 	async create(row: MediaAsset) {
 		this.rows.set(row.id, row);
 		return row;

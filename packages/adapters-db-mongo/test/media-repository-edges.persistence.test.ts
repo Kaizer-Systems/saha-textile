@@ -133,6 +133,17 @@ describe.runIf(hasMongoEnv())('media assets: the remaining reads and writes (rs0
 		expect((await assets.listInFolders([`${P}other`])).map((row) => row.id)).toEqual([M('cut')]);
 	});
 
+	it('goes through the records by id, deleted ones too', async () => {
+		const page = await assets.listAfter(`med_${P}`, 2);
+		expect(page).toHaveLength(2);
+		const rest = await assets.listAfter(page[1]?.id as string, 500);
+		const all = await MediaAssetModel.find({ _id: { $gt: `med_${P}` } })
+			.sort({ _id: 1 })
+			.lean<Array<{ _id: string }>>()
+			.exec();
+		expect([...page, ...rest].map((asset) => asset.id)).toEqual(all.slice(0, 502).map((row) => row._id));
+	});
+
 	it('lists only media ids among stored references', async () => {
 		await insertRaw(ContentBlockModel as never, {
 			_id: `${P}odd_block`,

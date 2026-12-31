@@ -120,6 +120,15 @@ export class MongoMediaAssetRepository
 		return docs.map(toAsset);
 	}
 
+	async listAfter(assetId: string, limit: number): Promise<MediaAsset[]> {
+		const docs = await MediaAssetModel.find({ _id: { $gt: assetId } })
+			.sort({ _id: 1 })
+			.limit(limit)
+			.lean<MediaAssetDoc[]>()
+			.exec();
+		return docs.map(toAsset);
+	}
+
 	async list(filter: MediaAssetFilter): Promise<Paginated<MediaAsset>> {
 		const query: Record<string, unknown> = {};
 		if (filter.kind) query.kind = filter.kind;

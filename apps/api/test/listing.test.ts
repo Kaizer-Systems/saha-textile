@@ -308,19 +308,87 @@ describe('MeilisearchSearch as the listing client', () => {
 		await expect(search().multiSearch([])).resolves.toEqual([]);
 	});
 
-	/** Answers like Meilisearch: every write is a task that has already succeeded. */
+	/** Answers like Meilisearch: every write is a task that has already succeeded, and an index says what it holds. */
 	const engine = (overrides: (url: string, method: string) => Response | undefined = () => undefined) => {
 		let uid = 0;
+		let built = 0;
 		fetcher.mockImplementation(async (url: string, init: RequestInit) => {
 			const method = init.method ?? 'GET';
 			const special = overrides(url, method);
 			if (special) return special;
 			if (url.includes('/tasks/')) return reply(200, { status: 'succeeded' });
-			if (method === 'GET') return reply(200, { results: [] });
+			if (method === 'GET') return reply(200, { results: [], total: built });
+			if (url.endsWith('/indexes/products_v1_next/documents'))
+				built = method === 'POST' ? built + (JSON.parse(init.body as string) as unknown[]).length : 0;
 			uid += 1;
 			return reply(202, { taskUid: uid });
 		});
 	};
+	/** Requests of one method, as "<path>", in the order sent. */
+	const sent = (method: string) =>
+		fetcher.mock.calls
+			.filter((call) => call[1].method === method)
+			.map((call) => String(call[0]).replace('http://meili.test', ''));
+
+	it('builds from pages read one at a time, and only then puts the new index in the place of the old one', async () => {
+		engine();
+		const seen: string[] = [];
+		async function* pages() {
+			seen.push(`first page after ${sent('POST').length} writes`);
+			yield [entry, entry];
+			seen.push(`second page after ${sent('POST').length} writes`);
+			yield [];
+			seen.push(`third page after ${sent('POST').length} writes`);
+			yield [entry];
+		}
+		await expect(search().rebuildCopies(pages())).resolves.toEqual(['http://meili.test']);
+		// Each page is sent before the next one is read, so only one is ever held.
+		expect(seen).toEqual(['first page after 0 writes', 'second page after 1 writes', 'third page after 1 writes']);
+		expect(sent('POST')).toEqual([
+			'/indexes/products_v1_next/documents',
+			'/indexes/products_v1_next/documents',
+			'/swap-indexes',
+			'/indexes/products_builds/documents?primaryKey=id',
+		]);
+		// The settings, with the search words of now, once more on the index that has just taken over.
+		expect(sent('PATCH')).toEqual([
+			'/indexes/products_v1/settings',
+			'/indexes/products_v1_next/settings',
+			'/indexes/products_v1/settings',
+		]);
+	});
+
+	it('says the build began before its first page was read, so what is saved from then on is replayed', async () => {
+		engine();
+		let read = 0;
+		async function* pages() {
+			await new Promise((done) => setTimeout(done, 15));
+			read = Date.now();
+			yield [entry];
+		}
+		await search().rebuildCopies(pages());
+		const record = fetcher.mock.calls.find((call) => String(call[0]).includes('/products_builds/documents?'));
+		const [{ startedAt }] = JSON.parse(record?.[1].body as string) as [{ startedAt: string }];
+		expect(Date.parse(startedAt)).toBeLessThan(read);
+	});
+
+	it('leaves the index in use alone when the pages break off or a page was not taken', async () => {
+		engine();
+		async function* broken() {
+			yield [entry];
+			throw new Error('MongoDB is away');
+		}
+		await expect(search().rebuildCopies(broken())).rejects.toThrow('MongoDB is away');
+		expect(sent('POST')).toEqual(['/indexes/products_v1_next/documents']);
+		fetcher.mockReset();
+		engine((url, method) =>
+			method === 'GET' && url.includes('_next/documents?fields=id') ? reply(200, { total: 1 }) : undefined,
+		);
+		await expect(search().replaceIndex([entry, entry])).rejects.toThrow(
+			'The new search index holds 1 of 2 products; the one in use stays',
+		);
+		expect(sent('POST')).toEqual(['/indexes/products_v1_next/documents']);
+	});
 
 	it("replaces this version's index in batches, then records the build", async () => {
 		engine();
@@ -400,19 +468,39 @@ describe('MeilisearchSearch as the listing client', () => {
 		expect(JSON.parse(put?.[1].body as string)).toEqual([{ id: 'v1', caughtUpAt: '2026-11-10T01:00:00.000Z' }]);
 	});
 
-	it('lists every document id, page by page', async () => {
-		const full = Array.from({ length: 1000 }, (_, i) => ({ id: `p${i}` }));
+	/** An index that holds these documents and gives them as Meilisearch does: by offset, as they stand then. */
+	const holding = (held: string[]) =>
 		engine((url) => {
-			if (!url.includes('/documents?fields=id')) return undefined;
-			return url.includes('offset=0')
-				? reply(200, { results: [...full.slice(0, 999), {}] })
-				: reply(200, { results: [{ id: 'last' }] });
+			const asked = new URL(url);
+			if (!asked.pathname.endsWith('/documents')) return undefined;
+			const [offset, limit] = ['offset', 'limit'].map((name) => Number(asked.searchParams.get(name) ?? 0));
+			const rows = held.slice(offset, (offset as number) + (limit as number)).map((id) => ({ id }));
+			return reply(200, { results: rows, total: held.length });
 		});
-		const ids = await search().indexedIds();
-		expect(ids).toHaveLength(1000);
-		expect(ids.at(-1)).toBe('last');
-		engine((url) => (url.includes('/documents?fields=id') ? reply(200, {}) : undefined));
-		await expect(search().indexedIds()).resolves.toEqual([]);
+
+	it('lists every document id a page at a time, and misses none while those already given leave the index', async () => {
+		const all = Array.from({ length: 2_300 }, (_, at) => `p${at}`);
+		const held = [...all];
+		holding(held);
+		const pages: string[][] = [];
+		for await (const page of search().indexedIds()) {
+			pages.push(page);
+			// The check has half of each page removed while the next one is asked for.
+			for (const id of page.filter((_, at) => at % 2)) held.splice(held.indexOf(id), 1);
+		}
+		expect(pages.map((page) => page.length)).toEqual([1_000, 1_000, 300]);
+		expect(pages.flat().sort()).toEqual([...all].sort());
+		holding([]);
+		await expect(search().indexedIds().next()).resolves.toMatchObject({ done: true });
+	});
+
+	it('says which of some products the index holds', async () => {
+		engine((url) => (url.endsWith('/documents/fetch') ? reply(200, { results: [{ id: 'b' }] }) : undefined));
+		await expect(search().indexedAmong(['a', 'b'])).resolves.toEqual(['b']);
+		const asked = fetcher.mock.calls.at(-1);
+		expect(asked?.[0]).toBe('http://meili.test/indexes/products_v1/documents/fetch');
+		// Without a limit Meilisearch gives twenty.
+		expect(JSON.parse(asked?.[1].body as string)).toEqual({ ids: ['a', 'b'], fields: ['id'], limit: 2 });
 	});
 
 	it('applies changes: writes live products, removes the rest, and waits', async () => {
@@ -458,7 +546,7 @@ describe('MeilisearchSearch as the listing client', () => {
 				return reply(200, { status: polls > 2 ? 'succeeded' : 'processing', indexUid: 'products_v1_next' });
 			}
 			if ((init.method ?? 'GET') === 'GET')
-				return reply(200, { results: [{ uid: polls, progress: { percentage: polls } }] });
+				return reply(200, { results: [{ uid: polls, progress: { percentage: polls } }], total: 0 });
 			return reply(202, { taskUid: 1 });
 		});
 		await search().replaceIndex([]);

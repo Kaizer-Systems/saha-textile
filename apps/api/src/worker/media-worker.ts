@@ -347,7 +347,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			const result = await checkSpaces(
 				{
 					listKeys: (prefix) => storage.listKeys(prefix),
-					referencedIds: () => assets.referencedIds(),
+					listAfter: (id, limit) => assets.listAfter(id, limit),
 					findManyByIds: (ids) => assets.findManyByIds(ids),
 					whereUsed: (ids) => assets.whereUsed(ids),
 				},

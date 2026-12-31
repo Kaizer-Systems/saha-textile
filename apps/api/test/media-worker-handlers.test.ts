@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
 		deleteMany: vi.fn(async () => undefined),
 	},
 	assets: {
-		referencedIds: vi.fn(async () => []),
+		listAfter: vi.fn(async () => []),
 		findManyByIds: vi.fn(async () => []),
 		whereUsed: vi.fn(async () => new Map()),
 		listStaleForRole: vi.fn(async () => []),
@@ -51,7 +51,7 @@ const h = vi.hoisted(() => ({
 		}),
 		checkSpaces: vi.fn(async (deps: Record<string, (value?: unknown) => unknown>) => {
 			deps['listKeys']?.('media/');
-			deps['referencedIds']?.();
+			deps['listAfter']?.('');
 			deps['findManyByIds']?.([]);
 			deps['whereUsed']?.([]);
 			return { filesInSpaces: 3, missingCount: 1, unrecorded: { count: 2 } };
@@ -169,7 +169,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			list = h.languagesList;
 		},
 		MongoMediaAssetRepository: class {
-			referencedIds = h.assets.referencedIds;
+			listAfter = h.assets.listAfter;
 			findManyByIds = h.assets.findManyByIds;
 			whereUsed = h.assets.whereUsed;
 			listStaleForRole = h.assets.listStaleForRole;

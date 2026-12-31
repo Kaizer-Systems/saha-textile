@@ -55,6 +55,8 @@ export interface MediaAssetFilter extends PageQuery {
 export interface MediaAssetRepository {
 	findById(assetId: string): Promise<MediaAsset | null>;
 	findManyByIds(assetIds: readonly string[]): Promise<MediaAsset[]>;
+	/** The next records after this id, deleted ones too, in id order: '' begins, and an empty list is the end. */
+	listAfter(assetId: string, limit: number): Promise<MediaAsset[]>;
 	list(filter: MediaAssetFilter): Promise<Paginated<MediaAsset>>;
 	create(asset: MediaAsset): Promise<MediaAsset>;
 	/**

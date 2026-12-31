@@ -185,13 +185,12 @@ function bmpPixels(bytes: Uint8Array): RawPicture {
 	};
 }
 
+/** Written in the pixels as they came out of their file, never in the file itself: a copy of them would take 4 bytes more for each. */
 function opaqueUnlessSeeThrough(rgba: Uint8Array, mayHaveAlpha: boolean): Uint8Array {
 	let seeThrough = false;
 	if (mayHaveAlpha) for (let at = 3; at < rgba.length && !seeThrough; at += 4) seeThrough = rgba[at] !== 0;
-	if (seeThrough) return rgba;
-	const opaque = rgba.slice();
-	for (let at = 3; at < opaque.length; at += 4) opaque[at] = 255;
-	return opaque;
+	if (!seeThrough) for (let at = 3; at < rgba.length; at += 4) rgba[at] = 255;
+	return rgba;
 }
 
 /** An ICO's largest picture: a PNG inside goes on as it is; a BMP inside as its pixels. */

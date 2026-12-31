@@ -140,11 +140,12 @@ until that record is read (`OpenedRecord` and `openedByQuery`, `core/state/opene
 Save stays off: `<app-read-failed>` with **Try again** stands in place of the form (`opened.failed`), or the notice of
 the failed call says so. When nobody has the record (`404`, or an id that is not in the
 list it is read from), `<app-record-missing>` (`shared/ui/record-missing`) stands in place of the form. So an address
-with an id never adds a record, and an empty form never writes over a saved one. The Brand Kit, which is saved whole,
+with an id never adds a record, and an empty form never writes over a saved one. Until then the page isn't headed as a
+new record either, and says nothing about it in plain words; a copy waits the same way for the coupon it copies. The Brand Kit, which is saved whole,
 follows the same rule, and the Page Builder's **Go Live** and **Add section** wait for the layout.
 A saved draft counts as such a record: posting a voucher removes the draft it was finished from, so neither **Post** nor
-**Save draft** works before that draft is in the form, and an expense bill or a self-invoice entered over an unread
-draft would be entered twice. In tests, `savesOnlyWhatWasRead` checks a form in one entry: nothing is sent while its
+**Save draft** works before that draft is in the form, and an expense bill, a self-invoice or a purchase return entered
+over an unread draft would be entered twice. In tests, `savesOnlyWhatWasRead` checks a form in one entry: nothing is sent while its
 record can't be read or is on its way, and what is sent afterwards is that record.
 
 **A page that can't be read ends its waiting.** `<app-read-failed>` (`shared/ui/read-failed`), an amber line with

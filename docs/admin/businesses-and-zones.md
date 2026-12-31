@@ -50,6 +50,8 @@ The search box takes a name, GSTIN or phone. Filter buttons: **All**, **Buy from
 - **As supplier**: the supplier statement from Purchases › Suppliers, shown unchanged, with a link to open it. A **Supplier account** card carries the same actions as that page.
 - **Activity**: a list of entries on both accounts (**Date**, **Account**, **Document**, **Amount**) and **Where things stand**: what the business owes the shop and what the shop owes it, side by side for information.
 
+What of the account couldn't be read is said once, at the top of **As customer**, **As supplier** or **Activity**, and its **Try again** asks for all of it once more, the balances too; the figures in **Where things stand** are dashes until then, and a statement that isn't there can't be exported.
+
 A **Customer account** card beside the tabs holds **Record a receipt** (`order.payment`), **Record a set-off** (`business.settle`, for a business that also sells to us) and **Change standing** (`business.hold`). A business's delivery addresses (**Add a delivery address**) and its set-off setting are edited on the business form.
 
 **Change standing** moves the business between **Active** (orders on account up to the credit limit), **Credit on hold** (new orders only when paid by link, UPI, bank transfer or cash; orders already placed carry on) and **Blocked** (no new orders, paid or not; existing orders carry on). It asks for a reason of at least three characters, kept with the person's name and the time, and shown on the account and on Create order. It needs `business.hold`.

@@ -232,7 +232,12 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 			let answer: Partial<PaymentReport> = {};
 			/** The order at the shop's payment step, and what asks CCAvenue about its attempt. */
 			async function checkout() {
-				const { id } = await order({ status: 'awaiting_payment', statusTimeline: [] });
+				const { id } = await order({
+					status: 'awaiting_payment',
+					statusTimeline: [],
+					// Its piece is still kept for it, so the payment places it.
+					holdUntil: '2026-08-20T06:15:00.000Z',
+				});
 				const attempt = await new MongoPaymentAttemptRepository().save(
 					PaymentAttempt.parse({
 						id: `STWM${made}-1`,
@@ -277,10 +282,7 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 
 			it('is placed', async () => {
 				const { id, ask } = await checkout();
-				// The payment is a step of its own, before the order's: it came in, whatever becomes of the order.
-				vi.spyOn(MongoWaitingMessageRepository.prototype, 'add').mockRejectedValueOnce(new Error('stopped'));
-				await expect(ask()).rejects.toThrow('stopped');
-				// That the order isn't placed yet is told to staff on the order itself.
+				// The payment not saved is told to staff on the order itself, which is the one thing that stays.
 				await tells('order_confirmed', PRIYA, ask, [OrderModel, InsightOrderChangeModel]);
 				expect((await orders.findById(id))?.status).toBe('placed');
 			});

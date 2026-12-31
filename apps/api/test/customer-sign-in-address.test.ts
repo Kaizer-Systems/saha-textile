@@ -139,6 +139,13 @@ describe('a customer’s sign-in address changed by staff', () => {
 		expect(notifications.send.mock.calls.map(([message]) => message['destination'])).toEqual(['old@example.test']);
 	});
 
+	it('warns nobody of a change the edit log does not know', async () => {
+		audit.findById.mockResolvedValueOnce(undefined);
+		await service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);
+		expect(notifications.send).not.toHaveBeenCalled();
+		expect(waiting.rows.size).toBe(0);
+	});
+
 	it('changes one alone, and keeps the change when the warning cannot be delivered', async () => {
 		notifications.send.mockRejectedValue(new Error('bounced'));
 		await service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);

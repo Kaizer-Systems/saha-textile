@@ -160,6 +160,16 @@ attendance, payroll and orders all follow it. In the same way the page of an ord
 location or an item of the stock says "not found" only when the API answers that nobody has it (`nobodyHasIt`). In tests,
 `saysNoneOnlyWhenRead` and `saysGoneOnlyWhenGone` (`read-failed.testing.ts`) check a list or a record in one entry each.
 
+**A nought is an answer too.** A balance, a total or a count shows "₹0.00" or "0" only after the API has said so. Until
+then the figure is the page's own dash (—), and a chip shows no count. "₹0.00 owed, the whole limit free" on a business
+whose balance can't be read would be false, and more goods could go out on credit. What is worked out from several
+readings is a dash as long as one of them is missing: the yearly cost of an increment waits for every person chosen, and
+the counter offers no money back for an exchange before the new items have their price. A true nought stays a nought: an
+empty bill is ₹0, and a period without a credit note has none. The value itself is `null` or `undefined` until it is
+read, never `?? 0`, so an export, a warning or a button can't act on it. An **Export** of figures that aren't there is
+off, and so is the **Save** of a form that could not be filled (**Cash boxes**, the gift cards' settings). In tests,
+`showsFiguresOnlyWhenRead` checks a figure, a count or a button in one entry.
+
 **Saved pictures and files stay by their ids.** `showSavedPictures` (`core/media/saved-pictures.ts`) puts every saved
 picture in its tile at once, in its order and with the version it was chosen with; the picture itself follows. One that
 can't be read keeps a placeholder tile until someone takes it off, so a save never drops a picture unseen. A banner's

@@ -56,6 +56,8 @@ const MOST_PIXELS = MEDIA_INGEST_POLICY.maxMegapixels * 1_000_000;
  * 31 Dec 2026).
  */
 const MOST_UNPACKED_BYTES = 48_000_000;
+/** How long the shop's server waits for a sent card (`gift-card-files.ts` there); after that nobody reads the answer. */
+const READER_WAITS_MS = 15_000;
 
 /** What a picture's check found, with the figures the admin's plain fix names. */
 export interface ArtCheck {
@@ -97,6 +99,10 @@ export interface GiftCardFile {
 export class GiftCardPicturesService {
 	/** The picture being made now, for the next one to wait for: each takes this container's own memory. */
 	private making: Promise<unknown> = Promise.resolve();
+	/** The sent card being put together now, for an email or an A5 print. Not in the row above: a design's sizes can take longer than its reader waits. */
+	private composing: Promise<unknown> = Promise.resolve();
+	/** The A5 print being made now. The emails' pictures don't wait for it: the worker that draws it may have a long paper first. */
+	private printing: Promise<unknown> = Promise.resolve();
 
 	constructor(
 		@Inject(GIFT_CARD_REPOSITORY)
@@ -238,7 +244,29 @@ export class GiftCardPicturesService {
 		return this.compose(card, code);
 	}
 
-	private async compose(card: GiftCard, code: string): Promise<Uint8Array> {
+	/**
+	 * One card is put together at a time, the others wait: a festival's emails are opened at the same moment, each card takes
+	 * about 45 MB, and twenty at once ended an API of 512 MB (measured on 31 Dec 2026).
+	 */
+	private compose(card: GiftCard, code: string): Promise<Uint8Array> {
+		const asked = Date.now();
+		const made = this.composing.then(() => {
+			this.refuseUnread(asked);
+			return this.putTogether(card, code);
+		});
+		this.composing = made.catch(() => undefined);
+		return made;
+	}
+
+	/** A card whose reader has gone isn't made any more: the ones behind it still have theirs. */
+	private refuseUnread(asked: number): void {
+		if (Date.now() - asked > READER_WAITS_MS)
+			throw new ServiceUnavailableException(
+				codedRefusal('gift_card_pictures_unavailable', 'Too many cards at once', 'request'),
+			);
+	}
+
+	private async putTogether(card: GiftCard, code: string): Promise<Uint8Array> {
 		const { art, storage } = this.tools();
 		const design = card.designId ? await this.catalogue.design(card.designId).catch(() => null) : null;
 		const version = [design?.art, ...(design?.history ?? [])].find((a) => a?.version === card.designVersion);
@@ -257,9 +285,22 @@ export class GiftCardPicturesService {
 		});
 	}
 
-	/** Give it yourself: the printable A5 card, with the code as text and how to add it. */
+	/**
+	 * Give it yourself: the printable A5 card, with the code as text and how to add it. One at a time as well: its page holds the
+	 * picture as text until the worker has drawn it, and five at once ended an API of 512 MB (measured on 31 Dec 2026).
+	 */
 	async printable(link: string): Promise<Uint8Array> {
 		const { card, code } = await this.opened(link);
+		const asked = Date.now();
+		const made = this.printing.then(() => {
+			this.refuseUnread(asked);
+			return this.print(card, code);
+		});
+		this.printing = made.catch(() => undefined);
+		return made;
+	}
+
+	private async print(card: GiftCard, code: string): Promise<Uint8Array> {
 		const picture = await this.compose(card, code);
 		return this.documents.renderPage({
 			html: (fontFaces) => printableCardHtml(card, code, picture, fontFaces),

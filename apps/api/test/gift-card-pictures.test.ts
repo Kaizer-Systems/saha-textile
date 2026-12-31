@@ -682,6 +682,93 @@ describe('a design’s art and a sent card’s picture', () => {
 		expect(most).toBe(1);
 	});
 
+	describe('sent cards asked for at the same moment', () => {
+		/** Counts how many run at once and notes what was made, in order. */
+		const counted = (made: ReturnType<typeof setup>) => {
+			const said: string[] = [];
+			const most = { cards: 0, prints: 0 };
+			const now = { cards: 0, prints: 0 };
+			const step = (what: 'cards' | 'prints', answer: number) => async () => {
+				most[what] = Math.max(most[what], (now[what] += 1));
+				await new Promise((wait) => setTimeout(wait, 5));
+				now[what] -= 1;
+				said.push(what);
+				return new Uint8Array([answer]);
+			};
+			made.art.compose.mockImplementation(step('cards', 7));
+			made.documents.renderPage.mockImplementation(step('prints', 8));
+			return { said, most };
+		};
+
+		it('puts one together at a time and makes one print at a time, also after one that failed', async () => {
+			const made = setup();
+			const { most } = counted(made);
+			made.documents.renderPage.mockRejectedValueOnce(new Error('the printer is busy'));
+			made.art.compose.mockRejectedValueOnce(new Error('no memory'));
+			const link = made.codes.link('gc_1');
+			const { service } = made;
+			const asked = [
+				service.picture(link),
+				...[1, 2, 3].map(() => service.printable(link)),
+				service.picture(link),
+				service.picture(link),
+			];
+			expect((await Promise.allSettled(asked)).map(({ status }) => status)).toEqual([
+				'rejected',
+				'rejected',
+				'fulfilled',
+				'fulfilled',
+				'fulfilled',
+				'fulfilled',
+			]);
+			expect(most).toEqual({ cards: 1, prints: 1 });
+		});
+
+		it('never has an email’s picture wait for a print in the worker, nor for a design’s sizes', async () => {
+			const made = setup();
+			const never = new Promise<Uint8Array>(() => {});
+			made.documents.renderPage.mockReturnValue(never);
+			made.art.master.mockReturnValue(never);
+			const link = made.codes.link('gc_1');
+			void made.service.artSave('gcd_1', 'gift-cards/uploads/gcd_1/1', null);
+			void made.service.printable(link);
+			void made.service.printable(link);
+			await vi.waitFor(() => expect(made.documents.renderPage).toHaveBeenCalledTimes(1));
+			await expect(made.service.picture(link)).resolves.toEqual(new Uint8Array([7]));
+			expect(made.documents.renderPage).toHaveBeenCalledTimes(1);
+		});
+
+		it('makes none whose reader has gone: the shop’s server waits 15 seconds and then says so', async () => {
+			const made = setup();
+			const link = made.codes.link('gc_1');
+			const clock = vi.spyOn(Date, 'now');
+			for (const [kind, waited, answer] of [
+				['picture', 15_000, 'fulfilled'],
+				['picture', 15_001, 'rejected'],
+				['printable', 15_001, 'rejected'],
+			] as const) {
+				made.art.compose.mockClear();
+				let first = () => {};
+				made.art.compose.mockReturnValueOnce(new Promise((done) => (first = () => done(new Uint8Array([7])))));
+				clock.mockReturnValue(1_000);
+				const before = made.service[kind](link);
+				await vi.waitFor(() => expect(made.art.compose).toHaveBeenCalledTimes(1));
+				const asked = made.service[kind](link);
+				await new Promise((wait) => setTimeout(wait, 5));
+				clock.mockReturnValue(1_000 + waited);
+				first();
+				const [, outcome] = await Promise.allSettled([before, asked]);
+				expect(outcome).toMatchObject({ status: answer });
+				if (answer === 'rejected')
+					expect(outcome).toMatchObject({
+						reason: { status: 503, response: { issues: [{ code: 'gift_card_pictures_unavailable' }] } },
+					});
+				expect(made.art.compose).toHaveBeenCalledTimes(answer === 'rejected' ? 1 : 2);
+			}
+			clock.mockRestore();
+		});
+	});
+
 	it('puts a sent card together at the version it was bought with, or plain, and makes its A5 printable', async () => {
 		const withArt = setup({
 			design: design({

@@ -153,7 +153,9 @@ The worker makes versions from these types (`PHOTO_FORMATS` in `media-files.ts`)
 | PSD                   | `ag-psd`, its flattened picture (Photoshop saves it with Maximise compatibility); a PSD without one is kept as a plain file with a note             |
 | HEIC, HEIF            | turned into a JPEG in the browser before it uploads                                                                                                 |
 
-The extra decoders live in `packages/adapters-image-sharp/src/extra-decoders.ts`. `SharpImageCodec` reads each photo once per job: its header (`measureFromHeader`) must show a picture inside the 50-megapixel limit before anything is decoded, then the file becomes a lossless PNG that every size is made from.
+A photo may be 8192 px on its long edge and have 50 megapixels. Three kinds take far more of the worker's memory while they are unpacked, and have a limit of their own: JPEG XL 8 megapixels, JPEG 2000 16 and AVIF 20 (`MEGAPIXELS_BY_TYPE`). A photo over its limit is refused before the upload starts, and once more in the worker, by what the file itself says. Saved as a JPEG, WebP or PNG it can have all 50.
+
+The extra decoders live in `packages/adapters-image-sharp/src/extra-decoders.ts`. `SharpImageCodec` reads each photo once per job: its header must show a picture inside the limit of its kind before anything is decoded, then the file becomes a lossless PNG that every size is made from. JPEG XL and JPEG 2000 each get a new decoder for every file, which gives its memory back once the file is unpacked.
 
 In the browser, a picked file's first 4 KB say what it is (`sniffPhotoKind` in `@saha-textile/core-domain/photo-header`). A photo the name or type missed becomes a photo, and the type the API is told follows the bytes, so a `.jpg` that is really a PNG uploads as a PNG. TIFF, SVG, JPEG XL, JPEG 2000, BMP, ICO and PSD are measured from their header instead of being drawn; an SVG gives the size it will be drawn at. Rows for types a browser cannot draw (TIFF, JPEG XL, JPEG 2000, PSD) show their type's icon. Camera RAW files stay plain files whatever their bytes say. Replace takes the same types.
 

@@ -833,13 +833,20 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 		});
 
 		it('claims once, unless a ready asset may be reprocessed', async () => {
-			expect((await repo.claimForProcessing(`${P}m1`))?.processing.state).toBe('processing');
+			const first = await repo.claimForProcessing(`${P}m1`);
+			expect(first?.processing.state).toBe('processing');
 			expect(await repo.claimForProcessing(`${P}m1`)).toBeNull();
+			// Taken again after its worker stopped, it counts on.
+			await repo.change(`${P}m1`, { processing: { state: 'queued' } });
+			const attempts = (first?.processing.attempts ?? 0) + 1;
+			expect((await repo.claimForProcessing(`${P}m1`))?.processing.attempts).toBe(attempts);
 			await repo.change(`${P}m1`, { processing: { state: 'ready' } });
 			expect(await repo.claimForProcessing(`${P}m1`)).toBeNull();
-			expect((await repo.claimForProcessing(`${P}m1`, { allowReady: true }))?.processing.state).toBe(
-				'processing',
-			);
+			// Ready in between, it starts at one again.
+			expect((await repo.claimForProcessing(`${P}m1`, { allowReady: true }))?.processing).toMatchObject({
+				state: 'processing',
+				attempts: 1,
+			});
 		});
 
 		it('lists stale derivatives', async () => {

@@ -101,6 +101,9 @@ describe('the error notice for a books refusal', () => {
 		expect(refused).toContain(`“${words['also_appears_under']}”`);
 		for (const code of ['category_has_children', 'category_has_products', 'product_category_missing'])
 			expect(said(code)).toBe(words[`prod_problem_${code}`]);
+		const named = said('category_in_use', { kind: 'coupon', names: 'SILK10', resting: 1 });
+		const resting = words['category_use_resting']!.replace('{{use}}', `${words['tag_use_coupon']}: SILK10`);
+		expect(named).toBe(words['prod_problem_category_in_use']!.replace('{{uses}}', resting));
 	});
 
 	it('names a country we don’t offer in the page’s language', () => {

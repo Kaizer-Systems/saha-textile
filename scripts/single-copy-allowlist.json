@@ -1326,26 +1326,6 @@
 		},
 		{
 			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
-			"line": 74,
-			"rule": "module-state",
-			"symbol": "jxlDecoder",
-			"text": "let jxlDecoder: Promise<JxlDecode> | null = null;",
-			"fix": "F-SIGNAL",
-			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
-			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
-			"line": 112,
-			"rule": "module-state",
-			"symbol": "openJpeg",
-			"text": "let openJpeg: Promise<OpenJpeg> | null = null;",
-			"fix": "F-SIGNAL",
-			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
-			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
 			"line": 214,
 			"rule": "module-state",
 			"symbol": "psdReady",

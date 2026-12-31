@@ -6,7 +6,6 @@ export * from './roles';
 export * from './money-postings';
 export * from './party-openings';
 export * from './order-advance';
-export * from './convert';
 export * from './overview-rules';
 export * from './year-close';
 export * from './books-import';

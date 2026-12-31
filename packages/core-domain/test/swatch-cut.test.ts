@@ -103,7 +103,14 @@ describe('swatch cuts (owner, 21 Nov 2026, brief P11)', () => {
 
 describe('cutSwatch: the worker’s cut job', () => {
 	const region = { x: 0.2, y: 0.5, width: 600 / 1800, height: 600 / 2400 };
-	const setup = (over: { cut?: Record<string, unknown> | null; photo?: Record<string, unknown> | null } = {}) => {
+	const setup = (
+		over: {
+			cut?: Record<string, unknown> | null;
+			photo?: Record<string, unknown> | null;
+			bytes?: Uint8Array;
+			length?: number;
+		} = {},
+	) => {
 		const cut =
 			over.cut === null
 				? null
@@ -134,12 +141,16 @@ describe('cutSwatch: the worker’s cut job', () => {
 				}),
 			},
 			storage: {
-				download: vi.fn(async () => new Uint8Array([9])),
+				listKeys: async function* (key: string) {
+					yield { key, bytes: over.length ?? 1 };
+				},
+				download: vi.fn(async () => over.bytes ?? new Uint8Array([9])),
 				upload: vi.fn(async () => ({}) as never),
 			},
 			cutter: { cut: vi.fn(async () => ({ bytes: new Uint8Array(10), width: 600, height: 600, sha256: 'x' })) },
 			now: () => new Date('2026-11-21T10:00:00.000Z'),
 			process: vi.fn(async () => ({ status: 'ready' as const, rendered: 5, skipped: 0 })),
+			warn: vi.fn(),
 		};
 		return { deps, updated };
 	};
@@ -201,6 +212,37 @@ describe('cutSwatch: the worker’s cut job', () => {
 			versions: [{ state: 'making', error: null }],
 			processing: { state: 'queued' },
 		});
+	});
+
+	it('opens no photo that is too long or over its kind’s limit: a new cut fails, one with pictures keeps them', async () => {
+		// A Photoshop file 9000 px wide and high.
+		const bytes = new Uint8Array(26);
+		bytes.set([...'8BPS'].map((letter) => letter.charCodeAt(0)));
+		new DataView(bytes.buffer).setUint16(4, 1);
+		for (const at of [14, 18]) new DataView(bytes.buffer).setUint32(at, 9000);
+		const psd = { originalFormat: 'image/vnd.adobe.photoshop' };
+		const fresh = setup({ photo: psd, bytes });
+		expect(await cutSwatch(fresh.deps, { assetId: 'med_2' })).toEqual({
+			status: 'rejected',
+			reason: 'too_many_pixels',
+		});
+		expect(fresh.deps.cutter.cut).not.toHaveBeenCalled();
+		expect(fresh.deps.warn).toHaveBeenCalledWith('Cut med_2 not made from photo med_1 (too_many_pixels)');
+		expect(fresh.updated).toEqual([
+			{
+				versions: [
+					expect.objectContaining({ id: 'swatch_1x1.as_is', state: 'failed', error: 'too_many_pixels' }),
+				],
+				processing: { state: 'failed', error: 'too_many_pixels' },
+			},
+		]);
+		const shown = setup({
+			cut: { derivatives: [{ storageKey: 'a' }], versions: undefined },
+			length: 101 * 1024 * 1024,
+		});
+		expect(await cutSwatch(shown.deps, { assetId: 'med_2' })).toEqual({ status: 'rejected', reason: 'too_large' });
+		expect(shown.deps.storage.download).not.toHaveBeenCalled();
+		expect(shown.updated).toEqual([]);
 	});
 
 	it('stops when the cut or its photo is gone, and passes on a failed run', async () => {

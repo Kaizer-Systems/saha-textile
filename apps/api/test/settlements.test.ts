@@ -321,6 +321,18 @@ const refusal = (code: string, params?: Record<string, string>) => ({
 });
 
 describe('matching a payout file’s rows to order payments (Q10)', () => {
+	it('counts every row it is sent, also one that matches nothing: a file’s total line is left out before', async () => {
+		const { service, inserted, post } = build();
+		const rows = [
+			row(),
+			row({ reference: 'tr_2', grossPaise: 200_000 }),
+			row({ reference: 'Total', grossPaise: 300_000 }),
+		];
+		await service.import(write({ rows }), poster, now);
+		expect(inserted[0]).toMatchObject({ grossPaise: 600_000, matched: 1 });
+		expect(post).toHaveBeenCalledOnce();
+	});
+
 	it('finds a gateway’s own payment id, whatever case the provider is typed in, and its order number', async () => {
 		const { service, payments } = build();
 		const preview = await service.preview(write({ provider: ' ccAvenue ' }));

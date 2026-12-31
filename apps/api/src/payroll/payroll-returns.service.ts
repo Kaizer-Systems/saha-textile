@@ -63,6 +63,7 @@ import {
 	SHOP_DETAILS_REPOSITORY,
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
+import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { CommissionPayrollService } from '../commission/commission-payroll.service';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -136,6 +137,8 @@ export class PayrollReturnsService {
 		private readonly commission: Pick<CommissionPayrollService, 'salesBehind'> | null = null,
 		/** The date rules: the day a return was filed. The app always wires it. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	/**
@@ -598,21 +601,29 @@ export class PayrollReturnsService {
 			now,
 			path: 'filedOn',
 		});
-		try {
-			await this.filings.insert({
-				kind,
-				period,
-				stateCode: state,
-				filedOn: write.filedOn,
-				reference: write.reference,
-				filedBy: principal?.userId ?? null,
-				filedAt: now.toISOString(),
+		const by = principal?.userId ?? null;
+		const { filedOn, reference } = write;
+		return this.log
+			.step<StatutoryReturn>(
+				{ action: 'payroll.statutory.filed', entityType: 'statutoryReturn', by, retentionTier: 'books' },
+				async (context) => {
+					await this.filings.insert(
+						{ kind, period, stateCode: state, filedOn, reference, filedBy: by, filedAt: now.toISOString() },
+						context,
+					);
+					return {
+						result: { ...found, status: 'filed', filedOn, reference },
+						entityId: filingKey(kind, period, state),
+						// The trail names the return by its kind and the last month it is for.
+						metadata: { kind, period, stateCode: state, month: found.periodTo.slice(0, 7) },
+						diffs: changedFields(null, { filedOn, reference }),
+					};
+				},
+			)
+			.catch((error: unknown) => {
+				if (error instanceof Error && error.message === 'statutory_already_filed')
+					throw new ConflictException(accountsRefusal('statutory_already_filed'));
+				throw error;
 			});
-		} catch (error) {
-			if (error instanceof Error && error.message === 'statutory_already_filed')
-				throw new ConflictException(accountsRefusal('statutory_already_filed'));
-			throw error;
-		}
-		return { ...found, status: 'filed', filedOn: write.filedOn, reference: write.reference };
 	}
 }

@@ -186,6 +186,8 @@ A pay typed over after a month was worked on it would count from the change's ow
 
 A yearly CTC typed earlier is dropped when the heads are typed over without a new one, since it describes the old heads. A draft run that holds the person is out of date after such a change, and asks to be prepared again before it is approved.
 
+A save of the form that changes a head or the yearly CTC writes `payroll.employee.pay` to the audit trail in the same transaction, with each one before and after; a save that leaves the pay as it was writes none.
+
 ## Revising pay
 
 **Revise pay** on an employee's row changes the salary from a day and keeps the salary before it as a dated version.

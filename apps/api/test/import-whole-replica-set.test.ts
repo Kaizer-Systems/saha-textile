@@ -8,7 +8,6 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	CompanyProfileWrite,
-	ConvertWrite,
 	GstRegistrationWrite,
 	ImportBringIn,
 	JournalVoucherWrite,
@@ -19,7 +18,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { CompanyService } from '../src/company/company.service';
 import { BooksImportService } from '../src/ledger/books-import';
-import { ConvertService } from '../src/ledger/convert';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { YearCloseService } from '../src/ledger/year-close';
 import { LocationsService } from '../src/locations/locations.service';
@@ -30,7 +28,7 @@ import { meanwhile } from './accuracy/meanwhile';
 /**
  * Entries of more lines than anybody types, on the whole API and the replica set. An import brings its new ledgers, its
  * opening journal and its record in one step, whole or not at all; the year's closing entry has a line for every ledger
- * used at every place, and a company's conversion two.
+ * used at every place.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_import_whole_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/import-whole-replica-set.test.ts
  */
@@ -273,21 +271,5 @@ describe.skipIf(!canRun())('entries of more lines than anybody types', { timeout
 		await years.postClosing('2026-27', owner);
 		const [voucher] = await ledger().vouchersOfSource('yearClose', '2026-27');
 		expect(voucher?.lines.length).toBeGreaterThan(MANY);
-	});
-
-	// Last: from here on the company is a partnership, and the months are locked by the conversion.
-	it('converts a company in the middle of a year with as many ledgers used', async () => {
-		await spend(used, '2027-04-10');
-		const convert = service(app, ConvertService);
-		const lastDay = '2027-04-30';
-		const { rows } = await convert.preview({ kind: 'partnership', lastDay }, owner);
-		const write = ConvertWrite.parse({
-			kind: 'partnership',
-			lastDay,
-			mapping: rows.map(({ from }) => ({ from, to: { newName: 'Partner A' } })),
-		});
-		await convert.convert(write, owner);
-		const after = await books.trial('2027-05-01');
-		expect([after['Capital'] ?? 0, after['Expense a 7'] ?? 0]).toEqual([0, 0]);
 	});
 });

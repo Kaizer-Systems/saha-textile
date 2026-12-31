@@ -56,7 +56,7 @@ export class MongoCommissionRepository implements CommissionRepository {
 		const result = await CommissionRuleSetModel.updateOne(
 			{ _id },
 			{ $setOnInsert: fields },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return result.upsertedCount > 0;
 	}
@@ -65,6 +65,7 @@ export class MongoCommissionRepository implements CommissionRepository {
 		const result = await CommissionRuleSetModel.replaceOne(
 			{ _id: ruleSet.id, revision: expectedRevision },
 			docOf(ruleSet),
+			{ session: sessionFrom() },
 		).exec();
 		return result.matchedCount > 0;
 	}

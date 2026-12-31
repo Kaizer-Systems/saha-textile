@@ -108,7 +108,14 @@ import {
 import { LanguageStore } from '../languages/language-store';
 import { missingFilter } from '../languages/missing-filter';
 import { everyPage } from '../common/every-page';
-import { LIMIT_VALUES, PHOTO_LIMIT_WORDS, type RefusalValues, mediaRefusal, profileLimits } from './media-refusal';
+import {
+	LIMIT_VALUES,
+	PHOTO_LIMIT_WORDS,
+	type RefusalValues,
+	mediaRefusal,
+	profileLimits,
+	tooManyPixels,
+} from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
 
 /** Clean up (A44): a list's page size, the days a file must sit unused, the largest files shown, groups read. */
@@ -133,7 +140,6 @@ const REFUSALS = {
 	photo_type_waits: `This picture type cannot be made into versions; these can: ${PHOTO_LIMIT_WORDS.processedTypes}`,
 	type_not_accepted: `Only these photo types are processed: ${PHOTO_LIMIT_WORDS.processedTypes}`,
 	too_large: `The photo is over ${PHOTO_LIMIT_WORDS.megabytes} MB`,
-	too_many_pixels: `The photo is larger than ${PHOTO_LIMIT_WORDS.pixels}`,
 	profile_unknown: 'That image profile does not exist',
 	profile_off: 'That image profile is switched off',
 	profile_not_chosen: 'That image profile is made by itself and cannot be chosen',
@@ -687,7 +693,7 @@ export class MediaLibraryService {
 		const { width, height, versions: asked } = request;
 		if (!asked?.length || !width || !height) throw refuse('photo_needs_profiles');
 		const caps = checkCaps({ contentType: request.contentType, byteSize: request.byteSize, width, height });
-		if (caps) throw refuse(caps.code);
+		if (caps) throw caps.code === 'too_many_pixels' ? tooManyPixels(request.contentType) : refuse(caps.code);
 		const ids = asked.map((row) => versionIdOf(row.profileKey, row.fill));
 		if (new Set(ids).size !== ids.length) throw refuse('version_twice');
 		const at = now.toISOString();

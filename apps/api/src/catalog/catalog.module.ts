@@ -25,6 +25,7 @@ import { CategoriesController } from './categories.controller';
 import { ContentService } from './content.service';
 import { HsnRateCheck } from './hsn-rate-check.service';
 import { LegacyAddressesService } from './legacy-addresses.service';
+import { PickedCategories } from './picked-categories';
 import { ProductBuilderService } from './product-builder.service';
 import { ProductsController } from './products.controller';
 import { RecentPurchasesService } from './recent-purchases.service';
@@ -75,6 +76,7 @@ import { TaxonomyService } from './taxonomy.service';
 		ContentService,
 		HsnRateCheck,
 		LegacyAddressesService,
+		PickedCategories,
 		RecentPurchasesService,
 		SearchInsightsService,
 		SearchTermsService,
@@ -82,6 +84,13 @@ import { TaxonomyService } from './taxonomy.service';
 		ShareSettingsService,
 	],
 	// HsnRateCheck: the Worklist's live products whose HSN has no GST rate.
-	exports: [CatalogPublicService, CatalogRateLimit, CatalogService, HsnRateCheck, ProductBuilderService],
+	exports: [
+		CatalogPublicService,
+		CatalogRateLimit,
+		CatalogService,
+		HsnRateCheck,
+		PickedCategories,
+		ProductBuilderService,
+	],
 })
 export class CatalogModule {}

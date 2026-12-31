@@ -106,12 +106,12 @@ One posting passes a lock by rule: a year-end stock count's differences, booked 
 
 ### An entry and the shutting of its month at the same moment
 
-Every entry takes the turn of the month it is dated in (`booksMonthTurn`), in the transaction that saves it, and so do a change of a lock, a return marked filed (for each month it covers), the close of a year and a conversion. The locks and the filed returns are read in that same transaction. So of two at once one is whole first, and the other starts again on what it left:
+Every entry takes the turn of the month it is dated in (`booksMonthTurn`), in the transaction that saves it, and so do a change of a lock, a return marked filed (for each month it covers) and the close of a year. The locks and the filed returns are read in that same transaction. So of two at once one is whole first, and the other starts again on what it left:
 
 - the entry first: it is in the month before the month shuts, and the return's or the year's checks count it;
 - the shutting first: the entry finds the month shut. One typed by hand is refused with the reason, and a document's own entry goes to the first open day, as any [late document](#late-documents) does.
 
-What stood before the books started, the opening balances and the opening stock, stands on the day before, in a month of no year of theirs. The close of their first year, and a conversion that reaches back to it, take that month's turn as well (`LedgerService.savedUnlessPosted`). So an opening entered, brought in or undone at that moment is counted in what they checked, or is [refused](./year-close.md#which-years-can-be-worked-on). The reversal of an entry older than the books takes the turn of their first month beside its own.
+What stood before the books started, the opening balances and the opening stock, stands on the day before, in a month of no year of theirs. The close of their first year takes that month's turn as well (`LedgerService.savedUnlessPosted`). So an opening entered, brought in or undone at that moment is counted in what it checked, or is [refused](./year-close.md#which-years-can-be-worked-on). The reversal of an entry older than the books takes the turn of their first month beside its own.
 
 An edit takes the turns of the month the voucher leaves and the month it goes to. The turns are rows of `cashTurns`, so they hold on any number of copies ([Turns](../maintenance/any-number-of-copies.md#turns)).
 

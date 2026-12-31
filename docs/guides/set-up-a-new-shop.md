@@ -74,7 +74,7 @@ Have these papers at hand: the GST registration certificate, the PAN and TAN, ea
 
 The software installs the chart of accounts for that kind of business and records the report layouts and tax rule sets that go with it. From this moment documents can post.
 
-Choose the kind with care. Once the books are set up the choice is greyed, and changing it goes through **Convert to another kind**.
+Choose the kind with care. Once the books are set up it never changes: a business that becomes another kind closes these books and starts the new company in a new system, with its own books. A slip can only be put right before anything stands in the books.
 
 The company cannot be set up without **Books start on**, and step 8 must name the same day. Only the Administrator can move a day already set to an earlier one, and no one can move it later than the first entry in the books.
 
@@ -224,7 +224,7 @@ The shop is ready when the **Setup to finish** tab is empty and both test sales 
 | "Settings › Company says your books start on …, not …. Bring the balances in for that day, or change the day there first." | The import names another start day than the company.                       | Type the day the company has, or correct the day in **Settings › Company**.                                                                   |
 | "Profit shares add up to …%; they must make 100%."                                                                         | The partners' shares are incomplete.                                       | Correct the shares.                                                                                                                           |
 | "Paid-up capital can't be more than authorised capital."                                                                   | The share capital figures contradict each other.                           | Correct them.                                                                                                                                 |
-| "The books are set up for this kind; changing it goes through Convert."                                                    | The kind of business is fixed once the books exist.                        | Use **Convert to another kind**.                                                                                                              |
+| "This company already has its books, so the kind of business can't change. …"                                              | The kind of business is fixed once the company has its books.              | Close these books, and start the new company in a new system, with its own books.                                                             |
 | "Quarterly returns are only for turnover up to ₹5 crore." / "Composition is over its turnover limit for this state."       | The turnover typed does not allow the terms chosen.                        | Choose terms the turnover allows.                                                                                                             |
 | "Set up a location first: the opening balance posts at one."                                                               | A bank account's opening balance has no location to post at.               | Do step 4 first.                                                                                                                              |
 | "An account with this IFSC and number is already in the books."                                                            | The bank account exists.                                                   | Open the existing account.                                                                                                                    |
@@ -237,7 +237,7 @@ The shop is ready when the **Setup to finish** tab is empty and both test sales 
 
 ## Behind this guide
 
-- [Accounts templates](../accounts/accounts-templates.md): what the kind of business installs, the feature switches, convert and the rule sets.
+- [Accounts templates](../accounts/accounts-templates.md): what the kind of business installs, the feature switches and the rule sets.
 - [GST returns](../accounts/gst-returns.md#which-gstin-a-location-belongs-to): which registration a location falls under and which returns a GSTIN files.
 - [Locations](../admin/locations.md): what a location is, the Settings › Locations screens and the default stock location.
 - [Bank accounts](../accounts/banks.md) and [Cash](../accounts/cash.md): accounts, opening balances and cash boxes.

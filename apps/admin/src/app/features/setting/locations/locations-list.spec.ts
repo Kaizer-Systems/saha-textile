@@ -11,6 +11,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CompanyGateway } from '@core/company/company.gateway';
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -356,6 +357,27 @@ describe('the locations list (K1)', () => {
 		expect(await next).toBe(second);
 		maker.give(files[1]!, second);
 		expect(opened).toHaveLength(2);
+	});
+
+	it('waits out too many calls, its printer busy meanwhile', async () => {
+		const seen: (string | null)[] = [];
+		const read = vi.fn(
+			refusedOnce(
+				(_id: string, query: { page: number }) => query.page === 2,
+				(_id: string, query: { page: number }) => of(stockPage(query.page)),
+				() => seen.push(page.printing()),
+			),
+		);
+		const { fixture, page, http, notifier } = setup(read);
+		await settle(fixture);
+		const done = page.printStock(page.rows()[0]!);
+		const call = await vi.waitFor(() => http.expectOne((r) => r.url.endsWith('/admin/exports')));
+		expect(call.request.body.rows).toHaveLength(150);
+		call.flush(new Blob(['%PDF']));
+		await done;
+		expect(read.mock.calls.map(([, query]) => query.page)).toEqual([1, 2, 2]);
+		expect(seen).toEqual(['loc_bar']);
+		expect(notifier.showError).not.toHaveBeenCalled();
 	});
 
 	it('stops at an empty page, and says in words when the export fails', async () => {

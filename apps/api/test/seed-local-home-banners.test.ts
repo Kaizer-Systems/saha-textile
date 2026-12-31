@@ -76,7 +76,7 @@ vi.mock('../src/media/media.service', () => ({
 }));
 vi.mock('../src/media/content-blocks.service', () => ({
 	ContentBlocksService: class {
-		upsert = (block: unknown) => h.upsert(block);
+		upsert = (block: unknown, by: string | null) => h.upsert(block, by);
 	},
 }));
 

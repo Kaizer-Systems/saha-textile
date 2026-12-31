@@ -83,6 +83,30 @@ describe('a line’s suggested match', () => {
 		).toMatchObject({ voucherIds: ['pv_1'] });
 	});
 
+	it('finds the salaries paid under each word a bank gives them, and nothing else by it', () => {
+		const paid = entry({
+			voucherId: 'pv_feb',
+			date: '2027-03-02',
+			inPaise: 0,
+			outPaise: 5_160_000,
+			text: 'Salaries paid for 2027-02',
+		});
+		const out = (description: string, over: Record<string, unknown> = {}) =>
+			line({ description, date: '2027-03-02', inPaise: 0, outPaise: 5_160_000, ...over });
+		const found = { kind: 'entries', voucherIds: ['pv_feb'], why: 'amount_party', ruleId: 'rule_amount_party' };
+		for (const words of ['BULK SALARY FEB', 'NEFT DR SALARIES 02', 'ACH/WAGES/0203', 'Salary - Feb'])
+			expect(suggestMatch(out(words), [paid], rules), words).toMatchObject(found);
+		// An entry a person wrote with the other word is found the same way.
+		const wages = { ...paid, text: 'Wages for February' };
+		expect(suggestMatch(out('BULK SALARY FEB'), [wages], rules)).toMatchObject(found);
+		// The word alone is no match: the amount, the days and the way the money went still decide.
+		expect(suggestMatch(out('BULK SALARY FEB', { outPaise: 5_160_100 }), [paid], rules)).toBeNull();
+		expect(suggestMatch(out('BULK SALARY FEB', { date: '2027-03-06' }), [paid], rules)).toBeNull();
+		expect(suggestMatch(line({ description: 'SALARY', inPaise: 5_160_000 }), [paid], rules)).toBeNull();
+		expect(suggestMatch(out('BULK NEFT 0203'), [paid], rules)).toBeNull();
+		expect(suggestMatch(out('BULK SALARY FEB'), [{ ...paid, text: 'Payment to Nadia Weavers' }], rules)).toBeNull();
+	});
+
 	it('makes bank charges on money out and interest on money in from the words, and leaves the rest', () => {
 		const sms = line({ description: 'SMS ALERT CHG', inPaise: 0, outPaise: 5_900 });
 		// The app's rule has no rate of its own (owner lock): the API reads RS-HSN-RATES on the line's day.

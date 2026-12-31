@@ -66,6 +66,7 @@ import {
 	chargedByRun,
 	type CashRepository,
 	checkEditTax,
+	COMPANY_KIND_TURN,
 	editRefusal,
 	hsnRateOn,
 	type TransferRepository,
@@ -415,9 +416,9 @@ export class LedgerService {
 	}
 
 	/**
-	 * Saves what rests on the entries of these months, a year's close or a conversion: `work` judges it and gives the
-	 * save, which is written only while no entry came into the months since; else `work` judges again. Null when one
-	 * came in every time (`savedUnlessMoved`). With the books' first month goes the month of their eve, where the
+	 * Saves what rests on the entries of these months, such as a year's close: `work` judges it and gives the save, which
+	 * is written only while no entry came into the months since; else `work` judges again. Null when one came in every
+	 * time (`savedUnlessMoved`). With the books' first month goes the month of their eve, where the
 	 * opening balances and the opening stock stand. `when`: whether entries wait for the whole save or only for its end.
 	 */
 	async savedUnlessPosted<T>(
@@ -425,10 +426,19 @@ export class LedgerService {
 		work: () => Promise<(context: TransactionContext) => Promise<T>>,
 		when: 'first' | 'last' = 'first',
 	): Promise<{ saved: T } | null> {
-		const turns = this.turns ?? { takeTurns: async () => undefined, turnsTaken: async () => 0 };
 		const start = (await this.company.getProfile())?.booksStartOn;
 		const resting = start && months.includes(monthOf(start)) ? [monthOf(booksEve(start)), ...months] : months;
-		return savedUnlessMoved(turns, this.tx, resting.map(booksMonthTurn), work, when);
+		return this.savedUnlessTaken(resting.map(booksMonthTurn), work, when);
+	}
+
+	/** `savedUnlessMoved` in these turns; without them (a unit test built by hand) nobody is beside it. */
+	private savedUnlessTaken<T>(
+		names: readonly string[],
+		work: () => Promise<(context: TransactionContext) => Promise<T>>,
+		when?: 'first' | 'last',
+	): Promise<{ saved: T } | null> {
+		const turns = this.turns ?? { takeTurns: async () => undefined, turnsTaken: async () => 0 };
+		return savedUnlessMoved(turns, this.tx, names, work, when);
 	}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -493,14 +503,21 @@ export class LedgerService {
 		return this.seeding;
 	}
 
-	/** AT1 "Save and set up the books": installed from the templates the kind unlocks, once (then only Convert). */
+	/**
+	 * AT1 "Save and set up the books": installed from the templates the kind unlocks, once. From then on the kind stays, so
+	 * the two take one turn (`COMPANY_KIND_TURN`): another kind saved while the chart was put together has it put together
+	 * again for that kind, and one saved later is refused. Set up by somebody else meanwhile, it is not set up twice.
+	 */
 	async setUpBooks(by: string | null) {
-		if (await this.templates.booksSetUp()) throw new ConflictException(accountsRefusal('books_already_set_up'));
-		await this.ensureChart();
-		// A chart read before the kind was chosen was seeded from another kind's templates: add what this kind's lack.
-		const [{ chart }, books] = await Promise.all([this.templates.startingChart(), this.books.chart()]);
-		await addChartItems(this.books, { kind: 'chart', ...chart }, books, new Date().toISOString());
-		await this.templates.installUnlocked(by);
+		const done = await this.savedUnlessTaken([COMPANY_KIND_TURN], async () => {
+			if (await this.templates.booksSetUp()) throw new ConflictException(accountsRefusal('books_already_set_up'));
+			await this.ensureChart();
+			// A chart read before the kind was chosen was seeded from another kind's templates: add what this kind's lack.
+			const [{ chart }, books] = await Promise.all([this.templates.startingChart(), this.books.chart()]);
+			await addChartItems(this.books, { kind: 'chart', ...chart }, books, new Date().toISOString());
+			return (context) => this.templates.installUnlocked(by, new Date(), context);
+		});
+		if (!done) throw new ConflictException(accountsRefusal('company_profile_changed'));
 		await this.partnerLedgers(by);
 		return this.templates.library();
 	}
@@ -508,7 +525,7 @@ export class LedgerService {
 	/**
 	 * AT3: a firm's or LLP's partners each get their own ledgers from Settings › Company: capital (an LLP's
 	 * contribution) and, with fixed capital, a current account for their share of profit, interest and remuneration.
-	 * Each plays its own role, so a later setup or Convert finds it again instead of making another.
+	 * Each plays its own role, so a later setup finds it again instead of making another.
 	 */
 	private async partnerLedgers(by: string | null): Promise<void> {
 		const profile = await this.company.getProfile();

@@ -71,6 +71,7 @@ import {
 	SHIPPING_RULE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
+import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { homeCountryOf } from '../shipping/home-country';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
@@ -117,6 +118,10 @@ export interface DocumentRef {
 
 /** One page of a file: a document's data on the format it prints with. */
 type PrintPage = { format: PrintFormat; data: DocumentData };
+
+/** A format's saves, as the edit log names them. */
+const FORMAT_LINE = { entityType: 'document_format', retentionTier: 'books' } as const;
+const loggedFormat = ({ id, doc, name }: DocumentFormat) => ({ entityId: id, metadata: { doc, name } });
 
 /** Where each document's "numbers like" example comes from in Settings › Document numbers. */
 const NUMBER_KEY: Partial<Record<DocumentKind, string>> = {
@@ -171,6 +176,8 @@ export class DocumentFormatsService {
 		/** The company's own country, which a receipt's place of supply is judged against. Not optional where the app wires it. */
 		@Inject(SHIPPING_RULE_REPOSITORY)
 		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	/** The company's own country (Settings › Shipping): goods delivered outside it are supplied abroad. */
@@ -386,7 +393,7 @@ export class DocumentFormatsService {
 		const rules = await this.lineRules();
 		const blocks =
 			body.from === 'blank' ? blankBlocks(body.doc, output, rules) : ourBlocks(body.doc, output, rules);
-		return this.formats.create(
+		return this.add(
 			DocumentFormat.parse({
 				id: `dfm_${randomUUID()}`,
 				doc: body.doc,
@@ -401,13 +408,27 @@ export class DocumentFormatsService {
 				updatedAt: null,
 				updatedBy: by,
 			}),
+			by,
 		);
+	}
+
+	/** Saves a new format. The log names it; its blocks are the format's own, there to be read. */
+	private add(format: DocumentFormat, by: string): Promise<DocumentFormat> {
+		return this.log.step({ ...FORMAT_LINE, action: 'settings.document_format.create', by }, async (context) => {
+			const made = await this.formats.create(format, context);
+			const { doc, name, about, paper, output } = made;
+			return {
+				...loggedFormat(made),
+				result: made,
+				diffs: changedFields(null, { doc, name, about, paper, output }),
+			};
+		});
 	}
 
 	async duplicate(id: string, by: string): Promise<DocumentFormat> {
 		const source = await this.one(id);
 		const from = new Date().toISOString();
-		return this.formats.create(
+		return this.add(
 			DocumentFormat.parse({
 				...source,
 				// The copy keeps the signature; its history starts today, as the copy does.
@@ -425,6 +446,7 @@ export class DocumentFormatsService {
 				updatedAt: null,
 				updatedBy: by,
 			}),
+			by,
 		);
 	}
 
@@ -432,26 +454,39 @@ export class DocumentFormatsService {
 	async update(id: string, body: DocumentFormatWrite, by: string): Promise<DocumentFormat> {
 		const format = await this.one(id);
 		await this.check(format.doc, body.blocks, format.output);
-		const saved = await this.formats.update(
-			{
-				...format,
-				name: body.name,
-				about: body.about,
-				paper: body.paper,
-				blocks: keepSignatures(format.blocks, body.blocks),
-				updatedBy: by,
-			},
-			body.version,
-		);
-		if (!saved) throw new ConflictException(accountsRefusal('document_format_changed'));
-		return saved;
+		return this.log.step({ ...FORMAT_LINE, action: 'settings.document_format.update', by }, async (context) => {
+			const stored = await this.formats.findById(id, context);
+			const saved = await this.formats.update(
+				{
+					...format,
+					name: body.name,
+					about: body.about,
+					paper: body.paper,
+					blocks: keepSignatures(format.blocks, body.blocks),
+					updatedBy: by,
+				},
+				body.version,
+				context,
+			);
+			if (!saved) throw new ConflictException(accountsRefusal('document_format_changed'));
+			return { ...loggedFormat(saved), result: saved, diffs: changedFields(stored, saved) };
+		});
 	}
 
 	/** Switching a format on (F02): the document's other format goes off in the same transaction. */
 	async switchOn(id: string, by: string): Promise<DocumentFormatSwitchResult> {
-		const result = await this.formats.switchOn(id, by);
-		if (!result) throw new NotFoundException(accountsRefusal('document_format_not_found'));
-		return { active: result.on, switchedOff: result.off };
+		return this.log.step({ ...FORMAT_LINE, action: 'settings.document_format.switch_on', by }, async (context) => {
+			const wasOn = (await this.formats.findById(id, context))?.active;
+			const result = await this.formats.switchOn(id, by, context);
+			if (!result) throw new NotFoundException(accountsRefusal('document_format_not_found'));
+			const { on, off } = result;
+			return {
+				...loggedFormat(on),
+				result: { active: on, switchedOff: off },
+				// The format the document prints on, by name: from the one that went off to this one.
+				diffs: wasOn ? [] : [{ field: 'active', before: off?.name ?? null, after: on.name }],
+			};
+		});
 	}
 
 	/** Switching the active format off is refused (F03), saying what to do instead. */
@@ -463,12 +498,16 @@ export class DocumentFormatsService {
 	}
 
 	/** Brief 26 N12: delete a format that isn't in use, when the document keeps another. */
-	async remove(id: string): Promise<{ done: true }> {
-		await this.one(id);
-		const refusal = deleteRefusal(await this.formats.list(), id);
-		if (refusal) throw new ConflictException(accountsRefusal(`document_format_delete_${refusal}`));
-		await this.formats.remove(id);
-		return { done: true };
+	async remove(id: string, by: string): Promise<{ done: true }> {
+		return this.log.step({ ...FORMAT_LINE, action: 'settings.document_format.remove', by }, async (context) => {
+			const stored = await this.formats.findById(id, context);
+			if (!stored) throw new NotFoundException(accountsRefusal('document_format_not_found'));
+			const refusal = deleteRefusal(await this.formats.list(context), id);
+			if (refusal) throw new ConflictException(accountsRefusal(`document_format_delete_${refusal}`));
+			await this.formats.remove(id, context);
+			// The line is all that is left of it, so its blocks are in it too.
+			return { ...loggedFormat(stored), result: { done: true as const }, diffs: changedFields(stored, null) };
+		});
 	}
 
 	/** The builder's live preview: the document's example drawn with these (possibly unsaved) blocks. */

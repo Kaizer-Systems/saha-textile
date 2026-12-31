@@ -8,6 +8,7 @@ import { type ApiErrorCode, readApiErrorCode, readApiErrorMessage } from '@saha-
 import { booksWords } from '@core/accounts/books-refusal';
 import { pageCallWords } from '@core/accounts/page-refusals';
 import { cashRefusalKey } from '@core/cash/cash-refusal';
+import { categoryUses } from '@core/catalog/category-in-use';
 import { setRefusalKey } from '@core/catalog/set-refusal';
 import { counterRefusalKey, leafProblem } from '@core/counter/counter-refusal';
 import { dateRefusal } from '@core/date-rules/date-refusal';
@@ -24,8 +25,8 @@ import { saidRefusalKey } from '@shared/util/said-refusals';
  * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field
  * rules (a price changed without Change prices; a product put live, taken off the shop or hidden without its
  * permission) and its checks that a live product can still be sold and invoiced (no selling price; a code with no GST rate,
- * or none), a category that is gone, or can't be deleted while categories or products are still in it, a product tag that has a name
- * already taken, was changed by someone else first, or is gone, and a saved order setting that cannot be read, so what
+ * or none), a category that is gone, or can't be deleted while categories or products are still in it or anything still names it, a product
+ * tag that has a name already taken, was changed by someone else first, or is gone, and a saved order setting that cannot be read, so what
  * needs it waits. The place guard's refusals are found by `placeRefusalKey`.
  */
 const CODED_WORDS: Readonly<Record<string, string>> = {
@@ -40,6 +41,7 @@ const CODED_WORDS: Readonly<Record<string, string>> = {
 	category_has_children: 'prod_problem_category_has_children',
 	category_is_second_parent: 'prod_problem_category_is_second_parent',
 	category_has_products: 'prod_problem_category_has_products',
+	category_in_use: 'prod_problem_category_in_use',
 	product_tag_not_found: 'prod_problem_product_tag_not_found',
 	product_tag_name_taken: 'prod_problem_product_tag_name_taken',
 	product_tag_changed: 'prod_problem_product_tag_changed',
@@ -73,11 +75,16 @@ export function codedRefusalKey(error: unknown): string | null {
 	return firstWordsKey(error) ?? saidRefusalKey(error);
 }
 
-/** What a refusal's words need; a country it names is said in the page's language. */
-function refusalWords(error: unknown, lang: string): Record<string, string | number> {
+/**
+ * What a refusal's words need. A country it names, and what still names a category (`uses`), are said in the page's
+ * language.
+ */
+function refusalWords(error: unknown, transloco: TranslocoService): Record<string, string | number> {
 	const params = apiIssueParams(error);
 	const code = params['countryCode'];
-	return typeof code === 'string' ? { ...params, country: countryName(code, lang) } : params;
+	if (typeof code === 'string') return { ...params, country: countryName(code, transloco.getActiveLang()) };
+	if (apiIssues(error)[0]?.code !== 'category_in_use') return params;
+	return { uses: categoryUses(error, (key, values) => transloco.translate(key, values)) };
 }
 
 /**
@@ -110,7 +117,7 @@ export class ErrorService {
 		// A refusal with one set of words for every screen (a location the person can only look at, a figure that
 		// needs every location, a product price or live state they may not change) is shown in the reader's language.
 		const coded = firstWordsKey(error);
-		if (transloco && coded) return transloco.translate(coded, refusalWords(error, transloco.getActiveLang()));
+		if (transloco && coded) return transloco.translate(coded, refusalWords(error, transloco));
 		const message = readApiErrorMessage(error);
 		if (!message) return transloco?.translate(failed) ?? 'Something went wrong. Please try again.';
 		if (!transloco) return message;

@@ -3,7 +3,7 @@ title: Admin ordering, zones and payments
 description: The overview of orders in the admin, covering what an order is and the path it takes from Create order or the shop's Pay to a delivered parcel, with the pages that own each part, the customer messages, the order settings and how a shop order is paid.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 search_keywords: admin orders overview create order order page fulfilment routing zones payments payment request customer messages order settings open orders paying at the shop checkout quote order_confirmed order_shipped
 source_of_truth:
     - packages/contracts/src/order.ts
@@ -78,6 +78,8 @@ An order can be cancelled until its first parcel leaves; how depends on whether 
 ## Business zones
 
 Every business that buys from the shop has one zone, its buyer level. **RETAIL** is the system zone with no rules: a business on RETAIL pays the shop's price, sale events included. Other zones price each piece by rules written in a rule builder, for orders staff place; the shop's own prices never change. A coupon applies to a zone-priced line only when the coupon's **Usable on zone prices** switch is on, and to sets while its **Sets (bundles)** switch is on.
+
+A category that a zone's rule or a coupon names can't be deleted while the rule or coupon can still count: see [the catalogue's setup](../admin/catalogue-setup.md).
 
 The rules and the screens are in [Businesses and zones](../admin/businesses-and-zones.md#how-a-zone-prices-a-piece).
 

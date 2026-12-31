@@ -124,6 +124,7 @@ export class LocationsListPage {
 					return { rows: items, total };
 				},
 				(line) => line.variantId,
+				{ waits: true },
 			);
 			const t = (key: string) => this.transloco.translate(key);
 			const cost = this.seesCost();

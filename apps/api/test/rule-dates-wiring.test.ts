@@ -11,6 +11,7 @@ import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
+	CASH_REPOSITORY,
 	COMPANY_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	GST_RETURN_REPOSITORY,
@@ -19,13 +20,14 @@ import {
 	ROLE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 	TEMPLATE_INSTALL_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../src/infra/tokens';
 import { OpeningStockDays } from '../src/purchasing/opening-stock-days';
 
 /**
  * F-01, DT-03, RI: the rule-set, template installs and company services as Nest builds them. Their optional parameters
  * (period locks, the rule-use registry, the audit log, the people, the ledger, the roles, the date rules, the GST returns
- * filed) each name their token, so Nest passes the real provider, never a silent null (memory:
+ * filed, the turns and the transactions) each name their token, so Nest passes the real provider, never a silent null (memory:
  * nest-pick-injection-and-boot-check).
  */
 describe('the rule-set and company services as Nest builds them', () => {
@@ -51,6 +53,8 @@ describe('the rule-set and company services as Nest builds them', () => {
 				{ provide: LAW_UPDATES_REPOSITORY, useValue: value('lawUpdates') },
 				{ provide: DateRulesService, useValue: value('dates') },
 				{ provide: OpeningStockDays, useValue: value('openingStock') },
+				{ provide: CASH_REPOSITORY, useValue: value('turns') },
+				{ provide: TRANSACTION_MANAGER, useValue: value('transactions') },
 			],
 		}).compile();
 		const templates = moduleRef.get(AccountsTemplatesService) as unknown as Record<string, unknown>;
@@ -76,5 +80,6 @@ describe('the rule-set and company services as Nest builds them', () => {
 			value('gstReturns'),
 			value('openingStock'),
 		]);
+		expect([company['turns'], company['transactions']]).toEqual([value('turns'), value('transactions')]);
 	});
 });

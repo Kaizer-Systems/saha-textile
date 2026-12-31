@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1398 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1396 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1234,8 +1234,6 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/accounts/import/check`                                  | `accounts.post`                                                                                          | Read a file and match its ledgers; nothing saved                                                   |
 | `POST`   | `/admin/accounts/import`                                        | `accounts.post`                                                                                          | Bring the books in as one opening journal                                                          |
 | `POST`   | `/admin/accounts/import/:id/undo`                               | `accounts.lock`                                                                                          | Undo an import while nothing new is posted                                                         |
-| `GET`    | `/admin/company/convert/preview`                                | `accounts_template.edit`                                                                                 | What converting to another kind would do                                                           |
-| `POST`   | `/admin/company/convert`                                        | `accounts_template.edit`                                                                                 | Convert to another kind of business                                                                |
 | `GET`    | `/admin/accounts/keyed-late`                                    | `accounts.index`                                                                                         | Entries keyed later than the levels in Settings › Date rules                                       |
 | `GET`    | `/admin/accounts/keyed-late/waiting`                            | `accounts.index`                                                                                         | How many late entries are still to look at                                                         |
 | `POST`   | `/admin/accounts/keyed-late/seen`                               | `accounts.post`                                                                                          | Mark late entries as seen                                                                          |

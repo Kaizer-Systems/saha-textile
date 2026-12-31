@@ -28,6 +28,7 @@ import { codedRefusal } from '../common/coded-refusal';
 import { checkDay } from '../date-rules/check-day';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { InsightsContext, type InsightsContextApi, type InsightViewer } from './insights-context';
 
 type Shared = { ownerId: string; openTo: 'me' | 'roles' | 'all'; roleIds: string[] };
@@ -57,6 +58,8 @@ export class InsightsStoreService {
 	constructor(
 		@Inject(InsightsContext) private readonly ctx: InsightsContextApi,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange'> | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	private get repo() {
@@ -93,9 +96,22 @@ export class InsightsStoreService {
 		input: SaveInsightSettingsRequest,
 	): Promise<InsightSettings> {
 		const viewer = await this.ctx.viewer(principal);
-		const before = viewer.settings;
-		await this.checkSeasons(principal, before.seasons, input.seasons);
-		const saved = await this.save(() => this.repo.saveSettings(input, viewer.name, this.ctx.now()));
+		await this.checkSeasons(principal, viewer.settings.seasons, input.seasons);
+		const { before, saved } = await this.save(() =>
+			this.log.step(
+				{
+					action: 'settings.insights.update',
+					entityType: 'insights_settings',
+					by: viewer.userId,
+					retentionTier: 'financial_security',
+				},
+				async (context) => {
+					const stored = await this.repo.settings(context);
+					const kept = await this.repo.saveSettings(input, viewer.name, this.ctx.now(), context);
+					return { result: { before: stored, saved: kept }, diffs: changedFields(stored, kept) };
+				},
+			),
+		);
 		const rebuild =
 			before.kindLevel !== saved.kindLevel ||
 			JSON.stringify(before.attributeRoles) !== JSON.stringify(saved.attributeRoles);

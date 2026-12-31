@@ -1,9 +1,10 @@
 import type { Category } from '@saha-textile/contracts';
-import type { CategoryPlace, CategoryRepository, TransactionContext } from '@saha-textile/core-domain';
+import type { CategoryPlace, CategoryRepository, CategoryUse, TransactionContext } from '@saha-textile/core-domain';
 
 import { toCategory } from '../mappers';
 import { type CategoryDoc, CategoryModel } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
+import { categoryUses } from './category-uses';
 import { categoriesMoved } from './insight-order-changes';
 
 export class MongoCategoryRepository implements CategoryRepository {
@@ -60,6 +61,10 @@ export class MongoCategoryRepository implements CategoryRepository {
 			.exec();
 		const there = new Set(docs.map((doc) => doc._id));
 		return asked.filter((id) => there.has(id));
+	}
+
+	uses(id: string, now: Date, context?: TransactionContext): Promise<CategoryUse[]> {
+		return categoryUses(id, now, sessionFrom(context));
 	}
 
 	async savePlaces(places: readonly CategoryPlace[], context?: TransactionContext): Promise<void> {

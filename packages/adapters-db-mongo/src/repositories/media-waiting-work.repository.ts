@@ -12,7 +12,7 @@ interface WaitingAssetRow {
 
 interface ReplacingRow {
 	_id: string;
-	replacing: { phase: 'queued' | 'making'; startedAt?: string };
+	replacing: { phase: 'queued' | 'making'; startedAt?: string; stops?: number };
 	updatedAt: Date;
 }
 
@@ -49,8 +49,12 @@ export class MongoMediaWaitingWorkRepository implements MediaWaitingWorkPort {
 		return this.assetsIn('processing', before, limit);
 	}
 
-	private async move(filter: Record<string, unknown>, $set: Record<string, unknown>): Promise<boolean> {
-		const result = await MediaAssetModel.updateOne(filter, { $set }).exec();
+	private async move(
+		filter: Record<string, unknown>,
+		$set: Record<string, unknown>,
+		$inc: Record<string, number> = {},
+	): Promise<boolean> {
+		const result = await MediaAssetModel.updateOne(filter, { $set, $inc }).exec();
 		return result.modifiedCount === 1;
 	}
 
@@ -61,11 +65,46 @@ export class MongoMediaWaitingWorkRepository implements MediaWaitingWorkPort {
 		);
 	}
 
-	failProcessing(assetId: string, changedAt: string, reason: string): Promise<boolean> {
-		return this.move(
-			{ _id: assetId, 'processing.state': 'processing', updatedAt: new Date(changedAt) },
-			{ 'processing.state': 'failed', 'processing.error': reason },
-		);
+	async failProcessing(assetId: string, changedAt: string, reason: string): Promise<boolean> {
+		// The photo had its pictures before (`wasReady` in core-domain says the same of one read).
+		const wasReady = {
+			$or: [
+				{ $gt: ['$processing.processedAt', null] },
+				{ $gt: [{ $size: { $ifNull: ['$derivatives', []] } }, 0] },
+			],
+		};
+		const settled = {
+			$map: {
+				input: '$versions',
+				as: 'v',
+				in: {
+					$cond: [
+						{ $eq: ['$$v.state', 'making'] },
+						{ $mergeObjects: ['$$v', { state: 'failed', error: { $literal: reason } }] },
+						'$$v',
+					],
+				},
+			},
+		};
+		const result = await MediaAssetModel.updateOne(
+			{
+				_id: assetId,
+				'processing.state': { $in: ['queued', 'processing', 'failed'] },
+				updatedAt: new Date(changedAt),
+			},
+			[
+				{
+					$set: {
+						'processing.state': { $cond: [wasReady, 'ready', 'failed'] },
+						'processing.error': { $cond: [wasReady, null, { $literal: reason }] },
+						versions: { $cond: [{ $isArray: '$versions' }, settled, '$$REMOVE'] },
+						updatedAt: '$$NOW',
+					},
+				},
+			],
+			{ updatePipeline: true },
+		).exec();
+		return result.modifiedCount === 1;
 	}
 
 	async replacingAssets(before: string, limit: number): Promise<WaitingMediaReplace[]> {
@@ -82,6 +121,7 @@ export class MongoMediaWaitingWorkRepository implements MediaWaitingWorkPort {
 			phase: row.replacing.phase,
 			changedAt: row.updatedAt.toISOString(),
 			startedAt: row.replacing.startedAt ?? row.updatedAt.toISOString(),
+			stops: row.replacing.stops ?? 0,
 		}));
 	}
 
@@ -89,6 +129,7 @@ export class MongoMediaWaitingWorkRepository implements MediaWaitingWorkPort {
 		return this.move(
 			{ _id: assetId, 'replacing.phase': 'making', updatedAt: new Date(changedAt) },
 			{ 'replacing.phase': 'queued', 'replacing.made': 0 },
+			{ 'replacing.stops': 1 },
 		);
 	}
 

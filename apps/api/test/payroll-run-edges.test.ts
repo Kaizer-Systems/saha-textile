@@ -76,6 +76,31 @@ const amounts = (books: ReturnType<typeof countedBooks>, key: string) =>
 		(l.debitPaise ?? 0) - (l.creditPaise ?? 0),
 	]);
 
+describe('a run with nobody on it', () => {
+	it('stays a draft: approved alone or with Publish it is refused, and it is prepared again once somebody is counted', async () => {
+		const { payroll, stores } = desk([ASHA], { counted: [] });
+		const empty = await payroll.prepare(MONTH, NOW);
+		expect(empty.rows).toEqual([]);
+		const approve = { to: 'approved', version: empty.version, bankLedgerId: null, paidOn: null } as const;
+		for (const how of [approve, { ...approve, publish: { keepFigures: [] } }])
+			await expect(payroll.step(MONTH, how, HEAD, NOW)).rejects.toMatchObject(refusal('payroll_wrong_step'));
+		expect(await stores.runs.get(MONTH)).toEqual(empty);
+		await stores.attendance.save(sheetOf(MONTH, [ASHA]), 0);
+		expect((await payroll.prepare(MONTH, NOW)).rows).toHaveLength(1);
+		expect((await step(payroll, MONTH, 'approved')).status).toBe('approved');
+	});
+
+	it('is never what a draft turns into on its way to the approval: with its people gone from the sheet it is prepared again', async () => {
+		const { payroll, stores, upTo } = desk([ASHA]);
+		const draft = await upTo('draft');
+		await stores.attendance.save(sheetOf(MONTH, []), 0);
+		await expect(step(payroll, MONTH, 'approved')).rejects.toMatchObject({
+			response: { message: 'payroll_prepare_again' },
+		});
+		expect(await stores.runs.get(MONTH)).toEqual(draft);
+	});
+});
+
 describe('Sales commission in a month’s run', () => {
 	const plan = (over: Partial<CommissionRunPlan> = {}): CommissionRunPlan => ({
 		duePaise: 0,

@@ -21,6 +21,7 @@ import {
 	type StoragePort,
 	resolveImage,
 	servesProfile,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 import { languageName } from '@saha-textile/core-domain/languages';
 
@@ -28,6 +29,7 @@ import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { mediaRefusal } from './media-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
+import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import {
 	CONTENT_BLOCK_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
@@ -37,6 +39,9 @@ import {
 
 /** Every banner profile makes the banner sizes: the slot keeps the picture's shape (option A) or a fixed one. */
 const BANNER_PROFILES = ['banner_keep_shape', 'hero_21x9', 'hero_16x9', 'phone_banner_4x5'];
+
+/** A banner's saves and removals, as the edit log names them. */
+const BANNER_LINE = { entityType: 'banner', retentionTier: 'catalog_admin' } as const;
 
 /**
  * Banners (owner log § Media → Banners and content blocks). One record per page position and
@@ -53,6 +58,8 @@ export class ContentBlocksService {
 		private readonly languages: LanguageStore,
 		/** Not optional where the app wires it. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	list(query: ContentBlockListQuery): Promise<ContentBlock[]> {
@@ -65,7 +72,7 @@ export class ContentBlocksService {
 	 * meaningless to a screen reader or a crawler without it — and when the art carries text,
 	 * the alt must repeat it.
 	 */
-	async upsert(input: ContentBlockInput): Promise<ContentBlock> {
+	async upsert(input: ContentBlockInput, by: string | null): Promise<ContentBlock> {
 		const key = contentBlockKey(input);
 		const ids = contentBlockAssetIds(input);
 		const found = await this.assets.findManyByIds(ids);
@@ -104,24 +111,36 @@ export class ContentBlocksService {
 		const imageVersions = Object.fromEntries(
 			Object.entries(input.imageVersions ?? {}).filter(([assetId]) => ids.includes(assetId)),
 		);
-		const block: ContentBlock = { ...input, imageVersions, id: existing?.id ?? `cbk_${randomUUID()}`, key };
-		await this.blocks.save(block);
-		return block;
+		return this.log.step({ ...BANNER_LINE, action: 'settings.banner.save', by }, async (context) => {
+			const stored = await this.blocks.findByKey(key, context);
+			const block: ContentBlock = { ...input, imageVersions, id: stored?.id ?? `cbk_${randomUUID()}`, key };
+			await this.blocks.save(block, context);
+			return { result: block, entityId: key, diffs: changedFields(stored, block) };
+		});
 	}
 
-	async remove(key: string): Promise<void> {
-		if (!(await this.blocks.findByKey(key)))
-			throw new NotFoundException(codedRefusal('banner_not_found', 'No such banner', 'banner'));
-		await this.blocks.deleteByKey(key);
+	remove(key: string, by: string | null): Promise<void> {
+		return this.log.step({ ...BANNER_LINE, action: 'settings.banner.remove', by }, async (context) => {
+			const stored = await this.blocks.findByKey(key, context);
+			if (!stored) throw new NotFoundException(codedRefusal('banner_not_found', 'No such banner', 'banner'));
+			await this.blocks.deleteByKey(key, context);
+			return { result: undefined, entityId: key, diffs: changedFields(stored, null) };
+		});
 	}
 
-	async heroLayout(): Promise<HomeHeroLayout> {
-		return (await this.settings.get('storefront.home'))?.heroLayout ?? 'hero_full';
+	async heroLayout(context?: TransactionContext): Promise<HomeHeroLayout> {
+		return (await this.settings.get('storefront.home', context))?.heroLayout ?? 'hero_full';
 	}
 
-	async setHeroLayout(heroLayout: HomeHeroLayout): Promise<HomeHeroLayout> {
-		await this.settings.set('storefront.home', { heroLayout });
-		return heroLayout;
+	setHeroLayout(heroLayout: HomeHeroLayout, by: string | null): Promise<HomeHeroLayout> {
+		return this.log.step(
+			{ action: 'settings.home_layout.update', entityType: 'home_page', by, retentionTier: 'catalog_admin' },
+			async (context) => {
+				const stored = await this.heroLayout(context);
+				await this.settings.set('storefront.home', { heroLayout }, context);
+				return { result: heroLayout, diffs: changedFields({ heroLayout: stored }, { heroLayout }) };
+			},
+		);
 	}
 
 	/** The live banners of one page, resolved for the request locale. */

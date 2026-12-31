@@ -3,7 +3,7 @@ title: Email templates for MSG91
 description: The 30 HTML email templates registered with MSG91, their names and look, the rules each must pass, how the registrable HTML is built and filled, and what a template needs to be sent.
 status: scaffolded
 audience: [backend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/email-templates/src/templates.mjs
     - packages/email-templates/src/layout.mjs

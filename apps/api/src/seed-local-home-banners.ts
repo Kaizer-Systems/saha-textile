@@ -150,6 +150,7 @@ async function main(): Promise<void> {
 					link: { href: '/collections', external: false },
 					status: 'active',
 				}),
+				null,
 			);
 			console.log(`${name}: ${standIn.file} → ${desktop}`);
 		}

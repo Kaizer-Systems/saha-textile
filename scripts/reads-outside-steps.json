@@ -15,16 +15,13 @@
 				"MongoCompanyRepository.listRegistrations",
 				"MongoCurrencyRepository.findByCode",
 				"MongoDateRulesRepository.get",
-				"MongoEDocRepository.getSettings",
 				"MongoGeneralLedgerRepository.chart",
 				"MongoInventorySettingsRepository.get",
 				"MongoMoneyLandingRepository.get",
 				"MongoOrderSettingsRepository.get",
 				"MongoPriceZoneRepository.findById",
 				"MongoShippingRuleRepository.getSettings",
-				"MongoShopDetailsRepository.get",
-				"MongoSiteSettingsRepository.get",
-				"MongoTemplateInstallRepository.list"
+				"MongoShopDetailsRepository.get"
 			],
 			"reason": "A setting, rule set or company fact, read as it stands: whoever changes it saves over the revision their page was opened with, and it holds for what is done after."
 		},
@@ -228,11 +225,6 @@
 			"reason": "The account has its turn first."
 		},
 		{
-			"store": "MongoLocationRepository.save",
-			"in": ["LocationsService.ensureSeeded"],
-			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
-		},
-		{
 			"store": "MongoMediaAssetRepository.findManyByIds",
 			"in": ["CatalogPublicService.assetsFor", "LedgerService.attachmentLinks", "PurchasingSupport.thumbnails"],
 			"reason": "Pictures and files for a page or a link; the step decides nothing by them."
@@ -432,11 +424,6 @@
 				"ReturnsService.invoice"
 			],
 			"reason": "An issued invoice's lines and number never change; the notes on it are read inside."
-		},
-		{
-			"store": "MongoTemplateInstallRepository.save",
-			"in": ["AccountsTemplatesService.recordInstall"],
-			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
 		}
 	],
 	"together": [

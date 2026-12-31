@@ -80,9 +80,35 @@ A parent that is not there refuses the save (`picked_category_not_found`), under
 
 1. the category has child categories (`category_has_children`);
 2. other categories also appear under it (`category_is_second_parent`). Their main parent is another one, so the message names them: open each and take this category off **Also appears under**;
-3. products of any status are filed in it (`category_has_products`).
+3. products of any status are filed in it (`category_has_products`);
+4. something else still names it (`category_in_use`).
 
-Its places in the menu, the category and the audit line `catalog.category.delete` go in one transaction, which looks for all three inside itself. Whatever names a category holds it in its own transaction: a category put under it, a product newly filed in it by its form, by a set's page, by a copy or from a line of a supplier's bill. At the same moment as a deletion only the first of the two goes through. A product's form or a set's page is then refused with `product_category_missing`, a draft made from a bill's line is not made, and a copy leaves the category out. A save that leaves a product's categories as they are holds nothing, so such saves never wait for each other.
+The last refusal sends an issue for each kind of thing with their names, so the message says what and which: "Sale: Puja; Coupon: SILK10 (not in use at present); Page: Home › Winter". Take the category out of each first.
+
+| What names the category                                            | Until when                                                                               |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| A sale                                                             | It has ended or was cancelled                                                            |
+| A launch                                                           | It has put its items live or was cancelled                                               |
+| A coupon for chosen categories                                     | Its last minute, also while it is switched off                                           |
+| A price zone's rule, by what it is for or by a condition           | The rule's last minute, also while it is switched off, or until the zone is archived     |
+| A delivery exception for the category                              | It is removed                                                                            |
+| A delivery or commission rule set with a condition on the category | The working copy and the active version name it no more, also when it is applied nowhere |
+| A set with a step filled from the category                         | The set's product is discontinued                                                        |
+| A live question under **FAQs**                                     | It is a draft                                                                            |
+| A search word, live or not, and **Show first**                     | It is taken out                                                                          |
+| A page's layout with a product row from the category               | The draft names it no more, and neither does what shoppers see now or later              |
+
+`category-uses.ts` in core tells which categories each of these holds. Draft events and words, coupons and rules that are switched off, sets that are not live, rule sets applied nowhere and layouts only the draft of which names the category are said to be not in use at present, so that staff look for them in the right place. What has ended is no reason to refuse; put to use again, for example a coupon with a new last day or an archived zone brought back, it names the category anew, and its save is refused when the category is gone.
+
+A discontinued product whose visitors are sent to the category's page doesn't stop the deletion either. From then on it stands as with no page chosen: its old address answers that the product is gone.
+
+Its places in the menu, the category and the audit line `catalog.category.delete` go in one transaction, which looks for all four inside itself. Whatever names a category holds it in its own transaction: a category put under it, a product newly filed in it by its form, by a set's page, by a copy or from a line of a supplier's bill, and everything in the table above. At the same moment as a deletion only the first of the two goes through:
+
+- A product's form or a set's page is refused with `product_category_missing`, a draft made from a bill's line is not made, and a copy leaves the category out.
+- A coupon, a price zone, a rule set, a set's steps, a question, a search word and **Show first** are refused with `picked_category_not_found`, a sale or launch with `unknown_item`, and a delivery exception with `unknown_category`.
+- A page's layout is saved all the same, as a layout may hold a row that shows nothing yet. The builder says beside the row that the category is gone.
+
+A save that leaves a product's categories as they are holds nothing, so such saves never wait for each other. A question, a search word and **Show first** that still name a category deleted before this check existed lose it at their next save, because their forms leave it out.
 
 | Method and path                                | Permission         |
 | ---------------------------------------------- | ------------------ |

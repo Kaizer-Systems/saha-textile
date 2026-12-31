@@ -15,6 +15,7 @@ export * from './cart-line';
 export * from './search-analytics';
 export * from './review-author';
 export * from './category-places';
+export * from './category-uses';
 export * from './search-terms';
 export * from './product-tags';
 export * from './ist-time';

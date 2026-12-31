@@ -334,7 +334,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		});
 		expect(await templates.service.booksSetUp()).toBe(true);
 		expect((await service.chart()).ledgers.some((l) => l.systemKey === 'directors_remuneration')).toBe(true);
-		// Books already set up: setting them up again is refused (the kind changes only through Convert).
+		// Books already set up: setting them up again is refused, for this kind or another.
 		await expect(service.setUpBooks('adm_owner')).rejects.toThrow('books_already_set_up');
 		// Read as a proprietorship, then set up as a company: what the company's chart has is added, nothing removed.
 		const options: { kind: 'proprietorship' | 'private_limited' } = { kind: 'proprietorship' };

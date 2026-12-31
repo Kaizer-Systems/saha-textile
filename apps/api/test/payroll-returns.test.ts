@@ -555,18 +555,21 @@ describe('marking a return filed (S7)', () => {
 			filedOn: '2026-12-14',
 			reference: 'TRRN-12',
 		});
-		expect(filings.insert).toHaveBeenCalledWith({
-			kind: 'pf',
-			period: '2026-11',
-			stateCode: null,
-			filedOn: '2026-12-14',
-			reference: 'TRRN-12',
-			filedBy: 'adm_ca',
-			filedAt: after.toISOString(),
-		});
+		expect(filings.insert).toHaveBeenCalledWith(
+			{
+				kind: 'pf',
+				period: '2026-11',
+				stateCode: null,
+				filedOn: '2026-12-14',
+				reference: 'TRRN-12',
+				filedBy: 'adm_ca',
+				filedAt: after.toISOString(),
+			},
+			undefined,
+		);
 		const nobody = build();
 		await nobody.service.markFiled('pt', '2026-11', filing, undefined, new Date('2026-12-16T06:00:00.000Z'));
-		expect(nobody.filings.insert).toHaveBeenCalledWith(expect.objectContaining({ filedBy: null }));
+		expect(nobody.filings.insert).toHaveBeenCalledWith(expect.objectContaining({ filedBy: null }), undefined);
 	});
 
 	it('refuses a return that isn’t there, one filed already, and one not due yet', async () => {

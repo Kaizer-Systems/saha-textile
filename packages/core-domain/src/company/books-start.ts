@@ -55,6 +55,24 @@ export interface BooksFacts {
 	openingBalancesOn: string | null;
 }
 
+/**
+ * Whether the kind of business stays as it is: once the books are set up, or once a company whose details were saved
+ * holds an entry or balances brought in. A business never becomes another kind in the middle of its books (developer, 31
+ * Dec 2026): those books are closed, and the new company starts in a new system with its own. Until then the kind is
+ * chosen, and a slip put right; the first choice is free whatever stands in the books, since nobody has said it yet.
+ */
+export function kindStays(company: { saved: boolean; booksSetUp: boolean } & BooksFacts): boolean {
+	const { saved, booksSetUp, earliestEntryOn, openingBalancesOn } = company;
+	return booksSetUp || (saved && (earliestEntryOn !== null || openingBalancesOn !== null));
+}
+
+/**
+ * The turn (`CashRepository.takeTurns`) a save that changes the kind of business takes, and the set-up of the books for
+ * it, each in the transaction that saves it: of the two at the same moment, one is whole first and the other starts
+ * again on it. So the books are never set up for one kind while the company is saved as another.
+ */
+export const COMPANY_KIND_TURN = 'companyKind';
+
 /** One kind and source of posted vouchers, with the first and the last day they stand on. */
 export interface PostedDays {
 	kind: string;
@@ -65,9 +83,9 @@ export interface PostedDays {
 
 /**
  * Whether vouchers of a kind and source are the books' opening balances: those brought in from another program (an
- * import posts them as a journal), or an opening entry (a change of business kind). A bank account's own opening
- * balance is an opening entry too, but only of that account, entered whenever the account is added, so it says
- * nothing about the day the books start.
+ * import posts them as a journal), or an opening entry (books whose kind of business was changed before 31 Dec 2026 hold
+ * one). A bank account's own opening balance is an opening entry too, but only of that account, entered whenever the
+ * account is added, so it says nothing about the day the books start.
  */
 export function isBooksOpening(kind: string, sourceType: string | null): boolean {
 	return sourceType === 'import' || (kind === 'opening' && sourceType !== 'bankAccount');

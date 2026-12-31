@@ -41,12 +41,13 @@ import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
  * - `ledger:<ledger>`: what a cash box should hold, for a payment out of it and an entry of an earlier day in it;
  * - `account:<business>`: what a business owes and is owed;
  * - `books-month:<month>`: whether a month of the books takes an entry. Every entry dated in it takes the turn, and so do
- *   its locks, a return that covers it marked filed, the close of its year and a conversion. The month of the day before
- *   the books start holds what stood before them (opening balances, opening stock): the close of their first year, or a
- *   conversion that reaches back to it, takes that month's turn too;
+ *   its locks, a return that covers it marked filed and the close of its year. The month of the day before the books
+ *   start holds what stood before them (opening balances, opening stock): the close of their first year takes that
+ *   month's turn too;
  * - `gst-returns:<registration>`: a GST return being closed, and the papers issued under its GSTIN;
  * - `stockCount`: a stock count being posted, and goods counted before their bill was entered;
  * - `openingStock`, `broughtInBalances`: the day the books start, and the balances brought in from before it;
+ * - `companyKind`: the kind of business, for a save that changes it and the set-up of the books for it;
  * - `payee:<day>:<person>` and a buyer's day: the limits on cash to or from one person;
  * - `old-addresses`: where the shop's old addresses lead. Each is worked out from all the others, so without it two saves
  *   at once could point two addresses at each other. Written only when an address changes.

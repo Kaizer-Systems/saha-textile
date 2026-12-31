@@ -205,6 +205,7 @@ import { APP_CONFIG, type AppConfig, LONG_PDF_WAIT_MS, PDF_WAIT_MS } from '../co
 import { BackInStockMovement } from './back-in-stock-movement';
 import { FollowedStockMovement } from './followed-stock-movement';
 import { LocationStockMovement } from './location-stock-movement';
+import { SettingsLog } from './settings-log';
 import { Argon2JwtAuth } from './argon2-jwt.auth';
 import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
 import { buildInrPaymentGateway, payPalConfigOf } from './payment-gateway-factory';
@@ -575,6 +576,7 @@ import { LanguageStore } from '../languages/language-store';
 		},
 		// Owner lock: every admin mutation writes an audit record.
 		{ provide: AUDIT_LOG_REPOSITORY, useClass: MongoAuditLogRepository },
+		SettingsLog,
 		{ provide: NOTIFICATION_SETTINGS_REPOSITORY, useClass: MongoNotificationSettingsRepository },
 		{ provide: NOTIFICATION_TEMPLATE_REPOSITORY, useClass: MongoNotificationTemplateRepository },
 		{ provide: MESSAGE_OUTBOX_REPOSITORY, useClass: MongoMessageOutboxRepository },
@@ -941,6 +943,7 @@ import { LanguageStore } from '../languages/language-store';
 		EMAIL_VERIFICATION_TOKEN_REPOSITORY,
 		ADMIN_INVITE_REPOSITORY,
 		AUDIT_LOG_REPOSITORY,
+		SettingsLog,
 		CONSENT_REPOSITORY,
 		MARKETING_CONSENT_REPOSITORY,
 		HELD_OFFER_SMS_REPOSITORY,

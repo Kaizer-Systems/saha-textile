@@ -4,7 +4,14 @@ import '@angular/localize/init';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ShopAnswers } from '@shared/ui/pick-box/saved-picks.testing';
-import { TODAY, list, openPage, saysNoneOnlyWhenRead } from '@shared/ui/read-failed/read-failed.testing';
+import {
+	TODAY,
+	figure,
+	list,
+	openPage,
+	saysNoneOnlyWhenRead,
+	showsFiguresOnlyWhenRead,
+} from '@shared/ui/read-failed/read-failed.testing';
 
 import { AccountsListPage } from './accounts-list-page';
 import { AssetsRegisterPage } from './assets/assets-register';
@@ -22,6 +29,8 @@ import { GstReturnsPage } from './gst/gst-returns-page';
 import { KeyedLatePage } from './keyed-late-page';
 import { OldDaysPage } from './old-days-page';
 import { PaymentVouchersListPage } from './payment-vouchers-list';
+import { AuditPage } from './reports/audit-page';
+import { TrialBalancePage } from './reports/trial-balance-page';
 import { SelfInvoicePage } from './self-invoice-page';
 import { SelfInvoicesListPage } from './self-invoices-list';
 import { SettlementsPage } from './settlements/settlements-page';
@@ -218,6 +227,177 @@ saysNoneOnlyWhenRead([
 		none: 'gst_by_month_none',
 		type: GstByMonthPage,
 		answers: TODAY,
+	}),
+]);
+
+/** A balance, a count and a file to download are figures of the books: a nought is one of them only after an answer. */
+const chart = {
+	groups: [{ id: 'g1', name: 'Bank accounts', parentId: null, order: 1 }],
+	ledgers: ['HDFC Bank', 'State Bank'].map((name, i) => ({ id: `l${i + 1}`, name, groupId: 'g1', active: true })),
+};
+const balanceOf = (row: number) => `tbody tr:nth-child(${row}) td:nth-child(2)`;
+
+showsFiguresOnlyWhenRead([
+	figure({
+		name: 'the balances of the chart of accounts',
+		read: 'accounts/balances',
+		says: {
+			[balanceOf(1)]: ['—', '₹125.00 Dr'],
+			[balanceOf(2)]: ['—', '₹125.00 Dr'],
+			[balanceOf(3)]: ['—', '₹0.00'],
+		},
+		type: ChartOfAccountsPage,
+		answers: { 'accounts/chart': chart, 'accounts/balances': { l1: 12_500 } },
+	}),
+	figure({
+		name: 'the period above the credit notes',
+		read: 'accounts/lists/creditNotes',
+		says: { '#al_totals': ['al_totals_credit_notes — — —', 'al_totals_credit_notes ₹1,000 ₹50 1'] },
+		type: AccountsListPage,
+		with: { data: { list: 'creditNotes' } },
+		answers: {
+			'accounts/lists/creditNotes': {
+				items: [],
+				total: 0,
+				counts: {},
+				totals: { taxableINR: 1_000, taxINR: 50, count: 1 },
+			},
+		},
+	}),
+	figure({
+		name: 'a period without a credit note',
+		read: 'accounts/lists/creditNotes',
+		says: { '#al_totals': ['al_totals_credit_notes — — —', 'al_totals_credit_notes ₹0 ₹0 0'] },
+		type: AccountsListPage,
+		with: { data: { list: 'creditNotes' } },
+		answers: { 'accounts/lists/creditNotes': { items: [], total: 0, counts: {}, totals: {} } },
+	}),
+	figure({
+		name: 'the trial balance as a file, its balances',
+		read: 'accounts/trial-balance',
+		waits: ['#tb_export button'],
+		type: TrialBalancePage,
+		answers: { ...TODAY, 'accounts/chart': chart, 'accounts/trial-balance': { balances: { l1: 12_500 } } },
+	}),
+	figure({
+		name: 'the trial balance as a file, its accounts',
+		read: 'accounts/chart',
+		waits: ['#tb_export button'],
+		type: TrialBalancePage,
+		answers: { ...TODAY, 'accounts/chart': chart, 'accounts/trial-balance': { balances: { l1: 12_500 } } },
+	}),
+	figure({
+		name: 'the lines to match and the sure ones',
+		read: 'accounts/banks/one/reconcile',
+		says: {
+			'#bank_accept_sure': ['bank_accept_sure —', 'bank_accept_sure 0'],
+			'#bank_rec_tab_suggested': ['bank_rec_tab_suggested', 'bank_rec_tab_suggested 2'],
+			'#bank_rec_tab_accepted': ['bank_rec_tab_accepted', 'bank_rec_tab_accepted 0'],
+		},
+		type: ReconcilePage,
+		answers: { 'accounts/banks/one/reconcile': { items: [], counts: { suggested: 2 }, sure: 0 } },
+	}),
+	figure({
+		name: 'the GST returns',
+		read: 'accounts/gst/returns/calendar',
+		says: {
+			'#gst_chip_due': ['gst_chip_due', 'gst_chip_due 3'],
+			'#gst_chip_all': ['gst_chip_all', 'gst_chip_all 0'],
+		},
+		type: GstReturnsPage,
+		answers: { ...year, 'accounts/gst/returns/calendar': { rows: [], counts: { due: 3 } } },
+	}),
+	figure({
+		name: 'the corrections of the government',
+		read: 'accounts/gov-corrections',
+		says: {
+			'#govc_chip_open': ['govc_chip_open', 'govc_chip_open 1'],
+			'#govc_chip_all': ['govc_chip_all', 'govc_chip_all 0'],
+		},
+		type: GovCorrectionsListPage,
+		answers: { 'accounts/gov-corrections': { items: [], total: 0, counts: { open: 1 } } },
+	}),
+	figure({
+		name: 'the settlements',
+		read: 'accounts/settlements',
+		says: {
+			'#stl_tab_gateway': ['stl_tab_gateway', 'stl_tab_gateway 4'],
+			'#stl_tab_cod': ['stl_tab_cod', 'stl_tab_cod 0'],
+			'#stl_differences': ['stl_differences', 'stl_differences 0'],
+		},
+		type: SettlementsPage,
+		answers: {
+			...TODAY,
+			'accounts/settlements': { items: [], counts: { gateway: 4 }, differences: 0, unsettled: [] },
+		},
+	}),
+	figure({
+		name: 'the self-invoices',
+		read: 'accounts/self-invoices',
+		says: {
+			'#si_chip_unpaid': ['si_chip_unpaid', 'si_chip_unpaid 2'],
+			'#si_chip_all': ['si_chip_all', 'si_chip_all 0'],
+		},
+		type: SelfInvoicesListPage,
+		answers: { 'accounts/self-invoices': { items: [], total: 0, counts: { unpaid: 2 } } },
+	}),
+	figure({
+		name: 'the payment vouchers',
+		read: 'accounts/payment-vouchers',
+		says: {
+			'#pv_chip_cancelled': ['pv_chip_cancelled', 'pv_chip_cancelled 1'],
+			'#pv_chip_all': ['pv_chip_all', 'pv_chip_all 0'],
+		},
+		type: PaymentVouchersListPage,
+		answers: { 'accounts/payment-vouchers': { items: [], total: 0, counts: { cancelled: 1 } } },
+	}),
+	figure({
+		name: 'the changes of the audit report',
+		read: 'accounts/reports/audit',
+		says: {
+			'#audit_chip_all': ['audit_chip_all', 'audit_chip_all 6'],
+			'#audit_chip_unlocks': ['audit_chip_unlocks', 'audit_chip_unlocks 0'],
+		},
+		type: AuditPage,
+		answers: { ...TODAY, 'accounts/reports/audit': { rows: [], total: 6, counts: { all: 6 } } },
+	}),
+	figure({
+		name: 'the entries keyed late',
+		read: 'accounts/keyed-late',
+		says: {
+			'#kl_chip_to_look_at': ['kl_chip_to_look_at', 'kl_chip_to_look_at 5'],
+			'#kl_chip_all': ['kl_chip_all', 'kl_chip_all 0'],
+		},
+		type: KeyedLatePage,
+		answers: { 'accounts/keyed-late': { items: [], total: 0, counts: { to_look_at: 5 } } },
+	}),
+	figure({
+		name: 'the entries that come back',
+		read: 'accounts/assets/recurring',
+		says: {
+			'#recurring_chip_all': ['recurring_chip_all', 'recurring_chip_all 0'],
+			'#recurring_chip_week': ['recurring_chip_week', 'recurring_chip_week 0'],
+		},
+		type: RecurringPage,
+	}),
+	figure({
+		name: 'the assets',
+		read: 'accounts/assets',
+		says: {
+			'#assets_chip_active': ['assets_chip_active', 'assets_chip_active 0'],
+			'#assets_chip_cancelled': ['', ''],
+		},
+		type: AssetsRegisterPage,
+		answers: TODAY,
+	}),
+	figure({
+		name: 'the entries of old days',
+		read: 'accounts/old-days',
+		says: {
+			'#old_days_open': ['old_days_chip_open', 'old_days_chip_open 0'],
+			'#old_days_all': ['old_days_chip_all', 'old_days_chip_all 0'],
+		},
+		type: OldDaysPage,
 	}),
 ]);
 

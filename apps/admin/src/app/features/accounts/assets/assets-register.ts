@@ -43,13 +43,14 @@ export class AssetsRegisterPage {
 	}));
 	readonly rows = computed(() => (this.assets.data() ?? []).filter((a) => a.status === this.chip()));
 	private readonly counts = computed(() => {
-		const count = (status: AssetChip) => (this.assets.data() ?? []).filter((a) => a.status === status).length;
+		const assets = this.assets.data();
+		const count = (status: AssetChip) => assets?.filter((a) => a.status === status).length;
 		return { active: count('active'), disposed: count('disposed'), cancelled: count('cancelled') };
 	});
 	readonly chips = computed(() =>
 		(['active', 'disposed', 'cancelled'] as const)
 			.map((key) => ({ key, count: this.counts()[key] }))
-			.filter((chip) => chip.key !== 'cancelled' || chip.count > 0),
+			.filter((chip) => chip.key !== 'cancelled' || !!chip.count),
 	);
 
 	day(date: string): string {

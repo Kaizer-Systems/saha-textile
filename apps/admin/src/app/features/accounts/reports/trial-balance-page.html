@@ -24,6 +24,7 @@
 			</select>
 			<app-export-menu
 				id="tb_export"
+				[disabled]="!chart.data() || !balances.data()"
 				[source]="exportSource"
 			/>
 		</div>

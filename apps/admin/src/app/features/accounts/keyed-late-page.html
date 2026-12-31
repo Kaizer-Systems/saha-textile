@@ -48,8 +48,9 @@
 				[attr.aria-pressed]="chip() === item"
 				(click)="setChip(item)"
 			>
-				{{ 'kl_chip_' + item | transloco }}
-				<span class="ms-1">{{ counts()?.[item] ?? 0 }}</span>
+				{{ 'kl_chip_' + item | transloco }} @if (counts(); as read) {
+				<span class="ms-1">{{ read[item] ?? 0 }}</span>
+				}
 			</button>
 			}
 			<select2

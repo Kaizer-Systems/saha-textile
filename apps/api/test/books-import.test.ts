@@ -543,6 +543,23 @@ describe('the imports and undoing one (W3)', () => {
 			refusal('import_books_in_use'),
 		);
 	});
+
+	it('counts nothing for a later import that was undone: its journal and the reversal cancel', async () => {
+		const later = (over: Record<string, unknown>) => entry({ id: 'imp_2', vouchersAtImport: 8, ...over });
+		const undo = (over: Record<string, unknown>) =>
+			build({ saved: [entry(), later(over)], total: 10 }).service.undo('imp_1', owner, now);
+		expect((await undo({ undoneAt: at })).undoneAt).toBe(at);
+		await expect(undo({})).rejects.toMatchObject(refusal('import_books_in_use'));
+		// One undone before this import came in is among the entries the books held then.
+		await expect(undo({ undoneAt: at, vouchersAtImport: 5 })).rejects.toMatchObject(refusal('import_books_in_use'));
+	});
+
+	it('keeps the import when an entry was posted while it was being undone', async () => {
+		const { service, books, store } = build({ saved: [entry()], total: 9 });
+		books.listVouchers.mockResolvedValueOnce({ items: [], total: 8 });
+		await expect(service.undo('imp_1', owner, now)).rejects.toMatchObject(refusal('import_books_in_use'));
+		expect(store.save).not.toHaveBeenCalled();
+	});
 });
 
 describe('the import routes', () => {

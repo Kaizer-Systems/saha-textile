@@ -175,6 +175,29 @@ describe.skipIf(!canRun())('entries of more lines than anybody types', { timeout
 		expect([await ledgersOf('d'), (await books.trial(EVE))['Expense d 7']]).toEqual([[50, 50], rs(30)]);
 	});
 
+	it('takes a file split in two one after the other, and gives each back in turn', async () => {
+		const before = await books.trial(EVE);
+		const [first, second] = [file(100, list(10, newLedger('e'))), file(200, list(10, newLedger('f', 20)))];
+		const kept = [await imports().bringIn(first, owner), await imports().bringIn(second, owner)];
+		for (const part of [first, second])
+			expect(await refusal(imports().bringIn(part, owner))).toBe('import_already_brought_in');
+		expect((await books.trial(EVE))['Expense f 3']).toBe(rs(20));
+		// The later one first: while it stands, entries have been posted since the earlier one.
+		expect(await refusal(imports().undo(kept[0]?.id as string, owner))).toBe('import_books_in_use');
+		for (const { id } of kept.reverse()) expect((await imports().undo(id, owner)).undoneAt).not.toBeNull();
+		expect(await books.trial(EVE)).toEqual(before);
+	});
+
+	it('keeps an import when somebody posts an entry while it is being undone', async () => {
+		const { id } = await imports().bringIn(file(100, list(10, newLedger('g'))), owner);
+		await books.load();
+		meanwhile(MongoGeneralLedgerRepository.prototype, 'insertVoucher', 'before', () =>
+			spend(['Expense g 1'], '2026-05-05'),
+		);
+		expect(await refusal(imports().undo(id, owner))).toBe('import_books_in_use');
+		expect((await books.trial(EVE))['Expense g 1']).toBe(rs(10));
+	});
+
 	/** What was spent on each of these ledgers, typed a hundred lines at a time out of the owner's own pocket. */
 	const spend = async (names: readonly string[], date: string) => {
 		await books.load();

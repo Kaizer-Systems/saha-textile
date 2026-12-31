@@ -60,6 +60,11 @@
 			"reason": "The balances brought in have their turn first (BROUGHT_IN_TURN)."
 		},
 		{
+			"store": "MongoBooksImportRepository.list",
+			"in": ["BooksImportService.refuseInUse"],
+			"reason": "Outside on purpose: read after the step's own entry took its number, which every import and undo takes too, so none can end before this step has."
+		},
+		{
 			"store": "MongoBusinessRepository.findById",
 			"in": [
 				"AccountHoldService.creditInTurn",
@@ -182,6 +187,11 @@
 				"ReconcileService.entryOf"
 			],
 			"reason": "A voucher is turned round only while nobody has done it (reversedById is empty)."
+		},
+		{
+			"store": "MongoGeneralLedgerRepository.listVouchers",
+			"in": ["BooksImportService.voucherCount"],
+			"reason": "Outside on purpose: the entries others have saved, without the step's own. They are counted after the step's own entry took its number, and no other can be given one until the step has ended."
 		},
 		{
 			"store": "MongoGeneralLedgerRepository.postedDays",

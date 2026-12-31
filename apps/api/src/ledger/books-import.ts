@@ -214,6 +214,10 @@ export class BooksImportService {
 		return { lines, made };
 	}
 
+	/**
+	 * The entries saved so far. Read in a step after its own entry has its number, the count has every entry before that
+	 * one and not the step's own: the next number is given only when the step has ended.
+	 */
 	private async voucherCount(): Promise<number> {
 		const found = await this.books.listVouchers({
 			from: '0001-01-01',
@@ -245,7 +249,6 @@ export class BooksImportService {
 		// before the transaction below, because the posting reads it with a read of its own; should the posting then
 		// fail, the day stands unconfirmed and can be changed on Settings › Company.
 		await this.company.startBooksFor(write.startOn, by);
-		const vouchersAtImport = await this.voucherCount();
 		const id = `imp_${randomUUID()}`;
 		// The new ledgers, the opening journal and the import's own record stand together or not at all: the record carries
 		// the once-only key, so when two are sent at the same moment the second's save is refused, and its journal and its
@@ -271,6 +274,7 @@ export class BooksImportService {
 					by,
 					made,
 				);
+				const vouchersAtImport = await this.voucherCount();
 				const kept: BooksImport & { vouchersAtImport: number } = {
 					id,
 					source: write.source,
@@ -337,12 +341,24 @@ export class BooksImportService {
 		return (await this.store.list()).map((entry) => BooksImport.parse(entry));
 	}
 
+	/**
+	 * Refused once anything was posted since the import. One brought in after it and undone leaves two entries, its
+	 * journal and that turned round, of which nothing stands: a file in two parts is given back the later part first.
+	 */
+	private async refuseInUse(entry: { vouchersAtImport: number }): Promise<void> {
+		const later = (await this.store.list()).filter(
+			(other) => other.undoneAt && other.vouchersAtImport > entry.vouchersAtImport,
+		);
+		if ((await this.voucherCount()) - 2 * later.length > entry.vouchersAtImport + 1)
+			throw refuse('import_books_in_use');
+	}
+
 	/** Undo the whole import, while nothing new has been posted since. */
 	async undo(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<BooksImport> {
 		const entry = await this.store.get(id);
 		if (!entry) throw new NotFoundException(accountsRefusal('import_not_found'));
 		if (entry.undoneAt) throw refuse('import_undone');
-		if ((await this.voucherCount()) > entry.vouchersAtImport + 1) throw refuse('import_books_in_use');
+		await this.refuseInUse(entry);
 		const undone = { ...entry, undoneAt: now.toISOString(), undoneBy: principal?.userId ?? null };
 		// The reversal, the record and the edit log's line are one transaction. However many ledgers came in, it saves
 		// one voucher with as many lines as the opening journal had, which bringing them in saved the same way.
@@ -352,6 +368,8 @@ export class BooksImportService {
 				{ date: dayBefore(entry.startOn), reason: 'Import undone', idempotencyKey: `booksImportUndo:${id}` },
 				principal,
 			);
+			// Again, now that no entry can come before the reversal: one posted since the look above keeps the import.
+			await this.refuseInUse(entry);
 			await this.store.save(undone, context);
 			await this.log('accounts.import.undo', undone.undoneBy, id, {}, context);
 		});

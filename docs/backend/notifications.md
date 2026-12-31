@@ -239,9 +239,9 @@ The round looks at the record first and sends only what is still true:
 | Message                          | Kind                 | Not sent when                                                                                                     |
 | -------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Order confirmed                  | `order`              | The order was cancelled, or waits for its payment again                                                           |
-| Shipped, delivered               | `order`              | The parcel is no longer on its way, or no longer stands as delivered                                              |
-| Cancelled                        | `order`              | The order is no longer cancelled                                                                                  |
-| Payment received                 | `order`              | The payment no longer stands                                                                                      |
+| Shipped, delivered               | `order`              | The parcel isn't on its way any more, or doesn't stand as delivered                                               |
+| Cancelled                        | `order`              | The order isn't cancelled any more                                                                                |
+| Payment received                 | `order`              | The payment doesn't stand any more                                                                                |
 | Refund processed, sold out       | `order`              | The refund was refused or paid by hand. While the gateway has not answered, the row waits five more minutes       |
 | Payment not completed            | `order`              | The order is paid or cancelled, or the shopper has started another payment                                        |
 | Admin invitation                 | `admin_invite`       | The invitation was accepted, withdrawn or has run out, or its role is gone                                        |

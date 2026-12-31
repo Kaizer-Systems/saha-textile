@@ -252,6 +252,7 @@ const SCHEMA_NEBULA_NON_TARGET_MODEL_FILES = new Set([
 	'pending-signup.model.ts',
 	'pending-contact-change.model.ts',
 	'pending-account-message.model.ts',
+	'waiting-message.model.ts',
 	// The release-steps runner's record of which data migrations ran: machinery, not shop data.
 	'release-migration.model.ts',
 	// The search change queue and the nightly search check's runs.

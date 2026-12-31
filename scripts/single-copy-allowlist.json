@@ -401,7 +401,7 @@
 			"text": "private readonly senders = new Map<WaitingMessageKind, Sender>();",
 			"fix": "F-SIGNAL",
 			"reason": "how each kind of message is sent, registered by its own service at start; the same in every copy",
-			"acceptedBy": "asked of the lead, 31 Dec 2026"
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/invite-local-admin.ts",

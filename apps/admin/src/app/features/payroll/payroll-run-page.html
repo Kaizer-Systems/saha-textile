@@ -250,6 +250,11 @@
 											day(e.joinedOn) } }} } @if (e.joinedOn && e.leftOn) { · } @if (e.leftOn) {
 											{{ 'payroll_left_on' | transloco: { date: day(e.leftOn) } }} }
 										</small>
+										} @if (row.pensionTo; as last) {
+										<!-- The pension scheme ends inside the month: the rest of the employer's share is PF. -->
+										<small class="d-block text-muted">
+											{{ 'payroll_pension_to' | transloco: { date: day(last) } }}
+										</small>
 										}
 									</td>
 									<td class="text-nowrap">

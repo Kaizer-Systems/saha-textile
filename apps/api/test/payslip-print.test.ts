@@ -195,6 +195,13 @@ describe('a payslip’s figures (PS2)', () => {
 		expect(data.payTables?.leaveBalance?.rows).toEqual([{ cells: { kind: 'Days not paid', taken: '2' } }]);
 	});
 
+	it('names the last day in the pension scheme on its line, in the month it ends', () => {
+		const line = (pensionTo?: string | null) =>
+			cells(payslipData(input({ row: { ...input().row, pensionTo } })), 'employerShare')?.[1]?.[0];
+		expect(line('2026-11-09')).toEqual({ head: 'Pension (EPS), to 9 Nov 2026', thisMonth: '₹1,250.00' });
+		expect(line(null)).toMatchObject({ head: 'Pension (EPS)' });
+	});
+
 	it('prints what it can for someone no longer in the register, an unpaid run and a row with nothing kept', () => {
 		const bare = row('emp_gone', { name: 'Gone', paidDays: 31, grossPaise: 9_000_00, netPaise: 9_000_00 });
 		const data = payslipData(input({ row: bare, earlier: [], employee: null, paidOn: null, pfChargesPaise: 0 }));

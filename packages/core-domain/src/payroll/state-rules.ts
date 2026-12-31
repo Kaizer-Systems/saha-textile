@@ -110,7 +110,8 @@ export const PT_ANYONE: PtPerson = { woman: false, age: null, disability: false,
  * A person's age on a day, for professional tax. An age is reached on the day before the birthday: the general rule of
  * Prabhu Dayal Sesma v. State of Rajasthan (Supreme Court, 1986), which the income tax follows by CBDT Circular 28/2016
  * of 27 July 2016. No State's professional tax text says how it counts: not confirmed, on the accountant's list. Another
- * law's age (PF, ESI, the pension, the youngest age to join) is counted by its own text, never by this.
+ * law's age (PF, ESI, the youngest age to join) is counted by its own text, never by this. The end of the pension scheme
+ * is said by the same general rule (`pensionToOf`), and a test holds the two together.
  */
 export function ageOn(dateOfBirth: string, day: string): number {
 	// The birthday counts from the evening before it, across the end of a year too: 1 January is reached on 31 December.

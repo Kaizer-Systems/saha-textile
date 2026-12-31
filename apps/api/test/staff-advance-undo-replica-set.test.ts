@@ -94,6 +94,7 @@ describe.skipIf(!canRun())('a staff advance undone', { timeout: 90_000 }, () => 
 					name,
 					locationId: shop.storeId,
 					joinedOn: START,
+					dateOfBirth: '1990-05-01',
 					ptState: '19',
 					structure: { basic: 10_000, special: 10_000 },
 				}),

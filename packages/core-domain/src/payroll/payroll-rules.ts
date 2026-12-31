@@ -1,7 +1,7 @@
 import type { CommissionEarningCounts } from '@saha-textile/contracts';
 
 import { wagesWithCommission } from './commission-earning';
-import { pfShares, type PfMonth } from './pf-shares';
+import { epsWagesKept, pfShares, type PfMonth } from './pf-shares';
 
 /**
  * Payroll (accounts brief S). Pure: a month's pay for one person from their salary structure, paid days and the payroll
@@ -111,8 +111,8 @@ export interface PayInput {
 	tdsPaise: number;
 	rules: PayrollRules;
 	/**
-	 * The month's PF ceilings when one starts inside it, and somebody who isn't in the pension scheme; when absent, the
-	 * rules' own ceiling for the whole month and a member of the scheme.
+	 * The month's PF ceilings when one starts inside it, and somebody who isn't in the pension scheme on every day of
+	 * it; when absent, the rules' own ceiling for the whole month and a member of the scheme.
 	 */
 	pfMonth?: PfMonth;
 	/** Professional tax on the month's gross by the person's State (brief 25 ST2); the rules' slabs when absent. */
@@ -140,6 +140,8 @@ export interface PayResult {
 	pfEmployeePaise: number;
 	pfEmployerPaise: number;
 	epsPaise: number;
+	/** The wages the pension share was worked on, in the month the scheme ends for the person (`epsWagesKept`). */
+	epsWagesPaise?: number;
 	esiEmployeePaise: number;
 	esiEmployerPaise: number;
 	ptPaise: number;
@@ -199,6 +201,7 @@ export function monthPay(input: PayInput): PayResult {
 		pfEmployeePaise: pf.employeePaise,
 		pfEmployerPaise: pf.employerPaise,
 		epsPaise: pf.epsPaise,
+		...epsWagesKept(input.pfMonth?.pensionTo, pf),
 		esiEmployeePaise,
 		esiEmployerPaise,
 		ptPaise,

@@ -1,5 +1,5 @@
 import type { PayrollRun, TaxRuleEntry } from '@saha-textile/contracts';
-import { starterTemplates } from '@saha-textile/core-domain';
+import { NO_PENSION_LAW, starterTemplates } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { RuleUseRegistry } from '../src/accounts-templates/rule-use-registry';
@@ -29,9 +29,10 @@ function setup(installed: { version: number; entries: TaxRuleEntry[] } | null, r
 
 describe('the pension scheme’s age', () => {
 	it('is the law’s of the day asked about, and none before it or where no rule names one', () => {
-		expect(pensionLawOn(NEW, '2025-11-30')).toMatchObject({ age: 58 });
-		expect(pensionLawOn(NEW, '2025-11-20')).toMatchObject({ age: null });
-		expect(pensionLawOn(OLD, '2026-12-31')).toMatchObject({ age: null });
+		expect(pensionLawOn(NEW, '2025-11-30')).toEqual({ age: 58, putOffAge: null, month: 'by_days' });
+		expect(pensionLawOn(NEW, '2026-06-30')).toEqual({ age: 58, putOffAge: 60, month: 'by_days' });
+		expect(pensionLawOn(NEW, '2025-11-20')).toEqual(NO_PENSION_LAW);
+		expect(pensionLawOn(OLD, '2026-12-31')).toEqual(NO_PENSION_LAW);
 	});
 
 	it('comes with a month’s payroll rules, and tells the rule set where to find the payrolls', async () => {
@@ -50,10 +51,10 @@ describe('the pension scheme’s age', () => {
 			null,
 			registry,
 		);
-		expect((await rules.forMonth('2026-10')).pension).toMatchObject({ age: 58 });
+		expect((await rules.forMonth('2026-10')).pension).toEqual({ age: 58, putOffAge: 60, month: 'by_days' });
 		expect(ruleSetEntries).toHaveBeenCalledWith(SET);
 		expect(registry.covers(SET)).toBe(true);
-		expect(await registry.usesOf(SET, { from: '2025-11-21', to: null })).toHaveLength(2);
+		expect(await registry.usesOf(SET, { from: '2025-11-21', to: null })).toHaveLength(6);
 	});
 });
 
@@ -65,29 +66,32 @@ describe('the payrolls a newer labour law version would meet', () => {
 		expect(list).not.toHaveBeenCalled();
 	});
 
-	it('are those that left draft in the days it changes, each kept as issued, with the age it was worked out by', async () => {
+	it('are those that left draft in the days it changes, each kept as issued, with each value it was worked out by', async () => {
 		const { source } = setup({ version: 2, entries: NEW });
-		const entry = NEW.findIndex(({ key }) => key === 'pension_scheme_age_upto');
-		const ref = { setCode: SET, version: 2, entry, key: 'pension_scheme_age_upto', code: '', from: '2025-11-21' };
-		expect(await source.usesOf(SET, { from: '2025-11-21', to: null })).toEqual([
-			{
-				documentType: 'payrollRun',
-				documentId: 'pay_2026-09',
-				number: '2026-09',
-				date: '2026-09-30',
-				ref,
-				locked: true,
+		const uses = await source.usesOf(SET, { from: '2025-11-21', to: null });
+		expect(uses.map(({ documentId, ref }) => [documentId, ref.key, ref.code, ref.from])).toEqual(
+			['pay_2026-09', 'pay_2026-10'].flatMap((id) => [
+				[id, 'pension_scheme_age_upto', '', '2025-11-21'],
+				[id, 'pension_put_off_age_upto', '', '2026-06-29'],
+				[id, 'pension_age_month', 'by_days', '2025-11-21'],
+			]),
+		);
+		expect(uses[0]).toEqual({
+			documentType: 'payrollRun',
+			documentId: 'pay_2026-09',
+			number: '2026-09',
+			date: '2026-09-30',
+			ref: {
+				setCode: SET,
+				version: 2,
+				entry: NEW.findIndex(({ key }) => key === 'pension_scheme_age_upto'),
+				key: 'pension_scheme_age_upto',
+				code: '',
+				from: '2025-11-21',
 			},
-			{
-				documentType: 'payrollRun',
-				documentId: 'pay_2026-10',
-				number: '2026-10',
-				date: '2026-10-31',
-				ref,
-				locked: true,
-			},
-		]);
-		expect(await source.usesOf(SET, { from: '2025-11-21', to: '2026-10-30' })).toHaveLength(1);
+			locked: true,
+		});
+		expect(await source.usesOf(SET, { from: '2025-11-21', to: '2026-10-30' })).toHaveLength(3);
 	});
 
 	it('name no entry while the installed version has no age, or none is installed', async () => {

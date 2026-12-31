@@ -7,6 +7,8 @@ import type {
 	GstinDetails,
 } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+
 /**
  * E-invoice and e-way bill ports (accounts brief addendum 2). One adapter per path: the API picks it per GSTIN
  * from Settings › E-invoice and e-way bill. Adapters speak the government schema built by core `edocs` rules.
@@ -115,9 +117,13 @@ export type EDocumentChange = Partial<Pick<EDocument, 'status' | 'cancellation' 
 };
 
 export interface EDocRepository {
-	getSettings(gstin: string): Promise<EDocSettings | null>;
+	getSettings(gstin: string, context?: TransactionContext): Promise<EDocSettings | null>;
 	/** Optimistic: refused with StaleVersionError when someone saved in between. */
-	saveSettings(settings: EDocSettings, expectedUpdatedAt: string | null): Promise<EDocSettings>;
+	saveSettings(
+		settings: EDocSettings,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<EDocSettings>;
 	/** The active record of a kind for a document, if any. */
 	findActive(kind: 'eInvoice' | 'eWayBill', documentId: string): Promise<EDocument | null>;
 	/** E-way bill actions (EW1): an order's active record of a kind, whichever of its invoices it was made for. */
@@ -147,9 +153,9 @@ export interface EDocSecrets {
 export interface EDocKeyStore {
 	/** False when the server has no EDOC_KEYS_KEY: automatic paths can't be set up, by hand still works. */
 	readonly available: boolean;
-	put(gstin: string, path: string, secrets: EDocSecrets): Promise<void>;
-	get(gstin: string, path: string): Promise<EDocSecrets | null>;
-	remove(gstin: string, path: string): Promise<void>;
+	put(gstin: string, path: string, secrets: EDocSecrets, context?: TransactionContext): Promise<void>;
+	get(gstin: string, path: string, context?: TransactionContext): Promise<EDocSecrets | null>;
+	remove(gstin: string, path: string, context?: TransactionContext): Promise<void>;
 }
 
 /**

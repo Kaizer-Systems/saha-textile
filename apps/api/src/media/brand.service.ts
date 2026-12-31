@@ -25,9 +25,11 @@ import {
 	type SiteSettingsRepository,
 	type StoragePort,
 	servesProfile,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
+import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { MEDIA_ASSET_REPOSITORY, MEDIA_ROLE_REPOSITORY, SITE_SETTINGS_REPOSITORY, STORAGE_PORT } from '../infra/tokens';
 import { StorageNotConfiguredError } from '../infra/unconfigured-storage.adapter';
 import { paymentLogos } from './payment-logos';
@@ -120,6 +122,8 @@ export class BrandService {
 		@Inject(STORAGE_PORT) private readonly storage: StoragePort,
 		@Inject(MEDIA_ROLE_REPOSITORY) private readonly roles: MediaRoleRepository,
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {
 		const build = () => this.build();
 		this.kit = signals
@@ -127,8 +131,8 @@ export class BrandService {
 			: new SignalledValue(build, BRAND_MAX_AGE_MS);
 	}
 
-	async settingsValue(): Promise<BrandSettings> {
-		return (await this.settings.get('brand')) ?? EMPTY;
+	async settingsValue(context?: TransactionContext): Promise<BrandSettings> {
+		return (await this.settings.get('brand', context)) ?? EMPTY;
 	}
 
 	/** The kit for the admin's screen: each loader file's CDN address comes with it, for the previews. */
@@ -138,7 +142,7 @@ export class BrandService {
 		return { ...value, loaderUrls: Object.fromEntries(keys.map((key) => [key, this.storage.getUrl(key)])) };
 	}
 
-	async save(input: BrandSettings): Promise<BrandSettings> {
+	async save(input: BrandSettings, by: string | null): Promise<BrandSettings> {
 		await Promise.all(assetIds(input).map((id) => this.requireBrandAsset(id)));
 		// Only the pictures the kit points at keep a stored version. The schema defaults the versions to {}.
 		const used = new Set(assetIds(input));
@@ -148,8 +152,14 @@ export class BrandService {
 				Object.entries(input.imageVersions).filter(([assetId]) => used.has(assetId)),
 			),
 		};
-		const before = await this.settingsValue();
-		await this.settings.set('brand', value);
+		const before = await this.log.step(
+			{ action: 'settings.brand.update', entityType: 'brand_kit', by, retentionTier: 'catalog_admin' },
+			async (context) => {
+				const stored = await this.settingsValue(context);
+				await this.settings.set('brand', value, context);
+				return { result: stored, diffs: changedFields(stored, value) };
+			},
+		);
 		// The link-preview cards carry the logo on their strip: a new logo redraws them in the background.
 		if (before.logoAssetId !== value.logoAssetId) await refreshBrandStrips(this.roles);
 		this.kit.invalidate();

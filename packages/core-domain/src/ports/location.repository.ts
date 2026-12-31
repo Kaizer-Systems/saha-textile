@@ -6,7 +6,7 @@ import type { TransactionContext } from './transaction-manager.port';
 export interface LocationRepository {
 	/** Read inside the caller's transaction when its context is passed (a grant of places re-reads them there). */
 	list(context?: TransactionContext): Promise<Location[]>;
-	get(id: string): Promise<Location | null>;
+	get(id: string, context?: TransactionContext): Promise<Location | null>;
 	/** Optimistic: refused with StaleVersionError when someone saved in between (null expected = a new location). */
 	save(
 		location: Location,
@@ -16,6 +16,7 @@ export interface LocationRepository {
 		 * changed whether this location's stock shows there (`WebsiteStockQueue`).
 		 */
 		options?: { recountWebsiteStock?: boolean },
+		context?: TransactionContext,
 	): Promise<void>;
 	adminUserLocations(userId: string, context?: TransactionContext): Promise<AdminUserLocations | null>;
 	saveAdminUserLocations(value: AdminUserLocations): Promise<void>;

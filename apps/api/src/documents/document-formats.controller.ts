@@ -144,8 +144,8 @@ export class DocumentFormatsController {
 		operationId: 'deleteDocumentFormat',
 		summary: 'Delete a format not in use, when the document keeps another',
 	})
-	remove(@Param('id') id: string) {
-		return this.formats.remove(id);
+	remove(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
+		return this.formats.remove(id, principal?.userId ?? 'admin');
 	}
 
 	@Post(':id/preview')

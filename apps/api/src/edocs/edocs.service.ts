@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
+	type AuditFieldDiff,
 	type AutomaticEDocPath,
 	type EDocCall,
 	type EDocKeysView,
@@ -26,6 +27,7 @@ import {
 	type EDocSecrets,
 	type OrderSettingsRepository,
 	type ShopDetailsRepository,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -33,6 +35,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { gstLaw } from '../gst/gst-law-entries';
+import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import {
 	COMPANY_REPOSITORY,
 	EDOC_KEY_STORE,
@@ -50,6 +53,21 @@ const PATH_KIND: Record<AutomaticEDocPath, 'eInvoice' | 'eWayBill'> = {
 	ewbProvider: 'eWayBill',
 };
 const NEEDS_PUBLIC_KEY = new Set<AutomaticEDocPath>(['irpDirect', 'ewbDirect']);
+
+/** What the edit log shows of a path's keys: where they lead. The rest of them is only named (`keysNamed`). */
+const whereKeysLead = (view: EDocKeysView | null) =>
+	view && { provider: view.provider, environment: view.environment, baseUrl: view.baseUrl };
+
+/** A path's sign-in name and secrets in the edit log: each named as set, changed or taken away, never shown. */
+function keysNamed(
+	before: Partial<Record<string, string | null>>,
+	after: Partial<Record<string, string | null>>,
+): AuditFieldDiff[] {
+	return ['userName', 'password', 'clientId', 'clientSecret', 'publicKeyPem'].flatMap((field) => {
+		const [was, is] = [before[field] || null, after[field] || null];
+		return was === is ? [] : [{ field, before: was && 'set', after: is && (was ? 'changed' : 'set') }];
+	});
+}
 
 /**
  * E-way bill actions brief (EW1–EW4): a change to an e-way bill after it was made, for the order or transfer that keeps
@@ -101,6 +119,8 @@ export class EDocsService {
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly edits: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	/**
@@ -127,8 +147,8 @@ export class EDocsService {
 		return (await this.shop.get())?.gstin ?? null;
 	}
 
-	async settingsFor(gstin: string): Promise<EDocSettings> {
-		const stored = await this.repo.getSettings(gstin);
+	async settingsFor(gstin: string, context?: TransactionContext): Promise<EDocSettings> {
+		const stored = await this.repo.getSettings(gstin, context);
 		return stored ?? EDocSettings.parse({ gstin });
 	}
 
@@ -188,14 +208,23 @@ export class EDocsService {
 				saved: current.eInvoiceEnabledFrom,
 				path: 'settings.eInvoiceEnabledFrom',
 			});
-		const next = EDocSettings.parse({
-			...current,
-			...write,
-			revision: current.revision + 1,
-			updatedAt: new Date().toISOString(),
-			updatedBy: by,
-		});
-		await this.repo.saveSettings(next, expectedUpdatedAt).catch(savedMeanwhile('edoc_settings_changed'));
+		await this.edits.step(
+			{ action: 'settings.edocs.update', entityType: 'edoc_settings', by, retentionTier: 'books' },
+			async (context) => {
+				const stored = await this.settingsFor(gstin, context);
+				const next = EDocSettings.parse({
+					...stored,
+					...write,
+					revision: stored.revision + 1,
+					updatedAt: new Date().toISOString(),
+					updatedBy: by,
+				});
+				await this.repo
+					.saveSettings(next, expectedUpdatedAt, context)
+					.catch(savedMeanwhile('edoc_settings_changed'));
+				return { result: undefined, diffs: changedFields(stored, next) };
+			},
+		);
 		// Rule 138's limit is the law's (RS-GST, `eWayBillLimit`): a threshold typed on the page decides nothing.
 		return this.view();
 	}
@@ -205,8 +234,9 @@ export class EDocsService {
 		path: AutomaticEDocPath,
 		view: EDocKeysView | null,
 		switchOff = false,
-	): Promise<void> {
-		const current = await this.settingsFor(gstin);
+		context?: TransactionContext,
+	): Promise<{ before: EDocSettings; after: EDocSettings }> {
+		const current = await this.settingsFor(gstin, context);
 		const next = EDocSettings.parse({
 			...current,
 			keys: [...current.keys.filter((k) => k.path !== path), ...(view ? [view] : [])],
@@ -215,52 +245,88 @@ export class EDocsService {
 			revision: current.revision + 1,
 			updatedAt: new Date().toISOString(),
 		});
-		await this.repo.saveSettings(next, current.updatedAt).catch(savedMeanwhile('edoc_settings_changed'));
+		await this.repo.saveSettings(next, current.updatedAt, context).catch(savedMeanwhile('edoc_settings_changed'));
+		return { before: current, after: next };
 	}
 
 	/** Save a path's keys (AE6): a blank secret keeps the stored one; the path must pass Test again. */
 	async saveKeys(write: EDocKeysWrite, by: string | null): Promise<EDocSettingsView> {
 		if (!this.keys.available) throw new BadRequestException(accountsRefusal('edoc_keys_key_missing'));
 		const gstin = await this.requireGstin();
-		const stored = await this.keys.get(gstin, write.path);
-		const secrets: EDocSecrets = {
-			password: write.password || stored?.password || null,
-			clientId: write.clientId || stored?.clientId || null,
-			clientSecret: write.clientSecret || stored?.clientSecret || null,
-			publicKeyPem: write.publicKeyPem || stored?.publicKeyPem || null,
-		};
-		if (
-			!secrets.password ||
-			!secrets.clientId ||
-			!secrets.clientSecret ||
-			(NEEDS_PUBLIC_KEY.has(write.path) && !secrets.publicKeyPem)
-		)
-			throw new BadRequestException(accountsRefusal('edoc_keys_incomplete'));
-		await this.keys.put(gstin, write.path, secrets);
-		const previous = (await this.settingsFor(gstin)).keys.find((k) => k.path === write.path);
-		await this.replaceKeysView(gstin, write.path, {
-			path: write.path,
-			provider: write.provider,
-			environment: write.environment,
-			baseUrl: write.baseUrl,
-			userName: write.userName,
-			clientIdHint: `…${secrets.clientId.slice(-4)}`,
-			hasClientSecret: true,
-			hasPassword: true,
-			hasPublicKey: !!secrets.publicKeyPem,
-			passwordSetOn: write.password ? istDay(new Date()) : (previous?.passwordSetOn ?? null),
-			testedAt: null,
-			testOk: null,
-			testMessage: null,
-		});
-		void by;
+		await this.edits.step(
+			{ action: 'settings.edocs.keys_save', entityType: 'edoc_keys', by, retentionTier: 'books' },
+			async (context) => {
+				const stored = await this.keys.get(gstin, write.path, context);
+				const secrets: EDocSecrets = {
+					password: write.password || stored?.password || null,
+					clientId: write.clientId || stored?.clientId || null,
+					clientSecret: write.clientSecret || stored?.clientSecret || null,
+					publicKeyPem: write.publicKeyPem || stored?.publicKeyPem || null,
+				};
+				if (
+					!secrets.password ||
+					!secrets.clientId ||
+					!secrets.clientSecret ||
+					(NEEDS_PUBLIC_KEY.has(write.path) && !secrets.publicKeyPem)
+				)
+					throw new BadRequestException(accountsRefusal('edoc_keys_incomplete'));
+				await this.keys.put(gstin, write.path, secrets, context);
+				const previous =
+					(await this.settingsFor(gstin, context)).keys.find((k) => k.path === write.path) ?? null;
+				const view: EDocKeysView = {
+					path: write.path,
+					provider: write.provider,
+					environment: write.environment,
+					baseUrl: write.baseUrl,
+					userName: write.userName,
+					clientIdHint: `…${secrets.clientId.slice(-4)}`,
+					hasClientSecret: true,
+					hasPassword: true,
+					hasPublicKey: !!secrets.publicKeyPem,
+					passwordSetOn: write.password ? istDay(new Date()) : (previous?.passwordSetOn ?? null),
+					testedAt: null,
+					testOk: null,
+					testMessage: null,
+				};
+				await this.replaceKeysView(gstin, write.path, view, false, context);
+				return {
+					result: undefined,
+					entityId: write.path,
+					diffs: [
+						...changedFields(whereKeysLead(previous), whereKeysLead(view)),
+						...keysNamed(
+							{ ...stored, userName: previous?.userName },
+							{ ...secrets, userName: view.userName },
+						),
+					],
+				};
+			},
+		);
 		return this.view();
 	}
 
-	async removeKeys(path: AutomaticEDocPath): Promise<EDocSettingsView> {
+	async removeKeys(path: AutomaticEDocPath, by: string | null): Promise<EDocSettingsView> {
 		const gstin = await this.requireGstin();
-		await this.keys.remove(gstin, path);
-		await this.replaceKeysView(gstin, path, null, true);
+		await this.edits.step(
+			{ action: 'settings.edocs.keys_remove', entityType: 'edoc_keys', by, retentionTier: 'books' },
+			async (context) => {
+				const stored = await this.keys.get(gstin, path, context);
+				await this.keys.remove(gstin, path, context);
+				const { before, after } = await this.replaceKeysView(gstin, path, null, true, context);
+				const previous = before.keys.find((k) => k.path === path) ?? null;
+				const paths = ({ eInvoicePath, eWayBillPath }: EDocSettings) => ({ eInvoicePath, eWayBillPath });
+				return {
+					result: undefined,
+					entityId: path,
+					diffs: [
+						...changedFields(whereKeysLead(previous), null),
+						...keysNamed({ ...stored, userName: previous?.userName }, {}),
+						// A path without keys goes back to by hand.
+						...changedFields(paths(before), paths(after)),
+					],
+				};
+			},
+		);
 		return this.view();
 	}
 

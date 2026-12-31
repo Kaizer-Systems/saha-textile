@@ -5,6 +5,7 @@ import {
 	type CartGiftCard,
 	type DateLimit,
 	GIFT_CARD_BUYER_REFUND_DAYS,
+	type GiftCardArt,
 	type GiftCardChoice,
 	type GiftCardDesign,
 	type GiftCardDesignWrite,
@@ -28,12 +29,20 @@ import {
 	shopOccasions,
 	soldCardExpiry,
 	istDay,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
 import { CountryOffer } from '../countries/country-offer';
 import { CurrencyService } from '../currency/currency.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import {
+	changedFields,
+	NO_SETTINGS_LOG,
+	type SavedSetting,
+	SettingsLog,
+	type SettingsSteps,
+} from '../infra/settings-log';
 import { GEO_DATA_PORT, GIFT_CARD_DESIGN_REPOSITORY } from '../infra/tokens';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -41,6 +50,28 @@ const round2 = (amount: number): number => roundMoney(amount);
 
 /** A name in the page's language, else English. */
 const named = (name: Record<string, string>, locale: string): string => name[locale] || name['en'] || '';
+
+/** The saves of an occasion and of a design, as the edit log names them. */
+const OCCASION_LINE = { entityType: 'gift_card_occasion', retentionTier: 'catalog_admin' } as const;
+const DESIGN_LINE = { entityType: 'gift_card_design', retentionTier: 'catalog_admin' } as const;
+
+/** An occasion's or a design's save for the edit log. A picture's versions are named by number: its files are the storage's. */
+function logged<T extends GiftCardOccasion | GiftCardDesign>(before: T | null, after: T): SavedSetting<T> {
+	const shown = (value: T) =>
+		'art' in value ? { ...value, art: value.art?.version ?? null, history: undefined } : value;
+	return {
+		result: after,
+		entityId: after.id,
+		metadata: { name: named(after.name, 'en') },
+		diffs: changedFields(before && shown(before), shown(after)),
+	};
+}
+
+/** The order before and after, by name. */
+const orderOf = (before: readonly { name: Record<string, string> }[], after: typeof before) => {
+	const names = (rows: typeof before) => ({ order: rows.map(({ name }) => named(name, 'en')) });
+	return changedFields(names(before), names(after));
+};
 
 /** A gift card on the bag line, priced: what the shop shows and the rupees the card will hold. */
 export interface PricedGiftCard {
@@ -64,23 +95,31 @@ export class GiftCardCatalogueService {
 		@Inject(GEO_DATA_PORT) private readonly geo: Pick<GeoDataPort, 'mobileLengths'>,
 		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseMobile'>,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange' | 'limits'>,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	/* ------------------------------------------------------------------ settings */
 
-	async settings(): Promise<GiftCardSettings> {
-		return (await this.store.settings()) ?? GiftCardSettings.parse({});
+	async settings(context?: TransactionContext): Promise<GiftCardSettings> {
+		return (await this.store.settings(context)) ?? GiftCardSettings.parse({});
 	}
 
-	async saveSettings(write: GiftCardSettingsWrite, by: string | null, now = new Date()): Promise<GiftCardSettings> {
-		return this.store.saveSettings(
-			GiftCardSettings.parse({
-				...write,
-				amountsINR: [...new Set(write.amountsINR)].sort((a, b) => a - b),
-				updatedAt: now.toISOString(),
-				updatedBy: by,
-			}),
-		);
+	saveSettings(write: GiftCardSettingsWrite, by: string | null, now = new Date()): Promise<GiftCardSettings> {
+		const line = { entityType: 'gift_card_settings', retentionTier: 'financial_security' } as const;
+		return this.log.step({ ...line, action: 'settings.gift_card.update', by }, async (context) => {
+			const stored = await this.settings(context);
+			const saved = await this.store.saveSettings(
+				GiftCardSettings.parse({
+					...write,
+					amountsINR: [...new Set(write.amountsINR)].sort((a, b) => a - b),
+					updatedAt: now.toISOString(),
+					updatedBy: by,
+				}),
+				context,
+			);
+			return { result: saved, diffs: changedFields(stored, saved) };
+		});
 	}
 
 	/* ------------------------------------------------------------------ occasions and designs */
@@ -89,23 +128,37 @@ export class GiftCardCatalogueService {
 		return this.store.listOccasions();
 	}
 
-	async addOccasion(write: GiftCardOccasionWrite, now = new Date()): Promise<GiftCardOccasion> {
+	async addOccasion(write: GiftCardOccasionWrite, by: string | null, now = new Date()): Promise<GiftCardOccasion> {
 		await this.checkSeason(write.season, null, now);
 		const at = now.toISOString();
-		const position = (await this.store.listOccasions()).length;
-		return this.store.insertOccasion({
-			id: `gco_${randomUUID()}`,
-			...write,
-			position,
-			createdAt: at,
-			updatedAt: at,
-		});
+		return this.log.step(
+			{ ...OCCASION_LINE, action: 'settings.gift_card_occasion.create', by },
+			async (context) => {
+				const position = (await this.store.listOccasions(context)).length;
+				const made = await this.store.insertOccasion(
+					{ id: `gco_${randomUUID()}`, ...write, position, createdAt: at, updatedAt: at },
+					context,
+				);
+				return logged(null, made);
+			},
+		);
 	}
 
-	async updateOccasion(id: string, write: GiftCardOccasionWrite, now = new Date()): Promise<GiftCardOccasion> {
-		const occasion = await this.occasion(id);
-		await this.checkSeason(write.season, occasion.season, now);
-		return this.store.saveOccasion({ ...occasion, ...write, updatedAt: now.toISOString() });
+	async updateOccasion(
+		id: string,
+		write: GiftCardOccasionWrite,
+		by: string | null,
+		now = new Date(),
+	): Promise<GiftCardOccasion> {
+		await this.checkSeason(write.season, (await this.occasion(id)).season, now);
+		return this.log.step(
+			{ ...OCCASION_LINE, action: 'settings.gift_card_occasion.update', by },
+			async (context) => {
+				const stored = await this.occasion(id, context);
+				const next = { ...stored, ...write, updatedAt: now.toISOString() };
+				return logged(stored, await this.store.saveOccasion(next, context));
+			},
+		);
 	}
 
 	/**
@@ -126,54 +179,92 @@ export class GiftCardCatalogueService {
 		);
 	}
 
-	reorderOccasions(ids: readonly string[]): Promise<void> {
-		return this.store.reorderOccasions(ids);
+	reorderOccasions(ids: readonly string[], by: string | null): Promise<void> {
+		return this.log.step({ ...OCCASION_LINE, action: 'settings.gift_card_occasion.order', by }, async (context) => {
+			const before = await this.store.listOccasions(context);
+			await this.store.reorderOccasions(ids, context);
+			return { result: undefined, diffs: orderOf(before, await this.store.listOccasions(context)) };
+		});
 	}
 
 	listDesigns(occasionId?: string): Promise<GiftCardDesign[]> {
 		return this.store.list(occasionId);
 	}
 
-	async addDesign(write: GiftCardDesignWrite, now = new Date()): Promise<GiftCardDesign> {
+	async addDesign(write: GiftCardDesignWrite, by: string | null, now = new Date()): Promise<GiftCardDesign> {
 		await this.occasion(write.occasionId);
 		const at = now.toISOString();
-		const position = (await this.store.list(write.occasionId)).length;
-		return this.store.insert({
-			id: `gcd_${randomUUID()}`,
-			...write,
-			position,
-			art: null,
-			history: [],
-			createdAt: at,
-			updatedAt: at,
+		return this.log.step({ ...DESIGN_LINE, action: 'settings.gift_card_design.create', by }, async (context) => {
+			const position = (await this.store.list(write.occasionId, context)).length;
+			const made = await this.store.insert(
+				{
+					id: `gcd_${randomUUID()}`,
+					...write,
+					position,
+					art: null,
+					history: [],
+					createdAt: at,
+					updatedAt: at,
+				},
+				context,
+			);
+			return logged(null, made);
 		});
 	}
 
-	async updateDesign(id: string, write: GiftCardDesignWrite, now = new Date()): Promise<GiftCardDesign> {
-		const design = await this.design(id);
+	async updateDesign(
+		id: string,
+		write: GiftCardDesignWrite,
+		by: string | null,
+		now = new Date(),
+	): Promise<GiftCardDesign> {
 		await this.occasion(write.occasionId);
-		return this.store.save({ ...design, ...write, updatedAt: now.toISOString() });
+		return this.changeDesign(id, 'settings.gift_card_design.update', by, now, () => write);
 	}
 
-	reorderDesigns(ids: readonly string[]): Promise<void> {
-		return this.store.reorder(ids);
+	/** A design's new picture; the one before it goes to its history. */
+	saveArt(id: string, art: GiftCardArt, by: string | null, now = new Date()): Promise<GiftCardDesign> {
+		return this.changeDesign(id, 'settings.gift_card_design.picture', by, now, (stored) => ({
+			art,
+			history: stored.art ? [stored.art, ...stored.history] : stored.history,
+		}));
 	}
 
-	async occasion(id: string): Promise<GiftCardOccasion> {
-		const occasion = await this.store.getOccasion(id);
+	/** Changes a design as it is stored now: a picture takes long to make, and its name may be changed meanwhile. */
+	private changeDesign(
+		id: string,
+		action: string,
+		by: string | null,
+		now: Date,
+		change: (stored: GiftCardDesign) => Partial<GiftCardDesign>,
+	): Promise<GiftCardDesign> {
+		return this.log.step({ ...DESIGN_LINE, action, by }, async (context) => {
+			const stored = await this.design(id, context);
+			const next = { ...stored, ...change(stored), updatedAt: now.toISOString() };
+			return logged(stored, await this.store.save(next, context));
+		});
+	}
+
+	reorderDesigns(ids: readonly string[], by: string | null): Promise<void> {
+		return this.log.step({ ...DESIGN_LINE, action: 'settings.gift_card_design.order', by }, async (context) => {
+			const these = async () => (await this.store.list(undefined, context)).filter(({ id }) => ids.includes(id));
+			const before = await these();
+			await this.store.reorder(ids, context);
+			return { result: undefined, diffs: orderOf(before, await these()) };
+		});
+	}
+
+	async occasion(id: string, context?: TransactionContext): Promise<GiftCardOccasion> {
+		const occasion = await this.store.getOccasion(id, context);
 		if (!occasion)
 			throw new NotFoundException(codedRefusal('gift_card_occasion_not_found', 'No such occasion', 'id'));
 		return occasion;
 	}
 
-	async design(id: string): Promise<GiftCardDesign> {
-		const design = await this.store.get(id);
+	async design(id: string, context?: TransactionContext): Promise<GiftCardDesign> {
+		const design = await this.store.get(id, context);
 		if (!design) throw new NotFoundException(codedRefusal('gift_card_design_not_found', 'No such design', 'id'));
 		return design;
-	}
-
-	saveDesign(design: GiftCardDesign): Promise<GiftCardDesign> {
-		return this.store.save(design);
 	}
 
 	/* ------------------------------------------------------------------ the shop */

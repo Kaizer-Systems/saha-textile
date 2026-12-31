@@ -20,6 +20,7 @@ import type { InsightCustomerMapFacts } from '../insights/customer-map';
 import type { InsightFact } from '../insights/facts';
 import type { InsightSums } from '../insights/measures';
 import type { InsightSalesDims } from '../insights/sales-rows';
+import type { TransactionContext } from './transaction-manager.port';
 
 /** A slice of the daily summaries: days plus the filter bar. */
 export interface InsightSlice {
@@ -235,9 +236,14 @@ export interface InsightsRepository {
 	 */
 	courierBilled(slice: InsightSlice): Promise<{ orders: number; amount: number }>;
 
-	settings(): Promise<InsightSettings>;
+	settings(context?: TransactionContext): Promise<InsightSettings>;
 	/** Refuses with `stale_revision` when someone saved first. */
-	saveSettings(input: SaveInsightSettingsRequest, by: string, at: Date): Promise<InsightSettings>;
+	saveSettings(
+		input: SaveInsightSettingsRequest,
+		by: string,
+		at: Date,
+		context?: TransactionContext,
+	): Promise<InsightSettings>;
 
 	notes(range: InsightRange): Promise<Array<Omit<InsightNote, 'mine'> & { createdById: string }>>;
 	addNote(note: Omit<InsightNote, 'mine'> & { createdById: string }): Promise<void>;

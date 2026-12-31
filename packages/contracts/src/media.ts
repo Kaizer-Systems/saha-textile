@@ -357,6 +357,8 @@ export const MediaReplacement = z.object({
 	/** Sizes made so far and in all, for C08's “5 of 5 sizes”. */
 	made: z.number().int().nonnegative().default(0),
 	total: z.number().int().nonnegative().default(0),
+	/** How often a worker stopped in the middle of it, so that it isn't tried for ever; absent for none. */
+	stops: z.number().int().nonnegative().optional(),
 	error: z.string().nullable().default(null),
 	startedAt: IsoDateTime,
 	by: z.string().nullable().default(null),

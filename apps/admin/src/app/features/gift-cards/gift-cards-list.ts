@@ -117,6 +117,7 @@ export class GiftCardsList {
 		const cards = await everyRow(
 			(page) => firstValueFrom(this.gateway.list({ filter, page, pageSize: 100 })),
 			(card) => card.id,
+			{ waits: true },
 		);
 		const t = (key: string) => this.transloco.translate(key);
 		return {

@@ -12,6 +12,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { CategoryService } from '@data-access/services/category.service';
@@ -141,6 +142,13 @@ describe('stock reports for the Export menu (EX1)', () => {
 		const source = await page.exportAgeingSource()();
 		expect(source?.rows.map((row) => row[0])).toEqual(items.map((item) => item.sku));
 		expect(ageing).toHaveBeenLastCalledWith({ band: 3, page: 2, pageSize: 100 });
+
+		// Too many calls are waited out.
+		const isSecond = ({ page: n, pageSize }: { page: number; pageSize: number }) => pageSize === 100 && n === 2;
+		const busy = vi.fn(refusedOnce(isSecond, ageing));
+		const again = mount(Reports, { ageing: busy });
+		expect((await again.page.exportAgeingSource()())?.rows).toHaveLength(130);
+		expect(busy.mock.calls.filter(([query]) => isSecond(query))).toHaveLength(2);
 	});
 
 	it('has nothing to hand over for the stock value or unpaid bills before they are read', () => {
@@ -192,5 +200,12 @@ describe('all stock for the Export menu (EX1)', () => {
 		const { page } = mount(StockList, { list });
 		const source = await page.exportListSource();
 		expect(source?.rows.map((row) => row[0])).toEqual(items.map((item) => item.sku));
+
+		// Too many calls are waited out.
+		const isSecond = ({ page: n, pageSize }: { page: number; pageSize: number }) => pageSize === 100 && n === 2;
+		const busy = vi.fn(refusedOnce(isSecond, list));
+		const again = mount(StockList, { list: busy });
+		expect((await again.page.exportListSource())?.rows).toHaveLength(230);
+		expect(busy.mock.calls.filter(([query]) => isSecond(query))).toHaveLength(2);
 	});
 });

@@ -63,6 +63,7 @@ import {
 	type SaleTaxLocation,
 	type SaleTaxRegistration,
 	type SaleTaxSetup,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { toOrder } from '../mappers';
@@ -112,6 +113,9 @@ import { orderChanged } from './insight-order-changes';
 import { readCustomerMapFacts } from './insights-customer-map';
 import { globeContext } from './insights-globe.repository';
 import { MongoShippingRuleRepository } from './shipping.repository';
+
+/** A read or write joins a transaction only when the caller hands its context over (see `role.repository.ts`). */
+const within = (context?: TransactionContext) => (context ? sessionFrom(context) : undefined);
 
 /** The rule set of GST rates by HSN and SAC (K's RS-HSN-RATES). */
 const HSN_RATES_SET = 'RS-HSN-RATES';
@@ -2224,8 +2228,11 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	/* ----- settings ----- */
 
-	async settings(): Promise<InsightSettings> {
-		const doc = await InsightSettingModel.findById('settings').lean<Record<string, unknown>>().exec();
+	async settings(context?: TransactionContext): Promise<InsightSettings> {
+		const doc = await InsightSettingModel.findById('settings')
+			.session(within(context) ?? null)
+			.lean<Record<string, unknown>>()
+			.exec();
 		return InsightSettings.parse({
 			seasons: [],
 			attributeRoles: { fabric: null, colour: null, occasion: null },
@@ -2240,11 +2247,20 @@ export class MongoInsightsRepository implements InsightsRepository {
 		});
 	}
 
-	async saveSettings(input: SaveInsightSettingsRequest, by: string, at: Date): Promise<InsightSettings> {
-		const current = await this.settings();
+	async saveSettings(
+		input: SaveInsightSettingsRequest,
+		by: string,
+		at: Date,
+		context?: TransactionContext,
+	): Promise<InsightSettings> {
+		const current = await this.settings(context);
 		if (current.revision !== input.revision) throw new InsightStaleRevisionError();
 		const next = { ...input, revision: current.revision + 1, updatedAt: at.toISOString(), updatedBy: by };
-		await InsightSettingModel.updateOne({ _id: 'settings' }, { $set: next }, { upsert: true }).exec();
+		await InsightSettingModel.updateOne(
+			{ _id: 'settings' },
+			{ $set: next },
+			{ upsert: true, session: within(context) },
+		).exec();
 		return InsightSettings.parse(next);
 	}
 

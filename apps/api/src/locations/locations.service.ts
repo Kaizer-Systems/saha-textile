@@ -69,8 +69,18 @@ import {
 } from '../infra/tokens';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
+import {
+	changedFields,
+	NO_SETTINGS_LOG,
+	type SavedSetting,
+	SettingsLog,
+	type SettingsSteps,
+} from '../infra/settings-log';
 // Cost and value go only to people who hold See stock cost, here as on the stock screens (P8).
 import { canSeeCost } from '../purchasing/purchasing-support';
+
+/** A location's saves, as the edit log names them. */
+const LOCATION_LINE = { entityType: 'location', retentionTier: 'books' } as const;
 
 /** A location that isn't there, or that the person may not see: the same answer for both. */
 const notHere = () => new NotFoundException(codedRefusal('location_not_found', 'That location is not here'));
@@ -157,7 +167,27 @@ export class LocationsService {
 		@Optional()
 		@Inject(AccessService)
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
+
+	/** What the edit log keeps of a location's save. */
+	private logged(before: Location | null, after: Location): SavedSetting<void> {
+		return {
+			result: undefined,
+			entityId: after.id,
+			metadata: { name: after.name, shortCode: after.shortCode },
+			diffs: changedFields(before, after),
+		};
+	}
+
+	/** Saves a new location. */
+	private add(location: Location, by: string | null): Promise<void> {
+		return this.log.step({ ...LOCATION_LINE, action: 'settings.location.create', by }, async (context) => {
+			await this.repo.save(location, null, {}, context);
+			return this.logged(null, location);
+		});
+	}
 
 	/** A location was saved: every copy works out its default stock location again. */
 	private async saved(): Promise<void> {
@@ -172,9 +202,15 @@ export class LocationsService {
 	 * makes the shop right at once; if it fails, the worker's stands. Moves made meanwhile count the new way (the
 	 * locations are read on every move), and one that was under way is caught by the worker's count, which comes later.
 	 */
-	private async keep(before: Location, after: Location, expectedUpdatedAt: string): Promise<void> {
+	private async keep(before: Location, after: Location, expectedUpdatedAt: string, by: string | null): Promise<void> {
 		const recount = stockShowsOnWebsite(before) !== stockShowsOnWebsite(after);
-		await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount }).catch(lostTheRace);
+		await this.log
+			.step({ ...LOCATION_LINE, action: 'settings.location.update', by }, async (context) => {
+				// Refused when somebody saved it since `before` was read, so what changed is what is said here.
+				await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount }, context);
+				return this.logged(before, after);
+			})
+			.catch(lostTheRace);
 		await this.saved();
 		if (!recount || !this.stockSplit) return;
 		try {
@@ -378,7 +414,7 @@ export class LocationsService {
 			}
 			// Another API copy may make it at the same moment: its short code is unique, so theirs stands.
 			for (const location of made)
-				await this.repo.save(location, null).catch((error: unknown) => {
+				await this.add(location, null).catch((error: unknown) => {
 					if ((error as Error).message !== 'short_code_taken') throw error;
 				});
 			if (made.length) await this.saved();
@@ -481,7 +517,7 @@ export class LocationsService {
 			updatedAt: now,
 			updatedBy: by,
 		});
-		await this.repo.save(location, null).catch(lostTheRace);
+		await this.add(location, by).catch(lostTheRace);
 		await this.saved();
 		return location;
 	}
@@ -493,7 +529,7 @@ export class LocationsService {
 		if (current.active && !rest.active) await this.mayStop(id);
 		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
-		await this.keep(current, next, expectedUpdatedAt ?? current.updatedAt);
+		await this.keep(current, next, expectedUpdatedAt ?? current.updatedAt, by);
 		return next;
 	}
 
@@ -503,7 +539,7 @@ export class LocationsService {
 		if (!current) throw notHere();
 		if (current.active && !active) await this.mayStop(id);
 		const next = { ...current, active, updatedAt: new Date().toISOString(), updatedBy: by };
-		await this.keep(current, next, current.updatedAt);
+		await this.keep(current, next, current.updatedAt, by);
 		return next;
 	}
 

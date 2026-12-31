@@ -267,8 +267,7 @@ export class AccountsListPage {
 		return totals ? rupees(totals[key] ?? 0) : '—';
 	};
 
-	private fetch(query: Partial<AccountsListQuery>) {
-		const kind = this.kind();
+	private fetch(query: Partial<AccountsListQuery>, kind = this.kind()) {
 		return kind === 'dayBook' ? this.gateway.dayBook(query) : this.gateway.list(kind, query);
 	}
 
@@ -312,7 +311,7 @@ export class AccountsListPage {
 			if (action.actionToPerform === 'export')
 				this.save(
 					ids.flatMap((id) => this.seen.get(id) ?? []),
-					'picked',
+					this.csvName('picked'),
 				);
 			else await this.printPicked(ids);
 			return;
@@ -340,30 +339,35 @@ export class AccountsListPage {
 	}
 
 	/** Every row of the chip, period and search, a hundred at a time: the exports hold them all. */
-	private everything(): Promise<AccountsListRow[]> {
-		const query = { ...this.query(), pageSize: 100 };
+	private everything(kind: ListKind, asked: Partial<AccountsListQuery>): Promise<AccountsListRow[]> {
+		const query = { ...asked, pageSize: 100 };
 		return everyRow(
 			async (page) => {
-				const { items, total } = await firstValueFrom(this.fetch({ ...query, page }));
+				const { items, total } = await firstValueFrom(this.fetch({ ...query, page }, kind));
 				return { rows: items, total };
 			},
 			(row) => `${row.tab}:${row.id}`,
+			{ waits: true },
 		);
 	}
 
 	/** Export CSV: every row of the chip, period and search. */
 	exportCsv(): Promise<void> {
-		return this.run(async () => this.save(await this.everything(), 'all'));
+		return this.run(async () => {
+			const name = this.csvName('all');
+			this.save(await this.everything(this.kind(), this.query()), name);
+		});
 	}
 
 	/** EX1: every row of the chip, period and search, for the Export menu (CSV, Excel or PDF). */
 	readonly exportSource = async (): Promise<ExportSource> => {
-		const { from, to } = this.query();
-		const rows = await this.everything();
+		const [kind, query] = [this.kind(), this.query()];
+		const { from, to } = query;
+		const rows = await this.everything(kind, query);
 		const t = (key: string) => this.transloco.translate(key);
 		return {
-			fileName: `${this.kind()}-all-${from}-${to}`,
-			title: t(`al_title_${this.kind()}`),
+			fileName: `${kind}-all-${from}-${to}`,
+			title: t(`al_title_${kind}`),
 			header: CSV_HEAD.map(t),
 			rows: csvRows(rows, t),
 			filters: [{ label: t('al_period'), period: { from, to } }],
@@ -372,10 +376,14 @@ export class AccountsListPage {
 		};
 	};
 
-	private save(rows: readonly AccountsListRow[], what: string): void {
-		const t = (key: string) => this.transloco.translate(key);
+	private csvName(what: string): string {
 		const { from, to } = this.query();
-		downloadCsv(`${this.kind()}-${what}-${from}-${to}.csv`, CSV_HEAD.map(t), csvRows(rows, t));
+		return `${this.kind()}-${what}-${from}-${to}.csv`;
+	}
+
+	private save(rows: readonly AccountsListRow[], fileName: string): void {
+		const t = (key: string) => this.transloco.translate(key);
+		downloadCsv(fileName, CSV_HEAD.map(t), csvRows(rows, t));
 	}
 
 	private async run(work: () => Promise<void>): Promise<void> {

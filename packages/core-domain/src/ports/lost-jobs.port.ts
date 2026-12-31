@@ -41,6 +41,8 @@ export interface WaitingMediaReplace {
 	readonly changedAt: string;
 	/** When the Replace was asked for. */
 	readonly startedAt: string;
+	/** How often it was put back before, each time because a worker stopped in the middle of it. */
+	readonly stops: number;
 }
 
 /** The records that say media work is waiting (MongoDB), read in small batches, oldest first. */
@@ -51,11 +53,14 @@ export interface MediaWaitingWorkPort {
 	processingAssets(before: string, limit: number): Promise<WaitingMediaAsset[]>;
 	/** Back to `queued`, if still `processing` and unchanged since `changedAt`. False when something moved it. */
 	requeueProcessing(assetId: string, changedAt: string): Promise<boolean>;
-	/** Ends it as `failed` with `reason`, if still `processing` and unchanged since `changedAt`. */
+	/**
+	 * Ends it with `reason`, if it isn't ready and unchanged since `changedAt`: the versions being made as `failed`, and the photo
+	 * too, unless it was ready before: that one is ready again, with the pictures it had.
+	 */
 	failProcessing(assetId: string, changedAt: string, reason: string): Promise<boolean>;
 	/** Replaces waiting or being made, unchanged since before `before`. */
 	replacingAssets(before: string, limit: number): Promise<WaitingMediaReplace[]>;
-	/** Back to `queued`, if still `making` and unchanged since `changedAt`. */
+	/** Back to `queued`, with one stop more, if still `making` and unchanged since `changedAt`. */
 	requeueReplace(assetId: string, changedAt: string): Promise<boolean>;
 	/** Ends a Replace being made as `failed` with `reason`, if still `making` and unchanged since `changedAt`. */
 	failReplace(assetId: string, changedAt: string, reason: string): Promise<boolean>;

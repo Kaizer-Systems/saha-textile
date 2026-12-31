@@ -64,7 +64,7 @@ describe('access and settings', () => {
 		const { repo, service } = store();
 		const input = { ...SETTINGS, kindLevel: 2 };
 		expect(await service.saveSettings(OWNER, input)).toMatchObject({ kindLevel: 2, revision: 4 });
-		expect(repo.saveSettings).toHaveBeenCalledWith(input, 'Owner', NOW);
+		expect(repo.saveSettings).toHaveBeenCalledWith(input, 'Owner', NOW, undefined);
 		expect(repo.refresh).toHaveBeenCalledWith(expect.objectContaining({ mode: 'all' }));
 	});
 

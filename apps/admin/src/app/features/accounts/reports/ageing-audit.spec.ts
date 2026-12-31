@@ -10,6 +10,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReportsGateway } from '@core/accounts/reports.gateway';
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
@@ -340,6 +341,20 @@ describe('the audit report (U8)', () => {
 		});
 		const during = await page.exportSource();
 		expect(during?.rows.map((row) => row[3])).toEqual(changes(1_204).map((row) => row.action));
+	});
+
+	it('waits out too many calls', async () => {
+		const audit = vi.fn(
+			refusedOnce(
+				(q: { page: number; pageSize?: number }) => q.pageSize === 500 && q.page === 2,
+				paged(() => changes(700)),
+			),
+		);
+		const { fixture, page } = mount(AuditPage, { audit });
+		await settle(fixture);
+		audit.mockClear();
+		expect((await page.exportSource())?.rows).toHaveLength(700);
+		expect(audit.mock.calls.map(([q]) => q.page)).toEqual([1, 2, 2]);
 	});
 
 	it('writes no file when a page can’t be read, or the period holds more than the server reads for a report', async () => {

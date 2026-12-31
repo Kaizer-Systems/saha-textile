@@ -30,7 +30,8 @@ import {
 	type YouTubeValidateResponse,
 } from '@saha-textile/contracts';
 
-import { Audience, RequirePermissions } from '../auth/session.guard';
+import { Principal } from '../auth/ownership';
+import { Audience, type AuthenticatedPrincipal, RequirePermissions } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
@@ -39,6 +40,9 @@ import { BrandService } from './brand.service';
 import { ContentBlocksService } from './content-blocks.service';
 import { YouTubeService } from './youtube.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+
+/** Who saves, for the edit log. */
+const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
 /** Banners, the home hero layout, and YouTube settings (admin). */
 @ApiTags(API_TAGS.media)
@@ -62,8 +66,11 @@ export class AdminContentController {
 	@Put('settings/brand')
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'saveBrandKit', summary: 'Save the Brand Kit' })
-	saveBrandKit(@Body(new ZodValidationPipe(BrandSettings)) body: BrandSettings): Promise<BrandSettings> {
-		return this.brand.save(body);
+	saveBrandKit(
+		@Body(new ZodValidationPipe(BrandSettings)) body: BrandSettings,
+		@Principal() principal?: AuthenticatedPrincipal,
+	): Promise<BrandSettings> {
+		return this.brand.save(body, by(principal));
 	}
 
 	/** A loading animation file (loader brief version 3): checked, cleaned if an SVG, kept on the CDN as it is. */
@@ -104,16 +111,19 @@ export class AdminContentController {
 	@Put('content-blocks')
 	@RequirePermissions('theme_option.edit')
 	@ApiOperation({ operationId: 'saveContentBlock', summary: 'Create or replace the banner at its position and slot' })
-	save(@Body(new ZodValidationPipe(ContentBlockInput)) body: ContentBlockInput): Promise<ContentBlock> {
-		return this.blocks.upsert(body);
+	save(
+		@Body(new ZodValidationPipe(ContentBlockInput)) body: ContentBlockInput,
+		@Principal() principal?: AuthenticatedPrincipal,
+	): Promise<ContentBlock> {
+		return this.blocks.upsert(body, by(principal));
 	}
 
 	@Delete('content-blocks/:key')
 	@HttpCode(204)
 	@RequirePermissions('theme_option.edit')
 	@ApiOperation({ operationId: 'deleteContentBlock', summary: 'Remove a banner' })
-	remove(@Param('key') key: string): Promise<void> {
-		return this.blocks.remove(key);
+	remove(@Param('key') key: string, @Principal() principal?: AuthenticatedPrincipal): Promise<void> {
+		return this.blocks.remove(key, by(principal));
 	}
 
 	@Get('settings/home-hero')
@@ -128,8 +138,9 @@ export class AdminContentController {
 	@ApiOperation({ operationId: 'setHomeHeroLayout', summary: 'Select the home hero layout' })
 	async setHeroLayout(
 		@Body(new ZodValidationPipe(StorefrontHomeSettings)) body: StorefrontHomeSettings,
+		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<{ heroLayout: HomeHeroLayout }> {
-		return { heroLayout: await this.blocks.setHeroLayout(body.heroLayout) };
+		return { heroLayout: await this.blocks.setHeroLayout(body.heroLayout, by(principal)) };
 	}
 
 	@Post('youtube/validate')
@@ -176,7 +187,8 @@ export class AdminContentController {
 	@ApiOperation({ operationId: 'updateYouTubeSettings', summary: 'Edit the rail: handle, display count, placements' })
 	updateSettings(
 		@Body(new ZodValidationPipe(YouTubeSettingsUpdate)) body: YouTubeSettingsUpdate,
+		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<YouTubeSettings> {
-		return this.youtube.updateSettings(body);
+		return this.youtube.updateSettings(body, by(principal));
 	}
 }

@@ -4,10 +4,12 @@ import type { ImageCutPort } from '../ports/image-codec.port';
 import type { MediaAssetRepository, MediaCutRepository } from '../ports/media.repository';
 import type { StoragePort } from '../ports/storage.port';
 
+import { maxPhotoBytes } from './policy';
 import type { ProcessOutcome } from './process-asset';
 import { versionIdOf } from './profiles';
 import { KEEP_REPLACED_DAYS } from './replace-photo';
 import { originalStorageKey } from './storage-keys';
+import { originalToOpen } from './stored-photo';
 
 /**
  * Swatch cuts (owner, 21 Nov 2026, product page brief P11/P12). A swatch shows the fabric, not the whole product
@@ -143,11 +145,12 @@ export function planCut(input: {
 
 export interface CutSwatchDeps {
 	assets: Pick<MediaAssetRepository, 'findById' | 'change'>;
-	storage: Pick<StoragePort, 'download' | 'upload'>;
+	storage: Pick<StoragePort, 'listKeys' | 'download' | 'upload'>;
 	cutter: ImageCutPort;
 	now: () => Date;
 	/** Makes the cut's swatch sizes from its new original (the worker's own processing). */
 	process: (assetId: string) => Promise<ProcessOutcome>;
+	warn?: (message: string) => void;
 }
 
 export type CutOutcome = { status: 'made'; px: number } | { status: 'gone' } | { status: 'no_photo' } | ProcessOutcome;
@@ -155,14 +158,30 @@ export type CutOutcome = { status: 'made'; px: number } | { status: 'gone' } | {
 /**
  * The image worker's "cut" job: cut the square from the photo's original into the cut's own original, then make its
  * swatch sizes. Run again after a Replace of the photo, it cuts the same square from the new original; the files it
- * made before are kept 7 days, as a Replace keeps them, so pages already open keep their pictures.
+ * made before are kept 7 days, as a Replace keeps them, so pages already open keep their pictures. A photo that may not be opened
+ * isn't cut: a cut that has its pictures keeps them, a new one ends as failed.
  */
 export async function cutSwatch(deps: CutSwatchDeps, input: { assetId: string }): Promise<CutOutcome> {
 	const cut = await deps.assets.findById(input.assetId);
 	if (!cut?.cutFrom || !cut.originalStorageKey || cut.deletedAt) return { status: 'gone' };
 	const photo = await deps.assets.findById(cut.cutFrom.assetId);
 	if (!photo?.originalStorageKey) return { status: 'no_photo' };
-	const square = await deps.cutter.cut(await deps.storage.download(photo.originalStorageKey), cut.cutFrom.region);
+	const original = await originalToOpen(deps.storage, {
+		key: photo.originalStorageKey,
+		contentType: photo.originalFormat,
+		limit: maxPhotoBytes(photo.purpose),
+		said: 0,
+	});
+	if ('refused' in original) {
+		const reason = original.refused;
+		deps.warn?.(`Cut ${cut.id} not made from photo ${photo.id} (${reason})`);
+		if (!cut.derivatives.length) {
+			const versions = (cut.versions ?? []).map((row) => ({ ...row, state: 'failed' as const, error: reason }));
+			await deps.assets.change(cut.id, { versions, processing: { state: 'failed', error: reason } });
+		}
+		return { status: 'rejected', reason };
+	}
+	const square = await deps.cutter.cut(original.bytes, cut.cutFrom.region);
 	await deps.storage.upload({
 		key: cut.originalStorageKey,
 		body: square.bytes,

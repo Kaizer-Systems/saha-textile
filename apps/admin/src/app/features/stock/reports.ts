@@ -264,6 +264,7 @@ export class Reports {
 		return everyRow(
 			(page) => firstValueFrom(this.gateway.ageing({ ...(band !== null ? { band } : {}), page, pageSize: 100 })),
 			(row) => row.variantId,
+			{ waits: true },
 		);
 	}
 

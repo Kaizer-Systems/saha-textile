@@ -166,14 +166,20 @@ describe('the admin’s gift card routes', () => {
 			} as never,
 		);
 		expect(await admin.list()).toEqual({ occasions: ['o'], designs: ['d'], sold: { o: 3 } });
-		expect(await admin.addOccasion({} as never)).toBe('o+');
-		await admin.orderOccasions({ ids: ['a'] });
-		expect(catalogue.reorderOccasions).toHaveBeenCalledWith(['a']);
-		expect(await admin.saveOccasion('o1', {} as never)).toBe('o~');
-		expect(await admin.addDesign({} as never)).toBe('d+');
+		// Each save says who made it, for the edit log.
+		const staff = { userId: 'adm_1' } as never;
+		expect(await admin.addOccasion({} as never, staff)).toBe('o+');
+		expect(catalogue.addOccasion).toHaveBeenCalledWith({}, 'adm_1');
+		await admin.orderOccasions({ ids: ['a'] }, staff);
+		expect(catalogue.reorderOccasions).toHaveBeenCalledWith(['a'], 'adm_1');
+		expect(await admin.saveOccasion('o1', {} as never, staff)).toBe('o~');
+		expect(catalogue.updateOccasion).toHaveBeenCalledWith('o1', {}, 'adm_1');
+		expect(await admin.addDesign({} as never, staff)).toBe('d+');
+		expect(catalogue.addDesign).toHaveBeenCalledWith({}, 'adm_1');
 		await admin.orderDesigns({ ids: ['b'] });
-		expect(catalogue.reorderDesigns).toHaveBeenCalledWith(['b']);
-		expect(await admin.saveDesign('d1', {} as never)).toBe('d~');
+		expect(catalogue.reorderDesigns).toHaveBeenCalledWith(['b'], null);
+		expect(await admin.saveDesign('d1', {} as never, staff)).toBe('d~');
+		expect(catalogue.updateDesign).toHaveBeenCalledWith('d1', {}, 'adm_1');
 		expect(await admin.artUpload('d1', { contentType: 'image/png' })).toBe('upload');
 		expect(await admin.artSave('d1', { key: 'k' }, { userId: 'adm_1' } as never)).toBe('art');
 		expect(await admin.artSave('d1', { key: 'k' })).toBe('art');

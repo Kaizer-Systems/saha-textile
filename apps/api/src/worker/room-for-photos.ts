@@ -1,6 +1,15 @@
 import { type ContainerMemory, FOR_A_SHORT_PAPER, type OtherWork } from '@saha-textile/adapters-pdf-chromium';
 import type { MediaJobHandlers } from '@saha-textile/adapters-queue-bullmq';
-import { MEDIA_INGEST_POLICY, type MediaAssetRepository } from '@saha-textile/core-domain';
+import type { MediaAsset } from '@saha-textile/contracts';
+import {
+	type MediaAssetRepository,
+	PHOTO_FORMATS,
+	type PhotoKind,
+	type StoragePort,
+	lookAtStoredPhoto,
+	maxMegapixels,
+	maxPhotoBytes,
+} from '@saha-textile/core-domain';
 
 import { countedJobs } from './counted-jobs';
 
@@ -10,13 +19,33 @@ const MB = 1024 * 1024;
 const THE_WORKER_ITSELF = 260 * MB;
 /**
  * What a photo takes beside its own bytes, for each of its pixels: a JPEG written in passes ("progressive") is unpacked whole. 7.5
- * at most, measured on photos of 50 megapixels. Others take a third of it, but only the file itself tells which kind it is.
+ * at most, measured on photos of 50 megapixels. Most others take a third of it.
  */
 const BYTES_A_PIXEL = 8;
+/** The kinds that take more, by the most measured on 31 Dec 2026; `MEGAPIXELS_BY_TYPE` keeps the largest of them out. */
+const MORE_A_PIXEL: Readonly<Partial<Record<PhotoKind, number>>> = { jxl: 74, jp2: 35, avif: 29, bmp: 22, psd: 15 };
 
-/** What a photo of this size takes while its pictures are made; one whose size isn't known counts as the largest allowed. */
-const taking = (bytes: number, width: number | null, height: number | null): number =>
-	bytes + ((width ?? 0) * (height ?? 0) || MEDIA_INGEST_POLICY.maxMegapixels * 1_000_000) * BYTES_A_PIXEL;
+/** A photo to be opened: where it is, what its sender said it is, and the longest file one for its purpose may be. */
+interface ToOpen {
+	key: string;
+	contentType: string;
+	limit: number;
+	/** A worker took it before and never finished it. */
+	again: boolean;
+}
+
+/**
+ * What a photo takes while its pictures are made, by the file itself: what its sender said may be wrong. One that doesn't tell its
+ * size at its start counts as the largest of its kind, and one that will be refused takes no more than its bytes.
+ */
+async function taking(storage: Pick<StoragePort, 'listKeys' | 'readStream'>, photo: ToOpen): Promise<number> {
+	const file = await lookAtStoredPhoto(storage, photo.key);
+	if (!file || file.bytes > photo.limit) return 0;
+	const { bytes, kind, pixels } = file;
+	const most = maxMegapixels(photo.contentType) * 1_000_000;
+	if (!kind || kind !== PHOTO_FORMATS[photo.contentType] || (pixels ?? 0) > most) return bytes;
+	return bytes + (pixels ?? most) * (MORE_A_PIXEL[kind] ?? BYTES_A_PIXEL);
+}
 
 /**
  * Photos, let in as they fit in the memory: in the order they came, and one at a time where even one is more than there is.
@@ -31,7 +60,7 @@ export class Room {
 	private readonly held = { large: 0, all: 0 };
 	private readonly waiting: Array<{ bytes: number; enter: () => void }> = [];
 
-	constructor(private readonly size: number) {}
+	constructor(readonly size: number) {}
 
 	async with<Result>(bytes: number, work: () => Promise<Result>): Promise<Result> {
 		await new Promise<void>((enter) => {
@@ -84,33 +113,54 @@ export class Room {
 /**
  * The jobs that open a photo, each let in when its photo fits beside those being made. Two photos of 100 MB at once left a worker
  * of 1 GB 24 MB, and the invoice after them stood still; two ordinary ones go side by side as before. How many do follows from the
- * container's memory. Where there is no limit, as on a developer's Mac, nothing waits.
+ * container's memory. A photo or a Replace whose worker stopped once has the whole room to itself the next time: it may be what
+ * ended that worker, and then it ends nobody else's work. Where there is no limit, as on a developer's Mac, nothing waits.
  */
 export function photosThatFit(
 	handlers: MediaJobHandlers,
 	assets: Pick<MediaAssetRepository, 'findById'>,
+	storage: Pick<StoragePort, 'listKeys' | 'readStream'>,
 	memory: Pick<ContainerMemory, 'mark'> | null,
 ): { handlers: MediaJobHandlers; others?: OtherWork } {
 	if (!memory) return { handlers };
 	const room = new Room(memory.mark - THE_WORKER_ITSELF);
 	// Counted while they run and not while they wait here: a paper would wait for a photo that waits for it.
 	const { handlers: counted, atWork } = countedJobs(handlers);
-	const original = async (assetId: string): Promise<number> => {
-		const photo = await assets.findById(assetId);
-		return photo ? taking(photo.originalByteSize, photo.width, photo.height) : 0;
+	// A photo whose start can't be read now counts as the largest: the job itself says what is wrong with it.
+	const within = async <Result>(photo: ToOpen | null, work: () => Promise<Result>): Promise<Result> =>
+		room.with(!photo ? 0 : photo.again ? room.size : await taking(storage, photo).catch(() => room.size), work);
+	const original = (photo: MediaAsset | null, takenFor = photo): ToOpen | null => {
+		if (!photo?.originalStorageKey || !takenFor) return null;
+		const { state, attempts } = takenFor.processing;
+		return {
+			key: photo.originalStorageKey,
+			contentType: photo.originalFormat,
+			limit: maxPhotoBytes(photo.purpose),
+			again: state !== 'ready' && attempts > 0,
+		};
 	};
 	const fitting: MediaJobHandlers = {
 		...counted,
-		process: async (job) => room.with(await original(job.assetId), () => counted.process(job)),
-		reprocess: async (job) => room.with(await original(job.assetId), () => counted.reprocess(job)),
+		process: async (job) => within(original(await assets.findById(job.assetId)), () => counted.process(job)),
+		reprocess: async (job) => within(original(await assets.findById(job.assetId)), () => counted.reprocess(job)),
 		replace: async (job) => {
-			const next = (await assets.findById(job.assetId))?.replacing;
-			return room.with(next ? taking(next.byteSize, next.width, next.height) : 0, () => counted.replace(job));
+			const photo = await assets.findById(job.assetId);
+			const next = photo?.replacing;
+			const file = next
+				? {
+						key: next.key,
+						contentType: next.contentType,
+						limit: maxPhotoBytes(photo.purpose),
+						again: !!next.stops,
+					}
+				: null;
+			return within(file, () => counted.replace(job));
 		},
 		// A cut is made from the photo it was cut from.
 		cut: async (job) => {
-			const from = (await assets.findById(job.assetId))?.cutFrom?.assetId;
-			return room.with(from ? await original(from) : 0, () => counted.cut(job));
+			const cut = await assets.findById(job.assetId);
+			const from = cut?.cutFrom ? await assets.findById(cut.cutFrom.assetId) : null;
+			return within(original(from, cut), () => counted.cut(job));
 		},
 	};
 	return {

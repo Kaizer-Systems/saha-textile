@@ -371,6 +371,7 @@ export class StockList {
 				return { rows: items, total };
 			},
 			(row) => row.variantId,
+			{ waits: true },
 		);
 		const cost = this.canSeeCost();
 		save(

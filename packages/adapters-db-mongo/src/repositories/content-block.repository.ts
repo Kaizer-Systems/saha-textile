@@ -1,7 +1,16 @@
 import { type ContentBlock, contentBlockAssetIds } from '@saha-textile/contracts';
-import { earliestOpenEnd, type ContentBlockFilter, type ContentBlockRepository } from '@saha-textile/core-domain';
+import {
+	earliestOpenEnd,
+	type ContentBlockFilter,
+	type ContentBlockRepository,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
 
 import { ContentBlockModel, type ContentBlockDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
+
+/** A read or write joins a transaction only when the caller hands its context over (see `role.repository.ts`). */
+const within = (context?: TransactionContext) => (context ? sessionFrom(context) : undefined);
 
 const isoOrNull = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 
@@ -30,8 +39,11 @@ const toBlock = (doc: ContentBlockDoc): ContentBlock =>
 	}) as ContentBlock;
 
 export class MongoContentBlockRepository implements ContentBlockRepository {
-	async findByKey(key: string): Promise<ContentBlock | null> {
-		const doc = await ContentBlockModel.findOne({ key }).lean<ContentBlockDoc>().exec();
+	async findByKey(key: string, context?: TransactionContext): Promise<ContentBlock | null> {
+		const doc = await ContentBlockModel.findOne({ key })
+			.session(within(context) ?? null)
+			.lean<ContentBlockDoc>()
+			.exec();
 		return doc ? toBlock(doc) : null;
 	}
 
@@ -66,7 +78,7 @@ export class MongoContentBlockRepository implements ContentBlockRepository {
 		return docs.map(toBlock);
 	}
 
-	async save(block: ContentBlock): Promise<ContentBlock> {
+	async save(block: ContentBlock, context?: TransactionContext): Promise<ContentBlock> {
 		const { id, createdAt: _createdAt, updatedAt: _updatedAt, startsAt, endsAt, ...rest } = block;
 		await ContentBlockModel.updateOne(
 			{ _id: id },
@@ -78,12 +90,12 @@ export class MongoContentBlockRepository implements ContentBlockRepository {
 					endsAt: endsAt ? new Date(endsAt) : null,
 				},
 			},
-			{ upsert: true },
+			{ upsert: true, session: within(context) },
 		).exec();
 		return block;
 	}
 
-	async deleteByKey(key: string): Promise<void> {
-		await ContentBlockModel.deleteOne({ key }).exec();
+	async deleteByKey(key: string, context?: TransactionContext): Promise<void> {
+		await ContentBlockModel.deleteOne({ key }, { session: within(context) }).exec();
 	}
 }

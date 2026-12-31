@@ -120,6 +120,7 @@ export class AuditPage {
 				return part;
 			},
 			(row) => row.id,
+			{ waits: true },
 		);
 		const t = (key: string) => this.transloco.translate(key);
 		save(

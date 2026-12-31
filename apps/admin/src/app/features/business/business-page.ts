@@ -481,6 +481,7 @@ export class BusinessPage {
 		const entries = await everyRow(
 			(page) => firstValueFrom(this.gateway.ledger(business.id, { side: 'receivable', page, pageSize: 200 })),
 			(entry) => entry.id,
+			{ waits: true },
 		);
 		const name = business.tradeName || business.legalName;
 		return {

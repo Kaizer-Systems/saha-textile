@@ -224,12 +224,7 @@ export class GiftCardPicturesService {
 			at: now.toISOString(),
 			by,
 		};
-		return this.catalogue.saveDesign({
-			...design,
-			art: next,
-			history: design.art ? [design.art, ...design.history] : design.history,
-			updatedAt: now.toISOString(),
-		});
+		return this.catalogue.saveArt(designId, next, by, now);
 	}
 
 	/* ------------------------------------------------------------------ a sent card */

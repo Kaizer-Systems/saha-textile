@@ -81,6 +81,9 @@ describe.skipIf(!hasMongoEnv())('a picture saved while its sizes are being made,
 				roles: { list: async () => [...SEEDED_MEDIA_ROLES] },
 				profiles: { list: async () => [...SEEDED_MEDIA_PROFILES] },
 				storage: {
+					listKeys: async function* (key: string) {
+						yield { key, bytes: 5 };
+					},
 					download: async () => new Uint8Array(5),
 					upload: async () => undefined,
 					getUrl: (key: string) => `https://cdn.example.test/${key}`,

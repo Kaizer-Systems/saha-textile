@@ -6,7 +6,8 @@ import type { StatementDateFormat } from '@saha-textile/contracts';
 
 /**
  * A payout file that names a payout only on its first row (31 Dec 2026), as one saved from a sheet whose payout cells
- * were joined: the rows under it belong to the payout, or are not paid out yet, and nothing in the file tells which.
+ * were joined: the rows under it belong to the payout, or are not paid out yet, and nothing in the file tells which. Where
+ * the file's first payment has no name, the names may stand on the last rows as well.
  */
 describe('a payout named only on its first row', () => {
 	const read = (rows: string[][], format: StatementDateFormat = 'DD/MM/YYYY', refunds = true) => {
@@ -67,23 +68,90 @@ describe('a payout named only on its first row', () => {
 		});
 	});
 
+	/** One payment of the 24th; without a payout it is part of the one beside it, or not paid out yet. */
+	const paid = (payout: string, payment: string) => [day, payout, payment, '100'];
+
 	it('waits by itself: the payouts with nothing under them are taken', () => {
-		expect(
-			read([
-				HEAD,
-				[day, '', 'T0', '100'],
-				[day, 'UTR1', 'T1', '100'],
-				[day, 'UTR2', 'T2', '100'],
-				[day, '', 'T3', '100'],
-				[day, 'UTR3', 'T4', '100'],
-			]),
-		).toEqual({
+		const first = [paid('UTR1', 'T1'), paid('UTR2', 'T2'), paid('', 'T3'), paid('UTR3', 'T4')];
+		const seen = {
 			taken: [
 				['UTR1', 'T1'],
 				['UTR3', 'T4'],
 			],
-			problems: [2, 5],
-			waiting: [{ payoutReference: 'UTR2', rows: [5] }],
+			problems: [4],
+			waiting: [{ payoutReference: 'UTR2', rows: [4] }],
+		};
+		expect(read([HEAD, ...first])).toEqual(seen);
+		// No line that is no payment stands for the file's first one.
+		expect(read([HEAD, ['Paid by NEFT', '', '', ''], ...first]).taken).toEqual(seen.taken);
+		expect(read([HEAD, ['', '', 'Total', '400'], ...first]).taken).toEqual(seen.taken);
+	});
+
+	describe('or only on its last row', () => {
+		it.each(FILES)('is never booked as that one row: $provider', ({ head, first: last, next, refunds }) => {
+			const reference = last[guessPayoutColumns([head]).columns.payoutReference!]!;
+			expect(read([head, next, next, last], 'DD/MM/YYYY', refunds)).toEqual({
+				taken: [],
+				problems: [2, 3],
+				waiting: [{ payoutReference: reference, rows: [2, 3] }],
+			});
+		});
+
+		it('waits with the payouts beside a payment without a name, above it and below it, and with no other', () => {
+			expect(
+				read([
+					HEAD,
+					paid('', 'T0'),
+					paid('UTR1', 'T1'),
+					paid('UTR2', 'T2'),
+					paid('', 'T3'),
+					paid('', 'T4'),
+					paid('UTR3', 'T5'),
+					paid('UTR4', 'T6'),
+				]),
+			).toEqual({
+				taken: [['UTR4', 'T6']],
+				problems: [2, 5, 6],
+				waiting: [
+					{ payoutReference: 'UTR1', rows: [2] },
+					{ payoutReference: 'UTR2', rows: [5, 6] },
+					{ payoutReference: 'UTR3', rows: [5, 6] },
+				],
+			});
+		});
+
+		it('is told from a file that names it on every row and begins with one not paid out yet', () => {
+			const rows = [HEAD, paid('', 'T0'), paid('UTR1', 'T1'), paid('UTR1', 'T2'), paid('', 'T3')];
+			expect(read(rows)).toEqual({
+				taken: [
+					['UTR1', 'T1'],
+					['UTR1', 'T2'],
+				],
+				problems: [2, 5],
+				waiting: [],
+			});
+		});
+
+		it('may be a total line: what stands above that is no part of the next payout', () => {
+			const total = [day, 'UTR1', 'Total', '200'];
+			expect(read([HEAD, paid('', 'T1'), paid('', 'T2'), total, paid('UTR2', 'T3')])).toEqual({
+				taken: [['UTR2', 'T3']],
+				problems: [2, 3, 4],
+				waiting: [{ payoutReference: 'UTR1', rows: [2, 3, 4] }],
+			});
+			// Its own row above, and one that names nothing between them: each row is named once.
+			const rows = [paid('', 'T0'), paid('UTR1', 'T1'), paid('', 'T2'), total, paid('UTR2', 'T3')];
+			expect(read([HEAD, ...rows]).waiting).toEqual([{ payoutReference: 'UTR1', rows: [2, 4, 5] }]);
+		});
+
+		it('goes by the payout’s own day where a row has one', () => {
+			const head = ['Settlement date', ...HEAD.slice(1)];
+			const next = ['25/11/2026', 'UTR2', 'T3', '100'];
+			expect(read([head, paid('', 'T1'), next, paid('UTR1', 'T2')])).toEqual({
+				taken: [['UTR2', 'T3']],
+				problems: [2],
+				waiting: [{ payoutReference: 'UTR1', rows: [2] }],
+			});
 		});
 	});
 

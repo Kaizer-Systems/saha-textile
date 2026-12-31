@@ -929,8 +929,8 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 		return versionedSave(PurchaseReturnModel, 'purchase_return', doc, {}, expectedVersion, context);
 	}
 
-	async remove(id: string): Promise<void> {
-		await PurchaseReturnModel.deleteOne({ _id: id, status: 'draft' }).exec();
+	async remove(id: string, context?: TransactionContext): Promise<void> {
+		await PurchaseReturnModel.deleteOne({ _id: id, status: 'draft' }, { session: sessionFrom(context) }).exec();
 	}
 
 	async forEntry(entryId: string): Promise<PurchaseReturn[]> {

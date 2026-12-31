@@ -282,7 +282,7 @@ export interface PurchaseReturnRepository {
 	findById(id: string, context?: TransactionContext): Promise<PurchaseReturn | null>;
 	list(filter: DocumentListFilter): Promise<ListPage<PurchaseReturn> & { counts: Record<string, number> }>;
 	save(doc: PurchaseReturn, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
-	remove(id: string): Promise<void>;
+	remove(id: string, context?: TransactionContext): Promise<void>;
 	forEntry(entryId: string): Promise<PurchaseReturn[]>;
 	forSupplier(supplierId: string): Promise<PurchaseReturn[]>;
 	/** What one supplier credit note settles across returns, by its key; null for a note not used yet. */

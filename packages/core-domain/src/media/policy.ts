@@ -68,13 +68,17 @@ export const MEGAPIXELS_BY_TYPE: Readonly<Record<string, number>> = {
 	'image/jxl': 8,
 	/** 23 bytes a pixel, and 29 with 10 or 12 bits a colour. */
 	'image/avif': 20,
-	/** 20 bytes a pixel for the decoder alone, and the picture it gives beside it. */
-	'image/jp2': 20,
+	/** 23 to 28 bytes a pixel, and 35 with more than 8 bits a colour. */
+	'image/jp2': 16,
 };
 
 /** The most megapixels a photo of this type may have. */
 export const maxMegapixels = (contentType: string): number =>
 	MEGAPIXELS_BY_TYPE[contentType.toLowerCase()] ?? MEDIA_INGEST_POLICY.maxMegapixels;
+
+/** The largest file a photo for this purpose may be. */
+export const maxPhotoBytes = (purpose: MediaPurpose): number =>
+	purpose === 'review' ? MEDIA_INGEST_POLICY.reviewMaxBytes : MEDIA_INGEST_POLICY.maxBytes;
 
 /** Cache header for content-hashed, never-overwritten derivative keys. */
 export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
@@ -137,9 +141,8 @@ export const checkIngest = (input: {
 	if (caps) return { refusal: caps, warnings: [] };
 	const longEdge = Math.max(input.width, input.height);
 	const shortEdge = Math.min(input.width, input.height);
-	if (input.purpose === 'review' && input.byteSize > policy.reviewMaxBytes) {
-		return { refusal: { code: 'too_large', maxBytes: policy.reviewMaxBytes }, warnings: [] };
-	}
+	const maxBytes = maxPhotoBytes(input.purpose);
+	if (input.byteSize > maxBytes) return { refusal: { code: 'too_large', maxBytes }, warnings: [] };
 	const floor = policy.minShortEdge[input.purpose];
 	if (floor && shortEdge < floor) {
 		return { refusal: { code: 'below_minimum', minShortEdge: floor }, warnings: [] };

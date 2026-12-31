@@ -131,6 +131,7 @@ const harness = (
 		},
 	};
 	const storage = {
+		listKeys: async function* () {},
 		download: options.download ?? (async () => new Uint8Array(2000)),
 		upload: async () => undefined,
 		getUrl: (key: string) => `https://cdn.example.test/${key}`,

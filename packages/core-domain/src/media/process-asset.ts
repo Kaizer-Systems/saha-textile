@@ -10,9 +10,10 @@ import type { MediaProfileRepository } from '../ports/media-profile.repository';
 import type { MediaRoleRepository } from '../ports/media-role.repository';
 import type { StoragePort } from '../ports/storage.port';
 import { planDerivatives } from './derivative-plan';
-import { IMMUTABLE_CACHE_CONTROL, checkCaps, checkIngest } from './policy';
+import { IMMUTABLE_CACHE_CONTROL, checkCaps, checkIngest, maxPhotoBytes } from './policy';
 import { PER_PHOTO_ROLES, assignExistingVersions } from './profiles';
 import { derivativeStorageKey, isEmailPictureKey, versionStorageKey } from './storage-keys';
+import { refusalBeforeOpening, storedLength, tooLong } from './stored-photo';
 import { checkProfileMinSize, checkVersionRequest, planVersion } from './version-plan';
 
 export interface ProcessMediaAssetDeps {
@@ -32,7 +33,13 @@ export interface ProcessMediaAssetDeps {
 	emailPictures?: Pick<EmailPictureRepository, 'keep'>;
 	/** A photo's swatch cuts (brief P11): a Replace with a new original has each one cut again. */
 	cuts?: Pick<MediaCutRepository, 'findCutsOf'>;
+	/** What went wrong without ending the job, for the worker's log: a photo by its id, never by its address or name. */
+	warn?: (message: string) => void;
 }
+
+/** The photo had its pictures before this run: they are made again, or a version is added. */
+export const wasReady = (asset: Pick<MediaAsset, 'processing' | 'derivatives'>): boolean =>
+	asset.processing.processedAt !== null || asset.derivatives.length > 0;
 
 export type ProcessOutcome =
 	| { status: 'ready'; rendered: number; skipped: number }
@@ -42,11 +49,11 @@ export type ProcessOutcome =
 /**
  * The worker's job body: turn an uploaded original into every derivative its purpose needs.
  *
- * Steps: claim the asset (a duplicate job finds it held and stops) → download the original →
- * DECODE it, which is the real trust boundary (a renamed MP4 or a PDF fails here and its
- * object is deleted) → re-check the ingest policy against the decoded size → compute the
- * placeholder → render the plan → write each file under its content-hashed key → record
- * the result. Files the new set no longer contains are deleted and purged through a queued
+ * Steps: claim the asset (a duplicate job finds it held and stops) → check the original's real
+ * length → download it → check its first bytes, before anything unpacks it → DECODE it, which
+ * is the real trust boundary (a renamed MP4 or a PDF fails here and its object is deleted) →
+ * re-check the ingest policy against the decoded size → compute the placeholder → render the
+ * plan → write each file under its content-hashed key → record the result. Files the new set no longer contains are deleted and purged through a queued
  * job, never inline. Review photos then drop their original (named exception to "retain
  * original").
  *
@@ -72,7 +79,12 @@ export const processMediaAsset = async (
 			);
 		}
 
+		const said = wasReady(asset) ? 0 : asset.originalByteSize;
+		if (tooLong(await storedLength(deps.storage, originalKey), maxPhotoBytes(asset.purpose), said))
+			return await reject(deps, asset, originalKey, 'too_large');
 		const bytes = await deps.storage.download(originalKey);
+		const refused = await refusalBeforeOpening(bytes, asset.originalFormat);
+		if (refused) return await reject(deps, asset, originalKey, refused);
 		let probe;
 		try {
 			probe = await deps.codec.probe(bytes);
@@ -177,6 +189,9 @@ export const processMediaAsset = async (
 		throw error;
 	}
 };
+
+/** An error for the log: what it says, without the address of a stored file, which holds the photo's name. */
+const withoutAddresses = (error: unknown): string => String(error).replace(/\bmedia\/[^\s"']+/g, 'a file');
 
 /** What one rendering pass made: new files, the versions with their outcome, and what it noticed. */
 export interface RenderedPhoto {
@@ -337,8 +352,9 @@ export const renderPhoto = async (
 					versionId: version.id,
 				});
 			}
-		} catch {
-			// Half made: its files go, it can be tried again, and the other versions still get made.
+		} catch (error) {
+			// Half made: its files go, it can be tried again, and the other versions still get made. Nothing makes it again by itself.
+			deps.warn?.(`Photo ${asset.id}: version ${version.id} not made (${withoutAddresses(error)})`);
 			if (files.length > 0) {
 				await deps.queue.enqueue({
 					type: 'delete-objects',
@@ -445,17 +461,32 @@ const settle = async (
 	return outcome;
 };
 
-/** An upload that is not an acceptable image: its object goes, the asset records why. */
+/**
+ * A photo that may not be opened, or isn't one. An upload that never was ready goes: its object is deleted and the asset records
+ * why. A photo that was ready keeps its original, its pictures and its place on every page, whatever limit it is over now; only the
+ * versions it was opened for have failed.
+ */
 const reject = async (
 	deps: ProcessMediaAssetDeps,
 	asset: MediaAsset,
 	originalKey: string,
 	reason: string,
 ): Promise<ProcessOutcome> => {
-	await deps.assets.change(asset.id, {
-		originalStorageKey: null,
-		processing: { state: 'failed', error: reason },
+	const kept = wasReady(asset);
+	const asked = (asset.versions ?? []).filter((version) => version.state === 'making');
+	const stored = await deps.assets.settleVersions({
+		assetId: asset.id,
+		set: {
+			...(kept ? {} : { originalStorageKey: null }),
+			processing: { ...asset.processing, state: kept ? 'ready' : 'failed', error: kept ? null : reason },
+		},
+		addDerivatives: [],
+		versions: asked.map((version) => ({ ...version, state: 'failed' as const, error: reason })),
 	});
-	await deps.queue.enqueue({ type: 'delete-objects', keys: [originalKey], urls: [] });
+	if (kept) {
+		const what = asked.map((version) => version.id).join(', ') || 'its pictures again';
+		deps.warn?.(`Photo ${asset.id} stays as it was: ${what} can't be made (${reason})`);
+		await runAgain(deps, asset, stored);
+	} else await deps.queue.enqueue({ type: 'delete-objects', keys: [originalKey], urls: [] });
 	return { status: 'rejected', reason };
 };

@@ -4,6 +4,7 @@ import {
 	bytesReader,
 	measureFromHeader,
 	photoKindOf,
+	pixelsInHead,
 	sniffPhotoKind,
 	svgSize,
 	type PhotoKind,
@@ -169,5 +170,48 @@ describe('SVG sizes: the remaining cases', () => {
 		expect(svgSize('<svg width="10em" height="50" viewBox="0 0 100 50">')).toEqual({ width: 100, height: 50 });
 		expect(svgSize('<svg width="10em" height="50">')).toBeNull();
 		expect(svgSize('<svg width="10em" height="50" viewBox="0 0 100 0">')).toBeNull();
+	});
+});
+
+describe('pixelsInHead: how many pixels a photo of any kind says it has', () => {
+	const webp = (form: string, at: number, size: number[]) => {
+		const head = concat('RIFF', [0, 0, 0, 0], 'WEBP', form, new Uint8Array(24));
+		head.set(size, at);
+		return head;
+	};
+
+	it.each([
+		['a PNG', 'png', concat(new Uint8Array(16), be32(300), be32(200)), 60_000],
+		['a PNG cut off before its size', 'png', new Uint8Array(12), null],
+		['a GIF', 'gif', concat('GIF89a', [44, 1, 200, 0]), 60_000],
+		['a GIF with no size', 'gif', concat('GIF89a', [0, 0, 0, 0]), null],
+		['a WebP with a canvas', 'webp', webp('VP8X', 24, [43, 1, 0, 199, 0, 0]), 60_000],
+		['a lossless WebP', 'webp', webp('VP8L', 21, [43, 193, 49, 0]), 60_000],
+		['an ordinary WebP', 'webp', webp('VP8 ', 26, [44, 1, 200, 0]), 60_000],
+		['an ordinary WebP with no size', 'webp', webp('VP8 ', 26, [0, 0, 0, 0]), null],
+		['a WebP cut off before its size', 'webp', concat('RIFF', [0, 0, 0, 0], 'WEBPVP8 '), null],
+		[
+			'an AVIF, by the whole picture and not by a part of it',
+			'avif',
+			concat('ispe', be32(0), be32(300), be32(200), 'ispe', be32(0), be32(64), be32(64)),
+			60_000,
+		],
+		['an AVIF that doesn’t name a size', 'avif', concat('ftypavif'), null],
+		['a JPEG 2000, as its header is measured', 'jp2', new Uint8Array(4), null],
+		[
+			'a JPEG, past its tables and a filler byte',
+			'jpeg',
+			concat([0xff, 0xd8, 0xff, 0xc4, 0, 3, 9, 0xff, 0xff, 0xc0, 0, 11, 8, 0, 200, 1, 44, 3, 0, 0]),
+			60_000,
+		],
+		['a JPEG that says no size', 'jpeg', concat([0xff, 0xd8, 0xff, 0xc1, 0, 11, 8, 0, 0, 0, 0, 3]), null],
+		[
+			'a JPEG whose parts don’t follow each other',
+			'jpeg',
+			concat([0xff, 0xd8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9]),
+			null,
+		],
+	] as const)('reads %s', async (_what, kind, head, pixels) => {
+		expect(await pixelsInHead(head, kind)).toBe(pixels);
 	});
 });

@@ -3,10 +3,11 @@ import type { ImageDerivative, MediaAsset, MediaKeptFiles, MediaProfile, MediaVe
 import { PHOTO_FORMATS, isProcessedPhoto } from '../catalog/media-files';
 import { ImageDecodeError } from '../ports/image-codec.port';
 import type { MediaAssetRepository } from '../ports/media.repository';
-import { checkCaps } from './policy';
+import { MEDIA_INGEST_POLICY, checkCaps } from './policy';
 import { type ProcessMediaAssetDeps, type ProcessOutcome, renderPhoto } from './process-asset';
 import { emailPicturesLeaving } from './email-pictures';
 import { isEmailPictureKey } from './storage-keys';
+import { refusalBeforeOpening, storedLength, tooLong } from './stored-photo';
 import { checkVersionRequest } from './version-plan';
 
 /** Old files stay this long after a Replace, so pages already open keep their pictures (decision 11). */
@@ -175,10 +176,15 @@ export const replaceMediaAsset = async (
 
 	let bytes: Uint8Array;
 	try {
+		const length = await storedLength(deps.storage, next.key);
+		// The photo's own original was ready once; only a new one has a length to keep to.
+		if (tooLong(length, MEDIA_INGEST_POLICY.maxBytes, sameOriginal ? 0 : next.byteSize)) return fail('too_large');
 		bytes = await deps.storage.download(next.key);
 	} catch {
 		return fail('upload_missing');
 	}
+	const refused = await refusalBeforeOpening(bytes, next.contentType);
+	if (refused) return fail(refused);
 	let probe;
 	try {
 		probe = await deps.codec.probe(bytes);

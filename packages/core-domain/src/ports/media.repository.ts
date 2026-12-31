@@ -86,7 +86,9 @@ export interface MediaAssetRepository {
 	 */
 	settleVersions(input: {
 		assetId: string;
-		set: Partial<Pick<MediaAsset, 'width' | 'height' | 'dominantColor' | 'thumbHash' | 'warnings'>> &
+		set: Partial<
+			Pick<MediaAsset, 'width' | 'height' | 'dominantColor' | 'thumbHash' | 'warnings' | 'originalStorageKey'>
+		> &
 			Pick<MediaAsset, 'processing'>;
 		addDerivatives: readonly ImageDerivative[];
 		versions: readonly MediaVersion[];

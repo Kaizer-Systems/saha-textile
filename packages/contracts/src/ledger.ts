@@ -66,8 +66,12 @@ export const Ledger = z.object({
 });
 export type Ledger = z.infer<typeof Ledger>;
 
+/** How long a ledger's name may be. */
+export const LEDGER_NAME_MIN = 2;
+export const LEDGER_NAME_MAX = 80;
+
 export const LedgerWrite = z.object({
-	name: z.string().trim().min(2).max(80),
+	name: z.string().trim().min(LEDGER_NAME_MIN).max(LEDGER_NAME_MAX),
 	groupId: Id,
 	active: z.boolean().default(true),
 	expectedUpdatedAt: IsoDateTime.nullable().default(null),
@@ -176,6 +180,9 @@ export type VoucherKind = z.infer<typeof VoucherKind>;
 /** The kinds a person types (Q3, Q4); `opening` and `document` are made by the system. */
 export const HAND_VOUCHER_KINDS = ['journal', 'receipt', 'payment', 'contra'] as const;
 
+/** The most letters one line's own narration holds. */
+export const LINE_NARRATION_MAX = 200;
+
 export const JournalLine = z.object({
 	ledgerId: Id,
 	locationId: Id,
@@ -183,13 +190,20 @@ export const JournalLine = z.object({
 	gstRegistrationId: Id.nullable().default(null),
 	debitPaise: Paise.default(0),
 	creditPaise: Paise.default(0),
-	narration: z.string().trim().max(200).default(''),
+	narration: z.string().trim().max(LINE_NARRATION_MAX).default(''),
 });
 export type JournalLine = z.infer<typeof JournalLine>;
 
 /** A file kept with a voucher (Q3 Attach): a Media Library file, by id, with the name shown. */
 export const VoucherAttachment = z.object({ assetId: Id, name: z.string().trim().min(1).max(200) });
 export type VoucherAttachment = z.infer<typeof VoucherAttachment>;
+
+/**
+ * The most lines one voucher holds. The largest voucher there is brings in another program's balances, with a line for each
+ * (Accounts › Import). A database record holds 16 MB, and a voucher of so many lines takes about 6 MB. A person types at
+ * most 100 (`JournalVoucherWrite`).
+ */
+export const VOUCHER_LINES_MAX = 20_000;
 
 export const JournalVoucher = z.object({
 	id: Id,
@@ -203,7 +217,7 @@ export const JournalVoucher = z.object({
 	 */
 	ownDate: IsoDate.optional(),
 	narration: z.string().trim().max(500).default(''),
-	lines: z.array(JournalLine).min(2).max(500),
+	lines: z.array(JournalLine).min(2).max(VOUCHER_LINES_MAX),
 	/** The document that posted it (tax invoice, receipt, set-off…), when not typed by hand. */
 	source: z
 		.object({ type: z.string().min(1), id: Id, number: z.string().nullable().default(null) })

@@ -16,16 +16,24 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RouteConfig } from '@nestjs/platform-fastify';
 import {
+	BOOKS_PAISE_MAX,
 	BooksImport,
 	IMPORT_BODY_MAX_BYTES,
 	ImportBringIn,
 	ImportInput,
+	LEDGER_NAME_MAX,
+	LEDGER_NAME_MIN,
+	LINE_NARRATION_MAX,
+	VOUCHER_LINES_MAX,
 	VoucherKind,
+	type ChartOfAccounts,
 	type ImportPreview,
+	type Ledger,
 } from '@saha-textile/contracts';
 import {
 	importBalancesText,
 	importCheck,
+	importTooMuch,
 	matchLedgers,
 	openingLines,
 	parseTallyMasters,
@@ -57,9 +65,13 @@ import { DateRulesService } from '../date-rules/date-rules.service';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { nameInGroup } from './ledgers-named';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+
+/** A name far too long, as far as a refusal needs it to be found in the file. */
+const shortened = (name: string) => (name.length > LEDGER_NAME_MAX ? `${name.slice(0, LEDGER_NAME_MAX)}…` : name);
 
 /** The file read into ledgers: a Tally masters export, or a trial balance in our template's columns. */
 export function readFile(input: Pick<ImportInput, 'source' | 'text'>): ImportedLedger[] {
@@ -78,6 +90,14 @@ export function applyChoices(matches: readonly LedgerMatch[], choices: ImportBri
 	});
 }
 
+/** What one opening journal and the ledgers made for it hold, as their contracts say. */
+const OPENING_LIMITS = {
+	lines: VOUCHER_LINES_MAX,
+	paise: BOOKS_PAISE_MAX,
+	narration: LINE_NARRATION_MAX,
+	ledgerName: { min: LEDGER_NAME_MIN, max: LEDGER_NAME_MAX },
+};
+
 /**
  * The import routes read a whole file as text, so they alone take a larger request than the API's ordinary limit
  * (`bodyLimitFromRouteConfig` in the API's start-up reads this off the route).
@@ -87,7 +107,7 @@ const IMPORT_ROUTE = { bodyLimit: IMPORT_BODY_MAX_BYTES };
 /**
  * Bring your books in (accounts brief I1, W1–W3): a TallyPrime masters export or a trial balance in our template read
  * into ledgers, matched to ours, checked, then brought in as one opening journal dated the day before the books start,
- * with the new ledgers made first. Nothing is saved until "Bring in"; the import can be undone (super admin) until
+ * with the new ledgers in the same step. Nothing is saved until "Bring in"; the import can be undone (super admin) until
  * the next entry is posted. The same balances (for the same start day and location) stand once: a second click, a
  * retry or the same file again is refused while the first import stands, and is taken again after its undo.
  */
@@ -102,7 +122,7 @@ export class BooksImportService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'chart' | 'addLedger' | 'post' | 'reverse' | 'refuseOpeningOnceFinal'
+			'chart' | 'addLedgers' | 'post' | 'reverse' | 'refuseOpeningOnceFinal'
 		>,
 		/** DT-03: the opening balances and Settings › Company name one books start day. */
 		@Inject(CompanyService) private readonly company: Pick<CompanyService, 'startBooksFor'>,
@@ -115,7 +135,18 @@ export class BooksImportService {
 		return rows;
 	}
 
+	/** The file's rows with their places, or the refusal of what one opening journal can't hold. */
 	private preview(rows: readonly ImportedLedger[], matches: readonly LedgerMatch[]): ImportPreview {
+		const tooMuch = importTooMuch(rows, matches, OPENING_LIMITS);
+		if (tooMuch) {
+			const { code, ...figures } = tooMuch;
+			throw new BadRequestException(
+				accountsRefusal(
+					code,
+					'name' in figures ? { ...figures, name: shortened(figures.name) } : { ...figures },
+				),
+			);
+		}
 		const check = importCheck(rows, matches);
 		return {
 			rows: rows.map((r, i) => ({ ...r, ...(matches[i] as LedgerMatch) })),
@@ -135,6 +166,55 @@ export class BooksImportService {
 		return this.preview(rows, matchLedgers(rows, await this.ledger.chart()));
 	}
 
+	/** Where each row goes with the person's choices, or why the file can't be brought in as it stands. */
+	private placed(
+		rows: readonly ImportedLedger[],
+		choices: ImportBringIn['choices'],
+		chart: ChartOfAccounts,
+	): { matches: LedgerMatch[]; debitPaise: number } {
+		const matches = applyChoices(matchLedgers(rows, chart), choices);
+		const { toChoose, balanced, debitPaise } = this.preview(rows, matches);
+		if (toChoose) throw refuse('import_ledgers_to_choose');
+		if (!balanced) throw refuse('import_not_balanced');
+		if (!debitPaise) throw refuse('import_nothing_to_bring');
+		return { matches, debitPaise };
+	}
+
+	/**
+	 * The opening journal's lines, each to its ledger. The rows are matched again on the chart as the step finds it, so a
+	 * ledger somebody made since the check is used. The ledgers the file adds are saved with the step, one for each name in
+	 * a group.
+	 */
+	private async opening(
+		rows: readonly ImportedLedger[],
+		choices: ImportBringIn['choices'],
+		by: string | null,
+		context: TransactionContext,
+	): Promise<{ lines: ReturnType<typeof openingLines>; made: Ledger[] }> {
+		const chart = await this.ledger.chart();
+		const { matches } = this.placed(rows, choices, chart);
+		const groups = new Map(chart.groups.map((group) => [group.systemKey, group]));
+		const known = new Map(chart.ledgers.filter((l) => l.active).map((l) => [nameInGroup(l), l.id]));
+		const wanted = new Map<string, { name: string; group: ChartOfAccounts['groups'][number] }>();
+		const names = matches.map((m, i) => {
+			const row = rows[i] as ImportedLedger;
+			if (m.ledgerId || !m.groupKey || !row.openingPaise) return null;
+			const group = groups.get(m.groupKey);
+			if (!group) throw refuse('import_group_unknown');
+			const name = nameInGroup({ groupId: group.id, name: row.name });
+			if (!known.has(name) && !wanted.has(name)) wanted.set(name, { name: row.name, group });
+			return name;
+		});
+		const made = await this.ledger.addLedgers([...wanted.values()], by, context);
+		for (const ledger of made) known.set(nameInGroup(ledger), ledger.id);
+		const lines = openingLines(
+			rows,
+			matches.map((m, i) => m.ledgerId ?? known.get(names[i] ?? '') ?? null),
+			matches.map((m) => m.how === 'party'),
+		);
+		return { lines, made };
+	}
+
 	private async voucherCount(): Promise<number> {
 		const found = await this.books.listVouchers({
 			from: '0001-01-01',
@@ -152,12 +232,7 @@ export class BooksImportService {
 		await this.ledger.refuseOpeningOnceFinal(null);
 		await checkDay(this.dates, 'booksImport.startOn', write.startOn, principal, { now, path: 'startOn' });
 		const rows = this.read(write);
-		const chart = await this.ledger.chart();
-		const matches = applyChoices(matchLedgers(rows, chart), write.choices);
-		const preview = this.preview(rows, matches);
-		if (preview.toChoose) throw refuse('import_ledgers_to_choose');
-		if (!preview.balanced) throw refuse('import_not_balanced');
-		if (!preview.debitPaise) throw refuse('import_nothing_to_bring');
+		const { debitPaise } = this.placed(rows, write.choices, await this.ledger.chart());
 		if (!(await this.locations.get(write.locationId))) throw refuse('location_unknown');
 		// Once only: what this import brings in, named by a hash of its start day, location and balances. An import
 		// that stands with the same name already brought these balances in.
@@ -172,33 +247,13 @@ export class BooksImportService {
 		// fail, the day stands unconfirmed and can be changed on Settings › Company.
 		await this.company.startBooksFor(write.startOn, by);
 		const vouchersAtImport = await this.voucherCount();
-		const made: string[] = [];
-		const ids: (string | null)[] = [];
-		for (const [i, m] of matches.entries()) {
-			const row = rows[i] as ImportedLedger;
-			if (m.ledgerId || !m.groupKey || !row.openingPaise) {
-				ids.push(m.ledgerId);
-				continue;
-			}
-			const group = chart.groups.find((g) => g.systemKey === m.groupKey);
-			if (!group) throw refuse('import_group_unknown');
-			const ledger = await this.ledger.addLedger(
-				{ name: row.name, groupId: group.id, active: true, expectedUpdatedAt: null },
-				by,
-			);
-			made.push(ledger.id);
-			ids.push(ledger.id);
-		}
 		const id = `imp_${randomUUID()}`;
-		const lines = openingLines(
-			rows,
-			ids,
-			matches.map((m) => m.how === 'party'),
-		);
-		// The opening journal and the import's own record stand together or not at all: the record carries the once-only
-		// key, so when two are sent at the same moment the second's save is refused and its journal leaves with it.
+		// The new ledgers, the opening journal and the import's own record stand together or not at all: the record carries
+		// the once-only key, so when two are sent at the same moment the second's save is refused, and its journal and its
+		// ledgers leave with it.
 		return this.transactions
 			.withTransaction(async (context) => {
+				const { lines, made } = await this.opening(rows, write.choices, by, context);
 				const voucher = await this.ledger.post(
 					{
 						kind: 'journal',
@@ -215,6 +270,7 @@ export class BooksImportService {
 					},
 					context,
 					by,
+					made,
 				);
 				const kept: BooksImport & { vouchersAtImport: number } = {
 					id,
@@ -223,8 +279,8 @@ export class BooksImportService {
 					startOn: write.startOn,
 					locationId: write.locationId,
 					voucherId: voucher.id,
-					ledgersMade: made,
-					debitPaise: preview.debitPaise,
+					ledgersMade: made.map((ledger) => ledger.id),
+					debitPaise,
 					createdBy: by,
 					createdAt: now.toISOString(),
 					undoneAt: null,

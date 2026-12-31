@@ -132,6 +132,13 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		}
 	}
 
+	async addLedgers(ledgers: readonly Ledger[], context: TransactionContext): Promise<void> {
+		await LedgerModel.insertMany(
+			ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),
+			{ session: sessionFrom(context), ordered: true },
+		);
+	}
+
 	async findVoucherByKey(idempotencyKey: string, context?: TransactionContext): Promise<JournalVoucher | null> {
 		const doc = await JournalVoucherModel.findOne({ idempotencyKey })
 			.session(sessionFrom(context) ?? null)

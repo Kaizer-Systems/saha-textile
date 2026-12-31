@@ -30,6 +30,8 @@ export interface GeneralLedgerRepository {
 	saveGroup(group: AccountGroup): Promise<void>;
 	/** Refused with `StaleRevisionError` when `expectedUpdatedAt` no longer matches. */
 	saveLedger(ledger: Ledger, expectedUpdatedAt: string | null): Promise<void>;
+	/** New ledgers in one go, saved with the step of `context`; nobody else sees them before that step is saved. */
+	addLedgers(ledgers: readonly Ledger[], context: TransactionContext): Promise<void>;
 	findVoucherByKey(idempotencyKey: string, context?: TransactionContext): Promise<JournalVoucher | null>;
 	/** Writes the voucher and one line row per line; a repeated idempotency key throws `duplicate_voucher_key`. */
 	insertVoucher(voucher: JournalVoucher, context?: TransactionContext): Promise<void>;

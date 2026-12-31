@@ -161,9 +161,12 @@ export class BooksImportPage {
 		const { key, params } = refusalWords(error, 'import_problem_', (word, values) =>
 			this.transloco.translate(word, values),
 		);
-		// The days a refusal names (the start day set on Settings › Company, the first entry), in the reader's words.
+		// The days a refusal names (the start day set on Settings › Company, the first entry), in the reader's words; its
+		// counts and names stand as they came.
 		const days = Object.fromEntries(
-			Object.entries(apiIssueParams(error)).map(([name, day]) => [name, shortDate(String(day))]),
+			Object.entries(apiIssueParams(error))
+				.filter(([, value]) => /^\d{4}-\d{2}-\d{2}$/.test(String(value)))
+				.map(([name, day]) => [name, shortDate(String(day))]),
 		);
 		this.notifier.showError(this.transloco.translate(key, { ...params, ...days }));
 	}

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { VOUCHER_LINES_MAX } from './ledger';
 import { IsoDate } from './purchasing';
 import { IMPORT_FILE_MAX_BYTES } from './values';
 
@@ -74,7 +75,7 @@ export const ImportBringIn = ImportInput.extend({
 				groupKey: z.string().nullable().default(null),
 			}),
 		)
-		.max(5_000)
+		.max(VOUCHER_LINES_MAX)
 		.default([]),
 });
 export type ImportBringIn = z.infer<typeof ImportBringIn>;

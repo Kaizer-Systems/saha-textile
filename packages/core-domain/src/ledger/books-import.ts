@@ -178,7 +178,13 @@ export interface LedgerMatch {
 
 interface ChartLike {
 	groups: readonly { id: string; systemKey: string | null }[];
-	ledgers: readonly { id: string; name: string; systemKey: string | null; roles?: readonly string[] | null }[];
+	ledgers: readonly {
+		id: string;
+		name: string;
+		systemKey: string | null;
+		roles?: readonly string[] | null;
+		active?: boolean;
+	}[];
 }
 
 const TAX_HEADS: readonly [RegExp, string][] = [
@@ -191,26 +197,28 @@ const TAX_HEADS: readonly [RegExp, string][] = [
 	[/\btds\b/i, 'tds_payable'],
 ];
 
-const byKey = (chart: ChartLike, key: string) =>
-	chart.ledgers.find((l) => l.systemKey === key || (l.roles ?? []).includes(key))?.id ?? null;
-
-/** W2: where each imported ledger goes. */
-export function matchLedgers(imported: readonly ImportedLedger[], chart: ChartLike): LedgerMatch[] {
-	const ours = new Map(chart.ledgers.map((l) => [l.name.trim().toLowerCase(), l.id]));
+/** W2: where each imported ledger goes. A ledger switched off takes no entry, so none is matched to it. */
+export function matchLedgers(imported: readonly ImportedLedger[], books: ChartLike): LedgerMatch[] {
+	const ledgers = books.ledgers.filter((l) => l.active !== false);
+	const ours = new Map(ledgers.map((l) => [l.name.trim().toLowerCase(), l.id]));
+	const byKey = (key: string) =>
+		ledgers.find((l) => l.systemKey === key || (l.roles ?? []).includes(key))?.id ?? null;
+	const parties: Readonly<Record<string, string | null>> = {
+		sundry_debtors: byKey('debtors_control'),
+		sundry_creditors: byKey('creditors_control'),
+	};
 	return imported.map((l) => {
 		const named = ours.get(l.name.trim().toLowerCase());
 		if (named) return { name: l.name, how: 'by_name', ledgerId: named, groupKey: null };
 		const key = l.primary ? (TALLY_GROUPS[l.primary.toLowerCase()] ?? null) : null;
 		if (key === 'duties_and_taxes') {
 			const head = TAX_HEADS.find(([pattern]) => pattern.test(l.name));
-			const id = head ? byKey(chart, head[1]) : null;
+			const id = head ? byKey(head[1]) : null;
 			if (id) return { name: l.name, how: 'by_tax_head', ledgerId: id, groupKey: null };
 		}
-		if (key === 'sundry_debtors' || key === 'sundry_creditors') {
-			const id = byKey(chart, key === 'sundry_debtors' ? 'debtors_control' : 'creditors_control');
-			if (id) return { name: l.name, how: 'party', ledgerId: id, groupKey: null };
-		}
-		if (key && chart.groups.some((g) => g.systemKey === key))
+		const party = key ? parties[key] : null;
+		if (party) return { name: l.name, how: 'party', ledgerId: party, groupKey: null };
+		if (key && books.groups.some((g) => g.systemKey === key))
 			return { name: l.name, how: 'new', ledgerId: null, groupKey: key };
 		return { name: l.name, how: 'choose', ledgerId: null, groupKey: null };
 	});
@@ -238,6 +246,50 @@ export function importCheck(imported: readonly ImportedLedger[], matches: readon
 	return { debitPaise, creditPaise, balanced: debitPaise === creditPaise, toChoose };
 }
 
+/** What one voucher and its ledgers hold: the most lines, money, and letters of a line's narration and a ledger's name. */
+export interface OpeningLimits {
+	lines: number;
+	paise: number;
+	narration: number;
+	ledgerName: { min: number; max: number };
+}
+
+/** What an import can't hold, with the figures its words name. */
+export type ImportTooMuch =
+	| { code: 'import_too_many_balances'; countQty: number; limitQty: number }
+	| { code: 'import_name_length'; name: string; min: number; max: number }
+	| { code: 'import_too_large'; limitINR: number };
+
+const OPENING_WORDS = 'Opening balance';
+const partyWords = (name: string) => `${OPENING_WORDS} · ${name}`;
+
+/**
+ * What stands in the way of one opening journal, whatever the balances say: more of them than one voucher has lines, a
+ * name its new ledger or its party's line can't hold, or more money than the books take on one entry. Null when all fits.
+ */
+export function importTooMuch(
+	imported: readonly ImportedLedger[],
+	matches: readonly LedgerMatch[],
+	limits: OpeningLimits,
+): ImportTooMuch | null {
+	const count = imported.filter((l) => l.openingPaise).length;
+	if (count > limits.lines) return { code: 'import_too_many_balances', countQty: count, limitQty: limits.lines };
+	const { debitPaise, creditPaise } = importCheck(imported, matches);
+	if (Math.max(debitPaise, creditPaise) > limits.paise)
+		return { code: 'import_too_large', limitINR: limits.paise / 100 };
+	// Only a new ledger is named by the file, and only a party's line says the name: any other goes where it is matched.
+	const letters: Partial<Record<MatchHow, { min: number; max: number }>> = {
+		new: limits.ledgerName,
+		party: { min: 1, max: limits.narration - partyWords('').length },
+	};
+	for (const [i, { name, openingPaise }] of imported.entries()) {
+		const held = openingPaise ? letters[(matches[i] as LedgerMatch).how] : null;
+		if (held && (name.length < held.min || name.length > held.max))
+			return { code: 'import_name_length', name, ...held };
+	}
+	return null;
+}
+
 /**
  * What an import brings in, as one text: the day the books start, the location, and every ledger that has a balance
  * with it, in name order. Two imports with the same text would bring the same balances in twice, so one stands at a
@@ -260,7 +312,7 @@ export function openingLines(
 	return imported.flatMap((l, i) => {
 		const id = ledgerIds[i];
 		if (!l.openingPaise || !id) return [];
-		const narration = parties[i] ? `Opening balance · ${l.name}` : 'Opening balance';
+		const narration = parties[i] ? partyWords(l.name) : OPENING_WORDS;
 		return [
 			l.openingPaise > 0
 				? { ledgerId: id, narration, debitPaise: l.openingPaise }

@@ -14,6 +14,7 @@ import {
 	type AccountGroupWrite,
 	type AccountStatement,
 	type AccountStatementQuery,
+	type AuditLog,
 	type BankLine,
 	type BookPart,
 	type CashBox,
@@ -293,8 +294,8 @@ interface AlreadyRead {
 	/** The locks set by hand and the returns filed. */
 	locks: readonly PeriodLock[];
 	filings: readonly GstReturnFiling[];
-	/** Left out when the step itself has added a ledger since it was read. */
-	chart?: ChartOfAccounts;
+	/** With every ledger the step itself has added. */
+	chart: ChartOfAccounts;
 }
 
 /** Told of a voucher just posted, in its transaction; for an edit's new version, with the reversal it goes with. */
@@ -592,6 +593,27 @@ export class LedgerService {
 	}
 
 	/**
+	 * Many new ledgers saved in one go with the step they are made for, each with its own line in the edit log. The chart
+	 * doesn't show them before that step is saved, so an entry the step posts on them is given them (`post`'s `made`).
+	 */
+	async addLedgers(
+		writes: readonly { name: string; group: Pick<AccountGroup, 'id' | 'nature'> }[],
+		by: string | null,
+		context: TransactionContext,
+	): Promise<Ledger[]> {
+		if (!writes.length) return [];
+		const ledgers = writes.map(({ name, group }) => this.newLedger(`led_${randomUUID()}`, [], name, group, by));
+		await this.books.addLedgers(ledgers, context);
+		await this.audit.appendAll(
+			ledgers.map((ledger) =>
+				this.logRow(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]),
+			),
+			context,
+		);
+		return ledgers;
+	}
+
+	/**
 	 * The ledger playing a role, made (with that role) in the group with the given system key when the books have none
 	 * yet: the GST cash ledger for PMT-06 deposits, composition tax and its payable (G2, QRMP).
 	 */
@@ -609,7 +631,7 @@ export class LedgerService {
 		const group = chart.groups.find((g) => g.systemKey === groupKey);
 		if (!group) throw new BadRequestException(accountsRefusal('books_not_set_up'));
 		// One id per role: two first uses at the same moment make one ledger, and the second finds it (review B8).
-		const ledger = this.roleLedger(`led_role_${role}`, [role, ...alsoRoles], name, group, by);
+		const ledger = this.newLedger(`led_role_${role}`, [role, ...alsoRoles], name, group, by);
 		try {
 			await this.books.saveLedger(ledger, null);
 		} catch (error) {
@@ -617,7 +639,7 @@ export class LedgerService {
 			const made = (await this.chart()).ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
 			if (made) return made.id;
 			// The fixed id belongs to a ledger someone switched off: a new active one, once, under its own id.
-			const fresh = this.roleLedger(`led_${randomUUID()}`, [role, ...alsoRoles], name, group, by);
+			const fresh = this.newLedger(`led_${randomUUID()}`, [role, ...alsoRoles], name, group, by);
 			await this.books.saveLedger(fresh, null);
 			await this.log(by, 'accounts.ledger.create', 'ledger', fresh.id, [{ field: 'name', after: fresh.name }]);
 			return fresh.id;
@@ -626,8 +648,8 @@ export class LedgerService {
 		return ledger.id;
 	}
 
-	/** A new active ledger playing its roles (the first is the one it is found by), in the given group. */
-	private roleLedger(
+	/** A new active ledger playing its roles, if any (the first is the one it is found by), in the given group. */
+	private newLedger(
 		id: string,
 		roles: readonly string[],
 		name: string,
@@ -884,23 +906,28 @@ export class LedgerService {
 
 	/**
 	 * A document's posting (tax invoices, credit notes, refund vouchers…): in the document's own transaction, to the
-	 * ledgers playing its roles (or a ledger by id). A second call with the same key returns the first voucher.
+	 * ledgers playing its roles (or a ledger by id). A second call with the same key returns the first voucher. `made`:
+	 * the ledgers the same step has just made (`addLedgers`), which the chart doesn't show yet.
 	 */
 	async post(
 		request: PostingRequest,
 		context: TransactionContext,
 		by: string | null = null,
+		made: readonly Ledger[] = [],
 	): Promise<JournalVoucher> {
 		// The same step sent again returns its first voucher, whatever the months look like by now.
 		const existing = await this.books.findVoucherByKey(request.idempotencyKey, context);
 		if (existing) return existing;
-		const chart = await this.chart();
+		const chartNow = async (): Promise<ChartOfAccounts> => {
+			const { groups, ledgers } = await this.chart();
+			return { groups, ledgers: [...ledgers, ...made] };
+		};
+		const chart = await chartNow();
+		const byId = new Map(chart.ledgers.map((l) => [l.id, l]));
 		const placedLines = await this.stampLines(
 			request.lines.map((line) => {
 				const ledger =
-					'role' in line.ledger
-						? this.byRole(chart.ledgers, line.ledger.role)
-						: chart.ledgers.find((l) => l.id === (line.ledger as { id: string }).id);
+					'role' in line.ledger ? this.byRole(chart.ledgers, line.ledger.role) : byId.get(line.ledger.id);
 				if (!ledger) throw new BadRequestException(accountsRefusal('voucher_problem:ledger_unknown'));
 				return {
 					ledgerId: ledger.id,
@@ -914,14 +941,14 @@ export class LedgerService {
 		const { yearEndAdjustment, mayPostWhenClosed = false, late, then, ...voucher } = request;
 		const kind = request.kind ?? 'document';
 		const check = { byHand: false, mayPostWhenClosed, yearEndAdjustment: !!yearEndAdjustment };
-		// A-27's year-end adjustment goes into its closing year's last day by its own rule.
-		if (yearEndAdjustment || late === 'never')
-			return this.insert({ ...voucher, kind, lines: placedLines }, check, by, context);
 		// Where the entry goes and whether it may stand there are judged on one read of what is shut.
 		const shutters = await this.shutters(context);
+		// A-27's year-end adjustment goes into its closing year's last day by its own rule.
+		if (yearEndAdjustment || late === 'never')
+			return this.insert({ ...voucher, kind, lines: placedLines }, check, by, context, { ...shutters, chart });
 		const placed = await this.lateDocument(request, kind, placedLines, chart, mayPostWhenClosed, by, shutters);
 		// Tax that waits may have made the ledger it waits on.
-		const read = placed.claim ? shutters : { ...shutters, chart };
+		const read = { ...shutters, chart: placed.claim ? await chartNow() : chart };
 		const posted = await this.insert(
 			{
 				...voucher,
@@ -964,6 +991,7 @@ export class LedgerService {
 				},
 				context,
 				by,
+				made,
 			);
 		return posted;
 	}
@@ -984,7 +1012,7 @@ export class LedgerService {
 		chart: ChartOfAccounts,
 		mayPostWhenClosed: boolean,
 		by: string | null,
-		{ locks, filings }: AlreadyRead,
+		{ locks, filings }: Pick<AlreadyRead, 'locks' | 'filings'>,
 	): Promise<{
 		postOn: string;
 		narration: string;
@@ -2587,26 +2615,34 @@ export class LedgerService {
 		metadata: Record<string, unknown> = {},
 		context?: TransactionContext,
 	): Promise<void> {
-		await this.audit.append(
-			{
-				id: `aud_${randomUUID()}`,
-				actorUserId: actor,
-				targetUserId: null,
-				audience: 'admin',
-				action,
-				entityType,
-				entityId,
-				severity: 'info',
-				// The books' edit log is kept 8 years (owner, 2026-11-23).
-				retentionTier: 'books',
-				diffs,
-				metadata,
-				requestId: null,
-				ipHash: null,
-				userAgentHash: null,
-				createdAt: new Date().toISOString(),
-			},
-			context,
-		);
+		await this.audit.append(this.logRow(actor, action, entityType, entityId, diffs, metadata), context);
+	}
+
+	private logRow(
+		actor: string | null,
+		action: string,
+		entityType: string,
+		entityId: string | null,
+		diffs: { field: string; before?: unknown; after?: unknown }[],
+		metadata: Record<string, unknown> = {},
+	): AuditLog {
+		return {
+			id: `aud_${randomUUID()}`,
+			actorUserId: actor,
+			targetUserId: null,
+			audience: 'admin',
+			action,
+			entityType,
+			entityId,
+			severity: 'info',
+			// The books' edit log is kept 8 years (owner, 2026-11-23).
+			retentionTier: 'books',
+			diffs,
+			metadata,
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: new Date().toISOString(),
+		};
 	}
 }

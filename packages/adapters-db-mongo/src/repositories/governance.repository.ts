@@ -73,6 +73,13 @@ export class MongoAuditLogRepository implements AuditLogRepository {
 		return entry;
 	}
 
+	async appendAll(entries: readonly AuditLog[], context: TransactionContext): Promise<void> {
+		await AuditLogModel.insertMany(
+			entries.map(({ id, createdAt, ...rest }) => ({ _id: id, ...rest, createdAt: new Date(createdAt) })),
+			{ session: sessionFrom(context), ordered: true },
+		);
+	}
+
 	async list(query: AuditLogListQuery): Promise<Paginated<AuditLog>> {
 		const filter: Record<string, unknown> = {};
 		if (query.actorUserId) filter.actorUserId = query.actorUserId;

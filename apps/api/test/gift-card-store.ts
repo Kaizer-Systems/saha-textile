@@ -459,7 +459,10 @@ export function giftCardHarness(
 		log as never,
 		orderRepo as never,
 		paymentRepo as never,
-		{ findById: vi.fn(async (id: string) => customers.get(id) ?? null) } as never,
+		{
+			findById: vi.fn(async (id: string) => customers.get(id) ?? null),
+			findManyByIds: vi.fn(async (ids: readonly string[]) => ids.flatMap((id) => customers.get(id) ?? [])),
+		} as never,
 		journal as never,
 		options.notices === false ? null : (notices as never),
 		options.queue === false ? null : (queue as never),

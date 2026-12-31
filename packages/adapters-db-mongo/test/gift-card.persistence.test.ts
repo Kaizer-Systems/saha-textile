@@ -2,6 +2,7 @@ import type { GiftCard, GiftCardDesign, GiftCardEntry, GiftCardLot, GiftCardOcca
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { CustomerModel } from '../src/models/customer.model';
 import {
 	GiftCardDesignModel,
 	GiftCardEntryModel,
@@ -25,6 +26,7 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 	const designs = new MongoGiftCardDesignRepository();
 	const tx = new MongoTransactionManager();
 	const models = [
+		CustomerModel,
 		GiftCardModel,
 		GiftCardLotModel,
 		GiftCardEntryModel,
@@ -33,7 +35,7 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 		GiftCardSettingModel,
 		GiftCardWrongCodeModel,
 	];
-	const wipe = () => Promise.all(models.map((model) => model.deleteMany({})));
+	const wipe = () => Promise.all(models.map((model) => model.collection.deleteMany({})));
 
 	const card = (over: Partial<GiftCard> = {}): GiftCard => ({
 		id: 'gc_1',
@@ -221,6 +223,23 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 			pageSize: 10,
 		});
 		expect(found.items.map((c) => c.id)).toEqual(['gc_1']);
+		// Renamed since: found by the name of now, and still by the one the card was added under.
+		const holder = { email: 'priya@saha-textile.test', status: 'active', tokenVersion: 0 };
+		await CustomerModel.collection.insertMany([
+			{ _id: 'cus_1', displayName: 'Rhea Sen', ...holder },
+			{ _id: 'cus_gone', displayName: 'Rhea Roy', ...holder, email: 'roy@saha-textile.test', status: 'deleted' },
+		] as never);
+		await repo.saveCard({
+			...card({ id: 'gc_2', last4: '2KX9' }),
+			heldBy: { customerId: 'cus_gone', name: 'Roy' },
+		});
+		for (const search of ['rhea', 'priya'])
+			expect(
+				(
+					await repo.listCards({ filter: 'all', search, today: '', soonUntil: '', page: 1, pageSize: 10 })
+				).items.map((c) => c.id),
+			).toEqual(['gc_1']);
+		await repo.saveCard({ ...card({ id: 'gc_2', last4: '2KX9' }), status: 'expired', nextExpiresOn: null });
 		expect(
 			(await repo.listCards({ filter: 'not_added', search: '', today: '', soonUntil: '', page: 1, pageSize: 10 }))
 				.total,

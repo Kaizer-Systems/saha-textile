@@ -247,6 +247,9 @@ export class CustomerLifecycleService {
 	 * Google or Facebook from their account page. Email, phone and password do come back — they
 	 * never left the row — unless another live customer has taken the email or phone since, in
 	 * which case the restore is refused and says which.
+	 *
+	 * Offers by email and SMS stay off on purpose, though the address in their record is the account's own again: deleting
+	 * the account ended the customer's yes (`accountClosed`), and only the customer can give a new one.
 	 */
 	async restore(customerId: string, actor: LifecycleActor): Promise<Customer> {
 		const before = await this.customers.findById(customerId);

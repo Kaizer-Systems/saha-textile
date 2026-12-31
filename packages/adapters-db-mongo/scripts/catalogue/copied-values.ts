@@ -74,11 +74,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'ratingAggregates.count': sameStep('reviews.rating', `${API}/media/reviews.service.ts`),
 	'products.basePriceINR': sameStep('productVariants.priceINR', `${API}/catalog/catalog.service.ts`),
 	'products.onSale': sameStep('productVariants.salePriceINR', `${API}/catalog/catalog.service.ts`),
-	'products.replacementTarget.path': open(
-		'products.slug',
-		`${API}/catalog/catalog.service.ts`,
-		'Shows the old address.',
-	),
+	// Visitors follow the row for the old address (`seoRedirects`), which is pointed at the replacement's new address.
+	'products.replacementTarget.path': asIssued('products.slug', `${API}/catalog/catalog.service.ts`),
 	'categories.path': sameStep('categories.name', `${API}/catalog/taxonomy.service.ts`),
 	'categories.ancestors': sameStep('categories.parentId', `${API}/catalog/taxonomy.service.ts`),
 	'categories.depth': sameStep('categories.parentId', `${API}/catalog/taxonomy.service.ts`),
@@ -98,11 +95,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		`${STORE}/location.repository.ts`,
 		'websiteRecount: randomUUID()',
 	),
-	'productRelations.status': open(
-		'products.status',
-		`${API}/catalog/catalog.service.ts`,
-		'Switched off with the product; a product put back does not switch it on again.',
-	),
+	// Off for good when the product offered is discontinued, which never comes back.
+	'productRelations.status': sameStep('products.status', `${API}/catalog/catalog.service.ts`),
 	'mediaFolders.bytes': open(
 		'mediaAssets',
 		`${API}/media/media-library.service.ts`,
@@ -164,11 +158,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'giftCards.status': sameStep('giftCardLots', `${API}/gift-cards/gift-cards.service.ts`),
 	'giftCards.nextExpiresOn': sameStep('giftCardLots.expiresOn', `${API}/gift-cards/gift-cards.service.ts`),
 	'giftCards.boughtBy': asIssued('orders.buyer', `${API}/gift-cards/gift-cards.service.ts`),
-	'giftCards.heldBy.name': open(
-		'customers.displayName',
-		`${API}/gift-cards/gift-cards.service.ts`,
-		'The list shows the old name.',
-	),
+	// The admin's list, its search and the card's page read the account's name of now; this one stands for a deleted account.
+	'giftCards.heldBy.name': asIssued('customers.displayName', `${API}/gift-cards/gift-cards.service.ts`),
 	'giftCards.designName': asIssued('giftCardDesigns.name', `${API}/gift-cards/gift-cards.service.ts`),
 	'giftCards.orderNumber': asIssued('orders.orderNumber', `${API}/gift-cards/gift-cards.service.ts`),
 	'giftCards.promo': asIssued('adminUsers.displayName', `${API}/gift-cards/gift-cards.service.ts`),
@@ -224,6 +215,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'commissionEntries.paidMonth': sameStep('payrollRuns.month', `${API}/commission/commission-payroll.service.ts`),
 	'commissionEntries.paidRunId': sameStep('payrollRuns', `${API}/commission/commission-payroll.service.ts`),
 
+	// A category moved and a product filed elsewhere ask too (`categoriesMoved`, `productRefiled`).
 	analyticsDailyAggregates: queue(
 		'orders, payments, creditNotes',
 		`${STORE}/order.repository.ts`,

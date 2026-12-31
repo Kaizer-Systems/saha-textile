@@ -15,6 +15,7 @@ import { toProduct } from '../mappers';
 import { type ProductDoc, ProductModel, ProductVariantModel } from '../models/index';
 import { AddonTemplateModel } from '../models/merchandising.model';
 import { sessionFrom } from '../transaction-manager';
+import { productRefiled } from './insight-order-changes';
 
 function escapeRegex(input: string): string {
 	return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -172,6 +173,7 @@ export class MongoProductRepository implements ProductRepository {
 	): Promise<Product | null> {
 		const { tags: _tags, lifecycle: _lifecycle, media: _media, ...fields } = differing(before, after);
 		const { updatedAt, ...still } = options.while ?? {};
+		const session = sessionFrom(options.context);
 		const doc = await ProductModel.findOneAndUpdate(
 			{ _id: before.id, ...still, ...(updatedAt ? { updatedAt: new Date(updatedAt) } : {}) },
 			{
@@ -181,11 +183,14 @@ export class MongoProductRepository implements ProductRepository {
 					...under('media', differing(before.media, after.media)),
 				},
 			},
-			{ returnDocument: 'after', session: sessionFrom(options.context) },
+			{ returnDocument: 'after', session },
 		)
 			.lean<ProductDoc>()
 			.exec();
-		return doc ? toProduct(doc) : null;
+		if (!doc) return null;
+		// Business Insights counts some of what it sold under its main category: made again after this step.
+		if (before.categoryIds[0] !== after.categoryIds[0]) await productRefiled(before.id, session);
+		return toProduct(doc);
 	}
 
 	async addReceived(id: string, units: number, context?: TransactionContext): Promise<void> {

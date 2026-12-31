@@ -97,6 +97,14 @@ describe.runIf(hasMongoEnv())('seo redirect persistence (rs0)', () => {
 		expect(loaded?.targetPath).toBeUndefined();
 	});
 
+	it('forgets where a row led once it is a 410', async () => {
+		const row = { id: randomUUID(), sourcePath: path('left'), reason: 'product_archived' as const };
+		await repo.save({ ...row, statusCode: 301, targetPath: path('kept') });
+		expect((await repo.findBySource(path('left')))?.targetPath).toBe(path('kept'));
+		expect((await repo.save({ ...row, statusCode: 410 })).targetPath).toBeUndefined();
+		expect(await repo.findBySource(path('left'))).toMatchObject({ statusCode: 410, targetPath: undefined });
+	});
+
 	it('takes the turn of the old addresses once for each row a step saves or removes, and none outside a step', async () => {
 		const turns = async () =>
 			Number((await CashTurnModel.findById(OLD_ADDRESSES_TURN).lean<{ turns: number }>().exec())?.turns ?? 0);

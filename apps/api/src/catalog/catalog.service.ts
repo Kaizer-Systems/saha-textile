@@ -547,8 +547,8 @@ export class CatalogService {
 	 * had been chosen: their old addresses say that the product is gone, instead of leading to a page that is not there.
 	 */
 	async leaveCollections(paths: readonly string[], context?: TransactionContext): Promise<void> {
-		for (const { targetPath = '', ...row } of await this.redirects.list(context)) {
-			if (row.entityType !== 'product' || !paths.includes(targetPath)) continue;
+		for (const { targetPath, ...row } of await this.redirects.list(context)) {
+			if (row.entityType !== 'product' || !row.entityId || !targetPath || !paths.includes(targetPath)) continue;
 			await this.redirects.save({ ...row, statusCode: 410 }, context);
 			const product = await this.products.findById(row.entityId, 'admin');
 			if (product?.replacementTarget?.kind === 'collection')

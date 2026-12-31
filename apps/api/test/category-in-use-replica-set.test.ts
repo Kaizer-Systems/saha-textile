@@ -4,6 +4,7 @@ import {
 	CategoryModel,
 	CommissionRuleSetModel,
 	CouponModel,
+	DATA_MIGRATIONS,
 	FaqEntryModel,
 	MongoCategoryPlacementRepository,
 	MongoCategoryRepository,
@@ -125,7 +126,7 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 	const coupon = (categoryId: string, over: Record<string, unknown> = {}) =>
 		CouponWrite.parse({
 			code: `SILK-${round}`,
-			name: 'Silk',
+			title: 'Silk',
 			kind: 'percentOff',
 			value: 10,
 			scope: { kind: 'categories', categoryIds: [categoryId] },
@@ -136,7 +137,7 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 	const zoneRule = (categoryId: string, over: Record<string, unknown> = {}) => ({
 		id: 'r1',
 		scope: { tier: 'category', categoryIds: [categoryId] },
-		price: { kind: 'percentOff', percent: 10 },
+		price: { kind: 'percentOffBase', base: 'regularSelling', percent: 10 },
 		...over,
 	});
 	/** One step whose block looks whether a line is of the category. */
@@ -152,7 +153,9 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 						kind: 'group',
 						id: 'g1',
 						join: 'all',
-						items: [{ kind: 'condition', id: 'c1', field: 'line.category', op: 'in', value: [categoryId] }],
+						items: [
+							{ kind: 'condition', id: 'c1', field: 'line.category', op: 'isOneOf', value: [categoryId] },
+						],
 					},
 					then: null,
 					otherwise: null,
@@ -405,6 +408,8 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
+		// How a set may be priced, as every deployed database has it.
+		await DATA_MIGRATIONS.find((row) => row.id.endsWith('bundle-price-methods'))?.up();
 	}, 240_000);
 	afterAll(() => shutDown(app));
 	beforeEach(async () => {

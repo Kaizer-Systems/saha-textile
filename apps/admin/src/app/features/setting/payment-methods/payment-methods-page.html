@@ -48,7 +48,9 @@
 							}
 						</select>
 					</div>
-					}
+					} @if (view.isLoadingError()) {
+					<app-read-failed (again)="view.refetch()" />
+					} @else {
 					<div class="table-responsive">
 						<table
 							class="all-package theme-table no-footer table"
@@ -215,6 +217,7 @@
 							</tbody>
 						</table>
 					</div>
+					}
 					<small class="help-text d-block mt-2">{{ 'pm_tree_help' | transloco }}</small>
 				</div>
 			</div>

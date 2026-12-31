@@ -10,7 +10,6 @@ import type {
 import {
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
-	booksClosedProblem,
 	canWriteOffKeptOut,
 	claimedBesides,
 	formatRupees,
@@ -54,7 +53,7 @@ export class PurchaseReturnWriteOffService {
 		@Inject(PurchasingSupport)
 		private readonly support: Pick<
 			PurchasingSupport,
-			'today' | 'settings' | 'nameOf' | 'guardStale' | 'inTransaction' | 'record'
+			'today' | 'nameOf' | 'guardStale' | 'inTransaction' | 'record'
 		>,
 		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'registrationIdAt' | 'defaultId'>,
 		@Inject(BooksPostingService) private readonly books: Pick<BooksPostingService, 'keptOutWrittenOff'>,
@@ -72,8 +71,6 @@ export class PurchaseReturnWriteOffService {
 
 	/** Whether the books take the entries that day: the stock part, and the purchases part when input tax moves. */
 	private async booksOpen(doc: PurchaseReturn, on: string, inputTaxINR: number, mayPost: boolean): Promise<boolean> {
-		const settings = await this.support.settings();
-		if (booksClosedProblem([on], settings.booksClosedUpTo)) return false;
 		const place = doc.locationId ?? (await this.places.defaultId());
 		const registration = place ? await this.places.registrationIdAt({ id: place }) : null;
 		if (!(await this.ledger.dayOpenFor(on, 'purchaseReturn', registration, mayPost))) return false;

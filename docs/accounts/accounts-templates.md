@@ -228,7 +228,7 @@ A waiting version is kept on the install row (`waiting`: version, documents, kep
 
 The release's id comes from `--release <id>`: `deploy.sh`, `deploy-wave.sh` and the search rebuild in `move-step.sh` pass the release folder's name (`yyyymmdd-hhmmss-<commit>`); a run without it is `local-<yyyymmdd-hhmmss>`.
 
-An area that keeps a `RuleEntryRef` on its documents registers a source with `RuleUseRegistry` in its module and in `releaseRuleUseSources()` (`template-installs-release.ts`), naming the rule sets whose every use it reports (`sets`). The TDS sections (`RS-TDS`) have one: `tdsRuleUseSource` reports every TDS deduction that stands, so a newer version of that set is installed by the release when it changes none of them. No other set has a source, so a newer version of any other law rule set that changes days already past waits as `unlisted` for a person, and only a version that changes no figure, or only days still to come, installs with the release.
+An area that keeps a `RuleEntryRef` on its documents registers a source with `RuleUseRegistry` in its module and in `releaseRuleUseSources()` (`template-installs-release.ts`), naming the rule sets whose every use it reports (`sets`). Two sets have one. For the TDS sections (`RS-TDS`), `tdsRuleUseSource` reports every TDS deduction that stands; for the labour law values (`RS-LABOUR`), `labourRuleUseSource` reports every payroll that has left draft. A newer version of either is installed by the release when it changes none of them. No other set has a source, so a newer version of any other law rule set that changes days already past waits as `unlisted` for a person, and only a version that changes no figure, or only days still to come, installs with the release.
 
 ### The setting
 

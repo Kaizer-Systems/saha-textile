@@ -175,7 +175,8 @@ export function applyEdits(
 		pfOn: ctx.e.pfOn && !ctx.off.has('pf'),
 		esiOn: ctx.e.esiOn && !ctx.off.has('esi'),
 		rules: ctx.rules,
-		...pfMonthOf(ctx.pfCeilings, row.employed),
+		// The scheme as the run took the person to be in, or not: the row keeps it.
+		...pfMonthOf(ctx.pfCeilings, row.employed, row.pensionTo),
 		ptFor,
 		tdsPaise: base.tdsPaise,
 		tax: base.tax?.input ? { year: { ...base.tax, input: base.tax.input }, rules: ctx.incomeTax } : null,

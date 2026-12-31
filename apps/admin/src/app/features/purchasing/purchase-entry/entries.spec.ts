@@ -172,23 +172,14 @@ describe('bill lines (p06)', () => {
 		expect(write.printedTotalINR).toBe(184150);
 	});
 
-	it('refuses a date inside closed books and warns on odd dates', () => {
-		expect(
-			dateNotes({
-				billDate: '2026-10-30',
-				goodsReceivedOn: '2026-11-02',
-				today: '2026-11-17',
-				booksClosedUpTo: '2026-10-31',
-			}).refusal?.key,
-		).toBe('books_closed_up_to');
-		expect(
-			dateNotes({
-				billDate: '2026-12-30',
-				goodsReceivedOn: '2026-11-02',
-				today: '2026-11-17',
-				booksClosedUpTo: null,
-			}).warnings,
-		).toEqual(['bill_dated_in_future', 'goods_long_before_bill']);
+	it('warns on odd dates', () => {
+		const today = '2026-11-17';
+		expect(dateNotes({ billDate: '2026-12-30', goodsReceivedOn: '2026-11-02', today })).toEqual([
+			'bill_dated_in_future',
+			'goods_long_before_bill',
+		]);
+		expect(dateNotes({ billDate: '2026-10-30', goodsReceivedOn: '2026-11-02', today })).toEqual([]);
+		expect(dateNotes({ billDate: '2026-10-30', goodsReceivedOn: '', today })).toEqual([]);
 	});
 
 	it('words each warning from its code and values', () => {

@@ -1,13 +1,13 @@
-import { exportParts, exportRoom } from '@saha-textile/contracts/values';
+import { EXPORT_ROWS_MAX, exportParts, exportRoom } from '@saha-textile/contracts/values';
 import { addDays } from '@saha-textile/core-domain/days';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 
-import { exportFiles } from './export-files';
+import { exportFiles, fileOf } from './export-files';
 
-import type { ExportSource } from './export-source';
+import type { Cell, ExportSource } from './export-source';
 import type { Translate } from './export-words';
 
 /** A list too long for one file: which files it comes in, and what each says of itself. */
@@ -78,7 +78,7 @@ describe('a list by day, too long for one PDF', () => {
 			[70, '1 July 2026 to 31 March 2027', 'It holds every entry from 1 July 2026 to 31 March 2027.'],
 		]);
 		expect([asked, together]).toEqual([
-			'You asked for 1 April 2026 to 31 March 2027. That is too long for one PDF.',
+			'You asked for 1 April 2026 to 31 March 2027. That is too long for one PDF, so it comes in 2.',
 			'Together the 2 files hold 1 April 2026 to 31 March 2027.',
 		]);
 	});
@@ -125,7 +125,7 @@ describe('a list by day, too long for one PDF', () => {
 		]);
 		expect(files.files[1]?.request.filters).toEqual([{ label: 'Location', value: 'Barasat' }]);
 		expect([files.asked, files.together]).toEqual([
-			'You asked for 160 rows. That is too many for one PDF.',
+			'You asked for 160 rows. That is too many for one PDF, so it comes in 2.',
 			'Together the 2 files hold all 160 rows.',
 		]);
 		expect(linesOf({ ...open, asked: { from: '2026-04-01', to: '' } })).toEqual([
@@ -188,7 +188,7 @@ describe('a day too long for one PDF', () => {
 	it('that is all there is says so, and a file of a single day names that day alone', () => {
 		const one = exportFiles(statement({ '2026-06-01': 230 }), 'pdf', t);
 		expect([one.asked, one.together, one.files[0]?.holds]).toEqual([
-			'1 June 2026 alone has 230 entries. That is too many for one PDF.',
+			'1 June 2026 alone has 230 entries. That is too many for one PDF, so it comes in 3.',
 			'Together the 3 files hold 1 June 2026.',
 			'It holds entries 1 to 100 of that day.',
 		]);
@@ -294,7 +294,7 @@ describe('a list without days', () => {
 		const { files, asked, together } = exportFiles(plain(1_240), 'pdf', t);
 		expect([files.length, asked, together]).toEqual([
 			13,
-			'You asked for 1,240 rows. That is too many for one PDF.',
+			'You asked for 1,240 rows. That is too many for one PDF, so it comes in 13.',
 			'Together the 13 files hold all 1,240 rows.',
 		]);
 		expect(files[12]).toMatchObject({
@@ -343,6 +343,182 @@ describe('a list without days', () => {
 	});
 });
 
+describe('all files of a list in one zip', () => {
+	const source = statement(
+		{ '2026-05-30': 40, '2026-06-01': 230, '2026-06-02': 1, '2026-06-05': 99, '2026-06-06': 9 },
+		{ filters: YEAR },
+	);
+	/** What is said of all, of the one being made, and of those that are ready from the second on, with their zip. */
+	const zipOf = (list: ExportSource) => {
+		const { files, zipped } = exportFiles(list, 'pdf', t);
+		return { zipped, now: files.map((f) => f.now), ready: files.slice(1).map((f) => [f.ready, f.zip]) };
+	};
+
+	it('says which one is being made and what is ready so far, and names each zip by its days', () => {
+		expect(zipOf(source)).toEqual({
+			zipped: 'The 6 PDFs together hold 1 April 2026 to 31 March 2027.',
+			now: [
+				'Now part 1 of 6: 1 April to 31 May 2026.',
+				'Now part 2 of 6: 1 June 2026, entries 1 to 100 of 230.',
+				'Now part 3 of 6: 1 June 2026, entries 101 to 200 of 230.',
+				'Now part 4 of 6: 1 June 2026, entries 201 to 230 of 230.',
+				'Now part 5 of 6: 2 June to 5 June 2026.',
+				'Now part 6 of 6: 6 June 2026 to 31 March 2027.',
+			],
+			// A day that goes on in the next file is never said to be whole.
+			ready: [
+				[
+					'The 2 hold 1 April to 31 May 2026; 1 June 2026, entries 1 to 100 of 230.',
+					'statement-2026-04-01-to-2026-06-01-parts-1-to-2-of-6.zip',
+				],
+				[
+					'The 3 hold 1 April to 31 May 2026; 1 June 2026, entries 1 to 200 of 230.',
+					'statement-2026-04-01-to-2026-06-01-parts-1-to-3-of-6.zip',
+				],
+				[
+					'The 4 hold every entry from 1 April 2026 to 1 June 2026, and nothing after that day.',
+					'statement-2026-04-01-to-2026-06-01-parts-1-to-4-of-6.zip',
+				],
+				[
+					'The 5 hold every entry from 1 April 2026 to 5 June 2026, and nothing after that day.',
+					'statement-2026-04-01-to-2026-06-05-parts-1-to-5-of-6.zip',
+				],
+				[expect.any(String), 'statement-2026-04-01-to-2027-03-31-6-parts.zip'],
+			],
+		});
+	});
+
+	it('newest first goes back in time, and its zip’s name still runs forward', () => {
+		expect(zipOf(newestFirst(source)).ready).toEqual([
+			[
+				'The 2 hold every entry from 31 March 2027 back to 2 June 2026, and nothing before that day.',
+				'statement-2026-06-02-to-2027-03-31-parts-1-to-2-of-6.zip',
+			],
+			[
+				'The 3 hold 31 March 2027 back to 2 June 2026; 1 June 2026, entries 1 to 100 of 230.',
+				'statement-2026-06-01-to-2027-03-31-parts-1-to-3-of-6.zip',
+			],
+			[
+				'The 4 hold 31 March 2027 back to 2 June 2026; 1 June 2026, entries 1 to 200 of 230.',
+				'statement-2026-06-01-to-2027-03-31-parts-1-to-4-of-6.zip',
+			],
+			[
+				'The 5 hold every entry from 31 March 2027 back to 1 June 2026, and nothing before that day.',
+				'statement-2026-06-01-to-2027-03-31-parts-1-to-5-of-6.zip',
+			],
+			[expect.any(String), 'statement-2026-04-01-to-2027-03-31-6-parts.zip'],
+		]);
+	});
+
+	it('of a single day counts its entries, and names the day once', () => {
+		const { ready, zipped } = zipOf(statement({ '2026-06-01': 230 }));
+		expect([ready, zipped]).toEqual([
+			[
+				['The 2 hold 1 June 2026, entries 1 to 200 of 230.', 'statement-2026-06-01-parts-1-to-2-of-3.zip'],
+				['The 3 hold 1 June 2026.', 'statement-2026-06-01-3-parts.zip'],
+			],
+			'The 3 PDFs together hold 1 June 2026.',
+		]);
+	});
+
+	it('of a list without days, or without a period, counts its rows', () => {
+		const rows = Array.from({ length: 250 }, (_, i) => [`Item ${i + 1}`, ...Array(39).fill(null)]);
+		expect(zipOf({ fileName: 'stock-kol', title: 'Stock', header: HEADER, rows })).toEqual({
+			zipped: 'The 3 PDFs together hold all 250 rows.',
+			now: [
+				'Now part 1 of 3: rows 1 to 100.',
+				'Now part 2 of 3: rows 101 to 200.',
+				'Now part 3 of 3: rows 201 to 250.',
+			],
+			ready: [
+				['The 2 hold rows 1 to 200.', 'stock-kol-parts-1-to-2-of-3.zip'],
+				['The 3 hold rows 1 to 250.', 'stock-kol-3-parts.zip'],
+			],
+		});
+		expect(zipOf({ ...source, filters: [] }).zipped).toBe('The 6 PDFs together hold all 379 rows.');
+	});
+});
+
+describe('a list too long for one Excel or CSV file', () => {
+	/** So many entries on each day. */
+	const ledger = (perDay: Record<string, number>, more: Pick<ExportSource, 'filters' | 'whole'> = {}) => {
+		const days = Object.entries(perDay).flatMap(([day, entries]) => Array<string>(entries).fill(day));
+		return {
+			fileName: 'ledger-cash',
+			title: 'Cash',
+			header: ['Date', 'Entry', 'Amount'],
+			rows: days.map((day, i): Cell[] => [day, `Entry ${i + 1}`, 1]),
+			days,
+			...more,
+		};
+	};
+	const YEAR_LONG = { '2026-04-01': 8_000, '2026-09-09': 7_000, '2026-09-10': 12_000, '2027-01-15': 8_000 };
+
+	it.each([
+		['xlsx', 'One Excel file takes 20,000', 'The 2 Excel files'],
+		['csv', 'One CSV file takes 20,000', 'The 2 CSV files'],
+	] as const)(
+		'comes in several as %s, each ending with a whole day, and says how many rows one takes',
+		(format, takes, all) => {
+			const { files, asked, zipped } = exportFiles(ledger(YEAR_LONG, { filters: YEAR }), format, t);
+			expect(files.map((f) => [f.request.rows.length, f.range, fileOf(f)])).toEqual([
+				[15_000, '1 April to 9 September 2026', `ledger-cash-2026-04-01-to-2026-09-09-part-1-of-2.${format}`],
+				[
+					20_000,
+					'10 September 2026 to 31 March 2027',
+					`ledger-cash-2026-09-10-to-2027-03-31-part-2-of-2.${format}`,
+				],
+			]);
+			expect([asked, zipped]).toEqual([
+				`You asked for 1 April 2026 to 31 March 2027: 35,000 entries. ${takes}, so it comes in 2.`,
+				`${all} together hold 1 April 2026 to 31 March 2027.`,
+			]);
+		},
+	);
+
+	it('says so of a list without days, and of one day alone, which both come in several', () => {
+		const many = { '2026-04-01': EXPORT_ROWS_MAX + 1 };
+		const { fileName, title, header, rows } = ledger(many);
+		expect(exportFiles({ fileName, title, header, rows }, 'xlsx', t).asked).toBe(
+			'You asked for 20,001 rows. One Excel file takes 20,000, so it comes in 2.',
+		);
+		expect(exportFiles(ledger(many), 'xlsx', t).asked).toBe(
+			'1 April 2026 alone has 20,001 entries. One Excel file takes 20,000, so it comes in 2.',
+		);
+	});
+
+	it('of fewer rows, too large by their long words, is cut too, and no number of rows is named', () => {
+		const list = ledger({ '2026-04-01': 6_000, '2026-04-02': 6_000 });
+		const rows = list.rows.map(([day]) => [day ?? null, 'শাড়ি '.repeat(100), 1]);
+		const { files, asked } = exportFiles({ ...list, rows }, 'xlsx', t);
+		expect([files.map((f) => f.request.rows.length), asked]).toEqual([
+			[6_000, 6_000],
+			'You asked for 12,000 rows. That is too many for one Excel file, so it comes in 2.',
+		]);
+	});
+
+	it('is one file where it fits, and where it is only right as a whole', () => {
+		expect(exportFiles(ledger({ '2026-04-01': EXPORT_ROWS_MAX }), 'csv', t).files).toHaveLength(1);
+		const whole = ledger({ '2026-04-01': EXPORT_ROWS_MAX + 1 }, { whole: true });
+		expect(exportFiles(whole, 'xlsx', t).files.map((f) => f.request.rows.length)).toEqual([20_001]);
+	});
+
+	it.each(['pdf', 'xlsx', 'csv'] as const)(
+		'holds every row once and in order as %s, also when an entry is added to the list after it was cut',
+		(format) => {
+			const list = ledger({ ...YEAR_LONG, '2027-03-31': 21_000 }, { filters: YEAR });
+			const before = list.rows.map((row) => row[1]);
+			const { files } = exportFiles(list, format, t);
+			list.rows.unshift(['2026-04-01', 'Added at the top', 1]);
+			list.rows.push(['2027-03-31', 'Added at the end', 1]);
+			list.days.unshift('2026-04-01');
+			list.days.push('2027-03-31');
+			expect(files.length).toBeGreaterThan(2);
+			expect(files.flatMap((f) => f.request.rows.map((row) => row['c1']))).toEqual(before);
+		},
+	);
+});
+
 describe('every file of an export', () => {
 	it('is one the API takes: by its own rule it needs no further cut', () => {
 		const days: Record<string, number> = {};
@@ -361,7 +537,7 @@ describe('every file of an export', () => {
 		const source = statement({ '2026-04-03': 60, '2026-07-02': 60 }, { filters: YEAR });
 		const { files, asked } = exportFiles(newestFirst(source), 'pdf', words('bn'));
 		expect([asked, files[0]?.range, files[0]?.request.part?.line, files[0]?.request.fileName]).toEqual([
-			'আপনি চেয়েছিলেন 1 এপ্রিল 2026 থেকে 31 মার্চ 2027। একটি PDF-এ এত বড় তালিকা ধরে না।',
+			'আপনি চেয়েছিলেন 1 এপ্রিল 2026 থেকে 31 মার্চ 2027। একটি PDF-এ এত বড় তালিকা ধরে না, তাই এটি 2টি PDF-এ আসছে।',
 			'31 মার্চ 2027 থেকে পিছিয়ে 2 জুলাই 2026',
 			'2টি অংশের 1 নম্বর। আছে: 31 মার্চ 2027 থেকে পিছিয়ে 2 জুলাই 2026। চাওয়া হয়েছিল: 1 এপ্রিল 2026 থেকে 31 মার্চ 2027।',
 			'statement-2026-07-02-to-2027-03-31-part-1-of-2',

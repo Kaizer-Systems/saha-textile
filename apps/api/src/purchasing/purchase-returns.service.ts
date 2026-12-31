@@ -25,7 +25,6 @@ import {
 	type StockReadRepository,
 	type SupplierRepository,
 	type TransactionContext,
-	booksClosedProblem,
 	computeReturnTotals,
 	creditNoteShare,
 	CreditNoteUsedMeanwhileError,
@@ -64,7 +63,7 @@ import { sentBackFacts, supplierNoteFacts } from '../date-rules/records-books';
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchaseLocations } from './purchase-locations';
-import { PurchasingSupport, missing, refuse, refuseProblem } from './purchasing-support';
+import { PurchasingSupport, missing, refuse } from './purchasing-support';
 
 /** How many times a settlement is run again when another return takes a share of the same credit note meanwhile. */
 const NOTE_ATTEMPTS = 4;
@@ -542,10 +541,7 @@ export class PurchaseReturnsService {
 						actor,
 						principal,
 					);
-		const settings = await this.support.settings();
 		const today = this.support.today();
-		const closed = booksClosedProblem([today], settings.booksClosedUpTo);
-		if (closed) throw refuseProblem(closed);
 		const layers = movesStock(doc) ? await this.stock.layersForEntry(doc.purchaseEntryId) : [];
 		const place = { here: fresh.locationId, home: await this.places.defaultId() };
 		const now = new Date().toISOString();
@@ -736,9 +732,6 @@ export class PurchaseReturnsService {
 			record: sentBackFacts(doc),
 			path: 'date',
 		});
-		const settings = await this.support.settings();
-		const closed = booksClosedProblem([body.date], settings.booksClosedUpTo);
-		if (closed) throw refuseProblem(closed, 'date');
 		const credit = await this.creditNoteOf(doc, body, principal);
 		const receivedInLedgerId =
 			body.how === 'refund' ? await this.books.supplierBank(body.receivedInLedgerId) : null;

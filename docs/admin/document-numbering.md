@@ -194,7 +194,9 @@ later**.
 - A **cancelled** leaf shows the reason, who marked it and when.
 - A **missing** leaf names the later leaf that shows it was passed over. Someone who may sell at the counter
   (`order.create` and `cash.count`) at the book's shop enters it ([A sale from a paper
-  book](../accounts/counter.md#a-sale-from-a-paper-book)), or marks it cancelled with a reason.
+  book](../accounts/counter.md#a-sale-from-a-paper-book)), or marks it cancelled with a reason. Until then the book is a
+  row on the [Worklist](./worklist.md) of whoever posts to the books; the row opens this page on **Missing**
+  (`?tab=missing`).
 - The leaves after the last one written down are one line at the bottom.
 
 A leaf has one line in the database, whichever counter or copy of the API writes it, so it is entered or cancelled

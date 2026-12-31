@@ -181,6 +181,8 @@
 	<small class="text-muted d-block">
 		{{ 'stl_rows_read' | transloco: { count: read().rows.length } }} @if (read().problems.length) {
 		<span class="text-danger">{{ 'stl_rows_skipped' | transloco: { rows: read().problems.join(', ') } }}</span>
+		} @if (waiting(); as payouts) {
+		<span class="text-danger">{{ 'stl_payouts_wait' | transloco: { payouts } }}</span>
 		}
 	</small>
 	} } @case ('check') {

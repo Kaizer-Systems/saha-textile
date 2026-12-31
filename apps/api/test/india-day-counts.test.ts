@@ -31,6 +31,7 @@ describe('a purchase return', () => {
 					sentAt,
 					totalINR: 1_000,
 					settledINR: 0,
+					settlements: [],
 				}),
 			} as never,
 			{} as never,
@@ -39,8 +40,8 @@ describe('a purchase return', () => {
 			{} as never,
 			{
 				today: () => '2027-04-10',
-				// The next thing read once the date is accepted.
-				settings: async () => {
+				// The next thing done once the date is accepted: the settlement is written down.
+				guardStale: async () => {
 					throw new Error('the date is accepted');
 				},
 			} as never,

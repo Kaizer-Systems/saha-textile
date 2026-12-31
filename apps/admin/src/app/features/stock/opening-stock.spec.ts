@@ -49,6 +49,16 @@ describe('opening stock sheet (o01)', () => {
 		]);
 	});
 
+	it('keeps a long note whole', () => {
+		const note = 'Banarasi from the first shelf. '.repeat(20).trim();
+		expect(
+			openingRows([
+				['SKU', 'Quantity', 'Note'],
+				['ST-1', '1', ` ${note} `],
+			]).rows[0]?.note,
+		).toBe(note);
+	});
+
 	it('takes "Pieces" or "Metres" as the quantity heading and leaves cost empty when the column is missing', () => {
 		const sheet = openingRows([
 			['sku', 'Metres'],

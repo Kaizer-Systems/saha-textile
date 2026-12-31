@@ -67,6 +67,7 @@ import { AttendanceDaysService } from './attendance-days';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SetupChecksService } from './setup-checks';
 import { LedgerService } from '../ledger/ledger.service';
+import { PaperBooksService } from '../orders-setup/paper-books.service';
 import { SmallSuppliersService } from '../purchasing/small-suppliers.service';
 import { HsnRateCheck } from '../catalog/hsn-rate-check.service';
 import { listReach } from '../locations/location-reach.guard';
@@ -203,6 +204,8 @@ export class WorklistService {
 		/** Small suppliers' bills to pay by their last legal day. Not optional where the app wires it. */
 		@Inject(SmallSuppliersService)
 		private readonly smallSuppliers: Pick<SmallSuppliersService, 'toPaySoon'> | null = null,
+		/** Paper invoice books with a leaf missing (the Accounts tab). Not optional where the app wires it. */
+		@Inject(PaperBooksService) private readonly paperBooks: Pick<PaperBooksService, 'missing'> | null = null,
 	) {}
 
 	/**
@@ -300,6 +303,30 @@ export class WorklistService {
 			askedBy: null,
 			since: v.day,
 			open: { path: ['/accounts/vouchers', v.id], query: {} },
+			answerable: false,
+		}));
+	}
+
+	/** A paper invoice book with a leaf nobody entered or marked cancelled: one row for each book, opened on its missing leaves. */
+	private async paperLeafRows(
+		books: Pick<PaperBooksService, 'missing'>,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<WorklistRow[]> {
+		return (await books.missing(principal)).map((book) => ({
+			id: `paper_leaf_missing:${book.id}`,
+			kind: 'paper_leaf_missing',
+			needs: 'fix',
+			area: 'accounts',
+			params: {
+				first: book.firstNumber,
+				last: book.lastNumber,
+				shop: book.shop,
+				count: book.count,
+				number: book.first,
+			},
+			askedBy: null,
+			since: book.since,
+			open: { path: ['/setting/document-numbering/paper-book', book.id], query: { tab: 'missing' } },
 			answerable: false,
 		}));
 	}
@@ -576,6 +603,13 @@ export class WorklistService {
 			out.push(
 				...(await this.reversalRows(this.ledger, principal, today).catch((error: unknown) => {
 					this.logger.warn(`Reversal rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('accounts.post') && this.paperBooks)
+			out.push(
+				...(await this.paperLeafRows(this.paperBooks, principal).catch((error: unknown) => {
+					this.logger.warn(`Paper book rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);

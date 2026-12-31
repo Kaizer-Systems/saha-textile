@@ -5,7 +5,8 @@ import { WorklistService } from '../src/payroll/worklist';
 
 /**
  * The worklist's rows that nobody asked for, worked out at each read: items short at a location (A-13), planned
- * reversals the books have not taken (IB-3), and live products that could not be invoiced or measured. Each shows only
+ * reversals the books have not taken (IB-3), paper invoice books with a leaf missing, and live products that could not be
+ * invoiced or measured. Each shows only
  * to those who may put it right, and one that can't be read leaves out its own rows alone.
  */
 
@@ -63,6 +64,7 @@ interface Parts {
 	ledger?: unknown;
 	hsnRates?: unknown;
 	products?: unknown;
+	paperBooks?: unknown;
 }
 
 const build = (parts: Parts) =>
@@ -89,6 +91,8 @@ const build = (parts: Parts) =>
 		(parts.ledger ?? null) as never,
 		(parts.hsnRates ?? null) as never,
 		(parts.products ?? null) as never,
+		null,
+		(parts.paperBooks ?? null) as never,
 	);
 
 const may = (...permissions: string[]) => ({ userId: 'adm_1', permissions }) as never;
@@ -161,6 +165,46 @@ describe('planned reversals the books have not taken (IB-3)', () => {
 	});
 });
 
+describe('paper invoice books with a leaf missing', () => {
+	it('opens each book on its missing leaves, for those who post to the books', async () => {
+		const missing = vi.fn(async () => [
+			{
+				id: 'pb_hb',
+				shop: 'Hatibagan store',
+				firstNumber: 'HB/0001',
+				lastNumber: 'HB/0100',
+				count: 3,
+				first: 'HB/0042',
+				since: '2026-12-14T06:00:00.000Z',
+			},
+		]);
+		const accountant = may('accounts.post');
+		const service = build({ paperBooks: { missing } });
+		expect(await service.rows(accountant, NOW)).toEqual([
+			{
+				id: 'paper_leaf_missing:pb_hb',
+				kind: 'paper_leaf_missing',
+				needs: 'fix',
+				area: 'accounts',
+				params: {
+					first: 'HB/0001',
+					last: 'HB/0100',
+					shop: 'Hatibagan store',
+					count: 3,
+					number: 'HB/0042',
+				},
+				askedBy: null,
+				since: '2026-12-14T06:00:00.000Z',
+				open: { path: ['/setting/document-numbering/paper-book', 'pb_hb'], query: { tab: 'missing' } },
+				answerable: false,
+			},
+		]);
+		expect(missing).toHaveBeenCalledWith(accountant);
+		expect(await service.rows(may('accounts.index'), NOW)).toEqual([]);
+		expect(missing).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('live products that could not be invoiced or measured', () => {
 	it('opens a product with no GST rate at its code: on the variants, or on its Setup tab', async () => {
 		const liveWithoutRate = vi.fn(async () => UNRATED);
@@ -222,6 +266,7 @@ describe('a part that can’t be read', () => {
 			stockAt: { belowZero: unreadable() },
 			reach: works,
 			ledger: { reversalsWaiting: unreadable() },
+			paperBooks: { missing: unreadable() },
 			hsnRates: { liveWithoutRate: vi.fn(async () => UNRATED) },
 			products: { listLiveWithoutAddonTemplate: unreadable() },
 		});
@@ -234,6 +279,7 @@ describe('a part that can’t be read', () => {
 			['Stock rows left out of the worklist: Error: connection lost'],
 			['Bank rows left out of the worklist: Error: connection lost'],
 			['Reversal rows left out of the worklist: Error: connection lost'],
+			['Paper book rows left out of the worklist: Error: connection lost'],
 			['Measurement template rows left out of the worklist: Error: connection lost'],
 		]);
 		await expect(service.count(person)).resolves.toEqual({ count: 2 });

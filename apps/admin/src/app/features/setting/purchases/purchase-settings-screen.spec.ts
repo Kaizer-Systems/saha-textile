@@ -6,6 +6,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { LEDGER_KEYS } from '@core/accounts/ledger.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -39,11 +40,13 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => {
 		...actual,
 		injectQuery: (options: (typeof h.options)[number]) => {
 			h.options.push(options);
+			const read = () => h.data.get(String(options().queryKey[0]));
 			return {
 				data: computed(() => {
 					version();
-					return h.data.get(String(options().queryKey[0]));
+					return read();
 				}),
+				refetch: async () => ({ data: read() }),
 			};
 		},
 	};
@@ -95,7 +98,7 @@ function make(permissions = ['setting.edit', 'role.index'], given: unknown = set
 	};
 	const roles = { list: vi.fn(() => of({ items: [] })) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
-	const queryClient = { setQueryData: vi.fn() };
+	const queryClient = { setQueryData: vi.fn(), invalidateQueries: vi.fn(async () => undefined) };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -208,7 +211,10 @@ describe('Settings › Purchases and stock screen (x02)', () => {
 		h.confirm = false;
 		await c.save();
 		expect(gateway.saveSettings).not.toHaveBeenCalled();
-		expect((h.asked[0] as { body: string }).body).toBe('books_reopen_body');
+		expect(h.asked[0]).toMatchObject({
+			body: 'books_reopen_body',
+			params: { from: '31 Mar 2026', to: '31 Jan 2026' },
+		});
 		h.confirm = true;
 		c.setBooks('');
 		await c.save();
@@ -218,10 +224,13 @@ describe('Settings › Purchases and stock screen (x02)', () => {
 			expect.objectContaining({
 				priceChangeWarnPct: 12,
 				booksClosedUpTo: null,
+				booksClosedSeen: '2026-03-31',
 				expectedUpdatedAt: '2026-12-26T04:00:00.000Z',
 			}),
 		);
 		expect(queryClient.setQueryData).toHaveBeenCalled();
+		// The box set month locks: Accounts › Periods and locks reads them again.
+		expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: LEDGER_KEYS.periods });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('settings_saved');
 		expect(c.typed().priceChangeWarnPct).toBe('12');
 		gateway.saveSettings.mockReturnValueOnce(throwError(() => new Error('down')));
@@ -234,6 +243,43 @@ describe('Settings › Purchases and stock screen (x02)', () => {
 		c.busy.set(true);
 		await c.save();
 		expect(gateway.saveSettings).toHaveBeenCalledTimes(2);
+	});
+
+	it('leaves the month locks alone when their day isn’t changed', async () => {
+		const { c, gateway, queryClient } = make();
+		c.type('priceChangeWarnPct', '12');
+		await c.save();
+		expect(h.asked).toEqual([]);
+		expect(gateway.saveSettings).toHaveBeenCalledWith(
+			expect.objectContaining({ booksClosedUpTo: '2026-03-31', booksClosedSeen: '2026-03-31' }),
+		);
+		expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+	});
+
+	it('says why the locks refuse the day, and shows the day that stands when one moved meanwhile', async () => {
+		const { c, gateway } = make();
+		const refused = (code: string, params = {}) =>
+			throwError(() => ({ error: { error: { message: code, issues: [{ code, message: code, params }] } } }));
+		gateway.saveSettings.mockReturnValueOnce(refused('reopen_gst_filed', { month: '2026-03', part: 'purchases' }));
+		c.setBooks('');
+		await c.save();
+		expect(c.error()).toBe('accounts_reopen_gst_filed');
+		// What was chosen stays on the page, to be put right.
+		expect(c.form()?.booksClosedUpTo).toBeNull();
+
+		h.data.set('inventory-settings', settings({ booksClosedUpTo: '2026-04-30' }));
+		gateway.saveSettings.mockReturnValueOnce(refused('period_lock_changed'));
+		await c.save();
+		expect(c.error()).toBe('accounts_period_lock_changed');
+		expect(c.form()).toMatchObject({ booksClosedUpTo: '2026-04-30', booksClosedSeen: '2026-04-30' });
+		// The page can't be read again just now: it stays as it was.
+		c.setBooks('2026-05-31');
+		gateway.saveSettings.mockImplementationOnce(() => {
+			h.data.delete('inventory-settings');
+			return refused('period_lock_changed') as never;
+		});
+		await c.save();
+		expect(c.form()?.booksClosedUpTo).toBe('2026-05-31');
 	});
 
 	it('saves without asking when the steps are not this person’s to change, or nothing loaded', async () => {

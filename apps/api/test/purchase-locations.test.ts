@@ -111,13 +111,15 @@ describe('Settings › Purchases and stock: the default deliver-to location', ()
 			findRole: async () => null,
 			roleLabels: async () => ({}),
 			guardStale: async (work: () => Promise<void>) => work(),
+			inTransaction: async (work: (context: unknown) => Promise<void>) => work({ session: 'tx' }),
 		};
 		const service = new InventorySettingsService(
 			repository as never,
 			support as never,
 			locations ? { list: async () => locations as never } : null,
 		);
-		const read = { ...settings, expectedUpdatedAt: settings.updatedAt };
+		// As the page sends it: with the closed day it was shown, here none.
+		const read = { ...settings, booksClosedUpTo: null, expectedUpdatedAt: settings.updatedAt };
 		return { service, settings: read, support, repository };
 	}
 

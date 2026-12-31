@@ -190,6 +190,11 @@ earlier; the last return that can claim it is the last period over before that d
 the July–September quarter under QRMP. How far back bills are read comes from the same rule. Bills are matched by
 supplier, number and GST financial year, since a supplier's numbers need only be unique within a year.
 
+The file's amounts are read as numbers, also when they are written as text (`"1250.00"`), and a tax head the file leaves
+out is nil. One amount that says no number refuses the whole file with the document's number and supplier
+(`gst_paper_amount_unreadable`), so no credit is worked out from a figure nobody read. The GSTR-6A file is read the same
+way (`packages/core-domain/src/gst/portal-amounts.ts`).
+
 A bill counts from the month its credit opens
 ([below](#when-a-bills-credit-opens)).
 

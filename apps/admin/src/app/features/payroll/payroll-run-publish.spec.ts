@@ -283,7 +283,9 @@ describe('Publish (PE1, PE3, PE4)', () => {
 		el<HTMLButtonElement>(fixture, '#run_publish')?.click();
 		await settle(fixture);
 		expect(notifier.showError.mock.calls).toEqual([
-			["November 2026 isn't over yet. Its payroll can be posted from the month's last day on."],
+			[
+				"November 2026 isn't over yet. Its payroll can be posted from the month's last day on, or earlier once only days off are left for everyone on the run.",
+			],
 		]);
 		expect([asked, gateway.step.mock.calls, page.busy()]).toEqual([[], [], false]);
 		// The books' own reason keeps the books' words; and on the day itself it goes through.

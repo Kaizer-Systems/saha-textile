@@ -82,7 +82,7 @@ export function openingRows(table: readonly string[][]): OpeningSheet {
 			quantity: Number.isFinite(qty) ? qty : 0,
 			unitCostINR: cost < 0 ? null : parseRupees(cells[cost] ?? ''),
 			receivedOn,
-			note: note < 0 ? '' : (cells[note] ?? '').trim().slice(0, 200),
+			note: note < 0 ? '' : (cells[note] ?? '').trim(),
 		});
 	});
 	if (unreadable.length) {

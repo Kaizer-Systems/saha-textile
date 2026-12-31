@@ -159,6 +159,13 @@ export interface DayTally {
 const CAME_IN: readonly CalendarKind[] = ['present', 'late', 'early', 'half', 'incomplete'];
 const NOT_EXPECTED: readonly CalendarKind[] = ['not_employed', 'off', 'holiday', 'closed'];
 
+/**
+ * Whether a day is a closed one for a person: a weekly off, a holiday, a day the company closed, or one outside their
+ * employment. An extra working day at their location is a day of work, also for whoever has it off.
+ */
+export const closedDay = ({ kind, extra }: Pick<CalendarDayOf, 'kind' | 'extra'>): boolean =>
+	kind === 'not_employed' || (!extra && NOT_EXPECTED.includes(kind));
+
 /** K A: one day counted across the people at the locations picked. */
 export function tallyDay(days: readonly CalendarDayOf[]): DayTally {
 	const tally: DayTally = { expected: 0, in: 0, late: 0, half: 0, absent: 0, unmarked: 0, asked: 0, leave: {} };

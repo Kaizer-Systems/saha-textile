@@ -1,6 +1,5 @@
 import {
 	billRateFor,
-	booksClosedProblem,
 	computePurchaseEntry,
 	entryDateWarnings,
 	type EntryMathResult,
@@ -265,14 +264,8 @@ export function previewEntry(
 	});
 }
 
-/** Date checks the screen shows before saving: books closed (refused) and odd dates (warned), as translation keys. */
-export function dateNotes(input: {
-	billDate: string;
-	goodsReceivedOn: string;
-	today: string;
-	booksClosedUpTo: string | null;
-}): { refusal: { key: string; params: Record<string, string> } | null; warnings: string[] } {
-	const closed = booksClosedProblem([input.billDate, input.goodsReceivedOn].filter(Boolean), input.booksClosedUpTo);
+/** The odd dates the screen warns of before saving, as translation keys. */
+export function dateNotes(input: { billDate: string; goodsReceivedOn: string; today: string }): string[] {
 	const warnings =
 		input.billDate && input.goodsReceivedOn
 			? entryDateWarnings({
@@ -281,13 +274,9 @@ export function dateNotes(input: {
 					today: input.today,
 				})
 			: [];
-	return {
-		// Never-run fallback removed: the books can only be closed when they have a closing date.
-		refusal: closed ? { key: 'books_closed_up_to', params: { date: input.booksClosedUpTo as string } } : null,
-		warnings: warnings.map((warning) =>
-			warning.code === 'bill_in_future' ? 'bill_dated_in_future' : 'goods_long_before_bill',
-		),
-	};
+	return warnings.map((warning) =>
+		warning.code === 'bill_in_future' ? 'bill_dated_in_future' : 'goods_long_before_bill',
+	);
 }
 
 export function entryWrite(input: {

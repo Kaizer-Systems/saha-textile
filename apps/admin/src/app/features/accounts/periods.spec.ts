@@ -361,7 +361,7 @@ describe('Accounts › Periods and locks', () => {
 		]);
 		expect(filed.reads).toBe(1);
 		const changed = await shown('period_lock_changed', {});
-		expect(changed.said).toContainEqual(['accounts_period_lock_changed', { month: '', part: 'accounts_part_' }]);
+		expect(changed.said).toContainEqual(['accounts_period_lock_changed', { month: '', part: '' }]);
 		expect(changed.reads).toBe(2);
 	});
 });

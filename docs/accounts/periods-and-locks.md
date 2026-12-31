@@ -14,6 +14,8 @@ source_of_truth:
     - apps/api/src/ledger/ledger.controller.ts
     - apps/api/src/ledger/ledger.service.ts
     - apps/api/src/ledger/books-posting.ts
+    - packages/core-domain/src/ledger/closed-up-to.ts
+    - apps/api/src/ledger/closed-up-to.ts
     - apps/admin/src/app/features/accounts/periods.ts
     - apps/admin/src/app/features/accounts/periods.html
 ---
@@ -233,6 +235,17 @@ You need `accounts.lock` (**Close and lock months**) and every location.
 7. Press **Lock**.
 
 Months are locked oldest first. When a month before the chosen one, from the books' first, still has a picked part open, the pop-up names the oldest of them and how many there are. It is a warning: the lock can go ahead.
+
+### Books closed up to
+
+**Books closed up to** on Settings › Purchases and stock is the same locks, set from there by the Administrator role. `ClosedUpTo` (`apps/api/src/ledger/closed-up-to.ts`) keeps no day of its own: the day shown is the last one up to which `purchases` and `stock` are both `locked`, with no month open between, counted from the books' first month.
+
+- **A later day** locks both parts of every month up to it that isn't locked. A lock that stands keeps its reason; the others say "Books closed up to, in Settings › Purchases and stock".
+- **An earlier day, or none,** opens the months after it, by the rules of [Reopening a month](#reopening-a-month): a month whose return is filed or whose year is closed refuses the whole change, and an opened month locks itself again at the end of the day.
+- **The two pages agree.** A month locked or opened here moves the day there. A change made on a day that a lock has moved meanwhile is refused `period_lock_changed`.
+- **What it shuts** is what the two parts hold: purchase and expense bills, self-invoices, what is paid on them, stock adjustments and transfers. A document of a locked month is offered the first open day ([Late documents](#late-documents)).
+
+Release step `0150-closed-day-to-month-locks` turns a day saved before into these locks ([Release steps](../deployment/release-steps.md)).
 
 ### A month that stays locked
 

@@ -486,6 +486,19 @@ describe('GSTR-6 for an input service distributor', () => {
 			prepare('GSTR-6', '2026-11', { inward6a: { gstin: 'bad', fp: '112026' } }),
 			'gstr6a_file_unreadable',
 		);
+		const bill = { inum: 'S1', idt: '05-11-2026', itms: [{ itm_det: { txval: 1_000, camt: 'ninety' } }] };
+		await expect(
+			service.work(
+				ISD,
+				prepare('GSTR-6', '2026-11', { inward6a: { ...FILE, b2b: [{ ctin: KOLKATA.gstin, inv: [bill] }] } }),
+				null,
+				between(),
+			),
+		).rejects.toMatchObject({
+			response: {
+				issues: [{ code: 'gst_paper_amount_unreadable', params: { number: 'S1', supplier: KOLKATA.gstin } }],
+			},
+		});
 		await refused(
 			prepare('GSTR-6', '2026-11', { inward6a: { ...FILE, gstin: KOLKATA.gstin } }),
 			'gstr6a_other_gstin',

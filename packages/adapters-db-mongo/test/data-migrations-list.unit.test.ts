@@ -299,6 +299,9 @@ vi.mock('../src/migrations/invoice-emails-approved', () => ({
 vi.mock('../src/migrations/set-offs-outside-the-books', () => ({
 	listSetOffsOutsideBooks: step('listSetOffsOutsideBooks'),
 }));
+vi.mock('../src/migrations/closed-day-to-month-locks', () => ({
+	closedDayToMonthLocks: step('closedDayToMonthLocks'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -413,6 +416,7 @@ describe('the release data migrations list', () => {
 			'bringPfCeilingToPayrollRules',
 			'reportChallansInNoReturn',
 			'putCategoryPlacesRight',
+			'closedDayToMonthLocks',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

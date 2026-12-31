@@ -7,6 +7,7 @@ import {
 	leafNumbersOf,
 	leafTabs,
 	leavesPage,
+	missingLeaves,
 	numberPrefixes,
 	paperBookCounts,
 	paperBookProblem,
@@ -185,5 +186,35 @@ describe('the leaves page', () => {
 	it('is empty for a new book', () => {
 		expect(page('all', 1, 6, [])).toEqual({ total: 0, leaves: '' });
 		expect(leafTabs(HB, [])).toEqual({ all: 0, missing: 0, cancelled: 0, later: 0 });
+	});
+});
+
+describe('the leaves a book misses', () => {
+	const at = (leaf: PaperLeaf, day: string): PaperLeaf => ({ ...leaf, at: `${day}T06:00:00.000Z` });
+
+	it('counts them, names the first and says since when: the first later leaf written down', () => {
+		// 2 and 5 are missing: 2 since 4 December, when leaf 4 was entered, a day before leaf 3.
+		const lines = [
+			at(used(1), '2026-12-01'),
+			at(cancelled(6), '2026-12-09'),
+			at(used(4), '2026-12-04'),
+			at(used(3), '2026-12-05'),
+		];
+		expect(missingLeaves(HB, lines)).toEqual({ count: 2, first: 'HB/0002', since: '2026-12-04T06:00:00.000Z' });
+		// Once 2 is written down, 5 is the first, missing since leaf 6 was marked cancelled.
+		expect(missingLeaves(HB, [...lines, at(cancelled(2), '2026-12-10')])).toEqual({
+			count: 1,
+			first: 'HB/0005',
+			since: '2026-12-09T06:00:00.000Z',
+		});
+	});
+
+	it('finds none while every leaf before the last one is written down, in a new book and in a full one', () => {
+		const three = leafNumbersOf({ prefix: 'KB/', first: '101', last: '103' });
+		const all = [101, 102, 103].map((leaf) => used(leaf));
+		expect(missingLeaves(HB, [])).toBeNull();
+		expect(missingLeaves(three, all.slice(0, 2))).toBeNull();
+		expect(missingLeaves(three, all)).toBeNull();
+		expect(missingLeaves(three, all.slice(2))).toMatchObject({ count: 2, first: 'KB/101' });
 	});
 });

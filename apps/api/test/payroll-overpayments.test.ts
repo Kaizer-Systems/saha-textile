@@ -263,6 +263,7 @@ describe('settling what someone who has left owes (F-20)', () => {
 			{ name: 'Salary overpaid, written off', groupId: 'g_ind', active: true, expectedUpdatedAt: null },
 			'adm_ca',
 			[],
+			'led_payroll_overpaymentWrittenOff',
 		);
 		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
 			kind: 'journal',

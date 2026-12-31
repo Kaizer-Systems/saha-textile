@@ -34,6 +34,8 @@ import {
 	leafNumbersOf,
 	leafTabs,
 	leavesPage,
+	missingLeaves,
+	type MissingLeaves,
 	type LeafEntry,
 	type LeafTally,
 	type LocationRepository,
@@ -60,6 +62,7 @@ import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
 import { GstLocations } from '../gst/gst-locations';
+import { seesPlace } from '../locations/location-reach.guard';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -86,6 +89,14 @@ export interface OpenLeaf {
 	leaf: number;
 	number: string;
 	registration: Pick<GstRegistration, 'id' | 'gstin'>;
+}
+
+/** A book with leaves missing: which book of which shop, and what it misses. */
+export interface BookMissingLeaves extends MissingLeaves {
+	id: string;
+	shop: string;
+	firstNumber: string;
+	lastNumber: string;
 }
 
 /** The company's places and registrations, read once for a view. */
@@ -178,6 +189,40 @@ export class PaperBooksService {
 				: [],
 			canEdit: editor !== null,
 		};
+	}
+
+	/**
+	 * The books of the shops this person may see that miss a leaf, for the Worklist (date page, round 4, approved 31 Dec
+	 * 2026). Worked out at each read, so a book leaves once its last missing leaf is entered or marked cancelled.
+	 */
+	async missing(principal: Pick<AuthenticatedPrincipal, 'reach'> | undefined): Promise<BookMissingLeaves[]> {
+		const [books, tallies, locations] = await Promise.all([
+			this.books.list(),
+			this.books.tallies(),
+			this.locations.list(),
+		]);
+		const short = books.filter(
+			(book) =>
+				seesPlace(principal, book.locationId) &&
+				paperBookCounts(book, tallies.get(book.id) ?? NO_LEAVES).missing > 0,
+		);
+		const read = await Promise.all(
+			short.map(async (book) => ({ book, missing: missingLeaves(book, await this.books.leaves(book.id)) })),
+		);
+		return read.flatMap(({ book, missing }) =>
+			missing
+				? [
+						{
+							...missing,
+							id: book.id,
+							shop:
+								locations.find((location) => location.id === book.locationId)?.name ?? book.locationId,
+							firstNumber: leafNumber(book, book.firstLeaf),
+							lastNumber: leafNumber(book, book.lastLeaf),
+						},
+					]
+				: [],
+		);
 	}
 
 	/** Sets up a new book, or changes one: its numbers only until its first leaf is entered or cancelled. */

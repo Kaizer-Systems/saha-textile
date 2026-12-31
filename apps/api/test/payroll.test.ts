@@ -143,7 +143,12 @@ function build(options: Options = {}) {
 	const ledger = {
 		chart: async () => chart,
 		addLedger: vi.fn(
-			async (write: { name: string; groupId: string }, _by: string | null, _roles: readonly string[] = []) => {
+			async (
+				write: { name: string; groupId: string },
+				_by: string | null,
+				_roles: readonly string[] = [],
+				_onceId: string | null = null,
+			) => {
 				const made = {
 					id: `led_${write.name.toLowerCase().replace(/\W+/g, '_')}`,
 					groupId: write.groupId,
@@ -913,6 +918,15 @@ describe('approving, posting and paying the run (S5)', () => {
 			[],
 			[],
 			[],
+		]);
+		// Each under a fixed id, so that two first runs at the same moment make it once.
+		expect(ledger.addLedger.mock.calls.map((call) => call[3])).toEqual([
+			'led_role_employer_pf',
+			'led_role_employer_esi',
+			'led_payroll_salaryPayable',
+			'led_payroll_pfPayable',
+			'led_payroll_esiPayable',
+			'led_payroll_ptPayable',
 		]);
 		const request = ledger.post.mock.calls[0]?.[0] as {
 			lines: { ledger: { id: string }; locationId: string; debitPaise?: number; creditPaise?: number }[];

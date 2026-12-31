@@ -89,7 +89,15 @@ export function dateRulesOver(
 			new PeopleDateRecords(
 				{ get: async () => null },
 				{ list: async () => [] },
-				{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
+				{
+					workingAges: async () => ({
+						youngest: [],
+						adult: [],
+						pensionUntil: [],
+						pensionPutOffUntil: [],
+						own: null,
+					}),
+				},
 				{ get: async () => null },
 			),
 			new AttendanceDateRecords(),

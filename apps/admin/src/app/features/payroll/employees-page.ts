@@ -9,10 +9,13 @@ import {
 	HEALTH_126_2026,
 	RENT_CITIES_2026,
 	adolescentUnder,
+	ageOnDay,
 	creditSoFar,
 	employeeDays,
 	healthByGroup,
 	leaveYearOn,
+	pfCeilingSince,
+	reachedAge,
 	ruleFor,
 	type LeaveType as CoreLeaveType,
 } from '@saha-textile/core-domain/payroll-rules';
@@ -170,6 +173,8 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		bankAccount: e.bankAccount,
 		ifsc: e.ifsc,
 		pfOn: e.pfOn,
+		...(e.inPensionScheme === undefined ? {} : { inPensionScheme: e.inPensionScheme }),
+		...(e.pensionPutOff === undefined ? {} : { pensionPutOff: e.pensionPutOff }),
 		esiOn: e.esiOn,
 		structure: { ...e.structure },
 		advanceDueINR: e.advanceDueINR,
@@ -424,6 +429,26 @@ export class EmployeesPage {
 
 	readonly weekdays = [0, 1, 2, 3, 4, 5, 6] as const;
 	private readonly rulesToday = computed(() => inForce(this.rules.data() ?? [], todayInIndia()));
+	/**
+	 * What the sentences about the pension scheme name: the ages of the labour law's dated values, the PF ceiling and the
+	 * day it came by the payroll rules, and whether the tick for a pension put off is asked: of somebody who has reached
+	 * the scheme's age, while the law lets anybody put it off. Null until a rule names the scheme's age.
+	 */
+	readonly pensionLaw = computed(() => {
+		const today = this.today();
+		const ages = this.dayRules.data();
+		const ceiling = pfCeilingSince(this.rules.data() ?? [], today);
+		const age = ages ? ageOnDay(ages.pensionUntil, today) : null;
+		if (!ages || !ceiling || age === null) return null;
+		const last = ageOnDay(ages.pensionPutOffUntil, today);
+		return {
+			age,
+			last,
+			putOff: last !== null && reachedAge(this.formDays().dateOfBirth, age, today),
+			day: shortDate(ceiling.from),
+			cap: `₹${(ceiling.capPaise / 100).toLocaleString('en-IN')}`,
+		};
+	});
 	/** PN2: the shift of the store the person works at (the default one until it is set). */
 	readonly storeShift = computed(() => {
 		const locationId = this.form().locationId;

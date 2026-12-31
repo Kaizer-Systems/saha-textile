@@ -153,7 +153,7 @@ describe('a purchase entry’s payment with TDS (B2)', () => {
 		};
 		const support = {
 			today: () => '2026-11-25',
-			settings: async () => ({ booksClosedUpTo: null, stepRules: { paymentByDifferentPerson: false } }),
+			settings: async () => ({ stepRules: { paymentByDifferentPerson: false } }),
 			stepRoleProblem: async () => null,
 			guardStale: async <T>(work: () => Promise<T>) => work(),
 			inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),

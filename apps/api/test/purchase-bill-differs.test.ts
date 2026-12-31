@@ -102,7 +102,6 @@ const write = (lines: WriteLine[]): PurchaseEntryWrite =>
 	}) as PurchaseEntryWrite;
 
 const SETTINGS = {
-	booksClosedUpTo: null,
 	priceChangeWarnPct: 10,
 	marginFloorPct: 0,
 	stepRules: { checkByDifferentPerson: false, postByDifferentPerson: false, paymentByDifferentPerson: false },

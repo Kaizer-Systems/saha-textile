@@ -6,8 +6,6 @@ import type { TransactionContext } from './transaction-manager.port';
 export interface BankStatementRepository {
 	layouts(): Promise<BankLayout[]>;
 	saveLayout(layout: BankLayout): Promise<void>;
-	/** Which of these keys the account already holds. */
-	keysIn(bankAccountId: string, keys: readonly string[]): Promise<Set<string>>;
 	insertLines(lines: readonly BankLine[], context?: TransactionContext): Promise<void>;
 	insertImport(entry: BankImport, context?: TransactionContext): Promise<void>;
 	lines(

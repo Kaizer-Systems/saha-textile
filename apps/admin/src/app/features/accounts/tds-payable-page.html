@@ -397,7 +397,7 @@
 			<tbody>
 				@for (m of last.result.missed; track $index) {
 				<tr>
-					<td>{{ day(m.date) }}</td>
+					<td>{{ m.date ? day(m.date) : '—' }}</td>
 					<td>
 						<span
 							class="name-lines"
@@ -410,9 +410,9 @@
 						}
 					</td>
 					<td>{{ m.section }}</td>
-					<td class="text-end">{{ inr(m.taxINR) }}</td>
+					<td class="text-end">{{ m.taxINR === null ? '—' : inr(m.taxINR) }}</td>
 					<td [class.text-danger]="m.reason !== 'already_ticked'">
-						{{ 'tds_import_reason_' + m.reason | transloco: { status: m.status } }}
+						{{ 'tds_import_reason_' + m.reason | transloco: { status: m.status, line: m.line } }}
 					</td>
 				</tr>
 				}

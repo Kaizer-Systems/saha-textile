@@ -177,10 +177,10 @@ describe('reading a payout file’s rows', () => {
 		const rows = [
 			['CCAvenue settlement report', '', ''],
 			CCAVENUE_HEADING,
-			[' 24/11/2026 ', ' UTR1 ', 'T1', 'SO-1', '1,180.00', '(23.60)', '-4.25'],
+			[' 24/11/2026 ', ' UTR1 ', 'T1', 'SO-1', '1,180.00', '(23.60)', '4.25'],
 			['', '  '],
 			[],
-			['25/11/2026', 'UTR2', 'T2', 'SO-2', '₹ 500', '10', '1.80'],
+			['25/11/2026', 'UTR2', 'T2', 'SO-2', '₹ 500', '-10', '1.80'],
 		];
 		expect(payoutRows(rows, 1, ccavenue, 'DD/MM/YYYY')).toEqual({
 			rows: [
@@ -206,6 +206,7 @@ describe('reading a payout file’s rows', () => {
 				},
 			],
 			problems: [],
+			waiting: [],
 		});
 	});
 
@@ -239,28 +240,33 @@ describe('reading a payout file’s rows', () => {
 				},
 			],
 			problems: [],
+			waiting: [],
 		});
 	});
 
-	it('names by its line number every row it cannot read', () => {
-		const good = ['24/11/2026', 'UTR1', 'T1', 'SO-1', '100', '2', '0.36'];
+	it('takes no payout with a row it cannot read, and names each such row', () => {
 		const rows = [
 			CCAVENUE_HEADING,
 			['31/02/2026', 'UTR1', 'T1', 'SO-1', '100', '2', '0.36'],
-			['24/11/2026', 'UTR1', 'T1', 'SO-1', 'one hundred', '2', '0.36'],
-			['24/11/2026', 'UTR1', 'T1', 'SO-1', '100', '2.005', '0.36'],
-			['24/11/2026', 'UTR1', 'T1', 'SO-1', '100', '2', 'n/a'],
-			['24/11/2026', ' ', 'T1', 'SO-1', '100', '2', '0.36'],
-			['24/11/2026', 'UTR1', '', 'SO-1', '100', '2', '0.36'],
-			good,
+			['24/11/2026', 'UTR1', 'T2', 'SO-2', 'one hundred', '2', '0.36'],
+			['24/11/2026', 'UTR1', 'T3', 'SO-3', '100', '2.005', '0.36'],
+			['24/11/2026', 'UTR2', 'T4', 'SO-4', '100', '2', 'n/a'],
+			['24/11/2026', 'UTR3', '', 'SO-5', '100', '2', '0.36'],
+			['24/11/2026', 'UTR1', 'T6', 'SO-6', '100', '2', '0.36'],
+			['25/11/2026', 'UTR4', 'T7', 'SO-7', '100', '2', '0.36'],
 		];
 		const read = payoutRows(rows, 0, ccavenue, 'DD/MM/YYYY');
-		expect(read.problems).toEqual([2, 3, 4, 5, 6, 7]);
+		expect(read.problems).toEqual([]);
+		expect(read.waiting).toEqual([
+			{ payoutReference: 'UTR1', rows: [2, 3, 4] },
+			{ payoutReference: 'UTR2', rows: [5] },
+			{ payoutReference: 'UTR3', rows: [6] },
+		]);
 		expect(read.rows).toEqual([
 			{
-				payoutReference: 'UTR1',
-				date: '2026-11-24',
-				reference: 'T1',
+				payoutReference: 'UTR4',
+				date: '2026-11-25',
+				reference: 'T7',
 				grossPaise: 10000,
 				chargesPaise: 200,
 				gstPaise: 36,
@@ -268,6 +274,32 @@ describe('reading a payout file’s rows', () => {
 				keptBackPaise: 0,
 			},
 		]);
+	});
+
+	it('leaves out a payment not paid out yet, and holds back every payout of the day one was paid out on', () => {
+		const rows = (day: string) => [
+			[day, 'UTR', 'Payment ID', 'Amount'],
+			['24/11/2026', 'UTR1', 'T1', '100'],
+			['24/11/2026', 'UTR2', 'T2', '100'],
+			['24/11/2026', 'UTR2', 'T3', '100'],
+			['25/11/2026', 'UTR3', 'T4', '100'],
+			// Not paid out: no day, or a day no payout of the file has. A day's total names no payment.
+			['', '', 'T5', '100'],
+			['26/11/2026', '', 'T6', '100'],
+			['24/11/2026', '', '', '300'],
+			['24/11/2026', '', 'T7', '100'],
+		];
+		const read = (day: string) => payoutRows(rows(day), 0, guessPayoutColumns(rows(day)).columns, 'DD/MM/YYYY');
+		expect(read('Settlement date').problems).toEqual([6, 7, 8, 9]);
+		expect(read('Settlement date').waiting).toEqual([
+			{ payoutReference: 'UTR1', rows: [9] },
+			{ payoutReference: 'UTR2', rows: [9] },
+		]);
+		expect(read('Settlement date').rows.map((row) => row.payoutReference)).toEqual(['UTR3']);
+		// A plain date may be the day of the sale: a payment made that day needn't be paid out yet.
+		expect(read('Date').problems).toEqual([6, 7, 8, 9]);
+		expect(read('Date').waiting).toEqual([]);
+		expect(read('Date').rows).toHaveLength(4);
 	});
 
 	it('reads no row at all when no column is chosen, as a row needs its day', () => {
@@ -284,7 +316,9 @@ describe('reading a payout file’s rows', () => {
 		).toEqual({
 			rows: [],
 			problems: [2],
+			waiting: [],
 		});
+		expect(payoutRows([], 0, NO_COLUMNS, 'DD/MM/YYYY')).toEqual({ rows: [], problems: [], waiting: [] });
 	});
 });
 
@@ -333,7 +367,8 @@ describe('a card machine’s payout file (revision 6, C2)', () => {
 					keptBackPaise: 0,
 				},
 			],
-			problems: [3],
+			problems: [],
+			waiting: [{ payoutReference: 'UTR442', rows: [3] }],
 		});
 	});
 });
@@ -445,27 +480,113 @@ describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 202
 				['18/12/2026', 'AX1', 'ST-44', 'Sale', '', '480.00', '2.80', '0.50'],
 				['18/12/2026', 'AX1', 'ST-45', 'REFUND', '300.00', '', '1.00', '0.18'],
 				['18/12/2026', 'AX1', 'ST-46', 'Sale', '-200.00', '', '0', '0'],
-				['18/12/2026', 'AX1', 'ST-47', 'Sale', '100', 'none', '0', '0'],
+				['18/12/2026', 'AX2', 'ST-47', 'Sale', '100', 'none', '0', '0'],
 			],
 			0,
 			columns,
 			'DD/MM/YYYY',
 		);
-		expect(read.problems).toEqual([6]);
+		expect(read.waiting).toEqual([{ payoutReference: 'AX2', rows: [6] }]);
 		expect(read.rows.map((r) => [r.reference, r.grossPaise, r.refundPaise, r.chargesPaise])).toEqual([
 			['ST-51', 450_000, undefined, 8_100],
 			['ST-44', 0, 48_000, 280],
 			['ST-45', 0, 30_000, 100],
 			['ST-46', 0, 20_000, 0],
 		]);
-		// A courier's file takes no refunds: an amount below nothing reads as the amount, as before.
-		const courier = payoutRows(
-			[heading, ['18/12/2026', 'AX1', 'ST-46', 'Refund', '-200.00', '50', '0', '0']],
-			0,
-			columns,
-			'DD/MM/YYYY',
-			false,
+	});
+});
+
+describe('money a payout file doesn’t say plainly (31 Dec 2026)', () => {
+	const heading = ['Settlement Date', 'UTR', 'Order No', 'Amount', 'Fee', 'GST', 'Reserve', 'Refund'];
+	const read = (rows: string[][], refunds = true, head = heading) =>
+		payoutRows([head, ...rows], 0, guessPayoutColumns([head]).columns, 'DD/MM/YYYY', refunds);
+	const line = (payout: string, ...money: string[]) => ['18/12/2026', payout, `ST-${payout}`, ...money];
+
+	it('takes no payout with a row in another currency, and reads a file that names none as before', () => {
+		const named = ['Settlement Date', 'UTR', 'Order No', 'Txn Currency', 'Amount'];
+		const rows = ['INR', 'inr', '₹', 'Rs.', 'Indian Rupees', '356', 'USD', '', 'EUR'].map((currency, at) =>
+			line(`P${at}`, currency, '100'),
 		);
-		expect(courier.rows.map((r) => [r.grossPaise, r.refundPaise])).toEqual([[20_000, undefined]]);
+		const seen = read([...rows, line('P0', 'GBP', '5')], true, named);
+		expect(seen.rows.map((row) => row.payoutReference)).toEqual(['P1', 'P2', 'P3', 'P4', 'P5']);
+		expect(seen.waiting).toEqual([
+			{ payoutReference: 'P6', rows: [8] },
+			{ payoutReference: 'P7', rows: [9] },
+			{ payoutReference: 'P8', rows: [10] },
+			{ payoutReference: 'P0', rows: [11] },
+		]);
+		expect(read([line('P0', '100', '2', '0.36')]).rows).toHaveLength(1);
+	});
+
+	it('never takes a currency column for money, and a sum said in a currency for a currency column', () => {
+		const names = ['UTR', 'Date', 'Order No', 'Fee Currency', 'Fee', 'Amount Currency', 'Amount', 'currency_code'];
+		expect(guessPayoutColumns([names]).columns).toMatchObject({ charges: 4, gross: 6 });
+		const all = [
+			['P1', '1/12/2026', 'ST-1', 'INR', '2', 'INR', '100', 'INR'],
+			['P2', '1/12/2026', 'ST-2'],
+		];
+		expect(read(all, true, names).rows.map((row) => row.payoutReference)).toEqual(['P1']);
+		// Two currencies in one row: the money may be in either.
+		expect(read([['P1', '1/12/2026', 'ST-1', 'INR', '2', 'INR', '100', 'USD']], true, names)).toMatchObject({
+			rows: [],
+			waiting: [{ payoutReference: 'P1', rows: [2] }],
+		});
+		const said = ['UTR', 'Date', 'Order No', 'Amount in settlement currency'];
+		expect(guessPayoutColumns([said]).columns.gross).toBe(3);
+		expect(read([['P1', '1/12/2026', 'ST-1', '100']], true, said).rows).toHaveLength(1);
+	});
+
+	it('never counts what a courier took off as money it collected', () => {
+		const courier = read([line('RM-1', '500', '50'), line('RM-1', '-200', '0'), line('RM-2', '300', '30')], false);
+		expect(courier.rows.map((row) => row.payoutReference)).toEqual(['RM-2']);
+		expect(courier.waiting).toEqual([{ payoutReference: 'RM-1', rows: [3] }]);
+		// A gateway's minus is a refund it took out, as before.
+		expect(read([line('AX1', '500', '5'), line('AX1', '-200', '0')]).rows.map((row) => row.refundPaise)).toEqual([
+			undefined,
+			20_000,
+		]);
+	});
+
+	it('reads a charge with or without a minus, and takes no payout in which one is given back', () => {
+		for (const [taken, given] of [
+			['-2', '2'],
+			['2', '(2)'],
+		] as const)
+			for (const column of [1, 2, 3]) {
+				const money = (value: string) => ['100', '', '', ''].map((cell, at) => (at === column ? value : cell));
+				const seen = read([
+					line('P1', ...money(taken)),
+					line('P2', ...money(taken)),
+					line('P3', ...money(taken)),
+					line('P3', ...money(given)),
+				]);
+				expect(seen.waiting).toEqual([{ payoutReference: 'P3', rows: [5] }]);
+				expect(seen.rows.map((row) => row.chargesPaise + row.gstPaise + row.keptBackPaise)).toEqual([200, 200]);
+			}
+		// A refund given back stands against the other refunds.
+		const refunds = read([
+			line('P1', '', '', '', '', '50'),
+			line('P2', '', '', '', '', '50'),
+			line('P3', '', '', '', '', '-50'),
+		]);
+		expect([refunds.rows.length, refunds.waiting]).toEqual([2, [{ payoutReference: 'P3', rows: [4] }]]);
+	});
+
+	it('goes by the payments’ charges, not by the more numerous refunds’, and takes neither when they are even', () => {
+		const seen = read([
+			line('P1', '100', '-2'),
+			line('P2', '100', '0'),
+			line('P2', '-40', '1'),
+			line('P3', '100', '0'),
+			line('P3', '-40', '1'),
+		]);
+		expect(seen.rows.map((row) => row.payoutReference)).toEqual(['P1']);
+		expect(seen.waiting).toEqual([
+			{ payoutReference: 'P2', rows: [4] },
+			{ payoutReference: 'P3', rows: [6] },
+		]);
+		const even = read([line('P1', '100', '-2'), line('P2', '100', '2'), line('P3', '100', '0')]);
+		expect(even.rows.map((row) => row.payoutReference)).toEqual(['P3']);
+		expect(even.waiting).toHaveLength(2);
 	});
 });

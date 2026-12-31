@@ -4,6 +4,7 @@ import { normalizeBillNumber } from '../purchasing/purchase-rules';
 import { entryInForce } from '../templates/rule-lookup';
 import { anyHead, settleDocument, wholeTax, type Rule37Bill, type Rule37Reversal } from './credit-moves';
 import { financialYear } from './gst-calendar';
+import { leftOut, paperAmounts } from './portal-amounts';
 import { billsForNote, noteCandidates, onlyBillOf, type NoteTie } from './supplier-note-ties';
 import { monthPlus, readDayMonthYear } from '../days/days';
 
@@ -160,8 +161,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isRecord) : []);
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
-const money = (value: unknown): number =>
-	typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 100) : 0;
 /** `dd-mm-yyyy` → `yyyy-mm-dd`; anything else, or a day no calendar has, is unreadable. */
 const isoDay = (value: unknown): string | null => readDayMonthYear(text(value));
 /** `MMYYYY` → `YYYY-MM`. */
@@ -170,11 +169,11 @@ const isoMonth = (value: unknown): string | null => {
 	return match ? `${match[2]}-${match[1]}` : null;
 };
 
-/** A document's money: its own totals, or the sum of its items when the totals are left out. */
-function amounts(doc: Record<string, unknown>): { taxable: number } & TaxHeads {
+/** A document's money, read by `money`: its own totals, or the sum of its items when the totals are left out. */
+function amounts(doc: Record<string, unknown>, money: (value: unknown) => number): { taxable: number } & TaxHeads {
 	const items = list(doc['items']);
 	const sum = (field: string) => items.reduce((total, item) => total + money(item[field]), 0);
-	const pick = (field: string) => (field in doc ? money(doc[field]) : sum(field));
+	const pick = (field: string) => (leftOut(doc[field]) ? sum(field) : money(doc[field]));
 	return { taxable: pick('txval'), igst: pick('igst'), cgst: pick('cgst'), sgst: pick('sgst') };
 }
 
@@ -192,7 +191,8 @@ export const billMatchKey = (
 	`${supplierGstin.toUpperCase()}|invoice|${normalizeBillNumber(number)}|${financialYear(day.slice(0, 7), law)?.label ?? ''}`;
 
 /**
- * The document's line, or null when its number or day can't be read. An amended invoice (`amends`, the number it
+ * The document's line, or null when its number or day can't be read; one with an amount that says no number is refused
+ * by its number (`PaperAmountError`). An amended invoice (`amends`, the number it
  * amends) has a key of its own, so it never shares one with an original line of the same file.
  */
 function lineOf(
@@ -205,16 +205,17 @@ function lineOf(
 	const date = isoDay(doc['dt']);
 	const supplierGstin = text(supplier['ctin']).toUpperCase();
 	if (!number || !date || !supplierGstin) return null;
+	const supplierName = text(supplier['trdnm']);
 	return {
 		key: `${supplierGstin}|${amends === null ? kind : kind === 'invoice' ? 'amended' : 'amended_note'}|${normalizeBillNumber(number)}`,
 		kind,
 		supplierGstin,
-		supplierName: text(supplier['trdnm']),
+		supplierName,
 		number,
 		date,
 		supplierPeriod: isoMonth(supplier['supprd']),
 		filedOn: isoDay(supplier['supfildt']),
-		...amounts(doc),
+		...amounts(doc, paperAmounts({ number, supplier: supplierName || supplierGstin })),
 		reverseCharge: text(doc['rev']).toUpperCase() === 'Y',
 		itcAvailable: text(doc['itcavl']).toUpperCase() !== 'N',
 		reason: text(doc['rsn']) || null,
@@ -225,8 +226,8 @@ function lineOf(
 
 /**
  * The 2B file as the portal gives it (with or without its `data` wrapper) for one GSTIN and month. Refused with
- * `gstr2b_file_unreadable` when it isn't a 2B file, and with `gstr2b_line_unreadable` when a document has no number
- * or day.
+ * `gstr2b_file_unreadable` when it isn't a 2B file, with `gstr2b_line_unreadable` when a document has no number or day,
+ * and with `gst_paper_amount_unreadable`, naming the document, when one of its amounts says no number.
  */
 export function parseGstr2b(file: unknown): Gstr2bFile {
 	const root = isRecord(file) && isRecord(file['data']) ? file['data'] : file;

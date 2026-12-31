@@ -326,7 +326,7 @@ describe('a purchase entry’s form: the last cases', () => {
 		const { page, router } = setup({ permissions: [] });
 		expect(page.canSeeCost()).toBe(false);
 		expect(page.canMakeProducts()).toBe(false);
-		expect(page.settings()).toEqual({ priceChangeWarnPct: 10, marginFloorPct: 20, booksClosedUpTo: null });
+		expect(page.settings()).toEqual({ priceChangeWarnPct: 10, marginFloorPct: 20 });
 		expect(page.taxType()).toBe('none');
 		expect(page.header().itcClaimable).toBe(true);
 		page.billNumber.set('');
@@ -358,7 +358,7 @@ describe('a purchase entry’s form: the last cases', () => {
 			order({ id: 'po_part', status: 'part_received' }),
 			order({ id: 'po_mine', status: 'received' }),
 		];
-		h.settings = { priceChangeWarnPct: 15, marginFloorPct: 25, booksClosedUpTo: '2026-03-31' };
+		h.settings = { priceChangeWarnPct: 15, marginFloorPct: 25 };
 		const { page, fixture } = setup();
 		fixture.detectChanges();
 		page.searchSuppliers({ search: 'kan' } as never);
@@ -371,7 +371,7 @@ describe('a purchase entry’s form: the last cases', () => {
 		]);
 		page.purchaseOrderId.set('po_mine');
 		expect(page.openOrders().map((row) => row.id)).toEqual(['po_1', 'po_part', 'po_mine']);
-		expect(page.settings()).toEqual({ priceChangeWarnPct: 15, marginFloorPct: 25, booksClosedUpTo: '2026-03-31' });
+		expect(page.settings()).toEqual({ priceChangeWarnPct: 15, marginFloorPct: 25 });
 		h.suppliers = { items: [] };
 		page.chooseSupplier({ value: 'sup_1' } as never);
 		fixture.detectChanges();
@@ -695,7 +695,6 @@ describe('a purchase entry’s form: the last cases', () => {
 	});
 
 	it('groups each line’s warnings, keeps a server warning only until a change, and names every header problem', () => {
-		h.settings = { booksClosedUpTo: '2026-12-31' };
 		const { page } = setup();
 		page.addOption(item());
 		page.setLine(0, 'price', '15,000');
@@ -707,8 +706,11 @@ describe('a purchase entry’s form: the last cases', () => {
 		expect(page.headerProblems()).toEqual(
 			expect.arrayContaining(['pe_bill_date_required', 'pe_received_required']),
 		);
+		// Any day it was billed on will do for a draft: posting judges it.
 		page.billDate.set('2026-11-01');
-		expect(page.headerProblems()).toContain('books_closed');
+		page.goodsReceivedOn.set('2026-11-01');
+		expect(page.headerProblems()).not.toEqual(expect.arrayContaining(['pe_bill_date_required']));
+		expect(page.headerProblems()).not.toEqual(expect.arrayContaining(['pe_received_required']));
 	});
 
 	it('opens a draft not tied to any order', async () => {

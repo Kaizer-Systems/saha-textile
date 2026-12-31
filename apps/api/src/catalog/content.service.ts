@@ -19,16 +19,20 @@ import {
 	type NotificationPort,
 	type ProductQuestionRepository,
 	type ProductRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { shopLink } from '../common/shop-link';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	AUDIT_LOG_REPOSITORY,
 	FAQ_REPOSITORY,
 	NOTIFICATION_PORT,
 	PRODUCT_QUESTION_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { everyPage } from '../common/every-page';
 
@@ -46,6 +50,8 @@ export class ContentService {
 		@Optional() @Inject(APP_CONFIG) private readonly config: AppConfig | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	async publicFaq(input: { productId?: string; categoryId?: string }) {
@@ -69,38 +75,44 @@ export class ContentService {
 	}
 
 	/**
-	 * Adds an entry or changes one. `held` is the signed-in person's permissions when a person is saving (the route
+	 * Adds an entry or changes one, with its line in the edit log. `held` is the signed-in person's permissions when a person is saving (the route
 	 * passes them): an entry that is not stored yet needs Add FAQs, a stored one needs Edit FAQs. A caller that is
 	 * not a person (a script) passes none and is not asked.
 	 */
 	async saveFaq(entry: FaqEntry, actorUserId: string | null, held?: readonly string[]) {
 		const { faqs } = this;
 		if (!faqs) throw new NotFoundException('FAQ is unavailable');
-		const stored = await faqs.findById(entry.id);
-		if (held) {
-			const needs = stored ? 'faq.edit' : 'faq.create';
-			if (!held.includes(needs)) throw new ForbiddenException('Insufficient permissions');
-		}
-		const { categoryIds } = entry;
-		const left = (gone: readonly string[]) => categoryIds.filter((id) => !gone.includes(id));
-		// A category deleted before categories were held falls out of the entry here: the form no longer shows it. One the
-		// entry comes to name, or the only one it had, is asked for again.
-		const saved = await this.picked.holding(
-			faqCategories(entry),
-			(gone) =>
-				newlyNamed(stored?.categoryIds ?? [], gone).length || !left(gone).length
-					? pickedCategoryGone('categoryIds')
-					: null,
-			(gone) => faqs.save(gone.length ? { ...entry, categoryIds: left(gone) } : entry),
-		);
-		await this.record(actorUserId, 'catalog.faq.save', saved.id, { scope: saved.scope, status: saved.status });
-		return saved;
+		return this.transactions.withTransaction(async (context) => {
+			const stored = await faqs.findById(entry.id);
+			if (held) {
+				const needs = stored ? 'faq.edit' : 'faq.create';
+				if (!held.includes(needs)) throw new ForbiddenException('Insufficient permissions');
+			}
+			const { categoryIds } = entry;
+			const left = (gone: readonly string[]) => categoryIds.filter((id) => !gone.includes(id));
+			// A category deleted before categories were held falls out of the entry here: the form no longer shows it. One
+			// the entry comes to name, or the only one it had, is asked for again.
+			const saved = await this.picked.holding(
+				faqCategories(entry),
+				(gone) =>
+					newlyNamed(stored?.categoryIds ?? [], gone).length || !left(gone).length
+						? pickedCategoryGone('categoryIds')
+						: null,
+				(gone) => faqs.save(gone.length ? { ...entry, categoryIds: left(gone) } : entry),
+			);
+			const { scope, status } = saved;
+			await this.record(actorUserId, 'catalog.faq.save', saved.id, { scope, status }, context);
+			return saved;
+		});
 	}
 
 	async removeFaq(id: string, actorUserId: string | null): Promise<void> {
-		if (!this.faqs) throw new NotFoundException('FAQ is unavailable');
-		await this.faqs.deleteById(id);
-		await this.record(actorUserId, 'catalog.faq.remove', id, {});
+		const { faqs } = this;
+		if (!faqs) throw new NotFoundException('FAQ is unavailable');
+		await this.transactions.withTransaction(async (context) => {
+			await faqs.deleteById(id);
+			await this.record(actorUserId, 'catalog.faq.remove', id, {}, context);
+		});
 	}
 
 	async publicQuestions(productSlug: string) {
@@ -171,16 +183,22 @@ export class ContentService {
 
 	/** Hides a question for good; it stays on record for the admin. */
 	async reject(questionId: string, actorUserId: string | null): Promise<{ id: string; status: 'rejected' }> {
-		const { repo, question } = await this.requireQuestion(questionId);
-		await repo.updateStatus(question.id, 'rejected');
-		await this.record(actorUserId, 'catalog.question.reject', question.id, { productId: question.productId });
-		return { id: question.id, status: 'rejected' };
+		return this.transactions.withTransaction(async (context) => {
+			const { repo, question } = await this.requireQuestion(questionId);
+			const { id, productId } = question;
+			await repo.updateStatus(id, 'rejected');
+			await this.record(actorUserId, 'catalog.question.reject', id, { productId }, context);
+			return { id, status: 'rejected' };
+		});
 	}
 
 	async removeQuestion(questionId: string, actorUserId: string | null): Promise<void> {
-		const { repo, question } = await this.requireQuestion(questionId);
-		await repo.deleteById(question.id);
-		await this.record(actorUserId, 'catalog.question.remove', question.id, { productId: question.productId });
+		await this.transactions.withTransaction(async (context) => {
+			const { repo, question } = await this.requireQuestion(questionId);
+			const { id, productId } = question;
+			await repo.deleteById(id);
+			await this.record(actorUserId, 'catalog.question.remove', id, { productId }, context);
+		});
 	}
 
 	private async requireQuestion(questionId: string) {
@@ -192,18 +210,25 @@ export class ContentService {
 	}
 
 	async answer(questionId: string, answer: string, actorUserId: string | null) {
-		if (!this.questions) throw new NotFoundException('Questions are unavailable');
+		const { questions } = this;
+		if (!questions) throw new NotFoundException('Questions are unavailable');
 		if (!actorUserId) throw new NotFoundException('Sign in to answer');
-		// Only the first answer emails the asker; correcting an answer later stays quiet.
-		const firstAnswer = (await this.questions.findById(questionId))?.status !== 'answered';
-		const saved = await this.questions.answer({
-			questionId,
-			answer,
-			answeredByUserId: actorUserId,
-			answeredAt: new Date().toISOString(),
+		const { saved, firstAnswer } = await this.transactions.withTransaction(async (context) => {
+			// Only the first answer emails the asker; correcting an answer later stays quiet. Read in the step, so that of
+			// two answers at once one is the first.
+			const before = await questions.findById(questionId);
+			const answered = await questions.answer({
+				questionId,
+				answer,
+				answeredByUserId: actorUserId,
+				answeredAt: new Date().toISOString(),
+			});
+			if (!answered)
+				throw new NotFoundException(codedRefusal('question_not_found', 'Question not found', 'question'));
+			const { id, productId } = answered;
+			await this.record(actorUserId, 'catalog.question.answer', id, { productId }, context);
+			return { saved: answered, firstAnswer: before?.status !== 'answered' };
 		});
-		if (!saved) throw new NotFoundException(codedRefusal('question_not_found', 'Question not found', 'question'));
-		await this.record(actorUserId, 'catalog.question.answer', saved.id, { productId: saved.productId });
 		let emailStatus: 'sent' | 'not_sent' = 'not_sent';
 		if (this.notifications && firstAnswer) {
 			try {
@@ -241,23 +266,28 @@ export class ContentService {
 		action: string,
 		entityId: string,
 		metadata: Record<string, unknown>,
+		/** The step's own transaction, so that the save and its line are kept together. */
+		context: TransactionContext,
 	): Promise<void> {
-		await this.audit?.append({
-			id: `audit_${randomUUID()}`,
-			actorUserId,
-			targetUserId: null,
-			audience: 'admin',
-			action,
-			entityType: 'catalog',
-			entityId,
-			severity: 'info',
-			retentionTier: 'catalog_admin',
-			diffs: [],
-			metadata,
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: new Date().toISOString(),
-		});
+		await this.audit?.append(
+			{
+				id: `audit_${randomUUID()}`,
+				actorUserId,
+				targetUserId: null,
+				audience: 'admin',
+				action,
+				entityType: 'catalog',
+				entityId,
+				severity: 'info',
+				retentionTier: 'catalog_admin',
+				diffs: [],
+				metadata,
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date().toISOString(),
+			},
+			context,
+		);
 	}
 }

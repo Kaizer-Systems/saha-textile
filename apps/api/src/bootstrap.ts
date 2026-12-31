@@ -14,7 +14,10 @@ import { SwaggerModule } from '@nestjs/swagger';
 import { CASH_SHEET_REASON_HEADER } from '@saha-textile/contracts';
 
 import { AppModule, type AppModuleOptions } from './app.module';
+import { SessionService } from './auth/session.service';
+import type { RequestWithCookieAudience } from './common/cookies';
 import { HttpExceptionFilter } from './common/http-exception.filter';
+import { LargeRequests } from './common/large-requests';
 import { REQUEST_ID_HEADER, attachRequestContext, resolveRequestId } from './common/request-context';
 import { attachRequestLimitStore, requestLimitOptions, requestLimitStore } from './common/request-limit';
 import { bodyLimitFromRouteConfig } from './common/route-body-limit';
@@ -155,6 +158,12 @@ export async function createApp(config: AppConfig, options: AppModuleOptions = {
 
 	// A route that reads a whole file names its own request limit (books import); the rest keep the ordinary one.
 	instance.addHook('onRoute', bodyLimitFromRouteConfig);
+	// On those routes one large request at a time is read and worked on; the others wait before they are read.
+	new LargeRequests(async (request) => {
+		// All of them are the staff's; the guard that says so comes after the body.
+		(request as RequestWithCookieAudience).cookieAudience = 'admin';
+		return (await app.get(SessionService).resolveLiveSessionFromRequest(request)) !== null;
+	}).attach(instance);
 	// Echo the correlation id on every response, including successful ones, so a client
 	// or a support ticket can always name the exact request. No API answer belongs in a search
 	// engine, in any environment (owner, 2026-11-24).

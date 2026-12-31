@@ -4,9 +4,9 @@ import { signal } from '@angular/core';
 import { Subject } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
-import type { IAttachment } from '@data-access/interfaces/attachment.interface';
-
 import { showSavedPictures } from './saved-pictures';
+
+import type { IAttachment } from '@data-access/interfaces/attachment.interface';
 
 type Tile = IAttachment & { versionId?: string };
 

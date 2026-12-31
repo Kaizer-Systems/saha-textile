@@ -1,8 +1,8 @@
 import type { WritableSignal } from '@angular/core';
 
-import type { IAttachment } from '@data-access/interfaces/attachment.interface';
-
 import { type MediaGateway, PICTURE_PLACEHOLDER } from './media.gateway';
+
+import type { IAttachment } from '@data-access/interfaces/attachment.interface';
 
 /** A saved picture nobody has read: its id and the version it was chosen with, which is all a save sends. */
 export const pictureById = (id: string, versionId: string | undefined): IAttachment =>

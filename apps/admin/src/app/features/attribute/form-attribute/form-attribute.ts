@@ -31,11 +31,11 @@ import { type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/
 import { ImageUpload } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { LookPreview, type LookPreviewValue } from '@shared/ui/look-preview/look-preview';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { SwatchCut, type SwatchCutResult } from '@shared/ui/swatch-cut/swatch-cut';
 import { omit } from '@shared/util/omit';
 
 import type { IAttachment } from '@data-access/interfaces/attachment.interface';
-import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import type { AdminAttributeWrite, AttributeDefinition, AttributeDefinitionTerm } from '@saha-textile/contracts';
 
 const slugOf = (text: string): string =>

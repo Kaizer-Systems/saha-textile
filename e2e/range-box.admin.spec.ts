@@ -247,7 +247,7 @@ const FORMS: RangeForm[] = [
 				combines: true,
 			});
 			await page.goto(`${ADMIN}/coupon/edit/${id}`);
-			await page.getByRole('tab', { name: 'Dates and limits' }).click();
+			await page.getByRole('link', { name: 'Dates and limits' }).click();
 			return { box: '#cpn_window', save: () => button(page, 'Save as draft').click() };
 		},
 		holder: (body) => body,
@@ -528,13 +528,16 @@ async function typesNothing(page: Page, box: Locator): Promise<void> {
 	await expect(calendar(page)).toHaveCount(0);
 }
 
-/** Both times stand on one line, and the open menu is as wide as its calendar: the limits above it make it no wider. */
-async function wellLaid(page: Page, box: Locator, limits = true): Promise<void> {
-	const id = await box.getAttribute('id');
+/** Both times stand on one line, beside the box or under it. */
+async function timesTogether(page: Page, id: string): Promise<void> {
 	const tops = await page
-		.locator(`[id="${id}_from_time"], [id="${id}_to_time"]`)
+		.locator(`${id}_from_time, ${id}_to_time`)
 		.evaluateAll((lists) => lists.map((list) => Math.round(list.getBoundingClientRect().top)));
 	expect(new Set(tops).size, 'lines the times stand on').toBeLessThanOrEqual(1);
+}
+
+/** The open menu is as wide as its calendar: the limits above it make it no wider. */
+async function menuFits(page: Page, box: Locator, limits = true): Promise<void> {
 	await openCalendar(page, box, limits);
 	const widthOf = (part: string) =>
 		calendar(page)
@@ -588,8 +591,9 @@ test.describe('One box for a from and an until', () => {
 				const box = page.locator(id);
 				await expect(box).toBeVisible();
 				await typesNothing(page, box);
-				await wellLaid(page, box, !form.free);
+				await menuFits(page, box, !form.free);
 				await pickRange(page, box, ...PLANNED, !form.free);
+				await timesTogether(page, id);
 				await tamperRange(page, box, form.shut ?? null, TYPED);
 
 				last = null;
@@ -675,7 +679,7 @@ test.describe('One box for a from and an until', () => {
 			const box = page.locator(list.box);
 			await expect(box).toBeVisible();
 			await typesNothing(page, box);
-			await wellLaid(page, box);
+			await menuFits(page, box);
 			// A day to come is grey, or on a page that can't be turned to.
 			await openCalendar(page, box);
 			const shut = await dayCell(page, tomorrow);

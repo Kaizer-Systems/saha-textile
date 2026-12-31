@@ -217,4 +217,6 @@ export async function tamperRange(page: Page, box: Locator, shut: string | null,
 		while (texts.nextNode()) if (texts.currentNode.nodeValue?.trim()) texts.currentNode.nodeValue = typed;
 	}, says);
 	await expect(box).toHaveText(says);
+	// Days of two different years are the longest words it can have: they go on a second line before they are cut.
+	expect(await box.evaluate((link) => link.scrollWidth - link.clientWidth)).toBeLessThanOrEqual(0);
 }

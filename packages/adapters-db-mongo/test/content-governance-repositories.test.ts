@@ -91,6 +91,8 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 			await new MongoTransactionManager().withTransaction((context) => repo.append(entry('a1'), context));
 			const found = await repo.list({ ...page, actorUserId: `${P}actor` } as never);
 			expect(found.items[0]).toMatchObject({ requestId: 'r', metadata: { a: 1 }, createdAt: at });
+			expect(await repo.findById(`${P}a1`)).toEqual(found.items[0]);
+			expect(await repo.findById(`${P}none`)).toBeNull();
 		});
 
 		it.each([

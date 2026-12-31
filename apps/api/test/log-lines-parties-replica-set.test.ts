@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -163,13 +164,14 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 			save: () => Promise<T>,
 		): Promise<T> {
 			const real = store.save as (...args: unknown[]) => Promise<unknown>;
+			const elsewhere = AsyncLocalStorage.snapshot();
 			let moving: Promise<void> | null = null;
 			const held = vi.spyOn(store as { save: typeof real }, 'save').mockImplementation(async function (
 				this: unknown,
 				...args
 			) {
 				if (!moving) {
-					moving = moveTo(state);
+					moving = elsewhere(() => moveTo(state));
 					await Promise.race([moving, new Promise((resolve) => setTimeout(resolve, 1_500))]);
 				}
 				return real.apply(this, args);

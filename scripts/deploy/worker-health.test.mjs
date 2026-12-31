@@ -113,11 +113,14 @@ test('the worker’s container has what the check needs: the script, a first pro
 		/^COPY --chmod=755 docker\/images\/worker-health\.sh \/usr\/local\/bin\/worker-health$/m,
 	);
 	assert.match(read('docker/production/parts/base.yaml'), /^ {2}restart: unless-stopped$/m);
-	for (const path of ['docker/production/parts/worker.yaml', 'docker/production/compose.yaml']) {
-		const part = read(path)
+	const worker = (path) =>
+		read(path)
 			.split(/^ {2}worker:$/m)[1]
 			.split(/^ {2}\w/m)[0];
-		assert.match(part, /^ {4}init: true$/m, path);
-		assert.match(part, /^ {6}test: \['CMD', 'worker-health'\]$/m, path);
+	for (const path of ['docker/production/parts/worker.yaml', 'docker/production/compose.yaml']) {
+		assert.match(worker(path), /^ {4}init: true$/m, path);
+		assert.match(worker(path), /^ {6}test: \['CMD', 'worker-health'\]$/m, path);
 	}
+	// The local stack has no health check, but its worker ends browsers too.
+	assert.match(worker('docker/stack/compose.yaml'), /^ {4}init: true$/m);
 });

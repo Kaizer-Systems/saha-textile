@@ -99,6 +99,7 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 	}),
 }));
 vi.mock('@saha-textile/adapters-pdf-chromium', () => ({
+	containerMemory: () => null,
 	ChromiumDocumentRenderer: class {
 		close = vi.fn(async () => undefined);
 	},

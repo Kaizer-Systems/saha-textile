@@ -151,10 +151,13 @@ services:
   worker:
     <<: [*logging, *app-env]
     image: ${STACK_API_IMAGE:-saha-textile-api:local}
-    command: ['node', 'dist/worker.js']
+    # `--expose-gc`: before a paper that lacked memory is drawn once more, node clears away what is done with.
+    command: ['node', '--expose-gc', 'dist/worker.js']
     # Encoding is the only CPU-heavy work; keep it niced and bounded like on the droplet.
     cpus: 2
     mem_limit: 1536m
+    # Clears away what is left of a browser that was ended, as in production.
+    init: true
     healthcheck:
       disable: true
     depends_on:

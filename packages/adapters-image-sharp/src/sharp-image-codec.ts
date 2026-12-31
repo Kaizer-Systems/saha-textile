@@ -23,6 +23,14 @@ import { rgbaToThumbHash } from 'thumbhash';
 
 import { decodeExtra, isExtraKind } from './extra-decoders.js';
 
+/**
+ * The library keeps its last opened pictures, for a program that draws the same thing again. Its limit of 50 MB counts only its own
+ * working memory: a JPEG written in passes ("progressive") also keeps what it was unpacked into, 6 bytes a pixel. With two or three
+ * of those kept, one photo of 50 megapixels took 1.1 GB and ended a worker of 1 GB (measured on 31 Dec 2026). Without them it takes
+ * half, in the same time, and every file comes out the same.
+ */
+sharp.cache(false);
+
 const WHITE = { r: 255, g: 255, b: 255, alpha: 1 };
 
 /** `#rrggbb` as sharp's colour; white when absent or not a colour. */

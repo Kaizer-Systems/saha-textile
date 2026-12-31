@@ -24,6 +24,8 @@ export const MORE_THAN_BEFORE = 100 * MB;
 
 /** How full the container is; in bytes. */
 export interface ContainerMemory {
+	/** Where it is written, for a thread that reads it too. */
+	folder: string;
 	limit: number;
 	/** More than this held by programs for themselves, and the container is about to stand still. */
 	mark: number;
@@ -51,6 +53,7 @@ export function containerMemory(folder = CGROUP): ContainerMemory | null {
 	const limit = Number.parseInt(read('memory.max'), 10);
 	if (!limit) return null;
 	return {
+		folder,
 		limit,
 		mark: limit - FOR_PROGRAM_FILES,
 		// Read at once and not by the pool of threads: photos being made keep that busy, and an answer that waits comes too late.

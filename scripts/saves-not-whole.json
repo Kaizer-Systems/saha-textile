@@ -92,6 +92,10 @@
 		{
 			"in": ["AdminAuthController.open"],
 			"reason": "Both are handed to `SessionService.establish` as `alongside`, which runs them inside the step that saves the session."
+		},
+		{
+			"in": ["MongoProductRepository.change"],
+			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
 		}
 	],
 	"each": [],

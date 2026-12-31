@@ -98,6 +98,7 @@ A long paper is drawn in parts, one after another, and the parts are joined into
 **A part is cut where a page ends anyway.** Each part holds more rows than are kept of it: the renderer reads from the printed part on which page each row stands, keeps the pages up to the last one that begins with a new row, and begins the next part with that row. So no page is left half empty where two parts meet (`PaperParts` in `paper-parts.ts`). For the parts to match each other to the point:
 
 - each part carries, unseen, the widest cells of the whole table, so its columns are as wide as in the others;
+- each part also carries, unseen, what stands beside the rows. When one thing is wider than the page, a browser prints every page smaller so that it fits, and without that thing a part would have larger letters than the part before it;
 - a later part begins with the row before its first one, on a page that isn't kept, so the line between the two rows is the same;
 - a row is never divided between two pages.
 
@@ -111,7 +112,7 @@ A long paper is drawn in parts, one after another, and the parts are joined into
 
 **What joining doesn't carry over.** The parts, and the papers of a file of several, have no tags for screen readers, which take several times the room of the page itself; a paper drawn in one go in a file of its own has them. None of our papers has a digital signature in its file. The QR code and the numbers of an e-invoice are drawings and letters like any other and stay as they are.
 
-`prints-say-their-words.test.ts` draws every business paper that holds a list with 1,500 rows, in parts and in one go, and compares what each page says. `papers-in-one-file.test.ts` does the same for files of several papers: each page must be the one its paper has when it is printed alone.
+`prints-say-their-words.test.ts` draws every business paper that holds a list with 1,500 rows, in parts and in one go, and compares what each page says and where on it every line begins. `papers-in-one-file.test.ts` does the same for files of several papers: each page must be the one its paper has when it is printed alone.
 
 ## One Redis connection builder
 

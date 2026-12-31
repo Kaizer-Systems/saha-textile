@@ -13,7 +13,7 @@ import {
 	istDay,
 	type PaidSaleLine,
 	type ShopEventRepository,
-	type TransactionalWork,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -1614,9 +1614,8 @@ describe('the clock edges', () => {
 
 	it('writes the edit log in the step of the change itself, in the office and by the clock', async () => {
 		const context = { step: 1 };
-		const steps = {
-			withTransaction: vi.fn(<T>(work: TransactionalWork<T>): Promise<T> => work(context as never)),
-		};
+		const steps: TransactionManagerPort = { withTransaction: (work) => work(context as never) };
+		const opened = vi.spyOn(steps, 'withTransaction');
 		const log = audit();
 		const clock = new EventClock(
 			h.events,
@@ -1660,7 +1659,7 @@ describe('the clock edges', () => {
 			'event.launch.cancel',
 		]);
 		for (const call of log.append.mock.calls) expect(call).toEqual([expect.anything(), context]);
-		expect(steps.withTransaction).toHaveBeenCalledTimes(5);
+		expect(opened).toHaveBeenCalledTimes(5);
 	});
 
 	it('writes a record without order data, and audits the steps it runs', async () => {

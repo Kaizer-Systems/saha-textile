@@ -259,4 +259,17 @@ describe('whoever waits for a long paper', () => {
 		expect(drawn).toHaveLength(1);
 		clock.mockRestore();
 	});
+
+	it('isn’t told so for the time the paper stood behind another', async () => {
+		let now = 0;
+		const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+		// The receipt before it takes eight seconds, each part two.
+		smallBrowser(45, (html) => void (now += html.includes('Receipt') ? 8_000 : 2_000));
+		const renderer = new ChromiumDocumentRenderer(config);
+		const receipt = renderer.renderPdf(short);
+		const pdf = await renderer.renderPdf(paper(table(0, ROWS)), { waitsMs: 20_000 });
+		expect((await readPdf(pdf)).pages.at(-1)).toContain(`Tant ${ROWS - 1}`);
+		await receipt;
+		clock.mockRestore();
+	});
 });

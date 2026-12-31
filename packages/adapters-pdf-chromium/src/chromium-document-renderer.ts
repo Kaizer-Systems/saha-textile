@@ -289,7 +289,13 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		elements: number,
 		{ gone, ms, since }: { gone: DocumentAsker['gone']; ms: number; since: number },
 	): Promise<Uint8Array> {
-		const until = () => since + ms;
+		/** When the turn of the part in hand came, and how long the parts before it took from theirs. */
+		let turn = since;
+		let drawing = 0;
+		const until = () => {
+			turn = performance.now();
+			return since + ms;
+		};
 		const { footerHtml, ...page } = request;
 		const parts = new PaperParts(paper);
 		const joined = await joinedPdf();
@@ -309,8 +315,10 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			if (!cut) throw new DocumentRenderError('document_too_large', `no page is full after ${to - from} pieces`);
 			await joined.add(part, cut.first, cut.last);
 			from = cut.next;
-			// Whoever asked is told as soon as it is plain that it can't be done in time, not when the time is over.
-			const inAll = ((performance.now() - since) * parts.pieces) / from;
+			// Whoever asked is told as soon as it is plain that it can't be done in time, not when the time is over. What it waited
+			// for others is over; the parts to come take as long as those before them.
+			drawing += performance.now() - turn;
+			const inAll = performance.now() - since + (drawing * (parts.pieces - from)) / from;
 			if (inAll > ms * 1.5)
 				throw new DocumentRenderError(
 					'document_too_large',

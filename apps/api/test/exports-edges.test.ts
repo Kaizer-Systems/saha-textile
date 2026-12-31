@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+
 import {
 	EXPORT_BODY_MAX_BYTES,
 	EXPORT_PDF_CELLS_MAX,
@@ -329,6 +331,7 @@ describe('the exports service and its route', () => {
 		const exports = { file: vi.fn(async () => file) };
 		const sent: { headers: Record<string, string>; body?: unknown } = { headers: {} };
 		const reply = {
+			raw: Object.assign(new EventEmitter(), { writableFinished: false }),
 			header(name: string, value: string) {
 				sent.headers[name] = value;
 				return reply;
@@ -341,7 +344,7 @@ describe('the exports service and its route', () => {
 		const body = request({ format: 'csv' });
 		const principal = { userId: 'adm_1' } as never;
 		await new ExportsController(exports as never).file(body, reply as never, principal);
-		expect(exports.file).toHaveBeenCalledWith(body, principal);
+		expect(exports.file).toHaveBeenCalledWith(body, principal, expect.any(Date), expect.any(AbortSignal));
 		expect(sent).toEqual({
 			headers: {
 				'Content-Type': 'text/csv; charset=utf-8',

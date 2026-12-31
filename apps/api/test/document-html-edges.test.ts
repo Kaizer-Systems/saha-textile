@@ -3,7 +3,7 @@ import { ourBlocks } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import type { DocumentData } from '../src/documents/document-data';
-import { documentHtml, documentHtmlCopies, eInvoiceBand } from '../src/documents/document-html';
+import { documentHtml, eInvoiceBand } from '../src/documents/document-html';
 
 const brand = { logoSrc: null, themeColor: null, fontFaces: '' };
 
@@ -159,14 +159,6 @@ describe('document blocks, edges', () => {
 		expect(page([block('footer', ['formatName'])], { number: 'PV/26-27/000001' })).toContain(
 			'<span>PV/26-27/000001 · Plain</span></footer>',
 		);
-	});
-
-	it('makes an empty file of no copies', () => {
-		expect(documentHtmlCopies({ name: 'Plain', paper: 'a4', blocks: ourBlocks('taxInvoice') }, [], brand)).toBe(
-			'<body class="dz-paper-a4"></body></html>',
-		);
-		const one = documentHtmlCopies({ name: 'Plain', paper: 'a4', blocks: ourBlocks('taxInvoice') }, [base], brand);
-		expect(one).toContain('<!doctype html>');
 	});
 });
 

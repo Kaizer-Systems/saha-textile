@@ -1,11 +1,15 @@
 import { deflateSync } from 'node:zlib';
 
 import { ChromiumDocumentRenderer } from '@saha-textile/adapters-pdf-chromium';
-import type { DocumentRenderRequest } from '@saha-textile/core-domain';
+import { EXPORT_PDF_CELLS_MAX } from '@saha-textile/contracts';
+import { type DocumentRenderRequest, isLongPaper, longPaper, seedDocumentFormats } from '@saha-textile/core-domain';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { everyPrint, exportPrint, longExport } from './every-print';
-import { textIn, wordsLost } from './pdf-words';
+import { DOCUMENT_FONT_FACES } from '../src/documents/document-fonts';
+import { documentHtml } from '../src/documents/document-html';
+import { previewDocument } from '../src/documents/document-previews';
+import { type Print, everyPrint, exportPrint, longExport } from './every-print';
+import { pagesIn, placesIn, textIn, wordsLost } from './pdf-words';
 import { wordsOn } from './print-glyphs';
 
 /**
@@ -28,7 +32,7 @@ const newRenderer = () =>
 
 type Route = { request(): { url(): string } };
 type Context = { route(pattern: string, serve: (route: Route) => unknown): Promise<unknown> };
-type Opened = { newContext(options: object): Promise<Context> };
+type Opened = { browser: { newContext(options: object): Promise<Context> } };
 type Page = {
 	emulateMedia(options: { media: 'print' }): Promise<void>;
 	setContent(html: string): Promise<void>;
@@ -38,7 +42,7 @@ type Page = {
 
 /** The words a page shows on paper, as its browser tells them: a receipt of a till hides the lines of a set's own pieces. */
 async function shownOn(renderer: ChromiumDocumentRenderer, html: string): Promise<string> {
-	const browser = (await renderer['open']()) as unknown as { newPage(): Promise<Page> };
+	const { browser } = (await renderer['open']()) as unknown as { browser: { newPage(): Promise<Page> } };
 	const page = await browser.newPage();
 	try {
 		await page.emulateMedia({ media: 'print' });
@@ -60,7 +64,8 @@ function whereFontsCome(lateMs: number): ChromiumDocumentRenderer {
 	const renderer = newRenderer();
 	const open = renderer['open'].bind(renderer) as unknown as () => Promise<Opened>;
 	renderer['open'] = (async () => {
-		const browser = await open();
+		const opened = await open();
+		const { browser } = opened;
 		const newContext = browser.newContext.bind(browser);
 		browser.newContext = async (options) => {
 			const context = await newContext(options);
@@ -73,7 +78,7 @@ function whereFontsCome(lateMs: number): ChromiumDocumentRenderer {
 				});
 			return context;
 		};
-		return browser;
+		return opened;
 	}) as never;
 	return renderer;
 }
@@ -112,6 +117,78 @@ describe.skipIf(!withBrowser)('what a PDF says once a real browser has drawn it'
 		}
 		expect(lost).toEqual(CUT_OFF);
 	}, 180_000);
+
+	/** Every business paper that holds a list, each longer than one go, and an export as long as one is taken. */
+	const longPrints = async (): Promise<Record<string, Print>> => {
+		const { assets, html, footerHtml } = await exportPrint(longExport(Math.floor(EXPORT_PDF_CELLS_MAX / 12)));
+		const prints: Record<string, Print> = { 'an export': { html, assets, footerHtml } };
+		const look = { logoSrc: null, themeColor: null, fontFaces: DOCUMENT_FONT_FACES };
+		for (const format of seedDocumentFormats()) {
+			const data = previewDocument(format.doc);
+			const { rows = [] } = data;
+			// A paper without a list of lines, such as a receipt of money.
+			if (rows.length === 0) continue;
+			const long = (count: number) => {
+				const more = Array.from({ length: count }, (_, at) => {
+					const row = rows[at % rows.length] as (typeof rows)[number];
+					// Its number behind its name, so that a row that is missing or stands twice is seen.
+					const [first = ''] = Object.keys(row.cells);
+					return { ...row, cells: { ...row.cells, [first]: `${row.cells[first]} r${at}r` } };
+				});
+				return documentHtml(format, { ...data, rows: more }, look);
+			};
+			if (longPaper(long(50))) prints[`${format.doc}, ${format.name}`] = { html: long(1_500), assets };
+		}
+		return prints;
+	};
+
+	it('a paper drawn in parts is the paper it would be in one go, page by page', async () => {
+		const page: DocumentRenderRequest['page'] = {
+			size: 'A4',
+			landscape: false,
+			marginMm: { top: 14, right: 12, bottom: 16, left: 12 },
+		};
+		const differs: Record<string, unknown> = {};
+		const prints = await longPrints();
+		for (const [name, print] of Object.entries(prints)) {
+			const request = { kind: name, title: name, author: 'Saha Textile', page, ...print };
+			const inParts = await renderer.renderPdf(request);
+			const joined = pagesIn(inParts);
+			// The way a short paper is drawn, whatever its length. In parts no row is divided between two pages, so not here either.
+			const html = isLongPaper(print.html)
+				? print.html.replace('</head>', '<style>tr{break-inside:avoid}</style></head>')
+				: print.html;
+			const inOneGo = await renderer['whole']({ ...request, html }, () => performance.now() + 60_000);
+			const whole = pagesIn(inOneGo);
+			const places = placesIn(inOneGo);
+			const near = (one: string, other: string) => {
+				const [x = 0, y = 0, toX = 0, toY = 0] = `${one}, ${other}`.split(', ').map(Number);
+				return Math.abs(x - toX) < 0.4 && Math.abs(y - toY) < 0.4;
+			};
+			const moved = placesIn(inParts).flatMap((page, at) =>
+				page
+					.filter((place) => !places[at]?.some((other) => near(place, other)))
+					.map((place) => `page ${at + 1}: ${place}`),
+			);
+			// The number of a page is laid over it, so it stands after the page's own words.
+			const words = (pages: string[]) =>
+				pages.map((said, at) => {
+					const number = `Page ${at + 1} of ${pages.length}`;
+					return [said.includes(number), said.replace(number, '').replace(/\s/g, '')];
+				});
+			const first = words(whole).findIndex((said, at) => `${said}` !== `${words(joined)[at]}`);
+			if (first >= 0 || whole.length !== joined.length || moved.length)
+				differs[name] = {
+					pages: [whole.length, joined.length],
+					first,
+					whole: whole[first],
+					joined: joined[first],
+					moved: moved.slice(0, 5),
+				};
+		}
+		expect(Object.keys(prints).length).toBeGreaterThan(10);
+		expect(differs).toEqual({});
+	}, 300_000);
 });
 
 describe('reading a PDF', () => {

@@ -18,6 +18,10 @@ source_of_truth:
     - apps/api/src/worker/counted-jobs.ts
     - packages/adapters-pdf-chromium/src/chromium-document-renderer.ts
     - packages/adapters-pdf-chromium/src/container-memory.ts
+    - packages/adapters-pdf-chromium/src/paper-parts.ts
+    - packages/adapters-pdf-chromium/src/joined-pdf.ts
+    - packages/core-domain/src/documents/long-paper.ts
+    - packages/adapters-queue-bullmq/src/bullmq-document-queue.ts
     - apps/api/src/worker/leased-schedules.ts
     - apps/api/src/worker/lease-run.ts
     - apps/api/src/worker/worker-health.ts
@@ -33,21 +37,22 @@ Background work runs in the worker process (`node --expose-gc dist/worker.js`, t
 
 ## The queues
 
-| Queue                     | Sent by                                                                                  | Worked by                       | Job key                                                                                                                                                                                                                                 |
-| ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `saha-textile-media`      | the API (photos, cuts, Replaces, .zip downloads, purges) and the worker's own schedulers | the worker                      | `process-<asset>`, `reprocess-<asset>-<reason>`, `replace-<asset>`, `cut-<asset>`, `zip-<zip>`, `delete-media-<its photos>`, `page-warm-<page>-<moment>`; the other jobs (purges, file deletes, dropped cuts, word spots) are not keyed |
-| `saha-textile-documents`  | the API (PDFs)                                                                           | the worker (Chromium)           | none: the API waits up to 45 s for the PDF, the job is tried once and the person can press again                                                                                                                                        |
-| `saha-textile-gift-cards` | the API (cards sent at a moment)                                                         | the API's gift-card send worker | `send-<card>`                                                                                                                                                                                                                           |
+| Queue                         | Sent by                                                                                  | Worked by                       | Job key                                                                                                                                                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `saha-textile-media`          | the API (photos, cuts, Replaces, .zip downloads, purges) and the worker's own schedulers | the worker                      | `process-<asset>`, `reprocess-<asset>-<reason>`, `replace-<asset>`, `cut-<asset>`, `zip-<zip>`, `delete-media-<its photos>`, `page-warm-<page>-<moment>`; the other jobs (purges, file deletes, dropped cuts, word spots) are not keyed |
+| `saha-textile-documents`      | the API (PDFs)                                                                           | the worker (Chromium)           | none: the API waits up to 45 s for the PDF, the job is tried once and the person can press again                                                                                                                                        |
+| `saha-textile-long-documents` | the API (PDFs too long for one go)                                                       | the worker (Chromium)           | none: the same with a wait of 55 s; the paper is drawn in parts                                                                                                                                                                         |
+| `saha-textile-gift-cards`     | the API (cards sent at a moment)                                                         | the API's gift-card send worker | `send-<card>`                                                                                                                                                                                                                           |
 
 A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut, Delete for good) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original. Versions asked for while a `reprocess` job is making the ones asked for before are queued the same way, because that job took its list when it began.
 
 A job carries only what names its work, and a handler answers with counts and ids, never with a file. BullMQ writes a job's data into its record and its answer into the record and into the queue's list of events, which holds about 10,000 of them, and a server's Redis has 192 MB and refuses writes once it is full (`noeviction`). What is larger waits under a key of its own that ends by itself, as a document does.
 
-The queue counts on the operations address (`BullMqQueueStats`) read the media and document queues.
+The queue counts on the operations address (`BullMqQueueStats`) read the media queue and both document queues.
 
 ## PDFs in the worker
 
-The worker draws one document at a time, in one Chromium that opens on the first PDF and closes after a minute without work. Laying a page out takes memory by the cell of its tables, so the longest export is limited to what fits beside the worker's other work ([Exports](../admin/exports.md)).
+The worker draws one document at a time, in one Chromium that opens on the first PDF and closes after a minute without work, or once it has [drawn enough](#a-browser-draws-a-certain-amount). Laying a page out takes memory by the cell of its tables, so a paper too long for one go is drawn [in parts](#a-paper-too-long-for-one-go) that each fit beside the worker's other work.
 
 The page and its PDF never go into the job. The API puts the page and its pictures under `saha-textile-documents:page:<job>`, which lasts as long as the API waits, and the worker deletes it when it begins to draw. The PDF waits under `saha-textile-documents:pdf:<job>` for two minutes at most, and the API deletes it once it is read. The job says which paper it is and how many table rows and letters its page has, and answers with the name of the PDF's key. Its id is random, so the keys can't be guessed from one another. When a key has ended before it is read, the document ends as `document_too_slow`.
 
@@ -83,6 +88,48 @@ The limits are for a worker of 1 GB, the least the planner gives one on a server
 The server has no fonts of a desktop, so a character that a page's own fonts lack prints as a blank there and looks right everywhere else. Every print loads the three files of `apps/api/src/documents/document-fonts.ts` (Public Sans with ₹, Noto Sans Bengali). The image adds DejaVu for three signs those files lack (→ ✓ └). `prints-have-their-fonts.test.ts` reads each print against the fonts it carries, and fails when a new place that prints is not among them.
 
 A page also counts as loaded before its fonts have come: the browser asks for the second and the third only once the first is there, and text whose font is still on its way prints as nothing. So the renderer asks the page until every font has come, within the time limit of one document, and prints then. `prints-say-their-words.test.ts` draws every kind of print in a real browser, once with fonts that come late, and reads the words back out of the PDF.
+
+### A browser draws a certain amount
+
+Something of every document is kept for as long as its browser lives, in the worker's own program as well, and clearing node's memory doesn't give it back: 456 MB were held after 480 papers, and 316 MB once the browser had been replaced. So a browser draws work of 30,000 elements (`A_BROWSERS_WORK`), and the next document gets a new one. A browser is never taken away from a document that is being drawn in it. With this and parts of 4,000 elements, the worker's program and the browser together stay under 740 MB. From about 800 MB on, the files of the programs don’t fit beside them and are read again without end: an export that takes 12 s then took up to 55.
+
+### A paper too long for one go
+
+A long paper is drawn in parts, one after another, and the parts are joined into one PDF. The person gets one file that looks as if it had been drawn in one go: the same rows on the same pages, the table's heading on each of them, the totals and the signatures once at the end, and "Page 7 of 212" counted over the whole paper.
+
+**Where it may be cut.** The HTML of a paper says so itself, in comments that a paper drawn in one go carries without a trace (`long-paper.ts` in core-domain). `cutBetweenRows` marks a table, `cutInside` something else that stands around several pieces, and `onItsOwnPage` a thing that begins a page of its own, such as a sheet of labels. `pageNumberRule` and `pageHeadRule` mark the rules in the style sheet that write the page numbers and the words above the later pages. A value on a paper has its `<` escaped, so nothing a person types can be read as such a mark. A template that holds a list without a limit is written with these functions. One that isn't is drawn in one go, and refused where that doesn't fit.
+
+**When.** `isLongPaper` counts the elements of the page, because a browser's memory goes to them. Above 4,000 (`DRAWN_IN_ONE_GO`) a paper is drawn in parts of that size: a tax invoice from about 280 lines, a purchase order from 440, a count sheet from 560, an export of twelve columns from 300 rows. A part that runs short of memory is halved and drawn again, down to 500 elements; only a paper of which not even that can be drawn is `document_too_large`. A shorter paper that runs short, because the worker had less room than usual, is drawn in parts as well.
+
+**A part is cut where a page ends anyway.** Each part holds more rows than are kept of it: the renderer reads from the printed part on which page each row stands, keeps the pages up to the last one that begins with a new row, and begins the next part with that row. So no page is left half empty where two parts meet (`PaperParts` in `paper-parts.ts`). For the parts to match each other to the point:
+
+- each part carries, unseen, the widest cells of the whole table, so its columns are as wide as in the others;
+- each part also carries, unseen, what stands beside the rows. When one thing is wider than the page, a browser prints every page smaller so that it fits, and without that thing a part would have larger letters than the part before it;
+- a later part begins with the row before its first one, on a page that isn't kept, so the line between the two rows is the same;
+- a row is never divided between two pages.
+
+**Joining** is done with `@cantoo/pdf-lib` (`joined-pdf.ts`), which is read when the first long paper is drawn. A part is added and let go, and node clears it away, before the next one is drawn. What is the same in several parts, such as the shapes of the letters and the logo, is kept once. The page numbers are only known at the end, so they are drawn last, on empty pages of the same sizes, and laid over the others; a band at the foot of the pages, such as an e-invoice's number, is laid over with them. The parts are only in the worker's memory: nothing is written to its disk, and all of it is gone when the worker stops.
+
+**Several papers in one file** come to the renderer as separate pages (`more` in `DocumentRenderRequest`), because what stands above and below a page is written once for a whole print: drawn together, every paper would carry the first one's name, band and count. Short ones are drawn up to ten in a turn, one after another in the same tab, and joined like parts; a long one among them is drawn in parts of its own. A few that don't fit the memory together are drawn one at a time. A file of many papers counts as a long paper (`isLongDocument`): beginning a paper takes about as long as 300 elements. In Redis they wait under `saha-textile-documents:papers:<job>` and not under the key of a single page: while a release replaces the API and the workers one after another, a worker of the version before finds nothing there and the person is asked to try again, where it would otherwise print the first paper alone.
+
+**Others go first.** Long papers have a queue of their own, and the worker takes one of them at a time beside the queue for short ones. Both use the same browser, which draws one thing at a time, and between two parts every short paper that waits has its turn. So a receipt never waits longer than one part takes.
+
+**Only as long as somebody waits.** The API waits 55 seconds (`LONG_PDF_WAIT_MS`), because the server in front of it gives an answer up after 60. While it does, a key `saha-textile-documents:asked:<job>` stands in Redis. When a person closes the page on an export, the API lets go of the key, and the worker, which looks every second, draws no further part. When the first parts show that the whole paper can't be ready in time, it is refused at once as `document_too_large`. What a worker of 1 GB with one CPU and a disk of 100 MB/s draws in that time, after hundreds of other papers and with short ones in between:
+
+| Paper                                       | Time       | File      |
+| ------------------------------------------- | ---------- | --------- |
+| export, 1,666 rows of twelve columns        | 12 s       | 1.1 MB    |
+| export, 5,000 rows of four columns          | 11 s       | 1.2 MB    |
+| stock count or opening stock of 10,000 rows | 31 s       | 3 to 4 MB |
+| 5,000 labels                                | 25 s       | 0.9 MB    |
+| 100 payslips in one file                    | 29 to 33 s | 1.1 MB    |
+| 50 papers of 20 lines in one file           | 20 to 25 s | 0.8 MB    |
+
+An opening stock of 20,000 rows takes about a minute and is refused. An invoice asked for beside the export waited 2 seconds at most.
+
+**What joining doesn't carry over.** The parts, and the papers of a file of several, have no tags for screen readers, which take several times the room of the page itself; a paper drawn in one go in a file of its own has them. None of our papers has a digital signature in its file. The QR code and the numbers of an e-invoice are drawings and letters like any other and stay as they are.
+
+`prints-say-their-words.test.ts` draws every business paper that holds a list with 1,500 rows, in parts and in one go, and compares what each page says and where on it every line begins. `papers-in-one-file.test.ts` does the same for files of several papers: each page must be the one its paper has when it is printed alone.
 
 ## One Redis connection builder
 
@@ -181,7 +228,7 @@ The worker runs its start-up work through the cluster's start-up task registry:
 
 The worker answers on port 4001, never published: `GET /health/live` is 200 while the process runs; `GET /health/ready` is 200 while it takes jobs and 503 before it starts and from the first moment of a stop. Both answer on the container's loopback address, for its health check, and on its private address, for the server's scaler (Server Scaler). The container's health check (`worker-health` in the image) reads `/health/ready`, and ends a worker that has given no answer at all for eight checks, so that it starts again ([When a worker stands still](../deployment/deploy-and-recovery.md#when-a-worker-stands-still)). So a deploy starts the new worker, waits until it is ready, then stops the old one. A second worker on the same machine (local stacks) goes on without health answers.
 
-`POST /control/hold` and `POST /control/resume` answer on the loopback address only: the host helper takes a worker copy out of the work (`docker exec … wget --post-data= http://127.0.0.1:4001/control/hold`) and puts it back. A held worker takes no new job from either queue and finishes the ones it has. It stays ready, because held is not broken, and its health answers say `"held": true`.
+`POST /control/hold` and `POST /control/resume` answer on the loopback address only: the host helper takes a worker copy out of the work (`docker exec … wget --post-data= http://127.0.0.1:4001/control/hold`) and puts it back. A held worker takes no new job from any queue and finishes the ones it has. It stays ready, because held is not broken, and its health answers say `"held": true`.
 
 On SIGTERM or SIGINT the worker:
 

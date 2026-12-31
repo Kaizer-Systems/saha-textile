@@ -1,7 +1,7 @@
 import type { QueueCounts, QueueSchedule, QueueStatsPort } from '@saha-textile/core-domain';
 import { Queue } from 'bullmq';
 
-import { DOCUMENT_QUEUE_NAME } from './bullmq-document-queue.js';
+import { DOCUMENT_QUEUE_NAME, LONG_DOCUMENT_QUEUE_NAME } from './bullmq-document-queue.js';
 import { MEDIA_QUEUE_NAME } from './bullmq-media-queue.js';
 import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
 
@@ -58,7 +58,7 @@ export class BullMqQueueStats implements QueueStatsPort {
 
 	constructor(
 		private readonly config: RedisConnectionConfig,
-		private readonly names: readonly string[] = [MEDIA_QUEUE_NAME, DOCUMENT_QUEUE_NAME],
+		private readonly names: readonly string[] = [MEDIA_QUEUE_NAME, DOCUMENT_QUEUE_NAME, LONG_DOCUMENT_QUEUE_NAME],
 		count?: CountQueue,
 	) {
 		this.count = count ?? openAndCount(config);

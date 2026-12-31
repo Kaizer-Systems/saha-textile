@@ -654,6 +654,8 @@ export const APP_CONFIG = Symbol('APP_CONFIG');
 
 /** How much longer than the time a PDF may take to be drawn (`PDF_RENDER_TIMEOUT_MS`) the API waits for it: it may have to wait for others. */
 export const PDF_WAIT_MS = 15_000;
+/** How long the API waits for a PDF that is drawn in parts: the server in front of it gives an answer up after 60 seconds. */
+export const LONG_PDF_WAIT_MS = 55_000;
 
 /**
  * Parses and validates the configuration, then applies the deployment hardening rules.

@@ -118,23 +118,23 @@ In sandbox mode (`SANDBOX_MODE=true`) nothing leaves the process: `NOTIFICATION_
 
 ## Adapter packages
 
-| Package                        | Provides                                                                    |
-| ------------------------------ | --------------------------------------------------------------------------- |
-| `adapters-db-mongo`            | Models, mappers, repositories, migrations, seeds, `MongoTransactionManager` |
-| `adapters-auth`                | Google ID-token and Facebook token verification                             |
-| `adapters-notifications-msg91` | SMS and email through MSG91                                                 |
-| `adapters-storage-spaces`      | DigitalOcean Spaces storage                                                 |
-| `adapters-cdn-cloudflare`      | Cloudflare cache purge                                                      |
-| `adapters-image-sharp`         | Image decoding, resizing and analysis                                       |
-| `adapters-archive-zip`         | `.zip` downloads from the Media page                                        |
-| `adapters-pdf-chromium`        | PDF drawing in Chromium, in the worker                                      |
-| `adapters-queue-bullmq`        | Media queue, document queue, gift card send queue and queue counts          |
-| `adapters-youtube`             | YouTube Data API                                                            |
-| `adapters-mail-gmail`          | Gmail mailboxes                                                             |
-| `adapters-payments`            | CCAvenue (gateway, Quick Invoice, merchant API) and PayPal                  |
-| `adapters-fx`                  | ExchangeRate-API                                                            |
-| `adapters-geo`                 | Countries and PIN-code data, the country of a phone number, time zones      |
-| `adapters-gst-edocs`           | E-invoice and e-way bill: direct IRP, direct e-way bill, Masters India      |
+| Package                        | Provides                                                                           |
+| ------------------------------ | ---------------------------------------------------------------------------------- |
+| `adapters-db-mongo`            | Models, mappers, repositories, migrations, seeds, `MongoTransactionManager`        |
+| `adapters-auth`                | Google ID-token and Facebook token verification                                    |
+| `adapters-notifications-msg91` | SMS and email through MSG91                                                        |
+| `adapters-storage-spaces`      | DigitalOcean Spaces storage                                                        |
+| `adapters-cdn-cloudflare`      | Cloudflare cache purge                                                             |
+| `adapters-image-sharp`         | Image decoding, resizing and analysis                                              |
+| `adapters-archive-zip`         | `.zip` downloads from the Media page                                               |
+| `adapters-pdf-chromium`        | PDF drawing in Chromium, in the worker; a long paper in parts, joined into one PDF |
+| `adapters-queue-bullmq`        | Media queue, both document queues, gift card send queue and queue counts           |
+| `adapters-youtube`             | YouTube Data API                                                                   |
+| `adapters-mail-gmail`          | Gmail mailboxes                                                                    |
+| `adapters-payments`            | CCAvenue (gateway, Quick Invoice, merchant API) and PayPal                         |
+| `adapters-fx`                  | ExchangeRate-API                                                                   |
+| `adapters-geo`                 | Countries and PIN-code data, the country of a phone number, time zones             |
+| `adapters-gst-edocs`           | E-invoice and e-way bill: direct IRP, direct e-way bill, Masters India             |
 
 Meilisearch has no package of its own; its adapter lives in `apps/api/src/search`.
 
@@ -142,10 +142,11 @@ Meilisearch has no package of its own; its adapter lives in `apps/api/src/search
 
 The worker is the same image as the API, started with `apps/api/src/worker.ts`. `composeMediaWorker` consumes two BullMQ queues.
 
-| Queue                    | Work                                                                                                    |
-| ------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `saha-textile-media`     | Photo processing and the scheduled jobs below, at the configured concurrency                            |
-| `saha-textile-documents` | PDFs, one at a time, in one Chromium that opens on the first PDF and closes after a minute without work |
+| Queue                         | Work                                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `saha-textile-media`          | Photo processing and the scheduled jobs below, at the configured concurrency                            |
+| `saha-textile-documents`      | PDFs, one at a time, in one Chromium that opens on the first PDF and closes after a minute without work |
+| `saha-textile-long-documents` | PDFs too long for one go, drawn in parts by the same Chromium; the others go between two parts          |
 
 On-demand media jobs: `process`, `reprocess`, `replace`, `cut`, `drop-cut`, `delete-media`, `delete-objects`, `purge`, `youtube-refresh`, `zip`, `word-spots` and `page-warm`.
 

@@ -56,7 +56,7 @@ stays `YYYY-MM-DD` in the rows and in the period above them, in every language.
 
 ## A list too long for one file
 
-A list that one file can't hold comes in several, and nothing of it is left out. A PDF takes some hundred rows, a CSV or an Excel file 20,000
+A list that one file can't hold comes in several, and nothing of it is left out. A PDF takes 1,666 rows of twelve columns, or 5,000 of four, and a CSV or an Excel file 20,000
 ([the limits](#on-the-server)). The first file is saved at once. A pop-up then says that the whole list didn't fit and what the file just saved holds, and offers the rest:
 
 | Button                                                            | What it gives                                                                                                                                                                      |
@@ -74,7 +74,7 @@ A list that one file can't hold comes in several, and nothing of it is left out.
 `exportParts` (`packages/contracts/src/export-parts.ts`) decides where a list is cut. The admin cuts with it and the API checks a request with it, so a part the admin makes is never refused for its size:
 
 - **A list in date order** ends each file with a whole day. The next file begins with the next day.
-- **A day too long for one file** gets files of its own, which hold that day alone: "1 April 2027, entries 1 to 333 of 870". The day after it begins a new file.
+- **A day too long for one file** gets files of its own, which hold that day alone: "1 April 2027, entries 1 to 1,666 of 2,870". The day after it begins a new file.
 - **A list without days**, or one sorted by another column than its day, is cut between two rows: "rows 1 to 500 of 1,240". Rows that belong together, such as one person's days in the attendance reports, stay in one file.
 - **The parts are numbered through**, and their number is known before the first is made.
 
@@ -112,7 +112,9 @@ The rows travel in the request, so its size is limited too, and the limits are s
 
 - The route takes a request of 12 MB (`EXPORT_BODY_MAX_BYTES`): 20,000 rows of the widest lists come to about 8 MB. It names that limit with `@RouteConfig({ bodyLimit })`, and the edge has a location of its own for `/admin/exports` with the same one ([Request lifecycle](../backend/request-lifecycle.md)). Every other address keeps the ordinary limits.
 - Large requests take turns in each copy of the API, before their rows are read ([Request lifecycle](../backend/request-lifecycle.md)). An export that waited 30 seconds for its turn is refused, and the screen says "The export didn't go through. Try again."
-- A PDF takes 4,000 cells (`EXPORT_PDF_CELLS_MAX`: 333 rows of twelve columns, 1,000 of four) and 512 KB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`). The browser in the worker lays out every row at once, and its memory grows with the cells and the length of their text: a worker of 1 GB prints a list at these limits, and less has not been shown to be enough. A CSV and an Excel file take 20,000 rows (`EXPORT_ROWS_MAX`).
+- A PDF takes 20,000 cells (`EXPORT_PDF_CELLS_MAX`: 1,666 rows of twelve columns, 5,000 of four). The worker draws it [in parts and joins them into one file](../backend/queues-and-worker.md#a-paper-too-long-for-one-go), so its length is a matter of time: this much is ready while the person waits. When they close the page, no further part is drawn.
+- The rows of a PDF take 768 KB at most (`EXPORT_PDF_ROWS_MAX_BYTES`). With the title, the filters and the headings that stays within the 1 MB of an ordinary request, so a PDF never holds the turn of large requests, and nobody's export or import waits for one that is being drawn. Lists with long texts reach this first.
+- A CSV and an Excel file take 20,000 rows (`EXPORT_ROWS_MAX`).
 - A PDF the server still can't draw ends as a named failure, never as a wait without an end: [PDFs in the worker](../backend/queues-and-worker.md#pdfs-in-the-worker).
 - Excel is written row by row, never as a whole workbook in memory. After every 500 rows it pauses, also while it looks for the longest value of each column, so the server answers others meanwhile.
 

@@ -50,6 +50,7 @@ import {
 	type MediaJobHandlers,
 	clearOldDocuments,
 	startDocumentWorker,
+	startLongDocumentWorker,
 	startMediaWorker,
 } from '@saha-textile/adapters-queue-bullmq';
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
@@ -677,8 +678,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	logger.log(`Media worker consuming with concurrency ${config.media.workerConcurrency}`);
 
 	// Business documents (owner decision 2026-11-17): one browser, opened on the first PDF and closed after a minute
-	// without work. One document is drawn at a time: two long exports together need more memory than the worker has, and
-	// the largest export is sized to fit beside the worker's own (`EXPORT_PDF_CELLS_MAX`).
+	// without work. One document, or one part of a long one, is drawn at a time: a part is sized to fit beside the
+	// worker's own memory (`DRAWN_IN_ONE_GO`), and two together need more than the worker has.
 	const documents = new ChromiumDocumentRenderer({
 		channel: config.documents.chromiumChannel,
 		executablePath: config.documents.chromiumExecutable,
@@ -691,8 +692,12 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		memory,
 		others: media.others,
 	});
-	const documentWorker = startDocumentWorker(config.redis, documents, 1);
-	documentWorker.on('failed', (job, error) => logger.warn(lostDocument(job, error)));
+	// Papers too long for one go have a queue of their own: they are drawn in parts, and others between two parts.
+	const documentWorkers = [
+		startDocumentWorker(config.redis, documents, 1),
+		startLongDocumentWorker(config.redis, documents),
+	];
+	for (const one of documentWorkers) one.on('failed', (job, error) => logger.warn(lostDocument(job, error)));
 	let consuming = true;
 	scheduled.onApplicationBootstrap();
 
@@ -735,17 +740,17 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		isReady: () => consuming && !draining.isDraining(),
 		/** Taken out of the work by the server's host helper (droplet brief R2-A, Copies › Take out). */
 		isHeld: () => held,
-		/** Takes no new job, from either queue; the running ones finish. */
+		/** Takes no new job, from any queue; the running ones finish. */
 		hold: () => {
 			held = true;
 			void worker.pause();
-			void documentWorker.pause();
+			for (const one of documentWorkers) void one.pause();
 			logger.log('Held: no new jobs until put back');
 		},
 		resume: () => {
 			held = false;
 			worker.resume();
-			documentWorker.resume();
+			for (const one of documentWorkers) one.resume();
 			logger.log('Put back: taking jobs again');
 		},
 		/**
@@ -755,7 +760,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		 */
 		async close(graceMs = WORKER_DRAIN_MS) {
 			consuming = false;
-			const jobsDone = Promise.all([worker.close(), documentWorker.close()]);
+			const jobsDone = Promise.all([worker, ...documentWorkers].map((one) => one.close()));
 			const [finished] = await Promise.all([finishedWithin(jobsDone, graceMs), draining.start('stop')]);
 			if (!finished)
 				logger.warn(`Jobs still running after ${graceMs / 1000} s go back to the queue for another worker`);

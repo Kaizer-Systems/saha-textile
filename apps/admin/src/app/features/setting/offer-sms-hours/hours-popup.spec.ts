@@ -141,7 +141,7 @@ const setup = async (
 		(el.querySelector(selector) as HTMLElement).click();
 		await settle();
 	};
-	return { popup, el, text, type, pick, pickTime, click, settle, gateway, modal, notifier, client };
+	return { popup, el, text, type, days, pick, pickTime, click, settle, gateway, modal, notifier, client };
 };
 
 describe('the typed hours of a week', () => {

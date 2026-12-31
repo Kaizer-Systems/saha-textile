@@ -235,6 +235,8 @@ export class BanksService {
 		if (write.openingINR && !write.openingOn) throw refuse('bank_opening_needs_date');
 		if (write.openingOn) await checkDay(this.dates, 'bankAccount.openingOn', write.openingOn, principal, { now });
 		await this.maturesAfter(write, null, principal, now);
+		// An account with no opening balance, or one on a day inside the books, is added whatever year is closed.
+		if (write.openingINR) await this.ledger.refuseOpeningOnceFinal(write.openingOn);
 		write = await this.linked(write);
 		const by = principal?.userId ?? null;
 		const groupId = await this.groupFor(write.kind);

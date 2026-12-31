@@ -252,8 +252,8 @@ export interface BooksImportRepository {
 
 export interface YearCloseRepository {
 	get(year: string, context?: TransactionContext): Promise<YearCloseRecord | null>;
-	/** Every year that has a record (C-10: which years are closed or finalised). */
-	list(): Promise<YearCloseRecord[]>;
+	/** Every year that has a record (C-10: which years are closed or finalised), as the step of `context` sees them. */
+	list(context?: TransactionContext): Promise<YearCloseRecord[]>;
 	/**
 	 * Saves the record as its next revision, only while the stored revision is still the record's own (a new record's
 	 * is 0); `StaleRevisionError` otherwise. Answers the record as saved. Joins the caller's transaction when given.

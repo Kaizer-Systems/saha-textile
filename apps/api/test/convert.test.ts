@@ -1,6 +1,14 @@
 import { ConflictException } from '@nestjs/common';
-import { BOOK_PARTS } from '@saha-textile/contracts';
-import { istDay, monthEnd, StaleVersionError } from '@saha-textile/core-domain';
+import { type AccountsTemplate, BOOK_PARTS, BusinessKind, type ChartTemplateContent } from '@saha-textile/contracts';
+import {
+	istDay,
+	latestVersion,
+	mergeCharts,
+	monthEnd,
+	StaleVersionError,
+	starterTemplates,
+	unlockedFor,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConvertController, ConvertService, lockFrom } from '../src/ledger/convert';
@@ -116,6 +124,8 @@ interface Options {
 	profile?: Row | null;
 	setUp?: boolean;
 	chart?: unknown;
+	/** The new kind's chart template; CH-FIRM above unless given. */
+	template?: (code: string) => unknown;
 	balances?: (day: string, places: Places) => Record<string, number>;
 	locks?: Row[];
 	booksStartOn?: string;
@@ -139,7 +149,7 @@ function setup(o: Options = {}) {
 	const chart = o.chart ?? chartOf();
 	const templates = {
 		booksSetUp: vi.fn(async () => o.setUp ?? true),
-		get: vi.fn(async () => firm),
+		get: vi.fn(async (code: string) => o.template?.(code) ?? firm),
 		installUnlocked: vi.fn(async () => undefined),
 	};
 	const service = new ConvertService(
@@ -373,6 +383,71 @@ describe('converting', () => {
 		await expect(
 			service.convert({ ...query, mapping: [{ from: 'profit', to: { newName: 'Partner A' } }] } as never, owner),
 		).rejects.toThrow();
+	});
+});
+
+/** The shipped library: the charts the books start from and Convert adds. */
+const library = starterTemplates(at);
+const shippedCharts = (kind: BusinessKind) =>
+	mergeCharts(
+		unlockedFor(
+			library.filter((template) => template.kind === 'chart'),
+			kind,
+		).map((template) => latestVersion(template).content as ChartTemplateContent),
+	);
+/** The books of a kind as setting them up seeds them. */
+const booksOf = (kind: BusinessKind) => {
+	const chart = shippedCharts(kind);
+	const natures = new Map(chart.groups.map((g) => [g.key, g.nature]));
+	return {
+		groups: chart.groups.map((g) => ({
+			...group(`grp_${g.key}`, g.key, g.parentKey && `grp_${g.parentKey}`, g.nature),
+			roles: g.roles,
+		})),
+		ledgers: chart.ledgers.map((l) =>
+			ledger(`led_${l.key}`, l.key, `grp_${l.groupKey}`, String(natures.get(l.groupKey))),
+		),
+	};
+};
+const pairs = BusinessKind.options.flatMap((from) =>
+	BusinessKind.options.filter((to) => to !== from).map((to) => ({ from, to })),
+);
+
+describe('every kind to every other, with the shipped charts', () => {
+	it.each(pairs)('$from to $to', async ({ from, to }) => {
+		const chart = booksOf(from);
+		const { service, saves } = setup({
+			chart,
+			template: (code) => library.find((template: AccountsTemplate) => template.code === code),
+			profile: { kind: from, legalName: 'K.R. Marketing', updatedAt: at },
+			balances: () => ({ led_sales: -500 }),
+		});
+		const asked = { kind: to, lastDay: query.lastDay };
+		const { problems, rows, targets } = await service.preview(asked, owner);
+		expect([problems, rows.map((row) => row.from)]).toEqual([[], ['profit']]);
+		const target = targets.find((t) => t.key) ?? targets[0];
+		await service.convert(
+			{
+				...asked,
+				mapping: [
+					{
+						from: 'profit',
+						to: target?.key ? { key: target.key } : { ledgerId: String(target?.ledgerId) },
+					},
+				],
+			} as never,
+			owner,
+		);
+		// The books now hold the whole chart of the new kind, each ledger they took with the nature of the group it is in.
+		const groups = [...chart.groups, ...saves.groups];
+		const ledgers = [...chart.ledgers, ...saves.ledgers];
+		const have = new Set([...groups, ...ledgers].map((row) => row['systemKey']));
+		const wanted = shippedCharts(to);
+		expect([...wanted.groups, ...wanted.ledgers].filter((row) => !have.has(row.key))).toEqual([]);
+		expect(saves.ledgers.map((l) => l['nature'])).toEqual(
+			saves.ledgers.map((l) => groups.find((g) => g['id'] === l['groupId'])?.['nature']),
+		);
+		expect(saves.profiles).toMatchObject([{ kind: to }]);
 	});
 });
 

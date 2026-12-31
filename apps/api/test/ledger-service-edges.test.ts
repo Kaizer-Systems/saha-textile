@@ -301,6 +301,47 @@ describe('an entry reversed on its own page', () => {
 		]);
 	});
 
+	it('goes on the books’ eve only in the first month’s turn, judged in the step that posts it', async () => {
+		const taken: string[] = [];
+		const takeTurns = async ([name]: string[]) => void taken.push(String(name));
+		const yearCloses = { list: vi.fn(async (_context?: unknown) => []) };
+		const profile = { kind: 'proprietorship', booksStartOn: '2026-12-01' };
+		const { service, periods, gstReturns } = ledgerBench({
+			vouchers: [entry()],
+			profile,
+			parts: { yearCloses, turns: { takeTurns } },
+		});
+		await service.reverse('jv_rent', { ...back, date: '2026-11-30' }, administrator);
+		expect(taken).toEqual(['books-month:2026-12', 'books-month:2026-11']);
+		for (const { list } of [yearCloses, periods, gstReturns]) expect(list).toHaveBeenCalledWith(TX);
+		// Without the years (a test by hand) every one reads as open.
+		const bare = ledgerBench({ vouchers: [entry()], profile });
+		expect(await refusal(bare.service.reverse('jv_rent', { ...back, date: '2026-11-30' }, administrator))).toBe(
+			'done',
+		);
+	});
+
+	it('gives the books’ eve no opening entry once their first year is closed, judged in the step that posts it', async () => {
+		const closed = { year: '2026-27', closedAt: '2026-12-10T06:00:00.000Z' };
+		const yearCloses = { list: vi.fn(async (_context?: unknown) => [closed]) };
+		const profile = { kind: 'proprietorship', booksStartOn: '2026-12-01' };
+		const { service, vouchers } = ledgerBench({ profile, parts: { yearCloses } });
+		const opening = (date: string) =>
+			refusal(service.post(bill({ kind: 'opening', date, idempotencyKey: `opening:${date}` }), TX));
+		expect(await opening('2026-11-30')).toBe('opening_year_closed');
+		expect(yearCloses.list).toHaveBeenLastCalledWith(TX);
+		expect(vouchers).toEqual([]);
+		// Asked beforehand: for a day before the books, and with no day for a whole set of balances brought in.
+		const asked = (on: string | null) => refusal(service.refuseOpeningOnceFinal(on));
+		expect(await asked('2026-11-30')).toBe('opening_year_closed');
+		expect(await asked(null)).toBe('opening_year_closed');
+		expect(await asked('2026-12-01')).toBe('done');
+		expect(await opening('2026-12-15')).toBe('done');
+		// Books without a start day, or whose first year is open, take it.
+		for (const bench of [ledgerBench({ profile: null }), ledgerBench({ profile })])
+			expect(await refusal(bench.service.refuseOpeningOnceFinal(null))).toBe('done');
+	});
+
 	it('answers the reversal another click made at the same moment, and passes any other failure on', async () => {
 		const theirs = entry({ id: 'jv_back', reversalOfId: 'jv_rent', idempotencyKey: 'reverse-rent' });
 		const { service, books } = ledgerBench({ vouchers: [entry()] });
@@ -653,6 +694,33 @@ describe('month locks and filings', () => {
 		expect(await ledgerBench().service.savedUnlessPosted(['2026-09'], async () => save)).toEqual({
 			saved: 'saved',
 		});
+	});
+
+	it('takes the turn of the books’ eve with their first month, where what stood before them stands', async () => {
+		const taken: string[][] = [];
+		const takeTurns = async (names: string[]) => void taken.push(names);
+		const { service } = ledgerBench({
+			profile: { kind: 'proprietorship', booksStartOn: '2026-04-01' },
+			parts: { turns: { takeTurns, turnsTaken: async () => 0 } },
+		});
+		for (const months of [['2026-04', '2026-05'], ['2027-04']])
+			await service.savedUnlessPosted(months, async () => async () => undefined);
+		expect(taken).toEqual([
+			['books-month:2026-03', 'books-month:2026-04', 'books-month:2026-05'],
+			['books-month:2027-04'],
+		]);
+	});
+
+	it('names the eve of books that start inside a year with the months of that year', async () => {
+		const taken: string[][] = [];
+		const takeTurns = async (names: string[]) => void taken.push(names);
+		const { service } = ledgerBench({
+			profile: { kind: 'proprietorship', booksStartOn: '2026-07-01' },
+			parts: { turns: { takeTurns, turnsTaken: async () => 0 } },
+		});
+		await service.savedUnlessPosted(['2026-06', '2026-07'], async () => async () => undefined);
+		// June twice: the store takes each name once (`takeTurns`), and `savedUnlessMoved` counts it alike before and after.
+		expect(taken).toEqual([['books-month:2026-06', 'books-month:2026-06', 'books-month:2026-07']]);
 	});
 
 	it('takes a filing back only for an Administrator, once, and only one that is there', async () => {

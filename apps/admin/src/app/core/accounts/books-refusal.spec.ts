@@ -51,6 +51,10 @@ describe('a books refusal in words (AP2)', () => {
 		expect(booksRefusalKey('series_full')).toEqual({ key: 'doc_numbering_err_series_full', params: {} });
 	});
 
+	it('says that the opening balances are final, on whatever page enters one', () => {
+		expect(booksRefusalKey('opening_year_closed')).toEqual({ key: 'po_problem_opening_year_closed', params: {} });
+	});
+
 	it('says that a document could not be drawn, on whatever page prints it', () => {
 		for (const code of ['documents_unavailable', 'document_format_missing'])
 			expect(booksRefusalKey(code)).toEqual({ key: `docf_problem_${code}`, params: {} });

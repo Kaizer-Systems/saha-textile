@@ -1103,6 +1103,7 @@ const BOOKS_NAMED = {
 	number_year_unknown: 'doc_numbering_err_number_year_unknown',
 	numbering_settings_unreadable: 'doc_numbering_err_numbering_settings_unreadable',
 	series_full: 'doc_numbering_err_series_full',
+	opening_year_closed: 'po_problem_opening_year_closed',
 };
 
 /** The words the books' own refusals have on every screen (`booksRefusalKey` in the admin's `books-refusal.ts`). */

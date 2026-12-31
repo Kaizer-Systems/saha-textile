@@ -1,9 +1,11 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import {
 	booksEve,
+	booksMonthTurn,
 	type CashRepository,
 	type CompanyRepository,
 	financialYearOfDay,
+	monthOf,
 	OPENING_STOCK_TURN,
 	type OpeningStockRepository,
 	type TransactionContext,
@@ -56,9 +58,12 @@ export class OpeningStockDays {
 		return start;
 	}
 
-	/** Holds the books' start as it is until the caller's transaction ends. */
-	async hold(context: TransactionContext): Promise<void> {
-		await this.turns.takeTurns([OPENING_STOCK_TURN], null, context);
+	/**
+	 * Holds the books' start as it is until the caller's transaction ends; with the day a load stands `on`, their first
+	 * year too, whose close takes that day's month as well (`LedgerService.savedUnlessPosted`).
+	 */
+	async hold(context: TransactionContext, on?: string): Promise<void> {
+		await this.turns.takeTurns([OPENING_STOCK_TURN, ...(on ? [booksMonthTurn(monthOf(on))] : [])], null, context);
 	}
 
 	/**

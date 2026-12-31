@@ -79,7 +79,8 @@ Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is
 The same `idempotencyKey` returns the first voucher instead of posting twice. The voucher form makes one key per form; documents use their own reference.
 
 **The books start.** No voucher is dated before the company's books start (`before_books_start`), except two kinds on its
-eve: the opening balances (an opening entry or an import), and the reversal of an entry older than the books. A posting reads the day as Settings › Company keeps
+eve: the opening balances (an opening entry or an import), until the first year of the books is closed
+(`opening_year_closed`), and the reversal of an entry older than the books. A posting reads the day as Settings › Company keeps
 it; with none saved, the day proposed from the books is set at once, for a person holding `company.edit` to confirm
 (`CompanyService.booksStartFor`), so a posting is never refused for want of it. A voucher refused for its date, or
 for any other reason, takes no number: the journal number is taken only once the voucher passes its checks, and a

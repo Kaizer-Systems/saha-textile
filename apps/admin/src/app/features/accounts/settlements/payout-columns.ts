@@ -68,7 +68,9 @@ const inRupees = (text: string) => RUPEES.test(text.replace(/[\s.]/g, '').toUppe
 /** A day's heading that says the money was paid out on it. */
 const PAID_OUT_ON = /settle|pay\s*out|remit|withdraw/i;
 
-/** What a line that adds up others is called: "Total", "Grand total:", "Total amount". */
+/** A payment's reference that calls the line a total: "Total", "UTR1 Sub-total". No payment id or order number does. */
+const TOTAL_FOR_PAYMENT = /\b(sub)?totals?\b/i;
+/** What a line that adds up others is called in any other column, and nothing else: "Total", "Grand total:". */
 const TOTAL = /^((sub|grand|net|day|page|payout|settlement)[\s-]*)?totals?(\s+(amount|settled|paid|payout))*[\s:.]*$/i;
 
 /** The heading row (the first with three cells or more) and each field's column, from the headings. */
@@ -95,14 +97,35 @@ export function guessPayoutColumns(rows: readonly (readonly string[])[]): {
 	return { headingAt, columns };
 }
 
+/** What comes off a payout, each in a column of its own: the file writes all of a column with one sign. */
+const TAKEN_OFF = ['charges', 'gst', 'keptBack', 'refund'] as const;
+
+/** A row's money in paise, null where it can't be read. */
+type Money = Record<'gross' | (typeof TAKEN_OFF)[number], number | null> & { isRefund: boolean };
+
+/**
+ * Whether a total line says the sum of these rows in each column it has money in, with either sign; its amount may have
+ * the refunds taken off or not. A row missing from the file, or one that can't be read, leaves another sum.
+ */
+function addsUp(total: Money, rows: readonly Money[]): boolean {
+	const says = (said: number | null, ...ways: ((row: Money) => number | null)[]) =>
+		said === 0 ||
+		(said !== null &&
+			ways.some((way) => Math.abs(rows.reduce((sum, row) => sum + (way(row) ?? 0), 0)) === Math.abs(said)));
+	return (
+		says(
+			total.gross,
+			(row) => row.gross,
+			(row) => (row.isRefund ? -Math.abs(Number(row.gross)) : row.gross),
+		) && TAKEN_OFF.every((field) => says(total[field], (row) => row[field]))
+	);
+}
+
 /** A payout that can't be taken yet, and the numbers of the rows that hold it back. */
 export interface WaitingPayout {
 	payoutReference: string;
 	rows: number[];
 }
-
-/** What comes off a payout, each in a column of its own: the file writes all of a column with one sign. */
-const TAKEN_OFF = ['charges', 'gst', 'keptBack', 'refund'] as const;
 
 /**
  * The file's rows after the heading as payout rows, in paise. F1: with `refunds` (a gateway's or card machine's file), a
@@ -116,7 +139,10 @@ const TAKEN_OFF = ['charges', 'gst', 'keptBack', 'refund'] as const;
  * - its amount is below nothing in a file without refunds: a courier's deduction, never money it collected;
  * - a charge, its GST, what was kept back or a refund has the other sign than the file's others: money given back. Files
  *   write a charge with or without a minus, so the sign most payments have (or most rows, where no payment has any) is
- *   the one that takes off; with as many of the one as of the other, none can be told.
+ *   the one that takes off; with as many of the one as of the other, none can be told;
+ * - a total line of it says another sum than its rows above that line: one of them is missing.
+ *
+ * A total and the heading said again are no payments, also where they carry a payout's reference: left out and named.
  *
  * A row that names no payout is left out and named (`problems`): it is not paid out yet. Two files say otherwise:
  *
@@ -125,7 +151,7 @@ const TAKEN_OFF = ['charges', 'gst', 'keptBack', 'refund'] as const;
  *   to be complete.
  * - Where no payout is named on two payments, the file may name each only on its first row, as a sheet whose payout cells
  *   were joined is saved. Nothing tells the rest of a payout from what is not paid out yet, so a payout waits while a
- *   payment without a name stands under it. A total, the heading said again or a note is no payment.
+ *   payment without a name stands under it. A note without money is no payment.
  */
 export function payoutRows(
 	rows: readonly (readonly string[])[],
@@ -145,14 +171,14 @@ export function payoutRows(
 		const gross = statementAmount(cell(row, columns.gross));
 		const refund = statementAmount(cell(row, columns.refund));
 		const reference = cell(row, columns.reference);
+		const payoutReference = cell(row, columns.payoutReference);
 		return {
 			line: at + 1,
-			payoutReference: cell(row, columns.payoutReference),
+			payoutReference: TOTAL.test(payoutReference) ? '' : payoutReference,
 			date: statementDate(cell(row, columns.date), format),
 			reference,
-			isPayment:
-				!sameAsHeading(row) &&
-				!((!reference || TOTAL.test(reference)) && row.some((c) => TOTAL.test(c.trim()))),
+			isHeading: sameAsHeading(row),
+			isTotal: reference ? TOTAL_FOR_PAYMENT.test(reference) : row.some((text) => TOTAL.test(text.trim())),
 			salesDate: columns.salesDate === null ? null : statementDate(cell(row, columns.salesDate), format),
 			gross,
 			charges: statementAmount(cell(row, columns.charges)),
@@ -165,8 +191,8 @@ export function payoutRows(
 			cardType: cell(row, columns.cardType),
 		};
 	});
-	const named = read.filter((row) => row.payoutReference);
-	const payments = named.filter((row) => row.reference && row.isPayment);
+	const named = read.filter((row) => row.payoutReference && !row.isHeading && !row.isTotal);
+	const payments = named.filter((row) => row.reference);
 	const namesEachRow = new Set(payments.map((row) => row.payoutReference)).size < payments.length;
 	const signs = TAKEN_OFF.map((field) => {
 		const written = named.filter((row) => row[field]);
@@ -185,19 +211,28 @@ export function payoutRows(
 	const ofDay = new Map<string, Set<string>>();
 	for (const { date, payoutReference } of named)
 		if (date) ofDay.set(date, (ofDay.get(date) ?? new Set()).add(payoutReference));
-	let above = '';
+	let last = '';
+	const above = new Map<string, Money[]>();
 	for (const row of read) {
 		const { line, payoutReference, date, reference, salesDate, gross, charges, gst, keptBack, refund } = row;
+		if (row.isHeading || row.isTotal) {
+			problems.push(line);
+			if (row.isTotal && payoutReference && !addsUp(row, above.get(payoutReference) ?? []))
+				hold(payoutReference, line);
+			continue;
+		}
 		if (!payoutReference) {
 			problems.push(line);
 			// Money, or a payment by its name: a note says neither.
-			if (!row.isPayment || !(reference || [gross, charges, gst, keptBack, refund].some((sum) => sum !== 0)))
-				continue;
+			if (!reference && [gross, charges, gst, keptBack, refund].every((sum) => sum === 0)) continue;
 			if (saysPaidOut && date && reference) for (const payout of ofDay.get(date) ?? []) hold(payout, line);
-			else if (above && !namesEachRow) hold(above, line);
+			else if (last && !namesEachRow) hold(last, line);
 			continue;
 		}
-		above = payoutReference;
+		last = payoutReference;
+		const rowsAbove = above.get(payoutReference) ?? [];
+		rowsAbove.push(row);
+		above.set(payoutReference, rowsAbove);
 		if (
 			!date ||
 			!reference ||

@@ -13578,7 +13578,7 @@
 	"stl_field_gst": "GST on charges",
 	"stl_rows_read": "Rows read: {{count}}",
 	"stl_rows_skipped": "Rows that can't be read, left out: {{rows}}",
-	"stl_payouts_wait": "Payouts left out whole, because the rows in brackets can't be counted (not readable, not in rupees, the wrong sign, or no payout reference): {{payouts}}",
+	"stl_payouts_wait": "Payouts left out whole, because the rows in brackets can't be counted (not readable, not in rupees, the wrong sign, no payout reference, or a total with another sum): {{payouts}}",
 	"stl_already": "Imported already: skipped",
 	"stl_row_beyond": "Already paid out: {{paid}} of {{amount}} ({{by}}). Left: {{left}}. This row pays {{pays}}.",
 	"stl_row_beyond_first": "The payment was {{amount}}, but this row pays {{pays}}.",

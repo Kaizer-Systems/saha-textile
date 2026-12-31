@@ -153,6 +153,7 @@ describe('a payout named only on its first row', () => {
 		// Of the 24th: in UTR1, though it stands under UTR2. Of another day: in neither.
 		expect(read(rows([day, '', 'T3', '100'])).waiting).toEqual([{ payoutReference: 'UTR1', rows: [4] }]);
 		expect(read(rows(['26/11/2026', '', 'T3', '100'])).waiting).toEqual([]);
+		expect(read(rows([day, '', 'Total', '200'])).waiting).toEqual([]);
 		expect(read(rows(['', '', 'T3', '100'])).waiting).toEqual([{ payoutReference: 'UTR2', rows: [4] }]);
 	});
 });

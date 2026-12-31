@@ -68,6 +68,9 @@ const inRupees = (text: string) => RUPEES.test(text.replace(/[\s.]/g, '').toUppe
 /** A day's heading that says the money was paid out on it. */
 const PAID_OUT_ON = /settle|pay\s*out|remit|withdraw/i;
 
+/** What a line that adds up others is called: "Total", "Grand total:", "Total amount". */
+const TOTAL = /^((sub|grand|net|day|page|payout|settlement)[\s-]*)?totals?(\s+(amount|settled|paid|payout))*[\s:.]*$/i;
+
 /** The heading row (the first with three cells or more) and each field's column, from the headings. */
 export function guessPayoutColumns(rows: readonly (readonly string[])[]): {
 	headingAt: number;
@@ -115,9 +118,14 @@ const TAKEN_OFF = ['charges', 'gst', 'keptBack', 'refund'] as const;
  *   write a charge with or without a minus, so the sign most payments have (or most rows, where no payment has any) is
  *   the one that takes off; with as many of the one as of the other, none can be told.
  *
- * A row that names no payout is left out and named (`problems`): it is not paid out yet. But where the file's day is the
- * payout's own ("Settlement date", not just "Date"), a payment with the day of a payout was paid out that day and the
- * file doesn't say in which: every payout of that day waits too, because none can be shown to be complete.
+ * A row that names no payout is left out and named (`problems`): it is not paid out yet. Two files say otherwise:
+ *
+ * - Where the file's day is the payout's own ("Settlement date", not just "Date"), a payment with the day of a payout was
+ *   paid out that day and the file doesn't say in which: every payout of that day waits too, because none can be shown
+ *   to be complete.
+ * - Where no payout is named on two payments, the file may name each only on its first row, as a sheet whose payout cells
+ *   were joined is saved. Nothing tells the rest of a payout from what is not paid out yet, so a payout waits while a
+ *   payment without a name stands under it. A total, the heading said again or a note is no payment.
  */
 export function payoutRows(
 	rows: readonly (readonly string[])[],
@@ -130,15 +138,21 @@ export function payoutRows(
 	const heading = rows[headingAt] ?? [];
 	const currencies = heading.flatMap((name, at) => (NAMES_A_CURRENCY.test(name.trim()) ? [at] : []));
 	const saysPaidOut = PAID_OUT_ON.test(cell(heading, columns.date));
+	const sameAsHeading = (row: readonly string[]) =>
+		row.every((text, at) => text.trim().toLowerCase() === cell(heading, at).toLowerCase());
 	const read = rows.flatMap((row, at) => {
 		if (at <= headingAt || row.every((c) => !c.trim())) return [];
 		const gross = statementAmount(cell(row, columns.gross));
 		const refund = statementAmount(cell(row, columns.refund));
+		const reference = cell(row, columns.reference);
 		return {
 			line: at + 1,
 			payoutReference: cell(row, columns.payoutReference),
 			date: statementDate(cell(row, columns.date), format),
-			reference: cell(row, columns.reference),
+			reference,
+			isPayment:
+				!sameAsHeading(row) &&
+				!((!reference || TOTAL.test(reference)) && row.some((c) => TOTAL.test(c.trim()))),
 			salesDate: columns.salesDate === null ? null : statementDate(cell(row, columns.salesDate), format),
 			gross,
 			charges: statementAmount(cell(row, columns.charges)),
@@ -152,12 +166,12 @@ export function payoutRows(
 		};
 	});
 	const named = read.filter((row) => row.payoutReference);
+	const payments = named.filter((row) => row.reference && row.isPayment);
+	const namesEachRow = new Set(payments.map((row) => row.payoutReference)).size < payments.length;
 	const signs = TAKEN_OFF.map((field) => {
 		const written = named.filter((row) => row[field]);
-		const payments = written.filter((row) => !row.isRefund);
-		return Math.sign(
-			(payments.length ? payments : written).reduce((sum, row) => sum + Math.sign(row[field] as number), 0),
-		);
+		const paid = written.filter((row) => !row.isRefund);
+		return Math.sign((paid.length ? paid : written).reduce((sum, row) => sum + Math.sign(row[field] as number), 0));
 	});
 
 	const problems: number[] = [];
@@ -171,13 +185,19 @@ export function payoutRows(
 	const ofDay = new Map<string, Set<string>>();
 	for (const { date, payoutReference } of named)
 		if (date) ofDay.set(date, (ofDay.get(date) ?? new Set()).add(payoutReference));
+	let above = '';
 	for (const row of read) {
 		const { line, payoutReference, date, reference, salesDate, gross, charges, gst, keptBack, refund } = row;
 		if (!payoutReference) {
 			problems.push(line);
+			// Money, or a payment by its name: a note says neither.
+			if (!row.isPayment || !(reference || [gross, charges, gst, keptBack, refund].some((sum) => sum !== 0)))
+				continue;
 			if (saysPaidOut && date && reference) for (const payout of ofDay.get(date) ?? []) hold(payout, line);
+			else if (above && !namesEachRow) hold(above, line);
 			continue;
 		}
+		above = payoutReference;
 		if (
 			!date ||
 			!reference ||

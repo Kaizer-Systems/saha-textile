@@ -89,7 +89,7 @@ A page also counts as loaded before its fonts have come: the browser asks for th
 
 ### A browser draws a certain amount
 
-Something of every document is kept for as long as its browser lives, in the worker's own program as well, and clearing node's memory doesn't give it back: 456 MB were held after 480 papers, and 316 MB once the browser had been replaced. So a browser draws work of 30,000 elements (`A_BROWSERS_WORK`), and the next document gets a new one. A browser is never taken away from a document that is being drawn in it. With this and parts of 4,000 elements, the worker's program and the browser together stay under 740 MB. From about 800 MB on, the files of the programs no longer fit beside them and are read again without end: an export that takes 12 s then took up to 55.
+Something of every document is kept for as long as its browser lives, in the worker's own program as well, and clearing node's memory doesn't give it back: 456 MB were held after 480 papers, and 316 MB once the browser had been replaced. So a browser draws work of 30,000 elements (`A_BROWSERS_WORK`), and the next document gets a new one. A browser is never taken away from a document that is being drawn in it. With this and parts of 4,000 elements, the worker's program and the browser together stay under 740 MB. From about 800 MB on, the files of the programs don’t fit beside them and are read again without end: an export that takes 12 s then took up to 55.
 
 ### A paper too long for one go
 

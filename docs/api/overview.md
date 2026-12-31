@@ -3,7 +3,7 @@ title: API overview
 description: What the API does, its modules, and where to find API documentation.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/api/src/app.module.ts
     - apps/api/src/main.ts
@@ -17,7 +17,7 @@ source_of_truth:
 
 # API overview
 
-The Saha Textile API is a NestJS application on Fastify. It serves the storefront and the admin application, owns authentication and validation, and is the only component that talks to the database and external providers. It exposes 1360 routes, four of them only on the [API sandbox](./sandbox); the [route inventory](./route-inventory) lists each one with its access rule.
+The Saha Textile API is a NestJS application on Fastify. It serves the storefront and the admin application, owns authentication and validation, and is the only component that talks to the database and external providers. It exposes 1398 routes, four of them only on the [API sandbox](./sandbox); the [route inventory](./route-inventory) lists each one with its access rule.
 
 This section is the look-up shelf for the API: for developers of the storefront, the admin and the API itself who need a route, its access rule or its request shape. How HTTP, application services, domain rules, ports, adapters and persistence connect is explained in the [Backend platform atlas](../backend/overview).
 

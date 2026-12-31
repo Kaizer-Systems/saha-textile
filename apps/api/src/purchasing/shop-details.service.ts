@@ -12,7 +12,12 @@ import {
 	shopDetailsMissing,
 	shopPan,
 } from '@saha-textile/contracts';
-import { type ShopDetailsRepository, type SupplierRepository, purchaseTaxType } from '@saha-textile/core-domain';
+import {
+	type ShopDetailsRepository,
+	type SupplierRepository,
+	type TransactionContext,
+	purchaseTaxType,
+} from '@saha-textile/core-domain';
 
 import { SHOP_DETAILS_REPOSITORY, SUPPLIER_REPOSITORY } from '../infra/tokens';
 import { PurchaseOrderDocument } from './purchase-order-document';
@@ -138,8 +143,6 @@ export class ShopDetailsService {
 			updatedAt: now,
 			updatedBy: actor,
 		});
-		await this.support.guardStale(() => this.repository.save(next, body.expectedUpdatedAt));
-
 		// `gstinProblem` passed above, so the new GSTIN's first two characters are a known State.
 		const toState = body.gstin.toUpperCase().slice(0, 2);
 		const sentences: string[] = [];
@@ -152,50 +155,72 @@ export class ShopDetailsService {
 			changes.push({ field, from, to });
 			sentences.push(`the shop's ${words} from ${from ? `"${from}"` : 'empty'} to ${to ? `"${to}"` : 'empty'}`);
 		}
-		if (sentences.length) {
-			const state =
-				fromState === toState
-					? `State unchanged (${stateName(toState)}).`
-					: fromState
-						? `State ${stateName(fromState)} → ${stateName(toState)}.`
-						: `State set to ${stateName(toState)}.`;
-			await this.support.record({
-				actor,
-				action: 'shop_details.update',
-				entityType: 'shop_details',
-				entityId: 'shop',
-				text: `${name} changed ${sentences.join('; ')}.${changes.some((change) => change.field === 'gstin') ? ` ${state}` : ''}`,
-				facts: { changes },
-			});
-		}
-		if (fromState !== toState) await this.moveSuppliers(fromState, toState, actor, name);
+		// The details, their line and every supplier the new home State moves are one step: none is left with the old tax.
+		await this.support.guardStale(() =>
+			this.support.inTransaction(async (context) => {
+				await this.repository.save(next, body.expectedUpdatedAt, context);
+				if (sentences.length) {
+					const state =
+						fromState === toState
+							? `State unchanged (${stateName(toState)}).`
+							: fromState
+								? `State ${stateName(fromState)} → ${stateName(toState)}.`
+								: `State set to ${stateName(toState)}.`;
+					await this.support.record(
+						{
+							actor,
+							action: 'shop_details.update',
+							entityType: 'shop_details',
+							entityId: 'shop',
+							text: `${name} changed ${sentences.join('; ')}.${changes.some((change) => change.field === 'gstin') ? ` ${state}` : ''}`,
+							facts: { changes },
+						},
+						context,
+					);
+				}
+				if (fromState !== toState) await this.moveSuppliers(fromState, toState, actor, name, context);
+			}),
+		);
 		return next;
 	}
 
-	/** Every supplier's tax type against the new home State; only those that change are saved. */
-	private async moveSuppliers(from: string | null, to: string, actor: string | null, name: string): Promise<void> {
+	/**
+	 * Every supplier's tax type against the new home State, in the step of the new GSTIN; only those that change are
+	 * saved. The tax type is a copy of what the two States give: it follows the shop's State here, and the supplier's own
+	 * at the supplier's save.
+	 */
+	private async moveSuppliers(
+		from: string | null,
+		to: string,
+		actor: string | null,
+		name: string,
+		context: TransactionContext,
+	): Promise<void> {
 		const moves = await this.taxMoves(to);
 		const now = new Date().toISOString();
-		for (const supplier of [...moves.toIntraState, ...moves.toInterState]) {
-			await this.suppliers.save({
-				...supplier,
-				taxType: purchaseTaxType(supplier.kind, supplier.stateCode, to),
-				updatedAt: now,
-			});
+		for (const { id } of [...moves.toIntraState, ...moves.toInterState]) {
+			// Read again in the step: a supplier saved by someone else meanwhile keeps that save, or the step runs again.
+			const supplier = await this.suppliers.findById(id, context);
+			if (!supplier) continue;
+			const taxType = purchaseTaxType(supplier.kind, supplier.stateCode, to);
+			await this.suppliers.save({ ...supplier, taxType, updatedAt: now }, context);
 		}
 		const count = moves.toIntraState.length + moves.toInterState.length;
 		if (count) {
-			await this.support.record({
-				actor,
-				action: 'shop_details.suppliers_retaxed',
-				entityType: 'shop_details',
-				entityId: 'shop',
-				text: `${name}'s new GSTIN ${from ? `moved the home State from ${stateName(from)} to` : 'set the home State to'} ${stateName(to)}: ${charge(moves.toIntraState.length)} CGST + SGST, ${charge(moves.toInterState.length)} IGST. Draft entries take this on their next save; posted entries keep their tax.`,
-				facts: {
-					toIntraState: moves.toIntraState.map((supplier) => supplier.id),
-					toInterState: moves.toInterState.map((supplier) => supplier.id),
+			await this.support.record(
+				{
+					actor,
+					action: 'shop_details.suppliers_retaxed',
+					entityType: 'shop_details',
+					entityId: 'shop',
+					text: `${name}'s new GSTIN ${from ? `moved the home State from ${stateName(from)} to` : 'set the home State to'} ${stateName(to)}: ${charge(moves.toIntraState.length)} CGST + SGST, ${charge(moves.toInterState.length)} IGST. Draft entries take this on their next save; posted entries keep their tax.`,
+					facts: {
+						toIntraState: moves.toIntraState.map((supplier) => supplier.id),
+						toInterState: moves.toInterState.map((supplier) => supplier.id),
+					},
 				},
-			});
+				context,
+			);
 		}
 	}
 

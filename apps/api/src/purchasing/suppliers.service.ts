@@ -243,12 +243,12 @@ export class SuppliersService {
 	}
 
 	/**
-	 * The save, with the store's own answer for a GSTIN another party took between the check above and the write (two
-	 * people, or two API copies): the same refusal, never a server error.
+	 * A save, with the store's own answer for a GSTIN another party took between the check above and the write (two
+	 * people, or two API copies): the same refusal, never a server error. Round the whole step, which that answer ends.
 	 */
-	private async saved(supplier: Supplier): Promise<void> {
+	private async gstinInWords<T>(supplier: Supplier, save: () => Promise<T>): Promise<T> {
 		try {
-			await this.suppliers.save(supplier);
+			return await save();
 		} catch (error) {
 			if (!(error instanceof GstinTakenError) || !supplier.gstin) throw error;
 			throw gstinTakenRefusal(supplier.gstin, await this.suppliers.findByGstin(supplier.gstin));
@@ -297,7 +297,7 @@ export class SuppliersService {
 		await this.refuseDuplicateGstin(body, null);
 		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode');
 		const supplier = this.build(`sup_${randomUUID()}`, body, null, await this.support.requireHomeState());
-		await this.saved(supplier);
+		await this.gstinInWords(supplier, () => this.suppliers.save(supplier));
 		await this.support.record({
 			actor,
 			action: 'purchase.supplier.create',
@@ -317,21 +317,29 @@ export class SuppliersService {
 			previous.abroad?.countryCode,
 		);
 		const next = this.build(id, body, previous, await this.support.requireHomeState());
-		// Bills already posted keep the tax they were entered with; only new bills change.
-		await this.saved(next);
 		const changed = (['legalName', 'kind', 'gstin', 'stateCode', 'paymentTermsDays', 'active'] as const)
 			.filter((key) => previous[key] !== next[key])
 			.map((key) => `${key} ${String(previous[key])} → ${String(next[key])}`);
 		// It moves the last day the law gives to pay each of their bills.
 		if (next.msme !== undefined && registrationWords(previous.msme) !== registrationWords(next.msme))
 			changed.push(`Udyam registration ${registrationWords(previous.msme)} → ${registrationWords(next.msme)}`);
-		await this.support.record({
-			actor,
-			action: 'purchase.supplier.update',
-			entityType: 'supplier',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} changed supplier ${next.legalName}${changed.length ? `: ${changed.join('; ')}` : '.'}`,
-		});
+		const by = await this.support.nameOf(actor);
+		// Bills already posted keep the tax they were entered with; only new bills change.
+		await this.gstinInWords(next, () =>
+			this.support.inTransaction(async (context) => {
+				await this.suppliers.save(next, context);
+				await this.support.record(
+					{
+						actor,
+						action: 'purchase.supplier.update',
+						entityType: 'supplier',
+						entityId: id,
+						text: `${by} changed supplier ${next.legalName}${changed.length ? `: ${changed.join('; ')}` : '.'}`,
+					},
+					context,
+				);
+			}),
+		);
 		return next;
 	}
 
@@ -346,13 +354,19 @@ export class SuppliersService {
 				{ supplier: supplier.legalName },
 			);
 		}
-		await this.suppliers.softDelete(id, actor, new Date().toISOString());
-		await this.support.record({
-			actor,
-			action: 'purchase.supplier.delete',
-			entityType: 'supplier',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} deleted supplier ${supplier.legalName}.`,
+		const by = await this.support.nameOf(actor);
+		await this.support.inTransaction(async (context) => {
+			await this.suppliers.softDelete(id, actor, new Date().toISOString());
+			await this.support.record(
+				{
+					actor,
+					action: 'purchase.supplier.delete',
+					entityType: 'supplier',
+					entityId: id,
+					text: `${by} deleted supplier ${supplier.legalName}.`,
+				},
+				context,
+			);
 		});
 	}
 

@@ -584,7 +584,7 @@ export interface InventorySettingsRepository {
  */
 export interface ShopDetailsRepository {
 	get(): Promise<ShopDetails | null>;
-	save(details: ShopDetails, expectedUpdatedAt: string | null): Promise<void>;
+	save(details: ShopDetails, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
 }
 
 /**

@@ -268,12 +268,15 @@ describe('inventory settings, edges', () => {
 });
 
 describe('shop details, edges', () => {
+	const STEP = { session: 'the step' };
 	function build(
 		parts: {
 			before?: Record<string, unknown>;
 			/** The shop GSTIN's State; null while none is saved (audit MC-05). */
 			home?: string | null;
 			suppliers?: unknown[];
+			/** A supplier deleted after the list was read. */
+			deleted?: string;
 			updatedBy?: string | null;
 		} = {},
 	) {
@@ -289,9 +292,12 @@ describe('shop details, edges', () => {
 			nameOf: async () => 'Rina',
 			record: vi.fn(async () => undefined),
 			guardStale: async <T>(work: () => Promise<T>) => work(),
+			inTransaction: async (work: (context: unknown) => Promise<void>) => work(STEP),
 		};
 		const suppliers = {
 			list: async (query: { page: number }) => ({ items: query.page === 1 ? (parts.suppliers ?? []) : [] }),
+			findById: async (id: string) =>
+				parts.deleted === id ? null : (parts.suppliers as Array<{ id: string }>).find((row) => row.id === id),
 			save: vi.fn(async () => undefined),
 		};
 		const service = new ShopDetailsService(
@@ -353,6 +359,7 @@ describe('shop details, edges', () => {
 		);
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: 'Rina changed the shop\'s address from "14 Hazra Road" to empty.' }),
+			STEP,
 		);
 		const same = build();
 		await same.service.update(
@@ -374,6 +381,7 @@ describe('shop details, edges', () => {
 			expect.objectContaining({
 				text: 'Rina changed the shop\'s GSTIN from empty to "' + WB + '". State set to West Bengal.',
 			}),
+			STEP,
 		);
 	});
 
@@ -414,6 +422,7 @@ describe('shop details, edges', () => {
 		expect(first.suppliers.save).toHaveBeenCalledTimes(1);
 		expect(first.suppliers.save).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'sup_mh', taxType: 'inter_state' }),
+			STEP,
 		);
 		expect(first.support.record).toHaveBeenLastCalledWith(
 			expect.objectContaining({
@@ -422,6 +431,7 @@ describe('shop details, edges', () => {
 					"Rina's new GSTIN set the home State to West Bengal: 0 suppliers now charge",
 				),
 			}),
+			STEP,
 		);
 	});
 
@@ -447,12 +457,25 @@ describe('shop details, edges', () => {
 		await service.update({ legalName: 'Saha Textile', gstin: MH, address: '14 Hazra Road' } as never, 'adm_1', {
 			canEdit: true,
 		});
-		expect(suppliers.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'sup_mh', taxType: 'intra_state' }));
+		expect(suppliers.save).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'sup_mh', taxType: 'intra_state' }),
+			STEP,
+		);
 		expect(support.record).toHaveBeenLastCalledWith(
 			expect.objectContaining({
 				text: expect.stringContaining("Rina's new GSTIN moved the home State from West Bengal to Maharashtra"),
 			}),
+			STEP,
 		);
+	});
+
+	it('leaves out a supplier deleted since the list was read', async () => {
+		const gone = { id: 'sup_mh', legalName: 'Mumbai', kind: 'regular', stateCode: '27', taxType: 'inter_state' };
+		const { service, suppliers } = build({ suppliers: [gone], deleted: 'sup_mh' });
+		await service.update({ legalName: 'Saha Textile', gstin: MH, address: '14 Hazra Road' } as never, 'adm_1', {
+			canEdit: true,
+		});
+		expect(suppliers.save).not.toHaveBeenCalled();
 	});
 
 	it('moves the home State and retaxes no supplier when none changes', async () => {
@@ -465,6 +488,7 @@ describe('shop details, edges', () => {
 		expect(support.record).toHaveBeenCalledTimes(1);
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: expect.stringContaining('State West Bengal → Maharashtra.') }),
+			STEP,
 		);
 		expect(suppliers.save).not.toHaveBeenCalled();
 	});

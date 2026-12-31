@@ -416,6 +416,7 @@ export class MongoSupplierRepository implements SupplierRepository {
 		await SupplierModel.updateOne(
 			{ _id: id },
 			{ $set: { deletedAt: at, deletedBy: actorId, active: false } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 
@@ -1666,8 +1667,8 @@ export class MongoShopDetailsRepository implements ShopDetailsRepository {
 		return ShopDetails.parse(rest);
 	}
 
-	async save(details: ShopDetails, expectedUpdatedAt: string | null): Promise<void> {
-		if (await savedOverRead(ShopDetailsModel, 'shop', details, expectedUpdatedAt)) return;
+	async save(details: ShopDetails, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void> {
+		if (await savedOverRead(ShopDetailsModel, 'shop', details, expectedUpdatedAt, context)) return;
 		throw changedSince('shop_details', 'shop', await this.get());
 	}
 }

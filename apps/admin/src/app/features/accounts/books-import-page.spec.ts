@@ -315,7 +315,9 @@ describe('a refusal that names days', () => {
 			'“Godown rent 2026”: 2 to 80 characters.',
 		);
 		expect(await said('import_too_large', { limitINR: 10_000_000_000 })).toBe('More than ₹10,00,00,00,000.');
-		expect(await said('import_has_openings', { count: 3, party: 'Sen Traders' })).toBe('3 entered, first Sen Traders.');
+		expect(await said('import_has_openings', { count: 3, party: 'Sen Traders' })).toBe(
+			'3 entered, first Sen Traders.',
+		);
 	});
 });
 

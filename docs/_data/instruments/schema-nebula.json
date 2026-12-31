@@ -1806,7 +1806,7 @@
 			"targetAction": "refactor",
 			"owningChunks": ["H"],
 			"blockingDecisions": [],
-			"purpose": "One document of purchases-and-stock settings: step rules, number formats, price-change and margin warnings, held reminder, books-closed date, payment terms.",
+			"purpose": "One document of purchases-and-stock settings: step rules, number formats, price-change and margin warnings, held reminder, payment terms.",
 			"source": "decisions 2026-11-15 purchases and stock",
 			"currentModel": "packages/adapters-db-mongo/src/models/purchasing.model.ts",
 			"references": []

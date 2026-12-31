@@ -217,7 +217,6 @@ export class EntryForm {
 	readonly settings = computed(() => ({
 		priceChangeWarnPct: this.settingsQuery.data()?.priceChangeWarnPct ?? 10,
 		marginFloorPct: this.settingsQuery.data()?.marginFloorPct ?? 20,
-		booksClosedUpTo: this.settingsQuery.data()?.booksClosedUpTo ?? null,
 	}));
 
 	/**
@@ -258,12 +257,11 @@ export class EntryForm {
 	);
 	readonly warningCount = computed(() => this.preview().warnings.length + this.serverWarnings().length);
 	readonly problems = computed(() => this.lines().map(lineProblem));
-	readonly dates = computed(() =>
+	readonly dateWarnings = computed(() =>
 		dateNotes({
 			billDate: this.billDate(),
 			goodsReceivedOn: this.goodsReceivedOn(),
 			today: this.today,
-			booksClosedUpTo: this.settings().booksClosedUpTo,
 		}),
 	);
 	/** Its day in the books and the return its GST credit is claimed in, said before anything is saved. */
@@ -297,7 +295,6 @@ export class EntryForm {
 		if (!this.billDate()) list.push('pe_bill_date_required');
 		if (!this.goodsReceivedOn()) list.push('pe_received_required');
 		if (!this.locationId()) list.push('pe_received_at_required');
-		if (this.dates().refusal) list.push('books_closed');
 		return list;
 	});
 	readonly canSave = computed(

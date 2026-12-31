@@ -94,6 +94,8 @@ export function limitsLine(
 	const opened = firstOpenDay(bounds);
 	const first = opened?.limit ?? bounds.first;
 	const from = (limit: DateLimit) => {
+		// Where only a month's last day counts, the days before the first one are not shut by anything.
+		if (opened?.reason.why === 'not_month_end') return say('date_from_not_month_end');
 		if (opened) return say('date_from_shut', { reason: reasonText(opened.reason, say) });
 		return limit.event
 			? say(`date_event_${limit.event}`)

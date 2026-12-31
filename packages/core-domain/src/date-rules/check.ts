@@ -188,6 +188,9 @@ function instead(bounds: DateBounds, value: string | null): DateInstead {
 export const monthOpensOn = (month: string, { onLastDay }: Pick<DateLimit, 'onLastDay'>): string =>
 	onLastDay ? monthEnd(month) : addDays(monthEnd(month), 1);
 
+/** Days shut only because the field takes the last day of something. */
+const NOT_AN_END: readonly DateWhy[] = ['not_year_end', 'not_month_end'];
+
 /**
  * Why a value can't be saved, or null when it can. A value equal to the saved one always can: limits judge a change. A
  * changed one is judged at both ends, the day it goes to and the day it leaves.
@@ -199,8 +202,8 @@ export function dateProblem(value: string, bounds: DateBounds, saved?: string | 
 	const before = saved ? comparable(saved, grain) : null;
 	if (sent === before) return null;
 	const held = before === null ? undefined : stretchOf(bounds, before);
-	// A day that is no year's end is a slip that shut nothing: it can be put right.
-	if (before !== null && held && held.why !== 'not_year_end')
+	// A day that is no year's or month's end is a slip that shut nothing: it can be put right.
+	if (before !== null && held && !NOT_AN_END.includes(held.why))
 		return { why: held.why, sent: before, boundary: held.to, leaves: true, ...instead(bounds, sent) };
 	const crossed = (limit: DateLimit): DateProblem => ({
 		why: limit.why,

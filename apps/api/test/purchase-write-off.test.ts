@@ -53,7 +53,6 @@ interface Options {
 	doc?: PurchaseReturn | null;
 	entry?: Partial<PurchaseEntry> | null;
 	others?: PurchaseReturn[];
-	closedUpTo?: string | null;
 	/** The kinds of entry whose books are closed today. */
 	shut?: string[];
 	held?: string | null;
@@ -96,7 +95,6 @@ function build(options: Options = {}) {
 		} as never,
 		{
 			today: () => TODAY,
-			settings: async () => ({ booksClosedUpTo: options.closedUpTo ?? null }),
 			nameOf: async (actor: string | null) => (actor ? 'Rina' : 'Someone'),
 			guardStale: async <T>(work: () => Promise<T>) => work(),
 			inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ tx: 1 }),
@@ -141,7 +139,6 @@ describe('what a write-off would do today', () => {
 
 	it('is closed when stock, or purchases with input tax to move, are closed that day', async () => {
 		const open = async (options: Options) => (await build(options).service.checks('pr_1')).booksOpen;
-		expect(await open({ closedUpTo: TODAY })).toBe(false);
 		expect(await open({ shut: ['purchaseReturn'] })).toBe(false);
 		expect(await open({ shut: ['purchaseItcReversal'] })).toBe(false);
 		// With no input tax claimed, the purchases part doesn't matter.

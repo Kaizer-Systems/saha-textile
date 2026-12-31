@@ -230,7 +230,13 @@ export const SCREENS = [
 		file: 'ledger/ledger.service.ts',
 		by: ['lockPeriods'],
 		prefix: 'accounts_reopen_',
-		named: [`${ADMIN}/features/accounts/periods.ts`, 'LOCK_REFUSALS'],
+		named: [`${ADMIN}/core/accounts/lock-refusal.ts`, 'LOCK_REFUSALS'],
+	},
+	// The same locks, set from "Books closed up to" on Settings › Purchases and stock.
+	{
+		file: 'ledger/closed-up-to.ts',
+		prefix: 'accounts_reopen_',
+		named: [`${ADMIN}/core/accounts/lock-refusal.ts`, 'LOCK_REFUSALS'],
 	},
 	{
 		file: 'ledger/books-catch-up.ts',

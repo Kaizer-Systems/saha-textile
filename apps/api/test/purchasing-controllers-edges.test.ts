@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PurchaseItemsController } from '../src/purchasing/purchase-entries.controller';
 import { PurchaseReturnsController } from '../src/purchasing/purchase-returns.controller';
 import { PurchasingPrintsController } from '../src/purchasing/purchasing-prints.controller';
-import { StockController } from '../src/purchasing/stock.controller';
+import { InventorySettingsController, StockController } from '../src/purchasing/stock.controller';
 import { SuppliersController } from '../src/purchasing/suppliers.controller';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -25,6 +25,18 @@ describe('purchases and stock controllers, edges', () => {
 		const controller = new PurchasingPrintsController({} as never, null);
 		await expect(controller.countSheet('sc_1', undefined, {} as never)).rejects.toBeInstanceOf(NotFoundException);
 		await expect(controller.openingStock('os_1', undefined, {} as never)).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('saves the purchases and stock settings as the person they are, and answers what they then see', async () => {
+		const settings = { update: vi.fn(async () => undefined), view: vi.fn(async (all: boolean) => ({ all })) };
+		const controller = new InventorySettingsController(settings as never);
+		const owner = { userId: 'adm_1', administrator: true } as never;
+		expect(await controller.save({ heldReminderDays: 21 } as never, owner)).toEqual({ all: true });
+		expect(await controller.save({ heldReminderDays: 21 } as never, undefined)).toEqual({ all: false });
+		expect(settings.update.mock.calls).toEqual([
+			[{ heldReminderDays: 21 }, 'adm_1', { superAdmin: true, principal: owner }],
+			[{ heldReminderDays: 21 }, null, { superAdmin: false, principal: undefined }],
+		]);
 	});
 
 	it('passes no supplier when none is asked for', () => {

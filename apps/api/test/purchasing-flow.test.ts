@@ -387,7 +387,8 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		options: { superAdmin?: boolean } = { superAdmin: true },
 	) => {
 		const read = await settingsService.get();
-		return settingsService.update({ ...read, ...over, expectedUpdatedAt: read.updatedAt }, actor, options);
+		const write = { ...read, booksClosedUpTo: null, ...over, expectedUpdatedAt: read.updatedAt };
+		return settingsService.update(write, actor, options);
 	};
 	const shop = new ShopDetailsService(
 		new MongoShopDetailsRepository(),
@@ -704,7 +705,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(code).toBe('stale_version');
 		});
 
-		it('refuses bundles and discontinued items, and future goods dates', async () => {
+		it('refuses bundles and discontinued items', async () => {
 			expect(
 				await refusalCode(
 					entries.create(entryWrite({ billNumber: 'B-X1', lines: [lineOf(ids.bundleVar, 1, 100)] }), owner),
@@ -715,10 +716,6 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 					entries.create(entryWrite({ billNumber: 'B-X2', lines: [lineOf(ids.goneVar, 1, 100)] }), owner),
 				),
 			).toBe('item_discontinued');
-			const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-			expect(
-				await refusalCode(entries.create(entryWrite({ billNumber: 'B-X3', goodsReceivedOn: tomorrow }), owner)),
-			).toBe('received_in_future');
 		});
 
 		it('checks goods: the three counts must add up and damage needs a reason', async () => {
@@ -1488,7 +1485,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(await repos.products.findById('prd_it_removed', 'admin')).toBeNull();
 		});
 
-		it('stands on the day before the books start, takes goods received up to it, and no closed day stops it', async () => {
+		it('stands on the day before the books start, and takes goods received up to it', async () => {
 			await ProductVariantModel.collection.insertOne(
 				variantDoc('var_it_old', ids.tant, 'ST-TNT-1108-OLD', 1_890) as never,
 			);
@@ -1500,50 +1497,41 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				expect(late.rows[0]?.result).toBe('date_invalid');
 				expect(late.counts.invalid).toBe(1);
 			}
-			const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-			await saveSettings({ booksClosedUpTo: yesterday }, OWNER);
-			try {
-				const load = await opening.post(
-					[
-						{
-							row: 2,
-							sku: 'ST-TNT-1108-OLD',
-							quantity: 2,
-							unitCostINR: 900,
-							receivedOn: '2026-03-14',
-							note: '',
-						},
-					],
-					'os-key-0004',
-					OWNER,
-				);
-				expect(load).toMatchObject({ on: '2026-03-31', rows: [{ receivedOn: '2026-03-14' }] });
-				const pieces = { variantId: 'var_it_old' };
-				expect(await InventoryLedgerModel.findOne(pieces).lean().exec()).toMatchObject({
-					docDate: '2026-03-31',
-				});
-				expect(await InventoryCostLayerModel.findOne(pieces).lean().exec()).toMatchObject({
-					docDate: '2026-03-31',
-					receivedAt: new Date('2026-03-14T12:00:00+05:30'),
-				});
-				await saveSettings({ booksClosedUpTo: today }, OWNER);
-				await ProductVariantModel.collection.insertOne(
-					variantDoc('var_it_closed', ids.tant, 'ST-TNT-1108-CLO', 1_890) as never,
-				);
-				const blank = await opening.post(
-					[{ row: 2, sku: 'ST-TNT-1108-CLO', quantity: 1, unitCostINR: 900, receivedOn: null, note: '' }],
-					'os-key-0005',
-					OWNER,
-				);
-				expect(blank).toMatchObject({ on: '2026-03-31', rows: [{ receivedOn: null }] });
-				expect(
-					await InventoryCostLayerModel.findOne({ variantId: 'var_it_closed' }).lean().exec(),
-				).toMatchObject({
-					receivedAt: new Date('2026-03-31T12:00:00+05:30'),
-				});
-			} finally {
-				await saveSettings({ booksClosedUpTo: null }, OWNER);
-			}
+			const load = await opening.post(
+				[
+					{
+						row: 2,
+						sku: 'ST-TNT-1108-OLD',
+						quantity: 2,
+						unitCostINR: 900,
+						receivedOn: '2026-03-14',
+						note: '',
+					},
+				],
+				'os-key-0004',
+				OWNER,
+			);
+			expect(load).toMatchObject({ on: '2026-03-31', rows: [{ receivedOn: '2026-03-14' }] });
+			const pieces = { variantId: 'var_it_old' };
+			expect(await InventoryLedgerModel.findOne(pieces).lean().exec()).toMatchObject({
+				docDate: '2026-03-31',
+			});
+			expect(await InventoryCostLayerModel.findOne(pieces).lean().exec()).toMatchObject({
+				docDate: '2026-03-31',
+				receivedAt: new Date('2026-03-14T12:00:00+05:30'),
+			});
+			await ProductVariantModel.collection.insertOne(
+				variantDoc('var_it_closed', ids.tant, 'ST-TNT-1108-CLO', 1_890) as never,
+			);
+			const blank = await opening.post(
+				[{ row: 2, sku: 'ST-TNT-1108-CLO', quantity: 1, unitCostINR: 900, receivedOn: null, note: '' }],
+				'os-key-0005',
+				OWNER,
+			);
+			expect(blank).toMatchObject({ on: '2026-03-31', rows: [{ receivedOn: null }] });
+			expect(await InventoryCostLayerModel.findOne({ variantId: 'var_it_closed' }).lean().exec()).toMatchObject({
+				receivedAt: new Date('2026-03-31T12:00:00+05:30'),
+			});
 		});
 	});
 
@@ -1564,7 +1552,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			// Two people save the same page at the same moment: one is kept, the other is told who was first.
 			const both = await raceAtOnce(2, (at) =>
 				settingsService.update(
-					{ ...saved, marginFloorPct: 30 + at, expectedUpdatedAt: saved.updatedAt },
+					{ ...saved, booksClosedUpTo: null, marginFloorPct: 30 + at, expectedUpdatedAt: saved.updatedAt },
 					STAFF,
 				),
 			);
@@ -1625,14 +1613,6 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			} finally {
 				await saveSettings({ ...current, stepRules: { ...current.stepRules, draftRoleId: null } }, OWNER);
 			}
-		});
-	});
-
-	describe('books closed (P9)', () => {
-		it('refuses bills dated on or before the books-closed day', async () => {
-			await saveSettings({ booksClosedUpTo: today }, OWNER);
-			expect(await refusalCode(entries.create(entryWrite({ billNumber: 'LATE-1' }), owner))).toBe('books_closed');
-			await saveSettings({ booksClosedUpTo: null }, OWNER);
 		});
 	});
 

@@ -1,5 +1,6 @@
 export * from './chart';
 export * from './ledger-rules';
+export * from './closed-up-to';
 export * from './planned-reversal';
 export * from './roles';
 export * from './money-postings';

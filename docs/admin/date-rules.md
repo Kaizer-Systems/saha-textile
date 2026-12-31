@@ -3,7 +3,7 @@ title: Date rules
 description: Settings › Date rules, what each of its numbers decides, which rows the law and the books fix, and how every date box and every route that saves a day take their limits from the same rules.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-31'
 search_keywords: date rules calendar picker limits keyed late planning horizon months ahead staff claim days back role limit attendance fix youngest age stock count year end law rows locked today India time no end
 source_of_truth:
     - packages/contracts/src/date-rules.ts
@@ -82,6 +82,7 @@ A shut month acts by what the day does (`shut` in `DATE_FIELDS`):
 
 - **It refuses** a voucher of the company's own, whose day is its day in the books.
 - **It lets through** what truly happened and another party's paper. The entry keeps its day, and a note says where the books take it.
+- **Books closed up to** takes only a month's last day (`monthEnds`), since what is closed is closed a whole month at a time. The other days of each month are shut with that reason.
 - **An order's own day** posts nothing, so a locked or filed month takes it. Only a closed or finalised year is shut for it, and its payment and its invoice follow their own days.
 
 1. A calendar asks `GET /admin/date-rules/bounds` when it opens. The answer holds the first and the last day with one reason each, the days between that can't be chosen, and where the books take a day whose month is shut. "Today" is India's day on the server, never the computer's.

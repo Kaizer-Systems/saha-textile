@@ -199,6 +199,6 @@ A receipt voucher prints the place of supply from the delivery State, or "Outsid
 ## Limitations
 
 - No document allows two formats of the same output to be switched on at once: `MULTI_ACTIVE_DOCS`, the list of documents that may, is empty.
-- A document's kept details are written at its first print, not when the document is saved. The location's part is as it was on the issue day; the company's part (legal and trade name, PAN, and its phone and email used as a fallback) is as at that first print.
+- A document's kept details are written at its first print, not when the document is saved. The location's part is as it was on the issue day; the company's part (legal and trade name, PAN, and its phone and email used as a fallback) is as at that first print. When one of these records can't be read at that moment, the paper prints with what can be read and nothing is kept; the next print keeps the details.
 - The purchase order and the other purchasing prints fall back to the theme's invoice template (`theme-invoice-1`, in `apps/api/src/purchasing`) when the API runs without `DocumentFormatsService`.
 - HSN codes, rates and the GSTIN in the worked examples are examples.

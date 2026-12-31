@@ -1,8 +1,9 @@
 import { ChromiumDocumentRenderer } from '@saha-textile/adapters-pdf-chromium';
-import type { DocumentKind, DocumentPaper } from '@saha-textile/contracts';
+import { DebitNote, type DocumentKind, type DocumentPaper } from '@saha-textile/contracts';
 import { seedDocumentFormats } from '@saha-textile/core-domain';
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { debitNoteData } from '../src/documents/credit-note-print';
 import type { DocumentData } from '../src/documents/document-data';
 import { DocumentFormatsService } from '../src/documents/document-formats.service';
 import { previewDocument } from '../src/documents/document-previews';
@@ -45,11 +46,20 @@ describe.skipIf(process.env.RUN_PDF_IT !== '1')('several papers in one file', ()
 		);
 	};
 
-	/** A paper of its kind with so many lines, under its own number. */
+	/** A paper of its kind with so many lines, under its own number wherever the example says its own. */
 	const paper = (doc: DocumentKind, number: string, lines: number, own: Partial<DocumentData> = {}): DocumentData => {
 		const example = previewDocument(doc);
 		const line = example.rows?.[0];
-		return { ...example, number, ...(line ? { rows: Array.from({ length: lines }, () => line) } : {}), ...own };
+		const values = Object.fromEntries(
+			Object.entries(example.values).map(([field, said]) => [field, said === example.number ? number : said]),
+		);
+		return {
+			...example,
+			number,
+			values,
+			...(line ? { rows: Array.from({ length: lines }, () => line) } : {}),
+			...own,
+		};
 	};
 
 	/** The words of each page and its size. */
@@ -107,6 +117,70 @@ describe.skipIf(process.env.RUN_PDF_IT !== '1')('several papers in one file', ()
 		},
 		60_000,
 	);
+
+	it('debit notes from the books, picked together: every page has the number its note was issued with, and no other', async () => {
+		const note = (number: string, own: object = {}) =>
+			DebitNote.parse({
+				id: `dn_${number.slice(-1)}`,
+				number,
+				date: '2026-11-25',
+				gstRegistrationId: 'reg_wb',
+				gstin: '19DBYPS6736R1ZZ',
+				locationId: 'loc_bar',
+				orderId: 'ord_1',
+				orderNumber: 'ST-2611-482190',
+				invoiceId: 'ti_1',
+				invoiceNumber: 'TI/26-27/000145',
+				creditNoteId: 'cn_1',
+				creditNoteNumber: 'CN/26-27/000012',
+				reason: 'The parcel was found again',
+				buyer: { name: 'Ananya Das', gstin: null, address: 'Kolkata', stateCode: '19' },
+				placeOfSupply: '19',
+				interState: false,
+				lines: Array.from({ length: 60 }, (_, at) => ({
+					lineId: `l${at}`,
+					sku: `BAN-${at}`,
+					title: 'Banarasi Silk Saree',
+					hsn: '5007',
+					quantity: 1,
+					unitPriceINR: 4_680,
+					ratePercent: 5,
+					taxableINR: 4_457.14,
+					cgstINR: 111.43,
+					sgstINR: 111.43,
+					totalINR: 4_680,
+				})),
+				taxableINR: 267_428.4,
+				cgstINR: 6_685.8,
+				sgstINR: 6_685.8,
+				igstINR: 0,
+				roundOffINR: 0,
+				totalINR: 280_800,
+				createdAt: '2026-11-25T05:00:00.000Z',
+				...own,
+			});
+		const notes = [
+			note('DN/26-27/000001'),
+			note('DN/26-27/000002', { kind: 'extra_charge', creditNoteId: null, creditNoteNumber: null }),
+			note('DN/26-27/000003', { commercial: true }),
+		];
+		const papers = notes.map((one) => debitNoteData(one, { name: 'K.R. Marketing', lines: [] }));
+		const formats = printer();
+		const pages = read(await formats.renderEachActive(papers as [DocumentData, ...DocumentData[]])).map(
+			({ said }) => ({
+				numbers: said.match(/DN\/26-27\/\d{6}/g) ?? [],
+				first: said.includes('Page 1 of '),
+			}),
+		);
+		expect(pages.filter(({ first }) => first)).toHaveLength(3);
+		let at = -1;
+		for (const { numbers, first } of pages) {
+			if (first) at += 1;
+			// Beside the title and in its box on the first page; above every later one.
+			expect(numbers.length).toBeGreaterThan(first ? 1 : 0);
+			expect(new Set(numbers)).toEqual(new Set([notes[at]?.number]));
+		}
+	}, 60_000);
 
 	it('three copies of one invoice count their own pages', async () => {
 		const copy = (copyLabel: string) =>

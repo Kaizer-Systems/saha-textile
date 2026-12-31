@@ -55,6 +55,7 @@ import {
 	VoucherDraftModel,
 } from '../models/ledger.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { insertInGroups } from '../insert-in-groups';
 import { sessionFrom } from '../transaction-manager';
 import { withOrderListed } from './insight-order-changes';
 
@@ -133,19 +134,17 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 	}
 
 	async ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]> {
-		const docs = await LedgerModel.find({ groupId: { $in: [...groupIds] } })
+		const docs = await LedgerModel.find({ groupId: { $in: [...groupIds] } }, null, {
+			session: sessionFrom(context),
+		})
 			.sort({ name: 1 })
-			.session(sessionFrom(context) ?? null)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((doc) => Ledger.parse({ ...strip(doc), id: doc._id }));
 	}
 
 	async addLedgers(ledgers: readonly Ledger[], context: TransactionContext): Promise<void> {
-		await LedgerModel.insertMany(
-			ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),
-			{ session: sessionFrom(context), ordered: true },
-		);
+		await insertInGroups(LedgerModel, ledgers, ({ id, ...rest }) => ({ _id: id, ...rest }), sessionFrom(context));
 	}
 
 	async findVoucherByKey(idempotencyKey: string, context?: TransactionContext): Promise<JournalVoucher | null> {
@@ -165,8 +164,10 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			if ((error as { code?: number }).code === 11000) throw new Error('duplicate_voucher_key', { cause: error });
 			throw error;
 		}
-		await JournalLineModel.insertMany(
-			voucher.lines.map((line, index) => ({
+		await insertInGroups(
+			JournalLineModel,
+			voucher.lines,
+			(line, index) => ({
 				_id: `${id}:${index}`,
 				voucherId: id,
 				number: voucher.number,
@@ -179,8 +180,8 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 				...(voucher.replaced ? { replaced: true } : {}),
 				...(voucher.ownDate ? { ownDate: voucher.ownDate } : {}),
 				...line,
-			})),
-			{ session, ordered: true },
+			}),
+			session,
 		);
 	}
 

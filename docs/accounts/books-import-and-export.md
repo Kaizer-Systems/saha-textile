@@ -110,7 +110,7 @@ A Tally export is gone through once, from top to bottom. A ledger or group that 
 4. Saves the import (`booksImports`): the file, the start day, the location, the journal, the ledgers made, how many vouchers the books held, and the name of what was brought in (`balancesKey`).
 5. Writes `accounts.import` to the audit log.
 
-Steps 2 to 5 are one transaction: the ledgers, the journal, the import's record and the log lines stand together or not at all. A refusal at any of them, such as a locked month, leaves no ledger behind.
+Steps 2 to 5 are one transaction: the ledgers, the journal, the import's record and the log lines stand together or not at all. A refusal at any of them, such as a locked month, leaves no ledger behind. The ledgers, their log lines and the journal's lines are saved 500 at a time inside it (`insertInGroups` in `packages/adapters-db-mongo`), so a large import is never held in memory as documents all at once.
 
 The journal is one entry however many balances the file has. A voucher holds up to 20,000 lines (`VOUCHER_LINES_MAX` in `packages/contracts/src/ledger.ts`); one typed by a person holds up to 100.
 

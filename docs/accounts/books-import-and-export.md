@@ -99,7 +99,7 @@ What one import can't hold is said on the first step's **Next**, before any ledg
 
 The rows are counted on the text as it is, before one of them is read: a file of 5 MB can have two hundred thousand short rows, more than a copy of the API has memory for.
 
-The number comes from the database. MongoDB keeps all that a transaction writes in its cache until the transaction is saved, and for a new ledger that is the ledger, its journal line and its log line. With the cache of a 4 GB server (0.5 GB), 10,000 new ledgers go in and 20,000 are refused ("transaction is too large and will not fit in the storage engine cache"). An entry of that many rows also fits its own record, however long the names are (`importTooMuch` measures it against `VOUCHER_BYTES_MAX`, 8 MB).
+The number comes from the database. MongoDB keeps all that a transaction writes in its cache until the transaction is saved, and for a new ledger that is the ledger, its journal line and its log line. With the cache of a 4 GB server (0.5 GB), 10,000 new ledgers go in and 15,000 are refused ("transaction is too large and will not fit in the storage engine cache"). An entry of that many rows also fits its own record, however long the names are (`importTooMuch` measures it against `VOUCHER_BYTES_MAX`, 8 MB).
 
 A larger business splits its file into parts that each balance and brings them in one by one, for the same start day and location. Each part is an import of its own, with its own opening journal, and is undone by itself, the later one first.
 

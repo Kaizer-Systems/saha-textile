@@ -24,6 +24,7 @@ import { SearchTermsService } from '../src/catalog/search-terms.service';
 import { EventClock } from '../src/events/event-clock';
 import { EventsAdminService } from '../src/events/events-admin.service';
 import { STOCK_MOVEMENT } from '../src/infra/tokens';
+import { LanguageStore } from '../src/languages/language-store';
 import { ReviewsService } from '../src/media/reviews.service';
 import { listingDocument } from '../src/search/listing-document';
 import type { MeilisearchSearch } from '../src/search/meilisearch-search';
@@ -89,9 +90,13 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 	const products = new MongoProductRepository();
 	const stockSync = composeBundleStockSync();
 
-	/** The worker's pass over the queue, as its timed job runs it: the sets' stock first, then search. */
+	/**
+	 * The worker's pass over the queue, as its timed job runs it: the sets' stock first, then search. The API tried once
+	 * itself, right after the save, and found no search server; the time of the next try has come.
+	 */
 	const workerPass = async () => {
 		await stockSync();
+		await SearchOutboxModel.updateMany({ doneAt: null }, { $set: { nextAttemptAt: new Date() } });
 		return drainSearchQueue(server.search);
 	};
 	const priceInSearch = (id: string) => server.documents.get(id)?.minINR;
@@ -119,7 +124,7 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 			productId: id,
 			quantityDelta: -1,
 			heldDelta: 0,
-			source: 'order',
+			source: 'order_placed',
 			reasonCode: null,
 			note: null,
 			referenceType: 'order',
@@ -132,6 +137,8 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
+		// Settings › Languages writes its first rows when it is first read: before the tests, not inside a refused save.
+		await service(app, LanguageStore).refresh();
 		for (const [id, priceINR] of [
 			['p_saree', 2_000],
 			['p_shawl', 1_500],
@@ -164,8 +171,13 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 	}, 120_000);
 
 	beforeEach(async () => {
-		for (const model of [ShopEventModel, SearchOutboxModel, SearchTermModel, SiteSettingModel, ReviewModel])
-			await model.deleteMany({});
+		await Promise.all([
+			ShopEventModel.deleteMany({}),
+			SearchOutboxModel.deleteMany({}),
+			SearchTermModel.deleteMany({}),
+			SiteSettingModel.deleteMany({}),
+			ReviewModel.deleteMany({}),
+		]);
 		await ProductModel.updateMany({}, { $set: { tags: [] } });
 		server = searchServer();
 		await prepareSearchIndex(server.search, { release: false });
@@ -276,7 +288,7 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 			const { done } = await oneWithItsLine('catalog.search_term.save', () => words().save(null, puja, OWNER_ID));
 			expect(await waiting()).toEqual(['p_shawl']);
 			await workerPass();
-			expect(wordsInSearch('p_shawl')).toContain('Puja');
+			expect(wordsInSearch('p_shawl')).toContain('puja');
 
 			await oneWithItsLine('catalog.search_term.status', () => words().setStatus([done.id], 'draft', OWNER_ID));
 			expect(await waiting()).toEqual(['p_shawl']);
@@ -285,7 +297,7 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 
 			await words().setStatus([done.id], 'live', OWNER_ID);
 			await workerPass();
-			expect(wordsInSearch('p_shawl')).toContain('Puja');
+			expect(wordsInSearch('p_shawl')).toContain('puja');
 			await oneWithItsLine('catalog.search_term.delete', () => words().remove(done.id, OWNER_ID));
 			expect(await waiting()).toEqual(['p_shawl']);
 			await workerPass();

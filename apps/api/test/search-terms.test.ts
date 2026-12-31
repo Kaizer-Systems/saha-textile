@@ -156,6 +156,7 @@ describe('search words', () => {
 		expect(queued(outbox.request.mock.calls[0])).toEqual(['prd_1']);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'catalog.search_term.save', actorUserId: 'admin_1' }),
+			{ step: 1 },
 		);
 	});
 

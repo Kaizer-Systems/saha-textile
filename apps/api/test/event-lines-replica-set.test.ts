@@ -48,7 +48,8 @@ describe.skipIf(!canRun())('a step of an event and its line in the edit log', { 
 	it('is published, taken back to a draft and deleted', async () => {
 		await made('evt_whole');
 		// Whether it may be published (its prices, words and days) is another test's; here it may.
-		vi.spyOn(admin() as never, 'publishProblems' as never).mockResolvedValue([] as never);
+		const checks = admin() as unknown as { publishProblems: () => Promise<readonly unknown[]> };
+		vi.spyOn(checks, 'publishProblems').mockResolvedValue([]);
 		const published = await oneWithItsLine('event.sale.publish', () => admin().publish('evt_whole', OWNER_ID));
 		expect(published.done).toMatchObject({ published: true, event: { status: 'scheduled' } });
 		expect(published.line).toMatchObject({ actorUserId: OWNER_ID, entityId: 'evt_whole' });

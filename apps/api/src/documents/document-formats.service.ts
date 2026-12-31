@@ -21,6 +21,7 @@ import {
 	type DocumentIssuer,
 	type DocumentOutput,
 	type DocumentPaper,
+	type Location,
 	type NumberedDocumentType,
 } from '@saha-textile/contracts';
 import {

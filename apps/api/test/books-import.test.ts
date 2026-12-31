@@ -97,6 +97,14 @@ function build(options: { saved?: Record<string, unknown>[]; total?: number } = 
 		),
 		reverse: vi.fn(async () => ({ id: 'jv_undo' })),
 		refuseOpeningOnceFinal: vi.fn(async (_on: string | null) => undefined),
+		/** Judged once, then saved: nobody else posts here unless a test says so. */
+		savedUnlessPosted: vi.fn(
+			async (
+				_months: readonly string[],
+				work: () => Promise<(context: unknown) => Promise<unknown>>,
+				_when?: string,
+			): Promise<{ saved: unknown } | null> => ({ saved: await transactions.withTransaction(await work()) }),
+		),
 	};
 	const audit = { append: vi.fn(async () => undefined) };
 	const transactions = {
@@ -560,9 +568,36 @@ describe('the imports and undoing one (W3)', () => {
 		await expect(undo({ undoneAt: at, vouchersAtImport: 5 })).rejects.toMatchObject(refusal('import_books_in_use'));
 	});
 
-	it('keeps the import when an entry was posted while it was being undone', async () => {
-		const { service, books, store } = build({ saved: [entry()], total: 9 });
-		books.listVouchers.mockResolvedValueOnce({ items: [], total: 8 });
+	it('is judged by the entries of every month from the books start to today, and again when one came in', async () => {
+		const { service, ledger, store } = build({ saved: [entry()], total: 8 });
+		await service.undo('imp_1', owner, new Date('2026-07-31T19:00:00.000Z'));
+		expect(ledger.savedUnlessPosted.mock.calls[0]?.[0]).toEqual([
+			'2026-04',
+			'2026-05',
+			'2026-06',
+			'2026-07',
+			'2026-08',
+		]);
+		// The turns last: nobody waits while the reversal of a large import is being written.
+		expect(ledger.savedUnlessPosted.mock.calls[0]?.at(2)).toBe('last');
+		const early = build({ saved: [entry()], total: 8 });
+		await early.service.undo('imp_1', owner, new Date('2026-03-10T06:00:00.000Z'));
+		expect(early.ledger.savedUnlessPosted.mock.calls[0]?.[0]).toEqual(['2026-04']);
+		// Undone by somebody else since the page was opened and this one's first look.
+		const other = build({ saved: [entry()], total: 8 });
+		other.ledger.savedUnlessPosted.mockImplementationOnce(async (_months, work) => {
+			other.saved.set('imp_1', entry({ undoneAt: at }));
+			await work();
+			return null;
+		});
+		await expect(other.service.undo('imp_1', owner, now)).rejects.toMatchObject(refusal('import_undone'));
+		expect(store.save).toHaveBeenCalledTimes(1);
+		expect(other.store.save).not.toHaveBeenCalled();
+	});
+
+	it('is refused when its months were taken every time it was judged', async () => {
+		const { service, ledger, store } = build({ saved: [entry()], total: 8 });
+		ledger.savedUnlessPosted.mockResolvedValueOnce(null);
 		await expect(service.undo('imp_1', owner, now)).rejects.toMatchObject(refusal('import_books_in_use'));
 		expect(store.save).not.toHaveBeenCalled();
 	});

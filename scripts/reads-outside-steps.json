@@ -60,11 +60,6 @@
 			"reason": "The balances brought in have their turn first (BROUGHT_IN_TURN)."
 		},
 		{
-			"store": "MongoBooksImportRepository.list",
-			"in": ["BooksImportService.refuseInUse"],
-			"reason": "Outside on purpose: read after the step's own entry took its number from the counter of the year before the books start, which every import and undo takes too, so none can end before this step has."
-		},
-		{
 			"store": "MongoBusinessRepository.findById",
 			"in": [
 				"AccountHoldService.creditInTurn",
@@ -180,7 +175,6 @@
 			"store": "MongoGeneralLedgerRepository.getVoucher",
 			"in": [
 				"LedgerService.entryHolds",
-				"LedgerService.reverse",
 				"LedgerService.reverseByKey",
 				"LedgerService.reverseForDocument",
 				"LedgerService.voucher",
@@ -191,7 +185,7 @@
 		{
 			"store": "MongoGeneralLedgerRepository.listVouchers",
 			"in": ["BooksImportService.voucherCount"],
-			"reason": "Outside on purpose: the entries others have saved, without the step's own. Another import or undo waits for this step's number. An entry of a later books year has another counter and doesn't: one being saved at this very moment isn't counted, and both entries are right by themselves."
+			"reason": "Outside on purpose: the entries others have saved, without the step's own. One of another books year that is being saved at this very moment may be missing; the import then counts it as posted after itself and can't be undone, as after any later entry."
 		},
 		{
 			"store": "MongoGeneralLedgerRepository.postedDays",

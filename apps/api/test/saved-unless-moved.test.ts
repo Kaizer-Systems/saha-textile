@@ -40,6 +40,16 @@ describe('saving what was judged outside a transaction', () => {
 		expect(work).toHaveBeenCalledTimes(3);
 	});
 
+	it('takes the turns before the save, or after it when others needn’t wait for a long one', async () => {
+		const { turns, transactions } = bench({});
+		const order: string[] = [];
+		const takeTurns = async () => void order.push('turns');
+		const work = async () => async () => order.push('save');
+		await savedUnlessMoved({ ...turns, takeTurns }, transactions, ['a'], work);
+		await savedUnlessMoved({ ...turns, takeTurns }, transactions, ['a'], work, 'last');
+		expect(order).toEqual(['turns', 'save', 'save', 'turns']);
+	});
+
 	it('judges again when one of them was taken meanwhile, and gives up after three times with nothing saved', async () => {
 		const counts: Record<string, number> = {};
 		const { turns, transactions, taken } = bench(counts);

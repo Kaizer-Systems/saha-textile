@@ -3,6 +3,7 @@ import {
 	AuditLogModel,
 	DATA_MIGRATIONS,
 	MongoBooksImportRepository,
+	MongoCashRepository,
 	MongoGeneralLedgerRepository,
 } from '@saha-textile/adapters-db-mongo';
 import {
@@ -188,14 +189,50 @@ describe.skipIf(!canRun())('entries of more lines than anybody types', { timeout
 		expect(await books.trial(EVE)).toEqual(before);
 	});
 
-	it('keeps an import when somebody posts an entry while it is being undone', async () => {
+	it('keeps an import when somebody posts an entry just after it was found unused', async () => {
 		const { id } = await imports().bringIn(file(100, list(10, newLedger('g'))), owner);
-		await books.load();
-		meanwhile(MongoGeneralLedgerRepository.prototype, 'insertVoucher', 'before', () =>
+		meanwhile(MongoGeneralLedgerRepository.prototype, 'listVouchers', 'after', () =>
 			spend(['Expense g 1'], '2026-05-05'),
 		);
 		expect(await refusal(imports().undo(id, owner))).toBe('import_books_in_use');
 		expect((await books.trial(EVE))['Expense g 1']).toBe(rs(10));
+	});
+
+	/** An entry posted at this very moment, and what came of it within a second. */
+	const beside = async (posted: Promise<void>) => [
+		posted,
+		await Promise.race([
+			posted.then(() => 'posted'),
+			new Promise<string>((goOn) => setTimeout(() => goOn('waits'), 1_000)),
+		]),
+	];
+
+	it('keeps an import when an entry of a later month comes while its undo is being saved, and the entry needn’t wait', async () => {
+		const { id } = await imports().bringIn(file(300, list(10, newLedger('h', 30))), owner);
+		let entry: unknown[] = [];
+		// Its number comes from another year's counter, and nobody has posted in that month before.
+		meanwhile(MongoBooksImportRepository.prototype, 'save', 'before', async () => {
+			entry = await beside(spend(['Expense h 1'], '2026-09-05'));
+		});
+		expect(await refusal(imports().undo(id, owner))).toBe('import_books_in_use');
+		expect(entry[1]).toBe('posted');
+		expect((await books.trial(EVE))['Expense h 1']).toBe(rs(30));
+		expect((await books.trial('2026-09-05'))['Expense h 1']).toBe(rs(35));
+	});
+
+	it('posts an entry after the undo when it comes as the undo ends', async () => {
+		const { id } = await imports().bringIn(file(300, list(10, newLedger('k', 30))), owner);
+		let entry: unknown[] = [];
+		meanwhile(MongoBooksImportRepository.prototype, 'save', 'before', async () => {
+			// The next turns taken are those of every month, the last thing before the undo is saved.
+			meanwhile(MongoCashRepository.prototype, 'takeTurns', 'after', async () => {
+				entry = await beside(spend(['Expense k 1'], '2026-05-05'));
+			});
+		});
+		expect((await imports().undo(id, owner)).undoneAt).not.toBeNull();
+		expect(entry[1]).toBe('waits');
+		await entry[0];
+		expect((await books.trial('2026-05-05'))['Expense k 1']).toBe(rs(5));
 	});
 
 	/** What was spent on each of these ledgers, typed a hundred lines at a time out of the owner's own pocket. */

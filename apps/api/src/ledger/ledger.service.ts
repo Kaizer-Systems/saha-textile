@@ -418,16 +418,17 @@ export class LedgerService {
 	 * Saves what rests on the entries of these months, a year's close or a conversion: `work` judges it and gives the
 	 * save, which is written only while no entry came into the months since; else `work` judges again. Null when one
 	 * came in every time (`savedUnlessMoved`). With the books' first month goes the month of their eve, where the
-	 * opening balances and the opening stock stand.
+	 * opening balances and the opening stock stand. `when`: whether entries wait for the whole save or only for its end.
 	 */
 	async savedUnlessPosted<T>(
 		months: readonly string[],
 		work: () => Promise<(context: TransactionContext) => Promise<T>>,
+		when: 'first' | 'last' = 'first',
 	): Promise<{ saved: T } | null> {
 		const turns = this.turns ?? { takeTurns: async () => undefined, turnsTaken: async () => 0 };
 		const start = (await this.company.getProfile())?.booksStartOn;
 		const resting = start && months.includes(monthOf(start)) ? [monthOf(booksEve(start)), ...months] : months;
-		return savedUnlessMoved(turns, this.tx, resting.map(booksMonthTurn), work);
+		return savedUnlessMoved(turns, this.tx, resting.map(booksMonthTurn), work, when);
 	}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */

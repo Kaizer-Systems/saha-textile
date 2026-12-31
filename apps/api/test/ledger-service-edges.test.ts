@@ -817,6 +817,14 @@ describe('month locks and filings', () => {
 		]);
 	});
 
+	it('takes the turns when the save is written, for one that nobody else should wait for', async () => {
+		const order: string[] = [];
+		const takeTurns = async () => void order.push('turns');
+		const { service } = ledgerBench({ parts: { turns: { takeTurns, turnsTaken: async () => 0 } } });
+		await service.savedUnlessPosted(['2026-09'], async () => async () => order.push('save'), 'last');
+		expect(order).toEqual(['save', 'turns']);
+	});
+
 	it('names the eve of books that start inside a year with the months of that year', async () => {
 		const taken: string[][] = [];
 		const takeTurns = async (names: string[]) => void taken.push(names);

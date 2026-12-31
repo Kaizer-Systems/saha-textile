@@ -37,7 +37,10 @@ import {
 	importCheck,
 	importRowCount,
 	importTooMuch,
+	istDay,
 	matchLedgers,
+	monthOf,
+	monthsBetween,
 	openingLines,
 	parseTallyMasters,
 	parseTemplateCsv,
@@ -92,6 +95,9 @@ export function applyChoices(matches: readonly LedgerMatch[], choices: ImportBri
 	});
 }
 
+/** An import as it is stored, with how many entries the books held when it came in. */
+type Kept = BooksImport & { vouchersAtImport: number };
+
 /** What one line of the opening journal and a ledger made for it hold, as their contracts say. */
 const OPENING_LIMITS = {
 	paise: BOOKS_PAISE_MAX,
@@ -125,7 +131,7 @@ export class BooksImportService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'chart' | 'ledgersFor' | 'post' | 'reverse' | 'refuseOpeningOnceFinal'
+			'chart' | 'ledgersFor' | 'post' | 'reverse' | 'refuseOpeningOnceFinal' | 'savedUnlessPosted'
 		>,
 		/** DT-03: the opening balances and Settings › Company name one books start day. */
 		@Inject(CompanyService) private readonly company: Pick<CompanyService, 'startBooksFor'>,
@@ -219,10 +225,9 @@ export class BooksImportService {
 	}
 
 	/**
-	 * The entries saved so far, without the step's own. An import and an undo are dated on the books' eve and take their
-	 * numbers from the same year's counter, so of two of these the second waits for the first. An entry of a later year
-	 * has another counter and waits for neither: one being saved at this very moment isn't counted. At an import it then
-	 * counts as posted after it; at an undo it stands beside the reversal. Either way both entries are right by themselves.
+	 * The entries saved so far, read outside the caller's step and so without its own. It is what the books hold and not a
+	 * number kept for the import: an entry of another books year has a count of its own and waits for nobody here, so one
+	 * being saved at this very moment may be missing. The import then counts it as posted after itself.
 	 */
 	private async voucherCount(): Promise<number> {
 		const found = await this.books.listVouchers({
@@ -281,7 +286,7 @@ export class BooksImportService {
 					made,
 				);
 				const vouchersAtImport = await this.voucherCount();
-				const kept: BooksImport & { vouchersAtImport: number } = {
+				const kept: Kept = {
 					id,
 					source: write.source,
 					fileName: write.fileName,
@@ -359,27 +364,48 @@ export class BooksImportService {
 			throw refuse('import_books_in_use');
 	}
 
-	/** Undo the whole import, while nothing new has been posted since. */
-	async undo(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<BooksImport> {
+	private async kept(id: string): Promise<Kept> {
 		const entry = await this.store.get(id);
 		if (!entry) throw new NotFoundException(accountsRefusal('import_not_found'));
 		if (entry.undoneAt) throw refuse('import_undone');
-		await this.refuseInUse(entry);
-		const undone = { ...entry, undoneAt: now.toISOString(), undoneBy: principal?.userId ?? null };
-		// The reversal, the record and the edit log's line are one transaction. However many ledgers came in, it saves
-		// one voucher with as many lines as the opening journal had, which bringing them in saved the same way.
-		await this.transactions.withTransaction(async (context) => {
-			await this.ledger.reverse(
-				entry.voucherId,
-				{ date: dayBefore(entry.startOn), reason: 'Import undone', idempotencyKey: `booksImportUndo:${id}` },
-				principal,
-			);
-			// Again, now that no other import or undo can come between: an entry saved since the first look keeps it.
-			await this.refuseInUse(entry);
-			await this.store.save(undone, context);
-			await this.log('accounts.import.undo', undone.undoneBy, id, {}, context);
-		});
-		return BooksImport.parse(undone);
+		return entry;
+	}
+
+	/**
+	 * Undo the whole import, while nothing new has been posted since. That is judged first and holds until the undo is
+	 * saved: an entry takes the turn of its month, so one that came into any month from the books' eve to today meanwhile
+	 * has it judged again (`savedUnlessPosted`). The undo takes the turns last, when its long reversal is written, so
+	 * nobody who posts an entry waits for that.
+	 */
+	async undo(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<BooksImport> {
+		const { startOn } = await this.kept(id);
+		const [first, today] = [monthOf(startOn), monthOf(istDay(now))];
+		const done = await this.ledger.savedUnlessPosted(
+			monthsBetween(first, first > today ? first : today),
+			async () => {
+				const entry = await this.kept(id);
+				await this.refuseInUse(entry);
+				const undone = { ...entry, undoneAt: now.toISOString(), undoneBy: principal?.userId ?? null };
+				// The reversal, the record and the edit log's line are one transaction. However many ledgers came in, it
+				// saves one voucher with as many lines as the opening journal had, which bringing them in saved the same way.
+				return async (context) => {
+					const date = dayBefore(startOn);
+					const idempotencyKey = `booksImportUndo:${id}`;
+					await this.ledger.reverse(
+						entry.voucherId,
+						{ date, reason: 'Import undone', idempotencyKey },
+						principal,
+					);
+					await this.store.save(undone, context);
+					await this.log('accounts.import.undo', undone.undoneBy, id, {}, context);
+					return undone;
+				};
+			},
+			'last',
+		);
+		// Its months were taken each time it was judged.
+		if (!done) throw refuse('import_books_in_use');
+		return BooksImport.parse(done.saved);
 	}
 }
 

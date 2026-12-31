@@ -158,7 +158,7 @@ describe.skipIf(!canRun())('a paper and what it puts in the books', { timeout: 6
 				status: 'approved',
 				summary: [],
 				problems: [],
-				portal: {},
+				portal: { gstin: ONE_STORE_GSTIN },
 				preparedBy: OWNER_ID,
 				preparedAt: `${TODAY}T05:00:00.000Z`,
 				// ₹25 of each output tax, ₹9 of each credit used against it: ₹32 in cash.

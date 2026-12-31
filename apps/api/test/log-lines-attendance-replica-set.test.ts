@@ -154,8 +154,8 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 		);
 		expect(moved.line).toMatchObject({ actorUserId: OWNER_ID, entityId: ids.amit, metadata: { name: 'Amit Roy' } });
 		expect(moved.line.diffs).toEqual([
-			{ field: 'bankAccount', before: '••••5678', after: '••••4321' },
 			{ field: 'designation', before: '', after: 'Cashier' },
+			{ field: 'bankAccount', before: '••••5678', after: '••••4321' },
 		]);
 	});
 

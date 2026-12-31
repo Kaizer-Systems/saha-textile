@@ -16,6 +16,7 @@ import { LedgerService } from '../src/ledger/ledger.service';
 
 import { dayChecks, dayRefusal } from './day-checks';
 import { templatesFor } from './accounts-templates-memory';
+import { STEP } from './steps';
 
 class MemoryBooks {
 	groups: AccountGroup[] = [];
@@ -704,6 +705,15 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		expect((await service.addLedger(bonus, null, ['bonus_expense'])).roles).toEqual(['bonus_expense']);
 		const write = { name: 'Power', groupId: group.id, active: false } as never;
 		expect(await service.saveLedger(ledger.id, write, 'adm_owner')).toMatchObject({ name: 'Power', active: false });
+		// Changed with the record that owns it (a bank account, a cash box): in that record's own step.
+		const change = vi.spyOn(books, 'changeLedger');
+		await service.saveLedger(
+			ledger.id,
+			{ name: 'Light', groupId: group.id, active: false } as never,
+			'adm_owner',
+			STEP,
+		);
+		expect(change).toHaveBeenCalledWith(expect.objectContaining({ name: 'Light' }), expect.any(String), STEP);
 		await expect(service.saveLedger('led_x', write, null)).rejects.toBeInstanceOf(NotFoundException);
 		await expect(
 			service.saveLedger(ledger.id, { name: 'P', groupId: 'grp_x', active: true } as never, null),

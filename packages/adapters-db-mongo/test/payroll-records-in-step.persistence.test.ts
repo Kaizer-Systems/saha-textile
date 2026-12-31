@@ -86,6 +86,7 @@ describe.skipIf(!hasMongoEnv())('payroll’s records in a step (integration, rs0
 		status: 'draft',
 		rows: [],
 		rulesFrom: '2026-04-01',
+		version: 0,
 		createdAt: at,
 		updatedAt: at,
 	});

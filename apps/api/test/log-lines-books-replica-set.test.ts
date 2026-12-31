@@ -63,7 +63,7 @@ describe.skipIf(!canRun())('a change in the books and its line in the edit log',
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
 		({ bankId, registrationId: gstRegistrationId } = await oneStore(app, '2025-04-01'));
-		group = (await books.groups()).find((one) => one.systemKey === 'indirect_expenses') as AccountGroup;
+		group = (await books.chart()).groups.find((one) => one.systemKey === 'indirect_expenses') as AccountGroup;
 		// A second person who may lock months, so that a closed year waits for their answer.
 		await new MongoAdminUserRepository().save(
 			AdminUser.parse({

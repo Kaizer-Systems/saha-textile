@@ -57,11 +57,11 @@ describe.skipIf(!canRun())('a ledger that carries its record’s name', () => {
 	it('keeps a bank account’s old name with the account when its Save stops, and takes the new one with it', async () => {
 		const typed = BankAccountWrite.parse({
 			kind: 'current',
-			ifsc: 'HDFC0000002',
+			ifsc: 'HDFC0000060',
 			bankName: 'HDFC Bank',
 			holder: 'Saha Textile',
-			number: '50200087654321',
-			shortName: 'HDFC current account',
+			number: '50200011122233',
+			shortName: 'HDFC second account',
 			locationId: storeId,
 			locationIds: [storeId],
 		});
@@ -73,7 +73,7 @@ describe.skipIf(!canRun())('a ledger that carries its record’s name', () => {
 		};
 		stopAtLedger(1);
 		await expect(rename()).rejects.toThrow('the server stopped');
-		expect(await now()).toEqual(['HDFC current account', ['HDFC current account', true]]);
+		expect(await now()).toEqual(['HDFC second account', ['HDFC second account', true]]);
 		vi.restoreAllMocks();
 		await rename();
 		expect(await now()).toEqual(['HDFC Gariahat', ['HDFC Gariahat', true]]);

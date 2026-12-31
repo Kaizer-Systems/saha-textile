@@ -162,7 +162,7 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		const step = (work: () => void) =>
 			inStep(async (context) => {
 				await repo.changeLedger({ ...ledger('till', null), name: 'Front till' }, at, context);
-				await repo.saveGroup({ ...group, id: 'g_tills' }, context);
+				await repo.saveGroup({ ...group, id: 'g_tills', systemKey: null }, context);
 				// The step reads what it changed; read as saved, nothing is changed yet.
 				expect((await repo.ledgersIn(['g_cash'], context)).map((one) => one.name)).toContain('Front till');
 				expect(await names()).toEqual([['till'], ['g_cash']]);

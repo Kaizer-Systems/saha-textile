@@ -135,8 +135,9 @@ export interface CashAccess {
 }
 
 /**
- * The turn every payment out of a box or another cash ledger takes (`CashRepository.takeTurns`); so do a sheet being
- * opened on a box and a move of the box to another location.
+ * The turn of a cash ledger (`CashRepository.takeTurns`). On a box it is taken by every voucher with a line on it, by a
+ * sheet being opened, counted or closed, and by a move of the box to another location; on another cash ledger by every
+ * payment out of it.
  */
 const ledgerTurn = (ledgerId: string) => `ledger:${ledgerId}`;
 
@@ -262,6 +263,11 @@ export class CashService implements OnModuleInit {
 		return (id) => (id ? (found.get(id) ?? null) : null);
 	}
 
+	/** Takes the box's turn in this step: whatever else happens to the box at that moment comes before it or after it. */
+	private takeBox(box: CashBox, context: TransactionContext): Promise<void> {
+		return this.repo.takeTurns([ledgerTurn(box.ledgerId)], null, context);
+	}
+
 	/** The box's ledger balance: what the books say is in it. */
 	async bookOf(box: CashBox, context?: TransactionContext): Promise<number> {
 		return this.books.balanceBefore(box.ledgerId, '9999-12-31', EVERY_PLACE, context);
@@ -303,7 +309,7 @@ export class CashService implements OnModuleInit {
 		context: TransactionContext,
 		moves: { waiting: boolean; except?: string } = { waiting: false },
 	): Promise<void> {
-		await this.repo.takeTurns([ledgerTurn(box.ledgerId)], null, context);
+		await this.takeBox(box, context);
 		const { booked } = await this.repo.ledgerDays(box.ledgerId, '', context);
 		const expected = expectedInBox(
 			booked.days.reduce((sum, day) => sum + day.paise, booked.beforePaise),
@@ -410,7 +416,7 @@ export class CashService implements OnModuleInit {
 			for (const { box, before } of boxes) {
 				if (before && before.locationId !== box.locationId) {
 					// Of a move and a sheet being opened at that moment, the second sees what the first saved.
-					await this.repo.takeTurns([ledgerTurn(box.ledgerId)], null, context);
+					await this.takeBox(box, context);
 					if (await this.repo.openSheet(box.id, context)) throw conflict('cash_box_has_open_sheet');
 				}
 				await this.repo.saveBox(box, context);
@@ -492,7 +498,7 @@ export class CashService implements OnModuleInit {
 			const count = this.counted(write.count, await this.settings(context), now, access.userId);
 			// `locationId` is a copy kept as issued: the box stays where it is while its sheet is open, and moves only
 			// with this turn taken (`saveSettings`).
-			await this.repo.takeTurns([ledgerTurn(box.ledgerId)], null, context);
+			await this.takeBox(box, context);
 			const open = await this.repo.openSheet(box.id, context);
 			if (open) throw conflict(open.date < today ? 'cash_sheet_still_open' : 'cash_sheet_exists');
 			if (await this.repo.sheetOn(box.id, today, context)) throw conflict('cash_sheet_exists');
@@ -571,6 +577,7 @@ export class CashService implements OnModuleInit {
 			if (sheet.status !== 'open') throw conflict('cash_sheet_not_open');
 			if (sheet.openedBy !== access.userId && !access.manager)
 				throw new ForbiddenException(accountsRefusal('cash_close_another'));
+			await this.takeBox(box, context);
 			const { expected } = await this.expectedNow(box, context);
 			const counts = [...sheet.counts, count];
 			const outcome = closeOutcome({
@@ -657,6 +664,7 @@ export class CashService implements OnModuleInit {
 			if (sheet.openedBy !== access.userId && !access.manager)
 				throw new ForbiddenException(accountsRefusal('cash_close_another'));
 			if (sheet.counts.length < 2) throw conflict('cash_count_twice_first');
+			await this.takeBox(found.box, context);
 			const { expected } = await this.expectedNow(found.box, context);
 			const counted = (sheet.counts.at(-1) as { totalPaise: number }).totalPaise;
 			if (counted === expected) throw conflict('cash_count_matches');
@@ -852,6 +860,13 @@ export class CashService implements OnModuleInit {
 		const entries = undone ? [undone, voucher] : [voucher];
 		const boxes = new Map((await this.repo.boxes()).map((b) => [b.ledgerId, b]));
 		const touched = [...boxes.values()].filter((box) => entries.some((entry) => cashOn(entry, box.ledgerId)));
+		// Whichever way the cash goes: the line of an entry made while a sheet is opened or closed is on the sheet that
+		// counted it, and on no other.
+		await this.repo.takeTurns(
+			touched.map(({ ledgerId }) => ledgerTurn(ledgerId)),
+			null,
+			context,
+		);
 		// First of all: what a late entry turns back is in the box again before the entry takes it out.
 		const late = await this.late?.take(entries, touched, context);
 		await this.keepCashAboveZero(voucher, undone, boxes, context);
@@ -896,8 +911,9 @@ export class CashService implements OnModuleInit {
 	/**
 	 * A-67, V-10 (owner, 24 Dec 2026): cash cannot be less than nothing, in a box or on any other ledger of cash in
 	 * hand. This is the one rule every voucher passes, so each way cash can leave is covered: petty cash, claims,
-	 * deposits, moves, refunds, salaries, a bill, a voucher typed by hand, and the undoing of cash that came in. It takes
-	 * the ledger's turn, then reads its day-end balances in the voucher's own transaction from the voucher's day on.
+	 * deposits, moves, refunds, salaries, a bill, a voucher typed by hand, and the undoing of cash that came in. A box's
+	 * turn is taken already (`voucherPosted`); it takes that of any other cash ledger, then reads the day-end balances in
+	 * the voucher's own transaction from the voucher's day on.
 	 *
 	 * It is judged twice: by the day the books take each entry, and by the day each document has. An entry whose month
 	 * was shut is booked on the first open day; judged by that day alone, a payment typed late would hide the day it
@@ -935,7 +951,7 @@ export class CashService implements OnModuleInit {
 		const from = entries
 			.map((entry) => entry.ownDate ?? entry.date)
 			.reduce((first, day) => (day < first ? day : first));
-		await this.repo.takeTurns(ledgers.map(ledgerTurn), null, context);
+		await this.repo.takeTurns(ledgers.filter((id) => !boxes.has(id)).map(ledgerTurn), null, context);
 		for (const ledgerId of ledgers) {
 			const { booked, own } = await this.repo.ledgerDays(ledgerId, from, context);
 			const short =

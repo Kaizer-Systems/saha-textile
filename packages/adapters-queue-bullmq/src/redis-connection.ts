@@ -1,5 +1,5 @@
 import type { RedisOptions } from 'bullmq';
-import { Redis, type RedisOptions as RedisClientOptions } from 'ioredis';
+import { Redis, type RedisOptions as RedisClientOptions, SentinelConnector } from 'ioredis';
 import { z } from 'zod';
 
 /**
@@ -94,6 +94,19 @@ const SENTINEL_ANSWER_MS = 2_000;
 export const reconnectWhenReadOnly = (error: Error): boolean => error.message.startsWith('READONLY');
 
 /**
+ * Asks the Sentinels for the main Redis, with one repair. The word that another Redis is the main one now closes the
+ * client's connection, so that it asks again. While a client was already asking, because its Redis had just stopped, it
+ * took that word for a wish to close and never connected again: an API copy was never ready and a worker took no job
+ * until it was started again. A client that begins to ask stops listening here, and listens again once it is connected.
+ */
+export class MainRedisConnector extends SentinelConnector {
+	override connect(...asked: Parameters<SentinelConnector['connect']>): ReturnType<SentinelConnector['connect']> {
+		this.disconnect();
+		return super.connect(...asked);
+	}
+}
+
+/**
  * The connection options every queue, worker and count passes to BullMQ. `maxRetriesPerRequest: null` is required by
  * BullMQ workers: a blocking command must wait for Redis, not give up. An invalid config stops here with the reason.
  */
@@ -104,6 +117,7 @@ export function redisConnectionOptions(input: RedisConnectionConfig): RedisOptio
 		return { host: config.host, port: config.port, db: config.db, ...password, maxRetriesPerRequest: null };
 	}
 	return {
+		Connector: MainRedisConnector,
 		sentinels: config.sentinels,
 		name: config.masterName,
 		db: config.db,

@@ -213,7 +213,7 @@ export interface MailboxAccessRepository {
 	version(mailboxId: string): Promise<number>;
 	/**
 	 * Replaces the whole list for one mailbox, only if it is still at `expectedVersion`. Returns the
-	 * new version, or null when someone else saved first (nothing is written then).
+	 * new version, or null when someone else saved first (nothing is written then). Runs in the caller's step.
 	 */
 	replaceForMailbox(
 		mailboxId: string,

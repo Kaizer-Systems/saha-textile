@@ -1060,6 +1060,7 @@ export const PurchaseImportRow = z.object({
 	quantity: z.number(),
 	unitPriceINR: z.number(),
 	hsn: z.string().trim().max(10).default(''),
+	/** Null when the sheet gives none; below nothing when it gives one that can't be read, which is named as a problem. */
 	gstRatePct: z.number().nullable().default(null),
 });
 export type PurchaseImportRow = z.infer<typeof PurchaseImportRow>;
@@ -1073,7 +1074,13 @@ export const PurchaseImportResult = z.object({
 			code: z.string(),
 			result: z.enum(['ready', 'needs_product', 'problem']),
 			problem: z
-				.enum(['repeated_at_other_price', 'quantity_below_one', 'price_invalid', 'blocked_product'])
+				.enum([
+					'repeated_at_other_price',
+					'quantity_below_one',
+					'price_invalid',
+					'gst_rate_invalid',
+					'blocked_product',
+				])
 				.nullable(),
 			match: PurchaseItemOption.nullable(),
 			quantity: z.number(),

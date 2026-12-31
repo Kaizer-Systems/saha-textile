@@ -177,6 +177,12 @@ export class SettlementImportPopup {
 		};
 		return payoutRows(this.table(), this.headingAt(), columns, this.dateFormat(), refunds);
 	});
+	/** The payouts that can't be taken yet, each with its rows that hold it back ("UTR1 (4, 7), UTR2 (9)"). */
+	readonly waiting = computed(() =>
+		this.read()
+			.waiting.map((payout) => `${payout.payoutReference} (${payout.rows.join(', ')})`)
+			.join(', '),
+	);
 	readonly ready = computed(
 		() =>
 			!!this.bankAccountId() &&
@@ -310,6 +316,8 @@ export class SettlementImportPopup {
 				this.notifier.showError(
 					this.transloco.translate('stl_paid_before_left', { payouts: done.paidBefore.join(', ') }),
 				);
+			if (this.waiting())
+				this.notifier.showError(this.transloco.translate('stl_payouts_wait', { payouts: this.waiting() }));
 		});
 	}
 

@@ -130,7 +130,7 @@ Money taken through a payment gateway, a card machine or a courier's cash on del
 
 1. Open **Accounts › Settlements** and press **Import payout file**.
 2. Choose **Payout from**: **Gateway payouts**, **Courier COD** or **Card machine**. Choose **Which** provider, the **Store** where one is asked for, and check **Paid into**, which comes from the provider's settings.
-3. Choose the **File** (a CSV from the provider's dashboard) and the **Date format**, match the file's columns to the fields, and press **Next**.
+3. Choose the **File** (a CSV from the provider's dashboard) and the **Date format**, match the file's columns to the fields, and press **Next**. A payout named in red there waits, with the rows that hold it back: correct those rows in the file and choose it again ([Payouts that wait](../accounts/settlements.md#payouts-that-wait)).
 4. On the check step read each payout: what **Reached the bank**, what **We expected**, and how many payments are **Matched**. A payout the books already hold reads "Imported already: skipped". A payment that was already paid out says so, with what is left of it: tick **Import this payout all the same** only when the money did reach the bank, otherwise that payout is left out.
 5. Press **Import**. Each payout posts the bank, the provider's charges and the GST on them against the account the payments waited in.
 

@@ -1190,6 +1190,25 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 		);
 		expect(empty).toEqual({ format: '26as', rows: 0, ticked: [], missed: [] });
 		expect(store.receivables).not.toHaveBeenCalled();
+		// A line that lists a deduction but can't be read is counted and named by its place in the file.
+		const unread = await service.importStatement(
+			{
+				fileName: '26as.txt',
+				content: FORM_26AS.replace(/^\^1\^.*$/m, '^1^194Q^12-Nov-26^F^^-^50000.00^50.00^'),
+			},
+			null,
+		);
+		expect([unread.rows, unread.missed.map((row) => row.reason)]).toEqual([2, ['not_final', 'unreadable']]);
+		expect(unread.missed[1]).toEqual({
+			deductor: 'BHARAT WEAVES PRIVATE LIMITED',
+			tan: 'CALB12345C',
+			section: '194Q',
+			date: null,
+			taxINR: 50,
+			status: 'F',
+			reason: 'unreadable',
+			line: 3,
+		});
 	});
 
 	it('takes a quarter as the calendar’s three months, February’s end in a leap year too', () => {

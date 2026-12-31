@@ -25,6 +25,7 @@ import {
 	match2b,
 	mayStayPending,
 	noteNumberKey,
+	PaperAmountError,
 	parseGstr2b,
 	schemeOn,
 	supplierNotePairs,
@@ -62,7 +63,8 @@ import { billsReadFrom, CreditReturns } from './credit-returns';
 import { gstLaw, gstReturnRules } from './gst-law-entries';
 import { InputTaxDocuments, type InputTaxDocument } from './input-tax-documents';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, string>) =>
+	new BadRequestException(accountsRefusal(code, params));
 
 /** A month's match with what it was worked out from. */
 interface MonthMatch {
@@ -343,8 +345,8 @@ export class Gstr2bService {
 		try {
 			parsed = parseGstr2b(write.file);
 		} catch (error) {
-			// parseGstr2b refuses a file only with an Error naming what it couldn't read.
-			throw refuse((error as Error).message);
+			// parseGstr2b refuses a file only with an Error naming what it couldn't read, and the paper when it knows which.
+			throw refuse((error as Error).message, error instanceof PaperAmountError ? error.paper : undefined);
 		}
 		if (parsed.gstin !== registration.gstin) throw refuse('gstr2b_other_gstin');
 		await checkDay(this.dates, 'gstr2b.month', parsed.month, principal, { now, path: 'month' });

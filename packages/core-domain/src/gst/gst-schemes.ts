@@ -1,5 +1,7 @@
 import { normalizeBillNumber } from '../purchasing/purchase-rules';
 
+import { paperAmounts } from './portal-amounts';
+
 import type { TaxHeads } from './gstr2b-rules';
 import type { Rule37Reversal } from './credit-moves';
 import type { Gstr3bInput, InwardSupplies } from './gstr3b-rules';
@@ -458,7 +460,8 @@ const documentDay = (value: string): string | null => readDayMonthYear(value) ??
 
 /**
  * The portal's GSTR-6A file: its GSTIN, month and documents (b2b invoices; cdn credit notes, which lower the credit).
- * Refused with an Error naming what it can't read.
+ * Refused with an Error naming what it can't read, and with the document's number when one of its amounts says no number
+ * (`PaperAmountError`).
  */
 export function parseGstr6a(file: Readonly<Record<string, unknown>>): {
 	gstin: string;
@@ -476,19 +479,20 @@ export function parseGstr6a(file: Readonly<Record<string, unknown>>): {
 			const supplierGstin = text(party['ctin']);
 			for (const doc of list(party[docs])) {
 				if (!isRecord(doc) || !text(doc[numberKey])) throw new Error('gstr6a_line_unreadable');
+				const number = text(doc[numberKey]);
+				const amount = paperAmounts({ number, supplier: supplierGstin });
 				const money = list(doc['itms']).reduce<TaxHeads & { taxable: number }>(
 					(s, item) => {
 						const d = isRecord(item) && isRecord(item['itm_det']) ? item['itm_det'] : {};
 						return {
-							taxable: s.taxable + paise(d['txval']),
-							igst: s.igst + paise(d['iamt']),
-							cgst: s.cgst + paise(d['camt']),
-							sgst: s.sgst + paise(d['samt']),
+							taxable: s.taxable + amount(d['txval']),
+							igst: s.igst + amount(d['iamt']),
+							cgst: s.cgst + amount(d['camt']),
+							sgst: s.sgst + amount(d['samt']),
 						};
 					},
 					{ taxable: 0, igst: 0, cgst: 0, sgst: 0 },
 				);
-				const number = text(doc[numberKey]);
 				const date = documentDay(text(doc[dayKey]));
 				if (!date) throw new Error('gstr6a_line_unreadable');
 				lines.push({

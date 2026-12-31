@@ -326,7 +326,7 @@ const CCAVENUE_FILE = [
 	'Settlement Date,UTR No,Tracking ID,Order No,Txn Amount,TDR,GST',
 	'2026-11-24,UTR1,T1,SO-1,"1,180.00",23.60,4.25',
 	'2026-11-24,UTR1,T2,SO-2,500.00,10.00,1.80',
-	'2026-11-24,,T3,SO-3,100.00,2.00,0.36',
+	',,T3,SO-3,100.00,2.00,0.36',
 ].join('\n');
 const PREVIEW = {
 	payouts: [
@@ -441,6 +441,36 @@ describe('importing a payout file', () => {
 		expect(page.columns().gst).toBeNull();
 		page.setColumn('gst', '6');
 		expect(page.columns().gst).toBe(6);
+	});
+
+	it('names the payouts that wait with the rows that hold them back, here and once the others are in', async () => {
+		const imported = vi.fn((_write: { rows: { payoutReference: string }[] }) =>
+			of({ saved: [settlement()], skipped: [], unmatched: [], paidBefore: [] }),
+		);
+		const harness = mount(SettlementImportPopup, { preview: vi.fn(() => of(PREVIEW)), import: imported });
+		await settle(harness.fixture);
+		await harness.page.readFile(
+			csv(
+				'gateway.csv',
+				[
+					'Settlement Date,UTR,Order No,Amount,Currency',
+					'2026-11-24,UTR1,SO-1,500,INR',
+					'2026-11-24,UTR2,SO-2,500,INR',
+					'2026-11-25,UTR2,SO-3,12.50,USD',
+					'2026-11-25,UTR3,SO-4,n/a,INR',
+					'2026-11-25,UTR2,,40,INR',
+				].join('\n'),
+			),
+		);
+		harness.fixture.detectChanges();
+		expect(harness.page.waiting()).toBe('UTR2 (4, 6), UTR3 (5)');
+		expect(harness.fixture.nativeElement.textContent).toContain('stl_payouts_wait');
+		expect(harness.fixture.nativeElement.textContent).not.toContain('stl_rows_skipped');
+		harness.page.bankAccountId.set('bank_1');
+		await harness.page.check();
+		await harness.page.save();
+		expect(imported.mock.calls[0]?.[0].rows.map((row) => row.payoutReference)).toEqual(['UTR1']);
+		expect(harness.notifier.showError).toHaveBeenCalledWith('stl_payouts_wait');
 	});
 
 	it('falls back to the short date format with no date column, or no row under the heading', async () => {

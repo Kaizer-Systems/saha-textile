@@ -211,6 +211,16 @@ describe('a GST refusal in words', () => {
 		expect(gstProblemWords(refusal({}), words as never)).not.toContain('used');
 		expect(gstRefusalWords('gst_figures_changed', words as never)).not.toContain('month');
 	});
+
+	it('names the document whose amount says no number', () => {
+		const code = 'gst_paper_amount_unreadable';
+		const said = (params: object) =>
+			gstProblemWords({ error: { error: { issues: [{ code, message: code, params }] } } }, words as never);
+		expect(said({ number: 'RS/118', supplier: 'Rang Silks' })).toBe(
+			'gst_problem_paper_amount_unreadable {"number":"RS/118","supplier":"Rang Silks"}',
+		);
+		expect(said({ number: 'RS/118' })).toContain('"supplier":""');
+	});
 });
 
 describe('a change to credit taken back (C-16)', () => {

@@ -643,7 +643,7 @@ It also never starts for a product's first stock (no units received before) or f
 
 ## Opening stock
 
-`/opening-stock` reads a CSV with the headings SKU, Quantity (pieces, or metres for fabric), Cost each, Received on (`2026-03-14` or `14/03/2026`, up to the day before the books start; empty means that day) and Note. `POST /admin/opening-stock/check` sorts every row into Ready, Cost missing, Unknown SKU, Already has stock, Wrong quantity, Date wrong or SKU twice in the sheet, and returns the load's day and the number it would get. A missing cost can be typed in the row. Posting (`POST /admin/opening-stock`, with a request key) is allowed only when every row is ready, once per SKU.
+`/opening-stock` reads a CSV with the headings SKU, Quantity (pieces, or metres for fabric), Cost each, Received on (`2026-03-14` or `14/03/2026`, up to the day before the books start; empty means that day) and Note, kept in full. `POST /admin/opening-stock/check` sorts every row into Ready, Cost missing, Unknown SKU, Already has stock, Wrong quantity, Date wrong or SKU twice in the sheet, and returns the load's day and the number it would get. A missing cost can be typed in the row. Posting (`POST /admin/opening-stock`, with a request key) is allowed only when every row is ready, once per SKU.
 
 **Its day.** Opening stock is what the shop held when the books started, so a load stands on the day before the books start (`booksStartOn`, Settings › Company), whenever it is keyed: its stock moves, its cost layers and the year its number counts in. The load's list keeps who posted it and when. With no start day set, checking and posting are refused with a sentence that names Settings › Company.
 

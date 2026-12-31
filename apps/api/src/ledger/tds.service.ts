@@ -964,6 +964,7 @@ export class TdsService {
 	): Promise<TdsStatementImportResult> {
 		const read = readTdsStatement(write.content);
 		if (typeof read === 'string') throw refuse(read);
+		const rows = read.rows.length + read.unread.length;
 		const days = read.rows.map((row) => row.date).sort();
 		// The return periods (quarters under today's rules) the file's days fall in, from the TDS return rules.
 		const rules = await this.templates.ruleSetEntries(TDS_DUE_RULE_SET);
@@ -980,13 +981,13 @@ export class TdsService {
 		for (const tick of ticked) await this.store.markIn26as(tick.receivableId, true, today);
 		await this.log.append(by, 'tds.receivable.import', 'tdsReceivable', write.fileName, [], {
 			format: read.format,
-			rows: read.rows.length,
+			rows,
 			ticked: ticked.length,
 		});
 		const byId = new Map(receivables.map((r) => [r.id, r]));
 		return {
 			format: read.format,
-			rows: read.rows.length,
+			rows,
 			ticked: ticked.map(({ receivableId }) => {
 				const r = byId.get(receivableId) as TdsReceivable;
 				return {
@@ -997,15 +998,18 @@ export class TdsService {
 					amountINR: r.amountINR,
 				};
 			}),
-			missed: missed.map(({ row, reason }) => ({
-				deductor: row.deductor,
-				tan: row.tan,
-				section: row.section,
-				date: row.date,
-				taxINR: row.taxINR,
-				status: row.status,
-				reason,
-			})),
+			missed: [
+				...missed.map(({ row, reason }) => ({
+					deductor: row.deductor,
+					tan: row.tan,
+					section: row.section,
+					date: row.date,
+					taxINR: row.taxINR,
+					status: row.status,
+					reason,
+				})),
+				...read.unread.map((line) => ({ ...line, reason: 'unreadable' as const })),
+			],
 		};
 	}
 

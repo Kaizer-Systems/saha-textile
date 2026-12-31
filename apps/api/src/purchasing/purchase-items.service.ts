@@ -212,6 +212,8 @@ export class PurchaseItemsService {
 			if (!(row.quantity >= (fact?.soldBy === 'metre' ? 0.1 : 1)) || Math.abs(units - Math.round(units)) > 1e-9)
 				problem = 'quantity_below_one';
 			else if (!Number.isFinite(row.unitPriceINR) || row.unitPriceINR < 0) problem = 'price_invalid';
+			// Never filled in from the HSN in its place: the bill's own rate is what the credit is claimed at.
+			else if (row.gstRatePct !== null && row.gstRatePct < 0) problem = 'gst_rate_invalid';
 			else if (fact && blockedReason(fact)) problem = 'blocked_product';
 			// Every row with a fact put its price in pricesSeen above.
 			else if (fact && (pricesSeen.get(fact.variantId) as Set<number>).size > 1)

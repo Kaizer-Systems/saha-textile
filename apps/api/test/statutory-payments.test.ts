@@ -5,6 +5,7 @@ import { TDS_DUE_DATES } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { payrollLedger } from '../src/payroll/payroll.service';
 import {
 	StatutoryDuesController,
 	StatutoryDuesService,
@@ -278,6 +279,7 @@ describe('paying a monthly return (F-19)', () => {
 			{ name: 'Labour welfare fund payable', groupId: 'g_duty', active: true, expectedUpdatedAt: null },
 			'adm_ca',
 			[],
+			'led_payroll_lwfPayable',
 		);
 	});
 
@@ -662,5 +664,25 @@ describe('the routes', () => {
 			reflector.get(PERMISSIONS_KEY, StatutoryPaymentsController.prototype.late),
 			reflector.get(PERMISSIONS_KEY, StatutoryDuesController.prototype.dues),
 		]).toEqual([['payroll.post'], ['payroll.post'], ['payroll.index'], ['accounts.index']]);
+	});
+});
+
+describe('a payable renamed on Accounts › Ledgers', () => {
+	const books = (over: object) => ({
+		chart: async () => ({
+			groups: [{ id: 'g_duty', systemKey: 'duties_and_taxes' }],
+			ledgers: [
+				{ id: 'led_payroll_pfPayable', groupId: 'g_duty', name: 'Provident fund', active: true, ...over },
+			],
+		}),
+		saveLedger: vi.fn(),
+		addLedger: vi.fn(async () => ({ id: 'led_made' })),
+	});
+
+	it('is still the one payroll owes on and a payment clears; one switched off is not', async () => {
+		const [renamed, off] = [books({}), books({ active: false })];
+		expect(await payrollLedger(renamed as never, 'pfPayable', 'adm_ca')).toBe('led_payroll_pfPayable');
+		expect(renamed.addLedger).not.toHaveBeenCalled();
+		expect(await payrollLedger(off as never, 'pfPayable', 'adm_ca')).toBe('led_made');
 	});
 });

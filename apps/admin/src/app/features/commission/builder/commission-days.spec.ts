@@ -13,12 +13,13 @@ import { expect, it, vi } from 'vitest';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { CommissionPicks } from '@core/commission/commission-picks';
 import { CommissionGateway } from '@core/commission/commission.gateway';
-import { dayLimits, pickDay, refusedDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickDay, pickRange, rangeSaid, refusedDay, writeInto } from '@core/date-rules/day-limits.testing';
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { CategoryService } from '@data-access/services/category.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import { CommissionRuleBuilder } from './commission-rule-builder';
 import { CrbGroup } from './crb-group';
@@ -48,7 +49,11 @@ const page = <C>(fixture: ComponentFixture<C>) => {
 		pickDay(at(id), day);
 		await shown();
 	};
-	return { shown, at, pick };
+	const pickBoth = async (id: string, from: string, to = '') => {
+		pickRange(at(id), from, to);
+		await shown();
+	};
+	return { shown, at, pick, pickBoth };
 };
 
 it('takes a version’s days within the planning horizon, and makes none live with a day that can’t be used', async () => {
@@ -91,30 +96,26 @@ it('takes a version’s days within the planning horizon, and makes none live wi
 	});
 	TestBed.overrideComponent(CommissionRuleBuilder, {
 		set: {
-			imports: [TranslocoTestingModule, FormsModule, DateBox],
+			imports: [TranslocoTestingModule, FormsModule, RangeBox],
 			schemas: [NO_ERRORS_SCHEMA],
 			providers: [{ provide: CommissionPicks, useValue: { follow: () => undefined, kindOf: () => null } }],
 		},
 	});
 	const fixture = TestBed.createComponent(CommissionRuleBuilder);
 	const builder = fixture.componentInstance;
-	const { shown, at, pick } = page(fixture);
+	const { shown, at, pickBoth } = page(fixture);
 	await shown();
-	const start = at<HTMLInputElement>('scm_in_force_from');
-	expect([start.type, start.readOnly, start.value]).toEqual(['text', true, 'Wed, 1 Apr 2026']);
-	writeInto(start, '2099-01-01');
-	await shown();
-	expect(builder.body().inForce).toEqual(live);
+	expect(rangeSaid(at('scm_in_force'))).toEqual({ days: 'From 1 Apr 2026, no end', times: [], why: undefined });
 
-	await pick('scm_in_force_until', '2099-10-20');
-	expect(saidBy(at('scm_in_force_until')).why).toContain('In force to 20 Oct 2099 is further ahead');
+	await pickBoth('scm_in_force', '2026-04-01', '2099-10-20');
+	expect(rangeSaid(at('scm_in_force')).why).toContain('In force to 20 Oct 2099 is further ahead');
 	expect(at<HTMLButtonElement>('scm_save_activate').disabled).toBe(true);
 	await builder.confirmActivate();
 	await builder.activate();
 	expect(save).not.toHaveBeenCalled();
 	// A draft may keep it.
 	expect(at<HTMLButtonElement>('scm_save_draft').disabled).toBe(false);
-	await pick('scm_in_force_until', '2027-10-20');
+	await pickBoth('scm_in_force', '2026-04-01', '2027-10-20');
 	expect(at<HTMLButtonElement>('scm_save_activate').disabled).toBe(false);
 	// The API's own refusal, for a day that was sent past the page.
 	await builder.activate();
@@ -122,8 +123,8 @@ it('takes a version’s days within the planning horizon, and makes none live wi
 	expect(notifier.showError).toHaveBeenCalledWith(
 		expect.stringContaining('In force to 20 Oct 2099 is further ahead than your planning horizon'),
 	);
-	await pick('scm_in_force_until', '');
-	expect(builder.body().inForce.to).toBeNull();
+	await pickBoth('scm_in_force', '');
+	expect(builder.body().inForce).toMatchObject({ from: null, to: null });
 });
 
 it('picks the days a condition names, any at all, and asks for no limits before a calendar opens', async () => {
@@ -134,12 +135,12 @@ it('picks the days a condition names, any at all, and asks for no limits before 
 	});
 	TestBed.overrideComponent(CrbGroup, {
 		set: {
-			imports: [TranslocoTestingModule, FormsModule, DateBox, NgbDropdownModule],
+			imports: [TranslocoTestingModule, FormsModule, DateBox, RangeBox, NgbDropdownModule],
 			schemas: [NO_ERRORS_SCHEMA],
 		},
 	});
 	const fixture = TestBed.createComponent(CrbGroup);
-	const { shown, at, pick } = page(fixture);
+	const { shown, at, pick, pickBoth } = page(fixture);
 	const condition = { kind: 'condition', field: 'month.saleDate' } as const;
 	let group: CommissionConditionGroup = {
 		kind: 'group',
@@ -161,12 +162,12 @@ it('picks the days a condition names, any at all, and asks for no limits before 
 	expect([one.type, one.readOnly, one.value]).toEqual(['text', true, 'Thu, 2 Oct 2025']);
 	writeInto(one, '2026-01-01');
 	await pick('one_day', '2031-10-02');
-	// Half a pair is no value yet.
-	await pick('two_from', '2027-10-06');
-	expect(values()).toEqual(['2031-10-02', null]);
-	expect(at<HTMLInputElement>('two_from').value).toBe('Wed, 6 Oct 2027');
-	await pick('two_to', '2027-10-10');
+	expect(rangeSaid(at('two_days')).days).toBe('Start date → End date');
+	await pickBoth('two_days', '2027-10-06', '2027-10-10');
 	expect(values()).toEqual(['2031-10-02', ['2027-10-06', '2027-10-10']]);
+	expect(rangeSaid(at('two_days')).days).toBe('6 Oct – 10 Oct 2027');
+	await pickBoth('two_days', '');
+	expect(values()).toEqual(['2031-10-02', null]);
 	await pick('one_day', '');
 	expect(values()[0]).toBeNull();
 	expect(asked).toEqual([]);

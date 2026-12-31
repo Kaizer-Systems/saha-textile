@@ -262,6 +262,33 @@ describe('one box for a from and an until', () => {
 		expect(clear()).toBeNull();
 	});
 
+	it('a first day that is fixed stays, with no cross: every click is the end', () => {
+		const held = { from: '2026-12-31', to: '2027-01-10' };
+		const { box, click, answer, cell, turnTo, sent, clear, time } = setup({
+			...COUPON,
+			from: `${held.from}T11:00`,
+			to: `${held.to}T23:59`,
+			fixedStart: true,
+			noEnd: true,
+		});
+		expect(clear()).toBeNull();
+		expect(time('from').classList).toContain('select2-container-disabled');
+		expect(time('to').classList).not.toContain('select2-container-disabled');
+		click(box);
+		answer(moments(), moments({ first: null }));
+		turnTo('2027-01-05');
+		click(cell('2027-01-05'));
+		expect(sent).toEqual([{ from: '2026-12-31T11:00', to: '2027-01-05T23:59' }]);
+	});
+
+	it('leaves its label out where the page says it elsewhere, but never its name', () => {
+		const said = setup({ labelClass: 'form-label' });
+		expect(text(said.root.querySelector('.form-label'))).toBe('Sells');
+		const { root, box } = setup({ labelled: false });
+		expect(root.querySelector('.form-label-title')).toBeNull();
+		expect(box.getAttribute('aria-label')).toBe('Sells: Start date → End date');
+	});
+
 	it('an end without a beginning shows and stays; a beginning without its end says that one is still to come', () => {
 		const until = setup({ to: '2027-01-31', savedTo: '2027-01-31', noEnd: true });
 		expect(text(until.box)).toBe('Until 31 Jan 2027');

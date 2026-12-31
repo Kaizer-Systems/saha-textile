@@ -145,6 +145,28 @@ export async function pickDay(page: Page, box: Locator, day: string, time?: stri
 	await expect(calendar(page)).toHaveCount(0);
 }
 
+/** What a box for a from and an until shows: "1 May – 31 May 2026", with the year on the first day too where it is another. */
+export const shownRange = (from: string, to: string): string => {
+	const [first, last] = [from, to].map((day) => dayInWords(day).split(', ')[1] as string) as [string, string];
+	return `${from.slice(0, 4) === to.slice(0, 4) ? first.slice(0, -5) : first} – ${last}`;
+};
+
+/** One of the two times beside the box ("4:15 pm"). */
+export async function pickTimeBeside(page: Page, list: Locator, time: string): Promise<void> {
+	await list.locator('.select2-selection').click();
+	await page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${time}`) }).click();
+	await expect(list.locator('.select2-selection__rendered')).toContainText(time);
+}
+
+/** Picks a first and a last day in one box: two clicks in its calendar, which then shuts. */
+export async function pickRange(page: Page, box: Locator, from: string, to: string): Promise<void> {
+	await openCalendar(page, box);
+	await (await dayCell(page, from)).locator('.custom-day').click();
+	await (await dayCell(page, to)).locator('.custom-day').click();
+	await expect(calendar(page)).toHaveCount(0);
+	await expect(box).toHaveText(shownRange(from, to));
+}
+
 /** What someone could change with the browser's own tools: the box made typable, and filled. */
 export async function tamper(page: Page, selector: string, value: string): Promise<void> {
 	await page.locator(selector).evaluate((box: HTMLInputElement, typed) => {

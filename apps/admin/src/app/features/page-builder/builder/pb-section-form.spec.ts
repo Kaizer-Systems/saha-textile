@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 
 import { newSection, pictureFor } from './builder-state';
-import { PbSectionForm, fromLocalInput, toLocalInput } from './pb-section-form';
+import { PbSectionForm, toLocalInput } from './pb-section-form';
 
 import type { PageSection } from '@core/page-builder/page-builder.gateway';
 
@@ -75,12 +75,9 @@ describe('a section’s Content and Look (B2, SG-4, SG-20, SG-21)', () => {
 		c.screen('phone', false);
 		expect((last()['screens'] as Record<string, boolean>)['phone']).toBe(false);
 		expect(c.when('from')).toBe('');
-		c.setWhen('from', '2026-12-01T10:00');
-		expect(last()['from']).toBe('2026-12-01T04:30:00.000Z');
-		c.setWhen('until', '');
-		expect(last()['until']).toBeNull();
+		c.setDays({ from: '2026-12-01T10:00', to: '' });
+		expect(last()).toMatchObject({ from: '2026-12-01T04:30:00.000Z', until: null });
 		expect(toLocalInput('2026-12-01T04:30:00.000Z')).toBe('2026-12-01T10:00');
-		expect(fromLocalInput('2026-12-01T10:00')).toBe('2026-12-01T04:30:00.000Z');
 		const dated = form({ ...newSection('product_row', []), from: '2026-12-01T04:30:00.000Z' } as PageSection);
 		expect(dated.c.when('from')).toBe('2026-12-01T10:00');
 		expect(c.tab()).toBe('content');

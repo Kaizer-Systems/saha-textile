@@ -10,9 +10,9 @@
 		},
 		{
 			"path": "apps/admin/src/app/features/product/bundles/bundle-builder.ts",
-			"line": 551,
+			"line": 546,
 			"kind": "last",
-			"text": "window[which] = day ? indiaMoment(day, which === 'from' ? '00:00' : '23:59') : null;",
+			"text": "const window = { from: at('from', '00:00'), to: at('to', '23:59') };",
 			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
 		},
 		{

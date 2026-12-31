@@ -143,10 +143,10 @@ describe('the picture popup: the last cases', () => {
 		expect(popup.linkError()).toBe(false);
 		expect(popup.picture()?.link).toBeNull();
 		expect(popup.when('from')).toBe('');
-		popup.setWhen('from', '2026-12-01T10:00');
+		popup.setDays({ from: '2026-12-01T10:00', to: '' });
 		expect(popup.picture()?.from).toBe('2026-12-01T04:30:00.000Z');
 		expect(popup.when('from')).toBe('2026-12-01T10:00');
-		popup.setWhen('from', '');
+		popup.setDays({ from: '', to: '' });
 		expect(popup.picture()?.from).toBeNull();
 		popup.done();
 		expect(close).toHaveBeenCalledWith(popup.picture());

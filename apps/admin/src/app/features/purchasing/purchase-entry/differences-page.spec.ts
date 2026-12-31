@@ -12,7 +12,7 @@ import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickRange } from '@core/date-rules/day-limits.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -105,8 +105,8 @@ async function differences(options: { rows?: PurchaseDifference[]; today?: strin
 		[...el.querySelectorAll('#pe_differences tbody tr')].map((tr) =>
 			[...tr.querySelectorAll('td')].map((td) => text(td)),
 		);
-	const pick = async (id: string, day: string) => {
-		pickDay(el.querySelector(`#${id}`), day);
+	const pick = async (from: string, to: string) => {
+		pickRange(el.querySelector('#pe_diff_days'), from, to);
 		await settle();
 	};
 	return { fixture, page: fixture.componentInstance, gateway, el, cells, pick };
@@ -150,10 +150,10 @@ describe('Bills that differ (B12)', () => {
 
 	it('reads again for the days picked, and not while they run backwards', async () => {
 		const { gateway, pick } = await differences();
-		await pick('pe_diff_from', '2026-10-01');
+		await pick('2026-10-01', '2026-11-28');
 		expect(gateway.differences.mock.lastCall).toEqual([{ from: '2026-10-01', to: '2026-11-28' }]);
 		const asked = gateway.differences.mock.calls.length;
-		await pick('pe_diff_to', '2026-09-30');
+		await pick('2026-10-01', '2026-09-30');
 		expect(gateway.differences.mock.calls).toHaveLength(asked);
 	});
 

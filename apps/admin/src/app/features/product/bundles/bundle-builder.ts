@@ -536,14 +536,16 @@ export class BundleBuilder {
 	}
 
 	setWindow(days: RangeDays): void {
-		// The last day's end is kept as 11:59 pm, which counts to midnight (`endMoment`); an end nobody changed stays.
-		const at = (end: keyof RangeDays, time: string): string | null => {
-			if (!days[end]) return null;
-			const isKept = days[end] === this.windowDay(end);
-			return isKept ? (this.draft()?.saleWindow?.[end] as string) : indiaMoment(days[end], time);
-		};
-		const window = { from: at('from', '00:00'), to: at('to', '23:59') };
-		this.change((draft) => ({ ...draft, saleWindow: window.from || window.to ? window : null }));
+		this.change((draft) => {
+			// The last day's end is kept as 11:59 pm, which counts to midnight (`endMoment`); an end nobody changed stays.
+			const at = (end: keyof RangeDays, time: string): string | null => {
+				const held = draft.saleWindow?.[end];
+				if (held && istDay(held) === days[end]) return held;
+				return days[end] ? indiaMoment(days[end], time) : null;
+			};
+			const window = { from: at('from', '00:00'), to: at('to', '23:59') };
+			return { ...draft, saleWindow: window.from || window.to ? window : null };
+		});
 	}
 
 	setText(key: 'title' | 'shortDescription' | 'description', text: string): void {

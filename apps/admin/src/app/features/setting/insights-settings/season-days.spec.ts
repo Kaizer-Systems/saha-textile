@@ -7,7 +7,7 @@ import { NEVER, of } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
-import { dayLimits, pickDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickRange, rangeSaid } from '@core/date-rules/day-limits.testing';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { InsightsGateway } from '@core/insights/insights.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -65,8 +65,8 @@ async function open(settings$: unknown = null) {
 	await shown();
 	const at = <T extends HTMLElement>(id: string) =>
 		(fixture.nativeElement as HTMLElement).querySelector(`#${id}`) as T;
-	const pick = async (id: string, day: string) => {
-		pickDay(at(id), day);
+	const pick = async (id: string, from: string, to: string) => {
+		pickRange(at(id), from, to);
 		await shown();
 	};
 	const page = fixture.componentInstance;
@@ -81,19 +81,19 @@ async function open(settings$: unknown = null) {
 	};
 }
 
-it('shows each season’s days, and what is written into the page isn’t taken', async () => {
-	const { page, save, at, shown } = await open();
-	const start = at<HTMLInputElement>('ins_season_from_0');
-	expect([start.type, start.readOnly, start.value]).toEqual(['text', true, 'Sat, 17 Oct 2026']);
-	writeInto(start, '2099-01-01');
-	await shown();
+it('shows each season’s days in one box, and keeps them', async () => {
+	const { page, save, at } = await open();
+	expect([at('ins_season_days_0').tagName, rangeSaid(at('ins_season_days_0'))]).toEqual([
+		'A',
+		{ days: '17 Oct – 21 Oct 2026', times: [], why: undefined },
+	]);
 	await page.save();
 	expect(save.mock.lastCall?.[0]).toMatchObject({ seasons: SETTINGS.seasons });
 });
 
 it('has no season to check before the settings are read', async () => {
 	const { page, save, at } = await open(NEVER);
-	expect([page.longest(), page.daysReady(), at('ins_season_from_0')]).toEqual([[], true, null]);
+	expect([page.longest(''), page.daysReady(), at('ins_season_days_0')]).toEqual([{}, true, null]);
 	await page.save();
 	expect(save).not.toHaveBeenCalled();
 });
@@ -108,24 +108,22 @@ it('puts in today for a new season, as the API knows it, and keeps the end after
 	expect(save).not.toHaveBeenCalled();
 	await shown();
 	expect(page.draft()?.seasons[1]).toMatchObject({ from: TODAY, to: TODAY });
-	await pick('ins_season_to_1', '2026-12-20');
-	expect(saidBy(at('ins_season_to_1')).why).toContain('Season to 20 Dec 2026');
+	await pick('ins_season_days_1', TODAY, '2026-12-20');
+	expect(rangeSaid(at('ins_season_days_1')).why).toContain('Season from 26 Dec 2026 is not before the end');
 	expect(saveOff()).toBe(true);
-	await pick('ins_season_to_1', '2099-10-10');
-	expect(saidBy(at('ins_season_to_1')).why).toContain('Season to 10 Oct 2099');
-	await pick('ins_season_to_1', '2027-10-10');
-	await pick('ins_season_from_1', '2027-10-06');
+	await pick('ins_season_days_1', TODAY, '2099-10-10');
+	expect(rangeSaid(at('ins_season_days_1')).why).toContain('Season to 10 Oct 2099');
+	await pick('ins_season_days_1', '2027-10-06', '2027-10-10');
 	expect(saveOff()).toBe(false);
 	await page.save();
 	expect(save.mock.lastCall?.[0].seasons?.[1]).toMatchObject({ from: '2027-10-06', to: '2027-10-10' });
 });
 
-it('covers a year at the longest, also when only its start is moved', async () => {
+it('covers a year at the longest, also where its end is the saved one', async () => {
 	const { page, save, notifier, at, pick } = await open();
-	await pick('ins_season_to_0', '2027-10-20');
-	expect(saidBy(at('ins_season_to_0')).why).toContain('makes the range too long. It can end on 18 Oct 2027');
-	await pick('ins_season_to_0', '2026-10-21');
-	await pick('ins_season_from_0', '2025-10-01');
+	await pick('ins_season_days_0', '2026-10-17', '2027-10-20');
+	expect(rangeSaid(at('ins_season_days_0')).why).toContain('makes the range too long. It can end on 18 Oct 2027');
+	await pick('ins_season_days_0', '2025-10-01', '2026-10-21');
 	expect(page.daysReady()).toBe(true);
 	await page.save();
 	expect(notifier.showError).toHaveBeenCalledWith('A season can cover at most a year.');

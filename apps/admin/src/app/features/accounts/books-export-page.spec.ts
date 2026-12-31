@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BooksImportGateway } from '@core/accounts/books-import.gateway';
 import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
-import { dayLimits, pickDay, refusedDay } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickRange, refusedDay } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -104,8 +104,7 @@ describe('exporting the books (W4)', () => {
 		const { fixture } = mount(exportFile);
 		await settle(fixture);
 		(el(fixture, '#exp_trial_balance_csv') as HTMLInputElement).dispatchEvent(new Event('change'));
-		pickDay(el(fixture, '#exp_from'), '2026-10-01');
-		pickDay(el(fixture, '#exp_to'), '2026-10-31');
+		pickRange(el(fixture, '#exp_days'), '2026-10-01', '2026-10-31');
 		enter(el(fixture, '#exp_loc'), 'l1');
 		(el(fixture, '#export_make') as HTMLButtonElement).click();
 		await settle(fixture);

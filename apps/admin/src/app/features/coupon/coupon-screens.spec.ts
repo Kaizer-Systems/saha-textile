@@ -418,7 +418,6 @@ describe('the coupon builder', () => {
 		expect(edited.c.error()).toBe('Refused here');
 		expect(edited.c.saving()).toBe(false);
 		expect(edited.c.toLocal(null)).toBe('');
-		expect(edited.c.fromLocal('')).toBeNull();
 	});
 });
 

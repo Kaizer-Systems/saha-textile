@@ -10,7 +10,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickRange } from '@core/date-rules/day-limits.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -18,7 +18,7 @@ import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 
 import { Reports } from './reports';
 
-/** Stock › Reports › Movements: the days are picked in the theme's calendar, and either end may stay open. */
+/** Stock › Reports › Movements: the days are picked in one box, and a cross takes them out again. */
 
 const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChanges: () => void }) => {
 	for (let i = 0; i < 6; i++) {
@@ -29,7 +29,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 };
 
 describe('the days of the stock movements', () => {
-	it('are picked, each from the first page again, up to today and until never before from', async () => {
+	it('are picked together, from the first page again, and taken out together', async () => {
 		const movements = vi.fn((_query: unknown) => of({ rows: [], total: 0 }));
 		const days = dayLimits('2026-12-26');
 		TestBed.configureTestingModule({
@@ -65,20 +65,20 @@ describe('the days of the stock movements', () => {
 		const fixture = TestBed.createComponent(Reports);
 		const page = fixture.componentInstance;
 		await settle(fixture);
-		const box = (id: string) => (fixture.nativeElement as HTMLElement).querySelector(`#${id}`);
+		const box = () => (fixture.nativeElement as HTMLElement).querySelector('#moves_days');
 		const asked = () => {
 			const { from, to, page: at } = movements.mock.lastCall?.[0] as Record<string, unknown>;
 			return { from, to, page: at };
 		};
 		expect(asked()).toEqual({ from: undefined, to: undefined, page: 1 });
 		page.movementPage.set(3);
-		pickDay(box('moves_from'), '2026-12-01');
-		await settle(fixture);
-		expect(asked()).toEqual({ from: '2026-12-01', to: undefined, page: 1 });
-		page.movementPage.set(2);
-		pickDay(box('moves_to'), '2026-12-15');
+		pickRange(box(), '2026-12-01', '2026-12-15');
 		await settle(fixture);
 		expect(asked()).toEqual({ from: '2026-12-01', to: '2026-12-15', page: 1 });
+		page.movementPage.set(2);
+		pickRange(box(), '');
+		await settle(fixture);
+		expect(asked()).toEqual({ from: undefined, to: undefined, page: 1 });
 		expect(days.asked.every((query) => query.field === 'stockReport.asOn')).toBe(true);
 	});
 });

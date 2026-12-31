@@ -1,8 +1,19 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, test } from '@playwright/test';
 
 import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
 import { withDatabase } from './database';
-import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, shownDay, tamper } from './date-box';
+import {
+	calendar,
+	dayCell,
+	dayInWords,
+	indianDay,
+	openCalendar,
+	pickDay,
+	pickRange,
+	pickTimeBeside,
+	shownRange,
+	tamper,
+} from './date-box';
 import { moveOrder, packFromNotes, placeOrder } from './order-steps';
 import { ADMIN, ADMIN_STATE, openDropdown } from './support';
 
@@ -211,14 +222,17 @@ test.describe('Date rules', () => {
 			]);
 
 			await page.goto(`${ADMIN}/event/edit/${id}`);
-			const [starts, ends] = [page.locator('#starts_at'), page.locator('#ends_at')];
-			await expect(starts).toHaveValue(shownDay(indianDay(-3), '11:00 am'));
-			await openCalendar(page, ends);
+			const [days, starts, ends] = ['#event_days', '#event_days_from_time', '#event_days_to_time'].map((id) =>
+				page.locator(id),
+			) as [Locator, Locator, Locator];
+			await expect(days).toHaveText(shownRange(indianDay(-3), indianDay(-2)));
+			await expect(starts.locator('.select2-selection__rendered')).toContainText('11:00 am');
+			await openCalendar(page, days);
 			await expect(await dayCell(page, indianDay(-1))).toHaveClass(/disabled/);
 			await page.keyboard.press('Escape');
-			await pickDay(page, ends, indianDay(3), '4:15 pm');
-			await pickDay(page, starts, indianDay(1), '11:00 am');
-			await tamper(page, '#starts_at', '2020-01-01T10:00');
+			// Other days keep the times: the start stays at eleven.
+			await pickRange(page, days, indianDay(1), indianDay(3));
+			await pickTimeBeside(page, ends, '4:15 pm');
 			// Save, then Publish from Review.
 			await page.locator('#event_btn').click();
 			await expect

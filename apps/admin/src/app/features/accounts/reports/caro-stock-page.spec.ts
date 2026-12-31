@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickRange } from '@core/date-rules/day-limits.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 import { yearToDate } from '@features/accounts/books-export-page';
 
@@ -170,12 +170,11 @@ describe('the CARO stock page', () => {
 		const { fixture } = mount(caroStock);
 		expect(caroStock).not.toHaveBeenCalled();
 		await settle(fixture);
-		pickDay(el(fixture, '#caro_from'), '2026-10-01');
-		pickDay(el(fixture, '#caro_to'), '2026-10-31');
+		pickRange(el(fixture, '#caro_days'), '2026-10-01', '2026-10-31');
 		await settle(fixture);
 		expect(caroStock).toHaveBeenLastCalledWith({ from: '2026-10-01', to: '2026-10-31' });
 		const reads = caroStock.mock.calls.length;
-		pickDay(el(fixture, '#caro_from'), '2026-11-01');
+		pickRange(el(fixture, '#caro_days'), '2026-11-01', '2026-10-31');
 		await settle(fixture);
 		expect(caroStock).toHaveBeenCalledTimes(reads);
 	});

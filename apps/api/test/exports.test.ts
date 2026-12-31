@@ -84,7 +84,7 @@ describe('exports', () => {
 
 		it('says so under the title of a PDF, and begins and ends with its balances', () => {
 			const html = exportHtml(part('pdf'), 'K.R. Marketing', 'Mou Ghosh', new Date('2027-03-31T10:00:00Z'));
-			expect(html).toContain(`</p><p class="f"><b>${line}</b></p>\n<table>`);
+			expect(html).toContain(`</p><p class="f"><b>${line}</b></p>\n<!--around--><table>`);
 			const rows = [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(([, row]) =>
 				(row as string).replace(/<[^>]+>/g, '|'),
 			);

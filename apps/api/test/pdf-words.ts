@@ -1,9 +1,10 @@
 import { inflateSync } from 'node:zlib';
 
 /**
- * The words a PDF really says, read out of the file as a person who copies its text gets them. Chrome's own PDFs only: the
- * plain objects it writes, its fonts' character maps (`ToUnicode`), and the letters it names itself where several drawn
- * signs make one (`ActualText`, as in Bengali). Text that prints as nothing is not in the file at all.
+ * The words a PDF really says, read out of the file as a person who copies its text gets them. The PDFs this server makes
+ * only: the plain objects Chrome writes, or the packed ones of a paper joined from parts, its fonts' character maps
+ * (`ToUnicode`), and the letters it names itself where several drawn signs make one (`ActualText`, as in Bengali). Text that
+ * prints as nothing is not in the file at all.
  */
 
 /** An object of the file: what is written about it, and its unpacked contents where it has any. */
@@ -24,9 +25,22 @@ function objectsOf(pdf: Uint8Array): Map<number, PdfObject> {
 		const length = opens >= 0 && opens < end ? Number(/\/Length (\d+)/.exec(about)?.[1] ?? 0) : 0;
 		const from = opens + 'stream\n'.length;
 		const packed = file.subarray(from, from + length);
-		const contents = about.includes('/FlateDecode') ? inflateSync(packed) : packed;
-		// Only a page's drawing and a font's map are read, and both are plain text.
-		found.set(Number(object[1]), { about, contents: length ? contents.toString('latin1') : '' });
+		// Only a page's drawing, a font's map and packed objects are read, and all are plain text.
+		const contents = (about.includes('/FlateDecode') && length ? inflateSync(packed) : packed).toString('latin1');
+		found.set(Number(object[1]), { about, contents });
+		if (about.includes('/ObjStm')) {
+			// Many objects packed as one: first each one's number and where it begins, then the objects.
+			const first = Number(/\/First (\d+)/.exec(about)?.[1]);
+			const listed = [...contents.slice(0, first).matchAll(/(\d+) (\d+)/g)].map(([, id, at]) => [
+				Number(id),
+				Number(at),
+			]);
+			for (const [index, [id = 0, at = 0]] of listed.entries())
+				found.set(id, {
+					about: contents.slice(first + at, first + (listed[index + 1]?.[1] ?? Infinity)),
+					contents: '',
+				});
+		}
 		start.lastIndex = length ? from + length : end;
 	}
 	return found;
@@ -51,17 +65,23 @@ function lettersOf(map: string): { digits: number; letters: Map<number, string> 
 	return { digits: /begincodespacerange\s*<([0-9A-F]+)>/i.exec(map)?.[1]?.length ?? 4, letters };
 }
 
-/** The text of every page, in the order it is drawn. */
-export function textIn(pdf: Uint8Array): string {
+/** What each page says, in the order it is drawn, and after it what the page draws as one piece (a part that is see-through, say). */
+export function pagesIn(pdf: Uint8Array): string[] {
 	const objects = objectsOf(pdf);
 	const contentsOf = (id: string | undefined) => objects.get(Number(id))?.contents ?? '';
-	let said = '';
-	// A page, and what a page draws as one piece (a part that is see-through, say).
-	for (const { about, contents } of objects.values()) {
-		const drawing = /\/Subtype \/Form\b/.test(about)
-			? contents
-			: contentsOf(/\/Contents (\d+) 0 R/.exec(about)?.[1]);
-		if (!drawing) continue;
+	const listed = (text: string | undefined) =>
+		[...(text ?? '').matchAll(/(\d+) 0 R/g)].flatMap(([, id]) => objects.get(Number(id)) ?? []);
+	const saidBy = ({ about, contents }: PdfObject): string => {
+		const pieces = listed(/\/XObject <<([^>]*)>>/.exec(about)?.[1]).filter((one) =>
+			/\/Subtype \/Form\b/.test(one.about),
+		);
+		const own = listed(/\/Contents \[?((?:\s*\d+ 0 R)+)/.exec(about)?.[1]);
+		return [drawnWords(own.map((one) => one.contents).join('\n') || contents, about), ...pieces.map(saidBy)].join(
+			'\n',
+		);
+	};
+	const drawnWords = (drawing: string, about: string): string => {
+		let said = '';
 		const fonts = new Map(
 			[...(/\/Font <<([^>]*)>>/.exec(about)?.[1] ?? '').matchAll(/\/(\w+) (\d+) 0 R/g)].map(([, name, id]) => {
 				const map = /\/ToUnicode (\d+) 0 R/.exec(objects.get(Number(id))?.about ?? '')?.[1];
@@ -84,10 +104,13 @@ export function textIn(pdf: Uint8Array): string {
 				for (let at = 0; at < codes.length; at += font.digits)
 					said += font.letters.get(parseInt(codes.slice(at, at + font.digits), 16)) ?? '';
 		}
-		said += '\n';
-	}
-	return said;
+		return said;
+	};
+	return [...objects.values()].filter(({ about }) => /\/Type \/Page\b/.test(about)).map(saidBy);
 }
+
+/** The text of every page. */
+export const textIn = (pdf: Uint8Array): string => `${pagesIn(pdf).join('\n')}\n`;
 
 /** Compared without what a line break, a style in capitals or the way a letter is stored can change. */
 const plain = (text: string) =>

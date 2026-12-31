@@ -633,21 +633,26 @@ export class DocumentFormatsService {
 		size?: 'A4' | 'A5';
 		/** Millimetres; a long table takes narrower ones than a letter. */
 		marginMm?: { top: number; right: number; bottom: number; left: number };
+		/** Aborted once whoever asked has gone: what is left of a long one isn't drawn then. */
+		gone?: AbortSignal;
 	}): Promise<Uint8Array> {
 		if (!this.renderer) throw new ServiceUnavailableException(accountsRefusal('documents_unavailable'));
-		return this.renderer.renderPdf({
-			html: page.html(DOCUMENT_FONT_FACES),
-			assets: await this.paperwork.loadStatic(),
-			kind: page.kind,
-			title: page.title,
-			author: page.author,
-			page: {
-				size: page.size ?? 'A4',
-				landscape: page.landscape,
-				marginMm: page.marginMm ?? { top: 16, right: 16, bottom: 18, left: 16 },
+		return this.renderer.renderPdf(
+			{
+				html: page.html(DOCUMENT_FONT_FACES),
+				assets: await this.paperwork.loadStatic(),
+				kind: page.kind,
+				title: page.title,
+				author: page.author,
+				page: {
+					size: page.size ?? 'A4',
+					landscape: page.landscape,
+					marginMm: page.marginMm ?? { top: 16, right: 16, bottom: 18, left: 16 },
+				},
+				footerHtml: page.footerHtml,
 			},
-			footerHtml: page.footerHtml,
-		});
+			...(page.gone ? [{ gone: page.gone }] : []),
+		);
 	}
 
 	private async draftOf(

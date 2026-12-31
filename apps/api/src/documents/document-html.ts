@@ -5,6 +5,11 @@ import {
 	SIGNATORY_FIELDS,
 	SIGNATURE_SIZES_MM,
 	computerMadeDefault,
+	cutBetweenRows,
+	cutInside,
+	onItsOwnPage,
+	pageHeadRule,
+	pageNumberRule,
 } from '@saha-textile/core-domain';
 
 import { escapeHtml } from '../purchasing/purchase-order-document';
@@ -385,7 +390,11 @@ function tableBlock(block: DocumentBlock, data: DocumentData): string {
 			return `<th class="${NUMERIC.has(column) ? 'dz-num' : ''}">${e(label)}</th>`;
 		})
 		.join('');
-	return `<table class="dz-table"><thead><tr>${head}</tr></thead><tbody>${data.rows.map((row) => rowHtml(row, columns, block)).join('')}</tbody></table>`;
+	return cutBetweenRows(
+		`<table class="dz-table"><thead><tr>${head}</tr></thead><tbody>`,
+		data.rows.map((row) => rowHtml(row, columns, block)),
+		'</tbody></table>',
+	);
 }
 
 function hsnBlock(data: DocumentData): string {
@@ -650,7 +659,7 @@ export function documentHtml(
 	}
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${e(`${data.title} ${data.number}`)}</title>
 <style>${brand.fontFaces}
-@page{size:${page.size};margin:${page.margin};${pageNumbers}${running}}
+@page{size:${page.size};margin:${page.margin};${pageNumberRule(pageNumbers)}${pageHeadRule(running)}}
 @page:first{@top-left{content:none}@top-right{content:none}}
 @media screen{body{padding:${page.margin}}}
 :root{--dz:${e(colour)}}
@@ -768,7 +777,9 @@ export function documentHtmlPages(
 				own === paper ? '' : `page:dz-${own};font-size:${PAGE[own].base}`,
 			].filter(Boolean);
 			const attrs = `${mixed ? ` class="dz-paper-${own}"` : ''}${style.length ? ` style="${style.join(';')}"` : ''}`;
-			return attrs ? `<div${attrs}>${body}</div>` : body;
+			if (!attrs) return body;
+			const paperOfOne = cutInside(`<div${attrs}>`, body, '</div>');
+			return index ? onItsOwnPage(paperOfOne) : paperOfOne;
 		})
 		.join('\n');
 	return `${head}<body${mixed ? '' : ` class="dz-paper-${paper}"`}>${joined}</body></html>`;

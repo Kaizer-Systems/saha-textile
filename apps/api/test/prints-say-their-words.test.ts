@@ -1,11 +1,14 @@
 import { deflateSync } from 'node:zlib';
 
 import { ChromiumDocumentRenderer } from '@saha-textile/adapters-pdf-chromium';
-import type { DocumentRenderRequest } from '@saha-textile/core-domain';
+import { type DocumentRenderRequest, longPaper, seedDocumentFormats } from '@saha-textile/core-domain';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { everyPrint, exportPrint, longExport } from './every-print';
-import { textIn, wordsLost } from './pdf-words';
+import { DOCUMENT_FONT_FACES } from '../src/documents/document-fonts';
+import { documentHtml } from '../src/documents/document-html';
+import { previewDocument } from '../src/documents/document-previews';
+import { type Print, everyPrint, exportPrint, longExport } from './every-print';
+import { pagesIn, textIn, wordsLost } from './pdf-words';
 import { wordsOn } from './print-glyphs';
 
 /**
@@ -112,6 +115,60 @@ describe.skipIf(!withBrowser)('what a PDF says once a real browser has drawn it'
 		}
 		expect(lost).toEqual(CUT_OFF);
 	}, 180_000);
+
+	/** Every business paper that holds a list, the lists people export, and labels: each much longer than one go. */
+	const longPrints = async (): Promise<Record<string, Print>> => {
+		const { assets, html, footerHtml } = await exportPrint(longExport(800));
+		const prints: Record<string, Print> = { 'an export': { html, assets, footerHtml } };
+		const look = { logoSrc: null, themeColor: null, fontFaces: DOCUMENT_FONT_FACES };
+		for (const format of seedDocumentFormats()) {
+			const data = previewDocument(format.doc);
+			const { rows = [] } = data;
+			const long = (count: number) => {
+				const more = Array.from({ length: count }, (_, at) => {
+					const row = rows[at % rows.length] as (typeof rows)[number];
+					// Its number in the first cell, so that a row that is missing or stands twice is seen.
+					const [first = ''] = Object.keys(row).filter((cell) => typeof row[cell as never] === 'string');
+					return { ...row, [first]: `${row[first as never]} r${at}r` };
+				});
+				return documentHtml(format, { ...data, rows: more }, look);
+			};
+			if (longPaper(long(50))) prints[`${format.doc}, ${format.name}`] = { html: long(1_500), assets };
+		}
+		return prints;
+	};
+
+	it('a paper drawn in parts is the paper it would be in one go, page by page', async () => {
+		const page: DocumentRenderRequest['page'] = {
+			size: 'A4',
+			landscape: false,
+			marginMm: { top: 14, right: 12, bottom: 16, left: 12 },
+		};
+		const differs: Record<string, unknown> = {};
+		const prints = await longPrints();
+		for (const [name, print] of Object.entries(prints)) {
+			const request = { kind: name, title: name, author: 'Saha Textile', page, ...print };
+			const joined = pagesIn(await renderer.renderPdf(request));
+			// The way a short paper is drawn, whatever its length.
+			const whole = pagesIn(await renderer['whole'](request, { part: false } as never));
+			// The number of a page is laid over it, so it stands after the page's own words.
+			const words = (pages: string[]) =>
+				pages.map((said, at) => {
+					const number = `Page ${at + 1} of ${pages.length}`;
+					return [said.includes(number), said.replace(number, '').replace(/\s/g, '')];
+				});
+			const first = words(whole).findIndex((said, at) => `${said}` !== `${words(joined)[at]}`);
+			if (first >= 0 || whole.length !== joined.length)
+				differs[name] = {
+					pages: [whole.length, joined.length],
+					first,
+					whole: whole[first],
+					joined: joined[first],
+				};
+		}
+		expect(Object.keys(prints).length).toBeGreaterThan(10);
+		expect(differs).toEqual({});
+	}, 300_000);
 });
 
 describe('reading a PDF', () => {

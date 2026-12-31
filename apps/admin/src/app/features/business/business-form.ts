@@ -7,7 +7,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap } from 'rxjs';
+import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap, tap } from 'rxjs';
 
 import { refusalCode } from '@core/accounts/books-refusal';
 import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
@@ -22,6 +22,7 @@ import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import {
 	CustomerAddressPopup,
@@ -39,6 +40,8 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { setOffProblem } from './business-setoff-words';
 
@@ -91,6 +94,8 @@ const RETAIL_ZONE = 'zone_retail';
 		RouterModule,
 		TranslocoModule,
 		TitleCaseDirective,
+		ReadFailed,
+		RecordMissing,
 	],
 })
 export class BusinessForm {
@@ -169,6 +174,8 @@ export class BusinessForm {
 	readonly saving = signal(false);
 	private readonly gstinTyped = new Subject<string>();
 	private loaded: Business | null = null;
+	/** The business in the address: nothing is saved before it is read. */
+	readonly opened = new OpenedRecord();
 
 	get contacts(): FormArray {
 		return this.form.controls.contacts;
@@ -205,16 +212,17 @@ export class BusinessForm {
 			const { stateCode } = this.form.controls;
 			if (home && !this.id() && !stateCode.value) stateCode.setValue(home);
 		});
-		const id = this.id();
-		if (id) void this.load(id);
+		void this.load();
 	}
 
-	private async load(id: string): Promise<void> {
-		try {
-			this.fill(await firstValueFrom(this.gateway.get(id)));
-		} catch (error) {
-			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
-		}
+	async load(): Promise<void> {
+		const id = this.id();
+		if (!id) return;
+		const read = this.gateway
+			.get(id)
+			.pipe(tap({ error: (error) => this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES)) }));
+		const business = await firstValueFrom(this.opened.read(read), { defaultValue: null });
+		if (business) this.fill(business);
 	}
 
 	private fill(business: Business): void {
@@ -484,7 +492,7 @@ export class BusinessForm {
 
 	canSave(): boolean {
 		const value = this.form.getRawValue();
-		if (this.saving() || this.gstinBlocks()) return false;
+		if (this.opened.waiting() || this.saving() || this.gstinBlocks()) return false;
 		if (this.gstinRequired() && !this.gstinValue()) return false;
 		if (!value.buysFromUs && !value.sellsToUs) return false;
 		if (this.dateBoxes().some((box) => box.invalid())) return false;

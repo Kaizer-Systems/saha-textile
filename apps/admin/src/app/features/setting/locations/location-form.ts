@@ -13,10 +13,13 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { openedByQuery } from '@core/state/opened-record';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { TimeBox } from '@shared/ui/time-box/time-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
@@ -65,7 +68,16 @@ const blank = (): LocationWrite => ({
 
 @Component({
 	selector: 'app-location-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TitleCaseDirective, TimeBox],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		ReadFailed,
+		RecordMissing,
+		RouterLink,
+		TitleCaseDirective,
+		TimeBox,
+	],
 	templateUrl: './location-form.html',
 })
 export class LocationFormPage {
@@ -115,6 +127,11 @@ export class LocationFormPage {
 	readonly current = computed(() =>
 		this.isNew() ? null : (this.list.data()?.find((l) => l.id === this.id()) ?? null),
 	);
+	/** The location in the address: an empty form saved over it would take its address, hours and shifts. */
+	readonly opened = openedByQuery(() => !this.isNew(), {
+		data: () => this.list.data() && this.current(),
+		error: () => this.list.error(),
+	});
 	/** Brief 26 B7: who may link bank accounts here, the accounts to choose from, and those ticked. */
 	readonly canLinkBanks = computed(() => this.auth.permissions().includes('accounts.edit'));
 	readonly banks = injectQuery(() => ({
@@ -251,7 +268,7 @@ export class LocationFormPage {
 	}
 
 	async save(): Promise<void> {
-		if (!this.canEdit()) return;
+		if (!this.canEdit() || this.opened.waiting()) return;
 		this.saving.set(true);
 		try {
 			const body = { ...this.form(), pettyCashFloatINR: Math.max(0, Number(this.form().pettyCashFloatINR) || 0) };

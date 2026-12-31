@@ -123,6 +123,9 @@ export class AdminGiftCardsController {
 	}
 }
 
+/** Who saves, for the edit log. */
+const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
+
 /**
  * The gift card product's occasions and their designs (owner, 7 Dec 2026), and a design's art (two steps: upload to
  * storage, then check and save). Products › Gift card is where these will show; its screens wait for the owner's
@@ -157,16 +160,20 @@ export class AdminGiftCardDesignsController {
 	@ApiOperation({ operationId: 'addGiftCardOccasion', summary: 'Add an occasion' })
 	addOccasion(
 		@Body(new ZodValidationPipe(GiftCardOccasionWrite)) body: GiftCardOccasionWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<GiftCardOccasion> {
-		return this.catalogue.addOccasion(body);
+		return this.catalogue.addOccasion(body, by(principal));
 	}
 
 	@Put('occasions/order')
 	@HttpCode(204)
 	@RequirePermissions('product.edit')
 	@ApiOperation({ operationId: 'orderGiftCardOccasions', summary: 'Put the occasions in this order' })
-	orderOccasions(@Body(new ZodValidationPipe(GiftCardOrderWrite)) body: GiftCardOrderWrite): Promise<void> {
-		return this.catalogue.reorderOccasions(body.ids);
+	orderOccasions(
+		@Body(new ZodValidationPipe(GiftCardOrderWrite)) body: GiftCardOrderWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	): Promise<void> {
+		return this.catalogue.reorderOccasions(body.ids, by(principal));
 	}
 
 	@Put('occasions/:id')
@@ -175,23 +182,30 @@ export class AdminGiftCardDesignsController {
 	saveOccasion(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(GiftCardOccasionWrite)) body: GiftCardOccasionWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<GiftCardOccasion> {
-		return this.catalogue.updateOccasion(id, body);
+		return this.catalogue.updateOccasion(id, body, by(principal));
 	}
 
 	@Post('designs')
 	@RequirePermissions('product.edit')
 	@ApiOperation({ operationId: 'addGiftCardDesign', summary: 'Add a design under an occasion' })
-	addDesign(@Body(new ZodValidationPipe(GiftCardDesignWrite)) body: GiftCardDesignWrite): Promise<GiftCardDesign> {
-		return this.catalogue.addDesign(body);
+	addDesign(
+		@Body(new ZodValidationPipe(GiftCardDesignWrite)) body: GiftCardDesignWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	): Promise<GiftCardDesign> {
+		return this.catalogue.addDesign(body, by(principal));
 	}
 
 	@Put('designs/order')
 	@HttpCode(204)
 	@RequirePermissions('product.edit')
 	@ApiOperation({ operationId: 'orderGiftCardDesigns', summary: 'Put an occasion’s designs in this order' })
-	orderDesigns(@Body(new ZodValidationPipe(GiftCardOrderWrite)) body: GiftCardOrderWrite): Promise<void> {
-		return this.catalogue.reorderDesigns(body.ids);
+	orderDesigns(
+		@Body(new ZodValidationPipe(GiftCardOrderWrite)) body: GiftCardOrderWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	): Promise<void> {
+		return this.catalogue.reorderDesigns(body.ids, by(principal));
 	}
 
 	@Put('designs/:id')
@@ -200,8 +214,9 @@ export class AdminGiftCardDesignsController {
 	saveDesign(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(GiftCardDesignWrite)) body: GiftCardDesignWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<GiftCardDesign> {
-		return this.catalogue.updateDesign(id, body);
+		return this.catalogue.updateDesign(id, body, by(principal));
 	}
 
 	@Post('designs/:id/art/upload')
@@ -228,6 +243,6 @@ export class AdminGiftCardDesignsController {
 		@Body(new ZodValidationPipe(GiftCardArtSaveWrite)) body: GiftCardArtSaveWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<GiftCardDesign> {
-		return this.pictures.artSave(id, body.key, principal?.userId ?? null);
+		return this.pictures.artSave(id, body.key, by(principal));
 	}
 }

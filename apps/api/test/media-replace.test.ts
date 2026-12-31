@@ -163,6 +163,14 @@ describe('Replace a photo (media step 3b)', () => {
 		expect(
 			(await refusal(h.service.start('adm_1', 'med_r', { ...NEW, contentType: 'image/heic' }, NOW)))?.code,
 		).toBe('photo_type_waits');
+		// A type the worker needs more memory for has a limit of its own, named in the refusal.
+		expect(
+			await refusal(h.service.start('adm_1', 'med_r', { ...NEW, contentType: 'image/jxl' }, NOW)),
+		).toMatchObject({
+			code: 'too_many_pixels',
+			message: 'The photo is larger than 8192 px on its long edge or 8 megapixels',
+			params: { px: 8192, mp: 8 },
+		});
 	});
 
 	it('finishing the upload queues the worker, gives back the hold, and is recorded; status follows it', async () => {

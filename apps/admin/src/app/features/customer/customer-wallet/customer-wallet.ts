@@ -69,6 +69,7 @@ export class CustomerWallet {
 		const owner = this.owner();
 		const period = this.period();
 		if (!owner || !period) return null;
+		const title = this.title();
 		let openingINR = 0;
 		const entries = await everyRow(
 			async (page) => {
@@ -77,11 +78,12 @@ export class CustomerWallet {
 				return { rows: part.entries, total: part.total };
 			},
 			(entry) => entry.id,
+			{ waits: true },
 		);
 		const t = (key: string) => this.transloco.translate(key);
 		return {
-			fileName: `${this.title() || 'wallet'}-wallet_${period.from}_${period.to}`,
-			title: `${this.title()} · ${t('cwal_title')}`,
+			fileName: `${title || 'wallet'}-wallet_${period.from}_${period.to}`,
+			title: `${title} · ${t('cwal_title')}`,
 			header: [
 				t('ord_col_date'),
 				t('what'),

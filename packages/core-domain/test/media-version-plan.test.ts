@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { cropKeeps } from '../src/catalog/media-files';
 
 import {
+	MEGAPIXELS_BY_TYPE,
 	SEEDED_MEDIA_PROFILES,
 	SEEDED_MEDIA_ROLES,
 	checkCaps,
@@ -226,6 +227,19 @@ describe('the checks before a version is made', () => {
 		expect(checkCaps({ ...iphone, width: 8000, height: 7000 })).toMatchObject({ code: 'too_many_pixels' });
 	});
 
+	it.each(Object.entries(MEGAPIXELS_BY_TYPE))(
+		'stops a photo of %s at %d megapixels, the most the worker can open of its type',
+		(contentType, maxMegapixels) => {
+			const square = Math.floor(Math.sqrt(maxMegapixels * 1_000_000));
+			const photo = { contentType, byteSize: 1000, width: square, height: square };
+			expect(checkCaps(photo)).toBeNull();
+			const refusal = { code: 'too_many_pixels', maxLongEdge: 8192, maxMegapixels };
+			expect(checkCaps({ ...photo, width: square + 2 })).toEqual(refusal);
+			expect(checkCaps({ ...photo, contentType: contentType.toUpperCase(), width: square + 2 })).toEqual(refusal);
+			expect(checkCaps({ ...photo, contentType: 'image/jpeg', width: square + 2 })).toBeNull();
+		},
+	);
+
 	it('a place accepts a photo holding a ready version of its profile, whatever it was uploaded for (step 4d)', () => {
 		const version = (profileKey: string, state = 'ready') => ({ profileKey, state });
 		// A product photo given a Blog cover version later is a blog picture now.
@@ -342,6 +356,9 @@ const harness = (start: MediaAsset, options: { failOn?: (width: number) => boole
 		},
 	};
 	const storage = {
+		listKeys: async function* (key: string) {
+			yield { key, bytes: 5 };
+		},
 		download: async () => new Uint8Array(5),
 		upload: async (input: { key: string }) => void uploads.push(input.key),
 		getUrl: (key: string) => `https://cdn.example.test/${key}`,

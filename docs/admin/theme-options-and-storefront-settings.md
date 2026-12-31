@@ -53,7 +53,7 @@ Saving stores the list, writes the audit line `storefront.settings.search`, and 
 
 ### YouTube
 
-The **Channel** handle, **Videos on the home rail**, **Show the rail on the home page**, the **Last refresh** line and **Refresh now**. The fields, the nightly refresh and what the shop shows are on [Videos](./videos.md#the-channel-feed).
+The **Channel** handle, **Videos on the home rail**, **Show the rail on the home page**, the **Last refresh** line and **Refresh now**. Saving writes the audit line `settings.youtube.update` in the same transaction. The fields, the nightly refresh and what the shop shows are on [Videos](./videos.md#the-channel-feed).
 
 ### Sharing
 
@@ -85,7 +85,7 @@ The shop reads the share settings through `GET /catalog/share-settings`. The sha
 ### Adding a group
 
 1. Add the setting's key and its zod schema to `SITE_SETTING_SCHEMAS` in `packages/contracts/src/site-settings.ts`.
-2. Add a `GET` and a `PUT` route to `AdminStorefrontSettingsController`, guarded by `theme_option.index` and `theme_option.edit`, with an audit line on save.
+2. Add a `GET` and a `PUT` route to `AdminStorefrontSettingsController`, guarded by `theme_option.index` and `theme_option.edit`, with an audit line on save (`SettingsLog` in `apps/api/src/infra/settings-log.ts` saves the setting and its line in one transaction).
 3. Add the tab to `storefront-setting.html`, its id to `TABS` in `storefront-setting.ts`, and its save to `submit()`, sent only after its values have loaded.
 4. Add the tab to `SECTIONS` in `core/admin-search/admin-search.ts` so the header search finds it; see [Admin search](./search.md#adding-a-page).
 

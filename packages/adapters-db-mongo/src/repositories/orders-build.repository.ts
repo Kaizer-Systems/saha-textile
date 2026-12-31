@@ -1584,10 +1584,14 @@ export class MongoPriceZoneRepository implements PriceZoneRepository {
 		const next = { ...parsed, revision: (expectedRevision ?? -1) + 1 };
 		const { _id, ...rest } = toDoc(next);
 		if (expectedRevision === null) {
-			await PriceZoneModel.create([{ _id, ...rest }]);
+			await PriceZoneModel.create([{ _id, ...rest }], { session: sessionFrom() });
 			return next;
 		}
-		const result = await PriceZoneModel.updateOne({ _id, revision: expectedRevision }, { $set: rest }).exec();
+		const result = await PriceZoneModel.updateOne(
+			{ _id, revision: expectedRevision },
+			{ $set: rest },
+			{ session: sessionFrom() },
+		).exec();
 		if (result.matchedCount === 0) throw new StaleRevisionError('zone', parsed.id);
 		return next;
 	}

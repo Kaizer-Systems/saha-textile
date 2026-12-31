@@ -38,7 +38,7 @@ import {
 	STORAGE_PORT,
 } from '../infra/tokens';
 import { fileName } from './media-library.service';
-import { LIMIT_VALUES, PHOTO_LIMIT_WORDS } from './media-refusal';
+import { LIMIT_VALUES, PHOTO_LIMIT_WORDS, tooManyPixels } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
 
 /** English fallbacks; the Media page names each refusal in its own words. */
@@ -50,7 +50,6 @@ const REFUSALS = {
 	photo_type_waits: `Only these photo types can replace a photo: ${PHOTO_LIMIT_WORDS.processedTypes}`,
 	type_not_accepted: `Only these photo types are processed: ${PHOTO_LIMIT_WORDS.processedTypes}`,
 	too_large: `The photo is over ${PHOTO_LIMIT_WORDS.megabytes} MB`,
-	too_many_pixels: `The photo is larger than ${PHOTO_LIMIT_WORDS.pixels}`,
 	versions_refused: 'The new photo can’t make every version this photo has',
 	not_uploading: 'There is no upload waiting to finish',
 	not_cancellable: 'This Replace is already under way',
@@ -104,9 +103,8 @@ export class MediaReplaceService {
 			if (profile) profiles.set(key, profile);
 		}
 		const check = checkReplace({ asset, profiles, photo: request });
-		if (check.refusal) {
-			throw refuse(check.refusal as RefusalCode, check.versions);
-		}
+		if (check.refusal === 'too_many_pixels') throw tooManyPixels(request.contentType);
+		if (check.refusal) throw refuse(check.refusal as RefusalCode, check.versions);
 		// checkReplace refuses a photo without versions, so it has its list here.
 		const versions = (asset.versions as MediaVersion[]).length;
 		const bytes = request.byteSize + estimateVersionBytes(request, versions);

@@ -10,6 +10,7 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
+	AuditLog,
 	PayrollRun as PayrollRunShape,
 	type Attendance,
 	type AttendanceLeaveDifference,
@@ -143,6 +144,7 @@ import {
 	STATUTORY_FILING_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { changedFields } from '../infra/settings-log';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { roleLedgerId } from '../ledger/ledgers-named';
@@ -592,6 +594,34 @@ export class PayrollService {
 		);
 	}
 
+	/** Pay changed in the employee's form (one agreed in Revise pay has its own line): each head from what to what. */
+	private async logPay(
+		before: Employee,
+		after: Employee,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		const pay = ({ structure, ctcYearINR }: Employee) => ({ structure, ctcYearINR });
+		const diffs = changedFields(pay(before), pay(after));
+		if (!diffs.length) return;
+		await this.audit.append(
+			AuditLog.parse({
+				id: `aud_${randomUUID()}`,
+				actorUserId: principal?.userId ?? null,
+				audience: 'admin',
+				action: 'payroll.employee.pay',
+				entityType: 'employee',
+				entityId: after.id,
+				retentionTier: 'financial_security',
+				diffs,
+				metadata: { name: after.name },
+				createdAt: now.toISOString(),
+			}),
+			context,
+		);
+	}
+
 	async createEmployee(
 		write: EmployeeWrite,
 		now = new Date(),
@@ -649,6 +679,7 @@ export class PayrollService {
 				const saved = await this.employees.save(next, version, context);
 				await this.openingPay?.log(current, saved, principal, now, context);
 				await this.logLogin(current, saved, principal, now, context);
+				await this.logPay(current, saved, principal, now, context);
 				return saved;
 			}),
 		);
@@ -1826,6 +1857,8 @@ export class PayrollService {
 			// Approving a run is its own permission, apart from preparing it, paying it, and from closing and locking
 			// months: it asks for "Approve payroll" alone, never also for "Pay payroll".
 			if (!principal?.permissions.includes('payroll.approve')) throw refuse('payroll_approver_only');
+			// With nobody on it there is nothing to post, and an approved run can't be prepared again: it stays a draft.
+			if (!run.rows.length) throw refuse('payroll_wrong_step');
 			// PE1: Publish approves only what it can post at once. Approve alone may come before that day.
 			const keepFigures = write.publish?.keepFigures ?? [];
 			if (write.publish) {

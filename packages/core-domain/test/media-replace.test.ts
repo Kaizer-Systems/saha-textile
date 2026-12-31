@@ -123,6 +123,9 @@ const harness = (start: MediaAsset, probe = { width: 3000, height: 4000, format:
 		},
 	};
 	const storage = {
+		listKeys: async function* (key: string) {
+			yield { key, bytes: 2000 };
+		},
 		download: async () => new Uint8Array(2000),
 		upload: async (input: { key: string }) => void uploads.push(input.key),
 		getUrl: (key: string) => `https://cdn.example.test/${key}`,

@@ -81,6 +81,8 @@ const form = (overrides: Record<string, unknown> = {}) =>
 		...overrides,
 	}) as never;
 
+const STEP = { step: 1 } as never;
+
 interface Options {
 	row?: Row | null;
 	rows?: VariantRow[];
@@ -110,11 +112,13 @@ const build = (options: Options = {}) => {
 		list: vi.fn(async () => ({ items: row ? [row] : [], total: row ? 1 : 0, page: 1, pageSize: 20 })),
 		save,
 		change: changeThrough(save),
+		leaveCollection: vi.fn(async () => {}),
 		usingAddonTemplate: vi.fn(async () => ({ count: 0, skus: [] as string[] })),
 	};
 	const categories = {
 		tree: vi.fn(async () => TREE as unknown[]),
 		findBySlug: vi.fn(async (slug: string) => (slug === 'silk' ? { id: 'c1' } : null)),
+		hold: vi.fn(async (ids: readonly string[]) => [...ids]),
 		findById: vi.fn(async (id: string) => (id === 'c1' ? { name: { en: 'Silk', bn: 'সিল্ক' } } : null)),
 	};
 	const variants = {
@@ -375,6 +379,48 @@ describe('discontinue', () => {
 			kind: 'collection',
 			path: '/collections/sarees/silk',
 		});
+	});
+
+	it('holds the collection in its step, and refuses one that was deleted meanwhile', async () => {
+		const { service, categories, transactions } = build({ placement: { id: 'plc', categoryId: 'c1' } });
+		transactions.withTransaction.mockImplementation((work: (context?: unknown) => Promise<void>) => work(STEP));
+		await service.discontinue('red-saree', '/collections/silk');
+		expect(categories.hold).toHaveBeenCalledExactlyOnceWith(['c1'], STEP);
+		categories.hold.mockResolvedValueOnce([]);
+		await expect(service.discontinue('red-saree', '/collections/silk')).rejects.toMatchObject({
+			response: { issues: [{ code: 'replacement_not_live' }] },
+		});
+	});
+
+	it('stands as with no replacement once the collection its visitors go to is deleted', async () => {
+		const row = (sourcePath: string, targetPath: string | undefined, over: object = {}) => ({
+			id: sourcePath,
+			sourcePath,
+			statusCode: targetPath ? 301 : 410,
+			targetPath,
+			reason: 'discontinued',
+			entityType: 'product',
+			entityId: 'prd_1',
+			...over,
+		});
+		const { service, products, redirects } = build({
+			redirects: [
+				row('/product/red-saree', '/collections/silk'),
+				// An earlier address of it, one of no product known, and one sent somewhere else.
+				row('/product/older', '/collections/home/silk'),
+				row('/product/unknown', '/collections/silk', { entityId: undefined }),
+				row('/product/blue', '/collections/tant'),
+				row('/product/over', undefined),
+				row('/typed', '/collections/silk', { entityType: undefined }),
+			],
+		});
+		await service.leaveCollections(['/collections/silk', '/collections/home/silk'], STEP);
+		expect(redirects.save.mock.calls).toEqual([
+			[{ ...row('/product/red-saree', undefined), targetPath: undefined }, STEP],
+			[{ ...row('/product/older', undefined), targetPath: undefined }, STEP],
+			[{ ...row('/product/unknown', undefined, { entityId: undefined }), targetPath: undefined }, STEP],
+		]);
+		expect(products.leaveCollection).toHaveBeenCalledExactlyOnceWith(['prd_1', 'prd_1'], STEP);
 	});
 
 	it.each([

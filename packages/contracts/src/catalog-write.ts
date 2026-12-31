@@ -484,5 +484,27 @@ export const AdminCategoryRow = z.object({
 });
 export type AdminCategoryRow = z.infer<typeof AdminCategoryRow>;
 
+/**
+ * What can still name a category when it is to be deleted: a sale or launch that has not ended, a coupon inside its
+ * dates, a price zone's rule, a delivery exception, a delivery or commission rule set with a condition on it, a set with
+ * a step filled from it, a live question, a search word, the shop search's "Show first", or a page's layout with a row
+ * of its products. The refusal of the delete names each with `category_in_use`.
+ */
+export const CategoryUseKind = z.enum([
+	'sale',
+	'launch',
+	'coupon',
+	'zone',
+	'delivery_exception',
+	'delivery_rules',
+	'commission_rules',
+	'set',
+	'faq',
+	'search_word',
+	'show_first',
+	'page',
+]);
+export type CategoryUseKind = z.infer<typeof CategoryUseKind>;
+
 export const AdminAttributeWrite = AttributeDefinition.omit({ createdAt: true, updatedAt: true, id: true });
 export type AdminAttributeWrite = z.infer<typeof AdminAttributeWrite>;

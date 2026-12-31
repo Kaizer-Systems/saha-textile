@@ -232,6 +232,7 @@ export class AuditTrailPage {
 				return { rows: items, total };
 			},
 			(entry) => entry.id,
+			{ waits: true },
 		);
 	}
 
@@ -241,15 +242,14 @@ export class AuditTrailPage {
 	 */
 	readonly exportSource = async (): Promise<ExportSource> => {
 		const t = (key: string) => this.transloco.translate(key);
+		const [module, from, to] = [this.module(), this.from(), this.to()];
 		const all = await this.everything();
 		return {
 			fileName: 'audit-trail',
 			title: t('atr_title'),
 			filters: [
-				...(this.module() ? [{ label: t('atr_module'), value: t(`atr_module_${this.module()}`) }] : []),
-				...(this.from() || this.to()
-					? [{ label: t('atr_when'), period: { from: this.from(), to: this.to() } }]
-					: []),
+				...(module ? [{ label: t('atr_module'), value: t(`atr_module_${module}`) }] : []),
+				...(from || to ? [{ label: t('atr_when'), period: { from, to } }] : []),
 			],
 			header: [
 				t('when_india_time'),

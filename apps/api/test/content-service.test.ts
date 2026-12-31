@@ -10,6 +10,7 @@ import {
 	QuestionsController,
 } from '../src/catalog/content.controller';
 import { ContentService } from '../src/catalog/content.service';
+import type { PickedCategories } from '../src/catalog/picked-categories';
 
 const product = { id: 'prd_1', slug: 'red-saree', title: { en: 'Red saree', bn: 'লাল শাড়ি' } };
 
@@ -27,6 +28,7 @@ const build = (
 			{ id: 'f1', question: { en: 'Q' }, answer: { en: 'A' }, status: 'live' },
 		]),
 		list: vi.fn(async () => ({ items: ['row'], total: 1, page: 1, pageSize: 200 })),
+		findById: vi.fn(async () => null),
 		save: vi.fn(async (entry: unknown) => entry),
 		deleteById: vi.fn(async () => {}),
 	};
@@ -91,7 +93,7 @@ const build = (
 	return { service, products, faqs, questions, notifications, audit };
 };
 
-const entry = { id: 'f1', scope: 'global', status: 'live' } as never;
+const entry = { id: 'f1', scope: 'global', categoryIds: [], status: 'live' } as never;
 const ask = {
 	productSlug: 'red-saree',
 	question: 'Q?',
@@ -131,9 +133,42 @@ describe('FAQ', () => {
 	});
 
 	it('works without an audit log', async () => {
-		const faqs = { save: vi.fn(async (row: unknown) => row) };
+		const faqs = { findById: async () => null, save: vi.fn(async (row: unknown) => row) };
 		const service = new ContentService({} as never, faqs as never);
 		await expect(service.saveFaq(entry, 'a')).resolves.toBe(entry);
+	});
+
+	it('loses a category that was deleted before the save, unless it is newly picked or the only one', async () => {
+		const named = (...categoryIds: string[]) =>
+			({ id: 'f1', scope: 'category', categoryIds, productIds: [], status: 'live' }) as never;
+		const faqs = { findById: async () => named('silk', 'gone'), save: vi.fn(async (row: unknown) => row) };
+		const picked = {
+			holding: async (
+				ids: readonly string[],
+				whenGone: (gone: string[]) => Error | null,
+				save: (gone: readonly string[]) => Promise<unknown>,
+			) => {
+				const gone = ids.filter((id) => id !== 'silk');
+				const refusal = gone.length ? whenGone(gone) : null;
+				if (refusal) throw refusal;
+				return save(gone);
+			},
+		};
+		const service = new ContentService(
+			{} as never,
+			faqs as never,
+			null,
+			null,
+			null,
+			null,
+			picked as unknown as PickedCategories,
+		);
+		expect(await service.saveFaq(named('silk', 'gone'), 'a')).toMatchObject({ categoryIds: ['silk'] });
+		for (const entry of [named('silk', 'linen'), named('gone')])
+			await expect(service.saveFaq(entry, 'a')).rejects.toMatchObject({
+				response: { issues: [{ code: 'picked_category_not_found', path: 'categoryIds' }] },
+			});
+		expect(faqs.save).toHaveBeenCalledOnce();
 	});
 });
 

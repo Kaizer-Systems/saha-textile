@@ -8,28 +8,95 @@ const MB = 1024 * 1024;
 /** A worker of 1 GB: 824 MB before it stands still, of which it holds 260 itself. */
 const ONE_GB = { mark: 824 * MB };
 
-const photo = (megabytes: number, megapixels: number) => ({
-	originalByteSize: megabytes * MB,
+/** What lies in the storage: how long each file is and how it starts. */
+const FILES = new Map<string, { bytes: number; head: Uint8Array }>();
+
+const numbers = (length: number, write: (view: DataView, bytes: Uint8Array) => void): Uint8Array => {
+	const bytes = new Uint8Array(length);
+	write(new DataView(bytes.buffer), bytes);
+	return bytes;
+};
+/** The start of a PNG and of an AVIF that many megapixels large; one of null doesn't tell its size there. */
+const png = (megapixels: number | null) =>
+	numbers(33, (view, bytes) => {
+		bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+		if (megapixels === null) return;
+		view.setUint32(8, 13);
+		bytes.set(new TextEncoder().encode('IHDR'), 12);
+		view.setUint32(16, 1_000);
+		view.setUint32(20, megapixels * 1_000);
+	});
+const avif = (megapixels: number) =>
+	numbers(64, (view, bytes) => {
+		view.setUint32(0, 16);
+		bytes.set(new TextEncoder().encode('ftypavif'), 4);
+		view.setUint32(16, 20);
+		bytes.set(new TextEncoder().encode('ispe'), 20);
+		view.setUint32(28, 1_000);
+		view.setUint32(32, megapixels * 1_000);
+	});
+
+let stored = 0;
+/** Puts a file into the storage and names it as an upload that was sent as this kind. */
+const sent = (megabytes: number, head: Uint8Array, contentType = 'image/png') => {
+	const key = `originals/${++stored}`;
+	FILES.set(key, { bytes: megabytes * MB, head });
+	return { key, contentType };
+};
+/** A photo's record: every upload says that it is 1 MB and 1 megapixel, whatever it is. */
+const uploaded = ({ key, contentType }: ReturnType<typeof sent>, over: Record<string, unknown> = {}) => ({
+	originalStorageKey: key,
+	originalFormat: contentType,
+	originalByteSize: MB,
 	width: 1_000,
-	height: megapixels * 1_000,
+	height: 1_000,
+	purpose: 'catalog',
+	processing: { state: 'queued', attempts: 0 },
+	...over,
 });
-const replacing = (megabytes: number, megapixels: number) => ({
-	...photo(1, 1),
-	replacing: { byteSize: megabytes * MB, width: 1_000, height: megapixels * 1_000 },
-});
+const photo = (megabytes: number, megapixels: number | null) => uploaded(sent(megabytes, png(megapixels)));
+const taken = { processing: { state: 'queued', attempts: 1 } };
 
 const ASSETS: Record<string, unknown> = {
 	largest: photo(100, 50),
 	other: photo(100, 50),
 	phone: photo(5, 12),
 	phone2: photo(5, 12),
-	unknown: { originalByteSize: 100 * MB, width: null, height: null },
-	replaced: replacing(100, 50),
+	unknown: photo(100, null),
+	replaced: { ...photo(1, 1), replacing: sent(100, png(50)) },
 	settled: photo(1, 1),
 	cut: { ...photo(1, 1), cutFrom: { assetId: 'largest' } },
 	uncut: photo(1, 1),
+	waiting: { ...photo(1, 1), originalStorageKey: null },
+	missing: uploaded({ key: 'originals/none', contentType: 'image/png' }),
+	unread: uploaded({ key: 'originals/unread', contentType: 'image/png' }),
+	tooLong: uploaded(sent(101, png(1))),
+	reviewTooLong: uploaded(sent(26, png(1)), { purpose: 'review' }),
+	falselyNamed: uploaded(sent(10, avif(20))),
+	tooLarge: uploaded(sent(10, avif(21), 'image/avif')),
+	unlike: uploaded(
+		sent(
+			10,
+			numbers(64, () => undefined),
+		),
+	),
+	avif: uploaded(sent(10, avif(12), 'image/avif')),
+	stopped: uploaded(sent(5, png(12)), taken),
+	stoppedReplace: { ...photo(1, 1), replacing: { ...sent(5, png(12)), stops: 1 } },
+	stoppedCut: { ...photo(1, 1), ...taken, cutFrom: { assetId: 'phone' } },
+	againReady: uploaded(sent(5, png(12)), { processing: { state: 'ready', attempts: 3 } }),
 };
 const assets = { findById: async (id: string) => (ASSETS[id] as MediaAsset | undefined) ?? null };
+const storage = {
+	listKeys: async function* (key: string) {
+		if (key === 'originals/unread') throw new Error('the storage doesn’t answer');
+		const file = FILES.get(key);
+		if (file) yield { key, bytes: file.bytes };
+	},
+	readStream: async function* (key: string) {
+		yield FILES.get(key)?.head as Uint8Array;
+	},
+};
 
 const job = (type: MediaQueueJob['type'], assetId = '') => ({ type, assetId }) as MediaQueueJob;
 
@@ -52,6 +119,7 @@ function bench(memory: { mark: number } | null) {
 			getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
 		}),
 		assets,
+		storage,
 		memory,
 	);
 	const start = (work: MediaQueueJob) => (handlers[work.type] as (work: MediaQueueJob) => Promise<unknown>)(work);
@@ -108,7 +176,8 @@ describe('photos are let in as they fit in the worker’s memory', () => {
 	});
 
 	it.each([
-		['a photo whose size isn’t known, as the largest', 'process', 'unknown'],
+		['a photo that doesn’t tell its size at its start, as the largest', 'process', 'unknown'],
+		['a photo whose start can’t be read now, as the largest', 'process', 'unread'],
 		['a photo being replaced, by the new one', 'replace', 'replaced'],
 		['a cut, by the photo it is cut from', 'cut', 'cut'],
 		['a photo whose pictures are made again', 'reprocess', 'largest'],
@@ -123,15 +192,68 @@ describe('photos are let in as they fit in the worker’s memory', () => {
 
 	it.each([
 		['process', 'gone'],
+		['process', 'waiting'],
+		['process', 'missing'],
+		['process', 'tooLong'],
+		['process', 'reviewTooLong'],
 		['replace', 'settled'],
 		['cut', 'uncut'],
-	] as const)('lets a job through that has no photo to open (%s)', async (type, name) => {
+	] as const)('lets a job through that has no photo to open (%s of one %s)', async (type, name) => {
 		const { said, start, settled } = bench(ONE_GB);
 		void start(job('process', 'other'));
 		await settled();
 		void start(job(type, name));
 		await settled();
 		expect(said).toEqual(['other', name]);
+	});
+
+	it.each(['falselyNamed', 'tooLarge', 'unlike'])(
+		'lets a photo that will be refused in by its file alone (%s): it is downloaded and not opened',
+		async (name) => {
+			const { said, start, settled } = bench(ONE_GB);
+			void start(job('process', 'other'));
+			await settled();
+			void start(job('process', name));
+			await settled();
+			expect(said).toEqual(['other', name]);
+		},
+	);
+
+	it('counts a kind that takes more for each pixel by that: of two AVIF of 12 megapixels one waits', async () => {
+		const { said, start, settled } = bench(ONE_GB);
+		for (const name of ['phone', 'avif', 'avif']) void start(job('process', name));
+		await settled();
+		expect(said).toEqual(['phone', 'avif']);
+	});
+
+	it.each([
+		['process', 'stopped'],
+		['replace', 'stoppedReplace'],
+		['cut', 'stoppedCut'],
+	] as const)(
+		'gives a photo whose worker stopped once all the room, and no paper beside it (%s)',
+		async (type, name) => {
+			const { said, start, end, settled, others } = bench(ONE_GB);
+			for (const asked of [job('process', 'phone'), job(type, name), job('process', 'phone2')]) {
+				void start(asked);
+				await settled();
+			}
+			expect(said).toEqual(['phone']);
+			await end('phone');
+			expect(said.at(-1)).toBe(name);
+			expect(others?.leavesNoRoom()).toBe(true);
+			await end(name);
+			expect(said.at(-1)).toBe('phone2');
+			expect(others?.leavesNoRoom()).toBe(false);
+		},
+	);
+
+	it('makes a photo that is ready again beside others, however often it was made before', async () => {
+		const { said, start, settled } = bench(ONE_GB);
+		void start(job('process', 'phone'));
+		void start(job('reprocess', 'againReady'));
+		await settled();
+		expect(said).toEqual(['phone', 'againReady']);
 	});
 
 	it('never makes anything wait where the memory has no limit', async () => {

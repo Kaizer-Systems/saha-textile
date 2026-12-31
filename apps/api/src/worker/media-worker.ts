@@ -79,6 +79,8 @@ import {
 	sweepZips,
 	measureWordSpots,
 	reconcileMediaJobs,
+	settleFailedPhoto,
+	canBeMadeAgain,
 	SmsSendWindow,
 } from '@saha-textile/core-domain';
 
@@ -158,6 +160,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	const storage = new SpacesStorageAdapter({ key, secret, bucket, region, endpoint, cdnUrl });
 	const codec = new SharpImageCodec();
 	const queue = new BullMqMediaJobQueue(config.redis);
+	const waiting = new MongoMediaWaitingWorkRepository();
 	const cdn: CdnPurgePort =
 		config.media.cloudflareZoneId && config.media.cloudflarePurgeToken
 			? new CloudflareCdnPurge({
@@ -209,6 +212,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		emailPictures,
 		// A Replace has the photo's swatch cuts cut again (brief P11).
 		cuts: assets,
+		warn: (message: string) => logger.warn(message),
 	};
 	// The worker reads Settings › Languages too: search documents carry every added language.
 	const languages = new LanguageStore(new MongoLanguageRepository(), config);
@@ -413,7 +417,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					version: role.version,
 					limit: STALE_BATCH,
 				})) {
-					if (!asset.originalStorageKey) continue;
+					if (!asset.originalStorageKey || !canBeMadeAgain(asset)) continue;
 					await queue.enqueue({ type: 'reprocess', assetId: asset.id, reason: 'ladder' });
 					queued += 1;
 				}
@@ -583,7 +587,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			run: async () => {
 				await queue.registerSchedules({ speed: config.cluster.jobSpeed });
 				const found = await reconcileMediaJobs({
-					waiting: new MongoMediaWaitingWorkRepository(),
+					waiting,
 					jobs: queue,
 					now,
 				});
@@ -621,12 +625,20 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	await beforeJobs.onApplicationBootstrap();
 	await queue.registerSchedules({ speed: config.cluster.jobSpeed });
 	const memory = containerMemory();
-	const media = photosThatFit(handlers, assets, memory);
+	const media = photosThatFit(handlers, assets, storage, memory);
 	const worker = startMediaWorker({
 		connection: config.redis,
 		handlers: media.handlers,
 		concurrency: config.media.workerConcurrency,
-		onFailed: (job, error) => logger.warn(`Job ${job?.name ?? '?'} ${job?.id ?? ''} failed: ${error.message}`),
+		onFailed: (job, error) => {
+			logger.warn(`Job ${job?.name ?? '?'} ${job?.id ?? ''} failed: ${error.message}`);
+			const work = job?.finishedOn ? job.data : null;
+			if (work?.type === 'process' || work?.type === 'reprocess' || work?.type === 'cut')
+				settleFailedPhoto({ assets, waiting }, work.assetId, error.message.slice(0, 500)).catch(
+					(problem: unknown) =>
+						logger.warn(`Photo ${work.assetId} not settled after its job failed: ${String(problem)}`),
+				);
+		},
 	});
 	logger.log(`Media worker consuming with concurrency ${config.media.workerConcurrency}`);
 

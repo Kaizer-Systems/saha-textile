@@ -114,6 +114,11 @@ import { everyPage } from '../common/every-page';
 /** A product's page on the shop, without its language. */
 export const productPath = (product: Pick<Product, 'slug'>): string => `/product/${product.slug}`;
 
+const replacementNotLive = (): BadRequestException =>
+	new BadRequestException(
+		codedRefusal('replacement_not_live', 'The replacement must be a live product or collection', 'replacementPath'),
+	);
+
 const RELATION_TYPES = ['related', 'upsell', 'cross_sell'] as const;
 
 /** Every swatch picture a product's values hold. */
@@ -470,7 +475,8 @@ export class CatalogService {
 	 */
 	async discontinue(idOrSlug: string, replacementPath: string | null, actorUserId: string | null = null) {
 		const product = await this.getProduct(idOrSlug, 'admin');
-		const replacement = replacementPath ? await this.liveReplacement(replacementPath, product.slug) : null;
+		const chosen = replacementPath ? await this.liveReplacement(replacementPath, product.slug) : null;
+		const replacement = chosen?.target ?? null;
 		const next: Product = {
 			...product,
 			status: 'discontinued',
@@ -480,6 +486,9 @@ export class CatalogService {
 		const statusCode = replacement ? 301 : 410;
 		const targetPath = replacement?.path ?? null;
 		const stored = await this.inTransaction(async (context) => {
+			// Held in the step, so that a collection is not chosen while it is deleted (`leaveCollections`).
+			if (chosen?.categoryId && !(await this.holdCategories([chosen.categoryId], context)).length)
+				throw replacementNotLive();
 			const gone = await this.changeProduct(product, next, context);
 			await saveOldAddress(
 				this.redirects,
@@ -512,23 +521,39 @@ export class CatalogService {
 		return { slug: stored.slug, statusCode, targetPath };
 	}
 
-	/** Refuses a replacement that is not a live product or collection, or is the product itself. */
-	async liveReplacement(path: string, ownSlug: string): Promise<Product['replacementTarget']> {
+	/**
+	 * Refuses a replacement that is not a live product or collection, or is the product itself. With a collection comes
+	 * its category.
+	 */
+	async liveReplacement(
+		path: string,
+		ownSlug: string,
+	): Promise<{ target: NonNullable<Product['replacementTarget']>; categoryId?: string }> {
 		const [, kind, ...rest] = path.split('/');
 		if (kind === 'product') {
 			const slug = rest[0] ?? '';
 			const target = slug === ownSlug ? null : await this.products.findBySlug(slug, 'public');
-			if (target) return { kind: 'product', path };
+			if (target) return { target: { kind: 'product', path } };
 		} else if (kind === 'collections' && this.placements) {
 			const placement = await this.placements.findByPath(rest, 'public');
-			if (placement) return { kind: 'collection', path };
+			if (placement) return { target: { kind: 'collection', path }, categoryId: placement.categoryId };
 		}
-		throw new BadRequestException(
-			codedRefusal(
-				'replacement_not_live',
-				'The replacement must be a live product or collection',
-				'replacementPath',
-			),
+		throw replacementNotLive();
+	}
+
+	/**
+	 * Discontinued products whose visitors were sent to one of these collections, about to be deleted, stand as if none
+	 * had been chosen: their old addresses say that the product is gone, instead of leading to a page that is not there.
+	 */
+	async leaveCollections(paths: readonly string[], context?: TransactionContext): Promise<void> {
+		const sentThere = (await this.redirects.list(context)).filter(
+			({ entityType, targetPath }) => entityType === 'product' && targetPath && paths.includes(targetPath),
+		);
+		for (const { targetPath: _gone, ...row } of sentThere)
+			await this.redirects.save({ ...row, statusCode: 410 }, context);
+		await this.products.leaveCollection(
+			sentThere.flatMap(({ entityId }) => entityId ?? []),
+			context,
 		);
 	}
 

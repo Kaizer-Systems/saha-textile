@@ -81,7 +81,7 @@ export class PayPageWalletService {
 		@Inject(WalletService) private readonly wallet: Pick<WalletService, 'available' | 'balance' | 'holds'>,
 		@Optional()
 		@Inject(OrderNoticesService)
-		private readonly notices: Pick<OrderNoticesService, 'plan' | 'send'> | null = null,
+		private readonly notices: Pick<OrderNoticesService, 'plan' | 'send' | 'wait'> | null = null,
 	) {}
 
 	/** The wallet step for the request this link opens now; none when the link has no open request. */

@@ -251,15 +251,15 @@ export class AdminInviteService {
 				}),
 				context,
 			);
-			const inviteId = `inv_${randomUUID()}`;
+			const newId = `inv_${randomUUID()}`;
 			const invite: AdminInvite = {
 				...old,
-				id: inviteId,
+				id: newId,
 				role: granted.role.baseRole,
 				extras: granted.extras,
 				places: granted.places,
 				invitedByUserId: actorUserId,
-				tokenHash: this.tokenHash(inviteId),
+				tokenHash: this.tokenHash(newId),
 				createdAt: at,
 				expiresAt: new Date(nowMs + INVITE_TTL_HOURS * 3600_000).toISOString(),
 				acceptedAt: null,

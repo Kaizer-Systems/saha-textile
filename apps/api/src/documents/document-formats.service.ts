@@ -55,6 +55,7 @@ import {
 	deleteRefusal,
 	isStatementDoc,
 	switchOffRefusal,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { ModuleRef } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
@@ -70,6 +71,7 @@ import {
 	NUMBER_ALLOCATOR,
 	SHIPPING_RULE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { homeCountryOf } from '../shipping/home-country';
@@ -86,6 +88,7 @@ import { buildIssuer, issuerSeller } from './document-issuers';
 import { previewDocument } from './document-previews';
 import { DocumentSignaturesService } from './document-signatures.service';
 import { STATEMENT_PRINTER, type StatementPrinter } from './statement-printer';
+import { addingOnce } from '../common/once/adding-once';
 
 /**
  * PD6 (approved 2 Dec 2026): only the signature endpoint (a super admin) stamps a signature, so saving a format keeps
@@ -178,6 +181,8 @@ export class DocumentFormatsService {
 		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
 		/** The edit log; a service made by hand writes none, and the app always wires it. */
 		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** The company's own country (Settings › Shipping): goods delivered outside it are supplied abroad. */
@@ -419,15 +424,22 @@ export class DocumentFormatsService {
 
 	/** Saves a new format. The log names it; its blocks are the format's own, there to be read. */
 	private add(format: DocumentFormat, by: string): Promise<DocumentFormat> {
-		return this.log.step({ ...FORMAT_LINE, action: 'settings.document_format.create', by }, async (context) => {
-			const made = await this.formats.create(format, context);
-			const { doc, name, about, paper, output } = made;
-			return {
-				...loggedFormat(made),
-				result: made,
-				diffs: changedFields(null, { doc, name, about, paper, output }),
-			};
-		});
+		const line = { ...FORMAT_LINE, action: 'settings.document_format.create', by };
+		return addingOnce(
+			this.transactions,
+			'documentFormat',
+			() =>
+				this.log.step(line, async (context) => {
+					const made = await this.formats.create(format, context);
+					const { doc, name, about, paper, output } = made;
+					return {
+						...loggedFormat(made),
+						result: made,
+						diffs: changedFields(null, { doc, name, about, paper, output }),
+					};
+				}),
+			({ id, name }) => ({ id, number: name }),
+		);
 	}
 
 	async duplicate(id: string, by: string): Promise<DocumentFormat> {

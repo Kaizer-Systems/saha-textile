@@ -29,6 +29,7 @@ import { GiftCardCatalogueService } from './gift-card-catalogue.service';
 import { GiftCardPicturesService } from './gift-card-pictures.service';
 import { type Actor, GiftCardsService } from './gift-cards.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const actorOf = (principal: AuthenticatedPrincipal | undefined): Actor => ({
 	id: principal?.userId ?? null,
@@ -46,7 +47,7 @@ const actorOf = (principal: AuthenticatedPrincipal | undefined): Actor => ({
 @Controller('admin/gift-cards')
 export class AdminGiftCardsController {
 	constructor(
-		private readonly giftCards: GiftCardsService,
+		readonly giftCards: GiftCardsService,
 		private readonly catalogue: GiftCardCatalogueService,
 	) {}
 
@@ -82,6 +83,7 @@ export class AdminGiftCardsController {
 	}
 
 	@Post('promotional')
+	@AddsOnce<AdminGiftCardsController>('giftCard', ({ giftCards }, { id }) => giftCards.promotional(id))
 	@RequirePermissions('gift_card.promo')
 	@ApiOperation({
 		operationId: 'issuePromotionalGiftCard',
@@ -137,7 +139,7 @@ const by = (principal: AuthenticatedPrincipal | undefined): string | null => pri
 @Controller('admin/gift-card-designs')
 export class AdminGiftCardDesignsController {
 	constructor(
-		private readonly catalogue: GiftCardCatalogueService,
+		readonly catalogue: GiftCardCatalogueService,
 		private readonly pictures: GiftCardPicturesService,
 		private readonly giftCards: GiftCardsService,
 	) {}
@@ -156,6 +158,7 @@ export class AdminGiftCardDesignsController {
 	}
 
 	@Post('occasions')
+	@AddsOnce<AdminGiftCardDesignsController>('giftCardOccasion', ({ catalogue }, { id }) => catalogue.occasion(id))
 	@RequirePermissions('product.edit')
 	@ApiOperation({ operationId: 'addGiftCardOccasion', summary: 'Add an occasion' })
 	addOccasion(
@@ -188,6 +191,7 @@ export class AdminGiftCardDesignsController {
 	}
 
 	@Post('designs')
+	@AddsOnce<AdminGiftCardDesignsController>('giftCardDesign', ({ catalogue }, { id }) => catalogue.design(id))
 	@RequirePermissions('product.edit')
 	@ApiOperation({ operationId: 'addGiftCardDesign', summary: 'Add a design under an occasion' })
 	addDesign(

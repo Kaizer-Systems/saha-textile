@@ -140,13 +140,11 @@ describe('Add designs in bulk', () => {
 		gateway.addDesign.mockReturnValueOnce(throwError(() => new Error('down')));
 		await popup.add();
 		// A bulk add puts the words on the left (gift card face brief, 11 Dec 2026).
-		expect(gateway.addDesign).toHaveBeenCalledWith({
-			occasionId: 'o1',
-			name: {},
-			textTone: 'dark',
-			wordsSide: 'left',
-			live: true,
-		});
+		const written = { occasionId: 'o1', name: {}, textTone: 'dark', wordsSide: 'left', live: true };
+		expect(gateway.addDesign.mock.calls).toEqual([
+			[written, 'saha-textile-gift-card-01-durga-puja-1.png'],
+			[written, 'saha-textile-gift-card-02-durga-puja-2.png'],
+		]);
 		expect(popup.rows().map((row) => [row.state, row.problem])).toEqual([
 			['waiting', 'gd_bulk_bad_name'],
 			['failed', 'gd_save_failed'],

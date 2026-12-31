@@ -521,7 +521,8 @@ describe('the asset routes and module', () => {
 			['disposalPreview', 'a1', disposal, accountant],
 			['dispose', 'a1', disposal, accountant],
 		]);
-		const perm = (m: keyof AssetsController) => new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[m]);
+		const perm = (m: Exclude<keyof AssetsController, 'recurring'>) =>
+			new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[m]);
 		expect((['list', 'preview', 'post', 'get', 'create', 'update', 'dispose'] as const).map(perm)).toEqual([
 			['accounts.index'],
 			['accounts.index'],

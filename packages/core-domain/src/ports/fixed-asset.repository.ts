@@ -27,7 +27,7 @@ export interface FixedAssetRepository {
 export interface RecurringEntryRepository {
 	list(): Promise<RecurringEntry[]>;
 	get(id: string): Promise<RecurringEntry | null>;
-	insert(entry: RecurringEntry): Promise<void>;
+	insert(entry: RecurringEntry, context?: TransactionContext): Promise<void>;
 	/** Refused with `recurring_entry_changed` when someone saved since `expectedVersion`; stored one higher. */
 	save(entry: RecurringEntry, expectedVersion: number, context?: TransactionContext): Promise<RecurringEntry>;
 	remove(id: string): Promise<boolean>;

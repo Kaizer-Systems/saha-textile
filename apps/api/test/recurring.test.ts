@@ -149,7 +149,7 @@ describe('keeping recurring entries (R5)', () => {
 			{ userId: 'adm_acc', permissions: [] } as never,
 			now,
 		);
-		expect(repo.insert).toHaveBeenCalledWith(added);
+		expect(repo.insert).toHaveBeenCalledWith(added, expect.anything());
 		expect(added).toMatchObject({
 			what: 'Shop rent',
 			nextOn: '2026-12-05',

@@ -40,12 +40,12 @@ export interface DocumentFormatRepository {
 /** Brief 26 N12: documents as issued, by person, newest first. */
 export interface IssuedDocumentRepository {
 	listFor(employeeId: string): Promise<IssuedDocument[]>;
-	save(document: IssuedDocument): Promise<IssuedDocument>;
+	save(document: IssuedDocument, context?: TransactionContext): Promise<IssuedDocument>;
 }
 
 /** PD6 (payroll documents brief, approved 2 Dec 2026): signatures saved for document formats, newest first. */
 export interface DocumentSignatureRepository {
 	list(): Promise<DocumentSignature[]>;
 	findById(id: string): Promise<DocumentSignature | null>;
-	create(signature: DocumentSignature): Promise<DocumentSignature>;
+	create(signature: DocumentSignature, context?: TransactionContext): Promise<DocumentSignature>;
 }

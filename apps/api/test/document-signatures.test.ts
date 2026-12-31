@@ -419,6 +419,22 @@ describe('saved signatures (PD6, revision 6)', () => {
 		).toBe('');
 	});
 
+	it('reads a signature that was saved as it is now, for a super admin alone', async () => {
+		const { service } = signatures();
+		const { id } = await service.save({ png: png(), name: 'Asha Roy', title: '' }, owner);
+		await service.use('dfm_taxInvoice_standard', { blockId: 'signature', signatureId: id }, owner);
+		expect(await service.saved(id, owner)).toMatchObject({
+			id,
+			name: 'Asha Roy',
+			usedOn: ['taxInvoice:Saha Textile standard'],
+			imageUrl: `https://signed/${signatureKey(id)}`,
+		});
+		await expect(service.saved(id, { userId: 'adm_x' } as never)).rejects.toBeInstanceOf(ForbiddenException);
+		await expect(service.saved('dsg_gone', owner)).rejects.toMatchObject({
+			response: { issues: [{ code: 'once_saved_removed' }] },
+		});
+	});
+
 	it('stamps a saved signature on a format and takes it off, keeping when each began', async () => {
 		const { service, audit } = signatures();
 		const sig = await service.save({ png: png(), name: 'Moulik Patra', title: '' }, owner);

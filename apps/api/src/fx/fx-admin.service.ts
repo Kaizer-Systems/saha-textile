@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
+import {
+	BadRequestException,
+	type ConflictException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	Optional,
+} from '@nestjs/common';
 import {
 	type AdminCurrencyRow,
 	type AdminFxOverview,
@@ -27,6 +34,7 @@ import {
 	rateFromInrPerUnit,
 } from '@saha-textile/core-domain';
 
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -76,7 +84,7 @@ export class FxAdminService {
 		@Inject(AccessService)
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 		/** Not optional where the app wires it. */
-		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	/** A super admin holds the system Administrator role. */
@@ -138,15 +146,7 @@ export class FxAdminService {
 
 	async saveSettings(input: FxSettingsWrite, actor: string | null): Promise<AdminFxOverview> {
 		const current = await readFxSettings(this.settings);
-		if (input.revision !== current.revision) {
-			const by = current.updatedBy;
-			const byName = by ? ((await this.names([by])).get(by) ?? null) : null;
-			throw staleSaveRefusal(
-				'Someone else changed these settings first',
-				{ by, byName, at: current.updatedAt ?? null },
-				actor,
-			);
-		}
+		if (input.revision !== current.revision) throw await this.changedFirst(actor);
 		if (input.paypalMarkupPercent !== current.paypalMarkupPercent && !(await this.isSuperAdmin(actor)))
 			throw new ForbiddenException(
 				codedRefusal('super_admin_only', 'Only a super admin can change the markup', 'paypalMarkupPercent'),
@@ -154,24 +154,56 @@ export class FxAdminService {
 		if (input.source === 'paypalFxaas' && !current.paypalFxaas.approved)
 			throw refuse('fxaas_not_approved', 'source', 'PayPal has not approved its own rates for this account yet');
 		const at = new Date().toISOString();
-		await this.settings.set('fx', {
-			...current,
-			source: input.source,
-			paypalMarkupPercent: input.paypalMarkupPercent,
-			dailyFetch: { ...current.dailyFetch, enabled: input.dailyFetch.enabled, time: input.dailyFetch.time },
-			revision: current.revision + 1,
-			updatedAt: at,
-			updatedBy: actor,
+		const saved = await this.transactions.withTransaction(async (context) => {
+			// Read again in the step: the daily fetch writes to the same settings, and another save may have come first.
+			const latest = await readFxSettings(this.settings, context);
+			if (latest.revision !== current.revision) return false;
+			await this.settings.set(
+				'fx',
+				{
+					...latest,
+					source: input.source,
+					paypalMarkupPercent: input.paypalMarkupPercent,
+					dailyFetch: {
+						...latest.dailyFetch,
+						enabled: input.dailyFetch.enabled,
+						time: input.dailyFetch.time,
+					},
+					revision: latest.revision + 1,
+					updatedAt: at,
+					updatedBy: actor,
+				},
+				context,
+			);
+			await this.record(
+				actor,
+				'fx.settings.update',
+				null,
+				{
+					source: { from: latest.source, to: input.source },
+					markup: { from: latest.paypalMarkupPercent, to: input.paypalMarkupPercent },
+					dailyFetch: {
+						from: { enabled: latest.dailyFetch.enabled, time: latest.dailyFetch.time },
+						to: input.dailyFetch,
+					},
+				},
+				context,
+			);
+			return true;
 		});
-		await this.record(actor, 'fx.settings.update', null, {
-			source: { from: current.source, to: input.source },
-			markup: { from: current.paypalMarkupPercent, to: input.paypalMarkupPercent },
-			dailyFetch: {
-				from: { enabled: current.dailyFetch.enabled, time: current.dailyFetch.time },
-				to: input.dailyFetch,
-			},
-		});
+		if (!saved) throw await this.changedFirst(actor);
 		return this.overview(actor);
+	}
+
+	/** The refusal of a save over newer settings, naming who saved them and when. */
+	private async changedFirst(actor: string | null): Promise<ConflictException> {
+		const { updatedBy: by, updatedAt } = await readFxSettings(this.settings);
+		const byName = by ? ((await this.names([by])).get(by) ?? null) : null;
+		return staleSaveRefusal(
+			'Someone else changed these settings first',
+			{ by, byName, at: updatedAt ?? null },
+			actor,
+		);
 	}
 
 	/** Typing a rate (₹ per unit) replaces the stored one until the next daily fetch, if it is on. */
@@ -202,18 +234,22 @@ export class FxAdminService {
 				: undefined,
 			enabled: input.enabled !== undefined ? { from: existing?.enabled ?? false, to: input.enabled } : undefined,
 		};
-		const save = async (context?: TransactionContext) => {
+		await this.transactions.withTransaction(async (context) => {
 			await this.currencies.upsert(next, context);
 			await this.record(actor, 'fx.currency.update', code, changed, context);
-		};
-		await (this.transactions ? this.transactions.withTransaction(save) : save());
+		});
 		return this.overview(actor);
 	}
 
 	async fetchNow(actor: string | null): Promise<FxFetchResult> {
-		const result = await fetchRatesNow({ settings: this.settings, currencies: this.currencies, fx: this.fx });
-		await this.record(actor, 'fx.fetch', null, { ok: result.ok, updated: result.updated, problem: result.problem });
-		return result;
+		return fetchRatesNow({
+			settings: this.settings,
+			currencies: this.currencies,
+			fx: this.fx,
+			transactions: this.transactions,
+			line: ({ ok, updated, problem }, context) =>
+				this.record(actor, 'fx.fetch', null, { ok, updated, problem }, context),
+		});
 	}
 
 	private async names(ids: ReadonlyArray<string | null | undefined>): Promise<Map<string, string>> {
@@ -225,7 +261,7 @@ export class FxAdminService {
 		action: string,
 		entityId: string | null,
 		metadata: Record<string, unknown>,
-		context?: TransactionContext,
+		context: TransactionContext,
 	) {
 		if (!this.audit) return;
 		const entry: AuditLog = {

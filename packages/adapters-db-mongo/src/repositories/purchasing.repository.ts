@@ -323,7 +323,11 @@ export class MongoSupplierRepository implements SupplierRepository {
 		return docs.map((doc) => ({ ...toIdentity(doc), missing: supplierSideMissing(doc) }));
 	}
 
-	async list(filter: SupplierListFilter, owedBySupplier: ReadonlyMap<string, number>): Promise<ListPage<Supplier>> {
+	async list(
+		filter: SupplierListFilter,
+		owedBySupplier: ReadonlyMap<string, number>,
+		context?: TransactionContext,
+	): Promise<ListPage<Supplier>> {
 		// One record per business (orders brief, 2026-11-20): the Suppliers page lists those that sell to us and whose
 		// supplier side is saved (a party still to be completed is on the Businesses page, marked so).
 		const query: FilterQuery<AggregateDoc> = {
@@ -344,15 +348,16 @@ export class MongoSupplierRepository implements SupplierRepository {
 			];
 		}
 		const { skip, limit } = page(filter);
-		const [docs, total] = await Promise.all([
-			SupplierModel.find(query)
-				.sort({ legalName: 1, _id: 1 })
-				.skip(skip)
-				.limit(limit)
-				.lean<AggregateDoc[]>()
-				.exec(),
-			SupplierModel.countDocuments(query).exec(),
-		]);
+		// One after the other: the step that moves every supplier's tax reads the list on its own session.
+		const session = sessionFrom(context) ?? null;
+		const docs = await SupplierModel.find(query)
+			.sort({ legalName: 1, _id: 1 })
+			.skip(skip)
+			.limit(limit)
+			.session(session)
+			.lean<AggregateDoc[]>()
+			.exec();
+		const total = await SupplierModel.countDocuments(query).session(session).exec();
 		return { items: docs.map(toSupplier), total };
 	}
 

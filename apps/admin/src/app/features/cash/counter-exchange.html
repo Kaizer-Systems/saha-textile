@@ -48,9 +48,9 @@
 			[disabled]="!canExchange()"
 			(click)="exchange()"
 		>
-			@if (differenceINR() < 0) { {{ 'counter_exchange_refund' | transloco: { amount: rupees(-differenceINR()) }
-			}} } @if (differenceINR() > 0) { {{ 'counter_exchange_take' | transloco: { amount: rupees(differenceINR()) }
-			}} } @if (differenceINR() === 0) { {{ 'counter_exchange_even' | transloco }} }
+			@if (givenBackINR()) { {{ 'counter_exchange_refund' | transloco: { amount: rupees(givenBackINR()) } }} } @if
+			(buyerPaysINR()) { {{ 'counter_exchange_take' | transloco: { amount: rupees(buyerPaysINR()) } }} } @if
+			(!differenceINR()) { {{ 'counter_exchange_even' | transloco }} }
 		</button>
 	</div>
 	@if (!mayExchange()) {
@@ -272,19 +272,18 @@
 								<b>{{ 'counter_effect_cash_title' | transloco }}</b>
 								<span class="d-block">
 									{{ 'counter_effect_exchange_cash' | transloco: { out: rupees(backINR()), in:
-									rupees(differenceINR() > 0 && settle() !== 'cash' ? outINR() - differenceINR() :
-									outINR()) } }}
+									rupees(tillInINR()) } }}
 								</span>
 							</div>
 						</li>
 					</ul>
-					@if (differenceINR() > 0) {
+					@if (buyerPaysINR()) {
 					<div class="theme-form theme-form-2 mt-3">
 						<label
 							class="form-label-title"
 							for="exchange_settle"
 						>
-							{{ 'counter_exchange_settle' | transloco: { amount: rupees(differenceINR()) } }}
+							{{ 'counter_exchange_settle' | transloco: { amount: rupees(buyerPaysINR()) } }}
 						</label>
 						<select
 							class="form-select mb-2"

@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject } from '@angular/core';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { filter, map } from 'rxjs';
@@ -39,8 +39,8 @@ export class GiftCardTabs {
 	private readonly designs = injectGiftCardDesigns();
 
 	readonly tabs = computed(() => GIFT_CARD_TABS.filter((tab) => this.auth.permissions().includes(tab.permission)));
-	readonly occasionCount = computed(() => this.designs.data()?.occasions.length ?? 0);
-	readonly designCount = computed(() => this.designs.data()?.designs.length ?? 0);
+	readonly occasionCount = computed(() => this.designs.data()?.occasions.length ?? '—');
+	readonly designCount = computed(() => this.designs.data()?.designs.length ?? '—');
 
 	private readonly url = toSignal(
 		this.router.events.pipe(

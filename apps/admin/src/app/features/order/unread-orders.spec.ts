@@ -3,35 +3,45 @@ import '@angular/localize/init';
 
 import { TestBed } from '@angular/core/testing';
 
+import { QueryClient } from '@tanstack/angular-query-experimental';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { HttpAdminCustomersGateway } from '@core/admin-customers/http-admin-customers.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
+import { AuthStore } from '@core/state/auth.store';
 import { CashSheetsListPage } from '@features/cash/cash-sheets-list';
 import { CashClaimsListPage } from '@features/cash/claims-list';
+import { CounterExchangePage } from '@features/cash/counter-exchange';
 import { CounterSummaryPage } from '@features/cash/counter-summary';
 import { CashPettyListPage } from '@features/cash/petty-list';
+import { CashPettyPopup } from '@features/cash/petty-popup';
 import { CommissionRuleSets } from '@features/commission/rule-sets/commission-rule-sets';
 import { Customer } from '@features/customer/customer';
 import { CustomerLedger } from '@features/customer-ledger/customer-ledger';
 import { Dashboard } from '@features/dashboard/dashboard';
+import { GiftCardTabs } from '@features/product/gift-card/gift-card-tabs';
 import { ShippingRuleSets } from '@features/shipping/rule-sets/rule-sets';
 import { WhereRulesApply } from '@features/shipping/where-rules-apply/where-rules-apply';
 import { ShopAnswers } from '@shared/ui/pick-box/saved-picks.testing';
 import {
 	TODAY,
+	figure,
 	list,
 	openPage,
 	record,
 	saysGoneOnlyWhenGone,
 	saysNoneOnlyWhenRead,
+	showsFiguresOnlyWhenRead,
+	valuesShown,
 } from '@shared/ui/read-failed/read-failed.testing';
 
 import { OrderCheckout } from './checkout/order-checkout';
 import { CreateOrder } from './create-order/create-order';
 import { Details } from './details/details';
 import { Order } from './order';
+
+import type { CashBox } from '@saha-textile/contracts';
 
 /** An order, a customer or a product that couldn't be read is not one that isn't there. */
 const customers = { providers: [{ provide: AdminCustomersGateway, useClass: HttpAdminCustomersGateway }] };
@@ -114,6 +124,135 @@ saysNoneOnlyWhenRead([
 	list({ name: 'the stock on the dashboard', read: 'dashboard/stock', card: 'product_stock_report', ...onDashboard }),
 ]);
 
+/** A bill whose price couldn't be read is not a bill of ₹0, and nothing is given back for it. */
+const saree = { productId: 'p1', variationId: null, soldBy: 'piece' as const };
+const quote = {
+	lines: [{ sku: 'SKU-1', title: 'Red saree', lineTotalINR: 2_100, children: [], problem: null }],
+	problems: [],
+	taxableINR: 2_000,
+	cgstINR: 50,
+	sgstINR: 50,
+	totalINR: 2_100,
+	addressLimitINR: 50_000,
+};
+const price = (row: number) => `.summary-total li:nth-child(${row}) .price`;
+const bill = {
+	orderId: 'one',
+	orderNumber: 'ST-2612-000009',
+	invoiceNumber: 'TI/26-27/000153',
+	locationId: 'loc_1',
+	buyerName: 'Shreya Ghosh',
+	buyerPhone: '',
+	deliveredOn: '2026-12-23',
+	windowOpen: true,
+	salesman: { employeeId: 'emp_1', name: 'Mitali Roy', code: 'ST007' },
+	lines: [
+		{
+			lineId: 'a',
+			sku: 'TNT',
+			title: 'Tant',
+			unit: 'NOS',
+			bought: 1,
+			returnedBefore: 0,
+			returnable: true,
+			unitPriceINR: 1_250,
+			invoiced: { quantity: 1, totalINR: 1_250 },
+		},
+	],
+};
+const ruleChip = (at: number) => `button.btn-sm:nth-child(${at})`;
+const gives = (row: number) => `.card ul.list-unstyled.small li:nth-child(${row}) span.d-block`;
+
+showsFiguresOnlyWhenRead([
+	figure({
+		name: 'the bill of a sale at the counter',
+		read: 'POST counter/quote',
+		says: {
+			[price(1)]: ['—', '₹2,000'],
+			[price(2)]: ['—', '₹100'],
+			'.list-total .price': ['—', '₹2,100'],
+			'#counter_take_payment': ['counter_take_payment —', 'counter_take_payment ₹2,100'],
+		},
+		type: CreateOrder,
+		with: customers,
+		answers: { ...oneStore, 'paper-books': { shops: [], books: [] }, 'POST counter/quote': quote },
+		open: (page) => {
+			page.desk.toggle(true);
+			page.desk.addLine({ ...saree, scanned: true });
+		},
+	}),
+	figure({
+		name: 'the cart of a new order',
+		read: 'POST orders/cart',
+		says: { [price(1)]: ['—', '₹2,100'], '.list-total .price': ['—', '₹2,100'] },
+		type: CreateOrder,
+		with: customers,
+		answers: {
+			'POST orders/cart': { currency: 'INR', lines: [], subtotal: 2_100, problems: [] },
+			'POST orders/cart/places': { lines: [], places: [] },
+		},
+		open: () => {
+			const draft = TestBed.inject(OrderDraftStore);
+			draft.clear();
+			draft.add({ ...saree, quantity: 1 });
+		},
+	}),
+	figure({
+		name: 'an exchange at the counter',
+		read: 'POST counter/quote',
+		says: {
+			'#exchange_do': ['counter_exchange_even', 'counter_exchange_take ₹850'],
+			[gives(2)]: ['counter_effect_new_invoice —', 'counter_effect_new_invoice ₹2,100'],
+			[gives(3)]: ['counter_effect_exchange_cash ₹1,250 —', 'counter_effect_exchange_cash ₹1,250 ₹2,100'],
+			'[for="exchange_settle"]': ['', 'counter_exchange_settle ₹850'],
+		},
+		waits: ['#exchange_do'],
+		type: CounterExchangePage,
+		with: { param: 'orderId' },
+		answers: { 'counter/sales/one': bill, 'POST counter/quote': quote },
+		open: (page) => {
+			page.back.set({ a: { quantity: 1, goes: 'stock' } });
+			page.out.set([{ key: 'x1', sku: 'SKU-1', title: 'Red saree', quantity: 1, ...saree }]);
+		},
+	}),
+	figure({
+		name: 'the shipping rule sets',
+		read: 'shipping/rule-sets',
+		says: {
+			[ruleChip(1)]: ['ship_filter_all —', 'ship_filter_all 0'],
+			[ruleChip(4)]: ['ship_filter_drafts —', 'ship_filter_drafts 0'],
+		},
+		type: ShippingRuleSets,
+	}),
+	figure({
+		name: 'the commission rule sets',
+		read: 'commission/rule-sets',
+		says: {
+			[ruleChip(1)]: ['ship_filter_all —', 'ship_filter_all 0'],
+			[ruleChip(4)]: ['ship_filter_drafts —', 'ship_filter_drafts 0'],
+		},
+		type: CommissionRuleSets,
+		answers: { 'commission/where': { settings: { enabled: true } } },
+	}),
+	figure({
+		name: 'the stores on the dashboard',
+		read: 'store-locations',
+		says: { '.row.g-3 > div:nth-child(3) h3': ['-', '1'] },
+		type: Dashboard,
+		answers: {
+			...onDashboard.answers,
+			'store-locations': [{ store: { active: true } }, { store: { active: false } }],
+		},
+	}),
+	figure({
+		name: 'the gift cards’ occasions and designs',
+		read: 'gift-card-designs',
+		says: { '#gh_tab_occasions': ['gh_tab_occasions — —', 'gh_tab_occasions 2 0'] },
+		type: GiftCardTabs,
+		answers: { 'gift-card-designs': { occasions: [{}, {}], designs: [] } },
+	}),
+]);
+
 saysGoneOnlyWhenGone([record({ name: 'an order', read: 'orders/one', gone: 'ord_not_found', type: Details })]);
 
 let shop: ShopAnswers;
@@ -166,4 +305,48 @@ it('a price that can’t be worked out says why, not that a delivery must be cho
 	const said = () =>
 		['ord_quote_failed', 'ord_choose_delivery_first'].map((key) => el.textContent?.split(key).length);
 	expect(said()).toEqual([3, 1]);
+});
+
+it('someone who may not give money back is told so only once the new price is known', async () => {
+	shop.refuses.set('POST counter/quote', 500);
+	const giveBack = ['order.return', 'cash.sheet'];
+	const cashier = { provide: AuthStore, useValue: { permissions: () => giveBack, principal: () => null } };
+	const { el, settle } = await openPage(shop, {
+		type: CounterExchangePage,
+		with: { param: 'orderId', providers: [valuesShown, cashier] },
+		answers: { 'counter/sales/one': bill, 'POST counter/quote': { ...quote, totalINR: 1_000 } },
+		open: (page) => {
+			page.back.set({ a: { quantity: 1, goes: 'stock' } });
+			page.out.set([{ key: 'x1', sku: 'SKU-1', title: 'Red saree', quantity: 1, ...saree }]);
+			// Pressed all the same, as Enter on a button in focus would: nothing is sent without the price.
+			void page.exchange();
+		},
+	});
+	const said = () => [
+		!!el.querySelector('#exchange_no_money_back'),
+		el.querySelector('#exchange_do')?.textContent?.replace(/\s+/g, ' ').trim(),
+	];
+	expect(said()).toEqual([false, 'counter_exchange_even']);
+	expect(shop.sent.map((row) => row.url)).not.toContain('counter/sales/one/exchange');
+	shop.refuses.delete('POST counter/quote');
+	void TestBed.inject(QueryClient).refetchQueries();
+	await settle();
+	expect(said()).toEqual([true, 'counter_exchange_refund ₹250']);
+});
+
+it('from how much a petty expense needs its bill is a dash until it is read', async () => {
+	const checks = { sheetOpen: true, billNeeded: false, billOverPaise: 50_000, limitPaise: null, paidTodayPaise: 0 };
+	const said = async () => {
+		const { el } = await openPage(shop, {
+			type: CashPettyPopup,
+			with: { providers: [valuesShown] },
+			answers: { ...TODAY, 'cash/petty/check': checks },
+			open: (page) => page.use({ box: { id: 'box_1' } as CashBox, heads: [], today: '2026-12-31' }),
+		});
+		return [...el.querySelectorAll<HTMLInputElement>('input[disabled]')].map((box) => box.value);
+	};
+	shop.refuses.set('cash/petty/check', 500);
+	expect(await said()).toEqual(['cash_bill_not_needed —']);
+	shop.refuses.delete('cash/petty/check');
+	expect(await said()).toEqual(['cash_bill_not_needed ₹500.00']);
 });

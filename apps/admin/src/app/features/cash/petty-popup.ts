@@ -61,7 +61,7 @@ export class CashPettyPopup {
 	readonly reason = signal('');
 	readonly busy = signal(false);
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
-	readonly inr = (paise: number) => rupees(paise);
+	readonly inr = (paise: number | undefined) => (paise === undefined ? '—' : rupees(paise));
 	readonly time = istTime;
 
 	readonly paise = computed(() => paiseOf(this.amount()));

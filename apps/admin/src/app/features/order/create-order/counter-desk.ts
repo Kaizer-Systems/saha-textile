@@ -165,16 +165,18 @@ export class CounterDesk {
 	readonly leafPlan = computed(() =>
 		this.paper.taken() ? (this.lines().length && this.quote.data()?.paper) || this.paper.plan() : null,
 	);
-	readonly total = computed(() => (this.lines().length ? (this.quote.data()?.totalINR ?? 0) : 0));
-	readonly taxable = computed(() => (this.lines().length ? (this.quote.data()?.taxableINR ?? 0) : 0));
+	/** The bill's figures: ₹0 for an empty bill, null for one whose price isn't there (being worked out, or not read). */
+	readonly total = computed(() => (this.lines().length ? (this.quote.data()?.totalINR ?? null) : 0));
+	readonly taxable = computed(() => (this.lines().length ? (this.quote.data()?.taxableINR ?? null) : 0));
 	/** The bill's "Round off" row ("− ₹0.25" or "+₹0.10"), from the server's quote; null when it has no paise. */
 	readonly roundOff = computed(() => {
 		const amount = this.lines().length ? (this.quote.data()?.roundOffINR ?? 0) : 0;
 		return amount ? roundOffWords(amount) : null;
 	});
 	readonly gst = computed(() => {
+		if (!this.lines().length) return 0;
 		const quote = this.quote.data();
-		return this.lines().length && quote ? Math.round((quote.cgstINR + quote.sgstINR) * 100) / 100 : 0;
+		return quote ? Math.round((quote.cgstINR + quote.sgstINR) * 100) / 100 : null;
 	});
 
 	/** Order for: a shop customer or a business, as on Create order. */
@@ -220,7 +222,8 @@ export class CounterDesk {
 	readonly addressNeeded = computed(() => {
 		const limit = this.addressLimit();
 		const gstin = this.kind() === 'business' && !!this.business()?.gstin;
-		return gstin || (limit !== null && this.total() >= limit);
+		const total = this.total();
+		return gstin || (limit !== null && total !== null && total >= limit);
 	});
 	/** The bill needs a name and the buyer is still the walk-in customer. */
 	readonly nameMissing = computed(() => this.addressNeeded() && !this.buyer().name.trim());
@@ -427,8 +430,8 @@ export class CounterDesk {
 	}
 
 	/** English digits in both languages. */
-	rupees(amount: number): string {
-		return money(amount, 'INR');
+	rupees(amount: number | null): string {
+		return amount === null ? '—' : money(amount, 'INR');
 	}
 
 	/** P2: the payment popup sells; then the invoice prints and the bill clears for the next buyer. */

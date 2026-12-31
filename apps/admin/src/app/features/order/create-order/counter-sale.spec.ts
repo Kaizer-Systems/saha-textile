@@ -352,7 +352,7 @@ describe('the counter’s bill (P1, picture 12)', () => {
 		desk.toggle(true);
 		desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
 		// Its price is still on the way.
-		expect([desk.total(), desk.taxable(), desk.gst(), desk.rows()[0]?.priced]).toEqual([0, 0, 0, null]);
+		expect([desk.total(), desk.taxable(), desk.gst(), desk.rows()[0]?.priced]).toEqual([null, null, null, null]);
 		await settle(fixture);
 		expect([desk.total(), desk.taxable(), desk.gst()]).toEqual([30_000, 28_571.43, 1428.57]);
 		expect(desk.rows()[0]?.priced?.sku).toBe('S0');

@@ -4,7 +4,7 @@ wide: true
 description: Dependency direction, business logic, ports and swappability.
 status: implemented
 audience: [beginner, backend]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/core-domain/src
     - packages/core-domain/src/ports/index.ts

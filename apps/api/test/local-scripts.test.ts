@@ -145,6 +145,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoOtpChallengeRepository: blank,
 		MongoPasswordResetTokenRepository: blank,
 		MongoTransactionManager: blank,
+		MongoWaitingMessageRepository: blank,
 		AdminUserModel: {},
 		ADMINISTRATOR_ROLE_KEY: 'administrator',
 		ensureSystemRoles: async () => undefined,

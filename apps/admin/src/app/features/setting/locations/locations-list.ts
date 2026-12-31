@@ -67,8 +67,10 @@ export class LocationsListPage {
 	readonly chip = signal<LocationChip>('all');
 	readonly search = signal('');
 	readonly printing = signal<string | null>(null);
+	/** How many locations each chip holds; none until they are read. */
 	readonly counts = computed(() => {
-		const all = this.query.data() ?? [];
+		const all = this.query.data();
+		if (!all) return null;
 		return Object.fromEntries(LOCATION_CHIPS.map((c) => [c, all.filter((l) => underChip(l, c)).length])) as Record<
 			LocationChip,
 			number

@@ -11,6 +11,7 @@
 			type="button"
 			class="btn btn-outline"
 			id="cash_box_add"
+			[disabled]="!settings.data()"
 			(click)="editBox(boxModal, null)"
 		>
 			<i class="ri-add-line"></i>
@@ -20,7 +21,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="cash_settings_save"
-			[disabled]="busy()"
+			[disabled]="busy() || !settings.data()"
 			(click)="save()"
 		>
 			{{ 'save' | transloco }}
@@ -33,6 +34,9 @@
 			<div class="title-header">
 				<h5>{{ 'cash_boxes' | transloco }}</h5>
 			</div>
+			@if (settings.isLoadingError()) {
+			<app-read-failed (again)="settings.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table
 					class="all-package theme-table no-footer table"
@@ -80,14 +84,15 @@
 							</td>
 							}
 						</tr>
-						} @empty {
+						} @empty { @if (settings.data()) {
 						<tr>
 							<td colspan="7">{{ 'cash_no_boxes' | transloco }}</td>
 						</tr>
-						}
+						} }
 					</tbody>
 				</table>
 			</div>
+			}
 		</div>
 	</div>
 	<div class="card">

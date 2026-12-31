@@ -2354,6 +2354,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async board(id: string): Promise<(Omit<InsightBoard, 'mine' | 'home'> & { homeFor: string[] }) | null> {
 		const doc = await InsightBoardModel.findById(id)
+			.session(sessionFrom() ?? null)
 			.lean<Omit<InsightBoard, 'mine' | 'home' | 'id'> & { _id: string; homeFor?: string[] }>()
 			.exec();
 		if (!doc) return null;
@@ -2361,7 +2362,12 @@ export class MongoInsightsRepository implements InsightsRepository {
 		return { ...board, homeFor: homeFor ?? [], id: _id };
 	}
 
-	async saveBoard(
+	/** One step: the board, and each other board that was home to somebody who takes this one. */
+	saveBoard(...board: Parameters<InsightsRepository['saveBoard']>): ReturnType<InsightsRepository['saveBoard']> {
+		return new MongoTransactionManager().withTransaction(() => this.writeBoard(...board));
+	}
+
+	private async writeBoard(
 		id: string,
 		input: Omit<SaveInsightBoardRequest, 'home'> & { homeFor: string[] },
 		owner: { id: string; name: string },
@@ -2382,12 +2388,13 @@ export class MongoInsightsRepository implements InsightsRepository {
 			createdAt: existing?.createdAt ?? at.toISOString(),
 			updatedAt: at.toISOString(),
 		};
-		await InsightBoardModel.updateOne({ _id: id }, { $set: doc }, { upsert: true }).exec();
+		await InsightBoardModel.updateOne({ _id: id }, { $set: doc }, { upsert: true, session: sessionFrom() }).exec();
 		// One home board per person: taking a board as home lets go of any other.
 		for (const person of input.homeFor)
 			await InsightBoardModel.updateMany(
 				{ _id: { $ne: id }, homeFor: person },
 				{ $pull: { homeFor: person } },
+				{ session: sessionFrom() },
 			).exec();
 		return { ...doc, id };
 	}

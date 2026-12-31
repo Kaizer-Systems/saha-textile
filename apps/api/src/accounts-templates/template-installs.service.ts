@@ -22,10 +22,18 @@ import {
 	type AuditLogRepository,
 	type LawUpdatesRepository,
 	type TemplateInstallRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { AUDIT_LOG_REPOSITORY, LAW_UPDATES_REPOSITORY, TEMPLATE_INSTALL_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import {
+	AUDIT_LOG_REPOSITORY,
+	LAW_UPDATES_REPOSITORY,
+	TEMPLATE_INSTALL_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { AccountsTemplatesService } from './accounts-templates.service';
 
@@ -144,6 +152,8 @@ export class TemplateInstallsService {
 		@Inject(TEMPLATE_INSTALL_REPOSITORY) private readonly installs: TemplateInstallRepository,
 		@Inject(LAW_UPDATES_REPOSITORY) private readonly settings: LawUpdatesRepository,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	/**
@@ -225,35 +235,37 @@ export class TemplateInstallsService {
 	}
 
 	/** A waiting mark set or taken off, or a "Not now" raised again, on the install row as it is now; false without one. */
-	private async mark(action: Exclude<ReleaseAction, { type: 'install' }>, release: string, now: Date) {
-		const row = (await this.installs.list()).find((install) => install.code === action.code);
-		if (!row) return false;
-		if (action.type === 'wait') {
-			await this.installs.save({ ...row, waiting: action.waiting });
-			const { waiting } = action;
-			await this.log('accounts.template.update_waiting', action.code, null, now, {
-				release,
-				installed: action.installed,
-				version: waiting.version,
-				documents: waiting.documents,
-				keptLocked: waiting.keptLocked,
-				cause: waiting.cause,
-				covered: action.covered,
-			});
-		} else if (action.type === 'clear') {
-			await this.installs.save({ ...row, waiting: null });
-			await this.log('accounts.template.update_waiting_cleared', action.code, null, now, {
-				release,
-				version: action.version,
-			});
-		} else {
-			await this.installs.save({ ...row, notNow: null });
-			await this.log('accounts.template.not_now_raised', action.code, null, now, {
-				release,
-				version: action.version,
-			});
-		}
-		return true;
+	private mark(action: Exclude<ReleaseAction, { type: 'install' }>, release: string, now: Date): Promise<boolean> {
+		return this.transactions.withTransaction(async (context) => {
+			const row = (await this.installs.list(context)).find((install) => install.code === action.code);
+			if (!row) return false;
+			if (action.type === 'wait') {
+				await this.installs.save({ ...row, waiting: action.waiting }, context);
+				const { waiting } = action;
+				await this.log(context, 'accounts.template.update_waiting', action.code, null, now, {
+					release,
+					installed: action.installed,
+					version: waiting.version,
+					documents: waiting.documents,
+					keptLocked: waiting.keptLocked,
+					cause: waiting.cause,
+					covered: action.covered,
+				});
+			} else if (action.type === 'clear') {
+				await this.installs.save({ ...row, waiting: null }, context);
+				await this.log(context, 'accounts.template.update_waiting_cleared', action.code, null, now, {
+					release,
+					version: action.version,
+				});
+			} else {
+				await this.installs.save({ ...row, notNow: null }, context);
+				await this.log(context, 'accounts.template.not_now_raised', action.code, null, now, {
+					release,
+					version: action.version,
+				});
+			}
+			return true;
+		});
 	}
 
 	/**
@@ -319,24 +331,23 @@ export class TemplateInstallsService {
 		now = new Date(),
 	): Promise<TemplateLibraryRow[]> {
 		const template = await this.templates.get(code);
-		const install = (await this.installs.list()).find((row) => row.code === code);
 		const newest = template.versions.length ? latestVersion(template).version : null;
-		if (!install || newest === null || write.version !== newest || install.version >= newest)
-			throw new ConflictException(accountsRefusal('template_not_waiting'));
-		if (install.notNow?.version !== newest) {
-			await this.installs.save({
-				...install,
-				notNow: { version: newest, at: now.toISOString(), by, reason: write.reason },
-			});
+		await this.transactions.withTransaction(async (context) => {
+			const install = (await this.installs.list(context)).find((row) => row.code === code);
+			if (!install || newest === null || write.version !== newest || install.version >= newest)
+				throw new ConflictException(accountsRefusal('template_not_waiting'));
+			if (install.notNow?.version === newest) return;
+			const notNow = { version: newest, at: now.toISOString(), by, reason: write.reason };
+			await this.installs.save({ ...install, notNow }, context);
 			const waiting = install.waiting?.version === newest ? install.waiting : null;
-			await this.log('accounts.template.not_now', code, by, now, {
+			await this.log(context, 'accounts.template.not_now', code, by, now, {
 				installed: install.version,
 				version: newest,
 				reason: write.reason,
 				documents: waiting?.documents ?? null,
 				cause: waiting?.cause ?? null,
 			});
-		}
+		});
 		return this.templates.library();
 	}
 
@@ -359,26 +370,30 @@ export class TemplateInstallsService {
 			updatedBy: by,
 		});
 		try {
-			await this.settings.save(next, write.expectedUpdatedAt);
+			await this.transactions.withTransaction(async (context) => {
+				await this.settings.save(next, write.expectedUpdatedAt, context);
+				await this.log(
+					context,
+					'accounts.template.law_updates',
+					'lawUpdates',
+					by,
+					now,
+					{},
+					[{ field: 'lawUpdates', before: before.lawUpdates, after: next.lawUpdates }],
+					'company_setting',
+				);
+			});
 		} catch (error) {
 			if ((error as Error).message === 'law_updates_changed')
 				throw new ConflictException(accountsRefusal('law_updates_changed'));
 			throw error;
 		}
-		await this.log(
-			'accounts.template.law_updates',
-			'lawUpdates',
-			by,
-			now,
-			{},
-			[{ field: 'lawUpdates', before: before.lawUpdates, after: next.lawUpdates }],
-			'company_setting',
-		);
 		return next;
 	}
 
-	/** One Governance › Audit entry on a template: a person's (admin) or the release's (system). */
+	/** One Governance › Audit entry on a template, in the step of its save: a person's (admin) or the release's (system). */
 	private async log(
+		context: TransactionContext,
 		action: string,
 		entityId: string,
 		by: string | null,
@@ -387,22 +402,25 @@ export class TemplateInstallsService {
 		diffs: AuditLog['diffs'] = [],
 		entityType = 'accounts_template',
 	): Promise<void> {
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: by,
-			targetUserId: null,
-			audience: by ? 'admin' : 'system',
-			action,
-			entityType,
-			entityId,
-			severity: 'info',
-			retentionTier: 'books',
-			diffs,
-			metadata,
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: now.toISOString(),
-		});
+		await this.audit.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: by,
+				targetUserId: null,
+				audience: by ? 'admin' : 'system',
+				action,
+				entityType,
+				entityId,
+				severity: 'info',
+				retentionTier: 'books',
+				diffs,
+				metadata,
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: now.toISOString(),
+			},
+			context,
+		);
 	}
 }

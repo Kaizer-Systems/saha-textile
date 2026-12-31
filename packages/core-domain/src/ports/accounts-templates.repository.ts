@@ -25,5 +25,5 @@ export interface TemplateInstallRepository {
  */
 export interface LawUpdatesRepository {
 	get(): Promise<LawUpdateSettings>;
-	save(settings: LawUpdateSettings, expectedUpdatedAt: string | null): Promise<void>;
+	save(settings: LawUpdateSettings, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
 }

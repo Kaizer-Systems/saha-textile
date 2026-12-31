@@ -1,6 +1,8 @@
 <app-page-wrapper [title]="id() ? 'edit_tag' : 'create_tag'">
 	@if (opened.missing()) {
 	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="query.refetch()" />
 	} @else {
 	<form
 		class="theme-form theme-form-2 mega-form"

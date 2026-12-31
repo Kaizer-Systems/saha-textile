@@ -17,6 +17,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 const LANGUAGE_FIELDS = ['name', 'description'];
@@ -34,7 +35,7 @@ const slugFrom = (name: string): string =>
 	selector: 'app-form-tag',
 	templateUrl: './form-tag.html',
 	styleUrls: ['./form-tag.scss'],
-	imports: [ReactiveFormsModule, FormFields, LanguageSwitch, Button, TranslocoModule, RecordMissing],
+	imports: [ReactiveFormsModule, FormFields, LanguageSwitch, Button, TranslocoModule, ReadFailed, RecordMissing],
 })
 export class FormTag {
 	private router = inject(Router);

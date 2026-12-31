@@ -1,7 +1,9 @@
 import { AsyncPipe, isPlatformBrowser } from '@angular/common';
 import {
 	Component,
+	Injector,
 	PLATFORM_ID,
+	afterNextRender,
 	computed,
 	effect,
 	inject,
@@ -52,6 +54,7 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { DeleteModal } from '@shared/ui/modal/delete-modal/delete-modal';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
@@ -106,6 +109,7 @@ function channelsMatchContact(group: AbstractControl): ValidationErrors | null {
 	imports: [
 		ReactiveFormsModule,
 		FormFields,
+		ReadFailed,
 		RecordMissing,
 		Select2,
 		Button,
@@ -128,11 +132,12 @@ export class FormCustomer {
 	private readonly transloco = inject(TranslocoService);
 	private readonly countriesQuery = injectCountriesQuery();
 	private readonly statesQuery = injectStatesQuery();
+	private readonly injector = inject(Injector);
 
 	readonly type = input<string>(undefined);
 
 	readonly customerId = signal<string | null>(null);
-	private readonly customerQuery = injectAdminCustomerQuery(() => this.customerId());
+	readonly customerQuery = injectAdminCustomerQuery(() => this.customerId());
 	readonly opened = openedByQuery(() => this.type() === 'edit', this.customerQuery);
 	/** Country id for the Add Address modal state filter. */
 	private readonly modalCountryId = signal<number | null>(null);
@@ -405,6 +410,10 @@ export class FormCustomer {
 				country_code: parsed.countryCode,
 				phone: parsed.localPhone,
 				status: customer.status === 'deleted' ? 'disabled' : customer.status,
+			});
+			// A dropdown empties a value its list doesn't hold: the code goes in again once its list is drawn with it.
+			afterNextRender(() => this.form.get('country_code')?.setValue(parsed.countryCode), {
+				injector: this.injector,
 			});
 			this.form.get('channelEmail')?.clearValidators();
 			this.form.get('channelSms')?.clearValidators();

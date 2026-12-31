@@ -21,6 +21,7 @@ import { MEDIA_PROFILES_QUERY_KEY, injectMediaProfileQuery } from '@data-access/
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { IMAGE_TYPES, MB, fillKey, isIconProfile, profileNameKey } from '../profile-words';
@@ -42,7 +43,16 @@ const NEW_FAMILY = 'own';
 @Component({
 	selector: 'app-image-profile-form',
 	templateUrl: './image-profile-form.html',
-	imports: [PageWrapper, ReactiveFormsModule, RecordMissing, RouterLink, TranslocoModule, PluralPipe, FileSizePipe],
+	imports: [
+		PageWrapper,
+		ReactiveFormsModule,
+		ReadFailed,
+		RecordMissing,
+		RouterLink,
+		TranslocoModule,
+		PluralPipe,
+		FileSizePipe,
+	],
 })
 export class ImageProfileForm {
 	private readonly route = inject(ActivatedRoute);
@@ -59,7 +69,7 @@ export class ImageProfileForm {
 	private readonly brand = injectBrandQuery();
 
 	readonly key = signal<string | null>(this.route.snapshot.paramMap.get('key'));
-	private readonly query = injectMediaProfileQuery(this.key);
+	readonly query = injectMediaProfileQuery(this.key);
 	readonly opened = openedByQuery(() => !!this.key(), this.query);
 	readonly profile = computed<MediaProfile | null>(() => this.query.data()?.profile ?? null);
 	readonly photos = computed(() => this.query.data()?.photos ?? 0);

@@ -13,6 +13,7 @@ import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { omit } from '@shared/util/omit';
 import { revealOpened } from '@shared/utils/reveal-opened';
@@ -46,6 +47,7 @@ const blank = (): BundlePriceMethodWrite => ({
 		FormsModule,
 		HasPermissionDirective,
 		PageWrapper,
+		ReadFailed,
 		RecordMissing,
 		RouterModule,
 		TranslocoModule,

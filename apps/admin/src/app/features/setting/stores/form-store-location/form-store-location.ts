@@ -30,6 +30,7 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import type { AdminStoreLocationRow, StoreDayHours, StoreLocationWrite, Weekday } from '@saha-textile/contracts';
@@ -70,6 +71,7 @@ type DayGroup = FormGroup<{
 		Button,
 		ImageUpload,
 		LanguageSwitch,
+		ReadFailed,
 		RecordMissing,
 		Select2,
 		TitleCaseDirective,

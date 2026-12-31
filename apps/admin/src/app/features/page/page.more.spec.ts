@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { of, throwError } from 'rxjs';
+import { type Observable, defer, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
@@ -68,13 +68,13 @@ describe('a legal page’s form: loading and the share picture', () => {
 		expect(page.metaImage()).toMatchObject({ id: 'med_2', versionId: 'v4' });
 	});
 
-	it('says why a page did not open, in the API’s words or its own', async () => {
-		const worded = form({
-			get: () => throwError(() => apiRefusal({ code: 'not_found', message: 'No such page.' })),
-		});
-		await vi.waitFor(() => expect(worded.toasts.showError).toHaveBeenCalledWith('No such page.'));
-		const plain = form({ get: () => throwError(() => new Error('offline')) });
-		await vi.waitFor(() => expect(plain.toasts.showError).toHaveBeenCalledWith('fm_action_failed'));
+	it('reads the page once more after a failed reading; the notice of the failed call has said why', () => {
+		const answers = [throwError(() => new Error('offline')), of(row())];
+		const { page, toasts } = form({ get: () => defer(() => answers.shift() as Observable<unknown>) });
+		expect([page.opened.failed(), page.row()]).toEqual([true, null]);
+		expect(toasts.showError).not.toHaveBeenCalled();
+		page.opened.again();
+		expect([page.opened.waiting(), page.row() === null]).toEqual([false, false]);
 	});
 
 	it('opens nothing without an address, and refuses to save before a page has loaded', async () => {

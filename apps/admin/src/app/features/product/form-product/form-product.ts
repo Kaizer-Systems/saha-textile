@@ -69,6 +69,7 @@ import { StockGateway } from '@core/purchasing/stock.gateway';
 import { injectShippingExceptionsQuery, injectShippingOverviewQuery } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import {
 	CATALOG_BADGE_CODES,
 	CatalogBadgeCode,
@@ -100,6 +101,8 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { YouTubeVideosField } from '@shared/ui/youtube-videos-field/youtube-videos-field';
 import { revealOpened } from '@shared/utils/reveal-opened';
 import { priceValidator } from '@shared/validators/price-validator';
@@ -262,6 +265,8 @@ function sellingWithinMrp(group: AbstractControl): ValidationErrors | null {
 		HasPermissionDirective,
 		RouterLink,
 		DraftMarkDirective,
+		ReadFailed,
+		RecordMissing,
 	],
 	providers: [PickNames, { provide: DRAFT_MARKS, useExisting: forwardRef(() => FormProduct) }],
 	host: { '(window:beforeunload)': 'onBeforeUnload($event)' },
@@ -463,8 +468,14 @@ export class FormProduct implements DraftMarks {
 	public tabError: string | null;
 	public form: FormGroup;
 	public id: string;
-	/** The product this page was opened for is still on its way, or could not be read: nothing can be saved over it. */
-	readonly waiting = signal(false);
+	/** The product this page was opened for, or the one Save has just made. */
+	readonly opened = new OpenedRecord();
+	/** The draft the address names, or the one that is continued. */
+	readonly openedDraft = signal(new OpenedRecord());
+	/** The product or its draft is on its way, or could not be read: nothing can be saved over either. */
+	readonly waiting = computed(
+		() => this.opened.waiting() || (this.openedDraft().waiting() && !this.openedDraft().missing()),
+	);
 	/** The product as the catalogue API holds it; set on edit. */
 	public catalogProduct: CatalogProductDetail | null = null;
 	public replacementTargets: Select2Data = [];
@@ -794,7 +805,6 @@ export class FormProduct implements DraftMarks {
 		this.catalogProduct = detail;
 		this.id = detail.id;
 		this.ownId.set(detail.id);
-		this.waiting.set(false);
 		this.buildOptions();
 		this.form.patchValue(
 			{
@@ -956,8 +966,10 @@ export class FormProduct implements DraftMarks {
 		this.route.params
 			.pipe(
 				switchMap((params) => {
-					this.waiting.set(!!params['id']);
-					return params['id'] ? this.productService.getCatalogProduct(params['id']) : of(null);
+					this.openedDraft.set(new OpenedRecord());
+					return params['id']
+						? this.opened.read(this.productService.getCatalogProduct(params['id']))
+						: of(null);
 				}),
 				takeUntil(this.destroy$),
 			)
@@ -1257,6 +1269,11 @@ export class FormProduct implements DraftMarks {
 		focusField(this.document, key);
 	}
 
+	/** Only a saree has lengths. While the categories can't say what this product is, it keeps the ones it has. */
+	private lengthOf(value: unknown): number | null {
+		return this.showsLengths() || !this.categoriesQuery.data() ? blankToNull(value) : null;
+	}
+
 	private content(raw: Record<string, unknown>): ProductContentWrite {
 		const text = (field: string): LocalizedText => this.fields.text(field);
 		return {
@@ -1266,8 +1283,8 @@ export class FormProduct implements DraftMarks {
 			metaTitle: text('meta_title'),
 			metaDescription: text('meta_description'),
 			estimatedDeliveryText: text('estimated_delivery_text'),
-			sareeLengthM: this.showsLengths() ? blankToNull(raw['saree_length_m']) : null,
-			blousePieceM: this.showsLengths() ? blankToNull(raw['blouse_piece_m']) : null,
+			sareeLengthM: this.lengthOf(raw['saree_length_m']),
+			blousePieceM: this.lengthOf(raw['blouse_piece_m']),
 			categoryIds: Array.isArray(raw['categories']) ? raw['categories'].map(String) : [],
 			optionGroups: this.optionGroups(),
 			addonTemplateCode: this.addonTemplateCode(),
@@ -1410,7 +1427,7 @@ export class FormProduct implements DraftMarks {
 		};
 		this.productService
 			.createCatalogProduct(body)
-			.pipe(switchMap(({ id }) => this.productService.getCatalogProduct(id)))
+			.pipe(switchMap(({ id }) => this.opened.read(this.productService.getCatalogProduct(id))))
 			.subscribe((detail) => {
 				// The new product fills the form with its id, its variant row and its own empty values; then everything
 				// typed before it existed goes back on the form, the same way a draft does, and is saved.
@@ -1646,6 +1663,7 @@ export class FormProduct implements DraftMarks {
 		this.conflicts.set([]);
 		this.draft.set(null);
 		this.waitingDraft.set(null);
+		this.draftsRead = false;
 		this.markClean();
 		// applyCatalogProduct() has just filled the free items with a list (none is []).
 		void this.loadFreeItems(this.form.controls['free_with_products'].value as string[]);
@@ -1749,6 +1767,7 @@ export class FormProduct implements DraftMarks {
 			return false;
 		}
 		const current = this.draft();
+		if (product && !current && !this.draftsRead && !(await this.noDraftOfMine())) return false;
 		try {
 			const saved: ProductDraft = await firstValueFrom(
 				this.drafts.save(current?.id ?? null, {
@@ -1785,16 +1804,24 @@ export class FormProduct implements DraftMarks {
 		}
 	}
 
-	/** The draft when it is the one asked for, else null with the reason said: it is gone, or could not be read now. */
+	/**
+	 * The API keeps one draft of changes for each product and person, so a second one takes the place of the first. When
+	 * the product's drafts couldn't be read as it opened, they are asked for again: one of yours is shown before it goes.
+	 */
+	private async noDraftOfMine(): Promise<boolean> {
+		await this.lookForDrafts();
+		if (!this.waitingDraft()?.mine) return this.draftsRead;
+		revealOpened(this.document, '#product_draft_waiting');
+		return false;
+	}
+
+	/** The draft when it is the one asked for, else null: it is gone, and the notice says so. */
 	private async readDraft(id: string, asked: (draft: ProductDraft) => boolean): Promise<ProductDraft | null> {
-		let said = 'draft_not_found';
-		try {
-			const draft = await firstValueFrom(this.drafts.get(id));
-			if (asked(draft)) return draft;
-		} catch (error) {
-			if ((error as { status?: number }).status !== 404) said = 'draft_unread';
-		}
-		this.notifier.showError(this.transloco.translate(said));
+		const opened = new OpenedRecord();
+		this.openedDraft.set(opened);
+		const draft = await firstValueFrom(opened.read(this.drafts.get(id)), { defaultValue: null });
+		if (draft && asked(draft)) return draft;
+		this.notifier.showError(this.transloco.translate('draft_not_found'));
 		return null;
 	}
 
@@ -1848,6 +1875,9 @@ export class FormProduct implements DraftMarks {
 		setTimeout(() => this.markClean());
 	}
 
+	/** Whether the open product's drafts were read. */
+	private draftsRead = false;
+
 	/** Brief 7f: a product with a draft says so, and the draft is never applied without asking. */
 	private async lookForDrafts(): Promise<void> {
 		const product = this.catalogProduct;
@@ -1858,6 +1888,7 @@ export class FormProduct implements DraftMarks {
 		} catch {
 			// The note is a help, not a step: without it the form works as before.
 		}
+		this.draftsRead = !!list;
 		const row = list?.items.find((item) => item.mine) ?? list?.items[0];
 		if (row)
 			this.waitingDraft.set({ id: row.id, mine: row.mine, updatedAt: row.updatedAt, changed: row.changedCount });
@@ -1909,7 +1940,9 @@ export class FormProduct implements DraftMarks {
 			onSameUrlNavigation: 'reload',
 		});
 		if (product) {
-			const fresh = await firstValueFrom(this.productService.getCatalogProduct(product.id)).catch(() => null);
+			const fresh = await firstValueFrom(this.opened.read(this.productService.getCatalogProduct(product.id)), {
+				defaultValue: null,
+			});
 			if (fresh) {
 				this.applyCatalogProduct(fresh);
 				this.afterProductLoaded();

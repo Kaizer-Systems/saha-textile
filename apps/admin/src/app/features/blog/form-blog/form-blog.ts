@@ -34,6 +34,7 @@ import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import type { AdminBlogPostRow, BlogPostWrite, GoLiveGap, GoLiveResult } from '@saha-textile/contracts';
@@ -108,6 +109,7 @@ const withVersion = (image: IAttachment | null, versions: Readonly<Record<string
 		DateBox,
 		TranslocoModule,
 		AsyncPipe,
+		ReadFailed,
 		RecordMissing,
 	],
 })

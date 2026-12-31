@@ -137,15 +137,17 @@ Large forms such as product editing combine:
 
 **Save waits for the record.** A form opened for a record by the id in its address keeps Save off, and sends nothing,
 until that record is read (`OpenedRecord` and `openedByQuery`, `core/state/opened-record.ts`). When the reading failed,
-Save stays off: `<app-read-failed>` with **Try again** stands in place of the form (`opened.failed`), or the notice of
-the failed call says so. When nobody has the record (`404`, or an id that is not in the
+Save stays off and `<app-read-failed>` stands in place of the form (`opened.failed`); its **Try again** is
+`opened.again()`, or the query's `refetch()`. When nobody has the record (`404`, or an id that is not in the
 list it is read from), `<app-record-missing>` (`shared/ui/record-missing`) stands in place of the form. So an address
 with an id never adds a record, and an empty form never writes over a saved one. Until then the page isn't headed as a
 new record either, and says nothing about it in plain words; a copy waits the same way for the coupon it copies. The Brand Kit, which is saved whole,
 follows the same rule, and the Page Builder's **Go Live** and **Add section** wait for the layout.
 A saved draft counts as such a record: posting a voucher removes the draft it was finished from, so neither **Post** nor
 **Save draft** works before that draft is in the form, and an expense bill, a self-invoice or a purchase return entered
-over an unread draft would be entered twice. In tests, `savesOnlyWhatWasRead` checks a form in one entry: nothing is sent while its
+over an unread draft would be entered twice. A record that Save has just made is read back the same way
+(`opened.read(...)`), so a second press never makes another. What a form reads beside its record (categories, pick lists,
+the person's drafts) takes nothing off the record while it isn't there. In tests, `savesOnlyWhatWasRead` checks a form in one entry: nothing is sent while its
 record can't be read or is on its way, and what is sent afterwards is that record.
 
 **A page that can't be read ends its waiting.** `<app-read-failed>` (`shared/ui/read-failed`), an amber line with
@@ -195,6 +197,9 @@ browser's own `<select>`. The same component shows a search box once its list is
   (`shared/ui/select/search-threshold.ts`) makes 10 the number for every theme dropdown that sets none. A field sets
   its own with `[minCountForSearch]`: `0` always shows the search box (customers, countries, States, calling codes),
   a large number never shows it.
+- **A value has to be in the list first.** The dropdown empties a form control when it is given a value its list doesn't
+  hold. A saved value that joins the list together with the record (a customer's own phone code) is set again in
+  `afterNextRender`, once the list is drawn with it.
 - **Words that follow the language.** `translatedOptions(() => [...])` (`shared/ui/select/translated-options.ts`)
   builds a list's options from translation keys (`{ value, key, params?, suffix? }`), or from words the screen
   holds (`{ value, label }`, such as a name staff typed). It rebuilds when the admin's language changes. Add

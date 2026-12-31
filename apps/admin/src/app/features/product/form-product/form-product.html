@@ -1,3 +1,13 @@
+@if (opened.missing()) {
+<app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="opened.again()" />
+} @else if (openedDraft().failed()) {
+<app-read-failed
+	[words]="'draft_unread'"
+	(again)="openedDraft().again()"
+/>
+} @else {
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"
@@ -1978,3 +1988,4 @@
 		</div>
 	</div>
 </form>
+}

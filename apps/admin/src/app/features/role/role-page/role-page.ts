@@ -1,4 +1,15 @@
-import { Component, TemplateRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import {
+	Component,
+	DestroyRef,
+	TemplateRef,
+	computed,
+	effect,
+	inject,
+	input,
+	signal,
+	untracked,
+	viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -84,6 +95,7 @@ export class RolePage {
 	private readonly router = inject(Router);
 	private readonly route = inject(ActivatedRoute);
 	private readonly queryClient = inject(QueryClient);
+	private readonly destroyRef = inject(DestroyRef);
 	private readonly notifier = inject(NotificationService);
 	private readonly errors = inject(ErrorService);
 	private readonly transloco = inject(TranslocoService);
@@ -111,7 +123,7 @@ export class RolePage {
 		queryFn: () => firstValueFrom(this.users.roles()),
 	}));
 	/** The people who hold this role (Edit role), for the summary and the question before saving. */
-	readonly holdersQuery = injectQuery(() => ({
+	private readonly holdersReading = () => ({
 		queryKey: ['admin-users', 'holders', this.roleId()],
 		queryFn: () =>
 			everyRow(
@@ -123,6 +135,9 @@ export class RolePage {
 				},
 				(person) => person.id,
 			),
+	});
+	readonly holdersQuery = injectQuery(() => ({
+		...this.holdersReading(),
 		enabled: this.mode() === 'edit' && !!this.roleId() && this.canSeePeople(),
 	}));
 
@@ -363,9 +378,26 @@ export class RolePage {
 		if (this.savedRole.waiting() || this.readOnly() || !this.name().trim() || this.busy()) return;
 		const changes = this.changes();
 		const reaches =
-			this.mode() === 'edit' && this.holderCount() > 0 && changes.added.length + changes.removed.length > 0;
+			this.mode() === 'edit' && this.canSeePeople() && changes.added.length + changes.removed.length > 0;
+		const holders = reaches ? this.holdersQuery.data() : [];
+		if (holders) this.askOrSave(holders.length);
+		else void this.readHolders();
+	}
+
+	/** The question before a save says who it reaches: while they are unread they are asked for, else nothing is saved. */
+	private async readHolders(): Promise<void> {
+		this.busy.set(true);
+		const holders = await this.queryClient.fetchQuery(this.holdersReading()).catch((error: unknown) => {
+			this.notifier.showError(this.errors.getClientErrorMessage(error));
+			return null;
+		});
+		this.busy.set(false);
+		if (holders && !this.destroyRef.destroyed) this.askOrSave(holders.length);
+	}
+
+	private askOrSave(holders: number): void {
 		const template = this.savePopup();
-		if (reaches && template) {
+		if (holders && template) {
 			this.askWhoKeepsSee();
 			this.popup = this.modals.open(template, { centered: true });
 			return;

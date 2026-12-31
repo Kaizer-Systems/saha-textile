@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { EDocSettings, InsightSettings, Location, OrderRoutingSettings } from '@saha-textile/contracts';
 import type { GiftCardDesign, GiftCardOccasion } from '@saha-textile/contracts';
-import type { TransactionContext } from '@saha-textile/core-domain';
+import type { EDocSecrets, TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -126,20 +126,24 @@ describe.skipIf(!hasMongoEnv())('settings saved in a step (integration, rs0)', (
 		const [current, previous] = [randomBytes(32), randomBytes(32)];
 		const keys = new MongoEDocKeyStore(current, previous);
 		const settings = EDocSettings.parse({ gstin: GSTIN, updatedAt: at });
+		const [one, two] = ['one', 'two'].map((clientId) => ({
+			password: null,
+			clientId,
+			clientSecret: null,
+			publicKeyPem: null,
+		})) as [EDocSecrets, EDocSecrets];
 		await stopped(async (step) => {
 			await repo.saveSettings(settings, null, step);
 			expect((await repo.getSettings(GSTIN, step))?.updatedAt).toBe(at);
 			expect(await repo.getSettings(GSTIN)).toBeNull();
 			// Kept under the key before a planned change: the read seals it again under the new one, in the same step.
-			await new MongoEDocKeyStore(previous).put(GSTIN, 'provider', { userName: 'one' }, step);
-			expect(await keys.get(GSTIN, 'provider', step)).toEqual({ userName: 'one' });
-			expect(await new MongoEDocKeyStore(current).get(GSTIN, 'provider', step)).toEqual({
-				userName: 'one',
-			});
+			await new MongoEDocKeyStore(previous).put(GSTIN, 'provider', one, step);
+			expect(await keys.get(GSTIN, 'provider', step)).toEqual(one);
+			expect(await new MongoEDocKeyStore(current).get(GSTIN, 'provider', step)).toEqual(one);
 			expect(await keys.get(GSTIN, 'provider')).toBeNull();
 			await keys.remove(GSTIN, 'provider', step);
 			expect(await keys.get(GSTIN, 'provider', step)).toBeNull();
-			await keys.put(GSTIN, 'provider', { userName: 'two' }, step);
+			await keys.put(GSTIN, 'provider', two, step);
 		});
 		expect(await repo.getSettings(GSTIN)).toBeNull();
 		expect(await keys.get(GSTIN, 'provider')).toBeNull();

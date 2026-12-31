@@ -1397,6 +1397,36 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
+			"file": "apps/api/src/gift-cards/gift-card-pictures.service.ts",
+			"line": 101,
+			"rule": "service-state",
+			"symbol": "GiftCardPicturesService.making",
+			"text": "private making: Promise<unknown> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the design picture this copy makes now, for its next one to wait for: each takes the container’s own memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-pictures.service.ts",
+			"line": 103,
+			"rule": "service-state",
+			"symbol": "GiftCardPicturesService.composing",
+			"text": "private composing: Promise<unknown> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the sent card this copy puts together now, for its next one to wait for: each takes the container’s own memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-pictures.service.ts",
+			"line": 105,
+			"rule": "service-state",
+			"symbol": "GiftCardPicturesService.printing",
+			"text": "private printing: Promise<unknown> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the A5 print this copy makes now, for its next one to wait for: each takes the container’s own memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
 			"file": "apps/api/src/worker/room-for-photos.ts",
 			"line": 27,
 			"rule": "service-state",

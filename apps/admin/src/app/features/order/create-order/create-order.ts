@@ -19,6 +19,7 @@ import {
 	injectAdminCartQuery,
 	OrdersGateway,
 } from '@core/orders/orders.gateway';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { LoaderStore } from '@core/state/loader.store';
 import { ICategory, ICategoryModel } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
@@ -141,6 +142,11 @@ export class CreateOrder {
 		...(this.desk.on() ? this.counterStock() : this.businessPrices()),
 	}));
 	readonly cart = injectAdminCartQuery(() => this.draft.cartWrite());
+	/** Why the cart has no price, when the API said so. */
+	readonly unpriced = computed(() => {
+		const error = this.cart.error();
+		return apiIssues(error).length ? orderProblem(error, this.transloco) : null;
+	});
 	/**
 	 * Order to Invoice brief, picture 11: where each line would go from if the order were placed now, by Settings ›
 	 * Order routing (never asked at the counter, which sells from its own shop). Shown only while it answers the cart

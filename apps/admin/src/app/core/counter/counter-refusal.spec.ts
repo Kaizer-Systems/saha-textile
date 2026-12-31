@@ -5,7 +5,14 @@ import { describe, expect, it } from 'vitest';
 
 import { refusedDay } from '@core/date-rules/day-limits.testing';
 
-import { COUNTER_CODES, COUNTER_NAMED, counterProblem, counterProblemKey, counterRefusalKey } from './counter-refusal';
+import {
+	COUNTER_CODES,
+	COUNTER_NAMED,
+	counterProblem,
+	counterProblemKey,
+	counterRefusalKey,
+	unpricedReason,
+} from './counter-refusal';
 
 describe('the words of a counter refusal', () => {
 	it.each(['en', 'bn'])('has a sentence for every code, in %s', (lang) => {
@@ -68,6 +75,18 @@ describe('the words of a counter refusal', () => {
 		);
 		// No network: it says to try again.
 		expect(counterProblem(new Error('down'), known).key).toBe('something_went_wrong_please_try_again');
+	});
+
+	it('says why a bill has no price only when the API said so', () => {
+		const words = { translate: (key: string) => (key.startsWith('pbk_problem_leaf') ? 'words' : key) } as never;
+		const reason = (message: string) => unpricedReason({ error: { message } }, words)?.key;
+		expect(['location_unknown', 'leaf_used'].map(reason)).toEqual([
+			'counter_problem_location_unknown',
+			'pbk_problem_leaf_used',
+		]);
+		expect(
+			[null, new Error('down'), { error: { error: { issues: [] } } }].map((e) => unpricedReason(e, words)),
+		).toEqual([null, null, null]);
 	});
 
 	it('takes the returns screens’, the invoice’s and the cash screens’ words for theirs', () => {

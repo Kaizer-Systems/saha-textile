@@ -108,7 +108,8 @@ export async function rotate({ zone, token, server, address, names, direction, r
  * @param {string} root
  */
 export function serverNames(environment, server, deployment, root) {
-	const { layout, problems } = loadLayout({ root, environment });
+	// As its servers run, also when it wouldn't fit any more.
+	const { layout, problems } = loadLayout({ root, environment, fit: false });
 	if (!layout) throw new RotationError(`The ${environment} layout file is not valid: ${problems.join(' ')}`);
 	const plan = buildPlan(layout).servers.find((item) => item.name === server);
 	if (!plan) throw new RotationError(`The ${environment} layout has no server ${server}.`);

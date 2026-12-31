@@ -25,11 +25,11 @@ describe('the record a form was opened for', () => {
 
 	it('is waited for until it is read, and never by a form that adds a new one', () => {
 		const opened = new OpenedRecord();
-		expect([opened.waiting(), opened.missing()]).toEqual([false, false]);
+		expect([opened.waiting(), opened.missing(), opened.failed()]).toEqual([false, false, false]);
 		const answer = new Subject<{ id: string }>();
 		const load = vi.fn();
 		opened.read(answer).subscribe(load);
-		expect([opened.waiting(), opened.missing()]).toEqual([true, false]);
+		expect([opened.waiting(), opened.missing(), opened.failed()]).toEqual([true, false, false]);
 		answer.next({ id: 'one' });
 		expect([opened.waiting(), opened.missing()]).toEqual([false, false]);
 		expect(load).toHaveBeenCalledWith({ id: 'one' });
@@ -40,12 +40,12 @@ describe('the record a form was opened for', () => {
 		const states = [throwError(() => answered(404)), of(null), throwError(() => answered(503))].map((answer) => {
 			const opened = new OpenedRecord();
 			opened.read(answer).subscribe(load);
-			return [opened.waiting(), opened.missing()];
+			return [opened.waiting(), opened.missing(), opened.failed()];
 		});
 		expect(states).toEqual([
-			[true, true],
-			[true, true],
-			[true, false],
+			[true, true, false],
+			[true, true, false],
+			[true, false, true],
 		]);
 		expect(load).not.toHaveBeenCalled();
 	});
@@ -55,21 +55,21 @@ describe('the record a form was opened for', () => {
 		const data = signal<unknown>(undefined);
 		const error = signal<unknown>(null);
 		const opened = openedByQuery(edits, { data, error });
-		const state = () => [opened.waiting(), opened.missing()];
-		expect(state()).toEqual([false, false]);
+		const state = () => [opened.waiting(), opened.missing(), opened.failed()];
+		expect(state()).toEqual([false, false, false]);
 		edits.set(true);
-		expect(state()).toEqual([true, false]);
+		expect(state()).toEqual([true, false, false]);
 		error.set(answered(503));
-		expect(state()).toEqual([true, false]);
+		expect(state()).toEqual([true, false, true]);
 		error.set(answered(404));
-		expect(state()).toEqual([true, true]);
+		expect(state()).toEqual([true, true, false]);
 		error.set(null);
 		data.set(null);
-		expect(state()).toEqual([true, true]);
+		expect(state()).toEqual([true, true, false]);
 		// A refresh in the background that fails says nothing about what is on the screen.
 		data.set({ id: 'one' });
 		error.set(answered(404));
-		expect(state()).toEqual([false, false]);
+		expect(state()).toEqual([false, false, false]);
 	});
 });
 

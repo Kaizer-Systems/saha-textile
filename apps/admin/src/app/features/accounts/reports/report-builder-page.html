@@ -2,6 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="'reports_title'"
 >
+	@if (savedReport.missing()) {
+	<app-record-missing />
+	} @else if (savedReport.failed()) {
+	<app-read-failed (again)="definition.refetch()" />
+	} @else {
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
 			<h5 class="mb-1">{{ id() ? name() : ('reports_new' | transloco) }}</h5>
@@ -40,7 +45,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="report_save"
-				[disabled]="busy() || !columns().length"
+				[disabled]="savedReport.waiting() || busy() || !columns().length"
 				(click)="openSave(saveTemplate)"
 			>
 				<i class="ri-bookmark-line"></i>
@@ -748,4 +753,5 @@
 			</button>
 		</div>
 	</ng-template>
+	}
 </app-page-wrapper>

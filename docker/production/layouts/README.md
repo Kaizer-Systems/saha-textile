@@ -163,11 +163,26 @@ a share (256 MB on 2 and 4 GB, 448 MB on 8 GB), the fixed parts take theirs (adm
 and search take their figure for the size (or share all that is left on a server of their own), the scaler's 96 MB coming out of search's figure beside the apps (out of the apps' share where no search runs), out of the first data part's on a server of data parts only, never out of the system's share, and the API, worker and shop share the rest in proportion to their figure times
 their copies, each copy between its figure and twice it. The ceilings on a server never add up to more than its memory.
 
-| Size  | MongoDB (cache)  | Redis  | Search | API    | Worker | Shop (heap)     | Room for, whole stack |
-| ----- | ---------------- | ------ | ------ | ------ | ------ | --------------- | --------------------- |
-| 4 GB  | 1 GB (0.5 GB)    | 192 MB | 320 MB | 384 MB | 576 MB | 384 MB          | 2 shop, 2 API         |
-| 8 GB  | 2.25 GB (1.5 GB) | 256 MB | 512 MB | 512 MB | 1 GB   | 640 MB (384 MB) | 3 shop, 3 API         |
-| 16 GB | 5.5 GB (3.5 GB)  | 512 MB | 1 GB   | 768 MB | 1.5 GB | 896 MB          | 4 shop, 4 API         |
+| Size  | MongoDB (cache)  | Redis  | Search | API    | Worker | Shop (heap)     | Room for, whole stack                       |
+| ----- | ---------------- | ------ | ------ | ------ | ------ | --------------- | ------------------------------------------- |
+| 1 GB  | 384 MB (0.25 GB) | 128 MB | 192 MB | 512 MB | 1 GB   | 256 MB          | none; two shop or one API with nothing else |
+| 2 GB  | 640 MB (0.25 GB) | 160 MB | 256 MB | 512 MB | 1 GB   | 320 MB          | none; three shop and one API, or one worker |
+| 4 GB  | 1 GB (0.5 GB)    | 192 MB | 320 MB | 512 MB | 1 GB   | 384 MB          | one of each; two of each need 8 GB          |
+| 8 GB  | 2.25 GB (1.5 GB) | 256 MB | 512 MB | 512 MB | 1 GB   | 640 MB (384 MB) | 3 shop, 3 API, 1 worker                     |
+| 16 GB | 5.5 GB (3.5 GB)  | 512 MB | 1 GB   | 768 MB | 1.5 GB | 896 MB          | 4 shop, 4 API, 1 worker                     |
+
+An API copy never gets less than 512 MB and a worker never less than 1 GB. Both were measured on 30 and 31 Dec 2026. A gift card
+design saved while an Excel file of 20,000 rows was written ended an API of 384 MB; at 512 MB, 108 MB stayed free. In a worker
+of less than 1 GB the largest photos and the longest papers don't fit. Don't lower either without measuring the same again.
+
+A default holds what fits. Without a layout file, production (8 GB) runs two shop and two API copies, and staging and development
+(4 GB) one of each. The size is chosen when the server is bought. To run two of each on staging, buy 8 GB and give it a layout
+file, `staging.yaml`, with this server (its warnings are accepted as in `examples/one-server.yaml`); the counts are two each then:
+
+```yaml
+servers:
+    saha-textile-staging: { region: blr1, size: s-4vcpu-8gb, parts: [mongo, redis, search, api, worker, shop, admin] }
+```
 
 The figures are per copy before the rest is shared. With the scaler beside the apps, search's figure is 96 MB less, so MongoDB keeps its load-tested figure and cache and no app copy changes: on production's 8 GB server search 416 MB (indexing 208 MB), on 4 GB 224 MB. A part the scaler changes by itself (`scaling`, below, mode `on`)
 is counted at its maximum, so the server keeps room for what the scaler may start: production today, the shop and the
@@ -180,15 +195,17 @@ limit without a second look: under a CPU quota its CSS worker's low priority sto
 `REDIS_MEMORY`, `REDIS_MAXMEMORY`, `SEARCH_MEMORY`, `SEARCH_INDEXING_BYTES`, `API_MEMORY`, `WORKER_MEMORY`,
 `WORKER_CPUS`, `SHOP_MEMORY`, `SHOP_HEAP_MB`); the part files read them, with production's figures as the default.
 
-**A count that does not fit is refused** when the file is read: the plan says which parts need how much against what
-the server has, for example the whole stack on 4 GB with 3 shop copies, or a scaling maximum the server has no room
-for. The size is the layout's: after a resize, write the new size in the file so the memory is fitted again. The
+**A count that does not fit is refused** when the file is read. The plan says which parts need how much against what the server
+has, what the server does have room for, and which size holds what is asked for: "On 4 GB there is room for one shop, one API and
+one worker; what is asked for needs a server of 8 GB." A scaling maximum the server has no room for is refused in the same words,
+and the Release Console shows them where it shows the plan. The size is the layout's: after a resize, write the new size in the file so the memory is fitted again. The
 deploy holds the machine to it: each server's `release.env` carries the size its memory was fitted to (`SERVER_SIZE`,
 `SERVER_MEMORY_MB`), and a deploy stops, before it pulls or starts anything, on a machine with less memory than nine
 tenths of that (`check_server_size` in `bin/lib.sh`), naming the resize and the layout change that would let it go on. A change of copies changes only the API's,
 worker's and shop's ceilings, which are swapped anyway; a change of the server's size changes the database's too, which
 restarts MongoDB once, on the next deploy. The live release's layout is read as it ran, so a later change to the table
-never makes it unreadable.
+never makes it unreadable: a rollback, a restart, a scaling step and a change of keys work also with counts that would be refused
+today.
 
 ## Scaling
 

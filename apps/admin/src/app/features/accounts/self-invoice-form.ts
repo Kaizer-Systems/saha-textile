@@ -16,6 +16,7 @@ import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invo
 import { SELF_INVOICE, purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import { apiIssueParams, apiIssues, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { askAgain, openedByQuery } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
@@ -24,6 +25,8 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { injectLocationReach } from '@shared/util/location-reach';
 
 import { rupees } from './ledger-helpers';
@@ -46,7 +49,17 @@ const daysFrom = (from: string, to: string) =>
  */
 @Component({
 	selector: 'app-self-invoice-form',
-	imports: [ActsAtDirective, DateBox, NumberDirective, PageWrapper, Select2, TranslocoModule, FormsModule],
+	imports: [
+		ActsAtDirective,
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		ReadFailed,
+		RecordMissing,
+		Select2,
+		TranslocoModule,
+		FormsModule,
+	],
 	templateUrl: './self-invoice-form.html',
 })
 export class SelfInvoiceFormPage {
@@ -91,7 +104,10 @@ export class SelfInvoiceFormPage {
 		queryKey: SELF_INVOICE_KEYS.one(this.id()),
 		queryFn: () => firstValueFrom(this.gateway.get(this.id())),
 		enabled: !!this.id(),
+		retry: askAgain,
 	}));
+	/** The draft in the address: what is typed before it is read would be saved, or issued, in its place. */
+	readonly opened = openedByQuery(() => !!this.id(), this.draft);
 	readonly options = injectQuery(() => ({
 		queryKey: SELF_INVOICE_KEYS.form(this.receivedOn(), this.locationId()),
 		queryFn: () => firstValueFrom(this.gateway.form(this.receivedOn(), this.locationId())),
@@ -149,6 +165,7 @@ export class SelfInvoiceFormPage {
 	readonly ready = computed(
 		() =>
 			this.canPost() &&
+			!this.opened.waiting() &&
 			!this.busy() &&
 			!!this.locationId() &&
 			!!this.supplier() &&

@@ -2,6 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="'si_title'"
 >
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="draft.refetch()" />
+	} @else {
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
 			<h5 class="mb-1">
@@ -258,4 +263,5 @@
 			</div>
 		</div>
 	</div>
+	}
 </app-page-wrapper>

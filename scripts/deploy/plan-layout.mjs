@@ -361,7 +361,10 @@ export function main(argv, io) {
 			throw new LayoutError(`Name the environment: ${ENVIRONMENTS.join(', ')}.`);
 		}
 		const file = option(rest, '--layout');
-		const { layout, problems, text } = loadLayout({ root, environment, file: file && resolve(file) });
+		// Which servers there are and what runs where is read of a layout that no longer fits as well: a rollback, a restart or a
+		// key rotation works on the servers as they run. What would be deployed is always fitted.
+		const fit = !['servers', 'where', 'gather'].includes(command);
+		const { layout, problems, text } = loadLayout({ root, environment, file: file && resolve(file), fit });
 		if (!layout) {
 			io.stderr(`FAILED: the layout file is not valid:`);
 			for (const problem of problems) io.stderr(`  ${problem}`);

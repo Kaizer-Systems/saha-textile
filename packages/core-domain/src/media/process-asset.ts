@@ -13,7 +13,7 @@ import { planDerivatives } from './derivative-plan';
 import { IMMUTABLE_CACHE_CONTROL, checkCaps, checkIngest, maxPhotoBytes } from './policy';
 import { PER_PHOTO_ROLES, assignExistingVersions } from './profiles';
 import { derivativeStorageKey, isEmailPictureKey, versionStorageKey } from './storage-keys';
-import { refusalBeforeOpening, storedLength, tooLong } from './stored-photo';
+import { originalToOpen } from './stored-photo';
 import { checkProfileMinSize, checkVersionRequest, planVersion } from './version-plan';
 
 export interface ProcessMediaAssetDeps {
@@ -40,6 +40,17 @@ export interface ProcessMediaAssetDeps {
 /** The photo had its pictures before this run: they are made again, or a version is added. */
 export const wasReady = (asset: Pick<MediaAsset, 'processing' | 'derivatives'>): boolean =>
 	asset.processing.processedAt !== null || asset.derivatives.length > 0;
+
+/** Whether a photo's sizes can be made again: a photo over a limit that came later keeps the ones it has. */
+export const canBeMadeAgain = (
+	asset: Pick<MediaAsset, 'originalFormat' | 'originalByteSize' | 'width' | 'height'>,
+): boolean =>
+	!checkCaps({
+		contentType: asset.originalFormat,
+		byteSize: asset.originalByteSize,
+		width: asset.width ?? 0,
+		height: asset.height ?? 0,
+	});
 
 export type ProcessOutcome =
 	| { status: 'ready'; rendered: number; skipped: number }
@@ -79,12 +90,14 @@ export const processMediaAsset = async (
 			);
 		}
 
-		const said = wasReady(asset) ? 0 : asset.originalByteSize;
-		if (tooLong(await storedLength(deps.storage, originalKey), maxPhotoBytes(asset.purpose), said))
-			return await reject(deps, asset, originalKey, 'too_large');
-		const bytes = await deps.storage.download(originalKey);
-		const refused = await refusalBeforeOpening(bytes, asset.originalFormat);
-		if (refused) return await reject(deps, asset, originalKey, refused);
+		const original = await originalToOpen(deps.storage, {
+			key: originalKey,
+			contentType: asset.originalFormat,
+			limit: maxPhotoBytes(asset.purpose),
+			said: wasReady(asset) ? 0 : asset.originalByteSize,
+		});
+		if ('refused' in original) return await reject(deps, asset, originalKey, original.refused);
+		const { bytes } = original;
 		let probe;
 		try {
 			probe = await deps.codec.probe(bytes);

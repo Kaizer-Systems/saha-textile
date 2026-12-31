@@ -42,8 +42,17 @@ const hoisted = vi.hoisted(() => ({
 	alerts: vi.fn(async () => ({ sent: 1, held: 0, waiting: 0 })),
 	roles: vi.fn(async () => [{ key: 'card', version: 2 }]),
 	stale: vi.fn(async () => [
-		{ id: 'm1', originalStorageKey: 'k' },
+		{ id: 'm1', originalStorageKey: 'k', originalFormat: 'image/jpeg', originalByteSize: 1, width: 10, height: 10 },
 		{ id: 'm2', originalStorageKey: null },
+		// Over the limit of its kind, which came after it: it keeps the sizes it has.
+		{
+			id: 'm3',
+			originalStorageKey: 'k',
+			originalFormat: 'image/jxl',
+			originalByteSize: 1,
+			width: 4000,
+			height: 2001,
+		},
 	]),
 	CloudflareCalls: [] as unknown[],
 	YouTubeCalls: [] as unknown[],
@@ -59,6 +68,7 @@ const hoisted = vi.hoisted(() => ({
 	})),
 	catchUp: vi.fn(async () => 0),
 	reconcileJobs: vi.fn(async () => ({ remade: 0, requeued: 0, failed: 0 })),
+	settle: vi.fn(async (_deps: unknown, _assetId: string, _reason: string) => true),
 	recordRun: vi.fn(async () => undefined),
 }));
 
@@ -224,6 +234,7 @@ vi.mock('@saha-textile/core-domain', async (original) => ({
 	runWeeklyInsight: hoisted.weekly,
 	deliverStockAlerts: hoisted.alerts,
 	reconcileMediaJobs: hoisted.reconcileJobs,
+	settleFailedPhoto: hoisted.settle,
 }));
 
 const config = (overrides: Record<string, unknown> = {}) =>
@@ -287,6 +298,29 @@ describe('composeMediaWorker', () => {
 		const { entry } = await started();
 		expect(() => entry.onFailed({ name: 'process', id: '1' }, new Error('boom'))).not.toThrow();
 		expect(() => entry.onFailed(undefined, new Error('boom'))).not.toThrow();
+		expect(hoisted.settle).not.toHaveBeenCalled();
+	});
+
+	it('settles a photo whose job failed for good, and says so when it can’t', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const { entry } = await started();
+		const over = { id: '1', finishedOn: 1 };
+		for (const type of ['process', 'reprocess', 'cut'])
+			entry.onFailed({ ...over, name: type, data: { type, assetId: type } }, new Error('x'.repeat(600)));
+		// Other jobs have no photo to settle, and one that will be tried again isn't over.
+		entry.onFailed({ ...over, name: 'replace', data: { type: 'replace', assetId: 'm1' } }, new Error('boom'));
+		entry.onFailed({ id: '1', name: 'process', data: { type: 'process', assetId: 'm1' } }, new Error('boom'));
+		expect(hoisted.settle.mock.calls.map(([, assetId, reason]) => [assetId, reason.length])).toEqual([
+			['process', 500],
+			['reprocess', 500],
+			['cut', 500],
+		]);
+		hoisted.settle.mockRejectedValueOnce(new Error('database away'));
+		entry.onFailed({ ...over, name: 'cut', data: { type: 'cut', assetId: 'm1' } }, new Error('boom'));
+		await vi.waitFor(() =>
+			expect(warn).toHaveBeenLastCalledWith('Photo m1 not settled after its job failed: Error: database away'),
+		);
+		warn.mockRestore();
 	});
 
 	it('processes and reprocesses', async () => {

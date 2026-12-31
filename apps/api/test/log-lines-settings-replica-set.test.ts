@@ -22,8 +22,8 @@ import { TemplateInstallsService } from '../src/accounts-templates/template-inst
 import { CommunicationsService } from '../src/communications/communications.service';
 import { DocumentFormatsService } from '../src/documents/document-formats.service';
 import { DocumentSignaturesService } from '../src/documents/document-signatures.service';
-import { FxAdminService } from '../src/fx/fx-admin.service';
-import { FX_RATE_PORT, STORAGE_PORT } from '../src/infra/tokens';
+import { FX_RATE_PORT, FxAdminService } from '../src/fx/fx-admin.service';
+import { STORAGE_PORT } from '../src/infra/tokens';
 import { LanguagesService } from '../src/languages/languages.service';
 import { OpsCertificatesController } from '../src/ops/ops-certificates.controller';
 import { OpsWatchService } from '../src/ops/ops-watch.service';
@@ -60,6 +60,8 @@ describe.skipIf(!canRun())('a setting and its line in the edit log', { timeout: 
 		vi.useFakeTimers({ toFake: ['Date'] });
 		shop = new TwoAccounts(app);
 		await shop.setUp('2026-04-01', TODAY);
+		// The first reading of the languages writes the ones the shop starts with; a store's save reads them.
+		await service(app, LanguagesService).settings();
 	}, 240_000);
 	beforeEach(() => shop.today(TODAY));
 	afterAll(async () => {
@@ -214,8 +216,8 @@ describe.skipIf(!canRun())('a setting and its line in the edit log', { timeout: 
 		const off = await oneWithItsLine('language.shop.switch', () =>
 			languages.change(OWNER_ID, { kind: 'shop', code: 'bn', on: false }, null),
 		);
-		expect(off.line.diffs).toContainEqual({ field: 'shop', before: true, after: false });
-		expect(await LanguageModel.findById('bn').lean()).toMatchObject({ shop: false });
+		expect(off.line.diffs).toContainEqual({ field: 'shop', before: 'on', after: 'off' });
+		expect(await LanguageModel.findById('bn').lean()).toMatchObject({ shop: 'off' });
 	});
 
 	describe('what the books are installed from', () => {

@@ -235,9 +235,9 @@ describe('AdminCustomersService', () => {
 			customers.update.mockImplementation(async (_id: string, patch: Partial<Customer>) =>
 				customerFixture(patch),
 			);
-			await withConsents().update('cus_test_1', { status: 'disabled' });
-			await withConsents().update('cus_test_1', { status: 'locked' });
-			await withConsents().update('cus_test_1', { status: 'active', displayName: 'Shopper' });
+			await withConsents().update('cus_test_1', { status: 'disabled' }, 'adm_1');
+			await withConsents().update('cus_test_1', { status: 'locked' }, 'adm_1');
+			await withConsents().update('cus_test_1', { status: 'active', displayName: 'Shopper' }, 'adm_1');
 			expect(consents.accountClosed).toHaveBeenCalledTimes(2);
 			// The sign-in email and mobile are `CustomerLifecycleService.changeSignInAddress`'s to write.
 			expect(consents.contactChanged).not.toHaveBeenCalled();
@@ -249,13 +249,13 @@ describe('AdminCustomersService', () => {
 
 		it('never turns a waiting account on: only the customer’s own link does', async () => {
 			customers.findById.mockResolvedValue(customerFixture({ status: 'pending' }));
-			await expect(withConsents().update('cus_test_1', { status: 'active' })).rejects.toMatchObject({
+			await expect(withConsents().update('cus_test_1', { status: 'active' }, 'adm_1')).rejects.toMatchObject({
 				response: { issues: [expect.objectContaining({ code: 'customer_activation_needed' })] },
 			});
 			customers.update.mockImplementation(async (_id: string, patch: Partial<Customer>) =>
 				customerFixture(patch),
 			);
-			await withConsents().update('cus_test_1', { status: 'disabled' });
+			await withConsents().update('cus_test_1', { status: 'disabled' }, 'adm_1');
 			expect(customers.update).toHaveBeenCalledWith('cus_test_1', { status: 'disabled' });
 		});
 	});

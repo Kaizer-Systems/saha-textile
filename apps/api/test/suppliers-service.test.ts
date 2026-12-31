@@ -151,7 +151,7 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 	const support = {
 		today: () => '2026-11-24',
 		homeState: async () => home,
-		requireHomeState: async () => {
+		homeStateOfStep: async () => {
 			if (!home) throw refuse('shop_gstin_needed', "Save the shop's GSTIN in Settings › Shop details first.");
 			return home;
 		},

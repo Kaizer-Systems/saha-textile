@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FxAdminService } from '../src/fx/fx-admin.service';
 import { fetchRatesIfDue, fetchRatesNow } from '../src/fx/fx-fetch';
 import { PaymentRoutingService, gatewayRoutingOf } from '../src/fx/payment-routing.service';
+import { STEPS_BY_HAND } from '../src/infra/steps-by-hand';
 import { dayChecks, dayRefusal } from './day-checks';
 
 const currency = (code: string, inrPerUnit: number, over: Partial<Currency> = {}): Currency => ({
@@ -140,10 +141,7 @@ describe('Admin › Currencies (brief fx01–fx03)', () => {
 		const saved = await boss.service.saveSettings(write({ paypalMarkupPercent: 7 }), 'admin-2');
 		expect(saved.settings.paypalMarkupPercent).toBe(7);
 		expect(saved.canEditMarkup).toBe(true);
-		expect(boss.audit.append).toHaveBeenCalledWith(
-			expect.objectContaining({ action: 'fx.settings.update' }),
-			undefined,
-		);
+		expect(boss.audit.append).toHaveBeenCalledWith(expect.objectContaining({ action: 'fx.settings.update' }), {});
 	});
 
 	it('takes a typed rate as ₹ per unit, creates a launch currency the first time, and refuses rupees', async () => {
@@ -176,6 +174,7 @@ describe('Admin › Currencies (brief fx01–fx03)', () => {
 		const failed = await fetchRatesNow({
 			settings: broken.settings,
 			currencies: broken.currencies,
+			transactions: STEPS_BY_HAND,
 			fx: { getAllRatesFromINR: async () => Promise.reject(new Error('ExchangeRate-API answered 503')) },
 		});
 		expect(failed).toMatchObject({ ok: false, updated: [], problem: 'ExchangeRate-API answered 503' });
@@ -189,7 +188,7 @@ describe('Admin › Currencies (brief fx01–fx03)', () => {
 	it('the worker’s check fetches only when due', async () => {
 		const repo = memory();
 		const fx = { getAllRatesFromINR: vi.fn(async () => ({ USD: 0.0113 })) };
-		const deps = { settings: repo.settings, currencies: repo.currencies, fx };
+		const deps = { settings: repo.settings, currencies: repo.currencies, transactions: STEPS_BY_HAND, fx };
 		expect(await fetchRatesIfDue(deps, new Date('2026-11-19T06:00:00.000Z'))).toBeNull();
 		expect(fx.getAllRatesFromINR).not.toHaveBeenCalled();
 		expect(await fetchRatesIfDue(deps, new Date('2026-11-19T07:05:00.000Z'))).toMatchObject({ ok: true });

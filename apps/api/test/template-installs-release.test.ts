@@ -30,6 +30,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoPeriodLockRepository: store('periods'),
 		MongoTdsRepository: store('tds'),
 		MongoTemplateInstallRepository: store('installs'),
+		MongoTransactionManager: store('transactions'),
 	};
 });
 
@@ -95,6 +96,7 @@ describe('the law rule sets release step (RI)', () => {
 			'lawUpdates',
 			'periods',
 			'templates',
+			'transactions',
 		]);
 		expect(templateInstallsReleaseStep(RELEASE).label).toBe('Law rule sets and templates');
 	});

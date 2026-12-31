@@ -49,6 +49,7 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 		vi.useFakeTimers({ toFake: ['Date'] });
 		shop = new TwoAccounts(app);
 		await shop.setUp('2026-04-01', TODAY);
+		await shop.switches({ business_set_off: true });
 	}, 240_000);
 	beforeEach(() => shop.today(TODAY));
 	afterAll(async () => {

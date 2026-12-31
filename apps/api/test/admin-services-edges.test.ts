@@ -191,12 +191,16 @@ describe('AdminCustomersService', () => {
 	describe('updating', () => {
 		it('sends only what changed', async () => {
 			h.customers.findById.mockResolvedValue(customer({ status: 'disabled' }));
-			await h.service.update('cus_1', {} as never);
+			await h.service.update('cus_1', {} as never, 'adm_1');
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {});
-			await h.service.update('cus_1', {
-				displayName: ' B ',
-				status: 'active',
-			} as never);
+			await h.service.update(
+				'cus_1',
+				{
+					displayName: ' B ',
+					status: 'active',
+				} as never,
+				'adm_1',
+			);
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {
 				displayName: 'B',
 				status: 'active',
@@ -204,13 +208,17 @@ describe('AdminCustomersService', () => {
 		});
 
 		it('never writes a sign-in email or mobile, which are an audited step of their own', async () => {
-			await h.service.update('cus_1', { displayName: 'B', email: 'b@example.test', phone: '1' } as never);
+			await h.service.update(
+				'cus_1',
+				{ displayName: 'B', email: 'b@example.test', phone: '1' } as never,
+				'adm_1',
+			);
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', { displayName: 'B' });
 		});
 
 		it('refuses when the row vanished', async () => {
 			h.customers.update.mockResolvedValue(null);
-			await expect(h.service.update('cus_1', {} as never)).rejects.toBeInstanceOf(NotFoundException);
+			await expect(h.service.update('cus_1', {} as never, 'adm_1')).rejects.toBeInstanceOf(NotFoundException);
 		});
 
 		it('resends activation unless already active', async () => {

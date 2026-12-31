@@ -30,6 +30,7 @@ import { PaperBooksService } from '../src/orders-setup/paper-books.service';
 import { ZonesService } from '../src/orders-setup/zones.service';
 import { ShippingAdminService } from '../src/shipping/shipping-admin.service';
 import { bootOn, canRun, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
+import { addCatalogue } from './accuracy/catalogue';
 import { oneWithItsLine } from './accuracy/line-with-step';
 import { TwoAccounts } from './accuracy/two-accounts';
 import { ONE_PERCENT } from './selling-commission-memory';
@@ -142,7 +143,6 @@ describe.skipIf(!canRun())('a selling rule and its line in the edit log', { time
 			domestic: { kind: 'free' },
 			international: { kind: 'siteWide' },
 		});
-		const { addCatalogue } = await import('./accuracy/catalogue');
 		await addCatalogue();
 		const added = await oneWithItsLine('shipping_exception.create', () =>
 			rules.saveException(null, free, OWNER_ID),
@@ -233,11 +233,11 @@ describe.skipIf(!canRun())('a selling rule and its line in the edit log', { time
 		const numbering = async () => (await settings.getNumbering(OWNER_ID)).settings;
 		const formats = DocumentNumberingWrite.parse(await numbering());
 		await oneWithItsLine('orders.numbering', () => settings.saveNumbering(formats, OWNER_ID));
-		const first = OpeningNumberWrite.parse({ type: 'receipt', year: '2026-27', lastNumber: 41 });
+		const first = OpeningNumberWrite.parse({ type: 'moneyReceipt', year: '2026-27', lastNumber: 41 });
 		const opening = await oneWithItsLine('orders.numbering.opening', () =>
 			settings.setOpeningNumber(first, OWNER_ID),
 		);
-		expect(opening.line.metadata).toMatchObject({ series: 'receipt', lastNumber: 41, setBy: OWNER_ID });
+		expect(opening.line.metadata).toMatchObject({ series: 'moneyReceipt', lastNumber: 41, setBy: OWNER_ID });
 		// Typed once more: told that it is there already, and no second line.
 		await expect(settings.setOpeningNumber(first, OWNER_ID)).rejects.toMatchObject({ status: 409 });
 		const { revision } = await numbering();

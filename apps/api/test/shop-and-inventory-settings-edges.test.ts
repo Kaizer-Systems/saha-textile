@@ -81,11 +81,13 @@ describe('inventory settings, edges', () => {
 		expect(saved.mock.lastCall).toEqual([expect.anything(), null, 'one transaction']);
 		expect(support.record).toHaveBeenLastCalledWith(
 			expect.objectContaining({ text: 'Rina changed books closed up to from 2026-09-30 to 2026-10-31.' }),
+			'one transaction',
 		);
 		await upTo(null);
 		expect(moved.mock.lastCall?.[0]).toEqual({ seen: '2026-09-30', to: null });
 		expect(support.record).toHaveBeenLastCalledWith(
 			expect.objectContaining({ text: 'Rina changed books closed up to from 2026-09-30 to none.' }),
+			'one transaction',
 		);
 		// The day is no setting of its own: nothing of it is kept beside the month locks.
 		for (const [next] of saved.mock.calls) expect(next).not.toHaveProperty('booksClosedUpTo');
@@ -101,7 +103,11 @@ describe('inventory settings, edges', () => {
 		await other({ booksClosedUpTo: '2026-09-30' });
 		expect(moved).not.toHaveBeenCalled();
 		expect(support.record).toHaveBeenLastCalledWith(
-			expect.objectContaining({ text: 'Rina changed the held stock reminder from 21 to 30.' }),
+			expect.objectContaining({
+				text: 'Rina changed the held stock reminder from 21 to 30.',
+				diffs: [{ field: 'heldReminderDays', before: 21, after: 30 }],
+			}),
+			'one transaction',
 		);
 		// A page of an older version that asks for another day: the locks refuse it, since it says nothing it saw.
 		await service.update(write(settings, { booksClosedUpTo: '2026-10-31' }), 'adm_1', { superAdmin: true });
@@ -190,6 +196,7 @@ describe('inventory settings, edges', () => {
 		expect(next.business.gstin).toBe(WB);
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: "Rina changed the shop's name, GSTIN or address on documents." }),
+			'one transaction',
 		);
 	});
 
@@ -216,6 +223,7 @@ describe('inventory settings, edges', () => {
 					'Rina changed "check goods needs a different person" on; "post to stock needs a different person" off; ' +
 					'who may check goods from the role that no longer exists to anyone with the permission.',
 			}),
+			'one transaction',
 		);
 	});
 
@@ -291,6 +299,7 @@ describe('shop details, edges', () => {
 			record: vi.fn(async () => undefined),
 			guardStale: async <T>(work: () => Promise<T>) => work(),
 			inTransaction: async (work: (context: unknown) => Promise<void>) => work(STEP),
+			takeHomeStateTurn: vi.fn(async () => undefined),
 		};
 		const suppliers = {
 			list: async (query: { page: number }) => ({ items: query.page === 1 ? (parts.suppliers ?? []) : [] }),
@@ -453,6 +462,8 @@ describe('shop details, edges', () => {
 		await service.update({ legalName: 'Saha Textile', gstin: MH, address: '14 Hazra Road' } as never, 'adm_1', {
 			canEdit: true,
 		});
+		// A supplier saved at the same moment waits for this turn, or is on the list it is taken before.
+		expect(support.takeHomeStateTurn).toHaveBeenCalledExactlyOnceWith(STEP);
 		expect(suppliers.save).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'sup_mh', taxType: 'intra_state' }),
 			STEP,

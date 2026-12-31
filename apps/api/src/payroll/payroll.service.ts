@@ -1826,6 +1826,8 @@ export class PayrollService {
 			// Approving a run is its own permission, apart from preparing it, paying it, and from closing and locking
 			// months: it asks for "Approve payroll" alone, never also for "Pay payroll".
 			if (!principal?.permissions.includes('payroll.approve')) throw refuse('payroll_approver_only');
+			// With nobody on it there is nothing to post, and an approved run can't be prepared again: it stays a draft.
+			if (!run.rows.length) throw refuse('payroll_wrong_step');
 			// PE1: Publish approves only what it can post at once. Approve alone may come before that day.
 			const keepFigures = write.publish?.keepFigures ?? [];
 			if (write.publish) {

@@ -1,9 +1,10 @@
 import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { refusalCode } from '@core/accounts/books-refusal';
 
-import { ExportRefusal, LIST_READS, everyItem, everyRow } from './every-row';
+import { ExportRefusal, LIST_READS, TURNS_WAITED, everyItem, everyRow } from './every-row';
+import { refusedOnce, tooManyCalls } from './too-many-calls.testing';
 
 /** The reader behind every export of a list the server hands over a page at a time. */
 
@@ -82,5 +83,72 @@ describe('every row of a list, page after page', () => {
 		const read = vi.fn((page: number) => of({ items: rowsOf(page === 1 ? 'b' : 'a'), total: 2 }));
 		expect((await everyItem(read)).map(id)).toEqual(['b', 'a']);
 		expect(read.mock.calls).toEqual([[1], [2]]);
+	});
+});
+
+describe('a list read for an export, when the API takes no more calls for now', () => {
+	beforeEach(() => void vi.useFakeTimers());
+	afterEach(() => void vi.useRealTimers());
+
+	/** What came of a reading and how long it took, in seconds; no reading here waits longer than an hour. */
+	const outcome = async (reading: Promise<unknown>) => {
+		const from = Date.now();
+		const done = reading.then(
+			(rows) => ({ rows, seconds: (Date.now() - from) / 1000 }),
+			(error: unknown) => ({ error, seconds: (Date.now() - from) / 1000 }),
+		);
+		await vi.advanceTimersByTimeAsync(3_600_000);
+		return done;
+	};
+	/** Three pages of two; a page is refused as often as `refusals` says, asking for 20 seconds each time. */
+	const refusing = (refusals: Record<number, number>) => {
+		const asked = new Map<number, number>();
+		return vi.fn(async (page: number) => {
+			asked.set(page, (asked.get(page) ?? 0) + 1);
+			if ((asked.get(page) ?? 0) <= (refusals[page] ?? 0)) throw tooManyCalls(20);
+			return { rows: rowsOf(...['a', 'b', 'c', 'd', 'e'].slice((page - 1) * 2, page * 2)), total: 5 };
+		});
+	};
+	const whole = rowsOf('a', 'b', 'c', 'd', 'e');
+
+	it('waits as long as the answer says and asks for the same page again: no row is lost and none comes twice', async () => {
+		const read = refusing({ 2: 1 });
+		expect(await outcome(everyRow(read, id, { waits: true }))).toEqual({ rows: whole, seconds: 20 });
+		expect(read.mock.calls).toEqual([[1], [2], [2], [3]]);
+	});
+
+	it('waits a few times in a row, counted anew for each page', async () => {
+		const read = refusing({ 1: TURNS_WAITED, 2: TURNS_WAITED, 3: TURNS_WAITED });
+		const seconds = 3 * TURNS_WAITED * 20;
+		expect(await outcome(everyRow(read, id, { waits: true }))).toEqual({ rows: whole, seconds });
+	});
+
+	it('fails with the API’s own refusal when a page is refused after the last wait too', async () => {
+		const read = refusing({ 2: TURNS_WAITED + 1 });
+		const { seconds, ...rest } = await outcome(everyRow(read, id, { waits: true }));
+		expect([seconds, rest]).toEqual([TURNS_WAITED * 20, { error: expect.objectContaining({ status: 429 }) }]);
+		expect(read).toHaveBeenCalledTimes(1 + TURNS_WAITED + 1);
+	});
+
+	it('waits for nothing but too many calls', async () => {
+		const down = new Error('down');
+		const read = vi.fn(async () => Promise.reject(down));
+		expect(await outcome(everyRow(read, id, { waits: true }))).toEqual({ error: down, seconds: 0 });
+		expect(read).toHaveBeenCalledOnce();
+	});
+
+	it('leaves a screen that needs the list to say so at once', async () => {
+		const read = refusing({ 2: 1 });
+		const { seconds, ...rest } = await outcome(everyRow(read, id));
+		expect([seconds, rest]).toEqual([0, { error: expect.objectContaining({ status: 429 }) }]);
+		expect(read).toHaveBeenCalledTimes(2);
+	});
+
+	it('does the same for a list that answers with items and a total', async () => {
+		const part = (page: number) => of({ items: rowsOf(page === 1 ? 'b' : 'a'), total: 2 });
+		const isSecond = (page: number) => page === 2;
+		const waiting = everyItem(refusedOnce(isSecond, part), { waits: true });
+		expect(await outcome(waiting)).toEqual({ rows: rowsOf('b', 'a'), seconds: 0 });
+		expect(await outcome(everyItem(refusedOnce(isSecond, part)))).toMatchObject({ error: { status: 429 } });
 	});
 });

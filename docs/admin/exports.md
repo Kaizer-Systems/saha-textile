@@ -17,6 +17,7 @@ source_of_truth:
     - apps/admin/src/app/shared/ui/export-menu/export-parts-popup.ts
     - apps/admin/src/app/shared/ui/export-menu/zip-file.ts
     - apps/admin/src/app/core/lists/every-row.ts
+    - apps/admin/src/app/core/lists/too-many-calls.ts
     - apps/admin/src/app/shared/ui/export-menu/export-words.ts
 ---
 
@@ -43,6 +44,11 @@ A list that the server hands over a page at a time is read whole by `everyRow()`
 - a row added while it reads is not doubled, and none is lost: each row is kept once by its key, and a list that a row
   left is read again from its start;
 - a page that can't be read, or a list that never holds what it says it holds, ends the export with no file.
+
+An export reads with `{ waits: true }`. When the API takes no more calls from the address for now (429, [Rate limits](../backend/security-and-identity.md#rate-limits)), the reader waits as long as
+the answer says, a minute if it says nothing, and asks for the same page again: at most three times in a row, then the export says the API's own reason. The Export button stays busy meanwhile and no
+notice appears. The page can be used while it waits, so an export takes its filters, its title and its file name's days once, before the first page: what is changed on the screen meanwhile belongs to
+the next export. A screen or a form that needs a whole list, such as the products of the drafts filter or the unpaid bills of a payment, leaves `waits` out and says at once that the list couldn't be read.
 
 A PDF is a paper to read, so the menu writes its days in words, in the reader's language: "Period: 1 April 2026 to 31 March
 2027" above the table and "1 Apr 2026" in the rows, with Bengali months in বাংলা. In a CSV or an Excel file a day is data: it

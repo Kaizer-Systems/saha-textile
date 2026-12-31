@@ -129,7 +129,7 @@ export class PaymentVouchersListPage {
 	exportCsv(save: CsvWriter = downloadCsv): Promise<void> {
 		return this.run(async () => {
 			const query = { ...this.listQuery(), pageSize: 100 };
-			const rows = await everyItem((page) => this.gateway.voucherList({ ...query, page }));
+			const rows = await everyItem((page) => this.gateway.voucherList({ ...query, page }), { waits: true });
 			const t = (key: string) => this.transloco.translate(key);
 			save(
 				`payment-vouchers-${query.from}-${query.to}.csv`,

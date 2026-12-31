@@ -1,13 +1,11 @@
-import { HttpErrorResponse, type HttpHeaders } from '@angular/common/http';
-
 import { REQUEST_LIMIT_HEADERS } from '@saha-textile/contracts/values';
 
-const MINUTE_MS = 60_000;
+import { MINUTE_MS, told, waitAsked, waited } from '@core/lists/too-many-calls';
+
+import type { HttpHeaders } from '@angular/common/http';
+
 /** Between two calls of a series whose answers don't say what is left: half of the 100 a minute the API takes by itself. */
 const PAUSE_MS = MINUTE_MS / 50;
-
-/** What an answer says under that name; not a number when it says nothing of it. */
-const told = (headers: HttpHeaders, name: string): number => Number.parseFloat(headers.get(name) ?? '');
 
 /**
  * How fast the files of a long export are asked for, one after another. The API counts the calls of one internet address,
@@ -31,15 +29,15 @@ export class ExportPace {
 
 	/** Whether that was the API's "too many calls" (429). The next one then waits as long as the answer says, else a minute. */
 	refused(error: unknown): boolean {
-		if (!(error instanceof HttpErrorResponse) || error.status !== 429) return false;
-		const again = told(error.headers, REQUEST_LIMIT_HEADERS.retryAfter) * 1000;
-		this.next = Date.now() + (again >= 0 ? again : MINUTE_MS);
+		const wait = waitAsked(error);
+		if (wait === null) return false;
+		this.next = Date.now() + wait;
 		return true;
 	}
 
 	/** Done when the next file may be asked for. */
 	async turn(): Promise<void> {
 		const wait = this.next - Date.now();
-		if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+		if (wait > 0) await waited(wait);
 	}
 }

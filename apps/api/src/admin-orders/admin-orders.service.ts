@@ -137,7 +137,6 @@ import {
 	type TransactionContext,
 	undecidedLines,
 	type TransactionManagerPort,
-	StaleRevisionError,
 	type StockOutNoteRepository,
 	type WalletRepository,
 	gstStateCodeOf,
@@ -1806,16 +1805,32 @@ export class AdminOrdersService implements OnModuleInit {
 				: { eWayBill: record as Order['eWayBill'] }),
 			history: [...order.history, historyEntry(actor, at, 'eDocument', { detail: { kind, source: 'api' } })],
 		};
-		const saved = await this.orders.update(next, order.revision, undefined, metaOf(next));
-		await this.edocs?.recordForOrder(
-			saved,
+		const saved = await this.saveWithRecord(
+			next,
+			order.revision,
 			kind,
 			kind === 'eInvoice' ? 'irpDirect' : 'ewbDirect',
-			actor.id ?? 'unknown',
+			actor,
 			// The one the portal was sent: another person's IRN may be recorded since the read above.
 			outcome.invoice,
 		);
 		return { outcome: 'raised', order: saved };
+	}
+
+	/** An IRN or e-way bill on the order and its record among the e-documents: one step, both or neither. */
+	private saveWithRecord(
+		next: Order,
+		revision: number,
+		kind: 'eInvoice' | 'eWayBill',
+		path: Parameters<EDocsService['recordForOrder']>[2],
+		actor: Actor,
+		invoice: Parameters<EDocsService['recordForOrder']>[4],
+	): Promise<Order> {
+		return this.transactions.withTransaction(async (context) => {
+			const saved = await this.orders.update(next, revision, context, metaOf(next));
+			await this.edocs?.recordForOrder(saved, kind, path, actor.id ?? 'unknown', invoice);
+			return saved;
+		});
 	}
 
 	async setEInvoice(id: string, input: EInvoiceWrite, actor: Actor, now = new Date()) {
@@ -1838,11 +1853,9 @@ export class AdminOrdersService implements OnModuleInit {
 			],
 		};
 		await refuseStale(
-			() => this.orders.update(next, revision, undefined, metaOf(next)),
+			() => this.saveWithRecord(next, revision, 'eInvoice', 'manual', actor, invoice),
 			'Someone else changed this order first',
 		);
-		const saved = await this.get(id);
-		await this.edocs?.recordForOrder(saved, 'eInvoice', 'manual', actor.id ?? 'unknown', invoice);
 		return this.detail(id, now);
 	}
 
@@ -1865,11 +1878,9 @@ export class AdminOrdersService implements OnModuleInit {
 			],
 		};
 		await refuseStale(
-			() => this.orders.update(next, revision, undefined, metaOf(next)),
+			() => this.saveWithRecord(next, revision, 'eWayBill', 'manual', actor, invoice),
 			'Someone else changed this order first',
 		);
-		const saved = await this.get(id);
-		await this.edocs?.recordForOrder(saved, 'eWayBill', 'manual', actor.id ?? 'unknown', invoice);
 		return this.detail(id, now);
 	}
 
@@ -1882,17 +1893,10 @@ export class AdminOrdersService implements OnModuleInit {
 
 	/**
 	 * A vehicle change or an extension updates the order's e-way bill; a cancel clears it, so the card offers Generate
-	 * again and Shipped waits for a new one (EB-D4). Each is a row in the order's history.
+	 * again and Shipped waits for a new one (EB-D4). Each is a row in the order's history. In the step that saves the
+	 * bill's record, which the database runs again when someone saves the order at that moment.
 	 */
 	async eWayBillChanged(orderId: string, change: EWayBillChange): Promise<void> {
-		// The e-way bill change is already saved: if someone saved the order at that moment, read it again and apply once more.
-		await this.applyEWayBillChange(orderId, change).catch((error: unknown) => {
-			if (!(error instanceof StaleRevisionError)) throw error;
-			return this.applyEWayBillChange(orderId, change);
-		});
-	}
-
-	private async applyEWayBillChange(orderId: string, change: EWayBillChange): Promise<void> {
 		const order = await this.get(orderId);
 		const current = order.eWayBill ?? null;
 		const eWayBill =

@@ -163,7 +163,10 @@ export class TransfersService implements OnModuleInit {
 		this.edocs?.onEWayBillChange((change) => this.eWayBillChanged(change));
 	}
 
-	/** A cancelled bill clears the transfer's number (EB-D4); a new vehicle replaces the one typed at packing. */
+	/**
+	 * A cancelled bill clears the transfer's number (EB-D4); a new vehicle replaces the one typed at packing. In the step
+	 * that saves the bill's record.
+	 */
 	async eWayBillChanged(change: EWayBillChange): Promise<void> {
 		const transfer = change.transferId ? await this.repo.get(change.transferId) : null;
 		if (!transfer) return;
@@ -818,7 +821,7 @@ export class TransfersService implements OnModuleInit {
 	): Promise<StockTransfer> {
 		const scope = await this.scope(principal);
 		const at = now.toISOString();
-		const result = await this.tx.withTransaction(async (context) => {
+		return this.tx.withTransaction(async (context) => {
 			const transfer = await this.get(id, context);
 			if (!this.inReach(scope, transfer.fromLocationId))
 				throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
@@ -851,11 +854,9 @@ export class TransfersService implements OnModuleInit {
 			const dispatched = await this.dispatch(next, scope.userId, now, context);
 			const saved = await this.repo.save(dispatched, write.version, context);
 			await this.log(scope.userId, 'transfer.dispatch', saved, context);
+			if (saved.ewayBillNumber) await this.recordEWayBill(saved, scope.userId, now);
 			return saved;
 		});
-		if (result.status === 'in_transit' && result.ewayBillNumber)
-			await this.recordEWayBill(result, scope.userId, now);
-		return result;
 	}
 
 	/**
@@ -870,7 +871,7 @@ export class TransfersService implements OnModuleInit {
 	): Promise<StockTransfer> {
 		const scope = await this.scope(principal);
 		const at = now.toISOString();
-		const saved = await this.tx.withTransaction(async (context) => {
+		return this.tx.withTransaction(async (context) => {
 			const transfer = await this.get(id, context);
 			if (!this.inReach(scope, transfer.fromLocationId))
 				throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
@@ -896,10 +897,9 @@ export class TransfersService implements OnModuleInit {
 			};
 			const result = await this.repo.save(next, write.version, context);
 			await this.log(scope.userId, 'transfer.eway_bill_entered', result, context);
+			await this.recordEWayBill(result, scope.userId, now);
 			return result;
 		});
-		await this.recordEWayBill(saved, scope.userId, now);
-		return saved;
 	}
 
 	/** The portal's two times of an e-way bill: made no later than now, and valid until a time after that. */
@@ -920,7 +920,10 @@ export class TransfersService implements OnModuleInit {
 		);
 	}
 
-	/** EW6: the e-way bill typed at packing becomes a record once the goods leave, named to the receiving end. */
+	/**
+	 * EW6: the e-way bill typed at packing becomes a record once the goods leave, named to the receiving end. In the step
+	 * that saves its number on the transfer.
+	 */
 	private async recordEWayBill(transfer: StockTransfer, by: string | null, now: Date): Promise<void> {
 		if (!this.edocs) return;
 		// Locations are switched off, never deleted, and the dispatch has just read this one.

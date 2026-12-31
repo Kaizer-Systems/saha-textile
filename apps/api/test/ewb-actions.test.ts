@@ -48,6 +48,8 @@ const bill = (patch: Partial<EDocument> = {}): EDocument =>
 const DEC_1 = new Date('2026-12-01T05:00:00.000Z');
 const DEC_3_6PM = new Date('2026-12-03T12:30:00.000Z');
 
+const steps = { withTransaction: async (work: (context: object) => Promise<unknown>) => work({}) } as never;
+
 function setup(doc: EDocument | null = bill(), connected: 'eWayBill' | 'eInvoice' | null = null) {
 	const store = { doc };
 	const repo = {
@@ -82,7 +84,7 @@ function setup(doc: EDocument | null = bill(), connected: 'eWayBill' | 'eInvoice
 			changes.push(change);
 		}),
 	};
-	const service = new EWayBillActionsService(repo as never, edocs as never, dateRulesOver());
+	const service = new EWayBillActionsService(repo as never, edocs as never, dateRulesOver(), steps);
 	return { service, repo, gateway, edocs, changes, store };
 }
 const owner = { userId: 'usr_owner', permissions: ['order.index', 'edocs.generate', 'edocs.cancel'] } as never;
@@ -518,6 +520,7 @@ describe('Print e-way bill (EW1)', () => {
 			repo as never,
 			edocs as never,
 			dateRulesOver(),
+			steps,
 			media as never,
 			storage as never,
 		);
@@ -533,6 +536,7 @@ describe('Print e-way bill (EW1)', () => {
 			repo as never,
 			edocs as never,
 			dateRulesOver(),
+			steps,
 			media as never,
 			null,
 		);
@@ -571,6 +575,7 @@ describe('the E-way bills list’s warning (EW5)', () => {
 			{ ...repo, eWayBillsEnding: ending } as never,
 			edocs as never,
 			dateRulesOver(),
+			steps,
 			null,
 			null,
 			orders as never,
@@ -587,6 +592,7 @@ describe('the E-way bills list’s warning (EW5)', () => {
 			{ ...repo, eWayBillsEnding: ending } as never,
 			edocs as never,
 			dateRulesOver(),
+			steps,
 		);
 		expect(await bare.ending(DEC_3_6PM)).toEqual([]);
 		expect(await bare.ending()).toEqual([]);

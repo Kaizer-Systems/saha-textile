@@ -1,6 +1,7 @@
 import {
 	EDocumentModel,
 	MongoEDocRepository,
+	MongoTransactionManager,
 	buildMongoConfig,
 	connectMongo,
 	disconnectMongo,
@@ -106,6 +107,7 @@ describe.skipIf(!hasMongoEnv())('two actions on one e-way bill, on the database'
 				eWayBillChanged: async (change: { action: string }) => void told.push(change.action),
 			} as never,
 			dateRulesOver(),
+			new MongoTransactionManager(),
 		);
 	}
 

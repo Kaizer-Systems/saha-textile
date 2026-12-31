@@ -350,6 +350,9 @@ export class EDocsService {
 	 * Keeps the record of an IRN or e-way bill made for an order, by hand or automatically, against the order's
 	 * tax invoice (accounts brief D1). Without one (the switch off, or an order Generated before it was packed) the
 	 * order stands in for its invoice, as before D1.
+	 *
+	 * The record is a copy of the numbers on the order, made in the step that saves them there (the caller's
+	 * transaction): never one without the other, and the record it replaces ends in the same step.
 	 */
 	async recordForOrder(
 		order: Order,
@@ -414,7 +417,8 @@ export class EDocsService {
 	 * E-way bill actions brief (EW6): a branch transfer's e-way bill, entered at packing, kept as a record at dispatch so
 	 * Update vehicle, Extend and Cancel work on it. Made by hand on the portal, with the portal's two dates and PDF typed
 	 * beside the number (EW6B); a transfer packed before that has dispatch as its making time and no validity until
-	 * Update vehicle by hand saves the portal's.
+	 * Update vehicle by hand saves the portal's. Like an order's, the record is made in the step that saves the number on
+	 * the transfer.
 	 */
 	async recordForTransfer(
 		transfer: Pick<
@@ -494,7 +498,7 @@ export class EDocsService {
 		this.ewbListeners.push(listener);
 	}
 
-	/** Tells each listener, one after another, about a change already saved on the record. */
+	/** Tells each listener, one after another, about a change of the record, in the step that saves it there. */
 	async eWayBillChanged(change: EWayBillChange): Promise<void> {
 		for (const listener of this.ewbListeners) await listener(change);
 	}

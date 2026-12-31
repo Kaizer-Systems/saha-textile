@@ -59,6 +59,7 @@ describe('the worklist', () => {
 			'hsn_no_rate',
 			'addon_template_gone',
 			'pay_by_law',
+			'paper_leaf_missing',
 		]);
 	});
 

@@ -60,6 +60,8 @@ export const WorklistKind = z.enum([
 	'addon_template_gone',
 	// A bill of a micro or small supplier whose last day to be paid by law (MSMED Act 2006, s.15) is near or past.
 	'pay_by_law',
+	// Date page, round 4 (approved 31 Dec 2026): a paper invoice book with a leaf that nobody entered or marked cancelled.
+	'paper_leaf_missing',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

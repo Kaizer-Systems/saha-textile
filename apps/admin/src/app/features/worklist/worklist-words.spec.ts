@@ -78,6 +78,25 @@ describe('a row from the books', () => {
 		expect(bank(200_000)).toContain('since 3 Dec 2026, now by ₹1,250.50');
 	});
 
+	it('names a paper book’s one missing leaf, or how many and the first', () => {
+		const leaves = (count: number) =>
+			page.what(
+				row('paper_leaf_missing', {
+					first: 'HB/0001',
+					last: 'HB/0100',
+					shop: 'Hatibagan store',
+					number: 'HB/0042',
+					count,
+				}),
+			);
+		expect(leaves(1)).toBe(
+			'HB/0001 to HB/0100, Hatibagan store: 1 leaf missing, HB/0042. Enter it or mark it cancelled',
+		);
+		expect(leaves(3)).toBe(
+			'HB/0001 to HB/0100, Hatibagan store: 3 leaves missing, the first HB/0042. Enter them or mark them cancelled',
+		);
+	});
+
 	it('says why a voucher’s planned reversal has not happened', () => {
 		const waiting = (why: string) =>
 			page.what(row('reversal_waiting', { number: 'JV/26-27/000009', day: '2026-12-01', why }));

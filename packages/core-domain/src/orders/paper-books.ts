@@ -171,3 +171,24 @@ export const tallyOf = (lines: readonly PaperLeaf[]): LeafTally => ({
 	cancelled: lines.filter((line) => line.state === 'cancelled').length,
 	highest: lines.length ? Math.max(...lines.map((line) => line.leaf)) : null,
 });
+
+/** What a book misses: how many leaves, the first one as printed, and since when: the first later leaf written down. */
+export interface MissingLeaves {
+	count: number;
+	first: string;
+	since: string;
+}
+
+/** The leaves a book is missing, from its lines already read; null when every leaf before the last one is written down. */
+export function missingLeaves(book: LeafNumbers, lines: readonly PaperLeaf[]): MissingLeaves | null {
+	const { missing: count } = paperBookCounts(book, tallyOf(lines));
+	if (!count) return null;
+	const written = new Set(lines.map((line) => line.leaf));
+	let first = book.firstLeaf;
+	while (written.has(first)) first += 1;
+	const since = lines
+		.filter((line) => line.leaf > first)
+		.map((line) => line.at)
+		.reduce((earliest, at) => (at < earliest ? at : earliest));
+	return { count, first: leafNumber(book, first), since };
+}

@@ -74,6 +74,7 @@ Each kind of row appears only for people who hold the permission that lets them 
 | `refund_waiting`                                               | Accounts   | Check   | `refund.action`                             | No (opens the refund voucher)                                          |
 | `bank_below_zero`                                              | Accounts   | Check   | `accounts.post`                             | No (opens the bank account)                                            |
 | `reversal_waiting`                                             | Accounts   | Fix     | `accounts.post`                             | No (opens the voucher)                                                 |
+| `paper_leaf_missing`                                           | Accounts   | Fix     | `accounts.post`                             | No (opens the book's missing leaves)                                   |
 | `hsn_no_rate`                                                  | Accounts   | Fix     | `product.edit`                              | No (opens the product)                                                 |
 | `addon_template_gone`                                          | Content    | Fix     | `product.edit`                              | No (opens the product)                                                 |
 
@@ -91,11 +92,13 @@ A `bank_below_zero` row is an active bank account the books show below zero, or 
 
 A `reversal_waiting` row is a voucher whose **Reverse on** day has gone by and whose reversal the books have not taken ([General ledger](../accounts/general-ledger.md#vouchers)): no month up to today's takes it, or a ledger or location on it is switched off, or the cash box does not hold the money. It is shown to someone who may see every location on the voucher, and goes once the reversal is posted, by itself or by hand.
 
+A `paper_leaf_missing` row is a paper invoice book with a leaf that nobody has entered or marked cancelled although a later one is ([The leaves of a book](./document-numbering.md#the-leaves-of-a-book)). There is one row for each book of the shops the person may see, with the book's first and last number, the shop, how many leaves are missing and the first one's number. It waits since the first later leaf was written down, opens the book on its **Missing** tab, and goes once every leaf before the last one is entered or marked cancelled.
+
 An `hsn_no_rate` row is a live product with a variant sold under an HSN code that has no GST rate today, so its tax invoice can't be made: the code was changed on its category, or its rate ended. It names the code and the variant and opens the tab the code is on ([HSN and GST](./products.md#hsn-and-gst)). It goes when the code has a rate or the product is off the shop.
 
 An `addon_template_gone` row is a live product with an option made to measure whose add-on template has been deleted. The shop leaves those options off the page, because there are no limits to check a measurement against. The row opens the Inventory tab, where another template is chosen, and goes once the product names one that exists.
 
-A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute, order, stock, bank, reversal, HSN, measurement template and message template rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
+A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute, order, stock, bank, reversal, paper book, HSN, measurement template and message template rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
 
 ## API
 

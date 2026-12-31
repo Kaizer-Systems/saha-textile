@@ -10,9 +10,9 @@ import { Copyright } from './copyright';
 import type { ISiteConfig } from '@data-access/interfaces/site-config.interface';
 
 const shipped = (
-	JSON.parse(
-		readFileSync(resolve(__dirname, '../../../../../../public/assets/data/site-config.json'), 'utf8'),
-	) as { options: ISiteConfig }
+	JSON.parse(readFileSync(resolve(__dirname, '../../../../../../public/assets/data/site-config.json'), 'utf8')) as {
+		options: ISiteConfig;
+	}
 ).options;
 
 const shown = (data: unknown): string => {

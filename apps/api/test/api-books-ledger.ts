@@ -118,6 +118,9 @@ export function ledgerBench(options: BenchOptions = {}) {
 		seedChart: async () => false,
 		chart: async () => ({ groups: BOOK_GROUPS, ledgers }),
 		saveLedger: vi.fn(async (made: Record<string, unknown>) => void ledgers.push(made)),
+		ledgersIn: vi.fn(async (groupIds: string[], _context: unknown) =>
+			ledgers.filter((l) => groupIds.includes(l['groupId'] as string)),
+		),
 		/** Saved with their step: the chart doesn't show them before it ends. */
 		addLedgers: vi.fn(async (_made: Record<string, unknown>[], _context: unknown) => undefined),
 		findVoucherByKey: vi.fn(async (key: string) => vouchers.find((v) => v.idempotencyKey === key) ?? null),

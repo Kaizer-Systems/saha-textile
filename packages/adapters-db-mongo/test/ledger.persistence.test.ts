@@ -120,8 +120,11 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		await expect(
 			tx.withTransaction(async (context) => {
 				await repo.addLedgers(many, context);
-				// Nobody else sees them before the step is saved, the chart included.
+				// Nobody else sees them before the step is saved, the chart included; the step itself does.
 				expect(await standing()).toEqual([]);
+				const inStep = await repo.ledgersIn(['g_cash'], context);
+				expect(inStep).toEqual(expect.arrayContaining(many));
+				expect(await repo.ledgersIn(['g_other'], context)).toEqual([]);
 				throw new Error('journal_refused');
 			}),
 		).rejects.toThrow('journal_refused');

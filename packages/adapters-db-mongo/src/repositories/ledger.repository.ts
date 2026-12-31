@@ -132,6 +132,15 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		}
 	}
 
+	async ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]> {
+		const docs = await LedgerModel.find({ groupId: { $in: [...groupIds] } })
+			.sort({ name: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => Ledger.parse({ ...strip(doc), id: doc._id }));
+	}
+
 	async addLedgers(ledgers: readonly Ledger[], context: TransactionContext): Promise<void> {
 		await LedgerModel.insertMany(
 			ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),

@@ -79,9 +79,16 @@ function build(options: { saved?: Record<string, unknown>[]; total?: number } = 
 	let made = 0;
 	const ledger = {
 		chart: vi.fn(async () => CHART),
-		addLedgers: vi.fn(
-			async (writes: readonly { name: string; group: { id: string } }[], _by: string | null, _context: unknown) =>
-				writes.map(({ name, group }) => ({ id: `led_made_${++made}`, name, groupId: group.id })),
+		/** A new ledger for each name asked for, as the books make them (`ledgersFor` itself is tested on the ledger). */
+		ledgersFor: vi.fn(
+			async (
+				wanted: readonly ({ name: string; group: { id: string } } | null)[],
+				_by: string | null,
+				_context: unknown,
+			) => {
+				const ids = wanted.map((one) => (one ? `led_made_${++made}` : null));
+				return { ids, made: ids.flatMap((id) => (id ? [{ id }] : [])) };
+			},
 		),
 		post: vi.fn(
 			async (_request: unknown, _context: unknown, _by: string | null, _made: readonly { id: string }[]) => ({
@@ -151,7 +158,7 @@ describe('books whose first year is closed', () => {
 		await expect(service.bringIn(bringIn(), undefined)).rejects.toThrow('opening_year_closed');
 		// Whatever start day was typed.
 		expect(ledger.refuseOpeningOnceFinal.mock.calls).toEqual([[null], [null]]);
-		for (const saves of [company.startBooksFor, ledger.addLedgers, ledger.post, store.save])
+		for (const saves of [company.startBooksFor, ledger.ledgersFor, ledger.post, store.save])
 			expect(saves).not.toHaveBeenCalled();
 	});
 });
@@ -192,10 +199,15 @@ describe('bringing the books in (W3)', () => {
 		// The new ledgers are saved with the journal's own step, and the journal is given them.
 		const tx = { session: 'tx' };
 		const wanted = [
+			null,
 			{ name: 'Capital', group: CHART.groups[1] },
 			{ name: 'HDFC Bank', group: CHART.groups[2] },
+			null,
+			null,
+			null,
+			null,
 		];
-		expect(ledger.addLedgers.mock.calls).toEqual([[wanted, 'adm_owner', tx]]);
+		expect(ledger.ledgersFor.mock.calls).toEqual([[wanted, 'adm_owner', tx]]);
 		expect(transactions.withTransaction).toHaveBeenCalledTimes(1);
 		const [request, context, by, made] = ledger.post.mock.calls[0] as unknown as [
 			Record<string, unknown>,
@@ -291,7 +303,7 @@ describe('bringing the books in (W3)', () => {
 		);
 		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({ narration: 'Opening balances brought in' });
 		expect(ledger.post.mock.calls[0]?.[2]).toBeNull();
-		expect(ledger.addLedgers.mock.calls[0]?.[0].map((write) => write.name)).toEqual([
+		expect(ledger.ledgersFor.mock.calls[0]?.[0].flatMap((one) => (one ? [one.name] : []))).toEqual([
 			'Capital',
 			'HDFC Bank',
 			'Drawings',
@@ -351,7 +363,7 @@ describe('bringing the books in (W3)', () => {
 			dayRefusal('date_not_a_day'),
 		);
 		expect(company.startBooksFor).not.toHaveBeenCalled();
-		expect(ledger.addLedgers).not.toHaveBeenCalled();
+		expect(ledger.ledgersFor).not.toHaveBeenCalled();
 		expect(saved.size).toBe(0);
 	});
 
@@ -368,43 +380,8 @@ describe('bringing the books in (W3)', () => {
 	});
 });
 
-describe('the new ledgers of an import', () => {
-	const linesOf = (ledger: ReturnType<typeof build>['ledger']) =>
-		(ledger.post.mock.calls[0]?.[0] as { lines: { ledger: { id: string } }[] }).lines.map((l) => l.ledger.id);
-	const madeBy = (ledger: ReturnType<typeof build>['ledger']) =>
-		ledger.addLedgers.mock.calls[0]?.[0].map(({ name, group }) => [name, group.id]);
-
-	it('are one for each name in a group, however often the file lists it', async () => {
-		const { service, ledger } = build();
-		const text = [
-			'Ledger,Group,Debit,Credit',
-			'Tea,Bank Accounts,60,',
-			'TEA,Bank Accounts,40,',
-			'tea,Cash-in-Hand,10,',
-			'Capital,Capital Account,,110',
-		].join('\n');
-		await service.bringIn(bringIn({ text }), owner);
-		expect(madeBy(ledger)).toEqual([
-			['Tea', 'g_bank'],
-			['tea', 'g_cash'],
-			['Capital', 'g_cap'],
-		]);
-		expect(linesOf(ledger)).toEqual(['led_made_1', 'led_made_1', 'led_made_2', 'led_made_3']);
-	});
-
-	it('are not made where the group chosen has that name already, and are where only another group has it', async () => {
-		const text = 'Ledger,Group,Debit,Credit\nCash,Odd Group,100,\nCASH ,Odd Group,,100';
-		const chosen = (groupKey: string) =>
-			bringIn({ text, choices: ['Cash', 'CASH'].map((name) => ({ name, ledgerId: null, groupKey })) });
-		const there = build();
-		await there.service.bringIn(chosen('cash_in_hand'), owner);
-		expect([madeBy(there.ledger), linesOf(there.ledger)]).toEqual([[], ['led_cash', 'led_cash']]);
-		const elsewhere = build();
-		await elsewhere.service.bringIn(chosen('bank_accounts'), owner);
-		expect(madeBy(elsewhere.ledger)).toEqual([['Cash', 'g_bank']]);
-	});
-
-	it('leave out one somebody made since the check, and never go to a ledger switched off', async () => {
+describe('the chart an import is placed on', () => {
+	it('is read again in its step: a ledger somebody made since the check is used, and none switched off', async () => {
 		const { service, ledger } = build();
 		const bank = {
 			id: 'led_bank',
@@ -419,11 +396,19 @@ describe('the new ledgers of an import', () => {
 			.mockResolvedValueOnce(CHART)
 			.mockResolvedValueOnce({ groups: CHART.groups, ledgers: [...cashOff, bank] });
 		await service.bringIn(bringIn(), owner);
-		expect(madeBy(ledger)).toEqual([
-			['Cash', 'g_cash'],
-			['Capital', 'g_cap'],
+		const { lines } = ledger.post.mock.calls[0]?.[0] as { lines: { ledger: { id: string } }[] };
+		expect(lines.map((l) => l.ledger.id)).toEqual([
+			'led_made_1',
+			'led_made_2',
+			'led_bank',
+			'led_ocgst',
+			'led_debtors',
 		]);
-		expect(linesOf(ledger)).toEqual(['led_made_1', 'led_made_2', 'led_bank', 'led_ocgst', 'led_debtors']);
+		expect(ledger.ledgersFor.mock.calls[0]?.[0].slice(0, 3)).toEqual([
+			{ name: 'Cash', group: CHART.groups[0] },
+			{ name: 'Capital', group: CHART.groups[1] },
+			null,
+		]);
 	});
 });
 
@@ -442,7 +427,7 @@ describe('what one opening journal can’t hold', () => {
 				),
 			),
 		);
-		for (const saves of [company.startBooksFor, ledger.addLedgers, ledger.post, store.save])
+		for (const saves of [company.startBooksFor, ledger.ledgersFor, ledger.post, store.save])
 			expect(saves).not.toHaveBeenCalled();
 		expect(said[1]).toEqual(said[0]);
 		return said[0];

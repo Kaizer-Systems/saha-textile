@@ -136,6 +136,7 @@ import { filedGstMonths } from './filed-gst';
 import { accountsRefusal } from './accounts-refusal';
 import { addChartItems } from './chart-additions';
 import { EditLogService } from './edit-log';
+import { nameInGroup } from './ledgers-named';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { CompanyService } from '../company/company.service';
 import { hsnRates } from '../gst/gst-law-entries';
@@ -593,24 +594,41 @@ export class LedgerService {
 	}
 
 	/**
-	 * Many new ledgers saved in one go with the step they are made for, each with its own line in the edit log. The chart
-	 * doesn't show them before that step is saved, so an entry the step posts on them is given them (`post`'s `made`).
+	 * A ledger for each name in its group (a null asks for none, and gets none): the active one that stands there, else a
+	 * new one, however often the name is given. The new ones are saved in one go with the step they are made for, each with
+	 * its own line in the edit log. The groups' ledgers are read with that step, so when two steps bring a name at the
+	 * same moment, the one that has to run again finds the other's ledger. The chart shows the new ones only once the step
+	 * is saved: an entry the step posts on them is given them (`post`'s `made`).
 	 */
-	async addLedgers(
-		writes: readonly { name: string; group: Pick<AccountGroup, 'id' | 'nature'> }[],
+	async ledgersFor(
+		wanted: readonly ({ name: string; group: Pick<AccountGroup, 'id' | 'nature'> } | null)[],
 		by: string | null,
 		context: TransactionContext,
-	): Promise<Ledger[]> {
-		if (!writes.length) return [];
-		const ledgers = writes.map(({ name, group }) => this.newLedger(`led_${randomUUID()}`, [], name, group, by));
-		await this.books.addLedgers(ledgers, context);
+	): Promise<{ ids: (string | null)[]; made: Ledger[] }> {
+		const groupIds = [...new Set(wanted.flatMap((one) => (one ? [one.group.id] : [])))];
+		if (!groupIds.length) return { ids: wanted.map(() => null), made: [] };
+		const standing = (await this.books.ledgersIn(groupIds, context)).filter((ledger) => ledger.active);
+		const idOf = new Map(standing.map((ledger) => [nameInGroup(ledger), ledger.id]));
+		const made: Ledger[] = [];
+		const ids = wanted.map((one) => {
+			if (!one) return null;
+			const key = nameInGroup({ groupId: one.group.id, name: one.name });
+			const found = idOf.get(key);
+			if (found) return found;
+			const ledger = this.newLedger(`led_${randomUUID()}`, [], one.name, one.group, by);
+			made.push(ledger);
+			idOf.set(key, ledger.id);
+			return ledger.id;
+		});
+		if (!made.length) return { ids, made };
+		await this.books.addLedgers(made, context);
 		await this.audit.appendAll(
-			ledgers.map((ledger) =>
+			made.map((ledger) =>
 				this.logRow(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]),
 			),
 			context,
 		);
-		return ledgers;
+		return { ids, made };
 	}
 
 	/**
@@ -907,7 +925,7 @@ export class LedgerService {
 	/**
 	 * A document's posting (tax invoices, credit notes, refund vouchers…): in the document's own transaction, to the
 	 * ledgers playing its roles (or a ledger by id). A second call with the same key returns the first voucher. `made`:
-	 * the ledgers the same step has just made (`addLedgers`), which the chart doesn't show yet.
+	 * the ledgers the same step has just made (`ledgersFor`), which the chart doesn't show yet.
 	 */
 	async post(
 		request: PostingRequest,

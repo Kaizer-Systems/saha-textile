@@ -65,7 +65,6 @@ import { DateRulesService } from '../date-rules/date-rules.service';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
-import { nameInGroup } from './ledgers-named';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -122,7 +121,7 @@ export class BooksImportService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'chart' | 'addLedgers' | 'post' | 'reverse' | 'refuseOpeningOnceFinal'
+			'chart' | 'ledgersFor' | 'post' | 'reverse' | 'refuseOpeningOnceFinal'
 		>,
 		/** DT-03: the opening balances and Settings › Company name one books start day. */
 		@Inject(CompanyService) private readonly company: Pick<CompanyService, 'startBooksFor'>,
@@ -182,8 +181,7 @@ export class BooksImportService {
 
 	/**
 	 * The opening journal's lines, each to its ledger. The rows are matched again on the chart as the step finds it, so a
-	 * ledger somebody made since the check is used. The ledgers the file adds are saved with the step, one for each name in
-	 * a group.
+	 * ledger somebody made since the check is used. The ledgers the file adds are made with the step (`ledgersFor`).
 	 */
 	private async opening(
 		rows: readonly ImportedLedger[],
@@ -194,22 +192,17 @@ export class BooksImportService {
 		const chart = await this.ledger.chart();
 		const { matches } = this.placed(rows, choices, chart);
 		const groups = new Map(chart.groups.map((group) => [group.systemKey, group]));
-		const known = new Map(chart.ledgers.filter((l) => l.active).map((l) => [nameInGroup(l), l.id]));
-		const wanted = new Map<string, { name: string; group: ChartOfAccounts['groups'][number] }>();
-		const names = matches.map((m, i) => {
-			const row = rows[i] as ImportedLedger;
-			if (m.ledgerId || !m.groupKey || !row.openingPaise) return null;
+		const wanted = matches.map((m, i) => {
+			const { name, openingPaise } = rows[i] as ImportedLedger;
+			if (m.ledgerId || !m.groupKey || !openingPaise) return null;
 			const group = groups.get(m.groupKey);
 			if (!group) throw refuse('import_group_unknown');
-			const name = nameInGroup({ groupId: group.id, name: row.name });
-			if (!known.has(name) && !wanted.has(name)) wanted.set(name, { name: row.name, group });
-			return name;
+			return { name, group };
 		});
-		const made = await this.ledger.addLedgers([...wanted.values()], by, context);
-		for (const ledger of made) known.set(nameInGroup(ledger), ledger.id);
+		const { ids, made } = await this.ledger.ledgersFor(wanted, by, context);
 		const lines = openingLines(
 			rows,
-			matches.map((m, i) => m.ledgerId ?? known.get(names[i] ?? '') ?? null),
+			matches.map((m, i) => m.ledgerId ?? ids[i] ?? null),
 			matches.map((m) => m.how === 'party'),
 		);
 		return { lines, made };

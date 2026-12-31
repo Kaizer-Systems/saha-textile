@@ -151,36 +151,57 @@ describe('new ledgers made with the entry that needs them', () => {
 		{ name: 'Old loan', group: inGroup('g_loans') },
 	];
 
-	it('are saved in one go in its step, each with its line in the edit log, and none makes no write', async () => {
+	it('are saved in one go in its step, each with its line in the edit log; asked for none, nothing is read', async () => {
 		const { service, books, audit } = ledgerBench();
-		const made = await service.addLedgers(names, 'adm_ca', TX);
+		const { ids, made } = await service.ledgersFor([null, ...names], 'adm_ca', TX);
+		expect(ids).toEqual([null, ...made.map((l) => l.id)]);
 		expect(made.map((l) => [l.name, l.groupId, l.nature, l.systemKey, l.roles, l.active, l.updatedBy])).toEqual([
 			['Tea and snacks', 'g_costs', 'expense', null, [], true, 'adm_ca'],
 			['Old loan', 'g_loans', 'asset', null, [], true, 'adm_ca'],
 		]);
+		expect(books.ledgersIn.mock.calls).toEqual([[['g_costs', 'g_loans'], TX]]);
 		expect(books.addLedgers.mock.calls).toEqual([[made, TX]]);
-		expect(audit.appendAll.mock.calls).toEqual([
-			[
-				made.map((l) =>
-					expect.objectContaining({
-						actorUserId: 'adm_ca',
-						action: 'accounts.ledger.create',
-						entityType: 'ledger',
-						entityId: l.id,
-						diffs: [{ field: 'name', after: l.name }],
-					}),
-				),
+		const inLog = made.map((l) =>
+			expect.objectContaining({
+				actorUserId: 'adm_ca',
+				action: 'accounts.ledger.create',
+				entityType: 'ledger',
+				entityId: l.id,
+				diffs: [{ field: 'name', after: l.name }],
+			}),
+		);
+		expect(audit.appendAll.mock.calls).toEqual([[inLog, TX]]);
+		expect(await service.ledgersFor([null], 'adm_ca', TX)).toEqual({ ids: [null], made: [] });
+		expect(books.ledgersIn).toHaveBeenCalledTimes(1);
+	});
+
+	it('are one for each name in a group, and none for a name an active ledger there has', async () => {
+		const { service, books, audit, ledgers } = ledgerBench();
+		const [costs, loans] = [inGroup('g_costs'), inGroup('g_loans')];
+		const asked = (...given: [string, never][]) =>
+			service.ledgersFor(
+				given.map(([name, group]) => ({ name, group })),
+				null,
 				TX,
-			],
+			);
+		const { ids, made } = await asked(['Tea', costs], ['RENT', costs], [' tea', costs], ['Rent', loans]);
+		expect(made.map((l) => [l.name, l.groupId])).toEqual([
+			['Tea', 'g_costs'],
+			['Rent', 'g_loans'],
 		]);
-		expect(await service.addLedgers([], 'adm_ca', TX)).toEqual([]);
-		expect(books.addLedgers).toHaveBeenCalledTimes(1);
+		expect(ids).toEqual([made[0]?.id, 'led_rent', made[0]?.id, made[1]?.id]);
+		// All of them stand already: nothing is written.
+		expect(await asked(['rent', costs])).toEqual({ ids: ['led_rent'], made: [] });
+		expect([books.addLedgers, audit.appendAll].map((write) => write.mock.calls.length)).toEqual([1, 1]);
+		// One switched off takes no entry.
+		Object.assign(ledgers, [...ledgers.map((l) => ({ ...l, active: l['id'] !== 'led_rent' }))]);
+		expect((await asked(['Rent', costs])).made).toHaveLength(1);
 	});
 
 	it('take the entry though the chart doesn’t show them yet, on its own day and on a later one', async () => {
 		const { service, vouchers } = ledgerBench({ locks: [lock('2026-10', 'journal', 'locked')] });
-		const made = await service.addLedgers(names, 'adm_ca', TX);
-		const [tea, loan] = made.map((l) => l.id) as [string, string];
+		const { ids, made } = await service.ledgersFor(names, 'adm_ca', TX);
+		const [tea, loan] = ids as [string, string];
 		const opening = (date: string, idempotencyKey: string): PostingRequest => ({
 			date,
 			kind: 'journal',
@@ -206,8 +227,8 @@ describe('new ledgers made with the entry that needs them', () => {
 
 	it('take the entries that follow it too, and stand beside one its waiting tax makes', async () => {
 		const { service, vouchers, ledgers } = ledgerBench({ filings: [filed('GSTR-3B', '2026-10')] });
-		const made = await service.addLedgers([{ name: 'Cloth bought', group: inGroup('g_costs') }], null, TX);
-		const cloth = made[0]?.id as string;
+		const { ids, made } = await service.ledgersFor([{ name: 'Cloth', group: inGroup('g_costs') }], null, TX);
+		const cloth = ids[0] as string;
 		const [, ...taxAndSupplier] = BILL;
 		const lines = [{ ledger: { id: cloth }, debitPaise: 10_000_00, locationId: 'loc_shop' }, ...taxAndSupplier];
 		await service.post(bill({ lines } as never), TX, 'adm_ca', made);

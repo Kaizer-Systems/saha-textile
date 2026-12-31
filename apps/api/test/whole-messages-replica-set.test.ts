@@ -19,6 +19,7 @@ import {
 import {
 	AdminInviteRequest,
 	MarkPaymentReceivedWrite,
+	MoneyLandingWrite,
 	Order,
 	OrderPayment,
 	ParcelStatusWrite,
@@ -37,6 +38,7 @@ import { AuthService } from '../src/auth/auth.service';
 import { NewsletterService } from '../src/consent/newsletter.service';
 import { NOTIFICATION_PORT } from '../src/infra/tokens';
 import { WaitingMessages } from '../src/infra/waiting-messages';
+import { MoneyLandingService } from '../src/ledger/money-landing';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
 import { ContactChangeService } from '../src/storefront/contact-change.service';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
@@ -71,7 +73,8 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(NOW);
 		at(LateOrderNotices).onModuleInit();
-		await oneStore(app, '2026-04-01');
+		const { bankId } = await oneStore(app, '2026-04-01');
+		await at(MoneyLandingService).save(MoneyLandingWrite.parse({ receivedByBank: bankId }), OWNER_ID);
 		await addCatalogue();
 	}, 240_000);
 	beforeEach(() => {
@@ -274,7 +277,10 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 
 			it('is placed', async () => {
 				const { id, ask } = await checkout();
-				// The payment not saved is told to staff on the order itself.
+				// The payment is a step of its own, before the order's: it came in, whatever becomes of the order.
+				vi.spyOn(MongoWaitingMessageRepository.prototype, 'add').mockRejectedValueOnce(new Error('stopped'));
+				await expect(ask()).rejects.toThrow('stopped');
+				// That the order isn't placed yet is told to staff on the order itself.
 				await tells('order_confirmed', PRIYA, ask, [OrderModel, InsightOrderChangeModel]);
 				expect((await orders.findById(id))?.status).toBe('placed');
 			});

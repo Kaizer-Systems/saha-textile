@@ -480,6 +480,8 @@ export class CatalogService {
 		const statusCode = replacement ? 301 : 410;
 		const targetPath = replacement?.path ?? null;
 		const stored = await this.inTransaction(async (context) => {
+			// Looked at again in the step, holding it: a collection deleted at this moment is not sent visitors any more.
+			if (replacement?.kind === 'collection') await this.liveReplacement(replacement.path, product.slug, context);
 			const gone = await this.changeProduct(product, next, context);
 			await saveOldAddress(
 				this.redirects,
@@ -512,8 +514,15 @@ export class CatalogService {
 		return { slug: stored.slug, statusCode, targetPath };
 	}
 
-	/** Refuses a replacement that is not a live product or collection, or is the product itself. */
-	async liveReplacement(path: string, ownSlug: string): Promise<Product['replacementTarget']> {
+	/**
+	 * Refuses a replacement that is not a live product or collection, or is the product itself. In a step (`context`) a
+	 * collection is held as well, so its delete finds the product whose visitors it is sent (`leaveCollections`).
+	 */
+	async liveReplacement(
+		path: string,
+		ownSlug: string,
+		context?: TransactionContext,
+	): Promise<Product['replacementTarget']> {
 		const [, kind, ...rest] = path.split('/');
 		if (kind === 'product') {
 			const slug = rest[0] ?? '';
@@ -521,7 +530,8 @@ export class CatalogService {
 			if (target) return { kind: 'product', path };
 		} else if (kind === 'collections' && this.placements) {
 			const placement = await this.placements.findByPath(rest, 'public');
-			if (placement) return { kind: 'collection', path };
+			if (placement && (!context || (await this.holdCategories([placement.categoryId], context)).length))
+				return { kind: 'collection', path };
 		}
 		throw new BadRequestException(
 			codedRefusal(
@@ -530,6 +540,20 @@ export class CatalogService {
 				'replacementPath',
 			),
 		);
+	}
+
+	/**
+	 * Discontinued products whose visitors were sent to one of these collections, about to be deleted, stand as if none
+	 * had been chosen: their old addresses say that the product is gone, instead of leading to a page that is not there.
+	 */
+	async leaveCollections(paths: readonly string[], context?: TransactionContext): Promise<void> {
+		for (const { targetPath = '', ...row } of await this.redirects.list(context)) {
+			if (row.entityType !== 'product' || !paths.includes(targetPath)) continue;
+			await this.redirects.save({ ...row, statusCode: 410 }, context);
+			const product = await this.products.findById(row.entityId, 'admin');
+			if (product?.replacementTarget?.kind === 'collection')
+				await this.products.change(product, { ...product, replacementTarget: null }, { context });
+		}
 	}
 
 	async adminList(query: AdminProductListQuery): Promise<AdminProductList> {

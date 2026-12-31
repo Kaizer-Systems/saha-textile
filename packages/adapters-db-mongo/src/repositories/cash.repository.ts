@@ -780,6 +780,11 @@ export class MongoCashRepository implements CashRepository {
 		}).catch((error: unknown) => duplicate(error, 'duplicate_petty_expense'));
 	}
 
+	async petty(id: string): Promise<PettyExpense | null> {
+		const doc = await PettyExpenseModel.findById(id).lean<AggregateDoc>().exec();
+		return doc ? pettyOf(doc) : null;
+	}
+
 	async pettyPaidOn(date: string, paidTo: string, context?: TransactionContext): Promise<number> {
 		const [row] = await PettyExpenseModel.aggregate<{ paise: number }>([
 			{ $match: { date, paidToKey: payeeKey(paidTo) } },

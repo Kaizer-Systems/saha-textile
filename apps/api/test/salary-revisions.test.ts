@@ -358,7 +358,21 @@ describe('accepting a revision (SR2)', () => {
 		]);
 		expect(audit).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'payroll.salary.revise', entityId: 'emp_priya' }),
+			{},
 		);
+		// The second answer to the same Accept, and none for somebody who is gone.
+		expect(await service.accepted('emp_priya')).toBe(PRIYA);
+		await expect(service.accepted('emp_gone')).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('accepts a row of an increment cycle as it accepts one person’s revision', async () => {
+		const { service, saved, audit } = build(PRIYA);
+		const row = await service.acceptRow('emp_priya', ask({ way: { kind: 'percent', pct: 8 } }), undefined, now);
+		expect(row).toMatchObject({ id: 'emp_priya', version: PRIYA.version + 1 });
+		expect(saved).toHaveLength(1);
+		expect(audit).toHaveBeenCalledTimes(1);
+		const none = service.acceptRow('emp_gone', ask({ way: { kind: 'percent', pct: 8 } }), undefined);
+		await expect(none).rejects.toMatchObject({ status: 404 });
 	});
 
 	it('adds to a history already kept and names the month arrears go with', async () => {

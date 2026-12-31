@@ -1,5 +1,6 @@
 import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
 
+import { formKey } from './form-key';
 import { freshBrowser, secondAdmin, signInSecondAdmin } from './second-admin';
 import { API_URL, SHOP } from './support';
 
@@ -45,7 +46,7 @@ const upload = async (
 
 const link = async (request: APIRequestContext, made: Made, data: Record<string, unknown>) => {
 	const answer = await request.post(`${API_URL}/admin/media/library/files/${made.assetId}/links`, {
-		headers: { 'x-csrf-token': made.csrf },
+		headers: { 'x-csrf-token': made.csrf, ...formKey() },
 		data,
 	});
 	expect(answer.ok(), await answer.text()).toBe(true);

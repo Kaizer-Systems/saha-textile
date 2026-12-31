@@ -23,6 +23,7 @@ import { Principal } from '../auth/ownership';
 import { datePersonOf } from '../date-rules/date-person';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	creditNoteData,
@@ -62,6 +63,7 @@ export class ReturnsController {
 
 	@AtPlace('order', 'act')
 	@Post('orders/:id/returns')
+	@AddsOnce<ReturnsController>('orderReturn', ({ returns }, { id }) => returns.getReturn(id))
 	// Users and Roles round 2: returns and exchanges have their own permission.
 	@RequirePermissions('order.return')
 	@ApiOperation({ operationId: 'startReturn', summary: 'Start a return (nothing moves until its credit note)' })
@@ -75,6 +77,7 @@ export class ReturnsController {
 
 	@AtPlace('order', 'act')
 	@Post('orders/:id/price-adjustment')
+	@AddsOnce<ReturnsController>('creditNote', ({ returns }, { id }) => returns.creditNote(id))
 	// Users and Roles round 2: money off after the sale has its own permission.
 	@RequirePermissions('order.adjust')
 	@ApiOperation({ operationId: 'priceAdjustment', summary: 'A credit note draft for a price agreed lower' })

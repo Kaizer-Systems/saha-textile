@@ -88,9 +88,9 @@ export class MongoRecurringEntryRepository implements RecurringEntryRepository {
 		return doc ? entryOf(doc) : null;
 	}
 
-	async insert(entry: RecurringEntry): Promise<void> {
+	async insert(entry: RecurringEntry, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = entry;
-		await RecurringEntryModel.create({ _id: id, ...rest });
+		await RecurringEntryModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 	}
 
 	async save(entry: RecurringEntry, expectedVersion: number, context?: TransactionContext): Promise<RecurringEntry> {

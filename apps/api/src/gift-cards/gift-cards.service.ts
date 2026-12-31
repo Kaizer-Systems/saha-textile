@@ -105,6 +105,7 @@ import { GiftCardCatalogueService } from './gift-card-catalogue.service';
 import { GIFT_CARD_CODES, GIFT_CARD_SEND_QUEUE } from './gift-card-tokens';
 import type { GiftCardCodes } from './gift-card-codes';
 import { GiftCardNotices } from './gift-card-notices';
+import { addingOnce } from '../common/once/adding-once';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
@@ -1659,7 +1660,7 @@ export class GiftCardsService {
 			createdAt: at,
 			updatedAt: at,
 		};
-		const saved = await this.tx.withTransaction(async (context) => {
+		const issue = async (context: TransactionContext) => {
 			await this.cards.insertCard(
 				card,
 				{ codeHash: this.codes.hash(code), codeSealed: this.codes.seal(code) },
@@ -1721,8 +1722,20 @@ export class GiftCardsService {
 				context,
 			);
 			return this.refresh(id, today, context);
-		});
+		};
+		const saved = await addingOnce(this.tx, 'giftCard', issue, ({ last4 }) => ({ id, number: last4 }));
 		return { card: saved, code };
+	}
+
+	/**
+	 * A promotional card that was issued, as it is now: the second answer to the save that issued it. Its code goes with
+	 * it, as the first answer, which had it, may never have arrived; only whoever issued the card can ask with that
+	 * save's own key.
+	 */
+	async promotional(id: string): Promise<PromotionalGiftCardIssued> {
+		const card = await this.card(id);
+		const sealed = await this.cards.sealedCode(id);
+		return { card, code: (sealed && this.codes.unseal(sealed)) || '' };
 	}
 
 	/* ------------------------------------------------------------------ the daily round */

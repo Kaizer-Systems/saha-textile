@@ -180,6 +180,7 @@ import {
 } from '../infra/tokens';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { addingOnce } from '../common/once/adding-once';
 
 /** A line a document posts: its ledger by system key or id; the GST registration comes from the location. */
 export interface PostingLine {
@@ -1235,6 +1236,17 @@ export class LedgerService {
 			updatedBy: principal?.userId ?? null,
 			key: current ? current.key : (options.key ?? null),
 		});
+		// One made inside a caller's step is that step's own; any other new one is a save by itself, and is added once.
+		if (!current && !options.context)
+			return addingOnce(
+				this.tx,
+				'voucherDraft',
+				async (context) => {
+					await this.books.saveDraft(draft, null, context);
+					return draft;
+				},
+				({ id: added }) => ({ id: added }),
+			);
 		try {
 			await this.books.saveDraft(draft, current ? expectedUpdatedAt : null, options.context);
 		} catch (error) {

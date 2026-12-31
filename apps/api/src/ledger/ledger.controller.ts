@@ -27,6 +27,7 @@ import { API_TAGS } from '../openapi-tags';
 import { LedgerService } from './ledger.service';
 import { seesBooks } from './may-post';
 import { AtPlace, EveryPlaceOnly, NotPlaceBound, WithinReach } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
@@ -35,7 +36,7 @@ const by = (principal: AuthenticatedPrincipal | undefined): string | null => pri
 @Audience('admin')
 @Controller('admin/accounts')
 export class LedgerController {
-	constructor(private readonly ledger: LedgerService) {}
+	constructor(readonly ledger: LedgerService) {}
 
 	@NotPlaceBound('the chart of accounts is one for the whole company; it holds names, not figures')
 	@Get('chart')
@@ -153,6 +154,7 @@ export class LedgerController {
 
 	@EveryPlaceOnly('act')
 	@Post('vouchers/drafts')
+	@AddsOnce<LedgerController>('voucherDraft', ({ ledger }, { id }) => ledger.draft(id))
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'createVoucherDraft', summary: 'Save a voucher as a draft (no number yet)' })
 	createDraft(

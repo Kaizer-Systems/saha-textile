@@ -47,6 +47,8 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 /** So many signatures' pictures stay in memory, the ones read last: the shop has a handful. Another is read again when a print needs it. */
 const MOST_IMAGES = 20;
@@ -130,12 +132,25 @@ export class DocumentSignaturesService {
 			savedBy: by,
 			savedByName: user?.displayName || user?.email || '',
 		});
+		// The file is there before its record, so no signature ever points at a file that isn't.
 		const { name, title } = body;
-		await this.transactions.withTransaction(async (context) => {
-			await this.signatures.create(signature);
-			await this.log(context, by, 'document_format.signature.save', id, { name, title });
-		});
+		await addingOnce(
+			this.transactions,
+			'documentSignature',
+			async (context) => {
+				await this.signatures.create(signature);
+				await this.log(context, by, 'document_format.signature.save', id, { name, title });
+			},
+			() => ({ id }),
+		);
 		return this.view(signature, []);
+	}
+
+	/** A signature that was saved, as it is now, for a super admin: the second answer to the save that added it. */
+	async saved(id: string, principal: AuthenticatedPrincipal | undefined): Promise<DocumentSignatureView> {
+		await this.superAdmin(principal);
+		const [row, formats] = await Promise.all([this.signatures.findById(id), this.formats.list()]);
+		return this.view(stillThere(row), formats);
 	}
 
 	/** Stamps a saved signature on a format's signature block, or takes it off; the block keeps when each began. */

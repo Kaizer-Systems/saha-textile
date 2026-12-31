@@ -9,6 +9,7 @@ import {
 	type Json,
 } from '../business-setup';
 import { withDatabase } from '../database';
+import { formKey } from '../form-key';
 import { signInCodeStored } from '../support';
 import { COPIES, type CopyApi } from './copies';
 
@@ -262,7 +263,7 @@ export class Shopper {
 	): Promise<{ status: number; body: unknown }> {
 		const answer = await this.context.fetch(`${COPIES[copy]}${path}`, {
 			method,
-			headers: method === 'GET' ? {} : { 'x-csrf-token': this.token },
+			headers: method === 'GET' ? {} : { 'x-csrf-token': this.token, ...formKey() },
 			data,
 		});
 		const text = await answer.text();

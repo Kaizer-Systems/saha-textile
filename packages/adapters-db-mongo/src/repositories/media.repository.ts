@@ -13,6 +13,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { IS_TEXT, MediaAssetModel, type MediaAssetDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 import { MEDIA_OWNER_REGISTRY } from './media-owner-registry';
 
 const iso = (value?: Date): string | undefined => (value ? new Date(value).toISOString() : undefined);
@@ -109,7 +110,10 @@ export class MongoMediaAssetRepository
 	}
 
 	async findById(assetId: string): Promise<MediaAsset | null> {
-		const doc = await MediaAssetModel.findById(assetId).lean<MediaAssetDoc>().exec();
+		const doc = await MediaAssetModel.findById(assetId)
+			.session(sessionFrom() ?? null)
+			.lean<MediaAssetDoc>()
+			.exec();
 		return doc ? toAsset(doc) : null;
 	}
 
@@ -181,7 +185,7 @@ export class MongoMediaAssetRepository
 					...named(text, 'text.'),
 				]),
 			},
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();

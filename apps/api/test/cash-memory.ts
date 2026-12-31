@@ -199,6 +199,9 @@ export class MemoryCash implements CashRepository {
 	async insertPetty(expense: PettyExpense) {
 		this.pettyRows.push(expense);
 	}
+	async petty(id: string) {
+		return this.pettyRows.find((p) => p.id === id) ?? null;
+	}
 	async pettyPaidOn(date: string, paidTo: string) {
 		return this.pettyRows
 			.filter((p) => p.date === date && payeeKey(p.paidTo) === payeeKey(paidTo))

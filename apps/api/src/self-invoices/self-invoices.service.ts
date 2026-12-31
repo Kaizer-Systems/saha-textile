@@ -836,6 +836,15 @@ export class SelfInvoicesService {
 		return { entry: paid, voucher };
 	}
 
+	/** A purchase entry's payment and its paper, as they are now. */
+	async paidPurchaseEntry(entryId: string, paymentId: string, principal: AuthenticatedPrincipal | undefined) {
+		const [entry, papers] = await Promise.all([
+			this.purchases.get(entryId, principal),
+			this.paymentVouchersFor('purchaseEntry', entryId),
+		]);
+		return { entry, voucher: papers.find((paper) => paper.supplierPaymentId === paymentId) };
+	}
+
 	/**
 	 * Cancel a payment voucher (brief table: while its month is open for its cash or bank part; the bill is owed again;
 	 * a reversing voucher). A self-invoice's payment is reversed in the books here; a purchase entry's by the purchases

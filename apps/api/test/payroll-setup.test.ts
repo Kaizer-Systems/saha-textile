@@ -352,6 +352,9 @@ describe('salary structure templates (S4)', () => {
 		expect(added.id).toMatch(/^sst_/);
 		expect(store.insert).toHaveBeenCalledWith(added);
 		expect((await service.create(write)).name).toBe('Shop staff');
+		// The second answer to the save that made it.
+		expect((await service.one('sst_1')).id).toBe('sst_1');
+		await expect(service.one('sst_gone')).rejects.toMatchObject({ status: 404 });
 		expect(await service.update('sst_1', { ...write, name: 'Counter staff', version: 2 }, now)).toMatchObject({
 			name: 'Counter staff',
 			updatedAt: at,

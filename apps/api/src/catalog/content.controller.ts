@@ -13,6 +13,7 @@ import {
 	RequirePermissions,
 	type AuthenticatedPrincipal,
 } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CatalogRateLimit } from './catalog-rate-limit';
@@ -93,6 +94,8 @@ export class QuestionsController {
 	@Public()
 	@BindsToPerson()
 	@Post()
+	// A visitor's second answer says that the question waits, and not which one it is.
+	@AddsOnce('productQuestion', (_, { id, principal }) => ({ ...(principal ? { id } : {}), status: 'pending' }))
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({ operationId: 'askProductQuestion', summary: 'Ask a product question' })
 	async ask(

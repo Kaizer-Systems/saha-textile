@@ -1,5 +1,7 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 
+import { formKey } from '../form-key';
+
 /**
  * The races between two API copies (NCOPY-DESIGN §3.4). `pnpm e2e:stack -- --two-copies` runs two copies of every app
  * part and names each API copy's own address in E2E_API_COPIES, so a race sends the same request to both copies at the
@@ -33,7 +35,8 @@ export class CopyApi {
 		path: string,
 		options: { data?: unknown; headers?: Record<string, string>; maxRedirects?: number } = {},
 	): Promise<{ status: number; headers: Record<string, string>; body: unknown }> {
-		const csrf: Record<string, string> = method === 'GET' ? {} : { 'x-csrf-token': await this.csrfToken() };
+		const csrf: Record<string, string> =
+			method === 'GET' ? {} : { 'x-csrf-token': await this.csrfToken(), ...formKey() };
 		const response = await this.context.fetch(`${this.base}${path}`, {
 			method,
 			headers: { ...csrf, ...options.headers },

@@ -1,9 +1,10 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
 import type { Customer, SavedAddressWrite } from '@saha-textile/contracts';
@@ -21,9 +22,15 @@ export class CustomerAddressBookGateway {
 			addressId ? `/${encodeURIComponent(addressId)}` : ''
 		}`;
 
-	save(customerId: string, addressId: string | null, body: SavedAddressWrite): Observable<Customer> {
+	/** `context`: what the form says of this save when it sends more than one (`once-saves.ts`). */
+	save(
+		customerId: string,
+		addressId: string | null,
+		body: SavedAddressWrite,
+		context = new HttpContext(),
+	): Observable<Customer> {
 		return addressId
 			? this.http.put<Customer>(this.api(customerId, addressId), body, PAGE_EXPLAINS_ERRORS)
-			: this.http.post<Customer>(this.api(customerId), body, PAGE_EXPLAINS_ERRORS);
+			: this.http.post<Customer>(this.api(customerId), body, { context: context.set(QUIET_ERRORS, true) });
 	}
 }

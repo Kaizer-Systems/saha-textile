@@ -15,6 +15,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
@@ -108,6 +109,7 @@ export class SuppliersController {
 	}
 
 	@Post()
+	@AddsOnce<SuppliersController>('supplier', (suppliers, { id }) => suppliers.get(id))
 	@HttpCode(200)
 	@RequirePermissions('supplier.create')
 	@Returns(Supplier)

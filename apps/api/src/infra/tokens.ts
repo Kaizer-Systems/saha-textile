@@ -209,6 +209,7 @@ export const BANK_REPOSITORY = Symbol('BankRepository');
 export const PAYMENT_METHOD_REPOSITORY = Symbol('PaymentMethodRepository');
 /** The paper invoice books and their leaves (date rules, version 2, 26 Dec 2026). */
 export const PAPER_BOOK_REPOSITORY = Symbol('PaperBookRepository');
+export const ONCE_KEY_REPOSITORY = Symbol('OnceKeyRepository');
 export const BANK_STATEMENT_REPOSITORY = Symbol('BankStatementRepository');
 export const SETTLEMENT_REPOSITORY = Symbol('SettlementRepository');
 export const GST_RETURN_DRAFT_REPOSITORY = Symbol('GstReturnDraftRepository');

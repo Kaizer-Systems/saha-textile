@@ -44,6 +44,7 @@ import { PageGoLiveService } from './page-go-live.service';
 import { PagePreviewService } from './page-preview.service';
 import { PageBuilderService } from './page-builder.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 /**
  * Store Front › Page Builder (brief PG-1, PG-2, B). Read with Store Front access (`theme_option.index`); drafts are
@@ -106,6 +107,9 @@ export class AdminPageBuilderController {
 	}
 
 	@Post('pages/:type/layouts')
+	@AddsOnce<AdminPageBuilderController>('pageLayout', ({ builder }, { id, principal, params }) =>
+		builder.addedLayout(principal?.permissions ?? [], String(params.type), id),
+	)
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({ operationId: 'createBuilderLayout', summary: 'New layout: blank or a copy of another' })
 	async create(
@@ -346,6 +350,9 @@ export class AdminPageGoLiveController {
 	}
 
 	@Post('pages/:type/import')
+	@AddsOnce<AdminPageGoLiveController>('pageLayout', ({ builder }, { id, principal, params }) =>
+		builder.addedLayout(principal?.permissions ?? [], String(params.type), id, principal?.userId),
+	)
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({
 		operationId: 'builderImport',
@@ -397,6 +404,7 @@ export class AdminPageBlocksController {
 	}
 
 	@Post()
+	@AddsOnce<AdminPageBlocksController>('pageBlock', ({ blocks }, { id }) => blocks.one(id))
 	@RequirePermissions('theme_option.edit')
 	@ApiOperation({ operationId: 'createBuilderBlock', summary: 'Save a section as a block' })
 	create(

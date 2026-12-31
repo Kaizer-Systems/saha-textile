@@ -16,9 +16,12 @@ import {
 	type AddressCountries,
 	type CustomerRepository,
 	type GeoDataPort,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 import { CountryOffer } from '../countries/country-offer';
 import {
 	changedFields,
@@ -27,7 +30,7 @@ import {
 	SettingsLog,
 	type SettingsSteps,
 } from '../infra/settings-log';
-import { CUSTOMER_REPOSITORY, GEO_DATA_PORT } from '../infra/tokens';
+import { CUSTOMER_REPOSITORY, GEO_DATA_PORT, TRANSACTION_MANAGER } from '../infra/tokens';
 
 /** An address after the checks, as saved addresses and orders keep it. */
 export type CheckedPostalAddress = Omit<Address, 'id' | 'label' | 'isDefault'>;
@@ -56,6 +59,7 @@ export class AddressBookService {
 		@Inject(GEO_DATA_PORT) private readonly geo: GeoDataPort,
 		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
 		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseAddress'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** The edit log; a service made by hand writes none, and the app always wires it. */
 		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
@@ -104,17 +108,31 @@ export class AddressBookService {
 	/** `staff`: who adds it for the customer; null for the customer's own save. */
 	async add(customerId: string, input: SavedAddressWrite, staff: string | null = null): Promise<Customer> {
 		const checked = await this.check(input);
-		return this.saved(customerId, 'customer.address.add', staff, async () => {
+		const id = `adr_${randomUUID()}`;
+		const save = async () => {
 			const updated = await this.customers.addAddress(customerId, {
 				...checked,
-				id: `adr_${randomUUID()}`,
+				id,
 				label: input.label,
 				isDefault: input.isDefault,
 			});
 			if (!updated)
 				throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 			return updated;
-		});
+		};
+		return addingOnce(
+			this.transactions,
+			'customerAddress',
+			() => this.saved(customerId, 'customer.address.add', staff, save),
+			() => ({ id }),
+		);
+	}
+
+	/** The customer whose saved address this is, as they are now: the second answer to a save of it. */
+	async withAddress(customerId: string, addressId: string): Promise<Customer> {
+		const customer = await this.customers.findById(customerId);
+		const live = customer?.status === 'deleted' ? null : customer;
+		return stillThere(live?.addresses.some(({ id }) => id === addressId) ? live : null);
 	}
 
 	/**

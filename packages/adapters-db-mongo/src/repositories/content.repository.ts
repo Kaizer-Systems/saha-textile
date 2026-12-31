@@ -100,6 +100,7 @@ export class MongoFaqRepository implements FaqRepository {
 	async listForProduct(productId: string): Promise<FaqEntry[]> {
 		const docs = await FaqEntryModel.find({ scope: 'product', productIds: productId })
 			.sort({ displayOrder: 1, _id: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<FaqEntryDoc[]>()
 			.exec();
 		return docs.map(toFaq);
@@ -205,6 +206,7 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 	}): Promise<ProductQuestion | null> {
 		const doc = await ProductQuestionModel.findOne({ ...input, status: 'pending' })
 			.select('+askerEmail')
+			.session(sessionFrom() ?? null)
 			.lean<ProductQuestionDoc>()
 			.exec();
 		return doc ? toQuestion(doc) : null;
@@ -212,14 +214,17 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 
 	async create(question: ProductQuestion): Promise<ProductQuestion> {
 		const { id, answeredAt, createdAt, ...rest } = question;
-		await ProductQuestionModel.create([
-			{
-				_id: id,
-				...rest,
-				answeredAt: answeredAt ? new Date(answeredAt) : null,
-				createdAt: createdAt ? new Date(createdAt) : new Date(),
-			},
-		]);
+		await ProductQuestionModel.create(
+			[
+				{
+					_id: id,
+					...rest,
+					answeredAt: answeredAt ? new Date(answeredAt) : null,
+					createdAt: createdAt ? new Date(createdAt) : new Date(),
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return question;
 	}
 
@@ -355,6 +360,7 @@ export class MongoReviewRepository implements ReviewRepository {
 	async findByUserAndProduct(input: { userId: string; productId: string }): Promise<Review | null> {
 		const doc = await ReviewModel.findOne({ userId: input.userId, productId: input.productId })
 			.sort({ createdAt: -1 })
+			.session(sessionFrom() ?? null)
 			.lean<ReviewDoc>()
 			.exec();
 		return doc ? toReview(doc) : null;
@@ -394,14 +400,17 @@ export class MongoReviewRepository implements ReviewRepository {
 
 	async create(review: Review): Promise<Review> {
 		const { id, moderatedAt, createdAt, ...rest } = review;
-		await ReviewModel.create([
-			{
-				_id: id,
-				...rest,
-				moderatedAt: moderatedAt ? new Date(moderatedAt) : null,
-				createdAt: createdAt ? new Date(createdAt) : new Date(),
-			},
-		]);
+		await ReviewModel.create(
+			[
+				{
+					_id: id,
+					...rest,
+					moderatedAt: moderatedAt ? new Date(moderatedAt) : null,
+					createdAt: createdAt ? new Date(createdAt) : new Date(),
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return review;
 	}
 

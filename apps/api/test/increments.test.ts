@@ -28,7 +28,7 @@ function build() {
 			changePct: id === 'emp_amit' ? 2.5 : 8,
 			checks: id === 'emp_amit' ? checks : [],
 		})),
-		accept: vi.fn(async (id: string) => {
+		acceptRow: vi.fn(async (id: string) => {
 			if (id === 'emp_rina') throw new BadRequestException(accountsRefusal('revision_decrease_needs_agreement'));
 			if (id === 'emp_down') throw new Error('disk full');
 			return {};
@@ -118,7 +118,7 @@ describe('a cycle (SR3)', () => {
 		];
 		const asked = (calls: unknown[][]) => calls.map(([id, asks]) => [id, (asks as { from: string }).from]);
 		expect(asked(revisions.preview.mock.calls)).toEqual(days);
-		expect(asked(revisions.accept.mock.calls)).toEqual(days);
+		expect(asked(revisions.acceptRow.mock.calls)).toEqual(days);
 	});
 
 	it('accepts each row, keeping a refusal or a failure on its row and going on', async () => {
@@ -136,14 +136,14 @@ describe('a cycle (SR3)', () => {
 			refusedDay(service.accept({ ...rows(['emp_priya']), from: day }, undefined, new Date(at)));
 		// 26 November 2026: plans go a year ahead.
 		expect(await from('2027-11-26')).toBe('taken');
-		expect(revisions.accept).toHaveBeenCalledTimes(1);
+		expect(revisions.acceptRow).toHaveBeenCalledTimes(1);
 		expect(await from('2027-11-27')).toMatchObject({
 			code: 'date_beyond_horizon',
 			path: 'from',
 			field: 'payChange.from',
 			last: '2027-11-26',
 		});
-		expect(revisions.accept).toHaveBeenCalledTimes(1);
+		expect(revisions.acceptRow).toHaveBeenCalledTimes(1);
 	});
 
 	it('hands each route to the service', () => {

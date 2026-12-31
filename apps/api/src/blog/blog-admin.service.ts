@@ -53,6 +53,7 @@ import {
 } from '../infra/tokens';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
 import { missingFilter } from '../languages/missing-filter';
+import { addingOnce } from '../common/once/adding-once';
 
 const PREVIEW_ROLES = ['blog'];
 
@@ -177,10 +178,17 @@ export class BlogAdminService {
 			publishedAt: body.publishedAt ?? null,
 			...(await this.fields(body)),
 		});
-		const saved = await this.posts.save(post);
-		await this.writeCoverText(body);
-		await this.record(actorUserId, 'blog.post.create', saved.id, { slug });
-		return this.detail(saved.id);
+		await addingOnce(
+			this.transactions,
+			'blogPost',
+			async (context) => {
+				await this.posts.save(post);
+				await this.writeCoverText(body);
+				await this.record(actorUserId, 'blog.post.create', post.id, { slug }, context);
+			},
+			() => ({ id: post.id }),
+		);
+		return this.detail(post.id);
 	}
 
 	/** Saves the form. A changed address leaves a permanent redirect from the old one. */

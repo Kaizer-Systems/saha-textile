@@ -72,6 +72,8 @@ import { methodBankFacts, methodPlaceFacts } from '../date-rules/bank-switch';
 import type { DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 import { LedgerService } from '../ledger/ledger.service';
 import { LocationsService } from '../locations/locations.service';
 import { paymentFeeGstRate } from './fee-gst-rate';
@@ -262,6 +264,13 @@ export interface ResolvedPick {
  * Brief 26 revision 9: Settings › Payment methods. The rows staff set up (methods of six fixed kinds holding
  * instruments at any depth), the lists each payment screen offers, and the clearing account a payment waits in.
  */
+/** What a change writes, judged by the rows of its step, and its line in the edit log. */
+type RowsSave = (
+	rows: readonly PaymentMethodNode[],
+	context: TransactionContext,
+) => Promise<[action: string, id: string, said: Record<string, unknown>]>;
+type Step = (work: (context: TransactionContext) => Promise<void>) => Promise<void>;
+
 @Injectable()
 export class PaymentMethodsService {
 	constructor(
@@ -546,7 +555,9 @@ export class PaymentMethodsService {
 		who: PaymentMethodsWho = EVERYONE_SETS_UP,
 	): Promise<PaymentMethodsView> {
 		const id = `pm_${randomUUID()}`;
-		await this.change([input.parentId], by, now, async (rows, context) => {
+		const once: Step = (work) =>
+			addingOnce(this.transactions, 'paymentMethod', work, () => ({ id, number: input.name.en }));
+		await this.changeIn(once, [input.parentId], by, now, async (rows, context) => {
 			this.mayWrite(rows, input, null, who);
 			const refusal = methodWriteRefusal(rows, input, null);
 			if (refusal) throw refuse(refusal);
@@ -571,6 +582,12 @@ export class PaymentMethodsService {
 			return ['paymentMethod.add', id, { name: row.name.en, kind: row.kind, parentId: row.parentId }];
 		});
 		return this.view(now, who);
+	}
+
+	/** The tree after a row was added: the second answer to its save. */
+	async added(id: string, who: PaymentMethodsWho): Promise<PaymentMethodsView> {
+		stillThere(await this.methods.get(id));
+		return this.view(new Date(), who);
 	}
 
 	/** F2 Save on a row, over the version the screen read; a new parent moves it, a new place from its day (Q-e). */
@@ -803,19 +820,22 @@ export class PaymentMethodsService {
 	 * One change of the tree and its line in the edit log, in one step: judged on the rows as they stand in it, with the
 	 * methods it touches held, so a change of the same method at the same moment comes after it and sees it.
 	 */
-	private async change(
+	private change(touched: readonly (string | null)[], by: string | null, now: Date, save: RowsSave): Promise<void> {
+		return this.changeIn((work) => this.transactions.withTransaction(work), touched, by, now, save);
+	}
+
+	/** The same in the step it is given: a new row's keeps the form's once-only key too. */
+	private async changeIn(
+		inStep: Step,
 		touched: readonly (string | null)[],
 		by: string | null,
 		now: Date,
-		save: (
-			rows: readonly PaymentMethodNode[],
-			context: TransactionContext,
-		) => Promise<[action: string, id: string, said: Record<string, unknown>]>,
+		save: RowsSave,
 	): Promise<void> {
 		// The methods set up by us are made before the step, by whoever reads them first.
 		const before = await this.rows(undefined, now);
 		const held = new Set(touched.flatMap((id) => (id ? (methodOf(before, id)?.id ?? []) : [])));
-		await this.transactions.withTransaction(async (context) => {
+		await inStep(async (context) => {
 			for (const id of held) await this.methods.hold(id, context);
 			await this.record(by, ...(await save(await this.methods.list(context), context)), context);
 		});

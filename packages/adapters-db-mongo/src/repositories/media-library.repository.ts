@@ -16,6 +16,7 @@ import {
 	type MediaFolderDoc,
 	type MediaShareLinkDoc,
 } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value?: Date | null): string | null => (value ? new Date(value).toISOString() : null);
 const date = (value: string | null | undefined): Date | null => (value ? new Date(value) : null);
@@ -45,7 +46,10 @@ export const assetBytesExpression = {
 
 export class MongoMediaFolderRepository implements MediaFolderRepository {
 	async findById(id: string): Promise<MediaFolder | null> {
-		const doc = await MediaFolderModel.findById(id).lean<MediaFolderDoc>().exec();
+		const doc = await MediaFolderModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<MediaFolderDoc>()
+			.exec();
 		return doc ? toFolder(doc) : null;
 	}
 
@@ -95,7 +99,7 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 		await MediaFolderModel.updateOne(
 			{ _id: id },
 			{ $set: { ...rest, trashedAt: date(trashedAt) } },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return (await this.findById(id)) as MediaFolder;
 	}
@@ -290,12 +294,12 @@ export class MongoStorageLedgerRepository implements StorageLedgerRepository {
 		await StorageReservationModel.updateOne(
 			{ _id: input.id },
 			{ $set: { userId: input.userId, bytes: input.bytes, expiresAt: new Date(input.expiresAt) } },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 	}
 
 	async release(id: string): Promise<void> {
-		await StorageReservationModel.deleteOne({ _id: id }).exec();
+		await StorageReservationModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 
 	async reservedBytes(now: string, exceptId?: string): Promise<number> {

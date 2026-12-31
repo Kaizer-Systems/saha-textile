@@ -86,6 +86,8 @@ import {
 	waitsForImageProfiles,
 	foldersNamedBy,
 	searchWords,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
@@ -104,6 +106,7 @@ import {
 	LANGUAGE_COVERAGE_REPOSITORY,
 	SHARE_LINK_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { LanguageStore } from '../languages/language-store';
 import { missingFilter } from '../languages/missing-filter';
@@ -117,6 +120,7 @@ import {
 	tooManyPixels,
 } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
+import { addingOnce } from '../common/once/adding-once';
 
 /** Clean up (A44): a list's page size, the days a file must sit unused, the largest files shown, groups read. */
 const CLEAN_UP_PAGE = 50;
@@ -205,6 +209,8 @@ export class MediaLibraryService {
 		@Optional() @Inject(LANGUAGE_COVERAGE_REPOSITORY) private readonly coverage?: LanguageCoverageRepository,
 		/** A photo's swatch cuts (brief P11), so the same square is cut once. */
 		@Optional() @Inject(MEDIA_CUT_REPOSITORY) private readonly cuts?: MediaCutRepository,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/**
@@ -401,7 +407,7 @@ export class MediaLibraryService {
 		const parent = body.parentId ? await this.requireFolder(body.parentId) : null;
 		if (parent?.trashedAt) throw refuse('target_in_trash');
 		const siblings = await this.folders.listChildren(parent?.id ?? null, { trashed: false });
-		const folder = await this.folders.save({
+		const added: MediaFolder = {
 			id: `fld_${randomUUID()}`,
 			parentId: parent?.id ?? null,
 			name: freeName(
@@ -414,9 +420,23 @@ export class MediaLibraryService {
 			trashedAt: null,
 			trashedFrom: null,
 			createdBy: actor,
-		});
-		await this.record(actor, 'media.folder.create', { folders: [folder.id] }, folder.id);
+		};
+		const folder = await addingOnce(
+			this.transactions,
+			'mediaFolder',
+			async (context) => {
+				const saved = await this.folders.save(added);
+				await this.record(actor, 'media.folder.create', { folders: [saved.id] }, saved.id, context);
+				return saved;
+			},
+			({ id }) => ({ id }),
+		);
 		return this.folderRow(folder, new Set(), '', new Date());
+	}
+
+	/** A folder just added: the second answer to a save of it. */
+	async folderAdded(id: string): Promise<MediaFolderRow> {
+		return this.folderRow(await this.requireFolder(id), new Set(), '', new Date());
 	}
 
 	async renameFolder(actor: string, id: string, typed: string): Promise<MediaOperationResult> {
@@ -1563,6 +1583,7 @@ export class MediaLibraryService {
 		action: string,
 		metadata: Record<string, unknown>,
 		entityId: string | null = null,
+		context?: TransactionContext,
 	): Promise<string> {
 		const id = `audit_${randomUUID()}`;
 		const entry: AuditLog = {
@@ -1582,7 +1603,7 @@ export class MediaLibraryService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 		return id;
 	}
 }

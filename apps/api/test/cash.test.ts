@@ -495,6 +495,12 @@ describe('today’s sheet: open, lines, close (O2–O7, O14)', () => {
 		});
 		expect(await s.cash.count(id, notes(5), cashier, DAY)).toEqual({ result: 'count_again', attempt: 1 });
 		expect(await s.cash.count(id, notes(5), cashier, DAY)).toEqual({ result: 'still_off', attempt: 2 });
+		// Sent again, each count is answered as the first time.
+		for (const [count, result] of [
+			['1', 'count_again'],
+			['2', 'still_off'],
+		] as const)
+			expect(await s.cash.countAnswer(id, count, cashier)).toEqual({ result, attempt: Number(count) });
 		await expect(s.cash.count(id, notes(5), other, DAY)).rejects.toMatchObject({
 			response: { message: 'cash_close_another' },
 		});
@@ -529,6 +535,7 @@ describe('today’s sheet: open, lines, close (O2–O7, O14)', () => {
 			attempt: 1,
 		});
 		expect((await second.repo.sheet(sheet.sheet.id))?.status).toBe('closed');
+		expect(await second.cash.countAnswer(sheet.sheet.id, '1', manager)).toEqual({ result: 'closed', attempt: 1 });
 	});
 
 	it('refuses a difference once the expected has come round to the count', async () => {

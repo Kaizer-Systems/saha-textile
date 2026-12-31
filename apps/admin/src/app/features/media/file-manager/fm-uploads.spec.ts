@@ -1,5 +1,6 @@
 import { webcrypto } from 'node:crypto';
 
+import type { HttpContext } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 
 import { ToastrService } from '@damjantonkli/ngx-toastr';
@@ -9,6 +10,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, of, throwError } from 'rxjs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { ONCE_ITEM } from '@core/interceptors/request-flags';
 import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
 import { MediaUploads, OPERATION_BAR_AFTER_MS } from '@core/media-library/media-uploads';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -174,7 +176,9 @@ describe('the upload flow: popup, duplicates, storage, folders (B03, B10, B11, B
 				}),
 			),
 			checkStorage: vi.fn(() => of(storageAnswers.shift())),
-			createFolder: vi.fn((body: { name: string }) => of({ id: `fld_${++made}_${body.name}` })),
+			createFolder: vi.fn((body: { name: string }, _named?: HttpContext) =>
+				of({ id: `fld_${++made}_${body.name}` }),
+			),
 			releaseHold: vi.fn(() => of(undefined)),
 		};
 		const modals = {
@@ -235,6 +239,11 @@ describe('the upload flow: popup, duplicates, storage, folders (B03, B10, B11, B
 		expect(gateway.createFolder.mock.calls.map((call) => call[0])).toEqual([
 			{ name: 'Bridal 2027', parentId: 'fld_b' },
 			{ name: 'Close-ups', parentId: 'fld_1_Bridal 2027' },
+		]);
+		// Each by its place and name: one that failed is found when the upload is started again, the others are not in its way.
+		expect(gateway.createFolder.mock.calls.map((call) => call[1]?.get(ONCE_ITEM))).toEqual([
+			'fld_b/Bridal 2027',
+			'fld_1_Bridal 2027/Close-ups',
 		]);
 		expect(uploads.add).toHaveBeenCalledWith(
 			[

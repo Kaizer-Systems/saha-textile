@@ -111,12 +111,15 @@ export class CommissionRuleSets {
 		const name = key ? this.transloco.translate(key) : row.ruleSet.name;
 		try {
 			const copy = await firstValueFrom(
-				this.gateway.create({
-					name: this.transloco.translate('ship_copy_name', { name }).slice(0, 80),
-					description: row.ruleSet.description,
-					use: row.ruleSet.use,
-					copyFromId: row.ruleSet.id,
-				}),
+				this.gateway.create(
+					{
+						name: this.transloco.translate('ship_copy_name', { name }).slice(0, 80),
+						description: row.ruleSet.description,
+						use: row.ruleSet.use,
+						copyFromId: row.ruleSet.id,
+					},
+					row.ruleSet.id,
+				),
 			);
 			void this.queryClient.invalidateQueries({ queryKey: COMMISSION_KEY });
 			void this.router.navigate(['/setting/commission-rules', copy.ruleSet.id]);

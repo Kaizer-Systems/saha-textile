@@ -154,6 +154,7 @@ import { BooksPostingService } from '../ledger/books-posting';
 import { AddressBookService } from '../addresses/address-book.service';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
 import type { DatePerson } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
@@ -1661,7 +1662,13 @@ export class AdminOrdersService implements OnModuleInit {
 			history: [...order.history, historyEntry(actor, now.toISOString(), 'comment', { comment })],
 		};
 		await refuseStale(
-			() => this.orders.update(next, revision, undefined, metaOf(next)),
+			() =>
+				addingOnce(
+					this.transactions,
+					'orderComment',
+					(context) => this.orders.update(next, revision, context, metaOf(next)),
+					() => ({ id }),
+				),
 			'Someone else changed this order first',
 		);
 		return this.detail(id, now);
@@ -2017,7 +2024,7 @@ export class AdminOrdersService implements OnModuleInit {
 		// places the order is in its Order confirmed message instead.
 		const receipt = input.received && order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
 		const collector = input.method === 'cashOnDelivery' ? (input.collector ?? 'staff') : null;
-		const { saved, payment } = await this.transactions.withTransaction(async (context) => {
+		const record = async (context: TransactionContext) => {
 			if (input.received && collector === 'staff')
 				await this.refuseCashOver(order, input.amountINR, input.receivedOn, context);
 			const paymentId = `pay_${randomUUID()}`;
@@ -2090,7 +2097,11 @@ export class AdminOrdersService implements OnModuleInit {
 				},
 			});
 			return { saved, payment };
-		});
+		};
+		const { saved, payment } = await addingOnce(this.transactions, 'orderPayment', record, (added) => ({
+			id: added.payment.id,
+			number: added.payment.receiptNumber,
+		}));
 		await this.tell(order, saved);
 		if (receipt.length) await this.notices?.send(saved, receipt, { payment }, payment.id);
 		return this.detail(id, now);
@@ -2595,8 +2606,7 @@ export class AdminOrdersService implements OnModuleInit {
 		this.refuseParcel(order, existing, pieces);
 		const stamp = await this.checkLeaving(order, input.shipped, actor, now);
 		const at = now.toISOString();
-		const sent: { shipment: Shipment | null } = { shipment: null };
-		const saved = await this.transactions.withTransaction(async (context) => {
+		const leaving = async (context: TransactionContext) => {
 			const parcel = await this.shipParcel(
 				order,
 				order.lines,
@@ -2609,7 +2619,6 @@ export class AdminOrdersService implements OnModuleInit {
 				stamp,
 				context,
 			);
-			sent.shipment = parcel.shipment;
 			const next: Order = {
 				...order,
 				lines: parcel.lines,
@@ -2638,14 +2647,21 @@ export class AdminOrdersService implements OnModuleInit {
 				() => this.orders.update(next, input.revision, context, metaOf(next)),
 				'Someone else changed this order first',
 			);
-			return parcel.shipment.extraDeliveryINR > 0
-				? this.chargeSplit(updated, parcel, actor, at, context)
-				: updated;
-		});
+			const { shipment } = parcel;
+			const saved =
+				shipment.extraDeliveryINR > 0 ? await this.chargeSplit(updated, parcel, actor, at, context) : updated;
+			return { saved, shipment };
+		};
+		const { saved, shipment } = await addingOnce(
+			this.transactions,
+			'orderParcel',
+			leaving,
+			(added) => added.shipment,
+		);
 		await this.notices?.send(
 			saved,
 			['order_shipped'],
-			await this.parcelFacts(saved, sent.shipment),
+			await this.parcelFacts(saved, shipment),
 			`parcel:${existing.length + 1}`,
 		);
 		return this.detail(id, now);

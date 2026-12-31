@@ -1,4 +1,4 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, type HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
@@ -15,6 +15,7 @@ import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { OPTION_LOOKS } from '@core/catalog/option-looks';
 import { SwatchPictures } from '@core/catalog/swatch-pictures';
 import { LocalizedFields } from '@core/i18n/localized-fields';
+import { ONCE_STEP } from '@core/interceptors/request-flags';
 import { MediaGateway } from '@core/media/media.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
@@ -1597,6 +1598,9 @@ describe('Taxonomy services', () => {
 		client.get.mockReturnValue(of(null));
 		const service = inject(ProductService, client);
 		await firstValueFrom(service.createCatalogProduct({} as never));
+		// The form reads the product next and saves the rest, so pressing Save again begins here.
+		const [created] = client.post.mock.calls as unknown as [string, unknown, { context: HttpContext }][];
+		expect(created?.[2].context.get(ONCE_STEP)).toBe(true);
 		await firstValueFrom(service.goLive('p 1'));
 		await firstValueFrom(service.getBundle('p 1'));
 		await firstValueFrom(service.saveBundle('p 1', {} as never));

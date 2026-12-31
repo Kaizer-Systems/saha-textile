@@ -78,6 +78,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { depositFacts } from '../date-rules/records-books';
@@ -573,7 +574,8 @@ export class CashService implements OnModuleInit {
 		const access = await this.access(principal);
 		const settings = await this.settings();
 		const count = this.counted(write, settings, now, access.userId);
-		return this.tx.withTransaction(async (context) => {
+		// Once for one press: the second count of a sheet is one the person made, never the first sent twice.
+		const adding = async (context: TransactionContext) => {
 			const { sheet, box } = await this.sheetFor(id, access, context);
 			if (sheet.status !== 'open') throw conflict('cash_sheet_not_open');
 			if (sheet.openedBy !== access.userId && !access.manager)
@@ -594,7 +596,20 @@ export class CashService implements OnModuleInit {
 			const result: CloseCountResult = { result: outcome, attempt: counts.length };
 			await this.log.append(access.userId, 'cash.sheet.count', 'cashSheet', id, [], result, context);
 			return result;
-		});
+		};
+		return addingOnce(this.tx, 'cashCount', adding, ({ attempt }) => ({ id: String(attempt) }));
+	}
+
+	/** What a close count was answered, for the same count sent again: only a sheet's last count can have closed it. */
+	async countAnswer(
+		id: string,
+		count: string,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<CloseCountResult> {
+		const { sheet } = await this.sheetFor(id, await this.access(principal));
+		const attempt = Number(count);
+		if (sheet.status === 'closed' && sheet.counts.length === attempt) return { result: 'closed', attempt };
+		return { result: attempt === 1 ? 'count_again' : 'still_off', attempt };
 	}
 
 	/** Closed as counted: matched, or within the auto-accept limit (that difference written off by the system). */
@@ -728,21 +743,25 @@ export class CashService implements OnModuleInit {
 			bank_withdrawal: 'bankWithdrawal',
 			box_move: 'cashMove',
 		} as const;
-		await this.tx.withTransaction((context) =>
-			this.post(
-				{ date: istDay(now), lines: cashMovePosting(write.kind, write.amountPaise, box.ledgerId, other) },
-				box,
-				{
-					narration: [words[write.kind], write.slip && `slip ${write.slip}`, write.note]
-						.filter(Boolean)
-						.join(' · '),
-					source: { type: source[write.kind], id: `mv_${randomUUID()}`, number: write.slip || null },
-					key: `cashMove:${randomUUID()}`,
-					kind: 'contra',
-					by: access.userId,
-					context,
-				},
-			),
+		await addingOnce(
+			this.tx,
+			'cashSheetMove',
+			(context) =>
+				this.post(
+					{ date: istDay(now), lines: cashMovePosting(write.kind, write.amountPaise, box.ledgerId, other) },
+					box,
+					{
+						narration: [words[write.kind], write.slip && `slip ${write.slip}`, write.note]
+							.filter(Boolean)
+							.join(' · '),
+						source: { type: source[write.kind], id: `mv_${randomUUID()}`, number: write.slip || null },
+						key: `cashMove:${randomUUID()}`,
+						kind: 'contra',
+						by: access.userId,
+						context,
+					},
+				),
+			({ id: voucherId }) => ({ id: voucherId }),
 		);
 		return this.view(id, principal);
 	}
@@ -783,7 +802,7 @@ export class CashService implements OnModuleInit {
 			madeAt: now.toISOString(),
 		});
 		const store = this.moveStore;
-		await this.tx.withTransaction(async (context) => {
+		const requested = async (context: TransactionContext) => {
 			await this.takeFromBox(box, request.amountPaise, access, context, { waiting: true });
 			await store.insert(request, context);
 			await this.log.append(
@@ -798,7 +817,8 @@ export class CashService implements OnModuleInit {
 				{},
 				context,
 			);
-		});
+		};
+		await addingOnce(this.tx, 'cashSheetMove', requested, () => ({ id: request.id }));
 	}
 
 	/** B5: the requests from this box not yet done, and the cash approved to come into it. */

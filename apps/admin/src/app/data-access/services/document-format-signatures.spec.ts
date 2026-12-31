@@ -4,6 +4,8 @@ import { TestBed } from '@angular/core/testing';
 
 import { describe, expect, it } from 'vitest';
 
+import { ONCE_ITEM, ONCE_STEP } from '@core/interceptors/request-flags';
+
 import { DocumentFormatService } from './document-format.service';
 import { environment } from '../../../../public/environments/environment';
 
@@ -24,6 +26,8 @@ describe('the document format service’s signatures', () => {
 		service.saveSignature({ png: 'QUJD', name: 'Moulik Patra', title: '' }).subscribe((row) => answers.push(row));
 		const save = http.expectOne((req) => req.method === 'POST' && req.url === `${base}/signatures`);
 		expect(save.request.body).toEqual({ png: 'QUJD', name: 'Moulik Patra', title: '' });
+		// Known by its picture until the page closes: stamping it comes after.
+		expect([save.request.context.get(ONCE_ITEM), save.request.context.get(ONCE_STEP)]).toEqual(['QUJD', true]);
 		save.flush({ id: 'dsg_a' });
 		service
 			.useSignature('fmt/1', { blockId: 'signature', signatureId: 'dsg_a' })

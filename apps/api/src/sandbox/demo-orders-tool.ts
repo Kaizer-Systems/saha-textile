@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
+
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { SANDBOX_DATABASE_NAME } from '@saha-textile/adapters-db-mongo';
+import { ONCE_KEY_HEADER } from '@saha-textile/contracts';
 import { istDay } from '@saha-textile/core-domain';
 import type { PaymentRequestPort } from '@saha-textile/core-domain';
 
@@ -61,7 +64,8 @@ export const ANSWER_WITHIN_MS = 60_000;
 
 /**
  * The admin API inside this process, through Fastify's `inject`: the same routes, guards and checks as over the
- * network, with the demo Administrator's cookies and CSRF token kept between calls.
+ * network, with the demo Administrator's cookies and CSRF token kept between calls. Each POST is a form of its own, with
+ * a once-only key of its own.
  */
 export function injectApi(app: Injector, answerWithinMs = ANSWER_WITHIN_MS): DemoApi {
 	const jar = new Map<string, string>();
@@ -70,6 +74,7 @@ export function injectApi(app: Injector, answerWithinMs = ANSWER_WITHIN_MS): Dem
 		const headers: Record<string, string> = {};
 		if (jar.size) headers['cookie'] = [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
 		if (csrf && method !== 'GET') headers['x-csrf-token'] = csrf;
+		if (method === 'POST') headers[ONCE_KEY_HEADER] = `"${randomUUID()}"`;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const response = await Promise.race([
 			app.inject({ method, url, headers, ...(body === undefined ? {} : { payload: body }) }),

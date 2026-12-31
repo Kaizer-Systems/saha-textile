@@ -72,6 +72,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { addingOnce } from '../common/once/adding-once';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -213,7 +214,7 @@ export class TransfersService implements OnModuleInit {
 		return this.edocs.eWayBillLimit(day, state(transfer.fromLocationId), state(transfer.toLocationId));
 	}
 
-	private async get(id: string, context?: TransactionContext): Promise<StockTransfer> {
+	async get(id: string, context?: TransactionContext): Promise<StockTransfer> {
 		const transfer = await this.repo.get(id, context);
 		if (!transfer) throw new NotFoundException(accountsRefusal('transfer_not_found'));
 		return transfer;
@@ -330,7 +331,7 @@ export class TransfersService implements OnModuleInit {
 		const order = write.forOrderId ? await this.orders.findById(write.forOrderId) : null;
 		if (write.forOrderId && !order) throw refuse('transfer_order_unknown');
 		const at = now.toISOString();
-		return this.tx.withTransaction(async (context) => {
+		const save = async (context: TransactionContext): Promise<StockTransfer> => {
 			const transferId = `tr_${randomUUID()}`;
 			const transfer: StockTransfer = {
 				id: transferId,
@@ -396,7 +397,8 @@ export class TransfersService implements OnModuleInit {
 				await this.log(scope.userId, 'transfer.sent_back', linked, context);
 			}
 			return sent;
-		});
+		};
+		return addingOnce(this.tx, 'transfer', save, (transfer) => transfer);
 	}
 
 	/**

@@ -14,6 +14,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
@@ -98,6 +99,7 @@ export class PurchaseReturnsController {
 	@AtPlace('purchaseEntry', 'act', 'purchaseEntryId', 'body')
 	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Post()
+	@AddsOnce<PurchaseReturnsController>('purchaseReturn', (returns, { id }) => returns.get(id))
 	@HttpCode(200)
 	@RequirePermissions('purchase_return.create')
 	@Returns(PurchaseReturn)
@@ -171,6 +173,9 @@ export class PurchaseReturnsController {
 
 	@AtPlace('purchaseReturn', 'act')
 	@Post(':id/settle')
+	@AddsOnce<PurchaseReturnsController>('purchaseReturnSettlement', (returns, { params }) =>
+		returns.get(String(params['id'])),
+	)
 	@HttpCode(200)
 	@RequirePermissions('purchase_return.settle')
 	@Returns(PurchaseReturn)

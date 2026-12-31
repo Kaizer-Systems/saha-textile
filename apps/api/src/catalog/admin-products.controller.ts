@@ -21,6 +21,7 @@ import { ProductBulkService } from './product-bulk.service';
 import { ProductTagsService } from './product-tags.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 import { priceNotAllowed, productRightsOf } from './product-rights';
+import { AddsEachOnce, AddsOnce } from '../common/once/adds-once.decorator';
 
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
@@ -64,6 +65,7 @@ export class AdminProductsController {
 	}
 
 	@Post()
+	@AddsOnce<AdminProductsController>('product', ({ builder }, { id }) => builder.created(id))
 	@HttpCode(200)
 	@RequirePermissions('product.create')
 	@ApiOperation({ operationId: 'createProduct', summary: 'Add a product; it starts disabled' })
@@ -123,6 +125,7 @@ export class AdminProductsController {
 	}
 
 	@Post('bulk/duplicate')
+	@AddsEachOnce('product')
 	@HttpCode(200)
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('product.create')

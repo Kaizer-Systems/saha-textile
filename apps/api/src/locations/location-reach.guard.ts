@@ -21,7 +21,7 @@ import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
 import { PLACE_KEY, type PlaceMark } from './place.decorator';
-import { PlaceResolvers } from './place-resolvers';
+import { type PlaceResolver, PlaceResolvers } from './place-resolvers';
 
 /**
  * Store access (V-19; owner, 2026-12-06; Users and Roles round 3 as decided 2026-12-23). What a person may see and
@@ -110,6 +110,17 @@ export const placeRefused = (every = false): ForbiddenException =>
 /** A write that names no location is refused, never given one silently (audit A-02). */
 export const placeNeeded = (field: string): BadRequestException =>
 	new BadRequestException(codedRefusal(PLACE_NEEDED, 'Choose the location this is for.', field));
+
+/**
+ * A record that is not named by the request, for a person who must be able to look at it: the answer to a save that was
+ * done already. Judged by where the record is now, and refused as a record that isn't there. No reach shows nothing.
+ */
+export async function mustSeeRecord(reach: PlaceReach | undefined, resolver: PlaceResolver, id: string): Promise<void> {
+	if (reach?.see.every) return;
+	const places = reach && (await resolver.locate(id, {}));
+	if (places && placeVerdict(reach, places, 'see') !== 'none') return;
+	throw new NotFoundException(resolver.missing());
+}
 
 interface PlaceRequest {
 	principal?: AuthenticatedPrincipal;

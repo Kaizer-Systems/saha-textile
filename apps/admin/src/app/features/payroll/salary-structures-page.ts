@@ -85,7 +85,11 @@ export class SalaryStructuresPage {
 	/** The example the preview splits: a month's gross, or a year's CTC. */
 	readonly example = computed(() => (this.basis() === 'ctc' ? this.exampleCtcYearINR() : this.examplePayINR()));
 
+	/** The form was opened for the nth time: a new structure sent again after a lost answer is the same opening's. */
+	private openings = 0;
+
 	pick(template: SalaryTemplate | null): void {
+		this.openings += 1;
 		this.editing.set(template);
 		this.name.set(template?.name ?? '');
 		this.examplePayINR.set(template?.examplePayINR ?? 20_000);
@@ -120,7 +124,7 @@ export class SalaryStructuresPage {
 		try {
 			const saved = editing
 				? await firstValueFrom(this.gateway.updateStructure(editing.id, { ...write, version: editing.version }))
-				: await firstValueFrom(this.gateway.createStructure(write));
+				: await firstValueFrom(this.gateway.createStructure(write, `structure ${this.openings}`));
 			this.editing.set(saved);
 			this.notifier.showSuccess(this.transloco.translate('payroll_structure_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.structures });

@@ -333,6 +333,8 @@ describe('the Media page', () => {
 		expect([photos.name, again.name]).toEqual(['Product photos', 'product photos (1)']);
 		const banarasi = await h.service.createFolder('adm_1', { name: 'Banarasi', parentId: photos.id });
 		expect(banarasi.ancestors).toEqual([photos.id]);
+		// The second answer to a save of it: the folder as it is.
+		expect(await h.service.folderAdded(banarasi.id)).toEqual(banarasi);
 		expect(await refusalCode(h.service.createFolder('adm_1', { name: 'a/b', parentId: null }))).toBe(
 			'bad_character',
 		);

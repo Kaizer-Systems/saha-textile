@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { AdminNotificationsService } from '../src/admin/admin-notifications.service';
+import { plainSteps } from './plain-steps';
 
 const customer = (overrides: Record<string, unknown> = {}) => ({
 	id: 'cus_1',
@@ -47,6 +48,7 @@ const customersHarness = (config: Record<string, unknown> = { csrfSecret: 'peppe
 		resets as never,
 		notifications as never,
 		orders as never,
+		plainSteps,
 	);
 	return { service, customers, resets, notifications, orders };
 };

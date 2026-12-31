@@ -151,6 +151,14 @@ describe('notes', () => {
 		expect(repo.addNote).toHaveBeenCalledWith(expect.objectContaining({ createdById: 'u-owner' }));
 	});
 
+	it('answers a second save of a note with it, marking whose it is', async () => {
+		const { service } = store(fakeRepo({ note: vi.fn(async () => note) }));
+		const { createdById: _maker, ...shown } = note;
+		expect(await service.noteAdded(OWNER, 'n1')).toEqual({ ...shown, mine: true });
+		expect(await service.noteAdded(MANAGER, 'n1')).toMatchObject({ mine: false });
+		await expect(store().service.noteAdded(OWNER, 'gone')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
 	it('pins a note only to a day the charts can show: from the books’ first day to today in India', async () => {
 		const { repo, service } = store();
 		const sent = (day: string) => refusedDay(service.addNote(OWNER, { day, text: 'Sale started' }));
@@ -197,6 +205,13 @@ describe('charts', () => {
 		);
 		expect((await service.charts(MANAGER)).items.map((item) => [item.id, item.mine])).toEqual([['c1', true]]);
 		expect((await service.charts(OWNER)).items).toHaveLength(2);
+	});
+
+	it('answers a second save of a chart with it as it is now', async () => {
+		const { service } = store(fakeRepo({ chart: vi.fn(async () => chart) }));
+		expect(await service.chartAdded(MANAGER, 'c1')).toEqual({ ...chart, mine: true });
+		expect(await service.chartAdded(OWNER, 'c1')).toMatchObject({ mine: false });
+		await expect(store().service.chartAdded(OWNER, 'gone')).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('saves a new chart, refusing a cost figure without stock.cost', async () => {
@@ -315,6 +330,12 @@ describe('boards', () => {
 		home: true,
 		revision: 2,
 	};
+
+	it('answers a second save of a board with it as it is now', async () => {
+		const { service } = store(fakeRepo({ board: vi.fn(async () => board) }));
+		expect(await service.boardAdded(MANAGER, 'b1')).toMatchObject({ id: 'b1', name: 'Monday', mine: true });
+		await expect(store().service.boardAdded(OWNER, 'gone')).rejects.toBeInstanceOf(NotFoundException);
+	});
 
 	it('lists boards with whether each is mine and my home', async () => {
 		const { service } = store(

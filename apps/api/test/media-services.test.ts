@@ -590,6 +590,22 @@ describe('ReviewsService', () => {
 		expect(reviews.create).toHaveBeenCalledTimes(1);
 	});
 
+	it('refuses the second of two reviews sent at the same moment, and names no photo for it', async () => {
+		const { service, reviews, assets } = build();
+		// The other one was saved between the first look and this one's step.
+		reviews.findByUserAndProduct.mockResolvedValueOnce(null).mockResolvedValueOnce(review as never);
+		expect((await statusOf(service.submit('c1', submit))).status).toBe(409);
+		expect(assets.change).not.toHaveBeenCalled();
+		expect(reviews.create).not.toHaveBeenCalled();
+	});
+
+	it('answers a review sent in already with the review, unless it has gone', async () => {
+		const { service, reviews } = build();
+		reviews.findById.mockResolvedValueOnce(review as never).mockResolvedValueOnce(null as never);
+		expect(await service.submitted('r1')).toBe(review);
+		await expect(service.submitted('r1')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
 	it('still writes alt text when the product has gone', async () => {
 		const { service, assets } = build({ product: null });
 		const photo = {

@@ -21,15 +21,18 @@ import {
 	type SaveInsightChartRequest,
 	type SaveInsightSettingsRequest,
 } from '@saha-textile/contracts';
-import { InsightStaleRevisionError } from '@saha-textile/core-domain';
+import { InsightStaleRevisionError, type TransactionManagerPort } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 import { checkDay } from '../date-rules/check-day';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { InsightsContext, type InsightsContextApi, type InsightViewer } from './insights-context';
+import { TRANSACTION_MANAGER } from '../infra/tokens';
 
 type Shared = { ownerId: string; openTo: 'me' | 'roles' | 'all'; roleIds: string[] };
 
@@ -60,6 +63,8 @@ export class InsightsStoreService {
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange'> | null = null,
 		/** The edit log; a service made by hand writes none, and the app always wires it. */
 		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	private get repo() {
@@ -175,8 +180,20 @@ export class InsightsStoreService {
 			by: viewer.name,
 			createdAt: this.ctx.now().toISOString(),
 		};
-		await this.repo.addNote({ ...note, createdById: viewer.userId });
+		await addingOnce(
+			this.transactions,
+			'insightNote',
+			() => this.repo.addNote({ ...note, createdById: viewer.userId }),
+			() => note,
+		);
 		return { ...note, mine: true };
+	}
+
+	/** One note, as the list shows it: the second answer to a save of it. */
+	async noteAdded(principal: AuthenticatedPrincipal | undefined, id: string): Promise<InsightNote> {
+		const viewer = await this.ctx.viewer(principal);
+		const { createdById, ...note } = stillThere(await this.repo.note(id));
+		return { ...note, mine: createdById === viewer.userId };
 	}
 
 	async deleteNote(principal: AuthenticatedPrincipal | undefined, id: string): Promise<void> {
@@ -211,13 +228,26 @@ export class InsightsStoreService {
 	): Promise<InsightSavedChart> {
 		const viewer = await this.ctx.viewer(principal);
 		this.checkSpec(viewer, input);
-		const saved = await this.repo.saveChart(
-			`chart_${randomUUID()}`,
-			{ ...input, revision: undefined },
-			{ id: viewer.userId, name: viewer.name },
-			this.ctx.now(),
+		const saved = await addingOnce(
+			this.transactions,
+			'insightChart',
+			() =>
+				this.repo.saveChart(
+					`chart_${randomUUID()}`,
+					{ ...input, revision: undefined },
+					{ id: viewer.userId, name: viewer.name },
+					this.ctx.now(),
+				),
+			(added) => ({ id: added.id }),
 		);
 		return { ...saved, mine: true };
+	}
+
+	/** One saved chart, as the list shows it: the second answer to a save of it. */
+	async chartAdded(principal: AuthenticatedPrincipal | undefined, id: string): Promise<InsightSavedChart> {
+		const viewer = await this.ctx.viewer(principal);
+		const chart = stillThere(await this.repo.chart(id));
+		return { ...chart, mine: chart.ownerId === viewer.userId };
 	}
 
 	async updateChart(
@@ -268,13 +298,25 @@ export class InsightsStoreService {
 	): Promise<InsightBoard> {
 		const viewer = await this.ctx.viewer(principal);
 		const { home, ...rest } = input;
-		const saved = await this.repo.saveBoard(
-			`board_${randomUUID()}`,
-			{ ...rest, revision: undefined, homeFor: home ? [viewer.userId] : [] },
-			{ id: viewer.userId, name: viewer.name },
-			this.ctx.now(),
+		const saved = await addingOnce(
+			this.transactions,
+			'insightBoard',
+			() =>
+				this.repo.saveBoard(
+					`board_${randomUUID()}`,
+					{ ...rest, revision: undefined, homeFor: home ? [viewer.userId] : [] },
+					{ id: viewer.userId, name: viewer.name },
+					this.ctx.now(),
+				),
+			(added) => ({ id: added.id }),
 		);
 		return this.boardFor(saved, viewer);
+	}
+
+	/** One board, as the list shows it: the second answer to a save of it. */
+	async boardAdded(principal: AuthenticatedPrincipal | undefined, id: string): Promise<InsightBoard> {
+		const viewer = await this.ctx.viewer(principal);
+		return this.boardFor(stillThere(await this.repo.board(id)), viewer);
 	}
 
 	async updateBoard(

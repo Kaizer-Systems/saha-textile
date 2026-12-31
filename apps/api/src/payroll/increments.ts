@@ -14,6 +14,7 @@ import type { IncrementPlanRepository } from '@saha-textile/core-domain';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { refusalCodeOf } from '../common/coded-refusal';
+import { AddsEachOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -25,13 +26,14 @@ import { NotPlaceBound } from '../locations/place.decorator';
 /**
  * Increments many at once (brief 26 SR3; approved 2026-11-26): plans saved by name and reused (by rating band, the
  * same %, or the same amount), each row of a cycle worked out as SR2 works one person, and Accept saving each row
- * as SR2 does, a refusal kept on its row instead of stopping the rest.
+ * as SR2 does, a refusal kept on its row instead of stopping the rest. The same cycle sent again finds the rows it had saved.
  */
 @Injectable()
 export class IncrementsService {
 	constructor(
 		@Inject(INCREMENT_PLAN_REPOSITORY) private readonly plans: IncrementPlanRepository,
-		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'preview' | 'accept'>,
+		@Inject(SalaryRevisionsService)
+		private readonly revisions: Pick<SalaryRevisionsService, 'preview' | 'acceptRow'>,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
@@ -97,7 +99,7 @@ export class IncrementsService {
 		const out: IncrementRowResult[] = [];
 		for (const row of input.rows) {
 			try {
-				await this.revisions.accept(row.employeeId, this.revision(input, row), principal, now);
+				await this.revisions.acceptRow(row.employeeId, this.revision(input, row), principal, now);
 				out.push({ employeeId: row.employeeId, ok: true, problem: null });
 			} catch (error) {
 				out.push({ employeeId: row.employeeId, ok: false, problem: refusalCodeOf(error) });
@@ -146,6 +148,7 @@ export class IncrementsController {
 	}
 
 	@Post('increments/accept')
+	@AddsEachOnce('salaryRevision')
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollIncrementsAccept', summary: 'Accept an increment cycle’s rows (SR3)' })
 	accept(

@@ -59,6 +59,7 @@ import { API_TAGS } from '../openapi-tags';
 import { AttendanceDaysService, blankDay, changedDay, isLeave } from './attendance-days';
 import { monthsOf } from './attendance-calendars';
 import { AtPlace, NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** The day after the last any leave can be asked for. */
@@ -317,7 +318,7 @@ export class LeaveRequestsService {
 				over: before ? before.version : null,
 			});
 		}
-		return this.attendance.inStep(async (step) => {
+		return this.attendance.requestOnce(async (step) => {
 			const done = await this.attendance.saveDays(next, step);
 			await this.attendance.log(
 				userId,
@@ -336,6 +337,11 @@ export class LeaveRequestsService {
 			);
 			return done;
 		});
+	}
+
+	/** The days of a request that was saved, as they are now: the second answer to it. */
+	requested(added: readonly { readonly id: string }[]): Promise<AttendanceDay[]> {
+		return this.attendance.requested(added);
 	}
 
 	/** Withdraw my own waiting request (the one holding the day). */
@@ -402,6 +408,7 @@ export class LeaveRequestsController {
 
 	@NotPlaceBound('the reader asks for their own leave')
 	@Post('me/leave/requests')
+	@AddsOnce<LeaveRequestsController>('leaveRequest', ({ leave }, { added }) => leave.requested(added))
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceAskMyLeave', summary: 'Ask for leave, days apart or together (L A)' })
 	askMine(
@@ -433,6 +440,7 @@ export class LeaveRequestsController {
 
 	@AtPlace('employee', 'act', 'employeeId')
 	@Post('leave/:employeeId/requests')
+	@AddsOnce<LeaveRequestsController>('leaveRequest', ({ leave }, { added }) => leave.requested(added))
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendanceLeaveRequestFor', summary: 'Apply leave for someone, or ask for it (L A)' })
 	askFor(

@@ -15,12 +15,23 @@ import {
 	type ProductDraftListQuery,
 	type ProductDraftWrite,
 } from '@saha-textile/contracts';
-import type { AdminUserRepository, ProductDraftRepository, ProductRepository } from '@saha-textile/core-domain';
+import type {
+	AdminUserRepository,
+	ProductDraftRepository,
+	ProductRepository,
+	TransactionManagerPort,
+} from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
-import { ADMIN_USER_REPOSITORY, PRODUCT_DRAFT_REPOSITORY, PRODUCT_REPOSITORY } from '../infra/tokens';
+import {
+	ADMIN_USER_REPOSITORY,
+	PRODUCT_DRAFT_REPOSITORY,
+	PRODUCT_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { CatalogService } from './catalog.service';
+import { addingOnce } from '../common/once/adding-once';
 
 /** The right a draft of each kind needs: adding products, or editing them. */
 const RIGHT = { new: 'product.create', edit: 'product.edit' } as const;
@@ -37,6 +48,8 @@ export class ProductDraftsService {
 		@Inject(PRODUCT_REPOSITORY) private readonly products: ProductRepository,
 		private readonly catalog: CatalogService,
 		@Optional() @Inject(ADMIN_USER_REPOSITORY) private readonly admins: AdminUserRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	async list(query: ProductDraftListQuery, principal: AuthenticatedPrincipal): Promise<ProductDraftList> {
@@ -120,30 +133,39 @@ export class ProductDraftsService {
 			}
 		}
 		const now = new Date().toISOString();
-		const saved = await this.drafts.save(
-			ProductDraft.parse({
-				id: existing?.id ?? `pdr_${randomUUID()}`,
-				kind: body.kind,
-				productId: body.productId,
-				title: body.title,
-				imageAssetId: body.imageAssetId,
-				form: body.form,
-				changes: body.changes,
-				toFix: body.toFix,
-				// A draft of changes keeps the moment it began, so a later save by someone else is noticed.
-				baseSavedAt: existing?.baseSavedAt ?? body.baseSavedAt,
-				createdBy: existing?.createdBy ?? principal.userId,
-				updatedBy: principal.userId,
-				createdAt: existing?.createdAt ?? now,
-				updatedAt: now,
-			}),
-		);
-		await this.catalog.record(principal.userId, 'catalog.product-draft.save', saved.id, {
-			kind: saved.kind,
-			productId: saved.productId,
-			changed: saved.changes.length,
+		const draft = ProductDraft.parse({
+			id: existing?.id ?? `pdr_${randomUUID()}`,
+			kind: body.kind,
+			productId: body.productId,
+			title: body.title,
+			imageAssetId: body.imageAssetId,
+			form: body.form,
+			changes: body.changes,
+			toFix: body.toFix,
+			// A draft of changes keeps the moment it began, so a later save by someone else is noticed.
+			baseSavedAt: existing?.baseSavedAt ?? body.baseSavedAt,
+			createdBy: existing?.createdBy ?? principal.userId,
+			updatedBy: principal.userId,
+			createdAt: existing?.createdAt ?? now,
+			updatedAt: now,
 		});
-		return saved;
+		return addingOnce(
+			this.transactions,
+			'productDraft',
+			async (context) => {
+				const saved = await this.drafts.save(draft);
+				await this.catalog.record(
+					principal.userId,
+					'catalog.product-draft.save',
+					saved.id,
+					{ kind: saved.kind, productId: saved.productId, changed: saved.changes.length },
+					undefined,
+					context,
+				);
+				return saved;
+			},
+			(saved) => ({ id: saved.id }),
+		);
 	}
 
 	/** Discard: the draft only; the product stays exactly as it is. */

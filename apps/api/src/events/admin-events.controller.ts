@@ -1,6 +1,12 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AdminShopEventListQuery, ProductSaleWrite, ShopEventCreate, ShopEventUpdate } from '@saha-textile/contracts';
+import {
+	AdminShopEventListQuery,
+	ProductSaleWrite,
+	ShopEventCreate,
+	ShopEventUpdate,
+	type ProductSaleResult,
+} from '@saha-textile/contracts';
 import type { AdminUserRepository } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
@@ -11,6 +17,7 @@ import { API_TAGS } from '../openapi-tags';
 import { EventProductsService } from './event-products.service';
 import { EventsAdminService } from './events-admin.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -35,6 +42,20 @@ export class AdminEventsController {
 	 * `dryRun` shows every price and every product left out, and changes nothing.
 	 */
 	@Post('sale-products')
+	@AddsOnce<AdminEventsController>(
+		'shopEvent',
+		({ saleProducts }, { id, body, principal }) =>
+			saleProducts.added(id, ProductSaleWrite.parse(body), principal as AuthenticatedPrincipal),
+		{
+			// A look at the prices adds nothing, and a sale that is there already holds each product once.
+			when: (body) => {
+				const { eventId, dryRun } = (body ?? {}) as Partial<ProductSaleWrite>;
+				return !eventId && !dryRun;
+			},
+			// None of the products can join: no sale is made for them.
+			nothing: (answer) => (answer as ProductSaleResult).eventId === null,
+		},
+	)
 	@HttpCode(200)
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('event.index', 'product.index')
@@ -89,6 +110,7 @@ export class AdminEventsController {
 	}
 
 	@Post()
+	@AddsOnce<AdminEventsController>('shopEvent', ({ events }, { id }) => events.detail(id))
 	@HttpCode(200)
 	@RequirePermissions('event.create')
 	@ApiOperation({ operationId: 'createShopEvent', summary: 'Add a launch or a sale; it starts as a draft' })

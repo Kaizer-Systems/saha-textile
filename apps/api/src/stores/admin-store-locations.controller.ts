@@ -13,6 +13,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { StoreLocationsAdminService } from './store-locations-admin.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -44,6 +45,9 @@ export class AdminStoreLocationsController {
 	}
 
 	@Post()
+	@AddsOnce<AdminStoreLocationsController>('storeLocation', ({ stores }, { id, body }) =>
+		stores.added(id, !!(body as StoreLocationWrite).active),
+	)
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'createStoreLocation', summary: 'Add a store; it goes last in the order' })

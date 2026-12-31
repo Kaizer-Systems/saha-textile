@@ -125,6 +125,15 @@ describe('locations: the remaining cases', () => {
 		expect(await svc.list(undefined)).toEqual([]);
 	});
 
+	it('reads a location that was added as it is now, and says of one that is gone that it was saved', async () => {
+		const svc = service();
+		const { id } = await svc.create(write(), 'usr_1');
+		expect(await svc.added(id)).toMatchObject({ id, name: write().name, updatedBy: 'usr_1' });
+		await expect(svc.added('loc_gone')).rejects.toMatchObject({
+			response: { issues: [{ code: 'once_saved_removed' }] },
+		});
+	});
+
 	it('seeds a first location without a known registration', async () => {
 		const repo = new MemoryLocations();
 		const svc = service(

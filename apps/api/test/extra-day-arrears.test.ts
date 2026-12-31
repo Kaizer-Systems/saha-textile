@@ -208,6 +208,7 @@ describe('a rise dated back to months that paid extra days (XA)', () => {
 			expect.objectContaining({
 				metadata: expect.objectContaining({ arrearsOn: 'heads_and_extra_days', extraINR: 66.66 }),
 			}),
+			{},
 		);
 		// No extra day to top up: the choice sent is not kept, as nobody was asked.
 		const plain = revisions(rina(), [run('2026-10', [paidRow('2026-10')])]);
@@ -258,7 +259,7 @@ describe('an increment cycle dated back (XA-D2)', () => {
 					extraINR: 66.66,
 				},
 			})),
-			accept: vi.fn(async () => undefined),
+			acceptRow: vi.fn(async () => undefined),
 		};
 		const service = new IncrementsService({} as never, stub as never);
 		const input = {
@@ -277,7 +278,7 @@ describe('an increment cycle dated back (XA-D2)', () => {
 			},
 		]);
 		await service.accept(input, undefined);
-		expect(stub.accept).toHaveBeenCalledWith(
+		expect(stub.acceptRow).toHaveBeenCalledWith(
 			'emp_rina',
 			expect.objectContaining({ arrearsOn: 'heads_and_extra_days' }),
 			undefined,

@@ -17,6 +17,8 @@ import type {
 	ProductRepository,
 	ProductVariantRepository,
 	ShopEventRepository,
+	TransactionContext,
+	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import {
@@ -25,10 +27,13 @@ import {
 	PRODUCT_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
 	SHOP_EVENT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { everyPage } from '../common/every-page';
 import { CatalogService } from './catalog.service';
 import { ProductBuilderService, slugFrom } from './product-builder.service';
+import { addingEachOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 /** How a copy's name starts or ends, per language; other languages use English's. */
 const COPY_TITLE: Readonly<Record<string, (text: string) => string>> = {
@@ -59,6 +64,8 @@ export class ProductBulkService {
 		private readonly bundles: ProductBundleRepository | null = null,
 		@Optional() @Inject(SHOP_EVENT_REPOSITORY) private readonly events: ShopEventRepository | null = null,
 		@Optional() @Inject(PRODUCT_DRAFT_REPOSITORY) private readonly drafts: ProductDraftRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** Go Live: the same check as the form's Go Live, per product. */
@@ -112,7 +119,14 @@ export class ProductBulkService {
 			const rows = await this.variants.listForProduct(product.id, 'admin');
 			const suffix = await this.freeSuffix(product, rows);
 			if (body.dryRun) return { ...row(product, 'done'), copySku: `${product.sku}${suffix}` };
-			const copy = await this.copy(product, rows, suffix, actor);
+			const copy = await addingEachOnce(
+				this.transactions,
+				'product',
+				{ name: product.id },
+				(context) => this.copy(product, rows, suffix, actor, context),
+				({ id, sku }) => ({ id, number: sku }),
+				async (id) => stillThere(await this.products.findById(id, 'admin')),
+			);
 			return { ...row(product, 'done'), copyId: copy.id, copySku: copy.sku };
 		});
 	}
@@ -196,11 +210,13 @@ export class ProductBulkService {
 		throw new Error('No free copy code');
 	}
 
+	/** A copy and all that comes with it, in one step: its rows, tags, questions, offered products and set. */
 	private async copy(
 		product: Product,
 		rows: readonly ProductVariant[],
 		suffix: string,
 		actor: string | null,
+		context: TransactionContext,
 	): Promise<Product> {
 		const id = `prd_${randomUUID()}`;
 		const title = Object.fromEntries(
@@ -240,22 +256,20 @@ export class ProductBulkService {
 				stock: { ...variant.stock, quantity: 0, held: 0 },
 			});
 		});
-		await this.catalog.inTransaction(async (context) => {
-			// Held as in any save that files a product. One deleted since the original was read is left out, as its tags are.
-			const categoryIds = await this.catalog.holdCategories(copy.categoryIds, context);
-			const optionGroups = await this.catalog.optionsToCopy(product, context);
-			await this.products.save({ ...copy, categoryIds, optionGroups });
-			await this.catalog.changeTags(id, { putOn: product.tags, takeOff: [] });
-			for (const variant of variants) await this.variants.save(variant);
-			await this.catalog.record(
-				actor,
-				'catalog.product.duplicate',
-				id,
-				{ from: product.id, sku: copy.sku },
-				undefined,
-				context,
-			);
-		});
+		// Held as in any save that files a product. One deleted since the original was read is left out, as its tags are.
+		const categoryIds = await this.catalog.holdCategories(copy.categoryIds, context);
+		const optionGroups = await this.catalog.optionsToCopy(product, context);
+		await this.products.save({ ...copy, categoryIds, optionGroups });
+		await this.catalog.changeTags(id, { putOn: product.tags, takeOff: [] });
+		for (const variant of variants) await this.variants.save(variant);
+		await this.catalog.record(
+			actor,
+			'catalog.product.duplicate',
+			id,
+			{ from: product.id, sku: copy.sku },
+			undefined,
+			context,
+		);
 		await this.catalog.copyExtras(product.id, id);
 		if (product.type === 'bundle' && this.bundles) {
 			const bundle = await this.bundles.findByProductId(product.id, 'admin');
@@ -266,11 +280,9 @@ export class ProductBulkService {
 					productId: id,
 					status: 'draft',
 				});
-				await this.catalog.inTransaction(async () => {
-					await this.bundles?.save(twin);
-					// The first set's stock came with it, as it was when read.
-					await this.catalog.askForSets(id);
-				});
+				await this.bundles.save(twin);
+				// The first set's stock came with it, as it was when read.
+				await this.catalog.askForSets(id);
 			}
 		}
 		return copy;

@@ -20,6 +20,7 @@ import {
 	type StockItemFacts,
 	type StockReadRepository,
 	type SupplierItemCodeRepository,
+	type TransactionContext,
 	selectionHash,
 	supplierItemName,
 } from '@saha-textile/core-domain';
@@ -324,7 +325,7 @@ export class PurchaseItemsService {
 			salePriceINR: discounted ? body.sellingPriceINR : null,
 		});
 		const by = await this.support.nameOf(actor);
-		await this.support.inTransaction(async (context) => {
+		const save = async (context: TransactionContext): Promise<void> => {
 			// Held as in any save that files a product: a category deleted meanwhile refuses the draft, and nothing of it is kept.
 			if (!(await this.categories.hold([body.categoryId], context)).length) throw missing('Category');
 			await this.products.save(product);
@@ -343,11 +344,17 @@ export class PurchaseItemsService {
 				},
 				context,
 			);
-		});
+		};
+		await this.support.adding('product', save, () => ({ id, number: sku }));
 		await this.searchOutbox.request([id], new Date()).catch(() => undefined);
+		return this.draftProduct(id, body.supplierId);
+	}
+
+	/** A draft product made from a bill's line, as the line picks it. */
+	async draftProduct(id: string, supplierId: string | undefined): Promise<PurchaseItemOption | undefined> {
 		const [fact] = await this.stock.variantsOfProduct(id);
 		if (!fact) throw missing('Product');
-		const [option] = await this.options([fact], body.supplierId ?? null);
+		const [option] = await this.options([fact], supplierId ?? null);
 		return option;
 	}
 }

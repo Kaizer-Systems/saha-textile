@@ -1,7 +1,9 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { onceFor } from '@core/interceptors/once-saves';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { QUIET } from '@core/purchasing/purchasing.gateway';
 
 import type {
@@ -287,8 +289,10 @@ export class PayrollGateway {
 		return this.http.post<StructurePreview>(this.api('structures/preview'), input);
 	}
 
-	createStructure(write: SalaryTemplateWriteInput): Observable<SalaryTemplate> {
-		return this.http.post<SalaryTemplate>(this.api('structures'), write, QUIET);
+	/** `opening` names the opening of the form: its page stays open over several new structures. */
+	createStructure(write: SalaryTemplateWriteInput, opening: string): Observable<SalaryTemplate> {
+		const context = onceFor(opening, new HttpContext().set(QUIET_ERRORS, true));
+		return this.http.post<SalaryTemplate>(this.api('structures'), write, { context });
 	}
 
 	updateStructure(id: string, write: SalaryTemplateWriteInput & { version: number }): Observable<SalaryTemplate> {

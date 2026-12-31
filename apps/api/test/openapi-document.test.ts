@@ -23,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { Audience, IdentityProbe, Public, RequirePermissions, RequireRoles } from '../src/auth/session.guard';
+import { AddsOnce } from '../src/common/once/adds-once.decorator';
 import { Returns } from '../src/common/returns.decorator';
 import { ZodValidationPipe } from '../src/common/zod-validation.pipe';
 import { APP_CONFIG, loadConfig } from '../src/config/app-config';
@@ -116,7 +117,12 @@ route(
 route(
 	ThingsController,
 	'make',
-	[Post(), Returns(Item, 201), ApiOperation({ operationId: 'makeThing', summary: 'Make one' })],
+	[
+		Post(),
+		AddsOnce('supplier', () => null),
+		Returns(Item, 201),
+		ApiOperation({ operationId: 'makeThing', summary: 'Make one' }),
+	],
 	[[0, Body(new ZodValidationPipe(SandboxSignInRequest))]],
 );
 route(
@@ -315,6 +321,15 @@ describe('the OpenAPI document', () => {
 		// A format says what an ISO time is; its checking pattern is left out.
 		expect(JSON.stringify(schemas.getThingResponse)).not.toContain('pattern');
 		expect(op('/things/labelled', 'post').responses['200']?.content).toBeDefined();
+	});
+
+	it('asks for the once-only key where a route adds something, and nowhere else', () => {
+		const keys = (path: string, method: string) =>
+			op(path, method).parameters?.filter((p) => p.in === 'header') ?? [];
+		expect(keys('/things', 'post')).toEqual([
+			expect.objectContaining({ name: 'idempotency-key', required: true, schema: { type: 'string' } }),
+		]);
+		expect([keys('/things/labelled', 'post'), keys('/things/{id}', 'patch')]).toEqual([[], []]);
 	});
 
 	it('says who may call each route: sign-in, audience, permissions and roles', () => {

@@ -5,6 +5,7 @@ import { NgbModal, type NgbModalOptions } from '@ng-bootstrap/ng-bootstrap';
 import { CAMERA_RAW } from '@saha-textile/core-domain/media-files';
 import { lastValueFrom } from 'rxjs';
 
+import { onceFor } from '@core/interceptors/once-saves';
 import { heicToJpeg } from '@core/media-library/heic';
 import {
 	type MediaDuplicateAnswer,
@@ -614,10 +615,11 @@ export class FmUploadFlow {
 		const ids = new Map<string, string | null>([['', targetId]]);
 		try {
 			for (const path of foldersFor(rows)) {
-				const parent = ids.get(path.slice(0, -1).join('/')) ?? targetId;
+				const parentId = ids.get(path.slice(0, -1).join('/')) ?? targetId;
+				// Never-run line removed: every folder path holds at least its own name.
+				const name = path[path.length - 1] as string;
 				const made = await lastValueFrom(
-					// Never-run line removed: every folder path holds at least its own name.
-					this.gateway.createFolder({ name: path[path.length - 1] as string, parentId: parent }),
+					this.gateway.createFolder({ name, parentId }, onceFor(`${parentId ?? ''}/${name}`)),
 				);
 				ids.set(path.join('/'), made.id);
 			}

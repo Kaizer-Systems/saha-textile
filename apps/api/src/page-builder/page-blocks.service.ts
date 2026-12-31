@@ -10,6 +10,7 @@ import {
 	blockSection,
 	linkedBlockIds,
 	registeredPageTypes,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -18,8 +19,11 @@ import {
 	AUDIT_LOG_REPOSITORY,
 	PAGE_LAYOUT_REPOSITORY,
 	SAVED_BLOCK_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { gone } from './page-builder-refusals';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 /**
  * Saved blocks (Page Builder SG-5, P7, Q18 A): any section kept on its own and reused as a copy (changes stay in that
@@ -33,6 +37,8 @@ export class PageBlocksService {
 		@Inject(PAGE_LAYOUT_REPOSITORY) private readonly layouts: PageLayoutRepository,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	async list(): Promise<AdminSavedBlockRow[]> {
@@ -57,9 +63,23 @@ export class PageBlocksService {
 			updatedAt: at,
 			updatedBy: actor,
 		};
-		await this.blocks.save(block);
-		await this.record(actor, 'page_block.create', id, { type: block.section.type });
+		await addingOnce(
+			this.transactions,
+			'pageBlock',
+			async () => {
+				await this.blocks.save(block);
+				await this.record(actor, 'page_block.create', id, { type: block.section.type });
+			},
+			() => ({ id, number: block.name }),
+		);
 		return { block, linkedUses: 0, updatedByName: await this.adminName(actor) };
+	}
+
+	/** One block as it is now: the second answer to the save that made it. */
+	async one(id: string): Promise<AdminSavedBlockRow> {
+		const block = stillThere(await this.blocks.find(id));
+		const linkedUses = (await this.linkedUses()).get(id) ?? 0;
+		return { block, linkedUses, updatedByName: await this.adminName(block.updatedBy) };
 	}
 
 	/** A change to a block: linked layouts take it at their next Go Live. */

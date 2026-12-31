@@ -118,6 +118,9 @@ import { PenaltiesService } from './penalties';
 import { readReport } from './biometric-report';
 import { PayrollRulesService } from './payroll-rules.service';
 import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const monthOf = (day: string) => day.slice(0, 7);
@@ -242,6 +245,29 @@ export class AttendanceDaysService {
 		private readonly reach: Pick<LocationsService, 'scope'> | null = null,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'limits'> | null = null,
 	) {}
+
+	/**
+	 * Adds one request for leave with its line in the edit log: every day of it, or none. Each day is saved over the
+	 * version it was read at, so a day somebody changed since then stops the whole request.
+	 */
+	requestOnce(add: (step: TransactionContext) => Promise<AttendanceDay[]>): Promise<AttendanceDay[]> {
+		return addingOnce(this.transactions, 'leaveRequest', add, (days) => days.map(({ id }) => ({ id })));
+	}
+
+	/** The days of a request that was saved, as they are now: the second answer to it. */
+	async requested(added: readonly { readonly id: string }[]): Promise<AttendanceDay[]> {
+		const days: AttendanceDay[] = [];
+		for (const { id } of added) {
+			const at = id.lastIndexOf('_');
+			days.push(stillThere(await this.days.get(id.slice(0, at), id.slice(at + 1))));
+		}
+		return days;
+	}
+
+	/** Somebody's penalties of a month as they are now: the second answer to a correction. */
+	async penaltyMonth(employeeId: string, month: string): Promise<PenaltyMonth> {
+		return stillThere(await this.need().store.get(employeeId, month));
+	}
 
 	/**
 	 * Which days somebody may enter for a person (date rules): inside their employment, no further back than the one who
@@ -895,7 +921,7 @@ export class AttendanceDaysService {
 				over: saved ? saved.version : null,
 			});
 		}
-		return this.inStep(async (step) => {
+		return this.requestOnce(async (step) => {
 			const done = await this.saveDays(next, step);
 			await this.log(
 				userId,
@@ -1576,7 +1602,7 @@ export class AttendanceDaysService {
 		};
 		const record = await penalties.store.get(e.id, month);
 		const base = record ?? blankPenaltyMonth(e, month);
-		await this.inStep(async (step) => {
+		const correct = async (step: TransactionContext) => {
 			const locked = await this.lockedFor(who, month, step);
 			await this.savePenalty(
 				{ ...base, corrections: [...base.corrections, correction] },
@@ -1593,7 +1619,9 @@ export class AttendanceDaysService {
 				now,
 				step,
 			);
-		});
+			return correction;
+		};
+		await addingOnce(this.transactions, 'penaltyCorrection', correct, ({ id }) => ({ id }));
 		return (await penalties.store.get(e.id, month)) as PenaltyMonth;
 	}
 
@@ -1724,6 +1752,7 @@ export class AttendanceDaysController {
 
 	@NotPlaceBound('the reader asks for their own leave')
 	@Post('me/leave')
+	@AddsOnce<AttendanceDaysController>('leaveRequest', ({ attendance }, { added }) => attendance.requested(added))
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceAskLeave', summary: 'Ask for leave (AT1)' })
 	askLeave(@Body(new ZodValidationPipe(LeaveAsk)) body: LeaveAsk, @Principal() principal?: AuthenticatedPrincipal) {
@@ -1741,6 +1770,7 @@ export class AttendanceDaysController {
 
 	@AtPlace('employee', 'act', 'employeeId')
 	@Post('leave/:employeeId')
+	@AddsOnce<AttendanceDaysController>('leaveRequest', ({ attendance }, { added }) => attendance.requested(added))
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendanceLeaveFor', summary: 'Apply leave for someone, or ask for it (N3)' })
 	leaveFor(
@@ -1901,6 +1931,9 @@ export class AttendanceDaysController {
 
 	@AtPlace('employee', 'act', 'employeeId')
 	@Post('penalties/:employeeId/:month')
+	@AddsOnce<AttendanceDaysController>('penaltyCorrection', ({ attendance }, { params }) =>
+		attendance.penaltyMonth(String(params['employeeId']), String(params['month'])),
+	)
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendancePenaltyCorrect', summary: 'Correct a month’s penalties, or ask to (PN3)' })
 	correctPenalty(

@@ -423,15 +423,25 @@ export class PurchaseReturnsService {
 		principal: AuthenticatedPrincipal | null = null,
 	): Promise<PurchaseReturn> {
 		const doc = await this.build(write, null, actor, principal);
-		const version = await this.returns.save(doc, null);
-		await this.support.record({
-			actor,
-			action: 'purchase.return.create',
-			entityType: 'purchase_return',
-			entityId: doc.id,
-			text: `${await this.support.nameOf(actor)} made a ${doc.kind === 'short_supply' ? 'short-supply claim' : 'return'} draft for ${doc.supplierName} from ${doc.purchaseEntryNumber}: ${doc.lines.map((line) => `${formatQuantity(line.quantity, line.soldBy)} × ${line.sku}`).join(', ')}, ${formatRupees(doc.totalINR)}, reason ${REASON_WORDS[doc.reason]}.`,
-		});
-		return { ...doc, version };
+		const by = await this.support.nameOf(actor);
+		return this.support.adding(
+			'purchaseReturn',
+			async (context) => {
+				const version = await this.returns.save(doc, null, context);
+				await this.support.record(
+					{
+						actor,
+						action: 'purchase.return.create',
+						entityType: 'purchase_return',
+						entityId: doc.id,
+						text: `${by} made a ${doc.kind === 'short_supply' ? 'short-supply claim' : 'return'} draft for ${doc.supplierName} from ${doc.purchaseEntryNumber}: ${doc.lines.map((line) => `${formatQuantity(line.quantity, line.soldBy)} × ${line.sku}`).join(', ')}, ${formatRupees(doc.totalINR)}, reason ${REASON_WORDS[doc.reason]}.`,
+					},
+					context,
+				);
+				return { ...doc, version };
+			},
+			(made) => made,
+		);
 	}
 
 	async update(
@@ -760,35 +770,36 @@ export class PurchaseReturnsService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
+		const settle = async (context: TransactionContext): Promise<PurchaseReturn> => {
+			if (credit) await this.takeShare(doc, credit, body, context);
+			const version = await this.returns.save(next, doc.version, context);
+			await this.creditEntry(doc.purchaseEntryId, [next], context);
+			const booked = await this.books.purchaseReturnSettled(next, settlement, context, actor, stamp);
+			await this.support.record(
+				{
+					actor,
+					action: 'purchase.return.settle',
+					entityType: 'purchase_return',
+					entityId: doc.id,
+					text: `${await this.support.nameOf(actor)} settled ${formatRupees(body.amountINR)} of ${doc.number} with ${SETTLED_WORDS[body.how]}${body.reference ? ` ${body.reference}` : ''}.${done ? '' : ` ${formatRupees(settlementOpen(doc.totalINR, settledINR))} stays open.`}`,
+					// A refund's entry says the day in its own line; a credit note or a later bill posts none here.
+					facts: stamped({}, booked ? null : stamp, {
+						what: 'purchaseReturn',
+						documentId: doc.id,
+						number: String(doc.number),
+						party: doc.supplierName,
+						amountPaise: Math.round(body.amountINR * 100),
+						locationId: doc.locationId,
+						voucherId: null,
+						reason: null,
+					}),
+				},
+				context,
+			);
+			return { ...next, version };
+		};
 		return this.sharingNote(() =>
-			this.support.inTransaction(async (context) => {
-				if (credit) await this.takeShare(doc, credit, body, context);
-				const version = await this.returns.save(next, doc.version, context);
-				await this.creditEntry(doc.purchaseEntryId, [next], context);
-				const booked = await this.books.purchaseReturnSettled(next, settlement, context, actor, stamp);
-				await this.support.record(
-					{
-						actor,
-						action: 'purchase.return.settle',
-						entityType: 'purchase_return',
-						entityId: doc.id,
-						text: `${await this.support.nameOf(actor)} settled ${formatRupees(body.amountINR)} of ${doc.number} with ${SETTLED_WORDS[body.how]}${body.reference ? ` ${body.reference}` : ''}.${done ? '' : ` ${formatRupees(settlementOpen(doc.totalINR, settledINR))} stays open.`}`,
-						// A refund's entry says the day in its own line; a credit note or a later bill posts none here.
-						facts: stamped({}, booked ? null : stamp, {
-							what: 'purchaseReturn',
-							documentId: doc.id,
-							number: String(doc.number),
-							party: doc.supplierName,
-							amountPaise: Math.round(body.amountINR * 100),
-							locationId: doc.locationId,
-							voucherId: null,
-							reason: null,
-						}),
-					},
-					context,
-				);
-				return { ...next, version };
-			}),
+			this.support.adding('purchaseReturnSettlement', settle, () => ({ id: settlement.id })),
 		);
 	}
 

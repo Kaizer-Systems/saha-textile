@@ -115,6 +115,7 @@ function build(parts: Parts = {}) {
 		guardStale: async <T>(work: () => Promise<T>) => work(),
 		staleConflict: async () => new ConflictException('stale_version'),
 		inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+		adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
 	};
 	const service = new StockCountsService(
 		counts as never,

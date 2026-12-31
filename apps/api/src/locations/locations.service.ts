@@ -48,6 +48,7 @@ import {
 	type RoleRepository,
 	type ShopDetailsRepository,
 	type StockReadRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal, namesInWords } from '../common/coded-refusal';
@@ -66,6 +67,7 @@ import {
 	SHOP_DETAILS_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
@@ -78,6 +80,8 @@ import {
 } from '../infra/settings-log';
 // Cost and value go only to people who hold See stock cost, here as on the stock screens (P8).
 import { canSeeCost } from '../purchasing/purchasing-support';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 /** A location's saves, as the edit log names them. */
 const LOCATION_LINE = { entityType: 'location', retentionTier: 'books' } as const;
@@ -169,6 +173,8 @@ export class LocationsService {
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 		/** The edit log; a service made by hand writes none, and the app always wires it. */
 		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** What the edit log keeps of a location's save. */
@@ -517,9 +523,19 @@ export class LocationsService {
 			updatedAt: now,
 			updatedBy: by,
 		});
-		await this.add(location, by).catch(lostTheRace);
+		await addingOnce(
+			this.transactions,
+			'location',
+			() => this.add(location, by),
+			() => ({ id: location.id, number: location.shortCode }),
+		).catch(lostTheRace);
 		await this.saved();
 		return location;
+	}
+
+	/** A location that was added, as it is now: the second answer to the save that added it. */
+	async added(id: string): Promise<Location> {
+		return stillThere(await this.repo.get(id));
 	}
 
 	async update(id: string, write: LocationWrite, by: string | null): Promise<Location> {

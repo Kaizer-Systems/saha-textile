@@ -21,6 +21,8 @@ export { CSRF_HEADER_NAME, CsrfTokenHolder, hasBrowserCookieJar, isUnsafeMethod 
 export { withBrowserLock } from './browser-lock.js';
 export type { LockManagerLike } from './browser-lock.js';
 export { isRelativeApiPath, joinApiUrl } from './api-url.js';
+export { ONCE_KEY_HEADER_NAME, OnceKeys } from './once-keys.js';
+export type { OnceSave, OnceTry } from './once-keys.js';
 export { REQUEST_ID_HEADER, readRequestId } from './request-id.js';
 export { RefreshCoordinator } from './refresh-coordinator.js';
 export type { RefreshCoordinatorOptions, RefreshOperation } from './refresh-coordinator.js';

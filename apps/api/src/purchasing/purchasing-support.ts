@@ -37,6 +37,8 @@ import {
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { STAFF_NAMES_TOPIC } from '../common/change-topics';
+import { type Added, addingOnce } from '../common/once/adding-once';
+import type { OnceKind } from '../common/once/once-kinds';
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
 import { TURNS_BY_HAND } from '../infra/steps-by-hand';
 import {
@@ -359,6 +361,15 @@ export class PurchasingSupport {
 
 	inTransaction<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {
 		return this.transactions.withTransaction(work);
+	}
+
+	/** The step that adds a record, once for one opening of the form it came from (`addingOnce`). */
+	adding<T>(
+		kind: OnceKind,
+		work: (context: TransactionContext) => Promise<T>,
+		added: (record: T) => Added | readonly Added[],
+	): Promise<T> {
+		return addingOnce(this.transactions, kind, work, added);
 	}
 
 	/** The names people know each other by; unknown ids read "Someone". */

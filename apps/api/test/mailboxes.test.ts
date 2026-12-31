@@ -1285,6 +1285,25 @@ describe('Drafts and Undo Send (C2, C4)', () => {
 		expect(gmail.sendDraft).not.toHaveBeenCalled();
 	});
 
+	it('answers a message sent off already as its Send did, and only to who sent it', async () => {
+		const queued = await inbox.queueSend('u_riya', 'care', request);
+		expect(await inbox.queued('u_riya', 'care', queued.outboxId)).toEqual(queued);
+		await expect(inbox.queued('u_other', 'care', queued.outboxId)).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('takes back the draft it made in Gmail when the message could not be kept, never the one written in', async () => {
+		const down = new Error('db down');
+		vi.spyOn(w.outbox, 'create').mockRejectedValue(down);
+		await expect(inbox.queueSend('u_riya', 'care', request)).rejects.toBe(down);
+		expect(gmail.deleteDraft).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'd1');
+		// Gmail not answering that either is not what went wrong.
+		gmail.deleteDraft.mockRejectedValueOnce(new Error('gmail down'));
+		await expect(inbox.queueSend('u_riya', 'care', request)).rejects.toBe(down);
+		gmail.deleteDraft.mockClear();
+		await expect(inbox.queueSend('u_riya', 'care', { ...request, draftId: 'd1' })).rejects.toBe(down);
+		expect(gmail.deleteDraft).not.toHaveBeenCalled();
+	});
+
 	it('sends after the wait, once, and records who sent it', async () => {
 		const queued = await inbox.queueSend('u_riya', 'care', request);
 		expect(await inbox.dispatchDue(later(11))).toBe(1);
@@ -1528,6 +1547,13 @@ describe('Saved replies (C3)', () => {
 		expect(await service.update('boss', 'care', shared.id, { ...write, title: 'Delivery time' })).toMatchObject({
 			title: 'Delivery time',
 		});
+	});
+
+	it('answers a second save of a new reply with it, by the rights its maker has now', async () => {
+		const shared = await service.create('boss', 'care', { ...write, scope: 'shared' });
+		expect(await service.added('boss', 'care', shared.id)).toEqual(shared);
+		await expect(service.added('reader', 'care', shared.id)).rejects.toMatchObject({ status: 403 });
+		await expect(service.added('boss', 'care', 'gone')).rejects.toMatchObject({ status: 404 });
 	});
 
 	it('keeps shared replies to their own mailbox', async () => {

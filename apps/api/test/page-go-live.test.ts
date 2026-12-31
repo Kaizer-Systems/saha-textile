@@ -568,6 +568,11 @@ describe('export, import and sales by schedule (SG-22, SG-23)', () => {
 		const imported = await h.goLive.import('adm_1', 'home', file, later(1));
 		expect(imported.layout.id).not.toBe(id);
 		expect(imported.draft?.sections).toEqual([letter]);
+		// The same import sent again finds it, while the person may still build this page.
+		await expect(
+			h.builder.addedLayout(['theme_option.edit'], 'home', imported.layout.id, 'adm_1'),
+		).resolves.toMatchObject({ layout: { id: imported.layout.id } });
+		await expect(h.builder.addedLayout([], 'home', imported.layout.id)).rejects.toMatchObject({ status: 403 });
 		await expect(
 			h.goLive.import('adm_1', 'home', { ...file, pageType: 'about_us' }, later(2)),
 		).rejects.toMatchObject({

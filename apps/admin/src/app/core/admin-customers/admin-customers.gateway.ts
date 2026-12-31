@@ -1,3 +1,5 @@
+import type { HttpContext } from '@angular/common/http';
+
 import { Observable } from 'rxjs';
 
 export type CustomerStatus = 'active' | 'pending' | 'disabled' | 'locked' | 'deleted';
@@ -135,7 +137,8 @@ export abstract class AdminCustomersGateway {
 
 	abstract get(customerId: string): Observable<AdminCustomer>;
 
-	abstract create(input: CreateCustomerInput): Observable<AdminCustomer>;
+	/** `context`: what the form says of this save when it sends more than one (`once-saves.ts`). */
+	abstract create(input: CreateCustomerInput, context?: HttpContext): Observable<AdminCustomer>;
 
 	abstract update(customerId: string, input: UpdateCustomerInput): Observable<AdminCustomer>;
 
@@ -149,7 +152,11 @@ export abstract class AdminCustomersGateway {
 
 	abstract resendActivation(customerId: string, input: ResendCustomerActivationInput): Observable<AdminCustomer>;
 
-	abstract addAddress(customerId: string, input: CreateCustomerAddressInput): Observable<AdminCustomer>;
+	abstract addAddress(
+		customerId: string,
+		input: CreateCustomerAddressInput,
+		context?: HttpContext,
+	): Observable<AdminCustomer>;
 
 	abstract updateAddress(
 		customerId: string,

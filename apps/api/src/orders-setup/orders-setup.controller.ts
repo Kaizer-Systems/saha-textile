@@ -41,6 +41,7 @@ import {
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import type { FastifyReply } from 'fastify';
@@ -369,6 +370,7 @@ export class AdminBusinessesController {
 	}
 
 	@Post()
+	@AddsOnce<AdminBusinessesController>('business', (controller, { id }) => controller.get(id))
 	@RequirePermissions('business.create')
 	@ApiOperation({
 		operationId: 'createBusiness',

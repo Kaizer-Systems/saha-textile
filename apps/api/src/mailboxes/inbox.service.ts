@@ -51,17 +51,20 @@ import {
 	type MailboxTokenStore,
 	ACTION_RIGHT,
 	type MailboxFeature,
+	type TransactionManagerPort,
 	deletableForever,
 	labelChange,
 	mailboxRights,
 } from '@saha-textile/core-domain';
 
+import { addingOnce } from '../common/once/adding-once';
 import {
 	MAILBOX_ACCESS_REPOSITORY,
 	MAILBOX_OUTBOX_REPOSITORY,
 	MAILBOX_PORT,
 	MAILBOX_REPOSITORY,
 	MAILBOX_TOKEN_STORE,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import {
@@ -108,6 +111,8 @@ export const attribution = (message: InboxMessage): string =>
 const oldest = (dates: readonly string[]): string | null =>
 	dates.reduce<string | null>((first, date) => (first === null || date < first ? date : first), null);
 
+const queuedAs = ({ id, draftId, sendAt }: OutboxItem): InboxSendQueued => ({ outboxId: id, draftId, sendAt });
+
 interface Opened {
 	mailbox: Mailbox;
 	credentials: MailboxCredentials;
@@ -127,6 +132,8 @@ export class InboxService {
 		@Inject(MAILBOX_TOKEN_STORE) private readonly tokens: MailboxTokenStore,
 		private readonly books: MailboxBookkeeping,
 		@Inject(MAILBOX_OUTBOX_REPOSITORY) private readonly outbox: MailboxOutboxRepository,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/**
@@ -392,7 +399,7 @@ export class InboxService {
 			throw error;
 		}
 		const now = new Date();
-		const item = await this.outbox.create({
+		const waiting: OutboxItem = {
 			id: `obx_${randomUUID()}`,
 			mailboxId,
 			draftId: draft.draftId,
@@ -410,8 +417,24 @@ export class InboxService {
 				recipients: request.to.length + request.cc.length + request.bcc.length,
 				reply: Boolean(request.threadId),
 			},
+		};
+		const item = await addingOnce(
+			this.transactions,
+			'mailMessage',
+			() => this.outbox.create(waiting),
+			({ id }) => ({ id }),
+		).catch(async (error: unknown) => {
+			// The draft made for it stays behind in Gmail otherwise, as if somebody had written it.
+			if (draft.draftId !== draftId)
+				await this.gmail.deleteDraft(credentials, draft.draftId).catch(() => undefined);
+			throw error;
 		});
-		return { outboxId: item.id, draftId: item.draftId, sendAt: item.sendAt };
+		return queuedAs(item);
+	}
+
+	/** A message just sent off, still in its ten seconds or gone: the second answer to its Send. */
+	async queued(adminUserId: string, mailboxId: string, outboxId: string): Promise<InboxSendQueued> {
+		return queuedAs(await this.ownOutboxItem(adminUserId, mailboxId, outboxId));
 	}
 
 	/** Undo: stops a queued message; it stays in Drafts. 409 once it is on its way. Writer only. */

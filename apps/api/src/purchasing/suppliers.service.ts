@@ -309,22 +309,26 @@ export class SuppliersService {
 		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode');
 		const by = await this.support.nameOf(actor);
 		return this.gstinInWords(body, () =>
-			this.support.inTransaction(async (context) => {
-				const home = await this.support.homeStateOfStep(context);
-				const supplier = this.build(`sup_${randomUUID()}`, body, null, home);
-				await this.suppliers.save(supplier, context);
-				await this.support.record(
-					{
-						actor,
-						action: 'purchase.supplier.create',
-						entityType: 'supplier',
-						entityId: supplier.id,
-						text: `${by} added supplier ${supplier.legalName}${supplier.gstin ? ` (GSTIN ${supplier.gstin}, ${gstStateName(supplier.stateCode) ?? supplier.stateCode})` : ` (${supplier.kind})`}, payment terms ${supplier.paymentTermsDays} days.`,
-					},
-					context,
-				);
-				return supplier;
-			}),
+			this.support.adding(
+				'supplier',
+				async (context) => {
+					const home = await this.support.homeStateOfStep(context);
+					const supplier = this.build(`sup_${randomUUID()}`, body, null, home);
+					await this.suppliers.save(supplier, context);
+					await this.support.record(
+						{
+							actor,
+							action: 'purchase.supplier.create',
+							entityType: 'supplier',
+							entityId: supplier.id,
+							text: `${by} added supplier ${supplier.legalName}${supplier.gstin ? ` (GSTIN ${supplier.gstin}, ${gstStateName(supplier.stateCode) ?? supplier.stateCode})` : ` (${supplier.kind})`}, payment terms ${supplier.paymentTermsDays} days.`,
+						},
+						context,
+					);
+					return supplier;
+				},
+				(added) => added,
+			),
 		);
 	}
 

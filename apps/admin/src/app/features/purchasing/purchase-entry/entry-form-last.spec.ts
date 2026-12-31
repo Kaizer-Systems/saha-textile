@@ -774,10 +774,16 @@ describe('a purchase entry’s form: the last cases', () => {
 			const saveEntry = vi
 				.fn()
 				.mockReturnValueOnce(throwError(() => conflict))
+				.mockReturnValueOnce(throwError(() => conflict))
 				.mockReturnValueOnce(throwError(() => duplicate))
 				.mockReturnValueOnce(throwError(() => fields));
 			const { page, notifier } = setup({ gateway: { saveEntry } });
 			ready(page);
+			// A new entry has nothing to read again, so its message offers no such link.
+			expect(await page.save()).toBeNull();
+			expect(page.conflict()).toBeNull();
+			expect(notifier.showError).toHaveBeenLastCalledWith('Changed meanwhile');
+			page.entry.set(entry());
 			expect(await page.save()).toBeNull();
 			expect(page.conflict()).toBe('Changed meanwhile');
 			await page.save();

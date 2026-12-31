@@ -306,6 +306,7 @@ function setupEntries(o: Options = {}) {
 					}
 				},
 				inTransaction: <T>(work: (context: object) => Promise<T>) => work({}),
+				adding: <T>(_kind: string, work: (context: object) => Promise<T>) => work({}),
 				today: () => TODAY,
 				activity: async (type: string, ids: string[]) => [{ type, ids }],
 			} as never,

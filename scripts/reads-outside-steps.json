@@ -225,11 +225,6 @@
 			"reason": "Read after the step has claimed the supplier's record (claimPrepayments), which everything that uses an advance writes too."
 		},
 		{
-			"store": "MongoProductBundleRepository.findByProductId",
-			"in": ["CatalogPublicService.bundleFor"],
-			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
-		},
-		{
 			"store": "MongoProductRepository.findById",
 			"in": ["BackInStockMovement.move"],
 			"reason": "Read before the move on purpose, for the Back in stock badge; the badge is saved over the product just read."
@@ -246,11 +241,6 @@
 				"ReturnableAtSale.onLines",
 				"ZonePricingService.factsFor"
 			],
-			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
-		},
-		{
-			"store": "MongoProductRepository.findBySlug",
-			"in": ["CatalogPublicService.requireLive"],
 			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
 		},
 		{
@@ -389,6 +379,16 @@
 				"ReturnsService.invoice"
 			],
 			"reason": "An issued invoice's lines and number never change; the notes on it are read inside."
+		},
+		{
+			"store": "MongoPayrollRulesRepository.list",
+			"in": ["PayrollRulesService.list"],
+			"reason": "The payroll rules of the month, published in dated versions that are never changed afterwards: a locked month is counted again by the ones that hold for it."
+		},
+		{
+			"store": "MongoWageNoticeRepository.list",
+			"in": ["PayrollRulesService.noticesLaidIn"],
+			"reason": "The payroll rules of the month, published in dated versions that are never changed afterwards: a locked month is counted again by the ones that hold for it."
 		}
 	],
 	"together": [

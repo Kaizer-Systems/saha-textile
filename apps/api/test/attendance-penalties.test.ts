@@ -552,6 +552,9 @@ describe('correcting a month’s penalties (PN3, PN-D2)', () => {
 			}),
 		]);
 		expect(saved.corrections[0]?.id).toMatch(/^pc_[0-9a-f-]{36}$/);
+		// The second answer to the same correction.
+		expect(await service.penaltyMonth('priya', '2026-11')).toEqual(saved);
+		await expect(service.penaltyMonth('priya', '2026-10')).rejects.toMatchObject({ status: 404 });
 		expect(penaltyStore.save.mock.calls[0]?.[1]).toBeNull();
 		expect(auditOf(audit)).toMatchObject({
 			action: 'attendance.penalty.correct',

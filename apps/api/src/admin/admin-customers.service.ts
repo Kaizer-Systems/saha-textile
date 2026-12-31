@@ -30,12 +30,14 @@ import {
 	type NotificationPort,
 	type OrderRepository,
 	type PasswordResetTokenRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { customerChanges, customerLine } from '../addresses/address-book.service';
 import { accountLink } from '../auth/account-links';
 import { LINK_ROW_KEPT_MS } from '../auth/auth.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -48,6 +50,7 @@ import {
 	NOTIFICATION_PORT,
 	ORDER_REPOSITORY,
 	PASSWORD_RESET_TOKEN_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
 const ACTIVATION_TEMPLATE = 'customer_activation';
@@ -63,6 +66,7 @@ export class AdminCustomersService {
 		@Inject(PASSWORD_RESET_TOKEN_REPOSITORY) private readonly resets: PasswordResetTokenRepository,
 		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
 		@Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** Copy check 9: a renamed customer's orders are found by the new name too. */
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
@@ -122,7 +126,8 @@ export class AdminCustomersService {
 
 	/**
 	 * Creates a storefront customer without a password and mints an activation token
-	 * delivered once per selected channel (`NotificationPort`, console adapter OK).
+	 * delivered once per selected channel (`NotificationPort`, console adapter OK). The messages go out after the step
+	 * that adds the customer: one that did not leave is sent again from the customer's page.
 	 */
 	async create(body: CreateCustomerRequest): Promise<Customer> {
 		const email = this.normalizeEmail(body.email);
@@ -136,24 +141,30 @@ export class AdminCustomersService {
 				codedRefusal('customer_identifier_taken', 'A customer with that email already exists', 'email'),
 			);
 
+		const added: Customer = {
+			id: `cus_${randomUUID()}`,
+			email,
+			emailVerified: false,
+			phone: phone || null,
+			phoneVerified: false,
+			displayName: body.displayName.trim(),
+			// Always waiting for activation (consent brief, 23 Dec 2026): the customer gives the terms and offers answers
+			// when they activate, so an account staff create can never skip the terms box.
+			status: 'pending',
+			identities: [{ provider: 'password', email }],
+			addresses: [],
+			contacts: [],
+			savedSizes: [],
+			measurementProfiles: [],
+			guestCartId: null,
+		};
 		const customer = await this.withIdentifierGuard(() =>
-			this.customers.create({
-				id: `cus_${randomUUID()}`,
-				email,
-				emailVerified: false,
-				phone: phone || null,
-				phoneVerified: false,
-				displayName: body.displayName.trim(),
-				// Always waiting for activation (consent brief, 23 Dec 2026): the customer gives the terms and offers answers
-				// when they activate, so an account staff create can never skip the terms box.
-				status: 'pending',
-				identities: [{ provider: 'password', email }],
-				addresses: [],
-				contacts: [],
-				savedSizes: [],
-				measurementProfiles: [],
-				guestCartId: null,
-			}),
+			addingOnce(
+				this.transactions,
+				'customer',
+				() => this.customers.create(added),
+				() => ({ id: added.id }),
+			),
 		);
 
 		await this.mintAndSendActivation(customer, body.activationChannels);

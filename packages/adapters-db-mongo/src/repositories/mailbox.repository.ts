@@ -273,7 +273,11 @@ const contactFields = (message: ContactMessage) => {
 export class MongoContactMessageRepository implements ContactMessageRepository {
 	async save(message: ContactMessage): Promise<ContactMessage> {
 		const { id, fields } = contactFields(message);
-		await ContactMessageModel.updateOne({ _id: id }, { $set: fields }, { upsert: true }).exec();
+		await ContactMessageModel.updateOne(
+			{ _id: id },
+			{ $set: fields },
+			{ upsert: true, session: sessionFrom() },
+		).exec();
 		return (await this.findById(id)) as ContactMessage;
 	}
 
@@ -303,12 +307,16 @@ export class MongoContactMessageRepository implements ContactMessageRepository {
 	}
 
 	async findById(id: string): Promise<ContactMessage | null> {
-		const doc = await ContactMessageModel.findById(id).lean<ContactMessageDoc>().exec();
+		const doc = await ContactMessageModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<ContactMessageDoc>()
+			.exec();
 		return doc ? toContactMessage(doc) : null;
 	}
 
 	async findRecentByHash(contentHash: string, since: string): Promise<ContactMessage | null> {
 		const doc = await ContactMessageModel.findOne({ contentHash, createdAt: { $gte: new Date(since) } })
+			.session(sessionFrom() ?? null)
 			.lean<ContactMessageDoc>()
 			.exec();
 		return doc ? toContactMessage(doc) : null;
@@ -343,21 +351,26 @@ const toOutbox = (doc: MailboxOutboxDoc): OutboxItem => ({
 /** Undo Send rows. Each status change is one `findOneAndUpdate` guarded by the current status. */
 export class MongoMailboxOutboxRepository implements MailboxOutboxRepository {
 	async create(item: OutboxItem): Promise<OutboxItem> {
-		await MailboxOutboxModel.create({
-			_id: item.id,
-			mailboxId: item.mailboxId,
-			draftId: item.draftId,
-			adminUserId: item.adminUserId,
-			messageId: item.messageId,
-			sendAt: new Date(item.sendAt),
-			status: item.status,
-			attempts: item.attempts,
-			sentMessageId: item.sentMessageId,
-			threadId: item.threadId,
-			meta: item.meta,
-			createdAt: new Date(item.createdAt),
-			claimedAt: item.claimedAt ? new Date(item.claimedAt) : null,
-		});
+		await MailboxOutboxModel.create(
+			[
+				{
+					_id: item.id,
+					mailboxId: item.mailboxId,
+					draftId: item.draftId,
+					adminUserId: item.adminUserId,
+					messageId: item.messageId,
+					sendAt: new Date(item.sendAt),
+					status: item.status,
+					attempts: item.attempts,
+					sentMessageId: item.sentMessageId,
+					threadId: item.threadId,
+					meta: item.meta,
+					createdAt: new Date(item.createdAt),
+					claimedAt: item.claimedAt ? new Date(item.claimedAt) : null,
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return item;
 	}
 
@@ -458,18 +471,23 @@ export class MongoSavedReplyRepository implements SavedReplyRepository {
 	}
 
 	async create(reply: StoredSavedReply): Promise<StoredSavedReply> {
-		await SavedReplyModel.create({
-			_id: reply.id,
-			scope: reply.scope,
-			mailboxId: reply.mailboxId,
-			ownerAdminUserId: reply.ownerAdminUserId,
-			title: reply.title,
-			body: reply.body,
-			createdBy: reply.createdBy,
-			updatedBy: reply.updatedBy,
-			createdAt: new Date(reply.createdAt),
-			updatedAt: new Date(reply.updatedAt),
-		});
+		await SavedReplyModel.create(
+			[
+				{
+					_id: reply.id,
+					scope: reply.scope,
+					mailboxId: reply.mailboxId,
+					ownerAdminUserId: reply.ownerAdminUserId,
+					title: reply.title,
+					body: reply.body,
+					createdBy: reply.createdBy,
+					updatedBy: reply.updatedBy,
+					createdAt: new Date(reply.createdAt),
+					updatedAt: new Date(reply.updatedAt),
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return reply;
 	}
 

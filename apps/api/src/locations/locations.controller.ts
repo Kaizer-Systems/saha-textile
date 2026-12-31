@@ -35,6 +35,7 @@ import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { LocationsService } from './locations.service';
 import { NotPlaceBound, PlaceNamed } from './place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
@@ -44,7 +45,7 @@ const by = (principal: AuthenticatedPrincipal | undefined): string | null => pri
 @Controller('admin/locations')
 export class LocationsController {
 	constructor(
-		private readonly locations: LocationsService,
+		readonly locations: LocationsService,
 		private readonly places: PeoplePlacesService,
 	) {}
 
@@ -92,6 +93,7 @@ export class LocationsController {
 
 	@NotPlaceBound('adding a location is a setting of the whole company, behind Edit locations')
 	@Post()
+	@AddsOnce<LocationsController>('location', ({ locations }, { id }) => locations.added(id))
 	@RequirePermissions('location.edit')
 	@Returns(Location, 201)
 	@ApiOperation({ operationId: 'createLocation', summary: 'Add a warehouse, store or office' })

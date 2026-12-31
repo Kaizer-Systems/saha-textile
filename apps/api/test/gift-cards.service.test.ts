@@ -1523,6 +1523,11 @@ describe('the admin', () => {
 			NOW,
 		);
 		expect(handOut.code).toHaveLength(16);
+		// The save that issued it, sent again after its answer got lost: the same card, and its code with it.
+		expect(await made.service.promotional(handOut.card.id)).toEqual(handOut);
+		await expect(made.service.promotional('gc_9')).rejects.toMatchObject(refusal('gift_card_not_found'));
+		vi.spyOn(made.store, 'sealedCode').mockResolvedValueOnce(null);
+		expect((await made.service.promotional(handOut.card.id)).code).toBe('');
 		expect(handOut.card).toMatchObject({
 			status: 'not_added',
 			recipientName: 'Winner',

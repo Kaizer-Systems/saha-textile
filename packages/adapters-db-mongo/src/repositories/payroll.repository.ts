@@ -395,9 +395,9 @@ export class MongoIssuedDocumentRepository implements IssuedDocumentRepository {
 		return docs.map(({ _id, ...rest }) => IssuedDocument.parse({ ...rest, id: _id }));
 	}
 
-	async save(document: IssuedDocument): Promise<IssuedDocument> {
+	async save(document: IssuedDocument, context?: TransactionContext): Promise<IssuedDocument> {
 		const { id, ...rest } = document;
-		await IssuedDocumentModel.create({ _id: id, ...rest });
+		await IssuedDocumentModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 		return document;
 	}
 }
@@ -552,7 +552,7 @@ export class MongoSalaryTemplateRepository implements SalaryTemplateRepository {
 
 	async insert(template: SalaryTemplate): Promise<void> {
 		const { id, ...rest } = template;
-		await SalaryTemplateModel.create({ _id: id, ...rest });
+		await SalaryTemplateModel.create([{ _id: id, ...rest }], { session: sessionFrom() });
 	}
 
 	async save(template: SalaryTemplate, expectedVersion: number): Promise<SalaryTemplate> {

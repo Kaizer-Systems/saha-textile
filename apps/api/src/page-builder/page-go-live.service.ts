@@ -611,23 +611,7 @@ export class PageGoLiveService {
 				codedRefusal('import_other_page', 'That file is for another page', 'pageType'),
 			);
 		}
-		const created = await this.builder.createLayout(
-			actor,
-			pageType,
-			{ name: file.name, start: 'blank', copyOf: null, template: null, bringPictures: false },
-			now,
-		);
-		const view = await this.builder.saveDraft(
-			actor,
-			created.layout.id,
-			{ sections: file.sections, expectedDraftId: null },
-			now,
-		);
-		await this.builder.record(actor, 'page_layout.import', created.layout.id, {
-			sections: file.sections.length,
-			exportedAt: file.exportedAt,
-		});
-		return view;
+		return this.builder.importLayout(actor, pageType, file, now);
 	}
 
 	/** SG-23: paid orders while each layout showed, from our own orders; no tracking on the shop. */

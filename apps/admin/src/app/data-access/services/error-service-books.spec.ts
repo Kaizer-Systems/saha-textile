@@ -106,6 +106,21 @@ describe('the error notice for a books refusal', () => {
 		expect(named).toBe(words['prod_problem_category_in_use']!.replace('{{uses}}', resting));
 	});
 
+	it.each(['en', 'bn'] as const)('says what became of a form that was saved already, in %s', (lang) => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })] });
+		const words = speak(lang);
+		const said = (code: string, params = {}) =>
+			TestBed.inject(ErrorService).getClientErrorMessage({
+				error: { error: { issues: [{ code, message: 'In English', params }] } },
+			});
+		const saved = said('once_saved_already', { number: 'PO-0012' });
+		expect(saved).toBe(words['refused_once_saved_already']!.replaceAll('{{number}}', 'PO-0012'));
+		expect(saved).toContain('PO-0012');
+		for (const code of ['key_missing', 'saved_already_unnumbered', 'saved_removed', 'still_saving'])
+			expect(said(`once_${code}`)).toBe(words[`refused_once_${code}`]);
+	});
+
 	it('names a country we don’t offer in the page’s language', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({

@@ -67,10 +67,13 @@ function closingBracket(source, open) {
 	return -1;
 }
 
+/** `@Name(`, with or without type arguments between the two: `@AddsOnce<SuppliersController>(`. */
+const DECORATOR = /@([A-Za-z]+)(?:<[^()]*>)?\(/;
+
 /** Every `@Name(…)` decorator that starts between `from` and `to`. */
 function decoratorsBetween(source, from, to) {
 	const found = [];
-	const pattern = /@([A-Za-z]+)\(/g;
+	const pattern = new RegExp(DECORATOR, 'g');
 	pattern.lastIndex = from;
 	for (let match = pattern.exec(source); match && match.index < to; match = pattern.exec(source)) {
 		const close = closingBracket(source, match.index + match[0].length - 1);
@@ -90,7 +93,7 @@ function decoratorChain(source, start) {
 		gap.lastIndex = position;
 		gap.exec(source);
 		position = gap.lastIndex;
-		const name = /@([A-Za-z]+)\(/y;
+		const name = new RegExp(DECORATOR, 'y');
 		name.lastIndex = position;
 		const match = name.exec(source);
 		const close = match ? closingBracket(source, position + match[0].length - 1) : -1;
@@ -201,6 +204,7 @@ export function routesInSource(text, file) {
 				resolvesPermissions: either('ResolvePermissions').length > 0,
 				audience: (own('Audience')[0] ?? inherited('Audience')[0])?.argument.replace(/['"\s]/g, '') ?? '',
 				takes: takenIn(body.slice(match.index, methods[at + 1]?.index), source),
+				addsOnce: leadingString([...own('AddsOnce'), ...own('AddsEachOnce')][0]?.argument ?? '') || null,
 			});
 		}
 	});

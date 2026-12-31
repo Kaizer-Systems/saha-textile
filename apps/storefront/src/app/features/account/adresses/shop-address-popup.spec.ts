@@ -173,6 +173,15 @@ describe('ShopAddressPopup', () => {
 		expect(close).not.toHaveBeenCalled();
 	});
 
+	it('says that the address was saved the first time when it was changed after the answer got lost', async () => {
+		const issues = [{ path: ['request'], code: 'once_saved_already_unnumbered', message: 'm' }];
+		const { popup } = renderPopup(vi.fn(() => throwError(() => ({ error: { error: { issues } } }))));
+		popup.address.set(ADDRESS);
+		popup.label.set('Home');
+		await popup.save();
+		expect(popup.refusal()).toEqual({ key: 'refused_once_saved_already_unnumbered' });
+	});
+
 	it.each([
 		['en', 'San Marino'],
 		['bn', 'সান মারিনো'],

@@ -18,6 +18,7 @@ import type { FastifyRequest } from 'fastify';
 import { AddressBookService } from '../addresses/address-book.service';
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AdminCustomersService } from './admin-customers.service';
@@ -70,6 +71,7 @@ export class AdminCustomersController {
 	}
 
 	@Post()
+	@AddsOnce<AdminCustomersController>('customer', ({ customers }, { id }) => customers.get(id))
 	@RequirePermissions('customer.create')
 	@ApiOperation({
 		operationId: 'createCustomer',
@@ -159,6 +161,9 @@ export class AdminCustomersController {
 	}
 
 	@Post(':customerId/addresses')
+	@AddsOnce<AdminCustomersController>('customerAddress', ({ book }, { id, params }) =>
+		book.withAddress(String(params.customerId), id),
+	)
 	@RequirePermissions('customer.update')
 	@ApiOperation({
 		operationId: 'addCustomerAddress',

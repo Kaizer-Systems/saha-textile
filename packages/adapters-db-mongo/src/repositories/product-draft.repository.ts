@@ -2,6 +2,7 @@ import { ProductDraft } from '@saha-textile/contracts';
 import type { Paginated, ProductDraftFilter, ProductDraftRepository } from '@saha-textile/core-domain';
 
 import { ProductDraftModel, type ProductDraftDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 
@@ -68,7 +69,11 @@ export class MongoProductDraftRepository implements ProductDraftRepository {
 			createdAt: new Date(draft.createdAt),
 			updatedAt: new Date(draft.updatedAt),
 		};
-		const saved = await ProductDraftModel.findOneAndUpdate({ _id: id }, { $set: doc }, { upsert: true, new: true })
+		const saved = await ProductDraftModel.findOneAndUpdate(
+			{ _id: id },
+			{ $set: doc },
+			{ upsert: true, new: true, session: sessionFrom() },
+		)
 			.lean<ProductDraftDoc>()
 			.exec();
 		return toDraft(saved as ProductDraftDoc);

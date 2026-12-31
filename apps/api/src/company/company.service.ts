@@ -138,10 +138,17 @@ export class CompanyService implements OnModuleInit {
 		/** The day opening stock stands on follows the books' start. */
 		@Inject(OpeningStockDays)
 		private readonly openingStock: Pick<OpeningStockDays, 'refuseMove' | 'moveWith'> | null = null,
-		/** A save of another kind takes the kind's turn; the app always wires both, a unit test built by hand has nobody beside it. */
+		/**
+		 * A save of another kind takes the kind's turn, and each change of the company is one step with its line in the edit
+		 * log. The app always wires both; a unit test built by hand has nobody beside it.
+		 */
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
+
+	private step(write: (context?: TransactionContext) => Promise<void>): Promise<void> {
+		return this.transactions ? this.transactions.withTransaction(write) : write();
+	}
 
 	/** DT-03 runs at every start in every copy: the save is version-checked, so a second copy changes nothing. */
 	onModuleInit(): void {
@@ -184,13 +191,23 @@ export class CompanyService implements OnModuleInit {
 	private async setBooksStart(profile: CompanyProfile, day: string, actorId: string | null = null): Promise<string> {
 		const next = CompanyProfile.parse({ ...profile, booksStartOn: day, updatedAt: new Date().toISOString() });
 		try {
-			await this.repository.saveProfile(next, profile.updatedAt);
+			await this.step(async (context) => {
+				await this.repository.saveProfile(next, profile.updatedAt, context);
+				await this.logChanges(
+					'company.books_start.set',
+					'companyProfile',
+					'profile',
+					profile,
+					next,
+					actorId,
+					context,
+				);
+			});
 		} catch {
 			const theirs = await this.repository.getProfile();
 			if (theirs?.booksStartOn) return theirs.booksStartOn;
 			throw new ConflictException(accountsRefusal('company_profile_changed'));
 		}
-		await this.logChanges('company.books_start.set', 'companyProfile', 'profile', profile, next, actorId);
 		return day;
 	}
 
@@ -299,12 +316,27 @@ export class CompanyService implements OnModuleInit {
 				await this.turns?.takeTurns([COMPANY_KIND_TURN], null, context);
 				if (await this.templates.booksSetUp(context)) throw kindLocked();
 			}
-			await this.repository.saveProfile(next, expectedUpdatedAt, context).catch(profileChanged);
-			await this.logChanges(action, 'companyProfile', 'profile', before, next, actorId, context);
+			await this.saveProfileWithLine(action, before, next, expectedUpdatedAt, actorId, context);
 		};
 		if (this.openingStock && current && start && start !== current)
 			return this.openingStock.moveWith({ from: current, to: start }, write);
-		return otherKind && this.transactions ? this.transactions.withTransaction(write) : write();
+		return this.step(write);
+	}
+
+	/** The profile and its line in the edit log in one step: the caller's, or one of its own. */
+	private saveProfileWithLine(
+		action: string,
+		before: CompanyProfile | null,
+		next: CompanyProfile,
+		expectedUpdatedAt: string | null,
+		actorId: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		const write = async (step?: TransactionContext) => {
+			await this.repository.saveProfile(next, expectedUpdatedAt, step).catch(profileChanged);
+			await this.logChanges(action, 'companyProfile', 'profile', before, next, actorId, step);
+		};
+		return context ? write(context) : this.step(write);
 	}
 
 	/** The books start among the days it may be; `path` is what the route calls it. */
@@ -352,8 +384,7 @@ export class CompanyService implements OnModuleInit {
 			at,
 		});
 		const next = CompanyProfile.parse({ ...before, assetFirstMonth: choices, updatedAt: at, updatedBy: actorId });
-		await this.repository.saveProfile(next, write.expectedUpdatedAt).catch(profileChanged);
-		await this.logChanges('company.asset_first_month', 'companyProfile', 'profile', before, next, actorId);
+		await this.saveProfileWithLine('company.asset_first_month', before, next, write.expectedUpdatedAt, actorId);
 		return choices;
 	}
 
@@ -385,8 +416,7 @@ export class CompanyService implements OnModuleInit {
 		};
 		const years = withTurnover(before, record);
 		const next = CompanyProfile.parse({ ...before, yearTurnovers: years, updatedAt: at, updatedBy: actorId });
-		await this.repository.saveProfile(next, write.expectedUpdatedAt).catch(profileChanged);
-		await this.logChanges('company.turnover.confirm', 'companyProfile', 'profile', before, next, actorId);
+		await this.saveProfileWithLine('company.turnover.confirm', before, next, write.expectedUpdatedAt, actorId);
 		return years;
 	}
 
@@ -528,10 +558,20 @@ export class CompanyService implements OnModuleInit {
 			createdAt: existing?.createdAt ?? now,
 			updatedAt: now,
 		};
-		await this.repository
-			.saveRegistration(next, existing?.updatedAt ?? null)
-			.catch(savedMeanwhile('gst_registration_changed'));
-		await this.logChanges('company.registration.save', 'gstRegistration', next.id, existing, next, actorId);
+		await this.step(async (context) => {
+			await this.repository
+				.saveRegistration(next, existing?.updatedAt ?? null, context)
+				.catch(savedMeanwhile('gst_registration_changed'));
+			await this.logChanges(
+				'company.registration.save',
+				'gstRegistration',
+				next.id,
+				existing,
+				next,
+				actorId,
+				context,
+			);
+		});
 		return next;
 	}
 
@@ -601,7 +641,6 @@ export class CompanyService implements OnModuleInit {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actorId,
 		});
-		await this.repository.saveFeatures(features, expectedUpdatedAt).catch(savedMeanwhile('features_changed'));
 		// The switch's edit log (wallet brief W24): who turned what from what to what, kept with the books.
 		const was = (key: FeatureKey) => saved.on[key] ?? false;
 		const now = (key: FeatureKey) => features.on[key] ?? false;
@@ -610,20 +649,26 @@ export class CompanyService implements OnModuleInit {
 			before: was(key),
 			after: now(key),
 		}));
-		if (diffs.length)
-			await this.audit.append(
-				AuditLog.parse({
-					id: `aud_${randomUUID()}`,
-					actorUserId: actorId,
-					audience: 'admin',
-					action: 'company.features.save',
-					entityType: 'featureSwitches',
-					entityId: 'features',
-					retentionTier: 'books',
-					diffs,
-					createdAt: features.updatedAt,
-				}),
-			);
+		await this.step(async (context) => {
+			await this.repository
+				.saveFeatures(features, expectedUpdatedAt, context)
+				.catch(savedMeanwhile('features_changed'));
+			if (diffs.length)
+				await this.audit.append(
+					AuditLog.parse({
+						id: `aud_${randomUUID()}`,
+						actorUserId: actorId,
+						audience: 'admin',
+						action: 'company.features.save',
+						entityType: 'featureSwitches',
+						entityId: 'features',
+						retentionTier: 'books',
+						diffs,
+						createdAt: features.updatedAt,
+					}),
+					context,
+				);
+		});
 		return features;
 	}
 }

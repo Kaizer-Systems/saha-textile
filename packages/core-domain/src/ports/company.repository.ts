@@ -14,7 +14,15 @@ export interface CompanyRepository {
 	listRegistrations(): Promise<GstRegistration[]>;
 	getRegistration(id: string): Promise<GstRegistration | null>;
 	findRegistrationByGstin(gstin: string): Promise<GstRegistration | null>;
-	saveRegistration(registration: GstRegistration, expectedUpdatedAt: string | null): Promise<void>;
+	saveRegistration(
+		registration: GstRegistration,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void>;
 	getFeatures(): Promise<FeatureSwitches | null>;
-	saveFeatures(features: FeatureSwitches, expectedUpdatedAt: string | null): Promise<void>;
+	saveFeatures(
+		features: FeatureSwitches,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void>;
 }

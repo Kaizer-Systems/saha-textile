@@ -59,6 +59,7 @@ from `packages/adapters-db-mongo`. The sample documents come from `--samples`, o
 | --------------------- | ----------------------------------------------------------------------------------------------- |
 | `models.ts`           | Finds every model among the package exports and reads its fields, sub-documents and indexes.    |
 | `collection-notes.ts` | One plain line per collection, shown under its name.                                            |
+| `copied-values.ts`    | Every copied value: where it comes from and how it follows its source, shown beside the field.  |
 | `clusters.ts`         | Places each collection in its Schema Nebula cluster; a few runtime collections are placed here. |
 | `references.ts`       | Works out which collection each id field points at.                                             |
 | `index-words.ts`      | Turns index keys and options into words.                                                        |
@@ -95,6 +96,8 @@ Generation fails, names what is missing and writes nothing when:
 - the models at that commit cannot be loaded; the message carries the reason.
 
 So adding a model means adding its line, and its star if it has none; adding an id field means checking that its name settles its target.
+
+A field whose name looks copied needs a line in `copied-values.ts` as well. The build doesn't stop for it; the package's tests do (`copied-values.test.ts`). [Engineering standards](../governance/engineering-standards.md#a-copied-value-says-how-it-follows-its-source) explains the register.
 
 ### What "the last release" is
 

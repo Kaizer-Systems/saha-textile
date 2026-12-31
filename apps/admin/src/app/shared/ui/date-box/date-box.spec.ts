@@ -15,7 +15,7 @@ import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { setDateLanguage } from '@core/i18n/date-language';
 
 import { DateBox, type DateRowNote } from './date-box';
-import { DateBoxI18n } from './date-box-i18n';
+import { DateBoxI18n, dayShown } from './date-box-i18n';
 import bn from '../../../../../public/assets/i18n/bn.json';
 import en from '../../../../../public/assets/i18n/en.json';
 
@@ -1234,4 +1234,8 @@ it('two boxes on one page keep their own calendar words', () => {
 	// The words alone, before any box gave its reasons.
 	const words = TestBed.runInInjectionContext(() => new DateBoxI18n());
 	expect(words.getDayAriaLabel({ year: 2026, month: 5, day: 8 })).toBe('Fri, 8 May 2026');
+});
+
+it('a calendar with two boxes shows each day in words, and nothing while none is picked', () => {
+	expect([dayShown({ year: 2026, month: 5, day: 11 }), dayShown(null)]).toEqual(['11 May 2026', '']);
 });

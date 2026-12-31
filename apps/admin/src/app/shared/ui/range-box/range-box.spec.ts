@@ -313,7 +313,10 @@ describe('one box for a from and an until', () => {
 		expect(first?.parentElement?.parentElement).toBe(last?.parentElement?.parentElement);
 		// A time list draws empty labels of its own.
 		expect(
-			[...root.querySelectorAll('label:not(select2 label)')].map((label) => [label.htmlFor, text(label)]),
+			[...root.querySelectorAll<HTMLLabelElement>('label:not(select2 label)')].map((label) => [
+				label.htmlFor,
+				text(label),
+			]),
 		).toEqual([
 			['cpn', 'Valid'],
 			[first?.id, 'Starts at'],

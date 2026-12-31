@@ -76,7 +76,14 @@ export class LargeRequests {
 			const next = () =>
 				new Promise<void>((over) => {
 					if (!waits) return over();
-					turns.set(request, { over, working: false });
+					// Stopped with the turn: while it runs it holds on to the request, so the rows of every turn of the last
+					// ten seconds would stay in memory together.
+					const long = setTimeout(over, this.turnMs).unref();
+					const ends = () => {
+						clearTimeout(long);
+						over();
+					};
+					turns.set(request, { over: ends, working: false });
 					comes('turn');
 				});
 			this.before = this.before.then(next);
@@ -101,7 +108,6 @@ export class LargeRequests {
 			return;
 		}
 
-		setTimeout(() => turnOver(request), this.turnMs).unref();
 		// Its caller left while the body came in, or the body couldn't be read: no work begins that gives the turn back.
 		void left.then(() => {
 			if (!turns.get(request)?.working) turnOver(request);

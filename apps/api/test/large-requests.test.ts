@@ -2,6 +2,8 @@ import { once } from 'node:events';
 import { type ClientRequest, type IncomingMessage, request as ask } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 import { Body, Controller, HttpException, Module, Post } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -91,6 +93,10 @@ async function shop({ waitMs, turnMs }: { waitMs?: number; turnMs?: number } = {
 	return { read, refused, signedIn, works, send, answered, bodyOf, post, work };
 }
 
+setFlagsFromString('--expose-gc');
+/** Frees at once whatever nothing holds any more. */
+const collect = runInNewContext('gc') as () => void;
+
 /** Long enough for a request on this machine to have come in. */
 const aMoment = () => new Promise((done) => setTimeout(done, 60));
 
@@ -136,6 +142,25 @@ describe('large requests', () => {
 		expect(await second.answer).toEqual([200, 'second is made']);
 		(await work('third')).ends();
 		expect(await third.answer).toEqual([200, 'third is made']);
+	});
+
+	it('leave none of their rows behind once they are answered, or those of the next ones come on top', async () => {
+		const { signedIn, works, post, work } = await shop();
+		const answered = async (name: string) => {
+			const { answer } = await post(name);
+			const { request, ends } = await work(name);
+			ends();
+			expect(await answer).toEqual([200, `${name} is made`]);
+			return new WeakRef(request.body as object);
+		};
+		const rows = [await answered('first'), await answered('second')];
+		// What this test itself keeps of them.
+		works.clear();
+		signedIn.mockClear();
+		await vi.waitFor(() => {
+			collect();
+			expect(rows.map((kept) => kept.deref() !== undefined)).toEqual([false, false]);
+		});
 	});
 
 	it('count one that doesn’t say its size as large', async () => {

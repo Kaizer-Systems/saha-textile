@@ -52,10 +52,12 @@ import {
 	type OrderSettingsRepository,
 	type PaperBookRepository,
 	type RoleRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AccessService } from '../access/access.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -66,6 +68,7 @@ import {
 	ORDER_SETTINGS_REPOSITORY,
 	PAPER_BOOK_REPOSITORY,
 	ROLE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DocumentNumbersService } from './document-numbers.service';
 import { auditOrdersChange, refuseStale } from './orders-audit';
@@ -110,6 +113,8 @@ export class OrderSettingsService {
 		 */
 		@Inject(PAPER_BOOK_REPOSITORY)
 		private readonly paperBooks: Pick<PaperBookRepository, 'list'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	private async paperPrefixes(): Promise<string[]> {
@@ -145,15 +150,32 @@ export class OrderSettingsService {
 				),
 			);
 		const next = OrderSettings.parse({ ...input, updatedAt: new Date().toISOString(), updatedBy: actor });
-		const saved = await refuseStale(
+		return this.saved(
 			() => this.settings.save(next, input.revision),
 			'Someone else changed the order settings first',
+			actor,
+			'orders.settings',
+			() => ({ ...input, ...(unreadable.length ? { putRight: unreadable } : {}) }),
 		);
-		await auditOrdersChange(this.audit, actor, 'orders.settings', 'settings', null, {
-			...input,
-			...(unreadable.length ? { putRight: unreadable } : {}),
-		});
-		return saved;
+	}
+
+	/** Settings saved over the revision they were read at, with the save's line in the edit log: one step. */
+	private saved<T>(
+		save: () => Promise<T>,
+		changedFirst: string,
+		actor: string | null,
+		action: string,
+		metadata: (saved: T) => Record<string, unknown>,
+	): Promise<T> {
+		return refuseStale(
+			() =>
+				this.transactions.withTransaction(async (context) => {
+					const kept = await save();
+					await auditOrdersChange(this.audit, actor, action, 'settings', null, metadata(kept), context);
+					return kept;
+				}),
+			changedFirst,
+		);
 	}
 
 	/** Settings › Document numbering: every series with its format, where it stands and its opening numbers. */
@@ -281,21 +303,22 @@ export class OrderSettingsService {
 		for (const problem of await this.orderProblems(next, years, paper))
 			issues.push({ path: 'order', message: problem, code: problem });
 		if (issues.length) throw new BadRequestException({ message: 'Validation failed', issues });
-		const saved = await refuseStale(
+		const saved = await this.saved(
 			() => this.numbering.save(next, input.revision),
 			'Someone else changed the number formats first',
+			actor,
+			'orders.numbering',
+			({ order, series }) => ({
+				order,
+				orderBefore: current.order,
+				// Every series whose format changed, with what it was and what it is now.
+				series: Object.fromEntries(
+					NumberedDocumentType.options
+						.filter((type) => JSON.stringify(current.series[type]) !== JSON.stringify(series[type]))
+						.map((type) => [type, { before: current.series[type], after: series[type] }]),
+				),
+			}),
 		);
-		// Every series whose format changed, with what it was and what it is now.
-		const changed = Object.fromEntries(
-			NumberedDocumentType.options
-				.filter((type) => JSON.stringify(current.series[type]) !== JSON.stringify(saved.series[type]))
-				.map((type) => [type, { before: current.series[type], after: saved.series[type] }]),
-		);
-		await auditOrdersChange(this.audit, actor, 'orders.numbering', 'settings', null, {
-			order: saved.order,
-			orderBefore: current.order,
-			series: changed,
-		});
 		return this.view(saved, years, actor);
 	}
 
@@ -341,12 +364,14 @@ export class OrderSettingsService {
 			);
 		}
 		const openingConfirmed = { answer: input.answer, by: actor, at: new Date().toISOString() };
-		const saved = await refuseStale(
+		const saved = await this.saved(
 			() =>
 				this.numbering.save(DocumentNumberingSettings.parse({ ...current, openingConfirmed }), input.revision),
 			'Someone else changed the number formats first',
+			actor,
+			'orders.numbering.confirmed',
+			() => openingConfirmed,
 		);
-		await auditOrdersChange(this.audit, actor, 'orders.numbering.confirmed', 'settings', null, openingConfirmed);
 		return this.view(saved, await this.numbers.years(), actor);
 	}
 
@@ -407,7 +432,13 @@ export class OrderSettingsService {
 			setBy: actor,
 			setAt: new Date().toISOString(),
 		};
-		const result = await this.allocator.setOpeningNumber(opening, input.replaces);
+		const result = await this.transactions.withTransaction(async (context) => {
+			const kept = await this.allocator.setOpeningNumber(opening, input.replaces);
+			const line = { ...opening };
+			if (kept.outcome === 'set')
+				await auditOrdersChange(this.audit, actor, 'orders.numbering.opening', 'settings', null, line, context);
+			return kept;
+		});
 		if (result.outcome === 'already_set') {
 			throw new ConflictException(
 				codedRefusal(
@@ -425,7 +456,6 @@ export class OrderSettingsService {
 				codedRefusal('series_already_issued', 'This series has already issued a number in that year', 'year'),
 			);
 		}
-		await auditOrdersChange(this.audit, actor, 'orders.numbering.opening', 'settings', null, { ...opening });
 		// A count that never restarts still prints the year it is issued in, when its format carries one.
 		const printedYear = input.year === 'all' ? (seriesYearOf(input.type, today, years) ?? input.year) : input.year;
 		return { opening, nextNumber: renderSeriesNumber(format, printedYear, input.lastNumber + 1) };

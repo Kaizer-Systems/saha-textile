@@ -42,18 +42,23 @@ export class MongoPaperBookRepository implements PaperBookRepository {
 	}
 
 	async get(id: string): Promise<PaperBook | null> {
-		const doc = await PaperBookModel.findById(id).lean<PaperBookDoc>().exec();
+		const doc = await PaperBookModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<PaperBookDoc>()
+			.exec();
 		return doc ? bookOf(doc) : null;
 	}
 
 	async insert(book: PaperBook): Promise<void> {
-		await prefixFree(book.prefix, () => PaperBookModel.create([bookDoc(book)]));
+		await prefixFree(book.prefix, () => PaperBookModel.create([bookDoc(book)], { session: sessionFrom() }));
 	}
 
 	async update(book: PaperBook, expectedRevision: number): Promise<PaperBook> {
 		const next = { ...book, revision: expectedRevision + 1 };
 		const result = await prefixFree(book.prefix, () =>
-			PaperBookModel.replaceOne({ _id: book.id, revision: expectedRevision }, bookDoc(next)).exec(),
+			PaperBookModel.replaceOne({ _id: book.id, revision: expectedRevision }, bookDoc(next), {
+				session: sessionFrom(),
+			}).exec(),
 		);
 		if (result.matchedCount) return next;
 		const saved = await this.get(book.id);

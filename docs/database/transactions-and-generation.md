@@ -82,6 +82,10 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | Product save and discontinuation                                  | Product, variants, redirect for a changed address                                                                                      |
 | Category save or deletion                                         | Category, the line of parents of those under it, menu places, HSN of its products, audit record                                        |
 | Draft product from a supplier's bill line                         | Product, its variant, the supplier's code for it, audit record                                                                         |
+| A supplier or a business account                                  | The account, its places and copied names, one audit line per field that changed                                                        |
+| Staff's change of a customer                                      | Name, status, offers, addresses, search words of their orders, audit record                                                            |
+| A settings page                                                   | The settings, what follows from them, audit record                                                                                     |
+| The day's exchange rates                                          | Every rate, what the page shows of the fetch, audit record                                                                             |
 | Review moderation and edit                                        | Review decision, product rating aggregate                                                                                              |
 | Shop order placement                                              | Order number, stock reservation, the order, the wallet spend and the order's updated totals                                            |
 | Order creation from a cart (`POST /orders`)                       | Order save, cart removal                                                                                                               |

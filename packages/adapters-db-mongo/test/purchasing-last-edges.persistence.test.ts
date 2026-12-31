@@ -32,6 +32,7 @@ import {
 	MongoStockReadRepository,
 	MongoSupplierItemCodeRepository,
 } from '../src/repositories/purchasing.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv } from './mongo-test-env';
 
 /**
@@ -251,6 +252,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock repositories: the remaining
 			});
 			// A second first save meets the saved row: refused the same way.
 			await expect(shop.save(details, null)).rejects.toBeInstanceOf(StaleVersionError);
+			// Also in the step that writes its line: told at once who was first, never tried again until it gives up.
+			const late = new MongoTransactionManager().withTransaction((step) => shop.save(details, null, step));
+			await expect(late).rejects.toMatchObject({ current: { updatedAt: second, updatedBy: 'adm_1' } });
 			vi.spyOn(ShopDetailsModel, 'updateOne').mockImplementationOnce(
 				() =>
 					({

@@ -9,6 +9,7 @@ import {
 	MongoCountryNotOfferedRepository,
 	MongoCountryTimeZonesRepository,
 	MongoCurrencyRepository,
+	MongoTransactionManager,
 	MongoCustomerRepository,
 	MongoLanguageRepository,
 	MongoMarketingConsentRepository,
@@ -294,6 +295,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				settings,
 				currencies: new MongoCurrencyRepository(),
 				fx: new ExchangeRateApiFxAdapter({ apiKey: config.fx.exchangeRateApiKey ?? null }),
+				transactions: new MongoTransactionManager(),
 			});
 			if (result && !result.ok)
 				logger.warn(`Exchange rates: the daily fetch failed (${result.problem ?? 'no reason'})`);

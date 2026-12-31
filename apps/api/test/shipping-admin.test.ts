@@ -278,6 +278,7 @@ describe('rule sets', () => {
 		);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'shipping_rule_set.save', entityType: 'shipping' }),
+			{},
 		);
 	});
 

@@ -61,6 +61,7 @@ import {
 	starterTemplates,
 	type TemplateInstallRepository,
 	type TransactionContext,
+	type TransactionManagerPort,
 	unlockedFor,
 	entriesOn,
 	financialYearOfDay,
@@ -76,6 +77,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { yearStartMonthOf } from '../common/company-year';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ACCOUNTS_TEMPLATE_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -83,6 +85,7 @@ import {
 	COMPANY_REPOSITORY,
 	PERIOD_LOCK_REPOSITORY,
 	TEMPLATE_INSTALL_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { RuleUseRegistry } from './rule-use-registry';
@@ -187,6 +190,8 @@ export class AccountsTemplatesService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	/**
@@ -363,10 +368,16 @@ export class AccountsTemplatesService {
 	/**
 	 * RI: the company now uses this version of the template (what it adds to the books is done before): the install is
 	 * saved with who made it and any waiting mark or "Not now" taken off, and logged in Governance › Audit with the
-	 * version before and after, why, and what it changed.
+	 * version before and after, why, and what it changed: one step, or the caller's own.
 	 */
-	async recordInstall(record: InstallRecord, now = new Date(), context?: TransactionContext): Promise<void> {
+	recordInstall(record: InstallRecord, now = new Date(), context?: TransactionContext): Promise<void> {
 		const at = now.toISOString();
+		return context
+			? this.keepInstall(record, at, context)
+			: this.transactions.withTransaction((step) => this.keepInstall(record, at, step));
+	}
+
+	private async keepInstall(record: InstallRecord, at: string, context: TransactionContext): Promise<void> {
 		const before = (await this.installs.list(context)).find((row) => row.code === record.code);
 		const installedBy = installedByOf(record.actor);
 		await this.installs.save(
@@ -435,12 +446,15 @@ export class AccountsTemplatesService {
 
 	/**
 	 * Records what the books were installed from, once. Books seeded before templates existed are recorded as installed
-	 * from the templates that hold the same chart, so nothing is seeded again.
+	 * from the templates that hold the same chart, so nothing is seeded again. All of them in one step: with only some
+	 * recorded, the next look would take the rest as done.
 	 */
 	async recordInstalls(picks: readonly TemplatePick[], now = new Date()): Promise<void> {
-		if ((await this.installs.list()).length) return;
-		for (const pick of picks)
-			await this.recordInstall({ ...pick, actor: { by: 'system', reason: 'books_before_templates' } }, now);
+		await this.transactions.withTransaction(async (context) => {
+			if ((await this.installs.list(context)).length) return;
+			const actor: InstallActor = { by: 'system', reason: 'books_before_templates' };
+			for (const pick of picks) await this.recordInstall({ ...pick, actor }, now, context);
+		});
 	}
 
 	/**

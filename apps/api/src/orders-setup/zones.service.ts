@@ -22,6 +22,7 @@ import {
 	type AuditLogRepository,
 	type BusinessRepository,
 	type PriceZoneRepository,
+	type TransactionManagerPort,
 	zoneCategories,
 } from '@saha-textile/core-domain';
 
@@ -29,7 +30,8 @@ import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } fro
 import { codedRefusal } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { momentAsKept } from '../date-rules/records-shop-plans';
-import { AUDIT_LOG_REPOSITORY, BUSINESS_REPOSITORY, PRICE_ZONE_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { AUDIT_LOG_REPOSITORY, BUSINESS_REPOSITORY, PRICE_ZONE_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { auditOrdersChange, refuseStale } from './orders-audit';
 
 /**
@@ -48,6 +50,8 @@ export class ZonesService {
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	async list(): Promise<AdminZoneRow[]> {
@@ -91,9 +95,7 @@ export class ZonesService {
 			updatedAt: now,
 			updatedBy: actor,
 		});
-		const saved = await this.uniqueCode(() => this.saveHolding(zone, null, null), zone.code);
-		await auditOrdersChange(this.audit, actor, 'zone.create', 'zone', saved.id, { code: saved.code });
-		return saved;
+		return this.uniqueCode(() => this.saveHolding(zone, null, null, 'zone.create', { code: zone.code }), zone.code);
 	}
 
 	async update(id: string, input: PriceZoneWrite, actor: string | null, maySeeCost = false): Promise<PriceZone> {
@@ -122,12 +124,11 @@ export class ZonesService {
 			updatedBy: actor,
 		});
 		const revision = input.revision;
-		const saved = await refuseStale(
-			() => this.uniqueCode(() => this.saveHolding(next, current, revision), next.code),
+		const line = { version: next.version, rulesChanged };
+		return refuseStale(
+			() => this.uniqueCode(() => this.saveHolding(next, current, revision, 'zone.update', line), next.code),
 			'Someone else saved this zone first',
 		);
-		await auditOrdersChange(this.audit, actor, 'zone.update', 'zone', id, { version: saved.version, rulesChanged });
-		return saved;
 	}
 
 	/** Live: business orders on this zone are priced by it. Refused while its rules have mistakes. */
@@ -143,30 +144,40 @@ export class ZonesService {
 			const problems = zoneRuleProblems(current.rules);
 			if (problems.length) throw this.problemsRefusal(problems);
 		}
-		const saved = await refuseStale(
+		return refuseStale(
 			() =>
 				this.saveHolding(
 					{ ...current, status, updatedAt: new Date().toISOString(), updatedBy: actor },
 					current,
 					revision,
+					`zone.${status}`,
+					{},
 				),
 			'Someone else saved this zone first',
 		);
-		await auditOrdersChange(this.audit, actor, `zone.${status}`, 'zone', id, {});
-		return saved;
 	}
 
 	/**
 	 * Saves a zone holding the categories its rules come to name. A rule given a new end, and an archived zone brought
-	 * back, name theirs anew: nothing held them meanwhile.
+	 * back, name theirs anew: nothing held them meanwhile. The save's line in the edit log is written in the same step.
 	 */
-	private saveHolding(zone: PriceZone, stored: PriceZone | null, revision: number | null): Promise<PriceZone> {
+	private saveHolding(
+		zone: PriceZone,
+		stored: PriceZone | null,
+		revision: number | null,
+		action: string,
+		metadata: Record<string, unknown>,
+	): Promise<PriceZone> {
 		const now = new Date();
-		return this.picked.holding(
-			newlyNamed(stored ? zoneCategories(stored, now) : [], zoneCategories(zone, now)),
-			() => pickedCategoryGone('rules'),
-			() => this.zones.save(zone, revision),
-		);
+		return this.transactions.withTransaction(async (context) => {
+			const saved = await this.picked.holding(
+				newlyNamed(stored ? zoneCategories(stored, now) : [], zoneCategories(zone, now)),
+				() => pickedCategoryGone('rules'),
+				() => this.zones.save(zone, revision),
+			);
+			await auditOrdersChange(this.audit, zone.updatedBy, action, 'zone', zone.id, metadata, context);
+			return saved;
+		});
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
@@ -178,8 +189,10 @@ export class ZonesService {
 			throw new ConflictException(
 				codedRefusal('zone_in_use', 'Move its businesses to another zone first', 'id', { businesses: inUse }),
 			);
-		await this.zones.delete(id);
-		await auditOrdersChange(this.audit, actor, 'zone.delete', 'zone', id, { code: current.code });
+		await this.transactions.withTransaction(async (context) => {
+			await this.zones.delete(id);
+			await auditOrdersChange(this.audit, actor, 'zone.delete', 'zone', id, { code: current.code }, context);
+		});
 	}
 
 	/** Rules that read the purchase cost need the cost permission to write or try (P8). */

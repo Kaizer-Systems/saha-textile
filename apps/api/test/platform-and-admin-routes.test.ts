@@ -51,9 +51,9 @@ describe('admin customer routes', () => {
 		expect(await controller.listOrders('c', {} as never)).toBe('orders');
 		expect(await controller.update('c', {} as never, principal, request())).toBe('updated');
 		expect(await controller.resend('c', {} as never)).toBe('resent');
-		expect(await controller.addAddress('c', {} as never)).toBe('added');
-		expect(await controller.updateAddress('c', 'a', {} as never)).toBe('changed');
-		expect(await controller.deleteAddress('c', 'a')).toBe('gone');
+		expect(await controller.addAddress('c', {} as never, principal, request())).toBe('added');
+		expect(await controller.updateAddress('c', 'a', {} as never, principal, request())).toBe('changed');
+		expect(await controller.deleteAddress('c', 'a', principal, request())).toBe('gone');
 	});
 
 	it('names the actor on delete and restore, and needs one', async () => {

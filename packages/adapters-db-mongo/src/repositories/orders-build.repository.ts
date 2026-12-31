@@ -1597,7 +1597,7 @@ export class MongoPriceZoneRepository implements PriceZoneRepository {
 	}
 
 	async delete(id: string): Promise<void> {
-		await PriceZoneModel.deleteOne({ _id: id, system: { $ne: true } }).exec();
+		await PriceZoneModel.deleteOne({ _id: id, system: { $ne: true } }, { session: sessionFrom() }).exec();
 	}
 }
 
@@ -1755,6 +1755,7 @@ export class MongoCouponRepository implements CouponRepository {
 
 	async setEnabled(ids: readonly string[], enabled: boolean, by: string): Promise<string[]> {
 		const docs = await CouponModel.find({ _id: { $in: [...ids] }, deletedAt: null }, { _id: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<OrdersBuildDoc[]>()
 			.exec();
 		const found = docs.map((doc) => doc._id);
@@ -1762,6 +1763,7 @@ export class MongoCouponRepository implements CouponRepository {
 			await CouponModel.updateMany(
 				{ _id: { $in: found } },
 				{ $set: { enabled, updatedBy: by, updatedAt: new Date().toISOString() }, $inc: { revision: 1 } },
+				{ session: sessionFrom() },
 			).exec();
 		}
 		return found;
@@ -1769,6 +1771,7 @@ export class MongoCouponRepository implements CouponRepository {
 
 	async delete(ids: readonly string[]): Promise<string[]> {
 		const docs = await CouponModel.find({ _id: { $in: [...ids] }, deletedAt: null }, { _id: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<OrdersBuildDoc[]>()
 			.exec();
 		const found = docs.map((doc) => doc._id);
@@ -1776,6 +1779,7 @@ export class MongoCouponRepository implements CouponRepository {
 			await CouponModel.updateMany(
 				{ _id: { $in: found } },
 				{ $set: { deletedAt: new Date().toISOString(), enabled: false } },
+				{ session: sessionFrom() },
 			).exec();
 		}
 		return found;

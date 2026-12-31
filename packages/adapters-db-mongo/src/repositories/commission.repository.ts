@@ -15,7 +15,7 @@ import {
 	CommissionSettingsModel,
 } from '../models/commission.model';
 import type { AggregateDoc } from '../models/purchasing.model';
-import { sessionFrom } from '../transaction-manager';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 const SETTINGS_ID = 'settings';
 const versionId = (ruleSetId: string, version: number): string => `${ruleSetId}:${version}`;
@@ -71,7 +71,10 @@ export class MongoCommissionRepository implements CommissionRepository {
 	}
 
 	async deleteRuleSet(id: string, expectedRevision: number): Promise<boolean> {
-		const result = await CommissionRuleSetModel.deleteOne({ _id: id, revision: expectedRevision }).exec();
+		const result = await CommissionRuleSetModel.deleteOne(
+			{ _id: id, revision: expectedRevision },
+			{ session: sessionFrom() },
+		).exec();
 		return result.deletedCount > 0;
 	}
 
@@ -80,26 +83,21 @@ export class MongoCommissionRepository implements CommissionRepository {
 		version: CommissionRuleSetVersion,
 		expectedRevision: number,
 	): Promise<boolean> {
-		const session = await CommissionRuleSetModel.db.startSession();
-		try {
-			let saved = false;
-			await session.withTransaction(async () => {
-				const result = await CommissionRuleSetModel.replaceOne(
-					{ _id: ruleSet.id, revision: expectedRevision },
-					docOf(ruleSet),
-					{ session },
-				).exec();
-				saved = result.matchedCount > 0;
-				if (!saved) return;
-				await CommissionRuleSetVersionModel.create(
-					[{ _id: versionId(version.ruleSetId, version.version), ...version }],
-					{ session },
-				);
-			});
-			return saved;
-		} finally {
-			await session.endSession();
-		}
+		// Its own step, or the caller's where one runs: the line in the edit log is written there too.
+		return new MongoTransactionManager().withTransaction(async (context) => {
+			const session = sessionFrom(context);
+			const result = await CommissionRuleSetModel.replaceOne(
+				{ _id: ruleSet.id, revision: expectedRevision },
+				docOf(ruleSet),
+				{ session },
+			).exec();
+			if (result.matchedCount === 0) return false;
+			await CommissionRuleSetVersionModel.create(
+				[{ _id: versionId(version.ruleSetId, version.version), ...version }],
+				{ session },
+			);
+			return true;
+		});
 	}
 
 	async listVersions(ruleSetId: string): Promise<CommissionRuleSetVersion[]> {
@@ -145,13 +143,14 @@ export class MongoCommissionRepository implements CommissionRepository {
 			const result = await CommissionSettingsModel.updateOne(
 				{ _id: SETTINGS_ID },
 				{ $setOnInsert: settings },
-				{ upsert: true },
+				{ upsert: true, session: sessionFrom() },
 			).exec();
 			return result.upsertedCount > 0;
 		}
 		const result = await CommissionSettingsModel.replaceOne(
 			{ _id: SETTINGS_ID, revision: expectedRevision },
 			{ _id: SETTINGS_ID, ...settings },
+			{ session: sessionFrom() },
 		).exec();
 		return result.matchedCount > 0;
 	}
@@ -166,11 +165,14 @@ export class MongoCommissionRepository implements CommissionRepository {
 	}
 
 	async saveException(exception: CommissionException): Promise<void> {
-		await CommissionExceptionModel.replaceOne({ _id: exception.id }, docOf(exception), { upsert: true }).exec();
+		await CommissionExceptionModel.replaceOne({ _id: exception.id }, docOf(exception), {
+			upsert: true,
+			session: sessionFrom(),
+		}).exec();
 	}
 
 	async deleteException(id: string): Promise<boolean> {
-		const result = await CommissionExceptionModel.deleteOne({ _id: id }).exec();
+		const result = await CommissionExceptionModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 		return result.deletedCount > 0;
 	}
 

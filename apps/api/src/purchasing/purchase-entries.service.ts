@@ -1235,6 +1235,9 @@ export class PurchaseEntriesService {
 					updatedBy: actor,
 				};
 				const version = await this.entries.save(next, entry.version, context);
+				// The goods check's return drafts go with it: nothing was sent.
+				for (const doc of returns.filter((row) => row.status === 'draft'))
+					await this.returns.remove(doc.id, context);
 				// A voided entry frees its bill in the register, in the void's own transaction: the bill can be entered again.
 				await this.register.release({ kind: 'purchaseEntry', id: entry.id }, context);
 				await this.books.purchaseEntryVoided(next, context, actor);
@@ -1271,8 +1274,6 @@ export class PurchaseEntriesService {
 				}
 				throw error;
 			});
-		// The goods check's return drafts go with it: nothing was sent.
-		for (const doc of returns.filter((row) => row.status === 'draft')) await this.returns.remove(doc.id);
 		await this.searchOutbox
 			?.request([...new Set(entry.lines.map((line) => line.productId))], new Date())
 			.catch(() => undefined);

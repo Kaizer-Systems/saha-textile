@@ -34,6 +34,7 @@ import {
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type BusinessRepository,
+	type CashRepository,
 	type CompanyRepository,
 	type InventorySettingsRepository,
 	type LedgerRepository,
@@ -46,10 +47,13 @@ import {
 
 import { codedRefusal } from '../common/coded-refusal';
 import { CountryOffer } from '../countries/country-offer';
+import { changedFields } from '../infra/settings-log';
+import { TURNS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
+	CASH_REPOSITORY,
 	COMPANY_REPOSITORY,
 	INVENTORY_SETTINGS_REPOSITORY,
 	LEDGER_REPOSITORY,
@@ -64,12 +68,7 @@ import { DateRulesService } from '../date-rules/date-rules.service';
 import { agreementEnd } from '../date-rules/records-business';
 import { DocumentNumbersService } from './document-numbers.service';
 import { auditOrdersChange, refuseStale } from './orders-audit';
-import {
-	gstinTakenRefusal,
-	refuse as refusePurchase,
-	requireHomeStateOf,
-	shopDetailsFrom,
-} from '../purchasing/purchasing-support';
+import { gstinTakenRefusal, homeStateOfStep, refuse as refusePurchase } from '../purchasing/purchasing-support';
 import { SupplierDues } from '../purchasing/supplier-dues';
 import { placeName } from '../purchasing/suppliers.service';
 
@@ -115,6 +114,11 @@ export function tdsDeductedEntry(
 	});
 }
 
+/** What the form says of the party's GST standing. */
+const typedGst = ({ kind, gstin, pan, stateCode }: BusinessWrite) => ({ kind, gstin, pan, stateCode });
+
+const SAVED_FIRST = 'Someone else saved this business first';
+
 @Injectable()
 export class BusinessesService {
 	constructor(
@@ -151,6 +155,8 @@ export class BusinessesService {
 		/** Settings › Countries we don't offer: a business in one listed later keeps it. */
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** The turn of the home State. Not optional where the app wires it. */
+		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> = TURNS_BY_HAND,
 	) {}
 
 	/** Settings › Features: whether a set-off can be recorded at all. Off until an Administrator turns it on. */
@@ -162,14 +168,15 @@ export class BusinessesService {
 	 * The party's GST standing and, when it sells to us, its supplier side, built by the one rule the Suppliers form
 	 * uses (core `partyGst`, `supplierSide`), so a business marked "sells to us" here is a complete supplier for
 	 * purchases, expense bills and payments. The tax type needs the shop's home State: with no shop GSTIN saved the
-	 * save is refused in words, as on the Suppliers form (no State is assumed).
+	 * save is refused in words, as on the Suppliers form (no State is assumed). Worked out in the save's own step, which
+	 * takes the home State's turn (`HOME_STATE_TURN`).
 	 */
-	private async gstSideOf(input: BusinessWrite) {
-		const typed = { kind: input.kind, gstin: input.gstin, pan: input.pan, stateCode: input.stateCode };
+	private async gstSideOf(input: BusinessWrite, context: TransactionContext) {
+		const typed = typedGst(input);
 		if (!input.sellsToUs || !input.supplier) return { ...partyGst(typed), supplier: null };
 		if (!this.inventorySettings)
 			throw refusePurchase('supplier_side_unavailable', 'A business that sells to us cannot be saved here.');
-		const home = requireHomeStateOf(await shopDetailsFrom(this.shop, this.inventorySettings));
+		const home = await homeStateOfStep(this.turns, this.shop, this.inventorySettings, context);
 		const { paymentTermsDays, usesItemCodes, taxType, ...gst } = supplierSide(
 			{ ...typed, ...input.supplier },
 			home,
@@ -308,50 +315,60 @@ export class BusinessesService {
 		await this.countries?.refuseCountry(input.abroad?.countryCode, 'abroad.countryCode');
 		const now = new Date().toISOString();
 		const zoneId = await this.zoneFor(input.customer?.zoneId ?? RETAIL_ZONE_ID, mayAssignZone);
-		const side = await this.gstSideOf(input);
-		await this.refuseGstinHeld(side.gstin, null);
-		const business = Business.parse({
-			id: `biz_${randomUUID()}`,
-			legalName: input.legalName,
-			tradeName: input.tradeName,
-			businessType: input.businessType,
-			kind: side.kind,
-			gstin: side.gstin,
-			pan: side.pan,
-			stateCode: side.stateCode,
-			stateName: placeName(side.stateCode, input.abroad ?? null, ''),
-			supplier: side.supplier,
-			registeredAddress: input.registeredAddress,
-			abroad: input.abroad,
-			addresses: [],
-			contacts: input.contacts.map((contact) => ({ ...contact, id: contact.id ?? `bct_${randomUUID()}` })),
-			roles: {
-				supplier: input.sellsToUs,
-				customer: input.customer
-					? {
-							zoneId,
-							creditLimitINR: maySetCredit ? input.customer.creditLimitINR : 0,
-							creditDays: maySetCredit ? input.customer.creditDays : 0,
-							standing: 'active',
-							standingReason: null,
-							standingBy: null,
-							standingAt: null,
-						}
-					: null,
-			},
-			setOff: { mode: 'never' },
-			active: input.active,
-			notes: input.notes,
-			revision: 0,
-			createdAt: now,
-			updatedAt: now,
-		});
-		const saved = await this.gstinClash(side.gstin, () => this.businesses.save(business, null));
-		await auditOrdersChange(this.audit, actor, 'business.create', 'business', saved.id, {
-			legalName: saved.legalName,
-			roles: saved.roles,
-		});
-		return saved;
+		const { gstin } = partyGst(typedGst(input));
+		await this.refuseGstinHeld(gstin, null);
+		const build = (side: Awaited<ReturnType<BusinessesService['gstSideOf']>>) =>
+			Business.parse({
+				id: `biz_${randomUUID()}`,
+				legalName: input.legalName,
+				tradeName: input.tradeName,
+				businessType: input.businessType,
+				kind: side.kind,
+				gstin: side.gstin,
+				pan: side.pan,
+				stateCode: side.stateCode,
+				stateName: placeName(side.stateCode, input.abroad ?? null, ''),
+				supplier: side.supplier,
+				registeredAddress: input.registeredAddress,
+				abroad: input.abroad,
+				addresses: [],
+				contacts: input.contacts.map((contact) => ({ ...contact, id: contact.id ?? `bct_${randomUUID()}` })),
+				roles: {
+					supplier: input.sellsToUs,
+					customer: input.customer
+						? {
+								zoneId,
+								creditLimitINR: maySetCredit ? input.customer.creditLimitINR : 0,
+								creditDays: maySetCredit ? input.customer.creditDays : 0,
+								standing: 'active',
+								standingReason: null,
+								standingBy: null,
+								standingAt: null,
+							}
+						: null,
+				},
+				setOff: { mode: 'never' },
+				active: input.active,
+				notes: input.notes,
+				revision: 0,
+				createdAt: now,
+				updatedAt: now,
+			});
+		return this.gstinClash(gstin, () =>
+			this.transactions.withTransaction(async (context) => {
+				const saved = await this.businesses.save(build(await this.gstSideOf(input, context)), null, context);
+				await auditOrdersChange(
+					this.audit,
+					actor,
+					'business.create',
+					'business',
+					saved.id,
+					{ legalName: saved.legalName, roles: saved.roles },
+					context,
+				);
+				return saved;
+			}),
+		);
 	}
 
 	async update(
@@ -385,46 +402,50 @@ export class BusinessesService {
 				null,
 				{ business: current.legalName },
 			);
-		const side = await this.gstSideOf(input);
-		await this.refuseGstinHeld(side.gstin, id);
-		const next = Business.parse({
-			...current,
-			legalName: input.legalName,
-			tradeName: input.tradeName,
-			businessType: input.businessType,
-			kind: side.kind,
-			gstin: side.gstin,
-			pan: side.pan ?? current.pan,
-			stateCode: side.stateCode,
-			stateName: placeName(side.stateCode, input.abroad ?? null, current.stateName),
-			// Not selling to us any more: the terms it had stay on the record (nothing is blanked).
-			supplier: side.supplier ?? current.supplier,
-			registeredAddress: input.registeredAddress,
-			abroad: input.abroad,
-			contacts: input.contacts.map((contact) => ({ ...contact, id: contact.id ?? `bct_${randomUUID()}` })),
-			roles: {
-				supplier: input.sellsToUs,
-				customer: input.customer
-					? {
-							zoneId,
-							creditLimitINR: maySetCredit ? input.customer.creditLimitINR : (was?.creditLimitINR ?? 0),
-							creditDays: maySetCredit ? input.customer.creditDays : (was?.creditDays ?? 0),
-							standing: was?.standing ?? 'active',
-							standingReason: was?.standingReason ?? null,
-							standingBy: was?.standingBy ?? null,
-							standingAt: was?.standingAt ?? null,
-						}
-					: null,
-			},
-			active: input.active,
-			notes: input.notes,
-			updatedAt: new Date().toISOString(),
-		});
+		const { gstin } = partyGst(typedGst(input));
+		await this.refuseGstinHeld(gstin, id);
+		const build = (side: Awaited<ReturnType<BusinessesService['gstSideOf']>>) =>
+			Business.parse({
+				...current,
+				legalName: input.legalName,
+				tradeName: input.tradeName,
+				businessType: input.businessType,
+				kind: side.kind,
+				gstin: side.gstin,
+				pan: side.pan ?? current.pan,
+				stateCode: side.stateCode,
+				stateName: placeName(side.stateCode, input.abroad ?? null, current.stateName),
+				// Not selling to us any more: the terms it had stay on the record (nothing is blanked).
+				supplier: side.supplier ?? current.supplier,
+				registeredAddress: input.registeredAddress,
+				abroad: input.abroad,
+				contacts: input.contacts.map((contact) => ({ ...contact, id: contact.id ?? `bct_${randomUUID()}` })),
+				roles: {
+					supplier: input.sellsToUs,
+					customer: input.customer
+						? {
+								zoneId,
+								creditLimitINR: maySetCredit
+									? input.customer.creditLimitINR
+									: (was?.creditLimitINR ?? 0),
+								creditDays: maySetCredit ? input.customer.creditDays : (was?.creditDays ?? 0),
+								standing: was?.standing ?? 'active',
+								standingReason: was?.standingReason ?? null,
+								standingBy: was?.standingBy ?? null,
+								standingAt: was?.standingAt ?? null,
+							}
+						: null,
+				},
+				active: input.active,
+				notes: input.notes,
+				updatedAt: new Date().toISOString(),
+			});
 		const revision = input.revision;
 		// Copy check 9: the business's orders keep the name they were placed under (as issued) and copy it into their
 		// search words; a new legal name joins those words in the rename's own transaction.
-		const orders = next.legalName !== current.legalName ? this.orders : null;
+		const orders = input.legalName !== current.legalName ? this.orders : null;
 		const write = async (context: TransactionContext) => {
+			const next = build(await this.gstSideOf(input, context));
 			const done = await this.businesses.save(next, revision, context);
 			if (orders) await orders.addBuyerSearchName({ businessId: id }, next.legalName, context);
 			await auditOrdersChange(
@@ -435,11 +456,40 @@ export class BusinessesService {
 				id,
 				{ roles: done.roles },
 				context,
+				// The revision guard above: `current` is what this save replaced.
+				changedFields(current, done),
 			);
 			return done;
 		};
-		return this.gstinClash(side.gstin, () =>
-			refuseStale(() => this.transactions.withTransaction(write), 'Someone else saved this business first'),
+		return this.gstinClash(gstin, () => refuseStale(() => this.transactions.withTransaction(write), SAVED_FIRST));
+	}
+
+	/** One part of a business changed on its own (its standing, zone or set-off), with its line, in one step. */
+	private changePart(
+		current: Business,
+		part: Partial<Business>,
+		actor: string | null,
+		action: string,
+		metadata: Record<string, unknown>,
+	): Promise<Business> {
+		const next = { ...current, ...part, updatedAt: new Date().toISOString() };
+		return refuseStale(
+			() =>
+				this.transactions.withTransaction(async (context) => {
+					const saved = await this.businesses.save(next, current.revision, context);
+					await auditOrdersChange(
+						this.audit,
+						actor,
+						action,
+						'business',
+						current.id,
+						metadata,
+						context,
+						changedFields(current, saved),
+					);
+					return saved;
+				}),
+			SAVED_FIRST,
 		);
 	}
 
@@ -451,30 +501,10 @@ export class BusinessesService {
 			throw new ConflictException(
 				codedRefusal('not_a_customer', 'This business does not buy from us', 'standing'),
 			);
-		const now = new Date().toISOString();
-		const next = {
-			...current,
-			roles: {
-				...current.roles,
-				customer: {
-					...customer,
-					standing: input.standing,
-					standingReason: input.reason,
-					standingBy: actor,
-					standingAt: now,
-				},
-			},
-			updatedAt: now,
-		};
-		const saved = await refuseStale(
-			() => this.businesses.save(next, current.revision),
-			'Someone else saved this business first',
-		);
-		await auditOrdersChange(this.audit, actor, 'business.standing', 'business', id, {
-			standing: input.standing,
-			reason: input.reason,
-		});
-		return saved;
+		const { standing, reason } = input;
+		const stamped = { standing, standingReason: reason, standingBy: actor, standingAt: new Date().toISOString() };
+		const roles = { ...current.roles, customer: { ...customer, ...stamped } };
+		return this.changePart(current, { roles }, actor, 'business.standing', { standing, reason });
 	}
 
 	async setZone(id: string, zoneId: string, actor: string | null): Promise<Business> {
@@ -483,20 +513,8 @@ export class BusinessesService {
 		if (!customer)
 			throw new ConflictException(codedRefusal('not_a_customer', 'This business does not buy from us', 'zoneId'));
 		await this.zoneFor(zoneId, true);
-		const next = {
-			...current,
-			roles: { ...current.roles, customer: { ...customer, zoneId } },
-			updatedAt: new Date().toISOString(),
-		};
-		const saved = await refuseStale(
-			() => this.businesses.save(next, current.revision),
-			'Someone else saved this business first',
-		);
-		await auditOrdersChange(this.audit, actor, 'business.zone', 'business', id, {
-			from: customer.zoneId,
-			to: zoneId,
-		});
-		return saved;
+		const roles = { ...current.roles, customer: { ...customer, zoneId } };
+		return this.changePart(current, { roles }, actor, 'business.zone', { from: customer.zoneId, to: zoneId });
 	}
 
 	async statement(id: string, query: LedgerQuery): Promise<LedgerStatement> {
@@ -625,16 +643,7 @@ export class BusinessesService {
 				codedRefusal('setoff_switched_off', 'Set-off is switched off. Settle each side by a payment.', 'mode'),
 			);
 		if (input.mode === 'agreement') await this.judgeAgreement(input, current.setOff, principal);
-		const saved = await refuseStale(
-			() =>
-				this.businesses.save(
-					{ ...current, setOff: input, updatedAt: new Date().toISOString() },
-					current.revision,
-				),
-			'Someone else saved this business first',
-		);
-		await auditOrdersChange(this.audit, actor, 'business.setoff_setting', 'business', id, { mode: input.mode });
-		return saved;
+		return this.changePart(current, { setOff: input }, actor, 'business.setoff_setting', { mode: input.mode });
 	}
 
 	/**

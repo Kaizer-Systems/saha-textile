@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { ConflictException } from '@nestjs/common';
-import type { AuditLog } from '@saha-textile/contracts';
+import type { AuditFieldDiff, AuditLog } from '@saha-textile/contracts';
 import { StaleRevisionError, type AuditLogRepository, type TransactionContext } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -19,6 +19,8 @@ export async function auditOrdersChange(
 	metadata: Record<string, unknown>,
 	/** The change's own transaction: the row stands or falls with it, and a step run again leaves one. */
 	context?: TransactionContext,
+	/** Each field that changed, from what to what, for a record a form saves whole. */
+	diffs: AuditFieldDiff[] = [],
 ): Promise<void> {
 	if (!audit) return;
 	const entry: AuditLog = {
@@ -31,7 +33,7 @@ export async function auditOrdersChange(
 		entityId,
 		severity: 'info',
 		retentionTier: 'financial_security',
-		diffs: [],
+		diffs,
 		metadata,
 		requestId: null,
 		ipHash: null,

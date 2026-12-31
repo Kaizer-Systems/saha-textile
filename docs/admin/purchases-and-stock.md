@@ -485,6 +485,7 @@ The shop sells only free stock at the active locations that hold stock and ship 
 - **Forms that start from it.** A new business, supplier or location starts its State at the home State read here (`GET /admin/settings/shop-details`, for readers with Settings access); it starts empty while there is none, and an edit keeps its own State.
 - **Saving over a newer copy.** Each save carries the `updatedAt` it was read with; a save over a newer copy is refused (409) naming who saved and when.
 - **Documents keep what they printed.** A purchase order stores the shop lines it was sent with (`shopSnapshot`); its PDF always prints that copy, and a re-send keeps the first one. Drafts print the details as they are at the time. Until shop details are first saved, documents print the Brand Kit's shop name and whatever the purchases settings held.
+- **A supplier saved in the same moment.** A supplier's tax type is worked out from the home State inside the supplier's own save, which takes a turn with a change of the home State: whichever is saved second sees the first, so no supplier keeps the tax type of the old State.
 - **Audit.** Each save writes one sentence with every field's old and new value and whether the State changed; a State change adds a sentence naming how many suppliers moved.
 
 ## Stock adjustments

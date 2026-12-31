@@ -16,8 +16,11 @@ export class MongoCurrencyRepository implements CurrencyRepository {
 		return docs.map(toCurrency);
 	}
 
-	async listAll(): Promise<Currency[]> {
-		const docs = await CurrencyModel.find().lean<CurrencyDoc[]>().exec();
+	async listAll(context?: TransactionContext): Promise<Currency[]> {
+		const docs = await CurrencyModel.find()
+			.session(sessionFrom(context) ?? null)
+			.lean<CurrencyDoc[]>()
+			.exec();
 		return docs.map(toCurrency);
 	}
 

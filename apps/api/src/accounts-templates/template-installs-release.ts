@@ -8,6 +8,7 @@ import {
 	MongoPeriodLockRepository,
 	MongoTdsRepository,
 	MongoTemplateInstallRepository,
+	MongoTransactionManager,
 } from '@saha-textile/adapters-db-mongo';
 import { ReleaseId } from '@saha-textile/contracts';
 import type { ReleaseStep, RuleUseSource } from '@saha-textile/core-domain';
@@ -69,6 +70,11 @@ export function releaseRuleUseSources(): RuleUseSource[] {
 		new MongoAccountsTemplateRepository(),
 		new MongoTemplateInstallRepository(),
 		new MongoCompanyRepository(),
+		null,
+		null,
+		new MongoAuditLogRepository(),
+		null,
+		new MongoTransactionManager(),
 	);
 	return [
 		tdsRuleUseSource(new MongoTdsRepository(), templates),
@@ -83,6 +89,7 @@ export function templateInstallsReleaseStep(
 ): ReleaseStep {
 	const installs = new MongoTemplateInstallRepository();
 	const audit = new MongoAuditLogRepository();
+	const transactions = new MongoTransactionManager();
 	const registry = new RuleUseRegistry();
 	for (const source of sources) registry.register(source);
 	const templates = new AccountsTemplatesService(
@@ -93,9 +100,10 @@ export function templateInstallsReleaseStep(
 		registry,
 		audit,
 		new MongoAdminUserRepository(),
+		transactions,
 	);
 	return templateInstallsStep(
-		new TemplateInstallsService(templates, installs, new MongoLawUpdatesRepository(), audit),
+		new TemplateInstallsService(templates, installs, new MongoLawUpdatesRepository(), audit, transactions),
 		release,
 	);
 }

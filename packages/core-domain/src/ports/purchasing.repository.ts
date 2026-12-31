@@ -282,7 +282,7 @@ export interface PurchaseReturnRepository {
 	findById(id: string, context?: TransactionContext): Promise<PurchaseReturn | null>;
 	list(filter: DocumentListFilter): Promise<ListPage<PurchaseReturn> & { counts: Record<string, number> }>;
 	save(doc: PurchaseReturn, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
-	remove(id: string): Promise<void>;
+	remove(id: string, context?: TransactionContext): Promise<void>;
 	forEntry(entryId: string): Promise<PurchaseReturn[]>;
 	forSupplier(supplierId: string): Promise<PurchaseReturn[]>;
 	/** What one supplier credit note settles across returns, by its key; null for a note not used yet. */
@@ -567,7 +567,7 @@ export interface NumberAllocatorPort {
 }
 
 export interface InventorySettingsRepository {
-	get(): Promise<InventorySettings>;
+	get(context?: TransactionContext): Promise<InventorySettings>;
 	/**
 	 * Writes what it is given; a field left out keeps what is stored. Only over the copy the editor read (null: never
 	 * saved), else throws `StaleVersionError` naming the newer one.
@@ -587,7 +587,7 @@ export interface InventorySettingsRepository {
  * and throws `StaleVersionError` naming the newer copy otherwise.
  */
 export interface ShopDetailsRepository {
-	get(): Promise<ShopDetails | null>;
+	get(context?: TransactionContext): Promise<ShopDetails | null>;
 	save(details: ShopDetails, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
 }
 

@@ -15,13 +15,22 @@ import {
 	type MediaAssetRepository,
 	type StoragePort,
 	type StoreLocationRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 	resolveImage,
 	storeLocationGaps,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
 import { LanguageStore } from '../languages/language-store';
-import { AUDIT_LOG_REPOSITORY, MEDIA_ASSET_REPOSITORY, STORAGE_PORT, STORE_LOCATION_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import {
+	AUDIT_LOG_REPOSITORY,
+	MEDIA_ASSET_REPOSITORY,
+	STORAGE_PORT,
+	STORE_LOCATION_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 
 /** Trimmed text per language, empty languages dropped. */
 const clean = (values: Readonly<Record<string, string>>): Record<string, string> =>
@@ -44,6 +53,8 @@ export class StoreLocationsAdminService {
 		@Inject(STORAGE_PORT) private readonly storage: StoragePort,
 		private readonly languages: LanguageStore,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	async list(): Promise<AdminStoreLocationRow[]> {
@@ -74,8 +85,11 @@ export class StoreLocationsAdminService {
 		const gaps = active ? storeLocationGaps(store, this.languages.shop()) : [];
 		if (gaps.length) return { id, active: store.active, gaps };
 		if (store.active !== active) {
-			await this.stores.save({ ...store, active });
-			await this.record(actor, active ? 'store_location.activate' : 'store_location.deactivate', id, {});
+			const action = active ? 'store_location.activate' : 'store_location.deactivate';
+			await this.transactions.withTransaction(async (context) => {
+				await this.stores.save({ ...store, active });
+				await this.record(context, actor, action, id, {});
+			});
 		}
 		return { id, active, gaps: [] };
 	}
@@ -90,14 +104,19 @@ export class StoreLocationsAdminService {
 			throw new BadRequestException(codedRefusal('store_list_changed', 'Unknown store in the new order', 'ids'));
 		// Stores the request left out keep their relative order after the ones it names.
 		const rest = stored.map((store) => store.id).filter((id) => !ids.includes(id));
-		await this.stores.setOrder([...ids, ...rest]);
-		await this.record(actor, 'store_location.reorder', null, { ids: [...ids, ...rest] });
+		const order = [...ids, ...rest];
+		await this.transactions.withTransaction(async (context) => {
+			await this.stores.setOrder(order);
+			await this.record(context, actor, 'store_location.reorder', null, { ids: order });
+		});
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
 		await this.require(id);
-		await this.stores.remove(id);
-		await this.record(actor, 'store_location.delete', id, {});
+		await this.transactions.withTransaction(async (context) => {
+			await this.stores.remove(id);
+			await this.record(context, actor, 'store_location.delete', id, {});
+		});
 	}
 
 	private async write(
@@ -138,8 +157,11 @@ export class StoreLocationsAdminService {
 		const gaps = storeLocationGaps(draft, this.languages.shop());
 		// Asked to be active but not ready: everything else is saved and the store stays off.
 		const active = body.active && gaps.length === 0;
-		await this.stores.save({ ...draft, active });
-		await this.record(actor, current ? 'store_location.update' : 'store_location.create', id, { active });
+		await this.transactions.withTransaction(async (context) => {
+			await this.stores.save({ ...draft, active });
+			const action = current ? 'store_location.update' : 'store_location.create';
+			await this.record(context, actor, action, id, { active });
+		});
 		return { id, active, gaps: body.active ? gaps : [] };
 	}
 
@@ -192,7 +214,9 @@ export class StoreLocationsAdminService {
 		return new Map((await this.assets.findManyByIds(wanted)).map((asset) => [asset.id, asset]));
 	}
 
+	/** The save's line in the edit log, in the save's own step. */
 	private async record(
+		context: TransactionContext,
 		actorUserId: string | null,
 		action: string,
 		entityId: string | null,
@@ -216,6 +240,6 @@ export class StoreLocationsAdminService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

@@ -550,8 +550,10 @@ export class AdminAuthController {
 	@HttpCode(HttpStatus.NO_CONTENT)
 	@ApiOperation({ operationId: 'logoutAdmin', summary: 'Revoke the admin session' })
 	async logout(@Req() request: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
-		const userId = await this.sessions.revoke(request, reply, 'logout');
-		await this.signIn(request, 'signout', userId, null);
+		await this.transactions.withTransaction(async () => {
+			const userId = await this.sessions.revoke(request, reply, 'logout');
+			await this.signIn(request, 'signout', userId, null);
+		});
 	}
 
 	@Get('me')

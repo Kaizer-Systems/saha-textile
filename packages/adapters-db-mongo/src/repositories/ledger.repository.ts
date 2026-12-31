@@ -894,12 +894,16 @@ export class MongoLawUpdatesRepository implements LawUpdatesRepository {
 		return LawUpdateSettings.parse(doc ? strip(doc) : {});
 	}
 
-	async save(settings: LawUpdateSettings, expectedUpdatedAt: string | null): Promise<void> {
+	async save(
+		settings: LawUpdateSettings,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
 		try {
 			const result = await LedgerSettingModel.updateOne(
 				{ _id: 'lawUpdates', updatedAt: expectedUpdatedAt },
 				{ $set: settings },
-				{ upsert: expectedUpdatedAt === null },
+				{ upsert: expectedUpdatedAt === null, session: sessionFrom(context) },
 			).exec();
 			if (result.matchedCount + result.upsertedCount !== 1) throw new Error('law_updates_changed');
 		} catch (error) {

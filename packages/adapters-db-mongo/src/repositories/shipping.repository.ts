@@ -11,7 +11,7 @@ import {
 	type ShippingRuleSetDoc,
 	type ShippingRuleSetVersionDoc,
 } from '../models/index';
-import { sessionFrom } from '../transaction-manager';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 const SETTINGS_ID = 'zones';
 const versionId = (ruleSetId: string, version: number): string => `${ruleSetId}:${version}`;
@@ -118,7 +118,10 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 	}
 
 	async deleteRuleSet(id: string, expectedRevision: number): Promise<boolean> {
-		const result = await ShippingRuleSetModel.deleteOne({ _id: id, revision: expectedRevision }).exec();
+		const result = await ShippingRuleSetModel.deleteOne(
+			{ _id: id, revision: expectedRevision },
+			{ session: sessionFrom() },
+		).exec();
 		return result.deletedCount > 0;
 	}
 
@@ -127,26 +130,21 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 		version: ShippingRuleSetVersion,
 		expectedRevision: number,
 	): Promise<boolean> {
-		const session = await ShippingRuleSetModel.db.startSession();
-		try {
-			let saved = false;
-			await session.withTransaction(async () => {
-				const result = await ShippingRuleSetModel.updateOne(
-					{ _id: ruleSet.id, revision: expectedRevision },
-					{ $set: ruleSetFields(ruleSet) },
-					{ session },
-				).exec();
-				saved = result.matchedCount > 0;
-				if (!saved) return;
-				await ShippingRuleSetVersionModel.create(
-					[{ _id: versionId(version.ruleSetId, version.version), ...versionFields(version) }],
-					{ session },
-				);
-			});
-			return saved;
-		} finally {
-			await session.endSession();
-		}
+		// Its own step, or the caller's where one runs: the line in the edit log is written there too.
+		return new MongoTransactionManager().withTransaction(async (context) => {
+			const session = sessionFrom(context);
+			const result = await ShippingRuleSetModel.updateOne(
+				{ _id: ruleSet.id, revision: expectedRevision },
+				{ $set: ruleSetFields(ruleSet) },
+				{ session },
+			).exec();
+			if (result.matchedCount === 0) return false;
+			await ShippingRuleSetVersionModel.create(
+				[{ _id: versionId(version.ruleSetId, version.version), ...versionFields(version) }],
+				{ session },
+			);
+			return true;
+		});
 	}
 
 	async findVersion(ruleSetId: string, version: number): Promise<ShippingRuleSetVersion | null> {
@@ -209,13 +207,14 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 			const created = await ShippingProviderConfigModel.updateOne(
 				{ _id: SETTINGS_ID },
 				{ $setOnInsert: fields },
-				{ upsert: true },
+				{ upsert: true, session: sessionFrom() },
 			).exec();
 			if (created.upsertedCount > 0) return true;
 		}
 		const result = await ShippingProviderConfigModel.updateOne(
 			{ _id: SETTINGS_ID, revision: expectedRevision },
 			{ $set: fields },
+			{ session: sessionFrom() },
 		).exec();
 		return result.matchedCount > 0;
 	}
@@ -246,7 +245,7 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 	}
 
 	async deleteException(id: string): Promise<boolean> {
-		const result = await ShippingExceptionModel.deleteOne({ _id: id }).exec();
+		const result = await ShippingExceptionModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 		return result.deletedCount > 0;
 	}
 

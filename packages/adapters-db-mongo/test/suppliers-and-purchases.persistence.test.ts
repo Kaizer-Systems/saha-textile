@@ -461,7 +461,7 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 		});
 
 		it('passes on a refusal to keep the opening number, and says nothing stands for no series', async () => {
-			refuseNext(SequenceModel, 'create', 121, 'not allowed');
+			refuseNext(SequenceModel, 'updateOne', 121, 'not allowed');
 			await expect(
 				numbers.setOpeningNumber({ ...key(), lastNumber: 40, setBy: 'adm_1', setAt: AT } as never, null),
 			).rejects.toThrow('not allowed');

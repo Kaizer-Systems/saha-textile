@@ -114,11 +114,7 @@
 		},
 		"api/accounts-templates": {
 			"several": {
-				"AccountsTemplatesService.ensureLibrary": 2,
-				"AccountsTemplatesService.recordInstall": 2,
-				"TemplateInstallsService.mark": 2,
-				"TemplateInstallsService.notNow": 2,
-				"TemplateInstallsService.saveLawUpdates": 2
+				"AccountsTemplatesService.ensureLibrary": 2
 			},
 			"each": ["TemplateInstallsService.applyRelease"]
 		},
@@ -127,7 +123,6 @@
 				"AdminCustomersController.update": 2,
 				"AdminCustomersService.create": 2,
 				"AdminCustomersService.mintAndSendActivation": 3,
-				"AdminCustomersService.update": 3,
 				"AdminUsersService.giveStaffId": 2,
 				"AdminUsersService.setName": 2,
 				"CustomerLifecycleService.changeSignInAddress": 3,
@@ -171,7 +166,6 @@
 		},
 		"api/auth": {
 			"several": {
-				"AdminAuthController.logout": 2,
 				"AdminAuthController.pinLogin": 2,
 				"AdminAuthController.resume": 4,
 				"AdminInviteService.create": 3,
@@ -289,21 +283,7 @@
 		"api/commission": {
 			"several": {
 				"CommissionEntriesService.changeSalesman": 2,
-				"CommissionRulesService.activate": 2,
-				"CommissionRulesService.create": 2,
-				"CommissionRulesService.remove": 2,
-				"CommissionRulesService.removeException": 2,
-				"CommissionRulesService.save": 2,
-				"CommissionRulesService.saveException": 2,
-				"CommissionRulesService.saveShops": 2,
-				"CommissionRulesService.setSwitch": 2,
 				"commissionLedgers": 2
-			},
-			"each": []
-		},
-		"api/communications": {
-			"several": {
-				"CommunicationsService.change": 2
 			},
 			"each": []
 		},
@@ -334,10 +314,7 @@
 			"each": ["DisputeCheck.check", "RefundReask.sweep"]
 		},
 		"api/documents": {
-			"several": {
-				"DocumentSignaturesService.save": 2,
-				"DocumentSignaturesService.use": 2
-			},
+			"several": {},
 			"each": ["DocumentFormatsService.ensureFormats"]
 		},
 		"api/events": {
@@ -371,10 +348,7 @@
 		},
 		"api/fx": {
 			"several": {
-				"FxAdminService.fetchNow": 2,
-				"FxAdminService.saveSettings": 2,
-				"PaymentRoutingService.save": 2,
-				"fetchRatesNow": 2
+				"PaymentRoutingService.save": 2
 			},
 			"each": []
 		},
@@ -413,7 +387,7 @@
 		},
 		"api/languages": {
 			"several": {
-				"LanguagesService.change": 3
+				"LanguagesService.change": 2
 			},
 			"each": []
 		},
@@ -502,33 +476,6 @@
 			},
 			"each": []
 		},
-		"api/ops": {
-			"several": {
-				"OpsCertificatesController.hand": 2,
-				"OpsWatchService.rotated": 2
-			},
-			"each": []
-		},
-		"api/orders-setup": {
-			"several": {
-				"BusinessesService.create": 2,
-				"BusinessesService.setSetOff": 2,
-				"BusinessesService.setStanding": 2,
-				"BusinessesService.setZone": 2,
-				"CouponsService.bulk": 3,
-				"CouponsService.setEnabled": 2,
-				"OrderSettingsService.confirmOpening": 2,
-				"OrderSettingsService.saveNumbering": 2,
-				"OrderSettingsService.saveSettings": 2,
-				"OrderSettingsService.setOpeningNumber": 2,
-				"PaperBooksService.save": 2,
-				"ZonesService.create": 2,
-				"ZonesService.remove": 2,
-				"ZonesService.setStatus": 2,
-				"ZonesService.update": 2
-			},
-			"each": []
-		},
 		"api/page-builder": {
 			"several": {
 				"PageBlocksService.create": 2,
@@ -568,18 +515,16 @@
 		},
 		"api/purchasing": {
 			"several": {
-				"InventorySettingsService.update": 2,
 				"PurchaseEntriesService.afterStockIn": 2,
 				"PurchaseEntriesService.post": 2,
-				"PurchaseEntriesService.void": 3,
+				"PurchaseEntriesService.void": 2,
 				"PurchaseItemsService.createDraftProduct": 2,
 				"PurchaseOrdersService.remove": 2,
 				"PurchaseOrdersService.send": 2,
 				"PurchaseReturnUndoService.undo": 2,
 				"PurchaseReturnsService.remove": 2,
 				"PurchaseReturnsService.send": 2,
-				"StockService.adjust": 2,
-				"SuppliersService.create": 2
+				"StockService.adjust": 2
 			},
 			"each": ["PurchaseOrdersService.draftsFromReorder"]
 		},
@@ -628,18 +573,6 @@
 			},
 			"each": []
 		},
-		"api/shipping": {
-			"several": {
-				"ShippingAdminService.activate": 2,
-				"ShippingAdminService.create": 2,
-				"ShippingAdminService.remove": 2,
-				"ShippingAdminService.removeException": 2,
-				"ShippingAdminService.save": 2,
-				"ShippingAdminService.saveException": 2,
-				"ShippingAdminService.saveSettings": 2
-			},
-			"each": []
-		},
 		"api/shop-checkout": {
 			"several": {
 				"PayPageWalletService.pay": 3,
@@ -675,17 +608,7 @@
 			"several": {
 				"ContactChangeService.confirm": 2,
 				"ContactChangeService.send": 3,
-				"ContactChangeService.start": 3,
-				"StorefrontProfileController.update": 2
-			},
-			"each": []
-		},
-		"api/stores": {
-			"several": {
-				"StoreLocationsAdminService.remove": 2,
-				"StoreLocationsAdminService.reorder": 2,
-				"StoreLocationsAdminService.setActive": 2,
-				"StoreLocationsAdminService.write": 2
+				"ContactChangeService.start": 3
 			},
 			"each": []
 		},
@@ -836,11 +759,9 @@
 				"MongoGeneralLedgerRepository.seedChart": 2,
 				"MongoInsightsRepository.listOrders": 2,
 				"MongoInsightsRepository.refresh": 6,
-				"MongoInsightsRepository.saveBoard": 2,
 				"MongoInventoryRepository.applyDelta": 2,
 				"MongoLanguageCoverageRepository.erase": 3,
 				"MongoMediaFolderRepository.move": 2,
-				"MongoNumberAllocator.setOpeningNumber": 2,
 				"MongoPageLayoutRepository.lock": 2,
 				"MongoPendingSignupRepository.open": 2,
 				"MongoPostalPlaceRepository.replaceCountry": 2,
@@ -854,7 +775,6 @@
 				"MongoSearchOutboxRepository.markFailed": 2,
 				"MongoSearchOutboxRepository.writeLists": 2,
 				"MongoShippingRuleRepository.createPremadeIfMissing": 2,
-				"MongoShippingRuleRepository.saveSettings": 2,
 				"MongoStockAlertRepository.markSent": 2,
 				"MongoStockMovement.placeUnlocatedStock": 3,
 				"MongoSupplierBillRegister.hold": 3,

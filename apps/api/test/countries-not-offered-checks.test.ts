@@ -314,7 +314,7 @@ describe('customers and businesses', () => {
 				none,
 				none,
 				none,
-				{ requireHomeState: reached('past the check') } as never,
+				{ nameOf: reached('past the check') } as never,
 				none,
 				none,
 				none,

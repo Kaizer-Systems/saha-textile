@@ -41,7 +41,7 @@ describe('a coupon’s start and end', () => {
 				return ids;
 			},
 		};
-		return { service: new CouponsService(repo as never, null, null, null, dateRulesOver()), stored };
+		return { service: new CouponsService(repo as never, null, undefined, null, dateRulesOver()), stored };
 	};
 	const write = (over: Record<string, unknown> = {}) =>
 		({

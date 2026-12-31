@@ -191,12 +191,16 @@ describe('AdminCustomersService', () => {
 	describe('updating', () => {
 		it('sends only what changed', async () => {
 			h.customers.findById.mockResolvedValue(customer({ status: 'disabled' }));
-			await h.service.update('cus_1', {} as never);
+			await h.service.update('cus_1', {} as never, 'adm_1');
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {});
-			await h.service.update('cus_1', {
-				displayName: ' B ',
-				status: 'active',
-			} as never);
+			await h.service.update(
+				'cus_1',
+				{
+					displayName: ' B ',
+					status: 'active',
+				} as never,
+				'adm_1',
+			);
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {
 				displayName: 'B',
 				status: 'active',
@@ -204,13 +208,17 @@ describe('AdminCustomersService', () => {
 		});
 
 		it('never writes a sign-in email or mobile, which are an audited step of their own', async () => {
-			await h.service.update('cus_1', { displayName: 'B', email: 'b@example.test', phone: '1' } as never);
+			await h.service.update(
+				'cus_1',
+				{ displayName: 'B', email: 'b@example.test', phone: '1' } as never,
+				'adm_1',
+			);
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', { displayName: 'B' });
 		});
 
 		it('refuses when the row vanished', async () => {
 			h.customers.update.mockResolvedValue(null);
-			await expect(h.service.update('cus_1', {} as never)).rejects.toBeInstanceOf(NotFoundException);
+			await expect(h.service.update('cus_1', {} as never, 'adm_1')).rejects.toBeInstanceOf(NotFoundException);
 		});
 
 		it('resends activation unless already active', async () => {
@@ -244,12 +252,12 @@ describe('AdminCustomersService', () => {
 		});
 
 		it('deletes one, refusing a stranger', async () => {
-			expect(await h.service.deleteAddress('cus_1', 'addr_1')).toBeDefined();
-			await expect(h.service.deleteAddress('cus_1', 'other')).rejects.toMatchObject({
+			expect(await h.service.deleteAddress('cus_1', 'addr_1', 'adm_1')).toBeDefined();
+			await expect(h.service.deleteAddress('cus_1', 'other', 'adm_1')).rejects.toMatchObject({
 				response: { issues: [{ code: 'address_not_found' }] },
 			});
 			h.customers.deleteAddress.mockResolvedValue(null);
-			await expect(h.service.deleteAddress('cus_1', 'addr_1')).rejects.toMatchObject({
+			await expect(h.service.deleteAddress('cus_1', 'addr_1', 'adm_1')).rejects.toMatchObject({
 				response: { issues: [{ code: 'customer_not_found' }] },
 			});
 		});

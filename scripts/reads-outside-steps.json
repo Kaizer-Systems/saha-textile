@@ -16,13 +16,11 @@
 				"MongoCurrencyRepository.findByCode",
 				"MongoDateRulesRepository.get",
 				"MongoGeneralLedgerRepository.chart",
-				"MongoInventorySettingsRepository.get",
 				"MongoMoneyLandingRepository.get",
 				"MongoOrderSettingsRepository.get",
 				"MongoPayrollRulesRepository.list",
 				"MongoPriceZoneRepository.findById",
 				"MongoShippingRuleRepository.getSettings",
-				"MongoShopDetailsRepository.get",
 				"MongoWageNoticeRepository.list"
 			],
 			"reason": "A setting, rule set or company fact, read as it stands: whoever changes it saves over the revision their page was opened with, and it holds for what is done after."
@@ -33,6 +31,11 @@
 		}
 	],
 	"places": [
+		{
+			"store": "MongoAuthRateLimitRepository.take",
+			"in": ["AuthService.takeAttempt"],
+			"reason": "The count of refused sign-ins, which has to stay when what follows is undone. The one sign-in record written in a step is a sign-out's, and only a refusal is counted."
+		},
 		{
 			"store": "MongoAccountsTemplateRepository.insert",
 			"in": ["AccountsTemplatesService.ensureLibrary"],
@@ -101,49 +104,14 @@
 			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
 		},
 		{
-			"store": "MongoShopDetailsRepository.save",
-			"in": ["ShopDetailsService.update"],
-			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
-		},
-		{
 			"store": "MongoCountryTimeZonesRepository.zonesOf",
 			"in": ["OfferSmsHoursService.setZone"],
 			"reason": "Only the \"before\" in the edit log could be a moment old; the save itself takes only a country the standard table doesn't hold."
 		},
 		{
-			"store": "MongoCustomerRepository.changeSignInAddress",
-			"in": ["CustomerLifecycleService.changeSignInAddress"],
-			"reason": "The account's sign-in links are read for the answer only; the step decides nothing by them."
-		},
-		{
-			"store": "MongoCustomerRepository.findById",
-			"in": ["ActivationService.activate"],
-			"reason": "Only the address is taken from it, and it is marked as proven only while the account still holds it (the write asks for it)."
-		},
-		{
-			"store": "MongoCustomerRepository.findById",
-			"in": ["CounterSalesService.accountOf"],
-			"reason": "Whose account a bill is linked to: read as it stands when the bill is made."
-		},
-		{
 			"store": "MongoCustomerRepository.findByPhone",
 			"in": ["CounterSalesService.accountOf"],
 			"reason": "Whose account a bill is linked to: read as it stands when the bill is made."
-		},
-		{
-			"store": "MongoCustomerRepository.restore",
-			"in": ["CustomerLifecycleService.restore"],
-			"reason": "The account's sign-in links are read for the answer only; the step decides nothing by them."
-		},
-		{
-			"store": "MongoCustomerRepository.save",
-			"in": ["StorefrontAuthController.finaliseSignup"],
-			"reason": "The account's sign-in links are read for the answer only; the step decides nothing by them."
-		},
-		{
-			"store": "MongoCustomerRepository.softDelete",
-			"in": ["CustomerLifecycleService.softDelete"],
-			"reason": "The account's sign-in links are read for the answer only; the step decides nothing by them."
 		},
 		{
 			"store": "MongoDocumentNumberingRepository.get",
@@ -217,11 +185,6 @@
 			"reason": "Read after the step took the turn of its GSTIN, which approving and filing a return take too: neither can happen until the step has ended."
 		},
 		{
-			"store": "MongoInventorySettingsRepository.save",
-			"in": ["InventorySettingsService.update"],
-			"reason": "The save was already refused and nothing of the step stays: only who saved the newer copy is read, and a step whose insert met a row can't be read in any more."
-		},
-		{
 			"store": "MongoLedgerRepository.list",
 			"in": ["AccountMoneyService.usedOf"],
 			"reason": "The account has its turn first."
@@ -240,11 +203,6 @@
 			"store": "MongoNumberAllocator.skip",
 			"in": ["DocumentNumbersService.skipOrderNumber"],
 			"reason": "An order number may skip: the counter is moved on outside any step on purpose (document-numbers.service.ts), after the step was undone."
-		},
-		{
-			"store": "MongoPaperBookRepository.get",
-			"in": ["PaperBooksService.leafToEnter"],
-			"reason": "The leaf's line is written once and checked against the book inside."
 		},
 		{
 			"store": "MongoPaymentVoucherRepository.forDocument",

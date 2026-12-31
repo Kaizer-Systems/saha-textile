@@ -226,7 +226,9 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 				const { id: zoneId, revision } = await service(app, ZonesService).create(zone([]), OWNER_ID);
 				return {
 					name: () => service(app, ZonesService).update(zoneId, zone([zoneRule(id)], { revision }), OWNER_ID),
-					named: () => PriceZoneModel.exists({ _id: zoneId, 'rules.scope.categoryIds': id }),
+					// Read whole: the model names no field inside a rule, so a filter by one would be dropped.
+					named: async () =>
+						(await PriceZoneModel.findById(zoneId).lean<{ rules: unknown[] }>())?.rules[0] ?? null,
 				};
 			},
 			kind: 'zone',
@@ -522,7 +524,9 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 		const id = await added('Silk');
 		const over = { validFrom: yearsFromNow(-2), validUntil: yearsFromNow(-1) };
 		const zones = service(app, ZonesService);
-		const ended = await zones.create(zone([zoneRule(id, over)]), OWNER_ID);
+		const ended = await zones.create(zone([zoneRule(id)]), OWNER_ID);
+		// The date rules let nobody pick a day that is past: these ended by the days going by.
+		await PriceZoneModel.updateOne({ _id: ended.id }, { $set: { 'rules.0': { ...ended.rules[0], ...over } } });
 		round += 1;
 		const kept = await zones.create(zone([zoneRule(id)]), OWNER_ID);
 		const archived = await zones.setStatus(kept.id, 'archived', kept.revision, OWNER_ID);
@@ -537,12 +541,13 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 		expect(await refusal(zones.setStatus(kept.id, 'draft', archived.revision, OWNER_ID))).toBe(
 			'picked_category_not_found',
 		);
-		const longer = coupon(id, { ...over, validUntil: yearsFromNow(1), revision: saved.revision });
+		const longer = coupon(id, { ...over, validUntil: yearsFromNow(0.1), revision: saved.revision });
 		expect(await refusal(service(app, CouponsService).update(saved.id, longer, OWNER_ID))).toBe(
 			'picked_category_not_found',
 		);
 		// A new name for what is over names nothing anew.
-		await zones.update(ended.id, PriceZoneWrite.parse({ ...ended, name: 'Old prices' }), OWNER_ID);
+		const old = { ...ended, name: 'Old prices', rules: [zoneRule(id, over)] };
+		await zones.update(ended.id, PriceZoneWrite.parse(old), OWNER_ID);
 		expect(await PriceZoneModel.findById(ended.id).lean()).toMatchObject({ name: 'Old prices' });
 	});
 

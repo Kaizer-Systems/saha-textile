@@ -1201,6 +1201,26 @@
 			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 187,
+			"rule": "module-state",
+			"symbol": "criticalCss.quiet",
+			"text": "let quiet: NodeJS.Timeout | undefined;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own wait before it ends its own worker thread; no other copy has anything to do with it",
+			"acceptedBy": "asked of the lead on 31 Dec 2026"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 201,
+			"rule": "timer",
+			"symbol": "criticalCss",
+			"text": "quiet = setTimeout(() => {",
+			"fix": "F-LEASE",
+			"reason": "ends this copy’s worker thread after five minutes without a run, so its memory is free; it touches nothing outside this process",
+			"acceptedBy": "asked of the lead on 31 Dec 2026"
+		},
+		{
 			"file": "apps/storefront/src/server/plugins/readiness.ts",
 			"line": 39,
 			"rule": "timer",

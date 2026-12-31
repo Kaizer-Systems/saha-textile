@@ -9,6 +9,7 @@ import {
 	releaseTagTime,
 } from '@saha-textile/release-console-contracts';
 
+import { KeptAnswers } from '../kept-answers.js';
 import { readMoveLog } from './move-log.js';
 import { VendorError, arr, getJson, num, rec, sendJson, str } from '../vendors/http.js';
 
@@ -132,8 +133,11 @@ const TITLES: Record<(typeof LAYOUT_MOVE_ACTIONS)[number], string> = {
 	'remove-old-copy': 'Remove an old copy',
 };
 
-/** Logs and steps of runs that have ended never change: read once. */
-const LOGS = new Map<number, { log: string | null; job: Record<string, unknown> | null }>();
+/**
+ * Logs and steps of runs that have ended never change: read once. The ten that each of five environments shows are kept,
+ * beyond that the oldest are let go and read again when they are asked for.
+ */
+const LOGS = new KeptAnswers<{ log: string | null; job: Record<string, unknown> | null }>(50);
 
 /** deploy.yml's step for each stage of a move (round-7 brief part C): "Move · Check" … "Move · Keep", then its put back. */
 const STAGE_OF = new Map<string, LayoutMoveStep['key']>(LAYOUT_MOVE_STEPS.map((s) => [`Move · ${s.word}`, s.key]));
@@ -207,7 +211,7 @@ export async function moveRuns(
 			const status = str(run['status']);
 			const conclusion = typeof run['conclusion'] === 'string' ? run['conclusion'] : null;
 			const ended = status === 'completed';
-			let kept = LOGS.get(id);
+			let kept = LOGS.get(String(id));
 			if (!kept) {
 				const jobs = arr(
 					rec((await http.get(`${base}/actions/runs/${id}/jobs?per_page=100`, key, GH)).body)['jobs'],
@@ -222,7 +226,7 @@ export async function moveRuns(
 							: null,
 					job,
 				};
-				if (ended) LOGS.set(id, kept);
+				if (ended) LOGS.set(String(id), kept);
 			}
 			const read = readMoveLog(kept.log, !ended ? 'running' : conclusion === 'success' ? 'success' : 'failed');
 			const { steps, putBack } = stepsOf(kept.job, read);
@@ -247,7 +251,7 @@ export async function moveRuns(
 
 /** Forgets the kept logs (tests). */
 export function forgetLogs(): void {
-	LOGS.clear();
+	LOGS.forget();
 }
 
 /** Starts deploy.yml for one environment on a branch with these inputs (plan only, or a move action). */
@@ -292,8 +296,11 @@ export async function cancelRun(
 	if (status !== 202) throw refused('stop the move', status);
 }
 
-/** Which deploy runs were already read for a saved layout's file: a finished run's commit never changes. */
-const DEPLOYED = new Map<number, string | null>();
+/**
+ * The layout file of deploy runs already read: a finished run's commit never changes. The fifty that each of five
+ * environments lists are kept, beyond that the oldest are let go.
+ */
+const DEPLOYED = new KeptAnswers<{ file: string | null }>(250);
 
 /**
  * The first deploy of a saved layout that finished on every server (layouts brief D3, the lead's follow-up g): a
@@ -323,17 +330,18 @@ export async function deployedWith(
 		.reverse();
 	for (const run of runs) {
 		const id = num(run['id']);
-		if (!DEPLOYED.has(id))
-			DEPLOYED.set(
-				id,
-				await fileAt(repository, key, `docker/production/layouts/${target}.yaml`, str(run['head_sha']), http),
-			);
-		if (DEPLOYED.get(id) === text) return { id, url: str(run['html_url']) };
+		let read = DEPLOYED.get(String(id));
+		if (!read) {
+			const path = `docker/production/layouts/${target}.yaml`;
+			read = { file: await fileAt(repository, key, path, str(run['head_sha']), http) };
+			DEPLOYED.set(String(id), read);
+		}
+		if (read.file === text) return { id, url: str(run['html_url']) };
 	}
 	return null;
 }
 
 /** Forgets the deploy runs read (tests). */
 export function forgetDeployed(): void {
-	DEPLOYED.clear();
+	DEPLOYED.forget();
 }

@@ -4,7 +4,7 @@ import { warmPath } from '@saha-textile/core-domain';
 export interface WarmDeps {
 	readonly origin: string | null;
 	readonly locales: readonly string[];
-	readonly fetch: (url: string, init: RequestInit) => Promise<{ status: number }>;
+	readonly fetch: (url: string, init: RequestInit) => Promise<Pick<Response, 'status' | 'arrayBuffer'>>;
 }
 
 export interface WarmResult {
@@ -30,7 +30,11 @@ export async function warmPage(deps: WarmDeps, pageType: string): Promise<WarmRe
 					headers: { 'user-agent': 'saha-textile-page-warm/1' },
 					signal: AbortSignal.timeout(20_000),
 				})
-				.then((response) => response.status)
+				.then(async (response) => {
+					// The page is read to its end, as a shopper's browser does: an answer left unread keeps its connection and memory.
+					await response.arrayBuffer();
+					return response.status;
+				})
 				.catch(() => 0),
 		),
 	);

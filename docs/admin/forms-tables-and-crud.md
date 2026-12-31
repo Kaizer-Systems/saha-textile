@@ -147,6 +147,10 @@ follows the same rule, and the Page Builder's **Go Live** and **Add section** wa
 and commission rule builders; the two builders show `<app-record-missing>` for a rule set nobody has. An employee's calendar says that the person
 is gone, that attendance is closed to the reader, or that something went wrong, as the server answered.
 
+Three pop-ups follow the same rule: choosing a set in a new order, what is left to write in a language, and the Page
+Builder's **History**. A set that nobody has or that has nothing left to sell, and a layout that is gone, show
+`<app-record-missing>` with their own words.
+
 **Saved pictures and files stay by their ids.** `showSavedPictures` (`core/media/saved-pictures.ts`) puts every saved
 picture in its tile at once, in its order and with the version it was chosen with; the picture itself follows. One that
 can't be read keeps a placeholder tile until someone takes it off, so a save never drops a picture unseen. A banner's

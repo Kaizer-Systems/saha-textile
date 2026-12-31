@@ -7,7 +7,10 @@ import { quoteBundle, type QuoteBundle } from '@saha-textile/core-domain/bundle'
 import { firstValueFrom } from 'rxjs';
 
 import { rupees } from '@core/purchasing/purchasing-format';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { BundleService } from '@data-access/services/bundle.service';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import type { BundleChoice, CatalogPageBundle, CatalogPageBundleItem } from '@saha-textile/contracts';
 
@@ -46,7 +49,7 @@ function quoteOf(bundle: CatalogPageBundle): QuoteBundle {
  */
 @Component({
 	selector: 'app-order-set-popup',
-	imports: [FormsModule, TranslocoModule],
+	imports: [FormsModule, ReadFailed, RecordMissing, TranslocoModule],
 	template: `
 		<div class="modal-header">
 			<h2 id="order_set_popup_title">{{ 'ord_set_configure_title' | transloco: { name: title() } }}</h2>
@@ -168,6 +171,10 @@ function quoteOf(bundle: CatalogPageBundle): QuoteBundle {
 					</span>
 					<b>{{ 'ord_set_price' | transloco: { amount: money(q.totalINR) } }}</b>
 				</div>
+			} @else if (problem() === 'missing') {
+				<app-record-missing words="ord_problem_product_missing" />
+			} @else if (problem() === 'failed') {
+				<app-read-failed (again)="read()" />
 			} @else {
 				<p class="text-muted mb-0">{{ 'loading' | transloco }}</p>
 			}
@@ -197,6 +204,9 @@ export class OrderSetPopup {
 
 	readonly title = signal('');
 	readonly bundle = signal<CatalogPageBundle | null>(null);
+	/** Why the set isn't there: its reading failed, or the shop has no such set to sell. */
+	readonly problem = signal<'failed' | 'missing' | null>(null);
+	private productId = '';
 	private readonly picks = signal<Record<string, string[]>>({});
 	readonly variants = signal<Record<string, string>>({});
 	readonly extras = signal<string[]>([]);
@@ -205,9 +215,24 @@ export class OrderSetPopup {
 
 	async start(productId: string, title: string): Promise<void> {
 		this.title.set(title);
-		const view = await firstValueFrom(this.bundles.builder(productId));
-		const page = view.page;
-		if (!page) return;
+		this.productId = productId;
+		await this.read();
+	}
+
+	/** Reads the set as the shop sells it; Try again asks once more. */
+	async read(): Promise<void> {
+		this.problem.set(null);
+		let page: CatalogPageBundle | null;
+		try {
+			page = (await firstValueFrom(this.bundles.builder(this.productId))).page;
+		} catch (error) {
+			this.problem.set(nobodyHasIt(error) ? 'missing' : 'failed');
+			return;
+		}
+		if (!page) {
+			this.problem.set('missing');
+			return;
+		}
 		// Start from each level's first pieces in stock, as the shop does.
 		this.picks.set(
 			Object.fromEntries(

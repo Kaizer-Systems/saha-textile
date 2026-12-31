@@ -1,5 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	BankAccountModel,
 	DATA_MIGRATIONS,
 	MongoCashRepository,
 	MongoNumberAllocator,
@@ -7,12 +8,14 @@ import {
 	OpeningStockModel,
 } from '@saha-textile/adapters-db-mongo';
 import {
+	BankAccountWrite,
 	BOOK_PARTS,
 	BusinessWrite,
 	CompanyProfileWrite,
 	ConvertWrite,
 	GstRegistrationWrite,
 	ImportBringIn,
+	ImportInput,
 	JournalVoucherWrite,
 	LocationWrite,
 	PartyOpeningWrite,
@@ -22,6 +25,7 @@ import {
 import { monthsBetween } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BanksService } from '../src/banks/banks.service';
 import { CompanyService } from '../src/company/company.service';
 import { BooksImportService } from '../src/ledger/books-import';
 import { ConvertService } from '../src/ledger/convert';
@@ -283,6 +287,60 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		await closing.all;
 		expect([closing.early, judged(), await closed()]).toEqual([false, 2, true]);
 		expect(await OpeningStockModel.countDocuments({ on: EVE })).toBe(1);
+	});
+
+	it('brings no balances in once the year is closed: said at the check, and before anything is saved', async () => {
+		await close();
+		const before = await books.trial(EVE);
+		const ledgers = async () => (await service(app, LedgerService).chart()).ledgers.length;
+		const had = await ledgers();
+		const file = { source: 'template_csv', text: 'Ledger,Group,Debit,Credit\nBela,Sundry Creditors,,500' } as const;
+		// Whatever start day was typed, the next year's too.
+		for (const startOn of [START, '2027-04-01'])
+			expect(await refusal(imports().check(ImportInput.parse({ ...file, startOn })))).toBe('opening_year_closed');
+		expect(await refusal(broughtIn(500))).toBe('opening_year_closed');
+		expect([await books.trial(EVE), await ledgers(), await closed()]).toEqual([before, had, true]);
+	});
+
+	it('brings none in when the year is closed at the same moment', async () => {
+		const before = await books.trial(EVE);
+		const standing = (await imports().list()).length;
+		onceNumbered(close);
+		expect(await refusal(broughtIn(600))).toBe('opening_year_closed');
+		expect([await books.trial(EVE), await closed()]).toEqual([before, true]);
+		expect(await imports().list()).toHaveLength(standing);
+	});
+
+	it('adds a bank account with no opening balance from before the books once the year is closed', async () => {
+		const add = (number: string, openingINR: number, openingOn: string | null) =>
+			service(app, BanksService).add(
+				BankAccountWrite.parse({
+					kind: 'current',
+					ifsc: 'HDFC0000145',
+					bankName: 'HDFC Bank',
+					holder: 'Saha Textile',
+					number,
+					shortName: `HDFC ${number}`,
+					openingINR,
+					openingOn,
+				}),
+				owner,
+			);
+		const before = await books.trial(EVE);
+		onceNumbered(close);
+		expect(await refusal(add('50200011220001', 5_000, EVE))).toBe('opening_year_closed');
+		// Closed by now: said before the account's ledger is made.
+		expect(await refusal(add('50200011220002', 5_000, EVE))).toBe('opening_year_closed');
+		expect([await books.trial(EVE), await closed()]).toEqual([before, true]);
+		expect(await service(app, BanksService).list(owner)).toMatchObject({ items: [] });
+		// The account itself goes in: with nothing, or with what it holds on a day the books still take.
+		await add('50200011220003', 0, null);
+		await add('50200011220004', 5_000, '2027-04-05');
+		const { items } = await service(app, BanksService).list(owner);
+		expect(items.map((item) => item.balancePaise).sort()).toEqual([0, rs(5_000)]);
+		expect([await books.trial(EVE), await closed()]).toEqual([before, true]);
+		// The next case closes the year again, which asks for every bank account's statements.
+		await BankAccountModel.deleteMany({});
 	});
 
 	// Last: from here on the company is a partnership, and the months are locked by the conversion.

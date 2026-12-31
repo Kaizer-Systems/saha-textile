@@ -786,6 +786,9 @@ export class LedgerService {
 			},
 		);
 		if (problems.length) throw new BadRequestException(accountsRefusal(`voucher_problem:${problems[0]}`));
+		// A reversal on the books' eve is judged by its own rule (`refuseShutEve`).
+		if (profile?.booksStartOn && input.date < profile.booksStartOn && !input.reversalOfId)
+			await this.refuseOpeningOnceFinal(input.date, context);
 		const voucherId = `jv_${randomUUID()}`;
 		// A number kept from an earlier version has its line in the register of issued numbers, held by the voucher's
 		// first version: written now when the register has none (a voucher numbered before the register), else left.
@@ -1464,14 +1467,11 @@ export class LedgerService {
 		if (!booksStartOn || original.date >= booksStartOn || date !== booksEve(booksStartOn)) return;
 		const locks = await this.periods.list(context);
 		const filings = await this.gstReturns.list(context);
-		const closes = (await this.yearCloses?.list(context)) ?? [];
+		const { first, shut: yearShut } = await this.firstYear(booksStartOn, yearStartMonthOf(profile), context);
 		const chart = await this.chart();
 		const ledgers = new Map(chart.ledgers.map((l) => [l.id, l]));
 		const lines = reversalLines(original);
 		const part = bookPartOf(original.kind, classesOf(lines, ledgers, chart.groups), original.source?.type);
-		const startMonth = yearStartMonthOf(profile);
-		const first = financialYearOfDay(booksStartOn, startMonth);
-		const yearShut = yearStanding(closes.find((record) => record.year === first.label)) !== 'open';
 		if (!yearShut && [date, booksStartOn].every((day) => monthTakes(locks, monthOf(day), part, mayPostWhenClosed)))
 			return this.takeMonths([monthOf(booksStartOn)], context);
 		// The first day from the books start on (from the next year when the first is closed) whose month takes it.
@@ -1489,6 +1489,27 @@ export class LedgerService {
 		throw new BadRequestException(
 			accountsRefusal('books_eve_shut', bookOn ? { eve: date, bookOn } : { eve: date }),
 		);
+	}
+
+	/** The first year of books that started on a day, and whether it is closed, as whoever asks sees it. */
+	private async firstYear(booksStartOn: string, startMonth: number, context?: TransactionContext) {
+		const first = financialYearOfDay(booksStartOn, startMonth);
+		const closes = (await this.yearCloses?.list(context)) ?? [];
+		return { first, shut: yearStanding(closes.find((record) => record.year === first.label)) !== 'open' };
+	}
+
+	/**
+	 * What stood before the books started is final once their first year is closed: every later year carries those
+	 * figures on. Refuses an opening entry on a day before the books (`on`), or, with no day, balances brought in for
+	 * whatever start was typed. Asked before anything is saved, so the person hears at once, and again in the step that
+	 * posts the entry (`insert`): it takes the turn of the month before the books, as closing their first year does.
+	 */
+	async refuseOpeningOnceFinal(on: string | null, context?: TransactionContext): Promise<void> {
+		const profile = await this.company.getProfile();
+		const booksStartOn = profile?.booksStartOn ?? null;
+		if (!booksStartOn || (on !== null && on >= booksStartOn)) return;
+		if ((await this.firstYear(booksStartOn, yearStartMonthOf(profile), context)).shut)
+			throw new ConflictException(accountsRefusal('opening_year_closed'));
 	}
 
 	/** A reversal on a date undoes a posted voucher (super admin only, brief tests). The same key gives it back. */

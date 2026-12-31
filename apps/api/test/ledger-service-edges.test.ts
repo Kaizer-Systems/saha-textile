@@ -321,6 +321,27 @@ describe('an entry reversed on its own page', () => {
 		);
 	});
 
+	it('gives the books’ eve no opening entry once their first year is closed, judged in the step that posts it', async () => {
+		const closed = { year: '2026-27', closedAt: '2026-12-10T06:00:00.000Z' };
+		const yearCloses = { list: vi.fn(async (_context?: unknown) => [closed]) };
+		const profile = { kind: 'proprietorship', booksStartOn: '2026-12-01' };
+		const { service, vouchers } = ledgerBench({ profile, parts: { yearCloses } });
+		const opening = (date: string) =>
+			refusal(service.post(bill({ kind: 'opening', date, idempotencyKey: `opening:${date}` }), TX));
+		expect(await opening('2026-11-30')).toBe('opening_year_closed');
+		expect(yearCloses.list).toHaveBeenLastCalledWith(TX);
+		expect(vouchers).toEqual([]);
+		// Asked beforehand: for a day before the books, and with no day for a whole set of balances brought in.
+		const asked = (on: string | null) => refusal(service.refuseOpeningOnceFinal(on));
+		expect(await asked('2026-11-30')).toBe('opening_year_closed');
+		expect(await asked(null)).toBe('opening_year_closed');
+		expect(await asked('2026-12-01')).toBe('done');
+		expect(await opening('2026-12-15')).toBe('done');
+		// Books without a start day, or whose first year is open, take it.
+		for (const bench of [ledgerBench({ profile: null }), ledgerBench({ profile })])
+			expect(await refusal(bench.service.refuseOpeningOnceFinal(null))).toBe('done');
+	});
+
 	it('answers the reversal another click made at the same moment, and passes any other failure on', async () => {
 		const theirs = entry({ id: 'jv_back', reversalOfId: 'jv_rent', idempotencyKey: 'reverse-rent' });
 		const { service, books } = ledgerBench({ vouchers: [entry()] });

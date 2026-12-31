@@ -34,7 +34,15 @@ const write = (patch: Record<string, unknown> = {}) =>
 		...patch,
 	}) as never;
 
-function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Record<string, unknown> | null } = {}) {
+interface SetupOptions {
+	groups?: string[];
+	locations?: unknown[];
+	landing?: Record<string, unknown> | null;
+	/** The books start on this day and their first year is closed: no opening balance before it goes in. */
+	finalBefore?: string;
+}
+
+function setup(options: SetupOptions = {}) {
 	const store = new Map<string, BankAccount>();
 	const posted: {
 		kind: string;
@@ -88,6 +96,9 @@ function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Re
 			post: vi.fn(
 				async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
 			),
+			refuseOpeningOnceFinal: async (on: string) => {
+				if (options.finalBefore && on < options.finalBefore) throw new Error('opening_year_closed');
+			},
 		} as never,
 		{
 			summary: async () =>
@@ -141,6 +152,16 @@ describe('adding a bank account (BA2)', () => {
 				.openingVoucherId,
 		).toBeNull();
 		expect(empty.posted).toHaveLength(0);
+	});
+
+	it('takes no opening balance from before books whose first year is closed, but one on a later day, or none', async () => {
+		const s = setup({ finalBefore: '2026-04-01' });
+		const eve = { openingOn: '2026-03-31' };
+		await expect(s.service.add(write(eve), manager, NOW)).rejects.toThrow('opening_year_closed');
+		expect([s.store.size, s.ledgers, s.posted]).toEqual([0, [], []]);
+		await s.service.add(write({ ...eve, openingINR: 0 }), manager, NOW);
+		await s.service.add(write({ number: '50200099887766' }), manager, NOW);
+		expect([s.store.size, s.posted.map((voucher) => voucher.date)]).toEqual([2, ['2026-11-01']]);
 	});
 
 	it('refuses an opening with no date or nowhere to post it, and a chart without the group', async () => {

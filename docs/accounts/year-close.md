@@ -95,6 +95,11 @@ again when an opening balance or opening stock came in since. One being entered 
 refused once it is closed: `opening_year_closed`, and `books_eve_shut` for an import undone or an entry older than the
 books reversed on that day.
 
+Those figures are final from then on, since every later year carries them on. `LedgerService` refuses them with
+`opening_year_closed` whatever enters them: a customer's or supplier's opening bill, balances brought in on Accounts ›
+Import, a bank account's opening balance dated before the books, and opening stock. While the first year is
+[reopened](#after-the-close-reopening-and-the-finalised-mark) they are taken again.
+
 ## After the close: reopening and the finalised mark
 
 A year stands in one of three ways (`yearStanding` in `packages/core-domain/src/ledger/year-close.ts`):

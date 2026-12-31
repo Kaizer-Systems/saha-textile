@@ -329,6 +329,12 @@ describe('composeMediaWorker', () => {
 		expect(hoisted.process).toHaveBeenLastCalledWith(expect.anything(), { assetId: 'm1', reprocess: false });
 		await entry.handlers['reprocess']?.({ assetId: 'm1' } as never);
 		expect(hoisted.process).toHaveBeenLastCalledWith(expect.anything(), { assetId: 'm1', reprocess: true });
+		// What a photo's making says goes to the worker's log.
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const [deps] = hoisted.process.mock.lastCall as unknown as [{ warn: (message: string) => void }];
+		deps.warn('Photo m1: version square.crop not made');
+		expect(warn).toHaveBeenLastCalledWith('Photo m1: version square.crop not made');
+		warn.mockRestore();
 	});
 
 	it('uses Cloudflare when it is configured, and only logs a purge when it is not', async () => {

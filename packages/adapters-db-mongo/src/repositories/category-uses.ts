@@ -9,7 +9,6 @@ import type {
 	ShippingRuleSetBody,
 	ShippingSettings,
 	ShopEvent,
-	StorefrontSearchSettings,
 } from '@saha-textile/contracts';
 import {
 	bundleCategories,
@@ -22,7 +21,7 @@ import {
 	shippingRuleSetsInUse,
 	zoneCategories,
 } from '@saha-textile/core-domain';
-import type { ClientSession, Model } from 'mongoose';
+import type { ClientSession } from 'mongoose';
 
 import {
 	CommissionExceptionModel,
@@ -45,47 +44,31 @@ import {
 import { layoutsNaming } from './layouts-naming';
 
 type Body = ShippingRuleSetBody | CommissionRuleSetBody;
-
-/** The stored rows of one kind that a filter lets through, in the caller's step. */
-async function rowsOf<T>(
-	model: unknown,
-	filter: Record<string, unknown>,
-	sort: Record<string, 1>,
-	session: ClientSession | undefined,
-): Promise<T[]> {
-	return (
-		(model as Model<unknown>)
-			.find(filter, null, { session })
-			// A coupon's scope is stored as saved, so its schema names none of the fields inside.
-			.setOptions({ strictQuery: false })
-			.sort(sort)
-			.lean<T[]>()
-			.exec()
-	);
+interface RuleSetRow {
+	_id: string;
+	name: string;
+	draft: Body;
+	activeVersion?: number | null;
+}
+interface VersionRow {
+	ruleSetId: string;
+	body: Body;
 }
 
+/** The ids of the versions that checkout and payroll go by. */
+const activeVersionIds = (ruleSets: readonly RuleSetRow[]): string[] =>
+	ruleSets.map((ruleSet) => `${ruleSet._id}:${ruleSet.activeVersion}`);
+
 /**
- * The rule sets of one builder with a condition on this category, in the working copy or in the version checkout and
- * payroll go by. One is in use when it is applied somewhere and that version names the category.
+ * The rule sets of one builder with a condition on this category, in the working copy or in the active version. One is
+ * in use when it is applied somewhere and that version names the category.
  */
-async function ruleSetsNaming(
+function ruleSetsNaming(
 	id: string,
-	models: { ruleSets: unknown; versions: unknown },
+	ruleSets: readonly RuleSetRow[],
+	versions: readonly VersionRow[],
 	applied: readonly string[],
-	session: ClientSession | undefined,
-): Promise<Array<Pick<CategoryUse, 'name' | 'inUse'>>> {
-	const ruleSets = await rowsOf<{ _id: string; name: string; draft: Body; activeVersion?: number | null }>(
-		models.ruleSets,
-		{},
-		{ name: 1, _id: 1 },
-		session,
-	);
-	const versions = await rowsOf<{ ruleSetId: string; body: Body }>(
-		models.versions,
-		{ _id: { $in: ruleSets.map((ruleSet) => `${ruleSet._id}:${ruleSet.activeVersion}`) } },
-		{ _id: 1 },
-		session,
-	);
+): Array<Pick<CategoryUse, 'name' | 'inUse'>> {
 	const active = new Set(
 		versions.filter(({ body }) => ruleSetCategories(body).includes(id)).map(({ ruleSetId }) => ruleSetId),
 	);
@@ -100,82 +83,109 @@ async function ruleSetsNaming(
  * the caller's step, and a session takes one at a time.
  */
 export async function categoryUses(id: string, now: Date, session: ClientSession | undefined): Promise<CategoryUse[]> {
-	const events = (
-		await rowsOf<ShopEvent>(
-			ShopEventModel,
-			{ $or: [{ 'sale.categories.categoryId': id }, { 'launch.categoryIds': id }] },
-			{ name: 1, _id: 1 },
-			session,
-		)
-	).filter((event) => eventCategories(event).includes(id));
+	const step = { session };
+	const named = await ShopEventModel.find(
+		{ $or: [{ 'sale.categories.categoryId': id }, { 'launch.categoryIds': id }] },
+		null,
+		step,
+	)
+		.sort({ name: 1, _id: 1 })
+		.lean<ShopEvent[]>()
+		.exec();
+	const events = named.filter((event) => eventCategories(event).includes(id));
 	const eventsOf = (kind: 'sale' | 'launch'): CategoryUse[] =>
 		events
 			.filter((event) => event.type === kind)
 			.map(({ name, status }) => ({ kind, name, inUse: status !== 'draft' }));
 
-	const coupons = (
-		await rowsOf<Coupon>(CouponModel, { deletedAt: null, 'scope.categoryIds': id }, { code: 1 }, session)
-	).filter((coupon) => couponCategories(coupon, now).includes(id));
+	const scoped = await CouponModel.find({ deletedAt: null, 'scope.categoryIds': id }, null, step)
+		// The scope is kept as saved, so the schema names none of the fields inside it.
+		.setOptions({ strictQuery: false })
+		.sort({ code: 1 })
+		.lean<Coupon[]>()
+		.exec();
+	const coupons = scoped.filter((coupon) => couponCategories(coupon, now).includes(id));
 
-	const zones = (
-		await rowsOf<PriceZone>(PriceZoneModel, { status: { $ne: 'archived' } }, { name: 1, _id: 1 }, session)
-	).filter((zone) => zoneCategories(zone, now).includes(id));
+	const priced = await PriceZoneModel.find({ status: { $ne: 'archived' } }, null, step)
+		.sort({ name: 1, _id: 1 })
+		.lean<PriceZone[]>()
+		.exec();
+	const zones = priced.filter((zone) => zoneCategories(zone, now).includes(id));
 
-	const exceptions = await rowsOf<ShippingException>(ShippingExceptionModel, {}, { _id: 1 }, session);
-	const [zoneMethods] = await rowsOf<{ settings: ShippingSettings }>(
-		ShippingProviderConfigModel,
-		{ _id: 'zones' },
-		{ _id: 1 },
-		session,
-	);
-	const deliveryRules = await ruleSetsNaming(
+	const exceptions = await ShippingExceptionModel.find({}, null, step).lean<ShippingException[]>().exec();
+	const zoneMethods = await ShippingProviderConfigModel.findOne({ _id: 'zones' }, { settings: 1 }, step)
+		.lean<{ settings: ShippingSettings }>()
+		.exec();
+	const deliverySets = await ShippingRuleSetModel.find({}, null, step)
+		.sort({ name: 1, _id: 1 })
+		.lean<RuleSetRow[]>()
+		.exec();
+	const deliveryVersions = await ShippingRuleSetVersionModel.find(
+		{ _id: { $in: activeVersionIds(deliverySets) } },
+		null,
+		step,
+	)
+		.lean<VersionRow[]>()
+		.exec();
+	const deliveryRules = ruleSetsNaming(
 		id,
-		{ ruleSets: ShippingRuleSetModel, versions: ShippingRuleSetVersionModel },
+		deliverySets,
+		deliveryVersions,
 		zoneMethods ? shippingRuleSetsInUse(zoneMethods.settings, exceptions) : [],
-		session,
 	);
 
-	const [shops] = await rowsOf<CommissionSettings>(CommissionSettingsModel, {}, { _id: 1 }, session);
-	const commissionExceptions = await rowsOf<CommissionException>(CommissionExceptionModel, {}, { _id: 1 }, session);
-	const commissionRules = await ruleSetsNaming(
+	const shops = await CommissionSettingsModel.findOne({}, { shops: 1 }, step)
+		.lean<Pick<CommissionSettings, 'shops'>>()
+		.exec();
+	const commissionExceptions = await CommissionExceptionModel.find({}, null, step)
+		.lean<CommissionException[]>()
+		.exec();
+	const commissionSets = await CommissionRuleSetModel.find({}, null, step)
+		.sort({ name: 1, _id: 1 })
+		.lean<RuleSetRow[]>()
+		.exec();
+	const commissionVersions = await CommissionRuleSetVersionModel.find(
+		{ _id: { $in: activeVersionIds(commissionSets) } },
+		null,
+		step,
+	)
+		.lean<VersionRow[]>()
+		.exec();
+	const commissionRules = ruleSetsNaming(
 		id,
-		{ ruleSets: CommissionRuleSetModel, versions: CommissionRuleSetVersionModel },
+		commissionSets,
+		commissionVersions,
 		commissionRuleSetsInUse(shops ?? { shops: [] }, commissionExceptions),
-		session,
 	);
 
-	const bundles = (
-		await rowsOf<ProductBundle>(ProductBundleModel, { 'levels.source.categoryId': id }, { _id: 1 }, session)
-	).filter((bundle) => bundleCategories(bundle).includes(id));
+	const filled = await ProductBundleModel.find({ 'levels.source.categoryId': id }, null, step)
+		.lean<ProductBundle[]>()
+		.exec();
+	const bundles = filled.filter((bundle) => bundleCategories(bundle).includes(id));
 	// A discontinued product is never sold, changed or put back again.
-	const sets = await rowsOf<{ title: { en: string }; status: string }>(
-		ProductModel,
+	const sets = await ProductModel.find(
 		{ _id: { $in: bundles.map((bundle) => bundle.productId) }, status: { $ne: 'discontinued' } },
-		{ 'title.en': 1, _id: 1 },
-		session,
-	);
+		{ title: 1, status: 1 },
+		step,
+	)
+		.sort({ 'title.en': 1, _id: 1 })
+		.lean<Array<{ title: { en: string }; status: string }>>()
+		.exec();
 
-	const faqs = (
-		await rowsOf<{ question: { en: string }; status: 'live'; categoryIds: string[] }>(
-			FaqEntryModel,
-			{ categoryIds: id },
-			{ displayOrder: 1, _id: 1 },
-			session,
-		)
-	).filter((faq) => faqCategories(faq).includes(id));
+	const asked = await FaqEntryModel.find({ categoryIds: id }, null, step)
+		.sort({ displayOrder: 1, _id: 1 })
+		.lean<Array<{ question: { en: string }; status: 'live'; categoryIds: string[] }>>()
+		.exec();
+	const faqs = asked.filter((faq) => faqCategories(faq).includes(id));
 
-	const words = await rowsOf<{ name: { en: string }; status: string }>(
-		SearchTermModel,
-		{ categoryIds: id },
-		{ 'name.en': 1, _id: 1 },
-		session,
-	);
-	const [shown] = await rowsOf<{ value: StorefrontSearchSettings }>(
-		SiteSettingModel,
-		{ _id: 'storefront.search', 'value.showFirstCategoryIds': id },
-		{ _id: 1 },
-		session,
-	);
+	const words = await SearchTermModel.find({ categoryIds: id }, { name: 1, status: 1 }, step)
+		.sort({ 'name.en': 1, _id: 1 })
+		.lean<Array<{ name: { en: string }; status: string }>>()
+		.exec();
+	const shown = await SiteSettingModel.exists({
+		_id: 'storefront.search',
+		'value.showFirstCategoryIds': id,
+	}).session(session ?? null);
 
 	const layouts = await layoutsNaming('category', [id], now);
 

@@ -66,8 +66,8 @@ The `last_verified` date records a review. It is meaningful only if someone comp
 `scripts/validate-developer-portal.mjs` applies these rules:
 
 1. Every `source_of_truth` path must exist.
-2. The validator reads the latest Git change date for each declared file or directory.
-3. A working-tree change counts as today.
+2. The validator reads the latest Git change of each declared file or directory and takes its day in India, on a laptop as in CI.
+3. A working-tree change counts as today in India.
 4. A page fails when `last_verified` is older than any declared source.
 5. Internal routes, anchors and links to the portal's own files are checked in the same run.
 

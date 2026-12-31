@@ -11,7 +11,6 @@ import {
 	composePage,
 	dateOf,
 	differences,
-	localDate,
 	main,
 	PAGE,
 	purposeFrom,
@@ -471,10 +470,9 @@ describe('the page', () => {
 		]);
 	});
 
-	test('dates: the page’s own, and today as the portal validator writes it', () => {
+	test('the page’s own date', () => {
 		assert.equal(dateOf("---\nlast_verified: '2026-12-03'\n---\n"), '2026-12-03');
 		assert.equal(dateOf('no front matter'), null);
-		assert.equal(localDate(new Date(2026, 0, 5)), '2026-01-05');
 	});
 });
 

@@ -31,10 +31,10 @@ Every Markdown or MDX page declares:
 
 - `status`, using the [status model](./status-model).
 - `audience`, using one or more portal audience names.
-- `last_verified`, as an ISO date.
+- `last_verified`, as an ISO date: the day in India on which the page was read against its sources.
 - `source_of_truth`, as one or more repository paths.
 
-The portal renders these values near the page title. The validator rejects missing or unsupported values, missing source paths, a verification date in the future, and a verification date older than a source's latest change.
+The portal renders these values near the page title. The validator rejects missing or unsupported values, missing source paths, a verification date in the future, and a verification date older than a source's latest change. It counts the day of a change in India too, so a page passes or fails the same on a laptop and in CI.
 
 A local link goes to a portal page, or to a file in `apps/developer-portal/static`, such as a picture at full size. The validator rejects a link to anything else.
 

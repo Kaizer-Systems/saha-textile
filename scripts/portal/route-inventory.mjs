@@ -39,6 +39,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { blankComments, CONTROLLER_ROOT, controllerFiles } from '../api-controllers.mjs';
+import { indiaDay } from '../india-time.mjs';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const PAGE = 'docs/api/route-inventory.md';
@@ -413,10 +414,6 @@ export function composePage(routes, text) {
 /** The page's own date, from its front matter. */
 export const dateOf = (page) => /^last_verified: '(\d{4}-\d{2}-\d{2})'$/m.exec(page)?.[1] ?? null;
 
-/** A day as YYYY-MM-DD in this computer's time zone, as the portal validator reads it. */
-export const localDate = (day) =>
-	[day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-');
-
 /** Formats the page the way `pnpm format` would. */
 async function formatted(page) {
 	const prettier = await import('prettier');
@@ -477,7 +474,7 @@ export function differences(current, expected) {
  * Writes the page, or with `--check` only compares it. Returns the exit code: 0 when the page is (now) what the
  * code says, 1 when it is not or when something could not be read.
  */
-export async function main(argv, { today = localDate(new Date()), log = console.log, error = console.error } = {}) {
+export async function main(argv, { today = indiaDay(), log = console.log, error = console.error } = {}) {
 	let check = false;
 	let root = REPOSITORY_ROOT;
 	for (let index = 0; index < argv.length; index += 1) {

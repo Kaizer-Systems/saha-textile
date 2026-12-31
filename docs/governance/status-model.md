@@ -10,7 +10,7 @@ source_of_truth:
 
 # Documentation status model
 
-Every portal page declares one status. The status describes how the page relates to the implementation, not the quality of the writing.
+Every portal page declares one status. The status describes how the page relates to the implementation, not the quality of the writing. The pages of Engineering Live Context are sources themselves and declare none.
 
 | Status          | Meaning                                                                        | What you can assume                                        |
 | --------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------- |

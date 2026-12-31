@@ -190,7 +190,7 @@ Changes are written to the audit trail with who, when and why:
 | `attendance.biometric.upload`                                                    | A biometric report is confirmed                                     |
 | `attendance.month.lock`                                                          | The month is locked                                                 |
 
-A challan recorded for a return writes `statutory.payment.record` to the edit log, and one undone writes `statutory.payment.undo`.
+A challan recorded for a return writes `statutory.payment.record` to the edit log, and one undone writes `statutory.payment.undo`. Each is saved with its line in one transaction, as are pay from before the books start and a changed login.
 
 ### Worklist
 

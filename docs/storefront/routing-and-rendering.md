@@ -72,11 +72,11 @@ A folder's `index.page.ts` is its own route. A page named like its folder (`chec
 
 ### Guards
 
-| Guard                 | Where                                                             | What it does                                                                                 |
-| --------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `AuthGuard`           | `account`, `checkout`, `checkout/payment-return`                  | Sends a signed-out shopper to `/auth/login` and remembers the route so sign-in returns there |
-| `guestOnlyGuard`      | `auth/login`, `auth/register`, `auth/otp`, `auth/forgot-password` | Sends a signed-in shopper to `/account/dashboard`                                            |
-| `ScrollPositionGuard` | Product, blog and category pages                                  | Makes sure `ScrollMemory` is running                                                         |
+| Guard                 | Where                                                             | What it does                                                                                                                                                                                                                |
+| --------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AuthGuard`           | `account`, `checkout`, `checkout/payment-return`                  | Sends a signed-out shopper to `/auth/login` and remembers the route so sign-in returns there. The shop's server is never sent the session cookie, so it draws a loader at that address and the browser shows the right page |
+| `guestOnlyGuard`      | `auth/login`, `auth/register`, `auth/otp`, `auth/forgot-password` | Sends a signed-in shopper to `/account/dashboard`                                                                                                                                                                           |
+| `ScrollPositionGuard` | Product, blog and category pages                                  | Makes sure `ScrollMemory` is running                                                                                                                                                                                        |
 
 The guards decide what to draw. The API authorizes every request against the session, so skipping a guard in the browser gives an empty page and `401` answers, not data.
 

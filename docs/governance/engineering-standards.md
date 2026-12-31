@@ -53,12 +53,13 @@ These are the rules every change to the repository follows, whoever writes it. E
 
 | Where a rule is checked | What runs                                                                                                  | When                            |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| Repository guards       | The nineteen `pnpm check:*` scripts at the start of `pnpm lint`                                            | Locally before a commit, and CI |
+| Repository guards       | The twenty `pnpm check:*` scripts at the start of `pnpm lint`                                              | Locally before a commit, and CI |
 | ESLint                  | `turbo run lint`: the shared flat config, plus the import bans on `core-domain` and `http-transport`       | The end of `pnpm lint`, and CI  |
 | TypeScript              | `pnpm typecheck`, strict in every workspace                                                                | Locally and CI                  |
 | Tests                   | `pnpm coverage`: every workspace's tests, each at 100% coverage                                            | Before a commit, and CI         |
 | Architecture tests      | `runtime-purity.test.ts` in `core-domain` and `http-transport`, `place-marks.test.ts` in the API           | With the tests                  |
 | Browser tests           | `pnpm e2e:stack`, alone and with two copies of every part                                                  | CI on every pull request        |
+| Words of every PDF      | `prints-say-their-words.test.ts` in the API, with a real browser: each word a page shows is in its PDF     | CI on every pull request        |
 | Development servers     | `node e2e/stack/dev-servers.mjs`: pages that can stay blank on a development server only                   | CI on every pull request        |
 | Developer portal        | Every page against its sources, then the whole portal built (`scripts/portal/build-site.mjs`)              | CI on every pull request        |
 | Review                  | The rules no script can read: layering, how a copied value follows its source, names, reuse of existing UI | Every pull request              |

@@ -77,11 +77,17 @@ MongoDB holds every fact about a file (`mediaAssets`); Spaces holds the bytes; R
 1. **Presign.** The browser reads the file's type, size and pixel dimensions and asks the API to start an upload. The API checks them against the limits, creates the `mediaAssets` record in state `awaiting_upload`, and answers with a signed `PUT` address for the private original, valid 15 minutes, and the headers the browser must send with it.
 2. **Upload.** The browser sends the file to Spaces. A file of 100 MB or more goes in 16 MB parts, so an upload that is cut off carries on from the parts Spaces already holds.
 3. **Finalize.** The browser tells the API the upload is finished. The API moves the record to `queued` and adds a `process` job. Finalizing twice, also at one moment, adds one job: the record leaves `awaiting_upload` once.
-4. **Process.** A worker claims the asset (`claimForProcessing`; a second worker finds it held and stops), downloads the original and **decodes** it. Decoding is the real check: a renamed video or a document fails here, the record becomes `failed` with `not_an_image`, and the object is deleted. The decoded format must be the type the upload declared (`content_does_not_match_declared_type` otherwise), and the limits are checked again against the decoded size.
+4. **Process.** A worker claims the asset (`claimForProcessing`; a second worker finds it held and stops) and checks the file before anything unpacks it (`originalToOpen` in `stored-photo.ts`), because the signed address takes any file, whatever its sender said it is:
+    - its **real length**, before the download: over the purpose's limit, or on a first run longer than was declared, is `too_large`;
+    - its **real kind**, from its first bytes: another kind than declared is `content_does_not_match_declared_type`;
+    - its **real pixels**, from its header, against [the limit of its kind](#limits): more is `too_many_pixels`.
+
+    Then it **decodes** the photo, which is the last check: a renamed video or a document fails here with `not_an_image`. A first upload that is refused becomes `failed`, and its object is deleted. A photo that was ready before is never thrown away: it goes back to `ready` with its original, its files and its place on pages, only the versions being made become `failed`, and the worker's log says why.
+
 5. **Make.** The worker works out the loading placeholder (a ThumbHash and the dominant colour), renders every planned size, uploads each and writes the result to the record in state `ready`. That takes seconds, and the photo can be worked on meanwhile: every step, the worker's and a person's, writes only its own fields (`MediaAssetRepository.change`). A text, a name, a folder or Trash saved during the run stays, and a save that was read before the run ended leaves the sizes it made. A photo that became a product's first photo during the run gets one more `reprocess` job, which makes the main photo's sizes.
 6. **Status.** The uploader polls the status route until `ready` or `failed`.
 
-A failed job is tried again by the queue up to five times with a growing wait; a thrown error leaves the asset `failed` with its message.
+A failed job is tried again by the queue up to five times with a growing wait; a thrown error leaves the asset `failed` with its message. After the last try no version is left `making`, and a photo that was ready before is `ready` again (`settleFailedPhoto`).
 
 ### The kinds of upload
 
@@ -103,12 +109,14 @@ Camera RAW files are stored as plain files. A photo type the worker does not rea
 | Photo types the worker reads      | JPEG, PNG, WebP, GIF (first frame), AVIF, TIFF (first page), SVG, BMP, ICO, JPEG XL, JPEG 2000, PSD (`PHOTO_FORMATS`) |
 | A review photo's types            | JPEG, PNG, WebP, GIF, AVIF                                                                                            |
 | Largest photo                     | 100 MB; a review photo 25 MB                                                                                          |
-| Largest image                     | 8192 px on the long edge and 50 megapixels                                                                            |
+| Largest image                     | 8192 px on the long edge and 50 megapixels; JPEG XL 8, AVIF 20 and JPEG 2000 16 megapixels (`MEGAPIXELS_BY_TYPE`)     |
 | Smallest short edge               | 1600 px for a product or category photo uploaded by purpose                                                           |
 | Target shape by purpose           | 3:4 product and category, 2:1 blog, 4:3 store, 1:1 avatar and icon                                                    |
 | Review photos                     | Five per review                                                                                                       |
 | Signed upload address             | 15 minutes                                                                                                            |
 | Signed preview of a private photo | 10 minutes                                                                                                            |
+
+**Why three kinds have a limit of their own.** Most kinds take up to 8 bytes of memory a pixel while their sizes are made. JPEG XL takes 74, JPEG 2000 35 and AVIF 29 (measured on 31 December 2026), so one of 50 megapixels ends a worker of 1 GB, and the invoice being drawn beside it. Their limits leave such a worker at least 100 MB. The limit counts for new uploads and Replaces, and where an existing photo is made again: one over it keeps the sizes it has.
 
 ### Refusals and warnings
 
@@ -118,7 +126,7 @@ A refusal answers `422` before a byte moves, and is recorded as the asset's erro
 | -------------------------------------- | --------------------------------------------------------------------------------- |
 | `type_not_accepted`                    | Not a type this upload takes                                                      |
 | `too_large`                            | Over the byte limit                                                               |
-| `too_many_pixels`                      | Over 8192 px or 50 megapixels                                                     |
+| `too_many_pixels`                      | Over 8192 px, or over the megapixels its kind may have                            |
 | `below_minimum`                        | Short edge below the purpose's minimum, or below a profile's refusing minimum     |
 | `not_an_image`                         | The bytes do not decode (worker)                                                  |
 | `content_does_not_match_declared_type` | The bytes are another format than declared (worker)                               |
@@ -178,9 +186,9 @@ The sharp adapter turns the photo upright from its EXIF orientation and then dro
 
 ### How many photos at once
 
-A worker holds `MEDIA_WORKER_CONCURRENCY` media jobs at a time, and a photo in hand is made once it fits in the memory beside those being made (`photosThatFit` in `room-for-photos.ts`). What it takes is worked out before it is opened: the file's own size, and 8 bytes for each of its pixels. That is the most any kind needs: a JPEG written in passes ("progressive") is unpacked whole. A photo whose pixels aren't known counts as one of 50 megapixels.
+A worker holds `MEDIA_WORKER_CONCURRENCY` media jobs at a time, and a photo in hand is made once it fits in the memory beside those being made (`photosThatFit` in `room-for-photos.ts`). What it takes is worked out before it is opened, by the stored file itself and not by what its sender said (`lookAtStoredPhoto`): its length, and 8 bytes for each pixel its header names. That is the most an ordinary kind needs: a JPEG written in passes ("progressive") is unpacked whole. JPEG XL counts 74 bytes a pixel, JPEG 2000 35, AVIF 29, BMP 22 and PSD 15. A photo that doesn't name its size at its start, such as a TIFF that says it at its end, counts as the largest its kind may be. One that will be refused counts with its file alone.
 
-The room is the container's memory less 200 MB for the programs' own files and 260 MB for the worker itself, so 564 MB on a worker of 1 GB. Two ordinary photos of 12 megapixels (about 110 MB each) are made side by side there, and one of 50 megapixels and 100 MB (about 480 MB) by itself. Photos go in the order they came. One that takes more than the whole room is made alone. Where the container has no memory limit, as on a developer's Mac, nothing waits.
+The room is the container's memory less 200 MB for the programs' own files and 260 MB for the worker itself, so 564 MB on a worker of 1 GB. Two ordinary photos of 12 megapixels (about 110 MB each) are made side by side there, and one of 50 megapixels and 100 MB (about 480 MB) by itself. Photos go in the order they came. One that takes more than the whole room is made alone, and so is a photo or a Replace whose worker stopped in the middle of it before: it may be what ended that worker, and then it ends nobody else's work. Where the container has no memory limit, as on a developer's Mac, nothing waits.
 
 This covers the first making, Reprocess, Replace and a swatch cut, which opens the photo it is cut from. The image library keeps no unpacked picture from one file to the next (`sharp.cache(false)`), and the original is read from storage into one buffer of its size. When the photo is made, node clears that buffer away at once (`--expose-gc` in the worker's command); by itself it would keep it until it ran short of memory.
 
@@ -213,7 +221,7 @@ A **version** of a photo is one profile with one fill. Its id is `profile.fill`,
 | `fill_not_offered`   | The photo cannot have this fill under this profile                |
 | `below_minimum`      | Below a refusing minimum size                                     |
 
-A version is `making`, then `ready` or `failed`. One that cannot be made fails alone, with the refusal code, `too_small` (no width could be filled) or `render_failed`, and its half-made files are deleted; the photo's other versions are still made. The run writes its result field by field (`settleVersions`), so a version asked for while it ran stays `making` and a further `reprocess` job, queued under an id of its own, picks it up. A version records the profile's `version` number it was made under; a later edit of the profile applies to versions made afterwards.
+A version is `making`, then `ready` or `failed`. One that cannot be made fails alone, with the refusal code, `too_small` (no width could be filled) or `render_failed`, and its half-made files are deleted; the photo's other versions are still made. For `render_failed` the worker's log names the photo, the version and the error. Nothing makes such a version again by itself: it stays missing until somebody presses Try again. The run writes its result field by field (`settleVersions`), so a version asked for while it ran stays `making` and a further `reprocess` job, queued under an id of its own, picks it up. A version records the profile's `version` number it was made under; a later edit of the profile applies to versions made afterwards.
 
 **What a page draws.** A place that stores a version id draws that version's files (`derivativesFor`). A place that stores only the photo draws, for each role, the first ready version that has it (`shownDerivatives`), so adding a version never changes a live page and two versions are never mixed in one `srcset`.
 
@@ -316,7 +324,7 @@ The result is stored in site settings under `media_nightly_check`, shown on the 
 
 ### The safety net
 
-Every five minutes one worker copy registers the schedules again and compares MongoDB with the queue (`reconcileMediaJobs`): a record that says work is waiting, while the queue holds no job for it, gets its job again under the same key. A photo a worker took five times without finishing, and a Replace still unfinished an hour after it was asked for, end as `failed` with `worker_stopped`. Redis can therefore lose everything it holds without a photo being left waiting. [Queues and the worker](./queues-and-worker.md#the-redis-safety-net) gives the detail.
+Every five minutes one worker copy registers the schedules again and compares MongoDB with the queue (`reconcileMediaJobs`): a record that says work is waiting, while the queue holds no job for it, gets its job again under the same key. A photo or a Replace that a worker took five times without finishing, and a Replace still unfinished an hour after it was asked for, end with `worker_stopped`: a new photo as `failed`, one that was ready before as `ready` with its versions `failed`. From the second take on such a photo has the worker's whole room for photos to itself. Redis can therefore lose everything it holds without a photo being left waiting. [Queues and the worker](./queues-and-worker.md#the-redis-safety-net) gives the detail.
 
 ## The storage plan check
 

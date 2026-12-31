@@ -567,7 +567,7 @@ export interface NumberAllocatorPort {
 }
 
 export interface InventorySettingsRepository {
-	get(): Promise<InventorySettings>;
+	get(context?: TransactionContext): Promise<InventorySettings>;
 	/**
 	 * Writes what it is given; a field left out keeps what is stored. Only over the copy the editor read (null: never
 	 * saved), else throws `StaleVersionError` naming the newer one.
@@ -587,7 +587,7 @@ export interface InventorySettingsRepository {
  * and throws `StaleVersionError` naming the newer copy otherwise.
  */
 export interface ShopDetailsRepository {
-	get(): Promise<ShopDetails | null>;
+	get(context?: TransactionContext): Promise<ShopDetails | null>;
 	save(details: ShopDetails, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
 }
 

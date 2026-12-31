@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
+	type AuditFieldDiff,
 	type PurchaseTaxType,
 	type Supplier,
 	type SupplierAbroad,
@@ -28,6 +29,7 @@ import {
 	type SupplierItemCodeRepository,
 	type SupplierPaymentRepository,
 	type SupplierRepository,
+	type TransactionContext,
 	GstinTakenError,
 	daysBetween,
 	financialYearOfDay,
@@ -39,6 +41,7 @@ import {
 
 import { yearStartMonthOf } from '../common/company-year';
 import { CountryOffer } from '../countries/country-offer';
+import { changedFields } from '../infra/settings-log';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
@@ -76,6 +79,14 @@ function registrationWords(msme: SupplierMsme | null | undefined): string {
 	const agreed = msme.agreedDays === null ? 'no days agreed in writing' : `${msme.agreedDays} days agreed in writing`;
 	return `${msme.udyam} (${msme.size} ${msme.activity}, ${agreed})`;
 }
+
+/** A changed field the sentence names: the registration has words of its own, and two more only follow from the others. */
+const saidByItself = ({ field, before, after }: AuditFieldDiff): boolean =>
+	!/^(msme|taxType|stateName)\b/.test(field) &&
+	[before, after].every((value) => value === null || typeof value !== 'object');
+
+const fieldWords = ({ field, before, after }: AuditFieldDiff): string =>
+	`${field} ${String(before)} → ${String(after)}`;
 
 @Injectable()
 export class SuppliersService {
@@ -131,8 +142,8 @@ export class SuppliersService {
 		};
 	}
 
-	async get(id: string): Promise<Supplier> {
-		const supplier = await this.suppliers.findById(id);
+	async get(id: string, context?: TransactionContext): Promise<Supplier> {
+		const supplier = await this.suppliers.findById(id, context);
 		if (!supplier) throw missing('Supplier');
 		return supplier;
 	}
@@ -246,12 +257,12 @@ export class SuppliersService {
 	 * A save, with the store's own answer for a GSTIN another party took between the check above and the write (two
 	 * people, or two API copies): the same refusal, never a server error. Round the whole step, which that answer ends.
 	 */
-	private async gstinInWords<T>(supplier: Supplier, save: () => Promise<T>): Promise<T> {
+	private async gstinInWords<T>({ gstin }: Pick<SupplierWrite, 'gstin'>, save: () => Promise<T>): Promise<T> {
 		try {
 			return await save();
 		} catch (error) {
-			if (!(error instanceof GstinTakenError) || !supplier.gstin) throw error;
-			throw gstinTakenRefusal(supplier.gstin, await this.suppliers.findByGstin(supplier.gstin));
+			if (!(error instanceof GstinTakenError) || !gstin) throw error;
+			throw gstinTakenRefusal(gstin, await this.suppliers.findByGstin(gstin));
 		}
 	}
 
@@ -296,37 +307,45 @@ export class SuppliersService {
 	async create(body: SupplierWrite, actor: string | null): Promise<Supplier> {
 		await this.refuseDuplicateGstin(body, null);
 		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode');
-		const supplier = this.build(`sup_${randomUUID()}`, body, null, await this.support.requireHomeState());
-		await this.gstinInWords(supplier, () => this.suppliers.save(supplier));
-		await this.support.record({
-			actor,
-			action: 'purchase.supplier.create',
-			entityType: 'supplier',
-			entityId: supplier.id,
-			text: `${await this.support.nameOf(actor)} added supplier ${supplier.legalName}${supplier.gstin ? ` (GSTIN ${supplier.gstin}, ${gstStateName(supplier.stateCode) ?? supplier.stateCode})` : ` (${supplier.kind})`}, payment terms ${supplier.paymentTermsDays} days.`,
-		});
-		return supplier;
+		const by = await this.support.nameOf(actor);
+		return this.gstinInWords(body, () =>
+			this.support.inTransaction(async (context) => {
+				const home = await this.support.homeStateOfStep(context);
+				const supplier = this.build(`sup_${randomUUID()}`, body, null, home);
+				await this.suppliers.save(supplier, context);
+				await this.support.record(
+					{
+						actor,
+						action: 'purchase.supplier.create',
+						entityType: 'supplier',
+						entityId: supplier.id,
+						text: `${by} added supplier ${supplier.legalName}${supplier.gstin ? ` (GSTIN ${supplier.gstin}, ${gstStateName(supplier.stateCode) ?? supplier.stateCode})` : ` (${supplier.kind})`}, payment terms ${supplier.paymentTermsDays} days.`,
+					},
+					context,
+				);
+				return supplier;
+			}),
+		);
 	}
 
 	async update(id: string, body: SupplierWrite, actor: string | null): Promise<Supplier> {
-		const previous = await this.get(id);
+		const { abroad } = await this.get(id);
 		await this.refuseDuplicateGstin(body, id);
-		await this.countries?.refuseCountry(
-			body.abroad?.countryCode,
-			'abroad.countryCode',
-			previous.abroad?.countryCode,
-		);
-		const next = this.build(id, body, previous, await this.support.requireHomeState());
-		const changed = (['legalName', 'kind', 'gstin', 'stateCode', 'paymentTermsDays', 'active'] as const)
-			.filter((key) => previous[key] !== next[key])
-			.map((key) => `${key} ${String(previous[key])} → ${String(next[key])}`);
-		// It moves the last day the law gives to pay each of their bills.
-		if (next.msme !== undefined && registrationWords(previous.msme) !== registrationWords(next.msme))
-			changed.push(`Udyam registration ${registrationWords(previous.msme)} → ${registrationWords(next.msme)}`);
+		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode', abroad?.countryCode);
 		const by = await this.support.nameOf(actor);
 		// Bills already posted keep the tax they were entered with; only new bills change.
-		await this.gstinInWords(next, () =>
+		return this.gstinInWords(body, () =>
 			this.support.inTransaction(async (context) => {
+				const home = await this.support.homeStateOfStep(context);
+				const previous = await this.get(id, context);
+				const next = this.build(id, body, previous, home);
+				const diffs = changedFields(previous, next);
+				const changed = diffs.filter(saidByItself).map(fieldWords);
+				// It moves the last day the law gives to pay each of their bills.
+				if (next.msme !== undefined && registrationWords(previous.msme) !== registrationWords(next.msme))
+					changed.push(
+						`Udyam registration ${registrationWords(previous.msme)} → ${registrationWords(next.msme)}`,
+					);
 				await this.suppliers.save(next, context);
 				await this.support.record(
 					{
@@ -335,12 +354,13 @@ export class SuppliersService {
 						entityType: 'supplier',
 						entityId: id,
 						text: `${by} changed supplier ${next.legalName}${changed.length ? `: ${changed.join('; ')}` : '.'}`,
+						diffs,
 					},
 					context,
 				);
+				return next;
 			}),
 		);
-		return next;
 	}
 
 	/** Soft delete, refused while any purchase entry or order names the supplier (s01). */

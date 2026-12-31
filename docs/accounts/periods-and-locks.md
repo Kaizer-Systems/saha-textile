@@ -109,6 +109,8 @@ Every entry takes the turn of the month it is dated in (`booksMonthTurn`), in th
 - the entry first: it is in the month before the month shuts, and the return's or the year's checks count it;
 - the shutting first: the entry finds the month shut. One typed by hand is refused with the reason, and a document's own entry goes to the first open day, as any [late document](#late-documents) does.
 
+What stood before the books started, the opening balances and the opening stock, stands on the day before, in a month of no year of theirs. The close of their first year, and a conversion that reaches back to it, take that month's turn as well (`LedgerService.savedUnlessPosted`). So an opening entered, brought in or undone at that moment is counted in what they checked, or is [refused](./year-close.md#which-years-can-be-worked-on). The reversal of an entry older than the books takes the turn of their first month beside its own.
+
 An edit takes the turns of the month the voucher leaves and the month it goes to. The turns are rows of `cashTurns`, so they hold on any number of copies ([Turns](../maintenance/any-number-of-copies.md#turns)).
 
 A month's pay run, an opening import and a year's closing entries are each saved in one transaction, so they are whole on one side of the shutting. Bank drafts confirmed together, the reversals due today and **Post them** save each entry in a transaction of its own: those saved before the month shuts stay in it, and each later one meets the shut month as above.

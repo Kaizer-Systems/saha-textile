@@ -415,14 +415,17 @@ export class LedgerService {
 	/**
 	 * Saves what rests on the entries of these months, a year's close or a conversion: `work` judges it and gives the
 	 * save, which is written only while no entry came into the months since; else `work` judges again. Null when one
-	 * came in every time (`savedUnlessMoved`).
+	 * came in every time (`savedUnlessMoved`). With the books' first month goes the month of their eve, where the
+	 * opening balances and the opening stock stand.
 	 */
-	savedUnlessPosted<T>(
+	async savedUnlessPosted<T>(
 		months: readonly string[],
 		work: () => Promise<(context: TransactionContext) => Promise<T>>,
 	): Promise<{ saved: T } | null> {
 		const turns = this.turns ?? { takeTurns: async () => undefined, turnsTaken: async () => 0 };
-		return savedUnlessMoved(turns, this.tx, months.map(booksMonthTurn), work);
+		const start = (await this.company.getProfile())?.booksStartOn;
+		const resting = start && months.includes(monthOf(start)) ? [monthOf(booksEve(start)), ...months] : months;
+		return savedUnlessMoved(turns, this.tx, resting.map(booksMonthTurn), work);
 	}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -1447,15 +1450,22 @@ export class LedgerService {
 	 * V-14: an entry older than the books is reversed on their eve while their first year can still take it: what came
 	 * before the books then reads as if the entry was never made, and no year of theirs changes. Once that year is
 	 * closed, or the eve or its first month is shut, the refusal names the first day that takes it as a prior-period
-	 * entry.
+	 * entry. Asked in the step that posts the reversal and in the first month's turn, beside the eve's, which the entry
+	 * takes: whoever shuts the month or closes the year is whole first, or finds the reversal posted.
 	 */
-	private async refuseShutEve(original: JournalVoucher, date: string, mayPostWhenClosed: boolean): Promise<void> {
+	private async refuseShutEve(
+		original: JournalVoucher,
+		date: string,
+		mayPostWhenClosed: boolean,
+		context: TransactionContext,
+	): Promise<void> {
 		const profile = await this.company.getProfile();
 		const booksStartOn = profile?.booksStartOn ?? null;
 		if (!booksStartOn || original.date >= booksStartOn || date !== booksEve(booksStartOn)) return;
-		const locks = await this.periods.list();
-		const filings = await this.gstReturns.list();
-		const [chart, closes] = await Promise.all([this.chart(), this.yearCloses?.list() ?? []]);
+		const locks = await this.periods.list(context);
+		const filings = await this.gstReturns.list(context);
+		const closes = (await this.yearCloses?.list(context)) ?? [];
+		const chart = await this.chart();
 		const ledgers = new Map(chart.ledgers.map((l) => [l.id, l]));
 		const lines = reversalLines(original);
 		const part = bookPartOf(original.kind, classesOf(lines, ledgers, chart.groups), original.source?.type);
@@ -1463,7 +1473,7 @@ export class LedgerService {
 		const first = financialYearOfDay(booksStartOn, startMonth);
 		const yearShut = yearStanding(closes.find((record) => record.year === first.label)) !== 'open';
 		if (!yearShut && [date, booksStartOn].every((day) => monthTakes(locks, monthOf(day), part, mayPostWhenClosed)))
-			return;
+			return this.takeMonths([monthOf(booksStartOn)], context);
 		// The first day from the books start on (from the next year when the first is closed) whose month takes it.
 		const bookOn = plannedReversalDay({
 			day: yearShut ? dayAfter(first.to) : booksStartOn,
@@ -1498,9 +1508,10 @@ export class LedgerService {
 		if (original.reversedById) throw new BadRequestException(accountsRefusal('voucher_problem:already_reversed'));
 		if (write.date < original.date)
 			throw new BadRequestException(accountsRefusal('voucher_problem:reverse_on_before_date'));
-		await this.refuseShutEve(original, write.date, principal.permissions.includes('accounts.lock'));
+		const mayPostWhenClosed = principal.permissions.includes('accounts.lock');
 		try {
 			return await this.tx.withTransaction(async (context) => {
+				await this.refuseShutEve(original, write.date, mayPostWhenClosed, context);
 				const reversal = await this.insert(
 					{
 						kind: original.kind,
@@ -1514,7 +1525,7 @@ export class LedgerService {
 						stamp,
 						about: { reason: write.reason },
 					},
-					{ byHand: false, mayPostWhenClosed: principal.permissions.includes('accounts.lock') },
+					{ byHand: false, mayPostWhenClosed },
 					principal.userId,
 					context,
 				);

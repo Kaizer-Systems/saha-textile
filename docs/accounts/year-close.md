@@ -90,6 +90,11 @@ in one transaction, and only while no entry came into the year since the ten che
 are read again; an entry the closing entries leave out holds the close back (`year_close_checks_open`) until they are
 posted again. When entries keep coming in, it is refused with `year_close_changed`.
 
+The first year of the books rests on what stood the day before they started too, so its close also reads the checks
+again when an opening balance or opening stock came in since. One being entered or undone while the year closes is
+refused once it is closed: `opening_year_closed`, and `books_eve_shut` for an import undone or an entry older than the
+books reversed on that day.
+
 ## After the close: reopening and the finalised mark
 
 A year stands in one of three ways (`yearStanding` in `packages/core-domain/src/ledger/year-close.ts`):

@@ -38,7 +38,8 @@ export const monthOf = (day: string): string => day.slice(0, 7);
 /**
  * The turn (`CashRepository.takeTurns`) of one month of the books. Every entry dated in the month takes it, and so do
  * shutting the month, marking a return that covers it filed and closing its year, each in the transaction that saves it.
- * So an entry never lands in a month just shut: of the two, one is whole first and the other starts again on it.
+ * So an entry never lands in a month just shut: of the two, one is whole first and the other starts again on it. What
+ * stood before the books started stands in the month of their eve, whose turn goes with their first month's.
  */
 export const booksMonthTurn = (month: string): string => `books-month:${month}`;
 

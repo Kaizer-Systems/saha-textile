@@ -301,6 +301,26 @@ describe('an entry reversed on its own page', () => {
 		]);
 	});
 
+	it('goes on the books’ eve only in the first month’s turn, judged in the step that posts it', async () => {
+		const taken: string[] = [];
+		const takeTurns = async ([name]: string[]) => void taken.push(String(name));
+		const yearCloses = { list: vi.fn(async (_context?: unknown) => []) };
+		const profile = { kind: 'proprietorship', booksStartOn: '2026-12-01' };
+		const { service, periods, gstReturns } = ledgerBench({
+			vouchers: [entry()],
+			profile,
+			parts: { yearCloses, turns: { takeTurns } },
+		});
+		await service.reverse('jv_rent', { ...back, date: '2026-11-30' }, administrator);
+		expect(taken).toEqual(['books-month:2026-12', 'books-month:2026-11']);
+		for (const { list } of [yearCloses, periods, gstReturns]) expect(list).toHaveBeenCalledWith(TX);
+		// Without the years (a test by hand) every one reads as open.
+		const bare = ledgerBench({ vouchers: [entry()], profile });
+		expect(await refusal(bare.service.reverse('jv_rent', { ...back, date: '2026-11-30' }, administrator))).toBe(
+			'done',
+		);
+	});
+
 	it('answers the reversal another click made at the same moment, and passes any other failure on', async () => {
 		const theirs = entry({ id: 'jv_back', reversalOfId: 'jv_rent', idempotencyKey: 'reverse-rent' });
 		const { service, books } = ledgerBench({ vouchers: [entry()] });
@@ -653,6 +673,21 @@ describe('month locks and filings', () => {
 		expect(await ledgerBench().service.savedUnlessPosted(['2026-09'], async () => save)).toEqual({
 			saved: 'saved',
 		});
+	});
+
+	it('takes the turn of the books’ eve with their first month, where what stood before them stands', async () => {
+		const taken: string[][] = [];
+		const takeTurns = async (names: string[]) => void taken.push(names);
+		const { service } = ledgerBench({
+			profile: { kind: 'proprietorship', booksStartOn: '2026-04-01' },
+			parts: { turns: { takeTurns, turnsTaken: async () => 0 } },
+		});
+		for (const months of [['2026-04', '2026-05'], ['2027-04']])
+			await service.savedUnlessPosted(months, async () => async () => undefined);
+		expect(taken).toEqual([
+			['books-month:2026-03', 'books-month:2026-04', 'books-month:2026-05'],
+			['books-month:2027-04'],
+		]);
 	});
 
 	it('takes a filing back only for an Administrator, once, and only one that is there', async () => {

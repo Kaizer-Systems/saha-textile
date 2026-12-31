@@ -531,6 +531,24 @@ describe('stage 3: the dispute ends', () => {
 		expect([made.released, made.moves]).toEqual([[], []]);
 	});
 
+	it('refuses to close lost when someone else saved the order meanwhile', async () => {
+		const options: Options = {};
+		const made = setup(options);
+		const record = await opened(made);
+		options.orderError = new StaleRevisionError('order', 'ord_1');
+		expect(
+			await code(
+				made.service.close(
+					record.id,
+					{ outcome: 'lost', version: 0, on: '2026-12-20', creditNoteId: null, note: '' },
+					null,
+					NOW,
+				),
+			),
+		).toBe('payment_dispute_changed');
+		expect([made.released, made.moves, made.paymentsSaved]).toEqual([[], [], []]);
+	});
+
 	it('settles an invoiced order’s dispute on its credit note when the goods came back, or as owed', async () => {
 		const note = { id: 'cn_1', orderId: 'ord_1', status: 'issued', totalINR: 10_600, refund: { status: 'due' } };
 		const back = setup({ invoiced: true, note, customerId: null });

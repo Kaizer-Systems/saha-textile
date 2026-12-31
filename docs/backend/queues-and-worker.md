@@ -9,6 +9,8 @@ source_of_truth:
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
     - packages/core-domain/src/ports/lost-jobs.port.ts
     - packages/core-domain/src/media/reconcile-media-jobs.ts
+    - packages/core-domain/src/balances/compare-balances.ts
+    - packages/adapters-db-mongo/src/repositories/balance-comparison.ts
     - packages/adapters-db-mongo/src/repositories/media-waiting-work.repository.ts
     - apps/api/src/worker.ts
     - apps/api/src/worker/media-worker.ts
@@ -95,7 +97,7 @@ A shared-limit client passes `{ enableOfflineQueue: false, maxRetriesPerRequest:
 
 ## Recurring jobs under a lease
 
-The media queue's 19 recurring jobs are listed once in `MEDIA_SCHEDULES` (scheduler name, job, and a cron time in India time or an interval). The worker registers them at start with `upsertJobScheduler`, which is idempotent.
+The media queue's 20 recurring jobs are listed once in `MEDIA_SCHEDULES` (scheduler name, job, and a cron time in India time or an interval). The worker registers them at start with `upsertJobScheduler`, which is idempotent.
 
 A job at a clock time whose hour passes while every worker is off, or busy with other work, runs as soon as one is free, once, however many nights it missed. `registerSchedules` leaves such a waiting run in the queue: BullMQ drops it when the same schedule is put in again, and names the next night, or the next Monday for a weekly job. A job with a changed time starts from its new time.
 
@@ -112,6 +114,29 @@ BullMQ queues a scheduler's next run the moment the current one starts, and a wo
 The operations address lists these jobs beside the API's own (`GET /ops/timed-jobs`): how the last run ended, on which copy, and when each is next due, the worker's read from its queue.
 
 `JOB_SPEED` (development-only, the two-copy test stack) divides every interval; clock times stay as they are, as the API's timed jobs do.
+
+## The nightly balances check
+
+Some figures are kept because adding up their entries at every read would take too long. Each step that writes an entry moves the figure with it. The worker compares the two every night at 05:00 IST (`balance-check`) and names what differs. It never corrects anything: which side is right is for a person to say.
+
+| Compared                           | With                                                                                                                   |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| An item's stock, held and reserved | Its places; each place with its movements; the stock with the pieces that have a cost; the pieces kept off the website |
+| A wallet                           | Its entries                                                                                                            |
+| What is left on a gift card        | Its lots, and the lots with the card's entries                                                                         |
+| How often a coupon was used        | The orders that used it                                                                                                |
+| What an order says was paid        | Its payments that came in                                                                                              |
+| What a purchase bill says was paid | Its payments, TDS included, and set-offs that weren't undone                                                           |
+| What another bill says was paid    | Its payment vouchers and set-offs: expense bills, self-invoices and bills brought in from the old books                |
+| An order's refunds                 | Its payments, by the release's own check                                                                               |
+| What staff owe of their advances   | The Staff advances ledger                                                                                              |
+| A launch that is live              | Its list of products or its report: with neither, nothing says whether it finished                                     |
+| The values a product offers        | Its attribute's values                                                                                                 |
+
+- `compareBalances` (core) goes through each figure 200 at a time. `MongoBalanceComparison` reads each page in one transaction, so a sale going on meanwhile is never taken for a difference. Refunds are read twice instead, and only what is there both times is named.
+- The run's words start with what differs, by SKU, number or id, never by a person's name. They stand on the Release Console's Schedules page like every run's; the worker's log has every difference.
+- A figure that can't be read doesn't keep the others from being compared. The run then ends as failed and the queue tries it again.
+- While a place that began or stopped selling on the website is being counted again, its share of the website's stock is left out.
 
 ## Insights: one refresh at a time
 

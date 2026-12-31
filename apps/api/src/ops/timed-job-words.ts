@@ -128,6 +128,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Search index check',
 		about: 'Compares the search with the products and repairs what differs',
 	},
+	'worker-balance-check': {
+		title: 'Balances check',
+		about: 'Compares stock, wallets, gift cards, bills and advances with their entries and names what differs',
+	},
 	'worker-media-gc': {
 		title: 'Unused photo files',
 		about: 'Clears the files of photos nothing uses',

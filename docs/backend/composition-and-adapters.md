@@ -170,6 +170,7 @@ Every worker start registers the schedules again (idempotently) in the `Asia/Kol
 | `youtube-refresh`      | 00:00 daily      | Refreshes the YouTube rail                                                                                                                                 |
 | `spaces-check`         | 04:15 daily      | Finds pictures the website uses with files gone, and files no record knows                                                                                 |
 | `page-builder-nightly` | 04:30 daily      | Page Builder nightly check and History upkeep                                                                                                              |
+| `balance-check`        | 05:00 daily      | Compares kept balances with their entries and names what differs; corrects nothing                                                                         |
 | `weekly-insight`       | Monday 04:00     | The weekly insight                                                                                                                                         |
 | `product-videos-check` | Monday 04:30     | Product video check                                                                                                                                        |
 

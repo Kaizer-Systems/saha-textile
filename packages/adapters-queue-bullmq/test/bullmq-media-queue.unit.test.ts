@@ -141,6 +141,7 @@ describe('BullMqMediaJobQueue', () => {
 			'fx-fetch-due',
 			'insights-refresh',
 			'insights-nightly',
+			'balance-check',
 		]);
 		expect(queueApi.upsertJobScheduler).toHaveBeenNthCalledWith(
 			1,

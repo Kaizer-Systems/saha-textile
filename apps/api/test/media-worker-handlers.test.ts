@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
 	languagesList: vi.fn(async (): Promise<unknown[]> => []),
 	locales: null as null | (() => string[]),
 	jobs: { waiting: vi.fn(async () => 0), nightly: vi.fn(async () => ({ withProblems: 0, pruned: 0, warms: 0 })) },
+	balances: vi.fn(async (_figure: string): Promise<unknown> => ({ checked: 1, differences: [], next: null })),
 	fetchRatesIfDue: vi.fn(async (): Promise<unknown> => null),
 	runInsightsRefresh: vi.fn(async (): Promise<{ orders: number; rows: number } | null> => ({ orders: 0, rows: 0 })),
 	warmPage: vi.fn(async (): Promise<unknown> => ({ skipped: null, statuses: [200, 200] })),
@@ -159,6 +160,9 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoMediaWaitingWorkRepository: plain,
 		MongoAuditLogRepository: class {
 			append = h.audit.append;
+		},
+		MongoBalanceComparison: class {
+			page = h.balances;
 		},
 		MongoCommunicationSwitchRepository: plain,
 		MongoCurrencyRepository: plain,
@@ -458,6 +462,31 @@ describe('the media worker’s jobs', () => {
 			'media_nightly_check',
 			expect.objectContaining({ missingCount: 1 }),
 		);
+	});
+
+	it('says which balances aren’t what their entries add up to, and fails when one couldn’t be read', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const all = await handlers();
+		expect(await run(all, 'balance-check')).toMatch(
+			/^Every balance is what its entries add up to\. Looked at: stock 1, /,
+		);
+		expect(warn).not.toHaveBeenCalled();
+		h.balances.mockImplementation(async (figure) =>
+			figure === 'wallet'
+				? {
+						checked: 1,
+						differences: [{ name: 'Wallet of cus_1', says: 'keeps ₹5, its entries say ₹4' }],
+						next: null,
+					}
+				: { checked: 0, differences: [], next: null },
+		);
+		expect(await run(all, 'balance-check')).toMatch(/^1 to look at, nothing changed: Wallet of cus_1: keeps ₹5, /);
+		expect(warn.mock.calls).toEqual([['Balances check, wallet: Wallet of cus_1: keeps ₹5, its entries say ₹4']]);
+		h.balances.mockRejectedValueOnce(new Error('connection lost'));
+		await expect(run(all, 'balance-check')).rejects.toThrow(
+			'Not compared to the end: stock (connection lost). 1 to look at, nothing changed: Wallet of cus_1',
+		);
+		warn.mockRestore();
 	});
 
 	it('logs a business document that failed, with or without its job', async () => {

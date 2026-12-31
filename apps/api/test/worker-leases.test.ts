@@ -335,7 +335,14 @@ describe('leaseScheduledHandlers', () => {
 		);
 		expect(frequent.sort()).toEqual(['insights-refresh', 'page-go-live-waiting', 'search-outbox']);
 		expect(waiting).toEqual(
-			expect.arrayContaining(['media-gc', 'search-check', 'insights-nightly', 'spaces-check', 'weekly-insight']),
+			expect.arrayContaining([
+				'media-gc',
+				'search-check',
+				'insights-nightly',
+				'spaces-check',
+				'balance-check',
+				'weekly-insight',
+			]),
 		);
 		// A frequent one ends at once, with no pause.
 		const { port } = memoryLeases();

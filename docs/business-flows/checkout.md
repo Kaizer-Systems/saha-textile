@@ -4,7 +4,7 @@ wide: true
 description: The shop checkout's server quote, addresses, shipping line, coupons, currency and gateway choice, Pay, and the popups after a payment that didn't go through.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/storefront/src/app/features/shop/checkout
     - apps/api/src/shop-checkout
@@ -213,7 +213,7 @@ An order with nothing left to pay is placed at Pay with no gateway step. It is o
 
 - **The rule.** `ShopPaymentsService.placeWhenNothingDue` reads the order's money by the order money rule (`AdminOrdersService.summary`) and places the order when its payment status is placeable. Core's `derivePaymentStatus` reads an order whose discounts take its whole price as **Paid** (`coveredByDiscounts`: goods with a price, a total of ₹0 and nothing due), so the same rule places such an order made by staff.
 - **No gateway is asked.** No payment attempt is made for the order, a missing or switched-off gateway does not stop it (`noGateway` is given only when something is left for a gateway), and `start` refuses a payment of nothing (`nothing_to_pay`).
-- **Once.** The order is read again inside the placing transaction and placed by a write guarded by its revision; the steps after placing (the bag, gift cards, **Order confirmed**) are claimed once. Two presses, two tabs or two copies of the API place it once, and the same request sent again is answered with the same placed order.
+- **Once.** The order is read again inside the placing transaction and placed by a write guarded by its revision, and the ordered pieces leave the bag in that transaction; gift cards and **Order confirmed** follow once, from the request that placed it. Two presses, two tabs or two copies of the API place it once, and the same request sent again is answered with the same placed order.
 - **What the shopper sees.** Pay answers `handoff.kind: 'none'` and the shop opens the payment return page on its paid view ("Thank you! Your order is placed").
 - **Goods without a price are never sold for nothing.** A product, variation or set whose own selling price is ₹0 cannot go in a bag (`priceCartLine` refuses it as `no_price`); a line already in a bag reads as unavailable, which keeps Pay off (`lineProblem`). An order whose goods themselves come to ₹0 is not placed by this rule.
 
@@ -307,7 +307,9 @@ The return page hands the outcome to the checkout in the browser's history state
 
 ### After the order is placed
 
-More than one caller can settle a payment at the same moment. CCAvenue sends its return and its server notice together by design, and every API copy runs the payment round. The payment is recorded once, by its gateway reference. The steps that follow placing run once per order: the ordered pieces leave the bag, the gift cards are issued, and Order confirmed is sent. The order's coupon uses are spent in the step that places it. The settler whose conditional write sets the order's `placedEffectsAt` runs them; every other stops there. A wallet-paid order follows the same rule.
+More than one caller can settle a payment at the same moment. CCAvenue sends its return and its server notice together by design, and every API copy runs the payment round. The payment is recorded once, by its gateway reference. One step saves the attempt's answer, the payment, its voucher in the books and the order. When the payment places the order, the same step spends its coupon uses, takes the ordered pieces out of the bag and sets the order's `placedEffectsAt`. The settler whose conditional write sets that field then issues the gift cards and sends Order confirmed; every other stops there, so each runs once per order. A wallet-paid order follows the same rule.
+
+The mark that sends an order to staff is part of the same step: `paidTwice` is saved with the second payment, `referenceOnAnotherOrder` and the reasons an answer is held for a person with the attempt's own answer. When the step can't be saved, nothing of it stays: the attempt stays as it was, the order is marked `paymentNotRecorded`, and the payment round asks the gateway again.
 
 ### The currency popups
 

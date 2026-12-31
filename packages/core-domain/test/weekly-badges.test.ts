@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { boughtTogetherPairs, insightWeekId, weeklyBadges } from '../src/catalog/weekly-badges';
+import { BoughtTogether, insightWeekId, weeklyBadges } from '../src/catalog/weekly-badges';
+
+const pairsOf = (orders: readonly (readonly string[])[], limit = 24) => {
+	const together = new BoughtTogether();
+	for (const productIds of orders) together.add(productIds);
+	return together.top(limit);
+};
 
 describe('weeklyBadges', () => {
 	it('is stable for the same counts and writes nothing when there are no orders', () => {
@@ -13,12 +19,40 @@ describe('weeklyBadges', () => {
 		expect(weeklyBadges(counts).bestseller[0]).toBe('a');
 	});
 
-	it('names the same week twice and pairs products that share an order', () => {
+	it('names the same week twice', () => {
 		const now = new Date('2026-11-05T00:00:00.000Z');
 		expect(insightWeekId(now)).toBe(insightWeekId(now));
-		const orders = [{ productIds: ['a', 'b'] }, { productIds: ['a', 'b', 'a'] }];
-		expect(boughtTogetherPairs(orders)).toEqual(boughtTogetherPairs(orders));
-		expect(boughtTogetherPairs([])).toEqual([]);
-		expect(boughtTogetherPairs(orders).some((pair) => pair.sourceProductId === pair.targetId)).toBe(false);
+	});
+
+	it('counts a Sunday to the week it ends', () => {
+		expect(insightWeekId(new Date('2026-11-08T06:00:00.000Z'))).toBe(
+			insightWeekId(new Date('2026-11-02T06:00:00.000Z')),
+		);
+	});
+});
+
+describe('BoughtTogether', () => {
+	it('pairs products that share an order in both directions, a product never with itself', () => {
+		expect(pairsOf([['a', 'b'], ['a', 'b', 'a'], ['c']])).toEqual([
+			{ sourceProductId: 'a', targetId: 'b' },
+			{ sourceProductId: 'b', targetId: 'a' },
+		]);
+		expect(pairsOf([])).toEqual([]);
+	});
+
+	it('puts the pair bought together most often first, those bought as often by their ids, and stops at the limit', () => {
+		const orders = [
+			['z', 'y'],
+			['c', 'd'],
+			['z', 'y'],
+			['a', 'b'],
+		];
+		expect(pairsOf(orders, 5).map((pair) => `${pair.sourceProductId}${pair.targetId}`)).toEqual([
+			'yz',
+			'zy',
+			'ab',
+			'ba',
+			'cd',
+		]);
 	});
 });

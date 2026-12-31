@@ -3,7 +3,7 @@ title: Date rules
 description: Settings › Date rules, what each of its numbers decides, which rows the law and the books fix, and how every date box and every route that saves a day take their limits from the same rules.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-31'
 search_keywords: date rules calendar picker limits keyed late planning horizon months ahead staff claim days back role limit attendance fix youngest age stock count year end law rows locked today India time no end
 source_of_truth:
     - packages/contracts/src/date-rules.ts

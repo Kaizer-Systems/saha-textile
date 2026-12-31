@@ -134,7 +134,10 @@ export interface CashAccess {
 	mayPostWhenClosed: boolean;
 }
 
-/** The turn every payment out of a box or another cash ledger takes (`CashRepository.takeTurns`). */
+/**
+ * The turn every payment out of a box or another cash ledger takes (`CashRepository.takeTurns`); so do a sheet being
+ * opened on a box and a move of the box to another location.
+ */
 const ledgerTurn = (ledgerId: string) => `ledger:${ledgerId}`;
 
 /**
@@ -405,8 +408,11 @@ export class CashService implements OnModuleInit {
 		}
 		await this.tx.withTransaction(async (context) => {
 			for (const { box, before } of boxes) {
-				if (before && before.locationId !== box.locationId && (await this.repo.openSheet(box.id, context)))
-					throw conflict('cash_box_has_open_sheet');
+				if (before && before.locationId !== box.locationId) {
+					// Of a move and a sheet being opened at that moment, the second sees what the first saved.
+					await this.repo.takeTurns([ledgerTurn(box.ledgerId)], null, context);
+					if (await this.repo.openSheet(box.id, context)) throw conflict('cash_box_has_open_sheet');
+				}
 				await this.repo.saveBox(box, context);
 			}
 			const { rules } = await this.settings(context);
@@ -479,12 +485,14 @@ export class CashService implements OnModuleInit {
 		now = new Date(),
 	): Promise<CashSheetView> {
 		const access = await this.access(principal);
-		const box = await this.boxIn(write.boxId, access);
-		if (!box.active) throw refuse('cash_box_switched_off');
-		const settings = await this.settings();
-		const count = this.counted(write.count, settings, now, access.userId);
 		const today = istDay(now);
-		const sheet = await this.tx.withTransaction(async (context) => {
+		const { sheet, box } = await this.tx.withTransaction(async (context) => {
+			const box = await this.boxIn(write.boxId, access, context);
+			if (!box.active) throw refuse('cash_box_switched_off');
+			const count = this.counted(write.count, await this.settings(context), now, access.userId);
+			// `locationId` is a copy kept as issued: the box stays where it is while its sheet is open, and moves only
+			// with this turn taken (`saveSettings`).
+			await this.repo.takeTurns([ledgerTurn(box.ledgerId)], null, context);
 			const open = await this.repo.openSheet(box.id, context);
 			if (open) throw conflict(open.date < today ? 'cash_sheet_still_open' : 'cash_sheet_exists');
 			if (await this.repo.sheetOn(box.id, today, context)) throw conflict('cash_sheet_exists');
@@ -523,7 +531,7 @@ export class CashService implements OnModuleInit {
 				{ box: box.name, date: next.date, carried: carried.length },
 				context,
 			);
-			return next;
+			return { sheet: next, box };
 		});
 		return this.viewOf(sheet, box, access);
 	}

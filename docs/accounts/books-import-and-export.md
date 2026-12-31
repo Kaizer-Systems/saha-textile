@@ -88,16 +88,18 @@ A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's 
 
 **Bring in** is disabled until both pass. A file whose balances are all zero is refused with `import_nothing_to_bring`.
 
-What one import can't hold is said on the first step's **Next**, before any ledger is matched, and refused by **Bring in** too (`importTooMuch`):
+What one import can't hold is said on the first step's **Next**, before any ledger is matched, and refused by **Bring in** too (`importRowCount` for the rows, `importTooMuch` for the rest):
 
-| What                                    | At most                                                            | Refused with               |
-| --------------------------------------- | ------------------------------------------------------------------ | -------------------------- |
-| Balances in one import                  | 20,000 (`VOUCHER_LINES_MAX`), one line each                        | `import_too_many_balances` |
-| The name of a new ledger                | 2 to 80 characters                                                 | `import_name_length`       |
-| A customer's or supplier's name         | 182 characters: with its first words it fills the line's narration | `import_name_length`       |
-| The total of either side of the journal | The largest amount an entry of the books holds                     | `import_too_large`         |
+| What                                    | At most                                                                                                                            | Refused with           |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Rows in one file                        | 20,000 (`VOUCHER_LINES_MAX`), whether they have a balance or not; in a Tally export, its ledgers or its groups, whichever are more | `import_too_many_rows` |
+| The name of a new ledger                | 2 to 80 characters                                                                                                                 | `import_name_length`   |
+| A customer's or supplier's name         | 182 characters: with its first words it fills the line's narration                                                                 | `import_name_length`   |
+| The total of either side of the journal | The largest amount an entry of the books holds                                                                                     | `import_too_large`     |
 
-A business with more balances splits its file into parts that each balance and brings them in one by one.
+The rows are counted on the text as it is, before one of them is read: a file of 5 MB can have two hundred thousand short rows, more than a copy of the API has memory for. A larger business splits its file into parts that each balance and brings them in one by one, for the same start day and location. Each part is an import of its own, with its own opening journal, and is undone by itself, the later one first.
+
+A Tally export is gone through once, from top to bottom. A ledger or group that isn't closed before the next one opens (a damaged or cut-off file) is left out.
 
 ### What Bring in does
 
@@ -132,7 +134,7 @@ The journal sits on the eve of the books, the one day before the books start tha
 
 **Imports so far**, under the steps, lists each import, with **Undo** for an Administrator: undoing asks `accounts.lock`, and turning the opening journal round asks the Administrator role.
 
-- An import can be undone while nothing has been posted since: the books hold only the vouchers they had before it and its own journal. After that it is refused with `import_books_in_use`; correct with a journal.
+- An import can be undone while nothing has been posted since: the books hold only the vouchers they had before it and its own journal. A later import that was undone doesn't count, since its journal and the reversal cancel, so of two imports the later is undone first. After any other entry it is refused with `import_books_in_use`; correct with a journal. The entries are counted again inside the undo's transaction, once its reversal has its number, so one posted at the same moment keeps the import.
 - Undoing reverses the opening journal on its own date and marks the import undone. Anybody else is refused with `reverse_super_admin_only`.
 - An import isn't undone while an opening bill or advance was entered against one of its lines (`import_has_openings`): undo those first.
 - The ledgers the import made stay in the chart.
@@ -199,7 +201,7 @@ A request that is still too large (a file full of characters that JSON writes at
 | `import_ledgers_to_choose`  | A ledger with a balance has no place                                                            |
 | `import_not_balanced`       | Debits and credits differ                                                                       |
 | `import_nothing_to_bring`   | Every balance in the file is zero                                                               |
-| `import_too_many_balances`  | The file has more balances than one import takes; the refusal names both figures                |
+| `import_too_many_rows`      | The file has more rows than one import takes; the refusal names the limit                       |
 | `import_name_length`        | A new ledger's, customer's or supplier's name is shorter or longer than the books can hold      |
 | `import_too_large`          | The balances come to more than one entry of the books can hold                                  |
 | `location_unknown`          | The location does not exist                                                                     |

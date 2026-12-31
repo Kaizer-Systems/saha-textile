@@ -128,13 +128,11 @@ export class PaperBooksService {
 		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly vouchers: Pick<GeneralLedgerRepository, 'getVoucher'>,
 	) {}
 
+	/** Read one after the other: a counter sale on paper asks inside its step, which takes one read at a time. */
 	private async readPlaces(): Promise<Places> {
-		const [locations, registrations, home] = await Promise.all([
-			this.locations.list(),
-			this.company.listRegistrations(),
-			this.places.home(),
-		]);
-		return { locations, registrations, home };
+		const locations = await this.locations.list();
+		const registrations = await this.company.listRegistrations();
+		return { locations, registrations, home: await this.places.home() };
 	}
 
 	/** The GST registration printed on a shop's book; null for a location that sells at no counter or has none. */

@@ -42,7 +42,10 @@ export class MongoPaperBookRepository implements PaperBookRepository {
 	}
 
 	async get(id: string): Promise<PaperBook | null> {
-		const doc = await PaperBookModel.findById(id).lean<PaperBookDoc>().exec();
+		const doc = await PaperBookModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<PaperBookDoc>()
+			.exec();
 		return doc ? bookOf(doc) : null;
 	}
 

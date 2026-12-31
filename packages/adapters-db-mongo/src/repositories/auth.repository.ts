@@ -99,6 +99,7 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 	async findByRefreshTokenHash(hash: string): Promise<AuthSession | null> {
 		const doc = await AuthSessionModel.findOne({ refreshTokenHash: hash })
 			.select(SESSION_SECRETS)
+			.session(sessionFrom() ?? null)
 			.lean<AuthSessionDoc>()
 			.exec();
 		return doc ? toSession(doc) : null;

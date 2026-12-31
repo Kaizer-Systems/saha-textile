@@ -12,7 +12,10 @@ export interface DocumentAsset {
 }
 
 export interface DocumentRenderRequest {
-	/** A whole HTML document. Nothing outside `assets` is fetched: the network stays closed. */
+	/**
+	 * A whole HTML document. Nothing outside `assets` is fetched: the network stays closed. A long one says where it may be cut
+	 * (`cutBetweenRows`, `onItsOwnPage`): it is drawn in parts then, and comes as one PDF all the same.
+	 */
 	html: string;
 	assets: readonly DocumentAsset[];
 	/** Which paper it is, for the log of one that couldn't be drawn (`taxInvoice`, `labels`, `export`): never a name. */
@@ -52,7 +55,15 @@ export class DocumentRenderError extends Error {
 	}
 }
 
+/** Whoever waits for a document. */
+export interface DocumentAsker {
+	/** Aborted once nobody waits any more: what is left of a long document isn't drawn then. */
+	gone?: AbortSignal;
+	/** How long they wait, in milliseconds; a long document that can't be ready by then is refused at once. */
+	waitsMs?: number;
+}
+
 export interface DocumentRendererPort {
 	/** Throws `DocumentRenderError` when the document is more than the server can draw. */
-	renderPdf(request: DocumentRenderRequest): Promise<Uint8Array>;
+	renderPdf(request: DocumentRenderRequest, asker?: DocumentAsker): Promise<Uint8Array>;
 }

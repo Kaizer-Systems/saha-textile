@@ -60,6 +60,14 @@ export class MongoPaymentMethodRepository implements PaymentMethodRepository {
 		return next;
 	}
 
+	async hold(id: string, context?: TransactionContext): Promise<void> {
+		await PaymentMethodModel.updateOne(
+			{ _id: id },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
 	async remove(id: string, context?: TransactionContext): Promise<void> {
 		await PaymentMethodModel.deleteOne({ _id: id }, { session: sessionFrom(context) }).exec();
 	}

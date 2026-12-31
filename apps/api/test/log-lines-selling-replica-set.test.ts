@@ -1,5 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	AuditLogModel,
 	CommissionRuleSetVersionModel,
 	CouponModel,
 	CouponUseModel,
@@ -23,6 +24,7 @@ import {
 import { PREMADE_RULE_SETS } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CommissionRulesService } from '../src/commission/commission-rules.service';
 import { CouponsService } from '../src/orders-setup/coupons.service';
 import { OrderSettingsService } from '../src/orders-setup/order-settings.service';
@@ -257,5 +259,12 @@ describe.skipIf(!canRun())('a selling rule and its line in the edit log', { time
 		);
 		expect(changed.line.metadata).toMatchObject({ before: { lastLeaf: 50 }, after: { lastLeaf: 100 } });
 		expect(await PaperBookModel.findById(made.done.id).lean()).toMatchObject({ lastLeaf: 100, revision: 1 });
+
+		// The form sent twice at the same moment: one book and one line, and the second is told the prefix is taken.
+		const lines = () => AuditLogModel.countDocuments({ action: 'paper_book.added' });
+		const had = await lines();
+		const runs = await raceAtOnce(2, () => books.save(null, { ...write, prefix: 'KB/' }, owner));
+		expect(runs.flatMap((run) => (run.ok ? [] : [run.error]))).toEqual([expect.objectContaining({ status: 400 })]);
+		expect(await lines()).toBe(had + 1);
 	});
 });

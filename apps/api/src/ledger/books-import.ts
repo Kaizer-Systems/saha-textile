@@ -33,6 +33,7 @@ import {
 import {
 	importBalancesText,
 	importCheck,
+	importRowCount,
 	importTooMuch,
 	matchLedgers,
 	openingLines,
@@ -89,9 +90,8 @@ export function applyChoices(matches: readonly LedgerMatch[], choices: ImportBri
 	});
 }
 
-/** What one opening journal and the ledgers made for it hold, as their contracts say. */
+/** What one line of the opening journal and a ledger made for it hold, as their contracts say. */
 const OPENING_LIMITS = {
-	lines: VOUCHER_LINES_MAX,
 	paise: BOOKS_PAISE_MAX,
 	narration: LINE_NARRATION_MAX,
 	ledgerName: { min: LEDGER_NAME_MIN, max: LEDGER_NAME_MAX },
@@ -128,7 +128,13 @@ export class BooksImportService {
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
+	/**
+	 * The file read, once its rows are counted: each may be a line of the one opening journal, and a file of 5 MB can have
+	 * two hundred thousand of them, which this copy of the API has no memory to read.
+	 */
 	private read(input: Pick<ImportInput, 'source' | 'text'>): ImportedLedger[] {
+		if (importRowCount(input.text, input.source === 'tally_xml') > VOUCHER_LINES_MAX)
+			throw new BadRequestException(accountsRefusal('import_too_many_rows', { limit: VOUCHER_LINES_MAX }));
 		const rows = readFile(input);
 		if (!rows.length) throw refuse('import_nothing_read');
 		return rows;

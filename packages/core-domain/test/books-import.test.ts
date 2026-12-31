@@ -7,6 +7,7 @@ import {
 	type LedgerMatch,
 	csvCells,
 	importCheck,
+	importRowCount,
 	importTooMuch,
 	matchLedgers,
 	openingLines,
@@ -122,6 +123,41 @@ describe('reading a Tally export', () => {
 			{ name: 'Loose', group: '', primary: null, openingPaise: 100 },
 		]);
 		expect(parseTallyMasters('<ENVELOPE></ENVELOPE>')).toEqual([]);
+	});
+
+	it('goes through a damaged file once: what is never closed is no ledger, and takes no time', () => {
+		const cash = '<LEDGER NAME="Cash"><PARENT>Cash-in-Hand</PARENT><OPENINGBALANCE>-5</OPENINGBALANCE></LEDGER>';
+		const read = [{ name: 'Cash', group: 'Cash-in-Hand', primary: 'Cash-in-Hand', openingPaise: 500 }];
+		// A million characters each. Looked through again from every opening, one of them would take a minute.
+		for (const never of [
+			'<LEDGER NAME="a">',
+			'<LEDGER NAME="a" ',
+			'<LEDGER NAME="a',
+			'<GROUP NAME="a">',
+			'<PARENT>',
+		])
+			expect(parseTallyMasters(`${cash}${never.repeat(Math.ceil(1_000_000 / never.length))}`)).toEqual(read);
+		const parents = '<PARENT>'.repeat(125_000);
+		expect(parseTallyMasters(`<LEDGER NAME="Tea">${parents}</LEDGER>${cash}`)).toEqual([
+			{ name: 'Tea', group: '', primary: null, openingPaise: 0 },
+			...read,
+		]);
+		// One opened inside another: the first close ends the first, and reading goes on after it.
+		expect(parseTallyMasters(`<LEDGER NAME="Shop">${cash}</LEDGER>${cash}`)).toEqual([
+			{ ...(read[0] as ImportedLedger), name: 'Shop' },
+			...read,
+		]);
+	});
+
+	it('counts the rows of a file before it reads one', () => {
+		expect(importRowCount(TALLY, true)).toBe(parseTallyMasters(TALLY).length);
+		expect(importRowCount('<ledger  name="a"><LEDGER NAME="b">', true)).toBe(2);
+		expect(importRowCount('Ledger,Group,Debit,Credit\r\nCash,Cash-in-Hand,5,\r\n \t\r\n\nCapital,,,5', false)).toBe(
+			2,
+		);
+		expect(importRowCount('Ledger,Group,Debit,Credit\nCash,Cash-in-Hand,5,\n', false)).toBe(1);
+		expect(importRowCount('Ledger,Group,Debit,Credit', false)).toBe(0);
+		expect(importRowCount(' \n', false)).toBe(0);
 	});
 });
 
@@ -322,16 +358,11 @@ describe('the checks before bringing in, and the opening voucher', () => {
 		expect(importCheck(rows, grouped)).toMatchObject({ toChoose: 0 });
 	});
 
-	it('says what one opening voucher can’t hold: its lines, its money, or a name', () => {
-		const limits = { lines: 3, paise: 1_000, narration: 30, ledgerName: { min: 2, max: 10 } };
+	it('says what one opening voucher can’t hold: its money, or a name', () => {
+		const limits = { paise: 1_000, narration: 30, ledgerName: { min: 2, max: 10 } };
 		const said = (...rows: ImportedLedger[]) => importTooMuch(rows, matchLedgers(rows, chart), limits);
 		const cash = (openingPaise: number) => ledger('Cash', 'Cash-in-Hand', openingPaise);
 		expect(said(cash(1), cash(1), cash(-2), cash(0))).toBeNull();
-		expect(said(cash(1), cash(1), cash(-3), cash(1))).toEqual({
-			code: 'import_too_many_balances',
-			countQty: 4,
-			limitQty: 3,
-		});
 		expect(said(cash(600), cash(400), cash(-1_000))).toBeNull();
 		for (const over of [
 			[cash(600), cash(401)],

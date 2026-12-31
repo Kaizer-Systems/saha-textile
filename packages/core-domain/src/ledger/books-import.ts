@@ -63,10 +63,54 @@ export function xmlText(raw: string): string {
 		.trim();
 }
 
+/**
+ * What stands between an element's opening and its next close, and where that ends. Null when it is never closed. Each
+ * look goes on from where the last one ended, so a damaged file is gone through once, never once for every opening.
+ */
+function inside(xml: string, name: string, from: number): { text: string; end: number } | null {
+	const close = new RegExp(`</${name}>`, 'gi');
+	close.lastIndex = from;
+	const found = close.exec(xml);
+	return found && { text: xml.slice(from, found.index), end: close.lastIndex };
+}
+
 const tag = (block: string, name: string): string | null => {
-	const found = new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, 'i').exec(block);
-	return found ? xmlText(found[1] as string) : null;
+	const open = new RegExp(`<${name}[^<>]*>`, 'gi');
+	const found = open.exec(block) && inside(block, name, open.lastIndex);
+	return found ? xmlText(found.text) : null;
 };
+
+/** Every group, or every ledger, of a Tally export: its name as written, and what it holds. */
+function* mastersOf(xml: string, element: 'GROUP' | 'LEDGER'): Generator<{ name: string; body: string }> {
+	const open = new RegExp(`<${element}\\s+NAME="([^"<]*)"[^<>]*>`, 'gi');
+	for (let at = open.exec(xml); at; at = open.exec(xml)) {
+		const found = inside(xml, element, open.lastIndex);
+		if (!found) return;
+		open.lastIndex = found.end;
+		yield { name: xmlText(at[1] as string), body: found.text };
+	}
+}
+
+/**
+ * How many rows a file would be read into, at most: the ledgers a Tally export opens, or a CSV's lines under its
+ * heading that aren't empty. Counted on the text as it is, so a file of too many is refused before one of them is read.
+ */
+export function importRowCount(text: string, tally: boolean): number {
+	let rows = 0;
+	if (tally) {
+		for (const open = /<LEDGER\s+NAME="/gi; open.test(text);) rows += 1;
+		return rows;
+	}
+	let filled = 0;
+	for (let i = 0; i < text.length; i++) {
+		const letter = text.charCodeAt(i);
+		if (letter === 10) {
+			rows += filled;
+			filled = 0;
+		} else if (letter > 32) filled = 1;
+	}
+	return Math.max(rows + filled - 1, 0);
+}
 
 /** A Tally amount ("-18420.00", "41,200.00 Cr"): Tally writes debits as negative, so debit positive is its negative. */
 export function tallyAmountPaise(text: string | null): number {
@@ -96,16 +140,15 @@ export function primaryOf(group: string, parents: ReadonlyMap<string, string>): 
 /** A TallyPrime masters export (XML): every ledger with its group and opening balance. */
 export function parseTallyMasters(xml: string): ImportedLedger[] {
 	const parents = new Map<string, string>();
-	for (const found of xml.matchAll(/<GROUP\s+NAME="([^"]*)"[^>]*>([\s\S]*?)<\/GROUP>/gi)) {
-		const parent = tag(found[2] as string, 'PARENT');
-		if (parent) parents.set(xmlText(found[1] as string).toLowerCase(), parent);
+	for (const { name, body } of mastersOf(xml, 'GROUP')) {
+		const parent = tag(body, 'PARENT');
+		if (parent) parents.set(name.toLowerCase(), parent);
 	}
 	const out: ImportedLedger[] = [];
-	for (const found of xml.matchAll(/<LEDGER\s+NAME="([^"]*)"[^>]*>([\s\S]*?)<\/LEDGER>/gi)) {
-		const body = found[2] as string;
+	for (const { name, body } of mastersOf(xml, 'LEDGER')) {
 		const group = tag(body, 'PARENT') ?? '';
 		out.push({
-			name: xmlText(found[1] as string),
+			name,
 			group,
 			primary: primaryOf(group, parents),
 			openingPaise: tallyAmountPaise(tag(body, 'OPENINGBALANCE')),
@@ -246,9 +289,8 @@ export function importCheck(imported: readonly ImportedLedger[], matches: readon
 	return { debitPaise, creditPaise, balanced: debitPaise === creditPaise, toChoose };
 }
 
-/** What one voucher and its ledgers hold: the most lines, money, and letters of a line's narration and a ledger's name. */
+/** What one voucher and its ledgers hold: the most money, and letters of a line's narration and a ledger's name. */
 export interface OpeningLimits {
-	lines: number;
 	paise: number;
 	narration: number;
 	ledgerName: { min: number; max: number };
@@ -256,7 +298,6 @@ export interface OpeningLimits {
 
 /** What an import can't hold, with the figures its words name. */
 export type ImportTooMuch =
-	| { code: 'import_too_many_balances'; countQty: number; limitQty: number }
 	| { code: 'import_name_length'; name: string; min: number; max: number }
 	| { code: 'import_too_large'; limitINR: number };
 
@@ -264,16 +305,14 @@ const OPENING_WORDS = 'Opening balance';
 const partyWords = (name: string) => `${OPENING_WORDS} · ${name}`;
 
 /**
- * What stands in the way of one opening journal, whatever the balances say: more of them than one voucher has lines, a
- * name its new ledger or its party's line can't hold, or more money than the books take on one entry. Null when all fits.
+ * What stands in the way of one opening journal, whatever the balances say: a name its new ledger or its party's line
+ * can't hold, or more money than the books take on one entry. Null when all fits.
  */
 export function importTooMuch(
 	imported: readonly ImportedLedger[],
 	matches: readonly LedgerMatch[],
 	limits: OpeningLimits,
 ): ImportTooMuch | null {
-	const count = imported.filter((l) => l.openingPaise).length;
-	if (count > limits.lines) return { code: 'import_too_many_balances', countQty: count, limitQty: limits.lines };
 	const { debitPaise, creditPaise } = importCheck(imported, matches);
 	if (Math.max(debitPaise, creditPaise) > limits.paise)
 		return { code: 'import_too_large', limitINR: limits.paise / 100 };

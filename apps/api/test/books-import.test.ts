@@ -414,10 +414,10 @@ describe('the chart an import is placed on', () => {
 
 describe('what one opening journal can’t hold', () => {
 	/** Both the check and Bring in answer it, and nothing is saved. */
-	const answer = async (text: string) => {
+	const answer = async (text: string, source: 'template_csv' | 'tally_xml' = 'template_csv') => {
 		const { service, company, store, ledger } = build();
 		const said = await Promise.all(
-			[service.check(bringIn({ text })), service.bringIn(bringIn({ text }), owner)].map((asked) =>
+			[service.check(bringIn({ text, source })), service.bringIn(bringIn({ text, source }), owner)].map((asked) =>
 				asked.then(
 					() => 'taken',
 					(error: { response: { issues: { code: string; params?: unknown }[] } }) => {
@@ -434,12 +434,11 @@ describe('what one opening journal can’t hold', () => {
 	};
 	const csv = (...rows: string[]) => ['Ledger,Group,Debit,Credit', ...rows].join('\n');
 
-	it('is said by the check: more balances than one voucher has lines', async () => {
-		const parties = Array.from({ length: VOUCHER_LINES_MAX }, (_, i) => `Party ${i},Sundry Debtors,1,`);
-		expect(await answer(csv(...parties, `Cash,Cash-in-Hand,,${VOUCHER_LINES_MAX}`))).toEqual([
-			'import_too_many_balances',
-			{ countQty: VOUCHER_LINES_MAX + 1, limitQty: VOUCHER_LINES_MAX },
-		]);
+	it('is said by the check: more rows than one voucher has lines, whatever they are, and none of them is read', async () => {
+		const many = ['import_too_many_rows', { limit: VOUCHER_LINES_MAX }];
+		const parties = Array.from({ length: VOUCHER_LINES_MAX }, (_, i) => `Party ${i},Sundry Debtors,0,`);
+		expect(await answer(csv(...parties, 'Cash,Cash-in-Hand,,0'))).toEqual(many);
+		expect(await answer('<LEDGER NAME="a">'.repeat(VOUCHER_LINES_MAX + 1), 'tally_xml')).toEqual(many);
 	});
 
 	it('a name its new ledger can’t have, shown as far as it helps to find it, or its line can’t hold', async () => {

@@ -38,7 +38,7 @@ const REFUSED = {
 	import_problem_import_used_since: 'Entries after it use its ledgers.',
 	import_problem_import_start_differs: 'The books start on {{startsOn}}, not {{typed}}.',
 	import_problem_file_too_large: 'Larger than {{limit}} MB.',
-	import_problem_import_too_many_balances: '{{count}} balances, at most {{limit}}.',
+	import_problem_import_too_many_rows: 'One sheet can hold up to {{limit}} rows.',
 	import_problem_import_name_length: '“{{name}}”: {{min}} to {{max}} characters.',
 	import_problem_import_too_large: 'More than {{limit}}.',
 	import_problem_import_has_openings: '{{count}} entered, first {{party}}.',
@@ -308,9 +308,7 @@ describe('a refusal that names days', () => {
 			await page.check();
 			return notifier.showError.mock.calls[0]?.[0];
 		};
-		expect(await said('import_too_many_balances', { countQty: 20_412, limitQty: 20_000 })).toBe(
-			'20412 balances, at most 20000.',
-		);
+		expect(await said('import_too_many_rows', { limit: 20_000 })).toBe('One sheet can hold up to 20,000 rows.');
 		expect(await said('import_name_length', { name: 'Godown rent 2026', min: 2, max: 80 })).toBe(
 			'“Godown rent 2026”: 2 to 80 characters.',
 		);

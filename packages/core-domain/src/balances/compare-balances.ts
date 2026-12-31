@@ -66,6 +66,7 @@ const WORDS: Record<BalanceFigure, string> = {
 	wallet: 'wallets',
 	gift_card: 'gift cards',
 	coupon: 'coupons',
+	order: 'orders',
 	purchase_bill: 'purchase bills',
 	expense_bill: 'expense bills',
 	self_invoice: 'self-invoices',

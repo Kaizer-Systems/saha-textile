@@ -266,6 +266,39 @@ describe.runIf(hasMongoEnv())('kept balances beside their entries', () => {
 		});
 	});
 
+	it('compares what an order says was paid with the payments that came in', async () => {
+		const pay = (id: string, orderId: string, state: string, amountINR: number) => ({
+			_id: id,
+			orderId,
+			state,
+			amountINR,
+		});
+		await put(
+			OrderModel,
+			{ _id: 'o_1', orderNumber: 'ST-1', balance: { paidINR: 150.5 } },
+			{ _id: 'o_2', orderNumber: null, balance: { paidINR: 0 } },
+			{ _id: 'o_3', orderNumber: 'ST-3', balance: { paidINR: 80 } },
+			// Without a summary there is nothing kept to compare.
+			{ _id: 'o_4', orderNumber: 'ST-4' },
+		);
+		await put(
+			PaymentModel,
+			pay('p1', 'o_1', 'received', 100),
+			pay('p2', 'o_1', 'refunded', 50.5),
+			pay('p3', 'o_1', 'pending', 10),
+			pay('p4', 'o_2', 'partRefunded', 20),
+			pay('p5', 'o_4', 'received', 70),
+		);
+		expect(await look('order')).toEqual({
+			checked: 3,
+			differences: [
+				{ name: 'Order o_2', says: 'says paid ₹0, its payments say ₹20' },
+				{ name: 'Order ST-3', says: 'says paid ₹80, its payments say ₹0' },
+			],
+			next: null,
+		});
+	});
+
 	describe('what is paid of a bill', () => {
 		it('a purchase bill: its payments that stand, and set-offs that weren’t undone', async () => {
 			await put(

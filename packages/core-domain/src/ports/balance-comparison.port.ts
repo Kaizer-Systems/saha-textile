@@ -11,6 +11,8 @@ export const BALANCE_FIGURES = [
 	'gift_card',
 	/** How often a coupon was used, with the orders that used it. */
 	'coupon',
+	/** What was paid on an order with its payments. */
+	'order',
 	/** What is paid of a bill with the payments and set-offs on it. */
 	'purchase_bill',
 	'expense_bill',

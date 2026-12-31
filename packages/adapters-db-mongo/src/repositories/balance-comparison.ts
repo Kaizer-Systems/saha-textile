@@ -1,10 +1,11 @@
-import type { BusinessSetOffShare, PaymentVoucherAgainst } from '@saha-textile/contracts';
+import type { BusinessSetOffShare, OrderPayment, PaymentVoucherAgainst } from '@saha-textile/contracts';
 import {
 	type BalanceComparisonPort,
 	type BalanceDifference,
 	type BalanceFigure,
 	type BalancePage,
 	offWebsiteLocations,
+	paymentCameIn,
 	rolesOf,
 	voucherSettledINR,
 } from '@saha-textile/core-domain';
@@ -17,7 +18,8 @@ import { InventoryCostLayerModel, InventoryLedgerModel } from '../models/invento
 import { JournalLineModel, LedgerModel } from '../models/ledger.model';
 import { LocationStockModel } from '../models/location-stock.model';
 import { LocationModel } from '../models/locations.model';
-import { CouponModel } from '../models/orders-build.model';
+import { OrderModel } from '../models/order.model';
+import { CouponModel, PaymentModel } from '../models/orders-build.model';
 import { PartyOpeningModel } from '../models/party-openings.model';
 import { ProductVariantModel } from '../models/product-variant.model';
 import { ProductModel } from '../models/product.model';
@@ -103,6 +105,7 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 		stock: (after, limit, session) => this.stock(after, limit, session),
 		wallet: (after, limit, session) => this.wallets(after, limit, session),
 		gift_card: (after, limit, session) => this.giftCards(after, limit, session),
+		order: (after, limit, session) => this.orders(after, limit, session),
 		purchase_bill: (after, limit, session) => this.purchaseBills(after, limit, session),
 		expense_bill: (after, limit, session) =>
 			this.billsPaidByVoucher(ExpenseBillModel, 'expenseBill', after, limit, session),
@@ -296,6 +299,44 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 					...differs(name, 'has lots of', lots.get(_id), 'its entries', entries.get(_id)),
 				];
 			}),
+			next,
+		};
+	}
+
+	/** What an order says was paid: the payments on it that came in, sent back since or not. */
+	private async orders(after: string | null, limit: number, session: ClientSession): Promise<BalancePage> {
+		const { rows, ids, next } = await this.next<{
+			_id: string;
+			orderNumber?: string | null;
+			balance: { paidINR: number };
+		}>(
+			OrderModel as unknown as Model<AggregateDoc>,
+			'orderNumber balance.paidINR',
+			after,
+			limit,
+			session,
+			// Orders from before a summary was kept have none to compare.
+			{ balance: { $ne: null } },
+		);
+		const payments = await PaymentModel.find({ orderId: { $in: ids } })
+			.select('orderId amountINR state')
+			.session(session)
+			.lean<Pick<OrderPayment, 'orderId' | 'amountINR' | 'state'>[]>()
+			.exec();
+		const paid = new Sums();
+		for (const { orderId, amountINR, state } of payments)
+			if (paymentCameIn(state)) paid.add(orderId, paise(amountINR));
+		return {
+			checked: rows.length,
+			differences: rows.flatMap(({ _id, orderNumber, balance }) =>
+				differs(
+					`Order ${orderNumber ?? _id}`,
+					'says paid',
+					paise(balance.paidINR),
+					'its payments',
+					paid.get(_id),
+				),
+			),
 			next,
 		};
 	}

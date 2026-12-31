@@ -18,7 +18,7 @@ describe('the nightly comparison of balances', () => {
 		expect(result.named).toEqual([]);
 		expect(describeBalances(result)).toBe(
 			'Every balance is what its entries add up to. Looked at: stock 2, wallets 2, gift cards 2, coupons 2, ' +
-				'purchase bills 2, expense bills 2, self-invoices 2, opening bills 2, refunds 2, staff advances 2, ' +
+				'orders 2, purchase bills 2, expense bills 2, self-invoices 2, opening bills 2, refunds 2, staff advances 2, ' +
 				'launches 2, product values 2',
 		);
 	});

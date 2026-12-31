@@ -231,11 +231,20 @@ describe('new ledgers made with the entry that needs them', () => {
 		const cloth = ids[0] as string;
 		const [, ...taxAndSupplier] = BILL;
 		const lines = [{ ledger: { id: cloth }, debitPaise: 10_000_00, locationId: 'loc_shop' }, ...taxAndSupplier];
-		await service.post(bill({ lines } as never), TX, 'adm_ca', made);
+		const then = {
+			date: '2026-11-10',
+			narration: 'Paid before it came',
+			lines: [
+				{ ledger: { id: 'led_creditors' }, debitPaise: 100_00, locationId: 'loc_shop' },
+				{ ledger: { id: cloth }, creditPaise: 100_00, locationId: 'loc_shop' },
+			],
+		};
+		await service.post(bill({ lines, then } as never), TX, 'adm_ca', made);
 		const waiting = ledgers.find((l) => l['name'] === 'GST input awaiting claim')?.['id'];
 		expect(vouchers.map((v) => [v.date, v.lines.map((l) => l.ledgerId)])).toEqual([
 			['2026-10-05', [cloth, waiting, waiting, 'led_creditors']],
 			['2026-11-01', ['led_cgst_in', waiting, 'led_sgst_in', waiting]],
+			['2026-11-10', ['led_creditors', cloth]],
 		]);
 	});
 });

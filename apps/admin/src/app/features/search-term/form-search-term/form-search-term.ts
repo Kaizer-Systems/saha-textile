@@ -10,6 +10,7 @@ import { ActiveLanguages } from '@core/i18n/active-languages';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { PickNames } from '@core/picks/pick-names';
 import { apiIssues } from '@core/purchasing/purchasing-format';
+import { openedByQuery } from '@core/state/opened-record';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectSearchTermQuery } from '@data-access/queries/search-term.queries';
 import { codedRefusalKey } from '@data-access/services/error.service';
@@ -20,6 +21,8 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 const LANGUAGE_FIELDS = ['name', 'spellings'];
 /** The save's refusals with words of their own. */
@@ -43,7 +46,17 @@ export const splitSpellings = (text: string | undefined): string[] =>
 @Component({
 	selector: 'app-form-search-term',
 	templateUrl: './form-search-term.html',
-	imports: [ReactiveFormsModule, FormFields, LanguageSwitch, AdvancedDropdown, PickBox, Button, TranslocoModule],
+	imports: [
+		ReactiveFormsModule,
+		FormFields,
+		LanguageSwitch,
+		AdvancedDropdown,
+		PickBox,
+		Button,
+		TranslocoModule,
+		ReadFailed,
+		RecordMissing,
+	],
 	providers: [PickNames],
 })
 export class FormSearchTerm {
@@ -64,6 +77,7 @@ export class FormSearchTerm {
 	readonly gaps = signal<Record<string, LanguageGap[]>>({});
 
 	readonly termQuery = injectSearchTermQuery(() => this.id());
+	readonly opened = openedByQuery(() => !!this.id(), this.termQuery);
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	readonly categories = computed(() => this.categoriesQuery.data()?.data ?? []);
 	/** The saved categories, handed to the picker once; picks after that stay inside it. */
@@ -71,9 +85,6 @@ export class FormSearchTerm {
 	readonly selectedCategories = signal<string[]>([]);
 
 	private loadedId: string | null = null;
-	private readonly filled = signal(false);
-	/** The word this page was opened for is still on its way, or could not be read: nothing can be saved over it. */
-	readonly waiting = computed(() => !!this.id() && !this.filled());
 	/** The version the form was filled from: a save goes over that version and no newer one. */
 	private revision = 0;
 
@@ -103,7 +114,6 @@ export class FormSearchTerm {
 			this.savedCategories.set([...term.categoryIds]);
 			this.selectedCategories.set([...term.categoryIds]);
 			this.form.patchValue({ status: term.status === 'live', products: [...term.productIds] });
-			this.filled.set(true);
 			this.refreshMissing();
 		});
 	}
@@ -123,7 +133,7 @@ export class FormSearchTerm {
 	}
 
 	submit() {
-		if (this.waiting()) return;
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		const name = this.fields.text('name');
 		if (!name['en']?.trim()) {

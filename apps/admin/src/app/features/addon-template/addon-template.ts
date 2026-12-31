@@ -26,6 +26,7 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { MissingLanguageNotice } from '@shared/ui/missing-language-notice/missing-language-notice';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { Table } from '@shared/ui/table/table';
 import { omit } from '@shared/util/omit';
@@ -61,6 +62,7 @@ const SAVE_NEEDS = ['product.edit', 'product.price'];
 		RouterLink,
 		LanguageSwitch,
 		Select2,
+		ReadFailed,
 		RecordMissing,
 	],
 })

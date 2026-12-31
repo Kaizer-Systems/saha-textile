@@ -23,10 +23,15 @@ import { FormAttribute } from './attribute/form-attribute/form-attribute';
 import { FormBlog } from './blog/form-blog/form-blog';
 import { FormCategory } from './category/form-category/form-category';
 import { FormCustomer } from './customer/form-customer/form-customer';
+import { FormEvent } from './event/form-event/form-event';
+import { FormFaq } from './faq/form-faq/form-faq';
+import { FormPage } from './page/form-page/form-page';
 import { PbBuilder } from './page-builder/builder/pb-builder';
 import { PriceMethodBuilder } from './product/bundles/price-method-builder';
+import { FormProduct } from './product/form-product/form-product';
 import { EntryForm } from './purchasing/purchase-entry/entry-form';
 import { OrderForm } from './purchasing/purchase-order/order-form';
+import { FormSearchTerm } from './search-term/form-search-term/form-search-term';
 import { BrandKit } from './setting/brand-kit/brand-kit';
 import { ImageProfileForm } from './setting/image-profiles/image-profile-form/image-profile-form';
 import { FormStoreLocation } from './setting/stores/form-store-location/form-store-location';
@@ -35,8 +40,8 @@ import { ProductTagForm } from './tag/product-tag-form/product-tag-form';
 
 /**
  * A form opened for a saved record saves nothing until that record is read. Each one is opened with its real page, as a
- * person has it: the reading fails, a name is typed and Save is pressed. An empty form that saved would write over the
- * record, or add a second one.
+ * person has it: a name is typed and Save is pressed. An empty form that saved would write over the record, or add a
+ * second one. When the reading failed the page says so in place of the form, and Try again reads it.
  */
 
 interface Opened {
@@ -47,6 +52,8 @@ interface Opened {
 	answer: unknown;
 	/** The list it is read from answers with no such record in it, where the others answer 404. */
 	inList?: boolean;
+	/** That list, when an empty one isn't `[]`. */
+	none?: unknown;
 	/** What else the form reads. */
 	also?: Record<string, unknown>;
 	/** What a person types: a box and its text. */
@@ -344,6 +351,151 @@ const FORMS: Opened[] = [
 		save: '#pe_save',
 		with: { providers: [dayRules('2026-12-31').provider] },
 	},
+	{
+		form: 'an event',
+		type: FormEvent,
+		read: 'events/one',
+		answer: {
+			id: 'one',
+			type: 'launch',
+			name: 'Puja',
+			status: 'draft',
+			title: { en: 'Puja' },
+			message: { en: 'New sarees' },
+			startsAt: '2027-01-05T04:30:00.000Z',
+			endsAt: null,
+			linkHref: '/product/product-77',
+			showCountdown: false,
+			showPopup: false,
+			popupImageSide: 'left',
+			popupAssetIds: [],
+			imageVersions: {},
+			nowLiveDays: 5,
+			launch: { categoryIds: [], tagIds: [], productIds: ['p2'], heldProductIds: [] },
+			sale: { categories: [], tags: [], products: [], includeSets: false },
+			revision: 4,
+		},
+		typed: { '#name': 'Puja 2027' },
+		save: '#event_btn',
+		also: { 'events/one/review': { problems: [], items: [], prices: [], recipients: 0 } },
+		with: { providers: [dayRules('2026-12-31').provider] },
+	},
+	{
+		form: 'a legal page',
+		type: FormPage,
+		read: 'pages/one',
+		answer: {
+			page: {
+				slug: 'one',
+				title: { en: 'Privacy' },
+				content: { en: 'What we keep' },
+				metaTitle: {},
+				metaDescription: {},
+				metaImageAssetId: null,
+				metaImageVersionId: null,
+				updatedAt: '2026-12-01T00:00:00.000Z',
+			},
+			metaImageUrl: null,
+		},
+		typed: { '#title': 'Privacy policy' },
+		save: '#page_btn',
+	},
+	{
+		form: 'a question',
+		type: FormFaq,
+		read: 'catalog/faq',
+		inList: true,
+		none: { items: [], total: 0 },
+		answer: {
+			items: [
+				{
+					id: 'one',
+					question: { en: 'Do you ship abroad?' },
+					answer: { en: 'Yes' },
+					status: 'live',
+					scope: 'general',
+					categoryIds: [],
+					productIds: [],
+				},
+			],
+			total: 1,
+		},
+		typed: { '[formControlName=title]': 'Do you send parcels abroad?' },
+		save: '#faq_btn',
+		saved: 'catalog/faq',
+		with: { inputs: { type: 'edit' } },
+	},
+	{
+		form: 'a search word',
+		type: FormSearchTerm,
+		read: 'search-terms/one',
+		answer: {
+			term: {
+				id: 'one',
+				name: { en: 'Puja' },
+				spellings: { en: ['pooja'] },
+				categoryIds: [],
+				productIds: [],
+				status: 'draft',
+				revision: 3,
+			},
+			products: [],
+			// What a save answers with: the words other terms have too.
+			shared: [],
+		},
+		typed: { '#name': 'Durga puja' },
+		save: '#search_word_btn',
+		with: { inputs: { id: 'one' } },
+	},
+	{
+		form: 'a product',
+		type: FormProduct,
+		read: 'catalog/products/one',
+		answer: {
+			id: 'one',
+			slug: 'silk',
+			title: 'Silk',
+			sku: 'SKU-1',
+			type: 'simple',
+			status: 'live',
+			shipping: { weightGrams: 500, lengthCm: 1, widthCm: 2, heightCm: 3 },
+			shippingCharges: { domesticINR: null, internationalFirstINR: null, internationalFurtherINR: null },
+			pinnedBadges: [],
+			hiddenBadges: [],
+			tags: [],
+			content: {
+				title: { en: 'Silk' },
+				shortDescription: { en: 'Short' },
+				description: { en: 'Long' },
+				metaTitle: {},
+				metaDescription: {},
+				estimatedDeliveryText: {},
+				sareeLengthM: null,
+				blousePieceM: null,
+				categoryIds: ['c1'],
+				optionGroups: [],
+				addonTemplateCode: null,
+				imageMode: 'simple',
+				gallery: [],
+				compound: [],
+				altOverrides: {},
+				versions: {},
+				shareImage: null,
+				faqEnabled: false,
+				faq: [],
+			},
+			images: [],
+			relatedProductIds: [],
+			upsellProductIds: [],
+			crossSellProductIds: [],
+			freeWith: null,
+			videos: [],
+			variants: [],
+		},
+		typed: { '#name': 'Silk saree' },
+		save: '#product_btn',
+		with: { inputs: { type: 'edit' } },
+	},
 ];
 
 const PLACE = {
@@ -399,13 +551,36 @@ async function typeAndSave(one: Opened) {
 	return { page, button, sent };
 }
 
+/** The same record comes back from the save. */
+function answers(one: Opened) {
+	shop.answers.set(one.read, one.answer);
+	if (!one.inList)
+		for (const method of ['POST', 'PUT', 'PATCH']) shop.answers.set(`${method} ${one.read}`, one.answer);
+}
+
 describe.each(FORMS)('$form', (one) => {
-	it('saves nothing when its reading failed, and does not say it was deleted', async () => {
+	it('says so in place of the form when its reading failed, and Try again reads it', async () => {
+		answers(one);
 		shop.refuses.set(one.read, 503);
 		const { page, button, sent } = await typeAndSave(one);
-		expect(await sent()).toEqual([]);
-		expect(button().disabled).toBe(true);
+		// A record's reading is asked for three times more before it counts as failed.
+		await page.settle(10_000);
+		const line = () => page.el.querySelector('app-read-failed')?.textContent?.replace(/\s+/g, ' ').trim();
+		expect(line()).toBe('something_went_wrong_please_try_again try_again');
+		expect(page.el.querySelector('form, .theme-form')).toBeNull();
 		expect(page.el.textContent).not.toContain('answer_not_found');
+		expect(shop.sent).toEqual([]);
+
+		shop.refuses.clear();
+		shop.late.set(one.read, 60_000);
+		page.el.querySelector<HTMLButtonElement>('app-read-failed button')?.click();
+		await page.settle();
+		expect([line(), button().disabled]).toEqual([undefined, true]);
+		await page.settle(61_000);
+		// What the record itself makes the form ask, such as the choices of its day.
+		await page.settle();
+		expect([...page.errors, button().disabled]).toEqual([false]);
+		expect((await sent())[0]?.url).toBe(one.saved ?? one.read);
 	});
 
 	it('saves nothing while it is on its way', async () => {
@@ -417,7 +592,7 @@ describe.each(FORMS)('$form', (one) => {
 	});
 
 	it('says so in place of the form when nobody has it', async () => {
-		if (one.inList) shop.answers.set(one.read, []);
+		if (one.inList) shop.answers.set(one.read, one.none ?? []);
 		else shop.refuses.set(one.read, 404);
 		const page = await open(one);
 		expect(page.el.querySelector('app-record-missing')?.textContent?.trim()).toBe('answer_not_found');
@@ -426,10 +601,7 @@ describe.each(FORMS)('$form', (one) => {
 	});
 
 	it('is saved over its own record once it is read', async () => {
-		shop.answers.set(one.read, one.answer);
-		// The same record comes back from the save.
-		if (!one.inList)
-			for (const method of ['POST', 'PUT', 'PATCH']) shop.answers.set(`${method} ${one.read}`, one.answer);
+		answers(one);
 		const { page, button, sent } = await typeAndSave(one);
 		expect(page.errors).toEqual([]);
 		expect(button().disabled).toBe(false);

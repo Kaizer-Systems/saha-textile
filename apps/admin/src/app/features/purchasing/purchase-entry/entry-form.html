@@ -9,6 +9,7 @@
 		<button
 			type="button"
 			class="btn btn-outline d-flex align-items-center"
+			[disabled]="opened.waiting()"
 			(click)="importLines()"
 		>
 			<i class="ri-file-upload-line me-1"></i>
@@ -34,6 +35,8 @@
 	</div>
 	} @if (opened.missing()) {
 	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="opened.again()" />
 	} @else {
 	<div class="theme-form theme-form-2 mega-form">
 		<div class="row">

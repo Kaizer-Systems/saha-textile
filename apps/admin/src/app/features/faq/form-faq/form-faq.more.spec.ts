@@ -48,11 +48,11 @@ describe('the FAQ form', () => {
 		const answer = new Subject<{ data: object[] }>();
 		const form = make({ id: 'f1', title: 'Q' }, { getFaqs: () => answer, save });
 		form.ngOnInit();
-		expect(form.waiting()).toBe(true);
+		expect(form.opened.waiting()).toBe(true);
 		form.submit();
 		expect(save).not.toHaveBeenCalled();
 		answer.next({ data: [{ id: 'f1', title: 'Q', description: 'A', productIds: ['p1', 'gone'] }] });
-		expect(form.waiting()).toBe(false);
+		expect(form.opened.waiting()).toBe(false);
 		form.submit();
 		expect(save).toHaveBeenCalledWith(expect.objectContaining({ id: 'f1', productIds: ['p1', 'gone'] }));
 	});

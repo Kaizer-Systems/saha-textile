@@ -14,6 +14,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { translateCount } from '@shared/pipes/language.pipes';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 /**
@@ -23,7 +24,7 @@ import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 @Component({
 	selector: 'app-product-tag-form',
 	templateUrl: './product-tag-form.html',
-	imports: [Button, FormFields, PageWrapper, ReactiveFormsModule, RecordMissing, TranslocoModule],
+	imports: [Button, FormFields, PageWrapper, ReactiveFormsModule, ReadFailed, RecordMissing, TranslocoModule],
 })
 export class ProductTagForm {
 	private readonly router = inject(Router);

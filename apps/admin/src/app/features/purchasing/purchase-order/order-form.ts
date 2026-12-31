@@ -23,6 +23,7 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { OrderSend } from './order-send';
@@ -154,6 +155,7 @@ export function orderEstimate(
 		RupeesPipe,
 		Select2,
 		TranslocoModule,
+		ReadFailed,
 		RecordMissing,
 	],
 })

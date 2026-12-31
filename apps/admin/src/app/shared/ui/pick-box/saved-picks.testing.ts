@@ -190,6 +190,7 @@ export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: Ope
 						params,
 						data,
 						paramMap: convertToParamMap(params),
+						queryParams: options.query ?? {},
 						queryParamMap: convertToParamMap(options.query ?? {}),
 					},
 				},

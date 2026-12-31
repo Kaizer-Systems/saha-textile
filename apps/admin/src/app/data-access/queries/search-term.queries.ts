@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { askAgain } from '@core/state/opened-record';
 import { Params } from '@data-access/interfaces/core.interface';
 import { SearchTermService } from '@data-access/services/search-term.service';
 
@@ -24,6 +25,7 @@ export function injectSearchTermQuery(id: () => string | undefined) {
 		gcTime: 0,
 		enabled: !!id(),
 		queryFn: () => firstValueFrom(service.get(id() as string)),
+		retry: askAgain,
 	}));
 }
 

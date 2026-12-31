@@ -12,12 +12,15 @@ import { ActiveLanguages } from '@core/i18n/active-languages';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { type AdminLegalPage, LegalPagesGateway } from '@core/legal-pages/legal-pages.gateway';
+import { OpenedRecord } from '@core/state/opened-record';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { PickedAttachment, ImageUpload, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 const LANGUAGE_FIELDS = ['title', 'content', 'meta_title', 'meta_description'];
 /** The search title and description may stay empty: the shop then uses the title and the opening words. */
@@ -50,6 +53,8 @@ export interface PageGap {
 		LanguageSwitch,
 		TranslocoModule,
 		AdminDatePipe,
+		ReadFailed,
+		RecordMissing,
 	],
 })
 export class FormPage {
@@ -72,6 +77,7 @@ export class FormPage {
 	readonly fields = new LocalizedFields(this.form, LANGUAGE_FIELDS, OPTIONAL_FIELDS);
 	readonly gaps = signal<Record<string, LanguageGap[]>>({});
 	readonly refused = signal<PageGap[]>([]);
+	readonly opened = new OpenedRecord();
 	readonly row = signal<AdminLegalPage | null>(null);
 	readonly saving = signal(false);
 	readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
@@ -82,27 +88,22 @@ export class FormPage {
 
 	constructor() {
 		const slug = this.route.snapshot.params['id'] as string | undefined;
-		if (slug) void this.load(slug);
+		if (slug) this.opened.read(this.gateway.get(slug)).subscribe((row) => this.load(row));
 	}
 
-	private async load(slug: string): Promise<void> {
-		try {
-			const row = await lastValueFrom(this.gateway.get(slug));
-			this.row.set(row);
-			this.metaImageAssetId = row.page.metaImageAssetId;
-			this.metaImageVersionId = row.page.metaImageVersionId ?? null;
-			this.fields.load({
-				title: row.page.title,
-				content: row.page.content,
-				meta_title: row.page.metaTitle,
-				meta_description: row.page.metaDescription,
-			});
-			this.refreshGaps();
-			const missing = this.route.snapshot.queryParams['missing'] as string | undefined;
-			if (missing && this.locales.includes(missing)) this.switchLanguage(missing);
-		} catch (error) {
-			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
-		}
+	private load(row: AdminLegalPage): void {
+		this.row.set(row);
+		this.metaImageAssetId = row.page.metaImageAssetId;
+		this.metaImageVersionId = row.page.metaImageVersionId ?? null;
+		this.fields.load({
+			title: row.page.title,
+			content: row.page.content,
+			meta_title: row.page.metaTitle,
+			meta_description: row.page.metaDescription,
+		});
+		this.refreshGaps();
+		const missing = this.route.snapshot.queryParams['missing'] as string | undefined;
+		if (missing && this.locales.includes(missing)) this.switchLanguage(missing);
 	}
 
 	metaImage(): PickedAttachment | null {

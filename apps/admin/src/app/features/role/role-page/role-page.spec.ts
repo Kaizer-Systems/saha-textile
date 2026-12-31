@@ -71,6 +71,7 @@ interface Options {
 	administrator?: boolean;
 	level?: string;
 	holders?: unknown[];
+	people?: (ask: number) => unknown;
 	create?: (attempt: number) => unknown;
 	update?: () => unknown;
 	seeKept?: () => unknown;
@@ -86,6 +87,7 @@ async function open(options: Options = {}) {
 	];
 	const holders = options.holders ?? [];
 	let attempt = 0;
+	let asks = 0;
 	const gateway = {
 		create: vi.fn((_role: unknown) => (options.create ?? (() => of({})))((attempt += 1)) as never),
 		update: vi.fn((_id: string, _role: unknown) => (options.update ?? (() => of({})))() as never),
@@ -93,7 +95,12 @@ async function open(options: Options = {}) {
 	};
 	const users = {
 		roles: vi.fn(() => of(options.roles ?? ROLES)),
-		people: vi.fn((_query: unknown) => of({ items: holders, meta: { total: holders.length } })),
+		people: vi.fn(
+			(_query: unknown): never =>
+				(options.people ?? (() => of({ items: holders, meta: { total: holders.length } })))(
+					(asks += 1),
+				) as never,
+		),
 	};
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const router = { navigateByUrl: vi.fn() };
@@ -160,7 +167,7 @@ async function open(options: Options = {}) {
 		if (!found) throw new Error(`no module ${key}`);
 		return found;
 	};
-	return { c, client, gateway, users, notifier, router, popup, modals, refreshed, settle, tick, module };
+	return { c, client, fixture, gateway, users, notifier, router, popup, modals, refreshed, settle, tick, module };
 }
 
 describe('a new role’s key', () => {
@@ -457,6 +464,67 @@ describe('saving a role', () => {
 		await Promise.all([c.save(), c.save()]);
 		expect(gateway.update).toHaveBeenCalledTimes(1);
 		expect(popup.close).toHaveBeenCalledTimes(1);
+	});
+
+	it('asks for the people once more when they could not be read, and then asks the question', async () => {
+		const down = () => throwError(() => new Error('down'));
+		const { c, gateway, modals, notifier, settle, tick } = await open({
+			id: 'manager',
+			people: (ask) => (ask < 3 ? down() : of({ items: [holder('u1')], meta: { total: 1 } })),
+		});
+		expect(c.holdersQuery.isLoadingError()).toBe(true);
+		c.toggle(tick('tag.create'), false);
+		// They can't be read again: the notice says why, and nothing is saved.
+		c.submit();
+		expect(c.busy()).toBe(true);
+		await settle();
+		expect([c.busy(), notifier.showError.mock.calls]).toEqual([false, [['could not be reached']]]);
+		expect([gateway.update, modals.open].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+		c.submit();
+		await settle();
+		expect(c.holders().map((person) => person.id)).toEqual(['u1']);
+		expect([gateway.update, modals.open].map((call) => call.mock.calls.length)).toEqual([0, 1]);
+		expect(notifier.showError).toHaveBeenCalledTimes(1);
+	});
+
+	it('waits for the people that are on their way, and saves without a question when nobody holds the role', async () => {
+		const answer = new Subject<unknown>();
+		const { c, gateway, modals, settle, tick } = await open({ id: 'manager', people: () => answer });
+		c.toggle(tick('tag.create'), false);
+		c.submit();
+		c.submit();
+		await settle();
+		expect(gateway.update).not.toHaveBeenCalled();
+		answer.next({ items: [], meta: { total: 0 } });
+		answer.complete();
+		await settle();
+		expect([gateway.update, modals.open].map((call) => call.mock.calls.length)).toEqual([1, 0]);
+	});
+
+	it('does nothing more once the page was left while the people were asked for', async () => {
+		const answer = new Subject<unknown>();
+		const { c, fixture, gateway, modals, tick } = await open({ id: 'manager', people: () => answer });
+		c.toggle(tick('tag.create'), false);
+		c.submit();
+		fixture.destroy();
+		answer.next({ items: [holder('u1')], meta: { total: 1 } });
+		answer.complete();
+		await new Promise((done) => setTimeout(done, 20));
+		expect([gateway.update, modals.open].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+	});
+
+	it('new words alone are saved without asking for the people, and so is all by someone who may not see them', async () => {
+		const down = () => throwError(() => new Error('down'));
+		const words = await open({ id: 'manager', people: down });
+		words.c.name.set('Shop manager');
+		words.c.submit();
+		await words.settle();
+		expect(words.gateway.update).toHaveBeenCalledTimes(1);
+		const blind = await open({ id: 'manager', people: down, permissions: ['role.update', 'tag.index'] });
+		blind.c.toggle(blind.tick('tag.create'), false);
+		blind.c.submit();
+		await blind.settle();
+		expect([blind.users.people, blind.gateway.update].map((call) => call.mock.calls.length)).toEqual([0, 1]);
 	});
 
 	it('names in the question a permission of the role this page has no module for', async () => {

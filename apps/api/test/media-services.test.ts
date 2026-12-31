@@ -777,7 +777,7 @@ describe('ContentBlocksService', () => {
 		['not ready', [banner({ processing: { state: 'queued' } })]],
 		['deleted', [banner({ deletedAt: 'x' })]],
 	])('refuses an image that is %s', async (_label, found) => {
-		expect((await statusOf(build(found).service.upsert(input()))).status).toBe(422);
+		expect((await statusOf(build(found).service.upsert(input(), null))).status).toBe(422);
 	});
 
 	it('takes a photo given a banner version later, whatever it was first uploaded for (media step 4d)', async () => {
@@ -790,23 +790,25 @@ describe('ContentBlocksService', () => {
 			createdAt: '2026-11-16T00:00:00.000Z',
 		});
 		const reused = banner({ purpose: 'product', versions: [version('product_3x4'), version('banner_keep_shape')] });
-		await expect(build([reused]).service.upsert(input())).resolves.toMatchObject({ key: expect.any(String) });
+		await expect(build([reused]).service.upsert(input(), null)).resolves.toMatchObject({ key: expect.any(String) });
 		const plain = banner({ purpose: 'product', versions: [version('product_3x4')] });
-		expect((await statusOf(build([plain]).service.upsert(input()))).status).toBe(422);
+		expect((await statusOf(build([plain]).service.upsert(input(), null))).status).toBe(422);
 	});
 
 	it('needs alt text in every language to go live', async () => {
-		const refused = await statusOf(build().service.upsert(input({ status: 'active', alt: { en: 'A', bn: ' ' } })));
+		const refused = await statusOf(
+			build().service.upsert(input({ status: 'active', alt: { en: 'A', bn: ' ' } }), null),
+		);
 		expect(refused).toMatchObject({
 			status: 422,
 			body: {
 				issues: [{ code: 'alt_missing', message: 'Add alt text for: বাংলা.', params: { languages: 'বাংলা' } }],
 			},
 		});
-		await expect(build().service.upsert(input({ status: 'active' }))).resolves.toMatchObject({
+		await expect(build().service.upsert(input({ status: 'active' }), null)).resolves.toMatchObject({
 			key: expect.any(String),
 		});
-		expect(await statusOf(build().service.upsert(input({ status: 'active', alt: {} })))).toMatchObject({
+		expect(await statusOf(build().service.upsert(input({ status: 'active', alt: {} }), null))).toMatchObject({
 			status: 422,
 			body: { issues: [{ code: 'alt_missing', params: { languages: 'English, বাংলা' } }] },
 		});
@@ -814,26 +816,30 @@ describe('ContentBlocksService', () => {
 
 	it('keeps the version each picture was chosen with, for its own pictures only (R4-1, step 4d)', async () => {
 		const { service, blocks } = build([banner()]);
-		const saved = await service.upsert(input({ imageVersions: { m1: 'banner_keep_shape.as_is', other: 'x.y' } }));
+		const saved = await service.upsert(
+			input({ imageVersions: { m1: 'banner_keep_shape.as_is', other: 'x.y' } }),
+			null,
+		);
 		expect(saved.imageVersions).toEqual({ m1: 'banner_keep_shape.as_is' });
 		expect(blocks.save).toHaveBeenCalledWith(
 			expect.objectContaining({ imageVersions: { m1: 'banner_keep_shape.as_is' } }),
+			undefined,
 		);
 	});
 
 	it('keeps the id of the block it replaces', async () => {
-		const saved = await build([banner()], { id: 'cbk_old' }).service.upsert(input());
+		const saved = await build([banner()], { id: 'cbk_old' }).service.upsert(input(), null);
 		expect(saved.id).toBe('cbk_old');
-		expect((await build().service.upsert(input())).id).toMatch(/^cbk_/);
+		expect((await build().service.upsert(input(), null)).id).toMatch(/^cbk_/);
 	});
 
 	it('removes, and refuses a stranger', async () => {
-		await expect(build().service.remove('k')).rejects.toMatchObject({
+		await expect(build().service.remove('k', null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'banner_not_found' }] },
 		});
 		const { service, blocks } = build([], { id: 'x' });
-		await service.remove('k');
-		expect(blocks.deleteByKey).toHaveBeenCalledWith('k');
+		await service.remove('k', null);
+		expect(blocks.deleteByKey).toHaveBeenCalledWith('k', undefined);
 	});
 
 	it('reads and sets the hero layout', async () => {
@@ -841,8 +847,8 @@ describe('ContentBlocksService', () => {
 		expect(await service.heroLayout()).toBe('hero_full');
 		settings.get.mockResolvedValue({ heroLayout: 'hero_split' });
 		expect(await service.heroLayout()).toBe('hero_split');
-		expect(await service.setHeroLayout('hero_full' as never)).toBe('hero_full');
-		expect(settings.set).toHaveBeenCalledWith('storefront.home', { heroLayout: 'hero_full' });
+		expect(await service.setHeroLayout('hero_full' as never, null)).toBe('hero_full');
+		expect(settings.set).toHaveBeenCalledWith('storefront.home', { heroLayout: 'hero_full' }, undefined);
 	});
 
 	const block = (overrides: Record<string, unknown> = {}) => ({
@@ -944,15 +950,15 @@ describe('YouTubeService', () => {
 	it('reads defaults, and forgets the playlist when the handle changes', async () => {
 		expect((await build().service.getSettings()).channelHandle).toBe('@SahaTextile');
 		const { service } = build(stored);
-		expect(await service.updateSettings({ channelHandle: '@b' } as never)).toMatchObject({
+		expect(await service.updateSettings({ channelHandle: '@b' } as never, null)).toMatchObject({
 			channelId: null,
 			uploadsPlaylistId: null,
 		});
-		expect(await service.updateSettings({ channelHandle: '@a', displayCount: 3 } as never)).toMatchObject({
+		expect(await service.updateSettings({ channelHandle: '@a', displayCount: 3 } as never, null)).toMatchObject({
 			channelId: 'UC',
 			displayCount: 3,
 		});
-		expect((await service.updateSettings({ displayCount: 4 } as never)).uploadsPlaylistId).toBe('UU');
+		expect((await service.updateSettings({ displayCount: 4 } as never, null)).uploadsPlaylistId).toBe('UU');
 	});
 
 	it('serves the rail only where it is switched on, and cut to the display count', async () => {
@@ -1074,20 +1080,25 @@ describe('media controllers', () => {
 		};
 		const controller = new AdminContentController(blocks as never, youtube as never, brand as never);
 		expect(await controller.brandKit()).toBe('kit');
-		expect(await controller.saveBrandKit({} as never)).toBe('kept');
+		// Each save says who made it, for the edit log; nobody signed in is null.
+		expect(await controller.saveBrandKit({} as never, principal)).toBe('kept');
+		expect(brand.save).toHaveBeenCalledWith({}, 'a1');
 		expect(await controller.uploadBrandLoaderFile({ type: 'image/webp', data: 'AA==' })).toBe('file');
 		expect(brand.uploadLoaderFile).toHaveBeenCalledWith({ type: 'image/webp', data: 'AA==' });
 		expect(await controller.list({} as never)).toBe('blocks');
 		expect(await controller.save({} as never)).toBe('saved');
-		await controller.remove('k');
-		expect(blocks.remove).toHaveBeenCalledWith('k');
+		expect(blocks.upsert).toHaveBeenCalledWith({}, null);
+		await controller.remove('k', principal);
+		expect(blocks.remove).toHaveBeenCalledWith('k', 'a1');
 		expect(await controller.heroLayout()).toEqual({ heroLayout: 'hero_full' });
-		expect(await controller.setHeroLayout({ heroLayout: 'hero_split' } as never)).toEqual({
+		expect(await controller.setHeroLayout({ heroLayout: 'hero_split' } as never, principal)).toEqual({
 			heroLayout: 'hero_split',
 		});
+		expect(blocks.setHeroLayout).toHaveBeenCalledWith('hero_split', 'a1');
 		expect(await controller.validate({ input: 'x' } as never)).toBe('valid');
 		expect(await controller.settings()).toBe('settings');
-		expect(await controller.updateSettings({} as never)).toBe('updated');
+		expect(await controller.updateSettings({} as never, principal)).toBe('updated');
+		expect(youtube.updateSettings).toHaveBeenCalledWith({}, 'a1');
 		expect(await controller.status()).toBe('status');
 		await controller.refresh();
 		expect(youtube.refreshNow).toHaveBeenCalledOnce();

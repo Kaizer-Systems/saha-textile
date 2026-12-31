@@ -1,5 +1,7 @@
 import type { ContentBlock } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+
 export interface ContentBlockFilter {
 	ownerType?: ContentBlock['ownerType'];
 	ownerId?: string | null;
@@ -9,7 +11,7 @@ export interface ContentBlockFilter {
 
 /** Banners and editorial blocks (`contentBlocks`), keyed by position and slot. */
 export interface ContentBlockRepository {
-	findByKey(key: string): Promise<ContentBlock | null>;
+	findByKey(key: string, context?: TransactionContext): Promise<ContentBlock | null>;
 	list(filter: ContentBlockFilter): Promise<ContentBlock[]>;
 	/** Active blocks for an owner whose schedule includes `now`. */
 	listLive(input: {
@@ -17,6 +19,6 @@ export interface ContentBlockRepository {
 		ownerId: string | null;
 		now: string;
 	}): Promise<ContentBlock[]>;
-	save(block: ContentBlock): Promise<ContentBlock>;
-	deleteByKey(key: string): Promise<void>;
+	save(block: ContentBlock, context?: TransactionContext): Promise<ContentBlock>;
+	deleteByKey(key: string, context?: TransactionContext): Promise<void>;
 }

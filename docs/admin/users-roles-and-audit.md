@@ -19,6 +19,7 @@ source_of_truth:
     - apps/api/src/admin/permissions.controller.ts
     - apps/api/src/admin/audit-logs.controller.ts
     - apps/api/src/admin/audit-logs.service.ts
+    - apps/api/src/infra/settings-log.ts
     - apps/api/src/auth/admin-auth.controller.ts
     - packages/contracts/src/admin-user.ts
     - packages/contracts/src/admin-role.ts
@@ -252,6 +253,8 @@ Every release checks that an active account holds the Administrator role.
 **Settings › Audit trail** (`/setting/audit-trail`, `audit.index`) reads the log of what operators changed. It has its own permission so that administering a resource does not imply reading everyone's history.
 
 Filters: **Module**, **Action**, **Who**, and a date range (read in India time). The table shows **When**, **Who**, **Module**, **Action**, **Record** and **What changed**. Clicking a row opens the change in full, with each **Field**, its **Before** and **After**. **Previous** and **Next** page through 50 rows at a time; an Export menu downloads every row the filters match, reading 200 rows per request. The export writes what the table shows: the person by name, the module and action in words and the record by name (never the codes or ids behind them), with **When** as the stored time.
+
+**Settings and their line are one step.** Under the module **Settings**, the trail lists every save of the Brand Kit, the e-invoice and e-way bill settings, a location, the order routing, a document format, the gift card settings with their occasions and designs, a Home banner and Home's layout, the YouTube settings and the Insights settings. `SettingsLog` (`apps/api/src/infra/settings-log.ts`) writes the save and its line in one transaction, so neither is ever there without the other, and a save that changes nothing leaves no line. A field inside another is named by its path (`socials.instagram`), a thing in a list by its own id (`loaders.ldr_1.active`). A portal's sign-in name and keys are never shown: the line says only which of them was `set`, `changed` or taken away.
 
 **What changed** ends with the reason. One a person typed is quoted as typed. One the API wrote is a code, shown in words in the reader's language: why a sign-in, an unlock or a password asked for again was refused (`SignInRefusal`), and why an invitation ended or a See was given (`AccessChangeReason`). Both lists are in `packages/contracts/src/audit.ts`, the API can write only what is on them, and a test holds the words (`atr_reason_<code>`) to them.
 

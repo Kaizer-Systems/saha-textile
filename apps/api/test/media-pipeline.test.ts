@@ -213,7 +213,7 @@ describe('ContentBlocksService', () => {
 			storage,
 			languages,
 		);
-		await expect(service.upsert(input)).rejects.toMatchObject({ status: 422 });
+		await expect(service.upsert(input, null)).rejects.toMatchObject({ status: 422 });
 	});
 
 	it('requires alt in every active locale before going live', async () => {
@@ -224,12 +224,15 @@ describe('ContentBlocksService', () => {
 			storage,
 			languages,
 		);
-		await expect(service.upsert({ ...input, status: 'active' })).rejects.toMatchObject({ status: 422 });
-		const saved = await service.upsert({
-			...input,
-			status: 'active',
-			alt: { en: 'Festive sarees', bn: 'উৎসবের শাড়ি' },
-		});
+		await expect(service.upsert({ ...input, status: 'active' }, null)).rejects.toMatchObject({ status: 422 });
+		const saved = await service.upsert(
+			{
+				...input,
+				status: 'active',
+				alt: { en: 'Festive sarees', bn: 'উৎসবের শাড়ি' },
+			},
+			null,
+		);
 		expect(saved.key).toBe('home:-:hero:main');
 	});
 

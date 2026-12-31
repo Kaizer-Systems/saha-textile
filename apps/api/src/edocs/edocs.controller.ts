@@ -79,8 +79,11 @@ export class EDocsController {
 		operationId: 'removeEdocKeys',
 		summary: 'Remove a path’s keys; a document using it goes back to by hand',
 	})
-	async removeKeys(@Param('path', new ZodValidationPipe(AutomaticEDocPath)) path: AutomaticEDocPath) {
-		const view = await this.edocs.removeKeys(path);
+	async removeKeys(
+		@Param('path', new ZodValidationPipe(AutomaticEDocPath)) path: AutomaticEDocPath,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		const view = await this.edocs.removeKeys(path, by(principal));
 		await this.bridge.changed();
 		return view;
 	}

@@ -32,8 +32,11 @@ export class MongoLocationRepository implements LocationRepository, WebsiteStock
 		return docs.map((doc) => Location.parse({ ...strip(doc), id: doc._id }));
 	}
 
-	async get(id: string): Promise<Location | null> {
-		const doc = await LocationModel.findById(id).lean<AggregateDoc>().exec();
+	async get(id: string, context?: TransactionContext): Promise<Location | null> {
+		const doc = await LocationModel.findById(id)
+			.session(within(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? Location.parse({ ...strip(doc), id: doc._id }) : null;
 	}
 
@@ -41,20 +44,23 @@ export class MongoLocationRepository implements LocationRepository, WebsiteStock
 		location: Location,
 		expectedUpdatedAt: string | null,
 		options: { recountWebsiteStock?: boolean } = {},
+		context?: TransactionContext,
 	): Promise<void> {
 		const { id, ...rest } = location;
+		const session = within(context);
 		try {
 			if (expectedUpdatedAt === null) {
-				await LocationModel.create({ _id: id, ...rest });
-				await this.keepVersion(location);
+				await LocationModel.create([{ _id: id, ...rest }], { session });
+				await this.keepVersion(location, session);
 				return;
 			}
 			const result = await LocationModel.updateOne(
 				{ _id: id, updatedAt: expectedUpdatedAt },
 				{ $set: { ...rest, ...(options.recountWebsiteStock ? { websiteRecount: randomUUID() } : {}) } },
+				{ session },
 			).exec();
 			if (result.matchedCount === 1) {
-				await this.keepVersion(location);
+				await this.keepVersion(location, session);
 				return;
 			}
 		} catch (error) {
@@ -136,12 +142,12 @@ export class MongoLocationRepository implements LocationRepository, WebsiteStock
 	}
 
 	/** §9b: this save as a version, from its `updatedAt` (saving the same moment twice keeps one). */
-	private async keepVersion(location: Location): Promise<void> {
+	private async keepVersion(location: Location, session: ReturnType<typeof within>): Promise<void> {
 		const { id, ...rest } = location;
 		await LocationVersionModel.updateOne(
 			{ _id: `${id}@${location.updatedAt}` },
 			{ $set: { ...rest, locationId: id, from: location.updatedAt } },
-			{ upsert: true },
+			{ upsert: true, session },
 		).exec();
 	}
 

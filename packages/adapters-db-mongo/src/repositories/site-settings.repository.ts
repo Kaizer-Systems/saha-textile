@@ -4,14 +4,20 @@ import type { SiteSettingsRepository, TransactionContext } from '@saha-textile/c
 import { SiteSettingModel, type SiteSettingDoc } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
 
+/** A read or write joins a transaction only when the caller hands its context over (see `role.repository.ts`). */
+const within = (context?: TransactionContext) => (context ? sessionFrom(context) : undefined);
+
 /**
  * Typed settings store. Values are validated by their key's schema on the way IN and on the
  * way OUT, so a document edited by hand in Compass cannot hand a reader a shape it does not
  * understand — an unparseable value reads as unset and the caller's default applies.
  */
 export class MongoSiteSettingsRepository implements SiteSettingsRepository {
-	async get<K extends SiteSettingKey>(key: K): Promise<SiteSettingValue<K> | null> {
-		const doc = await SiteSettingModel.findById(key).lean<SiteSettingDoc>().exec();
+	async get<K extends SiteSettingKey>(key: K, context?: TransactionContext): Promise<SiteSettingValue<K> | null> {
+		const doc = await SiteSettingModel.findById(key)
+			.session(within(context) ?? null)
+			.lean<SiteSettingDoc>()
+			.exec();
 		if (!doc) return null;
 		const parsed = SITE_SETTING_SCHEMAS[key].safeParse(doc.value);
 		return parsed.success ? (parsed.data as SiteSettingValue<K>) : null;
@@ -24,7 +30,10 @@ export class MongoSiteSettingsRepository implements SiteSettingsRepository {
 	): Promise<void> {
 		const parsed = SITE_SETTING_SCHEMAS[key].parse(value);
 		// Only by the context given: a setting saved in the middle of somebody else's step stands whatever becomes of it.
-		const session = context && sessionFrom(context);
-		await SiteSettingModel.updateOne({ _id: key }, { $set: { value: parsed } }, { upsert: true, session }).exec();
+		await SiteSettingModel.updateOne(
+			{ _id: key },
+			{ $set: { value: parsed } },
+			{ upsert: true, session: within(context) },
+		).exec();
 	}
 }

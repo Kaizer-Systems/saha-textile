@@ -277,7 +277,7 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 			() => service.saveSettings(write, '2026-12-01T04:30:00.000Z', 'usr_1'),
 			() => service.saveKeys(irisKeys, 'usr_1'),
 			() => service.test('irpDirect', 'usr_1'),
-			() => service.removeKeys('irpDirect'),
+			() => service.removeKeys('irpDirect', 'usr_1'),
 		];
 		for (const press of presses) {
 			const refused = await press().catch((error: unknown) => error);

@@ -37,7 +37,7 @@ import {
 	NgbDropdownMenu,
 	type PlacementArray,
 } from '@ng-bootstrap/ng-bootstrap';
-import { beside, type DateNeighbours, dateProblem, type DateThing } from '@saha-textile/core-domain/date-rules';
+import { beside, type DateNeighbours, type DateThing } from '@saha-textile/core-domain/date-rules';
 import { Select2, type Select2Option, type Select2UpdateValue } from 'ng-select2-component';
 
 import { dateText, monthText, timeText, weekdayText } from '@core/date-rules/date-text';

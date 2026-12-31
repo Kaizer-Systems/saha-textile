@@ -28,8 +28,8 @@ import {
 } from '@core/date-rules/date-words';
 import { istInputToUtc } from '@core/i18n/ist-time';
 
-import type { DateBounds, DateBoundsQuery, DateBoundsView, DateFieldId, DateGrain } from '@saha-textile/contracts';
 import type { NgbDateStruct } from '@ng-bootstrap/ng-bootstrap';
+import type { DateBounds, DateBoundsQuery, DateBoundsView, DateFieldId, DateGrain } from '@saha-textile/contracts';
 import type { Select2Option } from 'ng-select2-component';
 
 /** One date of a form as its box holds it: which one it is, of which record, and what stands beside it. */

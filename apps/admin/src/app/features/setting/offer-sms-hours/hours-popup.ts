@@ -160,12 +160,12 @@ export class HoursPopup {
 			this.today(),
 		),
 	);
-	private readonly days = viewChild(RangeBox);
+	private readonly inForce = viewChild(RangeBox);
 
 	/** The hours as entered, once they are whole and their days can be used. */
 	readonly draft = computed<OfferSmsHoursDraft | null>(() => {
 		const windows = typedWindows(this.days());
-		if (!this.country() || !this.from() || !windows?.length || this.days()?.invalid()) return null;
+		if (!this.country() || !this.from() || !windows?.length || this.inForce()?.invalid()) return null;
 		return {
 			country: this.forDefault() ? null : this.country(),
 			from: this.from(),

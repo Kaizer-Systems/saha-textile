@@ -5,12 +5,12 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { asDays, type DateNeighbours, dateProblem } from '@saha-textile/core-domain/date-rules';
 import { Select2, type Select2UpdateValue } from 'ng-select2-component';
 
-import { DateLimits, dayStruct } from '@shared/ui/date-box/date-limits';
 import { dayValue } from '@shared/ui/date-box/date-box-i18n';
+import { DateLimits, dayStruct } from '@shared/ui/date-box/date-limits';
 import { type PeriodChoice, PeriodPicker, type RangeEnds } from '@shared/ui/period-picker/period-picker';
 
-import type { DateFieldId } from '@saha-textile/contracts';
 import type { Say } from '@core/date-rules/date-words';
+import type { DateFieldId } from '@saha-textile/contracts';
 
 type OwnLimits = Pick<DateNeighbours, 'first' | 'last'>;
 

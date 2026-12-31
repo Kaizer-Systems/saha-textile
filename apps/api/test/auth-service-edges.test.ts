@@ -409,7 +409,10 @@ describe('password reset', () => {
 
 describe('activation', () => {
 	const ok = 'Strong-Pass-123!';
-	const token = () => h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
+	const token = () => {
+		h.resets.findByHash.mockResolvedValue({ id: 'prt_1' });
+		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
+	};
 
 	it('refuses a bad token, and an account that is missing, deleted, switched off or locked', async () => {
 		expect(await h.service.activateCustomer('t', ok)).toBeNull();

@@ -271,7 +271,7 @@ export class OrderShipsFromService {
 			],
 		};
 		try {
-			const done = await this.tx.withTransaction(async (context) => {
+			return await this.tx.withTransaction(async (context) => {
 				// The held pieces move with the order: released where they were kept, kept again where each line goes.
 				await this.stock.release(order, held, actor.id, context, at);
 				await this.stock.reserve(saved, held, actor.id, context, at);
@@ -303,11 +303,12 @@ export class OrderShipsFromService {
 					},
 					context,
 				);
+				// With the move: the transfer requests for its missing pieces (each its own record, named by the order). One
+				// that is refused leaves the order where it was.
+				for (const ask of asks)
+					await (this.transfers as Pick<TransfersService, 'request'>).request(ask, principal);
 				return result;
 			});
-			// After the order has moved: the transfer requests for its missing pieces (each its own record, named by the order).
-			for (const ask of asks) await (this.transfers as Pick<TransfersService, 'request'>).request(ask, principal);
-			return done;
 		} catch (error) {
 			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('order_changed'));
 			throw error;

@@ -435,7 +435,7 @@ export class CashService implements OnModuleInit {
 				{},
 				context,
 			);
-			// Last, since a ledger is saved on its own: a Save refused above leaves every ledger its name.
+			// Copied value: a box's ledger takes its name and whether it is active in the box's own step.
 			for (const { box, before, ledgerName } of boxes) {
 				const ledger = before && chart.ledgers.find((l) => l.id === box.ledgerId);
 				if (ledger && (ledger.name !== ledgerName || ledger.active !== box.active))
@@ -443,6 +443,7 @@ export class CashService implements OnModuleInit {
 						ledger.id,
 						{ name: ledgerName, groupId: ledger.groupId, active: box.active, expectedUpdatedAt: null },
 						by,
+						context,
 					);
 			}
 		});

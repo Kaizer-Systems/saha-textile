@@ -99,7 +99,7 @@ function setup(
 	const expenses = { postedDays: vi.fn(async () => ['2026-06-31']), postedOn: vi.fn(async () => []) };
 	const store = {
 		signOffs: vi.fn(async () => [...kept]),
-		sign: vi.fn(async (signOff: OldDaySignOff) => {
+		sign: vi.fn(async (signOff: OldDaySignOff, _context?: unknown) => {
 			if (options.signedMeanwhile) kept.push({ ...signOff, byName: 'Mou Ghosh', reason: 'Seen first.' });
 			if (kept.some((one) => one.id === signOff.id)) return false;
 			kept.push(signOff);
@@ -118,9 +118,12 @@ function setup(
 		{ getProfile: async () => (booksStartOn ? ({ booksStartOn } as never) : null) },
 		{ chart: async () => CHART as never, nameOf: async () => 'Anita Sen' },
 		log,
+		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work(STEP) },
 	);
 	return { service, books, purchases, expenses, store, log, kept };
 }
+/** The step a sign-off and its line in the edit log are saved in. */
+const STEP = { session: 'tx' };
 const administrator = { userId: 'adm_1', permissions: ['accounts.lock'] } as never;
 /** The approved picture's third row: goods received on 31 November, in a month whose return is filed. */
 const NOV_31 = () => ({
@@ -189,7 +192,7 @@ describe('days to put right, over the stores', () => {
 	});
 
 	it('keeps who signed, when and why, writes the entry’s edit log, and answers the list', async () => {
-		const { service, kept, log } = setup(NOV_31());
+		const { service, store, kept, log } = setup(NOV_31());
 		const [row] = await service.signOff({ id: 'purchase:000044', reason: REASON }, administrator, NOW);
 		expect(row?.signed).toEqual({ by: 'Anita Sen', on: '2026-12-26', reason: REASON });
 		expect(kept).toEqual([
@@ -214,8 +217,10 @@ describe('days to put right, over the stores', () => {
 				'000044',
 				[],
 				{ number: 'PE/26-27/000044', day: '2026-11-31', why: 'goods_no_such_day', reason: REASON },
+				STEP,
 			],
 		]);
+		expect(store.sign.mock.calls[0]?.[1]).toBe(STEP);
 	});
 
 	it('logs a voucher under the entry itself, and one signed by nobody by no name', async () => {

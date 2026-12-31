@@ -18,6 +18,11 @@ export interface TransactionOptions {
 	 * which driver errors qualify; core only expresses the intent.
 	 */
 	maxRetries?: number;
+	/**
+	 * A unit of work of its own although another one runs: it is saved or undone by itself, and the running one, which
+	 * began before it, doesn't see what it saved. Without this, a unit of work asked for inside another joins that one.
+	 */
+	apart?: boolean;
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { TdsFiledReturn, TdsFiling } from '@saha-textile/contracts';
+import type { TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { expectOneWinner } from '../../../scripts/test-support/race.mjs';
@@ -6,6 +7,7 @@ import { COLLECTION_NAMES } from '../src/collection-names';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { TdsFilingModel } from '../src/models/cash.model';
 import { MongoTdsRepository } from '../src/repositories/tds.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
 
@@ -38,6 +40,8 @@ describe.skipIf(!hasMongoEnv())('TDS returns filed (integration, rs0)', () => {
 		to: `${year}-${to}`,
 		returns: [filed(over)],
 	});
+	const inStep = <T>(work: (context: TransactionContext) => Promise<T>) =>
+		new MongoTransactionManager().withTransaction(work);
 	const ours = async () => (await store.filings()).filter((one) => one.quarter.startsWith(`${year}-`));
 
 	beforeAll(async () => {
@@ -58,9 +62,23 @@ describe.skipIf(!hasMongoEnv())('TDS returns filed (integration, rs0)', () => {
 		]);
 	});
 
+	it('keeps a return and a correction with the step they are part of, or not at all', async () => {
+		const before = await ours();
+		await expect(
+			inStep(async (context) => {
+				expect(await store.insertFiling(filing(4, '01-01', '03-31'), context)).toBe(true);
+				expect(await store.addCorrection(quarter(1), 1, filed({ count: 4 }), context)).toBe(true);
+				throw new Error('no line in the edit log');
+			}),
+		).rejects.toThrow('no line in the edit log');
+		expect(await ours()).toEqual(before);
+	});
+
 	it('marks a quarter filed once: of two at the same moment one is kept, and a later one changes nothing', async () => {
 		const at = (index: number) => filing(3, '10-01', '12-31', { receipt: `10000000000000${index}` });
-		const { winner } = await expectOneWinner(2, (index: number) => store.insertFiling(at(index)));
+		const { winner } = await expectOneWinner(2, (index: number) =>
+			inStep((context) => store.insertFiling(at(index), context)),
+		);
 		expect(await store.insertFiling(at(9))).toBe(false);
 		expect((await ours()).find((one) => one.quarter === quarter(3))).toEqual(at(winner.index));
 	});
@@ -68,7 +86,7 @@ describe.skipIf(!hasMongoEnv())('TDS returns filed (integration, rs0)', () => {
 	it('adds one correction for what the caller read: of two at once one is kept, and a stale one adds nothing', async () => {
 		const correction = (index: number) => filed({ receipt: `20000000000000${index}`, count: 4, amountINR: 9_000 });
 		const { winner } = await expectOneWinner(2, (index: number) =>
-			store.addCorrection(quarter(3), 1, correction(index)),
+			inStep((context) => store.addCorrection(quarter(3), 1, correction(index), context)),
 		);
 		expect(await store.addCorrection(quarter(3), 1, correction(8))).toBe(false);
 		expect(await store.addCorrection(quarter(4), 1, correction(8))).toBe(false);

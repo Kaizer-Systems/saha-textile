@@ -107,9 +107,9 @@ A step (`withTransaction`) is saved whole or not at all, and it runs again when 
 
     ```json
     {
-    	"store": "MongoGeneralLedgerRepository.saveLedger",
-    	"in": ["LedgerService.ensureRoleLedger"],
-    	"reason": "A refused entry leaves the ledger made for its role in the chart, empty; the next one finds and uses it."
+    	"store": "MongoGeneralLedgerRepository.seedChart",
+    	"in": ["LedgerService.ensureChart"],
+    	"reason": "First use: the starting chart is put in once; it is right whether the step stays or not."
     }
     ```
 

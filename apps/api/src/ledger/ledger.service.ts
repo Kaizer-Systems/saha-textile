@@ -19,6 +19,7 @@ import {
 	type BookPart,
 	type CashBox,
 	type ChartOfAccounts,
+	type ChartTemplateContent,
 	type DateStamp,
 	type DocumentLock,
 	GST_FIGURES_NEEDED,
@@ -512,14 +513,21 @@ export class LedgerService {
 		const done = await this.savedUnlessTaken([COMPANY_KIND_TURN], async () => {
 			if (await this.templates.booksSetUp()) throw new ConflictException(accountsRefusal('books_already_set_up'));
 			await this.ensureChart();
-			// A chart read before the kind was chosen was seeded from another kind's templates: add what this kind's lack.
-			const [{ chart }, books] = await Promise.all([this.templates.startingChart(), this.books.chart()]);
-			await addChartItems(this.books, { kind: 'chart', ...chart }, books, new Date().toISOString());
-			return (context) => this.templates.installUnlocked(by, new Date(), context);
+			const { chart } = await this.templates.startingChart();
+			return async (context) => {
+				// A chart read before the kind was chosen was seeded from another kind's templates: add what this kind's lack.
+				await this.addToChart({ kind: 'chart', ...chart }, new Date(), context);
+				await this.templates.installUnlocked(by, new Date(), context);
+			};
 		});
 		if (!done) throw new ConflictException(accountsRefusal('company_profile_changed'));
 		await this.partnerLedgers(by);
 		return this.templates.library();
+	}
+
+	/** A chart template's groups and ledgers the books lack, added with the step that installs it; returns their names. */
+	async addToChart(content: ChartTemplateContent, now: Date, context: TransactionContext): Promise<string[]> {
+		return addChartItems(this.books, content, await this.chart(), now.toISOString(), context);
 	}
 
 	/**
@@ -584,8 +592,11 @@ export class LedgerService {
 			createdAt: now,
 			updatedAt: now,
 		});
-		await this.books.saveGroup(group);
-		await this.log(by, 'accounts.group.create', 'accountGroup', group.id, [{ field: 'name', after: group.name }]);
+		await this.tx.withTransaction(async (context) => {
+			await this.books.saveGroup(group, context);
+			const named = [{ field: 'name', after: group.name }];
+			await this.log(by, 'accounts.group.create', 'accountGroup', group.id, named, {}, context);
+		});
 		return group;
 	}
 
@@ -614,10 +625,7 @@ export class LedgerService {
 			updatedAt: now,
 			updatedBy: by,
 		});
-		if (onceId) return this.saveOnce(ledger, by);
-		await this.books.saveLedger(ledger, null);
-		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]);
-		return ledger;
+		return onceId ? this.saveOnce(ledger, by) : this.saveNew(ledger, by);
 	}
 
 	/**
@@ -686,20 +694,32 @@ export class LedgerService {
 	 */
 	private async saveOnce(ledger: Ledger, by: string | null): Promise<Ledger> {
 		const [role] = rolesOf(ledger);
-		let made = ledger;
 		try {
-			await this.books.saveLedger(ledger, null);
+			return await this.saveNew(ledger, by);
 		} catch (error) {
 			if (!(error instanceof StaleRevisionError)) throw error;
 			const standing = (await this.chart()).ledgers.find(
 				(one) => one.active !== false && (role ? rolesOf(one).includes(role) : one.id === ledger.id),
 			);
-			if (standing) return standing;
-			made = { ...ledger, id: `led_${randomUUID()}` };
-			await this.books.saveLedger(made, null);
+			return standing ?? this.saveNew({ ...ledger, id: `led_${randomUUID()}` }, by);
 		}
-		await this.log(by, 'accounts.ledger.create', 'ledger', made.id, [{ field: 'name', after: made.name }]);
-		return made;
+	}
+
+	/**
+	 * A new ledger with its line in the edit log, both or neither. They are a step of their own although another one runs:
+	 * a ledger made for a role stays when the entry it was made for is refused or begins again, and is used the next time,
+	 * so the line that says who made it has to stay with it.
+	 */
+	private async saveNew(ledger: Ledger, by: string | null): Promise<Ledger> {
+		await this.tx.withTransaction(
+			async (context) => {
+				await this.books.addLedger(ledger, context);
+				const named = [{ field: 'name', after: ledger.name }];
+				await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, named, {}, context);
+			},
+			{ apart: true },
+		);
+		return ledger;
 	}
 
 	/** A new active ledger playing its roles, if any (the first is the one it is found by), in the given group. */
@@ -724,8 +744,11 @@ export class LedgerService {
 		});
 	}
 
-	/** Rename, move or switch off a ledger; a system ledger keeps its group, and a used one is never removed. */
-	async saveLedger(id: string, write: LedgerWrite, by: string | null): Promise<Ledger> {
+	/**
+	 * Rename, move or switch off a ledger; a system ledger keeps its group, and a used one is never removed. With the step
+	 * of a bank account or a cash box (`context`), whose name its ledger carries, both are saved or neither.
+	 */
+	async saveLedger(id: string, write: LedgerWrite, by: string | null, context?: TransactionContext): Promise<Ledger> {
 		const chart = await this.chart();
 		const current = chart.ledgers.find((l) => l.id === id);
 		if (!current) throw new NotFoundException(accountsRefusal('ledger_not_found'));
@@ -742,16 +765,19 @@ export class LedgerService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: by,
 		});
+		const diffs = (['name', 'groupId', 'active'] as const)
+			.filter((field) => current[field] !== next[field])
+			.map((field) => ({ field, before: current[field], after: next[field] }));
+		const save = async (step: TransactionContext) => {
+			await this.books.changeLedger(next, write.expectedUpdatedAt ?? current.updatedAt, step);
+			await this.log(by, 'accounts.ledger.update', 'ledger', id, diffs, {}, step);
+		};
 		try {
-			await this.books.saveLedger(next, write.expectedUpdatedAt ?? current.updatedAt);
+			await (context ? save(context) : this.tx.withTransaction(save));
 		} catch (error) {
 			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('ledger_changed'));
 			throw error;
 		}
-		const diffs = (['name', 'groupId', 'active'] as const)
-			.filter((field) => current[field] !== next[field])
-			.map((field) => ({ field, before: current[field], after: next[field] }));
-		await this.log(by, 'accounts.ledger.update', 'ledger', id, diffs);
 		return next;
 	}
 
@@ -1220,8 +1246,10 @@ export class LedgerService {
 
 	async deleteDraft(id: string, principal: AuthenticatedPrincipal | undefined): Promise<void> {
 		await this.draft(id);
-		await this.books.deleteDraft(id);
-		await this.log(principal?.userId ?? null, 'accounts.draft.delete', 'voucherDraft', id, []);
+		await this.tx.withTransaction(async (context) => {
+			await this.books.deleteDraft(id, context);
+			await this.log(principal?.userId ?? null, 'accounts.draft.delete', 'voucherDraft', id, [], {}, context);
+		});
 	}
 
 	/**
@@ -2646,18 +2674,20 @@ export class LedgerService {
 		const holderName = await this.nameOf(principal.userId);
 		const before = await this.documentLocks.get(documentType, documentId);
 		const now = new Date().toISOString();
-		const lock = await this.documentLocks.takeOver({
+		const taken = {
 			documentType,
 			documentId,
 			holderId: principal.userId,
 			holderName,
 			since: now,
 			lastActiveAt: now,
+		};
+		const holder = [{ field: 'holder', before: before?.holderName ?? null, after: holderName }];
+		return this.tx.withTransaction(async (context) => {
+			const lock = await this.documentLocks.takeOver(taken, context);
+			await this.log(principal.userId, 'document.lock.take_over', documentType, documentId, holder, {}, context);
+			return lock;
 		});
-		await this.log(principal.userId, 'document.lock.take_over', documentType, documentId, [
-			{ field: 'holder', before: before?.holderName ?? null, after: holderName },
-		]);
-		return lock;
 	}
 
 	private async log(

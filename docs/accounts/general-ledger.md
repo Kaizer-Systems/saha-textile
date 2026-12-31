@@ -32,6 +32,8 @@ Setting up a firm's or LLP's books also makes each partner's own ledgers from Se
 
 Ledgers with `handPosting: false` are control ledgers: only documents post to them, never a voucher typed by hand. They can be renamed but keep their group.
 
+A group or a ledger added, a ledger changed, a draft thrown away, a role moved, a year asked to reopen or marked finalised: each is saved in one step with its line in the edit log, or not at all. So are the groups and ledgers a chart template's update adds, with the install itself, and the ledger that carries a bank account's or a cash box's name, with the account or the box. A ledger the system makes for a role is saved with its line in a step of its own: refused, the entry it was made for leaves the ledger in the chart with nothing on it, and the next entry uses it.
+
 ## Vouchers
 
 | Kind     | Made by                        | Rule                         |

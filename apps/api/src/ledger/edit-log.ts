@@ -10,6 +10,7 @@ import type {
 	DocumentLockRepository,
 	RoleRepository,
 	TransactionContext,
+	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from './accounts-refusal';
@@ -22,6 +23,7 @@ import {
 	AUDIT_LOG_REPOSITORY,
 	DOCUMENT_LOCK_REPOSITORY,
 	ROLE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { NotPlaceBound } from '../locations/place.decorator';
@@ -126,6 +128,7 @@ export class DocumentLockAsksController {
 	constructor(
 		@Inject(DOCUMENT_LOCK_REPOSITORY) private readonly locks: DocumentLockRepository,
 		private readonly log: EditLogService,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 	) {}
 
 	@Get(':documentType/:documentId')
@@ -151,16 +154,15 @@ export class DocumentLockAsksController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<{ asked: boolean }> {
 		if (!principal) throw new ForbiddenException(accountsRefusal('document_lock_refused'));
-		const name = await this.log.nameOf(principal.userId);
-		const asked = await this.locks.askRelease(body.documentType, body.documentId, name, new Date().toISOString());
-		if (asked)
-			await this.log.append(
-				principal.userId,
-				'document.lock.ask_release',
-				body.documentType,
-				body.documentId,
-				[],
-			);
-		return { asked };
+		const { userId } = principal;
+		const { documentType, documentId } = body;
+		const name = await this.log.nameOf(userId);
+		const at = new Date().toISOString();
+		return this.transactions.withTransaction(async (context) => {
+			const asked = await this.locks.askRelease(documentType, documentId, name, at, context);
+			if (asked)
+				await this.log.append(userId, 'document.lock.ask_release', documentType, documentId, [], {}, context);
+			return { asked };
+		});
 	}
 }

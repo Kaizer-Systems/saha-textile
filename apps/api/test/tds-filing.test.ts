@@ -63,6 +63,9 @@ const CHALLAN = {
 } as TdsChallan;
 const NAMES: Record<string, string> = { adm_ca: 'Anil Dey', adm_mou: 'Mou Ghosh' };
 
+/** The step a filing and its line in the edit log are saved in. */
+const STEP = { session: 'tx' };
+
 function build(
 	options: {
 		deductions?: TdsDeduction[];
@@ -79,12 +82,12 @@ function build(
 		),
 		challans: vi.fn(async () => papers.challans),
 		filings: vi.fn(async () => structuredClone(kept)),
-		insertFiling: vi.fn(async (filing: TdsFiling) => {
+		insertFiling: vi.fn(async (filing: TdsFiling, _context?: unknown) => {
 			if (kept.some((one) => one.quarter === filing.quarter)) return false;
 			kept.push(filing);
 			return true;
 		}),
-		addCorrection: vi.fn(async (quarter: string, filed: number, correction: TdsFiledReturn) => {
+		addCorrection: vi.fn(async (quarter: string, filed: number, correction: TdsFiledReturn, _context?: unknown) => {
 			const filing = kept.find((one) => one.quarter === quarter);
 			if (filing?.returns.length !== filed) return false;
 			filing.returns.push(correction);
@@ -105,6 +108,7 @@ function build(
 		tds,
 		{ nameOf: async (id) => NAMES[id] as string },
 		log,
+		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work(STEP) },
 		options.dates === undefined ? dayChecks() : options.dates,
 	);
 	return { service, store, log, papers, kept, tds };
@@ -215,7 +219,9 @@ describe('marking a return filed', () => {
 			'2026-Q3',
 			[{ field: 'receipt', before: null, after: '123456789012345' }],
 			expect.objectContaining({ filedOn: '2027-01-25', count: 3, amountINR: 8_000 }),
+			STEP,
 		);
+		expect(store.insertFiling.mock.calls[0]?.[1]).toBe(STEP);
 	});
 
 	it('keeps a filing marked by nobody signed in, with no name, and with no date rules at hand', async () => {
@@ -358,7 +364,9 @@ describe('what comes after the filing', () => {
 			'2026-Q3',
 			[{ field: 'receipt', before: '123456789012345', after: '543210987654321' }],
 			expect.objectContaining({ filedOn: '2027-02-03', count: 4, amountINR: 9_000 }),
+			STEP,
 		);
+		expect(store.addCorrection.mock.calls[0]?.[3]).toBe(STEP);
 		papers.deductions.push({ ...LATE, id: 'later', createdAt: on('2027-02-10').toISOString() });
 		const again = await service.state({ quarter: '2026-Q3' }, on('2027-02-10'));
 		expect(again.filing?.after.map((row) => row.id)).toEqual(['later']);

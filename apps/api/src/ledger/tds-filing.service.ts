@@ -17,6 +17,7 @@ import {
 	tdsReturnOn,
 	type TdsQuarterPapers,
 	type TdsRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -25,7 +26,7 @@ import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
 import { tdsFiledFacts } from '../date-rules/records-books';
-import { TDS_REPOSITORY } from '../infra/tokens';
+import { TDS_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from './accounts-refusal';
 import { EditLogService } from './edit-log';
 import { LedgerService } from './ledger.service';
@@ -52,6 +53,7 @@ export class TdsFilingService {
 		@Inject(TdsService) private readonly tds: Pick<TdsService, 'quarterNamed' | 'quarters'>,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'nameOf'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** The date rules: a return is filed after its quarter and never after today; a correction, after what it corrects. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
@@ -171,19 +173,17 @@ export class TdsFilingService {
 			byName: by ? await this.ledger.nameOf(by) : '',
 			at: now.toISOString(),
 		};
-		const kept = last
-			? await this.store.addCorrection(quarter, returns.length, made)
-			: await this.store.insertFiling({ quarter, from, to, returns: [made] });
+		const receipt = [{ field: 'receipt', before: last?.receipt ?? null, after: write.receipt }];
+		const said = stamped({ filedOn: write.filedOn, count: holds.count, amountINR: holds.amountINR }, stamp);
+		const kept = await this.transactions.withTransaction(async (context) => {
+			const saved = last
+				? await this.store.addCorrection(quarter, returns.length, made, context)
+				: await this.store.insertFiling({ quarter, from, to, returns: [made] }, context);
+			const action = last ? 'tds.return.corrected' : 'tds.return.filed';
+			if (saved) await this.log.append(by, action, 'tdsReturn', quarter, receipt, said, context);
+			return saved;
+		});
 		// Someone marked it at the same moment: read again, this answers with theirs or says that it differs.
-		if (!kept) return this.mark(write, principal, now);
-		await this.log.append(
-			by,
-			last ? 'tds.return.corrected' : 'tds.return.filed',
-			'tdsReturn',
-			quarter,
-			[{ field: 'receipt', before: last?.receipt ?? null, after: write.receipt }],
-			stamped({ filedOn: write.filedOn, count: holds.count, amountINR: holds.amountINR }, stamp),
-		);
-		return this.state({ quarter }, now);
+		return kept ? this.state({ quarter }, now) : this.mark(write, principal, now);
 	}
 }

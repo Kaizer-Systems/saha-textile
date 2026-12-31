@@ -116,6 +116,12 @@ Do not wrap external network calls inside a database transaction. Use durable st
   row of a list, ask with the session, however far below; `readEach` (`apps/api/src/infra/read-each.ts`) reads a list
   one after the other.
 - Join through the ambient session when a port exposes no transaction context. Pass the opaque context only through ports that declare it. Never leak a Mongoose session into core.
+- Save a change and its line in the edit log in one step: `withTransaction`, with its context given to the store and to
+  the log. A change with no line would stand in the books without who made it.
+- Ask for a step of its own (`withTransaction(work, { apart: true })`) only for what has to stay when the running step is
+  undone. The one use is the ledger made for a role the first time something posts to it (`LedgerService.saveNew`): two
+  first uses at the same moment make one, the refused entry leaves it empty in the chart, and the next one uses it. Its
+  line in the edit log is saved in that same step. The running step began earlier and doesn't see what the other saved.
 - Reserve idempotency and correlation data before unsafe retries.
 - Treat an unknown commit result as a reconciliation problem.
 - Test rollback after every participating write.

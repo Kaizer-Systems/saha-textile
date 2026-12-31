@@ -47,6 +47,12 @@ const waiting = (over: Partial<YearReopenRequest> = {}): YearReopenRequest => ({
 	lapsesOn: '2027-06-08',
 	...over,
 });
+/** The year's record and its line in the edit log, both given to the one step. */
+const inOneStep = ({ store, log }: Pick<ReturnType<typeof build>, 'store' | 'log'>) =>
+	expect([store.save.mock.calls.at(-1)?.[1], log.append.mock.calls.at(-1)?.[1]]).toEqual([
+		{ session: 'tx' },
+		{ session: 'tx' },
+	]);
 const kinds = (history: readonly YearCloseEvent[]) => history.map((e) => e.kind);
 /** A dated entry that gives a request so many days to be answered (made up for the test). */
 const requestDays = (days: number, from = '2020-04-01') => ({
@@ -60,7 +66,7 @@ const requestDays = (days: number, from = '2020-04-01') => ({
 
 describe('asking to reopen a closed year (C-10)', () => {
 	it('waits for a second person when someone else may lock months, for the days the rule data gives', async () => {
-		const { service, saved, log, ledger } = shut({ yearRules: [requestDays(5)] });
+		const { service, saved, store, log, ledger } = shut({ yearRules: [requestDays(5)] });
 		const view = await service.askReopen(YEAR, { reason }, administrator, today);
 		expect(saved()?.reopenRequest).toMatchObject({
 			reason,
@@ -89,6 +95,7 @@ describe('asking to reopen a closed year (C-10)', () => {
 			retentionTier: 'books',
 			metadata: { reason, lapsesOn: '2027-06-06' },
 		});
+		inOneStep({ store, log });
 		expect(ledger.lockPeriods).not.toHaveBeenCalled();
 	});
 
@@ -218,7 +225,7 @@ describe('the second person’s answer (C-10)', () => {
 	});
 
 	it('refused: the year stays closed and the request is closed with the reason', async () => {
-		const { service, saved, log } = shut({ saved: closed({ reopenRequest: waiting() }) });
+		const { service, saved, store, log } = shut({ saved: closed({ reopenRequest: waiting() }) });
 		const why = 'The bill goes in this year instead';
 		const view = await service.answerReopen(YEAR, { ...answer, approve: false, reason: why }, ca, today);
 		expect(saved()).toMatchObject({ closedAt, reopenRequest: null });
@@ -232,6 +239,7 @@ describe('the second person’s answer (C-10)', () => {
 			action: 'accounts.year.reopen_refused',
 			metadata: { reason: why, requestId: 'yrr_1' },
 		});
+		inOneStep({ store, log });
 	});
 
 	it('is never the asker’s, nor nobody’s, and only for the request that was read, while it stands', async () => {
@@ -356,7 +364,7 @@ describe('marking a closed year finalised (C-10)', () => {
 	const write = { basis: 'audited', on: '2027-05-20', reference: 'UDIN 27000001ABCDEF1234' } as const;
 
 	it('keeps the basis, the paper’s day and its reference, and the year never reopens', async () => {
-		const { service, saved, log } = shut();
+		const { service, saved, store, log } = shut();
 		const view = await service.finalise(YEAR, write, administrator, today);
 		expect(saved()?.finalised).toEqual({ ...write, by: 'adm_owner', byName: 'Name of adm_owner', at: day });
 		expect(view).toMatchObject({
@@ -375,6 +383,7 @@ describe('marking a closed year finalised (C-10)', () => {
 			action: 'accounts.year.finalised',
 			metadata: { ...write },
 		});
+		inOneStep({ store, log });
 	});
 
 	it('closes a request that still waits, and leaves a lapsed one without another line', async () => {

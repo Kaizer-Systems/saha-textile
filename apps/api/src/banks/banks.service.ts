@@ -319,11 +319,12 @@ export class BanksService {
 				version,
 				context,
 			);
-			// Last, since a ledger is saved on its own: an account somebody changed meanwhile is refused before it.
+			// Copied value: the ledger's name, group and whether it is active follow the account in the account's own step.
 			await this.ledger.saveLedger(
 				current.ledgerId,
 				{ name: write.shortName, groupId, active: write.active, expectedUpdatedAt: null },
 				by,
+				context,
 			);
 			return saved;
 		});

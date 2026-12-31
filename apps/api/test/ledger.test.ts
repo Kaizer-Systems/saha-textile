@@ -33,8 +33,14 @@ class MemoryBooks {
 	async saveGroup(group: AccountGroup) {
 		this.groups.push(group);
 	}
-	async saveLedger(ledger: Ledger) {
-		this.ledgers = [...this.ledgers.filter((l) => l.id !== ledger.id), ledger];
+	async addLedger(ledger: Ledger) {
+		this.ledgers = [...this.ledgers, ledger];
+	}
+	async changeLedger(ledger: Ledger) {
+		this.ledgers = this.ledgers.map((one) => (one.id === ledger.id ? ledger : one));
+	}
+	async addLedgers(ledgers: readonly Ledger[]) {
+		this.ledgers = [...this.ledgers, ...ledgers];
 	}
 	async findVoucherByKey(key: string) {
 		return this.vouchers.find((v) => v.idempotencyKey === key) ?? null;
@@ -703,11 +709,11 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			service.saveLedger(ledger.id, { name: 'P', groupId: 'grp_x', active: true } as never, null),
 		).rejects.toThrow('group_unknown');
 		await expect(service.saveLedger('led_sales', write, null)).rejects.toThrow('system_ledger_group');
-		books.saveLedger = async () => {
+		books.changeLedger = async () => {
 			throw new StaleRevisionError('ledger', ledger.id);
 		};
 		await expect(service.saveLedger(ledger.id, write, null)).rejects.toBeInstanceOf(ConflictException);
-		books.saveLedger = async () => {
+		books.changeLedger = async () => {
 			throw new Error('disk_full');
 		};
 		await expect(service.saveLedger(ledger.id, write, null)).rejects.toThrow('disk_full');

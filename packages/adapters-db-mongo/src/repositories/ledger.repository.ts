@@ -105,32 +105,36 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		}
 	}
 
-	async saveGroup(group: AccountGroup): Promise<void> {
+	async saveGroup(group: AccountGroup, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = group;
-		await AccountGroupModel.replaceOne({ _id: id }, rest, { upsert: true }).exec();
+		const session = sessionFrom(context);
+		await AccountGroupModel.replaceOne({ _id: id }, rest, { upsert: true, session }).exec();
 	}
 
-	async saveLedger(ledger: Ledger, expectedUpdatedAt: string | null): Promise<void> {
+	async addLedger(ledger: Ledger, context: TransactionContext): Promise<void> {
 		const { id, ...rest } = ledger;
-		if (expectedUpdatedAt === null) {
-			try {
-				await LedgerModel.create({ _id: id, ...rest });
-				return;
-			} catch (error) {
-				if ((error as { code?: number }).code === 11000) throw new StaleRevisionError('ledger', id);
-				throw error;
-			}
+		try {
+			await LedgerModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+		} catch (error) {
+			if ((error as { code?: number }).code === 11000) throw new StaleRevisionError('ledger', id);
+			throw error;
 		}
-		const result = await LedgerModel.replaceOne({ _id: id, updatedAt: expectedUpdatedAt }, rest).exec();
-		if (result.matchedCount !== 1) {
-			const now = await LedgerModel.findById(id).lean<AggregateDoc>().exec();
-			throw new StaleRevisionError(
-				'ledger',
-				id,
-				(now?.['updatedBy'] as string | null | undefined) ?? null,
-				(now?.['updatedAt'] as string | null | undefined) ?? null,
-			);
-		}
+	}
+
+	async changeLedger(ledger: Ledger, expectedUpdatedAt: string, context: TransactionContext): Promise<void> {
+		const session = sessionFrom(context);
+		const { id, ...rest } = ledger;
+		const result = await LedgerModel.replaceOne({ _id: id, updatedAt: expectedUpdatedAt }, rest, {
+			session,
+		}).exec();
+		if (result.matchedCount === 1) return;
+		const now = await LedgerModel.findById(id, null, { session }).lean<AggregateDoc>().exec();
+		throw new StaleRevisionError(
+			'ledger',
+			id,
+			(now?.['updatedBy'] as string | null | undefined) ?? null,
+			(now?.['updatedAt'] as string | null | undefined) ?? null,
+		);
 	}
 
 	async ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]> {
@@ -559,9 +563,10 @@ export class MongoDocumentLockRepository implements DocumentLockRepository {
 		return docs.map((doc) => DocumentLock.parse(strip(doc)));
 	}
 
-	async takeOver(lock: DocumentLockClaim): Promise<DocumentLock> {
+	async takeOver(lock: DocumentLockClaim, context?: TransactionContext): Promise<DocumentLock> {
 		const _id = this.key(lock.documentType, lock.documentId);
-		await DocumentLockModel.replaceOne({ _id }, { _id, ...lock }, { upsert: true }).exec();
+		const session = sessionFrom(context);
+		await DocumentLockModel.replaceOne({ _id }, { _id, ...lock }, { upsert: true, session }).exec();
 		return DocumentLock.parse(lock);
 	}
 
@@ -577,10 +582,17 @@ export class MongoDocumentLockRepository implements DocumentLockRepository {
 		await DocumentLockModel.deleteOne({ _id: this.key(documentType, documentId), holderId }).exec();
 	}
 
-	async askRelease(documentType: string, documentId: string, askedBy: string, at: string): Promise<boolean> {
+	async askRelease(
+		documentType: string,
+		documentId: string,
+		askedBy: string,
+		at: string,
+		context?: TransactionContext,
+	): Promise<boolean> {
 		const result = await DocumentLockModel.updateOne(
 			{ _id: this.key(documentType, documentId) },
 			{ $set: { releaseAskedBy: askedBy, releaseAskedAt: at } },
+			{ session: sessionFrom(context) },
 		).exec();
 		return result.matchedCount === 1;
 	}
@@ -593,12 +605,12 @@ export class MongoOldDayRepository implements OldDayRepository {
 		return docs.map((doc) => OldDaySignOff.parse({ ...strip(doc), id: doc._id }));
 	}
 
-	async sign({ id, ...rest }: OldDaySignOff): Promise<boolean> {
+	async sign({ id, ...rest }: OldDaySignOff, context?: TransactionContext): Promise<boolean> {
 		// The entry is the document's own key, so two people at once leave one sign-off: the second writes nothing.
 		const { upsertedCount } = await OldDaySignOffModel.updateOne(
 			{ _id: id },
 			{ $setOnInsert: rest },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom(context) },
 		).exec();
 		return upsertedCount === 1;
 	}

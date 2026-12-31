@@ -182,7 +182,7 @@ The adapter owns:
 - Connection configuration and the Mongoose lifecycle.
 - Models with declared physical collection names, and their indexes.
 - Conversion from Mongoose documents to contract-shaped values.
-- A transaction manager that exposes only an opaque context and uses `AsyncLocalStorage`, so nested transactions join the outer one.
+- A transaction manager that exposes only an opaque context and uses `AsyncLocalStorage`, so nested transactions join the outer one, unless one is asked for `apart`.
 - Translation of unique-index races into `DuplicateIdentifierError`.
 - Single-statement customer address writes.
 - One write path for provider identities, `AuthIdentityRepository`.

@@ -1,6 +1,7 @@
 import type { AccountsTemplate, ChartTemplateContent, TaxRuleSetContent } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { LedgerService } from '../src/ledger/ledger.service';
 import { TemplateUpdatesController, TemplateUpdatesService } from '../src/ledger/template-updates';
 
 /** Template updates (accounts templates plan AT7): Update available, what is kept, Install. */
@@ -92,6 +93,9 @@ const books = {
 	],
 };
 
+/** The step an install is saved in. */
+const STEP = { session: 'install' };
+
 interface Row {
 	updateAvailable: boolean;
 	installedVersion: number | null;
@@ -102,7 +106,7 @@ interface Row {
 }
 
 function setup(template: AccountsTemplate, row: Row, options: { booksSetUp?: boolean } = {}) {
-	const saved = { groups: [] as unknown[], ledgers: [] as unknown[] };
+	const saved = { groups: [] as unknown[], ledgers: [] as unknown[], contexts: new Set<unknown>() };
 	const impact = { setCode: template.code, version: 2, documents: [{ documentId: 'doc_1' }], keptLocked: 3 };
 	const templates = {
 		get: async () => template,
@@ -114,12 +118,21 @@ function setup(template: AccountsTemplate, row: Row, options: { booksSetUp?: boo
 		ruleImpact: vi.fn(async () => impact),
 		recordInstall: vi.fn(async () => undefined),
 	};
+	const ledger = Object.assign(new (LedgerService as unknown as new () => LedgerService)(), {
+		books: {
+			seedChart: async () => false,
+			chart: async () => books,
+			saveGroup: async (g: unknown, context: unknown) => void (saved.groups.push(g), saved.contexts.add(context)),
+			addLedgers: async (l: unknown[], context: unknown) =>
+				void (saved.ledgers.push(...l), saved.contexts.add(context)),
+		},
+		templates,
+	});
 	const service = new TemplateUpdatesService(
-		{ chart: async () => books } as never,
+		ledger,
 		templates as never,
 		{
-			saveGroup: async (g: unknown) => void saved.groups.push(g),
-			saveLedger: async (l: unknown) => void saved.ledgers.push(l),
+			withTransaction: (work: (context: object) => Promise<unknown>) => work(STEP),
 		} as never,
 	);
 	return { service, templates, saved, impact };
@@ -250,7 +263,10 @@ describe('Install (AT7)', () => {
 				],
 			},
 			now,
+			STEP,
 		);
+		// What it adds to the books is saved in the step that records it: both, or neither.
+		expect([...saved.contexts]).toEqual([STEP]);
 		expect(templates.ruleImpact).not.toHaveBeenCalled();
 	});
 
@@ -271,6 +287,7 @@ describe('Install (AT7)', () => {
 				added: [],
 			}),
 			expect.any(Date),
+			STEP,
 		);
 	});
 

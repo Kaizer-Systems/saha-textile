@@ -94,6 +94,7 @@ import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
+import { ledgerOfItsOwn } from '../ledger/ledgers-named';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
 import { everyPage } from '../common/every-page';
@@ -148,7 +149,8 @@ export class CashService implements OnModuleInit {
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById' | 'list'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locationRepo: Pick<LocationRepository, 'list'>,
-		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore'>,
+		@Inject(GENERAL_LEDGER_REPOSITORY)
+		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgerInUse'>,
 		private readonly ledger: LedgerService,
 		private readonly locations: LocationsService,
 		private readonly log: EditLogService,
@@ -236,9 +238,9 @@ export class CashService implements OnModuleInit {
 		return box;
 	}
 
-	async settings(): Promise<CashSettings> {
+	async settings(context?: TransactionContext): Promise<CashSettings> {
 		return (
-			(await this.repo.settings()) ?? {
+			(await this.repo.settings(context)) ?? {
 				denominations: [...DEFAULT_DENOMINATIONS],
 				rules: DEFAULT_CASH_RULES,
 				updatedAt: null,
@@ -366,7 +368,10 @@ export class CashService implements OnModuleInit {
 		return { settings, boxes };
 	}
 
-	/** O1 Save: boxes (a new one gets its own ledger under Cash in hand), the notes and coins, and the rules. */
+	/**
+	 * O1 Save: boxes (a new one gets its own ledger under Cash in hand), the notes and coins, and the rules. All in one
+	 * step, so a Save refused at any row leaves no box behind, and the next press makes each new box once.
+	 */
 	async saveSettings(write: CashSettingsWrite, by: string | null, now = new Date()): Promise<CashSettingsView> {
 		if (!write.denominations.some((d) => d.on)) throw refuse('cash_no_denomination_on');
 		const at = now.toISOString();
@@ -376,40 +381,59 @@ export class CashService implements OnModuleInit {
 			this.locationRepo.list(),
 		]);
 		const placeName = new Map(places.map((p) => [p.id, p.name]));
-		const group = cashGroup(chart);
-		for (const row of write.boxes) {
+		const rows = write.boxes.map((row) => {
 			const place = placeName.get(row.locationId);
 			if (!place) throw refuse('location_unknown');
-			const ledgerName = `${row.name} · ${place}`;
 			const before = row.id ? existing.find((b) => b.id === row.id) : undefined;
 			if (row.id && !before) throw new NotFoundException(accountsRefusal('cash_box_not_found'));
+			return { row, before, ledgerName: `${row.name} · ${place}` };
+		});
+		const groupId = cashGroup(chart)?.id;
+		const taken = new Set(existing.map((b) => b.ledgerId));
+		const boxes: { box: CashBox; before?: CashBox; ledgerName: string }[] = [];
+		for (const { row, before, ledgerName } of rows) {
 			if (before) {
-				if (before.locationId !== row.locationId && (await this.repo.openSheet(before.id)))
-					throw conflict('cash_box_has_open_sheet');
-				const ledger = chart.ledgers.find((l) => l.id === before.ledgerId);
-				if (ledger && (ledger.name !== ledgerName || ledger.active !== row.active))
-					await this.ledger.saveLedger(
-						ledger.id,
-						{ name: ledgerName, groupId: ledger.groupId, active: row.active, expectedUpdatedAt: null },
-						by,
-					);
-				await this.repo.saveBox(CashBox.parse({ ...before, ...row, id: before.id, updatedAt: at }));
+				boxes.push({ box: CashBox.parse({ ...before, ...row, updatedAt: at }), before, ledgerName });
 				continue;
 			}
-			if (!group) throw refuse('voucher_problem:role_not_mapped:cash_in_hand');
-			const ledger = await this.ledger.addLedger(
-				{ name: ledgerName, groupId: group.id, active: true, expectedUpdatedAt: null },
-				by,
-			);
-			await this.repo.saveBox(
-				CashBox.parse({ ...row, id: `box_${randomUUID()}`, ledgerId: ledger.id, createdAt: at, updatedAt: at }),
-			);
+			if (!groupId) throw refuse('voucher_problem:role_not_mapped:cash_in_hand');
+			const own = { name: ledgerName, groupId, active: true };
+			const ledgerId = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by);
+			taken.add(ledgerId);
+			const id = `box_${randomUUID()}`;
+			boxes.push({ box: CashBox.parse({ ...row, id, ledgerId, createdAt: at, updatedAt: at }), ledgerName });
 		}
-		const before = await this.settings();
-		await this.repo.saveSettings({ denominations: write.denominations, rules: write.rules, updatedAt: at });
-		await this.log.append(by, 'cash.settings.save', 'cashSettings', 'cash', [
-			{ field: 'rules', before: JSON.stringify(before.rules), after: JSON.stringify(write.rules) },
-		]);
+		await this.tx.withTransaction(async (context) => {
+			for (const { box, before } of boxes) {
+				if (before && before.locationId !== box.locationId && (await this.repo.openSheet(box.id, context)))
+					throw conflict('cash_box_has_open_sheet');
+				await this.repo.saveBox(box, context);
+			}
+			const { rules } = await this.settings(context);
+			await this.repo.saveSettings(
+				{ denominations: write.denominations, rules: write.rules, updatedAt: at },
+				context,
+			);
+			await this.log.append(
+				by,
+				'cash.settings.save',
+				'cashSettings',
+				'cash',
+				[{ field: 'rules', before: JSON.stringify(rules), after: JSON.stringify(write.rules) }],
+				{},
+				context,
+			);
+			// Last, since a ledger is saved on its own: a Save refused above leaves every ledger its name.
+			for (const { box, before, ledgerName } of boxes) {
+				const ledger = before && chart.ledgers.find((l) => l.id === box.ledgerId);
+				if (ledger && (ledger.name !== ledgerName || ledger.active !== box.active))
+					await this.ledger.saveLedger(
+						ledger.id,
+						{ name: ledgerName, groupId: ledger.groupId, active: box.active, expectedUpdatedAt: null },
+						by,
+					);
+			}
+		});
 		return this.settingsView();
 	}
 

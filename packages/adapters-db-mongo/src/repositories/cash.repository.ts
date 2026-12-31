@@ -611,8 +611,8 @@ export class MongoCashRepository implements CashRepository {
 		];
 	}
 
-	async settings(): Promise<CashSettings | null> {
-		const doc = await CashSettingModel.findById('cash').lean<AggregateDoc>().exec();
+	async settings(context?: TransactionContext): Promise<CashSettings | null> {
+		const doc = await CashSettingModel.findById('cash').session(session(context)).lean<AggregateDoc>().exec();
 		return doc ? CashSettings.parse(strip(doc)) : null;
 	}
 

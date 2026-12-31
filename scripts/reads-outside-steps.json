@@ -191,7 +191,7 @@
 		{
 			"store": "MongoGeneralLedgerRepository.saveLedger",
 			"in": ["LedgerService.addLedger", "LedgerService.ensureRoleLedger", "LedgerService.saveLedger"],
-			"reason": "Outside on purpose: a ledger is saved with its log line on its own. One made for a role (\"TDS receivable\" and the like) stays in the chart with nothing on it when the entry is refused or its step runs again, and is found and used the next time. A bank account's change renames its ledger last, once the account itself is saved."
+			"reason": "Outside on purpose: a ledger is saved with its log line on its own. One made for a role (\"TDS receivable\" and the like) stays in the chart with nothing on it when the entry is refused or its step runs again, and is found and used the next time. A bank account's or a cash box's change renames its ledger last, once the account or the box itself is saved."
 		},
 		{
 			"store": "MongoGeneralLedgerRepository.seedChart",

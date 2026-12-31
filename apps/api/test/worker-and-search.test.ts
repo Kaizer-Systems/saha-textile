@@ -380,7 +380,7 @@ describe('composeMediaWorker', () => {
 		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 		hoisted.clearOldDocuments.mockResolvedValueOnce({ events: 113, jobs: 2 });
 		await started();
-		expect(hoisted.clearOldDocuments).toHaveBeenCalledExactlyOnceWith(config().redis);
+		expect(hoisted.clearOldDocuments).toHaveBeenCalledExactlyOnceWith({ host: 'h', port: 1, db: 0 });
 		expect(hoisted.clearOldDocuments).toHaveBeenCalledBefore(hoisted.queue.registerSchedules);
 		expect(log).toHaveBeenCalledWith('old-documents: 113 events and 2 finished jobs let go');
 		log.mockRestore();

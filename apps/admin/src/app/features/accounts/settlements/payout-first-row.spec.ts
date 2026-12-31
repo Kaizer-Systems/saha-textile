@@ -157,3 +157,76 @@ describe('a payout named only on its first row', () => {
 		expect(read(rows(['', '', 'T3', '100'])).waiting).toEqual([{ payoutReference: 'UTR2', rows: [4] }]);
 	});
 });
+
+/** A line that adds up the others is no payment, also where it carries the payout's reference (31 Dec 2026). */
+describe('a total line that names its payout', () => {
+	const day = '24/11/2026';
+	const HEAD = ['Settlement Date', 'UTR', 'Payment ID', 'Txn type', 'Amount', 'Fee', 'GST'];
+	const read = (...rows: string[][]) => {
+		const {
+			rows: taken,
+			problems,
+			waiting,
+		} = payoutRows([HEAD, ...rows], 0, guessPayoutColumns([HEAD]).columns, 'DD/MM/YYYY');
+		const net = taken.reduce((sum, row) => sum + row.grossPaise - (row.refundPaise ?? 0), 0);
+		return { taken: taken.map((row) => row.reference), net, problems, waiting };
+	};
+	const first = [day, 'UTR1', 'T1', '', '100', '2', '0.36'];
+	const second = [day, 'UTR1', 'T2', '', '200', '4', '0.72'];
+
+	it.each([
+		['in the payment’s column', [day, 'UTR1', 'Total', '', '300', '6', '1.08']],
+		['called a sub-total', [day, 'UTR1', 'UTR1 Sub-total', '', '300', '', '']],
+		['in another column', [day, 'UTR1', '', 'TOTAL', '300', '', '']],
+		['with its charges alone', ['', 'UTR1', 'Total', '', '', '6', '1.08']],
+		['with its charges as a minus', ['', 'UTR1', 'Total', '', '300', '-6', '(1.08)']],
+	])('is left out and named, and its payout is taken as its rows say: %s', (_where, total) => {
+		expect(read(first, second, total)).toEqual({ taken: ['T1', 'T2'], net: 30_000, problems: [4], waiting: [] });
+	});
+
+	it.each([
+		['its amount', [day, 'UTR1', 'Total', '', '450', '6', '1.08']],
+		['its charges', [day, 'UTR1', 'Total', '', '300', '9', '1.08']],
+		['an amount nobody can read', [day, 'UTR1', 'Total', '', 'three hundred', '6', '1.08']],
+	])('makes its payout wait when it says another sum than the rows above it: %s', (_what, total) => {
+		const other = [day, 'UTR2', 'T3', '', '50', '1', '0.18'];
+		expect(read(first, second, total, other)).toEqual({
+			taken: ['T3'],
+			net: 5_000,
+			problems: [4],
+			waiting: [{ payoutReference: 'UTR1', rows: [4] }],
+		});
+	});
+
+	it('counts the rows above it alone, whatever total stands between them', () => {
+		const seen = read(first, [day, 'UTR1', 'Sub-total', '', '100'], second, [day, 'UTR1', 'Total', '', '300']);
+		expect(seen).toEqual({ taken: ['T1', 'T2'], net: 30_000, problems: [3, 5], waiting: [] });
+	});
+
+	it('may have the refunds of its payout taken off, or not', () => {
+		const refund = [day, 'UTR1', 'T3', 'Refund', '40'];
+		for (const sum of ['340', '260'])
+			expect(read(first, second, refund, [day, 'UTR1', 'Total', '', sum])).toEqual({
+				taken: ['T1', 'T2', 'T3'],
+				net: 26_000,
+				problems: [5],
+				waiting: [],
+			});
+	});
+
+	it('is not held against a payout whose own row can’t be read, beyond that row', () => {
+		const unread = [day, 'UTR1', 'T2', '', 'two hundred'];
+		expect(read(first, unread, [day, 'UTR1', 'Total', '', '300']).waiting).toEqual([
+			{ payoutReference: 'UTR1', rows: [3, 4] },
+		]);
+	});
+
+	it('takes neither a total of the whole file nor the heading said again for a payout', () => {
+		expect(read(first, second, ['', 'Grand total', '', '', '300'], HEAD)).toEqual({
+			taken: ['T1', 'T2'],
+			net: 30_000,
+			problems: [4, 5],
+			waiting: [],
+		});
+	});
+});

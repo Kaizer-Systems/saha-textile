@@ -102,6 +102,10 @@
 		{
 			"in": ["counterSalesSayPaid"],
 			"reason": "Each order is put right by itself, in one save that holds only while it still says that nothing was paid. After a stop the next run finds the orders that are left."
+		},
+		{
+			"in": ["MongoMediaFolderRepository.recountWrong"],
+			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
 		}
 	],
 	"toDo": {
@@ -433,19 +437,15 @@
 				"EmailPicturesService.remove": 2,
 				"MediaLibraryService.addVersions": 3,
 				"MediaLibraryService.cancelUpload": 2,
-				"MediaLibraryService.finalizeFile": 4,
-				"MediaLibraryService.finalizePhoto": 4,
+				"MediaLibraryService.finalizeFile": 2,
+				"MediaLibraryService.finalizePhoto": 2,
 				"MediaLibraryService.makeCut": 2,
-				"MediaLibraryService.move": 5,
 				"MediaLibraryService.presignFile": 2,
 				"MediaLibraryService.presignPhoto": 2,
 				"MediaLibraryService.removeVersion": 2,
 				"MediaLibraryService.renameFile": 2,
 				"MediaLibraryService.renameFolder": 2,
-				"MediaLibraryService.restore": 5,
 				"MediaLibraryService.setFileVisibility": 2,
-				"MediaLibraryService.trash": 5,
-				"MediaLibraryService.undo": 3,
 				"MediaLibraryService.writeVersions": 2,
 				"MediaProfilesService.remove": 2,
 				"MediaProfilesService.update": 2,
@@ -751,7 +751,6 @@
 				"MongoInsightsRepository.refresh": 6,
 				"MongoInventoryRepository.applyDelta": 2,
 				"MongoLanguageCoverageRepository.erase": 3,
-				"MongoMediaFolderRepository.move": 2,
 				"MongoPageLayoutRepository.lock": 2,
 				"MongoPendingSignupRepository.open": 2,
 				"MongoPostalPlaceRepository.replaceCountry": 2,
@@ -775,9 +774,6 @@
 				"MongoInsightsRepository.rewriteListed",
 				"MongoLanguageRepository.seedIfEmpty",
 				"MongoMailboxOutboxRepository.claimDue",
-				"MongoMediaAssetRepository.setTrashed",
-				"MongoMediaFolderRepository.recount",
-				"MongoMediaFolderRepository.setTrashed",
 				"MongoPageLayoutRepository.prune"
 			]
 		},

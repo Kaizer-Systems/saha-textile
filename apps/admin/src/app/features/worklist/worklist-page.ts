@@ -172,6 +172,12 @@ export class WorklistPage {
 				},
 			);
 		}
+		// A paper invoice book with a leaf missing, or several: the first one's number.
+		if (r.kind === 'paper_leaf_missing')
+			return this.transloco.translate(
+				r.params['count'] === 1 ? 'wl_what_paper_leaf_missing' : 'wl_what_paper_leaves_missing',
+				r.params,
+			);
 		// A small supplier's bill to pay by its last legal day, or how late it is.
 		if (r.kind === 'pay_by_law')
 			return this.transloco.translate(r.params['late'] ? 'wl_what_pay_by_law_late' : 'wl_what_pay_by_law', {
@@ -204,11 +210,12 @@ export class WorklistPage {
 					.map((message) => this.transloco.translate(`comm_use_${message}`))
 					.join(', '),
 			});
-		// Brief 26 B7: a setup row names its own missing step (a day it names, in the reader's words).
+		// Brief 26 B7: a setup row names its own missing step (a day or a wage ceiling it names, in the reader's words).
 		if (r.kind === 'setup')
 			return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, {
 				...r.params,
 				...(r.params['day'] ? { day: shortDate(String(r.params['day'])) } : {}),
+				...(r.params['cap'] ? { cap: Number(r.params['cap']).toLocaleString('en-IN') } : {}),
 			});
 		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.
 		if (r.kind === 'layout_review' || r.kind === 'layout_waiting')

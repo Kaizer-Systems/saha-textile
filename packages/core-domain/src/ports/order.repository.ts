@@ -61,8 +61,11 @@ export interface OrderRepository {
 	listByUser(userId: string, query: CustomerOrderListQuery): Promise<Paginated<Order>>;
 	/** Newest first, each product once, from at most `limit` paid orders placed since `since`. */
 	listRecentlyPurchased(since: string, limit: number): Promise<PurchasedProduct[]>;
-	/** Every paid order. Cancelled, refunded and unpaid orders are not sales. */
-	listPurchased(): Promise<PurchasedOrder[]>;
+	/**
+	 * Every paid order there has been, each once and one after the other, so a reader never holds them all. Cancelled,
+	 * refunded and unpaid orders are not sales.
+	 */
+	eachPurchased(): AsyncIterable<PurchasedOrder>;
 	/** The lines of paid orders placed in [from, to), for the products given. */
 	listPaidLinesBetween(from: string, to: string, productIds: readonly string[]): Promise<PaidOrderLine[]>;
 	/** The lines of paid orders that name this sale event as what set their price, whenever the order was placed. */

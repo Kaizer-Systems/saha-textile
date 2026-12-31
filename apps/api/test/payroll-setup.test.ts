@@ -58,7 +58,7 @@ function rulesBuild(
 		null,
 		null,
 		options.shop === undefined ? null : ({ get: async () => options.shop } as never),
-		{ limitOn: async () => 2_500 } as never,
+		{ limitOn: async () => 2_500, ruleSetEntries: async () => [] } as never,
 		dateRulesOver(),
 	);
 	return { service, store, audit };
@@ -273,7 +273,7 @@ describe('payroll rule versions (S1)', () => {
 				null,
 				null,
 				null,
-				{ limitOn: async () => 2_500 } as never,
+				{ limitOn: async () => 2_500, ruleSetEntries: async () => [] } as never,
 				{ check } as never,
 			).add(write, ca, now);
 			expect(check.mock.calls.map(([field, day, how]) => [field, day, (how as { path?: string }).path])).toEqual([

@@ -3,7 +3,7 @@ title: Tax rule sets
 description: "Legal values kept as dated rule data: what a rule set and an entry are, the rule sets that ship, how an entry is looked up by a document's own date, how a law change becomes a data change, and the guard that keeps law values out of code."
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-CHALLANS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-PARTNERS RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS RS-GST-RETURNS RS-CASH-EXCEPTIONS RS-MSME entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
@@ -23,6 +23,7 @@ source_of_truth:
     - apps/api/src/accounts-templates/rule-use-registry.ts
     - apps/api/src/accounts-templates/template-installs-release.ts
     - apps/api/src/ledger/tds-rule-uses.ts
+    - apps/api/src/payroll/pension-law.ts
     - scripts/check-law-values.mjs
     - scripts/law-values-allowlist.json
 ---
@@ -308,7 +309,7 @@ One rule per return and scheme: `gstr1_monthly`, `gstr1_qrmp`, `gstr3b_monthly`,
 | `RS-STOCK`  | `count_window` (the year-end count's window), `count_roll_days` (how far a full count may be worked back or forward). A company's own setting overrides both.                                                                                                                                                                                                                                                                                    |
 | `RS-CARO`   | `caro_not_applicable`, `caro_private_paid_up_reserves`, `caro_private_borrowings`, `caro_private_revenue`, `small_company_paid_up`, `small_company_turnover`, `caro_inventory_discrepancy`, `caro_working_capital_limit`                                                                                                                                                                                                                         |
 | `RS-YEARS`  | `income_tax_year_start`, `gst_financial_year_start`, `company_books_year_start` (each a `month`), `code_on_wages_in_force`, and from version 2 `year_reopen_request_days` (the days a request to reopen a closed year waits before it lapses: the company's own rule, not a law's) and from version 3 `tds_correction_years` (the years a correction of a TDS return is taken, counted from the end of the tax year in which the return was due) |
-| `RS-LABOUR` | `wage_payment_days`, `leaver_dues_working_days`, `bonus_payment_months`, `youngest_working_age`, `adolescent_age_upto`                                                                                                                                                                                                                                                                                                                           |
+| `RS-LABOUR` | `wage_payment_days`, `leaver_dues_working_days`, `bonus_payment_months`, `youngest_working_age`, `adolescent_age_upto`, and from version 2 `pension_scheme_age_upto` (the age somebody stops being a member of the pension scheme at), `pension_put_off_age_upto` (the age somebody who puts the pension off may go on paying in to) and `pension_age_month` (how the month of either birthday is worked: `by_days`, `whole_month` or `none`)    |
 
 Payroll's slabs and rates are not in `RS-LABOUR`. They live in payroll's own dated rule versions ([Payroll rules](./payroll-rules.md)).
 
@@ -408,9 +409,10 @@ A published version does nothing until it is installed. A release installs a new
 
 An area reports its documents by registering a `RuleUseSource` and keeping a `RuleEntryRef` on each document: the set's code, the version, the entry's position in that version, and its key, code and first day (`ruleRef`).
 
-| Rule set | Reported by                                                                                                                                                 | Documents                                                                                                                                                                                                                                   |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RS-TDS` | `tdsRuleUseSource` (`apps/api/src/ledger/tds-rule-uses.ts`), registered by the TDS service in the API and by `releaseRuleUseSources()` for the release step | Every TDS deduction that stands, with the entry it kept (`rule`). A deduction that kept none is read against the installed version's entry for its key, code and day in the company's deductor class; one a challan has paid counts as kept |
+| Rule set    | Reported by                                                                                                                                                 | Documents                                                                                                                                                                                                                                   |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RS-TDS`    | `tdsRuleUseSource` (`apps/api/src/ledger/tds-rule-uses.ts`), registered by the TDS service in the API and by `releaseRuleUseSources()` for the release step | Every TDS deduction that stands, with the entry it kept (`rule`). A deduction that kept none is read against the installed version's entry for its key, code and day in the company's deductor class; one a challan has paid counts as kept |
+| `RS-LABOUR` | `labourRuleUseSource` (`apps/api/src/payroll/pension-law.ts`), registered by the payroll rules service and by `releaseRuleUseSources()`                     | Every payroll that has left draft, by its month's last day, with the pension scheme's age of the installed version. Its shares are kept as issued; a draft is worked out again before it is approved                                        |
 
 A source names the sets it reports in full (`sets`). A release installs a newer version that changes days already past only for a set a source names, so a set is named only when every area that records a figure from it reports through a source.
 
@@ -464,8 +466,8 @@ A line that only looks like a law value (an id, a rule set's entry key, a sample
 
 ## Limitations
 
-- Only `RS-TDS` has a `RuleUseSource`: TDS deductions keep a `RuleEntryRef` and report it. No other document does. For every other set an impact lists no documents, and a release leaves a newer law version that changes days already past waiting for a person, with the cause `unlisted`. A self-invoice keeps the rule it was made with as the template's code and version.
+- Only `RS-TDS` and `RS-LABOUR` have a `RuleUseSource`. For every other set an impact lists no documents, and a release leaves a newer law version that changes days already past waiting for a person, with the cause `unlisted`. A self-invoice keeps the rule it was made with as the template's code and version.
 - `RS-TDS`'s interest entries are read by no screen or posting: the interest a challan paid is typed from the challan.
 - Every starter entry is `pending` CA review.
-- `RS-LABOUR`'s values, `RS-TDS`'s non-filer and collection entries and `RS-CARO`'s working-capital limit are kept as data; no screen or posting reads them.
+- `RS-LABOUR`'s days and months for wages, a leaver's dues and the bonus, `RS-TDS`'s non-filer and collection entries and `RS-CARO`'s working-capital limit are kept as data; no screen or posting reads them.
 - The allowlist holds values still written in code. Each entry there names why.

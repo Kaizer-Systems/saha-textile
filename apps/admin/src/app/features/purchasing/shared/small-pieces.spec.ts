@@ -169,6 +169,17 @@ describe('purchasing words', () => {
 });
 
 describe('importing a sheet', () => {
+	it('takes a GST rate that can’t be read as one, not as a rate left blank', () => {
+		const { rows } = importRows([
+			['SKU', 'Qty', 'Price', 'GST %'],
+			['ST-1', '1', '100', ' 5 % '],
+			['ST-2', '1', '100', ' '],
+			['ST-3', '1', '100', 'five'],
+			['ST-4', '1', '100'],
+		]);
+		expect(rows.map((row) => row.gstRatePct)).toEqual([5, null, -1, null]);
+	});
+
 	it('reads a sheet without HSN or GST columns, skips rows with no code, and names a sheet of none', () => {
 		const { rows } = importRows([['Code', 'Qty', 'Price'], ['ST-1', '2', '₹1,200'], ['ST-2']]);
 		expect(rows).toEqual([

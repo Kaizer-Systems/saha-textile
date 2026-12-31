@@ -5,7 +5,7 @@ import type { ProjectsService } from '../projects/projects.service.js';
 import type { VendorReadsService } from '../projects/vendor-reads.service.js';
 import { HelperError } from '../runner/runner-client.js';
 import type { CoverageHttp } from './coverage-github.js';
-import { CoverageService, SMALL_HEAP_BYTES, assemble, keepFor } from './coverage.service.js';
+import { CoverageService, QUIET_MS, SMALL_HEAP_BYTES, assemble, keepFor } from './coverage.service.js';
 
 const REPO = 'Kaizer-Systems/saha-textile';
 const ROOT = '/home/runner/work/saha-textile/saha-textile';
@@ -308,6 +308,31 @@ describe('one run as a tree', () => {
 			message: 'GitHub could not show this run’s reports (status 500).',
 		});
 		expect((await service.tree('p', 'r', 'ci', '11')).state).toBe('ok');
+	});
+
+	it('lets a run go ten minutes after the last look at it, and holds it nowhere else', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const { service, http } = stand();
+			await service.tree('p', 'r', 'ci', '7');
+			await service.tree('p', 'r', 'ci', '8');
+			vi.advanceTimersByTime(QUIET_MS - 1);
+			await service.tree('p', 'r', 'ci', '7');
+			// Run 8 has had its ten quiet minutes, run 7 was looked at a moment ago.
+			vi.advanceTimersByTime(1);
+			await service.tree('p', 'r', 'ci', '7');
+			expect(http.bytes).toHaveBeenCalledTimes(2);
+			await service.tree('p', 'r', 'ci', '8');
+			expect(http.bytes).toHaveBeenCalledTimes(3);
+			vi.advanceTimersByTime(QUIET_MS);
+			const inside = service as unknown as { runs: Map<string, unknown>; reading: Promise<unknown> };
+			expect(inside.runs.size).toBe(0);
+			expect(vi.getTimerCount()).toBe(0);
+			// What the next read waits for says only that the last one is over.
+			expect(await inside.reading).toBeUndefined();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('on a small heap keeps one run and reads one at a time (the $6 server, brief Q5)', async () => {

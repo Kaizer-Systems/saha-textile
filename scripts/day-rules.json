@@ -889,7 +889,8 @@
 			"filedOn": "tdsFiling.filedOn"
 		},
 		"POST /admin/settings/inventory": {
-			"booksClosedUpTo": "inventory.booksClosedUpTo"
+			"booksClosedUpTo": "inventory.booksClosedUpTo",
+			"booksClosedSeen": "free: version"
 		},
 		"PUT /admin/company/turnover": {
 			"financialYear": "yearTurnover.financialYear"
@@ -906,9 +907,6 @@
 			"paysInto.ccavenue[].from": "gatewayBank.from",
 			"paysInto.razorpay[].from": "gatewayBank.from",
 			"paysInto.paypal[].from": "gatewayBank.from"
-		},
-		"POST /admin/company/convert": {
-			"lastDay": "companyConversion.month"
 		},
 		"POST /admin/payment-methods": {
 			"firstBank.from": "paymentMethod.bankFrom"

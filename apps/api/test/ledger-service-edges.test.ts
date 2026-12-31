@@ -793,7 +793,7 @@ describe('month locks and filings', () => {
 		expect(months()).toEqual([[['books-month:2026-11'], null]]);
 		expect(gstReturns.insert).toHaveBeenCalledWith(expect.objectContaining({ month: '2026-11' }), TX);
 
-		// A year's close or a conversion: saved in the turns of its months; without them (a test by hand) nobody is beside it.
+		// A year's close: saved in the turns of its months; without them (a test by hand) nobody is beside it.
 		const save = vi.fn(async () => 'saved');
 		expect(await service.savedUnlessPosted(['2026-09'], async () => save)).toEqual({ saved: 'saved' });
 		expect(months()).toEqual([[['books-month:2026-09'], null]]);
@@ -815,6 +815,39 @@ describe('month locks and filings', () => {
 			['books-month:2026-03', 'books-month:2026-04', 'books-month:2026-05'],
 			['books-month:2027-04'],
 		]);
+	});
+
+	it('sets the books up in the turn of the kind of business, again when another kind was saved meanwhile', async () => {
+		/** The books of a company whose kind is saved anew `changes` times while the set-up is being put together. */
+		const settingUp = (changes: number) => {
+			let count = 0;
+			const taken: unknown[][] = [];
+			const templates = {
+				booksSetUp: async () => false,
+				startingChart: vi.fn(async () => {
+					if (count < changes) count += 1;
+					return { chart: { groups: [], ledgers: [] } };
+				}),
+				installUnlocked: vi.fn(async () => undefined),
+				library: async () => 'library',
+			};
+			const takeTurns = async (...turn: unknown[]) => void taken.push(turn);
+			const { service } = ledgerBench({
+				parts: { templates, turns: { takeTurns, turnsTaken: async () => count } },
+			});
+			return { service, templates, taken };
+		};
+		const once = settingUp(1);
+		expect(await once.service.setUpBooks('adm_owner')).toBe('library');
+		// After the chart's own first reading, put together for the first kind and again for the one that was saved:
+		// installed once, for that one.
+		expect(once.templates.startingChart).toHaveBeenCalledTimes(3);
+		expect(once.templates.installUnlocked.mock.calls).toEqual([['adm_owner', expect.any(Date), TX]]);
+		expect(once.taken).toEqual([[['companyKind'], null, TX]]);
+		// Saved anew every time: nothing is set up, and the page asks to read again.
+		const always = settingUp(9);
+		expect(await refusal(always.service.setUpBooks('adm_owner'))).toBe('company_profile_changed');
+		expect([always.templates.installUnlocked.mock.calls, always.taken]).toEqual([[], []]);
 	});
 
 	it('takes the turns when the save is written, for one that nobody else should wait for', async () => {

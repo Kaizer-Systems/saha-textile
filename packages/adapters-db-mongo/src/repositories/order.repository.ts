@@ -43,6 +43,13 @@ const userOrdersFilter = (userId: string, query: CustomerOrderListQuery): Record
 	};
 };
 
+/** What the weekly count reads of an order, and how many orders MongoDB sends at once. */
+interface CountedOrder {
+	createdAt?: Date;
+	lines?: Array<Pick<Order['lines'][number], 'productId' | 'quantity' | 'leftOut'>>;
+}
+const COUNTED_AT_ONCE = 1_000;
+
 export class MongoOrderRepository implements OrderRepository {
 	async findById(id: string): Promise<Order | null> {
 		const doc = await OrderModel.findById(id).lean<OrderDoc>().exec();
@@ -70,22 +77,27 @@ export class MongoOrderRepository implements OrderRepository {
 		return { items: docs.map(toOrder), total, page, pageSize };
 	}
 
-	async listPurchased(): Promise<PurchasedOrder[]> {
-		const [docs, fabrics] = await Promise.all([
-			OrderModel.find({ status: { $in: PURCHASED_STORED_ORDER_STATUSES } })
-				.lean<OrderDoc[]>()
-				.exec(),
-			ProductModel.distinct('_id', { soldBy: 'metre' }).exec(),
-		]);
+	async *eachPurchased(): AsyncIterable<PurchasedOrder> {
 		// A line of fabric holds tenths of a metre, so 5.5 m would outrank 54 sarees.
-		const cuts = new Set(fabrics.map(String));
-		return docs.map(toOrder).map((order) => ({
-			placedAt: order.createdAt ?? new Date(0).toISOString(),
-			lines: order.lines.flatMap(({ productId, quantity, ...line }) => {
-				const kept = quantity - leftOutOf(line);
-				return kept > 0 ? [{ productId, quantity: cuts.has(productId) ? 1 : kept }] : [];
-			}),
-		}));
+		const cuts = new Set((await ProductModel.distinct('_id', { soldBy: 'metre' }).exec()).map(String));
+		const orders = OrderModel.find(
+			{ status: { $in: PURCHASED_STORED_ORDER_STATUSES } },
+			// Only what is counted: an order whole, with its addresses and its lines as they were sold, is many times that.
+			{ createdAt: 1, 'lines.productId': 1, 'lines.quantity': 1, 'lines.leftOut.quantity': 1 },
+		)
+			// In an order that no change moves an order in, so none is read twice or passed over while it is sent or paid.
+			.sort({ _id: 1 })
+			.lean<CountedOrder>()
+			.cursor({ batchSize: COUNTED_AT_ONCE });
+		for await (const { createdAt, lines } of orders) {
+			yield {
+				placedAt: (createdAt ?? new Date(0)).toISOString(),
+				lines: (lines ?? []).flatMap(({ productId, quantity, ...line }) => {
+					const kept = quantity - leftOutOf(line);
+					return kept > 0 ? [{ productId, quantity: cuts.has(productId) ? 1 : kept }] : [];
+				}),
+			};
+		}
 	}
 
 	async paidTotalsBetween(from: string, to: string): Promise<{ orders: number; totalINR: number }> {

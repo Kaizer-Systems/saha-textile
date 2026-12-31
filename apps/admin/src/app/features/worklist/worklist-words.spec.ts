@@ -78,6 +78,25 @@ describe('a row from the books', () => {
 		expect(bank(200_000)).toContain('since 3 Dec 2026, now by ₹1,250.50');
 	});
 
+	it('names a paper book’s one missing leaf, or how many and the first', () => {
+		const leaves = (count: number) =>
+			page.what(
+				row('paper_leaf_missing', {
+					first: 'HB/0001',
+					last: 'HB/0100',
+					shop: 'Hatibagan store',
+					number: 'HB/0042',
+					count,
+				}),
+			);
+		expect(leaves(1)).toBe(
+			'HB/0001 to HB/0100, Hatibagan store: 1 leaf missing, HB/0042. Enter it or mark it cancelled',
+		);
+		expect(leaves(3)).toBe(
+			'HB/0001 to HB/0100, Hatibagan store: 3 leaves missing, the first HB/0042. Enter them or mark them cancelled',
+		);
+	});
+
 	it('says why a voucher’s planned reversal has not happened', () => {
 		const waiting = (why: string) =>
 			page.what(row('reversal_waiting', { number: 'JV/26-27/000009', day: '2026-12-01', why }));
@@ -115,5 +134,15 @@ describe('a row from the go-live check', () => {
 			'1 Apr 2026 was worked out for you',
 		);
 		expect(page.what(row('setup', { check: 'messages_not_set_up' }))).toBe(en['wl_setup_messages_not_set_up']);
+	});
+
+	it('names who a new PF wage ceiling brings in, its day and amount in words', () => {
+		const joins = { day: '2026-09-17', cap: 25_000, count: 2, names: 'Asha Das, Rafiq Ali' };
+		expect(page.what(row('setup', { check: 'pf_must_join', ...joins }))).toBe(
+			'PF: must be members from 17 Sept 2026, because their PF wages are within ₹25,000 (2): Asha Das, Rafiq Ali. Tick PF for each one in Payroll › Employees',
+		);
+		expect(page.what(row('setup', { check: 'pf_pension_must_join', ...joins }))).toContain(
+			'were within ₹25,000 on that day (2): Asha Das, Rafiq Ali. Tick In the pension scheme',
+		);
 	});
 });

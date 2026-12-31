@@ -692,6 +692,36 @@ describe('a day against its limits', () => {
 		});
 	});
 
+	it('only a month’s last day closes the books up to it, from the month they start in', () => {
+		const closing = DATE_FIELDS['inventory.booksClosedUpTo'];
+		// 8 May 2026: April is the last month over.
+		const open = dateBounds(closing, facts({ booksStartOn: '2026-02-01' }));
+		expect(openDays(open)).toEqual([
+			{ first: '2026-02-28', last: '2026-02-28' },
+			{ first: '2026-03-31', last: '2026-03-31' },
+			{ first: '2026-04-30', last: '2026-04-30' },
+		]);
+		expect(dateProblem('2026-03-31', open)).toBeNull();
+		expect(dateProblem('2026-03-15', open)).toEqual({
+			why: 'not_month_end',
+			sent: '2026-03-15',
+			boundary: '2026-03-30',
+			works: { first: '2026-03-31', last: '2026-03-31' },
+		});
+		expect(dateProblem('2026-05-31', open)?.why).toBe('not_ended');
+		expect(dateProblem('2026-01-31', open)?.why).toBe('before_books');
+		// A day inside a month, from before the rule, can be put right.
+		expect(dateProblem('2026-03-31', open, '2026-03-15')).toBeNull();
+		// Books with no first day: a month's end of ten years back is still asked for.
+		const noStart = dateBounds(closing, facts({ booksStartOn: null }));
+		expect(noStart.first).toBeNull();
+		expect(['2016-05-30', '2016-05-31', '2020-02-29'].map((on) => dateProblem(on, noStart)?.why)).toEqual([
+			'not_month_end',
+			undefined,
+			undefined,
+		]);
+	});
+
 	it('a day in a shut stretch is sent to the open days after it', () => {
 		const shut = dateBounds(
 			field({ meaning: 'ourdoc', part: 'bank' }),

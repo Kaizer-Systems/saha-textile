@@ -46,7 +46,6 @@ import {
 	incomeTaxDeducted,
 	structureTotal,
 	taxAdjustmentPaise,
-	BASIC_DA_HEADS,
 	bonusDue,
 	bonusEntryKey,
 	bonusInOneEntry,
@@ -79,6 +78,7 @@ import {
 	proofDue,
 	taxForYear,
 	pfBaseOf,
+	pfHeadsOf,
 	pfMonthOf,
 	ptPeriodMonths,
 	ptPersonOf,
@@ -145,6 +145,7 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { roleLedgerId } from '../ledger/ledgers-named';
 import { TdsService } from '../ledger/tds.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { AttendanceDaysService } from './attendance-days';
@@ -227,7 +228,8 @@ export const PAYROLL_LEDGERS = {
 
 /**
  * A payroll ledger by its role, else by name in its group, made (with its role) when the chart doesn't have it. The
- * run posts to these, and paying a return (F-19, audit 12 Dec 2026) clears the same payable.
+ * run posts to these, and paying a return (F-19, audit 12 Dec 2026) clears the same payable. It is made under a fixed id:
+ * two first uses at the same moment make one, or the run would owe the salaries on one and pay them from the other.
  */
 export async function payrollLedger(
 	ledger: Pick<LedgerService, 'chart' | 'saveLedger' | 'addLedger'>,
@@ -236,9 +238,12 @@ export async function payrollLedger(
 ): Promise<string> {
 	const entry: { name: string; group: string; role?: string } = PAYROLL_LEDGERS[which];
 	const { name, group, role } = entry;
+	const onceId = role ? roleLedgerId(role) : `led_payroll_${which}`;
 	const chart = await ledger.chart();
-	// An expense head is found by its role first, so a ledger renamed on Accounts › Ledgers is still the same one.
-	const playing = role && chart.ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
+	// Found first by its role, or by its id where it plays none, so one renamed on Accounts › Ledgers is still the same.
+	const playing = chart.ledgers.find(
+		(l) => l.active !== false && (role ? rolesOf(l).includes(role) : l.id === onceId),
+	);
 	if (playing) return playing.id;
 	const holder = chart.groups.find((g) => g.systemKey === group);
 	if (!holder) throw refuse('books_not_set_up');
@@ -253,7 +258,7 @@ export async function payrollLedger(
 		return old.id;
 	}
 	const write = { name, groupId: holder.id, active: true, expectedUpdatedAt: null };
-	return (await ledger.addLedger(write, by, role ? [role] : [])).id;
+	return (await ledger.addLedger(write, by, role ? [role] : [], onceId)).id;
 }
 
 /** The brought-in months from one month up to another (not counted). */
@@ -424,10 +429,16 @@ export class PayrollService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
-		/** F-20 (audit, 12 Dec 2026): the leave record a sheet not yet saved starts from, and its lock is checked against. */
+		/**
+		 * F-20 (audit, 12 Dec 2026): the leave record a sheet not yet saved starts from, and its lock is checked against.
+		 * Its calendars also say whether only closed days are left in a month (without it, none is posted early).
+		 */
 		@Optional()
 		@Inject(AttendanceDaysService)
-		private readonly leaveRecord: Pick<AttendanceDaysService, 'fromLeaveRecord'> | null = null,
+		private readonly leaveRecord: Pick<
+			AttendanceDaysService,
+			'fromLeaveRecord' | 'onlyClosedDaysLeft'
+		> | null = null,
 		/**
 		 * Salesman and commission brief (d3, S6–S8): what each person's Sales commission adds to the run, the claim that
 		 * marks it paid on approval, and what the posting clears from the on-hold ledger. Not optional where the app wires
@@ -1199,7 +1210,7 @@ export class PayrollService {
 		const run = await this.runs.get(month);
 		if (!run) return null;
 		if (run.status !== 'draft') return { ...run, outOfDate: null, postHold: null };
-		const postHold = await this.postHold(month, principal, now);
+		const postHold = await this.postHold(run, principal, now);
 		const sheet = await this.attendance.get(month);
 		// A month whose sheet is no longer locked cannot be worked out: it is locked, then prepared again.
 		if (!sheet?.lockedAt) return { ...run, outOfDate: [], postHold };
@@ -1208,23 +1219,27 @@ export class PayrollService {
 
 	/**
 	 * The day a month's payroll entry carries when it is posted on `day`, or null while that month may not be posted yet.
-	 * The one place that decides it, for Post, Publish and the run's page: the entry carries the month's last day, and
-	 * no entry carries a day to come, so it waits for that day in India.
+	 * The one place that decides it, for Post, Publish and the run's page. From the month's last day on, in India, the
+	 * entry carries that last day. Before it, once only closed days are left for everybody on the run, it carries the day
+	 * it is posted on: the salary stays in its month, and no entry carries a day to come.
 	 */
-	private entryDay(month: string, day: string): string | null {
+	private async entryDay({ month, rows }: Pick<PayrollRun, 'month' | 'rows'>, day: string): Promise<string | null> {
 		const last = monthEnd(month);
-		return day < last ? null : last;
+		if (day >= last) return last;
+		if (day < `${month}-01` || !this.leaveRecord) return null;
+		const people = rows.map(({ employeeId }) => employeeId);
+		return (await this.leaveRecord.onlyClosedDaysLeft(day, people)) ? day : null;
 	}
 
 	/** Why a month can't be posted today, or null: its own day first, then what the books take. */
 	private async postHold(
-		month: string,
+		run: Pick<PayrollRun, 'month' | 'rows'>,
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
 	): Promise<PostHold | null> {
 		const today = istDay(now);
-		const on = this.entryDay(month, today);
-		if (!on) return { code: 'payroll_month_not_over', params: { month } };
+		const on = await this.entryDay(run, today);
+		if (!on) return { code: 'payroll_month_not_over', params: { month: run.month } };
 		const mayPostWhenClosed = !!principal?.permissions.includes('accounts.lock');
 		const shut = await this.ledger.postingHold(on, 'payroll', mayPostWhenClosed, today);
 		return shut ? { code: shut, params: {} } : null;
@@ -1304,7 +1319,7 @@ export class PayrollService {
 				};
 			}),
 			dueOn,
-			pfHeads: rules.pfUsesCodeWages ? (rules.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS,
+			pfHeads: pfHeadsOf(rules),
 			arrearsPaid: (m) =>
 				mine.reduce(
 					(sum, { row }) =>
@@ -1468,9 +1483,11 @@ export class PayrollService {
 			// Paid with this month beside the heads: arrears (XA: extra days topped up ride with them, inside the gross and
 			// never in PF wages) and extra-day pay.
 			const part = partOfMonth(month, { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null });
+			const scheme = base.pfOn && e.inPensionScheme === false ? { pensionTo: null } : {};
 			const beside: Pick<PayInput, 'arrears' | 'extraPaise' | 'pfMonth'> = {
-				// This month's own PF ceilings; the months still to come have the rules' one ceiling.
-				...pfMonthOf(pfCeilings, part),
+				// This month's own PF ceilings; the months still to come have the rules' one ceiling. And whether the
+				// person is in the pension scheme, which moves only the employer's share between it and their PF.
+				...pfMonthOf(pfCeilings, part, scheme.pensionTo),
 				...(owed.paise || owed.extraPaise
 					? { arrears: { grossPaise: owed.paise + owed.extraPaise, pfWagesPaise: owed.pfWagesPaise } }
 					: {}),
@@ -1558,6 +1575,7 @@ export class PayrollService {
 				...(stateRules?.ptBasis === 'actual' && paidBefore ? { ptPeriodBeforePaise: paidBefore } : {}),
 				paidDays: a.paidDays,
 				...(part ? { employed: part } : {}),
+				...scheme,
 				monthSalaryPaise: structureTotal(structure),
 				...pay,
 				netPaise:
@@ -1808,13 +1826,13 @@ export class PayrollService {
 			// Approving a run is its own permission, apart from preparing it, paying it, and from closing and locking
 			// months: it asks for "Approve payroll" alone, never also for "Pay payroll".
 			if (!principal?.permissions.includes('payroll.approve')) throw refuse('payroll_approver_only');
-			// PE1: Publish approves only what it can post at once. Approve alone may come before the month's last day.
+			// PE1: Publish approves only what it can post at once. Approve alone may come before that day.
 			const keepFigures = write.publish?.keepFigures ?? [];
 			if (write.publish) {
 				if (!principal.permissions.includes('payroll.post')) throw refuse('payroll_payer_only');
 				if (keepFigures.length && !principal.permissions.includes('payroll.edit'))
 					throw new ForbiddenException('Insufficient permissions');
-				const hold = await this.postHold(month, principal, now);
+				const hold = await this.postHold(run, principal, now);
 				if (hold) throw new BadRequestException(accountsRefusal(hold.code, hold.params));
 			}
 			// ST1: someone works in a State the rules don't cover yet; add its set, then prepare the run again.
@@ -1868,7 +1886,7 @@ export class PayrollService {
 		if (!principal?.permissions.includes('payroll.post')) throw refuse('payroll_payer_only');
 		if (write.to === 'posted') {
 			if (run.status !== 'approved') throw refuse('payroll_wrong_step');
-			const entryDay = this.entryDay(month, istDay(now));
+			const entryDay = await this.entryDay(run, istDay(now));
 			if (!entryDay) throw new BadRequestException(accountsRefusal('payroll_month_not_over', { month }));
 			const ids = {
 				salaries: await this.ledgerFor('salaries', by),
@@ -1992,7 +2010,7 @@ export class PayrollService {
 							date: entryDay,
 							narration: `Payroll for ${month}`,
 							source: { type: 'payroll', id: run.id, number: null },
-							// A month's payroll is dated by rule (its last day): when that month is shut it moves to the first open day by itself.
+							// A month's payroll is dated by rule (`entryDay`): when that month is shut it moves to the first open day by itself.
 							late: 'automatic',
 							idempotencyKey: run.postRun ? `payroll:${month}:${run.postRun}` : `payroll:${month}`,
 							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),

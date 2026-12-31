@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import {
 	BuilderPageModel,
+	CategoryModel,
 	PageLayoutModel,
 	PageLayoutRevisionModel,
 	PreviewCodeModel,
@@ -78,6 +79,7 @@ describe.runIf(hasMongoEnv())('Page Builder persistence (rs0)', () => {
 		await PageLayoutRevisionModel.deleteMany({ layoutId: /^lay_pb_test/ }).exec();
 		await BuilderPageModel.deleteMany({ _id: { $in: ['home:pb_test_target', 'pb_test:page'] } }).exec();
 		await SavedBlockModel.deleteMany({ _id: /^blk_pb_test/ }).exec();
+		await CategoryModel.deleteMany({ _id: /^cat_pb_test/ }).exec();
 		await PreviewCodeModel.deleteMany({ _id: /^h_pb_test/ }).exec();
 	};
 
@@ -413,5 +415,51 @@ describe.runIf(hasMongoEnv())('Page Builder persistence (rs0)', () => {
 		expect((await SavedBlockModel.findById('blk_pb_test_1').lean().exec())?.assetIds.length).toBe(5);
 		await blocks.remove('blk_pb_test_1');
 		expect(await blocks.find('blk_pb_test_1')).toBeNull();
+	});
+
+	it('holds each category whose products a saved draft, a Go Live or a block shows, and saves without one that is gone', async () => {
+		const [own, linked] = ['cat_pb_test_own', 'cat_pb_test_linked'];
+		await CategoryModel.collection.insertMany([own, linked].map((_id) => ({ _id, slug: _id })) as never[]);
+		const held = async () => {
+			const rows = await CategoryModel.find({ _id: /^cat_pb_test/ })
+				.sort({ _id: -1 })
+				.lean<Array<{ claims?: number }>>()
+				.exec();
+			return rows.map((row) => row.claims ?? 0);
+		};
+		const row = (id: string, source: 'category' | 'tag', sourceIds: string[]): PageSection => ({
+			...common,
+			id,
+			type: 'product_row',
+			title: {},
+			source,
+			sourceIds,
+			cards: 8,
+			leaveOutSoldOut: true,
+		});
+		const block = {
+			id: 'blk_pb_test_row',
+			name: 'Row',
+			section: row('row', 'category', [linked]),
+			createdAt: at(1),
+			updatedAt: at(1),
+			updatedBy: null,
+		};
+		await blocks.save(block);
+		expect(await held()).toEqual([0, 1]);
+		await create();
+		const save = (sections: PageSection[], expectedDraftId: string | null, minute: number) =>
+			layouts.saveDraft({ layoutId: LAYOUT, sections, expectedDraftId, by: null, at: at(minute) });
+		// The copy in the layout still shows what the block did when it was put there.
+		const copy: PageSection = { ...row('row', 'tag', [linked]), block: { id: block.id, linked: true } };
+		const first = await save([row('own', 'category', [own, 'cat_pb_test_gone']), copy], null, 2);
+		expect(first?.number).toBe(1);
+		expect(await held()).toEqual([1, 2]);
+		await save([letter], first?.id ?? null, 3);
+		expect(await held()).toEqual([1, 2]);
+		// An older version put back names what only History still held.
+		const entry = { revisionId: first?.id ?? '', layoutId: LAYOUT, from: at(5), until: null, by: null };
+		await layouts.goLive({ pageType: 'home', target: 'pb_test_target', entry, at: at(4) });
+		expect(await held()).toEqual([2, 3]);
 	});
 });

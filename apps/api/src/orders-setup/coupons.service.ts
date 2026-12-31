@@ -19,6 +19,7 @@ import {
 import {
 	DuplicateCouponCodeError,
 	WelcomeCouponTakenError,
+	couponCategories,
 	type AuditLogRepository,
 	type CouponRepository,
 	type ProductTagRepository,
@@ -26,6 +27,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from '../catalog/picked-categories';
 import { codedRefusal } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { momentAsKept } from '../date-rules/records-shop-plans';
@@ -48,6 +50,8 @@ export class CouponsService {
 		@Inject(PRODUCT_TAG_REPOSITORY) private readonly tags: Pick<ProductTagRepository, 'hold'> | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 	) {}
 
 	list(query: CouponListQuery): Promise<CouponListResponse> {
@@ -74,7 +78,7 @@ export class CouponsService {
 			updatedAt: now,
 			updatedBy: actor,
 		});
-		return this.saveCode(() => this.saveMoving(coupon, null, actor, 'coupon.create'), coupon.code);
+		return this.saveCode(() => this.saveMoving(coupon, null, actor), coupon.code);
 	}
 
 	async update(id: string, input: CouponWrite, actor: string | null): Promise<Coupon> {
@@ -92,7 +96,7 @@ export class CouponsService {
 			updatedBy: actor,
 		});
 		return refuseStale(
-			() => this.saveCode(() => this.saveMoving(next, revision, actor, 'coupon.update'), next.code),
+			() => this.saveCode(() => this.saveMoving(next, { ...current, revision }, actor), next.code),
 			'Someone else saved this coupon first',
 		);
 	}
@@ -152,18 +156,22 @@ export class CouponsService {
 	 * (the old coupon stays on as an ordinary coupon, so codes already shown keep working until their own end date). Two
 	 * staff saving at once: the unique index lets one win, and the other is told to reload.
 	 *
-	 * A coupon that chooses by tag holds its tags in that transaction too, so a tag is never deleted from under it. The
-	 * step's line in the edit log is written in it as well.
+	 * A coupon that chooses by tag holds its tags in that transaction too, so a tag is never deleted from under it, and
+	 * one that chooses by category the categories it comes to name: also those of a coupon that had expired and gets a new
+	 * end, which nothing held meanwhile. The step's line in the edit log is written in it as well.
 	 */
 	private saveMoving(
 		coupon: Coupon,
-		revision: number | null,
+		/** The coupon as it is stored, on the revision the form was opened on; null for a new one. */
+		stored: Coupon | null,
 		actor: string | null,
-		action: 'coupon.create' | 'coupon.update',
 	): Promise<Coupon> {
+		const now = new Date();
+		const named = newlyNamed(stored ? couponCategories(stored, now) : [], couponCategories(coupon, now));
+		const action = stored ? 'coupon.update' : 'coupon.create';
 		const tagIds = coupon.scope.kind === 'tags' ? coupon.scope.tagIds : [];
 		const write = async (context?: TransactionContext) => {
-			const saved = await this.coupons.save(coupon, revision);
+			const saved = await this.coupons.save(coupon, stored?.revision ?? null);
 			await auditOrdersChange(this.audit, actor, action, 'coupon', saved.id, { code: saved.code }, context);
 			return saved;
 		};
@@ -175,7 +183,11 @@ export class CouponsService {
 					codedRefusal('product_tag_missing', 'A tag this coupon names was deleted', 'scope'),
 				);
 			if (coupon.newsletterWelcome) await this.coupons.clearWelcome(coupon.id, actor ?? 'system');
-			return write(context);
+			return this.picked.holding(
+				named,
+				() => pickedCategoryGone('scope'),
+				() => write(context),
+			);
 		});
 	}
 

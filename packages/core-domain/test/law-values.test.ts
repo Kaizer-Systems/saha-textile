@@ -8,6 +8,7 @@ import {
 	GST_LAW,
 	HSN_RATES,
 	LABOUR_LAW,
+	LABOUR_LAW_V2,
 	LAW_YEARS,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
@@ -295,5 +296,22 @@ describe('the second pass’s law values (Part 9 brief)', () => {
 		expect(entryInForce(labour, 'bonus_payment_months', '2025-11-21')?.source).toContain('Code on Wages');
 		expect(entryInForce(labour, 'youngest_working_age', '2025-01-01')?.count).toEqual({ value: 14, unit: 'years' });
 		expect(entryInForce(labour, 'adolescent_age_upto', '2025-01-01')?.count?.value).toBe(18);
+	});
+
+	it('the pension scheme ends at the Code’s own age, from the day the Code is in force', () => {
+		const labour = LABOUR_LAW_V2.entries;
+		expect(labour.slice(0, LABOUR_LAW.entries.length)).toEqual(LABOUR_LAW.entries);
+		expect(entryInForce(labour, 'pension_scheme_age_upto', '2025-11-20')).toBeNull();
+		const inForce = entryInForce(labour, 'pension_scheme_age_upto', '2025-11-21');
+		expect(inForce?.count).toEqual({ value: 58, unit: 'years' });
+		expect(inForce?.source).toContain('s.2(82)');
+		// The scheme of 2026 names how long somebody who puts the pension off may pay on.
+		expect(entryInForce(labour, 'pension_put_off_age_upto', '2026-06-28')).toBeNull();
+		expect(entryInForce(labour, 'pension_put_off_age_upto', '2026-06-29')?.count?.value).toBe(60);
+		// How the month of either birthday is worked is our own reading, and says so.
+		expect(entryInForce(labour, 'pension_age_month', '2025-11-21')).toMatchObject({
+			code: 'by_days',
+			source: expect.stringContaining('No official text found; our reading'),
+		});
 	});
 });

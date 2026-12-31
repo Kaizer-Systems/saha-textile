@@ -11,6 +11,7 @@ import {
 	type ShippingRuleSetDoc,
 	type ShippingRuleSetVersionDoc,
 } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const SETTINGS_ID = 'zones';
 const versionId = (ruleSetId: string, version: number): string => `${ruleSetId}:${version}`;
@@ -102,7 +103,7 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 		const result = await ShippingRuleSetModel.updateOne(
 			{ _id: ruleSet.id },
 			{ $setOnInsert: { ...ruleSetFields(ruleSet), createdAt: new Date(ruleSet.createdAt ?? Date.now()) } },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return result.upsertedCount > 0;
 	}
@@ -111,6 +112,7 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 		const result = await ShippingRuleSetModel.updateOne(
 			{ _id: ruleSet.id, revision: expectedRevision },
 			{ $set: ruleSetFields(ruleSet) },
+			{ session: sessionFrom() },
 		).exec();
 		return result.matchedCount > 0;
 	}
@@ -239,7 +241,7 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 					updatedBy: exception.updatedBy,
 				},
 			},
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 	}
 

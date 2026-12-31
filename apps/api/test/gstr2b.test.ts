@@ -574,6 +574,15 @@ describe('importing the 2B file (G5)', () => {
 		await expect(
 			importAs(service, twoBFile({}, { b2b: [{ ctin: RANG, inv: [{ dt: '05-11-2026', txval: 1 }] }] })),
 		).rejects.toMatchObject(refusal('gstr2b_line_unreadable'));
+		// An amount that says no number is never taken for nil: the document is named, and nothing is kept.
+		const noNumber = { b2b: [{ ctin: RANG, inv: [{ inum: 'RS/118', dt: '05-11-2026', txval: 100, igst: '5%' }] }] };
+		await expect(importAs(service, twoBFile({}, noNumber))).rejects.toMatchObject({
+			response: {
+				issues: [
+					{ code: 'gst_paper_amount_unreadable', params: { number: 'RS/118', supplier: expect.any(String) } },
+				],
+			},
+		});
 		await expect(importAs(service, twoBFile({ gstin: '16ABCDE1234F1Z5' }))).rejects.toMatchObject(
 			refusal('gstr2b_other_gstin'),
 		);

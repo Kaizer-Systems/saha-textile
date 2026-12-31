@@ -337,7 +337,7 @@ test.describe('The days of the books', () => {
 		});
 	}
 
-	test('A purchase entry: a draft holding a day that hasn’t come is marked on its form, and not posted on it', async ({
+	test('A purchase entry: a draft keeps the day it was given, its form says why it can’t be, and it is not posted on it', async ({
 		page,
 	}) => {
 		const variantId = await variantOf(PRODUCT);
@@ -348,26 +348,13 @@ test.describe('The days of the books', () => {
 				supplierId,
 				billNumber: `${billNumber}/${run}`,
 				billDate: BILLED,
-				goodsReceivedOn: yesterday,
+				goodsReceivedOn: tomorrow,
 				locationId,
 				lines: [{ variantId, quantity: 2, unitPriceINR: 1_000, gstRatePct: 5, hsnOnBill: null }],
 				printedTotalINR: 2_100,
 			});
-		// A draft holds the day already, put there in this database. That saving a draft with such a day is refused today is
-		// not asserted: "a draft keeps any day; posting judges it" is the rule, and that older check is to leave drafts.
-		const holdsTomorrow = (id: string) =>
-			withDatabase(async (db) => {
-				const { matchedCount } = await db
-					.collection('purchaseInvoices')
-					.updateOne({ _id: id as never }, { $set: { goodsReceivedOn: tomorrow } });
-				expect(matchedCount, 'the draft whose day is changed').toBe(1);
-			});
-
 		// A script takes the draft through its goods check, and is refused where the books would take it.
-		const checkAndPost = async (
-			entry: { id: string; lines: { lineId: string }[] },
-			between: () => Promise<void> = async () => undefined,
-		) => {
+		const checkAndPost = async (entry: { id: string; lines: { lineId: string }[] }) => {
 			await api.ok('POST', `/admin/purchases/entries/${entry.id}/goods-check`, {
 				lines: [
 					{
@@ -386,21 +373,19 @@ test.describe('The days of the books', () => {
 				'GET',
 				`/admin/purchases/entries/${entry.id}/post-preview`,
 			);
-			await between();
 			return api.try('POST', `/admin/purchases/entries/${entry.id}/post`, {
 				acceptWarningCodes: warnings.map((warning) => `${warning.code}:${warning.lineId ?? ''}`),
 				requestKey: `books-dates-${entry.id}`,
 			});
 		};
 		const scripted = await draft('SC');
-		const post = await checkAndPost(scripted, () => holdsTomorrow(scripted.id));
+		const post = await checkAndPost(scripted);
 		expect(post.status).toBe(400);
 		expect(JSON.stringify(post.body)).toContain('received_in_future');
 
 		// On its form the day is marked, and one that has come is picked instead.
 		const typed = await draft('FM');
 		const { id } = typed;
-		await holdsTomorrow(id);
 		await page.goto(`${ADMIN}/purchase-entries/${id}/edit`);
 		const box = page.locator('#pe_received');
 		await expect(box).toHaveValue(dayInWords(tomorrow));
@@ -608,6 +593,117 @@ test.describe('The days of the books', () => {
 			expect((await entries()).map((entry) => [entry['date'], entry['ownDate']])).toEqual([[opens, LAST_MONTH]]);
 		} finally {
 			await lastMonth('open');
+		}
+	});
+
+	test('Books closed up to: a month’s last day locks purchases and stock, a late bill is still written down, and no day opens them again', async ({
+		page,
+	}) => {
+		const opens = `${today.slice(0, 8)}01`;
+		const month = LAST_MONTH.slice(0, 7);
+		const parts = { part: { $in: ['purchases', 'stock'] } };
+		const stood = await withDatabase((db) => db.collection('periodLocks').find(parts).toArray());
+		const state = async () =>
+			(
+				await api.ok<{ locks: { month: string; part: string; state: string }[] }>(
+					'GET',
+					'/admin/accounts/periods',
+				)
+			).locks
+				.filter((lock) => lock.month === month && ['purchases', 'stock'].includes(lock.part))
+				.map((lock) => `${lock.part} ${lock.state}`)
+				.sort();
+		const box = page.locator('#set_books_closed');
+		const save = page.locator('#purchase_settings_save');
+		const columns = page.locator('tbody tr', { hasText: monthInWords(month) }).locator('td');
+		try {
+			await page.goto(`${ADMIN}/setting/purchases`);
+			await expect(box).toHaveValue('');
+			// Only a month's last day closes it: the day before is grey, and so is every day of this month.
+			await openCalendar(page, box);
+			await expectShut(page, today);
+			await shutCalendar(page);
+			await pickDay(page, box, LAST_MONTH);
+			await openCalendar(page, box);
+			await expectShut(page, indianDay(-Number(today.slice(8)) - 1));
+			await shutCalendar(page);
+			await save.click();
+			await expect.poll(state).toEqual(['purchases locked', 'stock locked']);
+			await page.goto(`${ADMIN}/accounts/periods`);
+			await expect(columns.nth(2)).toHaveText(/Locked/);
+			await expect(columns.nth(3)).toHaveText(/Locked/);
+
+			// Goods that came in the closed month are written down as they came; posting offers the first open day.
+			const draft = await api.ok<Json & { id: string; lines: { lineId: string }[] }>(
+				'POST',
+				'/admin/purchases/entries',
+				{
+					supplierId: await supplier(api),
+					billNumber: `LATE/${run}`,
+					billDate: LAST_MONTH,
+					goodsReceivedOn: LAST_MONTH,
+					locationId: await placeId(api),
+					lines: [
+						{
+							variantId: await variantOf(PRODUCT),
+							quantity: 1,
+							unitPriceINR: 1_000,
+							gstRatePct: 5,
+							hsnOnBill: null,
+						},
+					],
+					printedTotalINR: 1_050,
+				},
+			);
+			await api.ok('POST', `/admin/purchases/entries/${draft.id}/goods-check`, {
+				lines: [
+					{
+						lineId: draft.lines[0]?.lineId,
+						accepted: 1,
+						damaged: 0,
+						missing: 0,
+						damageReason: null,
+						damageNote: '',
+						damagePhotoAssetIds: [],
+					},
+				],
+			});
+			const refused = await api.try('POST', `/admin/purchases/entries/${draft.id}/post`, {
+				acceptWarningCodes: [],
+				requestKey: `books-dates-${draft.id}`,
+			});
+			expect(refused.status).toBe(400);
+			expect(JSON.stringify(refused.body)).toContain('period_locked');
+			expect(JSON.stringify(refused.body)).toContain(opens);
+
+			// The box emptied opens the months again, once the person says yes.
+			await page.goto(`${ADMIN}/setting/purchases`);
+			await expect(box).toHaveValue(dayInWords(LAST_MONTH));
+			await page.locator('app-date-box', { has: box }).getByTitle('Clear', { exact: true }).click();
+			await save.click();
+			await page.locator('.modal-content').getByRole('button', { name: 'Open the books' }).click();
+			await expect(page.locator('.modal-content')).toHaveCount(0);
+			await expect.poll(state).toEqual(['purchases open', 'stock open']);
+			// A script may not close a day inside a month, nor one of the month still running.
+			const page1 = await api.ok<Json>('GET', '/admin/settings/inventory');
+			for (const [day, code] of [
+				[`${month}-10`, 'date_not_month_end'],
+				[today, 'date_not_ended'],
+			]) {
+				const answer = await api.try('POST', '/admin/settings/inventory', {
+					...page1,
+					booksClosedUpTo: day,
+					booksClosedSeen: null,
+					expectedUpdatedAt: page1['updatedAt'],
+				});
+				expect([day, answer.status]).toEqual([day, 400]);
+				expect(JSON.stringify(answer.body)).toContain(code);
+			}
+		} finally {
+			await withDatabase(async (db) => {
+				await db.collection('periodLocks').deleteMany(parts);
+				if (stood.length) await db.collection('periodLocks').insertMany(stood);
+			});
 		}
 	});
 

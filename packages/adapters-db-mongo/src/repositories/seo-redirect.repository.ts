@@ -66,17 +66,20 @@ export class MongoSeoRedirectRepository implements SeoRedirectRepository {
 		const collapsed = collapseRedirectTarget(row.sourcePath, row.targetPath, row.statusCode, others);
 		if ('error' in collapsed) throw new Error('redirect loop');
 		const id = row.id || randomUUID();
+		const { statusCode, targetPath } = collapsed;
 		const doc = await SeoRedirectModel.findByIdAndUpdate(
 			id,
 			{
 				$set: {
 					sourcePath: row.sourcePath,
-					statusCode: collapsed.statusCode,
-					targetPath: collapsed.targetPath,
+					statusCode,
+					...(targetPath ? { targetPath } : {}),
 					reason: row.reason,
 					entityType: row.entityType,
 					entityId: row.entityId,
 				},
+				// A 410 leads nowhere: the target the row had before goes.
+				...(targetPath ? {} : { $unset: { targetPath: 1 } }),
 			},
 			{ upsert: true, returnDocument: 'after', session: sessionFrom(context) ?? undefined },
 		)

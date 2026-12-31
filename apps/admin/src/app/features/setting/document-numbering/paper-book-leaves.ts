@@ -12,6 +12,7 @@ import { PAPER_BOOK_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { PAPER_BOOK_KEYS, PaperBooksGateway } from '@core/orders/paper-books.gateway';
 import { rupees } from '@core/purchasing/purchasing-format';
+import { WORKLIST_KEYS } from '@core/worklist/worklist.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -48,10 +49,20 @@ export class PaperBookLeaves {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly rupees = rupees;
-	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((params) => String(params.get('id')))), {
+	private readonly route = inject(ActivatedRoute);
+	readonly id = toSignal(this.route.paramMap.pipe(map((params) => String(params.get('id')))), {
 		requireSync: true,
 	});
-	readonly tab = signal<PaperLeafTab>('all');
+	readonly tabs: readonly { key: PaperLeafTab; label: string }[] = [
+		{ key: 'all', label: 'pbl_all' },
+		{ key: 'missing', label: 'pbk_missing' },
+		{ key: 'cancelled', label: 'pbk_cancelled' },
+		{ key: 'later', label: 'pbl_later' },
+	];
+	/** The tab the address names (the Worklist opens a book on its missing leaves), else all of them. */
+	readonly tab = signal<PaperLeafTab>(
+		this.tabs.find(({ key }) => key === this.route.snapshot.queryParamMap.get('tab'))?.key ?? 'all',
+	);
 	readonly page = signal(1);
 	private readonly asked = computed(() => ({ tab: this.tab(), page: this.page(), pageSize: PAGE_SIZE }));
 
@@ -60,13 +71,6 @@ export class PaperBookLeaves {
 		queryFn: () => firstValueFrom(this.gateway.leaves(this.id(), this.asked())),
 		placeholderData: keepPreviousData,
 	}));
-
-	readonly tabs: readonly { key: PaperLeafTab; label: string }[] = [
-		{ key: 'all', label: 'pbl_all' },
-		{ key: 'missing', label: 'pbk_missing' },
-		{ key: 'cancelled', label: 'pbk_cancelled' },
-		{ key: 'later', label: 'pbl_later' },
-	];
 
 	show(tab: PaperLeafTab): void {
 		this.tab.set(tab);
@@ -94,5 +98,7 @@ export class PaperBookLeaves {
 		});
 		if (done) this.notifier.showSuccess(this.transloco.translate('pbl_cancel_done', { number: leaf.number }));
 		await this.queryClient.invalidateQueries({ queryKey: PAPER_BOOK_KEYS.list });
+		// Its row on the Worklist counts the missing leaves, and goes with the last one.
+		await this.queryClient.invalidateQueries({ queryKey: WORKLIST_KEYS.all });
 	}
 }

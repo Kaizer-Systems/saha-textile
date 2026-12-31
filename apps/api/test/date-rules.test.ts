@@ -320,7 +320,15 @@ function setup(
 		new PeopleDateRecords(
 			{ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null },
 			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
-			{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
+			{
+				workingAges: async () => ({
+					youngest: [],
+					adult: [],
+					pensionUntil: [],
+					pensionPutOffUntil: [],
+					own: null,
+				}),
+			},
 			{ get: async () => null },
 		),
 		new AttendanceDateRecords(),
@@ -793,7 +801,6 @@ describe('the days of the books, as their calendars ask for them', () => {
 			'govCorrection.month',
 			'govCorrection.quarter',
 			'bookPeriod.month',
-			'companyConversion.month',
 			'depreciation.month',
 		];
 		const running = [

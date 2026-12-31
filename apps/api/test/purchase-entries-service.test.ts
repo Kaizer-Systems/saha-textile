@@ -191,7 +191,6 @@ function setupEntries(o: Options = {}) {
 	const settings = {
 		stepRules: { checkByDifferentPerson: false, postByDifferentPerson: false, paymentByDifferentPerson: false },
 		numberFormats: { purchaseEntry: 'PE/{fy}/{seq6}' },
-		booksClosedUpTo: null,
 		...o.settings,
 	};
 	const books = {
@@ -1145,17 +1144,8 @@ describe('voiding', () => {
 	});
 	const reason = { reason: 'Wrong supplier' } as never;
 
-	it('refuses an entry not posted, in closed books, or with stock, returns or payments moved', async () => {
+	it('refuses an entry not posted, or with stock, returns or payments moved', async () => {
 		expect(await refusal(setupEntries().service.void('pe_1', reason, null))).toEqual(['void_posted_only']);
-		expect(
-			await refusal(
-				setupEntries({ entries: [posted()], settings: { booksClosedUpTo: '2026-11-30' } }).service.void(
-					'pe_1',
-					reason,
-					null,
-				),
-			),
-		).toEqual(['void_books_closed']);
 		const sold = await setupEntries({
 			entries: [posted()],
 			layers: [
@@ -1380,15 +1370,6 @@ describe('paying a bill', () => {
 		).toEqual(['paid_in_future']);
 		expect(
 			await refusal(
-				setupEntries({ entries: e, settings: { booksClosedUpTo: '2026-11-30' } }).service.recordPayment(
-					'pe_1',
-					write(),
-					null,
-				),
-			),
-		).toEqual(['books_closed']);
-		expect(
-			await refusal(
 				setupEntries({ entries: e, stepProblem: 'payment' }).service.recordPayment('pe_1', write(), null),
 			),
 		).toEqual(['step_role_payment']);
@@ -1562,15 +1543,6 @@ describe('paying a bill', () => {
 				),
 			),
 		).toEqual(['already_reversed']);
-		expect(
-			await refusal(
-				setupEntries({
-					entries: e,
-					payments: [pay],
-					settings: { booksClosedUpTo: '2026-11-22' },
-				}).service.reversePayment('pe_1', 'pay_1', 'x', null),
-			),
-		).toEqual(['books_closed']);
 		const { service, books, paymentSaves, audit } = setupEntries({ entries: e, payments: [pay] });
 		expect(await service.reversePayment('pe_1', 'pay_1', 'Paid twice', 'adm_b')).toMatchObject({
 			paidINR: 0,

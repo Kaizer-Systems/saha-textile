@@ -9,7 +9,12 @@ import type {
 	ShippingSnapshotLine,
 	ShippingTryLine,
 } from '@saha-textile/contracts';
-import { PREMADE_RULE_SETS, premadeRuleSetId, type ShippingRuleRepository } from '@saha-textile/core-domain';
+import {
+	PREMADE_RULE_SETS,
+	premadeRuleSetId,
+	type ShippingRuleRepository,
+	shippingRuleSetsInUse,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LanguageStore } from '../src/languages/language-store';
@@ -19,7 +24,6 @@ import {
 	byListOrder,
 	categoriesWithBox,
 	overviewChecks,
-	ruleSetIdsInUse,
 	usageOf,
 } from '../src/shipping/shipping-admin.service';
 
@@ -321,7 +325,7 @@ describe('the list order, usage and checks', () => {
 	it('lists the rule sets in use: a courier’s fallback and exception choices, never an empty zone', () => {
 		const zones = settings({ domestic: courier('rs_a'), international: { kind: 'ruleSet', ruleSetId: null } });
 		const exceptions = [exception('e1', { kind: 'ruleSet', ruleSetId: 'rs_b' }, { kind: 'free' })];
-		expect(ruleSetIdsInUse(zones, exceptions)).toEqual(['rs_a', 'rs_b']);
+		expect(shippingRuleSetsInUse(zones, exceptions)).toEqual(['rs_a', 'rs_b']);
 	});
 
 	it('counts a category with a weight or a full box, or under one, and not a half-measured one', () => {

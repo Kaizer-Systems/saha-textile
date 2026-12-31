@@ -317,7 +317,7 @@ describe.skipIf(!hasMongoEnv())('product tags (integration, rs0)', () => {
 			]);
 			// The same question for the other kinds of row.
 			expect(await layoutsNaming('category', ['t1', 'none'], now())).toEqual([
-				{ id: 'l_live', name: 'Puja', pageType: 'home', ids: ['t1'] },
+				{ id: 'l_live', name: 'Puja', pageType: 'home', ids: ['t1'], shown: false },
 			]);
 			expect(await layoutsNaming('picked', ['t1'], now())).toMatchObject([{ id: 'l_back' }]);
 			expect(await layoutsNaming('picked', [], now())).toEqual([]);

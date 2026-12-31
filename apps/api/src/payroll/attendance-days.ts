@@ -50,6 +50,8 @@ import {
 } from '@saha-textile/contracts';
 import {
 	biometricPlan,
+	calendarDayOf,
+	closedDay,
 	crossesMidnight,
 	timesTyped,
 	extraDayEarned,
@@ -315,6 +317,11 @@ export class AttendanceDaysService {
 			marked,
 			shift,
 			shiftFor,
+			/** Whether somebody's weekly offs are set: their own, their location's open days, or its shift in the rules. */
+			offsSet: (e: Pick<Employee, 'locationId' | 'shift'>) =>
+				!!e.shift ||
+				!!locationOf(e.locationId)?.hours?.length ||
+				shifts.some((s) => s.locationId === e.locationId),
 			calendar: (locationId: string) =>
 				storeCalendar(month, locationId, shift(locationId), stateOf(locationId)?.holidays ?? [], marked),
 			calendarFor: (e: Pick<Employee, 'locationId' | 'shift' | 'shiftKey'>) =>
@@ -499,6 +506,34 @@ export class AttendanceDaysService {
 					note: leave.map(([key, n]) => `${key} ${n}`).join(' · '),
 				};
 			});
+	}
+
+	/**
+	 * Whether only closed days are left in a day's month for everybody named, each by their own calendar (`closedDay`):
+	 * the month's salaries may then be booked and paid on that day. Leave is no closed day. A Sunday nobody has set as
+	 * the weekly off counts as a day of work, and so does every day of somebody without a record.
+	 */
+	async onlyClosedDaysLeft(day: string, employeeIds: readonly string[]): Promise<boolean> {
+		const month = monthOf(day);
+		const left = daysOfMonth(month).filter((each) => each > day);
+		const [people, records, context] = await Promise.all([
+			this.employees.list(),
+			this.days.month(month, { employeeIds: [...employeeIds] }),
+			this.monthContext(month),
+		]);
+		return employeeIds.every((id) => {
+			const e = people.find((one) => one.id === id);
+			if (!e) return false;
+			const own = context.calendarFor(e);
+			const calendar = context.offsSet(e) ? own : { ...own, offDays: [] };
+			const roll = { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null };
+			return left.every((each) => {
+				const record = records.find((d) => d.employeeId === id && d.day === each) ?? null;
+				return closedDay(
+					calendarDayOf({ day: each, today: day, roll, record, calendar, shift: context.shiftFor(e) }),
+				);
+			});
+		});
 	}
 
 	/** PN3: the month's penalties settled against the person's leave left at the month's end; null without rules. */

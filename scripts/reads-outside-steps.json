@@ -23,8 +23,7 @@
 				"MongoPriceZoneRepository.findById",
 				"MongoShippingRuleRepository.getSettings",
 				"MongoShopDetailsRepository.get",
-				"MongoSiteSettingsRepository.get",
-				"MongoTemplateInstallRepository.list"
+				"MongoSiteSettingsRepository.get"
 			],
 			"reason": "A setting, rule set or company fact, read as it stands: whoever changes it saves over the revision their page was opened with, and it holds for what is done after."
 		},
@@ -193,8 +192,13 @@
 			"reason": "The day the books start is proposed from the first entry; it is set once, by the first who reads it."
 		},
 		{
+			"store": "MongoGeneralLedgerRepository.postedDays",
+			"in": ["ClosedUpTo.standing"],
+			"reason": "Only the first month Books closed up to counts from, for books with no start day; the locks themselves are read and written in the step, in the months' turns."
+		},
+		{
 			"store": "MongoGeneralLedgerRepository.saveLedger",
-			"in": ["LedgerService.addLedger", "LedgerService.ensureRoleLedger", "LedgerService.saveLedger"],
+			"in": ["LedgerService.addLedger", "LedgerService.saveLedger", "LedgerService.saveOnce"],
 			"reason": "Outside on purpose: a ledger is saved with its log line on its own. One made for a role (\"TDS receivable\" and the like) stays in the chart with nothing on it when the entry is refused or its step runs again, and is found and used the next time. A bank account's or a cash box's change renames its ledger last, once the account or the box itself is saved."
 		},
 		{
@@ -211,6 +215,11 @@
 			"store": "MongoGstReturnDraftRepository.listForRegistration",
 			"in": ["PaperMonths.read"],
 			"reason": "Read after the step took the turn of its GSTIN, which approving and filing a return take too: neither can happen until the step has ended."
+		},
+		{
+			"store": "MongoInventorySettingsRepository.save",
+			"in": ["InventorySettingsService.update"],
+			"reason": "The save was already refused and nothing of the step stays: only who saved the newer copy is read, and a step whose insert met a row can't be read in any more."
 		},
 		{
 			"store": "MongoLedgerRepository.list",
@@ -422,11 +431,6 @@
 				"ReturnsService.invoice"
 			],
 			"reason": "An issued invoice's lines and number never change; the notes on it are read inside."
-		},
-		{
-			"store": "MongoTemplateInstallRepository.save",
-			"in": ["AccountsTemplatesService.recordInstall"],
-			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
 		}
 	],
 	"together": [

@@ -112,7 +112,28 @@ The browser reads the file. The heading row is the first row with three or more 
 | Refund taken             | Refund, Chargeback refund                                    | gateway, card machine |
 | Payment or refund        | Txn type, Transaction type                                   | gateway, card machine |
 
-Days and amounts are read by the same reader as bank statements. A row that cannot be read (no day, no reference, an amount that is not a number) is left out and named by its row number.
+Days and amounts are read by the same reader as bank statements.
+
+### Payouts that wait
+
+A payout is imported with all its rows or not at all. While one of its rows cannot be counted, the whole payout waits: the page names it, with the numbers of the rows that hold it back, and the other payouts of the file are imported. Correct those rows in the file and choose it again; payouts already in the books are skipped.
+
+| A row holds its payout back when                        | Because                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Its day, an amount or its payment cannot be read        | The payout would be booked without it, too small                                                                                                                                                                                                               |
+| It is not in rupees                                     | A file may have a column for the currency (**Currency**, **Txn Currency**). It is found by its heading, and there is nothing to pick. An empty cell counts as not in rupees. With two such columns, both must say rupees. A file without one is read as rupees |
+| Its amount is below nothing in a courier's file         | It is a deduction, never money the courier collected                                                                                                                                                                                                           |
+| Its charge, GST, kept-back amount or refund is a return | It has the other sign than the file's others, so it is money given back                                                                                                                                                                                        |
+
+Files write a charge with or without a minus. The sign that most payments' charges have is the one that takes money off, or most rows' where no payment has a charge. When both signs are equally frequent, neither can be told, and every payout with a charge waits.
+
+A row without a payout reference is left out and named by its number: that money is not paid out yet. When the day's heading says that the money was paid out on it (**Settlement date**, **Payout date**, **Remittance date**) and the row names a payment on the day of a payout, it was paid out that day, but the file doesn't say in which payout. Every payout of that day waits then. A plain **Date** may be the day of the sale, so there nothing waits.
+
+Some files name a payout only on its first row, for example a sheet whose payout cells were joined before it was saved as CSV. When no payout reference of the file stands on two payments, nothing tells the rest of such a payout from money that is not paid out yet. A payout with a payment without a reference under it waits then, and the page names those rows. Fill in the reference on each row of the payout, or take the rows that are not paid out yet out of the file, and choose it again. A note without money holds nothing back. When a reference does stand on two payments, the file names it on every row, and a row without one is only left out.
+
+A total line and the heading said again are no payments. They are left out and named by their numbers, also where a total carries the payout's reference or stands in the payment's column. A total with a payout's reference is checked: when it says another sum than the payout's rows above it, in its amount or in a charge, one of them is missing and the payout waits. Its amount may have the refunds taken off or not.
+
+The API refuses an amount below nothing. It can't tell the rest from the rows it is sent: they carry no currency, and a row left out is not among them.
 
 Rows with the same payout reference make one payout, dated by its latest row (`payoutsOf`). A file is refused whole, and
 nothing of it is imported, when a new payout in it is dated:
@@ -350,7 +371,7 @@ The body of preview and import is `SettlementImportWrite`: `kind`, `provider`, `
 
 ## Extending
 
-- **A provider whose file uses other headings.** Add the words to `GUESSES` in `apps/admin/src/app/features/accounts/settlements/payout-columns.ts`. The person can always set a column by hand.
+- **A provider whose file uses other headings.** Add the words to `GUESSES` in `apps/admin/src/app/features/accounts/settlements/payout-columns.ts`. The person can always set a column by hand, except the currency's (`NAMES_A_CURRENCY`).
 - **A gateway matched by its own payment id.** Add it to `GATEWAY_CLEARING` in `packages/core-domain/src/ledger/gateway-clearing.ts`, whose ids also say which gateway a typed name means (`gatewayNamed`).
 - **Another kind of payout.** Add it to `SettlementKind`, give `settlementRows` its lines, say what its rows pay in `PAID_OUT_BY`, and add its tab.
 

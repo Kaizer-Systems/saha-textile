@@ -512,7 +512,7 @@
 						<option value="old">{{ 'payroll_regime_old' | transloco }}</option>
 					</select>
 				</div>
-				<div class="col-md-3 d-flex align-items-end gap-3">
+				<div class="col-md-3 d-flex align-items-end flex-wrap gap-3">
 					<div class="form-check">
 						<input
 							class="form-check-input"
@@ -528,6 +528,23 @@
 							PF
 						</label>
 					</div>
+					@if (f.pfOn) {
+					<div class="form-check">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="emp_eps"
+							[checked]="f.inPensionScheme !== false"
+							(change)="patch({ inPensionScheme: f.inPensionScheme === false })"
+						/>
+						<label
+							class="form-check-label"
+							for="emp_eps"
+						>
+							{{ 'payroll_eps_on' | transloco }}
+						</label>
+					</div>
+					}
 					<div class="form-check">
 						<input
 							class="form-check-input"
@@ -544,6 +561,39 @@
 						</label>
 					</div>
 				</div>
+				@if (f.pfOn && pensionLaw(); as law) {
+				<div class="col-12">
+					<small
+						class="text-muted"
+						id="emp_eps_help"
+					>
+						{{ 'payroll_eps_help' | transloco: law }}
+					</small>
+					@if (f.inPensionScheme !== false && law.putOff) {
+					<div class="form-check mt-2">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="emp_eps_put_off"
+							[checked]="!!f.pensionPutOff"
+							(change)="patch({ pensionPutOff: !f.pensionPutOff })"
+						/>
+						<label
+							class="form-check-label"
+							for="emp_eps_put_off"
+						>
+							{{ 'payroll_eps_put_off' | transloco }}
+						</label>
+					</div>
+					<small
+						class="text-muted"
+						id="emp_eps_put_off_help"
+					>
+						{{ 'payroll_eps_put_off_help' | transloco: law }}
+					</small>
+					}
+				</div>
+				}
 			</div>
 			<span class="form-label-title d-block mt-3">{{ 'payroll_structure' | transloco }}</span>
 			@if (templates.data()?.length && !editing()?.payByRevision) {

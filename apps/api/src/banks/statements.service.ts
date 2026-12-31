@@ -12,7 +12,7 @@ import type {
 	StatementSaveWrite,
 } from '@saha-textile/contracts';
 import {
-	lineKeys,
+	newLineKeys,
 	statementLines,
 	statementTotals,
 	type BankRepository,
@@ -65,16 +65,22 @@ export class StatementsService {
 		return account;
 	}
 
+	/** The key each line of a file is saved under; null for one the account already holds. */
+	private async keysFor(id: string, lines: Parameters<typeof newLineKeys>[0]): Promise<(string | null)[]> {
+		const days = lines.map((line) => line.date).sort();
+		const stored = days.length ? await this.repo.inPeriod(id, days[0] as string, days.at(-1) as string) : [];
+		return newLineKeys(lines, stored);
+	}
+
 	/** BA6's first look: the rows read by the layout, each line marked when the account already holds it. */
 	async preview(id: string, write: StatementPreviewWrite): Promise<StatementPreview> {
 		await this.account(id);
 		const layout = (await this.repo.layouts()).find((l) => l.id === write.layoutId);
 		if (!layout) throw refuse('bank_layout_unknown');
 		const read = statementLines(write.rows, layout);
-		const keys = lineKeys(read.lines);
-		const held = await this.repo.keysIn(id, keys);
+		const keys = await this.keysFor(id, read.lines);
 		return {
-			lines: read.lines.map((line, at) => ({ ...line, already: held.has(keys[at] as string) })),
+			lines: read.lines.map((line, at) => ({ ...line, already: keys[at] === null })),
 			problems: read.problems,
 		};
 	}
@@ -87,14 +93,13 @@ export class StatementsService {
 		const lastDate = write.lines.reduce((last, l) => (l.date > last ? l.date : last), '');
 		await checkDay(this.dates, 'bankStatement.lineDate', lastDate, principal, { now, path: 'lines' });
 		// B-08: a repeat within the file is its own line (numbered key); only lines held from an earlier import are skipped.
-		const keys = lineKeys(write.lines);
-		const held = await this.repo.keysIn(id, keys);
+		const keys = await this.keysFor(id, write.lines);
 		const at = now.toISOString();
 		const importId = `imp_${randomUUID()}`;
 		const fresh: BankLine[] = [];
 		for (const [index, line] of write.lines.entries()) {
-			const key = keys[index] as string;
-			if (held.has(key)) continue;
+			const key = keys[index] as string | null;
+			if (key === null) continue;
 			fresh.push({
 				...line,
 				id: `bl_${randomUUID()}`,

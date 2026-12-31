@@ -14,6 +14,8 @@ source_of_truth:
     - apps/api/src/ledger/ledger.controller.ts
     - apps/api/src/ledger/ledger.service.ts
     - apps/api/src/ledger/books-posting.ts
+    - packages/core-domain/src/ledger/closed-up-to.ts
+    - apps/api/src/ledger/closed-up-to.ts
     - apps/admin/src/app/features/accounts/periods.ts
     - apps/admin/src/app/features/accounts/periods.html
 ---
@@ -104,12 +106,12 @@ One posting passes a lock by rule: a year-end stock count's differences, booked 
 
 ### An entry and the shutting of its month at the same moment
 
-Every entry takes the turn of the month it is dated in (`booksMonthTurn`), in the transaction that saves it, and so do a change of a lock, a return marked filed (for each month it covers), the close of a year and a conversion. The locks and the filed returns are read in that same transaction. So of two at once one is whole first, and the other starts again on what it left:
+Every entry takes the turn of the month it is dated in (`booksMonthTurn`), in the transaction that saves it, and so do a change of a lock, a return marked filed (for each month it covers) and the close of a year. The locks and the filed returns are read in that same transaction. So of two at once one is whole first, and the other starts again on what it left:
 
 - the entry first: it is in the month before the month shuts, and the return's or the year's checks count it;
 - the shutting first: the entry finds the month shut. One typed by hand is refused with the reason, and a document's own entry goes to the first open day, as any [late document](#late-documents) does.
 
-What stood before the books started, the opening balances and the opening stock, stands on the day before, in a month of no year of theirs. The close of their first year, and a conversion that reaches back to it, take that month's turn as well (`LedgerService.savedUnlessPosted`). So an opening entered, brought in or undone at that moment is counted in what they checked, or is [refused](./year-close.md#which-years-can-be-worked-on). The reversal of an entry older than the books takes the turn of their first month beside its own.
+What stood before the books started, the opening balances and the opening stock, stands on the day before, in a month of no year of theirs. The close of their first year takes that month's turn as well (`LedgerService.savedUnlessPosted`). So an opening entered, brought in or undone at that moment is counted in what it checked, or is [refused](./year-close.md#which-years-can-be-worked-on). The reversal of an entry older than the books takes the turn of their first month beside its own.
 
 An edit takes the turns of the month the voucher leaves and the month it goes to. The turns are rows of `cashTurns`, so they hold on any number of copies ([Turns](../maintenance/any-number-of-copies.md#turns)).
 
@@ -233,6 +235,17 @@ You need `accounts.lock` (**Close and lock months**) and every location.
 7. Press **Lock**.
 
 Months are locked oldest first. When a month before the chosen one, from the books' first, still has a picked part open, the pop-up names the oldest of them and how many there are. It is a warning: the lock can go ahead.
+
+### Books closed up to
+
+**Books closed up to** on Settings › Purchases and stock is the same locks, set from there by the Administrator role. `ClosedUpTo` (`apps/api/src/ledger/closed-up-to.ts`) keeps no day of its own: the day shown is the last one up to which `purchases` and `stock` are both `locked`, with no month open between, counted from the books' first month.
+
+- **A later day** locks both parts of every month up to it that isn't locked. A lock that stands keeps its reason; the others say "Books closed up to, in Settings › Purchases and stock".
+- **An earlier day, or none,** opens the months after it, by the rules of [Reopening a month](#reopening-a-month): a month whose return is filed or whose year is closed refuses the whole change, and an opened month locks itself again at the end of the day.
+- **The two pages agree.** A month locked or opened here moves the day there. A change made on a day that a lock has moved meanwhile is refused `period_lock_changed`.
+- **What it shuts** is what the two parts hold: purchase and expense bills, self-invoices, what is paid on them, stock adjustments and transfers. A document of a locked month is offered the first open day ([Late documents](#late-documents)).
+
+Release step `0150-closed-day-to-month-locks` turns a day saved before into these locks ([Release steps](../deployment/release-steps.md)).
 
 ### A month that stays locked
 

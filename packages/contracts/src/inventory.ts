@@ -74,7 +74,8 @@ export const InventoryLedgerEntry = z
 		source: InventoryMovementSource,
 		/** Required when `source` is `manual_adjustment`. */
 		reasonCode: InventoryReasonCode.nullable().default(null),
-		note: z.string().max(1000).nullable().default(null),
+		/** As written: an opening stock sheet's note is kept whole. */
+		note: z.string().nullable().default(null),
 		/** Order / purchase-invoice / return id that caused a system movement. */
 		referenceType: z.string().min(1).nullable().default(null),
 		referenceId: Id.nullable().default(null),
@@ -860,7 +861,8 @@ export const OpeningStockRow = z.object({
 	unitCostINR: z.number().nullable(),
 	/** The day the goods came, up to the day before the books start; null (left blank) means that day. */
 	receivedOn: IsoDay.nullable().default(null),
-	note: z.string().trim().max(200).default(''),
+	/** As the sheet has it, however long: it goes on the stock movement and into the load. */
+	note: z.string().trim().default(''),
 });
 export type OpeningStockRow = z.infer<typeof OpeningStockRow>;
 

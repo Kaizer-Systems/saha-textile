@@ -1060,6 +1060,7 @@ export const PurchaseImportRow = z.object({
 	quantity: z.number(),
 	unitPriceINR: z.number(),
 	hsn: z.string().trim().max(10).default(''),
+	/** Null when the sheet gives none; below nothing when it gives one that can't be read, which is named as a problem. */
 	gstRatePct: z.number().nullable().default(null),
 });
 export type PurchaseImportRow = z.infer<typeof PurchaseImportRow>;
@@ -1073,7 +1074,13 @@ export const PurchaseImportResult = z.object({
 			code: z.string(),
 			result: z.enum(['ready', 'needs_product', 'problem']),
 			problem: z
-				.enum(['repeated_at_other_price', 'quantity_below_one', 'price_invalid', 'blocked_product'])
+				.enum([
+					'repeated_at_other_price',
+					'quantity_below_one',
+					'price_invalid',
+					'gst_rate_invalid',
+					'blocked_product',
+				])
 				.nullable(),
 			match: PurchaseItemOption.nullable(),
 			quantity: z.number(),
@@ -1647,7 +1654,6 @@ export const InventorySettings = z.object({
 	priceChangeWarnPct: z.number().min(0).max(500).default(10),
 	marginFloorPct: z.number().min(0).max(100).default(20),
 	heldReminderDays: z.number().int().min(1).max(365).default(21),
-	booksClosedUpTo: IsoDate.nullable().default(null),
 	unpaidAlertDays: z.number().int().min(1).max(365).default(150),
 	defaultPaymentTermsDays: z.number().int().min(0).max(365).default(30),
 	/** Kept so settings saved before §1 still read; new orders take `defaultDeliverToLocationId`. */
@@ -1703,11 +1709,20 @@ export const InventorySettingsWrite = InventorySettings.omit({
 }).extend({
 	/** `updatedAt` of the copy the page read: saved only over that one, so nobody's change is lost. Null: never saved. */
 	expectedUpdatedAt: IsoDateTime.nullable(),
+	/** The last day purchases and stock are closed up to (ruling 25: it sets the month locks); null opens them all. */
+	booksClosedUpTo: IsoDate.nullable().default(null),
+	/**
+	 * The day the page showed. Locks also change on Accounts › Periods and locks, so a day that is no longer the one
+	 * shown is changed by nobody; left out by a page of an older version, which can then change nothing about it.
+	 */
+	booksClosedSeen: IsoDate.nullable().optional(),
 });
 export type InventorySettingsWrite = z.infer<typeof InventorySettingsWrite>;
 
 /** x02 as the admin reads it: the settings, the step roles' names, and whether this reader may change the steps. */
 export const InventorySettingsView = InventorySettings.extend({
+	/** Read from the month locks of purchases and stock at every reading, never kept: the last day both are shut up to. */
+	booksClosedUpTo: IsoDate.nullable().default(null),
 	stepRoleLabels: z.record(z.string(), z.string()).default({}),
 	canChangeSteps: z.boolean().default(false),
 });

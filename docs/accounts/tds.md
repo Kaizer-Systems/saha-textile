@@ -383,10 +383,10 @@ A deduction is ticked in two ways:
 
 `readTdsStatement` recognises the two formats:
 
-| Format | Recognised by                                                 | Read as                                                                                                                                             |
-| ------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 26AS   | A line starting `PART-I`                                      | Fields separated by `^`. A deductor line gives the name and TAN; the transaction lines under it give section, date, booking status, amount and tax. |
-| AIS    | A heading row with a tax-deducted column and an amount column | A CSV. A row without a deductor or section takes them from the group row above it. A source written "NAME (TAN)" gives both.                        |
+| Format | Recognised by                                                 | Read as                                                                                                                                                                                                |
+| ------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 26AS   | A line starting `PART-I`                                      | Fields separated by `^`. A deductor line gives the name and TAN; the transaction lines under it give section, date, booking status, amount and tax.                                                    |
+| AIS    | A heading row with a tax-deducted column and an amount column | A CSV. A row without a deductor or section takes them from the group row above it. A row without a day is a source's own line or a total and is passed over. A source written "NAME (TAN)" gives both. |
 
 A file that is neither is refused (`tds_statement_unreadable`).
 
@@ -399,11 +399,12 @@ A file that is neither is refused (`tds_statement_unreadable`).
 
 Rows that tick nothing are listed with the reason:
 
-| Reason           | Meaning                                                                  |
-| ---------------- | ------------------------------------------------------------------------ |
-| `not_final`      | The statement's booking status is neither final (F) nor provisional (P). |
-| `not_ours`       | No deduction here matches the row.                                       |
-| `already_ticked` | The matching deduction was ticked before.                                |
+| Reason           | Meaning                                                                        |
+| ---------------- | ------------------------------------------------------------------------------ |
+| `not_final`      | The statement's booking status is neither final (F) nor provisional (P).       |
+| `not_ours`       | No deduction here matches the row.                                             |
+| `already_ticked` | The matching deduction was ticked before.                                      |
+| `unreadable`     | The row's day or an amount can't be read. It is named by its line in the file. |
 
 An import writes one edit log entry (`tds.receivable.import`) with the format and the counts. A file imported twice ticks nothing the second time.
 

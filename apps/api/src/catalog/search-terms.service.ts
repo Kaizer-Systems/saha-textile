@@ -50,6 +50,7 @@ import {
 	LANGUAGE_COVERAGE_REPOSITORY,
 } from '../infra/tokens';
 import { CatalogPublicService } from './catalog-public.service';
+import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from './picked-categories';
 import { SearchVocabularyService } from './search-vocabulary.service';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
 import { missingFilter } from '../languages/missing-filter';
@@ -108,6 +109,8 @@ export class SearchTermsService {
 		@Optional()
 		@Inject(LANGUAGE_COVERAGE_REPOSITORY)
 		private readonly coverage: LanguageCoverageRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 	) {}
 
 	// ── Search words ───────────────────────────────────────────────────────────
@@ -138,12 +141,13 @@ export class SearchTermsService {
 		const english = name['en'];
 		if (!english)
 			throw new BadRequestException(codedRefusal('english_name_needed', 'A name in English is required', 'name'));
-		await this.requireTags(body.categoryIds, body.productIds);
+		const categoryIds = await this.knownCategories(body.categoryIds, existing?.categoryIds ?? []);
+		await this.requireProducts(body.productIds);
 		const term = SearchTerm.parse({
 			id: existing?.id ?? `sterm_${randomUUID()}`,
 			name,
 			spellings: cleanSpellings(body.spellings, name),
-			categoryIds: [...new Set(body.categoryIds)],
+			categoryIds,
 			productIds: [...new Set(body.productIds)],
 			status: body.status,
 		});
@@ -151,15 +155,25 @@ export class SearchTermsService {
 			const gaps = searchTermGaps(term, this.languages.shop());
 			if (gaps.length) throw gapRefusal(gaps);
 		}
-		const written = await this.terms.save(term, existing ? body.revision : null);
-		if (!written.saved)
-			throw new ConflictException(
-				written.reason === 'stale'
-					? codedRefusal('stale_revision', 'Someone else changed this search word first', 'revision')
-					: codedRefusal('search_word_name_taken', `There is a search word "${english}" already`, 'name', {
-							name: english,
-						}),
-			);
+		await this.picked.holding(
+			categoryIds,
+			() => pickedCategoryGone('categoryIds'),
+			async () => {
+				const written = await this.terms.save(term, existing ? body.revision : null);
+				// Thrown inside the step: a name taken by another word has ended its transaction.
+				if (!written.saved)
+					throw new ConflictException(
+						written.reason === 'stale'
+							? codedRefusal('stale_revision', 'Someone else changed this search word first', 'revision')
+							: codedRefusal(
+									'search_word_name_taken',
+									`There is a search word "${english}" already`,
+									'name',
+									{ name: english },
+								),
+					);
+			},
+		);
 		await this.record(actorUserId, 'catalog.search_term.save', term.id, {
 			name: term.name['en'],
 			status: term.status,
@@ -217,11 +231,15 @@ export class SearchTermsService {
 		body: StorefrontSearchSettings,
 		actorUserId: string | null,
 	): Promise<StorefrontSearchSettings> {
-		await this.requireTags(body.showFirstCategoryIds, []);
+		const stored = await this.vocabulary.showFirstSettings();
 		const settings = StorefrontSearchSettings.parse({
-			showFirstCategoryIds: [...new Set(body.showFirstCategoryIds)],
+			showFirstCategoryIds: await this.knownCategories(body.showFirstCategoryIds, stored.showFirstCategoryIds),
 		});
-		await this.settings.set('storefront.search', settings);
+		await this.picked.holding(
+			settings.showFirstCategoryIds,
+			() => pickedCategoryGone('categoryIds'),
+			(_gone, context) => this.settings.set('storefront.search', settings, context),
+		);
 		await this.record(actorUserId, 'storefront.settings.search', 'storefront.search', settings);
 		this.vocabulary.invalidate();
 		// The order of every product on the shop can change, so every one is queued.
@@ -288,14 +306,19 @@ export class SearchTermsService {
 		return term;
 	}
 
-	private async requireTags(categoryIds: readonly string[], productIds: readonly string[]): Promise<void> {
-		if (categoryIds.length) {
-			const known = new Set((await this.categories.tree()).map((row) => row.id));
-			if (categoryIds.some((id) => !known.has(id)))
-				throw new BadRequestException(
-					codedRefusal('picked_category_not_found', 'Unknown category', 'categoryIds'),
-				);
-		}
+	/**
+	 * The categories asked for, each once. One deleted before categories were held, which the stored list still names,
+	 * falls out: the form no longer shows it, so nobody could take it out. One that is newly picked has to be there.
+	 */
+	private async knownCategories(asked: readonly string[], stored: readonly string[]): Promise<string[]> {
+		if (!asked.length) return [];
+		const known = new Set((await this.categories.tree()).map((row) => row.id));
+		const gone = asked.filter((id) => !known.has(id));
+		if (newlyNamed(stored, gone).length) throw pickedCategoryGone('categoryIds');
+		return [...new Set(asked)].filter((id) => known.has(id));
+	}
+
+	private async requireProducts(productIds: readonly string[]): Promise<void> {
 		for (const id of new Set(productIds)) {
 			if (!(await this.products.findById(id, 'admin')))
 				throw new BadRequestException(

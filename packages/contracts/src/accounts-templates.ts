@@ -557,7 +557,7 @@ export const TemplatesOpen = z.object({
 	reports: z.array(OpenTemplate),
 	/** Templates of other kinds, listed greyed. */
 	locked: z.number().int().nonnegative(),
-	/** The books are installed: the kind is changed only through Convert (AT-D3). */
+	/** The books are installed: from then on the kind stays. */
 	booksSetUp: z.boolean(),
 	/** For a kind with partners, the rule in force for the year running today; null for any other kind. */
 	partnerPay: PartnerPayAllowed.nullable().default(null),

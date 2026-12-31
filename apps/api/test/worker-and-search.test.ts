@@ -627,7 +627,7 @@ describe('MeilisearchSearch', () => {
 		fetcher.mockImplementation(async (url: string) =>
 			url.includes('/search')
 				? reply(200, body)
-				: reply(200, url.includes('/tasks/') ? { status: 'succeeded' } : { taskUid: 7 }),
+				: reply(200, url.includes('/tasks/') ? { status: 'succeeded' } : { taskUid: 7, total: 0 }),
 		);
 	const searchBody = () =>
 		JSON.parse(

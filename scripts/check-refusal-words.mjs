@@ -212,7 +212,6 @@ export const SCREENS = [
 	{ file: 'ledger/books-import.ts', prefix: 'import_problem_' },
 	{ file: 'ledger/year-close.ts', prefix: 'year_close_problem_' },
 	{ file: 'ledger/year-end-stock.ts', prefix: 'year_close_problem_' },
-	{ file: 'ledger/convert.ts', prefix: 'cv_problem_' },
 	{ file: 'ledger/roles.ts', prefix: 'ar_problem_' },
 	{ file: 'ledger/template-updates.ts', prefix: 'at_problem_' },
 	{ file: 'ledger/report-preview.ts', prefix: 'at_problem_' },
@@ -230,7 +229,13 @@ export const SCREENS = [
 		file: 'ledger/ledger.service.ts',
 		by: ['lockPeriods'],
 		prefix: 'accounts_reopen_',
-		named: [`${ADMIN}/features/accounts/periods.ts`, 'LOCK_REFUSALS'],
+		named: [`${ADMIN}/core/accounts/lock-refusal.ts`, 'LOCK_REFUSALS'],
+	},
+	// The same locks, set from "Books closed up to" on Settings › Purchases and stock.
+	{
+		file: 'ledger/closed-up-to.ts',
+		prefix: 'accounts_reopen_',
+		named: [`${ADMIN}/core/accounts/lock-refusal.ts`, 'LOCK_REFUSALS'],
 	},
 	{
 		file: 'ledger/books-catch-up.ts',
@@ -686,7 +691,6 @@ export const ELSEWHERE = {
 	'ledger/books-posting.ts#lands': {
 		from: [`${CORE}/ledger/money-postings.ts#bankLanding`, `${CORE}/ledger/money-postings.ts#supplierPaymentFrom`],
 	},
-	'ledger/convert.ts#convert': { from: [`${CORE}/ledger/convert.ts#convertProblems`] },
 	'ledger/year-close.ts#mayWork': { from: [`${CORE}/ledger/year-close.ts#yearRefusal`] },
 	'gst/gst-returns.service.ts#outsideWork': {
 		prefix: 'gst_filed_',

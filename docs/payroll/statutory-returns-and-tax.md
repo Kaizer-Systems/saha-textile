@@ -88,6 +88,8 @@ The ceiling rose on 17 September 2026 (S.O. 5109(E)), so September 2026 is worke
 
 The cap on the pension share is shared by the same days. For someone who joined or left inside the month, the days are those they were employed: a person who joined on 20 September has the whole ₹25,000, one who left on 10 September the whole ₹15,000. One function works this out for the run, an edited payslip and its page (`pfShares`), and the parts come from the dated versions (`pfCeilingParts`).
 
+Somebody who isn't in the pension scheme ([The pension scheme's tick](./employees-and-pay.md#the-pension-schemes-tick)) has no pension share: the employer's PF is the same amount, all of it to the fund. On ₹20,000 in October 2026 that is ₹2,400, in place of ₹1,666 to the scheme and ₹734 to the fund.
+
 Each row keeps the wages its PF was worked on (`pfBasePaise`). The payslip, the ECR file, the administration charges, EDLI and their share between locations name those, so a ceiling notified later never changes them. A row that keeps none was made before rows did; it is read with the version its run used (`rulesFrom`).
 
 The administration charges and EDLI are worked once for the run and kept on it (`pfAdminPaise`, `edliPaise`). They are part of the PF return's amount and of the employer's PF expense.

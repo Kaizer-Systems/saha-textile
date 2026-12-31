@@ -402,8 +402,11 @@ export const TdsStatementImport = z.object({
 });
 export type TdsStatementImport = z.infer<typeof TdsStatementImport>;
 
-/** Why a statement row ticked nothing: 26AS hasn't booked it (U, O), nothing of ours matches it, or it is ticked. */
-export const TdsStatementMiss = z.enum(['not_final', 'not_ours', 'already_ticked']);
+/**
+ * Why a statement row ticked nothing: 26AS hasn't booked it (U, O), nothing of ours matches it, it is ticked, or its day
+ * or an amount can't be read (`line` says where it stands in the file).
+ */
+export const TdsStatementMiss = z.enum(['not_final', 'not_ours', 'already_ticked', 'unreadable']);
 export type TdsStatementMiss = z.infer<typeof TdsStatementMiss>;
 
 export const TdsStatementImportResult = z.object({
@@ -424,10 +427,13 @@ export const TdsStatementImportResult = z.object({
 			deductor: z.string(),
 			tan: z.string().nullable(),
 			section: z.string(),
-			date: IsoDate,
-			taxINR: z.number(),
+			/** Null when it can't be read. */
+			date: IsoDate.nullable(),
+			taxINR: z.number().nullable(),
 			status: z.string().nullable(),
 			reason: TdsStatementMiss,
+			/** The line of the file, for one that can't be read. */
+			line: z.number().int().positive().optional(),
 		}),
 	),
 });

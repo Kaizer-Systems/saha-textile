@@ -35,7 +35,7 @@
 								type="radio"
 								name="co_kind"
 								[checked]="f.kind === kind"
-								[disabled]="!canEdit() || booksSetUp()"
+								[disabled]="!canEdit() || kindStays()"
 								(change)="pickKind(kind)"
 							/>
 							<b>{{ 'co_kind_' + kind | transloco }}</b>
@@ -75,15 +75,8 @@
 					transloco: { name: r.name, count: r.entries } }}@if (!$last) { , } }
 				</small>
 				<small class="text-muted d-block mt-1">{{ 'co_opens_locked' | transloco: { count: o.locked } }}</small>
-				@if (o.booksSetUp) {
+				@if (kindStays()) {
 				<small class="text-muted d-block mt-1">{{ 'co_kind_locked' | transloco }}</small>
-				<a
-					class="btn btn-outline btn-sm mt-2"
-					id="co_convert"
-					routerLink="/setting/company/convert"
-				>
-					{{ 'co_convert' | transloco }}
-				</a>
 				}
 			</div>
 			}

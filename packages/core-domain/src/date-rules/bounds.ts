@@ -9,7 +9,7 @@ import type {
 	PeriodLock,
 } from '@saha-textile/contracts';
 
-import { addDays, addMonths, istDay, monthEnd } from '../days/days';
+import { addDays, addMonths, istDay, monthEnd, monthPlus } from '../days/days';
 import {
 	booksEve,
 	type FiledGstMonth,
@@ -73,6 +73,9 @@ export interface DateRecordFacts extends DateNeighbours {
 }
 
 type Limits = Omit<DateLimit, 'on'> & { on: string | null };
+
+/** How far back a month's end is asked for while the books have no start: a day before that closes nothing anyway. */
+const MONTH_ENDS_ASKED_BACK = 120;
 
 const given = (limits: readonly Limits[]): DateLimit[] =>
 	limits.flatMap(({ on, ...limit }) => (on === null ? [] : [{ on, ...limit }]));
@@ -206,9 +209,7 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 		if (from <= to) refused.push({ from, to, why: 'after_today' });
 	}
 
-	return {
-		meaning: field.meaning,
-		grain,
+	const limits = {
 		first: latest([
 			...near.first,
 			...given([
@@ -227,7 +228,19 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 			]),
 		]),
 		last: earliest([...near.last, ...given(rule.ceiling ? [ceilings[rule.ceiling]()] : [])]),
-		shut: joined([...refused, ...(record.shut ?? [])], field, (a, b) => a.why === b.why),
+	};
+	// Every day of a month but its last, where only a month's end closes anything.
+	const within = field.monthEnds
+		? monthsBetween(monthOf(limits.first?.on ?? `${monthPlus(month, -MONTH_ENDS_ASKED_BACK)}-01`), month).map(
+				(m) => ({ from: `${m}-01`, to: addDays(monthEnd(m), -1), why: 'not_month_end' as const }),
+			)
+		: [];
+
+	return {
+		meaning: field.meaning,
+		grain,
+		...limits,
+		shut: joined([...refused, ...within, ...(record.shut ?? [])], field, (a, b) => a.why === b.why),
 		posts: joined(
 			posts,
 			field,

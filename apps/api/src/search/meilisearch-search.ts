@@ -16,6 +16,8 @@ import { SEARCH_INDEX_VERSION, versionedIndex } from './search-index-version';
 
 /** A hung index must not hold a page open. */
 const REQUEST_TIMEOUT_MS = 2000;
+/** A rebuild has nobody waiting for it, and one page not taken would end it. */
+const BUILD_TIMEOUT_MS = 30_000;
 /**
  * A copy's status is read for `/health/ready`, which the servers' watchers and each server's scaler wait 2 seconds for:
  * a copy on a frozen server that used all of them made every healthy server look unwell too.
@@ -281,46 +283,87 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 
 	/**
 	 * Builds this version's index on each copy named (every copy unless named), beside any copy of it, and swaps them,
-	 * so shoppers never see an empty or half-filled list. Applying settings creates an index that does not exist yet,
-	 * and the swap needs both to exist. The build is recorded as complete only after the swap, and versions older
-	 * than the previous one are removed: the previous one stays for a rollback. Answers the copies built; refused
-	 * when none was.
+	 * so shoppers never see an empty or half-filled list. The products come a page at a time, each product once, and
+	 * only the page at hand is held. Applying settings creates an index that does not exist yet, and the swap needs both
+	 * to exist. A copy that misses a page, and every copy when the pages break off, keeps the index it had. The build is
+	 * recorded as complete only after the swap, and versions older than the previous one are removed: the previous one
+	 * stays for a rollback. Answers the copies built; refused when none was.
 	 */
-	async rebuildCopies(entries: readonly SearchEntry[], copies?: readonly string[]): Promise<string[]> {
-		return this.someCopy(await this.onCopies(copies, (copy) => this.rebuild(copy, entries)));
-	}
-
-	/** Builds this version's index on every copy (see `rebuildCopies`); refused when no copy was built. */
-	async replaceIndex(entries: readonly SearchEntry[]): Promise<void> {
-		await this.rebuildCopies(entries);
-	}
-
-	private async rebuild(copy: MeilisearchCopy, entries: readonly SearchEntry[]): Promise<void> {
+	async rebuildCopies(
+		pages: AsyncIterable<readonly SearchEntry[]> | Iterable<readonly SearchEntry[]>,
+		copies?: readonly string[],
+	): Promise<string[]> {
+		// Before the first page is read: whatever is saved from now on is replayed, on a page already read or not.
 		const startedAt = new Date().toISOString();
 		const next = `${this.index}_next`;
-		await this.applySettings(copy, this.index);
-		await this.applySettings(copy, next);
-		copy.settingsFor = this.locales().join(',');
-		let task = await copy.send<Task>(`/indexes/${next}/documents`, 'DELETE');
-		for (const documents of this.batches(entries))
-			task = await copy.send<Task>(`/indexes/${next}/documents`, 'POST', documents);
-		await copy.waitFor(task.taskUid);
+		const newest = new Map<string, number>();
+		let building = this.someCopy(
+			await this.onCopies(copies, async (copy) => {
+				await this.applySettings(copy, this.index);
+				await this.applySettings(copy, next);
+				copy.settingsFor = this.locales().join(',');
+				newest.set(copy.name, (await copy.send<Task>(`/indexes/${next}/documents`, 'DELETE')).taskUid);
+			}),
+		);
+		let documents = 0;
+		for await (const entries of pages) {
+			for (const batch of this.batches(entries)) {
+				building = this.someCopy(
+					await this.onCopies(building, async (copy) => {
+						const path = `/indexes/${next}/documents`;
+						newest.set(copy.name, (await copy.send<Task>(path, 'POST', batch, BUILD_TIMEOUT_MS)).taskUid);
+					}),
+				);
+				documents += batch.length;
+			}
+		}
+		return this.someCopy(
+			await this.onCopies(building, async (copy) => {
+				await copy.waitFor(newest.get(copy.name) as number);
+				await this.takeOver(copy, next, { startedAt, documents });
+			}),
+		);
+	}
+
+	/** Builds this version's index on every copy from a list at hand; refused when no copy was built. */
+	async replaceIndex(entries: readonly SearchEntry[]): Promise<void> {
+		await this.rebuildCopies([entries]);
+	}
+
+	/** Puts a copy's finished build in the place of the index in use, and records it. */
+	private async takeOver(
+		copy: MeilisearchCopy,
+		next: string,
+		built: { startedAt: string; documents: number },
+	): Promise<void> {
+		// Meilisearch answers for a page before it writes it, and another build of the same copy would empty this one.
+		const held = await this.documentsIn(copy, next);
+		if (held !== built.documents)
+			throw new SearchUnavailableError(
+				`The new search index holds ${held} of ${built.documents} products; the one in use stays`,
+			);
 		const swap = await copy.send<Task>('/swap-indexes', 'POST', [{ indexes: [this.index, next] }]);
 		await copy.waitFor(swap.taskUid);
+		// A search word saved during the build went to the index that has just left: MongoDB has it.
+		await this.applySettings(copy, this.index);
 		const removal = await copy.send<Task>(`/indexes/${next}`, 'DELETE');
 		await copy.waitFor(removal.taskUid);
 		const record = await copy.send<Task>(`/indexes/${this.builds}/documents?primaryKey=id`, 'POST', [
 			{
 				id: `v${SEARCH_INDEX_VERSION}`,
 				status: 'complete',
-				documents: entries.length,
-				startedAt,
+				...built,
 				caughtUpAt: null,
 				builtAt: new Date().toISOString(),
 			},
 		]);
 		await copy.waitFor(record.taskUid);
 		await this.removeOldVersions(copy);
+	}
+
+	/** How many documents an index of this copy holds. */
+	private async documentsIn(copy: MeilisearchCopy, index: string): Promise<number> {
+		return (await copy.send<{ total: number }>(`/indexes/${index}/documents?fields=id&limit=1`, 'GET')).total;
 	}
 
 	/** A copy's build record for this version (the first copy unless named), or null when never recorded. */
@@ -350,19 +393,31 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 		);
 	}
 
-	/** Every document id in a copy's index (the first copy unless named), for the nightly comparison with the database. */
-	async indexedIds(copyName?: string): Promise<string[]> {
+	/**
+	 * Every document id in a copy's index (the first copy unless named), a page at a time, for the nightly comparison
+	 * with the database. From the last page to the first: a document removed from a page already given moves none of
+	 * those still to come.
+	 */
+	async *indexedIds(copyName?: string): AsyncGenerator<string[]> {
 		const copy = this.copyNamed(copyName);
-		const ids: string[] = [];
-		for (let offset = 0; ; offset += PAGE) {
-			const page = await copy.send<{ results?: Array<{ id?: string }> }>(
-				`/indexes/${this.index}/documents?fields=id&limit=${PAGE}&offset=${offset}`,
+		for (let end = await this.documentsIn(copy, this.index); end > 0; end -= PAGE) {
+			const offset = Math.max(0, end - PAGE);
+			const page = await copy.send<{ results: Array<{ id: string }> }>(
+				`/indexes/${this.index}/documents?fields=id&limit=${end - offset}&offset=${offset}`,
 				'GET',
 			);
-			const rows = page.results ?? [];
-			ids.push(...rows.flatMap((row) => (row.id ? [row.id] : [])));
-			if (rows.length < PAGE) return ids;
+			yield page.results.map((row) => row.id);
 		}
+	}
+
+	/** Those of these ids that a copy's index holds (the first copy unless named). */
+	async indexedAmong(ids: readonly string[], copyName?: string): Promise<string[]> {
+		const found = await this.copyNamed(copyName).send<{ results: Array<{ id: string }> }>(
+			`/indexes/${this.index}/documents/fetch`,
+			'POST',
+			{ ids, fields: ['id'], limit: ids.length },
+		);
+		return found.results.map((row) => row.id);
 	}
 
 	/**
@@ -583,12 +638,10 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 		return outcome.took;
 	}
 
-	private batches(entries: readonly SearchEntry[]): Array<Record<string, unknown>[]> {
-		const batches: Array<Record<string, unknown>[]> = [];
-		for (let start = 0; start < entries.length; start += BATCH) {
-			batches.push(entries.slice(start, start + BATCH).map((entry) => listingDocument(entry, this.locales())));
-		}
-		return batches;
+	/** The products' documents, each batch made when it is asked for. */
+	private *batches(entries: readonly SearchEntry[]): Generator<Record<string, unknown>[]> {
+		for (let start = 0; start < entries.length; start += BATCH)
+			yield entries.slice(start, start + BATCH).map((entry) => listingDocument(entry, this.locales()));
 	}
 
 	private async ensureSettings(copy: MeilisearchCopy): Promise<void> {

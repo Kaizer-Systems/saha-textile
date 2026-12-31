@@ -30,6 +30,7 @@ const REASONS: Readonly<Record<DateWhy, string>> = {
 	not_ended: 'is not over yet',
 	too_long: 'makes the range too long',
 	not_year_end: 'is not the last day of this GST year or the next',
+	not_month_end: "is not a month's last day",
 };
 
 /** Days with a first and no last, or the other way round, read as "from" and "up to". */

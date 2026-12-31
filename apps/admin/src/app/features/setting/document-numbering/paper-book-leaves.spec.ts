@@ -11,6 +11,7 @@ import { refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { PaperBooksGateway } from '@core/orders/paper-books.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { WORKLIST_KEYS } from '@core/worklist/worklist.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { PaperBookLeaves } from './paper-book-leaves';
@@ -80,6 +81,8 @@ interface Options {
 	permissions?: string[];
 	/** What the person writes in the reason pop-up; null closes it. */
 	reason?: string | null;
+	/** The tab the address names. */
+	tab?: string;
 }
 
 async function open({
@@ -87,6 +90,7 @@ async function open({
 	lang = 'en',
 	permissions = ['setting.index'],
 	reason = 'Torn leaf',
+	tab,
 }: Options = {}) {
 	const leaves = vi.fn((_id: string, _query: PaperLeavesQuery) =>
 		view ? of(view) : throwError(() => new Error('down')),
@@ -112,6 +116,8 @@ async function open({
 		},
 	};
 	const params = new BehaviorSubject(convertToParamMap({ id: 'pb_hb' }));
+	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const again = vi.spyOn(queries, 'invalidateQueries');
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [
@@ -123,12 +129,15 @@ async function open({
 		],
 		providers: [
 			provideRouter([]),
-			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+			provideTanStackQuery(queries),
 			{ provide: PaperBooksGateway, useValue: { leaves, cancel } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: AuthStore, useValue: { permissions: () => permissions } },
-			{ provide: ActivatedRoute, useValue: { paramMap: params } },
+			{
+				provide: ActivatedRoute,
+				useValue: { paramMap: params, snapshot: { queryParamMap: convertToParamMap(tab ? { tab } : {}) } },
+			},
 		],
 	});
 	const fixture = TestBed.createComponent(PaperBookLeaves);
@@ -142,7 +151,7 @@ async function open({
 	const el = fixture.nativeElement as HTMLElement;
 	const first = text(el);
 	await settle();
-	return { c: fixture.componentInstance, el, first, leaves, cancel, notifier, asked, refused, params, settle };
+	return { c: fixture.componentInstance, el, first, leaves, cancel, notifier, asked, refused, params, settle, again };
 }
 const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 const links = (el: Element, words: string) =>
@@ -222,6 +231,14 @@ describe('the leaves of a paper book', () => {
 		expect(el.querySelector('#pbl_tab_missing')?.classList.contains('active')).toBe(true);
 	});
 
+	it('opens on the tab the address names, as the Worklist does, and on all leaves for a name it does not know', async () => {
+		const { el, leaves } = await open({ tab: 'missing' });
+		expect(leaves).toHaveBeenLastCalledWith('pb_hb', { tab: 'missing', page: 1, pageSize: 20 });
+		expect(el.querySelector('#pbl_tab_missing')?.classList.contains('active')).toBe(true);
+		const other = await open({ tab: 'torn' });
+		expect(other.leaves).toHaveBeenLastCalledWith('pb_hb', { tab: 'all', page: 1, pageSize: 20 });
+	});
+
 	it('names the one leaf left, says nothing about a full book, and shows an empty tab as empty', async () => {
 		const one = await open({ view: viewOf({ rest: { count: 1, first: 'HB/0100', last: 'HB/0100' } }) });
 		expect(text(one.el)).toContain('1 leaf not used yet: HB/0100.');
@@ -241,14 +258,15 @@ describe('the leaves of a paper book', () => {
 });
 
 describe('marking a leaf cancelled', () => {
-	it('asks why, sends it for that leaf, says so and reads the leaves again', async () => {
-		const { el, asked, cancel, notifier, leaves, settle } = await open();
+	it('asks why, sends it for that leaf, says so and reads the leaves and the Worklist again', async () => {
+		const { el, asked, cancel, notifier, leaves, settle, again } = await open();
 		links(el, 'Mark cancelled')[0]?.click();
 		await settle();
 		expect(asked[0]).toMatchObject({ title: 'pbl_cancel_title', params: { number: 'HB/0042' }, label: 'reason' });
 		expect(cancel).toHaveBeenCalledWith('pb_hb', 42, { reason: 'Torn leaf' });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('HB/0042 is marked cancelled.');
 		expect(leaves).toHaveBeenCalledTimes(2);
+		expect(again).toHaveBeenCalledWith({ queryKey: WORKLIST_KEYS.all });
 	});
 
 	it('sends nothing when the pop-up is closed', async () => {

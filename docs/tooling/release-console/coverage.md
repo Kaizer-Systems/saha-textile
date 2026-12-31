@@ -3,7 +3,7 @@ title: Coverage screen
 description: The Ship › Code › Coverage screen of the Release Console; where its numbers come from, the tree and the map, a file's lines, gaps and tests, running a test file on the Mac, comparing runs, and its routes.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: release console coverage istanbul vitest tree map honeycomb gaps tests failures changed lines compare runs slowest tests run a test file coverage-final.json meta.json artifact floor
 source_of_truth:
     - apps/release-console/src/app/screens/coverage-screen.ts
@@ -50,7 +50,7 @@ This Mac's copy is read through the helper (`GET /coverage/meta`, `/coverage/rep
 
 ### Memory
 
-A run is read and added up once, one workspace's report at a time. The last three stay in memory. A run's reports are about 25 MB, and about 130 MB once parsed, which is why the console's container has 1 GB with a 768 MB heap (`docker/release-console/compose.yaml`). On the $6 tools server the console reads one CI run at a time and keeps only that one in memory.
+A run is read and added up once, one workspace's report at a time. The last three stay in memory, each until ten minutes after the last look at it; then it is read again when somebody opens it. A run's reports are about 25 MB, and about 130 MB once parsed, which is why the console's container has 1 GB with a 768 MB heap (`docker/release-console/compose.yaml`). On the $6 tools server the console reads one CI run at a time and keeps only that one in memory.
 
 ## The Tree tab
 

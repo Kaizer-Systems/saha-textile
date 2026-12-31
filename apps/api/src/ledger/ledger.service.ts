@@ -66,6 +66,7 @@ import {
 	chargedByRun,
 	type CashRepository,
 	checkEditTax,
+	COMPANY_KIND_TURN,
 	editRefusal,
 	hsnRateOn,
 	type TransferRepository,
@@ -136,7 +137,7 @@ import { filedGstMonths } from './filed-gst';
 import { accountsRefusal } from './accounts-refusal';
 import { addChartItems } from './chart-additions';
 import { EditLogService } from './edit-log';
-import { nameInGroup } from './ledgers-named';
+import { nameInGroup, roleLedgerId } from './ledgers-named';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { CompanyService } from '../company/company.service';
 import { hsnRates } from '../gst/gst-law-entries';
@@ -415,9 +416,9 @@ export class LedgerService {
 	}
 
 	/**
-	 * Saves what rests on the entries of these months, a year's close or a conversion: `work` judges it and gives the
-	 * save, which is written only while no entry came into the months since; else `work` judges again. Null when one
-	 * came in every time (`savedUnlessMoved`). With the books' first month goes the month of their eve, where the
+	 * Saves what rests on the entries of these months, such as a year's close: `work` judges it and gives the save, which
+	 * is written only while no entry came into the months since; else `work` judges again. Null when one came in every
+	 * time (`savedUnlessMoved`). With the books' first month goes the month of their eve, where the
 	 * opening balances and the opening stock stand. `when`: whether entries wait for the whole save or only for its end.
 	 */
 	async savedUnlessPosted<T>(
@@ -425,10 +426,19 @@ export class LedgerService {
 		work: () => Promise<(context: TransactionContext) => Promise<T>>,
 		when: 'first' | 'last' = 'first',
 	): Promise<{ saved: T } | null> {
-		const turns = this.turns ?? { takeTurns: async () => undefined, turnsTaken: async () => 0 };
 		const start = (await this.company.getProfile())?.booksStartOn;
 		const resting = start && months.includes(monthOf(start)) ? [monthOf(booksEve(start)), ...months] : months;
-		return savedUnlessMoved(turns, this.tx, resting.map(booksMonthTurn), work, when);
+		return this.savedUnlessTaken(resting.map(booksMonthTurn), work, when);
+	}
+
+	/** `savedUnlessMoved` in these turns; without them (a unit test built by hand) nobody is beside it. */
+	private savedUnlessTaken<T>(
+		names: readonly string[],
+		work: () => Promise<(context: TransactionContext) => Promise<T>>,
+		when?: 'first' | 'last',
+	): Promise<{ saved: T } | null> {
+		const turns = this.turns ?? { takeTurns: async () => undefined, turnsTaken: async () => 0 };
+		return savedUnlessMoved(turns, this.tx, names, work, when);
 	}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -493,14 +503,21 @@ export class LedgerService {
 		return this.seeding;
 	}
 
-	/** AT1 "Save and set up the books": installed from the templates the kind unlocks, once (then only Convert). */
+	/**
+	 * AT1 "Save and set up the books": installed from the templates the kind unlocks, once. From then on the kind stays, so
+	 * the two take one turn (`COMPANY_KIND_TURN`): another kind saved while the chart was put together has it put together
+	 * again for that kind, and one saved later is refused. Set up by somebody else meanwhile, it is not set up twice.
+	 */
 	async setUpBooks(by: string | null) {
-		if (await this.templates.booksSetUp()) throw new ConflictException(accountsRefusal('books_already_set_up'));
-		await this.ensureChart();
-		// A chart read before the kind was chosen was seeded from another kind's templates: add what this kind's lack.
-		const [{ chart }, books] = await Promise.all([this.templates.startingChart(), this.books.chart()]);
-		await addChartItems(this.books, { kind: 'chart', ...chart }, books, new Date().toISOString());
-		await this.templates.installUnlocked(by);
+		const done = await this.savedUnlessTaken([COMPANY_KIND_TURN], async () => {
+			if (await this.templates.booksSetUp()) throw new ConflictException(accountsRefusal('books_already_set_up'));
+			await this.ensureChart();
+			// A chart read before the kind was chosen was seeded from another kind's templates: add what this kind's lack.
+			const [{ chart }, books] = await Promise.all([this.templates.startingChart(), this.books.chart()]);
+			await addChartItems(this.books, { kind: 'chart', ...chart }, books, new Date().toISOString());
+			return (context) => this.templates.installUnlocked(by, new Date(), context);
+		});
+		if (!done) throw new ConflictException(accountsRefusal('company_profile_changed'));
 		await this.partnerLedgers(by);
 		return this.templates.library();
 	}
@@ -508,7 +525,7 @@ export class LedgerService {
 	/**
 	 * AT3: a firm's or LLP's partners each get their own ledgers from Settings › Company: capital (an LLP's
 	 * contribution) and, with fixed capital, a current account for their share of profit, interest and remuneration.
-	 * Each plays its own role, so a later setup or Convert finds it again instead of making another.
+	 * Each plays its own role, so a later setup finds it again instead of making another.
 	 */
 	private async partnerLedgers(by: string | null): Promise<void> {
 		const profile = await this.company.getProfile();
@@ -572,14 +589,22 @@ export class LedgerService {
 		return group;
 	}
 
-	/** A ledger a person adds, or one the system adds with the roles it plays (payroll's expense heads). */
-	async addLedger(write: LedgerWrite, by: string | null, roles: readonly string[] = []): Promise<Ledger> {
+	/**
+	 * A ledger a person adds, or one the system adds the first time something posts to it: with the roles it plays, if any
+	 * (payroll's expense heads), and with a fixed id, so that two first uses at the same moment make one (`saveOnce`).
+	 */
+	async addLedger(
+		write: LedgerWrite,
+		by: string | null,
+		roles: readonly string[] = [],
+		onceId: string | null = null,
+	): Promise<Ledger> {
 		const chart = await this.chart();
 		const group = chart.groups.find((g) => g.id === write.groupId);
 		if (!group) throw new BadRequestException(accountsRefusal('group_unknown'));
 		const now = new Date().toISOString();
 		const ledger = Ledger.parse({
-			id: `led_${randomUUID()}`,
+			id: onceId ?? `led_${randomUUID()}`,
 			name: write.name,
 			groupId: group.id,
 			nature: group.nature,
@@ -589,6 +614,7 @@ export class LedgerService {
 			updatedAt: now,
 			updatedBy: by,
 		});
+		if (onceId) return this.saveOnce(ledger, by);
 		await this.books.saveLedger(ledger, null);
 		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]);
 		return ledger;
@@ -649,22 +675,31 @@ export class LedgerService {
 		if (found) return found.id;
 		const group = chart.groups.find((g) => g.systemKey === groupKey);
 		if (!group) throw new BadRequestException(accountsRefusal('books_not_set_up'));
-		// One id per role: two first uses at the same moment make one ledger, and the second finds it (review B8).
-		const ledger = this.newLedger(`led_role_${role}`, [role, ...alsoRoles], name, group, by);
+		const ledger = this.newLedger(roleLedgerId(role), [role, ...alsoRoles], name, group, by);
+		return (await this.saveOnce(ledger, by)).id;
+	}
+
+	/**
+	 * A new ledger saved under its fixed id: two first uses at the same moment make one, and the second finds it (review
+	 * B8), by the role it plays, or by that id where it plays none. When the id belongs to a ledger someone switched off,
+	 * a new active one is made, under an id of its own.
+	 */
+	private async saveOnce(ledger: Ledger, by: string | null): Promise<Ledger> {
+		const [role] = rolesOf(ledger);
+		let made = ledger;
 		try {
 			await this.books.saveLedger(ledger, null);
 		} catch (error) {
 			if (!(error instanceof StaleRevisionError)) throw error;
-			const made = (await this.chart()).ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
-			if (made) return made.id;
-			// The fixed id belongs to a ledger someone switched off: a new active one, once, under its own id.
-			const fresh = this.newLedger(`led_${randomUUID()}`, [role, ...alsoRoles], name, group, by);
-			await this.books.saveLedger(fresh, null);
-			await this.log(by, 'accounts.ledger.create', 'ledger', fresh.id, [{ field: 'name', after: fresh.name }]);
-			return fresh.id;
+			const standing = (await this.chart()).ledgers.find(
+				(one) => one.active !== false && (role ? rolesOf(one).includes(role) : one.id === ledger.id),
+			);
+			if (standing) return standing;
+			made = { ...ledger, id: `led_${randomUUID()}` };
+			await this.books.saveLedger(made, null);
 		}
-		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]);
-		return ledger.id;
+		await this.log(by, 'accounts.ledger.create', 'ledger', made.id, [{ field: 'name', after: made.name }]);
+		return made;
 	}
 
 	/** A new active ledger playing its roles, if any (the first is the one it is found by), in the given group. */

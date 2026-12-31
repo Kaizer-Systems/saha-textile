@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
 	BadRequestException,
+	ConflictException,
 	ForbiddenException,
 	Inject,
 	Injectable,
@@ -25,6 +26,7 @@ import {
 	type AttributeDefinitionRepository,
 	type CategoryPlacementRepository,
 	type CategoryRepository,
+	type CategoryUse,
 	type ProductRepository,
 	type SearchOutboxRepository,
 	type TransactionContext,
@@ -44,6 +46,28 @@ import {
 } from '../infra/tokens';
 
 const collectionPath = (placement: CategoryPlacement): string => `/collections/${placement.pathSlugs.join('/')}`;
+
+/** As much of one name as a refusal's list shows: `namesInWords` cuts between names, never inside one. */
+const NAME_SHOWN = 100;
+const shortened = (name: string): string => (name.length > NAME_SHOWN ? `${name.slice(0, NAME_SHOWN - 1)}…` : name);
+
+/**
+ * What still names a category that was to be deleted, for the screen's own words: one issue for each kind of thing with
+ * the names of those, the ones not in use at present (`resting`) apart, and the layouts by the page they arrange.
+ */
+function useIssues(uses: readonly CategoryUse[]) {
+	const groups = new Map<string, Omit<CategoryUse, 'name'> & { names: string[] }>();
+	for (const { name, ...use } of uses) {
+		const key = [use.kind, use.inUse, use.pageType].join();
+		const names = groups.get(key)?.names ?? [];
+		groups.set(key, { ...use, names: name === null ? names : [...names, shortened(name)] });
+	}
+	return [...groups.values()].flatMap(({ kind, inUse, pageType, names: all }) => {
+		const names = namesInWords(all);
+		const params = { kind, names, resting: inUse ? 0 : 1, ...(pageType ? { pageType } : {}) };
+		return codedRefusal('category_in_use', `Still named by ${kind}: ${names}`, 'id', params).issues;
+	});
+}
 
 /** Products read a page at a time when a renamed category's search entries are refreshed (copy check 8). */
 const PRODUCT_PAGE = 200;
@@ -415,9 +439,9 @@ export class TaxonomyService {
 
 	/**
 	 * Takes an empty category out, with its places in the menu, and writes its line in the edit log, all in one step.
-	 * What stands under it is read inside the step, and a save that puts a category under it, or files a product in it,
-	 * holds it (`hold`): at the same moment the two meet on its record, so the later one runs again with what the other
-	 * saved, and is refused.
+	 * What stands under it and what else names it (`uses`: a sale, a coupon, a rule, a set, a page) is read inside the
+	 * step, and a save that puts a category under it, files a product in it or comes to name it holds it (`hold`): at the
+	 * same moment the two meet on its record, so the later one runs again with what the other saved, and is refused.
 	 */
 	async deleteCategory(id: string, actorUserId: string | null) {
 		await this.catalog.inTransaction(async (context) => {
@@ -446,9 +470,11 @@ export class TaxonomyService {
 				throw new BadRequestException(
 					codedRefusal('category_has_products', 'Move its products to another category first', 'id'),
 				);
-			for (const placement of await this.placements.listForCategory(id)) {
-				await this.placements.deleteById(placement.id, context);
-			}
+			const uses = await this.categories.uses(id, new Date(), context);
+			if (uses.length) throw new ConflictException({ message: 'Validation failed', issues: useIssues(uses) });
+			const places = await this.placements.listForCategory(id);
+			for (const place of places) await this.placements.deleteById(place.id, context);
+			await this.catalog.leaveCollections(places.map(collectionPath), context);
 			await this.categories.deleteById(id);
 			await this.catalog.record(
 				actorUserId,

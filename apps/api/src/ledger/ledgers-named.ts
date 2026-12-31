@@ -8,10 +8,13 @@ export const nameInGroup = ({ groupId, name }: { groupId: string | undefined; na
 	`${groupId}\n${name.trim().toLowerCase()}`;
 
 /** The active ledgers of a group that carry a name. */
-export function ledgersNamed(ledgers: readonly Ledger[], groupId: string | undefined, name: string): Ledger[] {
+function ledgersNamed(ledgers: readonly Ledger[], groupId: string | undefined, name: string): Ledger[] {
 	const wanted = nameInGroup({ groupId, name });
 	return ledgers.filter((ledger) => ledger.active && nameInGroup(ledger) === wanted);
 }
+
+/** The id of the ledger the system makes for a role the first time something posts to it: one, so it is made once. */
+export const roleLedgerId = (role: string): string => `led_role_${role}`;
 
 /**
  * The ledger of a new bank account or cash box: one of its name that a refused save left with nothing on it, else a new

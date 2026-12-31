@@ -187,14 +187,43 @@ The run page shows the four statuses as one path. Its buttons follow the status.
 | Step                  | Button (who sees it)                                           | Refused when                                                                                                                                                                                                                                                           |
 | --------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `draft` → `approved`  | **Approve** (`payroll.approve`)                                | Not a draft, the person lacks `payroll.approve` (`payroll_approver_only`), a State set is missing, someone is paid beyond their employment, a payslip has a blocking check, the draft is out of date, the commission changed, an advance recovery is above what is due |
-| `approved` → `posted` | **Post** (`payroll.post`)                                      | Not approved; the month's last day hasn't come in India (`payroll_month_not_over`), since the entry carries that day; the books lack a ledger the journal needs (`books_not_set_up`)                                                                                   |
+| `approved` → `posted` | **Post** (`payroll.post`)                                      | Not approved; the month isn't over (`payroll_month_not_over`, see [The day it is booked on](#the-day-it-is-booked-on)); the books lack a ledger the journal needs (`books_not_set_up`)                                                                                 |
 | `posted` → `paid`     | **Mark paid**, with **Paid from** and the day (`payroll.post`) | Not posted; no ledger or day sent (`payroll_bank_needed`)                                                                                                                                                                                                              |
 
 Every step is `POST /admin/payroll/runs/:month/step` with `to` and the run's `version`. A step out of order is refused with `payroll_wrong_step`; a run saved by someone else since it was read with `payroll_run_changed` (409).
 
+### The day it is booked on
+
+A month's payroll entry carries the month's last day, in India, and is posted from that day on.
+
+It can be posted earlier once only closed days are left in the month for everybody on the run. The entry then carries the day it is posted on, so the salary cost, PF and TDS stay in their month and no entry lies ahead. 31 January 2027 is a Sunday: a shop that shuts on Sundays books and pays its salaries on Saturday, 30 January.
+
+Each person's own calendar decides (`onlyClosedDaysLeft` in `apps/api/src/payroll/attendance-days.ts`, the same days the [attendance calendars](./attendance-and-leave.md) draw):
+
+- **Closed** is a weekly off, a holiday, a day the company closed, or a day after the person has left.
+- **Not closed** is a working day, a day of leave, and an extra working day at the location, also for whoever has it off.
+- **With two shops, one of them open**, the run waits for both.
+- **A Sunday nobody has set as the weekly off** counts as a working day, although the attendance takes it off. So does every day of somebody without a record.
+
+Until then the run page says that the month isn't over yet and that its payroll can be posted from the month's last day on, or earlier once only days off are left for everyone on the run (`payroll_month_not_over`).
+
+**When a run keeps waiting before a Sunday the shop is shut**, the weekly off isn't set. Set it in one of these places:
+
+| Where                                                            | What to set                                                 | For whom                          |
+| ---------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------- |
+| [The location](../admin/locations.md), **Open**                  | Sunday not open                                             | Everybody there without own times |
+| [Payroll rules](../accounts/payroll-rules.md), the store's shift | Sunday as a weekly off, for a location without opening days | Everybody there without own times |
+| [The employee](./employees-and-pay.md), own times                | Sunday as a weekly off                                      | That person                       |
+
+Undone and posted again on or after the month's last day, the entry carries the last day.
+
+### Paid in the next month
+
+Salaries may be paid on any day from the first of their month up to today, so a shop that pays on the 2nd or the 5th of the next month does nothing special. The cost stays in the month worked, **Salary payable** holds the net pay until the payment, and the payment carries its own day, which is the day the bank's line shows. PF and TDS are those of the month worked, due in the next. The payslip takes its number in the financial year of the day paid.
+
 ### Publish
 
-**Publish** on a draft is Approve and Post in one press. It first reads the month again and asks two things. Can the month be posted today, by the rules Post itself follows: has its last day come in India, and do the books take the entry? And is the draft still right, or has it gone [out of date](#a-draft-that-is-out-of-date) since the page was opened? If either stops it, it says why, with the people an out-of-date draft would change for, asks nothing and approves nothing. Approve alone is still open before the month's last day.
+**Publish** on a draft is Approve and Post in one press. It first reads the month again and asks two things. Can the month be posted today, by the rules Post itself follows: is it over, or are [only closed days left](#the-day-it-is-booked-on), and do the books take the entry? And is the draft still right, or has it gone [out of date](#a-draft-that-is-out-of-date) since the page was opened? If either stops it, it says why, with the people an out-of-date draft would change for, asks nothing and approves nothing. Approve alone is still open before that day.
 
 When the run holds edited payslips it then asks twice:
 
@@ -266,7 +295,7 @@ A line of nothing is left out. The administration charges and EDLI are shared be
 
 In the same transaction the amount each person's advance was recovered by comes off what they owe, and the run becomes `posted` with the voucher's id. The journal belongs to the Payroll part of the books, so a month closed or locked for that part refuses it ([Periods and locks](../accounts/general-ledger.md#periods-and-locks)).
 
-The payroll ledgers are found by their role, else by name in their group, and made the first time they are needed:
+The payroll ledgers are found by their role, else by name in their group, and made the first time they are needed. Each is made under a fixed id, so two people who post the first payroll at the same moment make it once:
 
 | Group             | Ledgers                                                                                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -274,7 +303,7 @@ The payroll ledgers are found by their role, else by name in their group, and ma
 | Duties and taxes  | PF payable, ESI payable, Professional tax payable, Labour welfare fund payable                                                                                             |
 | Provisions        | Salary payable, Provision for gratuity, Bonus payable, Other salary deductions payable                                                                                     |
 
-The expense ledgers carry a role, so one renamed on Accounts › Ledgers is still found. TDS payable and Staff advance come from the chart by their roles (`tds_payable`, `staff_advance`).
+The expense ledgers carry a role, and the others are known by that fixed id, so one renamed on Accounts › Ledgers is still found. A ledger under Duties and taxes or Provisions that was made under another id is found by its name alone. TDS payable and Staff advance come from the chart by their roles (`tds_payable`, `staff_advance`).
 
 The example payslip above, for a business of one employee below the gratuity and bonus headcounts, posts:
 

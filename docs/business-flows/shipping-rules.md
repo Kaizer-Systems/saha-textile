@@ -4,7 +4,7 @@ wide: true
 description: How shipping is priced by rule sets built in the admin rule builder, which rule set applies to each line, and how the invoice address and payment gateway are chosen.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/shipping-rules.ts
     - packages/core-domain/src/shipping
@@ -52,6 +52,8 @@ Each line then goes, in this order, to:
 5. the zone's site-wide choice: a rule set, or a courier quote with a rule set to fall back on.
 
 An exception can use another rule set, ship free, refuse the zone, or leave the zone's site-wide choice in place. When one cart's lines fall under different rule sets, each rule set prices its own lines and the totals are added up; a setting can charge only the highest instead.
+
+A category that a rule set or an exception names can't be deleted: see [the catalogue's setup](../admin/catalogue-setup.md).
 
 ## Charges on categories and products
 

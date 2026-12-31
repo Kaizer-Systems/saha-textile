@@ -49,8 +49,8 @@ export class CompanyController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	// Settings › Company reads it, and so do the books' own pages (the chart of accounts, Year close, Accounts
-	// templates and Convert): See the books, or Change accounts templates, is enough to read it.
+	// Settings › Company reads it, and so do the books' own pages (the chart of accounts, Year close and Accounts
+	// templates): See the books, or Change accounts templates, is enough to read it.
 	@RequirePermissions(['setting.index', 'accounts.index', 'accounts_template.edit'])
 	@ApiOperation({ operationId: 'getCompanyProfile', summary: 'The kind of business, its numbers and its owners' })
 	profile() {

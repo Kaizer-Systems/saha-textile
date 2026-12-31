@@ -22,8 +22,10 @@ import {
 	type AuditLogRepository,
 	type BusinessRepository,
 	type PriceZoneRepository,
+	zoneCategories,
 } from '@saha-textile/core-domain';
 
+import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from '../catalog/picked-categories';
 import { codedRefusal } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { momentAsKept } from '../date-rules/records-shop-plans';
@@ -44,6 +46,8 @@ export class ZonesService {
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 	) {}
 
 	async list(): Promise<AdminZoneRow[]> {
@@ -87,7 +91,7 @@ export class ZonesService {
 			updatedAt: now,
 			updatedBy: actor,
 		});
-		const saved = await this.uniqueCode(() => this.zones.save(zone, null), zone.code);
+		const saved = await this.uniqueCode(() => this.saveHolding(zone, null, null), zone.code);
 		await auditOrdersChange(this.audit, actor, 'zone.create', 'zone', saved.id, { code: saved.code });
 		return saved;
 	}
@@ -119,7 +123,7 @@ export class ZonesService {
 		});
 		const revision = input.revision;
 		const saved = await refuseStale(
-			() => this.uniqueCode(() => this.zones.save(next, revision), next.code),
+			() => this.uniqueCode(() => this.saveHolding(next, current, revision), next.code),
 			'Someone else saved this zone first',
 		);
 		await auditOrdersChange(this.audit, actor, 'zone.update', 'zone', id, { version: saved.version, rulesChanged });
@@ -141,14 +145,28 @@ export class ZonesService {
 		}
 		const saved = await refuseStale(
 			() =>
-				this.zones.save(
+				this.saveHolding(
 					{ ...current, status, updatedAt: new Date().toISOString(), updatedBy: actor },
+					current,
 					revision,
 				),
 			'Someone else saved this zone first',
 		);
 		await auditOrdersChange(this.audit, actor, `zone.${status}`, 'zone', id, {});
 		return saved;
+	}
+
+	/**
+	 * Saves a zone holding the categories its rules come to name. A rule given a new end, and an archived zone brought
+	 * back, name theirs anew: nothing held them meanwhile.
+	 */
+	private saveHolding(zone: PriceZone, stored: PriceZone | null, revision: number | null): Promise<PriceZone> {
+		const now = new Date();
+		return this.picked.holding(
+			newlyNamed(stored ? zoneCategories(stored, now) : [], zoneCategories(zone, now)),
+			() => pickedCategoryGone('rules'),
+			() => this.zones.save(zone, revision),
+		);
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {

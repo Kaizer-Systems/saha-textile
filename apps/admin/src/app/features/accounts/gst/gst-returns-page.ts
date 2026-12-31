@@ -56,6 +56,7 @@ const GST_PROBLEMS = new Set([
 	'gst_return_qrmp_later',
 	'gstr2b_file_unreadable',
 	'gstr2b_line_unreadable',
+	'gst_paper_amount_unreadable',
 	'gstr2b_other_gstin',
 	'gstr2b_month_filed',
 	'gstr2b_not_imported',
@@ -147,7 +148,7 @@ export function gstProblem(error: unknown): string {
 /**
  * A failed GST call in the reader's words. A day that may not be used says which days work. A refusal that names a
  * period ("April 2026 comes first") has the month written out in the reader's language; one about figures that don't
- * add up names both amounts (sent in paise).
+ * add up names both amounts (sent in paise); one about an amount in a file from the portal, the document it stands on.
  */
 export function gstProblemWords(
 	error: unknown,
@@ -157,10 +158,11 @@ export function gstProblemWords(
 	if (error instanceof BookOnDeclined) return transloco.translate(error.message);
 	const day = dateRefusal(error, (key, params) => transloco.translate(key, params));
 	if (day) return day;
-	const { used, paid } = apiIssueParams(error);
+	const { used, paid, number, supplier } = apiIssueParams(error);
 	return gstRefusalWords(apiProblem(error, ''), transloco, {
 		...(typeof used === 'number' ? { used: rupees(used) } : {}),
 		...(typeof paid === 'number' ? { paid: rupees(paid) } : {}),
+		...(typeof number === 'string' ? { number, supplier: typeof supplier === 'string' ? supplier : '' } : {}),
 	});
 }
 

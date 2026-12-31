@@ -20,7 +20,20 @@ export interface TdsStatementRow {
 	taxINR: number;
 }
 
+/** A deduction the statement lists whose day or an amount can't be read, with its line in the file; what was read is kept. */
+export type TdsUnreadLine = Pick<TdsStatementRow, 'deductor' | 'tan' | 'section' | 'status'> & {
+	line: number;
+	date: string | null;
+	taxINR: number | null;
+};
+
 export type TdsStatementFormat = '26as' | 'ais';
+
+/** A statement's deductions, and the lines of it that list one but can't be read. */
+export interface TdsStatementRead {
+	rows: TdsStatementRow[];
+	unread: TdsUnreadLine[];
+}
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const TAN = /\b([A-Z]{4}\d{5}[A-Z])\b/;
@@ -66,14 +79,16 @@ function sectionOf(text: string): string {
  * followed by its transactions (^Sr. No.^Section^Transaction Date^Status of Booking^Date of Booking^Remarks^Amount
  * Paid / Credited^Tax Deducted^TDS Deposited). Other parts (15G/15H, property, refunds) carry no deduction from us.
  */
-export function read26asText(text: string): TdsStatementRow[] | null {
+export function read26asText(text: string): TdsStatementRead | null {
 	const lines = text.split(/\r?\n/);
 	const start = lines.findIndex((line) => /^\^?PART-I\s*-/i.test(line.trim()));
 	if (start < 0) return null;
 	const rows: TdsStatementRow[] = [];
+	const unread: TdsUnreadLine[] = [];
 	let deductor = '';
 	let tan: string | null = null;
-	for (const line of lines.slice(start + 1)) {
+	for (const [index, line] of lines.entries()) {
+		if (index <= start) continue;
 		if (/^\^?PART-/i.test(line.trim())) break;
 		const fields = line.split('^').map((field) => field.trim());
 		/** A field, empty past the end of a short line. */
@@ -87,18 +102,11 @@ export function read26asText(text: string): TdsStatementRow[] | null {
 		const date = statementDay(at(3));
 		const paid = amount(at(7));
 		const tax = amount(at(8));
-		if (!date || paid === null || tax === null) continue;
-		rows.push({
-			deductor,
-			tan,
-			section: sectionOf(at(2)),
-			date,
-			status: at(4).toUpperCase() || null,
-			amountPaidINR: paid,
-			taxINR: tax,
-		});
+		const said = { deductor, tan, section: sectionOf(at(2)), status: at(4).toUpperCase() || null };
+		if (!date || paid === null || tax === null) unread.push({ ...said, date, taxINR: tax, line: index + 1 });
+		else rows.push({ ...said, date, amountPaidINR: paid, taxINR: tax });
 	}
-	return rows;
+	return { rows, unread };
 }
 
 /** Comma-separated values with quotes, as spreadsheets save them. */
@@ -146,9 +154,10 @@ const AIS_HEADINGS: ReadonlyArray<[AisField, RegExp]> = [
 /**
  * The AIS's TDS information as a CSV from the income-tax portal (or 26AS saved as a spreadsheet): the heading row is
  * found by its amount and TDS columns, and each row gives its deductor and section, or takes them from the group row
- * above it, as the AIS lists a source's transactions under it. A source written "NAME (TAN)" gives both.
+ * above it, as the AIS lists a source's transactions under it. A source written "NAME (TAN)" gives both. A row with no
+ * day is a source's own line or a total, not a deduction.
  */
-export function readAisCsv(text: string): TdsStatementRow[] | null {
+export function readAisCsv(text: string): TdsStatementRead | null {
 	const table = csvRows(text);
 	const at = table.findIndex(
 		(row) => row.some((c) => /tds\s*deducted|tax\s*deducted/i.test(c)) && row.some((c) => /amount/i.test(c)),
@@ -164,10 +173,12 @@ export function readAisCsv(text: string): TdsStatementRow[] | null {
 		return index === undefined ? '' : (row[index] ?? '').trim();
 	};
 	const rows: TdsStatementRow[] = [];
+	const unread: TdsUnreadLine[] = [];
 	let deductor = '';
 	let tan: string | null = null;
 	let section = '';
-	for (const row of table.slice(at + 1)) {
+	for (const [index, row] of table.entries()) {
+		if (index <= at) continue;
 		const source = cell(row, 'deductor');
 		if (source) {
 			tan = TAN.exec(cell(row, 'tan').toUpperCase())?.[1] ?? TAN.exec(source.toUpperCase())?.[1] ?? null;
@@ -177,28 +188,21 @@ export function readAisCsv(text: string): TdsStatementRow[] | null {
 		const date = statementDay(cell(row, 'date'));
 		const paid = amount(cell(row, 'paid'));
 		const tax = amount(cell(row, 'tax'));
-		if (!date || paid === null || tax === null) continue;
-		rows.push({
-			deductor,
-			tan,
-			section,
-			date,
-			status: cell(row, 'status').toUpperCase() || null,
-			amountPaidINR: paid,
-			taxINR: tax,
-		});
+		const said = { deductor, tan, section, status: cell(row, 'status').toUpperCase() || null };
+		if (date && paid !== null && tax !== null) rows.push({ ...said, date, amountPaidINR: paid, taxINR: tax });
+		else if (/\d/.test(cell(row, 'date'))) unread.push({ ...said, date, taxINR: tax, line: index + 1 });
 	}
-	return rows;
+	return { rows, unread };
 }
 
 /** Reads either statement: TRACES' 26AS text by its "PART-I" heading, anything else as the AIS's CSV. */
 export function readTdsStatement(
 	text: string,
-): { format: TdsStatementFormat; rows: TdsStatementRow[] } | 'tds_statement_unreadable' {
+): ({ format: TdsStatementFormat } & TdsStatementRead) | 'tds_statement_unreadable' {
 	const form26as = read26asText(text);
-	if (form26as) return { format: '26as', rows: form26as };
+	if (form26as) return { format: '26as', ...form26as };
 	const ais = readAisCsv(text);
-	return ais ? { format: 'ais', rows: ais } : 'tds_statement_unreadable';
+	return ais ? { format: 'ais', ...ais } : 'tds_statement_unreadable';
 }
 
 const NOISE = new Set(['m', 's', 'ms', 'the', 'pvt', 'private', 'ltd', 'limited', 'llp', 'co', 'company', 'and']);

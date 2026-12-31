@@ -722,6 +722,14 @@ describe('a design’s art and a sent card’s picture', () => {
 				'fulfilled',
 			]);
 			expect(most).toEqual({ cards: 1, prints: 1 });
+			// What the next one waits for says only that the last one is over: no picture stays in memory with it.
+			const rows = service as unknown as Record<'making' | 'composing' | 'printing', Promise<unknown>>;
+			await service.artSave('gcd_1', 'gift-cards/uploads/gcd_1/1', null);
+			expect(await Promise.all([rows.making, rows.composing, rows.printing])).toEqual([
+				undefined,
+				undefined,
+				undefined,
+			]);
 		});
 
 		it('never has an email’s picture wait for a print in the worker, nor for a design’s sizes', async () => {

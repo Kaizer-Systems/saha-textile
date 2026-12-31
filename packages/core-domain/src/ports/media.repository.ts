@@ -55,6 +55,8 @@ export interface MediaAssetFilter extends PageQuery {
 export interface MediaAssetRepository {
 	findById(assetId: string): Promise<MediaAsset | null>;
 	findManyByIds(assetIds: readonly string[]): Promise<MediaAsset[]>;
+	/** The next records after this id, deleted ones too, in id order: '' begins, and an empty list is the end. */
+	listAfter(assetId: string, limit: number): Promise<MediaAsset[]>;
 	list(filter: MediaAssetFilter): Promise<Paginated<MediaAsset>>;
 	create(asset: MediaAsset): Promise<MediaAsset>;
 	/**
@@ -165,6 +167,8 @@ export interface MediaAssetRepository {
 	restore(assetId: string): Promise<void>;
 	/** Hard delete — only for a GC'd orphan or an explicit privacy/legal purge. */
 	hardDelete(assetId: string): Promise<void>;
+	/** Hard delete of these, each only while it is in Trash since that moment: one put back meanwhile stays. */
+	hardDeleteTrashed(photos: ReadonlyArray<{ id: string; trashedAt: string }>): Promise<void>;
 }
 
 /** A photo's swatch cuts (owner, 21 Nov 2026, brief P11): the pictures cut from it, not in Trash or deleted. */

@@ -15,8 +15,15 @@ const MH = valid('27AAPFS4821K1ZM');
 const wrongDigit = (gstin: string) => gstin.slice(0, 14) + (gstin[14] === 'A' ? 'B' : 'A');
 
 describe('inventory settings, edges', () => {
-	function build(before: Record<string, unknown> = {}, roles: Record<string, unknown> = {}, now?: string) {
+	function build(
+		before: Record<string, unknown> = {},
+		roles: Record<string, unknown> = {},
+		now?: string,
+		/** The day the month locks say purchases and stock are closed up to. */
+		closedUpTo: string | null = null,
+	) {
 		const settings = InventorySettings.parse(before);
+		const closed = { day: async () => closedUpTo, move: vi.fn(async (..._move: unknown[]) => undefined) };
 		const repository = { get: async () => settings, save: vi.fn(async (_next: unknown) => undefined) };
 		const support = {
 			record: vi.fn(async () => undefined),
@@ -25,17 +32,19 @@ describe('inventory settings, edges', () => {
 			roleLabels: async () => ({}),
 			staleConflict: async ({ current }: { current: unknown }) => ({ stale: current }),
 			guardStale: async (work: () => Promise<void>) => work(),
+			inTransaction: async (work: (context: unknown) => Promise<void>) => work('one transaction'),
 		};
 		const service = new InventorySettingsService(
 			repository as never,
 			support as never,
 			null,
 			dayChecks(now ? { now } : {}),
+			closed as never,
 		);
-		return { service, settings, support, repository, saved: repository.save };
+		return { service, settings, support, repository, saved: repository.save, moved: closed.move };
 	}
 	const write = (settings: InventorySettings, over: Record<string, unknown> = {}) =>
-		({ ...settings, expectedUpdatedAt: settings.updatedAt, ...over }) as never;
+		({ ...settings, booksClosedUpTo: null, expectedUpdatedAt: settings.updatedAt, ...over }) as never;
 
 	it('keeps who does each step and the books-closed date to the super admin, saying which was tried', async () => {
 		const { service, settings, support } = build();
@@ -51,20 +60,64 @@ describe('inventory settings, edges', () => {
 		expect(support.record).toHaveBeenCalledTimes(2);
 	});
 
-	it('closes the books up to the end of a month that is over, and keeps a day set before the rule', async () => {
-		const superAdmin = { superAdmin: true };
-		const { service, settings, saved } = build({ booksClosedUpTo: null }, {}, '2026-11-30T18:29:00.000Z');
-		const upTo = (day: string | null) =>
-			service.update(write(settings, { booksClosedUpTo: day }), 'adm_1', superAdmin);
+	it('closes purchases and stock up to the last day of a month that is over, in the save’s own transaction', async () => {
+		const owner = { superAdmin: true, principal: { userId: 'adm_1' } as never };
+		const late = '2026-11-30T18:29:00.000Z';
+		const { service, settings, saved, moved, support } = build({}, {}, late, '2026-09-30');
+		const upTo = (day: string | null, seen: string | null | undefined = '2026-09-30') =>
+			service.update(write(settings, { booksClosedUpTo: day, booksClosedSeen: seen }), 'adm_1', owner);
+		// At 23:59 on 30 November, November is still running.
 		for (const day of ['2026-11-01', '2026-11-30', '2027-10-31'])
 			await expect(upTo(day)).rejects.toMatchObject(dayRefusal('date_not_ended'));
-		expect(saved).not.toHaveBeenCalled();
-		for (const day of ['2026-10-31', '2026-10-15', null]) await upTo(day);
-		expect(saved).toHaveBeenCalledTimes(3);
-		// Saved while the page still took today: the other figures can be changed beside it.
-		const early = build({ booksClosedUpTo: '2026-11-20' }, {}, '2026-11-25T06:00:00.000Z');
-		await early.service.update(write(early.settings, { heldReminderDays: 21 }), 'adm_1', superAdmin);
-		expect(early.saved.mock.lastCall?.[0]).toMatchObject({ booksClosedUpTo: '2026-11-20', heldReminderDays: 21 });
+		await expect(upTo('2026-10-15')).rejects.toMatchObject(dayRefusal('date_not_month_end'));
+		expect([saved.mock.calls, moved.mock.calls]).toEqual([[], []]);
+
+		await upTo('2026-10-31');
+		expect(moved.mock.lastCall).toEqual([
+			{ seen: '2026-09-30', to: '2026-10-31' },
+			owner.principal,
+			'one transaction',
+		]);
+		expect(saved.mock.lastCall).toEqual([expect.anything(), null, 'one transaction']);
+		expect(support.record).toHaveBeenLastCalledWith(
+			expect.objectContaining({ text: 'Rina changed books closed up to from 2026-09-30 to 2026-10-31.' }),
+		);
+		await upTo(null);
+		expect(moved.mock.lastCall?.[0]).toEqual({ seen: '2026-09-30', to: null });
+		expect(support.record).toHaveBeenLastCalledWith(
+			expect.objectContaining({ text: 'Rina changed books closed up to from 2026-09-30 to none.' }),
+		);
+		// The day is no setting of its own: nothing of it is kept beside the month locks.
+		for (const [next] of saved.mock.calls) expect(next).not.toHaveProperty('booksClosedUpTo');
+	});
+
+	it('leaves the month locks alone while the day the page showed is not changed', async () => {
+		const { service, settings, moved, support } = build({}, {}, undefined, '2026-09-30');
+		const other = (over: Record<string, unknown>) =>
+			service.update(write(settings, { heldReminderDays: 30, ...over }), 'adm_1');
+		// Shown and sent back as shown, also when a lock moved the day meanwhile, and by a page that doesn't say.
+		await other({ booksClosedUpTo: '2026-08-31', booksClosedSeen: '2026-08-31' });
+		await other({ booksClosedUpTo: null, booksClosedSeen: null });
+		await other({ booksClosedUpTo: '2026-09-30' });
+		expect(moved).not.toHaveBeenCalled();
+		expect(support.record).toHaveBeenLastCalledWith(
+			expect.objectContaining({ text: 'Rina changed the held stock reminder from 21 to 30.' }),
+		);
+		// A page of an older version that asks for another day: the locks refuse it, since it says nothing it saw.
+		await service.update(write(settings, { booksClosedUpTo: '2026-10-31' }), 'adm_1', { superAdmin: true });
+		expect(moved.mock.lastCall?.[0]).toEqual({ seen: undefined, to: '2026-10-31' });
+	});
+
+	it('shows the day the month locks say, and none where the books are not there to ask', async () => {
+		expect(await build({}, {}, undefined, '2026-09-30').service.view(true)).toMatchObject({
+			booksClosedUpTo: '2026-09-30',
+			canChangeSteps: true,
+		});
+		const { repository, support } = build();
+		const alone = new InventorySettingsService(repository as never, support as never);
+		expect((await alone.view(false)).booksClosedUpTo).toBeNull();
+		await alone.update(write(await alone.get(), { booksClosedUpTo: '2026-10-31' }), null, { superAdmin: true });
+		expect(repository.save).toHaveBeenCalledTimes(1);
 	});
 
 	it('leaves the year-end count’s distance to Settings › Date rules unless the save names it', async () => {
@@ -174,14 +227,19 @@ describe('inventory settings, edges', () => {
 
 	it('refuses a page older than someone’s save, before its old books date reads as an attempt to change it', async () => {
 		const saved = { updatedAt: '2026-12-26T04:00:00.000Z', updatedBy: 'adm_owner' };
-		const { service, settings, support, repository } = build({ booksClosedUpTo: '2026-11-30', ...saved });
+		const { service, settings, support, repository } = build(saved, {}, undefined, '2026-11-30');
+		const seen = { booksClosedUpTo: '2026-11-30', booksClosedSeen: '2026-11-30' };
 		for (const expectedUpdatedAt of [null, '2026-12-25T04:00:00.000Z'])
 			await expect(
-				service.update(write(settings, { booksClosedUpTo: null, expectedUpdatedAt }), 'adm_1'),
+				service.update(write(settings, { ...seen, booksClosedUpTo: null, expectedUpdatedAt }), 'adm_1'),
 			).rejects.toEqual({ stale: { version: 0, ...saved } });
 		expect([support.record.mock.calls, repository.save.mock.calls]).toEqual([[], []]);
-		await service.update(write(settings, { marginFloorPct: 25 }), 'adm_1');
-		expect(repository.save).toHaveBeenCalledWith(expect.objectContaining({ marginFloorPct: 25 }), saved.updatedAt);
+		await service.update(write(settings, { ...seen, marginFloorPct: 25 }), 'adm_1');
+		expect(repository.save).toHaveBeenCalledWith(
+			expect.objectContaining({ marginFloorPct: 25 }),
+			saved.updatedAt,
+			'one transaction',
+		);
 		// Never saved, so read by nobody before: no one to name.
 		const first = build();
 		await expect(

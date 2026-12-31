@@ -40,7 +40,7 @@ const variant = (id: string, over: Record<string, unknown> = {}) =>
 	});
 
 describe('who may save a question and answer', () => {
-	const entry = { id: 'faq_1', scope: 'global', status: 'live' } as never;
+	const entry = { id: 'faq_1', scope: 'global', categoryIds: [], status: 'live' } as never;
 	const content = (stored: boolean) => {
 		const faqs = { findById: vi.fn(async () => (stored ? entry : null)), save: vi.fn(async (row: unknown) => row) };
 		return { faqs, service: new ContentService({} as never, faqs as never) };

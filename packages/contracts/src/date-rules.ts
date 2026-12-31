@@ -75,6 +75,8 @@ export const DateWhy = z.enum([
 	'too_long',
 	/** What covers a whole GST year ends on that year's last day alone. */
 	'not_year_end',
+	/** What is closed is closed a whole month at a time, so its day is a month's last. */
+	'not_month_end',
 ]);
 export type DateWhy = z.infer<typeof DateWhy>;
 
@@ -259,7 +261,6 @@ export const BOOKS_DATE_FIELDS = [
 	'gstr2b.month',
 	'bookPeriod.month',
 	'yearClose.finalisedOn',
-	'companyConversion.month',
 	'gstRegistration.from',
 	'gstRegistration.lutValidTill',
 	'govCorrection.month',

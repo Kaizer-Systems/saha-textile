@@ -26,13 +26,6 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		await BankLayoutModel.replaceOne({ _id: layout.id }, docOf(layout), { upsert: true }).exec();
 	}
 
-	async keysIn(bankAccountId: string, keys: readonly string[]): Promise<Set<string>> {
-		const docs = await BankLineModel.find({ bankAccountId, key: { $in: [...keys] } }, { key: 1 })
-			.lean<Array<{ key: string }>>()
-			.exec();
-		return new Set(docs.map((d) => d.key));
-	}
-
 	async insertLines(lines: readonly BankLine[], context?: TransactionContext): Promise<void> {
 		await BankLineModel.insertMany(lines.map(docOf), { session: sessionFrom(context) ?? null });
 	}

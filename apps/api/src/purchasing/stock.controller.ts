@@ -535,7 +535,10 @@ export class InventorySettingsController {
 		@Body(new ZodValidationPipe(InventorySettingsWrite)) body: InventorySettingsWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		await this.settings.update(body, actorOf(principal), { superAdmin: principal?.administrator === true });
+		await this.settings.update(body, actorOf(principal), {
+			superAdmin: principal?.administrator === true,
+			principal,
+		});
 		return this.settings.view(principal?.administrator === true);
 	}
 }

@@ -125,7 +125,7 @@ describe('a rules version saved before Sales commission was an earning', () => {
 			null,
 			null,
 			null,
-			{ limitOn: async () => 2_500 } as never,
+			{ limitOn: async () => 2_500, ruleSetEntries: async () => [] } as never,
 		);
 		const listed = await service.list();
 		expect(listed.map((v) => [v.id, v.earnings?.salesCommission.bonusWages])).toEqual([

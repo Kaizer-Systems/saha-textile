@@ -9,6 +9,9 @@ import type { SettlementRowWrite, StatementDateFormat } from '@saha-textile/cont
  * (revision 7, D2). Brief "Refunds, fees and draft entries" F1 (19 Dec 2026): a gateway's or card machine's file may
  * hold refunds it took out of the payout, in a "Refund taken" column, as rows its type column calls a refund, or as
  * amounts below nothing.
+ *
+ * A payout is booked with every row it has or not at all (31 Dec 2026): while one of its rows can't be counted, the whole
+ * payout waits, because it would be booked too small or too large (`payoutRows`).
  */
 
 export const PAYOUT_FIELDS = [
@@ -53,6 +56,23 @@ const GUESSES: ReadonlyArray<[PayoutField, RegExp]> = [
 	['gross', /gross|cod\s*amount|txn\s*amount|amount/i],
 ];
 
+/**
+ * A heading that names a currency ("Currency", "Txn Currency", "currency_code"), never money said in one ("Amount in
+ * settlement currency"). Such a column is read by itself: there is nothing to pick, and no money is read from it.
+ */
+const NAMES_A_CURRENCY = /^(?!(.*[\s_-])?in[\s_-]).*(currency|\bccy|\bcurr)\.?([\s_-]*(code|name|type))?$/i;
+/** The rupee as a currency column writes it: its code, its number in ISO 4217, its sign or its name. */
+const RUPEES = /^(INR|356|₹|RS|(INDIAN)?RUPEES?)$/;
+const inRupees = (text: string) => RUPEES.test(text.replace(/[\s.]/g, '').toUpperCase());
+
+/** A day's heading that says the money was paid out on it. */
+const PAID_OUT_ON = /settle|pay\s*out|remit|withdraw/i;
+
+/** A payment's reference that calls the line a total: "Total", "UTR1 Sub-total". No payment id or order number does. */
+const TOTAL_FOR_PAYMENT = /\b(sub)?totals?\b/i;
+/** What a line that adds up others is called in any other column, and nothing else: "Total", "Grand total:". */
+const TOTAL = /^((sub|grand|net|day|page|payout|settlement)[\s-]*)?totals?(\s+(amount|settled|paid|payout))*[\s:.]*$/i;
+
 /** The heading row (the first with three cells or more) and each field's column, from the headings. */
 export function guessPayoutColumns(rows: readonly (readonly string[])[]): {
 	headingAt: number;
@@ -66,7 +86,9 @@ export function guessPayoutColumns(rows: readonly (readonly string[])[]): {
 	const columns = Object.fromEntries(PAYOUT_FIELDS.map((field) => [field, null])) as PayoutColumns;
 	const taken = new Set<number>();
 	for (const [field, words] of GUESSES) {
-		const at = heading.findIndex((cell, index) => !taken.has(index) && words.test(cell.trim()));
+		const at = heading.findIndex(
+			(cell, index) => !taken.has(index) && words.test(cell.trim()) && !NAMES_A_CURRENCY.test(cell.trim()),
+		);
 		if (at >= 0) {
 			columns[field] = at;
 			taken.add(at);
@@ -75,11 +97,61 @@ export function guessPayoutColumns(rows: readonly (readonly string[])[]): {
 	return { headingAt, columns };
 }
 
+/** What comes off a payout, each in a column of its own: the file writes all of a column with one sign. */
+const TAKEN_OFF = ['charges', 'gst', 'keptBack', 'refund'] as const;
+
+/** A row's money in paise, null where it can't be read. */
+type Money = Record<'gross' | (typeof TAKEN_OFF)[number], number | null> & { isRefund: boolean };
+
 /**
- * The file's rows after the heading as payout rows, in paise; rows that can't be read are named by their number. F1:
- * with `refunds` (a gateway's or card machine's file), a row with money in its Refund taken column, called a refund by
- * its type column, or with an amount below nothing is a refund row: what it took out goes in `refundPaise`, its gross
- * is 0. Without, an amount below nothing reads as the amount, as before.
+ * Whether a total line says the sum of these rows in each column it has money in, with either sign; its amount may have
+ * the refunds taken off or not. A row missing from the file, or one that can't be read, leaves another sum.
+ */
+function addsUp(total: Money, rows: readonly Money[]): boolean {
+	const says = (said: number | null, ...ways: ((row: Money) => number | null)[]) =>
+		said === 0 ||
+		(said !== null &&
+			ways.some((way) => Math.abs(rows.reduce((sum, row) => sum + (way(row) ?? 0), 0)) === Math.abs(said)));
+	return (
+		says(
+			total.gross,
+			(row) => row.gross,
+			(row) => (row.isRefund ? -Math.abs(Number(row.gross)) : row.gross),
+		) && TAKEN_OFF.every((field) => says(total[field], (row) => row[field]))
+	);
+}
+
+/** A payout that can't be taken yet, and the numbers of the rows that hold it back. */
+export interface WaitingPayout {
+	payoutReference: string;
+	rows: number[];
+}
+
+/**
+ * The file's rows after the heading as payout rows, in paise. F1: with `refunds` (a gateway's or card machine's file), a
+ * row with money in its Refund taken column, called a refund by its type column, or with an amount below nothing is a
+ * refund row: what it took out goes in `refundPaise`, its gross is 0.
+ *
+ * A payout waits, with all its rows, while one of them can't be counted:
+ *
+ * - its day, an amount or its payment can't be read;
+ * - a column of the file names a currency, and the row's isn't the rupee;
+ * - its amount is below nothing in a file without refunds: a courier's deduction, never money it collected;
+ * - a charge, its GST, what was kept back or a refund has the other sign than the file's others: money given back. Files
+ *   write a charge with or without a minus, so the sign most payments have (or most rows, where no payment has any) is
+ *   the one that takes off; with as many of the one as of the other, none can be told;
+ * - a total line of it says another sum than its rows above that line: one of them is missing.
+ *
+ * A total and the heading said again are no payments, also where they carry a payout's reference: left out and named.
+ *
+ * A row that names no payout is left out and named (`problems`): it is not paid out yet. Two files say otherwise:
+ *
+ * - Where the file's day is the payout's own ("Settlement date", not just "Date"), a payment with the day of a payout was
+ *   paid out that day and the file doesn't say in which: every payout of that day waits too, because none can be shown
+ *   to be complete.
+ * - Where no payout is named on two payments, the file may name each only on its first row, as a sheet whose payout cells
+ *   were joined is saved. Nothing tells the rest of a payout from what is not paid out yet, so a payout waits while a
+ *   payment without a name stands under it. A note without money is no payment.
  */
 export function payoutRows(
 	rows: readonly (readonly string[])[],
@@ -87,52 +159,113 @@ export function payoutRows(
 	columns: PayoutColumns,
 	format: StatementDateFormat,
 	refunds = true,
-): { rows: SettlementRowWrite[]; problems: number[] } {
-	const out: SettlementRowWrite[] = [];
-	const problems: number[] = [];
+): { rows: SettlementRowWrite[]; problems: number[]; waiting: WaitingPayout[] } {
 	const cell = (row: readonly string[], index: number | null) => (index === null ? '' : (row[index] ?? '').trim());
-	rows.forEach((row, at) => {
-		if (at <= headingAt || row.every((c) => !c.trim())) return;
-		const date = statementDate(cell(row, columns.date), format);
-		const salesDate = columns.salesDate === null ? null : statementDate(cell(row, columns.salesDate), format);
+	const heading = rows[headingAt] ?? [];
+	const currencies = heading.flatMap((name, at) => (NAMES_A_CURRENCY.test(name.trim()) ? [at] : []));
+	const saysPaidOut = PAID_OUT_ON.test(cell(heading, columns.date));
+	const sameAsHeading = (row: readonly string[]) =>
+		row.every((text, at) => text.trim().toLowerCase() === cell(heading, at).toLowerCase());
+	const read = rows.flatMap((row, at) => {
+		if (at <= headingAt || row.every((c) => !c.trim())) return [];
 		const gross = statementAmount(cell(row, columns.gross));
-		const charges = statementAmount(cell(row, columns.charges));
-		const gst = statementAmount(cell(row, columns.gst));
-		const keptBack = statementAmount(cell(row, columns.keptBack));
 		const refund = statementAmount(cell(row, columns.refund));
-		const payoutReference = cell(row, columns.payoutReference);
 		const reference = cell(row, columns.reference);
-		const terminalId = cell(row, columns.terminalId);
-		const cardType = cell(row, columns.cardType);
-		const unreadable = columns.salesDate !== null && !salesDate;
+		const payoutReference = cell(row, columns.payoutReference);
+		return {
+			line: at + 1,
+			payoutReference: TOTAL.test(payoutReference) ? '' : payoutReference,
+			date: statementDate(cell(row, columns.date), format),
+			reference,
+			isHeading: sameAsHeading(row),
+			isTotal: reference ? TOTAL_FOR_PAYMENT.test(reference) : row.some((text) => TOTAL.test(text.trim())),
+			salesDate: columns.salesDate === null ? null : statementDate(cell(row, columns.salesDate), format),
+			gross,
+			charges: statementAmount(cell(row, columns.charges)),
+			gst: statementAmount(cell(row, columns.gst)),
+			keptBack: statementAmount(cell(row, columns.keptBack)),
+			refund,
+			isRefund: refunds && (!!refund || /refund/i.test(cell(row, columns.rowType)) || (gross ?? 0) < 0),
+			inRupees: currencies.every((column) => inRupees(cell(row, column))),
+			terminalId: cell(row, columns.terminalId),
+			cardType: cell(row, columns.cardType),
+		};
+	});
+	const named = read.filter((row) => row.payoutReference && !row.isHeading && !row.isTotal);
+	const payments = named.filter((row) => row.reference);
+	const namesEachRow = new Set(payments.map((row) => row.payoutReference)).size < payments.length;
+	const signs = TAKEN_OFF.map((field) => {
+		const written = named.filter((row) => row[field]);
+		const paid = written.filter((row) => !row.isRefund);
+		return Math.sign((paid.length ? paid : written).reduce((sum, row) => sum + Math.sign(row[field] as number), 0));
+	});
+
+	const problems: number[] = [];
+	const out: SettlementRowWrite[] = [];
+	const waiting = new Map<string, number[]>();
+	const hold = (payoutReference: string, line: number) => {
+		const lines = waiting.get(payoutReference) ?? [];
+		lines.push(line);
+		waiting.set(payoutReference, lines);
+	};
+	const ofDay = new Map<string, Set<string>>();
+	for (const { date, payoutReference } of named)
+		if (date) ofDay.set(date, (ofDay.get(date) ?? new Set()).add(payoutReference));
+	let last = '';
+	const above = new Map<string, Money[]>();
+	for (const row of read) {
+		const { line, payoutReference, date, reference, salesDate, gross, charges, gst, keptBack, refund } = row;
+		if (row.isHeading || row.isTotal) {
+			problems.push(line);
+			if (row.isTotal && payoutReference && !addsUp(row, above.get(payoutReference) ?? []))
+				hold(payoutReference, line);
+			continue;
+		}
+		if (!payoutReference) {
+			problems.push(line);
+			// Money, or a payment by its name: a note says neither.
+			if (!reference && [gross, charges, gst, keptBack, refund].every((sum) => sum === 0)) continue;
+			if (saysPaidOut && date && reference) for (const payout of ofDay.get(date) ?? []) hold(payout, line);
+			else if (last && !namesEachRow) hold(last, line);
+			continue;
+		}
+		last = payoutReference;
+		const rowsAbove = above.get(payoutReference) ?? [];
+		rowsAbove.push(row);
+		above.set(payoutReference, rowsAbove);
 		if (
 			!date ||
+			!reference ||
+			(columns.salesDate !== null && !salesDate) ||
 			gross === null ||
 			charges === null ||
 			gst === null ||
 			keptBack === null ||
 			refund === null ||
-			!payoutReference ||
-			!reference ||
-			unreadable
+			!row.inRupees ||
+			(gross < 0 && !refunds) ||
+			TAKEN_OFF.some((field, at) => row[field] && Math.sign(row[field]) !== signs[at])
 		) {
-			problems.push(at + 1);
-			return;
+			hold(payoutReference, line);
+			continue;
 		}
-		const isRefund = refunds && (refund !== 0 || /refund/i.test(cell(row, columns.rowType)) || gross < 0);
 		out.push({
 			payoutReference,
 			date,
 			reference,
-			grossPaise: isRefund ? 0 : Math.abs(gross),
+			grossPaise: row.isRefund ? 0 : Math.abs(gross),
 			chargesPaise: Math.abs(charges),
 			gstPaise: Math.abs(gst),
 			salesDate,
 			keptBackPaise: Math.abs(keptBack),
-			...(terminalId ? { terminalId } : {}),
-			...(cardType ? { cardType } : {}),
-			...(isRefund ? { refundPaise: Math.abs(refund || gross) } : {}),
+			...(row.terminalId ? { terminalId: row.terminalId } : {}),
+			...(row.cardType ? { cardType: row.cardType } : {}),
+			...(row.isRefund ? { refundPaise: Math.abs(refund || gross) } : {}),
 		});
-	});
-	return { rows: out, problems };
+	}
+	return {
+		rows: out.filter((row) => !waiting.has(row.payoutReference)),
+		problems,
+		waiting: [...waiting].map(([payoutReference, lines]) => ({ payoutReference, rows: lines })),
+	};
 }

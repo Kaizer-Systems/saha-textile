@@ -585,7 +585,7 @@ describe('the turn of a large import', () => {
 		).rejects.toBeDefined();
 		expect(checked).not.toHaveBeenCalled();
 		await service.bringIn(bringIn(), owner, now, checked);
-		expect(checked).toHaveBeenCalledBefore(ledger.addLedger);
+		expect(checked).toHaveBeenCalledBefore(ledger.ledgersFor);
 	});
 
 	it('is given back by the route', async () => {

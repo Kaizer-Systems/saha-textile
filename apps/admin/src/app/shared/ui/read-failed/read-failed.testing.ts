@@ -259,7 +259,7 @@ export function savesOnlyWhatWasRead(forms: UnreadForm[]): void {
 		else answers.set(read, gone);
 		expect(said(await openIt(shop))).toEqual([
 			'',
-			expect.stringMatching(/^(answer_not_found|ur_role_missing)$/),
+			expect.stringMatching(/^(answer_not_found|ur_role_missing|setup_problem_(coupon|zone)_not_found)$/),
 			false,
 		]);
 	});

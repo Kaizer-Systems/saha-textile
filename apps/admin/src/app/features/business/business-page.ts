@@ -185,6 +185,13 @@ export class BusinessPage {
 	});
 	/** Of the accounts it has, those that couldn't be read: the other's rows still show. */
 	readonly activityUnread = computed(() => unreadOf(this.receivable, this.payable));
+	/** The two accounts' tabs also say so of the balances under Where things stand, which have no line of their own. */
+	readonly customerUnread = computed(() => unreadOf(this.receivable, this.balances, this.accountMoney));
+	readonly supplierUnread = computed(() => unreadOf(this.supplierSummary, this.balances));
+	/** Every Try again of the page asks for whatever of it couldn't be read, on any tab. */
+	readonly unread = computed(() =>
+		unreadOf(this.receivable, this.payable, this.supplierSummary, this.balances, this.accountMoney),
+	);
 	/** Activity: both accounts' entries, newest first. */
 	readonly activity = computed(() =>
 		[

@@ -77,14 +77,15 @@ interface OnSheet {
  * and gives a reason; then what is left stays open until someone settles it. Undoing such an entry brings the difference
  * back, and editing it moves only the change.
  *
- * Everything is written in the voucher's own transaction, after the box's turn is taken: of two entries at once, from
- * two people or two API copies, the second is judged on what the first left.
+ * Everything is written in the voucher's own transaction, after the box's turn is taken
+ * (`CashService.voucherPosted`): of two entries at once, from two people or two API copies, the second is judged on what
+ * the first left.
  */
 @Injectable()
 export class LateCashEntries {
 	constructor(
 		@Inject(CASH_REPOSITORY)
-		private readonly repo: Pick<CashRepository, 'lastSheetOn' | 'saveSheet' | 'takeTurns'>,
+		private readonly repo: Pick<CashRepository, 'lastSheetOn' | 'saveSheet'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly books: Pick<GeneralLedgerRepository, 'getVoucher'>,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'post' | 'isSuperAdmin'>,
 		@Inject(AccessService) private readonly access: Pick<AccessService, 'holdersOf'>,
@@ -106,12 +107,10 @@ export class LateCashEntries {
 		if (!first || first.kind === 'opening') return lineOn;
 		const source = first.source?.type ?? '';
 		if (AS_KEPT.has(source) || THE_SHEET_S_OWN.has(source)) return lineOn;
-		const inTurn = [...boxes].sort((a, b) => a.ledgerId.localeCompare(b.ledgerId));
-		for (const box of inTurn) {
+		for (const box of boxes) {
 			const moving = entries.filter((entry) => cashOn(entry, box.ledgerId));
 			if (!moving.some((entry) => entry.reversalOfId || dayOf(entry) < istDay(new Date(entry.createdAt))))
 				continue;
-			await this.repo.takeTurns([`ledger:${box.ledgerId}`], null, context);
 			for (const change of await this.changesOf(moving, box, context))
 				if (await this.takeOnto(change, box, context))
 					for (const voucher of change.vouchers) lineOn.set(lateKey(voucher.id, box.id), change.sheet.id);

@@ -15,6 +15,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { requestKey, shortDate } from '@core/purchasing/purchasing-format';
+import { askAgain, openedByQuery } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -22,6 +23,8 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { AssetLeaving } from './asset-leaving';
 import { assetProblem } from './asset-problem';
@@ -77,6 +80,8 @@ export function monthlySlm(costINR: number, residualINR: number, lifeMonths: num
 		DateBox,
 		NumberDirective,
 		PageWrapper,
+		ReadFailed,
+		RecordMissing,
 		Select2,
 		TranslocoModule,
 		FormsModule,
@@ -110,7 +115,9 @@ export class AssetFormPage {
 		queryKey: ASSET_KEYS.one(this.id() ?? ''),
 		queryFn: () => firstValueFrom(this.gateway.one(this.id() as string)),
 		enabled: !!this.id(),
+		retry: askAgain,
 	}));
+	readonly opened = openedByQuery(() => !!this.id(), this.asset);
 	readonly locations = injectQuery(() => ({
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
@@ -250,6 +257,7 @@ export class AssetFormPage {
 	}
 
 	async save(): Promise<void> {
+		if (this.opened.waiting()) return;
 		const fields = {
 			name: this.name().trim(),
 			categoryKey: this.categoryKey(),
@@ -262,18 +270,18 @@ export class AssetFormPage {
 			inputGst: this.inputGst(),
 			reference: this.reference().trim(),
 		};
-		const id = this.id();
+		const a = this.asset.data();
 		const costLedgerId = this.asksCostLedger() ? this.costLedgerId() || undefined : undefined;
 		const earlier = this.olderThan() && !this.earlierUsed() ? this.earlier() : null;
 		const ok = await this.run$(
 			() =>
-				id
+				a
 					? firstValueFrom(
-							this.gateway.update(id, {
+							this.gateway.update(a.id, {
 								...fields,
 								...(earlier === null ? {} : { depreciationBeforeBooksINR: earlier }),
 								...(costLedgerId ? { assetLedgerId: costLedgerId } : {}),
-								version: this.asset.data()?.version ?? 0,
+								version: a.version,
 							}),
 						)
 					: firstValueFrom(

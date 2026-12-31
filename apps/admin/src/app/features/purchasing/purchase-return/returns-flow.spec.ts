@@ -411,7 +411,7 @@ describe('ReturnForm', () => {
 			id: 'pr_1',
 		});
 		await settle();
-		expect(failing.toasts.showError).toHaveBeenCalled();
+		expect([failing.page.opened.failed(), failing.page.canSave()]).toEqual([true, false]);
 	});
 
 	it('starts from held stock with everything free typed in, and from a hold without an SKU', async () => {

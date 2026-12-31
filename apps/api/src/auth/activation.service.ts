@@ -56,8 +56,9 @@ const holdsTheAddress = (row: PasswordResetToken, customer: Customer): boolean =
  *
  * In ONE transaction: the link is claimed (only while unused, usable and the account still waiting), the account's
  * other activation links end, the account turns active (an account staff blocked stays blocked: refused, and the claim
- * rolls back), only the address the link came to is marked proven, the terms row is written and, when ticked, both offer
- * switches turn on. A used, expired or unknown link changes nothing and says which, for the toast.
+ * rolls back), only the address the link came to is marked proven, the terms row is written, both offer switches turn on
+ * when ticked, and the password typed, if any, is set. A used, expired or unknown link changes nothing and says which,
+ * for the toast.
  */
 @Injectable()
 export class ActivationService {
@@ -104,6 +105,7 @@ export class ActivationService {
 		const terms = await this.consents.termsShown(body.termsVersions);
 		if (body.offers) this.consents.wording('offers_box', meta.locale, body.offersWording?.date);
 		const row = await this.openActivation(body.token);
+		const passwordHash = body.password ? await this.auth.hashPassword(body.password) : null;
 
 		const userId = await this.transactions.withTransaction(async () => {
 			const now = new Date().toISOString();
@@ -130,14 +132,10 @@ export class ActivationService {
 				offersWording: body.offersWording,
 				meta,
 			});
+			// The account works without one: a one-time code, Google or Facebook signs in.
+			if (passwordHash) await this.customerAuth.setPasswordHash(customer.id, passwordHash);
 			return customer.id;
 		});
-		// After the commit: setting a password also moves the account's token version, which a write outside the
-		// transaction must not do while the transaction holds the account. The account works without one (a one-time
-		// code, Google or Facebook signs in).
-		if (body.password) {
-			await this.customerAuth.setPasswordHash(userId, await this.auth.hashPassword(body.password));
-		}
 		return { userId };
 	}
 

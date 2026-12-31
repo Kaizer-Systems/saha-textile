@@ -328,7 +328,7 @@ describe('ContactChangeService edges', () => {
 
 	it('refuses when somebody else finished the change first', async () => {
 		const { service } = build();
-		await expect(service.confirm('c1', '123456', '203.0.113.9')).rejects.toMatchObject({
+		await expect(service.confirm('c1', '123456', '203.0.113.9', async () => 0)).rejects.toMatchObject({
 			response: { issues: [{ code: 'contact_change_expired' }] },
 		});
 	});

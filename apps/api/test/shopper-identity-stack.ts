@@ -13,6 +13,7 @@ import {
 	MongoAdminUserRepository,
 	MongoAuditLogRepository,
 	MongoAuthRateLimitRepository,
+	MongoAuthSessionRepository,
 	MongoCustomerAuthRepository,
 	MongoCustomerRepository,
 	MongoEmailVerificationTokenRepository,
@@ -135,6 +136,8 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 		new MongoAuthRateLimitRepository(),
 		notifications,
 		new MongoPendingAccountMessageRepository(),
+		new MongoTransactionManager(),
+		new MongoAuthSessionRepository(),
 	);
 	const signup = new SignupService(
 		config,

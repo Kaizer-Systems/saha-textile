@@ -66,6 +66,8 @@ const harness = (refreshSecret = 'refresh-pepper', messages = pendingMessagesInM
 		rateLimits as never,
 		notifications as never,
 		messages.repository,
+		{} as never,
+		{} as never,
 		null,
 	);
 	const logger = { warn: vi.fn(), error: vi.fn() };

@@ -268,10 +268,19 @@ describe('contact change routes', () => {
 		expect(contact.confirm).not.toHaveBeenCalled();
 	});
 
-	it('signs other devices out after a confirmed change, and cancels', async () => {
+	it('hands the change what signs the other devices out in its step, and cancels', async () => {
 		const { controller, sessions, contact } = build();
 		expect(await controller.confirm({ code: '1' } as never, shopper, request(), reply())).toBe('customer');
-		expect(sessions.revokeOtherSessions).toHaveBeenCalledTimes(1);
+		expect(contact.confirm).toHaveBeenCalledWith('cus_1', '1', '1.2.3.4', expect.any(Function));
+		expect(sessions.revokeOtherSessions).not.toHaveBeenCalled();
+		const [, , , endOtherDevices] = contact.confirm.mock.calls[0] as unknown as [
+			string,
+			string,
+			string,
+			() => unknown,
+		];
+		await endOtherDevices();
+		expect(sessions.revokeOtherSessions).toHaveBeenCalledExactlyOnceWith(shopper);
 		await controller.cancel(shopper);
 		expect(contact.cancel).toHaveBeenCalledWith('cus_1');
 	});

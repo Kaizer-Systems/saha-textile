@@ -109,11 +109,6 @@
 			"reason": "Only the \"before\" in the edit log could be a moment old; the save itself takes only a country the standard table doesn't hold."
 		},
 		{
-			"store": "MongoCustomerAuthRepository.setPasswordHash",
-			"in": ["StorefrontAuthController.finaliseSignup"],
-			"reason": "The account is not there yet, so the write finds nothing; the password itself is saved with its step."
-		},
-		{
 			"store": "MongoCustomerRepository.changeSignInAddress",
 			"in": ["CustomerLifecycleService.changeSignInAddress"],
 			"reason": "The account's sign-in links are read for the answer only; the step decides nothing by them."

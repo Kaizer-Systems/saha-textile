@@ -161,7 +161,9 @@ export async function upsertPasswordCredential(
 }
 
 export async function loadPasswordHash(subjectType: CredentialSubjectType, subjectId: string): Promise<string | null> {
-	const doc = await PasswordCredentialModel.findById(passwordCredentialId(subjectType, subjectId))
+	const doc = await PasswordCredentialModel.findById(passwordCredentialId(subjectType, subjectId), null, {
+		session: sessionFrom(),
+	})
 		.select('+passwordHash')
 		.lean<{ passwordHash: string }>()
 		.exec();

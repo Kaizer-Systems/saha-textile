@@ -4,7 +4,7 @@ wide: true
 description: How every printable document is laid out — one active format per document, the format builder, the renderer that turns a format and a document into HTML and PDF, and which screens print on it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/document-formats.ts
     - packages/core-domain/src/documents/specs.ts
@@ -121,7 +121,7 @@ One table per document under its group, with "numbers like TI/26-27/000001" from
 
 The Accounts statements group is one table: each statement's name on its first row, the format's name with a **PDF** or **Excel** badge. The eye and download of an Excel format save the workbook.
 
-Reading needs `setting.index`; every change needs `setting.edit`.
+Reading needs `setting.index`; every change needs `setting.edit`. Making, saving, switching on and deleting a format each write a line to the audit trail in the same transaction (`settings.document_format.create`, `.update`, `.switch_on`, `.remove`).
 
 ## The format builder (`/setting/document-formats/:id`)
 

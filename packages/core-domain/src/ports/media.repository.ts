@@ -79,6 +79,7 @@ export interface MediaAssetRepository {
 	/**
 	 * Atomically moves an asset from `queued` (or a retryable `failed`) to `processing` and
 	 * returns it, or null when another worker already holds it — so a duplicated job is a no-op.
+	 * Counts the takes since the photo was last ready: one that was ready starts at 1 again.
 	 */
 	claimForProcessing(assetId: string, options?: { allowReady?: boolean }): Promise<MediaAsset | null>;
 	/**
@@ -88,7 +89,9 @@ export interface MediaAssetRepository {
 	 */
 	settleVersions(input: {
 		assetId: string;
-		set: Partial<Pick<MediaAsset, 'width' | 'height' | 'dominantColor' | 'thumbHash' | 'warnings'>> &
+		set: Partial<
+			Pick<MediaAsset, 'width' | 'height' | 'dominantColor' | 'thumbHash' | 'warnings' | 'originalStorageKey'>
+		> &
 			Pick<MediaAsset, 'processing'>;
 		addDerivatives: readonly ImageDerivative[];
 		versions: readonly MediaVersion[];

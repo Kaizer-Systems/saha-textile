@@ -105,6 +105,9 @@ const run = async (original: Uint8Array, versions: MediaVersion[], contentType =
 		},
 	} as unknown as MediaAssetRepository;
 	const storage = {
+		listKeys: async function* (key: string) {
+			yield { key, bytes: original.byteLength };
+		},
 		download: async () => original,
 		upload: async (input: { key: string; body: Uint8Array }) => {
 			files.set(input.key, input.body);

@@ -225,8 +225,21 @@ export class MongoMediaAssetRepository
 		const states = ['queued', 'failed', ...(options?.allowReady ? ['ready'] : [])];
 		const doc = await MediaAssetModel.findOneAndUpdate(
 			{ _id: assetId, 'processing.state': { $in: states }, deletedAt: null },
-			{ $set: { 'processing.state': 'processing' }, $inc: { 'processing.attempts': 1 } },
-			{ returnDocument: 'after' },
+			[
+				{
+					$set: {
+						'processing.state': 'processing',
+						'processing.attempts': {
+							$cond: [
+								{ $eq: ['$processing.state', 'ready'] },
+								1,
+								{ $add: [{ $ifNull: ['$processing.attempts', 0] }, 1] },
+							],
+						},
+					},
+				},
+			],
+			{ returnDocument: 'after', updatePipeline: true },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();

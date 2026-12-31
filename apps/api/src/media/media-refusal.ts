@@ -1,6 +1,14 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import type { MediaProfile } from '@saha-textile/contracts';
-import { MEDIA_INGEST_POLICY, MEDIA_NAME_MAX, PHOTO_FORMATS, PROCESSED_PHOTO_TYPES } from '@saha-textile/core-domain';
+import {
+	MEDIA_INGEST_POLICY,
+	MEDIA_NAME_MAX,
+	PHOTO_FORMATS,
+	PROCESSED_PHOTO_TYPES,
+	maxMegapixels,
+} from '@saha-textile/core-domain';
+
+import { domainRefusal } from '../auth/domain-refusal';
 
 /** A byte limit in whole megabytes, as the limits are set. */
 export const megabytes = (bytes: number): number => Math.round(bytes / (1024 * 1024));
@@ -17,7 +25,6 @@ export const PHOTO_LIMIT_WORDS = {
 	/** Every type the worker makes versions from. */
 	processedTypes: photoTypeNames(PROCESSED_PHOTO_TYPES),
 	megabytes: megabytes(MEDIA_INGEST_POLICY.maxBytes),
-	pixels: `${MEDIA_INGEST_POLICY.maxLongEdge} px on its long edge or ${MEDIA_INGEST_POLICY.maxMegapixels} megapixels`,
 } as const;
 
 /** The figures a refusal's words name on the screen, sent beside its code. */
@@ -29,7 +36,16 @@ export const LIMIT_VALUES: Readonly<Partial<Record<string, RefusalValues>>> = {
 	type_not_accepted: { types: PHOTO_LIMIT_WORDS.processedTypes },
 	too_large: { mb: PHOTO_LIMIT_WORDS.megabytes },
 	too_long: { max: MEDIA_NAME_MAX },
-	too_many_pixels: { px: MEDIA_INGEST_POLICY.maxLongEdge, mp: MEDIA_INGEST_POLICY.maxMegapixels },
+};
+
+/** A photo with more pixels than one of its type may have; a few types have a lower limit than the others. */
+export const tooManyPixels = (contentType: string): HttpException => {
+	const values = { px: MEDIA_INGEST_POLICY.maxLongEdge, mp: maxMegapixels(contentType) };
+	return domainRefusal(
+		'too_many_pixels',
+		`The photo is larger than ${values.px} px on its long edge or ${values.mp} megapixels`,
+		values,
+	);
 };
 
 /** What an image profile asks of a photo, for the refusal of a version: its own limits, which may be below the policy's. */

@@ -112,6 +112,7 @@ const build = (options: Options = {}) => {
 		list: vi.fn(async () => ({ items: row ? [row] : [], total: row ? 1 : 0, page: 1, pageSize: 20 })),
 		save,
 		change: changeThrough(save),
+		leaveCollection: vi.fn(async () => {}),
 		usingAddonTemplate: vi.fn(async () => ({ count: 0, skus: [] as string[] })),
 	};
 	const categories = {
@@ -403,33 +404,23 @@ describe('discontinue', () => {
 			...over,
 		});
 		const { service, products, redirects } = build({
-			row: product({
-				status: 'discontinued',
-				replacementTarget: { kind: 'collection', path: '/collections/silk' },
-			}),
 			redirects: [
 				row('/product/red-saree', '/collections/silk'),
-				// Of a product that has been put away since, and one sent somewhere else.
-				row('/product/older', '/collections/silk', { entityId: 'prd_gone' }),
+				// An earlier address of it, one of no product known, and one sent somewhere else.
+				row('/product/older', '/collections/home/silk'),
+				row('/product/unknown', '/collections/silk', { entityId: undefined }),
 				row('/product/blue', '/collections/tant'),
 				row('/product/over', undefined),
 				row('/typed', '/collections/silk', { entityType: undefined }),
 			],
 		});
 		await service.leaveCollections(['/collections/silk', '/collections/home/silk'], STEP);
-		expect(redirects.save.mock.calls.map(([saved]) => saved)).toEqual([
-			{ ...row('/product/red-saree', undefined), targetPath: undefined },
-			{ ...row('/product/older', undefined, { entityId: 'prd_gone' }), targetPath: undefined },
+		expect(redirects.save.mock.calls).toEqual([
+			[{ ...row('/product/red-saree', undefined), targetPath: undefined }, STEP],
+			[{ ...row('/product/older', undefined), targetPath: undefined }, STEP],
+			[{ ...row('/product/unknown', undefined, { entityId: undefined }), targetPath: undefined }, STEP],
 		]);
-		expect(products.change).toHaveBeenCalledOnce();
-		expect(products.save.mock.calls[0]?.[0]).toMatchObject({ id: 'prd_1', replacementTarget: null });
-		const chosen = build({
-			row: product({ status: 'discontinued', replacementTarget: { kind: 'product', path: '/product/blue' } }),
-			redirects: [row('/product/red-saree', '/collections/silk')],
-		});
-		await chosen.service.leaveCollections(['/collections/silk']);
-		expect(chosen.redirects.save).toHaveBeenCalledOnce();
-		expect(chosen.products.change).not.toHaveBeenCalled();
+		expect(products.leaveCollection).toHaveBeenCalledExactlyOnceWith(['prd_1', 'prd_1'], STEP);
 	});
 
 	it.each([

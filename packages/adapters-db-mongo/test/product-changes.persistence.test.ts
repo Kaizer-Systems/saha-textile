@@ -110,6 +110,24 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 		expect((await row(suit.id))['lifetimeUnitsReceived']).toBe(0);
 	});
 
+	it('leaves the collection that visitors of discontinued products were sent to, with the step or not at all', async () => {
+		const sent = (kind: string, path: string) => ({ replacementTarget: { kind, path } });
+		await elsewhere(sent('collection', '/collections/silk'));
+		await elsewhere(sent('product', '/product/tant'), suit.id);
+		await expect(
+			tx.withTransaction(async (context) => {
+				await products.leaveCollection([saree.id], context);
+				throw new Error('the step is refused');
+			}),
+		).rejects.toThrow('the step is refused');
+		expect(await row()).toMatchObject(sent('collection', '/collections/silk'));
+		await products.leaveCollection([suit.id]);
+		expect(await row()).toMatchObject(sent('collection', '/collections/silk'));
+		await products.leaveCollection([saree.id, suit.id]);
+		expect((await row())['replacementTarget']).toBeNull();
+		expect(await row(suit.id)).toMatchObject(sent('product', '/product/tant'));
+	});
+
 	describe('an attribute gets another name', () => {
 		const group = (attributeCode: string, terms: string[], over: Partial<ProductOptionGroup> = {}) =>
 			({

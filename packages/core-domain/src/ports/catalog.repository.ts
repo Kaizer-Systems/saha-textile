@@ -69,6 +69,11 @@ export interface ProductRepository {
 	): Promise<Product | null>;
 	/** Adds stock units that came in to those the product has received, so two arrivals at once both count. */
 	addReceived(id: string, units: number, context?: TransactionContext): Promise<void>;
+	/**
+	 * Takes the collection their visitors are sent to off these discontinued products, as it is being deleted. One whose
+	 * visitors go to another product keeps it.
+	 */
+	leaveCollection(ids: readonly string[], context?: TransactionContext): Promise<void>;
 	/** Writes an attribute's name, and the names of its values, to every product that offers it. */
 	renameOption(attribute: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>): Promise<void>;
 	/**

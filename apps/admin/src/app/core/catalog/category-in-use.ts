@@ -1,6 +1,6 @@
-import type { CategoryUseKind } from '@saha-textile/contracts';
-
 import { apiIssues } from '@core/purchasing/purchasing-format';
+
+import type { CategoryUseKind } from '@saha-textile/contracts';
 
 /** What people call each kind of thing that can name a category; where its page has a name, that name. */
 const KIND_WORDS: Readonly<Record<CategoryUseKind, string>> = {

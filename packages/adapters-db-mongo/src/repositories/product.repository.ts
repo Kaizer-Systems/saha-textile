@@ -167,6 +167,14 @@ export class MongoProductRepository implements ProductRepository {
 		).exec();
 	}
 
+	async leaveCollection(ids: readonly string[], context?: TransactionContext): Promise<void> {
+		await ProductModel.updateMany(
+			{ _id: { $in: [...ids] }, 'replacementTarget.kind': 'collection' },
+			{ $set: { replacementTarget: null } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
 	async renameOption({ code, label, terms }: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>): Promise<void> {
 		// Copied value: a product keeps the names its options had when it was saved, and this writes the new ones to it.
 		// Only the names are written, each where its own value stands in the product, whatever else is saved meanwhile.

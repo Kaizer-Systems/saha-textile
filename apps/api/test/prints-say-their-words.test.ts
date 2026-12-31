@@ -150,7 +150,7 @@ describe.skipIf(!withBrowser)('what a PDF says once a real browser has drawn it'
 			const request = { kind: name, title: name, author: 'Saha Textile', page, ...print };
 			const joined = pagesIn(await renderer.renderPdf(request));
 			// The way a short paper is drawn, whatever its length.
-			const whole = pagesIn(await renderer['whole'](request, { part: false } as never));
+			const whole = pagesIn(await renderer['whole'](request, () => performance.now() + 60_000));
 			// The number of a page is laid over it, so it stands after the page's own words.
 			const words = (pages: string[]) =>
 				pages.map((said, at) => {

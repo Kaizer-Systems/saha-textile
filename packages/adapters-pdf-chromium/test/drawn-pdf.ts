@@ -22,8 +22,8 @@ export async function drawnPdf(pages: readonly DrawnPage[], shapes = SHAPES): Pr
 		context.obj({ Type: 'Font', Subtype: 'Type3', CharProcs: { a: letters }, Widths: [letters, 5] }),
 	);
 	const dests = context.obj({});
-	for (const { says, size = [595, 842], places = {} } of pages) {
-		const page = document.addPage(size);
+	for (const { says, size, places = {} } of pages) {
+		const page = document.addPage(size ?? [595, 842]);
 		page.node.set(PDFName.of('Contents'), context.register(context.stream(`(${says}) Tj`)));
 		page.node.set(PDFName.of('Resources'), context.obj({ Font: { F1: font } }));
 		for (const [name, y] of Object.entries(places))

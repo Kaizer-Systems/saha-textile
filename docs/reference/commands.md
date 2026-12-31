@@ -3,7 +3,7 @@ title: Commands
 description: Every pnpm command a developer or operator runs, grouped by task, with what each does and when to use it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 search_keywords: pnpm commands scripts cheat sheet dev lint typecheck test coverage e2e build mongo redis stack secrets deploy server layout console portal seed search rebuild local refresh format
 source_of_truth:
     - package.json
@@ -93,6 +93,7 @@ Each guard runs alone under its own name and as part of `pnpm lint`. Each script
 | `pnpm check:single-copy`         | Code is right only while one copy of a part runs. `pnpm report:single-copy` lists every finding without failing                     |
 | `pnpm check:release-steps`       | The data migrations are out of id order, repeated, or missing from [Release steps](../deployment/release-steps.md)                  |
 | `pnpm check:query-fields`        | A database query filters on a field its model's schema does not declare, or cannot be read                                          |
+| `pnpm check:steps-read-inside`   | A transaction reads or saves without its session, or twice at once with it, with no reason in `scripts/reads-outside-steps.json`    |
 | `pnpm check:refusal-words`       | A refusal of the API or a request check is an English sentence, or a code with no words in the language files                       |
 | `pnpm check:date-boxes`          | A template holds a date, month or time box that can be typed into, such as `<input type="date">`                                    |
 | `pnpm check:day-rules`           | A route that writes takes a day, a month or a moment that no date rule or refusal holds, with no reason in `scripts/day-rules.json` |

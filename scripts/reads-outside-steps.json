@@ -1,0 +1,442 @@
+{
+	"everywhere": [
+		{
+			"store": [
+				"MongoAccountsTemplateRepository.findByCode",
+				"MongoAccountsTemplateRepository.list",
+				"MongoBankRepository.list",
+				"MongoBundlePriceMethodRepository.findById",
+				"MongoCashRepository.boxes",
+				"MongoCommissionRepository.findRuleSet",
+				"MongoCompanyRepository.findRegistrationByGstin",
+				"MongoCompanyRepository.getFeatures",
+				"MongoCompanyRepository.getProfile",
+				"MongoCompanyRepository.getRegistration",
+				"MongoCompanyRepository.listRegistrations",
+				"MongoCurrencyRepository.findByCode",
+				"MongoDateRulesRepository.get",
+				"MongoEDocRepository.getSettings",
+				"MongoGeneralLedgerRepository.chart",
+				"MongoInventorySettingsRepository.get",
+				"MongoMoneyLandingRepository.get",
+				"MongoOrderSettingsRepository.get",
+				"MongoPriceZoneRepository.findById",
+				"MongoShippingRuleRepository.getSettings",
+				"MongoShopDetailsRepository.get",
+				"MongoSiteSettingsRepository.get",
+				"MongoTemplateInstallRepository.list"
+			],
+			"reason": "A setting, rule set or company fact, read as it stands: whoever changes it saves over the revision their page was opened with, and it holds for what is done after."
+		},
+		{
+			"store": ["MongoAdminUserRepository.findById", "MongoEmployeeRepository.list"],
+			"reason": "Who is asking, and names for the words of a line: a log line keeps the name of its day."
+		}
+	],
+	"places": [
+		{
+			"store": "MongoAccountsTemplateRepository.insert",
+			"in": ["AccountsTemplatesService.ensureLibrary"],
+			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
+		},
+		{
+			"store": "MongoAccountsTemplateRepository.save",
+			"in": ["AccountsTemplatesService.ensureLibrary"],
+			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
+		},
+		{
+			"store": "MongoAddonTemplateRepository.findByCode",
+			"in": ["CatalogPublicService.pageOf"],
+			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
+		},
+		{
+			"store": "MongoAuthIdentityRepository.findByProviderSubject",
+			"in": ["OAuthService.findCustomerIdFor"],
+			"reason": "One identity belongs to one account (unique index): the later of two gets a plain error instead of the right words."
+		},
+		{
+			"store": "MongoBooksImportRepository.list",
+			"in": ["PartyOpeningsService.broughtIn"],
+			"reason": "The balances brought in have their turn first (BROUGHT_IN_TURN)."
+		},
+		{
+			"store": "MongoBusinessRepository.findById",
+			"in": [
+				"AccountHoldService.creditInTurn",
+				"AccountHoldService.invoiced",
+				"AdminCartService.buyerZone",
+				"BusinessesService.get",
+				"InvoicesService.creditOf",
+				"OpenOrdersService.accountFor"
+			],
+			"reason": "The customer's terms (limit, days, price zone) as they stand; what the account owes is read in the step, after its turn."
+		},
+		{
+			"store": "MongoCashMoveRepository.list",
+			"in": ["CashService.takeFromBox"],
+			"reason": "The box has its turn first, so a second payment out of it waits."
+		},
+		{
+			"store": "MongoCategoryRepository.findById",
+			"in": ["CatalogPublicService.breadcrumbFor", "InvoicesService.hsnNow", "returnableNow"],
+			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
+		},
+		{
+			"store": "MongoChangeSignalRepository.bump",
+			"in": ["ChangeSignals.bump"],
+			"reason": "Only for the first stock location, put in on first use outside the step: the other copies hear of it then. A signal too many only makes them read again."
+		},
+		{
+			"store": "MongoCompanyRepository.saveProfile",
+			"in": ["CompanyService.saveWithStart", "CompanyService.setBooksStart"],
+			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
+		},
+		{
+			"store": "MongoCountryTimeZonesRepository.zonesOf",
+			"in": ["OfferSmsHoursService.setZone"],
+			"reason": "Only the \"before\" in the edit log could be a moment old; the save itself takes only a country the standard table doesn't hold."
+		},
+		{
+			"store": "MongoCustomerAuthRepository.setPasswordHash",
+			"in": ["StorefrontAuthController.finaliseSignup"],
+			"reason": "The account is not there yet, so the write finds nothing; the password itself is saved with its step."
+		},
+		{
+			"store": "MongoCustomerRepository.changeSignInAddress",
+			"in": ["CustomerLifecycleService.changeSignInAddress"],
+			"reason": "The account's sign-in links are read for the answer only; the step decides nothing by them."
+		},
+		{
+			"store": "MongoCustomerRepository.findById",
+			"in": ["ActivationService.activate"],
+			"reason": "Only the address is taken from it, and it is marked as proven only while the account still holds it (the write asks for it)."
+		},
+		{
+			"store": "MongoCustomerRepository.findById",
+			"in": ["CounterSalesService.accountOf"],
+			"reason": "Whose account a bill is linked to: read as it stands when the bill is made."
+		},
+		{
+			"store": "MongoCustomerRepository.findByPhone",
+			"in": ["CounterSalesService.accountOf"],
+			"reason": "Whose account a bill is linked to: read as it stands when the bill is made."
+		},
+		{
+			"store": "MongoCustomerRepository.restore",
+			"in": ["CustomerLifecycleService.restore"],
+			"reason": "The account's sign-in links are read for the answer only; the step decides nothing by them."
+		},
+		{
+			"store": "MongoCustomerRepository.save",
+			"in": ["StorefrontAuthController.finaliseSignup"],
+			"reason": "The account's sign-in links are read for the answer only; the step decides nothing by them."
+		},
+		{
+			"store": "MongoCustomerRepository.softDelete",
+			"in": ["CustomerLifecycleService.softDelete"],
+			"reason": "The account's sign-in links are read for the answer only; the step decides nothing by them."
+		},
+		{
+			"store": "MongoDocumentNumberingRepository.get",
+			"in": ["DocumentNumbersService.settings"],
+			"reason": "Only the lock of a number format is written, and a second write of it changes nothing. A format changed in the very moment of the first number prints the old format on that one paper."
+		},
+		{
+			"store": "MongoEDocRepository.findActive",
+			"in": ["EDocsService.invoicesWithoutIrn"],
+			"reason": "A step takes only which invoices are issued from this, never whether an e-invoice number is missing."
+		},
+		{
+			"store": "MongoExpenseBillRepository.get",
+			"in": ["SelfInvoicesService.unpayExpenseBill", "SetOffBills.change"],
+			"reason": "The paper is saved over the version just read, so a change meanwhile stops the save or runs the step again."
+		},
+		{
+			"store": "MongoExpenseBillRepository.list",
+			"in": ["ExpenseBillsService.prepaidStaysCovered", "SupplierAdvances.of"],
+			"reason": "Read after the step has claimed the supplier's record (claimPrepayments), which everything that uses an advance writes too."
+		},
+		{
+			"store": "MongoExpenseBillRepository.list",
+			"in": ["SetOffBills.open", "followBillPayments"],
+			"reason": "The paper is saved over the version just read, so a change meanwhile stops the save or runs the step again."
+		},
+		{
+			"store": "MongoFaqRepository.resolveForSurface",
+			"in": ["CatalogPublicService.faqFor"],
+			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
+		},
+		{
+			"store": "MongoGeneralLedgerRepository.getDraft",
+			"in": ["LedgerService.draft"],
+			"reason": "The paper is saved over the version just read, so a change meanwhile stops the save or runs the step again."
+		},
+		{
+			"store": "MongoGeneralLedgerRepository.getVoucher",
+			"in": [
+				"LedgerService.entryHolds",
+				"LedgerService.reverse",
+				"LedgerService.reverseByKey",
+				"LedgerService.reverseForDocument",
+				"LedgerService.voucher",
+				"ReconcileService.entryOf"
+			],
+			"reason": "A voucher is turned round only while nobody has done it (reversedById is empty)."
+		},
+		{
+			"store": "MongoGeneralLedgerRepository.postedDays",
+			"in": ["CompanyService.booksFacts", "booksStartOf"],
+			"reason": "The day the books start is proposed from the first entry; it is set once, by the first who reads it."
+		},
+		{
+			"store": "MongoGeneralLedgerRepository.saveLedger",
+			"in": ["LedgerService.addLedger", "LedgerService.ensureRoleLedger", "LedgerService.saveLedger"],
+			"reason": "Outside on purpose: a ledger is saved with its log line on its own. One made for a role (\"TDS receivable\" and the like) stays in the chart with nothing on it when the entry is refused or its step runs again, and is found and used the next time. A bank account's change renames its ledger last, once the account itself is saved."
+		},
+		{
+			"store": "MongoGeneralLedgerRepository.seedChart",
+			"in": ["LedgerService.ensureChart"],
+			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
+		},
+		{
+			"store": "MongoGeneralLedgerRepository.versionsOf",
+			"in": ["LedgerService.standing", "LedgerService.voucher"],
+			"reason": "A voucher is turned round only while nobody has done it (reversedById is empty)."
+		},
+		{
+			"store": "MongoGstReturnDraftRepository.listForRegistration",
+			"in": ["PaperMonths.read"],
+			"reason": "Read after the step took the turn of its GSTIN, which approving and filing a return take too: neither can happen until the step has ended."
+		},
+		{
+			"store": "MongoLedgerRepository.list",
+			"in": ["AccountMoneyService.usedOf"],
+			"reason": "The account has its turn first."
+		},
+		{
+			"store": "MongoLocationRepository.save",
+			"in": ["LocationsService.ensureSeeded"],
+			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
+		},
+		{
+			"store": "MongoMediaAssetRepository.findManyByIds",
+			"in": ["CatalogPublicService.assetsFor", "LedgerService.attachmentLinks", "PurchasingSupport.thumbnails"],
+			"reason": "Pictures and files for a page or a link; the step decides nothing by them."
+		},
+		{
+			"store": "MongoNumberAllocator.findIssued",
+			"in": ["DocumentNumbersService.refundRegistration"],
+			"reason": "The number a receipt was given, which never changes."
+		},
+		{
+			"store": "MongoNumberAllocator.skip",
+			"in": ["DocumentNumbersService.skipOrderNumber"],
+			"reason": "An order number may skip: the counter is moved on outside any step on purpose (document-numbers.service.ts), after the step was undone."
+		},
+		{
+			"store": "MongoPaperBookRepository.get",
+			"in": ["PaperBooksService.leafToEnter"],
+			"reason": "The leaf's line is written once and checked against the book inside."
+		},
+		{
+			"store": "MongoPaymentVoucherRepository.forDocument",
+			"in": [
+				"PurchaseEntriesService.cancelPaperOf",
+				"SelfInvoicesService.paidDays",
+				"SetOffBills.change",
+				"followBillPayments"
+			],
+			"reason": "The paper is saved over the version just read, so a change meanwhile stops the save or runs the step again."
+		},
+		{
+			"store": "MongoPaymentVoucherRepository.forSupplier",
+			"in": ["SetOffBills.open", "followBillPayments"],
+			"reason": "The paper is saved over the version just read, so a change meanwhile stops the save or runs the step again."
+		},
+		{
+			"store": "MongoPaymentVoucherRepository.forSupplier",
+			"in": ["SupplierAdvances.of"],
+			"reason": "Read after the step has claimed the supplier's record (claimPrepayments), which everything that uses an advance writes too."
+		},
+		{
+			"store": "MongoProductBundleRepository.findByProductId",
+			"in": ["CatalogPublicService.bundleFor"],
+			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
+		},
+		{
+			"store": "MongoProductRepository.findById",
+			"in": ["BackInStockMovement.move"],
+			"reason": "Read before the move on purpose, for the Back in stock badge; the badge is saved over the product just read."
+		},
+		{
+			"store": "MongoProductRepository.findById",
+			"in": [
+				"BundleReader.item",
+				"CatalogPublicService.cartRead",
+				"CatalogPublicService.requireLive",
+				"CatalogPublicService.soldRead",
+				"CommissionEntriesService.withCategories",
+				"InvoicesService.inputsOf",
+				"ReturnableAtSale.onLines",
+				"ZonePricingService.factsFor"
+			],
+			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
+		},
+		{
+			"store": "MongoProductRepository.findBySlug",
+			"in": ["CatalogPublicService.requireLive"],
+			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
+		},
+		{
+			"store": "MongoProductRepository.list",
+			"in": ["BundleReader.categoryItems"],
+			"reason": "Which products a set of a category shows; the pieces sold are guarded in the step."
+		},
+		{
+			"store": "MongoProductRepository.list",
+			"in": ["TaxonomyService.productsIn"],
+			"reason": "Which products to send to the search again; the category itself is held in the step."
+		},
+		{
+			"store": "MongoProductVariantRepository.findById",
+			"in": ["InvoicesService.hsnNow", "OrderStock.placesHaveThem", "SaleAwareVariantRepository.findById"],
+			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
+		},
+		{
+			"store": "MongoProductVariantRepository.listForProduct",
+			"in": [
+				"AdminCartService.baseVariantOf",
+				"BundleReader.item",
+				"CatalogPublicService.page",
+				"CatalogPublicService.soldRead",
+				"OrderStock.variantIdOf",
+				"ReturnsService.variantIdOf",
+				"SaleAwareVariantRepository.listForProduct",
+				"ZonePricingService.variantFor"
+			],
+			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
+		},
+		{
+			"store": "MongoProductVariantRepository.listForProduct",
+			"in": ["BackInStockMovement.move"],
+			"reason": "Read before the move on purpose, for the Back in stock badge: what could be bought before it."
+		},
+		{
+			"store": "MongoPromotionalSmsHoursRepository.list",
+			"in": ["OfferSmsHoursService.add"],
+			"reason": "Each row it ends or removes must still be as read, and a row's key is there once."
+		},
+		{
+			"store": "MongoPurchaseEntryRepository.forSupplier",
+			"in": ["SetOffBills.open"],
+			"reason": "The paper is saved over the version just read, so a change meanwhile stops the save or runs the step again."
+		},
+		{
+			"store": "MongoPurchaseEntryRepository.forSupplier",
+			"in": ["SupplierAdvances.of"],
+			"reason": "Read after the step has claimed the supplier's record (claimPrepayments), which everything that uses an advance writes too."
+		},
+		{
+			"store": "MongoPurchaseEntryRepository.save",
+			"in": [
+				"AdvanceUsesService.changeEntry",
+				"PurchaseEntriesService.post",
+				"PurchaseEntriesService.recordPayment",
+				"PurchaseEntriesService.reversePayment",
+				"PurchaseEntriesService.saveVersioned",
+				"PurchaseEntriesService.void",
+				"PurchaseReturnUndoService.undo",
+				"PurchaseReturnWriteOffService.undo",
+				"PurchaseReturnWriteOffService.writeOff",
+				"PurchaseReturnsService.creditEntry",
+				"SetOffBills.change"
+			],
+			"reason": "What it reads outside is the rule set of the years a supplier's bill is counted by; no step changes it."
+		},
+		{
+			"store": "MongoPurchaseReturnRepository.forEntry",
+			"in": ["PurchaseReturnUndoService.undo", "PurchaseReturnsService.creditEntry"],
+			"reason": "The purchase entry is saved over its version, and the return just changed is put in by hand."
+		},
+		{
+			"store": "MongoPurchaseReturnRepository.forSupplier",
+			"in": ["PurchaseReturnsService.sharesOf"],
+			"reason": "The credit note's own record is saved over what was used of it, and the step runs again when another return took a share."
+		},
+		{
+			"store": "MongoStockMovement.placeUnlocatedStock",
+			"in": [
+				"BackInStockMovement.placeUnlocatedStock",
+				"FollowedStockMovement.placeUnlocatedStock",
+				"LocationStockMovement.defaultLocation",
+				"LocationStockMovement.placeUnlocatedStock"
+			],
+			"reason": "First use, its own save, remembered as done: \"The placing commits on its own, never in the order's transaction\" (location-stock-movement.ts)."
+		},
+		{
+			"store": "MongoStockOutNoteRepository.invoicedAwaitingDispatch",
+			"in": ["offShelfAt"],
+			"reason": "Shown beside the count (being checked, sold and still to go); it does not enter the difference."
+		},
+		{
+			"store": "MongoStockOutNoteRepository.openPieces",
+			"in": ["offShelfAt"],
+			"reason": "Shown beside the count (being checked, sold and still to go); it does not enter the difference."
+		},
+		{
+			"store": "MongoStockReadRepository.items",
+			"in": ["StockCountsService.apply", "TransfersService.hsnNow"],
+			"reason": "Only the item's HSN is read here, which no step of the stock changes."
+		},
+		{
+			"store": "MongoStockReadRepository.items",
+			"in": ["StockWriter.facts"],
+			"reason": "A layer gives only what it still has, and a difference is posted only while its item has not moved; else the person is refused and tries again."
+		},
+		{
+			"store": "MongoStockReadRepository.layersOf",
+			"in": ["LateReceipts.meet", "StockCountUndoService.turnRound", "StockWriter.apply"],
+			"reason": "A layer gives only what it still has, and a difference is posted only while its item has not moved; else the person is refused and tries again."
+		},
+		{
+			"store": "MongoStockReadRepository.movedSince",
+			"in": ["StockCountsService.refreshed"],
+			"reason": "A layer gives only what it still has, and a difference is posted only while its item has not moved; else the person is refused and tries again."
+		},
+		{
+			"store": "MongoStockReadRepository.openLayers",
+			"in": ["StockCountsService.refreshed", "StockWriter.valueOf"],
+			"reason": "A layer gives only what it still has, and a difference is posted only while its item has not moved; else the person is refused and tries again."
+		},
+		{
+			"store": "MongoTaxInvoiceRepository.get",
+			"in": [
+				"BooksDocumentsService.extraChargeDebitNote",
+				"CommissionEntriesService.restoreToPresent",
+				"CommissionEntriesService.takeBack",
+				"PaperBooksService.invoiceOf",
+				"ReturnsService.invoice"
+			],
+			"reason": "An issued invoice's lines and number never change; the notes on it are read inside."
+		},
+		{
+			"store": "MongoTemplateInstallRepository.save",
+			"in": ["AccountsTemplatesService.recordInstall"],
+			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
+		}
+	],
+	"together": [
+		{
+			"in": ["PurchasingSupport.names", "adminNames"],
+			"reason": "The account is read apart from the step, and its PIN with it: the store joins a step there only when a context is handed in, and none is."
+		},
+		{
+			"in": ["CashService.access"],
+			"reason": "Whether they are the super admin is known from their sign-in, which every request passes first; only the locations are read on the session."
+		},
+		{
+			"in": ["EDocsService.eInvoiceDuty"],
+			"reason": "The rule sets are read apart from the step. Only a set's first installation writes a log line on the session, and the release installs every set the business uses before anybody works in the books."
+		}
+	]
+}

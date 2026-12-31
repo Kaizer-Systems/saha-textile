@@ -11,6 +11,7 @@ source_of_truth:
     - packages/adapters-db-mongo/scripts/catalogue
     - packages/adapters-db-mongo/catalogue
     - packages/adapters-db-mongo/src/transaction-manager.ts
+    - scripts/check-steps-read-inside.mjs
     - packages/adapters-db-mongo/test/transaction.test.ts
     - packages/adapters-db-mongo/test/order-cart-transaction.test.ts
     - packages/core-domain/src/ports/transaction-manager.port.ts
@@ -101,6 +102,15 @@ Do not wrap external network calls inside a database transaction. Use durable st
   with the file and line, on a `Promise.all` or `Promise.allSettled` inside a `withTransaction` / `inTransaction`
   callback, inside a function given a transaction context, or over `sessionFrom()`. A place whose branches provably
   never reach the session is listed there with its reason.
+- Read what a step decides on in the step, and save in it what it decides. A read without the session shows the rows as
+  they are outside: without what the step has just written, and with nothing to stop somebody else from changing them
+  before the step is saved. A read in the step holds a rule only together with a write that the other step makes too: the
+  same row, a unique key, or a turn (`CashRepository.takeTurns`), so that the later of the two starts again on what the
+  first saved. `pnpm check:steps-read-inside` follows every `withTransaction` of the API to the store methods it calls and
+  fails on one whose query carries no session, unless `scripts/reads-outside-steps.json` names the place and says why
+  nothing is lost there. It fails too on a `Promise.all` or `allSettled` anywhere in a step of which two parts, or each
+  row of a list, ask with the session, however far below; `readEach` (`apps/api/src/infra/read-each.ts`) reads a list
+  one after the other.
 - Join through the ambient session when a port exposes no transaction context. Pass the opaque context only through ports that declare it. Never leak a Mongoose session into core.
 - Reserve idempotency and correlation data before unsafe retries.
 - Treat an unknown commit result as a reconciliation problem.

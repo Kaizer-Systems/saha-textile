@@ -3,7 +3,7 @@ title: Cloud, edge and governance screens
 description: The DigitalOcean, Cloudflare and Governance screens of the Release Console; the engine that draws them from live product reads, how a change is sent and followed, what the console refuses by design, Cloudflare rules and page rules, and the pieces each screen family shows.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: release console digitalocean cloudflare governance product screens tabs forms changes followed refused by design rules page rules plan locks spaces certificates monitoring security events dns costs quotas domains audit who has access
 source_of_truth:
     - apps/release-console-api/src/products
@@ -45,7 +45,7 @@ Each screen names the platform it reads.
 
 ### Reads
 
-- Reads are cached for 20 seconds per key in the API and 30 seconds in the app, so a screen opened again shows its last answer at once and refreshes behind it.
+- Reads are cached for 20 seconds per key in the API (at most 200 of them, the oldest go first) and 30 seconds in the app, so a screen opened again shows its last answer at once and refreshes behind it.
 - While a tab reads, the loading banner holds its place.
 - Times in the tables, and the day a new snapshot's name offers, are India's. Cloudflare's traffic by day keeps Cloudflare's own days, which are UTC.
 - Switching the product or the range keeps the last answer on screen with "Refreshing…".

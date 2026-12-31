@@ -147,7 +147,7 @@ The worker is the same image as the API, started with `apps/api/src/worker.ts`. 
 | `saha-textile-media`     | Photo processing and the scheduled jobs below, at the configured concurrency                            |
 | `saha-textile-documents` | PDFs, one at a time, in one Chromium that opens on the first PDF and closes after a minute without work |
 
-On-demand media jobs: `process`, `reprocess`, `replace`, `cut`, `drop-cut`, `delete-objects`, `purge`, `youtube-refresh`, `zip`, `word-spots` and `page-warm`.
+On-demand media jobs: `process`, `reprocess`, `replace`, `cut`, `drop-cut`, `delete-media`, `delete-objects`, `purge`, `youtube-refresh`, `zip`, `word-spots` and `page-warm`.
 
 Every worker start registers the schedules again (idempotently) in the `Asia/Kolkata` time zone:
 

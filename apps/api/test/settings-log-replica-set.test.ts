@@ -95,7 +95,7 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 
 	const store = async () => (await places().list(owner)).find(({ id }) => id === storeId) as { name: string };
 	const challan = async () => {
-		const all = (await formats().view()).formats;
+		const all = (await formats().view()).groups.flatMap(({ documents }) => documents.flatMap((doc) => doc.formats));
 		return all.find((row) => row.doc === 'deliveryChallan' && row.active) ?? Promise.reject(new Error('no format'));
 	};
 	const banner = (n: number) =>

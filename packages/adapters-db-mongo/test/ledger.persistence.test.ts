@@ -113,6 +113,25 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		await expect(repo.saveLedger({ ...renamed, name: 'Again' }, at)).rejects.toBeInstanceOf(StaleRevisionError);
 	});
 
+	it('adds many ledgers in one go with the step they are made for, or none of them', async () => {
+		const tx = new MongoTransactionManager();
+		const many = ['tea', 'loan', 'van'].map((id) => ledger(id, null));
+		const standing = async () => (await repo.chart()).ledgers.filter((l) => many.some((m) => m.id === l.id));
+		await expect(
+			tx.withTransaction(async (context) => {
+				await repo.addLedgers(many, context);
+				// Nobody else sees them before the step is saved, the chart included.
+				expect(await standing()).toEqual([]);
+				throw new Error('journal_refused');
+			}),
+		).rejects.toThrow('journal_refused');
+		expect(await standing()).toEqual([]);
+		await tx.withTransaction((context) => repo.addLedgers(many, context));
+		expect(await standing()).toEqual(expect.arrayContaining(many));
+		expect(await standing()).toHaveLength(3);
+		await LedgerModel.deleteMany({ _id: { $in: many.map((l) => l.id) } });
+	});
+
 	it('writes a voucher with its lines in one transaction and refuses a repeated key', async () => {
 		const tx = new MongoTransactionManager();
 		await tx.withTransaction((context) =>

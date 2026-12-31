@@ -4,8 +4,10 @@ import {
 	TALLY_GROUPS,
 	TALLY_PRIMARY,
 	type ImportedLedger,
+	type LedgerMatch,
 	csvCells,
 	importCheck,
+	importTooMuch,
 	matchLedgers,
 	openingLines,
 	parseTallyMasters,
@@ -263,6 +265,23 @@ describe('where each ledger goes', () => {
 		expect(matchLedgers([ledger('Ravi & Sons', 'Sundry Debtors')], withGroup)[0]).toMatchObject({ how: 'choose' });
 	});
 
+	it('never takes a ledger switched off: not by its name, its tax head or as the parties’ control', () => {
+		const off = {
+			groups: [...chart.groups, { id: 'g_dt', systemKey: 'duties_and_taxes' }],
+			ledgers: chart.ledgers.map((l) => ({ ...l, active: false })),
+		};
+		const rows = [
+			ledger('Cash', 'Cash-in-Hand', 500),
+			ledger('Output CGST 9%', 'Duties & Taxes', -500),
+			ledger('Ravi & Sons', 'Sundry Debtors', 500),
+		];
+		expect(matchLedgers(rows, off).map((m) => [m.how, m.groupKey])).toEqual([
+			['new', 'cash_in_hand'],
+			['new', 'duties_and_taxes'],
+			['choose', null],
+		]);
+	});
+
 	it('asks where a ledger goes when its primary group isn’t in our chart, or it has none', () => {
 		expect(matchLedgers([ledger('Machinery', 'Fixed Assets', 500_000)], chart)[0]).toMatchObject({ how: 'choose' });
 		expect(matchLedgers([ledger('Mystery', null, 500)], chart)[0]).toMatchObject({ how: 'choose' });
@@ -301,6 +320,42 @@ describe('the checks before bringing in, and the opening voucher', () => {
 		expect(importCheck(rows, chosen)).toMatchObject({ toChoose: 0 });
 		const grouped = placed.map((m) => ({ ...m, groupKey: 'capital_account' }));
 		expect(importCheck(rows, grouped)).toMatchObject({ toChoose: 0 });
+	});
+
+	it('says what one opening voucher can’t hold: its lines, its money, or a name', () => {
+		const limits = { lines: 3, paise: 1_000, narration: 30, ledgerName: { min: 2, max: 10 } };
+		const said = (...rows: ImportedLedger[]) => importTooMuch(rows, matchLedgers(rows, chart), limits);
+		const cash = (openingPaise: number) => ledger('Cash', 'Cash-in-Hand', openingPaise);
+		expect(said(cash(1), cash(1), cash(-2), cash(0))).toBeNull();
+		expect(said(cash(1), cash(1), cash(-3), cash(1))).toEqual({
+			code: 'import_too_many_balances',
+			countQty: 4,
+			limitQty: 3,
+		});
+		expect(said(cash(600), cash(400), cash(-1_000))).toBeNull();
+		for (const over of [
+			[cash(600), cash(401)],
+			[cash(-600), cash(-401)],
+		])
+			expect(said(...over)).toEqual({ code: 'import_too_large', limitINR: 10 });
+		// A new ledger carries the file's name; a party's line says it after "Opening balance · ", which leaves it twelve.
+		const short = { code: 'import_name_length', min: 2, max: 10 };
+		expect(said(ledger('Capital of', 'Capital Account', 5))).toBeNull();
+		expect(said(ledger('Capital of A', 'Capital Account', 5))).toEqual({ ...short, name: 'Capital of A' });
+		expect(said(ledger('C', 'Capital Account', 5))).toEqual({ ...short, name: 'C' });
+		expect(said(ledger('Ravi & Sons.', 'Sundry Debtors', 5))).toBeNull();
+		expect(said(ledger('Ravi & Sons..', 'Sundry Debtors', 5))).toEqual({
+			code: 'import_name_length',
+			name: 'Ravi & Sons..',
+			min: 1,
+			max: 12,
+		});
+		// A name nothing is made of may be any length: no balance, a ledger that stands, or a place still to choose.
+		expect(said(ledger('Capital of the owner', 'Capital Account', 0))).toBeNull();
+		const long = ledger('Machinery of the workshop', 'Fixed Assets', 5);
+		expect(said(long)).toBeNull();
+		const placed = { ...(matchLedgers([long], chart)[0] as LedgerMatch), how: 'by_name' as const };
+		expect(importTooMuch([long], [placed], limits)).toBeNull();
 	});
 
 	it('writes a line per ledger with a balance and a place, parties named in the narration', () => {

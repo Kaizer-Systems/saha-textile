@@ -6,6 +6,7 @@ import { claimKey, type PostingRequest } from '../src/ledger/ledger.service';
 import {
 	accountant,
 	administrator,
+	BOOK_GROUPS,
 	entry,
 	filed,
 	ledgerBench,
@@ -140,6 +141,81 @@ describe('a document saved after its month was shut (owner, 23 Dec 2026)', () =>
 		expect(await service.post(bill(), TX)).toBe(vouchers[0]);
 		expect(vouchers).toHaveLength(1);
 		expect(await service.vouchersOfSource('purchaseEntry', 'pe_1')).toEqual(vouchers);
+	});
+});
+
+describe('new ledgers made with the entry that needs them', () => {
+	const inGroup = (id: string) => BOOK_GROUPS.find((g) => g.id === id) as never;
+	const names = [
+		{ name: ' Tea and snacks ', group: inGroup('g_costs') },
+		{ name: 'Old loan', group: inGroup('g_loans') },
+	];
+
+	it('are saved in one go in its step, each with its line in the edit log, and none makes no write', async () => {
+		const { service, books, audit } = ledgerBench();
+		const made = await service.addLedgers(names, 'adm_ca', TX);
+		expect(made.map((l) => [l.name, l.groupId, l.nature, l.systemKey, l.roles, l.active, l.updatedBy])).toEqual([
+			['Tea and snacks', 'g_costs', 'expense', null, [], true, 'adm_ca'],
+			['Old loan', 'g_loans', 'asset', null, [], true, 'adm_ca'],
+		]);
+		expect(books.addLedgers.mock.calls).toEqual([[made, TX]]);
+		expect(audit.appendAll.mock.calls).toEqual([
+			[
+				made.map((l) =>
+					expect.objectContaining({
+						actorUserId: 'adm_ca',
+						action: 'accounts.ledger.create',
+						entityType: 'ledger',
+						entityId: l.id,
+						diffs: [{ field: 'name', after: l.name }],
+					}),
+				),
+				TX,
+			],
+		]);
+		expect(await service.addLedgers([], 'adm_ca', TX)).toEqual([]);
+		expect(books.addLedgers).toHaveBeenCalledTimes(1);
+	});
+
+	it('take the entry though the chart doesn’t show them yet, on its own day and on a later one', async () => {
+		const { service, vouchers } = ledgerBench({ locks: [lock('2026-10', 'journal', 'locked')] });
+		const made = await service.addLedgers(names, 'adm_ca', TX);
+		const [tea, loan] = made.map((l) => l.id) as [string, string];
+		const opening = (date: string, idempotencyKey: string): PostingRequest => ({
+			date,
+			kind: 'journal',
+			narration: 'Opening balances',
+			lines: [
+				{ ledger: { id: tea }, debitPaise: 50_00, locationId: 'loc_shop' },
+				{ ledger: { id: loan }, creditPaise: 50_00, locationId: 'loc_shop' },
+			],
+			source: { type: 'import', id: 'imp_1', number: null },
+			idempotencyKey,
+			late: 'automatic',
+		});
+		await service.post(opening('2026-11-05', 'booksImport:1'), TX, 'adm_ca', made);
+		await service.post(opening('2026-10-05', 'booksImport:2'), TX, 'adm_ca', made);
+		expect(vouchers.map((v) => [v.date, v.lines.map((l) => l.ledgerId)])).toEqual([
+			['2026-11-05', [tea, loan]],
+			['2026-11-01', [tea, loan]],
+		]);
+		expect(await refusal(service.post(opening('2026-11-05', 'booksImport:3'), TX, 'adm_ca'))).toBe(
+			'voucher_problem:ledger_unknown',
+		);
+	});
+
+	it('take the entries that follow it too, and stand beside one its waiting tax makes', async () => {
+		const { service, vouchers, ledgers } = ledgerBench({ filings: [filed('GSTR-3B', '2026-10')] });
+		const made = await service.addLedgers([{ name: 'Cloth bought', group: inGroup('g_costs') }], null, TX);
+		const cloth = made[0]?.id as string;
+		const [, ...taxAndSupplier] = BILL;
+		const lines = [{ ledger: { id: cloth }, debitPaise: 10_000_00, locationId: 'loc_shop' }, ...taxAndSupplier];
+		await service.post(bill({ lines } as never), TX, 'adm_ca', made);
+		const waiting = ledgers.find((l) => l['name'] === 'GST input awaiting claim')?.['id'];
+		expect(vouchers.map((v) => [v.date, v.lines.map((l) => l.ledgerId)])).toEqual([
+			['2026-10-05', [cloth, waiting, waiting, 'led_creditors']],
+			['2026-11-01', ['led_cgst_in', waiting, 'led_sgst_in', waiting]],
+		]);
 	});
 });
 

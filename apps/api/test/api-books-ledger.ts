@@ -118,6 +118,8 @@ export function ledgerBench(options: BenchOptions = {}) {
 		seedChart: async () => false,
 		chart: async () => ({ groups: BOOK_GROUPS, ledgers }),
 		saveLedger: vi.fn(async (made: Record<string, unknown>) => void ledgers.push(made)),
+		/** Saved with their step: the chart doesn't show them before it ends. */
+		addLedgers: vi.fn(async (_made: Record<string, unknown>[], _context: unknown) => undefined),
 		findVoucherByKey: vi.fn(async (key: string) => vouchers.find((v) => v.idempotencyKey === key) ?? null),
 		insertVoucher: vi.fn(async (voucher: JournalVoucher) => void vouchers.push(voucher)),
 		markReversed: vi.fn(async (id: string, reversedById: string) => {
@@ -155,7 +157,10 @@ export function ledgerBench(options: BenchOptions = {}) {
 		remove: vi.fn(async () => true),
 		insert: vi.fn(async () => undefined),
 	};
-	const audit = { append: vi.fn(async (_row: Record<string, unknown>, _context?: unknown) => undefined) };
+	const audit = {
+		append: vi.fn(async (_row: Record<string, unknown>, _context?: unknown) => undefined),
+		appendAll: vi.fn(async (_rows: Record<string, unknown>[], _context: unknown) => undefined),
+	};
 	const place = { active: true, gstRegistrationId: 'reg_wb', warehouse: false, shipsOnline: false };
 	let numbered = 100;
 	const service = new (LedgerService as unknown as new () => LedgerService)();

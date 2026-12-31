@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { ImportBringIn } from '@saha-textile/contracts';
+import { BOOKS_PAISE_MAX, type ImportBringIn, VOUCHER_LINES_MAX } from '@saha-textile/contracts';
 import type { LedgerMatch } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -37,9 +37,23 @@ const CHART = {
 		{ id: 'g_debt', systemKey: 'sundry_debtors' },
 	],
 	ledgers: [
-		{ id: 'led_cash', name: 'Cash', systemKey: 'cash', roles: [] },
-		{ id: 'led_ocgst', name: 'Output CGST (shop)', systemKey: null, roles: ['output_cgst'] },
-		{ id: 'led_debtors', name: 'Sundry debtors', systemKey: null, roles: ['debtors_control'] },
+		{ id: 'led_cash', groupId: 'g_cash', name: 'Cash', systemKey: 'cash', roles: [] as string[], active: true },
+		{
+			id: 'led_ocgst',
+			groupId: 'g_tax',
+			name: 'Output CGST (shop)',
+			systemKey: null,
+			roles: ['output_cgst'],
+			active: true,
+		},
+		{
+			id: 'led_debtors',
+			groupId: 'g_debt',
+			name: 'Sundry debtors',
+			systemKey: null,
+			roles: ['debtors_control'],
+			active: true,
+		},
 	],
 };
 
@@ -64,9 +78,16 @@ function build(options: { saved?: Record<string, unknown>[]; total?: number } = 
 	const books = { listVouchers: vi.fn(async () => ({ items: [], total: options.total ?? 7 })) };
 	let made = 0;
 	const ledger = {
-		chart: async () => CHART,
-		addLedger: vi.fn(async (_write: unknown, _by: string | null) => ({ id: `led_made_${++made}` })),
-		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_open' })),
+		chart: vi.fn(async () => CHART),
+		addLedgers: vi.fn(
+			async (writes: readonly { name: string; group: { id: string } }[], _by: string | null, _context: unknown) =>
+				writes.map(({ name, group }) => ({ id: `led_made_${++made}`, name, groupId: group.id })),
+		),
+		post: vi.fn(
+			async (_request: unknown, _context: unknown, _by: string | null, _made: readonly { id: string }[]) => ({
+				id: 'jv_open',
+			}),
+		),
 		reverse: vi.fn(async () => ({ id: 'jv_undo' })),
 		refuseOpeningOnceFinal: vi.fn(async (_on: string | null) => undefined),
 	};
@@ -130,7 +151,7 @@ describe('books whose first year is closed', () => {
 		await expect(service.bringIn(bringIn(), undefined)).rejects.toThrow('opening_year_closed');
 		// Whatever start day was typed.
 		expect(ledger.refuseOpeningOnceFinal.mock.calls).toEqual([[null], [null]]);
-		for (const saves of [company.startBooksFor, ledger.addLedger, ledger.post, store.save])
+		for (const saves of [company.startBooksFor, ledger.addLedgers, ledger.post, store.save])
 			expect(saves).not.toHaveBeenCalled();
 	});
 });
@@ -168,16 +189,21 @@ describe('bringing the books in (W3)', () => {
 	it('makes the new ledgers with a balance, posts one opening journal the day before the books start, and logs it', async () => {
 		const { service, ledger, store, audit, transactions, company } = build();
 		const entry = await service.bringIn(bringIn(), owner, now);
-		expect(ledger.addLedger.mock.calls).toEqual([
-			[{ name: 'Capital', groupId: 'g_cap', active: true, expectedUpdatedAt: null }, 'adm_owner'],
-			[{ name: 'HDFC Bank', groupId: 'g_bank', active: true, expectedUpdatedAt: null }, 'adm_owner'],
-		]);
+		// The new ledgers are saved with the journal's own step, and the journal is given them.
+		const tx = { session: 'tx' };
+		const wanted = [
+			{ name: 'Capital', group: CHART.groups[1] },
+			{ name: 'HDFC Bank', group: CHART.groups[2] },
+		];
+		expect(ledger.addLedgers.mock.calls).toEqual([[wanted, 'adm_owner', tx]]);
 		expect(transactions.withTransaction).toHaveBeenCalledTimes(1);
-		const [request, context, by] = ledger.post.mock.calls[0] as unknown as [
+		const [request, context, by, made] = ledger.post.mock.calls[0] as unknown as [
 			Record<string, unknown>,
 			unknown,
 			unknown,
+			{ id: string }[],
 		];
+		expect(made.map((l) => l.id)).toEqual(['led_made_1', 'led_made_2']);
 		expect(request).toMatchObject({
 			kind: 'journal',
 			date: '2026-03-31',
@@ -265,7 +291,7 @@ describe('bringing the books in (W3)', () => {
 		);
 		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({ narration: 'Opening balances brought in' });
 		expect(ledger.post.mock.calls[0]?.[2]).toBeNull();
-		expect(ledger.addLedger.mock.calls.map(([write]) => (write as { name: string }).name)).toEqual([
+		expect(ledger.addLedgers.mock.calls[0]?.[0].map((write) => write.name)).toEqual([
 			'Capital',
 			'HDFC Bank',
 			'Drawings',
@@ -325,7 +351,7 @@ describe('bringing the books in (W3)', () => {
 			dayRefusal('date_not_a_day'),
 		);
 		expect(company.startBooksFor).not.toHaveBeenCalled();
-		expect(ledger.addLedger).not.toHaveBeenCalled();
+		expect(ledger.addLedgers).not.toHaveBeenCalled();
 		expect(saved.size).toBe(0);
 	});
 
@@ -339,6 +365,120 @@ describe('bringing the books in (W3)', () => {
 			],
 		});
 		await expect(build().service.bringIn(placed, owner)).rejects.toMatchObject(refusal('import_group_unknown'));
+	});
+});
+
+describe('the new ledgers of an import', () => {
+	const linesOf = (ledger: ReturnType<typeof build>['ledger']) =>
+		(ledger.post.mock.calls[0]?.[0] as { lines: { ledger: { id: string } }[] }).lines.map((l) => l.ledger.id);
+	const madeBy = (ledger: ReturnType<typeof build>['ledger']) =>
+		ledger.addLedgers.mock.calls[0]?.[0].map(({ name, group }) => [name, group.id]);
+
+	it('are one for each name in a group, however often the file lists it', async () => {
+		const { service, ledger } = build();
+		const text = [
+			'Ledger,Group,Debit,Credit',
+			'Tea,Bank Accounts,60,',
+			'TEA,Bank Accounts,40,',
+			'tea,Cash-in-Hand,10,',
+			'Capital,Capital Account,,110',
+		].join('\n');
+		await service.bringIn(bringIn({ text }), owner);
+		expect(madeBy(ledger)).toEqual([
+			['Tea', 'g_bank'],
+			['tea', 'g_cash'],
+			['Capital', 'g_cap'],
+		]);
+		expect(linesOf(ledger)).toEqual(['led_made_1', 'led_made_1', 'led_made_2', 'led_made_3']);
+	});
+
+	it('are not made where the group chosen has that name already, and are where only another group has it', async () => {
+		const text = 'Ledger,Group,Debit,Credit\nCash,Odd Group,100,\nCASH ,Odd Group,,100';
+		const chosen = (groupKey: string) =>
+			bringIn({ text, choices: ['Cash', 'CASH'].map((name) => ({ name, ledgerId: null, groupKey })) });
+		const there = build();
+		await there.service.bringIn(chosen('cash_in_hand'), owner);
+		expect([madeBy(there.ledger), linesOf(there.ledger)]).toEqual([[], ['led_cash', 'led_cash']]);
+		const elsewhere = build();
+		await elsewhere.service.bringIn(chosen('bank_accounts'), owner);
+		expect(madeBy(elsewhere.ledger)).toEqual([['Cash', 'g_bank']]);
+	});
+
+	it('leave out one somebody made since the check, and never go to a ledger switched off', async () => {
+		const { service, ledger } = build();
+		const bank = {
+			id: 'led_bank',
+			groupId: 'g_bank',
+			name: 'HDFC Bank',
+			systemKey: null,
+			roles: [],
+			active: true,
+		} as never;
+		const cashOff = CHART.ledgers.map((l) => ({ ...l, active: l.id !== 'led_cash' }));
+		ledger.chart
+			.mockResolvedValueOnce(CHART)
+			.mockResolvedValueOnce({ groups: CHART.groups, ledgers: [...cashOff, bank] });
+		await service.bringIn(bringIn(), owner);
+		expect(madeBy(ledger)).toEqual([
+			['Cash', 'g_cash'],
+			['Capital', 'g_cap'],
+		]);
+		expect(linesOf(ledger)).toEqual(['led_made_1', 'led_made_2', 'led_bank', 'led_ocgst', 'led_debtors']);
+	});
+});
+
+describe('what one opening journal can’t hold', () => {
+	/** Both the check and Bring in answer it, and nothing is saved. */
+	const answer = async (text: string) => {
+		const { service, company, store, ledger } = build();
+		const said = await Promise.all(
+			[service.check(bringIn({ text })), service.bringIn(bringIn({ text }), owner)].map((asked) =>
+				asked.then(
+					() => 'taken',
+					(error: { response: { issues: { code: string; params?: unknown }[] } }) => {
+						const { code, params } = error.response.issues[0] as { code: string; params?: unknown };
+						return [code, params];
+					},
+				),
+			),
+		);
+		for (const saves of [company.startBooksFor, ledger.addLedgers, ledger.post, store.save])
+			expect(saves).not.toHaveBeenCalled();
+		expect(said[1]).toEqual(said[0]);
+		return said[0];
+	};
+	const csv = (...rows: string[]) => ['Ledger,Group,Debit,Credit', ...rows].join('\n');
+
+	it('is said by the check: more balances than one voucher has lines', async () => {
+		const parties = Array.from({ length: VOUCHER_LINES_MAX }, (_, i) => `Party ${i},Sundry Debtors,1,`);
+		expect(await answer(csv(...parties, `Cash,Cash-in-Hand,,${VOUCHER_LINES_MAX}`))).toEqual([
+			'import_too_many_balances',
+			{ countQty: VOUCHER_LINES_MAX + 1, limitQty: VOUCHER_LINES_MAX },
+		]);
+	});
+
+	it('a name its new ledger can’t have, shown as far as it helps to find it, or its line can’t hold', async () => {
+		const name = `Rent ${'of the godown '.repeat(20)}`.trim();
+		expect(await answer(csv(`${name},Bank Accounts,5,`, 'Capital,Capital Account,,5'))).toEqual([
+			'import_name_length',
+			{ name: `${name.slice(0, 80)}…`, min: 2, max: 80 },
+		]);
+		expect(await answer(csv('X,Bank Accounts,5,', 'Capital,Capital Account,,5'))).toEqual([
+			'import_name_length',
+			{ name: 'X', min: 2, max: 80 },
+		]);
+		expect(await answer(csv(`${name},Sundry Debtors,5,`, 'Capital,Capital Account,,5'))).toEqual([
+			'import_name_length',
+			{ name: `${name.slice(0, 80)}…`, min: 1, max: 182 },
+		]);
+	});
+
+	it('more money than the books take on one entry', async () => {
+		const most = BOOKS_PAISE_MAX / 100;
+		expect(await answer(csv(`Cash,Cash-in-Hand,${most},`, 'Boutique,Sundry Debtors,1,'))).toEqual([
+			'import_too_large',
+			{ limitINR: most },
+		]);
 	});
 });
 

@@ -5,9 +5,10 @@ import {
 	type DocumentKind,
 	ShopDetails,
 } from '@saha-textile/contracts';
-import { ourBlocks, seedDocumentFormats } from '@saha-textile/core-domain';
+import { type DocumentRenderRequest, ourBlocks, seedDocumentFormats } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
+import type { DocumentData } from '../src/documents/document-data';
 import { DocumentFormatsService } from '../src/documents/document-formats.service';
 import { previewDocument } from '../src/documents/document-previews';
 
@@ -25,11 +26,12 @@ interface Options {
 	renderer?: boolean;
 	formats?: DocumentFormat[];
 	updateClash?: boolean;
+	signatureFiles?: { imageFor: (blocks: unknown, issuedAt?: string, own?: string | null) => Promise<string | null> };
 }
 
 function setup(options: Options = {}) {
 	const store = new Map((options.formats ?? seedDocumentFormats()).map((row) => [row.id, row]));
-	const rendered: { html: string; footerHtml?: string; assets: unknown[]; title: string }[] = [];
+	const rendered: DocumentRenderRequest[] = [];
 	const repo = {
 		list: async () => [...store.values()],
 		findById: async (id: string) => store.get(id) ?? null,
@@ -68,6 +70,7 @@ function setup(options: Options = {}) {
 		paperwork as never,
 		options.renderer === false ? null : (renderer as never),
 		'shop' in options || options.shopFails ? (shop as never) : null,
+		(options.signatureFiles ?? null) as never,
 	);
 	return { service, rendered, store };
 }
@@ -183,8 +186,10 @@ describe('previews and PDFs', () => {
 		const { irn: _irn, ...plainValues } = example.values;
 		const plain = { ...example, values: plainValues };
 		await service.renderActiveCopies('taxInvoice', [plain, plain]);
-		expect(rendered[1]?.html.match(/break-before:page/g)).toHaveLength(1);
+		expect(rendered[1]?.more).toHaveLength(1);
 		expect(rendered[1]?.footerHtml).toBeUndefined();
+		// Two copies of one invoice are one paper to whoever opens the file.
+		expect(rendered[1]?.title).toBe(`${example.title} ${example.number}`);
 		expect(ourBlocks('taxInvoice').length).toBeGreaterThan(0);
 		// A counter sale prints on the 80 mm roll whatever the format's paper (P2).
 		await service.renderActiveCopies('taxInvoice', [plain], 'roll80');
@@ -193,7 +198,7 @@ describe('previews and PDFs', () => {
 });
 
 describe('documents picked together, each on its own format (accounts picks bar; picture 24)', () => {
-	it('prints one kind as copies, and a mix each on its own document’s format and paper', async () => {
+	it('prints each on its own document’s format and paper, a mix as well as one kind', async () => {
 		const formats = seedDocumentFormats().map((row) =>
 			row.id === 'dfm_supplementaryInvoice_standard' ? { ...row, paper: 'a5' as const } : row,
 		);
@@ -201,18 +206,76 @@ describe('documents picked together, each on its own format (accounts picks bar;
 		const debit = previewDocument('debitNote');
 		const extra = previewDocument('supplementaryInvoice');
 		await service.renderEachActive([debit, debit]);
-		expect(rendered[0]?.html).toContain('<body class="dz-paper-a4">');
-		expect(rendered[0]?.html).not.toContain('@page dz-');
+		expect([rendered[0]?.html, rendered[0]?.more]).toEqual([
+			expect.stringContaining('<body class="dz-paper-a4">'),
+			[{ html: expect.stringContaining('<body class="dz-paper-a4">') }],
+		]);
 		await service.renderEachActive([debit, extra, debit, extra]);
-		const html = rendered[1]?.html ?? '';
-		// The supplementary invoice's A5 pages get a named page of their own; every page carries its paper's class.
-		expect(html.match(/@page dz-a5\{size:A5/g)).toHaveLength(1);
-		expect(html.match(/class="dz-paper-a5" style="break-before:page;page:dz-a5;font-size:8pt"/g)).toHaveLength(2);
-		expect(html).toContain('<div class="dz-paper-a4">');
-		expect(html).toContain('<body>');
-		expect(html).toContain('Supplementary invoice');
-		expect(html).toContain('For tax invoice');
-		expect(html).toContain('Against invoice');
+		const pages = [rendered[1], ...(rendered[1]?.more ?? [])].map((page) => page?.html ?? '');
+		expect(pages.map((html) => /@page\{size:(\w+)/.exec(html)?.[1])).toEqual(['A4', 'A5', 'A4', 'A5']);
+		expect(pages.map((html) => /<body class="dz-paper-(\w+)">/.exec(html)?.[1])).toEqual(['a4', 'a5', 'a4', 'a5']);
+		expect(pages[1]).toContain('Supplementary invoice');
+		expect(pages[1]).toContain('For tax invoice');
+		expect(pages[0]).toContain('Against invoice');
+	});
+
+	it('gives each its own name above its pages, its own count, foot and signature, and names the file after all', async () => {
+		const asked: Array<string | null | undefined> = [];
+		const { service, rendered } = setup({
+			signatureFiles: { imageFor: async (_blocks, _issuedAt, own) => (asked.push(own), `data:image/png;${own}`) },
+		});
+		const example = previewDocument('taxInvoice');
+		const invoice = (number: string, irn: string, signature: string): DocumentData => ({
+			...example,
+			number,
+			values: { ...example.values, irn },
+			seller: {
+				...example.seller,
+				issuer: {
+					locationId: 'loc_1',
+					locationName: 'Barasat',
+					nameOnDocuments: 'company',
+					legalName: 'Ananya Sen',
+					tradeName: 'Saha Textile',
+					addressLines: ['11/1A K.B. Bose Road'],
+					city: 'Barasat',
+					pin: '700124',
+					stateCode: '19',
+					stateName: 'West Bengal',
+					gstin: null,
+					registeredName: '',
+					phone: '',
+					email: '',
+					jurisdiction: '',
+					shopsEstablishmentNo: '',
+					pan: null,
+					signature: { id: signature, name: 'Store manager', title: 'Manager' },
+					asOf: '2026-12-31T05:00:00.000Z',
+				},
+			},
+		});
+		await service.renderEachActive([
+			invoice('TI/1', 'a'.repeat(64), 'dsg_barasat'),
+			invoice('TI/2', '', 'dsg_agartala'),
+			invoice('TI/3', 'c'.repeat(64), 'dsg_barasat'),
+		]);
+		const [file] = rendered;
+		const pages = [file, ...(file?.more ?? [])];
+		expect(pages.map((page) => /@top-left\{content:"(.*?)"/.exec(page?.html ?? '')?.[1])).toEqual([
+			'Tax invoice TI/1',
+			'Tax invoice TI/2',
+			'Tax invoice TI/3',
+		]);
+		// An e-invoice's foot carries its count; the paper without one counts in its own style sheet.
+		expect(pages.map((page) => page?.footerHtml?.includes('totalPages'))).toEqual([true, undefined, true]);
+		expect(pages.map((page) => page?.html.includes('counter(pages)'))).toEqual([false, true, false]);
+		expect(pages.map((page) => /[ac]{64}/.exec(page?.footerHtml ?? '')?.[0].charAt(0))).toEqual([
+			'a',
+			undefined,
+			'c',
+		]);
+		expect(asked).toEqual(['dsg_barasat', 'dsg_agartala', 'dsg_barasat']);
+		expect(file?.title).toBe('Tax invoice TI/1 … Tax invoice TI/3');
 	});
 });
 

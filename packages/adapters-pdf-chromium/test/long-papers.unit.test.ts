@@ -21,9 +21,10 @@ type Print = { tagged: boolean; displayHeaderFooter: boolean; footerTemplate: st
 function smallBrowser(linesOnAPage: number, refuse: (html: string) => void = () => undefined) {
 	const drawn: Array<{ html: string } & Print> = [];
 	let html = '';
+	let served: () => Promise<unknown>;
 	const page = {
 		setDefaultTimeout: vi.fn(),
-		goto: vi.fn(async () => undefined),
+		goto: vi.fn(() => served()),
 		evaluate: vi.fn(async () => 'loaded'),
 		pdf: vi.fn(async (print: Print) => {
 			drawn.push({ html, ...print });
@@ -40,10 +41,11 @@ function smallBrowser(linesOnAPage: number, refuse: (html: string) => void = () 
 	};
 	const context = {
 		route: vi.fn(async (_all: string, serve: (route: unknown) => Promise<unknown>) => {
-			await serve({
-				request: () => ({ url: () => 'https://document.render.invalid/' }),
-				fulfill: ({ body }: { body: string }) => (html = body),
-			});
+			served = () =>
+				serve({
+					request: () => ({ url: () => 'https://document.render.invalid/' }),
+					fulfill: ({ body }: { body: string }) => (html = body),
+				});
 		}),
 		newPage: vi.fn(async () => page),
 		close: vi.fn(async () => undefined),
@@ -157,6 +159,117 @@ describe('a paper too long for one go', () => {
 	});
 });
 
+describe('several papers in one file', () => {
+	/** A short paper with a name of its own above its pages. */
+	const slip = (at: number, lines = 100, more: Partial<DocumentRenderRequest> = {}) => {
+		const one = paper(`<h1>Payslip ${at}</h1>${table(at * 1000, at * 1000 + lines)}`, more);
+		return { ...one, html: one.html.replace('Count \\"1\\"', `Payslip ${at}`) };
+	};
+	const { html: _html, ...rest } = slip(0);
+	const file = (papers: Array<Pick<DocumentRenderRequest, 'html' | 'footerHtml'>>): DocumentRenderRequest => {
+		const [first, ...more] = papers;
+		return { ...rest, ...(first as { html: string }), title: 'Payslips', more };
+	};
+	/** What each paper's pages say with their numbers when it is printed alone. */
+	const alone = (html: string) => layOut(html, 45).map(({ says }, at, all) => `${says} [${at + 1}/${all.length}]`);
+
+	it('are each drawn by themselves, with their own style sheet and count of pages, and joined under one title', async () => {
+		const drawn = smallBrowser(45);
+		const papers = Array.from({ length: 12 }, (_, at) => slip(at));
+		const pdf = await readPdf(await new ChromiumDocumentRenderer(config).renderPdf(file(papers)));
+		expect(pdf.pages).toEqual(papers.flatMap(({ html }) => alone(html)));
+		expect(pdf.title).toBe('Payslips');
+		expect(drawn.map(({ html }) => html)).toEqual(papers.map(({ html }) => html));
+		expect(drawn.every(({ tagged }) => !tagged)).toBe(true);
+	});
+
+	it('have each their own foot, and none where they have none', async () => {
+		const drawn = smallBrowser(45);
+		const papers = [
+			slip(0, 10, { footerHtml: '<b>IRN 0</b>' }),
+			slip(1, 10),
+			slip(2, 10, { footerHtml: '<b>IRN 2</b>' }),
+		];
+		await new ChromiumDocumentRenderer(config).renderPdf(file(papers));
+		expect(drawn.map(({ footerTemplate }) => footerTemplate)).toEqual([
+			'<b>IRN 0</b>',
+			'<span></span>',
+			'<b>IRN 2</b>',
+		]);
+		expect(drawn.map(({ displayHeaderFooter }) => displayHeaderFooter)).toEqual([true, false, true]);
+	});
+
+	it('let others go first after a few of them', async () => {
+		const receipts: Array<Promise<Uint8Array>> = [];
+		const drawn = smallBrowser(45, () => {
+			if (drawn.length === 1) receipts.push(renderer.renderPdf(paper('<p>Receipt</p>')));
+		});
+		const renderer = new ChromiumDocumentRenderer(config);
+		await renderer.renderPdf(file(Array.from({ length: 25 }, (_, at) => slip(at, 5))));
+		await Promise.all(receipts);
+		expect(drawn.findIndex(({ html }) => html.includes('Receipt'))).toBe(10);
+	});
+
+	it('are drawn in parts where one of them is too long for one go', async () => {
+		smallBrowser(45);
+		const papers = [slip(0), slip(1, ROWS), slip(2)];
+		const { pages } = await readPdf(await new ChromiumDocumentRenderer(config).renderPdf(file(papers)));
+		const long = layOut(papers[1]?.html as string, 45);
+		expect(pages).toEqual([
+			...alone(papers[0]?.html as string),
+			...long.map(({ says }, at) => `${says} · [${at + 1}/${long.length}]`),
+			...alone(papers[2]?.html as string),
+		]);
+	});
+
+	it('are drawn one at a time where a few of them don’t fit the memory together', async () => {
+		const drawn = smallBrowser(45, () => {
+			if (drawn.length === 2) throw new Error('page.pdf: Target crashed');
+		});
+		const papers = Array.from({ length: 4 }, (_, at) => slip(at));
+		const { pages } = await readPdf(await new ChromiumDocumentRenderer(config).renderPdf(file(papers)));
+		expect(pages).toEqual(papers.flatMap(({ html }) => alone(html)));
+		// The second print ended the first turn; then each has a turn of its own.
+		expect(drawn).toHaveLength(6);
+	});
+
+	it('are refused together where one of them can’t be drawn', async () => {
+		smallBrowser(45, (html) => {
+			if (html.includes('Payslip 1')) throw new Error('logo could not be read');
+		});
+		const renderer = new ChromiumDocumentRenderer(config);
+		await expect(renderer.renderPdf(file([slip(0), slip(1)]))).rejects.toThrow('logo could not be read');
+	});
+
+	describe('two hundred of them, asked for by someone who waits a minute', () => {
+		const many = file(Array.from({ length: 200 }, (_, at) => slip(at, 5)));
+		/** Prints them with a browser that takes so long to start, and so long for each paper. */
+		const print = async (startMs: number, eachMs: number) => {
+			let now = 0;
+			const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+			const drawn = smallBrowser(45, () => void (now += drawn.length === 1 ? startMs + eachMs : eachMs));
+			const pdf = await new ChromiumDocumentRenderer(config)
+				.renderPdf(many, { waitsMs: 60_000 })
+				.catch((error: unknown) => error)
+				.finally(() => clock.mockRestore());
+			return { pdf, drawn: drawn.length };
+		};
+
+		it('are refused after the first few when they take too long', async () => {
+			expect(await print(0, 600)).toMatchObject({
+				pdf: { fault: 'document_too_large', detail: '5 % drawn: all of it would take 120 s' },
+				drawn: 10,
+			});
+		});
+
+		it('aren’t judged by the first moments, when the browser starts', async () => {
+			const { pdf, drawn } = await print(3_000, 200);
+			expect((await readPdf(pdf as Uint8Array)).pages).toHaveLength(200);
+			expect(drawn).toBe(200);
+		});
+	});
+});
+
 describe('when there is less room than there usually is', () => {
 	/** A browser that has room for so many rows. */
 	const roomFor = (most: number) => (html: string) => {
@@ -254,7 +367,7 @@ describe('whoever waits for a long paper', () => {
 		const refused = new ChromiumDocumentRenderer(config).renderPdf(paper(table(0, ROWS)), { waitsMs: 4_000 });
 		await expect(refused).rejects.toMatchObject({
 			fault: 'document_too_large',
-			detail: expect.stringMatching(/^\d+ of 7000 pieces drawn: all of them would take \d+ s$/),
+			detail: expect.stringMatching(/^2\d % drawn: all of it would take \d+ s$/),
 		});
 		expect(drawn).toHaveLength(1);
 		clock.mockRestore();

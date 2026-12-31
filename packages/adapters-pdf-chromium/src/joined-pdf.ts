@@ -43,10 +43,12 @@ export interface JoinedPdf {
 
 /**
  * Begins a PDF of a paper's parts. A part is read, its pages are taken over, and it is let go before the next one is drawn.
- * What is the same in several parts, such as the letters' shapes and the logo, is kept once.
+ * What is the same in several parts, such as the letters' shapes and the logo, is kept once. `title` is what a reader shows
+ * for the file where it isn't the first part's own.
  */
-export async function joinedPdf(): Promise<JoinedPdf> {
-	const { PDFArray, PDFDict, PDFDocument, PDFPageLeaf, PDFRawStream, PDFRef } = await library();
+export async function joinedPdf(title?: string): Promise<JoinedPdf> {
+	const { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFPageLeaf, PDFRawStream, PDFRef } =
+		await library();
 	const document = await PDFDocument.create({ updateMetadata: false });
 	const { context } = document;
 	/** The first object with a content, by that content. */
@@ -97,8 +99,9 @@ export async function joinedPdf(): Promise<JoinedPdf> {
 			if (document.getPageCount() === 0) {
 				// The file's details are those the browser wrote into its first part: the title, which a reader shows, and the day.
 				const own = part.document.context;
-				const details = own.lookup(own.trailerInfo.Info, PDFDict);
-				context.trailerInfo.Info = context.register(details.clone(context));
+				const details = own.lookup(own.trailerInfo.Info, PDFDict).clone(context);
+				if (title) details.set(PDFName.of('Title'), PDFHexString.fromText(title));
+				context.trailerInfo.Info = context.register(details);
 				document.catalog.getOrCreateViewerPreferences().setDisplayDocTitle(true);
 			}
 			const before = context.largestObjectNumber;

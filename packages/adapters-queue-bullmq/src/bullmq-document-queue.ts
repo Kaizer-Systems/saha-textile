@@ -5,7 +5,7 @@ import {
 	DocumentRenderError,
 	type DocumentRenderRequest,
 	type DocumentRendererPort,
-	isLongPaper,
+	isLongDocument,
 } from '@saha-textile/core-domain';
 import { type Job, Queue, QueueEvents, QueueKeys, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
@@ -150,7 +150,7 @@ export class BullMqDocumentRenderer implements DocumentRendererPort {
 	}
 
 	async renderPdf(request: DocumentRenderRequest, asker: DocumentAsker = {}): Promise<Uint8Array> {
-		const long = isLongPaper(request.html);
+		const long = isLongDocument(request);
 		const waitMs = asker.waitsMs ?? (long ? this.longWaitMs : this.waitMs);
 		const { queue, events, keys } = this.connect(long ? LONG_DOCUMENT_QUEUE_NAME : DOCUMENT_QUEUE_NAME);
 		await events.waitUntilReady();
@@ -163,9 +163,10 @@ export class BullMqDocumentRenderer implements DocumentRendererPort {
 		// They last as long as this wait: a document nobody waits for any more isn't drawn.
 		await keys.set(pageKey(jobId), JSON.stringify(waiting), 'PX', waitMs);
 		if (long) await keys.set(askedKey(jobId), '1', 'PX', waitMs);
+		const all = [page, ...(page.more ?? [])].map(({ html }) => html).join('');
 		const job = await queue.add(
 			'render-pdf',
-			{ kind, tableRows: page.html.split('<tr').length - 1, letters: page.html.length },
+			{ kind, tableRows: all.split('<tr').length - 1, letters: all.length },
 			{ jobId },
 		);
 		try {

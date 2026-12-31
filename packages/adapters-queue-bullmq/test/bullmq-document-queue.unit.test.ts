@@ -103,6 +103,16 @@ const request: DocumentRenderRequest = {
 };
 const { kind, ...page } = request;
 const waitingPage = { ...page, assets: [{ ...request.assets[0], data: 'BAU=' }] };
+/** A promise, and the two ways to end it. */
+function later<T>() {
+	let resolve!: (value: T) => void;
+	let reject!: (why: unknown) => void;
+	const promise = new Promise<T>((done, failed) => {
+		resolve = done;
+		reject = failed;
+	});
+	return { promise, resolve, reject };
+}
 /** One that is drawn in parts. */
 const longRequest: DocumentRenderRequest = {
 	...request,
@@ -227,6 +237,17 @@ describe('BullMqDocumentRenderer', () => {
 			expect(queue.remove).toHaveBeenCalledTimes(1);
 		}
 		expect(queue.waitUntilFinished).toHaveBeenCalledWith(expect.anything(), 45_000);
+	});
+
+	it('counts all papers of a file, and gives a file of many to the queue of the long ones', async () => {
+		const renderer = new BullMqDocumentRenderer(redis);
+		const more = (papers: number) =>
+			Array.from({ length: papers }, () => ({ html: '<table><tr><td>1</td></tr></table>' }));
+		await renderer.renderPdf({ ...request, more: more(2) });
+		await renderer.renderPdf({ ...request, more: more(49) }).catch(() => undefined);
+		expect(queue.opened.mock.calls.map(([name]) => name)).toEqual([DOCUMENT_QUEUE_NAME, LONG_DOCUMENT_QUEUE_NAME]);
+		const rows = request.html.split('<tr').length - 1;
+		expect(queue.add.mock.calls.map(([, data]) => data.tableRows)).toEqual([rows + 2, rows + 49]);
 	});
 
 	it('gives a paper that is drawn in parts to a queue of its own, and says for how long somebody waits', async () => {
@@ -358,8 +379,8 @@ describe('startLongDocumentWorker', () => {
 
 	/** A long paper being drawn: who waits for it, as its renderer was told, and how it ends. */
 	async function longPaper() {
-		const asker = Promise.withResolvers<Required<DocumentAsker>>();
-		const drawn = Promise.withResolvers<Uint8Array>();
+		const asker = later<Required<DocumentAsker>>();
+		const drawn = later<Uint8Array>();
 		const renderPdf = vi.fn((_document: DocumentRenderRequest, who?: DocumentAsker) => {
 			asker.resolve(who as Required<DocumentAsker>);
 			return drawn.promise;
@@ -403,7 +424,7 @@ describe('startLongDocumentWorker', () => {
 
 	it('looks no more when the paper is done while it looks', async () => {
 		const { drawn, job } = await longPaper();
-		const answer = Promise.withResolvers<number>();
+		const answer = later<number>();
 		keys.exists.mockReturnValueOnce(answer.promise);
 		await vi.advanceTimersByTimeAsync(1_000);
 		drawn.resolve(Uint8Array.of(7));

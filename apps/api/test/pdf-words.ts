@@ -106,8 +106,17 @@ export function pagesIn(pdf: Uint8Array): string[] {
 		}
 		return said;
 	};
-	return [...objects.values()].filter(({ about }) => /\/Type \/Page\b/.test(about)).map(saidBy);
+	return [...objects.values()].filter(isPage).map(saidBy);
 }
+
+const isPage = ({ about }: PdfObject) => /\/Type \/Page\b/.test(about);
+
+/** Each page's width and height in whole millimetres. */
+export const sizesIn = (pdf: Uint8Array): string[] =>
+	[...objectsOf(pdf).values()].filter(isPage).map(({ about }) => {
+		const [, width, height] = /\/MediaBox \[ ?0 0 ([\d.]+) ([\d.]+)/.exec(about) ?? [];
+		return [width, height].map((points) => Math.round((Number(points) * 25.4) / 72)).join(' × ');
+	});
 
 /** The text of every page. */
 export const textIn = (pdf: Uint8Array): string => `${pagesIn(pdf).join('\n')}\n`;

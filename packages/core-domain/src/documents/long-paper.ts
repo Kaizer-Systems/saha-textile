@@ -89,6 +89,23 @@ export function elementsIn(html: string): number {
 export const isLongPaper = (html: string): boolean =>
 	(html.includes(MARK.row) || html.includes(MARK.page)) && elementsIn(html) > DRAWN_IN_ONE_GO;
 
+/** What it takes to begin a paper, before any of it is drawn, in elements that are drawn in the same time. */
+const A_PAPER_BEGINS = 300;
+
+/** The work of drawing a paper, in elements. */
+export const workOf = (html: string): number => A_PAPER_BEGINS + elementsIn(html);
+
+/** Whether a file takes more than one go: its paper is a long one, or there are many papers in it. */
+export const isLongDocument = ({
+	html,
+	more = [],
+}: {
+	html: string;
+	more?: ReadonlyArray<{ html: string }>;
+}): boolean =>
+	isLongPaper(html) ||
+	(more.length > 0 && [{ html }, ...more].reduce((sum, one) => sum + workOf(one.html), 0) > DRAWN_IN_ONE_GO);
+
 const without = (html: string, from: string, to: string): string => {
 	const start = html.indexOf(from);
 	return start < 0 ? html : html.slice(0, start) + html.slice(html.indexOf(to, start) + to.length);

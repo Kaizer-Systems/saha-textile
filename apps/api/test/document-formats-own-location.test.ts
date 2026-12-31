@@ -8,7 +8,13 @@ import type {
 	TaxRuleEntry,
 	TaxRuleSetContent,
 } from '@saha-textile/contracts';
-import { DOCUMENT_FIELDS_RULE_SET, ourBlocks, seedDocumentFormats, starterTemplates } from '@saha-textile/core-domain';
+import {
+	DOCUMENT_FIELDS_RULE_SET,
+	type DocumentRenderRequest,
+	ourBlocks,
+	seedDocumentFormats,
+	starterTemplates,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentFormatsController } from '../src/documents/document-formats.controller';
@@ -114,9 +120,9 @@ function setup(options: Options = {}) {
 		},
 		loadStatic: async () => [],
 	};
-	const rendered: { html: string; author: string }[] = [];
+	const rendered: DocumentRenderRequest[] = [];
 	const renderer = {
-		renderPdf: async (request: { html: string; author: string }) => (rendered.push(request), new Uint8Array([37])),
+		renderPdf: async (request: DocumentRenderRequest) => (rendered.push(request), new Uint8Array([37])),
 	};
 	const shop = {
 		get: async () => {
@@ -455,6 +461,14 @@ describe('the seller lines the law locks, by dated rules (owner lock, 12 Dec 202
 		// Issued on 1 January in India: locked from that day, so it prints.
 		await made.service.renderActive('taxInvoice', invoice('2026-12-31T18:31:00.000Z', seller));
 		expect(made.rendered.at(-1)?.html).toContain('PAN DBYPS6736R');
+		// Both in one file: each by its own day.
+		await made.service.renderActiveCopies('taxInvoice', [
+			invoice('2026-12-31T17:29:00.000Z', seller),
+			invoice('2026-12-31T18:31:00.000Z', seller),
+		]);
+		const { html, more } = made.rendered.at(-1) as DocumentRenderRequest;
+		expect(html).not.toContain('PAN DBYPS6736R');
+		expect(more?.[0]?.html).toContain('PAN DBYPS6736R');
 	});
 
 	it('locks in the builder, on save and for a new format by today’s rules', async () => {

@@ -32,6 +32,7 @@ import {
 	upgradeSellerLines,
 	type DocumentFormatRepository,
 	type DocumentNumberingRepository,
+	type DocumentPages,
 	type DocumentRenderRequest,
 	type DocumentRendererPort,
 	type ShippingRuleRepository,
@@ -79,7 +80,7 @@ import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
 import { DOCUMENT_FONT_FACES } from './document-fonts';
 import type { IssuedReceipt } from './record-prints';
-import { documentHtml, documentHtmlPages, eInvoiceBand, type PrintFormat, type RenderBrand } from './document-html';
+import { documentHtml, eInvoiceBand, type PrintFormat, type RenderBrand } from './document-html';
 import { buildIssuer, issuerSeller } from './document-issuers';
 import { previewDocument } from './document-previews';
 import { DocumentSignaturesService } from './document-signatures.service';
@@ -570,41 +571,42 @@ export class DocumentFormatsService {
 
 	private async pdfPages(pages: readonly [PrintPage, ...PrintPage[]]): Promise<Uint8Array> {
 		if (!this.renderer) throw new ServiceUnavailableException(accountsRefusal('documents_unavailable'));
-		const [lead, ...others] = pages;
-		const { data } = lead;
-		// Owner lock (12 Dec 2026): the seller lines the law locks on the document's own date print, whatever the format
-		// was saved with (a document never issued prints by today's rules).
-		const rules = await this.lineRules(istDay(data.issuedAt ?? new Date()));
-		const printed = (page: PrintPage): PrintPage =>
-			rules
-				? {
-						...page,
-						format: { ...page.format, blocks: printedBlocks(page.data.doc, page.format.blocks, rules) },
-					}
-				: page;
-		const head = printed(lead);
-		const { format } = head;
-		const [assets, logo] = await Promise.all([this.paperwork.loadStatic(), this.paperwork.logo()]);
-		const band = eInvoiceBand(format, data);
-		const brand = {
-			logoSrc: logo.asset ? 'logo' : null,
-			themeColor: logo.themeColor,
-			fontFaces: DOCUMENT_FONT_FACES,
-			signatureSrc: await this.signatureOf(
-				format.blocks,
-				data.issuedAt,
-				data.seller.issuer?.signature?.id ?? null,
-			),
+		const [assets, logo, rules] = await Promise.all([
+			this.paperwork.loadStatic(),
+			this.paperwork.logo(),
+			this.lineRules(),
+		]);
+		/** Everything on a paper is its own: the seller lines of its day, its signature, its foot, its size and its count. */
+		const drawn = async ({ format, data }: PrintPage): Promise<DocumentPages> => {
+			// Owner lock (12 Dec 2026): the seller lines the law locks on the document's own date print, whatever the format
+			// was saved with (a document never issued prints by today's rules).
+			const day = istDay(data.issuedAt ?? new Date());
+			const blocks = rules ? printedBlocks(data.doc, format.blocks, { ...rules, day }) : format.blocks;
+			const band = eInvoiceBand({ blocks }, data);
+			const brand = {
+				logoSrc: logo.asset ? 'logo' : null,
+				themeColor: logo.themeColor,
+				fontFaces: DOCUMENT_FONT_FACES,
+				signatureSrc: await this.signatureOf(blocks, data.issuedAt, data.seller.issuer?.signature?.id ?? null),
+			};
+			return {
+				html: documentHtml({ ...format, blocks }, data, brand, { band: !!band }),
+				...(band ? { footerHtml: band } : {}),
+			};
 		};
+		const [lead, ...others] = pages;
+		const first = await drawn(lead);
+		const more: DocumentPages[] = [];
+		// One after another: a signature they share is read for the first of them.
+		for (const page of others) more.push(await drawn(page));
+		const names = [...new Set(pages.map(({ data }) => `${data.title} ${data.number}`))];
 		const request: DocumentRenderRequest = {
-			html: others.length
-				? documentHtmlPages([head, ...others.map(printed)], brand, format.paper, { band: !!band })
-				: documentHtml(format, data, brand, { band: !!band }),
-			...(band ? { footerHtml: band } : {}),
+			...first,
+			...(more.length ? { more } : {}),
 			assets: logo.asset ? [...assets, logo.asset] : assets,
-			kind: data.doc,
-			title: `${data.title} ${data.number}`,
-			author: data.seller.name,
+			kind: lead.data.doc,
+			title: names.length > 1 ? `${names[0]} … ${names.at(-1)}` : (names[0] as string),
+			author: lead.data.seller.name,
 			// The HTML's own @page rule sets the paper (A4, A5 or the 80 mm roll) and its margins.
 			page: { size: 'A4', landscape: false, marginMm: { top: 14, right: 12, bottom: 16, left: 12 } },
 		};

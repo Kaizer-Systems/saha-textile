@@ -121,6 +121,11 @@ export class PaperParts {
 		return this.paper.pieces.length;
 	}
 
+	/** How much there is to draw from one piece up to, and without, another. */
+	elements(from: number, to: number): number {
+		return this.paper.pieces.slice(from, to).reduce((sum, piece) => sum + piece.elements, 0);
+	}
+
 	/** Up to where a part from `from` on goes that holds so many elements: at least to the first place the paper may be cut at. */
 	reach(from: number, elements: number): number {
 		const { pieces } = this.paper;

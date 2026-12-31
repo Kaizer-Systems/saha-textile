@@ -1,6 +1,7 @@
 import {
 	DRAWN_IN_ONE_GO,
 	type DocumentAsker,
+	type DocumentPages,
 	DocumentRenderError,
 	type DocumentRenderRequest,
 	type DocumentRendererPort,
@@ -8,6 +9,7 @@ import {
 	elementsIn,
 	isLongPaper,
 	longPaper,
+	workOf,
 } from '@saha-textile/core-domain';
 import { type Browser, type LaunchOptions, type Page, chromium } from 'playwright-core';
 
@@ -63,8 +65,14 @@ export interface OtherWork {
 	holdBack: (what: 'large' | 'all') => () => void;
 }
 
-/** A page as it is drawn: a part of a longer paper has no tags for screen readers. */
-type Drawing = DocumentRenderRequest & { part?: true };
+/** A paper, or a part of a longer one or of a file with several; a part has no tags for screen readers. */
+type Drawing = Omit<DocumentRenderRequest, 'more'> & { part?: true };
+
+/** What is drawn in one turn: a page, or a few short papers of one file, one after another in the same tab. */
+type Turn = Omit<Drawing, 'html' | 'footerHtml'> & { papers: readonly DocumentPages[] };
+
+/** Short papers of one file that are drawn in one turn: opening a tab for each takes as long as drawing it. */
+const PAPERS_IN_A_TURN = 10;
 
 /** A part that ran short is halved, but not below this: two or three pages full of rows, no more than a short paper has. */
 const LEAST_IN_A_PART = 700;
@@ -172,6 +180,50 @@ const named = (error: unknown): unknown => {
 	return STOPPED.test(error.message) ? new DocumentRenderError('document_too_large') : error;
 };
 
+/** How a file that takes several turns gets on, for whoever waits for it. */
+class Progress {
+	private readonly since = performance.now();
+	/** When the turn in hand came, and how long the turns before it took. */
+	private turn = this.since;
+	private drawing = 0;
+	private done = 0;
+
+	constructor(
+		private readonly gone: DocumentAsker['gone'],
+		private readonly ms: number,
+		/** All there is to draw, as `workOf` counts it. */
+		private readonly all: number,
+	) {}
+
+	/** Until when the turn that has just come may draw. */
+	readonly until = (): number => {
+		this.turn = performance.now();
+		return this.since + this.ms;
+	};
+
+	/** The turn in hand has drawn so much. */
+	drew(work: number): void {
+		this.done += work;
+		this.drawing += performance.now() - this.turn;
+	}
+
+	/**
+	 * Before each turn: whether anybody waits for it still, and whether it can be done in time. They are told as soon as it is plain,
+	 * not when the time is over. What it waited for others is over; what is to come takes as long as what is done. The first
+	 * moments say little: they hold the browser's own start.
+	 */
+	goOn(): void {
+		if (this.gone?.aborted) throw new DocumentRenderError('document_too_slow', 'nobody waits for it any more');
+		if (this.drawing < this.ms / 10) return;
+		const inAll = performance.now() - this.since + (this.drawing * (this.all - this.done)) / this.done;
+		if (inAll > this.ms * 1.5)
+			throw new DocumentRenderError(
+				'document_too_large',
+				`${Math.floor((this.done / this.all) * 100)} % drawn: all of it would take ${Math.round(inAll / 1000)} s`,
+			);
+	}
+}
+
 export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	private opened: Promise<Opened> | null = null;
 	private idleTimer: NodeJS.Timeout | null = null;
@@ -266,17 +318,72 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	}
 
 	async renderPdf(request: DocumentRenderRequest, asker: DocumentAsker = {}): Promise<Uint8Array> {
-		const { timeoutMs, waitMs = 0 } = this.config;
-		const waits = { gone: asker.gone, ms: asker.waitsMs ?? timeoutMs + waitMs, since: performance.now() };
+		const { more = [], ...first } = request;
+		const mostMs = this.config.timeoutMs + (this.config.waitMs ?? 0);
+		const all = [first, ...more].reduce((work, { html }) => work + workOf(html), 0);
+		const progress = new Progress(asker.gone, asker.waitsMs ?? mostMs, all);
+		return more.length
+			? this.several(first, more, progress)
+			: this.one(first, progress, () => performance.now() + mostMs);
+	}
+
+	/** Draws one paper: in one go, or in parts. */
+	private async one(request: Drawing, progress: Progress, limit: () => number): Promise<Uint8Array> {
 		const paper = longPaper(request.html);
-		if (paper && isLongPaper(request.html)) return this.inParts(request, paper, DRAWN_IN_ONE_GO, waits);
+		if (paper && isLongPaper(request.html)) return this.inParts(request, paper, DRAWN_IN_ONE_GO, progress);
 		try {
-			return await this.whole(request, () => performance.now() + timeoutMs + waitMs);
+			return await this.whole(request, limit);
 		} catch (error) {
 			// There was less room than there usually is.
-			if (paper && tooLarge(error)) return this.inParts(request, paper, elementsIn(request.html) / 2, waits);
+			if (paper && tooLarge(error)) return this.inParts(request, paper, elementsIn(request.html) / 2, progress);
 			throw error;
 		}
+	}
+
+	/** Draws the papers of one file, each by itself, and joins them. Others are drawn between two turns. */
+	private async several(
+		{ html, footerHtml, ...page }: Drawing,
+		more: readonly DocumentPages[],
+		progress: Progress,
+	): Promise<Uint8Array> {
+		const papers = [{ html, footerHtml }, ...more];
+		const joined = await joinedPdf(page.title);
+		let together = PAPERS_IN_A_TURN;
+		for (let at = 0; at < papers.length;) {
+			progress.goOn();
+			const turn: DocumentPages[] = [];
+			let work = 0;
+			for (const paper of papers.slice(at, at + together)) {
+				work += workOf(paper.html);
+				if (turn.length && work > DRAWN_IN_ONE_GO) break;
+				turn.push(paper);
+			}
+			let pdfs: Uint8Array[];
+			try {
+				pdfs =
+					turn.length > 1
+						? await this.drawn({ ...page, papers: turn, part: true }, progress.until)
+						: [
+								await this.one(
+									{ ...page, ...(turn[0] as DocumentPages), part: true },
+									progress,
+									progress.until,
+								),
+							];
+			} catch (error) {
+				if (turn.length === 1 || !tooLarge(error)) throw error;
+				together = 1;
+				continue;
+			}
+			// A long one has said so itself, part by part.
+			if (turn.length > 1 || !isLongPaper(turn[0].html)) progress.drew(work);
+			for (const pdf of pdfs) {
+				const part = await printedPart(pdf);
+				await joined.add(part, 0, part.pages);
+			}
+			at += turn.length;
+		}
+		return joined.save();
 	}
 
 	/**
@@ -284,27 +391,20 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	 * document, so others are drawn between two parts. The parts are only in this program's memory, and gone with it.
 	 */
 	private async inParts(
-		request: DocumentRenderRequest,
+		request: Drawing,
 		paper: LongPaper,
 		elements: number,
-		{ gone, ms, since }: { gone: DocumentAsker['gone']; ms: number; since: number },
+		progress: Progress,
 	): Promise<Uint8Array> {
-		/** When the turn of the part in hand came, and how long the parts before it took from theirs. */
-		let turn = since;
-		let drawing = 0;
-		const until = () => {
-			turn = performance.now();
-			return since + ms;
-		};
 		const { footerHtml, ...page } = request;
 		const parts = new PaperParts(paper);
 		const joined = await joinedPdf();
 		for (let from = 0; from < parts.pieces;) {
-			if (gone?.aborted) throw new DocumentRenderError('document_too_slow', 'nobody waits for it any more');
+			progress.goOn();
 			const to = parts.reach(from, elements);
 			let pdf: Uint8Array;
 			try {
-				pdf = await this.whole({ ...page, html: parts.page(from, to), part: true }, until);
+				pdf = await this.whole({ ...page, html: parts.page(from, to), part: true }, progress.until);
 			} catch (error) {
 				elements /= 2;
 				if (tooLarge(error) && elements >= LEAST_IN_A_PART) continue;
@@ -314,16 +414,8 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			const cut = parts.cut(from, to, part.pages, part.places);
 			if (!cut) throw new DocumentRenderError('document_too_large', `no page is full after ${to - from} pieces`);
 			await joined.add(part, cut.first, cut.last);
+			progress.drew(parts.elements(from, cut.next));
 			from = cut.next;
-			// Whoever asked is told as soon as it is plain that it can't be done in time, not when the time is over. What it waited
-			// for others is over; the parts to come take as long as those before them.
-			drawing += performance.now() - turn;
-			const inAll = performance.now() - since + (drawing * (parts.pieces - from)) / from;
-			if (inAll > ms * 1.5)
-				throw new DocumentRenderError(
-					'document_too_large',
-					`${from} of ${parts.pieces} pieces drawn: all of them would take ${Math.round(inAll / 1000)} s`,
-				);
 		}
 		if (footerHtml || paper.numbered) {
 			const numbers = {
@@ -332,13 +424,19 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 				...(footerHtml ? { footerHtml } : {}),
 				part: true as const,
 			};
-			await joined.over(await this.whole(numbers, until));
+			await joined.over(await this.whole(numbers, progress.until));
 		}
 		return joined.save();
 	}
 
 	/** Draws a page as one PDF. `limit` says until when, once its turn has come. */
 	private async whole(request: Drawing, limit: () => number): Promise<Uint8Array> {
+		const [pdf] = await this.drawn({ ...request, papers: [request] }, limit);
+		return pdf as Uint8Array;
+	}
+
+	/** Draws each paper of a turn as a PDF of its own. */
+	private async drawn(request: Turn, limit: () => number): Promise<Uint8Array[]> {
 		const { timeoutMs } = this.config;
 		await this.slot(request.part);
 		// While a document waits or is drawn, no other work begins that it doesn't fit beside; between two documents it may.
@@ -389,7 +487,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		}
 	}
 
-	private async drawOnce(request: Drawing, until: number): Promise<Uint8Array> {
+	private async drawOnce(request: Turn, until: number): Promise<Uint8Array[]> {
 		const opened = await this.open();
 		const before = opened.given++;
 		try {
@@ -408,10 +506,10 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	 */
 	private async within(
 		until: number,
-		drawing: Promise<Uint8Array>,
+		drawing: Promise<Uint8Array[]>,
 		watch: MemoryWatch | null,
 		usedBefore: boolean,
-	): Promise<Uint8Array> {
+	): Promise<Uint8Array[]> {
 		const others = () => this.others?.atWork() ?? false;
 		// Asked at once as well: a main thread held up from here on may get to its timer only when the other work is done.
 		let beside = others();
@@ -444,7 +542,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		}
 	}
 
-	private async draw(browser: Browser, request: Drawing): Promise<Uint8Array> {
+	private async draw(browser: Browser, request: Turn): Promise<Uint8Array[]> {
 		const context = await browser.newContext({
 			// The document is ours, built from escaped values; scripts are still off.
 			javaScriptEnabled: false,
@@ -455,6 +553,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		});
 		try {
 			const files = new Map(request.assets.map((asset) => [asset.path, asset]));
+			let html = '';
 			await context.route('**/*', async (route) => {
 				const url = new URL(route.request().url());
 				if (url.origin !== ORIGIN) return route.abort('blockedbyclient');
@@ -463,7 +562,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 					return route.fulfill({
 						status: 200,
 						contentType: 'text/html; charset=utf-8',
-						body: request.html,
+						body: html,
 					});
 				}
 				const file = files.get(path);
@@ -472,30 +571,35 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			});
 			const page = await context.newPage();
 			page.setDefaultTimeout(this.config.timeoutMs);
-			await page.goto(`${ORIGIN}/`, { waitUntil: 'load', timeout: this.config.timeoutMs });
-			await fontsArrived(page);
 			const margin = request.page.marginMm;
-			const pdf = await page.pdf({
-				format: request.page.size,
-				landscape: request.page.landscape,
-				printBackground: true,
-				// The document's own @page rules win (they carry the page counters).
-				preferCSSPageSize: true,
-				margin: {
-					top: `${margin.top}mm`,
-					right: `${margin.right}mm`,
-					bottom: `${margin.bottom}mm`,
-					left: `${margin.left}mm`,
-				},
-				// Tagged for screen readers; an outline only matters for long reports. Tags take several times the room of the
-				// page itself, in the browser and in the file, and hold a part's pages together: a paper in parts has none.
-				tagged: !request.part,
-				outline: false,
-				displayHeaderFooter: !!request.footerHtml,
-				headerTemplate: '<span></span>',
-				footerTemplate: request.footerHtml ?? '<span></span>',
-			});
-			return new Uint8Array(pdf);
+			const pdfs: Uint8Array[] = [];
+			for (const paper of request.papers) {
+				html = paper.html;
+				await page.goto(`${ORIGIN}/`, { waitUntil: 'load', timeout: this.config.timeoutMs });
+				await fontsArrived(page);
+				const pdf = await page.pdf({
+					format: request.page.size,
+					landscape: request.page.landscape,
+					printBackground: true,
+					// The document's own @page rules win (they carry the page counters).
+					preferCSSPageSize: true,
+					margin: {
+						top: `${margin.top}mm`,
+						right: `${margin.right}mm`,
+						bottom: `${margin.bottom}mm`,
+						left: `${margin.left}mm`,
+					},
+					// Tagged for screen readers; an outline only matters for long reports. Tags take several times the room of the
+					// page itself, in the browser and in the file, and hold a part's pages together: a paper in parts has none.
+					tagged: !request.part,
+					outline: false,
+					displayHeaderFooter: !!paper.footerHtml,
+					headerTemplate: '<span></span>',
+					footerTemplate: paper.footerHtml ?? '<span></span>',
+				});
+				pdfs.push(new Uint8Array(pdf));
+			}
+			return pdfs;
 		} finally {
 			await context.close().catch(() => undefined);
 		}

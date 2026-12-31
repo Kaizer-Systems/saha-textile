@@ -5,6 +5,7 @@ import {
 	cutBetweenRows,
 	cutInside,
 	elementsIn,
+	isLongDocument,
 	isLongPaper,
 	longPaper,
 	onItsOwnPage,
@@ -94,5 +95,17 @@ describe('how long a paper is', () => {
 		expect(isLongPaper(tooLong)).toBe(true);
 		expect(isLongPaper(seen(tooLong))).toBe(false);
 		expect(isLongPaper(paper(onItsOwnPage('<section></section>').repeat(DRAWN_IN_ONE_GO + 1)))).toBe(true);
+	});
+
+	it('takes a file for a long one when its paper is long, or when there are many papers in it', () => {
+		const short = { html: paper(table('Tant')) };
+		const long = { html: paper(table(...Array.from({ length: DRAWN_IN_ONE_GO / 2 }, () => 'Tant'))) };
+		const file = (papers: number) => ({ ...short, more: Array.from({ length: papers - 1 }, () => short) });
+		expect(isLongDocument(short)).toBe(false);
+		expect(isLongDocument(long)).toBe(true);
+		expect(isLongDocument({ ...short, more: [long] })).toBe(true);
+		// Three copies of a bill go with the short papers; beginning a paper takes time of its own, so forty of them don't.
+		expect(isLongDocument(file(3))).toBe(false);
+		expect(isLongDocument(file(40))).toBe(true);
 	});
 });

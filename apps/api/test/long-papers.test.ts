@@ -5,7 +5,8 @@ import { type DocumentRenderRequest, type LongPaper, longPaper, seedDocumentForm
 import { describe, expect, it, vi } from 'vitest';
 
 import { whenGone } from '../src/common/when-gone';
-import { type DocumentData, documentHtml, documentHtmlPages } from '../src/documents/document-html';
+import type { DocumentData } from '../src/documents/document-data';
+import { documentHtml } from '../src/documents/document-html';
 import { previewDocument } from '../src/documents/document-previews';
 import { ExportsController, ExportsService } from '../src/exports/exports.service';
 import { statementHtml } from '../src/gift-cards/gift-card-files';
@@ -53,7 +54,10 @@ const invoice = seedDocumentFormats().find(({ doc }) => doc === 'taxInvoice') as
 const example = previewDocument('taxInvoice');
 const withRows = (rows: number): DocumentData => ({
 	...example,
-	rows: Array.from({ length: rows }, (_, at) => ({ ...example.rows[0], name: `Tant ${at}` })) as DocumentData['rows'],
+	rows: Array.from({ length: rows }, (_, at) => ({
+		...example.rows?.[0],
+		name: `Tant ${at}`,
+	})) as DocumentData['rows'],
 });
 
 describe('the papers that can be long', () => {
@@ -88,19 +92,6 @@ describe('the papers that can be long', () => {
 		// The words above the later pages are drawn with the parts, not with the numbers.
 		expect(paper.head).toContain('@top-left{content:"');
 		expect(paper.numbersHead.match(/@top-left\{content:"/)).toBeNull();
-		expect(putTogether(html).from).toBe(putTogether(html).is);
-	});
-
-	it('papers picked together may also be cut before each of them', () => {
-		const html = documentHtmlPages(
-			[3, 4, 5].map((rows) => ({ format: invoice, data: withRows(rows) })),
-			brand,
-		);
-		const paper = read(html);
-		expect(rowsOf(paper)).toHaveLength(12);
-		const papers = paper.pieces.filter(({ begins }) => begins === 'page');
-		expect(papers).toHaveLength(2);
-		expect(papers.every(({ around }) => around?.open.includes('break-before:page'))).toBe(true);
 		expect(putTogether(html).from).toBe(putTogether(html).is);
 	});
 

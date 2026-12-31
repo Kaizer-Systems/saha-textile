@@ -58,6 +58,8 @@ export const DateWhy = z.enum([
 	/** A plan can't start in the past. */
 	'before_now',
 	'beyond_horizon',
+	/** Further ahead than this one kind of day may lie, whatever the company plans: how far is on the limit (`ahead`). */
+	'beyond_own_limit',
 	/** What is entered a year at a time, once that year is known: further than the end of next year is a slip in typing. */
 	'beyond_next_year',
 	'under_age',
@@ -445,6 +447,10 @@ export type DateFieldId = z.infer<typeof DateFieldId>;
 /** A day, a moment, a month or a year, as the field's grain writes it. */
 const DateValue = z.string().min(1).max(40);
 
+/** How far ahead of today a day may lie, by a rule of its own kind. */
+export const DateAhead = z.object({ count: z.number().int().positive(), unit: z.enum(['days', 'months']) });
+export type DateAhead = z.infer<typeof DateAhead>;
+
 /** The first or the last day that can be chosen, and the one reason it is. */
 export const DateLimit = z.object({
 	on: DateValue,
@@ -458,6 +464,8 @@ export const DateLimit = z.object({
 	stillFrom: DateValue.optional(),
 	/** `not_ended` only: a month or year opens on its own last day; left out, on the day after it. */
 	onLastDay: z.boolean().optional(),
+	/** `beyond_own_limit` only: how far ahead it is, for the calendar's line. */
+	ahead: DateAhead.optional(),
 });
 export type DateLimit = z.infer<typeof DateLimit>;
 

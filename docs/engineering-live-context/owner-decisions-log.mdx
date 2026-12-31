@@ -4058,3 +4058,22 @@ type based normal datepickers any where."
   the Excel export are to be split at a complete day in the same way.
 - **The opening stock screen names the stock transfer and the purchase entry** as the ways to bring stock to a place later,
   in place of the words "or a new branch".
+
+## Developer decision (2026-12-31) — how far ahead a gift card may be sent, and how long a promotional one lasts
+
+**Asked:** gift cards sent at most 90 days ahead, and a promotional card valid for at most 36 months. **Developer (31 Dec):**
+"Yes, if that fits and complies with all rules and regulations, then yes."
+
+- **A bought card is sent today or at most 90 days ahead**, by India's day. It was the company's Planning horizon (12 months);
+  where that is set shorter than 90 days, the shorter one holds. The day is judged when the card goes in the bag, when the bag
+  is read and at the checkout, by the day of the order.
+- **A promotional card's last day is at most 36 months after the day it is given**: the longest validity a sold card can have,
+  read from that list and not kept as a second number.
+- **Nothing saved is changed.** An order placed with a later day is sent on its day, and a promotional card keeps its last day.
+- **No setting and no law data.** Both are rules of the business with their names in one place (core
+  `date-rules/own-limits.ts`).
+- **Checked against the rules:** the RBI's Master Directions on Prepaid Payment Instruments, as updated on 30 Sep 2026.
+  Paragraph 2.1: an instrument that buys only its issuer's own goods and pays out no cash is a closed system, which is not a
+  payment system that needs the RBI's approval. Paragraph 13.1: the kinds that do fall under the Directions are valid for at
+  least one year from the last loading, and longer is allowed. Our sold cards are valid for 12, 24 or 36 months from the sale,
+  so both limits keep to it. A promotional card is given free and not sold.

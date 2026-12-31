@@ -1427,7 +1427,7 @@ describe('the admin', () => {
 		expect(bare.orders.get('ord_1')?.giftCards).toEqual([]);
 	});
 
-	it('ends a promotional card today or later, by India’s day, and never on a day gone by', async () => {
+	it('ends a promotional card today or later, by India’s day, and at most 36 months on', async () => {
 		const { service, store } = giftCardHarness();
 		const issue = (expiresOn: string, now: string) =>
 			refusedDay(
@@ -1444,10 +1444,19 @@ describe('the admin', () => {
 			field: 'giftCard.expiresOn',
 			sent: '2026-12-01',
 			first: '2026-12-02',
-			last: undefined,
+			last: '2029-12-02',
 		});
+		// The day after the last one; at 23:59 the evening before, the last one itself was still a day too far.
+		const late = { code: 'date_beyond_own_limit', path: 'expiresOn', field: 'giftCard.expiresOn' };
+		expect(await issue('2029-12-03', '2026-12-01T19:00:00.000Z')).toMatchObject({
+			...late,
+			sent: '2029-12-03',
+			last: '2029-12-02',
+		});
+		expect(await issue('2029-12-02', '2026-12-01T18:29:00.000Z')).toMatchObject({ ...late, last: '2029-12-01' });
 		expect(store.cards.size).toBe(0);
 		expect(await issue('2026-12-02', '2026-12-01T19:00:00.000Z')).toBe('taken');
+		expect(await issue('2029-12-02', '2026-12-01T18:31:00.000Z')).toBe('taken');
 	});
 
 	it('issues a promotional card with its reason, to an account or as a code to hand out', async () => {

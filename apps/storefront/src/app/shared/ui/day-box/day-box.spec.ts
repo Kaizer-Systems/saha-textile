@@ -21,6 +21,7 @@ import { DayBox } from './day-box';
 			boxId="gc_day"
 			[first]="first()"
 			[last]="last()"
+			[ahead]="ahead()"
 			[(value)]="day"
 		/>
 	`,
@@ -29,9 +30,14 @@ class Host {
 	readonly day = signal('2026-12-27');
 	readonly first = signal('2026-12-26');
 	readonly last = signal('2027-02-10');
+	readonly ahead = signal<number | null>(null);
 }
 
-const words = { day_pick: 'Pick a day', day_limits: 'You can pick a day from {{from}} to {{to}}.' };
+const words = {
+	day_pick: 'Pick a day',
+	day_limits: 'You can pick a day from {{from}} to {{to}}.',
+	day_limits_ahead: 'You can pick a day from {{from}} to {{to}}, up to {{days}} days ahead.',
+};
 let drawn: HTMLElement | null = null;
 
 const render = async (locale = 'en', day?: string) => {
@@ -97,6 +103,17 @@ describe('the shop’s day box', () => {
 		expect(box.value).toBe('Thu, 31 Dec 2026');
 		expect(root.querySelector('ngb-datepicker')).toBeNull();
 		expect(document.activeElement).toBe(box);
+	});
+
+	it('says how many days ahead the last one is, where that is what limits it', async () => {
+		const { page, root, box, settle } = await render();
+		page.last.set('2027-03-26');
+		page.ahead.set(90);
+		box.click();
+		await settle();
+		expect(root.textContent).toContain(
+			'You can pick a day from Sat, 26 Dec 2026 to Fri, 26 Mar 2027, up to 90 days ahead.',
+		);
 	});
 
 	it('is empty before a day is picked, and opens on the first month that has one', async () => {

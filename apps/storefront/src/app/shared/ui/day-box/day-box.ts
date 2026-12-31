@@ -48,6 +48,8 @@ export class DayBox {
 	readonly value = model.required<string>();
 	readonly first = input.required<string>();
 	readonly last = input.required<string>();
+	/** How many days ahead the last one lies, when that is what limits it: the calendar's line says so. */
+	readonly ahead = input<number | null>(null);
 	readonly boxId = input.required<string>();
 
 	private readonly injector = inject(Injector);
@@ -59,6 +61,10 @@ export class DayBox {
 	protected readonly text = computed(() => (this.value() ? this.words.day(this.value()) : ''));
 	protected readonly from = computed(() => structOf(this.first()));
 	protected readonly to = computed(() => structOf(this.last()));
+	protected readonly limits = computed(() => ({
+		key: this.ahead() === null ? 'day_limits' : 'day_limits_ahead',
+		words: { from: this.words.day(this.first()), to: this.words.day(this.last()), days: this.ahead() },
+	}));
 	protected readonly opens = computed(() => structOf(this.value() || this.first()));
 
 	protected readonly chosen = (date: NgbDateStruct): boolean => dayOf(date) === this.value();

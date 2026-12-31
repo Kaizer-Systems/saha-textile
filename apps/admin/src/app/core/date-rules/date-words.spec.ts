@@ -221,6 +221,22 @@ describe('the one line of limits', () => {
 		expect(line({ last })).toBe('4 May 2026 – 8 May 2027: from the order day to your planning horizon.');
 	});
 
+	it('says how far ahead a day with a limit of its own may lie', () => {
+		const now: DateLimit = { on: '2026-05-08', why: 'before_now' };
+		const card: DateLimit = {
+			on: '2029-05-08',
+			why: 'beyond_own_limit',
+			ahead: { count: 36, unit: 'months' },
+		};
+		expect(line({ first: now, last: card })).toBe('From now to 8 May 2029 (up to 36 months ahead).');
+		expect(inBengali((bangla) => line({ first: now, last: card }, bangla))).toBe(
+			'এখন থেকে 8 মে 2029 পর্যন্ত (আজ থেকে 36 মাস পর্যন্ত)।',
+		);
+		const sent: DateLimit = { on: '2026-08-06', why: 'beyond_own_limit', ahead: { count: 90, unit: 'days' } };
+		expect(line({ first: now, last: sent })).toBe('From now to 6 Aug 2026 (up to 90 days ahead).');
+		expect(line({ last: sent })).toBe('4 May – 6 Aug 2026: from the order day to the last day it may have.');
+	});
+
 	it('says which day a list starts on, and an entry’s own day ahead', () => {
 		const books: DateLimit = { on: '2025-03-31', why: 'before_books' };
 		expect(line({ meaning: 'view', first: books })).toBe(

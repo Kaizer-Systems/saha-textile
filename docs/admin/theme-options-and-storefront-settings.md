@@ -49,7 +49,7 @@ All four Store Front screens open with `theme_option.index` (See shop front page
 
 **Show first** is a list of product categories. When the typed words fit two products equally well, products in these categories come first. With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first.
 
-Saving stores the list, writes the audit line `storefront.settings.search`, and puts every product on the shop on the search change queue, because the order of any product may change; the worker re-writes them in the search index on its next pass. A category that does not exist is refused. How the rule sits among the other ranking rules is on [Storefront search](../storefront/search.md).
+Saving stores the list, writes the audit line `storefront.settings.search`, and puts every product on the shop on the search change queue, all in one transaction, because the order of any product may change; the worker re-writes them in the search index on its next pass. A category that does not exist is refused. How the rule sits among the other ranking rules is on [Storefront search](../storefront/search.md).
 
 ### YouTube
 

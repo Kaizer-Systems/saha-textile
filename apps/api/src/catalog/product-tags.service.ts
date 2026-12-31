@@ -193,7 +193,10 @@ export class ProductTagsService {
 				);
 			const changed = new Set<string>();
 			for (const id of productIds) if (await this.tags.changeOnProduct(id, body)) changed.add(id);
-			if (changed.size)
+			// Copied value: a search entry holds the price of a sale that reaches its product by a tag. It follows the
+			// tags by the search change queue, asked for in this same transaction, whatever uses the tags today.
+			if (changed.size) {
+				await this.catalog.askForSearch([...changed]);
 				await this.record(
 					actorUserId,
 					'catalog.product_tag.bulk',
@@ -201,6 +204,7 @@ export class ProductTagsService {
 					{ products: [...changed], putOn: body.putOn, takeOff: body.takeOff },
 					context,
 				);
+			}
 			return changed;
 		});
 	}

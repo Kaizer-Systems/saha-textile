@@ -89,6 +89,9 @@ function setup(options: { audit?: boolean } = {}) {
 	};
 	const search = { updateSynonyms: vi.fn(async () => undefined) };
 	const audit = { append: vi.fn(async () => undefined) };
+	const transactions = {
+		withTransaction: vi.fn(async (work: (context: unknown) => Promise<unknown>) => work({ step: 1 })),
+	};
 	const cluster = clusterHarness();
 	const vocabulary = new SearchVocabularyService(
 		terms as never,
@@ -107,6 +110,9 @@ function setup(options: { audit?: boolean } = {}) {
 		vocabulary,
 		search as never,
 		options.audit === false ? null : (audit as never),
+		null,
+		undefined,
+		transactions as never,
 	);
 	return {
 		service,
@@ -313,7 +319,7 @@ describe('storefront settings › search', () => {
 		expect(settings.set).toHaveBeenCalledWith(
 			'storefront.search',
 			{ showFirstCategoryIds: ['cat_sarees'] },
-			undefined,
+			{ step: 1 },
 		);
 		expect(queued(outbox.request.mock.calls[0])).toEqual(['prd_1', 'prd_2', 'prd_3']);
 		expect(await service.getSearchSettings()).toEqual({ showFirstCategoryIds: ['cat_sarees'] });
@@ -338,17 +344,13 @@ describe('storefront settings › search', () => {
 		});
 	});
 
-	it('keeps the saved settings and logs when the shop cannot be queued for re-indexing', async () => {
-		const { service, outbox, settings } = setup();
-		outbox.request.mockRejectedValueOnce(new Error('down'));
-		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['cat_suits'] }, null)).resolves.toEqual({
-			showFirstCategoryIds: ['cat_suits'],
-		});
-		expect(settings.set).toHaveBeenCalledWith(
-			'storefront.search',
-			{ showFirstCategoryIds: ['cat_suits'] },
-			undefined,
-		);
+	it('is not saved when its products cannot be asked for: a word or the order would never reach search', async () => {
+		const { service, outbox, search, audit } = setup();
+		outbox.request.mockRejectedValue(new Error('down'));
+		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['cat_suits'] }, null)).rejects.toThrow('down');
+		await expect(service.save(null, body(), null)).rejects.toThrow('down');
+		expect(audit.append).not.toHaveBeenCalled();
+		expect(search.updateSynonyms).not.toHaveBeenCalled();
 	});
 });
 

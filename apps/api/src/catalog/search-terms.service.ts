@@ -35,6 +35,8 @@ import {
 	type SearchPort,
 	type SearchTermRepository,
 	type SiteSettingsRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -48,6 +50,7 @@ import {
 	SEARCH_TERM_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 	LANGUAGE_COVERAGE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { CatalogPublicService } from './catalog-public.service';
 import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from './picked-categories';
@@ -82,14 +85,17 @@ const cleanText = (values: Readonly<Record<string, string>>): Record<string, str
 /**
  * The admin's search words and Storefront settings › Search (owner log § search words,
  * 2026-11-08). Every save is audited, and asks for only the products whose words or order it
- * changes to be re-indexed: before the answer, it puts them on the search change queue, which the
- * worker drains (worker-search-outbox, every 30 s). Shoppers keep the old results until the
- * worker writes the new ones.
+ * changes to be re-indexed: it puts them on the search change queue, which the worker drains
+ * (worker-search-outbox, every 30 s). Shoppers keep the old results until the worker writes the
+ * new ones.
  *
  * The products' search documents are copies of the words: they follow them by that queued
- * refresh. The worker builds each document from the words in MongoDB as they are when it takes
- * the change, so the last save wins whichever API copy took each one, and a copy that stops after
- * answering loses nothing.
+ * refresh, asked for in the same transaction as the change and its line in the edit log. A word is
+ * never saved without its products being asked for: nothing would find them later, since the
+ * nightly search check compares which products search holds, not the words in them. The worker
+ * builds each document from the words in MongoDB as they are when it takes the change, so the
+ * last save wins whichever API copy took each one. The synonyms are sent right after the change
+ * is saved, and by the nightly check again.
  */
 @Injectable()
 export class SearchTermsService {
@@ -111,6 +117,7 @@ export class SearchTermsService {
 		private readonly coverage: LanguageCoverageRepository | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	// ── Search words ───────────────────────────────────────────────────────────
@@ -155,30 +162,36 @@ export class SearchTermsService {
 			const gaps = searchTermGaps(term, this.languages.shop());
 			if (gaps.length) throw gapRefusal(gaps);
 		}
-		await this.picked.holding(
-			categoryIds,
-			() => pickedCategoryGone('categoryIds'),
-			async () => {
-				const written = await this.terms.save(term, existing ? body.revision : null);
-				// Thrown inside the step: a name taken by another word has ended its transaction.
-				if (!written.saved)
-					throw new ConflictException(
-						written.reason === 'stale'
-							? codedRefusal('stale_revision', 'Someone else changed this search word first', 'revision')
-							: codedRefusal(
-									'search_word_name_taken',
-									`There is a search word "${english}" already`,
-									'name',
-									{ name: english },
-								),
-					);
-			},
+		const products = await this.taggedBy([existing, term]);
+		await this.step((context) =>
+			this.picked.holding(
+				categoryIds,
+				() => pickedCategoryGone('categoryIds'),
+				async () => {
+					const written = await this.terms.save(term, existing ? body.revision : null);
+					// Thrown inside the step: a name taken by another word has ended its transaction.
+					if (!written.saved)
+						throw new ConflictException(
+							written.reason === 'stale'
+								? codedRefusal(
+										'stale_revision',
+										'Someone else changed this search word first',
+										'revision',
+									)
+								: codedRefusal(
+										'search_word_name_taken',
+										`There is a search word "${english}" already`,
+										'name',
+										{ name: english },
+									),
+						);
+					await this.askForSearch(products);
+					const line = { name: english, status: term.status };
+					await this.record(actorUserId, 'catalog.search_term.save', term.id, line, context);
+				},
+			),
 		);
-		await this.record(actorUserId, 'catalog.search_term.save', term.id, {
-			name: term.name['en'],
-			status: term.status,
-		});
-		await this.refresh([existing, term]);
+		await this.sendSynonyms();
 		const others = await this.terms.listSharing(termWords(term), term.id);
 		return { id: term.id, shared: sharedWords(term, others).slice(0, SHARED_SHOWN) };
 	}
@@ -202,23 +215,37 @@ export class SearchTermsService {
 					refused.push({ id: term.id, gaps });
 					break;
 				}
-				if (await this.terms.setStatus(term.id, status, term.revision)) {
-					await this.record(actorUserId, 'catalog.search_term.status', term.id, { status });
+				if (await this.switchTo(status, term, actorUserId)) {
 					updated.push(term);
 					break;
 				}
 				term = await this.terms.findById(term.id);
 			}
 		}
-		if (updated.length) await this.refresh(updated);
+		if (updated.length) await this.sendSynonyms();
 		return { updated: updated.map((term) => term.id), refused };
+	}
+
+	/** One word's new status on the version read, its products asked for and its line; false when it changed since. */
+	private async switchTo(status: SearchTermStatus, term: SearchTerm, actorUserId: string | null): Promise<boolean> {
+		const products = await this.taggedBy([term]);
+		return this.step(async (context) => {
+			if (!(await this.terms.setStatus(term.id, status, term.revision))) return false;
+			await this.askForSearch(products);
+			await this.record(actorUserId, 'catalog.search_term.status', term.id, { status }, context);
+			return true;
+		});
 	}
 
 	async remove(id: string, actorUserId: string | null): Promise<void> {
 		const term = await this.requireTerm(id);
-		await this.terms.remove(id);
-		await this.record(actorUserId, 'catalog.search_term.delete', id, { name: term.name['en'] });
-		await this.refresh([term]);
+		const products = await this.taggedBy([term]);
+		await this.step(async (context) => {
+			await this.terms.remove(id);
+			await this.askForSearch(products);
+			await this.record(actorUserId, 'catalog.search_term.delete', id, { name: term.name['en'] }, context);
+		});
+		await this.sendSynonyms();
 	}
 
 	// ── Storefront settings › Search ───────────────────────────────────────────
@@ -235,53 +262,67 @@ export class SearchTermsService {
 		const settings = StorefrontSearchSettings.parse({
 			showFirstCategoryIds: await this.knownCategories(body.showFirstCategoryIds, stored.showFirstCategoryIds),
 		});
-		await this.picked.holding(
-			settings.showFirstCategoryIds,
-			() => pickedCategoryGone('categoryIds'),
-			(_gone, context) => this.settings.set('storefront.search', settings, context),
-		);
-		await this.record(actorUserId, 'storefront.settings.search', 'storefront.search', settings);
-		this.vocabulary.invalidate();
 		// The order of every product on the shop can change, so every one is queued.
-		await this.queue((await this.listProducts(null)).map((product) => product.id));
+		const products = (await this.listProducts(null)).map((product) => product.id);
+		await this.step((context) =>
+			this.picked.holding(
+				settings.showFirstCategoryIds,
+				() => pickedCategoryGone('categoryIds'),
+				async () => {
+					await this.settings.set('storefront.search', settings, context);
+					await this.askForSearch(products);
+					await this.record(
+						actorUserId,
+						'storefront.settings.search',
+						'storefront.search',
+						settings,
+						context,
+					);
+				},
+			),
+		);
+		this.vocabulary.invalidate();
 		return settings;
 	}
 
 	// ── Index upkeep ───────────────────────────────────────────────────────────
 
-	/**
-	 * The new synonyms at once (query-time only, so quick at any size), read from MongoDB just before they are sent;
-	 * then the products a word tags, before or after the change, queued for the worker.
-	 */
-	private async refresh(versions: ReadonlyArray<SearchTerm | null>): Promise<void> {
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
+	}
+
+	/** The new synonyms at once (query-time only, so quick at any size), read from MongoDB just before they are sent. */
+	private async sendSynonyms(): Promise<void> {
 		this.vocabulary.invalidate();
-		const changed = versions.filter((term): term is SearchTerm => term !== null);
 		try {
 			await this.search?.updateSynonyms((await this.vocabulary.current()).synonyms);
 		} catch (error) {
-			// The words are saved: every later settings write and the next release send them again.
+			// The words are saved: every later settings write, the nightly check and the next release send them again.
 			this.logger.warn(`Search synonyms not updated after a search word change: ${String(error)}`);
 		}
-		const categoryIds = changed.flatMap((term) => term.categoryIds);
+	}
+
+	/**
+	 * The products these versions of a word tag, by themselves or by a category. Read before the step, which stays short.
+	 * One filed into such a category at this very moment is not among them; it changed today, so the nightly check sends
+	 * it again.
+	 */
+	private async taggedBy(versions: ReadonlyArray<SearchTerm | null>): Promise<string[]> {
+		const words = versions.filter((term): term is SearchTerm => term !== null);
+		const categoryIds = words.flatMap((term) => term.categoryIds);
 		const inCategories = categoryIds.length
 			? await this.listProducts(withDescendants(categoryIds, await this.categories.tree()))
 			: [];
-		await this.queue([...inCategories.map((product) => product.id), ...changed.flatMap((term) => term.productIds)]);
+		return [...inCategories.map((product) => product.id), ...words.flatMap((term) => term.productIds)];
 	}
 
 	/**
 	 * Puts the products on the search change queue, so the worker rewrites their documents from the words in MongoDB.
-	 * A product gone since is taken out of the index there. If the queue cannot be written the save stands, and the
-	 * nightly search check (search-check, 03:00) finds and repairs the difference.
+	 * A product gone since is taken out of the index there. Called inside the step of the change: if the queue can't be
+	 * written, the change is not saved either.
 	 */
-	private async queue(productIds: readonly string[]): Promise<void> {
-		const ids = [...new Set(productIds)];
-		if (!ids.length) return;
-		try {
-			await this.outbox.request(ids, new Date());
-		} catch (error) {
-			this.logger.warn(`Search change not queued after a search word change: ${String(error)}`);
-		}
+	private async askForSearch(productIds: readonly string[]): Promise<void> {
+		await this.outbox.request([...new Set(productIds)], new Date());
 	}
 
 	private async listProducts(categoryIds: readonly string[] | null): Promise<Product[]> {
@@ -347,6 +388,7 @@ export class SearchTermsService {
 		action: string,
 		entityId: string,
 		metadata: Record<string, unknown>,
+		context?: TransactionContext,
 	) {
 		if (!this.audit) return;
 		const entry: AuditLog = {
@@ -366,6 +408,6 @@ export class SearchTermsService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

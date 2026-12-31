@@ -54,7 +54,10 @@ function office(options: { uses?: Record<string, ProductTagUse[]>; products?: Pr
 	};
 	const products = { findById: vi.fn(async (id: string) => shelf.get(id) ?? null) };
 	const transactions = { withTransaction: vi.fn(async (work: () => Promise<unknown>) => work()) };
-	const catalog = { pricesMoved: vi.fn(async (_products: Product[]) => undefined) };
+	const catalog = {
+		pricesMoved: vi.fn(async (_products: Product[]) => undefined),
+		askForSearch: vi.fn(async (_productIds: readonly string[]) => undefined),
+	};
 	const written: AuditLog[] = [];
 	const audit = { append: vi.fn(async (entry: AuditLog) => void written.push(entry)) };
 	const service = new ProductTagsService(

@@ -24,6 +24,7 @@ import { financialYearOfDay } from '../purchasing/fiscal-year';
 import { earliest, latest, NOW_STAYS_GOOD_MINUTES, neighbourLimits, type DateNeighbours } from './check';
 import { atGrain, beside, dayOf } from './values';
 import { DATE_MEANING_RULES, type DateField, type DateMeaningRule } from './fields';
+import { OWN_LIMITS } from './own-limits';
 
 /** What the limits of a date are worked out from, gathered by the server at the moment they are asked for. */
 export interface DateFacts {
@@ -167,6 +168,16 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 		last_day: () => ({ on: last(today === running.to ? today : before), why: 'not_ended', onLastDay: true }),
 	};
 	const near = neighbourLimits(record, grain, yearStartMonth);
+	const own = field.ownLimit && OWN_LIMITS[field.ownLimit];
+	const ownLast: Limits[] = own
+		? [
+				{
+					on: last((own.unit === 'days' ? addDays : addMonths)(today, own.count)),
+					why: 'beyond_own_limit',
+					ahead: own,
+				},
+			]
+		: [];
 	const back = (days: number) => first(addDays(today, -days));
 
 	const part = record.part ?? field.part;
@@ -227,7 +238,7 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 				...(rule.floor ? [floors[rule.floor]()] : []),
 			]),
 		]),
-		last: earliest([...near.last, ...given(rule.ceiling ? [ceilings[rule.ceiling]()] : [])]),
+		last: earliest([...near.last, ...given([...ownLast, ...(rule.ceiling ? [ceilings[rule.ceiling]()] : [])])]),
 	};
 	// Every day of a month but its last, where only a month's end closes anything.
 	const within = field.monthEnds

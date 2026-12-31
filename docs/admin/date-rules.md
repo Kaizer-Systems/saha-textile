@@ -76,6 +76,13 @@ Each date field is one entry in `DATE_FIELDS` (`packages/core-domain/src/date-ru
 
 `identity`, `validity` and `ruledata` have no limit of their own.
 
+Two fields also have a furthest day of their own (`ownLimit`, the numbers in `packages/core-domain/src/date-rules/own-limits.ts`). They are rules of the business, not of the law, and nobody sets them. The sooner of that day and the last day in the table holds, and the calendar's line says how far ahead it is.
+
+| Field                                   | Furthest day                                                                              |
+| --------------------------------------- | ----------------------------------------------------------------------------------------- |
+| The day a bought gift card goes         | 90 days from today                                                                        |
+| The last day of a promotional gift card | 36 months from today: the longest of the validities a sold card can have, read from there |
+
 A report's range has the same rule at both ends, and its last day is never before its first. `BooksViewDays.checkRange` judges the books' reports (`booksView.asAt` by day, `booksView.month` by month). Bills that differ (`purchaseDifference.billedOn`) and the stock movements (`stockReport.asOn`) have no first day, since a bill or a piece can be older than the books. A page opens on what `injectOpeningRange` (`apps/admin/src/app/core/date-rules/opening-range.ts`) gives it: its own usual range for the server's today, kept within the days that work.
 
 A shut month acts by what the day does (`shut` in `DATE_FIELDS`):
@@ -89,7 +96,7 @@ A shut month acts by what the day does (`shut` in `DATE_FIELDS`):
 2. The box is its own validator: a day outside the limits keeps the form from being sent. When the limits can't be read, the calendar still works and the API alone judges.
 3. The route that saves the day calls `DateRulesService.check`, or `checkRange` for a start and an end, with the same facts. A refusal carries the field, the day sent, the day it crossed and the days that work, and the admin says it in the reader's language (`apps/admin/src/app/core/date-rules/date-refusal.ts`).
 
-The shop has no calendar of the admin's. A gift card's page gets the last moment its card can go with the page itself (`sendUntil`, from `DateRulesService.limits`), and the route that takes the card judges it as step 3 says ([Gift cards](../business-flows/gift-cards.md)).
+The shop has no calendar of the admin's. A gift card's page gets the last moment its card can go with the page itself (`sendUntil`, and the days ahead in `sendWithinDays`, from `DateRulesService.limits`), and the route that takes the card judges it as step 3 says ([Gift cards](../business-flows/gift-cards.md)).
 
 A draft keeps the day its goods truly came, however long ago; posting judges it. So the calendar of **Goods received on** and the two lines under it leave out how far back staff may date an entry (`draft` among the record's facts), and **Post to stock** keeps it. Its refusal names the people who may post an older day: those with both `purchase.post` and `accounts.post`.
 

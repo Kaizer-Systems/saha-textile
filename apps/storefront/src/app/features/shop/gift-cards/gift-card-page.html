@@ -425,6 +425,7 @@
 									boxId="gc_day"
 									[first]="firstDay()"
 									[last]="lastDay()"
+									[ahead]="page()?.sendWithinDays ?? null"
 									[(value)]="day"
 								/>
 							</div>

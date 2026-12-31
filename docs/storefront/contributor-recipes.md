@@ -3,7 +3,7 @@ title: Storefront contributor recipes
 description: Step-by-step recipes for routes, server queries, client state, translations and server-safe UI.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/storefront/src/app/pages
     - apps/storefront/src/app/features
@@ -142,7 +142,7 @@ Catalogue option, add-on, attribute, taxonomy and measurement labels are data. R
 
 1. Import `DayBox` (`shared/ui/day-box/day-box.ts`) or `TimeBox` (`shared/ui/time-box/time-box.ts`) in the page that needs it. Their code and styles load with that page only, so never import them in the layout or the header.
 2. Bind the page's own signal with `[(value)]`: a day is `YYYY-MM-DD`, a time is `HH:MM` in India, every 15 minutes.
-3. Give the day box its `first` and `last` day, and the time box its `first` time when the chosen day is today. They come from the API's answer and from the server's clock (`ShopEvents.now()`), never from the shopper's device. `nextQuarter` (`shared/ui/time-box/quarter-hours.ts`) gives the next time still to come.
+3. Give the day box its `first` and `last` day, and the time box its `first` time when the chosen day is today. They come from the API's answer and from the server's clock (`ShopEvents.now()`), never from the shopper's device. Where the last day is so many days ahead by a rule of its own, give them as `ahead` too: the calendar's line names them. `nextQuarter` (`shared/ui/time-box/quarter-hours.ts`) gives the next time still to come.
 4. Let the form judge the value by the same limits before it is sent, and have the API judge it again with `DateRulesService.check`.
 5. A label names the day box with `for` and its `boxId`; a time list is named by the label's `id` in `labelId`.
 

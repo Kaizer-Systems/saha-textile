@@ -52,9 +52,7 @@
 				{{ date.day }}
 			</span>
 		</ng-template>
-		<p class="small text-content mb-0">
-			{{ 'day_limits' | transloco: { from: words.day(first()), to: words.day(last()) } }}
-		</p>
+		<p class="small text-content mb-0">{{ limits().key | transloco: limits().words }}</p>
 		}
 	</div>
 </div>

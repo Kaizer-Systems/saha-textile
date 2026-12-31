@@ -129,6 +129,7 @@ export function asDays(bounds: DateBounds): DateBounds {
 			on: dayOf(limit.on),
 			why: limit.why,
 			...(limit.event ? { event: limit.event } : {}),
+			...(limit.ahead ? { ahead: limit.ahead } : {}),
 		};
 	return {
 		...bounds,

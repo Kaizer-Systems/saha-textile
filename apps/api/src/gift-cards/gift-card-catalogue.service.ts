@@ -281,6 +281,8 @@ export class GiftCardCatalogueService {
 			this.store.list(),
 			this.dates.limits('giftCard.sendAt', { person: null, now }),
 		]);
+		// A plan always has a last day (`DATE_MEANING_RULES`).
+		const furthest = sending.last as DateLimit;
 		const groups = shopOccasions(
 			occasions,
 			designs.map((design) => ({ ...design, hasArt: !!design.art })),
@@ -293,8 +295,8 @@ export class GiftCardCatalogueService {
 			maxINR: settings.maxINR,
 			validityMonths: settings.validityMonths,
 			validUntil: soldCardExpiry(today, settings.validityMonths),
-			// A plan always has a last day (`DATE_MEANING_RULES`).
-			sendUntil: (sending.last as DateLimit).on,
+			sendUntil: furthest.on,
+			sendWithinDays: furthest.ahead?.count ?? null,
 			buyerRefundDays: GIFT_CARD_BUYER_REFUND_DAYS,
 			occasions: groups.map(({ occasion, inSeason, designs: own }) => ({
 				id: occasion.id,
@@ -328,7 +330,8 @@ export class GiftCardCatalogueService {
 			);
 		if (choice.delivery === 'send') await this.checkMobile(choice.recipientMobile);
 		const settings = await this.settings();
-		// "On a date": a moment still to come (India time, chosen in the shop), and no further ahead than plans go.
+		// "On a date": a moment still to come (India time, chosen in the shop), and no further ahead than gift cards may be
+		// sent. Judged again at the checkout, so a card kept in the bag goes by the day of the order.
 		if (choice.delivery === 'send' && choice.sendAt)
 			await this.dates.check('giftCard.sendAt', choice.sendAt, { person: null, now, path: 'sendAt' });
 		if (!settings.sellOnWebsite)

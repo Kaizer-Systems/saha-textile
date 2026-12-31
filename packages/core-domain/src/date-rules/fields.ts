@@ -8,6 +8,8 @@ import type {
 	DateWhy,
 } from '@saha-textile/contracts';
 
+import type { OwnLimit } from './own-limits';
+
 /**
  * Where a field's first day comes from, apart from the record itself. `books`: the day the books start. `books_eve`:
  * the day before it, where the opening balances stand (or the oldest record, when that is older). `now`: a plan starts
@@ -60,6 +62,8 @@ export interface DateField extends Partial<DateMeaningRule> {
 	grain: DateGrain;
 	/** A claim: no older than the company's own policy for the person claiming (Q10). */
 	claim?: true;
+	/** How far ahead of today it may lie at most, by a rule of its own (`OWN_LIMITS`); a ceiling that comes sooner counts. */
+	ownLimit?: OwnLimit;
 	/** The level that says when it was keyed late (Settings › Date rules). */
 	late?: DateLateKind;
 	/** An empty box opens this many years back: a birth, so nobody pages through forty years. */
@@ -503,14 +507,15 @@ const TRANSFER_FIELDS = {
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
- * A gift card set to go at a moment: a plan of its buyer, still ahead when it is taken. The refusal keeps the name a past
- * one had, which the shop puts into words.
+ * A gift card set to go at a moment: a plan of its buyer, still ahead when it is taken, and no further than its own limit
+ * or the company's plans, whichever comes first. The refusal keeps the name a past one had, which the shop puts into words.
  */
 const GIFT_CARD_FIELDS = {
 	'giftCard.sendAt': {
 		meaning: 'plan',
 		grain: 'moment',
 		ends: true,
+		ownLimit: 'giftCardSent',
 		codes: { before_now: 'gift_card_send_time_past' },
 	},
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
@@ -632,14 +637,15 @@ const OFFICE_FIELDS = {
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
- * Gift cards. A promotional card works on its last day, so today is the first it can be; an end is no plan, so it has no
- * last. A season is limited only for one year: one that comes back every year is made of days and months.
+ * Gift cards. A promotional card works on its last day, so today is the first it can be; an end is no plan, so only its
+ * own limit ends it. A season is limited only for one year: one that comes back every year is made of days and months.
  */
 const GIFT_CARD_ADMIN_FIELDS = {
 	'giftCard.expiresOn': {
 		meaning: 'validity',
 		grain: 'day',
 		floor: 'now',
+		ownLimit: 'promotionalCard',
 		codes: { before_now: 'gift_card_expiry_past' },
 	},
 	'occasionSeason.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },

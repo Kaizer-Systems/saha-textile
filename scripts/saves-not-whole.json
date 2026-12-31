@@ -88,7 +88,12 @@
 			"reason": "The languages of a new shop, one upsert each. A second run writes only what is missing."
 		}
 	],
-	"several": [],
+	"several": [
+		{
+			"in": ["AdminAuthController.open"],
+			"reason": "Both are handed to `SessionService.establish` as `alongside`, which runs them inside the step that saves the session."
+		}
+	],
 	"each": [],
 	"toDo": {
 		"adapters-notifications-msg91": {
@@ -162,9 +167,8 @@
 		},
 		"api/auth": {
 			"several": {
-				"AdminAuthController.login": 3,
 				"AdminAuthController.logout": 2,
-				"AdminAuthController.pinLogin": 4,
+				"AdminAuthController.pinLogin": 2,
 				"AdminAuthController.resume": 4,
 				"AdminInviteService.create": 3,
 				"AdminInviteService.resend": 2,
@@ -186,7 +190,7 @@
 				"StorefrontAuthController.connectIdentity": 3,
 				"StorefrontAuthController.disconnectIdentity": 2,
 				"StorefrontAuthController.finaliseSignup": 4,
-				"StorefrontAuthController.login": 3,
+				"StorefrontAuthController.login": 2,
 				"StorefrontAuthController.refresh": 2,
 				"StorefrontAuthController.setPassword": 2,
 				"StorefrontAuthController.signInFromSignup": 3,
@@ -313,7 +317,6 @@
 		},
 		"api/delivery-bills": {
 			"several": {
-				"DeliveryBillsService.store": 2,
 				"DeliveryBillsService.upload": 2
 			},
 			"each": []
@@ -357,12 +360,10 @@
 		},
 		"api/expense-bills": {
 			"several": {
-				"ExpenseBillsService.attach": 2,
-				"ExpenseBillsService.post": 3,
 				"FeeInvoicesService.match": 2,
 				"FeeInvoicesService.toBePaid": 3
 			},
-			"each": ["ExpenseBillsService.registerAssets"]
+			"each": []
 		},
 		"api/fx": {
 			"several": {
@@ -390,20 +391,12 @@
 				"GiftCardsService.remind"
 			]
 		},
-		"api/gst": {
-			"several": {
-				"GstSetOffService.distribute": 2,
-				"GstSetOffService.post": 2,
-				"GstSetOffService.undo": 2
-			},
-			"each": []
-		},
 		"api/infra": {
 			"several": {
 				"WaitingMessages.finish": 2,
 				"WaitingMessages.givenUp": 2,
 				"WaitingMessages.round": 2,
-				"savedUnlessMoved": 4
+				"savedUnlessMoved": 2
 			},
 			"each": []
 		},
@@ -423,22 +416,7 @@
 		"api/ledger": {
 			"several": {
 				"BooksImportService.bringIn": 2,
-				"DocumentLockAsksController.askRelease": 2,
-				"LedgerService.addGroup": 2,
-				"LedgerService.addLedger": 2,
-				"LedgerService.deleteDraft": 2,
-				"LedgerService.saveLedger": 2,
-				"LedgerService.saveOnce": 2,
-				"LedgerService.takeOverDocument": 2,
-				"OldDaysService.signOff": 2,
-				"RolesService.point": 3,
-				"TdsFilingService.mark": 2,
-				"TdsService.importStatement": 2,
-				"YearCloseService.answerReopen": 2,
-				"YearCloseService.askReopen": 2,
-				"YearCloseService.finalise": 2,
-				"YearCloseService.postClosing": 2,
-				"addChartItems": 3
+				"YearCloseService.postClosing": 2
 			},
 			"each": ["BooksCatchUpService.releaseReceiptTdsLegs", "LedgerService.runDueReversals"]
 		},
@@ -571,54 +549,18 @@
 			},
 			"each": []
 		},
-		"api/payment-methods": {
-			"several": {
-				"PaymentMethodsService.add": 3,
-				"PaymentMethodsService.clearBank": 2,
-				"PaymentMethodsService.edit": 3,
-				"PaymentMethodsService.remove": 2,
-				"PaymentMethodsService.setBank": 2,
-				"PaymentMethodsService.setFees": 2
-			},
-			"each": ["PaymentMethodsService.clearDefaults"]
-		},
 		"api/payroll": {
 			"several": {
-				"AttendanceCalendarsService.askMine": 2,
-				"AttendanceCalendarsService.withdrawMine": 2,
-				"AttendanceDaysService.biometric": 3,
-				"AttendanceDaysService.change": 3,
-				"AttendanceDaysService.correctPenalty": 3,
-				"AttendanceDaysService.decide": 3,
-				"AttendanceDaysService.decidePenalty": 3,
-				"AttendanceDaysService.leaveFor": 2,
-				"AttendanceDaysService.lock": 3,
-				"AttendanceDaysService.markDay": 3,
-				"AttendanceDaysService.markEveryone": 3,
-				"AttendanceDaysService.recount": 2,
-				"AttendanceDaysService.unmarkDay": 3,
-				"LeaveRequestsService.request": 2,
-				"LeaveRequestsService.withdraw": 2,
 				"PayrollAdvancesService.recordOverpayment": 2,
 				"PayrollAdvancesService.settleOverpayment": 2,
-				"PayrollRulesService.add": 2,
-				"PayrollService.createEmployee": 3,
 				"PayrollService.keepAnswered": 2,
 				"PayrollService.payBonus": 3,
 				"PayrollService.step": 18,
 				"PayslipEditsService.keep": 2,
 				"SalaryRevisionsService.accept": 3,
-				"StatutoryPaymentsService.pay": 2,
-				"WageNoticesService.save": 2,
-				"WorklistService.acceptOpening": 2
+				"StatutoryPaymentsService.pay": 2
 			},
-			"each": [
-				"AttendanceDaysService.recountAt",
-				"IncrementsService.accept",
-				"OpeningPayService.log",
-				"PayrollDraftsService.makeDue",
-				"WorklistService.answer"
-			]
+			"each": ["IncrementsService.accept", "PayrollDraftsService.makeDue", "WorklistService.answer"]
 		},
 		"api/purchasing": {
 			"several": {
@@ -893,7 +835,6 @@
 				"MongoInsightsRepository.saveBoard": 2,
 				"MongoInventoryRepository.applyDelta": 2,
 				"MongoLanguageCoverageRepository.erase": 3,
-				"MongoLocationRepository.save": 2,
 				"MongoMediaFolderRepository.move": 2,
 				"MongoNumberAllocator.setOpeningNumber": 2,
 				"MongoPageLayoutRepository.lock": 2,

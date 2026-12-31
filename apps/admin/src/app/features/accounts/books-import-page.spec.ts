@@ -309,7 +309,7 @@ describe('a refusal that names days', () => {
 			return notifier.showError.mock.calls[0]?.[0];
 		};
 		expect(await said('import_too_many_balances', { countQty: 20_412, limitQty: 20_000 })).toBe(
-			'20,412 balances, at most 20,000.',
+			'20412 balances, at most 20000.',
 		);
 		expect(await said('import_name_length', { name: 'Godown rent 2026', min: 2, max: 80 })).toBe(
 			'“Godown rent 2026”: 2 to 80 characters.',

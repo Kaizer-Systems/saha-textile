@@ -311,7 +311,10 @@ describe('one box for a from and an until', () => {
 		).toEqual(['12:00 am', '11:59 pm']);
 		const [first, last] = [...root.querySelectorAll('select2')];
 		expect(first?.parentElement?.parentElement).toBe(last?.parentElement?.parentElement);
-		expect([...root.querySelectorAll('label')].map((label) => [label.htmlFor, text(label)])).toEqual([
+		// A time list draws empty labels of its own.
+		expect(
+			[...root.querySelectorAll('label:not(select2 label)')].map((label) => [label.htmlFor, text(label)]),
+		).toEqual([
 			['cpn', 'Valid'],
 			[first?.id, 'Starts at'],
 			[last?.id, 'Ends at'],

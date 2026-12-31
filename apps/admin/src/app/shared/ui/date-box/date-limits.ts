@@ -52,7 +52,7 @@ export interface HeldDate {
 	/** The box is locked: nothing is asked for it. */
 	readonly off: () => boolean;
 	/** Its times stand in a narrow list beside the box, so the day's last minute is a time like the others there. */
-	readonly narrow?: true;
+	readonly plainTimes?: true;
 }
 
 /** The last minute of a day, which as an end means the whole of it. */
@@ -152,7 +152,7 @@ export class DateLimits {
 			// The time it holds is judged as the form judges it: a start of now is good for its hour.
 			const problem = this.problemOf(`${day}T${time}`, time === held ? this.bounds() : offered);
 			const label =
-				time === LAST_MINUTE && !this.held.narrow ? this.say('date_end_of_day', { time: text }) : text;
+				time === LAST_MINUTE && !this.held.plainTimes ? this.say('date_end_of_day', { time: text }) : text;
 			return { value: time, label: problem ? this.shutTime(label, problem) : label, disabled: !!problem };
 		});
 	});

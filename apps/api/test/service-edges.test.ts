@@ -42,8 +42,12 @@ describe('AdminUsersService edges', () => {
 		await expect(o.users.setRole('nobody', 'packer', 'r_store', null)).rejects.toThrow(
 			'Your account is not active',
 		);
-		await expect(o.users.setRole('boss', 'nobody', 'r_store', null)).rejects.toThrow('User not found');
-		await expect(o.users.setRole('boss', 'packer', 'gone', null)).rejects.toThrow('Role not found');
+		await expect(o.users.setRole('boss', 'nobody', 'r_store', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'user_not_found' }] },
+		});
+		await expect(o.users.setRole('boss', 'packer', 'gone', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'role_not_found' }] },
+		});
 	});
 
 	it('answers a repeat grant with what is there, and passes on anything else', async () => {
@@ -74,13 +78,15 @@ describe('AdminUsersService edges', () => {
 	it('refuses to revoke a missing role or an unassigned one', async () => {
 		const o = office();
 		await expect(o.users.revokeRole('boss', 'packer', 'gone', null)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(o.users.revokeRole('boss', 'packer', 'r_store', null)).rejects.toThrow('not assigned');
+		await expect(o.users.revokeRole('boss', 'packer', 'r_store', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'role_not_held' }] },
+		});
 	});
 
 	it('refuses a status change for a missing user', async () => {
-		await expect(office().users.setStatus('boss', 'nobody', 'active', null, null)).rejects.toThrow(
-			'User not found',
-		);
+		await expect(office().users.setStatus('boss', 'nobody', 'active', null, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'user_not_found' }] },
+		});
 	});
 
 	/** Since 23 Dec 2026 the role and the holder's version change together, so nobody keeps a role taken from them. */
@@ -164,7 +170,9 @@ describe('CustomerLifecycleService edges', () => {
 
 	it('notices a restore that found nothing', async () => {
 		const { service } = build();
-		await expect(service.restore('c1', actor)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.restore('c1', actor)).rejects.toMatchObject({
+			response: { issues: [{ code: 'deleted_customer_not_found' }] },
+		});
 	});
 
 	it('passes on a failure that is not a taken identifier', async () => {
@@ -387,11 +395,15 @@ describe('storefront controllers', () => {
 			mobile: { countryCallingCode: '44', number: '7000000000' },
 		};
 		await expect(controller.list(principal)).rejects.toBeInstanceOf(UnauthorizedException);
-		await expect(controller.add(address as never, principal)).rejects.toThrow('Customer not found');
-		await expect(controller.update('adr_1', { city: 'Leeds' } as never, principal)).rejects.toThrow(
-			'Address not found',
-		);
-		await expect(controller.remove('adr_1', principal)).rejects.toThrow('Address not found');
+		await expect(controller.add(address as never, principal)).rejects.toMatchObject({
+			response: { issues: [{ code: 'customer_not_found' }] },
+		});
+		await expect(controller.update('adr_1', { city: 'Leeds' } as never, principal)).rejects.toMatchObject({
+			response: { issues: [{ code: 'address_not_found' }] },
+		});
+		await expect(controller.remove('adr_1', principal)).rejects.toMatchObject({
+			response: { issues: [{ code: 'address_not_found' }] },
+		});
 		await expect(controller.list(undefined)).rejects.toThrow('Authentication required');
 	});
 

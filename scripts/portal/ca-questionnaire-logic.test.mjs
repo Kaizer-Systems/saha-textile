@@ -18,10 +18,12 @@ import {
 	isEnough,
 	named,
 	optionName,
+	pictureFor,
 	restored,
 	roleLabel,
 	roleName,
 	roundKeys,
+	rowOf,
 	sectionKeys,
 	sectionParts,
 	shows,
@@ -299,6 +301,22 @@ describe('drafts', () => {
 		assert.deepEqual(tick(question, ['ia', 'iia'], 'ia'), ['iia']);
 		assert.deepEqual(tick(question, ['ia'], 'zz'), ['ia']);
 		assert.deepEqual(tick(plain, ['a'], 'b'), ['b']);
+	});
+});
+
+describe('pictures', () => {
+	const picture = (name) => ({ kind: 'picture', src: `/img/${name}-desktop.webp`, alt: name, text: name });
+	it('have a file of their own for a tablet and a phone', () => {
+		assert.equal(pictureFor('phone', picture('a').src), '/img/a-phone.webp');
+		assert.equal(pictureFor('tablet', picture('a').src), '/img/a-tablet.webp');
+	});
+	it('that follow each other make one row, drawn where the first one stands', () => {
+		const words = { kind: 'paragraph', text: 'words' };
+		const blocks = [picture('a'), picture('b'), words, picture('c')];
+		assert.deepEqual(
+			blocks.map((_, at) => rowOf(blocks, at).map((one) => one.alt)),
+			[['a', 'b'], [], [], ['c']],
+		);
 	});
 });
 

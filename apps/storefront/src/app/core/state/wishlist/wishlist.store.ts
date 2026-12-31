@@ -10,6 +10,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { readCookieList, writeCookieList } from '@core/state/lists/session-cookie-list';
 import { IProduct } from '@data-access/interfaces/product.interface';
 import { WishlistService } from '@data-access/services/wishlist.service';
+import { apiIssueCode } from '@shared/util/api-issue';
 
 /** Mirrors `WISHLIST_GUEST_COOKIE` and `WISHLIST_GUEST_LIMIT` in `@saha-textile/contracts`. */
 export const WISHLIST_COOKIE = 'st_wishlist';
@@ -55,7 +56,11 @@ export const WishlistStore = signalStore(
 				document.cookie = writeCookieList(WISHLIST_COOKIE, ids.slice(0, WISHLIST_GUEST_LIMIT));
 			};
 			const say = (key: string) => toastr.success(transloco.translate(key));
-			const fail = () => toastr.error(transloco.translate('wishlist_not_saved'));
+			const full = () => toastr.error(transloco.translate('wishlist_full'));
+			const fail = (error: unknown) =>
+				apiIssueCode(error) === 'wishlist_full'
+					? full()
+					: toastr.error(transloco.translate('wishlist_not_saved'));
 			const dropCards = (ids: string[]) => store.items().filter((item) => ids.includes(String(item.id)));
 
 			const methods = {
@@ -96,7 +101,7 @@ export const WishlistStore = signalStore(
 					if (!auth.isAuthenticated()) {
 						if (adding && before.length >= WISHLIST_GUEST_LIMIT) {
 							patchState(store, { ids: before });
-							toastr.error(transloco.translate('wishlist_full'));
+							full();
 							return;
 						}
 						keepGuest(next);
@@ -107,9 +112,9 @@ export const WishlistStore = signalStore(
 						const answer = await firstValueFrom(adding ? api.add(id) : api.remove(id));
 						patchState(store, { ids: answer.productIds, items: dropCards(answer.productIds) });
 						say(adding ? 'wishlist_added' : 'wishlist_removed');
-					} catch {
+					} catch (error) {
 						patchState(store, { ids: before });
-						fail();
+						fail(error);
 					}
 				},
 

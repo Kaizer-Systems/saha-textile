@@ -2,10 +2,17 @@
 	[gridClass]="'col-sm-12'"
 	[title]="'assets_title'"
 >
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="asset.refetch()" />
+	} @else {
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
-			<h5 class="mb-1">{{ id() ? (asset.data()?.tag ?? '') + ' · ' + name() : ('assets_add' | transloco) }}</h5>
-			@if (asset.data(); as a) {
+			@if (!id()) {
+			<h5 class="mb-1">{{ 'assets_add' | transloco }}</h5>
+			} @if (asset.data(); as a) {
+			<h5 class="mb-1">{{ a.tag }} · {{ name() }}</h5>
 			<small class="text-muted">
 				{{ 'assets_taken_so_far' | transloco: { amount: money(a.accumulatedPaise), month: a.depreciatedThrough
 				?? '—' } }}
@@ -360,4 +367,5 @@
 			}
 		</div>
 	</div>
+	}
 </app-page-wrapper>

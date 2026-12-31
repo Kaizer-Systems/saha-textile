@@ -4,7 +4,7 @@ wide: true
 description: How staff moderate product reviews and questions, write FAQ entries, and set the home page hero layout, promo banners and newsletter popup image.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/features/review
     - apps/admin/src/app/features/faq
@@ -71,6 +71,8 @@ The list accepts `status`, `search`, `page` and `pageSize` (at most 100, default
 
 **FAQ's** (`/faq`, `faq.index`) lists entries with **Title**, **Created At** and a **Status** switch, with **Edit** (`faq.edit`) and **Delete** (`faq.destroy`). **Add FAQ's** opens the form. The create page asks for `faq.create` and the edit page for `faq.edit`; saving either goes through `POST /admin/catalog/faq`, which opens for `faq.create` or `faq.edit` and asks for the one its entry needs: `faq.create` for an entry not stored yet, `faq.edit` for a stored one.
 
+The edit page's address (`/faq/edit/:id`) holds the entry's own id, and so do the rows ticked for **Delete**: both stay on the same entry when others are added or deleted. An address whose entry was deleted shows “That couldn’t be found. It may have been deleted.” in place of the form.
+
 The form has **Title** (the question), **Description** (the answer), **Scope**, **Categories** and **Products** (shown as the scope needs them) and **Status**. Text is written per language with the Language switch.
 
 | Scope      | Shows on                                                                                     | Needs                  |
@@ -90,7 +92,7 @@ An entry is `draft` or `live`. The API refuses to save a `live` entry unless the
 | `POST /admin/catalog/faq`       | `faq.create` or `faq.edit` |
 | `DELETE /admin/catalog/faq/:id` | `faq.destroy`              |
 
-`POST` creates when the body has no `id` and replaces when it does. The list reads up to 200 entries. Entries live in `faqEntries`; the public `GET /catalog/faq?productId=&categoryId=` returns live entries for one page. Saves are audited (`catalog.faq.save`, `catalog.faq.remove`).
+`POST` creates when the body has no `id` and replaces when it does. The list reads every entry. Entries live in `faqEntries`; the public `GET /catalog/faq?productId=&categoryId=` returns live entries for one page. Saves are audited (`catalog.faq.save`, `catalog.faq.remove`).
 
 ## Home banners
 

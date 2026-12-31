@@ -3,7 +3,7 @@ title: Accounts menu, lists and Overview
 description: Accounts › Overview, Day book, Sales and purchases and the Vouchers tabs; the period presets, chips, picks bar, one-PDF print and CSV export they share; the voucher form's Receipt, Payment, Contra and Journal tabs.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: accounts overview day book vouchers tabs receipts payment vouchers contra journal credit notes debit notes refund vouchers self-invoices stock adjustments sales and purchases tax invoices purchase bills period presets financial year picks print export CSV voucher form contra deposit slip waiting for someone
 source_of_truth:
     - packages/contracts/src/accounts-lists.ts
@@ -49,7 +49,7 @@ Every list is one table on the shared admin table, read from the posted document
 - **Chips** with a count each, for the period.
 - **Order**: newest day first. Papers of one day stand by their number, the last one first, with drafts, which have no number, above them.
 - **Search** on the server, in each tab's own fields: number, party, order number, reference or narration.
-- **Totals** for the period under the table.
+- **Totals** on the Credit notes tab: above the table, the taxable value, the GST reversed and how many notes were issued in the period.
 - **Picks bar**: tick rows, then **Print** (one PDF of at most 50 picked documents, each from a new page, in the order picked, on its own document's format and with its own location's details as issued; on the Debit notes tab an extra charge prints as a supplementary invoice, and on both notes tabs a commercial note as a commercial note) or **Export** (CSV of the picked rows). Drafts and documents with no print are left out of the PDF.
 - The **Export** menu at the top exports every row of the chip, period and search as CSV, Excel or PDF.
 - Row icons open the document and print it; a draft voucher opens in the voucher form.

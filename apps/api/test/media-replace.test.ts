@@ -114,13 +114,18 @@ const harness = () => {
 const NEW = { fileName: 'reshoot.jpg', contentType: 'image/jpeg', byteSize: 2_000_000, width: 3000, height: 4000 };
 const NOW = new Date('2026-11-16T10:00:00.000Z');
 
+interface Issue {
+	code: string;
+	message: string;
+	params?: Record<string, unknown>;
+}
+
 const refusal = async (promise: Promise<unknown>) => {
 	try {
 		await promise;
 	} catch (error) {
 		expect(error).toBeInstanceOf(BadRequestException);
-		const issue = ((error as BadRequestException).getResponse() as { issues?: { code: string; message: string }[] })
-			.issues?.[0];
+		const issue = ((error as BadRequestException).getResponse() as { issues?: Issue[] }).issues?.[0];
 		return issue;
 	}
 	throw new Error('expected a refusal');
@@ -151,6 +156,8 @@ describe('Replace a photo (media step 3b)', () => {
 		h.photo('med_r');
 		const issue = await refusal(h.service.start('adm_1', 'med_r', { ...NEW, width: 4000, height: 2000 }, NOW));
 		expect(issue?.code).toBe('versions_refused');
+		// The words of the screen say how many; the versions by name are for the log.
+		expect(issue?.params).toEqual({ count: 1 });
 		expect(issue?.message).toContain('product_3x4.as_is (fill_not_offered)');
 		expect(h.storageCheck.admit).not.toHaveBeenCalled();
 		expect(
@@ -190,7 +197,9 @@ describe('Replace a photo (media step 3b)', () => {
 	it('a photo in Trash or a missing one is not found; versions being made wait', async () => {
 		const h = harness();
 		h.photo('med_t', { trashedAt: '2026-11-16T00:00:00.000Z' });
-		await expect(h.service.start('adm_1', 'med_t', NEW, NOW)).rejects.toThrow('File not found');
+		await expect(h.service.start('adm_1', 'med_t', NEW, NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_file_not_found' }] },
+		});
 		h.photo('med_m', {
 			versions: [
 				{
@@ -349,6 +358,8 @@ describe('bringing older versions up to date (F02, media step 3e)', () => {
 
 	it('an unknown profile is not found', async () => {
 		const h = harness();
-		await expect(h.service.refreshPreview('nope')).rejects.toThrow('Image profile not found');
+		await expect(h.service.refreshPreview('nope')).rejects.toMatchObject({
+			response: { issues: [{ code: 'image_profile_not_found' }] },
+		});
 	});
 });

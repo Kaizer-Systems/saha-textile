@@ -4,7 +4,7 @@ wide: true
 description: The four legal pages — Privacy Policy, Terms & Conditions, Refund & Returns Policy, Shipping Policy — written per language in Admin › Pages, saved with every earlier version kept, and read by the shop from the API with a Last updated date.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/legal-page.ts
     - packages/core-domain/src/legal/legal-pages.ts
@@ -29,7 +29,7 @@ source_of_truth:
 
 ## The form
 
-One Language switch changes Title, Content, Meta Title and Meta Description to that language; the grey “English: …” line under a field is the English text as a guide. The address and the share picture (Meta Image) are shared by every language. A line under the switch says the page is on the shop and when, and by whom, it was last saved.
+One Language switch changes Title, Content, Meta Title and Meta Description to that language; the grey “English: …” line under a field is the English text as a guide. The address and the share picture (Meta Image) are shared by every language. A line under the switch says the page is on the shop and when, and by whom, it was last saved. When the page can't be read, an amber line with **Try again** stands in place of the form; an address that is none of the four says it couldn't be found.
 
 `PATCH /admin/pages/:slug` (`page.edit`) saves every language at once. Title and Content must be filled in every language the shop shows; a draft language may stay empty and counts as one of its to-dos in Settings › Languages. A save missing one is refused with `legal_page_incomplete` and the missing language and field; the form shows the red alert, and each line opens that language and field. Meta Title and Meta Description may stay empty: the shop then uses “Title | Saha Textile” and the page's opening words.
 

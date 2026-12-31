@@ -9,6 +9,7 @@ import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { injectAttributesQuery } from '@data-access/queries/attribute.queries';
 import { AttributeService } from '@data-access/services/attribute.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -96,7 +97,10 @@ export class Attribute {
 	delete(data: IAttribute) {
 		this.attributes.deleteAttribute(data.id).subscribe({
 			next: () => void this.attributesQuery.refetch(),
-			error: () => this.notifier.showError(this.transloco.translate('attribute_rejected')),
+			error: (error: unknown) => {
+				// The notice of the failed call says a reason that has words.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('attribute_rejected'));
+			},
 		});
 	}
 

@@ -23,6 +23,7 @@ import type {
 	PriceZone,
 	Shipment,
 	ShipmentStatus,
+	TaxInvoice,
 } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
@@ -197,6 +198,10 @@ export interface AdminOrderRepository {
 	): Promise<void>;
 }
 
+/** What a gateway's answer writes on the attempt it was asked about; a field left out stays as it is stored. */
+export type PaymentAttemptAnswer = Pick<PaymentAttempt, 'nextCheckAt' | 'lastCheckedAt' | 'updatedAt'> &
+	Partial<Pick<PaymentAttempt, 'state' | 'gatewayReference' | 'failureReason' | 'reviewReason' | 'refund'>>;
+
 /** The shop's payment attempts (one per press of Pay); see `PaymentAttempt`. */
 export interface PaymentAttemptRepository {
 	findById(id: string): Promise<PaymentAttempt | null>;
@@ -206,7 +211,20 @@ export interface PaymentAttemptRepository {
 	 * moment one writes it: false for the other, and nothing changes.
 	 */
 	claim(attempt: PaymentAttempt): Promise<boolean>;
+	/** The whole attempt, by the press that started it. What a gateway says of it later goes through `answered`. */
 	save(attempt: PaymentAttempt, context?: TransactionContext): Promise<PaymentAttempt>;
+	/**
+	 * Writes what a gateway's answer changes, and nothing else, while the attempt stands in one of the states `from`, and
+	 * counts the check. Null when a newer answer has moved it on meanwhile: then nothing is written.
+	 */
+	answered(
+		id: string,
+		from: readonly PaymentAttempt['state'][],
+		answer: PaymentAttemptAnswer,
+		context?: TransactionContext,
+	): Promise<PaymentAttempt | null>;
+	/** Writes how the refund this attempt asked for ended, and nothing else. */
+	refundAnswered(id: string, outcome: NonNullable<PaymentAttempt['refund']>['outcome']): Promise<PaymentAttempt>;
 	/** Pending attempts whose next status enquiry is due, oldest first. */
 	listDue(now: Date, limit: number): Promise<PaymentAttempt[]>;
 }
@@ -357,6 +375,8 @@ export interface BusinessRepository {
 	list(query: BusinessListQuery): Promise<{ items: Business[]; total: number; counts: Record<string, number> }>;
 	/** Name, trade name, phone or GSTIN (the Create order picker). */
 	searchBuyers(q: string, limit: number): Promise<Business[]>;
+	/** Those of these ids the picker would offer. */
+	buyersByIds(ids: readonly string[]): Promise<Business[]>;
 	save(business: Business, expectedRevision: number | null, context?: TransactionContext): Promise<Business>;
 	countByZone(zoneId: string): Promise<number>;
 }
@@ -494,10 +514,13 @@ export interface GeoDataPort {
 /* E-invoice and e-way bill (no adapter yet: the admin types the details)                          */
 /* ---------------------------------------------------------------------------------------------- */
 
-/** `notConnected` with a `why`: there is a connection, and it could not be used this time (AE7). */
+/**
+ * `notConnected` with a `why`: there is a connection, and it could not be used this time (AE7). `raised` names the tax
+ * invoice the portal was sent, the one the record is kept against.
+ */
 export type EDocumentOutcome<T> =
 	| { kind: 'notConnected'; why?: EDocumentByHandReason }
-	| { kind: 'raised'; record: T }
+	| { kind: 'raised'; record: T; invoice: Pick<TaxInvoice, 'id' | 'number' | 'date' | 'totalINR'> }
 	| { kind: 'refused'; message: string };
 
 export interface EInvoicePort {

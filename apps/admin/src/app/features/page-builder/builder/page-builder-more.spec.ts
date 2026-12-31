@@ -280,7 +280,7 @@ describe('History, Add a section and the preview (E3, B2, step 6)', () => {
 		expect(c.revisions()).toEqual([{ id: 'rev_1' }]);
 		gateway.history.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		c.start(start);
-		expect(c.error()).toBe('pb_action_failed');
+		expect([c.problem(), c.error()]).toEqual(['failed', null]);
 		const tab = { opener: {} as unknown, location: { href: '' }, close: vi.fn() };
 		vi.spyOn(window, 'open').mockReturnValueOnce(tab as never);
 		await c.look({ id: 'rev_1' } as never);
@@ -292,6 +292,7 @@ describe('History, Add a section and the preview (E3, B2, step 6)', () => {
 		vi.spyOn(window, 'open').mockReturnValueOnce(tab as never);
 		await c.look({ id: 'rev_1' } as never);
 		expect(tab.close).toHaveBeenCalled();
+		expect(c.error()).toBe('pb_action_failed');
 		gateway.previewCode.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		vi.spyOn(window, 'open').mockReturnValueOnce(null);
 		await c.look({ id: 'rev_1' } as never);

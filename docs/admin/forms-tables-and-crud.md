@@ -4,13 +4,17 @@ wide: true
 description: Conventions for operator forms, data tables, validation and actions.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
     - apps/admin/src/app/shared/directives/cell-words.directive.ts
     - apps/admin/src/app/shared/ui/form-fields
     - apps/admin/src/app/shared/ui/image-upload
+    - apps/admin/src/app/shared/ui/record-missing
+    - apps/admin/src/app/shared/ui/read-failed
+    - apps/admin/src/app/core/state/opened-record.ts
+    - apps/admin/src/app/core/media/saved-pictures.ts
     - apps/admin/src/app/shared/ui/tool-row
     - apps/admin/src/app/features/product/form-product
     - apps/admin/src/app/shared/ui/toast
@@ -53,7 +57,7 @@ A feature declares row actions in `tableConfig.rowActions` (`ITableAction`, `app
 | `confirm`         | boolean            | Open the shared confirmation modal before emitting                                             |
 | `rowStatuses`     | string[]           | Show only on rows whose `status` is one of these values                                        |
 
-Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange`, `searchPlaceholder` (a translation key saying what the search box looks for), `selectionKey` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
+Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange`, `searchPlaceholder` (a translation key saying what the search box looks for), `reading` (the query its rows come from), `selectionKey` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
 
 Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, data, total })` from the query effect. An effect runs while the page is being drawn, so rows it writes into `tableConfig.data` ask for no further drawing, and the table keeps showing the previous ones after a refetch.
 
@@ -131,6 +135,57 @@ Large forms such as product editing combine:
 - product-type and variation logic; and
 - tab/accordion presentation.
 
+**Save waits for the record.** A form opened for a record by the id in its address keeps Save off, and sends nothing,
+until that record is read (`OpenedRecord` and `openedByQuery`, `core/state/opened-record.ts`). When the reading failed,
+Save stays off and `<app-read-failed>` stands in place of the form (`opened.failed`); its **Try again** is
+`opened.again()`, or the query's `refetch()`. When nobody has the record (`404`, or an id that is not in the
+list it is read from), `<app-record-missing>` (`shared/ui/record-missing`) stands in place of the form. So an address
+with an id never adds a record, and an empty form never writes over a saved one. Until then the page isn't headed as a
+new record either, and says nothing about it in plain words; a copy waits the same way for the coupon it copies. The Brand Kit, which is saved whole,
+follows the same rule, and the Page Builder's **Go Live** and **Add section** wait for the layout.
+A saved draft counts as such a record: posting a voucher removes the draft it was finished from, so neither **Post** nor
+**Save draft** works before that draft is in the form, and an expense bill, a self-invoice or a purchase return entered
+over an unread draft would be entered twice. A record that Save has just made is read back the same way
+(`opened.read(...)`), so a second press never makes another. What a form reads beside its record (categories, pick lists,
+the person's drafts) takes nothing off the record while it isn't there. In tests, `savesOnlyWhatWasRead` checks a form in one entry: nothing is sent while its
+record can't be read or is on its way, and what is sent afterwards is that record.
+
+**A page that can't be read ends its waiting.** `<app-read-failed>` (`shared/ui/read-failed`), an amber line with
+**Try again**, stands in place of "Please wait..." on Shipping › Overview, Payment method, Currencies and the shipping
+and commission rule builders; the two builders show `<app-record-missing>` for a rule set nobody has. An employee's calendar says that the person
+is gone, that attendance is closed to the reader, or that something went wrong, as the server answered.
+
+Three pop-ups follow the same rule: choosing a set in a new order, what is left to write in a language, and the Page
+Builder's **History**. A set that nobody has or that has nothing left to sell, and a layout that is gone, show
+`<app-record-missing>` with their own words.
+
+**"None" is an answer.** A list says that it is empty only after the API has said so. While it is being read it says
+nothing, and when it can't be read `<app-read-failed>` stands in place of the rows: "No payments yet" on a bill whose
+payments can't be read would be false, and somebody could pay the bill twice. In a table a page draws itself, the
+sentence stands behind the query's `data()`; one made of several readings asks `unreadOf`. The shared table does the rest for a page that hands it the query,
+`[reading]="query"`; rows already read stay when reading them once more fails. The lists of payments, books, stock,
+attendance, payroll and orders all follow it. In the same way the page of an order, a business, a supplier, a purchase, a
+location or an item of the stock says "not found" only when the API answers that nobody has it (`nobodyHasIt`). In tests,
+`saysNoneOnlyWhenRead` and `saysGoneOnlyWhenGone` (`read-failed.testing.ts`) check a list or a record in one entry each.
+
+**A nought is an answer too.** A balance, a total or a count shows "₹0.00" or "0" only after the API has said so. Until
+then the figure is the page's own dash (—), and a chip shows no count. "₹0.00 owed, the whole limit free" on a business
+whose balance can't be read would be false, and more goods could go out on credit. What is worked out from several
+readings is a dash as long as one of them is missing: the yearly cost of an increment waits for every person chosen, and
+the counter offers no money back for an exchange before the new items have their price. A true nought stays a nought: an
+empty bill is ₹0, and a period without a credit note has none. The value itself is `null` or `undefined` until it is
+read, never `?? 0`, so an export, a warning or a button can't act on it. Where the price of a bill or a cart is a dash
+because the server refused it, the reason stands above the totals; without a reason it is `<app-read-failed>`. An **Export** of figures that aren't there is
+off, and so is the **Save** of a form that could not be filled (**Cash boxes**, the gift cards' settings). In tests,
+`showsFiguresOnlyWhenRead` checks a figure, a count or a button in one entry.
+
+**Saved pictures and files stay by their ids.** `showSavedPictures` (`core/media/saved-pictures.ts`) puts every saved
+picture in its tile at once, in its order and with the version it was chosen with; the picture itself follows. One that
+can't be read keeps a placeholder tile until someone takes it off, so a save never drops a picture unseen. A banner's
+picture that was chosen or taken off while the saved one was still being read stays as the person left it. A category
+sends its picture or icon only when someone changed it. `<app-attachments-box>` lists the files its document holds
+(`filesOf`), also while their links are being read.
+
 Keep the parts of such a form separate. The form component coordinates the form; mapping, validation, variant generation and mutation payload construction move into small typed helpers once they can be tested on their own.
 
 ## Dropdowns
@@ -142,6 +197,9 @@ browser's own `<select>`. The same component shows a search box once its list is
   (`shared/ui/select/search-threshold.ts`) makes 10 the number for every theme dropdown that sets none. A field sets
   its own with `[minCountForSearch]`: `0` always shows the search box (customers, countries, States, calling codes),
   a large number never shows it.
+- **A value has to be in the list first.** The dropdown empties a form control when it is given a value its list doesn't
+  hold. A saved value that joins the list together with the record (a customer's own phone code) is set again in
+  `afterNextRender`, once the list is drawn with it.
 - **Words that follow the language.** `translatedOptions(() => [...])` (`shared/ui/select/translated-options.ts`)
   builds a list's options from translation keys (`{ value, key, params?, suffix? }`), or from words the screen
   holds (`{ value, label }`, such as a name staff typed). It rebuilds when the admin's language changes. Add
@@ -156,6 +214,13 @@ browser's own `<select>`. The same component shows a search box once its list is
   It shows the saved choice in its own order and tells the page only what someone presses. `<app-tag-box>`
   (`features/tag/tag-box`) picks product tags wherever staff choose them; with `adds`, someone who holds `tag.create`
   types a new name and presses Enter to add it.
+- **Products, customers and businesses.** `<app-pick-box>` (`shared/ui/pick-box`) picks them by search and keeps their
+  ids: sale and launch products, a product's related, upsell, cross-sell and free products, a coupon's products,
+  customers and businesses, the products of a question, a search word and a zone rule. Everything saved stays in the box
+  until someone takes it out, also a product that is out of stock, hidden, live, or not among what the search finds.
+  The page provides `PickNames` (`core/picks/pick-names.ts`), which reads the names of all its saved ids together
+  (`ids=`, up to 50 a request). A deleted one says so on its chip. When the names could not be read, the box says that
+  and is closed, and the ids stay as they were.
 - The custom menus (More, bulk actions, Export, the header menus, the date-range picker's panel) stay menus; only
   lists of values are theme dropdowns.
 
@@ -301,7 +366,7 @@ A slot takes a desktop image, with optional tablet and phone images. Phone appli
 
 ## Customer screens
 
-Customer list, create and edit (`/customer`, `/customer/create`, `/customer/edit/:id`) and the customer ledger read `/admin/customers/**`. The create page asks for `customer.create` and the edit page for `customer.update`. A soft delete hides a customer from the default list. Operators holding `customer.restore` get a Live and Deleted filter in the header. The Deleted view offers only Restore, behind the confirmation modal. If another customer holds the email or phone, the server's message appears in the global error toast.
+Customer list, create and edit (`/customer`, `/customer/create`, `/customer/edit/:id`) and the customer ledger read `/admin/customers/**`. The create page asks for `customer.create` and the edit page for `customer.update`. A soft delete hides a customer from the default list. Operators holding `customer.restore` get a Live and Deleted filter in the header. The Deleted view offers only Restore, behind the confirmation modal. If another customer holds the email or phone, the toast says which one, in the admin's language.
 
 ## Names and addresses
 

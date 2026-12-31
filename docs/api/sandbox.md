@@ -4,7 +4,7 @@ wide: true
 description: The separate copy of the API on demo data that the portal's API reference sends to, how it signs people in, what it never sends, and how its demo data resets.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/api/src/sandbox
     - apps/api/src/config/sandbox-mode.ts
@@ -149,6 +149,8 @@ A step the routes refuse is written down and that order goes no further; the run
 ## Hosting
 
 The sandbox runs on the staging server, as its own containers from the shop's API image: `sandbox-api` and `sandbox-worker` in `docker/production/sandbox.compose.yaml`, with its own secrets file, Redis number (`REDIS_DB`) and search index (`MEILISEARCH_INDEX`), and the saved copy on its own volume. The portal's server block includes `docker/production/nginx/sandbox-api.conf`, which serves it at `/sandbox/api/`, behind the portal's private access, so its cookies are the portal host's own and Scalar's requests are same-origin.
+
+The two containers take 1.5 GB of the server's memory: 512 MB for the API and 1 GB for the worker, the least that prints. The planner (`scripts/deploy/plan-layout.mjs`) doesn't count them yet, and a server of 4 GB has no room for them beside the shop's parts.
 
 The sandbox is not part of the shop's stack, so `bin/deploy.sh` starts neither container. It is released with the developer portal, and only behind the portal's private access. Its database login is made once with:
 

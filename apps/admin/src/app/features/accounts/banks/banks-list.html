@@ -16,6 +16,7 @@
 	</div>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="list"
 		(rowClicked)="open($event)"
 		(action)="onAction($event)"
 	>

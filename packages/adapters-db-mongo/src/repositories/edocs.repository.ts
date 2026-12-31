@@ -3,6 +3,7 @@ import {
 	type EDocKeyStore,
 	type EDocListFilter,
 	type EDocRepository,
+	type EDocumentChange,
 	type EDocSecrets,
 	type EDocSession,
 	type EDocSessionStore,
@@ -91,9 +92,22 @@ export class MongoEDocRepository implements EDocRepository {
 		await EDocumentModel.create({ _id: id, ...rest });
 	}
 
-	async replace(doc: EDocument): Promise<void> {
-		const { id, ...rest } = doc;
-		await EDocumentModel.replaceOne({ _id: id }, rest).exec();
+	async change(id: string, { partB, ...fields }: EDocumentChange): Promise<EDocument | null> {
+		// `$literal`: what a person typed is kept as typed, never read as a field's name.
+		const set: Record<string, unknown> = Object.fromEntries(
+			Object.entries(fields)
+				.filter(([, value]) => value !== undefined)
+				.map(([field, value]) => [field, { $literal: value }]),
+		);
+		// A bill that has no Part B yet starts one, with no distance known.
+		if (partB) set['partB'] = { $mergeObjects: [{ $literal: { distanceKm: 0 } }, '$partB', { $literal: partB }] };
+		const doc = await EDocumentModel.findOneAndUpdate({ _id: id, status: 'active' }, [{ $set: set }], {
+			new: true,
+			updatePipeline: true,
+		})
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? EDocument.parse({ ...strip(doc), id: doc._id }) : null;
 	}
 
 	async list(filter: EDocListFilter): Promise<{ rows: EDocument[]; total: number }> {

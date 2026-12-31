@@ -179,6 +179,47 @@ describe.skipIf(!hasMongoEnv())('catalog persistence (integration, rs0)', () => 
 			expect(child?.parentCategoryId).toBe(rootCat);
 		});
 
+		it('reads a step’s own moves and new places inside the step, and keeps nothing of a step that fails', async () => {
+			const named = (name: string) => `${TEST_PREFIX}step_${name}_${randomUUID()}`;
+			const from = named('from');
+			const to = named('to');
+			const moved = named('moved');
+			const top = (categoryId: string) =>
+				placement({ categoryId, pathCategoryIds: [categoryId], pathSlugs: [categoryId], isCanonical: true });
+			await placements.save(top(from));
+			await placements.save(top(to));
+			const main = placement({
+				categoryId: moved,
+				parentCategoryId: from,
+				pathCategoryIds: [from, moved],
+				pathSlugs: [from, 'moved'],
+				depth: 1,
+				isCanonical: true,
+			});
+			await placements.save(main);
+			const read = async () => ({
+				main: (await placements.findCanonical(moved))?.pathSlugs,
+				all: (await placements.listForCategory(moved)).length,
+				under: (await placements.listSubtree(main.id)).map((row) => row.pathSlugs),
+			});
+
+			await expect(
+				transactions.withTransaction(async () => {
+					await placements.moveSubtree({ placementId: main.id, newParentCategoryId: to });
+					expect((await read()).main).toEqual([to, 'moved']);
+					throw new Error('the step fails after the move');
+				}),
+			).rejects.toThrow('the step fails after the move');
+			expect((await read()).main).toEqual([from, 'moved']);
+
+			await transactions.withTransaction(async () => {
+				await placements.moveSubtree({ placementId: main.id, newParentCategoryId: to });
+				await placements.save(placement({ categoryId: moved, pathCategoryIds: [moved], pathSlugs: [moved] }));
+				expect(await read()).toEqual({ main: [to, 'moved'], all: 2, under: [[moved], [to, 'moved']] });
+			});
+			expect((await read()).main).toEqual([to, 'moved']);
+		});
+
 		it('refuses a move that would make a placement its own ancestor', async () => {
 			const parentCat = `${TEST_PREFIX}cyc_parent_${randomUUID()}`;
 			const childCat = `${TEST_PREFIX}cyc_child_${randomUUID()}`;

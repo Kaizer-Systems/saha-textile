@@ -18,6 +18,7 @@ import {
 	type BusinessReceiptWrite,
 	type BusinessStandingWrite,
 	type BusinessWrite,
+	type BuyerName,
 	type LedgerQuery,
 	type LedgerStatement,
 	type SetOffSetting,
@@ -253,6 +254,12 @@ export class BusinessesService {
 		const business = await this.businesses.findById(id);
 		if (!business) throw new NotFoundException(codedRefusal('business_not_found', 'That business does not exist'));
 		return business;
+	}
+
+	/** What the businesses a form has saved are called now: the ones the search offers, and nothing but the name. */
+	async buyerNames(ids: readonly string[]): Promise<BuyerName[]> {
+		const found = await this.businesses.buyersByIds(ids);
+		return found.map((business) => ({ id: business.id, name: business.tradeName || business.legalName }));
 	}
 
 	/** The Create order picker: businesses that buy from us, found by name, phone or GSTIN (owner, 2026-11-20). */

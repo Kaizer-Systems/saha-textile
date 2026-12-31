@@ -24,6 +24,7 @@ import {
 import {
 	type AdminOrderRepository,
 	attemptIdFor,
+	attemptStatesBefore,
 	type CartRepository,
 	type CouponRepository,
 	CUSTOMER_WALLET_LEDGER_NAME,
@@ -38,6 +39,7 @@ import {
 	nextAttemptCheck,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
+	type PaymentAttemptAnswer,
 	type PaymentAttemptRepository,
 	paymentPopup,
 	type PaymentReport,
@@ -685,7 +687,7 @@ export class ShopPaymentsService {
 			});
 		} catch (error) {
 			this.logger.warn(`Status of ${attempt.id} could not be read: ${reasonOf(error)}`);
-			return { attempt: await this.attempts.save(this.checked(attempt, now)), unanswered: true };
+			return { attempt: await this.unmovedBy(attempt, now), unanswered: true };
 		}
 		return { attempt: await this.decide(attempt, status, claim, now), unanswered: false, status };
 	}
@@ -711,47 +713,94 @@ export class ShopPaymentsService {
 		);
 		switch (decision.kind) {
 			case 'pending':
-				return this.attempts.save(this.checked(attempt, now));
 			case 'duplicate':
-				return this.attempts.save({ ...this.checked(attempt, now), nextCheckAt: attempt.nextCheckAt });
+				return this.unmovedBy(attempt, now);
 			case 'review':
 				return this.review(attempt, decision.reason, now);
 			case 'apply': {
+				// decidePaymentResult answers a pending status with `pending`, never with `apply`: nothing is asked again.
 				const next: PaymentAttempt = {
-					...this.checked(attempt, now),
+					...attempt,
+					...this.asked(attempt, now),
 					state: decision.state,
 					gatewayReference: decision.gatewayReference ?? attempt.gatewayReference,
 					failureReason: status?.failureReason?.slice(0, 300) ?? attempt.failureReason,
 					reviewReason: null,
+					nextCheckAt: null,
 				};
-				// decidePaymentResult answers a pending status with `pending`, never with `apply`.
-				next.nextCheckAt = null;
 				if (PAID.has(decision.state)) return this.paid(next, status as PaymentReport, now);
 				if (decision.state === 'failed' || decision.state === 'cancelled') return this.unpaid(next, now);
 				await this.answeredAfterAll(await this.orders.get(next.orderId), next);
-				return this.attempts.save(next);
+				return (await this.move(next)) ?? this.asItStands(next);
 			}
 		}
 	}
 
-	/** The next status enquiry, spaced out; stops after two days. */
-	private checked(attempt: PaymentAttempt, now: Date): PaymentAttempt {
-		const checks = attempt.checks + 1;
+	/** What every status enquiry leaves on an attempt: when it was asked, and when to ask again (it stops after two days). */
+	private asked(attempt: PaymentAttempt, now: Date): PaymentAttemptAnswer {
+		const at = now.toISOString();
 		return {
-			...attempt,
-			checks,
-			lastCheckedAt: now.toISOString(),
-			updatedAt: now.toISOString(),
+			lastCheckedAt: at,
+			updatedAt: at,
 			nextCheckAt:
 				attempt.state === 'pending'
-					? (nextAttemptCheck(new Date(attempt.createdAt), checks)?.toISOString() ?? null)
+					? (nextAttemptCheck(new Date(attempt.createdAt), attempt.checks + 1)?.toISOString() ?? null)
 					: null,
 		};
 	}
 
+	/**
+	 * The attempt as it stands now, for an answer that came after a newer one was saved (the return page, the server
+	 * notice and the timed check may ask at the same moment). The older answer changes nothing.
+	 */
+	private async asItStands(attempt: Pick<PaymentAttempt, 'id'>): Promise<PaymentAttempt> {
+		// An attempt is never deleted.
+		return (await this.attempts.findById(attempt.id)) as PaymentAttempt;
+	}
+
+	/** An enquiry that moves nothing: counted, while the attempt still stands as it was asked about. */
+	private async unmovedBy(attempt: PaymentAttempt, now: Date): Promise<PaymentAttempt> {
+		return (
+			(await this.attempts.answered(attempt.id, [attempt.state], this.asked(attempt, now))) ??
+			this.asItStands(attempt)
+		);
+	}
+
+	/**
+	 * Saves the answer that moves an attempt to `next`: the answer's own fields, while the stored attempt may still make
+	 * that move. Null when a newer answer has moved it on; then nothing is saved.
+	 */
+	private move(
+		next: PaymentAttempt,
+		context?: TransactionContext,
+		refund?: NonNullable<PaymentAttempt['refund']>,
+	): Promise<PaymentAttempt | null> {
+		const { state, reviewReason, nextCheckAt, lastCheckedAt, updatedAt, gatewayReference, failureReason } = next;
+		return this.attempts.answered(
+			next.id,
+			attemptStatesBefore(state),
+			{
+				state,
+				reviewReason,
+				nextCheckAt,
+				lastCheckedAt,
+				updatedAt,
+				// Left out when neither this answer nor an earlier one gave it, so one saved meanwhile stays.
+				...(gatewayReference ? { gatewayReference } : {}),
+				...(failureReason ? { failureReason } : {}),
+				...(refund ? { refund } : {}),
+			},
+			context,
+		);
+	}
+
 	/** `review`: change nothing, flag the order for staff, keep asking (the record may just be late). */
 	private async review(attempt: PaymentAttempt, reason: string, now: Date): Promise<PaymentAttempt> {
-		const saved = await this.attempts.save({ ...this.checked(attempt, now), reviewReason: reason });
+		const saved = await this.attempts.answered(attempt.id, [attempt.state], {
+			...this.asked(attempt, now),
+			reviewReason: reason,
+		});
+		if (!saved) return this.asItStands(attempt);
 		this.logger.warn(`Attempt ${attempt.id} needs a person: ${reason}`);
 		await this.flag(attempt.orderId, attempt.id, reason, now);
 		return saved;
@@ -894,7 +943,9 @@ export class ShopPaymentsService {
 		let onAnotherOrder: string | null = null;
 		const save = async (context: TransactionContext) => {
 			onAnotherOrder = null;
-			const savedAttempt = await this.attempts.save(attempt, context);
+			// A newer answer has settled this attempt: its payment, its order and what follows are that answer's.
+			const savedAttempt = await this.move(attempt, context);
+			if (!savedAttempt) return null;
 			// A gateway reference is recorded once. Found on this order, it is this payment reported again (the return
 			// and the server notice, a second API copy): nothing more to save. Found on another order, it is not this
 			// payment: nothing is saved here either, and this order is flagged for a person below, because the gateway
@@ -940,6 +991,7 @@ export class ShopPaymentsService {
 			return savedAttempt;
 		};
 		const saved = await this.overSaves(() => this.transactions.withTransaction(save));
+		if (!saved) return this.asItStands(attempt);
 		if (onAnotherOrder) {
 			this.logger.warn(
 				`Attempt ${attempt.id} is paid at ${attempt.gateway} under a reference already recorded on order ${onAnotherOrder}`,
@@ -1099,26 +1151,24 @@ export class ShopPaymentsService {
 		// wallet, inside the intent's own transaction, so a payment never reads Refunded (and the shopper is never told
 		// so) without the money in the wallet. Every other payment waits for its gateway's answer.
 		const toWallet = refundsToWallet(savedPayment);
+		const outcomeAsked = toWallet ? 'accepted' : 'unknown';
 		const voucherReason = reason === 'soldOutBeforePayment' ? 'sold_out_before_payment' : 'paid_after_cancel';
 		const told = reason === 'soldOutBeforePayment' ? 'order_refunded_sold_out' : 'refund_processed';
 		let intent: { attempt: PaymentAttempt; voucher: RefundVoucher | null };
 		try {
 			intent = await this.transactions.withTransaction(async (context) => {
-				// Read here, in the transaction: another answer for this attempt may have saved its refund already.
-				const stored = await this.attempts.findById(attempt.id);
-				if (stored?.refund) return { attempt: stored, voucher: null };
-				const next = await this.attempts.save(
-					{
-						...attempt,
-						refund: {
+				// Read here, in the transaction: another answer for this attempt may have saved its refund already, or
+				// recorded its payment on the order (every piece was free after all).
+				const stored = await this.asItStands(attempt);
+				const next = stored.refund
+					? null
+					: await this.move(attempt, context, {
 							reference: refundReference,
-							outcome: toWallet ? 'accepted' : 'unknown',
+							outcome: outcomeAsked,
 							soldOutLineIds,
 							at,
-						},
-					},
-					context,
-				);
+						});
+				if (!next) return { attempt: stored, voucher: null };
 				const current = await this.orders.get(order.id);
 				const cancelled: Order =
 					current.status === 'awaiting_payment'
@@ -1148,7 +1198,7 @@ export class ShopPaymentsService {
 					messages: cancelled === current && toWallet ? this.orders.told(current, [told]) : [],
 					detail: {
 						refund: refundReference,
-						outcome: toWallet ? 'accepted' : 'unknown',
+						outcome: outcomeAsked,
 						attempt: attempt.id,
 						gateway: attempt.gateway,
 						amountINR: attempt.amountINR,
@@ -1166,7 +1216,7 @@ export class ShopPaymentsService {
 				const voucher = await this.voucherWithin(
 					cancelled,
 					savedPayment,
-					{ reference: refundReference, outcome: toWallet ? 'accepted' : 'unknown', reason: voucherReason },
+					{ reference: refundReference, outcome: outcomeAsked, reason: voucherReason },
 					now,
 					context,
 				);
@@ -1178,7 +1228,7 @@ export class ShopPaymentsService {
 			await this.flag(order.id, attempt.id, 'refundVoucherNotMade', now);
 			throw error;
 		}
-		// Another answer for this attempt saved the intent first: the refund is its to send.
+		// Another answer for this attempt was saved first: the refund, or the payment on its order, is that answer's.
 		if (!intent.voucher) return intent.attempt;
 		let saved = intent.attempt;
 		// Steps 2 and 3, on the voucher's own row: the gateway's refund list is read for this reference, the refund is
@@ -1200,8 +1250,7 @@ export class ShopPaymentsService {
 			: voucher.status === 'failed'
 				? 'refused'
 				: 'unknown';
-		if (saved.refund && saved.refund.outcome !== outcome)
-			saved = await this.attempts.save({ ...saved, refund: { ...saved.refund, outcome } });
+		if (outcome !== outcomeAsked) saved = await this.attempts.refundAnswered(saved.id, outcome);
 		if (!refunded) {
 			await this.flag(order.id, attempt.id, 'refundNotConfirmed', now);
 			return saved;
@@ -1256,7 +1305,8 @@ export class ShopPaymentsService {
 	/* ------------------------------------------------------------------ not paid */
 
 	private async unpaid(attempt: PaymentAttempt, now: Date): Promise<PaymentAttempt> {
-		const saved = await this.attempts.save(attempt);
+		const saved = await this.move(attempt);
+		if (!saved) return this.asItStands(attempt);
 		const order = await this.orders.get(attempt.orderId);
 		const released = await this.releaseHold(order, attempt, attempt.state, now);
 		// A payment the bank or gateway refused gets "Your payment didn't go through" with the way back

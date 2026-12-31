@@ -45,7 +45,7 @@ export const publishReviewPhotos = async (deps: ReviewPhotoDeps, assetIds: reado
 	for (const asset of await deps.assets.findManyByIds(assetIds)) {
 		if (asset.purpose !== 'review' || asset.visibility === 'public') continue;
 		for (const derivative of asset.derivatives) await deps.storage.setVisibility(derivative.storageKey, 'public');
-		await deps.assets.update({ ...asset, visibility: 'public', status: 'live' });
+		await deps.assets.change(asset.id, { visibility: 'public', status: 'live' });
 	}
 };
 

@@ -129,13 +129,18 @@ type CashReceiptRow = { businessId: string; documentId: string; documentNumber?:
 export class MongoCashRepository implements CashRepository {
 	async takeTurns(turns: readonly string[], day: string | null, context: TransactionContext): Promise<void> {
 		const expiresAt = day ? new Date(Date.parse(`${day}T00:00:00Z`) + TURN_KEPT_DAYS * DAY_MS) : null;
-		// One after the other and always in the same order, so two transactions never each hold what the other wants.
-		for (const turn of [...new Set(turns)].sort())
-			await CashTurnModel.updateOne(
-				{ _id: turn },
-				{ $inc: { turns: 1 }, $set: { expiresAt } },
-				{ upsert: true, session: sessionFrom(context) },
-			).exec();
+		// One after the other and always in the same order, so two transactions never each hold what the other wants. Sent
+		// together: a year of months is held no longer than one.
+		await CashTurnModel.bulkWrite(
+			[...new Set(turns)].sort().map((turn) => ({
+				updateOne: {
+					filter: { _id: turn },
+					update: { $inc: { turns: 1 }, $set: { expiresAt } },
+					upsert: true,
+				},
+			})),
+			{ ordered: true, session: sessionFrom(context) },
+		);
 	}
 
 	async turnsTaken(turn: string, context?: TransactionContext): Promise<number> {
@@ -611,8 +616,8 @@ export class MongoCashRepository implements CashRepository {
 		];
 	}
 
-	async settings(): Promise<CashSettings | null> {
-		const doc = await CashSettingModel.findById('cash').lean<AggregateDoc>().exec();
+	async settings(context?: TransactionContext): Promise<CashSettings | null> {
+		const doc = await CashSettingModel.findById('cash').session(session(context)).lean<AggregateDoc>().exec();
 		return doc ? CashSettings.parse(strip(doc)) : null;
 	}
 

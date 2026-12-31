@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { OrderSettings, TaxInvoice, type EDocCall, type EDocSettings, type EDocument } from '@saha-textile/contracts';
+import { EDocument, Order, OrderSettings, TaxInvoice, type EDocCall, type EDocSettings } from '@saha-textile/contracts';
 import {
 	EDocUnavailableError,
 	type EDocKeyStore,
 	type EDocListFilter,
 	type EDocRepository,
 	type EDocSecrets,
+	type EDocumentChange,
 	EDocRefusedError,
 	type EInvoiceGateway,
 	type EInvoiceResult,
@@ -15,8 +16,9 @@ import {
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import type { AnyEDocGateway, EDocGatewayFactory } from '../src/edocs/edoc-gateways';
-import { EDocsOrderBridge } from '../src/edocs/edocs-order-bridge';
+import { EDocsOrderBridge, eInvoicePortFrom } from '../src/edocs/edocs-order-bridge';
 import { EDocsService } from '../src/edocs/edocs.service';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { EINVOICE_LAW, companyWithTurnover } from './einvoice-law-stubs';
@@ -103,8 +105,9 @@ class MemoryEDocs implements EDocRepository {
 	async insert(d: EDocument) {
 		this.docs.push(d);
 	}
-	async replace(d: EDocument) {
-		this.docs = this.docs.map((x) => (x.id === d.id ? d : x));
+	async change(id: string, change: EDocumentChange) {
+		this.docs = this.docs.map((x) => (x.id === id ? EDocument.parse({ ...x, ...change }) : x));
+		return this.findById(id);
 	}
 	async list(f: EDocListFilter) {
 		const rows = this.docs.filter((d) => d.kind === f.kind);
@@ -491,6 +494,7 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 				signedQr: IRN_RESULT.signedQr,
 				source: 'api',
 			},
+			invoice: INVOICE,
 		});
 		expect(sent[0]).toMatchObject({ DocDtls: { No: 'TI/26-27/000001', Dt: '23/11/2026' } });
 		// The e-way bill's path is by hand here: no connection, so no reason beside it.
@@ -537,5 +541,62 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		const active = repo.docs.filter((d) => d.status === 'active');
 		expect(active).toHaveLength(1);
 		expect(active[0]).toMatchObject({ documentId: 'ti_1', documentNumber: 'TI/26-27/000001', valueINR: 21_000 });
+	});
+
+	it('records an IRN against the invoice it was made for, when another person’s is recorded at that moment', async () => {
+		const second = { ...INVOICE, id: 'ti_2', number: 'TI/26-27/000002' };
+		const invoices = [INVOICE, second];
+		const { service, repo, bridge, sent } = setup({ invoices, generate: async () => IRN_RESULT });
+		await connectIris(service);
+		const line = { lineId: 'a', productId: 'p1', title: { en: 'Saree' }, sku: 'S1', quantity: 2 };
+		const mumbai = {
+			...{ fullName: 'Rang Mahal', line1: 'Linking Road', city: 'Mumbai', state: 'Maharashtra' },
+			...{ postalCode: '400050', country: 'IN', gstStateCode: '27' },
+		};
+		const paid = { unitPriceINR: 21_000, unitPricePaid: 21_000, lineTotalINR: 42_000, lineTotalPaid: 42_000 };
+		const stored = Order.parse({
+			...(order as object),
+			currency: 'INR',
+			lines: [{ ...line, ...paid }],
+			subtotalINR: 42_000,
+			subtotalPaid: 42_000,
+			totalINR: 42_000,
+			totalPaid: 42_000,
+			status: 'packed',
+			paymentStatus: 'paid',
+			addresses: { billing: mumbai, delivery: mumbai },
+		});
+		const theirs = { ...IRN_RESULT, irn: 'b'.repeat(64), source: 'manual', by: 'adm_2', at: IRN_RESULT.ackDate };
+		const without = service.invoicesWithoutIrn.bind(service);
+		vi.spyOn(service, 'invoicesWithoutIrn').mockImplementationOnce(async (issued) => {
+			const waiting = await without(issued);
+			await service.recordForOrder(
+				{ ...stored, eInvoice: theirs } as Order,
+				'eInvoice',
+				'manual',
+				'adm_2',
+				INVOICE,
+			);
+			return waiting;
+		});
+		const none = undefined as never;
+		const orders = new AdminOrdersService(
+			{ findById: async () => stored, update: async (next: Order) => next } as never,
+			...([none, none, none, none, none, none] as const),
+			eInvoicePortFrom({ connected: () => true, raise: bridge.raise.bind(bridge) } as never),
+			...([none, none, none, none, none, null, null] as const),
+			service,
+			{ issueBeforeDispatch: async () => undefined, currentFor: async () => second } as never,
+			...([undefined, undefined, undefined, undefined, undefined, undefined] as const),
+			{ listForOrder: async () => invoices } as never,
+		);
+		const answer = await orders.raise('ord_1', 'eInvoice', { id: 'adm_1', name: 'Staff' });
+		expect(answer.outcome).toBe('raised');
+		expect(sent).toMatchObject([{ DocDtls: { No: second.number } }]);
+		const kept = repo.docs.filter((one) => one.status === 'active');
+		expect(kept.map((one) => [one.documentNumber, one.irn])).toEqual([
+			[INVOICE.number, theirs.irn],
+			[second.number, IRN_RESULT.irn],
+		]);
 	});
 });

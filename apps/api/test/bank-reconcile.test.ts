@@ -68,12 +68,21 @@ function build(
 		noTemplates?: boolean;
 		openingVoucherId?: string | null;
 		openingPaise?: number;
+		/** What somebody else does between the list being worked out and the step that decides on the line; once. */
+		meanwhile?: (store: Map<string, BankLine>) => void;
+		/** Entries an edit replaced by a later version meanwhile. */
+		edited?: string[];
+		/** What the edit log answers with, when it fails. */
+		logError?: string;
 	} = {},
 ) {
 	const store = new Map(lines.map((l) => [l.id, l]));
 	const rules: MatchRule[] = [...(options.rules ?? [])];
 	const posted: unknown[] = [];
-	const audit = vi.fn(async () => undefined);
+	const audit = vi.fn(async () => {
+		if (options.logError) throw new Error(options.logError);
+	});
+	let { meanwhile } = options;
 	const repo = {
 		rules: async () => [...rules],
 		saveRule: vi.fn(async (rule: MatchRule) => {
@@ -108,8 +117,19 @@ function build(
 					.filter((l) => l.bankAccountId === accountId && statuses.includes(l.status))
 					.flatMap((l) => l.match?.voucherIds ?? []),
 			),
+		heldByAnother: async (line: { id: string; bankAccountId: string }, ids: string[]) =>
+			[...store.values()].some(
+				(l) =>
+					l.id !== line.id &&
+					l.bankAccountId === line.bankAccountId &&
+					l.status === 'accepted' &&
+					!!l.match?.voucherIds.some((id) => ids.includes(id)),
+			),
 	};
 	const books = {
+		claimForBankLine: vi.fn(async (ids: string[], _context: unknown) =>
+			ids.every((id) => !options.edited?.includes(id) && vouchers.some((v) => v.id === id)),
+		),
 		statementLines: async (ledgerId: string, from: string, to: string) =>
 			vouchers
 				.filter((v) => v.date >= from && v.date <= to)
@@ -154,7 +174,13 @@ function build(
 					{ id: 'loc_bar', active: true, warehouse: true, shipsOnline: true, createdAt: '2026-01-01' },
 				],
 		} as never,
-		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
+		{
+			withTransaction: async <T>(work: (context: unknown) => Promise<T>) => {
+				meanwhile?.(store);
+				meanwhile = undefined;
+				return work({ session: 'tx' });
+			},
+		} as never,
 		{ append: audit } as never,
 		{
 			post: vi.fn(async (request: unknown) => {
@@ -175,7 +201,7 @@ function build(
 						code === 'RS-HSN-RATES' ? HSN_RATES.entries : (options.law ?? GST_LAW.entries),
 				}) as never,
 	);
-	return { service, store, posted, audit, repo };
+	return { service, store, posted, audit, repo, books };
 }
 
 const BOOKS = [
@@ -560,6 +586,105 @@ describe('linking by hand and breaking a match (BA8)', () => {
 		]);
 		expect((await service.findEntries('bank_1', 'nila', now)).map((e) => e.voucherId)).toEqual(['jv_nila']);
 		expect((await service.findEntries('bank_1', '60000', now)).map((e) => e.voucherId)).toEqual(['jv_rent']);
+	});
+});
+
+describe('a line or an entry somebody else matched, took out or edited meanwhile', () => {
+	const refusal = (code: string) => ({ response: { message: code } });
+	const theirs: NonNullable<BankLine['match']> = {
+		voucherIds: ['jv_other'],
+		why: 'linked',
+		sure: true,
+		by: 'adm_2',
+		at,
+		entry: null,
+		gstPercent: null,
+		gateway: null,
+		ruleId: null,
+	};
+	const matched = (id: string) => (store: Map<string, BankLine>) =>
+		void store.set(id, { ...(store.get(id) as BankLine), status: 'accepted', match: theirs });
+
+	it('refuses a match with what they did left as it is, and takes the entries it matches in its own step', async () => {
+		const first = build(LINES(), BOOKS, { meanwhile: matched('l_upi') });
+		await expect(first.service.accept('bank_1', 'l_upi', period, poster)).rejects.toMatchObject(
+			refusal('bank_line_already_matched'),
+		);
+		expect(first.store.get('l_upi')?.match).toEqual(theirs);
+		const gone = build(LINES(), BOOKS, { meanwhile: (store) => void store.delete('l_upi') });
+		await expect(gone.service.accept('bank_1', 'l_upi', period, poster)).rejects.toMatchObject(
+			refusal('bank_line_not_found'),
+		);
+		// The entry went to another line of this account; the same entry on another account's line is no hindrance.
+		const taken = (id: string) => (store: Map<string, BankLine>) =>
+			void store.set(id, {
+				...(store.get(id) as BankLine),
+				status: 'accepted',
+				match: { ...theirs, voucherIds: ['jv_upi'] },
+			});
+		const elsewhere = build(LINES(), BOOKS, { meanwhile: taken('l_nadia') });
+		await expect(elsewhere.service.accept('bank_1', 'l_upi', period, poster)).rejects.toMatchObject(
+			refusal('bank_link_entry_taken'),
+		);
+		const edited = build(LINES(), BOOKS, { edited: ['jv_upi'] });
+		await expect(edited.service.accept('bank_1', 'l_upi', period, poster)).rejects.toMatchObject(
+			refusal('bank_entry_changed'),
+		);
+		for (const { repo, audit } of [first, gone, elsewhere, edited])
+			expect([repo.saveLine.mock.calls.length, audit.mock.calls.length]).toEqual([0, 0]);
+		const alone = build(LINES(), BOOKS, { meanwhile: taken('l_other_account') });
+		await alone.service.accept('bank_1', 'l_upi', period, poster);
+		expect(alone.books.claimForBankLine.mock.calls).toEqual([[['jv_upi'], { session: 'tx' }]]);
+	});
+
+	it('leaves such a line out of “Accept all” and “Confirm all”, does the others, and passes other failures on', async () => {
+		const sure = build(LINES(), BOOKS, { meanwhile: matched('l_upi') });
+		expect(await sure.service.acceptSure('bank_1', period, poster)).toEqual({ accepted: 1 });
+		expect([sure.store.get('l_upi')?.match, sure.store.get('l_nila')?.match?.voucherIds]).toEqual([
+			theirs,
+			['jv_nila'],
+		]);
+		const drafts = build(LINES(), BOOKS, { meanwhile: matched('l_sms') });
+		expect(await drafts.service.confirmMany('bank_1', { ...period, lineIds: ['l_sms'] }, poster)).toEqual({
+			confirmed: 0,
+		});
+		expect([drafts.posted, drafts.store.get('l_sms')?.match]).toEqual([[], theirs]);
+		await expect(
+			build(LINES(), BOOKS, { logError: 'disk' }).service.acceptSure('bank_1', period, poster),
+		).rejects.toThrow('disk');
+	});
+
+	it('posts nothing for a draft whose line they matched', async () => {
+		const { service, posted, store } = build(LINES(), BOOKS, { meanwhile: matched('l_sms') });
+		await expect(service.confirm('bank_1', 'l_sms', asDrafted, poster)).rejects.toMatchObject(
+			refusal('bank_line_already_matched'),
+		);
+		expect([posted, store.get('l_sms')?.match]).toEqual([[], theirs]);
+	});
+
+	it('turns nothing down on a line they matched, keeps what they turned down, and breaks no match twice', async () => {
+		const first = build(LINES(), BOOKS, { meanwhile: matched('l_nila') });
+		await expect(first.service.reject('bank_1', 'l_nila', period, poster)).rejects.toMatchObject(
+			refusal('bank_line_already_matched'),
+		);
+		expect(first.store.get('l_nila')?.match).toEqual(theirs);
+		const both = (keys: string[]) => (store: Map<string, BankLine>) =>
+			void store.set('l_nila', { ...(store.get('l_nila') as BankLine), rejectedKeys: keys });
+		const other = build(LINES(), BOOKS, { meanwhile: both(['jv_other']) });
+		expect((await other.service.reject('bank_1', 'l_nila', period, poster)).rejectedKeys).toEqual([
+			'jv_other',
+			'jv_nila',
+		]);
+		const same = build(LINES(), BOOKS, { meanwhile: both(['jv_nila']) });
+		expect((await same.service.reject('bank_1', 'l_nila', period, poster)).rejectedKeys).toEqual(['jv_nila']);
+		const freed = build(LINES(), BOOKS, {
+			meanwhile: (store) =>
+				void store.set('l_done', { ...(store.get('l_done') as BankLine), status: 'unmatched', match: null }),
+		});
+		await expect(freed.service.unmatch('bank_1', 'l_done', poster)).rejects.toMatchObject(
+			refusal('bank_line_not_matched'),
+		);
+		expect(freed.audit).not.toHaveBeenCalled();
 	});
 });
 

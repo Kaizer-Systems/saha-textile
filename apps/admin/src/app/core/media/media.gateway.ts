@@ -65,6 +65,9 @@ interface MediaLibraryResponse {
 	pageSize: number;
 }
 
+/** The theme's picture for one that has no file to show. */
+export const PICTURE_PLACEHOLDER = 'assets/images/product.png';
+
 /**
  * A small preview: the 400 px card; for a Brand Kit picture its logo copy, which keeps the clear
  * background (the icon copies sit on white, which hides a logo made for dark screens); else any
@@ -76,7 +79,7 @@ const previewOf = (item: MediaLibraryItem): string => {
 	const card = roles['card']?.find((source) => source.width >= 400) ?? roles['card']?.[0];
 	const logo = roles['brand_logo']?.find((source) => source.width >= 240) ?? roles['brand_logo']?.[0];
 	const any = Object.values(roles)[0]?.[0];
-	return (card ?? logo ?? any)?.url ?? 'assets/images/product.png';
+	return (card ?? logo ?? any)?.url ?? PICTURE_PLACEHOLDER;
 };
 
 const toAttachment = (item: MediaLibraryItem): IAttachment =>

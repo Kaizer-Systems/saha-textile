@@ -4,7 +4,7 @@ wide: true
 description: How back-office users are invited, enabled and given roles, how a role's permission codes are chosen and resolved, and how Settings › Audit trail reads what every user changed.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/features/user
     - apps/admin/src/app/features/role
@@ -134,7 +134,7 @@ An account has one of four statuses: `active`, `pending`, `disabled` or `locked`
 | `PATCH /admin/users/:userId/name`           | `admin_user.update`      | Body `{ firstName, surname }`. An account with no staff ID gets one. Audited.                                                                              |
 | `PATCH /admin/users/:userId/status`         | `admin_user.update`      | Body `{ status, reason? }`. Disabling ends every session of the user and withdraws the invitations they sent. Audited.                                     |
 
-Besides the grant rules above, the API refuses a person disabling their own account (`403`).
+Besides the grant rules above, the API refuses a person disabling their own account (`403 own_account`).
 
 A role held above its holder's level shows on the account and grants nothing.
 `GET /admin/users/roles-above-tier` lists each one with its holder, holder's level and who gave it. Giving the person a role on the edit page settles it, because the level is written with the role.
@@ -182,7 +182,7 @@ What the server allows comes from these marks alone (`placeReach` in `packages/c
 
 `PUT /admin/locations/users/:userId` (`location.edit`) is a grant. A person gives Works here only at a location they work at, Can only look only at a location they can see, and "looks at every location" only when they see every location. Only an Administrator gives "works at every location". Taking a location away is always allowed. Each change writes an audit row with the places before and after, in the same transaction. Refusals: `places_beyond_own`, `works_everywhere_by_administrator_only`, `location_unknown`, `home_location_not_worked_at`, `place_marked_twice`.
 
-The card offers only what the signed-in person may give: **Works here** at locations they work at, **Can only look** at locations they can see, **Works at every location** when they are an Administrator. What the person has can always stay. It never sends `maySwitch` or `maySeeAll`.
+The card offers only what the signed-in person may give: **Works here** at locations they work at, **Can only look** at locations they can see, **Works at every location** when they are an Administrator. What the person has can always stay. It never sends `maySwitch` or `maySeeAll`. Until the locations and the person's own marks are read nothing on it can be changed; when they can't be read it says so, with **Try again**.
 
 Below desktop width the header's location pill shows as a pin with the location's short code; what it lists is under "The header pill" below. On a phone the pill gives way to the icons beside it: a short code that does not fit ends in an ellipsis, and the full name is the pill's hover title.
 
@@ -222,13 +222,13 @@ The list (`features/role/roles-list`) shows each role's name and description, **
 
 The role page (`features/role/role-page`) has **Name**, **Description**, **Level** (**Staff** or **Admin**, fixed once saved) and, on Add Role, **Start from**. A new role's key is made from its name (`Catalog Editor` becomes `catalog-editor`); if that key is taken, a number is put after it. Under **What this role can do** every permission is shown in plain words in 19 modules (`core/admin-roles/permission-modules.ts`; words `perm_module_<key>`, `perm_name_<code>`, `perm_covers_<code>`). Each module shows how many of its permissions are ticked and has a switch for all of them. Permissions marked **Needs care** move money, delete or hand out authority. A permission that is **Not in use yet** cannot be ticked. A permission the editor does not hold cannot be added; one already on the role can be taken off. Ticking any action of a group also ticks its See permission, and taking See off takes the group off. A permission the module list does not name shows in a last group under its code.
 
-A role opens read only for a built-in role and for someone without `role.update`. Saving a role that people hold first shows who holds it, each permission added or removed and, when a See is taken out, how many of them keep it because an extra permission of theirs needs it.
+A role opens read only for a built-in role and for someone without `role.update`. It can be saved only once its own permissions are read, so an unread role never loses them; until then the summary counts nothing and names nobody. Saving a role that people hold first shows who holds it, each permission added or removed and, when a See is taken out, how many of them keep it because an extra permission of theirs needs it. When those people couldn't be read, Save asks for them again first; if that fails too, the notice says why and nothing is saved.
 
 | Method and path                 | Permission                           | Behaviour                                                                                                                   |
 | ------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | `GET /admin/roles`              | `role.index`                         | Every role.                                                                                                                 |
 | `GET /admin/roles/:id`          | `role.index`                         | One role.                                                                                                                   |
-| `POST /admin/roles`             | `role.create`                        | Create. A key already in use answers `409`. Audited.                                                                        |
+| `POST /admin/roles`             | `role.create`                        | Create. A key already in use answers `409 role_key_taken`. Audited.                                                         |
 | `PATCH /admin/roles/:id`        | `role.update`                        | Label, description, permissions (at least one field). Audited.                                                              |
 | `GET /admin/roles/:id/see-kept` | `role.update` and `admin_user.index` | `without` (codes, separated by commas). How many holders would keep a See if the role were saved without these. Reads only. |
 | `DELETE /admin/roles/:id`       | `role.destroy`                       | Delete a role nobody holds (`role_in_use` otherwise). Audited.                                                              |

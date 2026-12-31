@@ -4,7 +4,7 @@ wide: true
 description: How businesses that buy from or sell to Saha Textile are kept (details, credit, standing, receipts, set-offs, addresses) and how price zones set what each business pays.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/features/business
     - apps/admin/src/app/features/zone
@@ -49,6 +49,8 @@ The search box takes a name, GSTIN or phone. Filter buttons: **All**, **Buy from
 - **Wallet**: the business account's wallet, a statement for the financial year so far, read only. Its rules are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 - **As supplier**: the supplier statement from Purchases › Suppliers, shown unchanged, with a link to open it. A **Supplier account** card carries the same actions as that page.
 - **Activity**: a list of entries on both accounts (**Date**, **Account**, **Document**, **Amount**) and **Where things stand**: what the business owes the shop and what the shop owes it, side by side for information.
+
+What of the account couldn't be read is said once, at the top of **As customer**, **As supplier** or **Activity**, and its **Try again** asks for all of it once more, the balances too; the figures in **Where things stand** are dashes until then, and a statement that isn't there can't be exported.
 
 A **Customer account** card beside the tabs holds **Record a receipt** (`order.payment`), **Record a set-off** (`business.settle`, for a business that also sells to us) and **Change standing** (`business.hold`). A business's delivery addresses (**Add a delivery address**) and its set-off setting are edited on the business form.
 
@@ -176,6 +178,8 @@ A business holds at least one of the two roles; a save with neither is refused (
 The country list of a delivery address leaves out the [countries we don't offer](./countries-not-offered.md), and the API refuses an address in one, a new one or an edited one. The country of a business abroad is picked on the supplier form and only kept by this one: a business there is saved as before, and a new one in a listed country is refused.
 
 ### API
+
+`GET /admin/businesses/buyers` finds buyers by what is typed (`q`), or answers the `id` and name of up to 50 a form has saved (`ids`): only businesses that are active and buy from the shop.
 
 | Method and path                                                                    | Permission                         |
 | ---------------------------------------------------------------------------------- | ---------------------------------- |

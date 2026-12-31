@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { WalletMove } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -7,6 +9,9 @@ import { MongoWalletRepository } from '../src/repositories/wallet.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
+
+/** Taken before any step runs: what is done through it never joins the transaction of a step under way. */
+const outside = AsyncLocalStorage.snapshot();
 
 /**
  * The customer wallet (owner, 29 Nov 2026) against a real replica set:
@@ -77,6 +82,9 @@ describe.skipIf(!hasMongoEnv())('customer wallet persistence (integration, rs0)'
 		expect((await repo.findByKey('refundVoucher:rf_1:refund'))?.balanceAfterINR).toBe(9_400);
 		expect(await repo.findByKey('nothing')).toBeNull();
 		expect((await repo.listForOrder('ord_2')).map((e) => e.amountINR)).toEqual([-5_000]);
+		expect(await tx.withTransaction((context) => repo.listForOrder('ord_2', context))).toEqual(
+			await repo.listForOrder('ord_2'),
+		);
 	});
 
 	it('refuses a retry of the same entry and a spend bigger than the balance, and undoes the entry with it', async () => {
@@ -107,6 +115,50 @@ describe.skipIf(!hasMongoEnv())('customer wallet persistence (integration, rs0)'
 		await expect(repo.hold('cus_h', -700)).rejects.toThrow('wallet_hold_short');
 		expect(await tx.withTransaction((context) => repo.hold('cus_h', -600, context))).toBe(0);
 		expect(await repo.held('cus_h')).toBe(0);
+	});
+
+	it('lists the entries in the order the balance moved, whatever their times say, with those from before the count first', async () => {
+		await wipe();
+		const at = (key: string, amountINR: number, time: string) =>
+			repo.apply(move({ customerId: 'cus_t', key, amountINR, at: `2026-12-30T${time}:00.000Z` }));
+		await at('k_old_2', 200, '09:00');
+		await at('k_old_1', 100, '08:00');
+		await WalletEntryModel.updateMany({ customerId: 'cus_t' }, { $unset: { turn: 1 } });
+		await at('k_new_1', 300, '10:00');
+		// Worked out earlier, saved later: its time is the older one.
+		await at('k_new_2', 400, '07:00');
+		await repo.apply(move({ customerId: 'cus_other', key: 'k_other' }));
+		const inTurn = await repo.entriesInTurn('cus_t');
+		expect(inTurn.map((entry) => entry.key)).toEqual(['k_old_1', 'k_old_2', 'k_new_1', 'k_new_2']);
+		expect(await tx.withTransaction((context) => repo.entriesInTurn('cus_t', context))).toEqual(inTurn);
+	});
+
+	it('keeps the payments a refund came from with its entry, and leaves them out where none is named', async () => {
+		await wipe();
+		const from = [{ paymentId: 'pay_1', amountINR: 9_400 }];
+		await repo.apply(move({ customerId: 'cus_f', key: 'k_from', from }));
+		await repo.apply(move({ customerId: 'cus_f', key: 'k_plain' }));
+		const [named, plain] = await repo.entriesInTurn('cus_f');
+		expect(named?.from).toEqual(from);
+		expect(plain && 'from' in plain).toBe(false);
+	});
+
+	it('takes a wallet’s turn: an empty row for a customer who never had one, and one step at a time after that', async () => {
+		await wipe();
+		await tx.withTransaction((context) => repo.takeTurn('cus_e', context));
+		expect([await repo.balance('cus_e'), await repo.held('cus_e')]).toEqual([0, 0]);
+		expect(await repo.positiveBalances()).toEqual([]);
+		// Two steps at once: the later one runs again and finds what the first one saved.
+		let runs = 0;
+		const found = await tx.withTransaction(async (context) => {
+			runs += 1;
+			const before = await repo.balance('cus_e', context);
+			if (runs === 1) await outside(() => repo.apply(move({ customerId: 'cus_e', key: 'k_meanwhile' })));
+			await repo.takeTurn('cus_e', context);
+			return before;
+		});
+		expect([runs, found]).toEqual([2, 9_400]);
+		expect(await repo.balance('cus_e')).toBe(9_400);
 	});
 
 	it('lists a period, and opens it on the balance after the last entry before it (wallet brief W21)', async () => {

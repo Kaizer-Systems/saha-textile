@@ -358,8 +358,9 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 			tx,
 			ledger as never,
 			{
-				listForOrder: async () => [],
-				hold: async () => 0,
+				holdFor: async () => 0,
+				heldFor: async () => 0,
+				settleHolds: async () => undefined,
 				release: async () => undefined,
 				move: async () => undefined,
 			} as never,

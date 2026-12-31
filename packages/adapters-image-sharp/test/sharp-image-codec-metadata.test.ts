@@ -5,7 +5,7 @@ import { SharpImageCodec, focalWindow } from '../src/sharp-image-codec';
 
 const { metadata } = vi.hoisted(() => ({ metadata: vi.fn() }));
 
-vi.mock('sharp', () => ({ default: () => ({ metadata }) }));
+vi.mock('sharp', () => ({ default: Object.assign(() => ({ metadata }), { cache: () => undefined }) }));
 
 const codec = new SharpImageCodec();
 const bytes = new Uint8Array([1]);

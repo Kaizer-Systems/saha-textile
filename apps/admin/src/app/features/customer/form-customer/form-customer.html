@@ -1,4 +1,8 @@
-@if (type() === 'edit') {
+@if (opened.missing()) {
+<app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="customerQuery.refetch()" />
+} @else { @if (type() === 'edit') {
 <div class="title-header">
 	<div class="d-flex align-items-center">
 		<h5>{{ customer()?.displayName ?? '' }}</h5>
@@ -189,6 +193,7 @@
 		<app-button
 			[class]="'btn btn-theme'"
 			[id]="'customer_btn'"
+			[disabled]="opened.waiting()"
 		>
 			{{ 'save' | transloco }}
 		</app-button>
@@ -356,6 +361,7 @@
 } @if (type() === 'edit' && tab() === 'orders') {
 <app-table
 	[tableConfig]="ordersTable()"
+	[reading]="ordersQuery"
 	(tableChanged)="onOrdersTableChange($event)"
 	(rowClicked)="openOrder($event)"
 />
@@ -364,7 +370,7 @@
 	[customerId]="id"
 	[customerName]="customer()?.displayName ?? ''"
 />
-}
+} }
 
 <app-delete-modal
 	#deleteModal

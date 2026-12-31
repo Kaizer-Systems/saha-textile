@@ -8,6 +8,7 @@ import { BlogAdminService } from '../src/blog/blog-admin.service';
 import { BlogPublicController } from '../src/blog/blog-public.controller';
 import { BlogPublicService } from '../src/blog/blog-public.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { changeIn } from './media-asset-change';
 
 const config = LanguageStore.fixed(['en', 'bn']);
 
@@ -108,10 +109,7 @@ function harness() {
 	const assetRepo = {
 		findById: async (id: string) => assets.get(id) ?? null,
 		findManyByIds: async (ids: readonly string[]) => ids.flatMap((id) => assets.get(id) ?? []),
-		update: vi.fn(async (next: MediaAsset) => {
-			assets.set(next.id, next);
-			return next;
-		}),
+		change: vi.fn(changeIn(assets)),
 	};
 	const redirectRepo = {
 		list: async () => [...redirects.values()],
@@ -206,10 +204,16 @@ describe('blog admin service', () => {
 	});
 
 	it('refuses a post without an English title, an unknown term or a non-blog picture', async () => {
-		await expect(h.admin.create(write({ title: { bn: 'শিরোনাম' } }), null)).rejects.toThrow(BadRequestException);
-		await expect(h.admin.create(write({ categoryIds: ['nope'] }), null)).rejects.toThrow('Unknown blog category');
+		await expect(h.admin.create(write({ title: { bn: 'শিরোনাম' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'english_title_needed' }] },
+		});
+		await expect(h.admin.create(write({ categoryIds: ['nope'] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_blog_category_not_found' }] },
+		});
 		h.assets.set('med_product', asset({ id: 'med_product', purpose: 'product' }));
-		await expect(h.admin.create(write({ coverAssetId: 'med_product' }), null)).rejects.toThrow('Blog cover 2:1');
+		await expect(h.admin.create(write({ coverAssetId: 'med_product' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'blog_picture_needs_cover' }] },
+		});
 		// A product photo given a Blog cover version later is accepted (media step 4d).
 		h.assets.set(
 			'med_reused',
@@ -272,10 +276,30 @@ describe('blog admin service', () => {
 		expect(h.redirects.get('/blog/how-to-spot-a-real-banarasi')?.targetPath).toBe('/blog/real-banarasi-checks');
 		expect(h.redirects.get('/blog/real-banarasi')?.targetPath).toBe('/blog/real-banarasi-checks');
 
-		// Going back to an old address makes it a page again.
+		// Going back to an old address makes it its own again.
 		await h.admin.update(post.id, write({ slug: 'real-banarasi', categoryIds: [categoryId()] }), null);
 		expect(h.redirects.has('/blog/real-banarasi')).toBe(false);
 		expect(h.redirects.get('/blog/real-banarasi-checks')?.targetPath).toBe('/blog/real-banarasi');
+	});
+
+	it('ends what stood at the address a live post moves to', async () => {
+		const { post } = await h.admin.create(write({ categoryIds: [categoryId()] }), null);
+		await h.admin.goLive(post.id, null);
+		h.redirects.set('/blog/banarasi', {
+			id: 'r1',
+			sourcePath: '/blog/banarasi',
+			statusCode: 302,
+			targetPath: '/offers',
+			reason: 'manual',
+		});
+		await h.admin.update(post.id, write({ slug: 'banarasi', categoryIds: [categoryId()] }), 'adm_1');
+		expect([...h.redirects.values()].map((row) => [row.sourcePath, row.targetPath])).toEqual([
+			['/blog/how-to-spot-a-real-banarasi', '/blog/banarasi'],
+		]);
+		expect(h.audit.find((entry) => entry.action === 'catalog.redirect.remove')).toMatchObject({
+			entityId: '/blog/banarasi',
+			metadata: { targetPath: '/offers' },
+		});
 	});
 
 	it('takes a post down, and a deleted published post leaves its address gone', async () => {
@@ -286,11 +310,19 @@ describe('blog admin service', () => {
 		await h.admin.remove(post.id, null);
 		expect(h.posts.has(post.id)).toBe(false);
 		expect(h.redirects.get(`/blog/${post.slug}`)?.statusCode).toBe(410);
-		await expect(h.admin.detail(post.id)).rejects.toThrow(NotFoundException);
+		await expect(h.admin.detail(post.id)).rejects.toMatchObject({
+			response: { issues: [{ code: 'blog_post_not_found' }] },
+		});
 
-		// A new post at that address clears the 410.
-		await h.admin.create(write(), null);
+		// A new post at that address ends the 410 once it is a page: not while it is a draft.
+		const again = await h.admin.create(write({ categoryIds: [categoryId()] }), null);
+		expect(h.redirects.get(`/blog/${post.slug}`)?.statusCode).toBe(410);
+		await h.admin.goLive(again.post.id, 'adm_1');
 		expect(h.redirects.has(`/blog/${post.slug}`)).toBe(false);
+		expect(h.audit.find((entry) => entry.action === 'catalog.redirect.remove')).toMatchObject({
+			entityId: `/blog/${post.slug}`,
+			metadata: { statusCode: 410, targetPath: null },
+		});
 	});
 
 	it('saves a live term only with every language, and detaches a deleted one', async () => {
@@ -315,11 +347,16 @@ describe('blog admin service', () => {
 				{ name: { en: 'Again' }, description: {}, slug: 'silk', status: 'draft' },
 				null,
 			),
-		).rejects.toThrow('already taken');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'web_address_taken' }] } });
 		const { post } = await h.admin.create(write({ tagIds: [draft.id] }), null);
 		await h.admin.removeTerm('tag', draft.id, null);
 		expect(h.posts.get(post.id)?.tagIds).toEqual([]);
-		await expect(h.admin.removeTerm('tag', draft.id, null)).rejects.toThrow(NotFoundException);
+		await expect(h.admin.removeTerm('tag', draft.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'blog_tag_not_found' }] },
+		});
+		await expect(h.admin.removeTerm('category', 'bcat_none', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'blog_category_not_found' }] },
+		});
 	});
 
 	it('lists posts for the admin with their cover preview, searching every language', async () => {

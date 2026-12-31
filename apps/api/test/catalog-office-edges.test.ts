@@ -12,6 +12,7 @@ import { tagsAfter } from '../src/catalog/product-content';
 import { priceNotAllowed, productRightsOf, publishNotAllowed } from '../src/catalog/product-rights';
 import { returnableNow } from '../src/catalog/returnable-now';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { changeThrough } from './change-through';
 
 const product = (over: Record<string, unknown> = {}) =>
 	Product.parse({
@@ -233,6 +234,8 @@ describe('a set whose piece has no HSN of its own', () => {
 			saveProductFaq: vi.fn(async () => undefined),
 			syncSaved: vi.fn(async () => undefined),
 			inTransaction: vi.fn(async (work: () => Promise<void>) => work()),
+			holdNewCategories: vi.fn(async () => [] as string[]),
+			changeProduct: changeThrough(products.save),
 			changeTags: vi.fn(async () => undefined),
 			askForSets: vi.fn(async () => undefined),
 			record: vi.fn(async () => undefined),

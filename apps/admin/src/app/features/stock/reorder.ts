@@ -18,6 +18,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { ReorderRow } from '@saha-textile/contracts';
 
@@ -59,6 +60,7 @@ export function orderLines(
 		HasPermissionDirective,
 		PageWrapper,
 		PluralPipe,
+		ReadFailed,
 		RouterModule,
 		RupeesPipe,
 		StockQuantityPipe,

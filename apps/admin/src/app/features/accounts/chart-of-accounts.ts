@@ -14,6 +14,7 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { type ChartNode, chartTree, drCr } from './ledger-helpers';
@@ -40,7 +41,7 @@ type Editing =
  */
 @Component({
 	selector: 'app-chart-of-accounts',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet, MoneyLandingCard],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet, MoneyLandingCard, ReadFailed],
 	templateUrl: './chart-of-accounts.html',
 })
 export class ChartOfAccountsPage {

@@ -156,20 +156,24 @@ export class PartyOpeningsService implements OnModuleInit {
 			});
 	}
 
-	private async booksAtStart(): Promise<BooksAtStart> {
+	private async booksAtStart(context?: TransactionContext): Promise<BooksAtStart> {
 		const profile = await this.company.getProfile();
 		const booksStartOn = profile?.booksStartOn ?? null;
 		const first = booksStartOn ? financialYearOfDay(booksStartOn, yearStartMonthOf(profile)).label : null;
-		const record = (await this.years.list()).find((year) => year.year === first);
+		const record = (await this.years.list(context)).find((year) => year.year === first);
 		return {
 			booksStartOn,
 			closed: openingsClosed({ booksStartOn, firstYearClosed: yearStanding(record) !== 'open' }),
 		};
 	}
 
-	/** The day the books start, or the refusal of anything entered or undone before them. */
-	private async startOf(): Promise<string> {
-		const { booksStartOn, closed } = await this.booksAtStart();
+	/**
+	 * The day the books start, or the refusal of anything entered or undone before them. Asked before the work, so the
+	 * person hears at once, and again in the step that saves it: closing the first year takes the turn of the month the
+	 * entry stands in (`savedUnlessPosted`), so of the two one is whole first.
+	 */
+	private async startOf(context?: TransactionContext): Promise<string> {
+		const { booksStartOn, closed } = await this.booksAtStart(context);
 		if (closed) throw stopped(closed);
 		return booksStartOn as string;
 	}
@@ -221,8 +225,8 @@ export class PartyOpeningsService implements OnModuleInit {
 		now = new Date(),
 	): Promise<PartyOpening> {
 		const business = await this.businesses.get(businessId);
-		const booksStartOn = await this.startOf();
-		this.check(business, write, booksStartOn);
+		const startsOn = await this.startOf();
+		this.check(business, write, startsOn);
 		// A supplier's bill is a paper kept as long as the law says; money paid ahead and our own old invoice are of any day.
 		const supplierBill = write.side === 'payable' && write.kind === 'bill';
 		await checkDay(
@@ -231,7 +235,7 @@ export class PartyOpeningsService implements OnModuleInit {
 			write.date,
 			principal,
 			{
-				record: openingFacts(booksStartOn),
+				record: openingFacts(startsOn),
 				now,
 			},
 		);
@@ -244,7 +248,6 @@ export class PartyOpeningsService implements OnModuleInit {
 		const id = `open_${write.requestKey}`;
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
-		const bookedOn = booksEve(booksStartOn);
 		const advance = write.side === 'payable' && write.kind === 'advance';
 		const advancesId = advance ? await this.ledger.ensureRoleLedger(...ADVANCES_TO_SUPPLIERS, by) : null;
 		if (!write.broughtIn) await this.ledger.ensureRoleLedger(...OPENING_DIFFERENCE, by);
@@ -268,6 +271,9 @@ export class PartyOpeningsService implements OnModuleInit {
 					await this.turns.takeTurns([BROUGHT_IN_TURN, accountTurn(businessId)], null, context);
 					const earlier = await this.store.get(id, context);
 					if (earlier) return { opening: earlier, made: false };
+					const booksStartOn = await this.startOf(context);
+					this.check(business, write, booksStartOn);
+					const bookedOn = booksEve(booksStartOn);
 					const line = await this.lineOf(write);
 					const locationId = line?.locationId ?? home;
 					if (!locationId) throw stopped('books_need_a_location');
@@ -401,6 +407,7 @@ export class PartyOpeningsService implements OnModuleInit {
 			if (found.side === 'payable') await this.suppliers.claimPrepayments(businessId, context);
 			const current = await this.standing(businessId, id, context);
 			if (current.status === 'undone') return current;
+			await this.startOf(context);
 			const used = await this.usedRefusal(current);
 			if (used) throw used;
 			await this.ledger.undoByKeys(

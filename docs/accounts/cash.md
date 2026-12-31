@@ -3,7 +3,7 @@ title: Cash
 description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, cash entered after its day's sheet was closed, cash from one buyer and to one person against the income-tax limits, petty expenses, refills of a fixed float, and staff expense claims.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff late cash entry closed sheet explained by left to settle petty expense refill expense claim reimbursement 40A(3) cash limit paid anyway not deductible exception rule 6DD rule 26 RS-CASH-EXCEPTIONS
 source_of_truth:
     - packages/contracts/src/cash.ts
@@ -35,10 +35,12 @@ Every location keeps its cash in boxes: a till counted every day, or a petty cas
 
 **Notes and coins to count**: what is in circulation is on; the ₹2000 note and the rare ₹5, ₹2 and ₹1 notes are off and can be switched on. **Rules**: the amount above which a petty expense needs a bill, how many days an unexplained excess stays in suspense, and the difference a close accepts by itself (0: every difference goes to a manager).
 
+**Save** keeps the boxes, the notes and coins and the rules together. When one row is refused (a location that is gone, a box moved while its sheet is open), nothing is saved and no ledger is renamed. The ledger of a new box is made first, on its own: after a refusal it stays in the chart with nothing on it, and the next Save under the same name uses it.
+
 ## The day's sheet
 
-1. **Open**: the cashier counts the float by note and coin. It is compared, silently, with what the books expect. An earlier day's sheet still open must be closed first ("closed late", for a manager to check). A difference nobody has settled waits for the manager, or the cashier opens anyway and it is carried on every sheet until settled.
-2. **Lines arrive by themselves**: every voucher that touches the box's ledger writes its line on the open sheet in the same transaction, whether a counter sale, a cash refund or a petty expense. Cash from the bank is typed on the sheet and posts a contra at once. A bank deposit or a move to another box is a request that waits for a second person (see below). A line written while no sheet is open joins the next one. Cash of an earlier day, whose sheet is closed, goes on that day's sheet instead ([below](#cash-entered-after-its-days-sheet-was-closed)).
+1. **Open**: the cashier counts the float by note and coin. It is compared, silently, with what the books expect. An earlier day's sheet still open must be closed first ("closed late", for a manager to check). A difference nobody has settled waits for the manager, or the cashier opens anyway and it is carried on every sheet until settled. The sheet keeps the location the box had when it was opened. When a sheet is opened and its box moved at the same moment, either the move comes first and the sheet opens at the new location, or the sheet does and the move is refused.
+2. **Lines arrive by themselves**: every voucher that touches the box's ledger writes its line on the open sheet in the same transaction, whether a counter sale, a cash refund or a petty expense. Cash from the bank is typed on the sheet and posts a contra at once. A bank deposit or a move to another box is a request that waits for a second person (see below). A line written while no sheet is open joins the next one. An entry made at the very moment the sheet is opened, counted or closed comes before that step or after it, never half: its line is on the sheet that counted it. Cash of an earlier day, whose sheet is closed, goes on that day's sheet instead ([below](#cash-entered-after-its-days-sheet-was-closed)).
 3. **Blind while open**: a cashier sees what happened, its reference and who did it, never an amount, a total or the expected balance. Managers see amounts and the expected after each line.
 4. **Close**: the cashier counts the till. A count that matches closes the sheet. The first that doesn't asks for a count again, without an amount or a direction. After that the cashier may count again or, with a tick, submit with a difference and close; a manager settles it. A difference within the auto-accept limit is written off to Cash short and over by itself. When the month that write-off falls in is closed for staff, a person who may close and lock months closes the sheet; anyone else is refused in words.
 

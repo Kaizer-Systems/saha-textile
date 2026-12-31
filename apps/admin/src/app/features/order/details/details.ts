@@ -31,6 +31,7 @@ import { paidViaKey } from '@core/orders/paid-via';
 import { roundOffWords } from '@core/orders/round-off';
 import { RupeesPipe, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
 import { sendOrBookOnInWords } from '@features/accounts/book-on';
@@ -42,6 +43,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { orderLocations } from '@shared/util/location-reach';
 
 import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
@@ -149,9 +151,11 @@ function firstName(name: string): string {
 		OrderInvoicesCard,
 		OrderReturnsCard,
 		OrderDisputes,
+		ReadFailed,
 	],
 })
 export class Details {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(OrdersGateway);

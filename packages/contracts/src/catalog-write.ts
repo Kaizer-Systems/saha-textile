@@ -88,7 +88,7 @@ export type ProductContentWrite = z.infer<typeof ProductContentWrite>;
 export const ReplacementPath = z
 	.string()
 	.trim()
-	.regex(/^\/(product\/[a-z0-9-]+|collections(\/[a-z0-9-]+)+)$/, 'Use /product/{slug} or /collections/{path}');
+	.regex(/^\/(product\/[a-z0-9-]+|collections(\/[a-z0-9-]+)+)$/, 'replacement_address_wrong');
 
 export const DiscontinueProduct = z.object({
 	replacementPath: ReplacementPath.nullable().optional(),
@@ -115,7 +115,7 @@ export const AdminVariantWrite = z
 	})
 	.refine((row) => row.mrpINR === null || row.sellingINR <= row.mrpINR, {
 		path: ['sellingINR'],
-		message: 'The selling price may not be above the MRP',
+		message: 'selling_above_mrp',
 	});
 export type AdminVariantWrite = z.infer<typeof AdminVariantWrite>;
 
@@ -181,23 +181,23 @@ export const ProductMerchandisingWrite = z
 			ctx.addIssue({
 				code: 'custom',
 				path: ['madeToOrder'],
-				message: 'Only a live product can be made to order',
+				message: 'made_to_order_live_only',
 			});
 		}
 		if (body.madeToOrder && !body.estimatedDeliveryText) {
 			ctx.addIssue({
 				code: 'custom',
 				path: ['estimatedDeliveryText'],
-				message: 'Enter the lead time for a made-to-order product',
+				message: 'lead_time_needed',
 			});
 		}
 		if (body.pinnedBadges.some((code) => body.hiddenBadges.includes(code))) {
-			ctx.addIssue({ code: 'custom', path: ['hiddenBadges'], message: 'A badge cannot be pinned and hidden' });
+			ctx.addIssue({ code: 'custom', path: ['hiddenBadges'], message: 'badge_pinned_and_hidden' });
 		}
 		const ids = body.variants.map((row) => row.id);
 		const skus = body.variants.map((row) => row.sku);
 		if (new Set(ids).size !== ids.length || new Set(skus).size !== skus.length) {
-			ctx.addIssue({ code: 'custom', path: ['variants'], message: 'Each variant and SKU may appear once' });
+			ctx.addIssue({ code: 'custom', path: ['variants'], message: 'variant_sku_twice' });
 		}
 	});
 export type ProductMerchandisingWrite = z.infer<typeof ProductMerchandisingWrite>;
@@ -370,7 +370,7 @@ export const FaqWrite = z
 		if (row.status === 'live' && (!row.question.bn?.trim() || !row.answer.bn?.trim())) {
 			ctx.addIssue({
 				code: 'custom',
-				message: 'English and Bengali are required before publish',
+				message: 'english_and_bengali_needed',
 				path: ['question'],
 			});
 		}

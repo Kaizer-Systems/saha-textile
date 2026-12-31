@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Product, ProductDraftWrite, ProductVariant, ShopEvent } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -6,6 +6,7 @@ import { CatalogService } from '../src/catalog/catalog.service';
 import { ProductBulkService } from '../src/catalog/product-bulk.service';
 import { ProductDraftsService } from '../src/catalog/product-drafts.service';
 import { EventProductsService } from '../src/events/event-products.service';
+import { changeThrough } from './change-through';
 
 const both = { en: 'Maroon Saree', bn: 'মেরুন শাড়ি' };
 const product = (id: string, over: Record<string, unknown> = {}) =>
@@ -57,6 +58,7 @@ const bulk = (
 		})),
 		removeNeverLive: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+		holdCategories: vi.fn(async (ids: readonly string[]) => [...ids]),
 		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		copyExtras: vi.fn(async () => undefined),
@@ -237,7 +239,8 @@ describe('ProductBulkService', () => {
 
 describe('CatalogService bulk helpers', () => {
 	const build = () => {
-		const products = { save: vi.fn(async (row: unknown) => row), deleteById: vi.fn(async () => undefined) };
+		const save = vi.fn(async (row: unknown) => row);
+		const products = { save, change: changeThrough(save), deleteById: vi.fn(async () => undefined) };
 		const variants = {
 			listForProduct: vi.fn(async () => [variant('p1')]),
 			deleteById: vi.fn(async () => undefined),
@@ -306,6 +309,17 @@ describe('CatalogService bulk helpers', () => {
 			expect.objectContaining({ action: 'catalog.product.take-off' }),
 			undefined,
 		);
+	});
+
+	it('leaves a product as somebody else left it when it was taken off or discontinued since it was read', async () => {
+		const { service, products, audit, outbox } = build();
+		const read = product('p1', { status: 'live' });
+		const left = product('p1', { status: 'discontinued' });
+		products.change.mockResolvedValueOnce(null);
+		Object.assign(products, { findById: vi.fn(async () => left) });
+		expect(await service.takeOff(read, 'adm')).toBe(left);
+		expect(products.change.mock.calls[0]?.[2]).toMatchObject({ while: { status: 'live' } });
+		expect([audit.append.mock.calls, outbox.requestStockMoved.mock.calls]).toEqual([[], []]);
 	});
 
 	it('removes a never-live product with its rows, links and own questions', async () => {
@@ -418,10 +432,12 @@ describe('ProductDraftsService', () => {
 		await expect(service.save(null, write({ kind: 'edit', productId: 'p2' }), principal())).rejects.toThrow(
 			BadRequestException,
 		);
-		await expect(service.save(null, write({ kind: 'edit', productId: 'p9' }), principal())).rejects.toThrow(
-			NotFoundException,
-		);
-		await expect(service.get('missing')).rejects.toThrow(NotFoundException);
+		await expect(service.save(null, write({ kind: 'edit', productId: 'p9' }), principal())).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_not_found' }] },
+		});
+		await expect(service.get('missing')).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_draft_not_found' }] },
+		});
 	});
 
 	it('lists drafts with their product, picture and who saved them', async () => {
@@ -567,10 +583,10 @@ describe('EventProductsService', () => {
 		const ended = build(event({ status: 'ended' }));
 		await expect(
 			ended.service.addProducts({ eventId: 'evt_1', dryRun: true, lines: [line('p1')] }, principal()),
-		).rejects.toThrow(BadRequestException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'sale_has_ended' }] } });
 		const launch = build(event({ type: 'launch' }));
 		await expect(
 			launch.service.addProducts({ eventId: 'evt_1', dryRun: true, lines: [line('p1')] }, principal()),
-		).rejects.toThrow(BadRequestException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'event_not_a_sale' }] } });
 	});
 });

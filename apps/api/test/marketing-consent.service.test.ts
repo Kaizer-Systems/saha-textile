@@ -61,7 +61,10 @@ describe('Account › Notifications', () => {
 		await h.service.setFromAccount('cus_1', { channel: 'sms', on: false }, bare);
 		expect((await h.service.accountView('cus_1')).sms.address).toBeNull();
 		await expect(h.service.accountView('cus_gone')).rejects.toMatchObject({ status: 404 });
-		await expect(h.service.accountView('cus_missing')).rejects.toMatchObject({ status: 404 });
+		await expect(h.service.accountView('cus_missing')).rejects.toMatchObject({
+			status: 404,
+			response: { issues: [{ code: 'customer_not_found' }] },
+		});
 	});
 });
 

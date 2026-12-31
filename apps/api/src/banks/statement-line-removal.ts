@@ -46,7 +46,12 @@ export class StatementLineRemovalService {
 		if (!line || line.bankAccountId !== bankAccountId)
 			throw new NotFoundException(accountsRefusal('bank_line_not_found'));
 		if (line.status === 'accepted') throw new BadRequestException(accountsRefusal('bank_line_accepted'));
-		await this.statements.removeLine(lineId);
+		// Matched by somebody since it was read, or taken out by a second press: nothing is taken out and nothing logged.
+		if (!(await this.statements.removeLine(lineId))) {
+			if (await this.statements.line(lineId))
+				throw new BadRequestException(accountsRefusal('bank_line_accepted'));
+			throw new NotFoundException(accountsRefusal('bank_line_not_found'));
+		}
 		await this.audit.append({
 			id: `aud_${randomUUID()}`,
 			actorUserId: principal?.userId ?? null,

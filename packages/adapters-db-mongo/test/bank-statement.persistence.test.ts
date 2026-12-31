@@ -215,6 +215,14 @@ describe.skipIf(!hasMongoEnv())('bank statements (integration, rs0)', () => {
 			expect((await repo.linesHolding('jv_1', context)).map((l) => [l.id, l.status, l.note])).toEqual([
 				['m2', 'accepted', undefined],
 			]);
+			// An entry is held for another line of the same account only by an accepted line, never by the line itself.
+			const held = (id: string, ids: string[], bankAccountId = 'bank_1') =>
+				repo.heldByAnother({ id, bankAccountId }, ids, context);
+			expect(await held('m1', ['jv_9', 'jv_2'])).toBe(true);
+			expect(await held('m1', ['jv_3', 'jv_none'])).toBe(false);
+			expect(await held('m1', [])).toBe(false);
+			expect(await held('m2', ['jv_2'])).toBe(false);
+			expect(await held('m1', ['jv_2'], 'bank_2')).toBe(false);
 		});
 	});
 

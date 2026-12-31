@@ -277,10 +277,10 @@ export class PurchaseReturnUndoService {
 		now: string,
 		context: TransactionContext,
 	): Promise<void> {
-		const hold = how === 'never_left' && doc.holdId ? await this.holds.findById(doc.holdId) : null;
-		// Sending took the pieces out of the hold: all it held when that closed it, else just this return's.
-		const closed = hold?.status === 'returned';
-		let closedLeft = closed ? (hold as NonNullable<typeof hold>).quantity : 0;
+		// Read in the step: a release, a write-off or another return may be taking from it at this moment.
+		const hold = how === 'never_left' && doc.holdId ? await this.holds.findById(doc.holdId, context) : null;
+		// Sending took the whole of each of its lines out of the hold, so the whole of each goes back into it.
+		let backOnHold = 0;
 		for (const line of doc.lines) {
 			// Never left needs every layer still there (refused before this); came back only takes its age from them.
 			const left = layers.get(line.lineId) ?? [];
@@ -315,11 +315,8 @@ export class PurchaseReturnUndoService {
 					context,
 					on,
 				);
-			let toHold = 0;
-			if (hold?.variantId === line.variantId) {
-				toHold = closed ? Math.min(closedLeft, line.quantity) : line.quantity;
-				closedLeft -= closed ? toHold : 0;
-			}
+			const toHold = hold?.variantId === line.variantId ? line.quantity : 0;
+			backOnHold += toHold;
 			await this.movement.move(
 				{
 					variantId: line.variantId,
@@ -343,13 +340,10 @@ export class PurchaseReturnUndoService {
 			);
 		}
 		if (hold) {
-			const back = doc.lines
-				.filter((line) => line.variantId === hold.variantId)
-				.reduce((sum, line) => sum + line.quantity, 0);
+			// A hold that closed since (its other pieces went back, were released or written off) opens again with these.
+			const still = hold.status === 'open' ? hold.quantity : 0;
 			await this.holds.save(
-				closed
-					? { ...hold, status: 'open', closedAt: null, closedBy: null }
-					: { ...hold, quantity: hold.quantity + back },
+				{ ...hold, quantity: still + backOnHold, status: 'open', closedAt: null, closedBy: null },
 				context,
 			);
 		}

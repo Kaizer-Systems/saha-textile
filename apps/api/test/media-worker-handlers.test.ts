@@ -91,6 +91,7 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 		h.started.push(input);
 		return { close: vi.fn(async () => undefined), pause: h.pause.media, resume: h.resume.media };
 	},
+	clearOldDocuments: async () => ({ events: 0, jobs: 0 }),
 	startDocumentWorker: () => ({
 		close: vi.fn(async () => undefined),
 		on: (_event: string, listener: (job: unknown, error: Error) => void) => void h.documentFailed.push(listener),
@@ -99,6 +100,7 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 	}),
 }));
 vi.mock('@saha-textile/adapters-pdf-chromium', () => ({
+	containerMemory: () => null,
 	ChromiumDocumentRenderer: class {
 		close = vi.fn(async () => undefined);
 	},
@@ -452,7 +454,7 @@ describe('the media worker’s jobs', () => {
 		await handlers();
 		const [failed] = h.documentFailed;
 		expect(() => failed?.(undefined, new Error('chromium crashed'))).not.toThrow();
-		expect(() => failed?.({ id: 'doc_1' }, new Error('timeout'))).not.toThrow();
+		expect(() => failed?.({ id: 'doc_1', data: { kind: 'labels', html: '' } }, new Error('timeout'))).not.toThrow();
 	});
 });
 

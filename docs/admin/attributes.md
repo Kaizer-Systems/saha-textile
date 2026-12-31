@@ -4,7 +4,7 @@ wide: true
 description: Attributes and their values, the reusable lists that product options are picked from, with the attribute form, default role and style, hiding a value, how a renamed value reaches the products that use it, and the routes.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-31'
 search_keywords: attributes attribute values colour size fabric default role style swatch use as a filter hide value search words option groups
 source_of_truth:
     - apps/admin/src/app/features/attribute
@@ -61,9 +61,10 @@ Each value has:
 
 ## What a save does to products
 
-- The attribute's name and each value's name, in every language, are copied onto every product that uses them, and each of those products is sent to search again. The copy is written during the request.
+- The attribute's name and each value's name, in every language, are copied onto every product that uses them, and each of those products is sent to search again. The copy is written during the request, and changes the names alone: whatever somebody else saves to such a product at the same moment stays.
 - A product's own choices for the group (its role, its look, its swatch pictures, its prices, its picked values) are left as they are.
 - A value that a product uses cannot be removed: the save is refused and names the values to hide instead.
+- A hidden value keeps its chip on the product form, marked as hidden, until someone takes it out there. Taking out a value of a variation switches its variant off, whatever stock it has. To sell that stock again, on the product form's **Inventory** tab pick the value under **Values** and set its variant's **Availability** to Available under **Variants**; one save takes both. A hidden value is offered there again only after **Show** is pressed on it here.
 - A default swatch picture that the save replaces is deleted once nothing uses it, when it was a swatch cut.
 
 An attribute that any product uses cannot be deleted.
@@ -76,12 +77,12 @@ An attribute that any product uses cannot be deleted.
 | `POST`   | `/admin/catalog/attributes`       | `attribute.create` or `attribute.edit` | Adds an attribute (asks `attribute.create`), or saves the one with that code (asks `attribute.edit`) |
 | `DELETE` | `/admin/catalog/attributes/:code` | `attribute.destroy`                    | Deletes an attribute no product uses                                                                 |
 
-| Refusal                                                             | Cause                               |
-| ------------------------------------------------------------------- | ----------------------------------- |
-| `400` "An attribute needs an English name"                          | An empty English name               |
-| `400` "These values are used by a product, so hide them instead: …" | Removing a value a product offers   |
-| `400` "A product uses this attribute, so it cannot be deleted"      | Deleting an attribute in use        |
-| `404` "Attribute not found: …"                                      | Deleting a code that does not exist |
+| Refusal                       | Cause                                                 |
+| ----------------------------- | ----------------------------------------------------- |
+| `400 english_name_needed`     | An empty English name                                 |
+| `400 attribute_values_in_use` | Removing a value a product offers; `params` name them |
+| `400 attribute_in_use`        | Deleting an attribute in use                          |
+| `404 attribute_not_found`     | Deleting a code that does not exist                   |
 
 Saves and deletions write the audit lines `catalog.attribute.save` and `catalog.attribute.delete`. Attributes live in the `attributeDefinitions` collection; the shape is `AttributeDefinition` in `packages/contracts/src/attribute.ts`.
 
@@ -89,4 +90,4 @@ Saves and deletions write the audit lines `catalog.attribute.save` and `catalog.
 
 - A value can carry the attribute's own base mark (`isBase`), the one that means "none" (No Stitching, No Design). The form has no field for it: a value added here never carries it, and a value that already does keeps it. A product does not depend on it: **Base value** on the product form chooses the base value of an add-on group among the values the product offers, and an attribute's marked value is only where that choice starts. See [Products](./products.md#saree-stitching-and-blouse-a-worked-example).
 - Adding an attribute goes through the same route as saving one. The route opens for `attribute.create` or `attribute.edit`, and the save asks for the one its attribute needs: `attribute.create` when no attribute has that code yet, `attribute.edit` when one has.
-- A rename is copied to the products that use the attribute inside the request, one product at a time, so a rename of an attribute used by a very large number of products is slow.
+- After a rename, the products that use the attribute are sent to search inside the request, one at a time, so a rename of an attribute used by a very large number of products is slow.

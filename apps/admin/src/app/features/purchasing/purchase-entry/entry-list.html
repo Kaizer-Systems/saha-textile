@@ -96,6 +96,7 @@
 	</div>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="query"
 		[searchPlaceholder]="'pe_search_placeholder'"
 		(tableChanged)="onTableChange($event)"
 		(rowClicked)="open($event)"

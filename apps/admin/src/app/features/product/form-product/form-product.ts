@@ -9,7 +9,6 @@ import {
 	inject,
 	input,
 	PLATFORM_ID,
-	Renderer2,
 	signal,
 	untracked,
 	viewChild,
@@ -48,7 +47,7 @@ import {
 } from '@ng-bootstrap/ng-bootstrap';
 import { languageName } from '@saha-textile/core-domain/languages';
 import { chargeableGrams, volumetricGrams } from '@saha-textile/core-domain/shipping';
-import { Select2, Select2Data, Select2SearchEvent } from 'ng-select2-component';
+import { Select2, Select2Data } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { firstValueFrom, Observable, of, Subject } from 'rxjs';
 import { catchError, debounceTime, map, switchMap, takeUntil } from 'rxjs/operators';
@@ -65,10 +64,12 @@ import {
 	type LocalizedText,
 	SOURCE_LOCALE,
 } from '@core/i18n/localized-fields';
+import { PickNames, type PickRow } from '@core/picks/pick-names';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { injectShippingExceptionsQuery, injectShippingOverviewQuery } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import {
 	CATALOG_BADGE_CODES,
 	CatalogBadgeCode,
@@ -77,14 +78,13 @@ import {
 	CatalogVariantView,
 } from '@data-access/interfaces/catalog-product.interface';
 import { ICategory, ICategoryModel } from '@data-access/interfaces/category.interface';
-import { Params } from '@data-access/interfaces/core.interface';
 import { IProduct } from '@data-access/interfaces/product.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
-import { injectCatalogProductsQuery } from '@data-access/queries/product.queries';
 import { injectTaxesQuery } from '@data-access/queries/tax.queries';
 import { AddonTemplateRow, AddonTemplateService } from '@data-access/services/addon-template.service';
 import { AttributeService } from '@data-access/services/attribute.service';
 import { BundleService } from '@data-access/services/bundle.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { ProductService } from '@data-access/services/product.service';
@@ -100,6 +100,9 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { YouTubeVideosField } from '@shared/ui/youtube-videos-field/youtube-videos-field';
 import { revealOpened } from '@shared/utils/reveal-opened';
 import { priceValidator } from '@shared/validators/price-validator';
@@ -252,6 +255,7 @@ function sellingWithinMrp(group: AbstractControl): ValidationErrors | null {
 		ProductImages,
 		YouTubeVideosField,
 		AdvancedDropdown,
+		PickBox,
 		TagBox,
 		NgbNavOutlet,
 		TranslocoModule,
@@ -261,17 +265,20 @@ function sellingWithinMrp(group: AbstractControl): ValidationErrors | null {
 		HasPermissionDirective,
 		RouterLink,
 		DraftMarkDirective,
+		ReadFailed,
+		RecordMissing,
 	],
-	providers: [{ provide: DRAFT_MARKS, useExisting: forwardRef(() => FormProduct) }],
+	providers: [PickNames, { provide: DRAFT_MARKS, useExisting: forwardRef(() => FormProduct) }],
 	host: { '(window:beforeunload)': 'onBeforeUnload($event)' },
 })
 export class FormProduct implements DraftMarks {
 	private productService = inject(ProductService);
+	/** The names of the products picked here, also those no list shows any more. */
+	readonly picks = inject(PickNames);
 	private route = inject(ActivatedRoute);
 	private router = inject(Router);
 	private http = inject(HttpClient);
 	private formBuilder = inject(FormBuilder);
-	private renderer = inject(Renderer2);
 	private transloco = inject(TranslocoService);
 	private document = inject<Document>(DOCUMENT);
 	private attributes = inject(AttributeService);
@@ -443,48 +450,14 @@ export class FormProduct implements DraftMarks {
 
 	readonly nav = viewChild<NgbNav>('nav');
 
-	private readonly productParams = signal<Params>({
-		search: '',
-		paginate: 15,
-		ids: '',
-		with_union_products: 0,
-		is_approved: 1,
-	});
-	private readonly productsQuery = injectCatalogProductsQuery(() => ({
-		search: String(this.productParams()['search']) || undefined,
-		pageSize: 100,
-	}));
-	products$: Observable<Select2Data> = toObservable(
-		computed(() =>
-			(this.productsQuery.data()?.items ?? [])
-				.filter((row) => row.id !== this.id)
-				.map((row) => ({
-					label: row.title,
-					value: row.id,
-					data: {
-						type: row.variantCount > 1 ? 'classified' : 'simple',
-						name: row.title,
-						slug: row.slug,
-						stock_status: row.stock > 0 ? 'in_stock' : 'out_of_stock',
-						image: row.thumbnailUrl ?? 'assets/images/product.png',
-					},
-				})),
-		),
-	);
-	/**
-	 * Free with this product (P8): any product but a set, sizes included (the shopper or the table picks one), plus
-	 * the items already chosen, so their chips show before any search finds them.
-	 */
-	readonly freeWithData = computed<Select2Data>(() => {
-		const found = (this.productsQuery.data()?.items ?? [])
-			.filter((row) => row.id !== this.id && row.type !== 'bundle')
-			.map((row) => ({ label: row.title, value: row.id }));
-		const seen = new Set(found.map((option) => option.value));
-		const chosen = [...this.freeItemInfo()]
-			.filter(([id]) => !seen.has(id))
-			.map(([id, info]) => ({ label: info.title, value: id }));
-		return [...chosen, ...found];
-	});
+	/** This product's id once it is read: it is never one of its own picks. */
+	private readonly ownId = signal<string | null>(null);
+	readonly notItself = (row: PickRow): boolean => row.id !== this.ownId();
+	/** Goes with it in the cart: one that can be added there at once, with no size or colour to choose first. */
+	readonly crossSells = (row: PickRow): boolean =>
+		this.notItself(row) && (row.product?.variantCount ?? 0) <= 1 && (row.product?.stock ?? 0) > 0;
+	/** Free with this product (P8): any product but a set, sizes included (the shopper or the table picks one). */
+	readonly freeItems = (row: PickRow): boolean => this.notItself(row) && row.product?.type !== 'bundle';
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	category$: Observable<ICategoryModel | undefined> = toObservable(this.categoriesQuery.data);
 	private readonly taxesQuery = injectTaxesQuery(() => ({ status: 1 }));
@@ -495,6 +468,14 @@ export class FormProduct implements DraftMarks {
 	public tabError: string | null;
 	public form: FormGroup;
 	public id: string;
+	/** The product this page was opened for, or the one Save has just made. */
+	readonly opened = new OpenedRecord();
+	/** The draft the address names, or the one that is continued. */
+	readonly openedDraft = signal(new OpenedRecord());
+	/** The product or its draft is on its way, or could not be read: nothing can be saved over either. */
+	readonly waiting = computed(
+		() => this.opened.waiting() || (this.openedDraft().waiting() && !this.openedDraft().missing()),
+	);
 	/** The product as the catalogue API holds it; set on edit. */
 	public catalogProduct: CatalogProductDetail | null = null;
 	public replacementTargets: Select2Data = [];
@@ -510,7 +491,6 @@ export class FormProduct implements DraftMarks {
 	});
 	/** The product's tags, for staff only: their ids. */
 	public selectedTags: string[] = [];
-	public collectionProduct: Select2Data;
 	public product: IProduct;
 	private destroy$ = new Subject<void>();
 	public isBrowser: boolean;
@@ -530,15 +510,6 @@ export class FormProduct implements DraftMarks {
 		},
 	];
 
-	public filter = {
-		search: '',
-		paginate: 15,
-		ids: '',
-		with_union_products: 0,
-		is_approved: 1,
-	};
-
-	private search = new Subject<string>();
 	public editor: Editor;
 	public html = '';
 
@@ -833,6 +804,7 @@ export class FormProduct implements DraftMarks {
 	private applyCatalogProduct(detail: CatalogProductDetail) {
 		this.catalogProduct = detail;
 		this.id = detail.id;
+		this.ownId.set(detail.id);
 		this.buildOptions();
 		this.form.patchValue(
 			{
@@ -986,13 +958,6 @@ export class FormProduct implements DraftMarks {
 	}
 
 	ngOnInit() {
-		this.search
-			.pipe(debounceTime(300)) // Adjust the debounce time as needed (in milliseconds)
-			.subscribe((inputValue) => {
-				this.filter['search'] = inputValue;
-				this.productParams.set({ ...this.filter });
-			});
-
 		// The variant grid's "New colour not listed" and stock links open a tab directly (?tab=inventory).
 		const tab = this.route.snapshot?.queryParamMap?.get('tab');
 		if (tab && ['general', 'inventory', 'setup', 'images', 'seo', 'faq', 'shipping', 'status'].includes(tab)) {
@@ -1000,7 +965,12 @@ export class FormProduct implements DraftMarks {
 		}
 		this.route.params
 			.pipe(
-				switchMap((params) => (params['id'] ? this.productService.getCatalogProduct(params['id']) : of(null))),
+				switchMap((params) => {
+					this.openedDraft.set(new OpenedRecord());
+					return params['id']
+						? this.opened.read(this.productService.getCatalogProduct(params['id']))
+						: of(null);
+				}),
 				takeUntil(this.destroy$),
 			)
 			.subscribe((detail) => {
@@ -1041,12 +1011,6 @@ export class FormProduct implements DraftMarks {
 					}));
 			});
 
-		this.products$.subscribe((product) => {
-			this.collectionProduct = product.filter(
-				(res) => res?.data?.type == 'simple' && res?.data?.stock_status == 'in_stock',
-			);
-		});
-
 		// Made to order is live-only, and its switch locks once the status leaves live.
 		this.form.controls['status'].valueChanges.pipe(takeUntil(this.destroy$)).subscribe((status) => {
 			if (status !== 'live') this.form.get('made_to_order')?.setValue(false);
@@ -1070,28 +1034,6 @@ export class FormProduct implements DraftMarks {
 		if (this.isBrowser) {
 			this.editor = new Editor();
 		}
-	}
-
-	productFilter(filter: Params) {
-		const search = filter['search'];
-		this.filter['search'] = typeof search === 'string' ? search : '';
-		this.filter['ids'] = this.filter['search'].length ? '' : this.product?.related_products?.join();
-		this.filter['paginate'] =
-			this.product?.related_products?.length >= 15 ? this.product?.related_products?.length : 15;
-		this.productParams.set({ ...this.filter });
-		if (this.isBrowser) {
-			this.renderer.addClass(this.document.body, 'loader-none');
-		}
-	}
-
-	productDropdown(event: Select2) {
-		if (event['innerSearchText']) {
-			this.search.next('');
-		}
-	}
-
-	searchProduct(event: Select2SearchEvent) {
-		this.search.next(event.search);
 	}
 
 	clearVariations() {
@@ -1327,6 +1269,11 @@ export class FormProduct implements DraftMarks {
 		focusField(this.document, key);
 	}
 
+	/** Only a saree has lengths. While the categories can't say what this product is, it keeps the ones it has. */
+	private lengthOf(value: unknown): number | null {
+		return this.showsLengths() || !this.categoriesQuery.data() ? blankToNull(value) : null;
+	}
+
 	private content(raw: Record<string, unknown>): ProductContentWrite {
 		const text = (field: string): LocalizedText => this.fields.text(field);
 		return {
@@ -1336,8 +1283,8 @@ export class FormProduct implements DraftMarks {
 			metaTitle: text('meta_title'),
 			metaDescription: text('meta_description'),
 			estimatedDeliveryText: text('estimated_delivery_text'),
-			sareeLengthM: this.showsLengths() ? blankToNull(raw['saree_length_m']) : null,
-			blousePieceM: this.showsLengths() ? blankToNull(raw['blouse_piece_m']) : null,
+			sareeLengthM: this.lengthOf(raw['saree_length_m']),
+			blousePieceM: this.lengthOf(raw['blouse_piece_m']),
 			categoryIds: Array.isArray(raw['categories']) ? raw['categories'].map(String) : [],
 			optionGroups: this.optionGroups(),
 			addonTemplateCode: this.addonTemplateCode(),
@@ -1405,6 +1352,7 @@ export class FormProduct implements DraftMarks {
 	}
 
 	submit() {
+		if (this.waiting()) return;
 		if (this.conflicts().length) {
 			void this.resolveConflicts();
 			return;
@@ -1479,7 +1427,7 @@ export class FormProduct implements DraftMarks {
 		};
 		this.productService
 			.createCatalogProduct(body)
-			.pipe(switchMap(({ id }) => this.productService.getCatalogProduct(id)))
+			.pipe(switchMap(({ id }) => this.opened.read(this.productService.getCatalogProduct(id))))
 			.subscribe((detail) => {
 				// The new product fills the form with its id, its variant row and its own empty values; then everything
 				// typed before it existed goes back on the form, the same way a draft does, and is saved.
@@ -1715,6 +1663,7 @@ export class FormProduct implements DraftMarks {
 		this.conflicts.set([]);
 		this.draft.set(null);
 		this.waitingDraft.set(null);
+		this.draftsRead = false;
 		this.markClean();
 		// applyCatalogProduct() has just filled the free items with a list (none is []).
 		void this.loadFreeItems(this.form.controls['free_with_products'].value as string[]);
@@ -1808,6 +1757,7 @@ export class FormProduct implements DraftMarks {
 
 	/** Save as draft: keeps whatever is on the form, mistakes included; runs no checks. */
 	async saveDraft(updateUrl = true): Promise<boolean> {
+		if (this.waiting()) return false;
 		const t = (key: string) => this.transloco.translate(key);
 		const product = this.catalogProduct;
 		const snapshot = this.snapshot();
@@ -1817,6 +1767,7 @@ export class FormProduct implements DraftMarks {
 			return false;
 		}
 		const current = this.draft();
+		if (product && !current && !this.draftsRead && !(await this.noDraftOfMine())) return false;
 		try {
 			const saved: ProductDraft = await firstValueFrom(
 				this.drafts.save(current?.id ?? null, {
@@ -1846,22 +1797,31 @@ export class FormProduct implements DraftMarks {
 			this.notifier.showSuccess(t('draft_saved'));
 			this.refreshDraftBadge();
 			return true;
-		} catch {
-			this.notifier.showError(t('draft_not_saved'));
+		} catch (error) {
+			// The notice of the failed call says a reason that has words.
+			if (!codedRefusalKey(error)) this.notifier.showError(t('draft_not_saved'));
 			return false;
 		}
 	}
 
-	/** The draft when it is the one asked for, else null with the reason said: it is gone, or could not be read now. */
+	/**
+	 * The API keeps one draft of changes for each product and person, so a second one takes the place of the first. When
+	 * the product's drafts couldn't be read as it opened, they are asked for again: one of yours is shown before it goes.
+	 */
+	private async noDraftOfMine(): Promise<boolean> {
+		await this.lookForDrafts();
+		if (!this.waitingDraft()?.mine) return this.draftsRead;
+		revealOpened(this.document, '#product_draft_waiting');
+		return false;
+	}
+
+	/** The draft when it is the one asked for, else null: it is gone, and the notice says so. */
 	private async readDraft(id: string, asked: (draft: ProductDraft) => boolean): Promise<ProductDraft | null> {
-		let said = 'draft_not_found';
-		try {
-			const draft = await firstValueFrom(this.drafts.get(id));
-			if (asked(draft)) return draft;
-		} catch (error) {
-			if ((error as { status?: number }).status !== 404) said = 'draft_unread';
-		}
-		this.notifier.showError(this.transloco.translate(said));
+		const opened = new OpenedRecord();
+		this.openedDraft.set(opened);
+		const draft = await firstValueFrom(opened.read(this.drafts.get(id)), { defaultValue: null });
+		if (draft && asked(draft)) return draft;
+		this.notifier.showError(this.transloco.translate('draft_not_found'));
 		return null;
 	}
 
@@ -1915,6 +1875,9 @@ export class FormProduct implements DraftMarks {
 		setTimeout(() => this.markClean());
 	}
 
+	/** Whether the open product's drafts were read. */
+	private draftsRead = false;
+
 	/** Brief 7f: a product with a draft says so, and the draft is never applied without asking. */
 	private async lookForDrafts(): Promise<void> {
 		const product = this.catalogProduct;
@@ -1925,6 +1888,7 @@ export class FormProduct implements DraftMarks {
 		} catch {
 			// The note is a help, not a step: without it the form works as before.
 		}
+		this.draftsRead = !!list;
 		const row = list?.items.find((item) => item.mine) ?? list?.items[0];
 		if (row)
 			this.waitingDraft.set({ id: row.id, mine: row.mine, updatedAt: row.updatedAt, changed: row.changedCount });
@@ -1961,8 +1925,8 @@ export class FormProduct implements DraftMarks {
 		if (!yes) return;
 		try {
 			await firstValueFrom(this.drafts.discard(id));
-		} catch {
-			this.notifier.showError(this.transloco.translate('draft_not_saved'));
+		} catch (error) {
+			if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('draft_not_saved'));
 			return;
 		}
 		this.waitingDraft.set(null);
@@ -1976,7 +1940,9 @@ export class FormProduct implements DraftMarks {
 			onSameUrlNavigation: 'reload',
 		});
 		if (product) {
-			const fresh = await firstValueFrom(this.productService.getCatalogProduct(product.id)).catch(() => null);
+			const fresh = await firstValueFrom(this.opened.read(this.productService.getCatalogProduct(product.id)), {
+				defaultValue: null,
+			});
 			if (fresh) {
 				this.applyCatalogProduct(fresh);
 				this.afterProductLoaded();

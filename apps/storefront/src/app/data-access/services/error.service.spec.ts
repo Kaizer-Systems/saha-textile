@@ -2,9 +2,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { describe, expect, it } from 'vitest';
+import { TranslocoService } from '@jsverse/transloco';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ErrorService } from './error.service';
+import bn from '../../../../public/assets/i18n/bn.json';
 
 /**
  * Every wrong answer here is a STRING, which is why the bug survived so long: a blank toast and
@@ -90,5 +92,67 @@ describe('ErrorService', () => {
 
 		expect(() => service('server').getClientErrorMessage(refusal)).not.toThrow();
 		expect(service('server').getClientErrorMessage(refusal)).toBe('Nope.');
+	});
+});
+
+describe('ErrorService, in the reader’s language', () => {
+	const words = bn as Record<string, string>;
+	const inBengali = (translate: (key: string) => string = (key) => words[key] ?? key): ErrorService => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			providers: [ErrorService, { provide: TranslocoService, useValue: { translate } }],
+		});
+		return TestBed.inject(ErrorService);
+	};
+	const gone = httpError(
+		{
+			code: 'validation_failed',
+			message: 'Request validation failed.',
+			issues: [{ path: ['address'], code: 'address_not_found', message: 'Address not found' }],
+		},
+		404,
+	);
+
+	it('says what is not there any more by its own words', () => {
+		expect(inBengali().getClientErrorMessage(gone)).toBe(words['refused_address_not_found']);
+	});
+
+	it.each(['bad_request', 'conflict', 'forbidden', 'internal', 'not_found', 'rate_limited'])(
+		'says a failure of the kind %s that gives no reason',
+		(code) => {
+			const error = httpError({ code, message: 'The request could not be processed.', issues: [] });
+			expect(inBengali().getClientErrorMessage(error)).toBe(words[code]);
+		},
+	);
+
+	it('keeps the API’s sentence for a problem it has no words for, and for a kind it leaves to others', () => {
+		const field = { path: ['phone'], code: 'custom', message: 'Type ten digits.' };
+		const problem = httpError({ code: 'validation_failed', message: 'x', issues: [field] });
+		expect(inBengali().getClientErrorMessage(problem)).toBe('Type ten digits.');
+		const signIn = httpError({ code: 'unauthorized', message: 'Authentication is required.', issues: [] }, 401);
+		expect(inBengali().getClientErrorMessage(signIn)).toBe('Authentication is required.');
+	});
+
+	it('says a request check’s bare code in general words', () => {
+		const issues = [{ path: ['slug'], message: 'web_address_shape' }];
+		const error = httpError({ code: 'validation_failed', message: 'x', issues });
+		expect(inBengali().getClientErrorMessage(error)).toBe(words['bad_request']);
+	});
+
+	it('says a failure with no reason by the caller’s words, or the general ones', () => {
+		expect(inBengali().getClientErrorMessage(new Error('x'))).toBe(words['something_went_wrong_please_try_again']);
+		expect(inBengali().getClientErrorMessage(new Error('x'), 'review_photo_processing_failed')).toBe(
+			words['review_photo_processing_failed'],
+		);
+	});
+
+	it('says the browser is offline', () => {
+		vi.stubGlobal('navigator', { onLine: false });
+		expect(inBengali().getClientErrorMessage(gone)).toBe(words['no_internet_connection']);
+		vi.unstubAllGlobals();
+	});
+
+	it('keeps the English sentence until the language file has come', () => {
+		expect(inBengali((key) => key).getClientErrorMessage(gone)).toBe('Address not found');
 	});
 });

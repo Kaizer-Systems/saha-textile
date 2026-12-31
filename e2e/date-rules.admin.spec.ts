@@ -70,6 +70,7 @@ test.describe('Date rules', () => {
 
 		// Grey: tomorrow, and the day before the order. A press on a grey day says why, and picks nothing.
 		await openCalendar(page, shipped);
+		let greyPressed = 0;
 		for (const [day, why] of [
 			[indianDay(-4), /before/i],
 			[indianDay(1), /today/i],
@@ -77,6 +78,10 @@ test.describe('Date rules', () => {
 			const shut = await dayCell(page, day);
 			await expect(shut).toHaveClass(/disabled/);
 			await expect(shut).toHaveAttribute('aria-label', why);
+			// On the last day of a month tomorrow is on the next page, which can't be opened: its place stands empty, with
+			// nothing to press. So does the day before the order when that was placed on the first.
+			if (!(await shut.locator('.custom-day').count())) continue;
+			greyPressed += 1;
 			await shut.click({ force: true });
 			// The day's own reason stands in the calendar's line, in place of the limits.
 			const reason = await shut.locator('[title]').getAttribute('title');
@@ -84,6 +89,8 @@ test.describe('Date rules', () => {
 			await expect(calendar(page).locator('p[aria-live="polite"]')).toHaveText(reason as string);
 			await expect(shipped).toHaveValue(dayInWords(indianDay()));
 		}
+		// The order is three days old, so one of the two always stands in a month that opens.
+		expect(greyPressed).toBeGreaterThan(0);
 		// Esc shuts the calendar and leaves the pop-up open.
 		await page.keyboard.press('Escape');
 		await expect(calendar(page)).toHaveCount(0);

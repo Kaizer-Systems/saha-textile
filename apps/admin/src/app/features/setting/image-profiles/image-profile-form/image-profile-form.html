@@ -2,6 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="title()"
 >
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="query.refetch()" />
+	} @else {
 	<form
 		class="theme-form theme-form-2 mega-form"
 		id="profile_form"
@@ -373,7 +378,7 @@
 				type="submit"
 				class="btn btn-theme"
 				id="profile_save"
-				[disabled]="saving()"
+				[disabled]="saving() || opened.waiting()"
 			>
 				{{ 'profile_save' | transloco }}
 			</button>
@@ -391,6 +396,7 @@
 			}
 		</p>
 	</form>
+	}
 </app-page-wrapper>
 
 <!-- F02's “Bring older versions up to date”: the theme's confirm popup, as for removing a version. -->

@@ -75,6 +75,7 @@
 				type="button"
 				class="btn btn-sm btn-theme"
 				id="pb_go_live"
+				[disabled]="!view()"
 				(click)="openGoLive()"
 			>
 				{{ 'pb_go_live_button' | transloco }}
@@ -143,7 +144,7 @@
 						type="button"
 						class="btn btn-sm btn-theme"
 						id="pb_add_section"
-						[disabled]="readOnly()"
+						[disabled]="readOnly() || !view()"
 						(click)="addSection()"
 					>
 						<i
@@ -191,6 +192,8 @@
 								[title]="(section.block.linked ? 'pb_block_linked' : 'pb_block_copy') | transloco"
 								aria-hidden="true"
 							></i>
+							} @if (rowNote(section); as note) {
+							<small class="d-block text-muted">{{ note }}</small>
 							}
 						</span>
 						<button
@@ -305,6 +308,7 @@
 				<app-pb-section-form
 					[section]="section"
 					[saved]="savedSection()"
+					[note]="selectedNote()"
 					[locale]="locale()"
 					[readOnly]="readOnly()"
 					(changed)="updateSection($event)"

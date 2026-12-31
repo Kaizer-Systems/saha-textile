@@ -6,12 +6,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import type { EWayBillChange } from '../src/edocs/edocs.service';
+import type { LedgerService } from '../src/ledger/ledger.service';
 import { TransfersController } from '../src/transfers/transfers.controller';
 import { TransfersModule } from '../src/transfers/transfers.module';
 import { TransfersService } from '../src/transfers/transfers.service';
 import { dateRulesCopy } from './date-rules-copy';
 import { refusedDay } from './date-rules-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { mostAtOnce } from './most-at-once';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('tr_problem_');
@@ -1721,6 +1723,15 @@ describe('turning a transfer round (brief "Refunds, fees and draft entries" B7-E
 		]);
 		// Once cancelled it can't be turned round again.
 		await expect(s.service.undo(t.id, undo(done), s.principal, NOW)).rejects.toThrow('transfer_not_in_transit');
+	});
+
+	it('asks the books one thing at a time, since the step has one session', async () => {
+		const s = setup();
+		const t = await inTransit(s);
+		const ledger = Reflect.get(s.service, 'ledger') as Pick<LedgerService, 'dayOpenFor' | 'voucherByKey'>;
+		const most = mostAtOnce(ledger, 'dayOpenFor', 'voucherByKey');
+		await s.service.undo(t.id, undo(t), s.principal, NOW);
+		expect(most()).toBe(1);
 	});
 
 	it('"Return to sender" is dated the day they came back, from the day they left to today, with how they came', async () => {

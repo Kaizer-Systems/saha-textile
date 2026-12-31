@@ -10,6 +10,7 @@ import type {
 
 import { endMoment } from '../days/days';
 import { roundMoney } from '../pricing/money';
+import { coversCategory } from './category-scope';
 
 /**
  * Zone pricing for business orders (`DEC-B2B-ZONES`; owner's answers 2026-11-20).
@@ -230,14 +231,7 @@ export function roundZonePrice(amount: number, rounding: ZoneRule['rounding']): 
 function inScope(rule: ZoneRule, facts: ZoneLineFacts): boolean {
 	const scope = rule.scope;
 	if (scope.tier === 'product') return scope.productIds.includes(facts.productId);
-	if (scope.tier === 'category') {
-		return facts.categoryPaths.some((path) =>
-			path.some(
-				(categoryId, index) =>
-					scope.categoryIds.includes(categoryId) && (index === 0 || scope.includeSubcategories),
-			),
-		);
-	}
+	if (scope.tier === 'category') return coversCategory(scope, facts.categoryPaths);
 	return true;
 }
 

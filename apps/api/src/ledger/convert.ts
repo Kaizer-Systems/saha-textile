@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
 	BadRequestException,
 	Body,
+	ConflictException,
 	Controller,
 	ForbiddenException,
 	Get,
@@ -43,7 +44,6 @@ import {
 	type GeneralLedgerRepository,
 	type LocationRepository,
 	type PeriodLockRepository,
-	type TransactionManagerPort,
 	EVERY_PLACE,
 	dayAfter,
 } from '@saha-textile/core-domain';
@@ -61,11 +61,11 @@ import {
 	GENERAL_LEDGER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PERIOD_LOCK_REPOSITORY,
-	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal, savedMeanwhile } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { ledgersNamed } from './ledgers-named';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** Every part of the books (contracts `BOOK_PARTS`): a part added there is locked here too. */
@@ -107,7 +107,6 @@ export class ConvertService {
 		@Inject(PERIOD_LOCK_REPOSITORY) private readonly periods: Pick<PeriodLockRepository, 'list' | 'save'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
-		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
@@ -193,15 +192,16 @@ export class ConvertService {
 
 	/** The new kind's groups and ledgers the books don't have yet, added by key. */
 	private async addTemplate(chart: ChartOfAccounts, template: Template, now: string): Promise<Map<string, string>> {
-		const groupIds = new Map(chart.groups.map((g) => [String(g.systemKey), g.id]));
-		const natures = new Map(template.groups.map((g) => [g.key, g.nature]));
+		// Each group by its key, the books' own and the ones added here: a kind's ledgers also sit in groups every kind
+		// shares (Indirect expenses, Unsecured loans), which its template doesn't list and the books have from their start.
+		const groups = new Map(chart.groups.map((g) => [String(g.systemKey), g]));
 		for (const [index, group] of template.groups.entries()) {
-			if (groupIds.has(group.key)) continue;
+			if (groups.has(group.key)) continue;
 			const saved = AccountGroup.parse({
 				id: `grp_${group.key}`,
 				systemKey: group.key,
 				name: group.name,
-				parentId: group.parentKey ? (groupIds.get(group.parentKey) ?? `grp_${group.parentKey}`) : null,
+				parentId: group.parentKey ? (groups.get(group.parentKey)?.id ?? `grp_${group.parentKey}`) : null,
 				nature: group.nature,
 				tradingAccount: group.tradingAccount,
 				roles: group.roles,
@@ -210,17 +210,17 @@ export class ConvertService {
 				updatedAt: now,
 			});
 			await this.books.saveGroup(saved);
-			groupIds.set(group.key, saved.id);
+			groups.set(group.key, saved);
 		}
 		const ledgerIds = new Map(chart.ledgers.map((l) => [String(l.systemKey), l.id]));
 		for (const ledger of template.ledgers.filter((l) => !ledgerIds.has(l.key))) {
+			const group = groups.get(ledger.groupKey);
 			const saved = Ledger.parse({
 				id: `led_${ledger.key}`,
 				systemKey: ledger.key,
 				name: ledger.name,
-				// Every template ledger's group is in the template (mergeCharts checks), so it was added above.
-				groupId: groupIds.get(ledger.groupKey),
-				nature: natures.get(ledger.groupKey),
+				groupId: group?.id,
+				nature: group?.nature,
 				handPosting: ledger.handPosting,
 				roles: ledger.roles,
 				createdAt: now,
@@ -264,11 +264,18 @@ export class ConvertService {
 		// 1. The new kind's chart, and any owners' ledger named on the form.
 		const byKey = await this.addTemplate(plan.chart, plan.template, now);
 		const owners = plan.chart.groups.find((g) => g.systemKey === 'capital_account');
+		const ledgers = [...(await this.ledger.chart()).ledgers];
 		const mapping: Record<string, string> = {};
 		for (const [from, to] of given) {
 			if ('ledgerId' in to) mapping[from] = to.ledgerId;
 			else if ('key' in to) mapping[from] = String(byKey.get(to.key));
 			else {
+				// One of the name is used when there is one: left by a refused conversion, or named by another row.
+				const [there] = ledgersNamed(ledgers, owners?.id, to.newName);
+				if (there) {
+					mapping[from] = there.id;
+					continue;
+				}
 				const made = Ledger.parse({
 					id: `led_${randomUUID()}`,
 					systemKey: null,
@@ -281,65 +288,72 @@ export class ConvertService {
 					updatedBy: by,
 				});
 				await this.books.saveLedger(made, null);
+				ledgers.push(made);
 				mapping[from] = made.id;
 			}
 		}
 
-		// 2. One opening voucher the next day, location by location.
+		// 2. One opening voucher the next day, location by location, and 3. the old books locked up to the last day, every
+		// part: saved together, only while no entry came into those months since the balances were read, else read again.
 		const chart = await this.ledger.chart();
-		const lines: ConvertLine[] = [];
-		for (const location of (await this.locations.list()).filter((l) => l.active)) {
-			const balances = await this.books.balancesAt(write.lastDay, { every: false, ids: [location.id] });
-			lines.push(
-				...convertLines({
-					locationId: location.id,
-					ledgers: chart.ledgers,
-					balances,
-					rows: plan.rows,
-					mapping,
-				}),
-			);
-		}
-		const voucher = lines.length
-			? await this.tx.withTransaction((context) =>
-					this.ledger.post(
-						{
-							kind: 'opening',
-							date: dayAfter(write.lastDay),
-							narration: `Opening balances after converting to ${write.kind}`,
-							source: { type: 'convert', id: `convert:${write.lastDay}` },
-							idempotencyKey: `convert:${write.lastDay}`,
-							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-							lines: lines.map((line) => ({
-								ledger: { id: line.ledgerId },
-								locationId: line.locationId,
-								debitPaise: line.debitPaise,
-								creditPaise: line.creditPaise,
-							})),
-						},
-						context,
-						by,
+		const opened = await this.ledger.savedUnlessPosted(plan.months, async () => {
+			const lines: ConvertLine[] = [];
+			for (const location of (await this.locations.list()).filter((l) => l.active)) {
+				const balances = await this.books.balancesAt(write.lastDay, { every: false, ids: [location.id] });
+				lines.push(
+					...convertLines({
+						locationId: location.id,
+						ledgers: chart.ledgers,
+						balances,
+						rows: plan.rows,
+						mapping,
+					}),
+				);
+			}
+			return async (context) => {
+				const posted = lines.length
+					? await this.ledger.post(
+							{
+								kind: 'opening',
+								date: dayAfter(write.lastDay),
+								narration: `Opening balances after converting to ${write.kind}`,
+								source: { type: 'convert', id: `convert:${write.lastDay}` },
+								idempotencyKey: `convert:${write.lastDay}`,
+								mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+								lines: lines.map((line) => ({
+									ledger: { id: line.ledgerId },
+									locationId: line.locationId,
+									debitPaise: line.debitPaise,
+									creditPaise: line.creditPaise,
+								})),
+							},
+							context,
+							by,
+						)
+					: null;
+				const locks = await this.periods.list(context);
+				await this.periods.save(
+					plan.months.flatMap((month) =>
+						PARTS.filter(
+							(part) => !locks.some((l) => l.month === month && l.part === part && l.state === 'locked'),
+						).map((part) => ({
+							month,
+							part,
+							state: 'locked' as const,
+							reason: `Converted to ${write.kind}`,
+							by,
+							at: now,
+							reopenedOn: null,
+						})),
 					),
-				)
-			: null;
-
-		// 3. The old books locked up to the last day, every part.
-		const locks = await this.periods.list();
-		await this.periods.save(
-			plan.months.flatMap((month) =>
-				PARTS.filter(
-					(part) => !locks.some((l) => l.month === month && l.part === part && l.state === 'locked'),
-				).map((part) => ({
-					month,
-					part,
-					state: 'locked' as const,
-					reason: `Converted to ${write.kind}`,
-					by,
-					at: now,
-					reopenedOn: null,
-				})),
-			),
-		);
+					undefined,
+					context,
+				);
+				return posted;
+			};
+		});
+		if (!opened) throw new ConflictException(accountsRefusal('convert_books_changed'));
+		const voucher = opened.saved;
 
 		// 4. The kind changes (only Convert may), and the new kind's templates are recorded as installed. When somebody saved
 		// Settings › Company meanwhile, their save stays: Convert is pressed again, and the steps above do nothing twice.

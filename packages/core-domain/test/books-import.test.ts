@@ -4,8 +4,11 @@ import {
 	TALLY_GROUPS,
 	TALLY_PRIMARY,
 	type ImportedLedger,
+	type LedgerMatch,
 	csvCells,
 	importCheck,
+	importRowCount,
+	importTooMuch,
 	matchLedgers,
 	openingLines,
 	parseTallyMasters,
@@ -120,6 +123,42 @@ describe('reading a Tally export', () => {
 			{ name: 'Loose', group: '', primary: null, openingPaise: 100 },
 		]);
 		expect(parseTallyMasters('<ENVELOPE></ENVELOPE>')).toEqual([]);
+	});
+
+	it('goes through a damaged file once: what is never closed is no ledger, and takes no time', () => {
+		const cash = '<LEDGER NAME="Cash"><PARENT>Cash-in-Hand</PARENT><OPENINGBALANCE>-5</OPENINGBALANCE></LEDGER>';
+		const read = [{ name: 'Cash', group: 'Cash-in-Hand', primary: 'Cash-in-Hand', openingPaise: 500 }];
+		// A million characters each. Looked through again from every opening, one of them would take a minute.
+		for (const never of [
+			'<LEDGER NAME="a">',
+			'<LEDGER NAME="a" ',
+			'<LEDGER NAME="a',
+			'<GROUP NAME="a">',
+			'<PARENT>',
+		])
+			expect(parseTallyMasters(`${cash}${never.repeat(Math.ceil(1_000_000 / never.length))}`)).toEqual(read);
+		const parents = '<PARENT>'.repeat(125_000);
+		expect(parseTallyMasters(`<LEDGER NAME="Tea">${parents}</LEDGER>${cash}`)).toEqual([
+			{ name: 'Tea', group: '', primary: null, openingPaise: 0 },
+			...read,
+		]);
+		// One that isn't closed before the next opens is left out, and the next is read as its own.
+		expect(parseTallyMasters(`<LEDGER NAME="Shop"><PARENT>Suspense A/c</PARENT>${cash}</LEDGER>${cash}`)).toEqual([
+			...read,
+			...read,
+		]);
+	});
+
+	it('counts the rows of a file before it reads one', () => {
+		expect(importRowCount(TALLY, true)).toBe(parseTallyMasters(TALLY).length);
+		expect(importRowCount('<ledger  name="a"><LEDGER NAME="b"><GROUP NAME="c"></LEDGER>', true)).toBe(2);
+		expect(importRowCount('<GROUP NAME="a"/><group name="b"/><LEDGER NAME="c"/>', true)).toBe(2);
+		expect(importRowCount('Ledger,Group,Debit,Credit\r\nCash,Cash-in-Hand,5,\r\n \t\r\n\nCapital,,,5', false)).toBe(
+			2,
+		);
+		expect(importRowCount('Ledger,Group,Debit,Credit\nCash,Cash-in-Hand,5,\n', false)).toBe(1);
+		expect(importRowCount('Ledger,Group,Debit,Credit', false)).toBe(0);
+		expect(importRowCount(' \n', false)).toBe(0);
 	});
 });
 
@@ -263,6 +302,23 @@ describe('where each ledger goes', () => {
 		expect(matchLedgers([ledger('Ravi & Sons', 'Sundry Debtors')], withGroup)[0]).toMatchObject({ how: 'choose' });
 	});
 
+	it('never takes a ledger switched off: not by its name, its tax head or as the parties’ control', () => {
+		const off = {
+			groups: [...chart.groups, { id: 'g_dt', systemKey: 'duties_and_taxes' }],
+			ledgers: chart.ledgers.map((l) => ({ ...l, active: false })),
+		};
+		const rows = [
+			ledger('Cash', 'Cash-in-Hand', 500),
+			ledger('Output CGST 9%', 'Duties & Taxes', -500),
+			ledger('Ravi & Sons', 'Sundry Debtors', 500),
+		];
+		expect(matchLedgers(rows, off).map((m) => [m.how, m.groupKey])).toEqual([
+			['new', 'cash_in_hand'],
+			['new', 'duties_and_taxes'],
+			['choose', null],
+		]);
+	});
+
 	it('asks where a ledger goes when its primary group isn’t in our chart, or it has none', () => {
 		expect(matchLedgers([ledger('Machinery', 'Fixed Assets', 500_000)], chart)[0]).toMatchObject({ how: 'choose' });
 		expect(matchLedgers([ledger('Mystery', null, 500)], chart)[0]).toMatchObject({ how: 'choose' });
@@ -301,6 +357,57 @@ describe('the checks before bringing in, and the opening voucher', () => {
 		expect(importCheck(rows, chosen)).toMatchObject({ toChoose: 0 });
 		const grouped = placed.map((m) => ({ ...m, groupKey: 'capital_account' }));
 		expect(importCheck(rows, grouped)).toMatchObject({ toChoose: 0 });
+	});
+
+	it('says what one opening voucher can’t hold: its money, or a name', () => {
+		const limits = { paise: 1_000, narration: 30, ledgerName: { min: 2, max: 10 }, bytes: 1_000, lineBytes: 10 };
+		const said = (...rows: ImportedLedger[]) => importTooMuch(rows, matchLedgers(rows, chart), limits);
+		const cash = (openingPaise: number) => ledger('Cash', 'Cash-in-Hand', openingPaise);
+		expect(said(cash(1), cash(1), cash(-2), cash(0))).toBeNull();
+		expect(said(cash(600), cash(400), cash(-1_000))).toBeNull();
+		for (const over of [
+			[cash(600), cash(401)],
+			[cash(-600), cash(-401)],
+		])
+			expect(said(...over)).toEqual({ code: 'import_too_large', limitINR: 10 });
+		// A new ledger carries the file's name; a party's line says it after "Opening balance · ", which leaves it twelve.
+		const short = { code: 'import_name_length', min: 2, max: 10 };
+		expect(said(ledger('Capital of', 'Capital Account', 5))).toBeNull();
+		expect(said(ledger('Capital of A', 'Capital Account', 5))).toEqual({ ...short, name: 'Capital of A' });
+		expect(said(ledger('C', 'Capital Account', 5))).toEqual({ ...short, name: 'C' });
+		expect(said(ledger('Ravi & Sons.', 'Sundry Debtors', 5))).toBeNull();
+		expect(said(ledger('Ravi & Sons..', 'Sundry Debtors', 5))).toEqual({
+			code: 'import_name_length',
+			name: 'Ravi & Sons..',
+			min: 1,
+			max: 12,
+		});
+		// A name nothing is made of may be any length: no balance, a ledger that stands, or a place still to choose.
+		expect(said(ledger('Capital of the owner', 'Capital Account', 0))).toBeNull();
+		const long = ledger('Machinery of the workshop', 'Fixed Assets', 5);
+		expect(said(long)).toBeNull();
+		const placed = { ...(matchLedgers([long], chart)[0] as LedgerMatch), how: 'by_name' as const };
+		expect(importTooMuch([long], [placed], limits)).toBeNull();
+	});
+
+	it('says how many rows fit when their names make the voucher outgrow its record', () => {
+		const held = (bytes: number, ...rows: ImportedLedger[]) =>
+			importTooMuch(rows, matchLedgers(rows, chart), {
+				...{ paise: 1_000, narration: 200, ledgerName: { min: 2, max: 80 } },
+				...{ bytes, lineBytes: 10 },
+			});
+		const cash = ledger('Cash', 'Cash-in-Hand', 5);
+		// "Opening balance" takes 15, and 10 beside it: no name is said on a ledger's own line.
+		expect(held(50, cash, ledger('Capital', 'Capital Account', 5), { ...cash, openingPaise: 0 })).toBeNull();
+		expect(held(49, cash, cash)).toEqual({ code: 'import_too_many_rows', limit: 1 });
+		// " · " takes 4, and a party's name 1, 2, 3 or 4 a letter: English, é, Bengali, a letter beyond the first 65,536.
+		const party = (name: string) => ledger(name, 'Sundry Debtors', 5);
+		expect(held(39, party('aéক𝒮'))).toBeNull();
+		expect(held(38, party('aéক𝒮'))).toEqual({ code: 'import_too_many_rows', limit: 0 });
+		expect(held(100, ...Array.from({ length: 4 }, () => party('ab')))).toEqual({
+			code: 'import_too_many_rows',
+			limit: 3,
+		});
 	});
 
 	it('writes a line per ledger with a balance and a place, parties named in the narration', () => {

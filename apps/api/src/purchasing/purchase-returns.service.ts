@@ -18,6 +18,7 @@ import {
 	type PurchaseReturnRepository,
 	roundMoney,
 	type SearchOutboxRepository,
+	type StockHoldRecord,
 	type StockHoldRepository,
 	type StockMovementPort,
 	StockMovementRefusedError,
@@ -94,6 +95,15 @@ const NONE = { onHand: 0, held: 0, reserved: 0 } as const;
 /** Whether sending moves stock: goods that were in stock, not pieces kept out at the goods check. */
 const movesStock = (doc: Pick<PurchaseReturn, 'kind' | 'origin'>): boolean =>
 	doc.kind === 'return_goods' && doc.origin !== 'goods_check';
+
+/** How many pieces a return's lines come to together. */
+const piecesOf = (doc: Pick<PurchaseReturn, 'lines'>): number =>
+	doc.lines.reduce((sum, line) => sum + line.quantity, 0);
+
+const holdClosed = () => refuse('hold_closed', 'That hold is no longer open.', 'holdId');
+
+const piecesMoved = () =>
+	refuse('return_pieces_moved', 'Those pieces are no longer free to return. Reload to see what can go back now.');
 
 /**
  * Purchase returns and their notes (r01–r04). A return always starts from a posted entry, so the
@@ -207,8 +217,7 @@ export class PurchaseReturnsService {
 			// Layers placed before locations count as the default stock location's (F4).
 			this.places.defaultId(),
 		]);
-		if (holdId && (!hold || hold.status !== 'open'))
-			throw refuse('hold_closed', 'That hold is no longer open.', 'holdId');
+		if (holdId && (!hold || hold.status !== 'open')) throw holdClosed();
 		// Held pieces leave from where they are held, everything else from where the entry took it in, unless chosen.
 		const here = locationId ?? hold?.locationId ?? entry.locationId ?? home;
 		const place = { here, home };
@@ -537,7 +546,6 @@ export class PurchaseReturnsService {
 		const today = this.support.today();
 		const closed = booksClosedProblem([today], settings.booksClosedUpTo);
 		if (closed) throw refuseProblem(closed);
-		const hold = doc.holdId ? await this.holds.findById(doc.holdId) : null;
 		const layers = movesStock(doc) ? await this.stock.layersForEntry(doc.purchaseEntryId) : [];
 		const place = { here: fresh.locationId, home: await this.places.defaultId() };
 		const now = new Date().toISOString();
@@ -574,20 +582,20 @@ export class PurchaseReturnsService {
 					// The layers each line's pieces leave, kept on it so an undo puts them back on exactly those.
 					const drawnBy = new Map<string, NonNullable<PurchaseReturn['lines'][number]['drawn']>>();
 					if (movesStock(doc)) {
+						const hold = await this.holdToEmpty(fresh, context);
 						for (const line of fresh.lines) {
 							const drawn = drawEntryPieces(layers, line.entryLineId, place, line.quantity);
 							if (!drawn) throw new StockMovementRefusedError(line.variantId);
 							for (const part of drawn)
 								await this.movement.consumeLayer(part.layerId, part.quantity, context);
 							drawnBy.set(line.lineId, drawn);
-							const fromHold =
-								hold && hold.variantId === line.variantId ? Math.min(hold.quantity, line.quantity) : 0;
 							await this.movement.move(
 								{
 									variantId: line.variantId,
 									productId: line.productId,
 									quantityDelta: -line.quantity,
-									heldDelta: -fromHold,
+									// Every line of a return from a hold is on the hold's own item (`returnable`).
+									heldDelta: hold ? -line.quantity : 0,
 									source: 'purchase_return',
 									reasonCode: null,
 									note: doc.noteToSupplier,
@@ -606,11 +614,7 @@ export class PurchaseReturnsService {
 							);
 						}
 						if (hold) {
-							const left =
-								hold.quantity -
-								fresh.lines
-									.filter((line) => line.variantId === hold.variantId)
-									.reduce((sum, line) => sum + line.quantity, 0);
+							const left = hold.quantity - piecesOf(fresh);
 							await this.holds.save(
 								left > 0
 									? { ...hold, quantity: left }
@@ -667,13 +671,7 @@ export class PurchaseReturnsService {
 				if (error instanceof StockMovementRefusedError) {
 					const line = fresh.lines.find((row) => row.variantId === error.variantId);
 					const short = await this.places.shortHere(error, line);
-					throw (
-						short ??
-						refuse(
-							'return_pieces_moved',
-							'Those pieces are no longer free to return. Reload to see what can go back now.',
-						)
-					);
+					throw short ?? piecesMoved();
 				}
 				throw error;
 			});
@@ -683,6 +681,18 @@ export class PurchaseReturnsService {
 				.catch(() => undefined);
 		}
 		return sent;
+	}
+
+	/**
+	 * The hold a return takes its pieces from, read in the step that sends it: another return, a release or a write-off
+	 * may have taken from it since the return was checked. Refused when it is closed, or no longer covers the pieces.
+	 */
+	private async holdToEmpty(doc: PurchaseReturn, context: TransactionContext): Promise<StockHoldRecord | null> {
+		if (!doc.holdId) return null;
+		const hold = await this.holds.findById(doc.holdId, context);
+		if (hold?.status !== 'open') throw holdClosed();
+		if (piecesOf(doc) > hold.quantity) throw piecesMoved();
+		return hold;
 	}
 
 	/** Recomputes an entry's credit from its returns and saves its payment status. */

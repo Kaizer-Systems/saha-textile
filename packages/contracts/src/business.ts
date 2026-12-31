@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { PhoneNumber, PhoneNumberInput, SavedAddressRow, SavedAddressWrite } from './address-book';
-import { EnteredINR, FormKey, Id, IsoDateTime, PriceINR } from './common';
+import { EnteredINR, FormKey, Id, IsoDateTime, ListIds, PriceINR } from './common';
 import { Gstin, Pan } from './gst';
 import { PaymentPlaceWrite } from './payment-methods';
 import {
@@ -579,11 +579,22 @@ export const BusinessListResponse = z.object({
 });
 export type BusinessListResponse = z.infer<typeof BusinessListResponse>;
 
-/** The business picker on Create order: found by name, phone or GSTIN (owner, 2026-11-20). */
-export const BuyerSearchQuery = z.object({
-	q: z.string().trim().min(1).max(100),
-	limit: z.coerce.number().int().min(1).max(25).default(10),
-});
+/** Buyers a form has saved, by `ids=a,b,c`: only what each is called comes back (`BuyerName`). */
+export const BuyerNamesQuery = z.object({ ids: ListIds });
+export type BuyerNamesQuery = z.infer<typeof BuyerNamesQuery>;
+
+/** What a saved buyer is called now; one the search would not offer (deleted, switched off) has no row. */
+export const BuyerName = z.object({ id: Id, name: z.string() });
+export type BuyerName = z.infer<typeof BuyerName>;
+
+/** The business picker on Create order: found by name, phone or GSTIN (owner, 2026-11-20), or named by `ids`. */
+export const BuyerSearchQuery = z.union([
+	BuyerNamesQuery,
+	z.object({
+		q: z.string().trim().min(1).max(100),
+		limit: z.coerce.number().int().min(1).max(25).default(10),
+	}),
+]);
 export type BuyerSearchQuery = z.infer<typeof BuyerSearchQuery>;
 
 export const BusinessBuyerOption = z.object({

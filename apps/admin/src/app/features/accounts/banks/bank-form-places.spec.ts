@@ -97,6 +97,10 @@ describe('a bank account’s refusals in words (B6–B8)', () => {
 			'bank_problem_location_unknown',
 		]);
 	});
+
+	it('words an entry that was changed while its line was being matched', () => {
+		expect(bankProblemKey('bank_entry_changed')).toBe('bank_problem_bank_entry_changed');
+	});
 });
 
 describe('Used at (B6)', () => {

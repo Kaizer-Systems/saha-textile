@@ -6,6 +6,7 @@ import { AdminContentController } from '../src/media/admin-content.controller';
 import { AdminMediaController } from '../src/media/admin-media.controller';
 import { AdminReviewsController } from '../src/media/admin-reviews.controller';
 import { ContentBlocksService } from '../src/media/content-blocks.service';
+import { profileLimits } from '../src/media/media-refusal';
 import { MediaService } from '../src/media/media.service';
 import { ReviewsService } from '../src/media/reviews.service';
 import {
@@ -52,7 +53,7 @@ const mediaDeps = (found: unknown = asset()) => {
 		findById: vi.fn(async () => found),
 		findManyByIds: vi.fn(async () => []),
 		create: vi.fn(async (row: unknown) => row),
-		update: vi.fn(async (row: unknown) => row),
+		change: vi.fn(async () => found),
 		list: vi.fn(async () => ({ items: [found], total: 1, page: 1, pageSize: 24 })),
 		countReferences: vi.fn(async () => 0),
 		softDelete: vi.fn(async () => {}),
@@ -148,10 +149,46 @@ describe('MediaService', () => {
 
 	it('refuses an upload the policy rejects, with a message for each reason', async () => {
 		const { service } = mediaDeps();
-		const refused = await statusOf(
-			service.presign(admin, { ...(upload as object), contentType: 'image/tiff' } as never),
-		);
-		expect(refused.status).toBe(422);
+		const refused = async (extra: Record<string, unknown>) => {
+			const { status, body } = await statusOf(service.presign(admin, uploadWith(extra)));
+			const { code, message, params } = (body as { issues: Record<string, unknown>[] }).issues[0] ?? {};
+			return { status, code, message, params };
+		};
+		const types = 'JPEG, PNG, WEBP, GIF, AVIF';
+		expect(await refused({ contentType: 'image/tiff' })).toEqual({
+			status: 422,
+			code: 'type_not_accepted',
+			message: `Upload a picture of one of these types: ${types}.`,
+			params: { types },
+		});
+		expect(await refused({ byteSize: 100 * 1024 * 1024 + 1 })).toEqual({
+			status: 422,
+			code: 'too_large',
+			message: 'The file is larger than 100 MB.',
+			params: { mb: 100 },
+		});
+		expect(await refused({ width: 9000 })).toEqual({
+			status: 422,
+			code: 'too_many_pixels',
+			message: 'The image is larger than 8192 px on its long edge or 50 megapixels.',
+			params: { px: 8192, mp: 50 },
+		});
+		expect(await refused({ width: 900 })).toEqual({
+			status: 422,
+			code: 'below_minimum',
+			message: 'Product and category photos need at least 1600 px on the short edge.',
+			params: { px: 1600 },
+		});
+	});
+
+	it('gives the limits of an image profile as the words of a refusal name them', () => {
+		const profile = { accepts: ['image/jpeg', 'image/png'], maxBytes: 5 * 1024 * 1024 };
+		expect(profileLimits({ ...profile, minSize: { edge: 'short', px: 512, mode: 'refuse' } } as never)).toEqual({
+			types: 'JPEG, PNG',
+			mb: 5,
+			px: 512,
+		});
+		expect(profileLimits({ ...profile, minSize: null } as never)).toEqual({ types: 'JPEG, PNG', mb: 5 });
 	});
 
 	it('starts an admin upload as public, with a slug from the file name', async () => {
@@ -185,7 +222,13 @@ describe('MediaService', () => {
 		const { service, queue, assets } = mediaDeps(waiting);
 		await service.finalize(admin, 'med_1');
 		expect(queue.enqueue).toHaveBeenCalledWith({ type: 'process', assetId: 'med_1' });
-		expect(assets.update).toHaveBeenCalledTimes(1);
+		expect(assets.change.mock.calls).toEqual([['med_1', { processing: { state: 'queued' } }, ['awaiting_upload']]]);
+		// A second call at the same moment: the first one has put it in line already.
+		const second = mediaDeps(waiting);
+		second.assets.change.mockResolvedValueOnce(null);
+		await second.service.finalize(admin, 'med_1');
+		expect(second.queue.enqueue).not.toHaveBeenCalled();
+		expect(second.storageCheck.release).not.toHaveBeenCalled();
 		const done = mediaDeps();
 		await done.service.finalize(admin, 'med_1');
 		expect(done.queue.enqueue).not.toHaveBeenCalled();
@@ -252,7 +295,9 @@ describe('MediaService', () => {
 		await expect(mediaDeps(theirs).service.status(customer, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
 		await expect(mediaDeps(theirs).service.status(admin, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
 		await expect(mediaDeps().service.status(customer, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
-		await expect(mediaDeps(null).service.status(admin, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(mediaDeps(null).service.status(admin, 'med_1')).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 		await expect(mediaDeps(asset({ uploadedBy: null })).service.status(customer, 'med_1')).rejects.toBeInstanceOf(
 			NotFoundException,
 		);
@@ -281,21 +326,34 @@ describe('MediaService', () => {
 			title: { en: 'T' },
 			caption: { en: 'C' },
 		} as never);
-		expect(assets.update).toHaveBeenCalledWith(
-			expect.objectContaining({
-				slug: 'red',
-				text: { alt: { en: 'A' }, title: { en: 'T' }, caption: { en: 'C' } },
-			}),
+		expect(assets.change).toHaveBeenLastCalledWith(
+			'med_1',
+			{ text: { alt: { en: 'A' }, title: { en: 'T' }, caption: { en: 'C' } } },
+			undefined,
 		);
 		expect(queue.enqueue).not.toHaveBeenCalled();
 		await service.updateText('a1', 'med_1', { slug: 'red' } as never);
 		expect(queue.enqueue).not.toHaveBeenCalled();
 		await service.updateText('a1', 'med_1', { slug: 'new' } as never);
+		expect(assets.change).toHaveBeenLastCalledWith('med_1', { slug: 'new', text: {} }, ['ready']);
 		expect(queue.enqueue).toHaveBeenCalledWith({ type: 'reprocess', assetId: 'med_1', reason: 'slug' });
 		expect(audit.append).toHaveBeenCalledTimes(3);
 		const busy = mediaDeps(asset({ processing: { state: 'queued', attempts: 0, error: null, processedAt: null } }));
 		await busy.service.updateText('a1', 'med_1', { slug: 'new' } as never);
+		expect(busy.assets.change).toHaveBeenLastCalledWith('med_1', { slug: 'new', text: {} }, ['queued']);
 		expect(busy.queue.enqueue).not.toHaveBeenCalled();
+	});
+
+	it('refuses a new web file name while the worker is making the files under the old one', async () => {
+		const making = mediaDeps(
+			asset({ processing: { state: 'processing', attempts: 1, error: null, processedAt: null } }),
+		);
+		making.assets.change.mockResolvedValueOnce(null);
+		const refused = await making.service.updateText('a1', 'med_1', { slug: 'new' } as never).catch((e) => e);
+		expect(refused.getResponse()).toMatchObject({ issues: [{ code: 'rename_waits' }] });
+		expect(making.assets.change).toHaveBeenCalledWith('med_1', { slug: 'new', text: {} }, []);
+		expect(making.queue.enqueue).not.toHaveBeenCalled();
+		expect(making.audit.append).not.toHaveBeenCalled();
 	});
 
 	it('a new web file name on a photo with versions runs like a Replace; a busy one is refused before anything is saved (step 3d)', async () => {
@@ -316,12 +374,10 @@ describe('MediaService', () => {
 		const renamer = { renames: vi.fn(() => true), rename: vi.fn(async () => ({ phase: 'queued' })) };
 		await withRenamer(renamer).updateText('a1', 'med_1', { slug: 'new', alt: { en: 'A' } } as never);
 		// The text is saved now; the name changes with the new files.
-		expect(deps.assets.update).toHaveBeenCalledWith(
-			expect.objectContaining({ slug: 'red', text: expect.objectContaining({ alt: { en: 'A' } }) }),
-		);
+		expect(deps.assets.change).toHaveBeenCalledWith('med_1', { text: { alt: { en: 'A' } } }, undefined);
 		expect(renamer.rename).toHaveBeenCalledWith('a1', 'med_1', 'new');
 		expect(deps.queue.enqueue).not.toHaveBeenCalled();
-		deps.assets.update.mockClear();
+		deps.assets.change.mockClear();
 		const busy = {
 			renames: vi.fn(() => {
 				throw new Error('rename_waits');
@@ -331,7 +387,7 @@ describe('MediaService', () => {
 		await expect(withRenamer(busy).updateText('a1', 'med_1', { slug: 'new' } as never)).rejects.toThrow(
 			'rename_waits',
 		);
-		expect(deps.assets.update).not.toHaveBeenCalled();
+		expect(deps.assets.change).not.toHaveBeenCalled();
 		expect(busy.rename).not.toHaveBeenCalled();
 		// The same name again is no rename.
 		await withRenamer(renamer).updateText('a1', 'med_1', { slug: 'red' } as never);
@@ -418,7 +474,7 @@ describe('ReviewsService', () => {
 		};
 		const assets = {
 			findManyByIds: vi.fn(async () => [] as unknown[]),
-			update: vi.fn(async (row: unknown) => row),
+			change: vi.fn(async () => null),
 			hardDelete: vi.fn(async () => {}),
 		};
 		const products = {
@@ -502,13 +558,9 @@ describe('ReviewsService', () => {
 		assets.findManyByIds.mockResolvedValue([photo]);
 		const saved = await service.submit('c1', { ...(submit as object), imageAssetIds: ['m1', 'm1'] } as never);
 		expect(saved).toMatchObject({ status: 'pending', imageAssetIds: ['m1'] });
-		expect(assets.update).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.objectContaining({
-					alt: { en: 'Red — customer photo', bn: 'লাল — গ্রাহকের ছবি', de: 'Red — customer photo' },
-				}),
-			}),
-		);
+		expect(assets.change).toHaveBeenCalledWith('m1', {
+			text: { alt: { en: 'Red — customer photo', bn: 'লাল — গ্রাহকের ছবি', de: 'Red — customer photo' } },
+		});
 		expect(reviews.create).toHaveBeenCalledTimes(1);
 	});
 
@@ -523,11 +575,9 @@ describe('ReviewsService', () => {
 		};
 		assets.findManyByIds.mockResolvedValue([photo]);
 		await service.submit('c1', { ...(submit as object), imageAssetIds: ['m1'] } as never);
-		expect(assets.update).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.objectContaining({ alt: { en: 'customer photo', bn: 'গ্রাহকের ছবি' } }),
-			}),
-		);
+		expect(assets.change).toHaveBeenCalledWith('m1', {
+			text: { alt: { en: 'customer photo', bn: 'গ্রাহকের ছবি' } },
+		});
 	});
 
 	it('shows moderators photo previews, public or signed', async () => {
@@ -631,10 +681,12 @@ describe('ReviewsService', () => {
 		);
 		expect(assets.findManyByIds).toHaveBeenCalledWith(['m2']);
 		expect(reviews.recomputeAggregate).toHaveBeenCalledWith('p1');
-		await expect(build().service.update('someone', 'r1', edit)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(build({ review: null }).service.update('c1', 'r1', edit)).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(build().service.update('someone', 'r1', edit)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
+		await expect(build({ review: null }).service.update('c1', 'r1', edit)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
 	});
 
 	it('refuses a new photo it cannot attach, and an edit that vanished', async () => {
@@ -642,20 +694,20 @@ describe('ReviewsService', () => {
 		expect((await statusOf(build().service.update('c1', 'r1', edit))).status).toBe(422);
 		const vanished = build({ transactional: false });
 		vanished.reviews.updateByAuthor.mockResolvedValue(null as never);
-		await expect(vanished.service.update('c1', 'r1', { ...edit, imageAssetIds: ['m1'] })).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(vanished.service.update('c1', 'r1', { ...edit, imageAssetIds: ['m1'] })).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
 		expect(vanished.reviews.recomputeAggregate).not.toHaveBeenCalled();
 	});
 
 	it('refuses an unknown review, or one that vanished mid-way', async () => {
 		await expect(
 			build({ review: null }).service.moderate('a1', 'r1', { decision: 'approve' } as never),
-		).rejects.toBeInstanceOf(NotFoundException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'review_not_found' }] } });
 		const vanished = build({ moderated: null });
-		await expect(vanished.service.moderate('a1', 'r1', { decision: 'approve' } as never)).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(vanished.service.moderate('a1', 'r1', { decision: 'approve' } as never)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
 		expect(vanished.reviews.recomputeAggregate).not.toHaveBeenCalled();
 	});
 });
@@ -745,11 +797,19 @@ describe('ContentBlocksService', () => {
 
 	it('needs alt text in every language to go live', async () => {
 		const refused = await statusOf(build().service.upsert(input({ status: 'active', alt: { en: 'A', bn: ' ' } })));
-		expect(JSON.stringify(refused.body)).toContain('bn');
+		expect(refused).toMatchObject({
+			status: 422,
+			body: {
+				issues: [{ code: 'alt_missing', message: 'Add alt text for: বাংলা.', params: { languages: 'বাংলা' } }],
+			},
+		});
 		await expect(build().service.upsert(input({ status: 'active' }))).resolves.toMatchObject({
 			key: expect.any(String),
 		});
-		expect((await statusOf(build().service.upsert(input({ status: 'active', alt: {} })))).status).toBe(422);
+		expect(await statusOf(build().service.upsert(input({ status: 'active', alt: {} })))).toMatchObject({
+			status: 422,
+			body: { issues: [{ code: 'alt_missing', params: { languages: 'English, বাংলা' } }] },
+		});
 	});
 
 	it('keeps the version each picture was chosen with, for its own pictures only (R4-1, step 4d)', async () => {
@@ -768,7 +828,9 @@ describe('ContentBlocksService', () => {
 	});
 
 	it('removes, and refuses a stranger', async () => {
-		await expect(build().service.remove('k')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(build().service.remove('k')).rejects.toMatchObject({
+			response: { issues: [{ code: 'banner_not_found' }] },
+		});
 		const { service, blocks } = build([], { id: 'x' });
 		await service.remove('k');
 		expect(blocks.deleteByKey).toHaveBeenCalledWith('k');
@@ -1029,6 +1091,27 @@ describe('media controllers', () => {
 		expect(await controller.status()).toBe('status');
 		await controller.refresh();
 		expect(youtube.refreshNow).toHaveBeenCalledOnce();
+	});
+
+	it('looks an app up in its store, and says so when the store does not answer', async () => {
+		const controller = new AdminContentController({} as never, {} as never, {} as never);
+		const link = { store: 'android', url: 'https://play.google.com/store/apps/details?id=com.shop.app' } as const;
+		vi.stubGlobal(
+			'fetch',
+			vi
+				.fn()
+				.mockResolvedValueOnce(new Response('<title>Saha Textile - Apps on Google Play</title>'))
+				.mockRejectedValueOnce(new Error('offline')),
+		);
+		try {
+			expect(await controller.checkBrandAppLink(link)).toEqual({ found: true, name: 'Saha Textile' });
+			await expect(controller.checkBrandAppLink(link)).rejects.toMatchObject({
+				status: 503,
+				response: { issues: [{ code: 'app_store_unreachable', path: 'url' }] },
+			});
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it('hands review moderation to the service', async () => {

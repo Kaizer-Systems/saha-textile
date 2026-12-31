@@ -18,7 +18,7 @@ import { ImageProfileForm } from './image-profile-form';
 const query = vi.hoisted(() => ({ data: undefined as unknown as () => unknown }));
 vi.mock('@data-access/queries/media-profiles.queries', async (original) => ({
 	...(await original<object>()),
-	injectMediaProfileQuery: () => ({ data: query.data }),
+	injectMediaProfileQuery: () => ({ data: query.data, error: () => null }),
 }));
 vi.mock('@core/brand/brand.gateway', async (original) => ({
 	...(await original<object>()),
@@ -133,7 +133,13 @@ describe('ImageProfileForm (F02)', () => {
 	it('shows the refusal in its own words, and stops an empty form before sending', async () => {
 		const { form, gateway } = setup('hero_21x9', { ...product, key: 'hero_21x9', builtIn: false });
 		gateway.update.mockReturnValueOnce(
-			throwError(() => new HttpErrorResponse({ status: 400, error: { issues: [{ code: 'keep_shape_fills' }] } })),
+			throwError(
+				() =>
+					new HttpErrorResponse({
+						status: 400,
+						error: { error: { issues: [{ code: 'keep_shape_fills' }] } },
+					}),
+			),
 		);
 		await form.save();
 		expect(form.error()).toBe('profile_error_keep_shape_fills');

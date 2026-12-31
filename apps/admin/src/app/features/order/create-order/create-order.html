@@ -143,7 +143,9 @@
 								(setPage)="setPaginate($event)"
 							/>
 						</nav>
-						} @if (!cards.isPending() && !(cards.data()?.items?.length)) {
+						} @if (cards.isLoadingError()) {
+						<app-read-failed (again)="cards.refetch()" />
+						} @else if (cards.data()?.items?.length === 0) {
 						<app-no-data
 							[class]="'no-data-added shipping-no-data'"
 							[image]="'assets/svg/no-product.svg'"
@@ -292,6 +294,10 @@
 					</div>
 					@if (desk.on()) { @if (desk.lines().length) { @if (desk.paper.on()) {
 					<p class="help-text mt-2 mb-0">{{ 'cp_prices' | transloco }}</p>
+					} @if (desk.unpriced(); as why) {
+					<p class="small text-danger mt-2 mb-0">{{ why.key | transloco: why.params }}</p>
+					} @else if (desk.quote.isLoadingError()) {
+					<app-read-failed (again)="desk.quote.refetch()" />
 					}
 					<!-- Picture 12: the tax the invoice will carry, and the payment and the tax invoice at once. -->
 					<ul class="summary-total">
@@ -326,7 +332,11 @@
 						{{ (desk.paper.on() ? 'cp_button' : 'counter_take_payment') | transloco: { amount:
 						desk.rupees(desk.total()) } }}
 					</button>
-					} } @else { @if (draft.count()) {
+					} } @else { @if (draft.count()) { @if (unpriced(); as why) {
+					<p class="small text-danger mt-2 mb-0">{{ why }}</p>
+					} @else if (cart.isLoadingError()) {
+					<app-read-failed (again)="cart.refetch()" />
+					}
 					<ul class="summary-total">
 						<li>
 							<h4>{{ 'subtotal' | transloco }}</h4>

@@ -3,12 +3,14 @@ title: Books import and export
 description: Bringing opening balances in from another accounting program as one opening journal, undoing an import, and exporting the books as a Tally file, a trial balance, every ledger line or the edit log.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-31'
 search_keywords: import books bring your books in opening balances Tally TallyPrime XML masters Zoho Busy Marg CSV template trial balance match ledgers by name tax head parties new ledger opening journal undo import export the books ledger lines edit log CA auditor
 source_of_truth:
     - packages/contracts/src/books-import.ts
+    - packages/contracts/src/ledger.ts
     - packages/core-domain/src/ledger/books-import.ts
     - apps/api/src/ledger/books-import.ts
+    - apps/api/src/ledger/ledger.service.ts
     - apps/api/src/reports/books-export.ts
     - apps/api/src/reports/books-reports.service.ts
     - apps/api/src/common/route-body-limit.ts
@@ -59,7 +61,7 @@ You need `accounts.post` and every location.
 5. Press **Next**. **Check** shows the two checks and what the import does.
 6. Press **Bring in**. **Brought in** shows the amount on each side, how many ledgers were made, and a link to the opening journal.
 
-Nothing is saved before **Bring in**.
+Nothing is saved before **Bring in**. Books whose first year is closed take no more balances, whatever start day is typed: **Next** on the first step says so, before any ledger is matched, and **Bring in** refuses it too ([Year close](./year-close.md#which-years-can-be-worked-on)).
 
 ### How a ledger is matched
 
@@ -73,6 +75,8 @@ Nothing is saved before **Bring in**.
 | New ledger       | `new`         | Its primary group has a group here: a ledger of the same name is made under it.                                                |
 | You choose       | `choose`      | None of the above: the person picks a ledger or a group.                                                                       |
 
+Only ledgers in use are matched: one switched off takes no new entries, so its name counts as a new ledger. A new ledger whose name an active ledger of that group already has, letter case aside, is that ledger; nothing is made twice.
+
 A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's primary groups sits in the chart. A party's balance posts to the control ledger with the party's name in the line's narration ("Opening balance · Sen Traders").
 
 ### The checks
@@ -84,13 +88,36 @@ A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's 
 
 **Bring in** is disabled until both pass. A file whose balances are all zero is refused with `import_nothing_to_bring`.
 
+What one import can't hold is said on the first step's **Next**, before any ledger is matched, and refused by **Bring in** too (`importRowCount` for the rows, `importTooMuch` for the rest):
+
+| What                                    | At most                                                                                                                          | Refused with           |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Rows in one file                        | 10,000 (`IMPORT_ROWS_MAX`), whether they have a balance or not; in a Tally export, its ledgers or its groups, whichever are more | `import_too_many_rows` |
+| The name of a new ledger                | 2 to 80 characters                                                                                                               | `import_name_length`   |
+| A customer's or supplier's name         | 182 characters: with its first words it fills the line's narration                                                               | `import_name_length`   |
+| The total of either side of the journal | The largest amount an entry of the books holds                                                                                   | `import_too_large`     |
+
+The rows are counted on the text as it is, before one of them is read: a file of 5 MB can have two hundred thousand short rows, more than a copy of the API has memory for.
+
+The number comes from the database. MongoDB keeps all that a transaction writes in its cache until the transaction is saved, and for a new ledger that is the ledger, its journal line and its log line. With the cache of a 4 GB server (0.5 GB), 10,000 new ledgers go in and 15,000 are refused ("transaction is too large and will not fit in the storage engine cache"). An entry of that many rows also fits its own record, however long the names are (`importTooMuch` measures it against `VOUCHER_BYTES_MAX`, 8 MB).
+
+A larger business splits its file into parts that each balance and brings them in one by one, for the same start day and location. Each part is an import of its own, with its own opening journal, and is undone by itself, the later one first.
+
+A Tally export is gone through once, from top to bottom. A ledger or group that isn't closed before the next one opens (a damaged or cut-off file) is left out.
+
 ### What Bring in does
 
 1. Refuses balances that already stand ([The same balances are brought in once](#the-same-balances-are-brought-in-once)).
-2. Makes each ledger marked **New ledger** that has a balance, under its group.
+2. Makes each ledger marked **New ledger** that has a balance, under its group, all in one go, with a line in the audit log for each (`accounts.ledger.create`).
 3. Posts one journal dated the day before the books start, with one line per ledger that has a balance, at the location chosen. Its narration is "Opening balances brought in from" and the file's name; its source is `import`.
-4. Saves the import (`booksImports`) in the journal's own transaction: the file, the start day, the location, the journal, the ledgers made, how many vouchers the books held, and the name of what was brought in (`balancesKey`).
-5. Writes `accounts.import` to the audit log, in the same transaction: the journal, the import's record and this line stand together or not at all.
+4. Saves the import (`booksImports`): the file, the start day, the location, the journal, the ledgers made, how many vouchers the books held, and the name of what was brought in (`balancesKey`).
+5. Writes `accounts.import` to the audit log.
+
+Steps 2 to 5 are one transaction: the ledgers, the journal, the import's record and the log lines stand together or not at all. A refusal at any of them, such as a locked month, leaves no ledger behind. The ledgers, their log lines and the journal's lines are saved 500 at a time inside it (`insertInGroups` in `packages/adapters-db-mongo`), so a large import is never held in memory as documents all at once.
+
+The journal is one entry however many balances the file has. A voucher holds up to 20,000 lines (`VOUCHER_LINES_MAX` in `packages/contracts/src/ledger.ts`), more than an import has rows; one typed by a person holds up to 100.
+
+**Two imports at one moment.** The groups that get new ledgers are read again inside the transaction (`ledgersIn`). When another import brought the same new name in meanwhile, the database runs the step again and it uses the ledger that import made.
 
 ### The same balances are brought in once
 
@@ -111,7 +138,8 @@ The journal sits on the eve of the books, the one day before the books start tha
 
 **Imports so far**, under the steps, lists each import, with **Undo** for an Administrator: undoing asks `accounts.lock`, and turning the opening journal round asks the Administrator role.
 
-- An import can be undone while nothing has been posted since: the books hold only the vouchers they had before it and its own journal. After that it is refused with `import_books_in_use`; correct with a journal.
+- An import can be undone while nothing has been posted since: the books hold only the vouchers they had before it and its own journal. A later import that was undone doesn't count, since its journal and the reversal cancel, so of two imports the later is undone first. After any other entry it is refused with `import_books_in_use`; correct with a journal. An entry posted at the same moment as the import may count as posted after it.
+- Of an undo and an entry posted at the same moment, one is whole first. The undo takes the turn of every month from the day before the books start to today (`savedUnlessPosted`), and each entry takes the turn of its own month: an entry that came first keeps the import, and one that comes when the undo has the turns is posted after it. The undo takes them last, once its reversal is written, so an entry doesn't wait while the reversal of a large import is being saved.
 - Undoing reverses the opening journal on its own date and marks the import undone. Anybody else is refused with `reverse_super_admin_only`.
 - An import isn't undone while an opening bill or advance was entered against one of its lines (`import_has_openings`): undo those first.
 - The ledgers the import made stay in the chart.
@@ -168,6 +196,8 @@ One import takes a file of up to 5 MB. That is the one ceiling (`IMPORT_FILE_MAX
 
 The import routes name their own request limit with `@RouteConfig({ bodyLimit })`, and `bodyLimitFromRouteConfig` (`apps/api/src/common/route-body-limit.ts`) copies it onto the route when the API starts. The edge has a location for the import's address that is `location /` of the API with the larger limit (`docker/production/nginx/edge.conf.template`, and `docker/stack/nginx/edge.conf` for the local stack). Every other route and address keeps the ordinary limits ([Request lifecycle](../backend/request-lifecycle.md)). `scripts/deploy/edge-config.test.mjs` fails when the contract, the two edge files and the location drift apart.
 
+A large file waits for its turn among the other large requests before it is read ([Request lifecycle](../backend/request-lifecycle.md)). Bringing in keeps its turn until every ledger is made and the journal is posted, because the file's rows stay in memory until then.
+
 A request that is still too large (a file full of characters that JSON writes at length) is answered `413`, and the page says the same words.
 
 ### Refusals
@@ -178,11 +208,15 @@ A request that is still too large (a file full of characters that JSON writes at
 | `import_ledgers_to_choose`  | A ledger with a balance has no place                                                            |
 | `import_not_balanced`       | Debits and credits differ                                                                       |
 | `import_nothing_to_bring`   | Every balance in the file is zero                                                               |
+| `import_too_many_rows`      | The file has more rows than one import takes; the refusal names the limit                       |
+| `import_name_length`        | A new ledger's, customer's or supplier's name is shorter or longer than the books can hold      |
+| `import_too_large`          | The balances come to more than one entry of the books can hold                                  |
 | `location_unknown`          | The location does not exist                                                                     |
 | `import_group_unknown`      | A group chosen for a new ledger is not in the chart                                             |
 | `import_not_found`          | No such import (404)                                                                            |
 | `import_undone`             | The import is already undone                                                                    |
 | `import_books_in_use`       | Entries have been posted since the import                                                       |
+| `opening_year_closed`       | The first year of the books is closed, so what stood before it is final (409)                   |
 | `import_start_differs`      | The start day typed is not the books start day the company has, which the refusal names (409)   |
 | `import_already_brought_in` | The same balances already stand for the start day and location (409)                            |
 | `export_too_large`          | The period holds more than 20,000 vouchers, or more audit entries than the edit log reads whole |
@@ -200,4 +234,3 @@ A request that is still too large (a file full of characters that JSON writes at
 - Zoho, Busy and Marg files are read as the template's four columns; a file in the program's own layout is rearranged first.
 - A second import with other balances can be brought in after the first. Only the same balances for the same start day and location are held back; an import saved before imports were named is not compared.
 - The Tally export writes every voucher as a journal, whatever its kind here.
-- The ledgers an import makes are made before its journal is posted. An import refused at that last step leaves those ledgers in the chart, with no balance.

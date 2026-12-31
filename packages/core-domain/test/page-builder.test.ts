@@ -15,6 +15,7 @@ import {
 	shopSections,
 	nextContentChangeAt,
 	sectionAllowed,
+	showingNowOrLater,
 	todaysHomePage,
 	type LayoutCheckContext,
 	type PageTypeRules,
@@ -101,6 +102,19 @@ describe('the schedule is data (FX-6)', () => {
 		expect(liveEntry(schedule, new Date('2026-12-10T00:00:00Z'))?.revisionId).toBe('winter');
 		expect(liveEntry(schedule, new Date('2027-02-16T00:00:00Z'))?.revisionId).toBe('today');
 		expect(liveEntry(schedule, new Date('2026-10-01T00:00:00Z'))).toBeNull();
+	});
+
+	it('names what shows now or will later, and leaves out what is over or was replaced', () => {
+		const names = (at: string, entries = schedule) =>
+			showingNowOrLater(entries, new Date(at)).map((shown) => shown.revisionId);
+		expect(names('2026-10-01T00:00:00Z')).toEqual(['today', 'winter']);
+		// Today's comes back when winter ends.
+		expect(names('2026-12-10T00:00:00Z')).toEqual(['winter', 'today']);
+		expect(names('2027-03-01T00:00:00Z')).toEqual(['today']);
+		const spring = [...schedule, entry('spring', '2027-02-01T00:00:00.000Z')];
+		expect(names('2026-12-10T00:00:00Z', spring)).toEqual(['winter', 'spring']);
+		expect(names('2027-03-01T00:00:00Z', spring)).toEqual(['spring']);
+		expect(names('2026-12-10T00:00:00Z', [])).toEqual([]);
 	});
 
 	it('names the next moment the page may change, for the cache (FX-18)', () => {
@@ -376,7 +390,7 @@ describe('what the shop draws (shop layout)', () => {
 			cards: 12,
 			leaveOutSoldOut: true,
 		});
-		expect(shopSections([byTag], context())[0]).toMatchObject({ source: 'tag', sourceIds: [] });
+		expect(shopSections([byTag], context())[0]).toMatchObject({ source: 'tag', sourceIds: [], products: [] });
 	});
 
 	it('names the next moment a section or picture starts or ends, for the cache', () => {

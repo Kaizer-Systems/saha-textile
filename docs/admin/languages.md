@@ -4,7 +4,7 @@ wide: true
 description: Adding, switching and removing languages for the admin and the shop, the rules the API applies, the to-do counts, the 301s for a language the shop stops showing, and the 30-day reminder before stored text is erased.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/language.ts
     - packages/core-domain/src/catalog/language-rules.ts
@@ -68,6 +68,8 @@ Every change writes an audit row (`language.add`, `language.admin.switch`, `lang
 
 - **Files from the release**: shop menu and button text, admin menu and button text. The admin's own words never stop the shop; they decide only the Admin switch.
 - **Text written in the admin**, counted only for what the shop shows: live products and the level names of their bundles (title, both descriptions, search text, every option and value name, the delivery line once English has one), options and values, categories, photos the website uses (alt text in every language; a title or caption once English has one), active banners, live blog posts, categories and tags, published launches and sales, active stores, live FAQs, live search words, add-on templates, the four legal pages (Title and Content, written in Admin › Pages), and the Page Builder: each page's own search title, description and main heading (Page settings), and every word of the layouts the shop shows or is scheduled to show (section titles, picture words and alt text), checked by the builder's own rules; a layout that has ended does not count. Its to-do line opens Store Front › Page Builder.
+
+When the list can't be read, its pop-up says so, with **Try again**. No change was made, so nothing is called "not saved".
 
 One list in the database adapter, `LOCALIZED_TEXT_REGISTRY`, names every stored per-language field with its rule. The same list counts the to-dos, filters a list page (`?missing=xx`), counts the items that hold a language's text, and erases it. A schema-walking test fails when a model gains a free-form field that is neither in the list nor named as not text.
 

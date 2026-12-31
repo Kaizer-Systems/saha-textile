@@ -4,7 +4,7 @@ wide: true
 description: The front door of the admin section, with what the admin application is, its menu group by group with the page that documents each screen, and where a developer starts before changing it.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: admin back office menu sidebar screens map where is dashboard insights users customers products accounts cash payroll purchases stock orders media blog shipping events store front settings
 source_of_truth:
     - apps/admin/src/app
@@ -354,18 +354,18 @@ The content shell lazy-loads one family per first URL segment: dashboard, insigh
 
 ### Directory ownership
 
-| Directory                | Owns                                                    | Should not own               |
-| ------------------------ | ------------------------------------------------------- | ---------------------------- |
-| `routes/`, `*.routes.ts` | URL composition and lazy boundaries                     | Domain rules                 |
-| `layout/`                | Admin chrome and page shells                            | Feature CRUD logic           |
-| `features/`              | Operator workflows and presentation                     | Hard-coded transport         |
-| `core/<area>/`           | Typed gateways to the API, one folder per area          | Presentation                 |
-| `core/insights/`         | The Insights gateway, `InsightsState` and chart colours | Page layout                  |
-| `data-access/queries/`   | Remote cache keys and read lifecycles                   | Form-local state             |
-| `data-access/services/`  | Typed transport methods                                 | Authorization policy         |
-| `core/state/`            | Session, menu, settings, loader and cart state          | Copies of remote collections |
-| `shared/ui/`             | Tables, fields, upload controls, modals, pagination     | Feature orchestration        |
-| `shared/directives/`     | Reusable presentation behaviour                         | Access control               |
+| Directory                | Owns                                                                               | Should not own               |
+| ------------------------ | ---------------------------------------------------------------------------------- | ---------------------------- |
+| `routes/`, `*.routes.ts` | URL composition and lazy boundaries                                                | Domain rules                 |
+| `layout/`                | Admin chrome and page shells                                                       | Feature CRUD logic           |
+| `features/`              | Operator workflows and presentation                                                | Hard-coded transport         |
+| `core/<area>/`           | Typed gateways to the API, one folder per area                                     | Presentation                 |
+| `core/insights/`         | The Insights gateway, `InsightsState` and chart colours                            | Page layout                  |
+| `data-access/queries/`   | Remote cache keys and read lifecycles                                              | Form-local state             |
+| `data-access/services/`  | Typed transport methods                                                            | Authorization policy         |
+| `core/state/`            | Session, menu, settings, loader and cart state; whether a form has read its record | Copies of remote collections |
+| `shared/ui/`             | Tables, fields, upload controls, modals, pagination                                | Feature orchestration        |
+| `shared/directives/`     | Reusable presentation behaviour                                                    | Access control               |
 
 :::danger UI permissions are not authorization
 Hiding an action improves usability but does not secure it. The API authenticates the actor and authorizes the resource and action on every request.

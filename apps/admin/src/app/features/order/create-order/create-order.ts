@@ -19,6 +19,7 @@ import {
 	injectAdminCartQuery,
 	OrdersGateway,
 } from '@core/orders/orders.gateway';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { LoaderStore } from '@core/state/loader.store';
 import { ICategory, ICategoryModel } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
@@ -30,6 +31,7 @@ import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown
 import { Button } from '@shared/ui/button/button';
 import { NoData } from '@shared/ui/no-data/no-data';
 import { Pagination } from '@shared/ui/pagination/pagination';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { ProductBoxSkeleton } from '@shared/ui/skeleton/product-box-skeleton/product-box-skeleton';
 
 import { cartKidRows, CartKidRow } from './cart-kids';
@@ -104,6 +106,7 @@ export interface ShownRow {
 		CounterSoldBy,
 		CounterPaper,
 		NumberDirective,
+		ReadFailed,
 	],
 })
 export class CreateOrder {
@@ -139,6 +142,11 @@ export class CreateOrder {
 		...(this.desk.on() ? this.counterStock() : this.businessPrices()),
 	}));
 	readonly cart = injectAdminCartQuery(() => this.draft.cartWrite());
+	/** Why the cart has no price, when the API said so. */
+	readonly unpriced = computed(() => {
+		const error = this.cart.error();
+		return apiIssues(error).length ? orderProblem(error, this.transloco) : null;
+	});
 	/**
 	 * Order to Invoice brief, picture 11: where each line would go from if the order were placed now, by Settings ›
 	 * Order routing (never asked at the counter, which sells from its own shop). Shown only while it answers the cart
@@ -168,8 +176,9 @@ export class CreateOrder {
 		}));
 	});
 	readonly subtotal = computed(() => {
+		if (!this.draft.count()) return this.money(0);
 		const view = this.cart.data();
-		return view && this.draft.count() ? this.money(view.subtotal) : this.money(0);
+		return view ? this.money(view.subtotal) : '—';
 	});
 	/** The cart's rows: the counter's bill while counter mode is on, else the order's draft. */
 	readonly shownRows = computed<ShownRow[]>(() =>

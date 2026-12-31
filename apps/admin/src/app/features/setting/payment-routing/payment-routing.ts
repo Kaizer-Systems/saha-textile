@@ -16,6 +16,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { injectLocationReach } from '@shared/util/location-reach';
 
 import type {
@@ -47,7 +48,7 @@ export function nextBanks(saved: readonly GatewayBank[], bankAccountId: string, 
 @Component({
 	selector: 'app-payment-routing',
 	templateUrl: './payment-routing.html',
-	imports: [DateBox, FormFields, FormsModule, NgbNavModule, TranslocoModule],
+	imports: [DateBox, FormFields, FormsModule, NgbNavModule, ReadFailed, TranslocoModule],
 })
 export class PaymentRouting {
 	private readonly gateway = inject(FxGateway);

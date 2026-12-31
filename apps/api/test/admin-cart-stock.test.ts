@@ -399,7 +399,7 @@ describe('a counter sale’s lines, at the store (§8)', () => {
 		// A set: 5 pieces of 2 make 2 sets; its free item (no base variant: the first) 7.
 		expect((await service.price(write('p_set', 3), new Date(), 'loc_mad')).lines[0]?.problem).toBe('limited');
 		expect((await service.price(write('p_set', 2), new Date(), 'loc_mad')).lines[0]?.problem).toBeNull();
-		expect(locationStock).toHaveBeenLastCalledWith(['v_piece', 'v_free_any']);
+		expect(locationStock).toHaveBeenLastCalledWith(['v_piece', 'v_free_any'], undefined);
 		// Online the website's count stands; a line the shop can't price is left alone at the counter.
 		expect((await service.price(write('p_one', 5))).lines[0]?.problem).toBeNull();
 		expect(reads.at(-1)).toEqual(['p_one', 'website']);
@@ -509,7 +509,7 @@ describe('a counter sale’s lines, at the store (§8)', () => {
 		expect((await blind.service.price(write('p_none'), new Date(), 'loc_mad')).lines[0]?.problem).toBe(
 			'out_of_stock',
 		);
-		expect(blind.locationStock).toHaveBeenCalledWith([]);
+		expect(blind.locationStock).toHaveBeenCalledWith([], undefined);
 		expect(
 			(await setup({ reads, variants: { p_none: [] } }).service.price(write('p_none'), new Date(), 'loc_mad'))
 				.lines[0]?.problem,

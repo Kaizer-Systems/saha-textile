@@ -246,7 +246,7 @@ describe('Shipping › Rule sets (rl01, rb01)', () => {
 	it('filters and counts the rule sets', () => {
 		const { c } = make(ShippingRuleSets);
 		expect(c.rows()).toEqual([]);
-		expect(c.count('all')).toBe(0);
+		expect(c.count('all')).toBe('—');
 		h.data.set('shipping/rule-sets', [
 			row(),
 			row({ id: 'rs_2', kind: 'premade', premadeKey: 'courier-quote' }),

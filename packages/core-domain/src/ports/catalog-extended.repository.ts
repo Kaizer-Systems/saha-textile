@@ -121,6 +121,8 @@ export interface ProductBundleRepository {
 	/** True when the product is backed by a bundle — the nesting guard. */
 	isBundleProduct(productId: string): Promise<boolean>;
 	save(bundle: ProductBundle, context?: TransactionContext): Promise<ProductBundle>;
+	/** Puts the set on the shop with its product, and changes nothing else of it. */
+	putLive(bundleId: string, context?: TransactionContext): Promise<void>;
 	/** The bundle of this product, any status, with the revision its worked-out stock is saved against. */
 	readForStock(productId: string): Promise<{ bundle: ProductBundle; stockRevision: number } | null>;
 	/**
@@ -326,9 +328,20 @@ export interface SeoRouteRepository {
 	save(route: SeoRoute): Promise<SeoRoute>;
 }
 
+/**
+ * The turn every step takes that changes the list of old addresses (one row of the turns, as `gstReturnTurn`). Each
+ * address is a row of its own, and where one leads is worked out from all the others, so without it two saves at the same
+ * moment would point two addresses at each other, or leave two hops instead of one.
+ */
+export const OLD_ADDRESSES_TURN = 'old-addresses';
+
+/**
+ * Old addresses and where they lead (`seoRedirects`). `save` and `remove` take `OLD_ADDRESSES_TURN` in the transaction
+ * they run in, so of two steps at once one runs again on what the other saved. Read the list in the same transaction.
+ */
 export interface SeoRedirectRepository {
-	list(): Promise<SeoRedirect[]>;
-	findBySource(sourcePath: string): Promise<SeoRedirect | null>;
+	list(context?: TransactionContext): Promise<SeoRedirect[]>;
+	findBySource(sourcePath: string, context?: TransactionContext): Promise<SeoRedirect | null>;
 	save(row: SeoRedirect, context?: TransactionContext): Promise<SeoRedirect>;
 	remove(sourcePath: string, context?: TransactionContext): Promise<void>;
 }

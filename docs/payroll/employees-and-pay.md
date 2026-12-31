@@ -3,7 +3,7 @@ title: Employees and pay
 description: The employee record and its sealed personal numbers, salary structures built from the monthly gross or the yearly CTC, revising pay, increment cycles, arrears, revision letters, advances and money paid over.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: employee record aadhaar bank account sealed masked PAYROLL_PII_KEY pan uan esi number salary structure template ctc gross basic da hra special conveyance revise pay revision increment cycle rating plan arrears extra day arrears revision letter advance loan recovery overpayment paid over minimum wage skill level
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -135,7 +135,7 @@ It is **built from** one of two figures:
 
 Heads are whole rupees; the rest takes the rounding. A scheme switched off in Settings › Features is left out of the employer's share.
 
-The screen shows the structure on an example figure and, per line, whether the head **counts as wages**: **Yes** for Basic and DA, **No (excluded)** for the house rent allowance, **Over the 50% line** for the others. When Basic and DA come to under half the pay, the allowances above half count as wages for PF, gratuity and bonus, and the screen says how much.
+The screen shows the structure on an example figure and, per line, whether the head **counts as wages**: **Yes** for Basic and DA, **No (excluded)** for the house rent allowance, **Over the 50% line** for the others. Until the example is worked out, both are a dash. When Basic and DA come to under half the pay, the allowances above half count as wages for PF, gratuity and bonus, and the screen says how much.
 
 ### A CTC split, worked
 
@@ -347,7 +347,7 @@ A second press answers with the one undo; of two at the same moment one is made 
 
 **Recovery.** Each run asks for the monthly amount, or what is left if less. The run of the month a person leaves asks for everything still owed. It takes what fits under the deduction limit of the payroll rules after PF, ESI, professional tax and TDS, rounded down to the whole rupee. Posting the run credits Staff advance and takes the recovered amount off what the person owes.
 
-One amount is recovered by one run. A month's run is asked for what is due less what every approved run and every earlier month's draft already ask for (`advanceAskedElsewhere` in `packages/core-domain/src/payroll/payroll-statutory.ts`). Approve takes the recoveries in its own transaction, each person's record saved over the version read, and refuses a run that takes more than is due (`payroll_advance_over`). Until that run is posted, the amount due can't be lowered below what it takes: not on the employee's record, nor by receiving it back or writing it off (`employee_advance_in_run`, which names the month).
+One amount is recovered by one run. A month's run is asked for what is due less what every approved run and every earlier month's draft already ask for (`advanceAskedElsewhere` in `packages/core-domain/src/payroll/payroll-statutory.ts`). Approve reads the other approved runs and each person in its own transaction and saves each person's record over the version read, so of two months approved at the same moment one takes the advance; a run that takes more than is due is refused (`payroll_advance_over`). Until that run is posted, the amount due can't be lowered below what it takes: not on the employee's record, nor by receiving it back or writing it off (`employee_advance_in_run`, which names the month).
 
 **The schedule** (`GET /admin/payroll/advances/:employeeId`) lists each month from the first advance: what was given, what was recovered and what is left. A month with a posted run shows the actual recovery (`payroll`); later months show the monthly amount as `planned`, until nothing is left or for five years at most, or until the month the person leaves. A payslip names the recovery as "Advance recovery (2 of 6)".
 

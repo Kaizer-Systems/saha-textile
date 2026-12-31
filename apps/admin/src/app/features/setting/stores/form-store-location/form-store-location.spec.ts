@@ -4,7 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { NEVER, type Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MediaGateway } from '@core/media/media.gateway';
@@ -35,12 +35,14 @@ const saved = {
 	gaps: [],
 };
 
-const setup = (id?: string, row = saved) => {
+const picture = (id: string): Observable<unknown> => of({ id, original_url: `${id}.webp` });
+
+const setup = (id?: string, row = saved, read = picture) => {
 	const gateway = {
 		detail: vi.fn(() => of(row)),
 		save: vi.fn((..._args: unknown[]) => of({ id: 's1', active: true, gaps: [] as unknown[] })),
 	};
-	const media = { get: vi.fn((assetId: string) => of({ id: assetId, original_url: `${assetId}.webp` })) };
+	const media = { get: vi.fn(read) };
 	const router = { navigateByUrl: vi.fn() };
 	const client = { invalidateQueries: vi.fn() };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -84,6 +86,26 @@ describe('FormStoreLocation', () => {
 		expect(page.photos().map((photo) => photo.id)).toEqual(['p1', 'p2']);
 		const bare = setup('s2', { ...saved, store: { ...saved.store, photoAssetIds: [] } });
 		expect(bare.media.get).not.toHaveBeenCalled();
+	});
+
+	it('saves every photo in its place and version, one that cannot be read or has not arrived too', () => {
+		const versions = { p1: 'store_photo_4x3.blur', p3: 'store_photo_4x3.crop' };
+		const store = { ...saved.store, photoAssetIds: ['p3', 'gone', 'p1', 'late'], imageVersions: versions };
+		const { page, gateway } = setup('s1', { ...saved, store }, (id) => {
+			if (id === 'gone') return throwError(() => new HttpErrorResponse({ status: 404 }));
+			return id === 'late' ? NEVER : of({ id, original_url: `${id}.webp` });
+		});
+		expect(page.photos().map((photo) => photo.original_url)).toEqual([
+			'p3.webp',
+			'assets/images/product.png',
+			'p1.webp',
+			'assets/images/product.png',
+		]);
+		page.submit();
+		expect(gateway.save).toHaveBeenCalledWith(
+			's1',
+			expect.objectContaining({ photoAssetIds: ['p3', 'gone', 'p1', 'late'], imageVersions: versions }),
+		);
 	});
 
 	it('switches language, lists the gaps and jumps to one', () => {

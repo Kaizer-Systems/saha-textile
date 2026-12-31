@@ -333,6 +333,7 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 	Supplier: ['address', 'msme'],
 	TaxInvoice: ['credit', 'reminders'],
 	TdsDeduction: ['source'],
+	WalletEntry: ['from'],
 };
 
 const WRAPPERS = new Set(['optional', 'nullable', 'default', 'prefault', 'readonly', 'catch', 'nonoptional']);

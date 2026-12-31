@@ -1,10 +1,16 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { type AuditLog, MediaAsset, type MediaFolder, type MediaVersion } from '@saha-textile/contracts';
-import { type MediaBrowseFilter, SEEDED_MEDIA_PROFILES, mediaCategory } from '@saha-textile/core-domain';
+import {
+	MEDIA_NAME_MAX,
+	type MediaBrowseFilter,
+	SEEDED_MEDIA_PROFILES,
+	mediaCategory,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaLibraryService } from '../src/media/media-library.service';
+import { changeIn } from './media-asset-change';
 
 /** In-memory stand-ins for the Media page's stores: enough behaviour to test the rules end to end. */
 function harness() {
@@ -151,7 +157,7 @@ function harness() {
 	};
 	const assetRepo = {
 		create: async (asset: MediaAsset) => (files.set(asset.id, MediaAsset.parse(asset)), asset),
-		update: async (asset: MediaAsset) => (files.set(asset.id, asset), asset),
+		change: changeIn(files),
 		findById: async (id: string) => files.get(id) ?? null,
 		findManyByIds: async (ids: readonly string[]) =>
 			ids.flatMap((id) => (files.has(id) ? [files.get(id) as MediaAsset] : [])),
@@ -300,15 +306,18 @@ function harness() {
 	};
 }
 
-const refusalCode = async (promise: Promise<unknown>) => {
+/** The first issue of a refusal: its code, and the figures its words name. */
+const refusalIssue = async (promise: Promise<unknown>) => {
 	try {
 		await promise;
 	} catch (error) {
 		expect(error).toBeInstanceOf(BadRequestException);
-		return ((error as BadRequestException).getResponse() as { issues?: { code: string }[] }).issues?.[0]?.code;
+		return ((error as BadRequestException).getResponse() as { issues?: { code: string; params?: unknown }[] })
+			.issues?.[0];
 	}
 	throw new Error('expected a refusal');
 };
+const refusalCode = async (promise: Promise<unknown>) => (await refusalIssue(promise))?.code;
 
 describe('the Media page', () => {
 	it('makes folders with clean, unique names and lists them with their files', async () => {
@@ -514,7 +523,7 @@ describe('the Media page', () => {
 		expect(everyone.starredBy['file:med_1']).toEqual(['adm_1', 'adm_2']);
 		await expect(
 			h.service.star('adm_1', { targetType: 'folder', targetId: 'fld_none', starred: true }),
-		).rejects.toBeInstanceOf(NotFoundException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'media_folder_not_found' }] } });
 	});
 
 	it('finds the same bytes anywhere and the same name in the folder, with the name keeping both would give', async () => {
@@ -744,6 +753,24 @@ describe('plain files', () => {
 		expect(page.files[0]?.fitting).toBeUndefined();
 	});
 
+	it('sends the limit a refusal names: the profile’s own for a version, the policy’s for any other', async () => {
+		const h = harness();
+		const small = h.service.presignFile('adm_1', {
+			fileName: 'a.jpg',
+			contentType: 'image/jpeg',
+			byteSize: 1000,
+			folderId: null,
+			width: 900,
+			height: 1200,
+			versions: [{ profileKey: 'product_3x4', fill: 'as_is' }] as never,
+		});
+		expect(await refusalIssue(small)).toMatchObject({ code: 'below_minimum', params: { px: 1600 } });
+		const long = h.service.createFolder('adm_1', { name: 'n'.repeat(MEDIA_NAME_MAX + 1), parentId: null });
+		expect(await refusalIssue(long)).toMatchObject({ code: 'too_long', params: { max: MEDIA_NAME_MAX } });
+		const blank = h.service.createFolder('adm_1', { name: ' ', parentId: null });
+		expect(await refusalIssue(blank)).toEqual({ path: 'request', code: 'empty', message: 'A name is needed' });
+	});
+
 	it('refuses a photo version its profile does not allow, before anything is stored', async () => {
 		const h = harness();
 		const photo = (versions: { profileKey: string; fill: string }[], extra: Record<string, unknown> = {}) =>
@@ -807,14 +834,18 @@ describe('plain files', () => {
 			byteSize: 10,
 			folderId: null,
 		});
-		await expect(h.service.cancelUpload('adm_2', mine.assetId)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.service.cancelUpload('adm_2', mine.assetId)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 		await h.service.cancelUpload('adm_1', mine.assetId);
 		expect(h.files.has(mine.assetId)).toBe(false);
 		expect(h.storage.delete).toHaveBeenCalledWith(`media/${mine.assetId}/original.pdf`);
 		expect(h.storageCheck.release).toHaveBeenCalledWith(`res_${mine.assetId}`);
 		// A finished file is not an upload to cancel.
 		h.file('med_done', { processing: { state: 'ready' }, uploadedBy: { type: 'admin', id: 'adm_1' } });
-		await expect(h.service.cancelUpload('adm_1', 'med_done')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.service.cancelUpload('adm_1', 'med_done')).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 		expect(h.files.has('med_done')).toBe(true);
 	});
 
@@ -826,7 +857,9 @@ describe('plain files', () => {
 			byteSize: 200 * 1024 * 1024,
 			folderId: null,
 		});
-		await expect(h.service.startMultipart('adm_2', big.assetId)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.service.startMultipart('adm_2', big.assetId)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 		expect(await h.service.startMultipart('adm_1', big.assetId)).toEqual({
 			uploadId: 'up_1',
 			partBytes: 16 * 1024 * 1024,
@@ -1070,7 +1103,9 @@ describe('details and Activity (A31, A32, A43, step 2e)', () => {
 		expect(details.perPhoto.map((family) => family.role)).toEqual(['share']);
 		// A42: the photo's own text, per language (the unused title is not sent).
 		expect(details.text).toEqual({ alt: {}, caption: {} });
-		await expect(h.service.details('nope')).rejects.toThrow('File not found');
+		await expect(h.service.details('nope')).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_file_not_found' }] },
+		});
 	});
 
 	it('lists one item’s own trail, the Media page’s and the pipeline’s entries together, newest first', async () => {

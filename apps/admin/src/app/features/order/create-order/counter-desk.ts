@@ -6,6 +6,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { unpricedReason } from '@core/counter/counter-refusal';
 import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
@@ -152,6 +153,8 @@ export class CounterDesk {
 		enabled: this.on() && !!this.write(),
 		placeholderData: (previous: unknown) => previous as never,
 	}));
+	/** Why the bill has no price, when the API said so. */
+	readonly unpriced = computed(() => unpricedReason(this.quote.error(), this.transloco));
 	/** The server answers line for line, in the order the lines were sent. */
 	readonly rows = computed(() => {
 		const priced = this.quote.data()?.lines ?? [];
@@ -165,16 +168,23 @@ export class CounterDesk {
 	readonly leafPlan = computed(() =>
 		this.paper.taken() ? (this.lines().length && this.quote.data()?.paper) || this.paper.plan() : null,
 	);
-	readonly total = computed(() => (this.lines().length ? (this.quote.data()?.totalINR ?? 0) : 0));
-	readonly taxable = computed(() => (this.lines().length ? (this.quote.data()?.taxableINR ?? 0) : 0));
+	/** The bill's figures: ₹0 for an empty bill, null (a dash) for one that isn't there: being worked out, or not read. */
+	readonly total = computed(() => (this.lines().length ? (this.quote.data()?.totalINR ?? null) : 0));
+	/** The bill once its tax is whole: the API leaves a piece without its HSN code or rate out of the tax it answers. */
+	private readonly taxed = computed(() => {
+		const quote = this.quote.data();
+		return quote && !quote.problems.length ? quote : null;
+	});
+	readonly taxable = computed(() => (this.lines().length ? (this.taxed()?.taxableINR ?? null) : 0));
 	/** The bill's "Round off" row ("− ₹0.25" or "+₹0.10"), from the server's quote; null when it has no paise. */
 	readonly roundOff = computed(() => {
 		const amount = this.lines().length ? (this.quote.data()?.roundOffINR ?? 0) : 0;
 		return amount ? roundOffWords(amount) : null;
 	});
 	readonly gst = computed(() => {
-		const quote = this.quote.data();
-		return this.lines().length && quote ? Math.round((quote.cgstINR + quote.sgstINR) * 100) / 100 : 0;
+		if (!this.lines().length) return 0;
+		const quote = this.taxed();
+		return quote ? Math.round((quote.cgstINR + quote.sgstINR) * 100) / 100 : null;
 	});
 
 	/** Order for: a shop customer or a business, as on Create order. */
@@ -220,7 +230,8 @@ export class CounterDesk {
 	readonly addressNeeded = computed(() => {
 		const limit = this.addressLimit();
 		const gstin = this.kind() === 'business' && !!this.business()?.gstin;
-		return gstin || (limit !== null && this.total() >= limit);
+		const total = this.total();
+		return gstin || (limit !== null && total !== null && total >= limit);
 	});
 	/** The bill needs a name and the buyer is still the walk-in customer. */
 	readonly nameMissing = computed(() => this.addressNeeded() && !this.buyer().name.trim());
@@ -427,8 +438,8 @@ export class CounterDesk {
 	}
 
 	/** English digits in both languages. */
-	rupees(amount: number): string {
-		return money(amount, 'INR');
+	rupees(amount: number | null): string {
+		return amount === null ? '—' : money(amount, 'INR');
 	}
 
 	/** P2: the payment popup sells; then the invoice prints and the bill clears for the next buyer. */

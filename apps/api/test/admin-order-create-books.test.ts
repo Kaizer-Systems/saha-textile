@@ -490,6 +490,51 @@ describe('Try it on the coupon builder', () => {
 			['excluded', 0, []],
 		]);
 	});
+
+	// Silk stands under Sarees: the first piece is filed in Silk, the second in Sarees itself.
+	const silkAndSaree = {
+		cart: cart([cartLine({ zonePrice: null }), { ...secondLine, zonePrice: null }]),
+		facts: [
+			{ categoryPaths: [['cat_silk', 'cat_saree']], currentSaleINR: null },
+			{ categoryPaths: [['cat_saree']], currentSaleINR: null },
+		],
+	};
+	const forSarees = (includeSubcategories: boolean) => ({
+		scope: { kind: 'categories', categoryIds: ['cat_saree'], includeSubcategories },
+	});
+
+	it.each([
+		[true, 'applied', 4_000],
+		[false, 'notInScope', 0],
+	])('says of a piece under the coupon’s category, sub-categories included %s: %s', async (subs, reason, took) => {
+		const result = await harness(silkAndSaree).svc.couponTry({
+			coupon: { ...tryFields, ...forSarees(subs) } as never,
+			items,
+			deliveryINR: 0,
+			withCodes: [],
+		});
+		expect(result.lines.map((row) => [row.reason, row.amountINR])).toEqual([
+			[reason, took],
+			['applied', 1_000],
+		]);
+	});
+
+	it('gives a staff order’s coupon to what is filed in its category itself when sub-categories are left out', async () => {
+		const direct = { ...tenOff, code: 'DIRECT', ...forSarees(false) };
+		const quoted = (options: Options) =>
+			harness({ ...options, coupons: { DIRECT: direct } }).svc.quote(
+				input(link, { couponCodes: ['DIRECT'] }),
+				rights,
+				NOW,
+			);
+		const both = await quoted(silkAndSaree);
+		expect(both.coupons[0]?.lines.map((row) => row.reason)).toEqual(['notInScope', 'applied']);
+		const under = await quoted({
+			cart: cart([cartLine({ zonePrice: null })]),
+			facts: silkAndSaree.facts.slice(0, 1),
+		});
+		expect(under).toMatchObject({ coupons: [], couponRefusals: [{ code: 'DIRECT', refusal: 'nothingEligible' }] });
+	});
 });
 
 describe('the checkout quote', () => {

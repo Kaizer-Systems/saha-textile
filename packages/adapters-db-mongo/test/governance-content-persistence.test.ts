@@ -111,6 +111,24 @@ describe.skipIf(!hasMongoEnv())('governance and content persistence (integration
 			expect(await AuditLogModel.countDocuments({ _id: row.id }).exec()).toBe(0);
 		});
 
+		it('saves the rows of one step in one go, with that step or not at all, as each would be saved by itself', async () => {
+			const rows = [entry({ diffs: [{ field: 'name', after: 'Tea' }] }), entry({ entityId: null })];
+			await expect(
+				transactions.withTransaction(async (context) => {
+					await audit.appendAll(rows, context);
+					throw new Error('the step failed after its rows were written');
+				}),
+			).rejects.toThrow('the step failed after its rows were written');
+			const kept = () => AuditLogModel.find({ _id: { $in: rows.map((row) => row.id) } }).lean();
+			expect(await kept()).toEqual([]);
+			await transactions.withTransaction((context) => audit.appendAll(rows, context));
+			const one = entry({ createdAt: rows[0]?.createdAt, diffs: rows[0]?.diffs });
+			await audit.append(one);
+			const alone = await AuditLogModel.findById(one.id).lean();
+			expect(await kept()).toHaveLength(2);
+			expect((await kept()).find((row) => row._id === rows[0]?.id)).toEqual({ ...alone, _id: rows[0]?.id });
+		});
+
 		it('purges one retention tier without touching the other', async () => {
 			const old = new Date(Date.now() - 10 * 365 * 86_400_000).toISOString();
 			await audit.append(entry({ retentionTier: 'catalog_admin', createdAt: old }));

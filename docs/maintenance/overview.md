@@ -3,7 +3,7 @@ title: Maintenance overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - package.json
     - apps/api/package.json
@@ -12,6 +12,7 @@ source_of_truth:
     - scripts/check-icon-titles.mjs
     - scripts/check-single-copy.mjs
     - scripts/check-query-fields.mjs
+    - scripts/check-steps-read-inside.mjs
     - scripts/check-permission-registry.mjs
     - apps/api/src/locations/place.decorator.ts
 ---
@@ -96,6 +97,26 @@ The Mongo connection drops, without an error, a filter on a path the model's sch
 | `node scripts/check-query-fields.mjs --prune`  | Allowlist entries that match nothing                                        |
 
 A list of `{ model, path }` that a query walks (the media owner registry) is named in the script's `REGISTRIES`, and each of its entries is cast on its own model.
+
+## What a step reads and saves
+
+A step (`withTransaction`) is saved whole or not at all, and it runs again when another step changed a row it writes. Both hold only for reads and saves that carry the step's session. `pnpm check:steps-read-inside` (part of `pnpm lint` and CI) follows every step of the API to the store methods it calls and fails when a query there carries none, or when two of them are sent side by side on the session, which takes one at a time. When it fails, put the step on the query (`.session(sessionFrom(context) ?? null)` on a read, `{ session: sessionFrom(context) }` on a write) and await a step's reads one after the other, a list with `readEach`. Where nothing can be lost, the place stands in `scripts/reads-outside-steps.json` with its reason. To add one:
+
+1. Take the two names from the finding: the store method, and the API function that calls it in a step.
+2. Under `places`, add the function to the store method's entry when its reason holds there too. Else add an entry:
+
+    ```json
+    {
+    	"store": "MongoGeneralLedgerRepository.saveLedger",
+    	"in": ["LedgerService.ensureRoleLedger"],
+    	"reason": "A refused entry leaves the ledger made for its role in the chart, empty; the next one finds and uses it."
+    }
+    ```
+
+3. Say in the reason what happens when somebody else saves at that moment, not what the function does.
+4. Run the check again. The person who reviews the change reads the reason.
+
+`everywhere` holds the store methods that no step decides by against somebody else (who is asking, a setting), and names no function. `together` holds the functions whose `Promise.all` looks as if it asked twice at once and doesn't, with no store method. An entry that nothing matches any more fails too, and is deleted with the change that ended it. `node scripts/check-steps-read-inside.mjs --all` prints every place found, listed or not, as JSON. [Transaction rules](/database/transactions-and-generation#transaction-rules) gives the rule in full.
 
 ## Security
 

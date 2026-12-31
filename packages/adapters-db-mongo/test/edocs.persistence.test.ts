@@ -67,7 +67,7 @@ describe.skipIf(!hasMongoEnv())('e-document persistence (integration, rs0)', () 
 		});
 		await repo.insert(base);
 		await expect(repo.insert({ ...base, id: randomUUID() })).rejects.toMatchObject({ code: 11000 });
-		await repo.replace({ ...base, status: 'cancelled' });
+		expect(await repo.change(base.id, { status: 'cancelled' })).toEqual({ ...base, status: 'cancelled' });
 		await repo.insert({ ...base, id: randomUUID(), ewbNumber: '34101234551271' });
 		expect((await repo.findActive('eWayBill', 'inv_1'))?.ewbNumber).toBe('34101234551271');
 		expect(await repo.findActive('eWayBill', 'inv_none')).toBeNull();
@@ -77,6 +77,50 @@ describe.skipIf(!hasMongoEnv())('e-document persistence (integration, rs0)', () 
 		).toBe(2);
 		const list = await repo.list({ kind: 'eWayBill', gstin: GSTIN, q: '5512', page: 1, pageSize: 10 });
 		expect(list.total).toBe(2);
+	});
+
+	it('writes only what an action names on an active record, as it stands then, and never on a cancelled one', async () => {
+		const bill = EDocument.parse({
+			id: randomUUID(),
+			kind: 'eWayBill',
+			gstin: GSTIN,
+			documentType: 'taxInvoice',
+			documentId: 'inv_changed',
+			documentNumber: 'TI/26-27/000120',
+			documentDate: '2026-11-22',
+			path: 'manual',
+			status: 'active',
+			ewbNumber: '34101234551280',
+			validUntil: '2026-11-25T18:29:59.000Z',
+			createdAt: '2026-11-22T10:00:00.000Z',
+			createdBy: 'usr_1',
+		});
+		await repo.insert(bill);
+		// One with no Part B yet starts one; what isn't named, or is named with nothing, stays.
+		const first = await repo.change(bill.id, {
+			partB: { mode: 'rail', vehicleNo: null, transportDocNo: '$partB' },
+			validUntil: undefined,
+		});
+		expect(first).toMatchObject({
+			validUntil: '2026-11-25T18:29:59.000Z',
+			partB: { mode: 'rail', transportDocNo: '$partB', vehicleType: 'regular', distanceKm: 0 },
+		});
+		await repo.change(bill.id, { partB: { distanceKm: 205 }, validUntil: '2026-11-27T18:29:59.000Z' });
+		const both = await repo.change(bill.id, { partB: { mode: 'road', vehicleNo: 'WB02AK4410' } });
+		expect(both).toMatchObject({
+			validUntil: '2026-11-27T18:29:59.000Z',
+			partB: { mode: 'road', vehicleNo: 'WB02AK4410', distanceKm: 205 },
+		});
+		expect(await repo.findById(bill.id)).toEqual(both);
+		const at = '2026-11-23T10:00:00.000Z';
+		const cancellation = { reason: 'other', remark: '$typed', at, by: 'usr_1' };
+		expect((await repo.change(bill.id, { status: 'cancelled', cancellation }))?.cancellation).toEqual(cancellation);
+		expect(await repo.change(bill.id, { partB: { vehicleNo: 'WB11B2222' }, status: 'active' })).toBeNull();
+		expect(await repo.findById(bill.id)).toMatchObject({
+			status: 'cancelled',
+			partB: { vehicleNo: 'WB02AK4410' },
+		});
+		expect(await repo.change('edoc_none', { status: 'cancelled' })).toBeNull();
 	});
 
 	it('seals keys with the server key and reads them back; a wrong key reads as none', async () => {

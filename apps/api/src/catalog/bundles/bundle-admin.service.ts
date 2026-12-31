@@ -33,6 +33,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../../accounts-templates/accounts-templates.service';
+import { codedRefusal } from '../../common/coded-refusal';
 import { hsnRates } from '../../gst/gst-law-entries';
 import {
 	BUNDLE_PRICE_METHOD_REPOSITORY,
@@ -260,7 +261,7 @@ export class BundleAdminService {
 		const resolved = await this.reader.resolve(bundle);
 		const gallery = this.photosOf(resolved, new Map()).map((row) => row.assetId);
 		if (gallery.join() === productGallery(product).join()) return;
-		await this.products.save({ ...product, imageMode: 'simple', media: { ...product.media, gallery } });
+		await this.products.change(product, { ...product, imageMode: 'simple', media: { ...product.media, gallery } });
 	}
 
 	private async saleNames(items: readonly ResolvedItem[]): Promise<Map<string, string>> {
@@ -276,7 +277,10 @@ export class BundleAdminService {
 	/** Details, SEO, FAQ's and Status: no HSN, tax, stock, weight or variations for a bundle (V2). */
 	async saveDetails(idOrSlug: string, body: BundleDetailsWrite, actor: string | null) {
 		const product = await this.bundleProduct(idOrSlug);
-		if (!body.title['en']?.trim()) throw new BadRequestException('A bundle needs an English name');
+		if (!body.title['en']?.trim())
+			throw new BadRequestException(
+				codedRefusal('english_name_needed', 'A bundle needs an English name', 'title'),
+			);
 		const next: Product = {
 			...product,
 			title: { ...product.title, ...body.title, en: body.title['en'].trim() },
@@ -290,8 +294,9 @@ export class BundleAdminService {
 			showOnShop: body.showOnShop,
 			lowStockThreshold: body.lowStockThreshold,
 		};
-		await this.catalog.inTransaction(async (context) => {
-			await this.products.save(next);
+		const stored = await this.catalog.inTransaction(async (context) => {
+			await this.catalog.holdNewCategories(product, next, context);
+			const saved = await this.catalog.changeProduct(product, next, context);
 			if (body.tagChange) await this.catalog.changeTags(product.id, body.tagChange);
 			// Its low-stock line decides when the set reads as low.
 			await this.catalog.askForSets(product.id);
@@ -303,10 +308,11 @@ export class BundleAdminService {
 				undefined,
 				context,
 			);
+			return { ...saved, tags: next.tags };
 		});
 		await this.catalog.saveProductFaq(product.id, body.faq);
-		await this.catalog.syncSaved(product, next);
-		return { id: product.id, slug: next.slug };
+		await this.catalog.syncSaved(product, stored);
+		return { id: product.id, slug: stored.slug };
 	}
 
 	// --- Products › Bundle price methods -------------------------------------------------------------
@@ -318,12 +324,13 @@ export class BundleAdminService {
 
 	async method(id: string): Promise<BundlePriceMethodRow> {
 		const row = await this.methods.findById(id);
-		if (!row) throw new NotFoundException('No such price method');
+		if (!row) throw new NotFoundException(codedRefusal('price_method_not_found', 'No such price method', 'method'));
 		return { ...row, usedBy: await this.bundles.countUsingMethod(row.id) };
 	}
 
 	async createMethod(body: BundlePriceMethodWrite, actor: string | null): Promise<BundlePriceMethod> {
-		if (await this.methods.findByCode(body.code)) throw new ConflictException('That code is already used');
+		if (await this.methods.findByCode(body.code))
+			throw new ConflictException(codedRefusal('price_method_code_taken', 'That code is already used', 'code'));
 		this.checkMethod(body);
 		const saved = await this.methods.save(
 			BundlePriceMethod.parse({ ...body, id: `bpm_${randomUUID().slice(0, 8)}`, seeded: false, version: 1 }),
@@ -334,9 +341,11 @@ export class BundleAdminService {
 
 	async updateMethod(id: string, body: BundlePriceMethodWrite, actor: string | null): Promise<BundlePriceMethod> {
 		const current = await this.methods.findById(id);
-		if (!current) throw new NotFoundException('No such price method');
+		if (!current)
+			throw new NotFoundException(codedRefusal('price_method_not_found', 'No such price method', 'method'));
 		const clash = await this.methods.findByCode(body.code);
-		if (clash && clash.id !== id) throw new ConflictException('That code is already used');
+		if (clash && clash.id !== id)
+			throw new ConflictException(codedRefusal('price_method_code_taken', 'That code is already used', 'code'));
 		this.checkMethod(body);
 		const saved = await this.methods.save(
 			BundlePriceMethod.parse({
@@ -354,11 +363,14 @@ export class BundleAdminService {
 	/** A method still pricing a bundle can't be removed; switch it off instead. */
 	async deleteMethod(id: string, actor: string | null): Promise<void> {
 		const current = await this.methods.findById(id);
-		if (!current) throw new NotFoundException('No such price method');
+		if (!current)
+			throw new NotFoundException(codedRefusal('price_method_not_found', 'No such price method', 'method'));
 		const used = await this.bundles.countUsingMethod(id);
 		if (used > 0)
 			throw new ConflictException(
-				`This method prices ${used} bundle${used === 1 ? '' : 's'}: switch it off instead`,
+				codedRefusal('price_method_in_use', 'This method prices bundles: switch it off instead', 'method', {
+					count: used,
+				}),
 			);
 		await this.methods.deleteById(id);
 		await this.catalog.record(actor, 'catalog.bundle-method.delete', id, { code: current.code });
@@ -368,13 +380,26 @@ export class BundleAdminService {
 	private checkMethod(body: BundlePriceMethodWrite): void {
 		const inputs = new Set(body.inputs.map((input) => input.code));
 		if (body.base.kind === 'fixed' && !inputs.has(body.base.input)) {
-			throw new BadRequestException('The set price must be one of the numbers the method asks for');
+			throw new BadRequestException(
+				codedRefusal(
+					'price_method_base_unknown',
+					'The set price must be one of the numbers the method asks for',
+					'base',
+				),
+			);
 		}
 		for (const rule of body.rules) {
 			for (const action of [...rule.then, ...rule.otherwise]) {
 				const amount = action.amount;
 				if (amount && typeof amount === 'object' && !inputs.has(amount.input)) {
-					throw new BadRequestException(`A rule uses "${amount.input}", which the method does not ask for`);
+					throw new BadRequestException(
+						codedRefusal(
+							'price_method_input_unknown',
+							'A rule uses a number the method does not ask for',
+							'rules',
+							{ input: amount.input },
+						),
+					);
 				}
 			}
 		}

@@ -17,11 +17,13 @@ import {
 	servesProfile,
 	versionStorageKey,
 	type ImageCodecPort,
+	type MediaAssetChange,
 	type MediaAssetRepository,
 	type MediaJob,
 	type StoragePort,
 	planAddVersions,
 } from '../src/index';
+import { withChange } from './media-asset-change';
 
 /** Media build step 2b: versions planned by profile and fill, and the worker making them write-once. */
 const profile = (key: string): MediaProfile => {
@@ -327,9 +329,16 @@ const harness = (start: MediaAsset, options: { failOn?: (width: number) => boole
 			};
 			return row;
 		},
-		update: async (next: MediaAsset) => (row = next),
+		change: async (_id: string, change: MediaAssetChange) => {
+			options.duringRun?.();
+			row = withChange(row, change);
+			return row;
+		},
 		ask: (version: MediaVersion) => {
 			row = { ...row, versions: [...(row.versions ?? []), version] };
+		},
+		putFirst: () => {
+			row = { ...row, servesAsPrimary: true };
 		},
 	};
 	const storage = {
@@ -461,6 +470,26 @@ describe('processMediaAsset with versions asked for', () => {
 		]);
 		expect(run.jobs).toEqual([{ type: 'reprocess', assetId: 'med_1', reason: 'versions' }]);
 	});
+
+	it.each([
+		['with versions', [asking('product_3x4.white')]],
+		['without versions', []],
+	])(
+		'queues one more run for the main photo’s sizes of a photo %s that became a first photo while this one ran',
+		async (_kind, versions) => {
+			const run = harness(photo({ versions }), {
+				duringRun: () => {
+					run.assets.putFirst();
+				},
+			});
+			await processMediaAsset(run.deps, { assetId: 'med_1', reprocess: false });
+			expect(run.row()).toMatchObject({ servesAsPrimary: true, processing: { state: 'ready' } });
+			expect(run.jobs).toEqual([{ type: 'reprocess', assetId: 'med_1', reason: 'primary' }]);
+			await processMediaAsset(run.deps, { assetId: 'med_1', reprocess: true });
+			expect(run.row().derivatives.map((file) => file.role)).toContain('share');
+			expect(run.jobs).toHaveLength(1);
+		},
+	);
 
 	it('refuses the whole upload past the caps, and fails versions when the original is gone', async () => {
 		const run = harness(photo());

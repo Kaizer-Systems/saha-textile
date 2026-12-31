@@ -115,4 +115,18 @@ describe.skipIf(!hasMongoEnv())('voucher versions persistence (integration, rs0)
 		expect(await repo.getVoucher(late.id)).toBeNull();
 		await expect(repo.replaceVersion('jv_missing', 'x', 'y')).rejects.toBeInstanceOf(StaleRevisionError);
 	});
+
+	it('takes entries for a bank line, changing nothing of them, and says when one was replaced or isn’t there', async () => {
+		await repo.insertVoucher(posted('jv_claim', { debit: 'rent' }));
+		const claim = (ids: string[]) => tx.withTransaction((context) => repo.claimForBankLine(ids, context));
+		const before = await repo.getVoucher('jv_claim');
+		expect(await claim(['jv_v2', 'jv_claim', 'jv_claim'])).toBe(true);
+		expect(await claim([])).toBe(true);
+		const kept = await JournalVoucherModel.findById('jv_claim').lean<{ bankLineRevision?: number }>().exec();
+		expect(kept?.bankLineRevision).toBe(1);
+		expect(await repo.getVoucher('jv_claim')).toEqual(before);
+		// Version 1 was replaced by version 2; the other was never posted.
+		expect(await claim(['jv_v1'])).toBe(false);
+		expect(await claim(['jv_claim', 'jv_nowhere'])).toBe(false);
+	});
 });

@@ -104,7 +104,7 @@ export class CommissionPage {
 	}));
 	/** Why the statement can't be shown, in words (a sign-in not tied to an employee, a shop out of reach). */
 	readonly problemKey = computed(() =>
-		this.one.isError() ? (commissionProblemKey(this.one.error()) ?? 'ship_err_general') : null,
+		this.one.isError() ? (commissionProblemKey(this.one.error()) ?? 'something_went_wrong_please_try_again') : null,
 	);
 
 	readonly filter = signal<Filter>('all');

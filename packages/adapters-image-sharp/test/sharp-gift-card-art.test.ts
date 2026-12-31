@@ -5,9 +5,15 @@ import { SharpGiftCardArt } from '../src/sharp-gift-card-art';
 
 /** The gift card's pictures (brief "Gift cards" § the image pipeline, 7 Dec 2026). */
 
-const picture = async (width: number, height: number, format: 'png' | 'jpeg' | 'webp'): Promise<Uint8Array> => {
-	const made = sharp({ create: { width, height, channels: 3, background: '#2b6cb0' } });
-	const encoded = format === 'png' ? made.png() : format === 'jpeg' ? made.jpeg() : made.webp();
+const picture = async (
+	width: number,
+	height: number,
+	format: 'png' | 'jpeg' | 'webp',
+	progressive = false,
+): Promise<Uint8Array> => {
+	const made = sharp({ create: { width, height, channels: 3, background: '#2b6cb0' }, limitInputPixels: false });
+	const encoded =
+		format === 'png' ? made.png({ progressive }) : format === 'jpeg' ? made.jpeg({ progressive }) : made.webp();
 	return new Uint8Array(await encoded.toBuffer());
 };
 
@@ -16,10 +22,49 @@ describe('gift card art with sharp', { timeout: 30_000 }, () => {
 	const art = new SharpGiftCardArt();
 
 	it('reads a picture’s real size and kind', async () => {
-		expect(await art.inspect(await picture(400, 252, 'png'))).toEqual({ width: 400, height: 252, format: 'png' });
-		expect(await art.inspect(await picture(40, 30, 'jpeg'))).toEqual({ width: 40, height: 30, format: 'jpeg' });
+		const lineByLine = { unpackedBytes: 0 };
+		expect(await art.inspect(await picture(400, 252, 'png'))).toEqual({
+			width: 400,
+			height: 252,
+			format: 'png',
+			...lineByLine,
+		});
+		expect(await art.inspect(await picture(40, 30, 'jpeg'))).toEqual({
+			width: 40,
+			height: 30,
+			format: 'jpeg',
+			...lineByLine,
+		});
 		expect((await art.inspect(await picture(40, 30, 'webp'))).format).toBe('other');
 		await expect(art.inspect(new Uint8Array([1, 2, 3]))).rejects.toThrow();
+	});
+
+	it('says how large a picture written in passes is unpacked, and reads the size of any', async () => {
+		expect(await art.inspect(await picture(40, 30, 'png', true))).toMatchObject({ unpackedBytes: 40 * 30 * 3 });
+		// A JPEG keeps two bytes for each colour, and the colour itself for a quarter of the points, or for all of them.
+		expect(await art.inspect(await picture(40, 30, 'jpeg', true))).toMatchObject({ unpackedBytes: 40 * 30 * 3 });
+		const jpeg = async (chromaSubsampling: string, colours: 'srgb' | 'cmyk' = 'srgb') =>
+			new Uint8Array(
+				await sharp(await picture(40, 30, 'png'))
+					.toColourspace(colours)
+					.jpeg({ progressive: true, chromaSubsampling })
+					.toBuffer(),
+			);
+		expect(await art.inspect(await jpeg('4:4:4'))).toMatchObject({ unpackedBytes: 40 * 30 * 6 });
+		expect(await art.inspect(await jpeg('4:4:4', 'cmyk'))).toMatchObject({ unpackedBytes: 40 * 30 * 8 });
+		// Sixteen bits a colour, and transparency.
+		const fine = await sharp(await picture(40, 30, 'png'))
+			.ensureAlpha()
+			.toColourspace('rgb16')
+			.png({ progressive: true })
+			.toBuffer();
+		expect(await art.inspect(new Uint8Array(fine))).toMatchObject({ unpackedBytes: 40 * 30 * 4 * 2 });
+		// More pixels than it would open: it is a JPG all the same, and what it is refused for is its size.
+		expect(await art.inspect(await picture(9_200, 5_804, 'jpeg'))).toMatchObject({
+			width: 9_200,
+			height: 5_804,
+			format: 'jpeg',
+		});
 	});
 
 	it('keeps the master at the card’s size, scaling down and never up', async () => {

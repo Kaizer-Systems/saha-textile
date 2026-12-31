@@ -8,6 +8,9 @@ import { PAGE_BUILDER_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { type RevisionRow, PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
+import { nobodyHasIt } from '@core/state/opened-record';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 /** One change made in this session, as History lists it (E3); undo goes back through these. */
 export interface SessionLine {
@@ -26,7 +29,7 @@ export interface SessionLine {
 @Component({
 	selector: 'app-pb-history',
 	templateUrl: './pb-history.html',
-	imports: [AdminDatePipe, TranslocoModule],
+	imports: [AdminDatePipe, ReadFailed, RecordMissing, TranslocoModule],
 })
 export class PbHistory {
 	readonly modal = inject(NgbActiveModal);
@@ -36,6 +39,9 @@ export class PbHistory {
 	readonly name = signal('');
 	readonly session = signal<SessionLine[]>([]);
 	readonly revisions = signal<RevisionRow[] | null>(null);
+	/** Why the saved versions aren't there: their reading failed, or the layout is gone. */
+	readonly problem = signal<'failed' | 'missing' | null>(null);
+	/** Why a saved version couldn't be opened on the shop. */
 	readonly error = signal<string | null>(null);
 	readonly readOnly = signal(false);
 	private layoutId = '';
@@ -56,9 +62,15 @@ export class PbHistory {
 		this.name.set(input.name);
 		this.session.set([...input.session].reverse());
 		this.readOnly.set(input.readOnly);
-		this.gateway.history(input.layoutId).subscribe({
+		this.read();
+	}
+
+	/** Reads the layout's saved versions; Try again asks once more. */
+	read(): void {
+		this.problem.set(null);
+		this.gateway.history(this.layoutId).subscribe({
 			next: (answer) => this.revisions.set(answer.revisions),
-			error: (error) => this.error.set(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES)),
+			error: (error) => this.problem.set(nobodyHasIt(error) ? 'missing' : 'failed'),
 		});
 	}
 

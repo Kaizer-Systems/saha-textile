@@ -21,7 +21,6 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { isLocaleCode } from '@saha-textile/core-domain/languages';
 import { estimateVersionBytes, looksLikeHeic } from '@saha-textile/core-domain/media-files';
 import { PHOTO_KIND_TYPES, type PhotoKind, photoKindOf } from '@saha-textile/core-domain/photo-header';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { type Observable, lastValueFrom } from 'rxjs';
@@ -48,6 +47,7 @@ import {
 	injectNightlyCheckQuery,
 	injectMediaTreeQuery,
 } from '@data-access/queries/media-library.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NearEndDirective } from '@shared/directives/near-end.directive';
@@ -217,6 +217,7 @@ export class FileManager {
 	private readonly modals = inject(NgbModal);
 	private readonly notifications = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	private readonly toastr = inject(ToastrService);
 	private searchTimer: ReturnType<typeof setTimeout> | null = null;
 	readonly mainRef = viewChild<ElementRef<HTMLElement>>('fmMain');
@@ -753,7 +754,7 @@ export class FileManager {
 			});
 			(progress.componentInstance as FmReplaceProgress).start(file.id, file.name, picked.name);
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		} finally {
 			// Never-run line removed: the address is read once, so the timer keeps the one it was given.
 			const url = preview.url;
@@ -797,7 +798,7 @@ export class FileManager {
 			await done;
 			this.toastr.success(this.transloco.translate(crops.length ? 'fm_focal_saved_remaking' : 'fm_focal_saved'));
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		}
 	}
 
@@ -877,7 +878,7 @@ export class FileManager {
 			);
 			this.uploads.watchZip(zip);
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		}
 	}
 
@@ -944,7 +945,7 @@ export class FileManager {
 			}
 			void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		}
 	}
 
@@ -969,7 +970,7 @@ export class FileManager {
 			}
 		} catch (error) {
 			tab?.close();
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		}
 	}
 
@@ -1090,7 +1091,7 @@ export class FileManager {
 			this.undoToast(this.transloco.translate('fm_renamed'), result.undoId);
 			void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });
 		} catch (error) {
-			this.renameError.set(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.renameError.set(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		} finally {
 			this.saving.set(false);
 		}
@@ -1706,7 +1707,7 @@ export class FileManager {
 				undoIds: answers.flatMap((answer) => (answer.undoId ? [answer.undoId] : [])),
 			};
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 			return null;
 		} finally {
 			void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });
@@ -1721,7 +1722,7 @@ export class FileManager {
 		try {
 			return await lastValueFrom(work);
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 			return null;
 		}
 	}
@@ -1731,7 +1732,7 @@ export class FileManager {
 			await lastValueFrom(work);
 			this.notifications.showSuccess(this.transloco.translate(done));
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		} finally {
 			// The lists refresh in the background; the toast does not wait for them.
 			void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });

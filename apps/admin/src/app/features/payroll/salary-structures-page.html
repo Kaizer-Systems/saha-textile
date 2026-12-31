@@ -17,7 +17,9 @@
 							{{ 'payroll_add_structure' | transloco }}
 						</button>
 					</div>
-					@for (t of templates.data() ?? []; track t.id) {
+					@if (templates.isLoadingError()) {
+					<app-read-failed (again)="templates.refetch()" />
+					} @for (t of templates.data() ?? []; track t.id) {
 					<button
 						type="button"
 						class="btn btn-link d-block p-0 text-start"
@@ -26,9 +28,9 @@
 					>
 						{{ t.name }}
 					</button>
-					} @empty {
+					} @empty { @if (templates.data()) {
 					<small class="text-muted">{{ 'payroll_structures_none' | transloco }}</small>
-					}
+					} }
 				</div>
 			</div>
 		</div>
@@ -205,10 +207,10 @@
 											}
 										</div>
 									</td>
-									<td class="text-nowrap">{{ money(preview.data()?.structure?.[c.head] ?? 0) }}</td>
+									<td class="text-nowrap">{{ part(c.head) }}</td>
 									<td>
-										{{ 'payroll_wages_' + (preview.data()?.lines?.[i]?.treatment ?? 'yes') |
-										transloco }}
+										@if (preview.data(); as example) { {{ 'payroll_wages_' +
+										(example.lines[i]?.treatment ?? 'yes') | transloco }} } @else { — }
 									</td>
 									<td>
 										<button

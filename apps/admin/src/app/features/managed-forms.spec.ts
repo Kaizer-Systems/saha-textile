@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { AdminNotificationsGateway } from '@core/admin-notifications/admin-notifications.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { AdminUsersGateway } from '@core/admin-users/admin-users.gateway';
@@ -47,9 +48,7 @@ const q = {
 	channels: signal<unknown>(undefined),
 	templates: signal<unknown>(undefined),
 	categories: signal<unknown>(undefined),
-	products: signal<unknown>(undefined),
 };
-const productSearches: unknown[] = [];
 const customerSearches: unknown[] = [];
 const userSearches: unknown[] = [];
 const call = (...getters: (undefined | (() => unknown))[]) => getters.forEach((getter) => getter?.());
@@ -104,9 +103,6 @@ vi.mock('@data-access/queries/admin-customers.queries', () => ({
 }));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (params: () => unknown) => (call(params), { data: q.categories }),
-}));
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (params: () => unknown) => (productSearches.push(params), { data: q.products }),
 }));
 vi.mock('@data-access/queries/admin-notifications.queries', () => ({
 	injectNotificationProviderQuery: () => ({ data: q.provider }),
@@ -579,6 +575,12 @@ describe('FormTag', () => {
 		other.page.form.patchValue({ name: 'Silk' });
 		other.page.submit();
 		expect(failing.toasts.showError).toHaveBeenCalledWith('blog_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const named = tagProviders(() => throwError(() => refusedWith('web_address_taken')) as never);
+		const last = render(FormTag, named.providers);
+		last.page.form.patchValue({ name: 'Silk' });
+		last.page.submit();
+		expect(named.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -595,10 +597,10 @@ describe('FormFaq', () => {
 	});
 
 	it('fills from a saved question', () => {
-		const { page } = setup({ id: 1 }, [
+		const { page } = setup({ id: 'f1' }, [
+			{ id: 'f0', title: 'Another question', description: 'Another answer' },
 			{
-				id: 1,
-				faqId: 'f1',
+				id: 'f1',
 				title: 'Q',
 				description: 'A',
 				scope: 'product',
@@ -613,33 +615,22 @@ describe('FormFaq', () => {
 			productIds: ['p', 'q'],
 		});
 		expect(page.selectedCategories()).toEqual(['c']);
-		q.products.set({ items: [{ id: 'p', title: 'Red saree' }] });
-		expect(page.productOptions()).toEqual([
-			{ value: 'q', label: 'q' },
-			{ value: 'p', label: 'Red saree' },
-		]);
-		q.products.set(undefined);
 	});
 
-	it('fills the defaults for a sparse or missing row', () => {
-		expect(setup({ id: 1 }, [{ id: 1 }]).page.form.value).toMatchObject({
+	it('fills the defaults for a sparse row', () => {
+		expect(setup({ id: 'f1' }, [{ id: 'f1' }]).page.form.value).toMatchObject({
 			scope: 'global',
 			categoryIds: [],
 			productIds: [],
 		});
-		expect(setup({ id: 9 }, []).page.faq).toBeNull();
 	});
 
-	it('does not read without an id, and searches products as typed', () => {
+	it('lists the categories once they are read', () => {
 		const { page } = setup();
 		expect(page.categoryOptions()).toEqual([]);
 		q.categories.set({ data: [{ id: 'c1', name: 'Sarees' }] });
 		expect(page.categoryOptions()).toEqual([{ id: 'c1', name: 'Sarees' }]);
 		q.categories.set(undefined);
-		page.searchProducts({ search: 'silk' } as never);
-		expect((productSearches.at(-1) as () => unknown)()).toEqual({ search: 'silk', pageSize: 50 });
-		page.searchProducts({} as never);
-		expect((productSearches.at(-1) as () => unknown)()).toEqual({ search: undefined, pageSize: 50 });
 	});
 
 	it('does not read without an id', () => {
@@ -674,7 +665,7 @@ describe('FormFaq', () => {
 			descriptionBn: '',
 			categoryIds: ['c1', 'c2'],
 			productIds: [],
-			faqId: undefined,
+			id: undefined,
 		});
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/faq');
 	});
@@ -691,8 +682,8 @@ describe('FormFaq', () => {
 	});
 
 	it('keeps the Bengali text of a saved question', () => {
-		const { page } = setup({ id: 1 }, [
-			{ id: 1, title: 'Q', titleBn: 'Question', description: 'A', descriptionBn: 'R' },
+		const { page } = setup({ id: 'f1' }, [
+			{ id: 'f1', title: 'Q', titleBn: 'Question', description: 'A', descriptionBn: 'R' },
 		]);
 		page.switchLanguage('bn');
 		expect(page.form.value).toMatchObject({ title: 'Question', description: 'R' });

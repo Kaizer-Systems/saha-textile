@@ -197,7 +197,10 @@ test('every part’s copies and the scaling block reach the console, and the liv
 	const file = GROUPED.replace(
 		'accepted: []',
 		'scaling:\n  parts:\n    shop: { mode: watch, up: { p95Ms: 900 } }\n  guards: { spareMb: 400 }\naccepted: []',
-	).replace('  shop: 2\n', '  shop: 2\n  worker: 2\n  admin: 2\n');
+	)
+		.replace('  shop: 2\n', '  shop: 2\n  worker: 2\n  admin: 2\n')
+		// Three API copies and two workers need more than 4 GB.
+		.replace(/(app-1: .*)s-2vcpu-4gb/, '$1s-4vcpu-8gb');
 	const read = readLayout(file, 'production');
 	assert.deepEqual(read.problems, []);
 	const shaped = asFile(/** @type {never} */ (read.layout));

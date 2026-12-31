@@ -4,7 +4,7 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
@@ -371,7 +371,7 @@ Its pop-up's checks come from `GET /admin/purchase-returns/:id/undo?on=<day>` (`
 
 `POST /admin/purchase-returns/:id/undo` makes the same refusals, and refuses a return that isn't sent (`purchase_return_undo_not_sent`).
 
-- **The goods never left** (today): each line goes back onto the cost layers it left from (`releaseFifo`; the return's line keeps them in `drawn`) at the place it left, held again when it came from a hold (the hold reopened, or its quantity restored).
+- **The goods never left** (today): each line goes back onto the cost layers it left from (`releaseFifo`; the return's line keeps them in `drawn`) at the place it left, held again when it came from a hold: an open hold has this return's pieces added, and one that closed since (returned, released or written off) opens again with only these.
 - **Goods sent back by the supplier** (the day they arrived, from the day sent to today, on the admin's date picker; Arrived at, one of the reader's stock locations; courier and docket): an inward move and a `return_restock` layer at the same cost, dated the day they arrived, which keeps the entry and line they were bought on, so they can be returned again. A claim for goods that never came, or the goods check's own pieces, moves no stock, so this answer is greyed for them.
 
 Either way, in one transaction:
@@ -442,6 +442,7 @@ With a location, `GET /admin/stock?locationId=` answers that location's figures:
 - **Judged where it happens.** The API refuses or allows a write-off, addition, hold or release on its location's own on hand, held and kept for orders; an item never split by location counts as the default stock location's. A request is judged again as it is approved, on the stock of the place it was asked for: 10 pieces at the warehouse never cover 2 that have left the store.
 - **The place's own row has the last word.** Whatever takes pieces out of a place (a write-off, a hold, a count's shortage, a return to a supplier, the void of an entry, a transfer keeping or sending them) moves them with `guardLocation`: in the transaction, the place's `locationStock` row covers the move or refuses it. Two approvals at one moment for the same last pieces: one goes through. The refusal (`stock_short_here`) says how many are there now: "Gariahat store has 0 of ST-TNT-01 free now: 0 on hand, 0 held and 0 kept for orders. Nothing was changed."
 - **Holds have a place.** A hold keeps its location (`StockHold.locationId`): an adjustment's, a transfer that arrives damaged at the receiver, a customer return where it came back. A release or a write-off of held pieces happens where its hold is (a hold with no location: the default stock location), and `GET /admin/stock/items/:variantId/holds?locationId=` lists the holds at one location.
+- **A hold's pieces leave it once.** The step that takes pieces from a hold (a release, a write-off of held pieces, a return to the supplier) reads the hold inside its transaction and judges it there. Of two at the same moment, the second is refused when the hold is closed (`adjust_hold_closed`, `hold_closed`) or holds fewer pieces than it takes (`adjust_over_hold`, `return_pieces_moved`), and nothing moves. What an item says it holds is always what its open holds add up to.
 - **One item's page.** Someone who doesn't work at every location sees the cost layers at their own locations only, and no company value or cost breakdown.
 - **Held stock by location.** Stock › Held stock has the same **Location** choice first in its row, starting on the header's location and changed on the page only. `GET /admin/stock/held?locationId=` lists the holds kept there (the default stock location also lists holds with no location), with the counts per reason, and answers `scope` (`locationId`, `inReach`). At a location the reader doesn't work at, the page shows the same view-only note and no Release, Return to supplier or Write off.
 - **A link to a location's stock.** `/stock?location=<id>` opens All Stock on that location (the stock panel on an order card links its store names this way).
@@ -648,14 +649,14 @@ It also never starts for a product's first stock (no units received before) or f
 - **Received on** is the day the goods came, by the [date rule](./date-rules.md) `openingStock.receivedOn`: any day up to that day, with no first day. It places the pieces in the ageing bands and in the order they are sold, oldest first. A later day shows as Date wrong: those goods belong on a purchase entry.
 - **A branch opened later** gets its goods by a stock transfer or a purchase entry, on their real day. An item that has ever had stock or a movement, at any location, is refused here.
 - **When the start moves later or earlier**, every load's day, moves, layers and the rows left blank move with it in the same transaction (`OpeningStockDays`). Numbers already given stay. A start on or before a received day typed on a load is refused, with the number of such rows.
-- **A closed or signed-off first year** takes no more opening stock. Months locked and Books closed up to don't stop a load.
+- **A closed or signed-off first year** takes no more opening stock. Months locked and Books closed up to don't stop a load. A load posted while the year is being closed is counted in what the close checked, or is refused.
 - **Loads keyed before loads had a day of their own** stand on their keying day until a person runs the [opening stock release step](../deployment/release-steps.md#opening-stocks-day).
 
 Posting moves stock only: it makes no voucher. The load is placed at the default stock location, on its cost layers and its moves alike. Layers and moves saved with no location are placed at the default stock location by migration 0023 and again by the first stock move after every API start (`LocationStockMovement`, `placeUnlocatedStock`), so none stays unplaced.
 
 **Opening stock in the books.** The load's pieces and cost layers come from this page; their value reaches the books only through the opening balances (Accounts › Bring your books in), keyed apart. `GET /admin/opening-stock/books` (`stock.opening` and `stock.cost`) ties the two: every posted load at cost against Stock in hand (every ledger under the Stock-in-hand group) at the end of the day before the books start (`booksStartOn`), with the difference and whether they agree to the paisa. Without a start day nothing is compared.
 
-Each load counts as stock received for its products: posting adds its units (pieces, or tenths of a metre) to the product's `lifetimeUnitsReceived`. The shop's badges read that figure. A product that has only ever held one unit shows no "Only N left", and Back in stock starts only for a product that has received units before. A load never sets the back-in-stock date, because the shop always had those pieces.
+Each load counts as stock received for its products: posting adds its units (pieces, or tenths of a metre) to the product's `lifetimeUnitsReceived`, in the same transaction, as posting a purchase entry does. Two that post at once both count. The shop's badges read that figure. A product that has only ever held one unit shows no "Only N left", and Back in stock starts only for a product that has received units before. A load never sets the back-in-stock date, because the shop always had those pieces.
 
 On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -- --i-am-local` moves the demo catalogue's typed stock into opening-stock loads with a demo cost (55% of the selling price unless `--cost-pct` says otherwise). A second run changes nothing.
 

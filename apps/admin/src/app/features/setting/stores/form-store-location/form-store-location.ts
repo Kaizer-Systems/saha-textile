@@ -6,7 +6,6 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data } from 'ng-select2-component';
-import { forkJoin } from 'rxjs';
 
 import { STORE_GO_LIVE_WORDS, goLiveToast } from '@core/catalog/go-live-report';
 import { ActiveLanguages } from '@core/i18n/active-languages';
@@ -18,6 +17,8 @@ import {
 	SOURCE_LOCALE,
 } from '@core/i18n/localized-fields';
 import { MediaGateway } from '@core/media/media.gateway';
+import { showSavedPictures } from '@core/media/saved-pictures';
+import { OpenedRecord } from '@core/state/opened-record';
 import { WEEKDAYS, summariseStoreHours } from '@core/stores/store-hours';
 import { STORE_LOCATIONS_KEY, StoreLocationGateway } from '@core/stores/store-location.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
@@ -29,6 +30,8 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import type { AdminStoreLocationRow, StoreDayHours, StoreLocationWrite, Weekday } from '@saha-textile/contracts';
 
@@ -68,6 +71,8 @@ type DayGroup = FormGroup<{
 		Button,
 		ImageUpload,
 		LanguageSwitch,
+		ReadFailed,
+		RecordMissing,
 		Select2,
 		TitleCaseDirective,
 	],
@@ -87,6 +92,7 @@ export class FormStoreLocation {
 	readonly weekdays = WEEKDAYS;
 	readonly locales = inject(ActiveLanguages).list();
 	readonly storeId = signal<string | null>(null);
+	readonly opened = new OpenedRecord();
 	readonly photos = signal<IAttachment[]>([]);
 	readonly gaps = signal<Record<string, LanguageGap[]>>({});
 	/** Bumped on every hours change, so the preview line recomputes. */
@@ -118,7 +124,7 @@ export class FormStoreLocation {
 		const id = this.route.snapshot.params['id'] as string | undefined;
 		if (id) {
 			this.storeId.set(id);
-			this.gateway.detail(id).subscribe((row) => this.load(row));
+			this.opened.read(this.gateway.detail(id)).subscribe((row) => this.load(row));
 		}
 		this.refreshMissing();
 	}
@@ -160,6 +166,7 @@ export class FormStoreLocation {
 	}
 
 	submit() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		const name = this.fields.text('name');
 		const address = this.fields.text('address');
@@ -245,17 +252,7 @@ export class FormStoreLocation {
 			}),
 		);
 		this.fields.load({ name: store.name, address: store.address, landmark: store.landmark });
-		// Fetched together so the photos keep their carousel order.
-		if (store.photoAssetIds.length) {
-			forkJoin(store.photoAssetIds.map((id) => this.media.get(id))).subscribe((list) =>
-				this.photos.set(
-					list.map((photo) => {
-						const versionId = store.imageVersions?.[String(photo.id)];
-						return versionId ? ({ ...photo, versionId } as IAttachment) : photo;
-					}),
-				),
-			);
-		}
+		showSavedPictures(this.media, this.photos, store.photoAssetIds, store.imageVersions);
 		this.refreshMissing();
 	}
 

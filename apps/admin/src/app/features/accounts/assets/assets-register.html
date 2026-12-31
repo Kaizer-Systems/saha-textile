@@ -13,8 +13,9 @@
 				[class.btn-outline]="chip() !== c.key"
 				(click)="chip.set(c.key)"
 			>
-				{{ 'assets_chip_' + c.key | transloco }}
+				{{ 'assets_chip_' + c.key | transloco }} @if (c.count !== undefined) {
 				<span class="ms-1">{{ c.count }}</span>
+				}
 			</button>
 			}
 		</div>
@@ -36,6 +37,9 @@
 			</a>
 		</div>
 	</div>
+	@if (assets.isLoadingError()) {
+	<app-read-failed (again)="assets.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -80,7 +84,7 @@
 						</a>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (assets.data()) {
 				<tr>
 					<td
 						colspan="8"
@@ -89,9 +93,10 @@
 						{{ 'assets_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<app-register-tie />
 </app-page-wrapper>

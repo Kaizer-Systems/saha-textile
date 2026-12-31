@@ -4,7 +4,7 @@ wide: true
 description: How the menu-bar search, the Search page and the suggestion box work, how the admin's search words and Storefront settings shape results, and what search records.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/search-suggest
     - apps/storefront/src/app/layout/header/widgets/search
@@ -56,13 +56,13 @@ The index ranks by these rules, in order: every typed word found, fewest typos, 
 
 ## Search words (admin)
 
-Staff manage search words under Products › Search words. A search word has a name in every shop language, other spellings per language, and one shared set of tagged categories and products (a category also covers the categories under it).
+Staff manage search words under Products › Search words. A search word has a name in every shop language, other spellings per language, and one shared set of tagged categories and products (a category also covers the categories under it). A tagged product that was deleted keeps its place in the form and says so; the save is refused until someone takes it out.
 
 - Every live search word's names and spellings, in all languages, are synonyms of each other in the index, so "pujo" also finds a title that says "puja".
 - They are also written onto every product the word tags, in the `searchTerms` field, so a search for any of them, or a near-miss typo, finds those products even when no title says the word ("puja" finds Laal Paar and Red & White sarees).
 - Go Live needs the name in every language and at least one category or product; the list has bulk Go Live and Take off shop.
 - A save replaces the synonyms at once and, before it answers, puts only the products the word tags, or tagged before the save, on the search change queue; the worker re-writes them from the words in MongoDB within its next pass (every 30 seconds), so a copy that stops after answering loses nothing. Whenever the index's settings are applied, the synonyms are read from MongoDB, never from an API copy's memory, so one copy cannot undo another's search words. A category change refreshes the vocabulary too. Every save is in the audit log.
-- A save names the version of the word it was opened at. When someone else saved the word meanwhile, the save is refused (`409 stale_revision`) and nothing is overwritten; the list's Go Live and Take off shop read the word again and try once more, up to three times.
+- A save names the version of the word it was opened at. When someone else saved the word meanwhile, the save is refused (`409 stale_revision`) and nothing is overwritten; the list's Go Live and Take off shop read the word again and try once more, up to three times. A word deleted meanwhile answers `404 search_word_not_found`.
 - One search word per English name, whatever its capitals and spaces: a second one is refused (`409 search_word_name_taken`), held by a unique index on `nameKey` in MongoDB. Words that shared a name before the index existed keep it, all but the oldest without a key, until someone renames or deletes them.
 - A name or spelling that another search word already uses is saved with a warning that names the other word, because both words' synonyms then run together.
 - Permissions: `search_term.index`, `.create`, `.edit`, `.destroy`. Opened by its address, the Add page asks for `search_term.create` and the Edit page for `search_term.edit`. The Administrator role holds them once `seed:system-roles` has run on the deployment.
@@ -83,7 +83,7 @@ Search keeps totals only. Nothing about the shopper is stored: no account, addre
 
 Words are normalised (NFKC, lower case, single spaces, at most 100 characters) by `normalizeSearchQuery` in core-domain. Search rows expire 180 days after they were last seen and click rows 180 days after their day. A failed count never fails the shopper's request.
 
-`GET /catalog/search/trending` ranks products by search clicks over the last 14 days, each day's clicks counting half as much a week later (`rankTrending`). Only products that can be bought are listed. With fewer than 4 ranked products it returns the shop's bestsellers as `kind: "popular"`. Each API copy keeps the ranked lists (per language, and per language and product page) for at most five minutes (`TRENDING_MAX_AGE_MS`); the lists start afresh in every copy when the change record `trending-searches` is raised. That happens when a product comes onto the shop or leaves it (saved as live or not, or discontinued), and when the worker's weekly insight works out the week's bestsellers, which fill the list while clicks are too few.
+`GET /catalog/search/trending` ranks products by search clicks over the last 14 days, each day's clicks counting half as much a week later (`rankTrending`). Only products that can be bought are listed. With fewer than 4 ranked products it returns the shop's bestsellers as `kind: "popular"`. Each API copy keeps the ranked lists (per language, and per language and product page) for at most five minutes (`TRENDING_MAX_AGE_MS`); the lists start afresh in every copy when the change record `trending-searches` is raised. That happens when a product comes onto the shop or leaves it (through Go Live, Take off shop, Discontinue, or a save of its form or a set's page), and when the worker's weekly insight works out the week's bestsellers, which fill the list while clicks are too few.
 
 Rate limits: `catalog_search` (120 a minute per address) covers search and trending; `search_click` (30 a minute per address) covers clicks.
 

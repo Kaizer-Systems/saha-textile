@@ -12,11 +12,14 @@ import { booksRefusalKey, refusalCode, type RefusalWords } from '@core/accounts/
 import { dateSaid } from '@core/date-rules/date-refusal';
 import { LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { apiIssueParams } from '@core/purchasing/purchasing-format';
+import { OpenedRecord } from '@core/state/opened-record';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import type { BankAccountKind, BankAccountWrite } from '@saha-textile/contracts';
 import type { DateThing } from '@saha-textile/core-domain/date-rules';
@@ -40,6 +43,7 @@ const BANK_CODES = new Set([
 	'bank_line_not_found',
 	'bank_line_accepted',
 	'bank_link_entry_taken',
+	'bank_entry_changed',
 	'bank_link_entry_not_on_account',
 	'bank_link_amount_differs',
 	'bank_link_one_way',
@@ -133,6 +137,8 @@ const blank = (): BankAccountWrite => ({
 		FormsModule,
 		AdvancedDropdown,
 		TitleCaseDirective,
+		ReadFailed,
+		RecordMissing,
 	],
 	templateUrl: './bank-form.html',
 })
@@ -166,6 +172,8 @@ export class BankFormPage {
 	private readonly dayBoxes = viewChildren(DateBox);
 	/** The day it matures as saved: it stays, whatever the limits say now. */
 	readonly maturesSaved = signal<string | null>(null);
+	/** The account in the address: an empty form saved over it would take its number and everything else it has. */
+	readonly account = new OpenedRecord();
 	/** A loan is due, and a deposit matures, on or after the day it was opened. */
 	readonly opened = computed((): DateThing[] => [{ event: 'account_opened', on: this.form().openingOn }]);
 	readonly ready = computed(() => {
@@ -178,17 +186,20 @@ export class BankFormPage {
 			f.shortName.trim().length >= 2 &&
 			(!f.openingINR || !!f.openingOn) &&
 			!this.dayBoxes().some((box) => box.invalid()) &&
+			!this.account.waiting() &&
 			!this.busy()
 		);
 	});
 
 	constructor() {
-		const id = this.route.snapshot?.paramMap?.get('id');
-		if (id) void this.load(id);
+		void this.load();
 	}
 
-	private async load(id: string): Promise<void> {
-		const a = await firstValueFrom(this.gateway.one(id));
+	async load(): Promise<void> {
+		const id = this.route.snapshot?.paramMap?.get('id');
+		if (!id) return;
+		const a = await firstValueFrom(this.account.read(this.gateway.one(id)), { defaultValue: null });
+		if (!a) return;
 		this.form.set({
 			kind: a.kind,
 			ifsc: a.ifsc,

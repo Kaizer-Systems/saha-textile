@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 
 import { CatalogService } from '../src/catalog/catalog.service';
+import { changeThrough } from './change-through';
+import { changeIn } from './media-asset-change';
 
 type ProductRow = z.output<typeof Product>;
 
@@ -51,7 +53,7 @@ function harness(gallery: string[], assets: z.output<typeof MediaAsset>[]) {
 		{
 			findById: async () => saved,
 			findBySlug: async () => saved,
-			save: async (row: ProductRow) => (saved = row),
+			change: changeThrough((row: ProductRow) => (saved = row)),
 		} as never,
 		{ findById: async () => null } as never,
 		{ listForProduct: async () => [variant], save: async (row: unknown) => row } as never,
@@ -64,7 +66,7 @@ function harness(gallery: string[], assets: z.output<typeof MediaAsset>[]) {
 		{
 			findById: async (id: string) => store.get(id) ?? null,
 			findManyByIds: async (ids: string[]) => ids.flatMap((id) => store.get(id) ?? []),
-			update: async (row: z.output<typeof MediaAsset>) => (store.set(row.id, row), row),
+			change: changeIn(store),
 		} as never,
 		none,
 		none,

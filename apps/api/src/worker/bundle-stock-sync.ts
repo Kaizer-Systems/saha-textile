@@ -32,7 +32,7 @@ export function composeBundleStockSync(): () => Promise<BundleStockSyncResult> {
 		drainStockMoved({
 			queue,
 			prepare: () => sales.refresh(),
-			setsOf: (productId) => sets.setsOf(productId),
+			setsOf: (productId, leftCategoryIds) => sets.setsOf(productId, leftCategoryIds),
 			refreshSet: (setId) => sets.refreshBundle(setId),
 			queueSearch: (setIds) => queue.request(setIds, new Date()),
 		});

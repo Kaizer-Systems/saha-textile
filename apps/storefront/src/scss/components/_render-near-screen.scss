@@ -15,6 +15,19 @@ app-page-layout > section:nth-of-type(n + 3) {
 	contain-intrinsic-size: auto 500px;
 }
 
+// A Page Builder section with nothing in it isn't drawn (FX-12), and neither is the space its frame carries above and
+// below, nor the 500px guess. One rule for every kind: a kind that has nothing to show draws no element, so its frame
+// holds an empty component. A frame whose code is still on its way holds a bare `div` and keeps its place. The frame
+// itself stays on the page, never `display: none`: "Recently viewed" wakes only when its frame comes near the screen.
+// `!important` because the space classes (`pt-4`, `mb-5`) have it.
+app-page-layout > section[data-pb-section]:not(:has(> div, > * > *)) {
+	content-visibility: visible;
+	margin-top: 0 !important;
+	margin-bottom: 0 !important;
+	padding-top: 0 !important;
+	padding-bottom: 0 !important;
+}
+
 html.st-render-all {
 	app-home > section,
 	app-page-layout > section {

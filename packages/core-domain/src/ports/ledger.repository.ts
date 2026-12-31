@@ -30,10 +30,21 @@ export interface GeneralLedgerRepository {
 	saveGroup(group: AccountGroup): Promise<void>;
 	/** Refused with `StaleRevisionError` when `expectedUpdatedAt` no longer matches. */
 	saveLedger(ledger: Ledger, expectedUpdatedAt: string | null): Promise<void>;
+	/** The ledgers of these groups as the step of `context` sees them: its own, and nobody else's saved since it began. */
+	ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]>;
+	/** New ledgers in one go, saved with the step of `context`; nobody else sees them before that step is saved. */
+	addLedgers(ledgers: readonly Ledger[], context: TransactionContext): Promise<void>;
 	findVoucherByKey(idempotencyKey: string, context?: TransactionContext): Promise<JournalVoucher | null>;
 	/** Writes the voucher and one line row per line; a repeated idempotency key throws `duplicate_voucher_key`. */
 	insertVoucher(voucher: JournalVoucher, context?: TransactionContext): Promise<void>;
 	markReversed(voucherId: string, reversedById: string, context?: TransactionContext): Promise<void>;
+	/**
+	 * Takes these entries for the bank line being matched to them in this transaction: a write on the records an edit, a
+	 * reversal and any other line's match share, so of two at one moment the second starts again and reads what the
+	 * first one did. Nothing of the entry itself changes. False when a later version took one's place, or one isn't
+	 * there: the match is refused then.
+	 */
+	claimForBankLine(voucherIds: readonly string[], context: TransactionContext): Promise<boolean>;
 	/**
 	 * E1: the version a later one replaces, with the voucher that reverses it: both become `replaced` (they and their
 	 * line rows leave the lists and statements, never the balances), and the earlier version names its successor and
@@ -67,7 +78,7 @@ export interface GeneralLedgerRepository {
 	 * special meaning: "every location" is said in so many words and an empty list reads nothing (audit IB-1: an
 	 * empty list read as "no filter" showed every location's ledger to a person with none).
 	 */
-	balanceBefore(ledgerId: string, day: string, locations: PlaceSet): Promise<number>;
+	balanceBefore(ledgerId: string, day: string, locations: PlaceSet, context?: TransactionContext): Promise<number>;
 	statementLines(ledgerId: string, from: string, to: string, locations: PlaceSet): Promise<StatementLine[]>;
 	/** Debit minus credit of every ledger up to and including a day (Q1 balances), at a set of locations. */
 	/** Year-closing entries (T3) never count here, so every report reads a closed year as it was. */
@@ -121,13 +132,19 @@ export interface OldDayRepository {
 }
 
 export interface PeriodLockRepository {
-	list(): Promise<PeriodLock[]>;
+	/** Every row, as the step of `context` sees them. */
+	list(context?: TransactionContext): Promise<PeriodLock[]>;
 	/**
 	 * Saves the rows. A-14: with `expectedAt` (each row's `at` as it was read, null for a month and part with no row,
-	 * keyed `<month>:<part>`), every row is replaced only while it still stands as read, all of them or none (one
-	 * transaction); `StaleRevisionError` when someone changed one meanwhile.
+	 * keyed `<month>:<part>`), every row is replaced only while it still stands as read; `StaleRevisionError` when
+	 * someone changed one meanwhile. All of them or none, in the step of `context`: the months' turns
+	 * (`booksMonthTurn`) are taken in it, so no entry lands in them unseen.
 	 */
-	save(locks: readonly PeriodLock[], expectedAt?: ReadonlyMap<string, string | null>): Promise<void>;
+	save(
+		locks: readonly PeriodLock[],
+		expectedAt: ReadonlyMap<string, string | null> | undefined,
+		context: TransactionContext,
+	): Promise<void>;
 }
 
 /** Who takes a document: a lock as claimed, before anyone asks its holder to let it go. */
@@ -152,7 +169,8 @@ export interface DocumentLockRepository {
 
 /** Returns marked filed (G8): one per GSTIN, return and month. */
 export interface GstReturnRepository {
-	list(): Promise<GstReturnFiling[]>;
+	/** Every filing, as the step of `context` sees them. */
+	list(context?: TransactionContext): Promise<GstReturnFiling[]>;
 	/** Refused with `duplicate_gst_filing` when that return is already marked filed. */
 	insert(filing: GstReturnFiling, context?: TransactionContext): Promise<void>;
 	/** Takes a filing marked by mistake off, as it was read (`at`); false when it no longer stands as read. */
@@ -238,8 +256,8 @@ export interface BooksImportRepository {
 
 export interface YearCloseRepository {
 	get(year: string, context?: TransactionContext): Promise<YearCloseRecord | null>;
-	/** Every year that has a record (C-10: which years are closed or finalised). */
-	list(): Promise<YearCloseRecord[]>;
+	/** Every year that has a record (C-10: which years are closed or finalised), as the step of `context` sees them. */
+	list(context?: TransactionContext): Promise<YearCloseRecord[]>;
 	/**
 	 * Saves the record as its next revision, only while the stored revision is still the record's own (a new record's
 	 * is 0); `StaleRevisionError` otherwise. Answers the record as saved. Joins the caller's transaction when given.

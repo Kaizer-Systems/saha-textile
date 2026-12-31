@@ -54,6 +54,7 @@ const bulk = (
 		})),
 		removeNeverLive: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+		holdCategories: vi.fn(async (ids: readonly string[]) => [...ids]),
 		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		copyExtras: vi.fn(async () => undefined),

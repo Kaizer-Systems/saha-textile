@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, TemplateRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -16,10 +15,14 @@ import {
 	type MediaProfileRefresh,
 	type MediaProfileWrite,
 } from '@core/media-profiles/media-profiles.gateway';
+import { profileRefusalKey } from '@core/media-profiles/profile-refusal';
+import { openedByQuery } from '@core/state/opened-record';
 import { MEDIA_PROFILES_QUERY_KEY, injectMediaProfileQuery } from '@data-access/queries/media-profiles.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { IMAGE_TYPES, MB, fillKey, isIconProfile, profileNameKey } from '../profile-words';
 
@@ -40,7 +43,16 @@ const NEW_FAMILY = 'own';
 @Component({
 	selector: 'app-image-profile-form',
 	templateUrl: './image-profile-form.html',
-	imports: [PageWrapper, ReactiveFormsModule, RouterLink, TranslocoModule, PluralPipe, FileSizePipe],
+	imports: [
+		PageWrapper,
+		ReactiveFormsModule,
+		ReadFailed,
+		RecordMissing,
+		RouterLink,
+		TranslocoModule,
+		PluralPipe,
+		FileSizePipe,
+	],
 })
 export class ImageProfileForm {
 	private readonly route = inject(ActivatedRoute);
@@ -57,7 +69,8 @@ export class ImageProfileForm {
 	private readonly brand = injectBrandQuery();
 
 	readonly key = signal<string | null>(this.route.snapshot.paramMap.get('key'));
-	private readonly query = injectMediaProfileQuery(this.key);
+	readonly query = injectMediaProfileQuery(this.key);
+	readonly opened = openedByQuery(() => !!this.key(), this.query);
 	readonly profile = computed<MediaProfile | null>(() => this.query.data()?.profile ?? null);
 	readonly photos = computed(() => this.query.data()?.photos ?? 0);
 	readonly builtIn = computed(() => this.profile()?.builtIn === true);
@@ -215,6 +228,7 @@ export class ImageProfileForm {
 	}
 
 	async save() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		if (this.form.invalid || this.accepts().size === 0) {
 			this.error.set(this.transloco.translate('profile_form_invalid'));
@@ -235,11 +249,7 @@ export class ImageProfileForm {
 			await this.queryClient.invalidateQueries({ queryKey: MEDIA_PROFILES_QUERY_KEY });
 			void this.router.navigate(['/setting/image-profiles']);
 		} catch (error) {
-			const code =
-				error instanceof HttpErrorResponse
-					? (error.error as { issues?: { code?: string }[] } | null)?.issues?.[0]?.code
-					: undefined;
-			this.error.set(this.transloco.translate(code ? `profile_error_${code}` : 'profile_error_unknown'));
+			this.error.set(this.transloco.translate(profileRefusalKey(error)));
 		} finally {
 			this.saving.set(false);
 		}

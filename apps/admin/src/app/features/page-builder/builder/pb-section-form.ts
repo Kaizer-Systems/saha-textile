@@ -22,7 +22,7 @@ import { PbPicture } from './pb-picture';
 import { FmPicker, type FmPicked } from '../../media/file-manager/fm-picker';
 import { profileNameKey } from '../../setting/image-profiles/profile-words';
 
-import type { PageSection } from '@core/page-builder/page-builder.gateway';
+import type { PageSection, RowNote } from '@core/page-builder/page-builder.gateway';
 import type { BannerArrangement } from '@saha-textile/contracts';
 
 type Piece = Extract<PageSection, { pieces: unknown }>['pieces'][number];
@@ -64,6 +64,8 @@ export class PbSectionForm {
 	readonly section = input.required<PageSection>();
 	/** The section as the draft has it saved: a day that stands there may stay until the layout goes live. */
 	readonly saved = input<PageSection | null>(null);
+	/** What the API said of this product row: the things it names that are gone or off the shop are a to-do here. */
+	readonly note = input<RowNote | null>(null);
 	readonly locale = input.required<string>();
 	readonly readOnly = input(false);
 	readonly changed = output<PageSection>();
@@ -95,6 +97,11 @@ export class PbSectionForm {
 	set(field: string, value: unknown): void {
 		const kept = field === 'cards' ? clamp(Number(value), PRODUCT_ROW_CARDS.min, PRODUCT_ROW_CARDS.max) : value;
 		this.emit({ [field]: kept });
+	}
+
+	/** Another source starts with no ids: a category's id would stand there as the id of a picked product. */
+	setSource(source: string): void {
+		this.emit({ source, sourceIds: [] });
 	}
 
 	look(field: keyof PageSection['look'], value: string): void {

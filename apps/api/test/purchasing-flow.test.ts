@@ -24,6 +24,7 @@ import {
 	MongoAdminUserRoleAssignmentRepository,
 	MongoAuditLogRepository,
 	MongoCashRepository,
+	MongoCategoryRepository,
 	MongoInventoryCostLayerRepository,
 	MongoInventoryRepository,
 	MongoInventorySettingsRepository,
@@ -209,6 +210,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				? { id: doc._id, hsnCode: (doc as { hsnCode?: string }).hsnCode ?? null, returnable: true }
 				: null;
 		},
+		hold: (...given: Parameters<MongoCategoryRepository['hold']>) => new MongoCategoryRepository().hold(...given),
 	} as never;
 	const dues = new SupplierDues(
 		repos.entries,
@@ -1463,7 +1465,6 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			);
 
 			// A product removed between the check and the post: the stock still posts, nothing to badge.
-			const saved: unknown[] = [];
 			const gone = new OpeningStockService(
 				repos.read,
 				repos.opening,
@@ -1473,8 +1474,8 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				writer,
 				support,
 				{
-					findById: async () => null,
-					save: async (product: unknown) => void saved.push(product),
+					addReceived: (...[, units, context]: Parameters<typeof repos.products.addReceived>) =>
+						repos.products.addReceived('prd_it_removed', units, context),
 				} as unknown as typeof repos.products,
 				openingDays,
 			);
@@ -1484,7 +1485,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				OWNER,
 			);
 			expect(load.totalUnits).toBe(1);
-			expect(saved).toEqual([]);
+			expect(await repos.products.findById('prd_it_removed', 'admin')).toBeNull();
 		});
 
 		it('stands on the day before the books start, takes goods received up to it, and no closed day stops it', async () => {

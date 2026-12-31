@@ -4,7 +4,7 @@ wide: true
 description: How a picture travels from a browser to the CDN - direct uploads to Spaces behind StoragePort, the worker that makes every size, image profiles and versions, focal points, swatch cuts, Replace, Trash and purge, the nightly checks and the YouTube video feed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: media pipeline upload presign Spaces StoragePort CDN original derivative role size ladder image profile version fill focal point swatch cut Replace reprocess Trash purge garbage collection kept files nightly Spaces check safety net sharp worker BullMQ review photo email picture YouTube feed poster video
 source_of_truth:
     - packages/core-domain/src/media
@@ -21,6 +21,7 @@ source_of_truth:
     - packages/contracts/src/media-library.ts
     - apps/api/src/media
     - apps/api/src/worker/media-worker.ts
+    - apps/api/src/worker/room-for-photos.ts
 ---
 
 # Media pipeline
@@ -75,9 +76,9 @@ MongoDB holds every fact about a file (`mediaAssets`); Spaces holds the bytes; R
 
 1. **Presign.** The browser reads the file's type, size and pixel dimensions and asks the API to start an upload. The API checks them against the limits, creates the `mediaAssets` record in state `awaiting_upload`, and answers with a signed `PUT` address for the private original, valid 15 minutes, and the headers the browser must send with it.
 2. **Upload.** The browser sends the file to Spaces. A file of 100 MB or more goes in 16 MB parts, so an upload that is cut off carries on from the parts Spaces already holds.
-3. **Finalize.** The browser tells the API the upload is finished. The API moves the record to `queued` and adds a `process` job. Finalizing twice adds one job: the job is keyed by the asset.
+3. **Finalize.** The browser tells the API the upload is finished. The API moves the record to `queued` and adds a `process` job. Finalizing twice, also at one moment, adds one job: the record leaves `awaiting_upload` once.
 4. **Process.** A worker claims the asset (`claimForProcessing`; a second worker finds it held and stops), downloads the original and **decodes** it. Decoding is the real check: a renamed video or a document fails here, the record becomes `failed` with `not_an_image`, and the object is deleted. The decoded format must be the type the upload declared (`content_does_not_match_declared_type` otherwise), and the limits are checked again against the decoded size.
-5. **Make.** The worker works out the loading placeholder (a ThumbHash and the dominant colour), renders every planned size, uploads each and writes the result to the record in state `ready`.
+5. **Make.** The worker works out the loading placeholder (a ThumbHash and the dominant colour), renders every planned size, uploads each and writes the result to the record in state `ready`. That takes seconds, and the photo can be worked on meanwhile: every step, the worker's and a person's, writes only its own fields (`MediaAssetRepository.change`). A text, a name, a folder or Trash saved during the run stays, and a save that was read before the run ended leaves the sizes it made. A photo that became a product's first photo during the run gets one more `reprocess` job, which makes the main photo's sizes.
 6. **Status.** The uploader polls the status route until `ready` or `failed`.
 
 A failed job is tried again by the queue up to five times with a growing wait; a thrown error leaves the asset `failed` with its message.
@@ -111,7 +112,7 @@ Camera RAW files are stored as plain files. A photo type the worker does not rea
 
 ### Refusals and warnings
 
-A refusal answers `422` before a byte moves, and is recorded as the asset's error when the worker finds it on the decoded file. Each refusal's English fallback words are built from the policy's own figures and the list of types the worker reads (`media-refusal.ts`), so no message holds a limit of its own; the screens name a refusal in their own words by its code.
+A refusal answers `422` before a byte moves, and is recorded as the asset's error when the worker finds it on the decoded file. Each refusal's English fallback words are built from the policy's own figures and the list of types the worker reads (`media-refusal.ts`), so no message holds a limit of its own. The refusal carries the same figures as `params` (`types`, `mb`, `max`, `px`, `mp`), and the screens fill them into their own words, in English and Bengali, by the code.
 
 | Code                                   | Meaning                                                                           |
 | -------------------------------------- | --------------------------------------------------------------------------------- |
@@ -175,6 +176,16 @@ Stretching is never done.
 
 The sharp adapter turns the photo upright from its EXIF orientation and then drops all metadata, so no location or camera detail reaches a public address. It converts through the embedded colour profile to sRGB, flattens transparency onto white (a logo keeps its transparency), resizes, and sharpens lightly after resizing. It refuses to decode more than 50 megapixels. Types the image library cannot read by itself (JPEG XL, JPEG 2000, BMP, ICO, PSD) are decoded once per job by the adapter's extra decoders, and an SVG is drawn 4096 px on its long edge.
 
+### How many photos at once
+
+A worker holds `MEDIA_WORKER_CONCURRENCY` media jobs at a time, and a photo in hand is made once it fits in the memory beside those being made (`photosThatFit` in `room-for-photos.ts`). What it takes is worked out before it is opened: the file's own size, and 8 bytes for each of its pixels. That is the most any kind needs: a JPEG written in passes ("progressive") is unpacked whole. A photo whose pixels aren't known counts as one of 50 megapixels.
+
+The room is the container's memory less 200 MB for the programs' own files and 260 MB for the worker itself, so 564 MB on a worker of 1 GB. Two ordinary photos of 12 megapixels (about 110 MB each) are made side by side there, and one of 50 megapixels and 100 MB (about 480 MB) by itself. Photos go in the order they came. One that takes more than the whole room is made alone. Where the container has no memory limit, as on a developer's Mac, nothing waits.
+
+This covers the first making, Reprocess, Replace and a swatch cut, which opens the photo it is cut from. The image library keeps no unpacked picture from one file to the next (`sharp.cache(false)`), and the original is read from storage into one buffer of its size. When the photo is made, node clears that buffer away at once (`--expose-gc` in the worker's command); by itself it would keep it until it ran short of memory.
+
+The PDFs of business documents are drawn in the same worker. A photo waits while a document is drawn that it wouldn't fit beside, and a document waits for a photo that leaves it no room: [Queues and the worker](./queues-and-worker.md) says how they take turns.
+
 ### Image profiles and versions
 
 An image profile (`mediaProfiles`, seeded from `SEEDED_MEDIA_PROFILES`) says what is made for one kind of use: a shape (or the photo's own), the roles it makes, the fills it offers when a photo's shape differs, the smallest photo it wants (as a warning or a refusal), the largest upload and the accepted types. [Image profiles](../admin/image-profiles.md) describes the settings screen, and [Core domain, pricing, and ports](./core-domain-and-ports.md#image-profiles-and-versions) lists the seeded profiles.
@@ -202,7 +213,7 @@ A **version** of a photo is one profile with one fill. Its id is `profile.fill`,
 | `fill_not_offered`   | The photo cannot have this fill under this profile                |
 | `below_minimum`      | Below a refusing minimum size                                     |
 
-A version is `making`, then `ready` or `failed`. One that cannot be made fails alone, with the refusal code, `too_small` (no width could be filled) or `render_failed`, and its half-made files are deleted; the photo's other versions are still made. The run writes its result field by field (`settleVersions`), so a version asked for while it ran stays `making` and a further `reprocess` job picks it up. A version records the profile's `version` number it was made under; a later edit of the profile applies to versions made afterwards.
+A version is `making`, then `ready` or `failed`. One that cannot be made fails alone, with the refusal code, `too_small` (no width could be filled) or `render_failed`, and its half-made files are deleted; the photo's other versions are still made. The run writes its result field by field (`settleVersions`), so a version asked for while it ran stays `making` and a further `reprocess` job, queued under an id of its own, picks it up. A version records the profile's `version` number it was made under; a later edit of the profile applies to versions made afterwards.
 
 **What a page draws.** A place that stores a version id draws that version's files (`derivativesFor`). A place that stores only the photo draws, for each role, the first ready version that has it (`shownDerivatives`), so adding a version never changes a live page and two versions are never mixed in one `srcset`.
 
@@ -317,7 +328,7 @@ The shop shows YouTube video; it hosts no video of its own.
 
 - **The channel feed.** `refreshYouTubeFeed` reads the channel's newest uploads through `YouTubePort` and stores the 24 newest videos and 12 newest Shorts in site settings (`youtube.feed`). Private and non-embeddable uploads are left out. A failed fetch keeps the previous list and records the error for the settings screen.
 - **Our own pictures.** After each refresh `copyYouTubePosters` renders each video's picture to WebP (960 × 540, or 540 × 960 for a Short) at `youtube/{videoId}-{hash8}.webp`. A changed picture gets a new key; keys that fall out of use are deleted and purged.
-- **Product videos.** A product's videos are YouTube ids, checked when they are added (`POST /admin/youtube/validate`). The weekly `product-videos-check` asks YouTube about every one: a video that stopped playing gets `unavailableSince`, which hides it on the product page, and one that plays again is cleared.
+- **Product videos.** A product's videos are YouTube ids, checked when they are added (`POST /admin/youtube/validate`). The weekly `product-videos-check` asks YouTube about every one: a video that stopped playing gets `unavailableSince`, which hides it on the product page, and one that plays again is cleared. Nothing else of the product is written (`markVideos`).
 - **Routes.** `GET /storefront/youtube/rail` (the rail for a placement) and `GET /storefront/youtube/videos` (everything the `/videos` page shows) are public; the admin's settings, status and **Refresh now** are under `/admin/youtube`.
 
 Without `YOUTUBE_API_KEY` the refresh and the check are skipped and say so in the log.
@@ -340,15 +351,15 @@ A keyed job folds a second request into the one waiting or running. A finished j
 
 ## Settings
 
-| Setting                                        | Read by     | Meaning                                                                             |
-| ---------------------------------------------- | ----------- | ----------------------------------------------------------------------------------- |
-| `SPACES_KEY`, `SPACES_SECRET`, `SPACES_BUCKET` | API, worker | The bucket and its key. All three or none; the worker does not start without them   |
-| `SPACES_REGION`, `SPACES_ENDPOINT`             | API, worker | The region and its endpoint, without the bucket                                     |
-| `SPACES_CDN_URL`                               | API, worker | The CDN address, with the bucket. A deployed server needs it, as an `https` address |
-| `MEDIA_WORKER_CONCURRENCY`                     | Worker      | Jobs one worker copy runs at once, 1 to 8 (default 2)                               |
-| `MEDIA_GC_LIVE`                                | Worker      | `true` lets the garbage collection delete                                           |
-| `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_PURGE_TOKEN` | Worker      | Both or neither; without them purges are logged only                                |
-| `YOUTUBE_API_KEY`                              | API, worker | The YouTube Data API key                                                            |
+| Setting                                        | Read by     | Meaning                                                                                   |
+| ---------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------- |
+| `SPACES_KEY`, `SPACES_SECRET`, `SPACES_BUCKET` | API, worker | The bucket and its key. All three or none; the worker does not start without them         |
+| `SPACES_REGION`, `SPACES_ENDPOINT`             | API, worker | The region and its endpoint, without the bucket                                           |
+| `SPACES_CDN_URL`                               | API, worker | The CDN address, with the bucket. A deployed server needs it, as an `https` address       |
+| `MEDIA_WORKER_CONCURRENCY`                     | Worker      | Jobs one worker copy holds at once, 1 to 8 (default 2); photos among them wait for memory |
+| `MEDIA_GC_LIVE`                                | Worker      | `true` lets the garbage collection delete                                                 |
+| `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_PURGE_TOKEN` | Worker      | Both or neither; without them purges are logged only                                      |
+| `YOUTUBE_API_KEY`                              | API, worker | The YouTube Data API key                                                                  |
 
 ## Permissions
 

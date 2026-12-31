@@ -89,6 +89,9 @@
 			(picked)="setPeriod($event)"
 		/>
 	</div>
+	@if (lines.isLoadingError()) {
+	<app-read-failed (again)="lines.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -115,7 +118,7 @@
 					</td>
 					<td>{{ 'bank_line_status_' + line.status | transloco }}</td>
 				</tr>
-				} @empty {
+				} @empty { @if (lines.data()) {
 				<tr>
 					<td
 						colspan="7"
@@ -124,11 +127,11 @@
 						{{ 'bank_lines_empty' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	@if ((lines.data()?.total ?? 0) > pageSize) {
+	} @if ((lines.data()?.total ?? 0) > pageSize) {
 	<nav class="custom-pagination">
 		<app-pagination
 			[total]="lines.data()?.total ?? 0"

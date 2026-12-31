@@ -3,10 +3,13 @@
 	[title]="'payroll_increments'"
 >
 	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
-		<small class="text-muted">{{ 'inc_sub' | transloco: { n: people().length, date: fromWords() } }}</small>
+		<small class="text-muted">
+			{{ 'inc_sub' | transloco: { n: peopleKnown() ? people().length : '—', date: fromWords() } }}
+		</small>
 		<div class="d-flex align-items-center flex-wrap gap-2">
 			<app-export-menu
 				id="inc_export"
+				[disabled]="!current()"
 				[source]="exportSource"
 			/>
 			<button
@@ -257,7 +260,9 @@
 			{{ 'inc_band_add' | transloco }}
 		</button>
 	</div>
-	}
+	} @if (unread(); as failed) {
+	<app-read-failed (again)="failed.refetch()" />
+	} @else {
 	<div
 		class="table-responsive datatable-wrapper border-table"
 		[class.opacity-50]="!current()"
@@ -349,7 +354,7 @@
 						</button>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (peopleKnown()) {
 				<tr>
 					<td
 						colspan="9"
@@ -358,7 +363,7 @@
 						{{ 'payroll_no_employees' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 			<tfoot>
 				<tr>
@@ -366,7 +371,7 @@
 					<td colspan="7">
 						<span class="d-flex justify-content-between gap-2">
 							{{ 'inc_year_cost' | transloco: { n: chosen().length } }}
-							<b id="inc_year_cost">{{ yearCost().toLocaleString('en-IN') }}</b>
+							<b id="inc_year_cost">{{ yearCost()?.toLocaleString('en-IN') ?? '—' }}</b>
 						</span>
 					</td>
 					<td colspan="2"></td>
@@ -374,5 +379,6 @@
 			</tfoot>
 		</table>
 	</div>
+	}
 	<small class="text-muted d-block mt-2">{{ 'inc_note' | transloco }}</small>
 </app-page-wrapper>

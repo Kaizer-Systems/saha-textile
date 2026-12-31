@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, NotFoundException, Optional, type OnModuleInit } from '@nestjs/common';
-import { HttpStatus } from '@nestjs/common';
+import { type HttpException, HttpStatus } from '@nestjs/common';
 import type {
 	AuditLog,
 	MediaAsset,
@@ -36,9 +36,10 @@ import {
 	staleRolesOf,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
-import { mediaRefusal, megabytes, photoTypeNames } from './media-refusal';
-import { MediaReplaceService } from './media-replace.service';
+import { type RefusalValues, mediaRefusal, megabytes, photoTypeNames } from './media-refusal';
+import { MediaReplaceService, renameWaits } from './media-replace.service';
 import { MediaStorageService } from './media-storage.service';
 import { LanguageStore } from '../languages/language-store';
 import {
@@ -57,16 +58,26 @@ export type MediaUploader = { type: 'admin'; id: string } | { type: 'customer'; 
 type IngestRefusal = NonNullable<ReturnType<typeof checkIngest>['refusal']>;
 
 /** A refusal in words, with the figures the refusal itself carries and the policy's own list of types. */
-const refusalMessage = (refusal: IngestRefusal): string => {
+const refusedUpload = (refusal: IngestRefusal): HttpException => {
+	const refuse = (message: string, values: RefusalValues) =>
+		mediaRefusal(HttpStatus.UNPROCESSABLE_ENTITY, refusal.code, message, values);
 	switch (refusal.code) {
-		case 'type_not_accepted':
-			return `Upload a picture of one of these types: ${photoTypeNames(MEDIA_INGEST_POLICY.acceptedTypes)}.`;
-		case 'too_large':
-			return `The file is larger than ${megabytes(refusal.maxBytes)} MB.`;
-		case 'too_many_pixels':
-			return `The image is larger than ${refusal.maxLongEdge} px on its long edge or ${refusal.maxMegapixels} megapixels.`;
-		case 'below_minimum':
-			return `Product and category photos need at least ${refusal.minShortEdge} px on the short edge.`;
+		case 'type_not_accepted': {
+			const types = photoTypeNames(MEDIA_INGEST_POLICY.acceptedTypes);
+			return refuse(`Upload a picture of one of these types: ${types}.`, { types });
+		}
+		case 'too_large': {
+			const mb = megabytes(refusal.maxBytes);
+			return refuse(`The file is larger than ${mb} MB.`, { mb });
+		}
+		case 'too_many_pixels': {
+			const { maxLongEdge: px, maxMegapixels: mp } = refusal;
+			return refuse(`The image is larger than ${px} px on its long edge or ${mp} megapixels.`, { px, mp });
+		}
+		case 'below_minimum': {
+			const px = refusal.minShortEdge;
+			return refuse(`Product and category photos need at least ${px} px on the short edge.`, { px });
+		}
 	}
 };
 
@@ -144,9 +155,7 @@ export class MediaService implements OnModuleInit {
 			width: request.width,
 			height: request.height,
 		});
-		if (check.refusal) {
-			throw mediaRefusal(HttpStatus.UNPROCESSABLE_ENTITY, check.refusal.code, refusalMessage(check.refusal));
-		}
+		if (check.refusal) throw refusedUpload(check.refusal);
 
 		const id = `med_${randomUUID()}`;
 		const place = await this.mediaPagePlace(request);
@@ -201,11 +210,13 @@ export class MediaService implements OnModuleInit {
 		};
 	}
 
-	/** The browser finished its PUT: queue processing. Idempotent per asset. */
+	/** The browser finished its PUT: queue processing. Two calls at one moment queue it once. */
 	async finalize(uploader: MediaUploader, assetId: string): Promise<MediaUploadStatus> {
 		const asset = await this.ownedAsset(uploader, assetId);
-		if (asset.processing.state === 'awaiting_upload') {
-			await this.assets.update({ ...asset, processing: { ...asset.processing, state: 'queued' } });
+		if (
+			asset.processing.state === 'awaiting_upload' &&
+			(await this.assets.change(assetId, { processing: { state: 'queued' } }, ['awaiting_upload']))
+		) {
 			await this.queue.enqueue({ type: 'process', assetId });
 			if (uploader.type === 'admin') await this.storageCheck.release(`res_${assetId}`);
 		}
@@ -278,25 +289,28 @@ export class MediaService implements OnModuleInit {
 	/**
 	 * SEO identity edits. A new slug renames every file: on a photo with versions it runs like a Replace (R5-6: new
 	 * files under the new name, pages switch together, old files kept 7 days, the name changes with the files);
-	 * refused before anything is saved while that photo is busy. Older assets queue a reprocess as before.
+	 * refused before anything is saved while that photo is busy. A photo without versions queues a reprocess, and is
+	 * refused the same way while the worker is making its files.
 	 */
 	async updateText(actorId: string, assetId: string, update: MediaAssetTextUpdate): Promise<MediaLibraryItem> {
 		const asset = await this.requireAsset(assetId);
 		const slugChanged = update.slug !== undefined && update.slug !== asset.slug;
 		const renames = slugChanged && !!this.renamer?.renames(asset);
-		const next: MediaAsset = {
-			...asset,
-			slug: renames ? asset.slug : (update.slug ?? asset.slug),
-			text: {
-				alt: update.alt ?? asset.text.alt,
-				title: update.title ?? asset.text.title,
-				caption: update.caption ?? asset.text.caption,
+		// Without versions the name changes here: only while the photo stands as it was read and isn't being made.
+		const renamed = slugChanged && !renames;
+		const asRead = asset.processing.state === 'processing' ? [] : [asset.processing.state];
+		const saved = await this.assets.change(
+			assetId,
+			{
+				slug: renamed ? update.slug : undefined,
+				text: { alt: update.alt, title: update.title, caption: update.caption },
 			},
-		};
-		await this.assets.update(next);
+			renamed ? asRead : undefined,
+		);
+		if (renamed && !saved) throw renameWaits();
 		if (renames && update.slug && this.renamer) {
 			await this.renamer.rename(actorId, assetId, update.slug);
-		} else if (slugChanged && asset.processing.state === 'ready') {
+		} else if (renamed && asset.processing.state === 'ready') {
 			await this.queue.enqueue({ type: 'reprocess', assetId, reason: 'slug' });
 		}
 		await this.record(actorId, 'media.asset.text.update', assetId, { slugChanged });
@@ -325,7 +339,9 @@ export class MediaService implements OnModuleInit {
 		await this.requireAsset(assetId);
 		const usage = await this.assets.countReferences(assetId);
 		if (usage > 0) {
-			throw mediaRefusal(HttpStatus.CONFLICT, 'in_use', `This image is used in ${usage} place(s).`, { usage });
+			throw mediaRefusal(HttpStatus.CONFLICT, 'in_use', `This image is used in ${usage} place(s).`, {
+				count: usage,
+			});
 		}
 		await this.assets.softDelete(assetId, new Date().toISOString());
 		await this.record(actorId, 'media.asset.delete', assetId, {});
@@ -400,13 +416,15 @@ export class MediaService implements OnModuleInit {
 			(uploader.type === 'admin'
 				? asset.uploadedBy?.type !== 'customer'
 				: asset.uploadedBy?.type === 'customer' && asset.uploadedBy.id === uploader.id);
-		if (!asset || !owned) throw new NotFoundException('No such upload');
+		if (!asset || !owned)
+			throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 		return asset;
 	}
 
 	private async requireAsset(assetId: string): Promise<MediaAsset> {
 		const asset = await this.assets.findById(assetId);
-		if (!asset || asset.deletedAt) throw new NotFoundException('No such media asset');
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		return asset;
 	}
 

@@ -38,7 +38,9 @@
 	/>
 	<div class="rounded border">
 		<small class="text-muted d-block px-2 py-1">{{ 'bank_link_results' | transloco }}</small>
-		@for (e of found.data() ?? []; track e.voucherId) {
+		@if (found.isLoadingError()) {
+		<app-read-failed (again)="found.refetch()" />
+		} @for (e of found.data() ?? []; track e.voucherId) {
 		<div class="form-check d-flex justify-content-between border-top ms-0 px-2 py-2">
 			<span>
 				<input
@@ -57,9 +59,9 @@
 			</span>
 			<b class="text-nowrap">{{ e.inPaise ? rupees(e.inPaise) : '−' + rupees(e.outPaise) }}</b>
 		</div>
-		} @empty {
+		} @empty { @if (found.data()) {
 		<small class="text-muted d-block border-top px-2 py-2">{{ 'bank_link_none' | transloco }}</small>
-		}
+		} }
 	</div>
 	@if (outgoing()) {
 	<!-- Brief 26 revision 8 (E5): for a one-off, money paid to a gateway for the line's whole amount. -->

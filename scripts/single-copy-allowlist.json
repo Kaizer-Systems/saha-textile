@@ -1397,11 +1397,131 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 18,
+			"rule": "module-state",
+			"symbol": "turns",
+			"text": "const turns = new WeakMap<FastifyRequest, Turn>();",
+			"fix": "F-SIGNAL",
+			"reason": "whose turn each request of this copy holds, dropped with the request; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 36,
+			"rule": "service-state",
+			"symbol": "LargeRequests.before",
+			"text": "private before: Promise<void> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the large request this copy reads and answers now, for its next one to wait for: each takes the container’s own memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 84,
+			"rule": "timer",
+			"symbol": "LargeRequests.wait",
+			"text": "let long = setTimeout(over, this.bodyMs).unref();",
+			"fix": "F-LEASE",
+			"reason": "the longest time one request’s body may take to come in during its turn in this copy",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 93,
+			"rule": "timer",
+			"symbol": "LargeRequests.wait",
+			"text": "long = setTimeout(over, this.workMs).unref();",
+			"fix": "F-LEASE",
+			"reason": "the longest time one request’s work may keep its turn in this copy",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/common/large-requests.ts",
+			"line": 106,
+			"rule": "timer",
+			"symbol": "LargeRequests.wait",
+			"text": "new Promise<'late'>((wait) => (late = setTimeout(() => wait('late'), this.waitMs))),",
+			"fix": "F-LEASE",
+			"reason": "the longest wait of one request for its turn in this copy",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-pictures.service.ts",
+			"line": 101,
+			"rule": "service-state",
+			"symbol": "GiftCardPicturesService.making",
+			"text": "private making: Promise<unknown> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the design picture this copy makes now, for its next one to wait for: each takes the container’s own memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-pictures.service.ts",
+			"line": 103,
+			"rule": "service-state",
+			"symbol": "GiftCardPicturesService.composing",
+			"text": "private composing: Promise<unknown> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the sent card this copy puts together now, for its next one to wait for: each takes the container’s own memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-pictures.service.ts",
+			"line": 105,
+			"rule": "service-state",
+			"symbol": "GiftCardPicturesService.printing",
+			"text": "private printing: Promise<unknown> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the A5 print this copy makes now, for its next one to wait for: each takes the container’s own memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 27,
+			"rule": "service-state",
+			"symbol": "Room.taken",
+			"text": "private taken = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 29,
+			"rule": "service-state",
+			"symbol": "Room.large",
+			"text": "private large = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 31,
+			"rule": "service-state",
+			"symbol": "Room.held",
+			"text": "private readonly held = { large: 0, all: 0 };",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 32,
+			"rule": "service-state",
+			"symbol": "Room.waiting",
+			"text": "private readonly waiting: Array<{ bytes: number; enter: () => void }> = [];",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
 			"line": 35,
 			"rule": "service-state",
-			"symbol": "ChromiumDocumentRenderer.browser",
-			"text": "private browser: Promise<Browser> | null = null;",
+			"symbol": "ChromiumDocumentRenderer.opened",
+			"text": "private opened: Promise<Opened> | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
@@ -1428,13 +1548,43 @@
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
-			"line": 133,
+			"line": 70,
 			"rule": "timer",
-			"symbol": "ChromiumDocumentRenderer.inTime",
-			"text": "timer = setTimeout(() => refuse(new DocumentRenderError('document_too_slow')), this.config.timeoutMs);",
+			"symbol": "after",
+			"text": "const after = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));",
+			"fix": "F-LEASE",
+			"reason": "the quarter of a second an ended browser takes to give its memory back; one wait inside one print, no job",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/memory-watch.ts",
+			"line": 25,
+			"rule": "service-state",
+			"symbol": "MemoryWatch.drawn",
+			"text": "private drawn = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "how many documents this copy's own browser draws now, for the thread that watches this container's memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 246,
+			"rule": "timer",
+			"symbol": "ChromiumDocumentRenderer.within",
+			"text": "timer = setTimeout(",
 			"fix": "F-LEASE",
 			"reason": "time limit of one print, cleared when it ends",
-			"acceptedBy": "lead, 26 Dec 2026 (reason checked in the code)"
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 251,
+			"rule": "timer",
+			"symbol": "ChromiumDocumentRenderer.within",
+			"text": "const asking = setInterval(() => (beside ||= others()), LOOK_EVERY_MS);",
+			"fix": "F-LEASE",
+			"reason": "asks this copy's own jobs whether one runs beside the document it draws, cleared when the drawing ends",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
@@ -1448,7 +1598,7 @@
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
-			"line": 41,
+			"line": 94,
 			"rule": "service-state",
 			"symbol": "BullMqDocumentRenderer.queue",
 			"text": "private queue: Queue<RenderJobData, RenderJobResult> | null = null;",
@@ -1458,13 +1608,23 @@
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
-			"line": 42,
+			"line": 95,
 			"rule": "service-state",
 			"symbol": "BullMqDocumentRenderer.events",
 			"text": "private events: QueueEvents | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
+			"line": 96,
+			"rule": "service-state",
+			"symbol": "BullMqDocumentRenderer.keys",
+			"text": "private keys: Redis | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own lazily opened connection for the pages and PDFs, beside its queue’s; what it reads and writes lies in Redis under a random job id",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-gift-card-queue.ts",

@@ -7,6 +7,7 @@ import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import type { ProductRights } from '../src/catalog/product-rights';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { changeThrough } from './change-through';
 
 /**
  * What a save of the catalogue refuses, and what else moves with it: prices and the live state for someone without the
@@ -96,16 +97,20 @@ interface Shelf {
 	templates?: string[];
 	tags?: boolean;
 	category?: Partial<Category> | null;
+	/** The categories that are still there; every one by default. */
+	categories?: string[];
 }
 
 function shop(shelf: Shelf = {}) {
 	let stored = shelf.product ?? product();
 	const templates = new Set(shelf.templates ?? []);
+	const save = vi.fn(async (saved: Product) => (stored = saved));
 	const products = {
 		findById: vi.fn(async (id: string) => (id === stored.id ? stored : null)),
 		findBySlug: vi.fn(async (slug: string) => (slug === stored.slug ? stored : null)),
 		list: vi.fn(async (_query: Record<string, unknown>) => ({ items: [], total: 0, page: 1, pageSize: 20 })),
-		save: vi.fn(async (saved: Product) => (stored = saved)),
+		save,
+		change: changeThrough(save),
 	};
 	const variants = {
 		listForProduct: vi.fn(async () => shelf.variants ?? [variant('var_a')]),
@@ -121,13 +126,18 @@ function shop(shelf: Shelf = {}) {
 		idsNamed: vi.fn(async (_text: string) => ['ptag_puja']),
 		changeOnProduct: vi.fn(async () => true),
 	};
+	const categories = {
+		findById: async () => shelf.category ?? null,
+		tree: async () => [],
+		hold: vi.fn(async (ids: readonly string[]) => ids.filter((id) => shelf.categories?.includes(id) ?? true)),
+	};
 	const hsnRates = { refuseUnratedSave: vi.fn(async (_before: object, _after: object) => undefined) };
 	const sales = { changed: vi.fn(async () => undefined) };
 	const search = { indexProducts: vi.fn(), removeProduct: vi.fn(async (_id: string) => undefined) };
 	const none = null as never;
 	const service = new CatalogService(
 		products as never,
-		{ findById: async () => shelf.category ?? null, tree: async () => [] } as never,
+		categories as never,
 		variants as never,
 		{} as never,
 		(shelf.templates ? addons : null) as never,
@@ -154,7 +164,7 @@ function shop(shelf: Shelf = {}) {
 		(shelf.tags === false ? null : tags) as never,
 		sales as never,
 	);
-	return { service, products, variants, addons, tags, hsnRates, sales, search };
+	return { service, products, variants, addons, tags, categories, hsnRates, sales, search };
 }
 const refusal = (work: Promise<unknown>) =>
 	work.then(
@@ -287,6 +297,20 @@ describe('what a save checks and holds', () => {
 		expect(products.save.mock.lastCall?.[0]).toMatchObject({ categoryIds: ['cat_cotton'] });
 	});
 
+	it('holds the categories it is newly filed in, each once, and refuses one that is gone', async () => {
+		const into = (...categoryIds: string[]) => form({ content: content({ categoryIds }) });
+		const { service, products, categories } = shop({ categories: ['cat_silk', 'cat_cotton'] });
+		await service.updateMerchandising('prd_1', into('cat_silk'), 'adm_1');
+		expect(categories.hold).not.toHaveBeenCalled();
+		await service.updateMerchandising('prd_1', into('cat_silk', 'cat_cotton', 'cat_cotton'), 'adm_1');
+		expect(categories.hold.mock.calls.map(([ids]) => ids)).toEqual([['cat_cotton']]);
+		products.save.mockClear();
+		await expect(service.updateMerchandising('prd_1', into('cat_silk', 'cat_gone'), 'adm_1')).rejects.toMatchObject(
+			{ response: { issues: [{ path: 'categoryIds', code: 'product_category_missing' }] } },
+		);
+		expect(products.save).not.toHaveBeenCalled();
+	});
+
 	it('knows whether a template is still there; with no template store nothing is missing', async () => {
 		const { service } = shop({ templates: ['blouse'] });
 		expect(await service.hasAddonTemplate('blouse')).toBe(true);
@@ -358,16 +382,19 @@ describe('a set in the builder', () => {
 		const catalog = {
 			getProduct: async () => set,
 			record: vi.fn(async () => undefined),
-			syncSearch: vi.fn(async () => undefined),
+			syncSaved: vi.fn(async () => undefined),
 			inTransaction: async (write: () => Promise<void>) => write(),
 			askForSets: vi.fn(async () => undefined),
+			followAddresses: vi.fn(async () => undefined),
 			mainCategoryOf: async () => ({ hsnCode: '5007' }),
 			hasAddonTemplate: vi.fn(async (_code: string) => false),
 		};
-		const products = { save: vi.fn(async (saved: unknown) => saved) };
+		const save = vi.fn(async (saved: unknown) => saved);
+		const products = { save, change: changeThrough(save) };
 		const bundles = {
 			findByProductId: async () => bundle,
 			save: vi.fn(async (saved: unknown) => saved),
+			putLive: vi.fn(async () => undefined),
 		};
 		const image = { derivatives: ['thumb', 'card', 'gallery'].map((role) => ({ role })), text: { alt: both } };
 		const service = new ProductBuilderService(
@@ -384,7 +411,7 @@ describe('a set in the builder', () => {
 	it('goes on the shop beside a product that is live already, which is not written or recorded again', async () => {
 		const { service, catalog, products, bundles } = builder(kit(), { id: 'bnd_1', status: 'draft' });
 		expect(await service.goLive('bridal-set', 'adm_1')).toEqual({ live: true, gaps: [] });
-		expect(bundles.save).toHaveBeenCalledWith({ id: 'bnd_1', status: 'live' });
+		expect(bundles.putLive).toHaveBeenCalledWith('bnd_1', undefined);
 		expect(catalog.askForSets).toHaveBeenCalledWith('prd_set');
 		expect(products.save).not.toHaveBeenCalled();
 		expect(catalog.record).not.toHaveBeenCalled();
@@ -480,13 +507,19 @@ describe('categories and attributes', () => {
 		const hsnRates = { categoryNote: vi.fn(async (_category: object) => note) };
 		const service = new TaxonomyService(
 			{
-				inTransaction: async (work: () => Promise<void>) => work(),
+				inTransaction: async (work: () => Promise<unknown>) => work(),
 				record: async () => undefined,
+				syncSearchMany: async () => 0,
+				pricesMoved: async () => undefined,
 				dropLeftBehindSwatches: async () => undefined,
+				followAddresses: async () => undefined,
 			} as never,
 			{
 				findById: async () => category,
 				findBySlug: async () => category,
+				tree: async () => [category],
+				hold: async () => undefined,
+				savePlaces: async () => undefined,
 				save: async (saved: unknown) => saved,
 			} as never,
 			{
@@ -497,7 +530,11 @@ describe('categories and attributes', () => {
 				save: async (saved: unknown) => saved,
 			} as never,
 			attributes as never,
-			{ list: async () => ({ items: [], total: 0 }), listByMainCategory: async () => [] } as never,
+			{
+				list: async () => ({ items: [], total: 0 }),
+				listByMainCategory: async () => [],
+				renameOption: async () => undefined,
+			} as never,
 			{} as never,
 			null,
 			null,

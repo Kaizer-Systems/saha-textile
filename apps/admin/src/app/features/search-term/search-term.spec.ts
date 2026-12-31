@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { YouTubeGateway } from '@core/media/content-blocks.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { SearchTermService } from '@data-access/services/search-term.service';
@@ -21,8 +22,6 @@ const list = signal<unknown>(undefined);
 const detail = signal<unknown>(undefined);
 const settings = signal<unknown>(undefined);
 const categories = signal<unknown>({ data: [{ id: 'cat_1', name: 'Sarees' }] });
-const products = signal<unknown>({ items: [{ id: 'prd_2', title: 'Silk', thumbnailUrl: null }] });
-let productQuery: (() => unknown) | undefined;
 
 vi.mock('@data-access/queries/search-term.queries', () => ({
 	injectSearchTermsQuery: (params: () => unknown) => (params(), { data: list }),
@@ -31,9 +30,6 @@ vi.mock('@data-access/queries/search-term.queries', () => ({
 }));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (params: () => unknown) => (params(), { data: categories }),
-}));
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (params: () => unknown) => ((productQuery = params), params(), { data: products }),
 }));
 
 const youtube = {
@@ -132,6 +128,11 @@ describe('Search words list', () => {
 		service.remove.mockReturnValueOnce(throwError(() => new Error('no')));
 		page.delete({ id: 'x' } as never);
 		expect(toasts.showError).toHaveBeenCalledWith('search_word_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		toasts.showError.mockClear();
+		service.remove.mockReturnValueOnce(throwError(() => refusedWith('search_word_not_found')));
+		page.delete({ id: 'x' } as never);
+		expect(toasts.showError).not.toHaveBeenCalled();
 	});
 
 	it('goes live in bulk, naming what each refused word lacks', () => {
@@ -168,11 +169,13 @@ describe('Search word form', () => {
 		const service = { save: vi.fn(() => of({ id: 'sterm_1', shared: [] })) };
 		const { page, fixture, router, toasts } = render(FormSearchTerm, service);
 		fixture.componentRef.setInput('id', 'sterm_1');
-		vi.useFakeTimers();
+		// Until the word is read nothing is saved over it.
+		expect(page.opened.waiting()).toBe(true);
+		page.submit();
+		expect(service.save).not.toHaveBeenCalled();
 		detail.set({ term, products: [{ id: 'prd_1', name: 'Laal Paar', image: null }] });
 		TestBed.tick();
-		vi.runAllTimers();
-		vi.useRealTimers();
+		expect(page.opened.waiting()).toBe(false);
 		expect(page.form.value).toMatchObject({
 			name: 'Puja',
 			spellings: 'pujo, pooja',
@@ -180,7 +183,6 @@ describe('Search word form', () => {
 			status: true,
 		});
 		expect(page.selectedCategories()).toEqual(['cat_1']);
-		expect(page.productOptions().map((row) => ('value' in row ? row.value : null))).toEqual(['prd_1', 'prd_2']);
 		page.form.patchValue({ name: 'Puja festival' });
 		detail.set({ term: { ...term }, products: [] });
 		TestBed.tick();
@@ -219,17 +221,12 @@ describe('Search word form', () => {
 		page.switchLanguage('en');
 		page.submit();
 		expect(toasts.showError).toHaveBeenLastCalledWith('search_word_rejected');
+		toasts.showError.mockClear();
+		service.save.mockReturnValueOnce(throwError(() => refusedWith('picked_category_not_found')));
+		page.submit();
+		expect(toasts.showError).not.toHaveBeenCalled();
 		page.openLanguageGap({ key: 'name', locale: 'bn' });
 		expect(page.fields.locale()).toBe('bn');
-	});
-
-	it('searches products after a pause', () => {
-		vi.useFakeTimers();
-		const { page } = render(FormSearchTerm, {});
-		page.searchProducts({ search: ' silk ' } as never);
-		vi.advanceTimersByTime(300);
-		expect(productQuery?.()).toEqual({ search: 'silk', pageSize: 50 });
-		vi.useRealTimers();
 	});
 });
 

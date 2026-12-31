@@ -3,7 +3,7 @@ title: E-invoice and e-way bill
 description: The five paths for e-invoices (IRN and signed QR) and e-way bills, the settings that choose them, and how the order page uses them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters India by hand portal Part B update vehicle extend validity cancel
 source_of_truth:
     - packages/contracts/src/edocs.ts
@@ -165,6 +165,8 @@ Update vehicle and Extend need `edocs.generate`, Cancel needs `edocs.cancel`; wi
 **Rail, air and ship** need the transport document number and date instead of a vehicle number (the date is the one on the carrier's paper, picked from the calendar and never after today: `date_after_today`); a road vehicle needs its number (letters and digits, spaces and hyphens dropped). On Extend, goods held in transit (on the road, in a warehouse, other) send no vehicle.
 
 **The State boxes.** Update vehicle's from-State and Extend's State start at the State the goods left from: the State of the GSTIN the bill was made under, which is the dispatching location's (an order's bill is made under its invoice location's registration, a transfer's under the sending location's, and a location falls only under a registration of its own State). Before the bill is read they start empty; no State is assumed.
+
+**Two actions at one moment.** An action writes only its own fields on the bill (`EDocRepository.change`), however long the e-way bill system took to answer: a new vehicle keeps an extension saved meanwhile, and the other way round. A bill cancelled meanwhile stays cancelled, and the later action is refused as closed (`cancelled`).
 
 **Keeping copies in step.** Every change writes a row in the activity log, refusals included. `EDocsService.eWayBillChanged` then tells each listener: the order keeps its own copy of the number, validity and vehicle, and a transfer keeps its number and vehicle. A cancelled bill clears the copy, so an order still to ship needs a new e-way bill before Shipped.
 

@@ -161,7 +161,7 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		{ issue: async () => 'PE/26-27/000007' } as never,
 		{
 			findById: async (id: string) => ({ id, lifetimeUnitsReceived: 0, backInStockAt: null }),
-			save: async () => undefined,
+			addReceived: async () => undefined,
 		} as never,
 		builder,
 		support as never,

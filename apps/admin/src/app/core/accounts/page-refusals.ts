@@ -85,6 +85,13 @@ export const MAILBOXES_NAMED: Readonly<Record<string, string>> = {
 	too_many_saved_replies: 'inbox_reply_too_many',
 };
 
+/** Refusals of the Media pages whose words are not under `media_refused_<code>`. */
+export const MEDIA_NAMED: Readonly<Record<string, string>> = {
+	rename_waits: 'file_name_rename_waits',
+	zip_empty: 'fm_zip_empty',
+	zip_not_ready: 'fm_zip_link_gone',
+};
+
 type Words = Pick<TranslocoService, 'translate'>;
 
 /** One group of pages and how a step refused there is said. */
@@ -168,7 +175,23 @@ export const MAILBOXES_PAGES: RefusingPages = {
 	failed: 'inbox_gmail_unavailable',
 };
 
-/** Every group, for a call's address (`pageCallWords`). */
+/** Settings › Image profiles. */
+export const IMAGE_PROFILE_PAGES: RefusingPages = {
+	prefix: 'profile_error_',
+	named: {},
+	calls: /\/admin\/media\/profiles(\/|\?|$)/,
+	failed: 'profile_error_unknown',
+};
+
+/** The Media page and every upload, a swatch cut from a photo, the home page's banners and the shop's YouTube videos. */
+export const MEDIA_PAGES: RefusingPages = {
+	prefix: 'media_refused_',
+	named: MEDIA_NAMED,
+	calls: /\/admin\/(media|content-blocks|youtube)(\/|\?|$)/,
+	failed: 'fm_action_failed',
+};
+
+/** Every group, for a call's address (`pageCallWords`); the first that fits is used. */
 const PAGES: readonly RefusingPages[] = [
 	SETUP_PAGES,
 	PAPER_BOOK_PAGES,
@@ -178,6 +201,8 @@ const PAGES: readonly RefusingPages[] = [
 	REPORTS_PAGES,
 	DOCUMENT_FORMATS_PAGES,
 	MAILBOXES_PAGES,
+	IMAGE_PROFILE_PAGES,
+	MEDIA_PAGES,
 ];
 
 /**

@@ -351,7 +351,7 @@ export class MemoryLedger {
 	}
 	async addLedger(write: { name: string; groupId: string }) {
 		const id = `led_box${this.chartNow.ledgers.length}`;
-		this.chartNow.ledgers.push(ledger(id, write.groupId) as never);
+		this.chartNow.ledgers.push({ ...ledger(id, write.groupId), name: write.name } as never);
 		return { id, name: write.name };
 	}
 	async saveLedger(id: string, write: { name: string; active: boolean }) {

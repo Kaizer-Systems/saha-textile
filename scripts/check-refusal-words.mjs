@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Every refusal the API can send has words in the admin (in the shop, where a shopper reads it), in both languages. Every
+ * Every refusal the API sends has a code, and words in the admin (in the shop, where a shopper reads it), in both
+ * languages. Every
  * folder of `apps/api/src` is read, so a new one is checked from its first refusal; a folder no entry of `SCREENS` covers is
  * a finding.
  *
@@ -16,17 +17,27 @@
  *   not-sent        a code thrown as plain text (`new NotFoundException('voucher_not_found')`) or as a bare
  *                   `{ code: 'voucher_not_found' }`: the API answers it with its general sentence, so the screen never
  *                   learns the code
+ *   a-sentence      a refusal thrown as an English sentence, or with nothing (`new ConflictException('Already used')`):
+ *                   the API answers it with its general sentence, so nobody learns the reason
+ *   check-sentence  a request check (`packages/contracts`) with an English sentence, which reaches the reader as written,
+ *                   whatever their language
+ *   not-used        an entry of the list below that nothing needs any more
+ *
+ * What says nothing more on purpose (sign-in, a try too many, an address only a machine asks for) stands with its reason
+ * in `scripts/refusal-words-allowlist.json`: `api` for the exceptions, `checks` for the request checks.
  *
  * How a code is read. TypeScript's own type checker gives the type of the code handed to `accountsRefusal`,
- * `codedRefusal` or `refusalIssue`, or to a helper that passes its parameter on to them (`refuse('…')`), or the `code`
+ * `codedRefusal`, `domainRefusal`, `mediaRefusal` or `refusalIssue`, or to a helper that passes its parameter on to them (`refuse('…')`), or the `code`
  * of its parameter (`refuseProblem(problem)`), so a code that comes out of a function whose return type lists its
  * answers is read as well, each part of a template text included. A code made of
  * plain text that another file decides (an error a core function throws) is looked up in `ELSEWHERE`, which names that
  * function: its own texts are read, so a code added there is checked too. The codes of the request checks
- * (`message: 'settlement_store_needed'` in `packages/contracts`) are read from the files a screen's entry names.
+ * (`message: 'settlement_store_needed'` in `packages/contracts`) are read from the files a screen's entry names. What an
+ * exception is given is read by its type as well, so a sentence kept in a constant or made by a function is seen.
  *
  *   pnpm check:refusal-words                      exits 1 on any finding (in `pnpm lint`)
  *   node scripts/check-refusal-words.mjs --list   every code read: file, function, code, word key
+ *   node scripts/check-refusal-words.mjs --sentences   every sentence read, the ones that stay included
  *
  * No build is needed: the workspace's packages are read from source.
  */
@@ -46,7 +57,35 @@ const SHOP = 'apps/storefront/src/app';
 export const WORDS = ['apps/admin/public/assets/i18n/en.json', 'apps/admin/public/assets/i18n/bn.json'];
 /** The shop's own words, for the refusals a shopper reads. */
 export const SHOP_WORDS = ['apps/storefront/public/assets/i18n/en.json', 'apps/storefront/public/assets/i18n/bn.json'];
-const MAKERS = new Set(['accountsRefusal', 'codedRefusal', 'refusalIssue']);
+/** What makes a refusal with a code, and the place of the code among its arguments. */
+const MAKERS = new Map([
+	['accountsRefusal', 0],
+	['codedRefusal', 0],
+	['domainRefusal', 0],
+	['mediaRefusal', 1],
+	['refusalIssue', 0],
+]);
+const ALLOWED = 'scripts/refusal-words-allowlist.json';
+
+/**
+ * The refusals every page says the same way, by `refused_<code>`: the admin's list, for a code its screen has no words of
+ * its own for, and the shop's.
+ */
+export const SAID = {
+	admin: [`${ADMIN}/shared/util/said-refusals.ts`, 'SAID_REFUSALS'],
+	shop: [`${SHOP}/shared/util/said-refusals.ts`, 'SAID_REFUSALS'],
+};
+/**
+ * Files whose refusals a shopper reads too, beside someone in the admin: their codes need the shop's words as well, apart
+ * from those an entry of `SCREENS` already looks up there.
+ */
+const SHOPPER_TOO = [
+	'addresses/address-book.service.ts',
+	'consent/marketing-consent.service.ts',
+	'media/reviews.service.ts',
+];
+/** What the shop's one notice for a failed call says (`ErrorService`). */
+const SHOP_SAYS = { prefix: 'refused_', words: SHOP_WORDS, listed: SAID.shop };
 
 /**
  * Which screen shows a file's refusals, and the word key it builds. The first entry that fits is used. `by`: only what
@@ -240,7 +279,7 @@ export const SCREENS = [
 	// `giftCardRefusal` (core/gift-cards/gift-card-refusal.ts) on the admin's gift card pages.
 	{
 		file: 'gift-cards/gift-card-pictures.service.ts',
-		by: ['artSave'],
+		by: ['artSave', 'refuse'],
 		prefix: 'gc_refusal_',
 		named: [`${ADMIN}/core/gift-cards/gift-card-refusal.ts`, 'PICTURE_NAMED'],
 	},
@@ -331,6 +370,10 @@ export const SCREENS = [
 		named: [`${ADMIN}/features/search-term/form-search-term/form-search-term.ts`, 'SAVE_REFUSALS'],
 	},
 	{ file: 'catalog/catalog-search.controller.ts', prefix: '', words: SHOP_WORDS },
+	// A new email or phone number, and a full wishlist, which the shop says by the code itself.
+	{ file: 'storefront/contact-change.service.ts', prefix: '', words: SHOP_WORDS },
+	{ file: 'wishlist/', prefix: '', also: 'refused_', words: SHOP_WORDS },
+	...['cart/', 'storefront/'].map((file) => ({ file, ...SHOP_SAYS })),
 	// The save of a set (`setRefusalKey` in core/catalog/set-refusal.ts), said by the admin's one toast.
 	{ file: 'catalog/', prefix: 'prod_problem_', contracts: { files: ['product-bundle.ts'], start: /^bundle_/ } },
 	// Export ▾ on every list (`exportRefusal`).
@@ -340,6 +383,9 @@ export const SCREENS = [
 		named: [`${ADMIN}/shared/ui/export-menu/export-source.ts`, 'EXPORT_NAMED'],
 		contracts: { files: ['exports.ts'], start: /^export_/ },
 	},
+	// An export or an import of books that waited its longest: Export ▾ and the import's page say that it didn't go through
+	// and to try again (`export_problem_failed`, `import_problem_failed`).
+	{ file: 'common/large-requests.ts', prefix: '', without: ['large_request_waited'] },
 	// `transferProblem` (core/transfers/transfers.gateway.ts), and the till's `counterProblemKey`, which says a refusal
 	// of the cash box or its day's sheet as the cash screens do.
 	{
@@ -406,6 +452,69 @@ export const SCREENS = [
 		prefix: 'ur_refused_',
 		listed: [`${ADMIN}/core/admin-users/refusals.ts`, 'USER_ROLE_REFUSALS'],
 	})),
+	{ file: 'access/', prefix: 'ur_refused_', listed: [`${ADMIN}/core/admin-users/refusals.ts`, 'USER_ROLE_REFUSALS'] },
+	// Signing in, signing up and an account's own links say a code by itself, in the admin and in the shop.
+	{ file: 'auth/admin-auth.controller.ts', prefix: '' },
+	{ file: 'auth/', prefix: '', words: SHOP_WORDS },
+	// The shop's offers: the page a personal link opens, the newsletter box, an account's switches (one with no address
+	// says so beside it), and the words and terms a sign-up shows.
+	{
+		file: 'consent/marketing-consent.service.ts',
+		by: ['invalid', 'oneClick', 'stale', 'undo'],
+		prefix: '',
+		words: SHOP_WORDS,
+		named: [`${SHOP}/features/page/offers-links/offers-links.ts`, 'PROBLEM_WORDS'],
+	},
+	{
+		file: 'consent/marketing-consent.service.ts',
+		by: ['currentTerms', 'setFromAccount', 'termsShown', 'wording'],
+		prefix: '',
+		words: SHOP_WORDS,
+		without: ['offers_no_address'],
+	},
+	{
+		file: 'consent/newsletter.service.ts',
+		by: ['subscribe'],
+		prefix: '',
+		words: SHOP_WORDS,
+		named: [`${SHOP}/core/consent/newsletter-signup.ts`, 'REFUSAL_WORDS'],
+	},
+	{
+		file: 'consent/newsletter.service.ts',
+		prefix: '',
+		words: SHOP_WORDS,
+		named: [`${SHOP}/features/page/offers-links/offers-links.ts`, 'PROBLEM_WORDS'],
+	},
+	// Settings › Languages and Settings › Communications, whose page offers no message the API doesn't know.
+	{
+		file: 'languages/',
+		prefix: 'lang_error_',
+		named: [`${ADMIN}/features/setting/languages/languages.ts`, 'REFUSAL_KEYS'],
+	},
+	{
+		file: 'communications/',
+		prefix: 'comm_error_',
+		named: [`${ADMIN}/features/setting/communications/communications.ts`, 'REFUSAL_KEYS'],
+		without: ['unknown_use'],
+	},
+	// Settings › Image profiles; a shopper's review and its photos; then the Media pages (`MEDIA_PAGES`).
+	{
+		file: 'media/media-profiles.service.ts',
+		prefix: 'profile_error_',
+		listed: [`${ADMIN}/core/media-profiles/profile-refusal.ts`, 'PROFILE_REFUSALS'],
+	},
+	{
+		file: 'media/reviews.service.ts',
+		by: ['presignPhoto', 'submit', 'update'],
+		prefix: 'refused_',
+		words: SHOP_WORDS,
+		named: [`${SHOP}/core/media/review-refusal.ts`, 'REVIEW_REFUSALS'],
+	},
+	{
+		file: 'media/',
+		prefix: 'media_refused_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'MEDIA_NAMED'],
+	},
 	{
 		file: 'admin/admin-notifications.service.ts',
 		prefix: 'ntpl_',
@@ -459,7 +568,7 @@ export const SCREENS = [
 	// its reason, and anything else by its code.
 	{
 		file: 'edocs/ewb-actions.service.ts',
-		by: ['open'],
+		by: ['open', 'saved'],
 		prefix: 'ewb_why_',
 		strip: /^ewb_[a-zA-Z]+_closed:/,
 		also: 'ewb_problem_',
@@ -632,8 +741,15 @@ export function serviceFiles(root = ROOT) {
 	return out;
 }
 
-/** The API's own compiler settings, with every workspace package read from its source. */
+const programs = new Map();
+/** The API's own compiler settings, with every workspace package read from its source; made once for the same files. */
 function programFor(root, files) {
+	const asked = [root, ...files].join('\n');
+	if (!programs.has(asked)) programs.set(asked, newProgram(root, files));
+	return programs.get(asked);
+}
+
+function newProgram(root, files) {
 	const config = ts.getParsedCommandLineOfConfigFile(
 		join(root, 'apps/api/tsconfig.json'),
 		{},
@@ -676,6 +792,17 @@ function textsOf(node) {
 	return [];
 }
 
+/** The function, method or named arrow function a place of a file is in; '' outside any. */
+function placeOf(node) {
+	for (let up = node.parent; up; up = up.parent) {
+		if (ts.isConstructorDeclaration(up)) return 'constructor';
+		const named = ts.isArrowFunction(up) || ts.isFunctionExpression(up) ? up.parent : up;
+		if ((ts.isFunctionLike(up) || named !== up) && named.name && ts.isIdentifier(named.name))
+			return named.name.text;
+	}
+	return '';
+}
+
 /** The codes one function gives: what it returns, adds to a list (`problems.push('…')`), refuses with or throws. */
 export function codesGivenBy(place, root = ROOT) {
 	const [file, name] = place.split('#');
@@ -716,7 +843,10 @@ export function refusalsThrown(files = serviceFiles(), root = ROOT) {
 	/** The parameter an identifier is: its function and its place among the parameters. */
 	const parameterOf = (node) => {
 		const declared = ts.isIdentifier(node) ? symbolOf(node)?.valueDeclaration : undefined;
-		return declared && ts.isParameter(declared)
+		// What is caught says nothing by its type: its code is read where `instanceof` has named its class.
+		return declared &&
+			ts.isParameter(declared) &&
+			!(checker.getTypeAtLocation(declared).flags & ts.TypeFlags.Unknown)
 			? { fn: declared.parent, index: declared.parent.parameters.indexOf(declared) }
 			: null;
 	};
@@ -734,7 +864,9 @@ export function refusalsThrown(files = serviceFiles(), root = ROOT) {
 	const codeOf = (call) => {
 		const name = calledName(call);
 		if (!name) return undefined;
-		const helper = MAKERS.has(name.text) ? { index: 0, member: null } : helpers.get(symbolOf(name));
+		const helper = MAKERS.has(name.text)
+			? { index: MAKERS.get(name.text), member: null }
+			: helpers.get(symbolOf(name));
 		const node = helper && call.arguments[helper.index];
 		return node ? { node, member: helper.member } : undefined;
 	};
@@ -825,6 +957,128 @@ export function plainCodes(files = serviceFiles(), root = ROOT) {
 	});
 }
 
+/** Whether a value of this type carries `issues`, which the API sends on; every part of a union must. */
+const hasIssues = (type) => (type.isUnion() ? type.types.every(hasIssues) : !!type.getProperty('issues'));
+
+/**
+ * The refusals thrown as an English sentence, or with nothing: `HttpExceptionFilter` answers each with the general
+ * sentence of its status. `text` is the sentence, or in <> what stands in its place.
+ */
+export function plainSentences(files = serviceFiles(), root = ROOT) {
+	const program = programFor(root, files);
+	const checker = program.getTypeChecker();
+	return files.flatMap((file) => {
+		const source = program.getSourceFile(join(root, file));
+		const found = [];
+		each(source, (node) => {
+			if (!ts.isNewExpression(node) || !/Exception$/.test(node.expression.getText(source))) return;
+			const given = node.arguments?.[0];
+			if (given && hasIssues(checker.getTypeAtLocation(given))) return;
+			// A code by itself is `plainCodes`' to name.
+			if (thrownText(given).some((text) => /^[a-z0-9]+(_[a-z0-9]+)+(:|$)/.test(text))) return;
+			const texts = given ? textsOf(given) : [''];
+			for (const text of texts.length ? texts : [`<${given.getText(source).replace(/\s+/g, ' ').slice(0, 80)}>`])
+				found.push({
+					file: file.slice(API.length + 1),
+					kind: node.expression.getText(source),
+					by: placeOf(node),
+					line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
+					code: text,
+					key: null,
+					problem: 'a-sentence',
+				});
+		});
+		return found;
+	});
+}
+
+/** The zod steps whose last argument is what they say when they refuse. */
+const CHECKS = /^(regex|refine|min|max|length|gt|gte|lt|lte|multipleOf|startsWith|endsWith|includes)$/;
+/** A code, a part the check can't read and a value behind a colon included (`gstin_check_digit:{}`). */
+const CODE = /^[a-z0-9]+(_[a-z0-9{}]+)+(:\{\})?$/;
+
+/** What every request check of `packages/contracts` says when it refuses: file, line, text. */
+export function requestChecks(root = ROOT) {
+	if (!existsSync(join(root, CONTRACTS))) return [];
+	const names = readdirSync(join(root, CONTRACTS), { recursive: true }).map(String).sort();
+	return names
+		.filter((name) => name.endsWith('.ts') && !/\.(test|spec|d)\.ts$/.test(name))
+		.flatMap((name) => {
+			const source = sourceOf(root, `${CONTRACTS}/${name}`);
+			const found = [];
+			each(source, (node) => {
+				const isMessage = ts.isPropertyAssignment(node) && /^(message|error)$/.test(node.name.getText(source));
+				const isCheck =
+					ts.isCallExpression(node) &&
+					ts.isPropertyAccessExpression(node.expression) &&
+					CHECKS.test(node.expression.name.text) &&
+					node.arguments.length > 1;
+				const said = isMessage ? node.initializer : isCheck ? node.arguments.at(-1) : null;
+				const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+				for (const text of textsOf(said))
+					found.push({ file: `${CONTRACTS}/${name}`, by: '', line, code: text });
+			});
+			return found;
+		});
+}
+
+/** The request checks said as an English sentence: anything but a code. */
+export const checkSentences = (root = ROOT) =>
+	requestChecks(root)
+		.filter(({ code }) => !CODE.test(code))
+		.map((one) => ({ ...one, key: null, problem: 'check-sentence' }));
+
+/** The request checks every page says the same way, apart from the ones a screen's own entry reads. */
+const sharedChecks = (everywhere, screens, root) =>
+	requestChecks(root).filter(
+		({ file, code }) =>
+			everywhere.has(code) &&
+			!screens.some(
+				({ contracts }) =>
+					contracts?.files.some((name) => file === `${CONTRACTS}/${name}`) && contracts.start.test(code),
+			),
+	);
+
+const oneOf = (allowed, value) => allowed === undefined || [allowed].flat().includes(value);
+
+/**
+ * The sentences that stay general on purpose, taken out by their entry of the list; an entry, or one name or text of it,
+ * that nothing needs any more is a finding of its own. An entry of `api` says as much as it needs to: `file` (a folder
+ * ends in /), `kind` of exception, `by` (function), `text`. One of `checks` names its file and texts.
+ */
+export function notAllowed(found, { api = [], checks = [] }) {
+	const inFile = (allowed, file) => !allowed || (allowed.endsWith('/') ? file.startsWith(allowed) : file === allowed);
+	const covers = (entry, one) =>
+		one.problem === 'check-sentence'
+			? !!entry.texts && one.file === `${CONTRACTS}/${entry.file}` && entry.texts.includes(one.code)
+			: !entry.texts &&
+				inFile(entry.file, one.file) &&
+				oneOf(entry.kind, one.kind) &&
+				oneOf(entry.by, one.by) &&
+				oneOf(entry.text, one.code);
+	const unused = [...api, ...checks].flatMap((entry) => {
+		const hers = found.filter((one) => covers(entry, one));
+		const parts = [
+			...(entry.texts ?? []).map((text) => [text, (one) => one.code === text]),
+			...[entry.by ?? []].flat().map((name) => [name, (one) => one.by === name]),
+		];
+		const gone = parts.filter(([, is]) => !hers.some(is)).map(([part]) => part);
+		if (hers.length && !gone.length) return [];
+		const what = gone.length ? gone.join(', ') : (entry.text ?? entry.kind ?? '');
+		return [
+			{
+				file: ALLOWED,
+				by: '',
+				line: 1,
+				code: `${entry.file ?? 'every file'}: ${what}`,
+				key: null,
+				problem: 'not-used',
+			},
+		];
+	});
+	return [...found.filter((one) => ![...api, ...checks].some((entry) => covers(entry, one))), ...unused];
+}
+
 /** A code with a part the check can't read: all of it, or what comes before its value. */
 const isOpen = (code) => code === null || /^(voucher_problem:)?[^:]*\{\}/.test(code);
 
@@ -852,6 +1106,7 @@ const BOOKS_NAMED = {
 	number_year_unknown: 'doc_numbering_err_number_year_unknown',
 	numbering_settings_unreadable: 'doc_numbering_err_numbering_settings_unreadable',
 	series_full: 'doc_numbering_err_series_full',
+	opening_year_closed: 'po_problem_opening_year_closed',
 };
 
 /** The words the books' own refusals have on every screen (`booksRefusalKey` in the admin's `books-refusal.ts`). */
@@ -937,15 +1192,33 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 	const ownWords = new Map(screens.filter((s) => s.words).map((s) => [s, wordsOf(s.words)]));
 	const lists = new Map(screens.filter((s) => s.listed).map((s) => [s, listedCodes(s.listed, root)]));
 	const maps = new Map(screens.filter((s) => s.named).map((s) => [s, namedKeys(s.named, root)]));
+	const everywhere = existsSync(join(root, SAID.admin[0])) ? listedCodes(SAID.admin, root) : new Set();
+	const thrown = refusals.flatMap((refusal) => resolved(refusal, root, elsewhere));
+	const shop = { file: '', ...SHOP_SAYS };
 	const all = [
-		...refusals.flatMap((refusal) => resolved(refusal, root, elsewhere)),
+		...thrown,
 		...screens.filter((screen) => screen.contracts).flatMap((screen) => contractRefusals(screen, root)),
+		...sharedChecks(everywhere, screens, root),
 	];
+	const forShoppers = thrown.filter(
+		(refusal) => SHOPPER_TOO.includes(refusal.file) && screenOf(refusal, screens)?.words !== SHOP_WORDS,
+	);
+	if (forShoppers.length) {
+		ownWords.set(shop, wordsOf(shop.words));
+		lists.set(shop, listedCodes(shop.listed, root));
+		all.push(...forShoppers.map((refusal) => ({ ...refusal, screen: shop })));
+	}
 	return all.map((refusal) => {
 		const screen = refusal.screen ?? screenOf(refusal, screens);
 		const at = { file: refusal.file, by: refusal.by, line: refusal.line, code: refusal.code };
 		if (isOpen(refusal.code)) return { ...at, code: refusal.text, key: null, problem: 'unreadable' };
-		if (!screen) return { ...at, key: null, problem: 'no-screen' };
+		// What every page says the same way, where the screen has no words of its own for it.
+		const shared = `refused_${refusal.code}`;
+		const isShared = !screen?.words && everywhere.has(refusal.code);
+		const sharedWords = said.every((language) => language[shared])
+			? { ...at, key: shared, problem: null }
+			: { ...at, key: shared, problem: 'no-words', words: WORDS };
+		if (!screen) return isShared ? sharedWords : { ...at, key: null, problem: 'no-screen' };
 		const inWords = (key) => (ownWords.get(screen) ?? said).every((language) => language[key]);
 		// What follows a colon is a value (an amount, a period), put into the words or left out.
 		const code = refusal.code.split(':')[0];
@@ -961,6 +1234,7 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 		const general = booksKey(refusal.code);
 		const books = general !== own && (inWords(own) || inWords(whole)) ? null : general;
 		const key = books ?? (inWords(own) ? own : inWords(whole) ? whole : own);
+		if (!inWords(key) && isShared) return sharedWords;
 		if (!inWords(key)) return { ...at, key, problem: 'no-words', words: screen.words ?? WORDS };
 		const listed = lists.get(screen);
 		if (listed && !books && !named && own === first && !listed.has(code))
@@ -976,10 +1250,22 @@ const SAYS = {
 	'no-screen': () => 'no entry of SCREENS says which screen shows it',
 	'not-sent': () =>
 		'thrown as plain text or a bare { code }, so the screen never gets it: throw accountsRefusal(code)',
+	'a-sentence': () =>
+		`an English sentence, or nothing, so the API answers in general and the reason is lost: throw codedRefusal('its_code', …) with words in both languages, or say in ${ALLOWED} why it stays general`,
+	'check-sentence': () =>
+		`a request check's English sentence, read as written in Bengali too: send a code with words in both languages, or say in ${ALLOWED} why nobody meets it`,
+	'not-used': () => 'nothing needs this any more: take it out of the list',
 };
 
 function main() {
-	const judged = [...judge(refusalsThrown()), ...plainCodes()];
+	const allowed = JSON.parse(readFileSync(join(ROOT, ALLOWED), 'utf8'));
+	const sentences = [...plainSentences(), ...checkSentences()];
+	const judged = [...judge(refusalsThrown()), ...plainCodes(), ...notAllowed(sentences, allowed)];
+	if (process.argv.includes('--sentences')) {
+		for (const one of sentences)
+			console.log([one.file, one.line, one.kind ?? 'check', one.by, one.code].join('\t'));
+		return;
+	}
 	if (process.argv.includes('--list')) {
 		for (const one of judged) console.log([one.file, one.by, one.code, one.key ?? '-'].join('\t'));
 		return;
@@ -987,7 +1273,7 @@ function main() {
 	const wrong = judged.filter((one) => one.problem);
 	if (!wrong.length) {
 		console.log(
-			`check-refusal-words: OK (${judged.length} refusals of ${new Set(judged.map(({ file }) => file.split('/')[0])).size} areas, each in words)`,
+			`check-refusal-words: OK (${judged.length} refusals of ${new Set(judged.map(({ file }) => file.split('/')[0])).size} areas, each in words; ${sentences.length} sentences stay general on purpose)`,
 		);
 		return;
 	}

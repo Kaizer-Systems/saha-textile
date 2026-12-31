@@ -2,7 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="editId() ? 'accounts_voucher_edit' : 'accounts_voucher_new'"
 >
-	@if (editing.data(); as current) {
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="record().refetch()" />
+	} @else { @if (editing.data(); as current) {
 	<app-document-lock
 		documentType="journalVoucher"
 		[documentId]="current.id"
@@ -43,7 +47,7 @@
 				type="button"
 				class="btn btn-outline"
 				id="voucher_save_draft"
-				[disabled]="savingDraft() || posting() || !date()"
+				[disabled]="opened.waiting() || savingDraft() || posting() || !date()"
 				(click)="saveDraft()"
 			>
 				{{ 'accounts_save_draft' | transloco }}
@@ -576,4 +580,5 @@
 			</div>
 		</div>
 	</div>
+	}
 </app-page-wrapper>

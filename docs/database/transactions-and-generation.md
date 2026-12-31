@@ -4,13 +4,14 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
     - packages/adapters-db-mongo/scripts/catalogue
     - packages/adapters-db-mongo/catalogue
     - packages/adapters-db-mongo/src/transaction-manager.ts
+    - scripts/check-steps-read-inside.mjs
     - packages/adapters-db-mongo/test/transaction.test.ts
     - packages/adapters-db-mongo/test/order-cart-transaction.test.ts
     - packages/core-domain/src/ports/transaction-manager.port.ts
@@ -63,20 +64,23 @@ sequenceDiagram
 
 Each workflow below opens one unit of work, and every record named commits or rolls back together.
 
-| Workflow                                    | Records that commit together                                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Signup finalisation                         | Customer, password credential, provider identity                                            |
-| Contact-change confirmation                 | Proof consumption, identifier change, audit record                                          |
-| Customer soft delete and restore            | Status change, provider release, audit record                                               |
-| Admin invite                                | Invite, audit record                                                                        |
-| Product save and discontinuation            | Product, variants, redirect for a changed address                                           |
-| Review moderation and edit                  | Review decision, product rating aggregate                                                   |
-| Shop order placement                        | Order number, stock reservation, the order, the wallet spend and the order's updated totals |
-| Order creation from a cart (`POST /orders`) | Order save, cart removal                                                                    |
-| Credit notes, returns and refund vouchers   | Document number, stock put back, books voucher, the order's account and the document itself |
-| Payment disputes                            | The dispute, its books voucher, the wallet hold and the note on the order                   |
-| Posting a voucher by hand                   | The voucher with its lines, and deletion of the draft it was posted from                    |
-| Stock transfers                             | Document number, the transfer, its log entry and the stock and voucher steps of each stage  |
+| Workflow                                    | Records that commit together                                                                    |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Signup finalisation                         | Customer, password credential, provider identity                                                |
+| Contact-change confirmation                 | Proof consumption, identifier change, audit record                                              |
+| Customer soft delete and restore            | Status change, provider release, audit record                                                   |
+| Admin invite                                | Invite, audit record                                                                            |
+| Product save and discontinuation            | Product, variants, redirect for a changed address                                               |
+| Category save or deletion                   | Category, the line of parents of those under it, menu places, HSN of its products, audit record |
+| Draft product from a supplier's bill line   | Product, its variant, the supplier's code for it, audit record                                  |
+| Review moderation and edit                  | Review decision, product rating aggregate                                                       |
+| Shop order placement                        | Order number, stock reservation, the order, the wallet spend and the order's updated totals     |
+| Order creation from a cart (`POST /orders`) | Order save, cart removal                                                                        |
+| Credit notes, returns and refund vouchers   | Document number, stock put back, books voucher, the order's account and the document itself     |
+| Payment disputes                            | The dispute, its books voucher, the wallet hold and the note on the order                       |
+| Posting a voucher by hand                   | The voucher with its lines, and deletion of the draft it was posted from                        |
+| Shutting a month, or marking a return filed | The locks or the filing, the turn of each month they shut, audit record                         |
+| Stock transfers                             | Document number, the transfer, its log entry and the stock and voucher steps of each stage      |
 
 Admin orders, payments and payment requests, the wallet, PayPal refunds, cash, banks, TDS, GST set-off, year close, self-invoices, expense bills, fixed assets, counter sales, payroll and purchases follow the same shape. Each opens one unit of work around the document, the counters it uses and, where it posts to the books, its voucher.
 
@@ -98,6 +102,15 @@ Do not wrap external network calls inside a database transaction. Use durable st
   with the file and line, on a `Promise.all` or `Promise.allSettled` inside a `withTransaction` / `inTransaction`
   callback, inside a function given a transaction context, or over `sessionFrom()`. A place whose branches provably
   never reach the session is listed there with its reason.
+- Read what a step decides on in the step, and save in it what it decides. A read without the session shows the rows as
+  they are outside: without what the step has just written, and with nothing to stop somebody else from changing them
+  before the step is saved. A read in the step holds a rule only together with a write that the other step makes too: the
+  same row, a unique key, or a turn (`CashRepository.takeTurns`), so that the later of the two starts again on what the
+  first saved. `pnpm check:steps-read-inside` follows every `withTransaction` of the API to the store methods it calls and
+  fails on one whose query carries no session, unless `scripts/reads-outside-steps.json` names the place and says why
+  nothing is lost there. It fails too on a `Promise.all` or `allSettled` anywhere in a step of which two parts, or each
+  row of a list, ask with the session, however far below; `readEach` (`apps/api/src/infra/read-each.ts`) reads a list
+  one after the other.
 - Join through the ambient session when a port exposes no transaction context. Pass the opaque context only through ports that declare it. Never leak a Mongoose session into core.
 - Reserve idempotency and correlation data before unsafe retries.
 - Treat an unknown commit result as a reconciliation problem.

@@ -25,7 +25,8 @@ export interface SelfInvoiceRepository {
 	save(invoice: SelfInvoice, expectedVersion: number, context?: TransactionContext): Promise<SelfInvoice>;
 	/** Drafts only. */
 	removeDraft(id: string): Promise<boolean>;
-	forSupplier(supplierId: string): Promise<SelfInvoice[]>;
+	/** With a transaction, as that transaction sees them: who judges by them issues in it. */
+	forSupplier(supplierId: string, context?: TransactionContext): Promise<SelfInvoice[]>;
 	/** Issued self-invoices with anything left on them; those made for an expense bill are left out (the bill is owed). */
 	openPayables(): Promise<SelfInvoice[]>;
 	/**

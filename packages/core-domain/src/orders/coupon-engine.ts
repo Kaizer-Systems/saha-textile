@@ -8,6 +8,7 @@ import type {
 
 import { endMoment } from '../days/days';
 import { roundMoney } from '../pricing/money';
+import { coversCategory } from './category-scope';
 
 /**
  * The coupon engine (`DEC-PROMO-STACK`, OD4 option A with the stacking switch; brief cp02–cp07,
@@ -19,6 +20,8 @@ import { roundMoney } from '../pricing/money';
  * - order of use: % off, then ₹ off, then free delivery; each on what is left, never below ₹0;
  * - pieces already on sale are left out unless the coupon includes them;
  * - pieces and their stitching only, never delivery (free delivery is its own kind);
+ * - a coupon for categories covers the products filed directly in them, and those in a category under them only while
+ *   its sub-categories are included;
  * - zone-priced lines take a coupon only when its "Usable on zone prices" switch is on (owner, 2026-11-20;
  *   off by default).
  */
@@ -29,8 +32,8 @@ const round2 = (amount: number): number => roundMoney(amount);
 export interface CouponLine {
 	lineId: string;
 	productId: string;
-	/** The product's categories with their parents. */
-	categoryIds: readonly string[];
+	/** Each of the product's categories with its parents, the category itself first. */
+	categoryPaths: ReadonlyArray<readonly string[]>;
 	/** The product's tags when the order is priced. */
 	tagIds: readonly string[];
 	/** Line total in rupees after the sale price, before coupons (pieces and stitching). */
@@ -135,8 +138,7 @@ export function couponLineReason(coupon: CouponDefinition, line: CouponLine): Co
 	if (line.isSet && coupon.includeSets === false) return 'setLeftOut';
 	const scope = coupon.scope;
 	if (scope.kind === 'products' && !scope.productIds.includes(line.productId)) return 'notInScope';
-	if (scope.kind === 'categories' && !line.categoryIds.some((id) => scope.categoryIds.includes(id)))
-		return 'notInScope';
+	if (scope.kind === 'categories' && !coversCategory(scope, line.categoryPaths)) return 'notInScope';
 	if (scope.kind === 'tags' && !line.tagIds.some((id) => scope.tagIds.includes(id))) return 'notInScope';
 	if (line.onSale && !coupon.includeSaleItems) return 'onSale';
 	if (line.zonePriced && !coupon.usableOnZonePrices) return 'zoneLineNotAllowed';

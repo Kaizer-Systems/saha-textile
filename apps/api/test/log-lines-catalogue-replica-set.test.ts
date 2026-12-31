@@ -1,6 +1,8 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AuditLogModel,
+	CategoryModel,
+	CategoryPlacementModel,
 	DATA_MIGRATIONS,
 	MongoProductRepository,
 	MongoProductVariantRepository,
@@ -227,6 +229,28 @@ describe.skipIf(!canRun())('a catalogue step and its line in the edit log', { ti
 				productsUpdated: expect.arrayContaining([tant.sku]),
 			},
 		});
+	});
+
+	it('a category deleted, with its place in the menu', async () => {
+		const { id } = await service(app, TaxonomyService).saveCategory(
+			null,
+			AdminCategoryWrite.parse({
+				name: { en: 'Empty' },
+				description: {},
+				seoTitle: {},
+				seoDescription: {},
+				slug: 'acc-empty',
+				parentId: null,
+				alsoUnder: [],
+			}),
+			OWNER_ID,
+		);
+		const { line } = await oneWithItsLine('catalog.category.delete', () =>
+			service(app, TaxonomyService).deleteCategory(id, OWNER_ID),
+		);
+		expect(line).toMatchObject({ entityId: id, actorUserId: OWNER_ID, metadata: { slug: 'acc-empty' } });
+		expect(await CategoryModel.findById(id).exec()).toBeNull();
+		expect(await CategoryPlacementModel.countDocuments({ categoryId: id })).toBe(0);
 	});
 
 	it('a tag put on a product, and the tag deleted; pressed twice, one line', async () => {

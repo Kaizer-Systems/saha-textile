@@ -143,6 +143,7 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'JobLease.interrupted': 'the run a lease was taken over from: a copy’s name, a token and two times',
 	'ServerWatch.self': 'a server watcher’s own addresses and public parts (droplet brief R3-E d)',
 	'ServerWatch.views': 'each server’s health as one watcher saw it: a server name, a flag, a time and a check result',
+	'WalletEntry.from': 'the payments whose money an entry is: payment ids and amounts',
 };
 
 const registered = (model: WalkableModel): string[] =>

@@ -50,6 +50,8 @@ ENV NODE_ENV=production \
 # server it is the host's bind mount, which the host owns as 1000:1000 (nothing here changes it at run time).
 COPY --from=build /out/portal-service /app/apps/portal-service
 COPY --from=build /out/ca-questionnaire /app/scripts/ca-questionnaire
+# The questions' pictures for the Word form, where scripts/ca-questionnaire/pictures.mjs looks for them.
+COPY --from=build /repo/apps/developer-portal/static/img/ca-questions /app/apps/developer-portal/static/img/ca-questions
 COPY --from=build /app/questions.json /app/questions.json
 RUN install -d -o node -g node -m 0700 /data
 WORKDIR /app/apps/portal-service

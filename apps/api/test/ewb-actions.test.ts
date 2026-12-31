@@ -5,7 +5,7 @@ import {
 	ServiceUnavailableException,
 } from '@nestjs/common';
 import { EDocument, EWayBillCancelWrite, EWayBillExtendWrite, EWayBillPartBWrite } from '@saha-textile/contracts';
-import { EDocRefusedError, EDocUnavailableError } from '@saha-textile/core-domain';
+import { EDocRefusedError, EDocUnavailableError, type EDocumentChange } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EDocsService, type EWayBillChange } from '../src/edocs/edocs.service';
@@ -54,8 +54,17 @@ function setup(doc: EDocument | null = bill(), connected: 'eWayBill' | 'eInvoice
 		findActive: vi.fn(async () => store.doc),
 		findActiveByOrder: vi.fn(async () => store.doc),
 		findById: vi.fn(async (id: string) => (store.doc && store.doc.id === id ? store.doc : null)),
-		replace: vi.fn(async (next: EDocument) => {
-			store.doc = next;
+		// As the database does it: only the fields named, and only on a bill still active.
+		change: vi.fn(async (_id: string, { partB: part, ...fields }: EDocumentChange) => {
+			const stored = store.doc as EDocument;
+			if (stored.status !== 'active') return null;
+			const named = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+			store.doc = EDocument.parse({
+				...stored,
+				...named,
+				partB: part ? { distanceKm: 0, ...stored.partB, ...part } : stored.partB,
+			});
+			return store.doc;
 		}),
 	};
 	const gateway = {
@@ -225,7 +234,7 @@ describe('Update vehicle (EW2)', () => {
 				code: 'date_before_event',
 				params: { boundary: '2026-12-03T18:30:00.000Z', event: 'ewb_over' },
 			});
-		expect([repo.replace.mock.calls.length, changes, gateway.extend.mock.calls.length]).toEqual([0, [], 0]);
+		expect([repo.change.mock.calls.length, changes, gateway.extend.mock.calls.length]).toEqual([0, [], 0]);
 		// The end it has, sent with a new vehicle, changes nothing and is taken.
 		await vehicle('2026-12-03T18:29:59.000Z');
 		await longer('2026-12-03T18:30:00.000Z');
@@ -252,7 +261,7 @@ describe('Update vehicle (EW2)', () => {
 			expect((refused as BadRequestException).getResponse()).toMatchObject({
 				issues: [{ code: 'date_after_today', params: { sent: ahead, boundary: today } }],
 			});
-			expect([repo.replace.mock.calls.length, changes]).toEqual([0, []]);
+			expect([repo.change.mock.calls.length, changes]).toEqual([0, []]);
 		}
 		await ways.partB('2026-11-20');
 		expect(store.doc?.partB?.transportDocDate).toBe('2026-11-20');
@@ -419,6 +428,51 @@ describe('Cancel (EW4)', () => {
 			.service.cancel('edoc_1', EWayBillCancelWrite.parse({ reason: 'other', byHand: true }), owner, DEC_3_6PM)
 			.catch((e: unknown) => e);
 		expect(refusal(late)).toBe('ewb_cancel_closed:past24Hours');
+	});
+});
+
+describe('two actions on one bill at one moment', () => {
+	const cancelIt = EWayBillCancelWrite.parse({ reason: 'orderCancelled', byHand: true });
+
+	it('keeps an extension saved while a new vehicle was being sent, and the vehicle too', async () => {
+		const { service, gateway, store, changes } = setup(bill(), 'eWayBill');
+		gateway.updatePartB.mockImplementationOnce(async () => {
+			await service.extend('edoc_1', extend({ portalPdfId: 'med_longer' }), owner, DEC_3_6PM);
+			return { updatedAt: 'x', validUntil: null };
+		});
+		await service.partB('edoc_1', partB({ vehicleNo: 'WB11B2222' }), owner, DEC_3_6PM);
+		expect(store.doc).toMatchObject({
+			validUntil: '2026-12-05T18:29:59.000Z',
+			portalPdfId: 'med_longer',
+			partB: { vehicleNo: 'WB11B2222', distanceKm: 205, transporterName: 'Delhivery' },
+		});
+		// The order's copy hears the bill as it stands, both changes in it.
+		expect(changes.at(-1)).toMatchObject({
+			action: 'partB',
+			validUntil: '2026-12-05T18:29:59.000Z',
+			vehicleOrDocumentNo: 'WB11B2222',
+		});
+	});
+
+	it('leaves a bill cancelled meanwhile cancelled, by whoever was first, and tells no one of the other', async () => {
+		const { service, gateway, store, changes, edocs } = setup(bill(), 'eWayBill');
+		gateway.updatePartB.mockImplementationOnce(async () => {
+			await service.cancel('edoc_1', cancelIt, owner, DEC_1);
+			return { updatedAt: 'x', validUntil: null };
+		});
+		const late = await service.partB('edoc_1', partB(), owner, DEC_1).catch((e: unknown) => e);
+		expect(refusal(late)).toBe('ewb_partB_closed:cancelled');
+		expect(store.doc).toMatchObject({ status: 'cancelled', partB: { vehicleNo: null } });
+		expect(changes.map((change) => change.action)).toEqual(['cancel']);
+		// What the system answered is in the activity log all the same.
+		expect(edocs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'partB', ok: true }));
+	});
+
+	it('stores nothing the bill could not be read back with', async () => {
+		const { service, gateway, repo } = setup(bill(), 'eWayBill');
+		gateway.extend.mockResolvedValueOnce({ validUntil: 'five days on' });
+		await expect(service.extend('edoc_1', extend(), owner, DEC_3_6PM)).rejects.toThrow();
+		expect(repo.change).not.toHaveBeenCalled();
 	});
 });
 

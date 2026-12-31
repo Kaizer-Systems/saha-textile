@@ -120,6 +120,7 @@ function setup(o: Options = {}) {
 	const accounts: Record<string, unknown>[] = [];
 	const audit: Record<string, unknown>[] = [];
 	const walletMoves: Record<string, unknown>[] = [];
+	const undoAsked: unknown[][] = [];
 	const takenBack: Record<string, unknown>[] = [];
 	const savedPayments: Record<string, unknown>[] = [];
 	/** The payments' caps this undo gave back. */
@@ -202,7 +203,7 @@ function setup(o: Options = {}) {
 			? null
 			: ({
 					move: async (input: Record<string, unknown>) => (walletMoves.push(input), input),
-					available: async () => o.available ?? 0,
+					availableToUndo: async (...args: unknown[]) => (undoAsked.push(args), o.available ?? 0),
 				} as never),
 		null,
 		(o.gift
@@ -229,6 +230,7 @@ function setup(o: Options = {}) {
 		accounts,
 		audit,
 		walletMoves,
+		undoAsked,
 		saveReturn,
 		takenBack,
 		savedPayments,
@@ -447,6 +449,16 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		await expect(short.service.undoRefund('cn_2', write(), 'adm_owner', NOW)).rejects.toThrow(
 			'credit_note_refund_undo_refused:wallet_short',
 		);
+		// What a dispute holds of this very refund counts too, so the wallet is asked about the refund, not the balance.
+		expect(short.undoAsked[0]).toEqual([
+			'cus_1',
+			{
+				amountINR: 520,
+				order: { id: 'ord_1', number: expect.any(String) },
+				document: { type: 'creditNote', id: 'cn_2', number: 'CN/25-26/000002' },
+				generation: 2,
+			},
+		]);
 		const s = setup({ note: noteOf({ refund: wallet }), available: 900 });
 		const next = await s.service.undoRefund('cn_2', write(), 'adm_owner', NOW);
 		expect(s.reversed.map(([id, w]) => [id, w['idempotencyKey']])).toEqual([

@@ -3,7 +3,7 @@ title: Storefront data and search
 description: How the storefront's catalogue data, search, old addresses, stock alerts and product relations fit together.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/adapters-db-mongo/src/seed/seed-demo-catalogue.ts
     - packages/adapters-db-mongo/src/seed/legacy-addresses.ts
@@ -27,7 +27,7 @@ This page explains how the storefront reads its catalogue, how search follows Mo
 
 The storefront reads products from MongoDB through the API. Meilisearch runs as a private container. Its index holds words, filter values, a listing price for sorting and filtering, and product ids. A search returns ids, and the API loads the cards shown from MongoDB, so selling prices are always read back from MongoDB. If search is down, category pages render normally and `GET /catalog/search` answers `search_unavailable`.
 
-A product save writes one row to `searchOutbox`. The API tries to send the row to the index at once; what search refuses waits for the worker, which drains the queue every 30 seconds. A row is done once every search copy has it. Done rows stay for 14 days, so a newly built index can replay the changes made while it was being built. Every stock move, and a product save, writes the row in its own transaction with a mark, and the worker then works out the stock of the sets holding that product. See [Search index](../backend/search-index.md).
+A product save writes one row to `searchOutbox`. The API tries to send the row to the index at once, with the product read again as it is stored by then; what search refuses waits for the worker, which drains the queue every 30 seconds. A row is done once every search copy has it. Done rows stay for 14 days, so a newly built index can replay the changes made while it was being built. Every stock move, and a product save, writes the row in its own transaction with a mark, and the worker then works out the stock of the sets holding that product. See [Search index](../backend/search-index.md).
 
 ## Old addresses
 

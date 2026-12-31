@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 
 import { controlsOf, problemsOf as answerProblems, readAnswers, report } from './answers.mjs';
 import { DEFAULT_SOURCE, main as buildMain, TITLE } from './build-word.mjs';
-import { blocks, optionsOf, problemsOf, questionsOf, readQuestionnaire, visibleText } from './questionnaire.mjs';
+import { STATIC, pictureFiles, wordPicture } from './pictures.mjs';
+import {
+	blocks,
+	optionsOf,
+	picturesOf,
+	problemsOf,
+	questionsOf,
+	readQuestionnaire,
+	visibleText,
+} from './questionnaire.mjs';
 import { main as readMain } from './read-answers.mjs';
 import { buildWord, controlCount, documentXml, escapeXml, runs } from './word.mjs';
 import { readZip, writeZip } from './zip.mjs';
@@ -298,6 +308,112 @@ function fill(file, edits) {
 	parts.set('word/document.xml', Buffer.from(xml, 'utf8'));
 	return writeZip([...parts].map(([name, data]) => ({ name, data })));
 }
+
+/** A small PNG's head: what the Word form reads of it, its size (1440 × 720). */
+const PNG = Buffer.alloc(24);
+PNG.writeUInt32BE(1440, 16);
+PNG.writeUInt32BE(720, 20);
+const SRC = '/img/ca-questions/w1-18/form-today-desktop.webp';
+const WITH_PICTURE = `## A. First
+
+**A1.1** Which form?
+
+[![The "form" of today](${SRC})](${SRC})
+**Picture 1.** The form
+of today.
+
+- **(a) This one.**
+`;
+
+describe('pictures', () => {
+	it('are read as an image linked to itself with the lines under it; any other image stays in its paragraph', () => {
+		const form = readQuestionnaire(WITH_PICTURE);
+		assert.deepEqual(questionsOf(form)[0].blocks[0], {
+			kind: 'picture',
+			alt: 'The "form" of today',
+			src: SRC,
+			text: '**Picture 1.** The form of today.',
+		});
+		assert.deepEqual(problemsOf(form), []);
+		assert.equal(blocks(`![alone](${SRC})`)[0].kind, 'paragraph');
+		assert.equal(blocks(`[![to another page](${SRC})](/docs)`)[0].kind, 'paragraph');
+	});
+
+	it('are found in the opening, in a section and in a question, and named when a reader would miss something', () => {
+		const picture = (src, alt = 'What it shows', text = 'The line.') => `[![${alt}](${src})](${src})\n${text}\n\n`;
+		const page = `${picture('/img/a.png')}## A. First\n\n${picture(SRC, '')}**A1.1** One.\n\n${picture(SRC, 'Alt', '')}`;
+		const form = readQuestionnaire(page);
+		assert.equal(picturesOf(form).length, 3);
+		assert.deepEqual(problemsOf(form), [
+			'picture /img/a.png is not named as pictures.mjs asks',
+			`picture ${SRC} has no words for what it shows`,
+			`picture ${SRC} has no words for what it shows`,
+		]);
+	});
+
+	it('of the real round pages are all there: three sizes for the page and one Word can show', () => {
+		let seen = 0;
+		for (const round of ['round-2', 'round-4']) {
+			const page = new URL(
+				`../../docs/engineering-live-context/tax-compliance-questionnaire-${round}.mdx`,
+				import.meta.url,
+			);
+			for (const { src } of picturesOf(readQuestionnaire(readFileSync(page, 'utf8')))) {
+				seen += 1;
+				for (const file of pictureFiles(src)) assert.ok(existsSync(join(STATIC, file)), file);
+				const word = wordPicture(src);
+				assert.equal(word.data.subarray(1, 4).toString(), 'PNG');
+				assert.ok(word.width >= 1000 && word.height > 0, src);
+			}
+		}
+		assert.ok(seen > 0);
+	});
+
+	it('are looked for by their own name only, and a file that cannot be read is an error', () => {
+		assert.equal(wordPicture('/img/ca-questions/../../secret-desktop.webp'), null);
+		assert.equal(wordPicture('/img/ca-questions/not-there-desktop.webp'), null);
+		assert.throws(
+			() =>
+				wordPicture(SRC, () => {
+					throw Object.assign(new Error('no access'), { code: 'EACCES' });
+				}),
+			/no access/,
+		);
+		const asked = [];
+		assert.deepEqual(
+			wordPicture(SRC, (path) => (asked.push(path), PNG)),
+			{ data: PNG, width: 1440, height: 720 },
+		);
+		assert.ok(asked[0].endsWith('/apps/developer-portal/static/img/ca-questions/w1-18/form-today-word.png'));
+	});
+
+	it('go into the Word form as wide as the text, with their words, and the form reads back as before', () => {
+		const form = readQuestionnaire(WITH_PICTURE);
+		const file = buildWord(form, { title: 'Sample' });
+		const parts = readZip(file);
+		assert.deepEqual(parts.get('word/media/picture1.png'), wordPicture(SRC).data);
+		assert.match(parts.get('[Content_Types].xml').toString(), /Extension="png" ContentType="image\/png"/);
+		assert.match(
+			parts.get('word/_rels/document.xml.rels').toString(),
+			/Id="rIdPicture1" Type="[^"]+\/image" Target="media\/picture1\.png"/,
+		);
+		const xml = parts.get('word/document.xml').toString();
+		assert.match(xml, /<a:blip r:embed="rIdPicture1"\/>/);
+		assert.match(xml, /descr="The &quot;form&quot; of today"/);
+		assert.match(xml, /The form of today\./);
+		assert.equal(readAnswers(file).questions.length, 1);
+		const { xml: sized } = documentXml(form, 'Sample', null, () => ({ data: PNG, width: 1440, height: 720 }));
+		assert.match(sized, /<wp:extent cx="6120130" cy="3060065"\/>/);
+	});
+
+	it('whose file is not there leave their words in the Word form', () => {
+		const { xml, pictures } = documentXml(readQuestionnaire(WITH_PICTURE), 'Sample', null, () => null);
+		assert.deepEqual(pictures, []);
+		assert.match(xml, /Picture: The &quot;form&quot; of today/);
+		assert.match(xml, /The form of today\./);
+		assert.ok(!xml.includes('<w:drawing>'));
+	});
+});
 
 describe('reading a returned form', () => {
 	const blank = buildWord(readQuestionnaire(SAMPLE), { title: 'Sample' });

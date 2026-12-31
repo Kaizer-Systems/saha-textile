@@ -12,11 +12,13 @@ import { firstValueFrom } from 'rxjs';
 import { yearStartMonth } from '@core/accounts/company-year';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { unreadOf } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { rangeWords } from './attendance-words';
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
@@ -50,7 +52,7 @@ export const STARTING_BANDS = [
  */
 @Component({
 	selector: 'app-increments-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ExportMenu, DateBox],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ExportMenu, DateBox, ReadFailed],
 	templateUrl: './increments-page.html',
 })
 export class IncrementsPage {
@@ -139,6 +141,9 @@ export class IncrementsPage {
 		queryKey: PAYROLL_KEYS.employees,
 		queryFn: () => firstValueFrom(this.gateway.employees()),
 	}));
+	/** Who is in the cycle comes from the employees and, opened from a wage notice, from the people it raises. */
+	readonly unread = computed(() => unreadOf(this.employees, this.notice));
+	readonly peopleKnown = computed(() => !!this.employees.data() && (!this.noticeId || !!this.notice.data()));
 	readonly locations = injectQuery(() => ({
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
@@ -232,13 +237,14 @@ export class IncrementsPage {
 
 	readonly chosen = computed(() => this.people().filter((e) => this.selected(e.id)));
 
-	/** The cycle's cost a year for the rows selected (the budget). */
-	readonly yearCost = computed(() =>
-		this.chosen().reduce((sum, e) => {
-			const r = this.rowOf(e.id);
-			return sum + (r ? r.ctcYearNewINR - r.ctcYearNowINR : 0);
-		}, 0),
-	);
+	/** The cycle's cost a year for the rows selected (the budget); null until every one of them is worked out. */
+	readonly yearCost = computed(() => {
+		if (!this.peopleKnown()) return null;
+		const rows = this.chosen().map((e) => this.rowOf(e.id));
+		return rows.every((r) => r !== null)
+			? rows.reduce((sum, r) => sum + r.ctcYearNewINR - r.ctcYearNowINR, 0)
+			: null;
+	});
 
 	/** Another plan for everybody, or its figure: a notice's own raises give way to it. */
 	setKind(kind: PlanKind): void {

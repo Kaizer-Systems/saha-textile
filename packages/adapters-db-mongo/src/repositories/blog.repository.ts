@@ -3,6 +3,7 @@ import type { BlogPostFilter, BlogPostRepository, BlogTermRepository, Paginated 
 import type { Model } from 'mongoose';
 
 import { BlogCategoryModel, BlogPostModel, BlogTagModel, type BlogPostDoc, type BlogTermDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | undefined => (value ? new Date(value).toISOString() : undefined);
 
@@ -33,9 +34,13 @@ const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]
 /** Sticky first, then newest, then id, so pages never shuffle. */
 const ORDER = { sticky: -1, publishedAt: -1, _id: 1 } as const;
 
+/** Reads by id, saves and deletes join the running step: a post and its old addresses are saved together. */
 export class MongoBlogPostRepository implements BlogPostRepository {
 	async findById(id: string): Promise<BlogPost | null> {
-		const doc = await BlogPostModel.findById(id).lean<BlogPostDoc>().exec();
+		const doc = await BlogPostModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<BlogPostDoc>()
+			.exec();
 		return doc ? toPost(doc) : null;
 	}
 
@@ -107,14 +112,14 @@ export class MongoBlogPostRepository implements BlogPostRepository {
 					publishedAt: publishedAt ? new Date(publishedAt) : null,
 				},
 			},
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 		// Just written by the upsert above.
 		return (await this.findById(id)) as BlogPost;
 	}
 
 	async remove(id: string): Promise<void> {
-		await BlogPostModel.deleteOne({ _id: id }).exec();
+		await BlogPostModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 
 	async detachTerm(kind: 'category' | 'tag', id: string): Promise<void> {

@@ -3,7 +3,7 @@ title: Blog
 description: How blog posts, categories and tags are written in the admin, checked for every language, published and read by the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/blog.ts
     - packages/core-domain/src/blog
@@ -25,7 +25,7 @@ The shop's blog holds posts, blog categories and blog tags. Every text is stored
 | `blogCategories` | Name and description per language, address, display order, `draft` or `live`                                                                                                   |
 | `blogTags`       | Name and description per language, address, `draft` or `live`                                                                                                                  |
 
-A post's address is made from its English title and is the same in both languages. Changing it leaves a permanent redirect from the old address in `seoRedirects`, and earlier addresses jump straight to the new one. Deleting a post that was ever published leaves its address answering 410.
+A post's address is made from its English title and is the same in both languages. Changing it leaves a permanent redirect from the old address in `seoRedirects`, and earlier addresses jump straight to the new one. The post and the redirect are saved in one transaction. A redirect from the address a post takes goes when the post is live there, and stays while it is a draft ([Redirects](../admin/catalogue-setup.md#redirects)). Deleting a post that was ever published leaves its address answering 410.
 
 The cover and share picture are media library assets picked with the Media picker (2:1 is the blog's shape). `imageVersions` holds, by photo id, which version of each picture the post shows; when empty the shop's own pick is used. Both are registered in the media owner registry through `blogPosts.assetIds`, so garbage collection never removes a picture a post uses. The cover's alt text, title and caption are written to the picture itself, so every place it shows reads the same words.
 

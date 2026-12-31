@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { askAgain } from '@core/state/opened-record';
 import { ProductTagService } from '@data-access/services/product-tag.service';
 
 import type { AdminProductTagListQuery } from '@saha-textile/contracts';
@@ -37,5 +38,6 @@ export function injectProductTagQuery(id: () => string | null) {
 		// The form saves over the version it was opened on, so an earlier visit's answer is never kept for it.
 		gcTime: 0,
 		queryFn: () => firstValueFrom(tags.get(String(id()))),
+		retry: askAgain,
 	}));
 }

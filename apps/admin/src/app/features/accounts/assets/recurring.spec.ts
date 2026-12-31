@@ -253,7 +253,7 @@ describe('the recurring entries page (R5)', () => {
 
 	it('has no rows before the entries are read', () => {
 		const { page: recurring } = mount({ recurring: vi.fn(() => of()) });
-		expect([recurring.rows(), recurring.weekCount(), recurring.ledgers()]).toEqual([[], 0, []]);
+		expect([recurring.rows(), recurring.counts(), recurring.ledgers()]).toEqual([[], undefined, []]);
 	});
 });
 

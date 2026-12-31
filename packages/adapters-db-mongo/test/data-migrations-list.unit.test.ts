@@ -251,6 +251,9 @@ vi.mock('../src/migrations/staff-advances-off-their-entries', () => ({
 vi.mock('../src/migrations/challans-in-no-return', () => ({
 	reportChallansInNoReturn: step('reportChallansInNoReturn'),
 }));
+vi.mock('../src/migrations/category-places', () => ({
+	putCategoryPlacesRight: step('putCategoryPlacesRight'),
+}));
 vi.mock('../src/migrations/counter-phones-as-numbers', () => ({
 	readCounterPhonesAsNumbers: step('readCounterPhonesAsNumbers'),
 }));
@@ -409,6 +412,7 @@ describe('the release data migrations list', () => {
 			'takePayPalShareOutOfPolicies',
 			'bringPfCeilingToPayrollRules',
 			'reportChallansInNoReturn',
+			'putCategoryPlacesRight',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

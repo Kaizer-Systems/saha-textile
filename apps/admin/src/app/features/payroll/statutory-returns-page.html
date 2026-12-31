@@ -14,7 +14,7 @@
 			[class.btn-outline]="tab() !== 'due'"
 			(click)="tab.set('due')"
 		>
-			{{ 'payroll_statutory_due' | transloco }} {{ split().due.length }}
+			{{ 'payroll_statutory_due' | transloco }} {{ returns.data() && split().due.length }}
 		</button>
 		<button
 			type="button"
@@ -23,7 +23,7 @@
 			[class.btn-outline]="tab() !== 'filed'"
 			(click)="tab.set('filed')"
 		>
-			{{ 'payroll_statutory_filed' | transloco }} {{ split().filed.length }}
+			{{ 'payroll_statutory_filed' | transloco }} {{ returns.data() && split().filed.length }}
 		</button>
 		<button
 			type="button"
@@ -47,6 +47,9 @@
 			(update)="lateYear.set($any($event.value) || years[0])"
 		/>
 	</div>
+	@if (late.isLoadingError()) {
+	<app-read-failed (again)="late.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
 			class="all-package theme-table no-footer table"
@@ -74,7 +77,7 @@
 						<span class="badge bg-light text-dark border">{{ lateness(row) }}</span>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (late.data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -83,10 +86,12 @@
 						{{ 'payroll_statutory_late_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	} } @else { @if (returns.isLoadingError()) {
+	<app-read-failed (again)="returns.refetch()" />
 	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
@@ -171,7 +176,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (returns.data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -180,11 +185,11 @@
 						{{ 'payroll_statutory_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	}
+	} }
 	<ng-template
 		#payModal
 		let-modal

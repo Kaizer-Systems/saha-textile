@@ -20,7 +20,12 @@
 		</select>
 	</div>
 	@if (calendarProblem(); as problem) {
-	<div class="alert alert-warning py-2">{{ problem | transloco }}</div>
+	<app-read-failed
+		[words]="problem"
+		(again)="calendar.refetch()"
+	/>
+	} @else if (registrations.isLoadingError()) {
+	<app-read-failed (again)="registrations.refetch()" />
 	}
 	<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
 		@for (c of chips; track c) {
@@ -33,8 +38,9 @@
 			[attr.aria-pressed]="chip() === c"
 			(click)="chip.set(c)"
 		>
-			{{ 'gst_chip_' + c | transloco }}
+			{{ 'gst_chip_' + c | transloco }} @if (calendar.data()) {
 			<span class="ms-1">{{ calendar.data()?.counts?.[c] ?? 0 }}</span>
+			}
 		</button>
 		}
 	</div>
@@ -45,6 +51,7 @@
 		accept="application/json,.json"
 		(change)="load6a(sixA)"
 	/>
+	@if (!calendar.isLoadingError()) {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -93,7 +100,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (answered()) {
 				<tr>
 					<td
 						colspan="6"
@@ -102,8 +109,9 @@
 						{{ 'gst_empty' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 </app-page-wrapper>

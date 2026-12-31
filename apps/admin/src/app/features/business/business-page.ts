@@ -24,6 +24,7 @@ import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, ShortDatePipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, injectSupplierSummaryQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { nobodyHasIt, unreadOf } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { askBounced } from '@features/accounts/receipt-bounced-popup';
@@ -33,6 +34,7 @@ import { statementLink } from '@features/purchasing/supplier/supplier-page';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { BusinessReceiptPopup } from './business-receipt-popup';
 import { BusinessSetOffPopup } from './business-setoff-popup';
@@ -48,6 +50,9 @@ import type { WalletOwnerRef } from '@core/orders/orders.gateway';
 import type { LedgerStatementRow } from '@saha-textile/contracts';
 
 export type BusinessTab = 'details' | 'customer' | 'wallet' | 'supplier' | 'activity';
+
+/** What one side owes the other, never below ₹0; null while the balance isn't read. */
+const owed = (balanceINR: number | undefined) => (balanceINR === undefined ? null : Math.max(0, balanceINR));
 
 const INDIA_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
 
@@ -92,9 +97,11 @@ export function statementCsv(
 		CustomerWallet,
 		CustomerMoneyHeld,
 		PartyOpeningsCard,
+		ReadFailed,
 	],
 })
 export class BusinessPage {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly modals = inject(NgbModal);
 	private readonly notifier = inject(NotificationService);
@@ -143,11 +150,12 @@ export class BusinessPage {
 		() => this.id(),
 		() => !!this.business()?.roles.customer && this.auth.permissions().includes('business.settle'),
 	);
-	readonly unspent = computed(() => this.accountMoney.data()?.unspentINR ?? 0);
-	readonly owesUs = computed(() =>
-		Math.max(0, this.balances.data()?.theyOweUsINR ?? this.receivable.data()?.closingINR ?? 0),
+	readonly unspent = computed(() =>
+		this.accountMoney.isLoadingError() ? null : (this.accountMoney.data()?.unspentINR ?? 0),
 	);
-	readonly weOwe = computed(() => Math.max(0, this.balances.data()?.weOweThemINR ?? 0));
+	/** Null until it is read, so no figure of the page stands on a nought that isn't so. */
+	readonly owesUs = computed(() => owed(this.balances.data()?.theyOweUsINR ?? this.receivable.data()?.closingINR));
+	readonly weOwe = computed(() => owed(this.balances.data()?.weOweThemINR));
 	/** Set-offs already reversed (so04): their reversing entries point back at them. */
 	readonly reversedIds = computed(
 		() =>
@@ -165,11 +173,25 @@ export class BusinessPage {
 	/** Set-offs on the customer account that can still be reversed. */
 	readonly setOffRows = computed(() => (this.receivable.data()?.rows ?? []).filter((row) => this.canReverse(row)));
 	/** Never below ₹0: an account past its limit (an approved one-off) shows ₹0 available; Used says by how much. */
-	readonly available = computed(() => Math.max(0, (this.customer()?.creditLimitINR ?? 0) - this.owesUs()));
-	readonly usedPercent = computed(() => {
-		const limit = this.customer()?.creditLimitINR ?? 0;
-		return limit > 0 ? Math.min(100, (this.owesUs() / limit) * 100) : 0;
+	readonly available = computed(() => {
+		const used = this.owesUs();
+		return used === null ? null : Math.max(0, (this.customer()?.creditLimitINR ?? 0) - used);
 	});
+	readonly usedPercent = computed(() => {
+		const used = this.owesUs();
+		const limit = this.customer()?.creditLimitINR ?? 0;
+		if (used === null) return null;
+		return limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
+	});
+	/** Of the accounts it has, those that couldn't be read: the other's rows still show. */
+	readonly activityUnread = computed(() => unreadOf(this.receivable, this.payable));
+	/** The two accounts' tabs also say so of the balances under Where things stand, which have no line of their own. */
+	readonly customerUnread = computed(() => unreadOf(this.receivable, this.balances, this.accountMoney));
+	readonly supplierUnread = computed(() => unreadOf(this.supplierSummary, this.balances));
+	/** Every Try again of the page asks for whatever of it couldn't be read, on any tab. */
+	readonly unread = computed(() =>
+		unreadOf(this.receivable, this.payable, this.supplierSummary, this.balances, this.accountMoney),
+	);
 	/** Activity: both accounts' entries, newest first. */
 	readonly activity = computed(() =>
 		[

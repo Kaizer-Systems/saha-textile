@@ -33,24 +33,23 @@ type Cell = string | number | null;
 /** A byte-order mark: Excel reads a UTF-8 CSV's Bengali names only with it. */
 const BOM = String.fromCharCode(0xfeff);
 
-const money = (value: number) =>
-	`₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const day = (iso: string) =>
-	/^\d{4}-\d{2}-\d{2}/.test(iso)
-		? new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-IN', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-				timeZone: 'UTC',
-			})
-		: iso;
+// Made once: one made for each cell took nearly all the time of a long Excel file, and nobody else was answered meanwhile.
+const AMOUNT = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const COUNT = new Intl.NumberFormat('en-IN');
+const DAY = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/** A date as people read it; what is no date stays as it is written. */
+const day = (iso: string) => {
+	const at = Date.parse(`${iso.slice(0, 10)}T00:00:00Z`);
+	return /^\d{4}-\d{2}-\d{2}/.test(iso) && !Number.isNaN(at) ? DAY.format(at) : iso;
+};
 
 /** A cell as it prints (PDF): money with ₹ and Indian grouping, dates as "24 Nov 2026", nothing as blank. */
 export function shownCell(value: Cell, column: ExportColumn): string {
 	if (value === null || value === '') return '';
-	if (column.kind === 'money' && typeof value === 'number') return money(value);
+	if (column.kind === 'money' && typeof value === 'number') return `₹${AMOUNT.format(value)}`;
 	if (column.kind === 'date' && typeof value === 'string') return day(value);
-	if (column.kind === 'number' && typeof value === 'number') return value.toLocaleString('en-IN');
+	if (column.kind === 'number' && typeof value === 'number') return COUNT.format(value);
 	return String(value);
 }
 
@@ -71,8 +70,16 @@ export function exportCsv(request: ExportRequest): string {
 	)}`;
 }
 
-/** Rows written between two pauses, so a long file leaves the server free to answer others. */
+/** Rows read or written between two pauses, so a long file leaves the server free to answer others. */
 const ROWS_AT_ONCE = 500;
+
+/** The rows one by one, with those pauses. */
+async function* unhurried<Row>(rows: readonly Row[]): AsyncGenerator<Row> {
+	for (const [at, row] of rows.entries()) {
+		yield row;
+		if (at % ROWS_AT_ONCE === ROWS_AT_ONCE - 1) await new Promise(setImmediate);
+	}
+}
 
 /**
  * Excel: the title and filters above, the header frozen, numbers as numbers in ₹ format, dates as dates, totals bold. It
@@ -87,7 +94,6 @@ export async function exportXlsx(request: ExportRequest, company: string): Promi
 		useSharedStrings: true,
 	});
 	book.creator = company;
-	const table = tableRows(request);
 	const above = [
 		...request.filters.map((f) => `${f.label}: ${f.value}`),
 		// One of several files says which it is, and what it holds.
@@ -102,14 +108,14 @@ export async function exportXlsx(request: ExportRequest, company: string): Promi
 		from: { row: headerAt, column: 1 },
 		to: { row: headerAt, column: request.columns.length },
 	};
+	// Wide enough for the heading and the longest value as it shows (browser check, 2 Dec: "RC/26-27/000001" was cut).
+	const measured = request.columns.map((column) => ({ column, longest: column.label.length }));
+	for await (const row of unhurried(tableRows(request)))
+		for (const one of measured)
+			one.longest = Math.max(one.longest, shownCell(row[one.column.key] ?? null, one.column).length);
 	// A column's width and format are written before its first row.
-	request.columns.forEach((column, i) => {
+	measured.forEach(({ column, longest }, i) => {
 		const col = sheet.getColumn(i + 1);
-		// Wide enough for the heading and the longest value as it shows (browser check, 2 Dec: "RC/26-27/000001" was cut).
-		const longest = table.reduce(
-			(most, r) => Math.max(most, shownCell(r[column.key] ?? null, column).length),
-			column.label.length,
-		);
 		col.width = Math.min(40, Math.max(10, longest + 4));
 		if (column.kind === 'money') col.numFmt = '"₹"#,##,##0.00';
 		if (column.kind === 'date') col.numFmt = 'dd mmm yyyy';
@@ -135,10 +141,7 @@ export async function exportXlsx(request: ExportRequest, company: string): Promi
 				: cell;
 		});
 	if (request.opening) write(cells(request.opening));
-	for (const [at, row] of request.rows.entries()) {
-		write(cells(row));
-		if (at % ROWS_AT_ONCE === ROWS_AT_ONCE - 1) await new Promise(setImmediate);
-	}
+	for await (const row of unhurried(request.rows)) write(cells(row));
 	if (request.totals) write(cells(request.totals), { bold: true });
 	sheet.commit();
 	await book.commit();
@@ -238,6 +241,7 @@ export class ExportsService {
 			const printedBy = await this.printedBy(principal);
 			data = await this.formats.renderPage({
 				html: (fontFaces) => exportHtml(request, company, printedBy, now, fontFaces),
+				kind: 'export',
 				title: request.title,
 				author: company,
 				landscape: request.columns.length > 6,

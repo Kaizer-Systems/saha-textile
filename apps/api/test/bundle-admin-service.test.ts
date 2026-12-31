@@ -1,10 +1,11 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { BundlePriceMethod, Product, ProductBundle } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BundleAdminService } from '../src/catalog/bundles/bundle-admin.service';
 import { BundleReader, type ResolvedItem } from '../src/catalog/bundles/bundle-reader';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { changeThrough } from './change-through';
 
 const both = { en: 'Text', bn: 'Texte' };
 /** The transaction a save runs in. */
@@ -135,13 +136,17 @@ function setup(options: Setup = {}) {
 		syncSearch: vi.fn(async () => undefined),
 		syncSaved: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: (context: object) => Promise<void>) => write(TX)),
+		holdNewCategories: vi.fn(async () => [] as string[]),
 		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		record: vi.fn(async () => undefined),
+		changeProduct: changeThrough((row: Product) => save(row)),
 	};
+	const save = vi.fn(async (row: unknown) => row);
 	const products = {
 		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
-		save: vi.fn(async (row: unknown) => row),
+		save,
+		change: changeThrough(save),
 	};
 	const bundles = {
 		findByProductId: vi.fn(async () => options.bundle ?? null),
@@ -437,6 +442,12 @@ describe('bundle details', () => {
 			seo: { title: both, description: both },
 		});
 		expect(catalog.saveProductFaq).toHaveBeenCalledWith('prd_b', []);
+		// The categories it is newly filed in are held in that transaction too.
+		expect(catalog.holdNewCategories).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'prd_b', categoryIds: [] }),
+			expect.objectContaining({ id: 'prd_b', categoryIds: ['cat_1'] }),
+			TX,
+		);
 		// Its line in the edit log is written in the save's own transaction.
 		expect(catalog.record).toHaveBeenCalledWith(
 			'adm_1',
@@ -481,24 +492,24 @@ describe('bundle price methods', () => {
 		expect(catalog.record).toHaveBeenCalledWith('adm_1', 'catalog.bundle-method.create', made.id, {
 			code: 'new_method',
 		});
-		await expect(service.createMethod(body({ code: 'fixed_price' }), null)).rejects.toBeInstanceOf(
-			ConflictException,
-		);
+		await expect(service.createMethod(body({ code: 'fixed_price' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'price_method_code_taken' }] },
+		});
 	});
 
 	it('refuses a fixed price or a rule amount that is not one of the method’s numbers', async () => {
 		const { service } = setup();
-		await expect(service.createMethod(body({ base: { kind: 'fixed', input: 'nope' } }), null)).rejects.toThrow(
-			'one of the numbers the method asks for',
-		);
+		await expect(
+			service.createMethod(body({ base: { kind: 'fixed', input: 'nope' } }), null),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'price_method_base_unknown' }] } });
 		const rule = (amount: unknown) => ({
 			id: 'r1',
 			then: [{ kind: 'percentOff', amount, level: null, items: [] }],
 			otherwise: [{ kind: 'makeExtraFree', amount: null, level: null, items: [] }],
 		});
-		await expect(service.createMethod(body({ rules: [rule({ input: 'missing' })] }), null)).rejects.toThrow(
-			'"missing"',
-		);
+		await expect(service.createMethod(body({ rules: [rule({ input: 'missing' })] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'price_method_input_unknown', params: { input: 'missing' } }] },
+		});
 		await expect(
 			service.createMethod(body({ rules: [rule({ input: 'pct' }), rule(10)] }), null),
 		).resolves.toMatchObject({
@@ -524,19 +535,27 @@ describe('bundle price methods', () => {
 			version: 5,
 		});
 		expect((await service.updateMethod('bpm_fixed', body({ code: 'brand_new' }), null)).code).toBe('brand_new');
-		await expect(service.updateMethod('bpm_fixed', body({ code: 'other_method' }), null)).rejects.toBeInstanceOf(
-			ConflictException,
-		);
-		await expect(service.updateMethod('bpm_none', body(), null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.updateMethod('bpm_fixed', body({ code: 'other_method' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'price_method_code_taken' }] },
+		});
+		await expect(service.updateMethod('bpm_none', body(), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'price_method_not_found' }] },
+		});
 	});
 
 	it('deletes an unused method, and refuses one still pricing bundles', async () => {
 		const { service, methods, bundles, catalog } = setup();
-		await expect(service.deleteMethod('bpm_none', null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.deleteMethod('bpm_none', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'price_method_not_found' }] },
+		});
 		bundles.countUsingMethod.mockResolvedValueOnce(1);
-		await expect(service.deleteMethod('bpm_fixed', null)).rejects.toThrow('prices 1 bundle: switch');
+		await expect(service.deleteMethod('bpm_fixed', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'price_method_in_use', params: { count: 1 } }] },
+		});
 		bundles.countUsingMethod.mockResolvedValueOnce(2);
-		await expect(service.deleteMethod('bpm_fixed', null)).rejects.toThrow('prices 2 bundles: switch');
+		await expect(service.deleteMethod('bpm_fixed', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'price_method_in_use', params: { count: 2 } }] },
+		});
 		await service.deleteMethod('bpm_fixed', 'adm_1');
 		expect(methods.deleteById).toHaveBeenCalledWith('bpm_fixed');
 		expect(catalog.record).toHaveBeenCalledWith('adm_1', 'catalog.bundle-method.delete', 'bpm_fixed', {

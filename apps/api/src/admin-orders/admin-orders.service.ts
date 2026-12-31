@@ -1789,13 +1789,11 @@ export class AdminOrdersService implements OnModuleInit {
 		// The portal needs the tax invoice's number: on a packed order it is issued now (D1, EI5B).
 		await this.invoicesSvc?.issueBeforeDispatch(order, actor.id ?? null, now.toISOString());
 		const port = kind === 'eInvoice' ? this.eInvoice : this.eWayBill;
-		// OS-11: the invoice this record is for, read before the IRN exists (the port picks the same one).
-		const invoice =
+		// OS-11: the invoice named when the details are typed by hand next, also after a refusal.
+		const waiting =
 			kind === 'eInvoice' ? await this.eInvoiceTarget(id) : ((await this.invoicesSvc?.currentFor(id)) ?? null);
 		const outcome = await port.raise(order);
-		// Typed by hand next, also after a refusal: the answer names the invoice it will be recorded against (the one
-		// read just above).
-		const named = invoice?.number ? { id: invoice.id, number: invoice.number } : null;
+		const named = waiting?.number ? { id: waiting.id, number: waiting.number } : null;
 		if (outcome.kind === 'notConnected')
 			return { outcome: 'notConnected', ...(outcome.why ? { why: outcome.why } : {}), invoice: named };
 		if (outcome.kind === 'refused') return { outcome: 'refused', message: outcome.message, invoice: named };
@@ -1814,7 +1812,8 @@ export class AdminOrdersService implements OnModuleInit {
 			kind,
 			kind === 'eInvoice' ? 'irpDirect' : 'ewbDirect',
 			actor.id ?? 'unknown',
-			invoice,
+			// The one the portal was sent: another person's IRN may be recorded since the read above.
+			outcome.invoice,
 		);
 		return { outcome: 'raised', order: saved };
 	}

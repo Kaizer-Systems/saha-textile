@@ -397,7 +397,7 @@ describe('the GST returns calendar (G3)', () => {
 		expect(el(fixture, 'button[title="gst_prepare"]')).toBeNull();
 	});
 
-	it('says why the calendar cannot show, and that there is nothing due', async () => {
+	it('says why the calendar cannot show, and never that there is nothing due', async () => {
 		const missing = mount(GstReturnsPage, {
 			gst: { calendar: vi.fn(() => throwError(() => refusal('gst_due_dates_not_installed'))) },
 			company,
@@ -405,7 +405,7 @@ describe('the GST returns calendar (G3)', () => {
 		await settle(missing.fixture);
 		expect(missing.page.calendarProblem()).toBe('gst_problem_due_dates_not_installed');
 		expect(el(missing.fixture, '.alert-warning')?.textContent).toContain('gst_problem_due_dates_not_installed');
-		expect(missing.fixture.nativeElement.textContent).toContain('gst_empty');
+		expect(missing.fixture.nativeElement.textContent).not.toContain('gst_empty');
 
 		const down = mount(GstReturnsPage, {
 			gst: { calendar: vi.fn(() => throwError(() => new Error('down'))) },
@@ -422,6 +422,7 @@ describe('the GST returns calendar (G3)', () => {
 		expect(page.heading()).toBe('—');
 		expect(page.registrationId()).toBe('');
 		expect(calendar).not.toHaveBeenCalled();
+		expect(fixture.nativeElement.textContent).toContain('gst_empty');
 	});
 });
 

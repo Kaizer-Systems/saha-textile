@@ -3,7 +3,7 @@ title: General ledger
 description: The chart of accounts, vouchers and their lines, how documents post, month locks per part of the books, and document locks.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: general ledger chart of accounts voucher journal receipt payment contra reversal period lock month close document lock idempotency paise where money lands bank account gateway clearing
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -43,6 +43,8 @@ Ledgers with `handPosting: false` are control ledgers: only documents post to th
 | Opening  | the system                     | opening balances             |
 | Document | a document's posting           | may use control ledgers      |
 
+A voucher typed by a person holds up to 100 lines. One the system posts holds up to 20,000 (`VOUCHER_LINES_MAX` in `packages/contracts/src/ledger.ts`): the opening journal of a [books import](./books-import-and-export.md#what-bring-in-does), the closing entries of a year and the entries of a conversion have a line or two for every ledger used at every location.
+
 Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is posted. **Reverse** posts the opposite entry on a chosen date with a reason, and only a super admin (the Administrator role) may do it. A voucher typed by hand may carry a reversal date (**Reverse on**), as an accrual undone in the next month does.
 
 **A planned reversal posts by itself.** The hourly timed job `voucher-reversals` (`apps/api/src/ledger/voucher-reversals.ts`), one API copy at a time under its lease, posts the opposite entry of every voucher whose day has come (`LedgerService.runDueReversals`):
@@ -79,7 +81,8 @@ Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is
 The same `idempotencyKey` returns the first voucher instead of posting twice. The voucher form makes one key per form; documents use their own reference.
 
 **The books start.** No voucher is dated before the company's books start (`before_books_start`), except two kinds on its
-eve: the opening balances (an opening entry or an import), and the reversal of an entry older than the books. A posting reads the day as Settings › Company keeps
+eve: the opening balances (an opening entry or an import), until the first year of the books is closed
+(`opening_year_closed`), and the reversal of an entry older than the books. A posting reads the day as Settings › Company keeps
 it; with none saved, the day proposed from the books is set at once, for a person holding `company.edit` to confirm
 (`CompanyService.booksStartFor`), so a posting is never refused for want of it. A voucher refused for its date, or
 for any other reason, takes no number: the journal number is taken only once the voucher passes its checks, and a
@@ -217,7 +220,7 @@ may go into a month locked or closed for ordinary entries (`PostingRequest.yearE
 person holding `accounts.lock` while the year is open). They carry no GST: the input tax taken back posts on its own
 in the first open GST month.
 
-**Save draft** keeps a half-filled voucher with no number (`voucherDrafts`); it shows as Draft in its kind's tab of Accounts › Vouchers ([Accounts menu, lists and Overview](./accounts-lists.md)) and opens again from there, and posting it removes the draft in the same transaction. Files from the Media Library attach to a voucher (`attachments`, by asset id and name); the voucher page links to each one.
+**Save draft** keeps a half-filled voucher with no number (`voucherDrafts`); it shows as Draft in its kind's tab of Accounts › Vouchers ([Accounts menu, lists and Overview](./accounts-lists.md)) and opens again from there, and posting it removes the draft in the same transaction. Until the saved draft is read into the form, neither **Post** nor **Save draft** works. Files from the Media Library attach to a voucher (`attachments`, by asset id and name); the voucher page links to each one.
 
 **Rent and recurring entries** make their drafts from the hourly timed job `recurring-entries` (`apps/api/src/assets/recurring.service.ts`), which one API copy runs at a time under a lease. Each due entry gets one draft per day, however many API copies run the job. The draft and the entry's move to its next day are saved in one transaction. The entry's save checks the version it read (`recurring_entry_changed`). The draft carries the key `recurring:<entryId>:<day>` in `voucherDrafts.key`, which has a unique index over the drafts that have one (`duplicate_draft_key`). When two runs meet, the one that loses saves nothing and logs that the day was already handled. A run that stops between the two writes leaves neither. Drafts written by hand have no key, and a draft keeps its key through later edits.
 
@@ -248,6 +251,8 @@ await ledger.post(
 ```
 
 If the document's transaction fails, neither the document nor its voucher is saved.
+
+A document that also needs new ledgers makes them in the same transaction with `LedgerService.ledgersFor`, which returns the ledger to use for each name and the ones it made; `post` takes those as its last argument, since the chart it reads does not show them before the transaction ends.
 
 ## Roles
 

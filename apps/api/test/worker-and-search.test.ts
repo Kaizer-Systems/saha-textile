@@ -28,6 +28,7 @@ const hoisted = vi.hoisted(() => ({
 	workerClose: vi.fn(async () => {}),
 	documentWorkerClose: vi.fn(async () => {}),
 	documentWorkerOn: vi.fn(),
+	clearOldDocuments: vi.fn(async () => ({ events: 0, jobs: 0 })),
 	rendererClose: vi.fn(async () => {}),
 	rendererConfigs: [] as unknown[],
 	storage: { deleteMany: vi.fn(async () => {}) },
@@ -79,9 +80,11 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 		hoisted.started.push(input);
 		return { close: hoisted.workerClose };
 	},
+	clearOldDocuments: hoisted.clearOldDocuments,
 	startDocumentWorker: () => ({ close: hoisted.documentWorkerClose, on: hoisted.documentWorkerOn }),
 }));
 vi.mock('@saha-textile/adapters-pdf-chromium', () => ({
+	containerMemory: () => null,
 	ChromiumDocumentRenderer: class {
 		close = hoisted.rendererClose;
 		constructor(config: unknown) {
@@ -371,6 +374,16 @@ describe('composeMediaWorker', () => {
 		hoisted.drain.mockResolvedValueOnce({ indexed: 2, removed: 1, failed: 1 });
 		await expect(entry.handlers['search-outbox']?.({} as never)).resolves.toMatchObject({ indexed: 2 });
 		await expect(entry.handlers['search-check']?.({} as never)).resolves.toMatchObject({ missing: 1 });
+	});
+
+	it('lets go of the PDFs an older release left in Redis before it asks Redis for anything else, and says how many', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		hoisted.clearOldDocuments.mockResolvedValueOnce({ events: 113, jobs: 2 });
+		await started();
+		expect(hoisted.clearOldDocuments).toHaveBeenCalledExactlyOnceWith({ host: 'h', port: 1, db: 0 });
+		expect(hoisted.clearOldDocuments).toHaveBeenCalledBefore(hoisted.queue.registerSchedules);
+		expect(log).toHaveBeenCalledWith('old-documents: 113 events and 2 finished jobs let go');
+		log.mockRestore();
 	});
 
 	it('catches search up once the queues are served, saying how much, and survives a failed catch-up', async () => {

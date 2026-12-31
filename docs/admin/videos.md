@@ -4,7 +4,7 @@ wide: true
 description: The shop's YouTube channel feed and the videos on a product, with the Storefront settings that control them, the nightly refresh, the weekly product-video check, the poster copies and what the shop shows.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: youtube videos shorts channel handle home rail refresh now product videos validate poster thumbnail weekly check no longer on youtube storefront settings
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting
@@ -100,7 +100,7 @@ A product carries up to five videos, long videos and Shorts together, each once,
 
 ### The weekly check
 
-Every Monday at 04:30 India time the worker job `product-videos-check` asks YouTube about every video on every product, 50 at a time. A video YouTube does not play any more (made private, deleted, or embedding switched off) is stamped with the day it was found. The shop then leaves it out of the product page, and the form shows it with the badge `No longer on YouTube`. A video that plays again loses the stamp and returns. Only products whose stamps changed are saved.
+Every Monday at 04:30 India time the worker job `product-videos-check` asks YouTube about every video on every product, 50 at a time. A video YouTube does not play any more (made private, deleted, or embedding switched off) is stamped with the day it was found. The shop then leaves it out of the product page, and the form shows it with the badge `No longer on YouTube`. A video that plays again loses the stamp and returns. Only the stamps are written, so whatever is saved to a product while YouTube answers stays.
 
 ### On the product page
 

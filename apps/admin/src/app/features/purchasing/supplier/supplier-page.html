@@ -160,7 +160,9 @@
 					</tbody>
 				</table>
 			</div>
-			} @case ('purchases') {
+			} @case ('purchases') { @if (entries.isLoadingError()) {
+			<app-read-failed (again)="entries.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -216,7 +218,7 @@
 								}
 							</td>
 						</tr>
-						} @empty {
+						} @empty { @if (entries.data()) {
 						<tr>
 							<td colspan="7">
 								<div class="no-data-added">
@@ -224,11 +226,11 @@
 								</div>
 							</td>
 						</tr>
-						}
+						} }
 					</tbody>
 				</table>
 			</div>
-			} @case ('payments') {
+			} } @case ('payments') {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -271,7 +273,9 @@
 					</tbody>
 				</table>
 			</div>
-			} @case ('returns') {
+			} @case ('returns') { @if (returns.isLoadingError()) {
+			<app-read-failed (again)="returns.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -315,7 +319,7 @@
 								</div>
 							</td>
 						</tr>
-						} @empty {
+						} @empty { @if (returns.data()) {
 						<tr>
 							<td colspan="5">
 								<div class="no-data-added">
@@ -323,11 +327,13 @@
 								</div>
 							</td>
 						</tr>
-						}
+						} }
 					</tbody>
 				</table>
 			</div>
-			} @case ('activity') {
+			} } @case ('activity') { @if (activity.isLoadingError()) {
+			<app-read-failed (again)="activity.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -361,7 +367,7 @@
 							</td>
 							<td>{{ row.text }}</td>
 						</tr>
-						} @empty {
+						} @empty { @if (activity.data()) {
 						<tr>
 							<td colspan="3">
 								<div class="no-data-added">
@@ -369,11 +375,11 @@
 								</div>
 							</td>
 						</tr>
-						}
+						} }
 					</tbody>
 				</table>
 			</div>
-			} }
+			} } }
 
 			<div class="d-flex justify-content-end mt-3 flex-wrap gap-2">
 				<app-export-menu
@@ -484,7 +490,7 @@
 						<li>
 							<label>{{ 'supplier_advance_held' | transloco }}:</label>
 							<h4 id="supplier_advance_held">
-								{{ (pre?.advanceHeldINR ?? 0) | rupees }} @if (pre?.openingINR; as opened) {
+								{{ pre?.advanceHeldINR | rupees }} @if (pre?.openingINR; as opened) {
 								<small class="d-block text-muted">
 									{{ 'supplier_advance_from_before' | transloco: { amount: (opened | rupees) } }}
 								</small>
@@ -511,7 +517,7 @@
 						} } @if (data.supplier.rechargeStyle === 'prepaid') {
 						<li>
 							<label>{{ 'supplier_still_prepaid' | transloco }}:</label>
-							<h4 id="supplier_still_prepaid">{{ (pre?.prepaidINR ?? 0) | rupees }}</h4>
+							<h4 id="supplier_still_prepaid">{{ pre?.prepaidINR | rupees }}</h4>
 						</li>
 						} @for (use of usesShown(); track use.id) {
 						<li>
@@ -584,8 +590,12 @@
 </div>
 } @else if (summary.isError()) {
 <div class="container-fluid">
+	@if (nobodyHasIt(summary.error())) {
 	<div class="no-data-added">
 		<h4>{{ 'supplier_not_found' | transloco }}</h4>
 	</div>
+	} @else {
+	<app-read-failed (again)="summary.refetch()" />
+	}
 </div>
 }

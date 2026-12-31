@@ -18,6 +18,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { RecurringEntry } from '@saha-textile/contracts';
 
@@ -39,7 +40,7 @@ const blank = (): JournalRow => ({ ledgerId: '', locationId: '', debit: '', cred
  */
 @Component({
 	selector: 'app-recurring-page',
-	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ReadFailed],
 	templateUrl: './recurring-page.html',
 })
 export class RecurringPage {
@@ -56,7 +57,8 @@ export class RecurringPage {
 	get today(): string {
 		return todayInIndia();
 	}
-	readonly chip = signal<'all' | 'week'>('all');
+	readonly chips = ['all', 'week'] as const;
+	readonly chip = signal<(typeof this.chips)[number]>('all');
 	readonly entries = injectQuery(() => ({
 		queryKey: ASSET_KEYS.recurring,
 		queryFn: () => firstValueFrom(this.gateway.recurring()),
@@ -73,7 +75,11 @@ export class RecurringPage {
 	readonly rows = computed(() =>
 		(this.entries.data() ?? []).filter((e) => this.chip() === 'all' || dueThisWeek(e, this.today)),
 	);
-	readonly weekCount = computed(() => (this.entries.data() ?? []).filter((e) => dueThisWeek(e, this.today)).length);
+	/** How many entries each chip holds; none until they are read. */
+	readonly counts = computed(() => {
+		const entries = this.entries.data();
+		return entries && { all: entries.length, week: entries.filter((e) => dueThisWeek(e, this.today)).length };
+	});
 
 	/** Entries with days that went by without their draft. */
 	readonly missed = computed(() => (this.entries.data() ?? []).filter((e) => e.missedOn.length));

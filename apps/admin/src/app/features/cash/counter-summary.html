@@ -50,7 +50,11 @@
 			{{ 'counter_summary_print' | transloco }}
 		</button>
 	</div>
-	@if (!here.data()?.stores?.length && !here.isPending()) {
+	@if (here.isLoadingError()) {
+	<app-read-failed (again)="here.refetch()" />
+	} @else if (summary.isLoadingError()) {
+	<app-read-failed (again)="summary.refetch()" />
+	} @if (here.data() && !here.data()?.stores?.length) {
 	<p class="help-text mb-0">{{ 'counter_summary_no_store' | transloco }}</p>
 	} @if (summary.data(); as s) {
 	<p class="text-muted small mb-3">

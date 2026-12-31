@@ -14,6 +14,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { AUDIT_LOG_REPOSITORY, LOCATION_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { AccessService, refuseGrant } from './access.service';
 
@@ -57,7 +58,7 @@ export class PeoplePlacesService {
 			const actor = await this.access.of(actorUserId, context);
 			if (!actor || actor.status !== 'active') throw new ForbiddenException('Your account is not active');
 			const person = actorUserId === userId ? actor : await this.access.of(userId, context);
-			if (!person) throw new NotFoundException('User not found');
+			if (!person) throw new NotFoundException(codedRefusal('user_not_found', 'User not found', 'user'));
 			const above = mayActOnPerson(this.access.giver(actor), {
 				...this.access.held(person),
 				administrator: person.roles.some(isAdministratorRole),

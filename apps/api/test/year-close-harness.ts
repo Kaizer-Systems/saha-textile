@@ -184,6 +184,11 @@ export function build(options: Options = {}) {
 			return { id: 'jv_undo' };
 		}),
 		lockPeriods: vi.fn(async () => []),
+		// Nobody else posts here: what the work gives is saved once, in one step.
+		savedUnlessPosted: vi.fn(
+			async (_months: string[], work: () => Promise<(context: unknown) => Promise<unknown>>) =>
+				({ saved: await (await work())({ session: 'tx' }) }) as { saved: unknown } | null,
+		),
 		ensureRoleLedger: vi.fn(async (role: string) => `led_made_${role}`),
 		isSuperAdmin: vi.fn(async () => options.superAdmin ?? true),
 		nameOf: vi.fn(async (id: string) => `Name of ${id}`),

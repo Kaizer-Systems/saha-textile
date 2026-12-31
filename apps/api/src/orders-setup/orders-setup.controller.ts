@@ -352,10 +352,12 @@ export class AdminBusinessesController {
 	@RequirePermissions('order.create')
 	@ApiOperation({
 		operationId: 'searchBusinessBuyers',
-		summary: 'Businesses that buy from us, by name, phone or GSTIN',
+		summary: 'Businesses that buy from us, by name, phone or GSTIN, or the names of saved ones by ids',
 	})
 	buyers(@Query(new ZodValidationPipe(BuyerSearchQuery)) query: BuyerSearchQuery) {
-		return this.businesses.searchBuyers(query.q, query.limit);
+		return 'ids' in query
+			? this.businesses.buyerNames(query.ids)
+			: this.businesses.searchBuyers(query.q, query.limit);
 	}
 
 	@Get(':id')

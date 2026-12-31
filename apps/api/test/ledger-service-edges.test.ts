@@ -6,6 +6,7 @@ import { claimKey, type PostingRequest } from '../src/ledger/ledger.service';
 import {
 	accountant,
 	administrator,
+	BOOK_GROUPS,
 	entry,
 	filed,
 	ledgerBench,
@@ -140,6 +141,111 @@ describe('a document saved after its month was shut (owner, 23 Dec 2026)', () =>
 		expect(await service.post(bill(), TX)).toBe(vouchers[0]);
 		expect(vouchers).toHaveLength(1);
 		expect(await service.vouchersOfSource('purchaseEntry', 'pe_1')).toEqual(vouchers);
+	});
+});
+
+describe('new ledgers made with the entry that needs them', () => {
+	const inGroup = (id: string) => BOOK_GROUPS.find((g) => g.id === id) as never;
+	const names = [
+		{ name: ' Tea and snacks ', group: inGroup('g_costs') },
+		{ name: 'Old loan', group: inGroup('g_loans') },
+	];
+
+	it('are saved in one go in its step, each with its line in the edit log; asked for none, nothing is read', async () => {
+		const { service, books, audit } = ledgerBench();
+		const { ids, made } = await service.ledgersFor([null, ...names], 'adm_ca', TX);
+		expect(ids).toEqual([null, ...made.map((l) => l.id)]);
+		expect(made.map((l) => [l.name, l.groupId, l.nature, l.systemKey, l.roles, l.active, l.updatedBy])).toEqual([
+			['Tea and snacks', 'g_costs', 'expense', null, [], true, 'adm_ca'],
+			['Old loan', 'g_loans', 'asset', null, [], true, 'adm_ca'],
+		]);
+		expect(books.ledgersIn.mock.calls).toEqual([[['g_costs', 'g_loans'], TX]]);
+		expect(books.addLedgers.mock.calls).toEqual([[made, TX]]);
+		const inLog = made.map((l) =>
+			expect.objectContaining({
+				actorUserId: 'adm_ca',
+				action: 'accounts.ledger.create',
+				entityType: 'ledger',
+				entityId: l.id,
+				diffs: [{ field: 'name', after: l.name }],
+			}),
+		);
+		expect(audit.appendAll.mock.calls).toEqual([[inLog, TX]]);
+		expect(await service.ledgersFor([null], 'adm_ca', TX)).toEqual({ ids: [null], made: [] });
+		expect(books.ledgersIn).toHaveBeenCalledTimes(1);
+	});
+
+	it('are one for each name in a group, and none for a name an active ledger there has', async () => {
+		const { service, books, audit, ledgers } = ledgerBench();
+		const [costs, loans] = [inGroup('g_costs'), inGroup('g_loans')];
+		const asked = (...given: [string, never][]) =>
+			service.ledgersFor(
+				given.map(([name, group]) => ({ name, group })),
+				null,
+				TX,
+			);
+		const { ids, made } = await asked(['Tea', costs], ['RENT', costs], [' tea', costs], ['Rent', loans]);
+		expect(made.map((l) => [l.name, l.groupId])).toEqual([
+			['Tea', 'g_costs'],
+			['Rent', 'g_loans'],
+		]);
+		expect(ids).toEqual([made[0]?.id, 'led_rent', made[0]?.id, made[1]?.id]);
+		// All of them stand already: nothing is written.
+		expect(await asked(['rent', costs])).toEqual({ ids: ['led_rent'], made: [] });
+		expect([books.addLedgers, audit.appendAll].map((write) => write.mock.calls.length)).toEqual([1, 1]);
+		// One switched off takes no entry.
+		Object.assign(ledgers, [...ledgers.map((l) => ({ ...l, active: l['id'] !== 'led_rent' }))]);
+		expect((await asked(['Rent', costs])).made).toHaveLength(1);
+	});
+
+	it('take the entry though the chart doesn’t show them yet, on its own day and on a later one', async () => {
+		const { service, vouchers } = ledgerBench({ locks: [lock('2026-10', 'journal', 'locked')] });
+		const { ids, made } = await service.ledgersFor(names, 'adm_ca', TX);
+		const [tea, loan] = ids as [string, string];
+		const opening = (date: string, idempotencyKey: string): PostingRequest => ({
+			date,
+			kind: 'journal',
+			narration: 'Opening balances',
+			lines: [
+				{ ledger: { id: tea }, debitPaise: 50_00, locationId: 'loc_shop' },
+				{ ledger: { id: loan }, creditPaise: 50_00, locationId: 'loc_shop' },
+			],
+			source: { type: 'import', id: 'imp_1', number: null },
+			idempotencyKey,
+			late: 'automatic',
+		});
+		await service.post(opening('2026-11-05', 'booksImport:1'), TX, 'adm_ca', made);
+		await service.post(opening('2026-10-05', 'booksImport:2'), TX, 'adm_ca', made);
+		expect(vouchers.map((v) => [v.date, v.lines.map((l) => l.ledgerId)])).toEqual([
+			['2026-11-05', [tea, loan]],
+			['2026-11-01', [tea, loan]],
+		]);
+		expect(await refusal(service.post(opening('2026-11-05', 'booksImport:3'), TX, 'adm_ca'))).toBe(
+			'voucher_problem:ledger_unknown',
+		);
+	});
+
+	it('take the entries that follow it too, and stand beside one its waiting tax makes', async () => {
+		const { service, vouchers, ledgers } = ledgerBench({ filings: [filed('GSTR-3B', '2026-10')] });
+		const { ids, made } = await service.ledgersFor([{ name: 'Cloth', group: inGroup('g_costs') }], null, TX);
+		const cloth = ids[0] as string;
+		const [, ...taxAndSupplier] = BILL;
+		const lines = [{ ledger: { id: cloth }, debitPaise: 10_000_00, locationId: 'loc_shop' }, ...taxAndSupplier];
+		const then = {
+			date: '2026-11-10',
+			narration: 'Paid before it came',
+			lines: [
+				{ ledger: { id: 'led_creditors' }, debitPaise: 100_00, locationId: 'loc_shop' },
+				{ ledger: { id: cloth }, creditPaise: 100_00, locationId: 'loc_shop' },
+			],
+		};
+		await service.post(bill({ lines, then } as never), TX, 'adm_ca', made);
+		const waiting = ledgers.find((l) => l['name'] === 'GST input awaiting claim')?.['id'];
+		expect(vouchers.map((v) => [v.date, v.lines.map((l) => l.ledgerId)])).toEqual([
+			['2026-10-05', [cloth, waiting, waiting, 'led_creditors']],
+			['2026-11-01', ['led_cgst_in', waiting, 'led_sgst_in', waiting]],
+			['2026-11-10', ['led_creditors', cloth]],
+		]);
 	});
 });
 
@@ -299,6 +405,47 @@ describe('an entry reversed on its own page', () => {
 			'books_eve_shut',
 			{ eve: '2026-11-30' },
 		]);
+	});
+
+	it('goes on the books’ eve only in the first month’s turn, judged in the step that posts it', async () => {
+		const taken: string[] = [];
+		const takeTurns = async ([name]: string[]) => void taken.push(String(name));
+		const yearCloses = { list: vi.fn(async (_context?: unknown) => []) };
+		const profile = { kind: 'proprietorship', booksStartOn: '2026-12-01' };
+		const { service, periods, gstReturns } = ledgerBench({
+			vouchers: [entry()],
+			profile,
+			parts: { yearCloses, turns: { takeTurns } },
+		});
+		await service.reverse('jv_rent', { ...back, date: '2026-11-30' }, administrator);
+		expect(taken).toEqual(['books-month:2026-12', 'books-month:2026-11']);
+		for (const { list } of [yearCloses, periods, gstReturns]) expect(list).toHaveBeenCalledWith(TX);
+		// Without the years (a test by hand) every one reads as open.
+		const bare = ledgerBench({ vouchers: [entry()], profile });
+		expect(await refusal(bare.service.reverse('jv_rent', { ...back, date: '2026-11-30' }, administrator))).toBe(
+			'done',
+		);
+	});
+
+	it('gives the books’ eve no opening entry once their first year is closed, judged in the step that posts it', async () => {
+		const closed = { year: '2026-27', closedAt: '2026-12-10T06:00:00.000Z' };
+		const yearCloses = { list: vi.fn(async (_context?: unknown) => [closed]) };
+		const profile = { kind: 'proprietorship', booksStartOn: '2026-12-01' };
+		const { service, vouchers } = ledgerBench({ profile, parts: { yearCloses } });
+		const opening = (date: string) =>
+			refusal(service.post(bill({ kind: 'opening', date, idempotencyKey: `opening:${date}` }), TX));
+		expect(await opening('2026-11-30')).toBe('opening_year_closed');
+		expect(yearCloses.list).toHaveBeenLastCalledWith(TX);
+		expect(vouchers).toEqual([]);
+		// Asked beforehand: for a day before the books, and with no day for a whole set of balances brought in.
+		const asked = (on: string | null) => refusal(service.refuseOpeningOnceFinal(on));
+		expect(await asked('2026-11-30')).toBe('opening_year_closed');
+		expect(await asked(null)).toBe('opening_year_closed');
+		expect(await asked('2026-12-01')).toBe('done');
+		expect(await opening('2026-12-15')).toBe('done');
+		// Books without a start day, or whose first year is open, take it.
+		for (const bench of [ledgerBench({ profile: null }), ledgerBench({ profile })])
+			expect(await refusal(bench.service.refuseOpeningOnceFinal(null))).toBe('done');
 	});
 
 	it('answers the reversal another click made at the same moment, and passes any other failure on', async () => {
@@ -612,6 +759,82 @@ describe('month locks and filings', () => {
 		periods.save.mockRejectedValueOnce(down);
 		await expect(service.lockPeriods(change('2026-10', 'locked'), accountant)).rejects.toBe(down);
 		expect(audit.append).not.toHaveBeenCalled();
+	});
+
+	it('takes the turn of the month with an entry, a lock and a filing, in the step that saves it', async () => {
+		const turns = {
+			takeTurns: vi.fn(async (_names: readonly string[], _day: string | null, _context: unknown) => undefined),
+			turnsTaken: vi.fn(async (_name: string, _context?: unknown) => 0),
+		};
+		const months = () => turns.takeTurns.mock.calls.splice(0).map(([names, day]) => [names, day]);
+		const company = { getRegistration: async () => ({ id: 'reg_wb', gstin: '19DBYPS6736R1ZZ', terms: [] }) };
+		const { service, periods, gstReturns, audit } = ledgerBench({ parts: { turns } });
+		await service.post(bill(), TX, 'adm_ca');
+		expect(months()).toEqual([[['books-month:2026-10'], null]]);
+
+		await service.lockPeriods(
+			{ months: ['2026-09', '2026-10'], parts: ['cash'], state: 'locked', reason: 'Checked' } as never,
+			administrator,
+			TX,
+		);
+		expect(months()).toEqual([[['books-month:2026-09', 'books-month:2026-10'], null]]);
+		expect([periods.list.mock.lastCall, periods.save.mock.lastCall?.[2]]).toEqual([[TX], TX]);
+		expect(audit.append.mock.lastCall?.[1]).toEqual(TX);
+
+		Object.assign(service, { company: { getProfile: async () => null, ...company } });
+		const write = {
+			gstRegistrationId: 'reg_wb',
+			returnType: 'PMT-06',
+			month: '2026-11',
+			arn: 'AA1912260012345',
+			filedOn: '2026-12-15',
+		};
+		await service.markFiled(write as never, administrator);
+		expect(months()).toEqual([[['books-month:2026-11'], null]]);
+		expect(gstReturns.insert).toHaveBeenCalledWith(expect.objectContaining({ month: '2026-11' }), TX);
+
+		// A year's close or a conversion: saved in the turns of its months; without them (a test by hand) nobody is beside it.
+		const save = vi.fn(async () => 'saved');
+		expect(await service.savedUnlessPosted(['2026-09'], async () => save)).toEqual({ saved: 'saved' });
+		expect(months()).toEqual([[['books-month:2026-09'], null]]);
+		expect(await ledgerBench().service.savedUnlessPosted(['2026-09'], async () => save)).toEqual({
+			saved: 'saved',
+		});
+	});
+
+	it('takes the turn of the books’ eve with their first month, where what stood before them stands', async () => {
+		const taken: string[][] = [];
+		const takeTurns = async (names: string[]) => void taken.push(names);
+		const { service } = ledgerBench({
+			profile: { kind: 'proprietorship', booksStartOn: '2026-04-01' },
+			parts: { turns: { takeTurns, turnsTaken: async () => 0 } },
+		});
+		for (const months of [['2026-04', '2026-05'], ['2027-04']])
+			await service.savedUnlessPosted(months, async () => async () => undefined);
+		expect(taken).toEqual([
+			['books-month:2026-03', 'books-month:2026-04', 'books-month:2026-05'],
+			['books-month:2027-04'],
+		]);
+	});
+
+	it('takes the turns when the save is written, for one that nobody else should wait for', async () => {
+		const order: string[] = [];
+		const takeTurns = async () => void order.push('turns');
+		const { service } = ledgerBench({ parts: { turns: { takeTurns, turnsTaken: async () => 0 } } });
+		await service.savedUnlessPosted(['2026-09'], async () => async () => order.push('save'), 'last');
+		expect(order).toEqual(['save', 'turns']);
+	});
+
+	it('names the eve of books that start inside a year with the months of that year', async () => {
+		const taken: string[][] = [];
+		const takeTurns = async (names: string[]) => void taken.push(names);
+		const { service } = ledgerBench({
+			profile: { kind: 'proprietorship', booksStartOn: '2026-07-01' },
+			parts: { turns: { takeTurns, turnsTaken: async () => 0 } },
+		});
+		await service.savedUnlessPosted(['2026-06', '2026-07'], async () => async () => undefined);
+		// June twice: the store takes each name once (`takeTurns`), and `savedUnlessMoved` counts it alike before and after.
+		expect(taken).toEqual([['books-month:2026-06', 'books-month:2026-06', 'books-month:2026-07']]);
 	});
 
 	it('takes a filing back only for an Administrator, once, and only one that is there', async () => {

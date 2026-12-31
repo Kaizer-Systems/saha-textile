@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
 import { BundleService } from '@data-access/services/bundle.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -119,8 +120,10 @@ export class PriceMethodList {
 			await firstValueFrom(this.bundles.deleteMethod(row.id));
 			this.notifier.showSuccess(this.transloco.translate('bundle_method_removed'));
 			await this.load();
-		} catch {
-			this.notifier.showError(this.transloco.translate('bundle_method_in_use'));
+		} catch (error) {
+			// The notice of the failed call says a reason that has words.
+			if (!codedRefusalKey(error))
+				this.notifier.showError(this.transloco.translate('something_went_wrong_please_try_again'));
 		}
 	}
 }

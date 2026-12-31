@@ -321,20 +321,28 @@ export class PurchaseItemsService {
 			compareAtPriceINR: body.mrpINR,
 			salePriceINR: discounted ? body.sellingPriceINR : null,
 		});
-		await this.products.save(product);
-		await this.variants.save(base);
-		if (body.supplierId && body.supplierItemCode) {
-			await this.itemCodes.remember(body.supplierId, body.supplierItemCode, base.id);
-		}
-		await this.searchOutbox.request([id], new Date()).catch(() => undefined);
-		await this.support.record({
-			actor,
-			action: 'catalog.product.create',
-			entityType: 'product',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} made draft product ${sku} "${body.name}" from a supplier bill (HSN ${defaults.hsnCode ?? 'not set'} from the category).`,
-			facts: { sku, from: 'purchase_entry' },
+		const by = await this.support.nameOf(actor);
+		await this.support.inTransaction(async (context) => {
+			// Held as in any save that files a product: a category deleted meanwhile refuses the draft, and nothing of it is kept.
+			if (!(await this.categories.hold([body.categoryId], context)).length) throw missing('Category');
+			await this.products.save(product);
+			await this.variants.save(base, context);
+			if (body.supplierId && body.supplierItemCode) {
+				await this.itemCodes.remember(body.supplierId, body.supplierItemCode, base.id, context);
+			}
+			await this.support.record(
+				{
+					actor,
+					action: 'catalog.product.create',
+					entityType: 'product',
+					entityId: id,
+					text: `${by} made draft product ${sku} "${body.name}" from a supplier bill (HSN ${defaults.hsnCode ?? 'not set'} from the category).`,
+					facts: { sku, from: 'purchase_entry' },
+				},
+				context,
+			);
 		});
+		await this.searchOutbox.request([id], new Date()).catch(() => undefined);
 		const [fact] = await this.stock.variantsOfProduct(id);
 		if (!fact) throw missing('Product');
 		const [option] = await this.options([fact], body.supplierId ?? null);

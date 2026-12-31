@@ -201,10 +201,13 @@ export class AdminOrdersController {
 	@RequirePermissions('order.create')
 	@ApiOperation({
 		operationId: 'searchOrderCustomers',
-		summary: 'Shop customers for the Create order picker, found by name, phone or email',
+		summary:
+			'Shop customers for the Create order picker, by name, phone or email, or the names of saved ones by ids',
 	})
 	searchCustomers(@Query(new ZodValidationPipe(CustomerBuyerQuery)) query: CustomerBuyerQuery) {
-		return this.checkout.searchCustomers(query.q, query.limit);
+		return 'ids' in query
+			? this.checkout.customerNames(query.ids)
+			: this.checkout.searchCustomers(query.q, query.limit);
 	}
 
 	@NotPlaceBound('a buyer’s saved addresses: buyers belong to the company, not to a location')

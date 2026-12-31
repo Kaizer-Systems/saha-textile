@@ -375,6 +375,7 @@
 			<app-export-menu
 				*hasPermission="'stock_report.export'"
 				id="stock_register_export"
+				[disabled]="!register.data()"
 				[source]="exportRegisterSource()"
 			/>
 		</div>
@@ -423,7 +424,9 @@
 		</table>
 	</div>
 	<p class="small text-muted mt-3 mb-0">{{ 'register_note' | transloco }}</p>
-	} @case ('unpaid') {
+	} @case ('unpaid') { @if (unpaid.isLoadingError()) {
+	<app-read-failed (again)="unpaid.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -457,7 +460,7 @@
 					<td class="text-end text-nowrap">{{ row.leftINR | rupees }}</td>
 					<td class="text-end text-nowrap">{{ row.days }}</td>
 				</tr>
-				} @empty {
+				} @empty { @if (unpaid.data()) {
 				<tr>
 					<td colspan="7">
 						<div class="no-data-added">
@@ -465,10 +468,11 @@
 						</div>
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<div class="d-flex justify-content-between mt-3 flex-wrap gap-2">
 		<p class="small text-muted mb-0">{{ 'unpaid_note' | transloco: { days: unpaid.data()?.alertDays ?? 150 } }}</p>
 		<app-export-menu

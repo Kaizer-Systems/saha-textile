@@ -3,7 +3,7 @@ title: Request lifecycle and boundary tracing
 description: How a request enters the API, crosses application and domain boundaries, reaches an adapter, and returns safely.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 wide: true
 search_keywords: 'flight simulator photon checkout place idempotency transaction ghost stages trace'
 source_of_truth:
@@ -93,6 +93,10 @@ After the guards:
 
 - `ZodValidationPipe` parses the body and query where a contract is declared.
 - A request body is read up to the server's ordinary limit (Fastify's default, about 1 MB); a larger one is answered `413` before any guard runs. A route that reads a whole file as text names its own limit with `@RouteConfig({ bodyLimit: <bytes> })`, and `bodyLimitFromRouteConfig` (`apps/api/src/common/route-body-limit.ts`, an `onRoute` hook added in `bootstrap.ts`) copies it onto the route. The books import routes and the Export menu's route are the ones that do, and the edge has a location of its own for each address with the same limit ([Books import and export](../accounts/books-import-and-export.md#how-large-a-file-may-be), [Exports](../admin/exports.md#on-the-server)). Everywhere else the proxy's own, smaller limit applies first.
+- On those routes a request over the ordinary limit waits for its turn before its body is read (`LargeRequests` in `apps/api/src/common/large-requests.ts`), because its rows stay in the API's memory until the work with them is done. Each copy of the API reads and answers one at a time, in the order they came; a smaller request never waits.
+    - Whoever isn't signed in to the admin is refused with `session_missing` before the turn, so nothing of the body is read. Permissions are checked by the guards afterwards.
+    - The turn ends when the route has answered, because the rows are in memory until then. It also ends when the browser goes away before the work has begun, when the body hasn't come in after 10 seconds, and when the work takes longer than 60 seconds, so neither a slow line nor work that hangs keeps the others out.
+    - After waiting for 30 seconds a request is refused with `503` and the code `large_request_waited`.
 - The controller calls a service, and the service calls ports.
 - Ownership checks return 404 on mismatch for orders, carts and sessions.
 - `HttpExceptionFilter` turns every failure into `ApiErrorResponse`.
@@ -161,7 +165,7 @@ The shop's checkout is a signed-in storefront flow (`@Audience('storefront')`) i
 1. `POST /storefront/checkout/quote` prices the shopper's own cart from the live catalogue: lines, shipping with its reason, coupons, notes, and whether Pay is on. It saves nothing.
 2. `POST /storefront/checkout/place` is checked like any write: `SessionGuard` reads the httpOnly access cookie, `CsrfGuard` requires the session-bound token in the `x-csrf-token` header, and `CheckoutPlace` validates the body, which names no user id. The service repeats the pricing, with the total in whole rupees, then in one transaction takes the order's number, chooses where it ships from, holds the pieces for 15 minutes, saves the order from the same figures, takes the gift card and wallet shares and holds its coupon uses. After the transaction it starts a payment attempt. The body carries `seen`, the value the quote on screen was given for everything it was priced from: when the repeated pricing comes to another value, nothing is saved or charged and the answer is `checkout_amount_changed`. A repeated `idempotencyKey` reuses the order, and so does any other Pay for the same checkout (another tab, Back and Pay again, a second copy of the API): `seen` with the customer and the buyer's business details is the checkout's key, and a unique index allows one order per key until that order is cancelled, so a second Pay does not create another order. A checkout changed after Pay has another key and makes its own order; when the shopper's earlier unpaid order holds the pieces, the coupon or the balance it needs, the new order takes its place in the same transaction. When nothing is left to pay, because the gift card balance and the wallet paid it all or discounts took the whole price, the order is placed at once with no gateway handoff.
 3. The answer carries the handoff the browser follows: a redirect or a form post to the gateway.
-4. The gateway reaches the API through `POST /payments/ccavenue/return`, `POST /payments/ccavenue/notify` or `POST /payments/paypal/webhook`. These routes are public and carry no cookies. Each only names an attempt; the API asks the gateway how the payment ended, and the answer to the browser never says how far a forged post got.
+4. The gateway reaches the API through `POST /payments/ccavenue/return`, `POST /payments/ccavenue/notify` or `POST /payments/paypal/webhook`. These routes are public and carry no cookies. Each only names an attempt; the API asks the gateway how the payment ended, and the answer to the browser never says how far a forged post got. An answer is saved only while the stored attempt may still make that move, so one that arrives after a newer one changes nothing.
 5. The return page calls `POST /storefront/checkout/attempts/:attemptId/confirm`, and `GET /storefront/checkout/attempts/:attemptId` reads the outcome. Both answer only for the signed-in shopper's own attempt.
 
 ## Error taxonomy

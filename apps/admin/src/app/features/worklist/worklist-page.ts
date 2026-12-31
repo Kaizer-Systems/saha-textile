@@ -16,6 +16,7 @@ import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WHOLE_PIECE, WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { WorklistRow } from '@saha-textile/contracts';
 
@@ -42,7 +43,7 @@ export const WORKLIST_AREAS = [
  */
 @Component({
 	selector: 'app-worklist-page',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, RouterLink, ExportMenu],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, RouterLink, ExportMenu, ReadFailed],
 	templateUrl: './worklist-page.html',
 })
 export class WorklistPage {
@@ -74,17 +75,20 @@ export class WorklistPage {
 		queryFn: () => firstValueFrom(this.gateway.mine()),
 		enabled: this.scope() === 'asked',
 	}));
-	/** The rows of the scope picked. */
-	readonly source = computed(() => (this.scope() === 'asked' ? this.mineList.data() : this.list.data()) ?? []);
+	/** What is read for the scope picked, and its rows. */
+	readonly reading = computed(() => (this.scope() === 'asked' ? this.mineList : this.list));
+	readonly source = computed(() => this.reading().data() ?? []);
 	readonly rows = computed(() =>
 		this.source().filter(
 			(r) => (!this.need() || r.needs === this.need()) && (!this.area() || r.area === this.area()),
 		),
 	);
 
-	/** N1: a tab's count ('' for All). */
-	countIn(area: (typeof WORKLIST_AREAS)[number] | ''): number {
-		return this.source().filter((r) => !area || r.area === area).length;
+	/** N1: a tab's count ('' for All); none until the rows are read. */
+	countIn(area: (typeof WORKLIST_AREAS)[number] | ''): number | undefined {
+		return this.reading()
+			.data()
+			?.filter((r) => !area || r.area === area).length;
 	}
 	countOf(need: (typeof WORKLIST_NEEDS)[number] | ''): number {
 		return (this.list.data() ?? []).filter((r) => !need || r.needs === need).length;

@@ -3,7 +3,7 @@ title: Many copies of the API
 description: The cluster helpers that keep the API correct with any number of copies on any number of servers - leased timed jobs, start-up tasks, change signals, shared limits, shared GST e-document sign-ins, the MongoDB seed list and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/core-domain/src/ports/job-lease.port.ts
     - packages/core-domain/src/ports/change-signal.port.ts
@@ -218,6 +218,10 @@ open is let through. On stop it disconnects without sending a command (a `QUIT` 
 opened). A count that Redis does not answer within half a second (`COUNT_WITHIN_MS`, the general request limit's too)
 is let through, and is never sent again on a later connection. `apps/api/test/shared-limit-redis.test.ts` (`RUN_REDIS_IT=1`, database 15) checks on a real Redis that the 61st
 use of a 60-a-minute limit is refused across two copies, and that uses are let through while Redis is away.
+
+What spares a copy's own memory is counted in that copy alone, because each copy has a container of its own: the turns of
+large requests ([Request lifecycle](./request-lifecycle.md)) and of the gift card pictures it makes. These are listed with
+their reason in `scripts/single-copy-allowlist.json`.
 
 `pause(ms, signal)` (in `cluster-config.ts`) is the wait to use inside a run: it ends at once when the run's `signal`
 aborts, so a drain or a script's close is never held up by a wait.

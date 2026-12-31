@@ -3,7 +3,7 @@ import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule } from '@angul
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import { Select2, type Select2Data, type Select2SearchEvent } from 'ng-select2-component';
+import { Select2 } from 'ng-select2-component';
 import { map, of, Subject, switchMap, takeUntil } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
@@ -14,14 +14,18 @@ import {
 	LocalizedFields,
 	SOURCE_LOCALE,
 } from '@core/i18n/localized-fields';
+import { PickNames } from '@core/picks/pick-names';
+import { OpenedRecord } from '@core/state/opened-record';
 import { FaqScope, IFaq } from '@data-access/interfaces/faq.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
-import { injectCatalogProductsQuery } from '@data-access/queries/product.queries';
 import { FaqService } from '@data-access/services/faq.service';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 const idList = (value: unknown): string[] => (Array.isArray(value) ? value.map(String).filter(Boolean) : []);
 
@@ -29,7 +33,19 @@ const idList = (value: unknown): string[] => (Array.isArray(value) ? value.map(S
 	selector: 'app-form-faq',
 	templateUrl: './form-faq.html',
 	styleUrls: ['./form-faq.scss'],
-	imports: [Select2, ReactiveFormsModule, FormFields, Button, TranslocoModule, LanguageSwitch, AdvancedDropdown],
+	imports: [
+		Select2,
+		ReactiveFormsModule,
+		FormFields,
+		Button,
+		TranslocoModule,
+		LanguageSwitch,
+		AdvancedDropdown,
+		PickBox,
+		ReadFailed,
+		RecordMissing,
+	],
+	providers: [PickNames],
 })
 export class FormFaq {
 	private page = inject<Document>(DOCUMENT);
@@ -48,7 +64,9 @@ export class FormFaq {
 	];
 
 	public form: FormGroup;
-	public faq: IFaq | null;
+	/** The question being edited; none on the page that adds one. */
+	public faq: IFaq | undefined;
+	readonly opened = new OpenedRecord();
 	readonly fields: LocalizedFields;
 	readonly locales = inject(ActiveLanguages).list();
 	readonly gaps = signal<Record<string, LanguageGap[]>>({});
@@ -59,28 +77,6 @@ export class FormFaq {
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	readonly categoryOptions = computed(() => this.categoriesQuery.data()?.data ?? []);
 	readonly selectedCategories = signal<string[]>([]);
-	private readonly chosenProducts = signal<string[]>([]);
-	private readonly chosenQuery = injectCatalogProductsQuery(() => ({ ids: this.chosenProducts(), pageSize: 100 }));
-	private readonly productSearch = signal('');
-	private readonly productsQuery = injectCatalogProductsQuery(() => ({
-		search: this.productSearch() || undefined,
-		pageSize: 50,
-	}));
-	/** Search results, plus any chosen product the results do not include, so it keeps a row and its name. */
-	readonly productOptions = computed<Select2Data>(() => {
-		const rows = (this.productsQuery.data()?.items ?? []).map((row) => ({ value: row.id, label: row.title }));
-		const shown = new Set(rows.map((row) => row.value));
-		const names = new Map(this.chosenQuery.data()?.items.map((row) => [row.id, row.title]));
-		const kept = this.chosenProducts()
-			.filter((id) => !shown.has(id))
-			.map((id) => ({ value: id, label: names.get(id) ?? id }));
-		return [...kept, ...rows];
-	});
-
-	searchProducts(event: Select2SearchEvent) {
-		this.productSearch.set(event.search ?? '');
-	}
-
 	selectCategories(ids: string[]) {
 		if (!Array.isArray(ids)) return;
 		this.selectedCategories.set(ids);
@@ -122,25 +118,26 @@ export class FormFaq {
 			.pipe(
 				switchMap((params) => {
 					if (!params['id']) return of();
-					return this.faqService
-						.getFaqs()
-						.pipe(map((res) => res.data.find((faq) => faq.id == params['id']) ?? null));
+					return this.opened.read(
+						this.faqService
+							.getFaqs()
+							.pipe(map((res) => res.data.find((faq) => faq.id === params['id']) ?? null)),
+					);
 				}),
 				takeUntil(this.destroy$),
 			)
 			.subscribe((faq) => {
 				this.faq = faq;
 				this.form.patchValue({
-					status: this.faq?.status,
-					scope: this.faq?.scope ?? 'global',
-					categoryIds: this.faq?.categoryIds ?? [],
-					productIds: this.faq?.productIds ?? [],
+					status: faq.status,
+					scope: faq.scope ?? 'global',
+					categoryIds: faq.categoryIds ?? [],
+					productIds: faq.productIds ?? [],
 				});
-				this.selectedCategories.set(this.faq?.categoryIds ?? []);
-				this.chosenProducts.set(this.faq?.productIds ?? []);
+				this.selectedCategories.set(faq.categoryIds ?? []);
 				this.fields.load({
-					title: { en: this.faq?.title ?? '', bn: this.faq?.titleBn ?? '' },
-					description: { en: this.faq?.description ?? '', bn: this.faq?.descriptionBn ?? '' },
+					title: { en: faq.title, bn: faq.titleBn ?? '' },
+					description: { en: faq.description, bn: faq.descriptionBn ?? '' },
 				});
 				this.refreshMissing();
 			});
@@ -148,6 +145,7 @@ export class FormFaq {
 	}
 
 	submit() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		const title = this.fields.text('title');
 		const description = this.fields.text('description');
@@ -172,7 +170,7 @@ export class FormFaq {
 				descriptionBn: description['bn'] ?? '',
 				categoryIds: idList(raw.categoryIds),
 				productIds: idList(raw.productIds),
-				faqId: this.faq?.faqId,
+				id: this.faq?.id,
 			})
 			.pipe(takeUntil(this.destroy$))
 			.subscribe(() => void this.router.navigateByUrl('/faq'));

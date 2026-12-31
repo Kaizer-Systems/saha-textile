@@ -4,6 +4,7 @@ import type { ProductRepository, WishlistRepository } from '@saha-textile/core-d
 
 import { domainRefusal } from '../auth/domain-refusal';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
+import { codedRefusal } from '../common/coded-refusal';
 import { PRODUCT_REPOSITORY, WISHLIST_REPOSITORY } from '../infra/tokens';
 
 /**
@@ -30,7 +31,8 @@ export class WishlistService {
 		if (current.length >= WISHLIST_ACCOUNT_LIMIT) {
 			throw domainRefusal('wishlist_full', 'Your wishlist is full. Remove something to save this.');
 		}
-		if (!(await this.products.findById(productId, 'public'))) throw new NotFoundException('Product not found');
+		if (!(await this.products.findById(productId, 'public')))
+			throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
 		await this.wishlist.add({ customerId, productId, at: now.toISOString() });
 		return { productIds: [productId, ...current] };
 	}

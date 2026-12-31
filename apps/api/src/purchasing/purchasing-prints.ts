@@ -104,7 +104,7 @@ export class PurchasingPrints {
 	) {}
 
 	private async print(
-		build: (brand: Brand, details: ShopDetails) => { html: string; title: string },
+		build: (brand: Brand, details: ShopDetails) => { html: string; kind: string; title: string },
 		extra: DocumentAsset[] = [],
 	) {
 		if (!this.renderer) throw refuse('pdf_unavailable', 'PDFs cannot be made on this server yet.');
@@ -114,10 +114,11 @@ export class PurchasingPrints {
 			this.support.shopDetails(),
 		]);
 		const brand: Brand = { hasLogo: Boolean(logo.asset), shopName: logo.shopName, themeColor: logo.themeColor };
-		const { html, title } = build(brand, shop);
+		const { html, kind, title } = build(brand, shop);
 		const request: DocumentRenderRequest = {
 			html,
 			assets: [...assets, ...(logo.asset ? [logo.asset] : []), ...extra],
+			kind,
 			title,
 			author: shop.legalName || logo.shopName,
 			page: { size: 'A4', landscape: false, marginMm: { top: 14, right: 12, bottom: 16, left: 12 } },
@@ -174,6 +175,7 @@ export class PurchasingPrints {
 				)
 			: await this.print((brand, shop) => ({
 					html: this.receiptHtml(entry, supplier, shop, brand),
+					kind: 'goodsReceipt',
 					title: `Goods receipt ${entry.number ?? entry.billNumber}`,
 				}));
 		return {
@@ -274,6 +276,7 @@ export class PurchasingPrints {
 				)
 			: await this.print((brand, shop) => ({
 					html: this.returnHtml(kind, doc, entry, supplier, shop, brand),
+					kind: paper,
 					title: `${RETURN_PAPER_TITLES[paper]} ${number}`,
 				}));
 		return { fileName: `${number.replace(/\//g, '-')}.pdf`, data };
@@ -372,6 +375,7 @@ s{color:#444}
 		const data = await this.renderer.renderPdf({
 			html: this.labelsHtml(body, labels),
 			assets: assets.filter((asset) => asset.path.startsWith('fonts/')),
+			kind: 'labels',
 			title: 'Barcode labels',
 			author: 'Purchases and stock',
 			page: { size: 'A4', landscape: false, marginMm: { top: 0, right: 0, bottom: 0, left: 0 } },

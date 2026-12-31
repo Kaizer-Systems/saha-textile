@@ -165,10 +165,14 @@ export async function openDropdown(field: Locator): Promise<void> {
 /**
  * Types into a select2 search box one key at a time, letting a frame pass after each key. The box
  * takes its text on key-up and Angular refreshes it on the next frame; Playwright's own typing puts
- * the next key-down in that same frame, so the box would write the older text back over it.
+ * the next key-down in that same frame, so the box would write the older text back over it. A page with several
+ * pickers of many has a search box in each: name the one that is meant.
  */
-export async function typeInPicker(page: Page, text: string): Promise<void> {
-	const field = page.locator('.select2-search__field');
+export async function typeInPicker(
+	page: Page,
+	text: string,
+	field = page.locator('.select2-search__field'),
+): Promise<void> {
 	for (const key of text) {
 		await field.press(key);
 		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0))));

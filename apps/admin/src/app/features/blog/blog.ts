@@ -12,6 +12,7 @@ import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { injectBlogsQuery } from '@data-access/queries/blog.queries';
 import { BlogService } from '@data-access/services/blog.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -138,7 +139,10 @@ export class Blog {
 				this.notifier.showSuccess(this.transloco.translate('blog_deleted'));
 				this.refresh();
 			},
-			error: () => this.notifier.showError(this.transloco.translate('blog_rejected')),
+			error: (error: unknown) => {
+				// The notice of the failed call says a reason that has words.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('blog_rejected'));
+			},
 		});
 	}
 

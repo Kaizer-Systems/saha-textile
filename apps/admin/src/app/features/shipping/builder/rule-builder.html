@@ -603,6 +603,14 @@
 		</div>
 	</div>
 </div>
+} @else if (opened.missing()) {
+<div class="container-fluid">
+	<app-record-missing />
+</div>
+} @else if (query.isError()) {
+<div class="container-fluid">
+	<app-read-failed (again)="query.refetch()" />
+</div>
 } @else {
 <div class="container-fluid">
 	<div class="table-loader">

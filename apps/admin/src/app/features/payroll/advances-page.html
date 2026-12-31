@@ -143,7 +143,7 @@
 			[class.btn-outline]="tab() !== 'advances'"
 			(click)="tab.set('advances')"
 		>
-			{{ 'payroll_advances' | transloco }} {{ list.data()?.length ?? 0 }}
+			{{ 'payroll_advances' | transloco }} {{ list.data()?.length }}
 		</button>
 		<button
 			type="button"
@@ -153,11 +153,14 @@
 			[class.btn-outline]="tab() !== 'paid_over'"
 			(click)="tab.set('paid_over')"
 		>
-			{{ 'payroll_paid_over' | transloco }} {{ overpayments.data()?.length ?? 0 }}
+			{{ 'payroll_paid_over' | transloco }} {{ overpayments.data()?.length }}
 		</button>
 	</div>
 	@if (tab() === 'paid_over') {
 	<small class="text-muted d-block mb-2">{{ 'payroll_paid_over_sub' | transloco }}</small>
+	@if (overpayments.isLoadingError()) {
+	<app-read-failed (again)="overpayments.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
 			class="all-package theme-table no-footer table"
@@ -228,7 +231,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (overpayments.data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -237,10 +240,12 @@
 						{{ 'payroll_paid_over_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	} } @else { @if (list.isLoadingError()) {
+	<app-read-failed (again)="list.refetch()" />
 	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
@@ -282,7 +287,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (list.data()) {
 				<tr>
 					<td
 						colspan="5"
@@ -291,11 +296,11 @@
 						{{ 'payroll_advances_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	} }
+	} } }
 	<ng-template
 		#recordModal
 		let-modal

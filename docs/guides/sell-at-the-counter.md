@@ -3,7 +3,7 @@ title: Sell at the counter
 description: Bill a customer who is standing in the shop, take cash, UPI or card, print the tax invoice, and handle an exchange or a return at the same counter.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: counter sale shop bill walk-in customer scan sku barcode take payment cash upi card change tax invoice 80 mm roll a4 sold by salesman exchange return refund counter summary cash sheet till paper book leaf handwritten bill system down
 source_of_truth:
     - apps/admin/src/app/features/order/create-order
@@ -74,7 +74,7 @@ Two things can stop the sheet from opening:
     - For a buyer who is not on file, press **Add customer**, type the name and phone, and press **Submit**. The name and phone go on this bill. No account is made.
     - For a business, type its GSTIN, name or phone and pick it. Its legal name, GSTIN and saved address are filled in. A business not on file is added with **Add business**, which opens the business form on the same screen and keeps your cart.
 6. Add the items. Scan each barcode into **Scan or search an item**, or type the SKU, and press Enter. The item joins the cart marked "scanned". Scanning the same item again adds one more piece. Fabric goes up a metre at a time. Anything that is not a SKU is treated as a search, and the cards below show what matches: press **Add** on a card, **Configure** on a set, or pick the colour or design when the item has several.
-7. Check the cart. Use the plus and minus buttons to change a quantity; minus down to nothing removes the line. Below the cart are **Taxable**, **CGST + SGST**, **Round off** when the bill has paise to round, and **Total**.
+7. Check the cart. Use the plus and minus buttons to change a quantity; minus down to nothing removes the line. Below the cart are **Taxable**, **CGST + SGST**, **Round off** when the bill has paise to round, and **Total**. The first two are dashes while an item has no HSN code or no GST rate; the line above them names the item.
 8. Press **Take payment · ₹…**. The button stays off until the bill has a salesman, at least one item, no line with a problem and, when the bill needs them, the buyer's name and address.
 9. In the pop-up, type the amount against each way of paying (**How**). The amounts must add up to the total. For UPI and card, choose the machine or QR code under **Which** when the shop has more than one, and type the **Reference** from the slip or the buyer's phone.
 10. When part of the bill is cash, type what the buyer hands you under **Cash handed over**. **Change to give** is worked out for you.

@@ -8,6 +8,16 @@ import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker'
 import type { AttachmentLink, VoucherAttachment } from '@saha-textile/contracts';
 
 /**
+ * A document's files as its own record keeps them, each with its link once the links are read. The links alone are no
+ * list to save from: on their way, or unread, they would drop every file the document has.
+ */
+export const filesOf = (
+	kept: readonly VoucherAttachment[] | undefined,
+	links: readonly AttachmentLink[] | undefined,
+): AttachmentLink[] =>
+	(kept ?? []).map((file) => links?.find((link) => link.assetId === file.assetId) ?? { ...file, url: null });
+
+/**
  * Brief 26 revision 10, H6: the files kept with a document (an expense bill, a self-invoice), promoted from the journal
  * voucher form's attachment box and the voucher view's links (DEC-UI-REUSE): each file opens in a new tab, × takes it
  * off, and "Add a file" picks from the media library or this computer (up to 20). Never printed.

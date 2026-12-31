@@ -1,3 +1,8 @@
+@if (opened.missing()) {
+<app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="opened.again()" />
+} @else {
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"
@@ -199,8 +204,12 @@
 		</div>
 	</div>
 	<div class="border-up-class mt-4">
-		<app-button [id]="'attribute_btn'">
+		<app-button
+			[id]="'attribute_btn'"
+			[disabled]="opened.waiting()"
+		>
 			{{ type() === 'create' ? 'Save Attribute' : 'Update Attribute' }}
 		</app-button>
 	</div>
 </form>
+}

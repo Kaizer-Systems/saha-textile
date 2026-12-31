@@ -3,7 +3,7 @@ title: Queues and the worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/adapters-queue-bullmq/src/redis-connection.ts
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
@@ -12,9 +12,14 @@ source_of_truth:
     - packages/adapters-db-mongo/src/repositories/media-waiting-work.repository.ts
     - apps/api/src/worker.ts
     - apps/api/src/worker/media-worker.ts
+    - apps/api/src/worker/lost-document.ts
+    - apps/api/src/worker/counted-jobs.ts
+    - packages/adapters-pdf-chromium/src/chromium-document-renderer.ts
+    - packages/adapters-pdf-chromium/src/container-memory.ts
     - apps/api/src/worker/leased-schedules.ts
     - apps/api/src/worker/lease-run.ts
     - apps/api/src/worker/worker-health.ts
+    - docker/images/worker-health.sh
     - apps/api/src/worker/timed-jobs.ts
     - apps/api/src/insights/insights-refresh.ts
     - apps/api/src/insights/insights-context.ts
@@ -22,7 +27,7 @@ source_of_truth:
 
 # Queues and the worker
 
-Background work runs in the worker process (`node dist/worker.js`, the same image as the API with a different command). The API hands work to it through BullMQ queues in Redis. MongoDB holds every fact; Redis holds only the queues. Any number of worker copies can run, on one server or several: every recurring job runs under a lease, every job is keyed by its record, and a safety net queues lost work again from the database.
+Background work runs in the worker process (`node --expose-gc dist/worker.js`, the same image as the API with a different command). The API hands work to it through BullMQ queues in Redis. MongoDB holds every fact; Redis holds only the queues. Any number of worker copies can run, on one server or several: every recurring job runs under a lease, every job is keyed by its record, and a safety net queues lost work again from the database.
 
 ## The queues
 
@@ -32,7 +37,9 @@ Background work runs in the worker process (`node dist/worker.js`, the same imag
 | `saha-textile-documents`  | the API (PDFs)                                                                           | the worker (Chromium)           | none: the API waits up to 45 s for the PDF, the job is tried once and the person can press again                                                                                                           |
 | `saha-textile-gift-cards` | the API (cards sent at a moment)                                                         | the API's gift-card send worker | `send-<card>`                                                                                                                                                                                              |
 
-A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original.
+A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original. Versions asked for while a `reprocess` job is making the ones asked for before are queued the same way, because that job took its list when it began.
+
+A job carries only what names its work, and a handler answers with counts and ids, never with a file. BullMQ writes a job's data into its record and its answer into the record and into the queue's list of events, which holds about 10,000 of them, and a server's Redis has 192 MB and refuses writes once it is full (`noeviction`). What is larger waits under a key of its own that ends by itself, as a document does.
 
 The queue counts on the operations address (`BullMqQueueStats`) read the media and document queues.
 
@@ -40,16 +47,40 @@ The queue counts on the operations address (`BullMqQueueStats`) read the media a
 
 The worker draws one document at a time, in one Chromium that opens on the first PDF and closes after a minute without work. Laying a page out takes memory by the cell of its tables, so the longest export is limited to what fits beside the worker's other work ([Exports](../admin/exports.md)).
 
+The page and its PDF never go into the job. The API puts the page and its pictures under `saha-textile-documents:page:<job>`, which lasts as long as the API waits, and the worker deletes it when it begins to draw. The PDF waits under `saha-textile-documents:pdf:<job>` for two minutes at most, and the API deletes it once it is read. The job says which paper it is and how many table rows and letters its page has, and answers with the name of the PDF's key. Its id is random, so the keys can't be guessed from one another. When a key has ended before it is read, the document ends as `document_too_slow`.
+
+Until 31 December 2026 both were in the job, and 112 invoices made at once filled Redis. At its start a worker lets go of what an older release left there (`clearOldDocuments`): events older than two minutes and finished jobs past their time. Several workers can do it at once.
+
 A document that can't be drawn ends by name (`DocumentRenderError`), and the API answers 503 with that code:
 
-- `document_too_large`: the browser, or the worker with it, ran out of memory. The job isn't given to another worker (`maxStalledCount: 0`), which it would take down as well.
-- `document_too_slow`: it took longer than `PDF_RENDER_TIMEOUT_MS` from start to end, or no worker took it within the API's wait. A document still in the queue is then taken out.
+- `document_too_large`: the worker's memory was about to run out, or the browser ended for want of it. The job isn't given to another worker (`maxStalledCount: 0`), which it would take down as well.
+- `document_too_slow`: it took longer than `PDF_RENDER_TIMEOUT_MS` to be drawn, or it wasn't done within the API's wait, 15 seconds more (`PDF_WAIT_MS`): no worker took it, or other work left it no room. A document still in the queue is then taken out.
 
-After either, the browser is closed and the next document gets a new one. A failed job stays in Redis for a day.
+After either, the browser is ended at once with all its parts and the next document gets a new one. It isn't only asked to close: in a container that is nearly full it never gets to it, and goes on growing. A failed job stays in Redis for a day, without its page. The log has one line on it: which paper (`stockCount`, `labels`, `export`), its table rows and letters, and the memory that was held. The title stays out, because a statement's names a person.
 
-The limits are for a worker of 1 GB, as an 8 GB server gives it. Less has not been shown to be enough: on a smaller server a print may end with one of these two codes.
+The memory is looked at before it is full. While a document is drawn, a thread of its own reads fifty times a second what the container's programs hold for themselves and share with each other (`anon`, `shmem` and `kernel` in cgroup v2's `memory.stat`; `kernel` is there since Linux 5.18, and our servers run Ubuntu 26.04 with Linux 7). Once less than 200 MB of the container's limit is left beside it (`FOR_PROGRAM_FILES` in `container-memory.ts`), the browser is ended at once with all its parts (`SIGKILL` to its process group). That room is needed by the files of the programs themselves. Without it the kernel drops and reads them again without end, no program is out of memory by its count, and the whole worker stands still: neither the document's time limit nor any other job runs. The room is a fixed amount, because it doesn't grow with the container. Where there is no such limit, as on a developer's Mac, nothing is looked at.
+
+The thread (`MemoryWatch`, `memory-watch-thread.ts`) asks the worker's main thread for nothing. It starts with each browser and is told its process group before anything is drawn, so it needs no answer at the moment that counts, and it ends with the browser. A program that is held up as the memory runs out stays so, because its own files are dropped and read again; only what ran a moment ago stays in memory. So every look also goes the way that ends the browser, with signal 0, which only asks whether it is there. What the thread saw it writes down before it ends the browser, in memory both threads share. When the main thread runs again, the news of the end, the browser's own error and the document's time limit may all be due at once: what was written down decides, and the document is too large, not too slow.
+
+No document is drawn while nobody watches. When the figures can't be read five times in a row, the thread ends the browser as well. When the thread itself fails, the browser is let go. Either way the document is drawn once more, with a new browser and a new thread; if that fails too, the answer is `document_too_slow`, which asks the person to try again, and the log says what stopped the watch.
+
+The memory is the whole container's, so a photo being made beside a short invoice can bring it to that mark. The invoice isn't called too large then. If a job of the media queue ran while it was drawn (`countedJobs`), it is drawn again as soon as there is 100 MB more room than it had taken, or nothing else is at work. A document also begins only once 220 MB are free, which the shortest papers take. When the photos keep the memory to the end of the API's wait, the answer is `document_too_slow`.
+
+Photos and documents take turns where both don't fit (`Room` in `room-for-photos.ts`, which the renderer asks through `OtherWork`):
+
+- A short document and ordinary photos are made side by side. No document waits for a photo that leaves room for a short one.
+- A photo that takes more than 344 MB on a worker of 1 GB leaves none. A document waits until it is made, and its own time begins when it starts to be drawn. While a document waits or is drawn, no such photo begins; between two documents one may.
+- A long document that lacked room beside ordinary photos is drawn again without them: those in hand are finished, and no other begins until it is done.
+
+What a photo is counted with, and how photos share the room among themselves, is on [Media pipeline](./media-pipeline.md#how-many-photos-at-once). After each photo node clears away what is done with, so its file doesn't take the room of the next document. A document that comes to the mark with nothing beside it is `document_too_large`, if its browser was a new one.
+
+A browser keeps some of the memory of every document it has drawn, and node keeps the finished PDFs until it runs short itself. So a long document can lack room after ten others that it has in a new worker. When its browser had drawn others before, it is drawn once more: in a new browser, after node has cleared away what is done with. That, and the same after each photo, is what the worker's `--expose-gc` is for.
+
+The limits are for a worker of 1 GB, the least the planner gives one on a server of any size (`MEMORY_SIZES` in `scripts/deploy/layout/memory.mjs`). In a worker that is given less by hand, a print may end with one of these two codes.
 
 The server has no fonts of a desktop, so a character that a page's own fonts lack prints as a blank there and looks right everywhere else. Every print loads the three files of `apps/api/src/documents/document-fonts.ts` (Public Sans with ₹, Noto Sans Bengali). The image adds DejaVu for three signs those files lack (→ ✓ └). `prints-have-their-fonts.test.ts` reads each print against the fonts it carries, and fails when a new place that prints is not among them.
+
+A page also counts as loaded before its fonts have come: the browser asks for the second and the third only once the first is there, and text whose font is still on its way prints as nothing. So the renderer asks the page until every font has come, within the time limit of one document, and prints then. `prints-say-their-words.test.ts` draws every kind of print in a real browser, once with fonts that come late, and reads the words back out of the PDF.
 
 ## One Redis connection builder
 
@@ -121,7 +152,7 @@ The worker runs its start-up work through the cluster's start-up task registry:
 
 ## Health and the drain
 
-The worker answers on port 4001, never published: `GET /health/live` is 200 while the process runs; `GET /health/ready` is 200 while it takes jobs and 503 before it starts and from the first moment of a stop. Both answer on the container's loopback address, for its health check, and on its private address, for the server's scaler (Server Scaler). The container's health check reads `/health/ready`, so a deploy starts the new worker, waits until it is ready, then stops the old one. A second worker on the same machine (local stacks) goes on without health answers.
+The worker answers on port 4001, never published: `GET /health/live` is 200 while the process runs; `GET /health/ready` is 200 while it takes jobs and 503 before it starts and from the first moment of a stop. Both answer on the container's loopback address, for its health check, and on its private address, for the server's scaler (Server Scaler). The container's health check (`worker-health` in the image) reads `/health/ready`, and ends a worker that has given no answer at all for eight checks, so that it starts again ([When a worker stands still](../deployment/deploy-and-recovery.md#when-a-worker-stands-still)). So a deploy starts the new worker, waits until it is ready, then stops the old one. A second worker on the same machine (local stacks) goes on without health answers.
 
 `POST /control/hold` and `POST /control/resume` answer on the loopback address only: the host helper takes a worker copy out of the work (`docker exec … wget --post-data= http://127.0.0.1:4001/control/hold`) and puts it back. A held worker takes no new job from either queue and finishes the ones it has. It stays ready, because held is not broken, and its health answers say `"held": true`.
 

@@ -13,7 +13,7 @@ export interface MediaGcDeps {
 	assets: MediaAssetRepository;
 	storage: StoragePort;
 	queue: MediaJobQueuePort;
-	audit: AuditLogRepository;
+	audit: Pick<AuditLogRepository, 'append'>;
 	now: () => Date;
 	newId: () => string;
 	/** Email pictures of collected photos are recorded for Clean up, never deleted (R6-1); absent in scripts. */

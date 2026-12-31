@@ -18,6 +18,7 @@ import {
 import type { AdminUserRepository, ProductDraftRepository, ProductRepository } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
 import { ADMIN_USER_REPOSITORY, PRODUCT_DRAFT_REPOSITORY, PRODUCT_REPOSITORY } from '../infra/tokens';
 import { CatalogService } from './catalog.service';
 
@@ -90,7 +91,7 @@ export class ProductDraftsService {
 
 	async get(id: string): Promise<ProductDraft> {
 		const draft = await this.drafts.findById(id);
-		if (!draft) throw new NotFoundException('Draft not found');
+		if (!draft) throw new NotFoundException(codedRefusal('product_draft_not_found', 'Draft not found', 'draft'));
 		return draft;
 	}
 
@@ -110,9 +111,12 @@ export class ProductDraftsService {
 		}
 		if (body.kind === 'edit' && body.productId) {
 			const product = await this.products.findById(body.productId, 'admin');
-			if (!product) throw new NotFoundException('Product not found');
+			if (!product)
+				throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
 			if (product.status === 'discontinued') {
-				throw new BadRequestException('A discontinued product cannot be changed');
+				throw new BadRequestException(
+					codedRefusal('product_discontinued', 'A discontinued product cannot be changed', 'status'),
+				);
 			}
 		}
 		const now = new Date().toISOString();

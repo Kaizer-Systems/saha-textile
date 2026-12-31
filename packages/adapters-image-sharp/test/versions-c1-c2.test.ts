@@ -103,7 +103,6 @@ const run = async (original: Uint8Array, versions: MediaVersion[], contentType =
 			};
 			return row;
 		},
-		update: async (next: MediaAsset) => (row = next),
 	} as unknown as MediaAssetRepository;
 	const storage = {
 		download: async () => original,

@@ -88,6 +88,18 @@ import { LocationsService } from '../locations/locations.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
+/**
+ * A line, or an entry it was about to be matched to, that somebody changed since the list was worked out: matched, taken
+ * out or edited. One line's own action is refused with it; an action on many lines leaves that line as it is.
+ */
+class MovedOn extends BadRequestException {
+	constructor(
+		code: 'bank_line_not_found' | 'bank_line_already_matched' | 'bank_link_entry_taken' | 'bank_entry_changed',
+	) {
+		super(accountsRefusal(code));
+	}
+}
+
 /** Entries this many days either side of the period can match its lines (a cheque clears days after it is written). */
 const WINDOW_DAYS = 7;
 /** How far back "Find what it pays" looks. */
@@ -166,7 +178,10 @@ export class ReconcileService implements OnModuleInit {
 		@Inject(BANK_STATEMENT_REPOSITORY) private readonly repo: BankStatementRepository,
 		@Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'get'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
-		private readonly books: Pick<GeneralLedgerRepository, 'statementLines' | 'getVoucher' | 'balanceBefore'>,
+		private readonly books: Pick<
+			GeneralLedgerRepository,
+			'statementLines' | 'getVoucher' | 'balanceBefore' | 'claimForBankLine'
+		>,
 		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'findById'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
@@ -312,6 +327,35 @@ export class ReconcileService implements OnModuleInit {
 		if (!line || line.bankAccountId !== bankAccountId)
 			throw new NotFoundException(accountsRefusal('bank_line_not_found'));
 		return line;
+	}
+
+	/**
+	 * The line as it stands in the step that decides on it, with the entries it is about to be matched to taken for it.
+	 * What the person saw was read a while before, and somebody else may have matched the line, taken it out, matched
+	 * one of the entries to another line or edited one since: then this is refused, and what they did stands.
+	 */
+	private async stillFree(
+		line: Pick<BankLine, 'id' | 'bankAccountId'>,
+		voucherIds: readonly string[],
+		context: TransactionContext,
+	): Promise<BankLine> {
+		const stored = await this.repo.line(line.id, context);
+		if (!stored) throw new MovedOn('bank_line_not_found');
+		if (stored.status === 'accepted') throw new MovedOn('bank_line_already_matched');
+		if (!(await this.books.claimForBankLine(voucherIds, context))) throw new MovedOn('bank_entry_changed');
+		if (await this.repo.heldByAnother(stored, voucherIds, context)) throw new MovedOn('bank_link_entry_taken');
+		return stored;
+	}
+
+	/** One line of many: true when it was done, false when somebody was first, which leaves that line as it is. */
+	private async unlessMovedOn(match: () => Promise<unknown>): Promise<boolean> {
+		try {
+			await match();
+			return true;
+		} catch (error) {
+			if (error instanceof MovedOn) return false;
+			throw error;
+		}
 	}
 
 	/** The account's entries in the books between two days, one per voucher, as money in or out of the account. */
@@ -485,7 +529,7 @@ export class ReconcileService implements OnModuleInit {
 		const suggestion = (await this.suggestions(account, period)).found.get(lineId);
 		if (!suggestion) throw refuse('bank_line_nothing_to_accept');
 		if (suggestion.kind === 'new') throw refuse('bank_line_draft_needs_confirm');
-		return this.apply(account, line, suggestion, principal);
+		return this.apply(line, suggestion, principal);
 	}
 
 	/**
@@ -511,13 +555,18 @@ export class ReconcileService implements OnModuleInit {
 			const line = lines.find((l) => l.id === lineId && l.status !== 'accepted');
 			const suggestion = found.get(lineId);
 			if (!line || suggestion?.kind !== 'new') continue;
-			await this.post(account, line, suggestion, principal, { lines: null, narration: null });
-			confirmed += 1;
+			const done = await this.unlessMovedOn(() =>
+				this.post(account, line, suggestion, principal, { lines: null, narration: null }),
+			);
+			if (done) confirmed += 1;
 		}
 		return { confirmed };
 	}
 
-	/** BA7 "Accept all sure matches": every sure suggestion of entries in the period; drafts wait for a person (D2). */
+	/**
+	 * BA7 "Accept all sure matches": every sure suggestion of entries in the period; drafts wait for a person (D2). A
+	 * line or an entry somebody matched meanwhile is left as they matched it, and not counted.
+	 */
 	async acceptSure(id: string, period: ReconcilePeriod, principal: AuthenticatedPrincipal | undefined) {
 		const account = await this.account(id);
 		const { lines, found } = await this.suggestions(account, period);
@@ -525,8 +574,7 @@ export class ReconcileService implements OnModuleInit {
 		for (const line of lines) {
 			const suggestion = found.get(line.id);
 			if (suggestion?.kind !== 'entries' || !suggestion.sure) continue;
-			await this.apply(account, line, suggestion, principal);
-			accepted += 1;
+			if (await this.unlessMovedOn(() => this.apply(line, suggestion, principal))) accepted += 1;
 		}
 		return { accepted };
 	}
@@ -538,9 +586,15 @@ export class ReconcileService implements OnModuleInit {
 		const suggestion = (await this.suggestions(account, period)).found.get(lineId);
 		if (!suggestion) throw refuse('bank_line_nothing_to_reject');
 		const key = suggestion.kind === 'entries' ? (suggestion.voucherIds[0] as string) : suggestion.ruleId;
-		const next: BankLine = { ...line, status: 'unmatched', match: null, rejectedKeys: [...line.rejectedKeys, key] };
 		const by = principal?.userId ?? null;
 		return this.tx.withTransaction(async (context) => {
+			const stored = await this.stillFree(line, [], context);
+			const next: BankLine = {
+				...stored,
+				status: 'unmatched',
+				match: null,
+				rejectedKeys: [...new Set([...stored.rejectedKeys, key])],
+			};
 			await this.repo.saveLine(next, context);
 			await this.log(
 				by,
@@ -579,22 +633,17 @@ export class ReconcileService implements OnModuleInit {
 		if (entries.some((e) => !e)) throw refuse('bank_link_entry_not_on_account');
 		const net = (entries as BookEntry[]).reduce((sum, e) => sum + e.inPaise - e.outPaise, 0);
 		if (net !== line.inPaise - line.outPaise) throw refuse(`bank_link_amount_differs:${net}`);
-		return this.apply(
-			account,
-			line,
-			{ kind: 'entries', voucherIds, why: 'linked', sure: true, ruleId: null },
-			principal,
-		);
+		return this.apply(line, { kind: 'entries', voucherIds, why: 'linked', sure: true, ruleId: null }, principal);
 	}
 
 	/** BA8 "Break a match": an accepted line is free again; an entry a rule made stays in the books until reversed. */
 	async unmatch(id: string, lineId: string, principal: AuthenticatedPrincipal | undefined) {
 		await this.account(id);
-		const line = await this.lineOf(id, lineId);
-		if (line.status !== 'accepted') throw refuse('bank_line_not_matched');
-		const next: BankLine = { ...line, status: 'unmatched', match: null };
 		const by = principal?.userId ?? null;
 		return this.tx.withTransaction(async (context) => {
+			const line = await this.lineOf(id, lineId, context);
+			if (line.status !== 'accepted') throw refuse('bank_line_not_matched');
+			const next: BankLine = { ...line, status: 'unmatched', match: null };
 			await this.repo.saveLine(next, context);
 			await this.log(
 				by,
@@ -714,7 +763,6 @@ export class ReconcileService implements OnModuleInit {
 
 	/** A line matched to entries of the books (a suggestion accepted, or a link by hand). */
 	private async apply(
-		account: BankAccount,
 		line: BankLine,
 		found: Extract<Found, { kind: 'entries' }>,
 		principal: AuthenticatedPrincipal | undefined,
@@ -722,7 +770,8 @@ export class ReconcileService implements OnModuleInit {
 		const by = principal?.userId ?? null;
 		const match = matchOf(found, by, new Date().toISOString());
 		return this.tx.withTransaction(async (context) => {
-			const next: BankLine = { ...line, status: 'accepted', match, note: null };
+			const stored = await this.stillFree(line, match.voucherIds, context);
+			const next: BankLine = { ...stored, status: 'accepted', match, note: null };
 			await this.repo.saveLine(next, context);
 			await this.log(
 				by,
@@ -865,7 +914,12 @@ export class ReconcileService implements OnModuleInit {
 		if (lines.some((l) => !l.locationId)) throw refuse('books_need_a_location');
 		const narration = options.narration ?? plan.draft.narration;
 		const key = await this.draftKey(line);
+		// The entries of the books the line is matched to beside the one made: those it also pays, and a UPI settlement's
+		// counter payment, held so no other line is offered it again.
+		const beside = [...(found.alsoPays ?? []), ...(found.settles ? [found.settles] : [])];
 		return this.tx.withTransaction(async (context) => {
+			// First, so nothing is posted for a line somebody else matched.
+			const stored = await this.stillFree(line, beside, context);
 			const voucher = await this.ledger.post(
 				{
 					kind: plan.draft.kind,
@@ -887,10 +941,9 @@ export class ReconcileService implements OnModuleInit {
 			);
 			const match = {
 				...matchOf(found, by, new Date().toISOString()),
-				// A UPI settlement also holds the counter payment it cleared, so no other line is offered it again.
-				voucherIds: [voucher.id, ...(found.alsoPays ?? []), ...(found.settles ? [found.settles] : [])],
+				voucherIds: [voucher.id, ...beside],
 			};
-			const next: BankLine = { ...line, status: 'accepted', match, note: null };
+			const next: BankLine = { ...stored, status: 'accepted', match, note: null };
 			await this.repo.saveLine(next, context);
 			await this.log(
 				by,

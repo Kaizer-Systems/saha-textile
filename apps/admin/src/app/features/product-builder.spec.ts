@@ -10,6 +10,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { OPTION_LOOKS } from '@core/catalog/option-looks';
 import { SwatchPictures } from '@core/catalog/swatch-pictures';
@@ -391,11 +392,13 @@ describe('OptionGroups', () => {
 	});
 
 	it('titles a group, offers only named visible values, and flags the unnamed', () => {
-		const page = render();
+		const page = render([group()]);
 		expect(page.title(group())).toBe('লাল');
 		expect(page.title(group({ label: {} }))).toBe('color');
-		expect(page.valueOptions(group())).toEqual([{ value: 'red', label: 'লাল' }]);
-		expect(page.valueOptions(group({ attributeCode: 'none' }))).toEqual([]);
+		expect(page.valueOptions()).toEqual([[{ value: 'red', label: 'লাল' }]]);
+		// An attribute that is no longer there offers nothing, and says nothing about the values picked from it.
+		page.groups.set([group({ attributeCode: 'none' })]);
+		expect(page.valueOptions()).toEqual([[{ value: 'red', label: 'লাল' }]]);
 		expect(page.picked(group())).toEqual(['red']);
 		const unnamed = group({ terms: [{ code: 'blue', label: { en: 'Blue' } }] });
 		expect(page.unnamed(unnamed)).toHaveLength(1);
@@ -1093,7 +1096,8 @@ describe('FormCategory', () => {
 				name: { en: 'Sarees', bn: 'শাড়ি' },
 				parentId: 'cat_0',
 				alsoUnder: ['cat_9'],
-				imageId: 'a1',
+				// Nobody touched the picture: left out, the API keeps it.
+				imageId: undefined,
 				iconId: 'a7',
 				imageVersions: { a7: 'square_1x1.crop' },
 			},
@@ -1105,6 +1109,11 @@ describe('FormCategory', () => {
 		refused.page.form.patchValue({ name: 'New', slug: 'new' });
 		refused.page.submit();
 		expect(refused.toasts.showError).toHaveBeenCalledWith('category_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const said = render(undefined, {}, () => throwError(() => refusedWith('category_under_itself')) as never);
+		said.page.form.patchValue({ name: 'New', slug: 'new' });
+		said.page.submit();
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 
 	it('saves a blog category through the blog API, its address made from the English name', () => {
@@ -1146,6 +1155,15 @@ describe('FormCategory', () => {
 		plain.page.form.patchValue({ name: 'Care', slug: 'care' });
 		plain.page.submit();
 		expect(plain.toasts.showError).toHaveBeenCalledWith('category_rejected');
+		const said = render(
+			undefined,
+			{ categoryType: 'post' },
+			undefined,
+			() => throwError(() => refusedWith('web_address_taken')) as never,
+		);
+		said.page.form.patchValue({ name: 'Care', slug: 'care' });
+		said.page.submit();
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -1220,6 +1238,12 @@ describe('TreeNode', () => {
 		const refused = render(() => throwError(() => new Error('no')) as never);
 		refused.node.delete({ id: 'c', type: 'product' } as never);
 		expect(refused.toasts.showError).toHaveBeenCalledWith('category_rejected');
+		// The one toast has already named the categories that still appear under it.
+		const issues = [{ code: 'category_is_second_parent', message: 'in English', params: { names: 'Silk' } }];
+		const named = render(() => throwError(() => ({ error: { error: { issues } } })) as never);
+		named.node.delete({ id: 'c', type: 'product' } as never);
+		expect(named.toasts.showError).not.toHaveBeenCalled();
+		expect(named.router.navigateByUrl).not.toHaveBeenCalled();
 	});
 });
 
@@ -1264,6 +1288,10 @@ describe('Attribute list', () => {
 		const { page, toasts } = render(() => throwError(() => new Error('used')) as never);
 		page.delete({ id: 'color' } as never);
 		expect(toasts.showError).toHaveBeenCalledWith('attribute_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const said = render(() => throwError(() => refusedWith('attribute_in_use')) as never);
+		said.page.delete({ id: 'color' } as never);
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -1478,6 +1506,10 @@ describe('FormAttribute', () => {
 		page.form.patchValue({ name: 'New' });
 		page.submit();
 		expect(toasts.showError).toHaveBeenCalledWith('attribute_rejected');
+		const said = render(undefined, () => throwError(() => refusedWith('attribute_values_in_use')) as never);
+		said.page.form.patchValue({ name: 'New' });
+		said.page.submit();
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 

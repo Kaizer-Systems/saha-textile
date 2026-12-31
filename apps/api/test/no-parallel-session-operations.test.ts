@@ -20,33 +20,7 @@ import { describe, expect, it } from 'vitest';
  */
 const ROOT = resolve(__dirname, '../../..');
 
-const ALLOWED: ReadonlyArray<{ file: string; fn: string; reason: string }> = [
-	{
-		file: 'apps/api/src/assets/asset-undo.service.ts',
-		fn: 'followed',
-		reason: 'Neither read joins the session: GeneralLedgerRepository.getVoucher and CompanyRepository.getProfile read without one (checked 26 Dec 2026).',
-	},
-	{
-		file: 'apps/api/src/cash/cash.service.ts',
-		fn: 'expectedNow',
-		reason: 'Only repo.unsettled(box, context) joins the session; bookOf reads the books through GeneralLedgerRepository.balanceBefore, which takes no session (checked 12 Dec 2026).',
-	},
-	{
-		file: 'apps/api/src/expense-bills/expense-bills.ts',
-		fn: 'importSelfInvoice',
-		reason: 'Only suppliers.findById joins the session; locations.list reads without one (MongoLocationRepository.list, checked 12 Dec 2026).',
-	},
-	{
-		file: 'apps/api/src/expense-bills/expense-bills.ts',
-		fn: 'prepaidStaysCovered',
-		reason: 'Only suppliers.findById joins the session; bills.list reads without one (MongoExpenseBillRepository.list, checked 26 Dec 2026).',
-	},
-	{
-		file: 'apps/api/src/ledger/ledger.service.ts',
-		fn: 'insert',
-		reason: 'The chart, periods, locations, GST returns and company profile are read without a session; none of those adapter reads takes one (checked 12 Dec 2026).',
-	},
-];
+const ALLOWED: ReadonlyArray<{ file: string; fn: string; reason: string }> = [];
 
 export interface ParallelOnSession {
 	file: string;

@@ -108,7 +108,7 @@
 			<input
 				class="form-control"
 				disabled
-				[value]="'cash_bill_not_needed' | transloco: { amount: inr(checks.data()?.billOverPaise ?? 0) }"
+				[value]="'cash_bill_not_needed' | transloco: { amount: inr(checks.data()?.billOverPaise) }"
 			/>
 			}
 		</div>

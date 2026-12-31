@@ -3,7 +3,7 @@ title: Deployment overview
 description: How the platform is packaged and configured for deployment.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/api/.env.example
     - docker/mongo/docker-compose.yml
@@ -81,7 +81,7 @@ The stack reads secrets the way a droplet does. The API and worker read `api.env
 
 `pnpm production:proof` builds the images and runs the whole stack on one machine with throwaway secrets. `pnpm pipeline:local` goes further and walks a change through the same stages as GitHub (see [Local development](/getting-started/local-development#the-local-pipeline)). It uses a local registry for GHCR, SeaweedFS for Spaces and a local CA for Cloudflare's certificates. `pnpm production:proof clean` removes it. `pnpm split-server:proof` runs the same images as three stand-in servers, for a layout with several servers.
 
-A deploy swaps each app side by side: the new container starts next to the old one, takes traffic once healthy, and the old one then stops gently, so visitors see no gap. Nginx reloads its config in place. The API and storefront run two copies each, so one copy crashing or hanging stops nothing. When an app is down, Nginx answers with that app's own back-in-a-moment page. See [Deploy and recovery](./deploy-and-recovery).
+A deploy swaps each app side by side: the new container starts next to the old one, takes traffic once healthy, and the old one then stops gently, so visitors see no gap. Nginx reloads its config in place. On production the API and storefront run two copies each, so one copy crashing or hanging stops nothing. When an app is down, Nginx answers with that app's own back-in-a-moment page. See [Deploy and recovery](./deploy-and-recovery).
 
 `.github/workflows/publish-images.yml` runs on a merge into `staging`: CI, then the proof, then it pushes the four product images to GHCR, tagged by commit and by Git tree hash, with the server agent, the server scaler, the developer portal and the Release Console images beside them. Those four are optional: a failed one never holds back the product images. A merge into `dev` publishes the developer portal's image alone. `.github/workflows/deploy.yml` deploys or rolls back one environment on request, and `.github/workflows/deploy-tools.yml` starts or stops the Release Console on its own server. Three more workflows change a running environment without a deploy, each waiting for the environment's approval: `scale.yml` changes how many copies of a part run, `traffic.yml` takes one copy out of traffic or puts it back, and `rotation.yml` takes one server's address out of the public DNS names or puts it back. Other workflows run the nightly and release speed gates (`speed-nightly.yml`, `speed-release.yml`), the nightly run with two of every part (`two-copies-nightly.yml`) and the refresh of geographic data (`geo-refresh.yml`). See [Release pipeline](/deployment/release-pipeline).
 

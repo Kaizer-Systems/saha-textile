@@ -26,6 +26,7 @@ import {
 	type StoragePort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	AUDIT_LOG_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
@@ -139,7 +140,8 @@ export class MediaZipsService {
 	/** A person's own .zip; someone else's answers as not found, so its id tells nothing. */
 	private async own(userId: string, id: string): Promise<MediaZipRecord> {
 		const zip = await this.zips.find(id);
-		if (!zip || zip.userId !== userId) throw new NotFoundException('No such .zip');
+		if (!zip || zip.userId !== userId)
+			throw new NotFoundException(codedRefusal('media_zip_not_found', 'No such .zip', 'zip'));
 		return zip;
 	}
 

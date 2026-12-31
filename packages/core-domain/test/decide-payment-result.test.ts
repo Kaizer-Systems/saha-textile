@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { decidePaymentResult, type StoredPaymentAttempt } from '../src/payments/decide-payment-result';
+import {
+	attemptStatesBefore,
+	decidePaymentResult,
+	type StoredPaymentAttempt,
+} from '../src/payments/decide-payment-result';
 import type { PaymentReport, PaymentState } from '../src/ports/payment-gateway.port';
 import { PaymentGatewayError } from '../src/ports/payment-gateway.port';
 
@@ -184,5 +188,18 @@ describe('PaymentGatewayError', () => {
 
 	it('has no gateway code unless one was given', () => {
 		expect(new PaymentGatewayError('unavailable', 'No answer').gatewayCode).toBeNull();
+	});
+});
+
+describe('attemptStatesBefore', () => {
+	it.each([
+		['captured', ['pending', 'authorized', 'failed', 'cancelled']],
+		['authorized', ['pending', 'failed', 'cancelled']],
+		['failed', ['pending']],
+		['cancelled', ['pending', 'authorized', 'failed']],
+		['refunded', ['pending', 'authorized', 'captured', 'cancelled']],
+		['pending', []],
+	] as const)('an answer "%s" is saved over %j', (state, before) => {
+		expect(attemptStatesBefore(state)).toEqual(before);
 	});
 });

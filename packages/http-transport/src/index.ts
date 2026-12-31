@@ -31,6 +31,7 @@ export {
 	isRetryable,
 	isUnauthorized,
 	isUnrecoverableRefusal,
+	readApiErrorCode,
 	readApiErrorMessage,
 	readRefusalReason,
 	toTransportFailure,

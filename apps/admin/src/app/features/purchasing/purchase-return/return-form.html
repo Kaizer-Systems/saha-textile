@@ -1,8 +1,12 @@
 <app-page-wrapper
 	[gridClass]="'col-sm-12'"
-	[title]="existing() ? 'edit_purchase_return' : 'new_purchase_return'"
+	[title]="id || existing() ? 'edit_purchase_return' : 'new_purchase_return'"
 >
-	@if (conflict(); as message) {
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else { @if (conflict(); as message) {
 	<div
 		class="alert alert-warning"
 		role="alert"
@@ -301,4 +305,5 @@
 			{{ 'send_to_supplier' | transloco }}
 		</button>
 	</div>
+	}
 </app-page-wrapper>

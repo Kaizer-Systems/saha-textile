@@ -26,6 +26,8 @@ import type { TransactionContext } from './transaction-manager.port';
  */
 export interface AuditLogRepository {
 	append(entry: AuditLog, context?: TransactionContext): Promise<AuditLog>;
+	/** Several rows of one step, in one go. */
+	appendAll(entries: readonly AuditLog[], context: TransactionContext): Promise<void>;
 	list(query: AuditLogListQuery): Promise<Paginated<AuditLog>>;
 	/** Retention job: removes rows of one tier older than the cutoff. */
 	purgeOlderThan(input: { retentionTier: AuditLog['retentionTier']; before: string }): Promise<number>;
@@ -118,14 +120,32 @@ export interface NotificationSettingsRepository {
  */
 export interface NotificationTemplateRepository {
 	/** The message's row on one channel; a send reads the row of the channel it goes by. */
-	findByKey(key: string, channel: NotificationChannel): Promise<NotificationTemplate | null>;
+	findByKey(
+		key: string,
+		channel: NotificationChannel,
+		context?: TransactionContext,
+	): Promise<NotificationTemplate | null>;
 	list(): Promise<NotificationTemplate[]>;
 	/**
 	 * Writes the row of the template's message and channel (a new row takes the template's id; a stored row keeps its
 	 * own), inside the transaction when one is given, and returns the row as stored.
 	 */
 	upsert(template: NotificationTemplate, context?: TransactionContext): Promise<NotificationTemplate>;
+	/**
+	 * Writes on the row of a message and channel only what a form changes, so what another person saved on it meanwhile
+	 * stays. A message with no row on that channel gets one under `row.id`, as a draft without the IDs not named.
+	 * Returns the row as stored.
+	 */
+	saveChanges(
+		row: Pick<NotificationTemplate, 'id' | 'key' | 'channel'>,
+		changes: NotificationTemplateChanges,
+		context?: TransactionContext,
+	): Promise<NotificationTemplate>;
 }
+
+/** What a form changes of a message's row: its name and category always, anything else only when it carries it. */
+export type NotificationTemplateChanges = Pick<NotificationTemplate, 'category' | 'name'> &
+	Partial<Omit<NotificationTemplate, 'id' | 'key' | 'channel' | 'createdAt' | 'updatedAt'>>;
 
 export interface MessageOutboxFilter extends PageQuery {
 	channel?: NotificationChannel;

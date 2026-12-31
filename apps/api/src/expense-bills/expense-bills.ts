@@ -689,10 +689,8 @@ export class ExpenseBillsService {
 			: 0;
 		if (before - after < 0.005) return;
 		await this.suppliers.claimPrepayments(bill.supplierId, context);
-		const [supplier, posted] = await Promise.all([
-			this.suppliers.findById(bill.supplierId),
-			this.bills.list({ supplierId: bill.supplierId, status: 'posted' }),
-		]);
+		const supplier = await this.suppliers.findById(bill.supplierId);
+		const posted = await this.bills.list({ supplierId: bill.supplierId, status: 'posted' });
 		const used = (supplier?.prepaidUses ?? []).reduce((sum, use) => sum + use.amountINR, 0);
 		if (prepaidPut(posted, prepaid.id) - (before - after) - used < -0.005)
 			throw refuse('expense_bill_prepaid_used');
@@ -824,10 +822,8 @@ export class ExpenseBillsService {
 		now: Date,
 		context: NonNullable<Parameters<ExpenseBillRepository['save']>[2]>,
 	): Promise<SelfInvoice> {
-		const [supplier, location] = await Promise.all([
-			this.suppliers.findById(bill.supplierId),
-			this.locations.list().then((rows) => rows.find((l) => l.id === bill.locationId)),
-		]);
+		const supplier = await this.suppliers.findById(bill.supplierId);
+		const location = (await this.locations.list()).find((l) => l.id === bill.locationId);
 		const invoiceId = `si_${randomUUID()}`;
 		// A-02, N4: the self-invoice is made under the GST registration the bill's location falls under by the one
 		// location rule (its own, else the home registration), and numbered in that registration's Self-invoice series.

@@ -11,7 +11,7 @@
 			[class.btn-outline]="onlyOutSelling()"
 			(click)="onlyOutSelling.set(false)"
 		>
-			{{ 'filter_all' | transloco }} {{ all().length }}
+			{{ 'filter_all' | transloco }} {{ query.data() && all().length }}
 		</button>
 		<button
 			type="button"
@@ -20,7 +20,7 @@
 			[class.btn-outline]="!onlyOutSelling()"
 			(click)="onlyOutSelling.set(true)"
 		>
-			{{ 'filter_out_and_selling' | transloco }} {{ outSelling() }}
+			{{ 'filter_out_and_selling' | transloco }} {{ query.data() && outSelling() }}
 		</button>
 		<select
 			class="form-control w-auto"
@@ -34,6 +34,9 @@
 			}
 		</select>
 	</div>
+	@if (query.isLoadingError()) {
+	<app-read-failed (again)="query.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -120,7 +123,7 @@
 						/>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (query.data()) {
 				<tr>
 					<td colspan="8">
 						<div class="no-data-added">
@@ -128,14 +131,16 @@
 						</div>
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<div class="d-flex justify-content-end mt-3 flex-wrap gap-2">
 		<app-export-menu
 			*hasPermission="'stock_report.export'"
 			id="reorder_export"
+			[disabled]="!query.data()"
 			[source]="exportListSource()"
 		/>
 		<button

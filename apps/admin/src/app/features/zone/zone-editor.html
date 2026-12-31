@@ -1,4 +1,9 @@
 <div class="container-fluid">
+	@if (opened.missing()) {
+	<app-record-missing words="setup_problem_zone_not_found" />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else {
 	<div class="row g-2">
 		<div class="col-xxl-8">
 			<div class="card">
@@ -122,9 +127,11 @@
 							[class.srb-err]="problemsOf(rule).length > 0"
 						>
 							<div class="srb-step-head">
-								<span class="srb-num">{{ i + 1 }}</span>
+								<span class="srb-num flex-shrink-0">{{ i + 1 }}</span>
+								<!-- The size lets the name give way on a phone; the number, the switch and the handle keep their room. -->
 								<input
 									class="form-control"
+									size="1"
 									maxlength="80"
 									[attr.aria-label]="'zone_rule_name' | transloco"
 									[placeholder]="'zone_rule_name' | transloco"
@@ -133,7 +140,7 @@
 									(change)="update(rule, { name: $any($event.target).value })"
 								/>
 								<label
-									class="switch mb-0"
+									class="switch mb-0 flex-shrink-0"
 									[title]="(rule.enabled ? 'zone_rule_on' : 'zone_rule_off') | transloco"
 								>
 									<input
@@ -179,17 +186,12 @@
 							<div class="srb-line">
 								<span class="srb-kw">{{ 'zone_for' | transloco }}</span>
 								<div class="flex-grow-1">
-									<select2
-										class="custom-select"
-										[data]="productOptions()"
-										[value]="productIdsOf(rule)"
-										[multiple]="true"
-										[customSearchEnabled]="true"
-										[disabled]="readOnly()"
-										[placeholder]="'zone_pick_products' | transloco"
-										[noResultMessage]="'no_data_found' | transloco"
-										(search)="searchProducts($event)"
-										(update)="setProducts(rule, $event)"
+									<app-pick-box
+										[boxId]="'zone_products_' + rule.id"
+										[chosen]="productIdsOf(rule)"
+										[locked]="readOnly()"
+										[placeholder]="'zone_pick_products'"
+										(chosenChange)="setProducts(rule, $event)"
 									/>
 								</div>
 							</div>
@@ -428,6 +430,7 @@
 								<h5>{{ 'zone_in_plain_words' | transloco }}</h5>
 							</div>
 						</div>
+						@if (!opened.waiting()) {
 						<div class="srb-words">
 							<p class="small text-muted">{{ 'zone_words_intro' | transloco }}</p>
 							<ol class="small mb-0 ps-3">
@@ -437,6 +440,7 @@
 							</ol>
 							<p class="small text-muted mt-2 mb-0">{{ 'zone_words_otherwise' | transloco }}</p>
 						</div>
+						}
 					</div>
 				</div>
 				<div class="card">
@@ -524,4 +528,5 @@
 			</div>
 		</div>
 	</div>
+	}
 </div>

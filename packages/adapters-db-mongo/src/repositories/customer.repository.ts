@@ -84,6 +84,13 @@ export class MongoCustomerRepository implements CustomerRepository {
 		return doc ? mapCustomer(doc) : null;
 	}
 
+	async findManyByIds(ids: readonly string[]): Promise<Customer[]> {
+		const docs = await CustomerModel.find({ _id: { $in: [...ids] }, ...NOT_DELETED })
+			.lean<CustomerDoc[]>()
+			.exec();
+		return mapCustomers(docs);
+	}
+
 	async findByPhone(phone: string): Promise<Customer | null> {
 		// Excludes tombstones so a reclaimed number resolves to whoever holds it NOW, matching
 		// the partial unique index that released it.

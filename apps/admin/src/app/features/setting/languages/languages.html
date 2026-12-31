@@ -222,6 +222,11 @@
 			}
 		</ul>
 		<p class="help-text mt-3 text-start">{{ 'lang_admin_text_note' | transloco }}</p>
+		} @else if (todoFailed(); as why) {
+		<app-read-failed
+			[words]="why"
+			(again)="loadTodo(d.row)"
+		/>
 		} @else {
 		<p class="text-content">{{ 'please_wait' | transloco }}...</p>
 		} } @case ('shop_blocked') {
@@ -244,6 +249,11 @@
 			</li>
 			} }
 		</ul>
+		} @else if (todoFailed(); as why) {
+		<app-read-failed
+			[words]="why"
+			(again)="loadTodo(d.row)"
+		/>
 		} } @case ('shop_on') {
 		<i class="ri-global-line icon-box wo-bg"></i>
 		<h5

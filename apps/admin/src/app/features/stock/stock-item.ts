@@ -9,10 +9,12 @@ import { firstValueFrom } from 'rxjs';
 import { RupeesPipe, ShortDatePipe, ShortDateTimePipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { Pagination } from '@shared/ui/pagination/pagination';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { AdjustPopup } from './adjust-popup';
 
@@ -70,9 +72,11 @@ export function documentLink(
 		ShortDateTimePipe,
 		StockQuantityPipe,
 		TranslocoModule,
+		ReadFailed,
 	],
 })
 export class StockItem {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(StockGateway);

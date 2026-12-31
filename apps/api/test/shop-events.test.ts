@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
 	type Category,
 	type LaunchReport,
@@ -392,7 +392,9 @@ describe('the event form and Publish', () => {
 	it('deletes drafts only', async () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
 		await h.admin.publish(created.id, null);
-		await expect(h.admin.remove(created.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.remove(created.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'event_not_a_draft' }] },
+		});
 	});
 });
 
@@ -1144,7 +1146,9 @@ describe('the admin service edges', () => {
 		);
 		const created = await admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), 'admin_1');
 		expect((await admin.list({ page: 1, pageSize: 20, direction: 'desc' })).items).toHaveLength(1);
-		await expect(admin.detail('nope')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(admin.detail('nope')).rejects.toMatchObject({
+			response: { issues: [{ code: 'event_not_found' }] },
+		});
 		await admin.remove(created.id, 'admin_1');
 		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual([
 			'event.sale.create',
@@ -1172,7 +1176,9 @@ describe('the admin service edges', () => {
 		expect(moved.endsAt).toBe(new Date(h.now + 5 * HOUR).toISOString());
 
 		await h.events.save({ ...moved, status: 'ended' });
-		await expect(h.save(created.id, body)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.save(created.id, body)).rejects.toMatchObject({
+			response: { issues: [{ code: 'event_is_over' }] },
+		});
 		await expect(h.save(created.id, { ...body, name: ' ' })).rejects.toBeInstanceOf(BadRequestException);
 	});
 
@@ -1255,7 +1261,9 @@ describe('the admin service edges', () => {
 		expect(both.map((one) => one.published).sort()).toEqual([false, true]);
 		expect(both.find((one) => !one.published)?.problems).toEqual([expect.objectContaining({ code: 'not_draft' })]);
 		await h.admin.unpublish(created.id, null);
-		await expect(h.admin.unpublish(created.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.unpublish(created.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'event_not_waiting' }] },
+		});
 		// Edited while Publish was checking it: checked again as it is now; edited every time, refused in words.
 		const lost = vi.spyOn(h.events, 'transition').mockResolvedValueOnce(null);
 		expect(await h.admin.publish(created.id, null)).toMatchObject({ published: true });
@@ -1273,8 +1281,12 @@ describe('the admin service edges', () => {
 		expect((await h.admin.cancel(launch.id, null)).status).toBe('cancelled');
 
 		const sale = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
-		await expect(h.admin.endNow(sale.id, null)).rejects.toBeInstanceOf(BadRequestException);
-		await expect(h.admin.endNow(launch.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.endNow(sale.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'sale_not_running' }] },
+		});
+		await expect(h.admin.endNow(launch.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'sale_not_running' }] },
+		});
 		await h.events.save({ ...sale, status: 'live' });
 		await h.book.refresh();
 		const ended = await h.admin.endNow(sale.id, null);
@@ -1284,7 +1296,9 @@ describe('the admin service edges', () => {
 
 	it('sends a test only to an admin with an email', async () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
-		await expect(h.admin.sendTest(created.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.sendTest(created.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'no_email_for_test' }] },
+		});
 		expect(await h.admin.sendTest(created.id, 'owner@sahatextile.com')).toEqual({ sent: true });
 		expect(h.messenger.test).toHaveBeenCalledWith(
 			expect.objectContaining({ id: created.id }),

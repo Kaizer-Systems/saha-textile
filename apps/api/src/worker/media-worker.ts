@@ -42,10 +42,11 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import { YazlZipArchive } from '@saha-textile/adapters-archive-zip';
 import { SharpImageAnalysis, SharpImageCodec } from '@saha-textile/adapters-image-sharp';
-import { ChromiumDocumentRenderer } from '@saha-textile/adapters-pdf-chromium';
+import { ChromiumDocumentRenderer, containerMemory } from '@saha-textile/adapters-pdf-chromium';
 import {
 	BullMqMediaJobQueue,
 	type MediaJobHandlers,
+	clearOldDocuments,
 	startDocumentWorker,
 	startMediaWorker,
 } from '@saha-textile/adapters-queue-bullmq';
@@ -83,7 +84,7 @@ import {
 import { TRENDING_TOPIC } from '../common/change-topics';
 import { shopLink } from '../common/shop-link';
 import { storedSynonyms } from '../search/stored-synonyms';
-import type { AppConfig } from '../config/app-config';
+import { type AppConfig, PDF_WAIT_MS } from '../config/app-config';
 import {
 	Draining,
 	ScheduledJobs,
@@ -107,6 +108,8 @@ import { warmPage } from '../page-builder/page-warm';
 
 import { composeBundleStockSync } from './bundle-stock-sync';
 import { leaseScheduledHandlers } from './leased-schedules';
+import { lostDocument } from './lost-document';
+import { photosThatFit } from './room-for-photos';
 import { stockAlertRunWords } from './stock-alert-run';
 import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
 import { composeWebsiteStockSync } from './website-stock-sync';
@@ -591,11 +594,24 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			},
 		}),
 	);
+	// And the PDFs that Redis kept before 31 Dec 2026: a Redis that is full of them takes no schedule and no job.
+	beforeJobs.register(
+		defineStartupTask({
+			name: 'old-documents',
+			safeTwice: 'keyed',
+			run: async () => {
+				const { events, jobs } = await clearOldDocuments(config.redis);
+				return events + jobs > 0 ? `${events} events and ${jobs} finished jobs let go` : undefined;
+			},
+		}),
+	);
 	await beforeJobs.onApplicationBootstrap();
 	await queue.registerSchedules({ speed: config.cluster.jobSpeed });
+	const memory = containerMemory();
+	const media = photosThatFit(handlers, assets, memory);
 	const worker = startMediaWorker({
 		connection: config.redis,
-		handlers,
+		handlers: media.handlers,
 		concurrency: config.media.workerConcurrency,
 		onFailed: (job, error) => logger.warn(`Job ${job?.name ?? '?'} ${job?.id ?? ''} failed: ${error.message}`),
 	});
@@ -609,11 +625,15 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		executablePath: config.documents.chromiumExecutable,
 		noSandbox: config.documents.noSandbox,
 		timeoutMs: config.documents.renderTimeoutMs,
+		// A second less than the API waits, so that its answer is still heard.
+		waitMs: PDF_WAIT_MS - 1_000,
 		idleCloseMs: 60_000,
 		concurrency: 1,
+		memory,
+		others: media.others,
 	});
 	const documentWorker = startDocumentWorker(config.redis, documents, 1);
-	documentWorker.on('failed', (job, error) => logger.warn(`Document ${job?.id ?? ''} failed: ${error.message}`));
+	documentWorker.on('failed', (job, error) => logger.warn(lostDocument(job, error)));
 	let consuming = true;
 	scheduled.onApplicationBootstrap();
 

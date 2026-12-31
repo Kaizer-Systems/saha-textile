@@ -4,7 +4,7 @@ wide: true
 description: How a set is built in the bundle builder, priced by a price method and its own rules, stocked from its pieces, sold through the shop and staff orders as a tree, and packed piece by piece.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/product-bundle.ts
     - packages/contracts/src/bundle-admin.ts
@@ -29,7 +29,7 @@ Sets are built on Products › Bundles (`/product/bundles`) and priced with the 
 - **Levels:** each level takes N of its items (`take`); one item means a fixed piece, more means the shopper chooses. A level is filled from listed items or from a category (with a limit). Each item has a quantity (tenths of a metre for fabric), a pinned size or "shopper chooses", and its **Price in this set**.
 - **Extras:** optional pieces at their own price or free.
 - **Pricing:** a price method from **Products › Bundle price methods** (database records made in the method builder; five are seeded) plus the set's own If/Then rules, how they combine, and rounding. Core `quoteBundle` prices every choice the same way in the admin preview, the shop and checkout.
-- **Stock:** `setsPossible` is worked out from the pieces' stock, kept on the set, and refreshed on every stock move. Whatever moves a piece's stock (an order, a purchase or a return, a transfer, a count, an adjustment, opening stock) asks for it in its own transaction, on the search change queue, and so do the product form, Go Live, Take off shop, Discontinue and the set's own save, because a piece's price or status, or the set's make-up, changes what it can make. The worker works out every set the piece is in, sets with a level filled from the piece's category included, within its next pass (every 30 seconds). A piece that leaves a category asks for the sets filled from that category as well. The figure is saved against the set's `stockRevision`, so an older one never replaces a newer one.
+- **Stock:** `setsPossible` is worked out from the pieces' stock, kept on the set, and refreshed on every stock move. Whatever moves a piece's stock (an order, a purchase or a return, a transfer, a count, an adjustment, opening stock) asks for it in its own transaction, on the search change queue, and so do the product form, Go Live, Take off shop, Discontinue and the set's own save, because a piece's price or status, or the set's make-up, changes what it can make. The worker works out every set the piece is in, sets with a level filled from the piece's category included, within its next pass (every 30 seconds). A piece that leaves a category has the sets filled from that category worked out as well, also one saved while the piece was leaving. The figure is saved against the set's `stockRevision`, so an older one never replaces a newer one.
 
 ## The Bundles list and the builder
 
@@ -37,7 +37,7 @@ Products › Bundles lists each set with its levels, set price and sets possible
 
 Reading needs `product.index` and saving a set needs `product.edit`. A save that changes the set's pricing also needs `product.price`, and is refused with `product_price_not_allowed` without it. Creating, changing and deleting a bundle price method need both `product.edit` and `product.price`.
 
-Every change works the set out again (`POST …/bundle/draft`) for the preview, the prices and the checks; a set that is still half made is not refused aloud there. A level's two number boxes, how many the shopper takes and how many products a category fills it with, turn red with the reason as soon as a number is typed that the save would refuse. The save itself refuses with a code that the admin says in the reader's language (`prod_problem_<code>`): `bundle_method_needed` (no price method is switched on), `bundle_take_range`, `bundle_takes_too_many`, `bundle_category_needed`, `bundle_category_limit` and `bundle_extra_is_a_piece`. The limits are `BUNDLE_TAKE_MAX` and `BUNDLE_CATEGORY_MAX` in the contracts, and the words and the boxes read them from there.
+Every change works the set out again (`POST …/bundle/draft`) for the preview, the prices and the checks; a set that is still half made is not refused aloud there. A level's two number boxes, how many the shopper takes and how many products a category fills it with, turn red with the reason as soon as a number is typed that the save would refuse. The save itself refuses with a code that the admin says in the reader's language (`prod_problem_<code>`): `bundle_method_needed` (no price method is switched on), `bundle_take_range`, `bundle_takes_too_many`, `bundle_category_needed`, `bundle_category_limit` and `bundle_extra_is_a_piece`. The limits are `BUNDLE_TAKE_MAX` and `BUNDLE_CATEGORY_MAX` in the contracts, and the words and the boxes read them from there. The set's texts, categories and SEO are saved apart from its pieces, and that save refuses a category that was deleted meanwhile (`product_category_missing`).
 
 ## Free with this product
 

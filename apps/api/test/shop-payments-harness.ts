@@ -1,12 +1,29 @@
 import { ConflictException } from '@nestjs/common';
 import { Order, type OrderPayment, type PaymentAttempt, type PaymentRequest } from '@saha-textile/contracts';
-import { refundEvent, type PaymentReport } from '@saha-textile/core-domain';
+import { refundEvent, type PaymentAttemptAnswer, type PaymentReport } from '@saha-textile/core-domain';
 
 import { spendCouponUses } from '../src/admin-orders/coupon-uses';
 import { codedRefusal } from '../src/common/coded-refusal';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
 
 /** The shop payments service over in-memory stores (shared by its tests). */
+
+/** What the store does with a gateway's answer: its own fields alone, while the attempt may still make that move. */
+export const answeredIn = (attempts: Map<string, PaymentAttempt>) => ({
+	answered: async (id: string, from: readonly PaymentAttempt['state'][], answer: PaymentAttemptAnswer) => {
+		const stored = attempts.get(id);
+		if (!stored || !from.includes(stored.state)) return null;
+		const next: PaymentAttempt = { ...stored, ...answer, checks: stored.checks + 1 };
+		attempts.set(id, next);
+		return next;
+	},
+	refundAnswered: async (id: string, outcome: NonNullable<PaymentAttempt['refund']>['outcome']) => {
+		const stored = attempts.get(id) as PaymentAttempt;
+		const next: PaymentAttempt = { ...stored, refund: stored.refund && { ...stored.refund, outcome } };
+		attempts.set(id, next);
+		return next;
+	},
+});
 
 /** What `OrderStock` says when too few pieces of an item are free. */
 export const outOfStock = (sku: string) =>
@@ -437,6 +454,7 @@ export function harness(options: Options = {}) {
 				attempts.set(attempt.id, attempt);
 				return attempt;
 			},
+			...answeredIn(attempts),
 			listDue: async (now: Date) =>
 				[...attempts.values()].filter(
 					(row) => row.state === 'pending' && row.nextCheckAt && new Date(row.nextCheckAt) <= now,

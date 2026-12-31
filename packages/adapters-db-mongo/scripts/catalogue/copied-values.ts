@@ -221,6 +221,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'commissionEntries.paidMonth': sameStep('payrollRuns.month', `${API}/commission/commission-payroll.service.ts`),
 	'commissionEntries.paidRunId': sameStep('payrollRuns', `${API}/commission/commission-payroll.service.ts`),
 
+	// A category moved and a product filed elsewhere ask too (`categoriesMoved`, `productRefiled`).
 	analyticsDailyAggregates: queue(
 		'orders, payments, creditNotes',
 		`${STORE}/order.repository.ts`,

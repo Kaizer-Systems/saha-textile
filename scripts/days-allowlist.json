@@ -16,8 +16,8 @@
 			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
 		},
 		{
-			"path": "apps/admin/src/app/shared/ui/date-box/date-box.ts",
-			"line": 93,
+			"path": "apps/admin/src/app/shared/ui/date-box/date-limits.ts",
+			"line": 57,
 			"kind": "last",
 			"text": "const LAST_MINUTE = '23:59';",
 			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"

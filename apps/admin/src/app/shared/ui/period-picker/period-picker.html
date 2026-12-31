@@ -2,18 +2,26 @@
 	class="position-relative"
 	ngbDropdown
 	autoClose="outside"
+	[container]="ends() ? 'body' : null"
 	[placement]="placement()"
 	#dropdown="ngbDropdown"
 	(openChange)="opened($event)"
 >
 	<a
 		role="button"
-		tabindex="0"
 		ngbDropdownAnchor
+		[tabindex]="disabled() ? -1 : 0"
 		[class]="anchorClass()"
-		(click)="dropdown.toggle()"
-		(keydown.enter)="dropdown.toggle()"
-		(keydown.space)="dropdown.toggle()"
+		[class.opacity-75]="disabled()"
+		[class.pe-none]="disabled()"
+		[attr.id]="boxId() || null"
+		[attr.aria-disabled]="disabled() || null"
+		[attr.aria-label]="name() ? name() + ': ' + (label() || hintOfDays()) : null"
+		(click)="toggle(dropdown)"
+		(keydown.enter)="toggle(dropdown, true)"
+		(keydown.space)="toggle(dropdown, true)"
+		(keydown.escape)="escape($event, dropdown)"
+		#anchor
 	>
 		<!-- K2 A: a toolbar short of room shows the month's short name (its narrow form); the month never folds. -->
 		@if (monthShortName(); as short) {
@@ -29,6 +37,9 @@
 	<div
 		ngbDropdownMenu
 		[style.min-width.px]="240"
+		(mousedown)="own($event)"
+		(mouseup)="own($event)"
+		(keydown.escape)="escape($event, dropdown)"
 	>
 		<!-- Payfix: a month to pick, the newest first, in the same menu. -->
 		@for (m of months(); track m) {
@@ -60,7 +71,10 @@
 		-->
 		<div class="px-3 pt-2 pb-2">
 			@if (line(); as limits) {
-			<p class="help-text mb-2">
+			<p
+				class="help-text mb-2"
+				aria-live="polite"
+			>
 				<b>{{ limits.strong }}</b>
 				{{ limits.rest }}
 			</p>
@@ -95,7 +109,9 @@
 					[displayMonths]="displayMonths()"
 					[dayTemplate]="day"
 					[markDisabled]="shut()"
-					[startDate]="fromDate() ?? today()!"
+					[minDate]="reach().from"
+					[maxDate]="reach().to"
+					[startDate]="fromDate() ?? ends()?.opens ?? today()!"
 					outsideDays="hidden"
 				/>
 				<ng-template
@@ -109,6 +125,7 @@
 					<span
 						class="pe-auto"
 						[title]="why(dayOf(date)) ?? ''"
+						(click)="told.set(why(dayOf(date)))"
 					>
 						<span
 							class="custom-day pe-none text-muted opacity-50"

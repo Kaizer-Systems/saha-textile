@@ -1,0 +1,92 @@
+<!-- As wide as its place: the time lists stand beside the box where there is room, else under it. -->
+<div class="d-flex align-items-end flex-wrap gap-3">
+	<div
+		class="mw-100"
+		style="flex: 2 1 220px"
+	>
+		<ng-content />
+		<div class="d-flex align-items-center gap-2">
+			<app-period-picker
+				class="flex-grow-1"
+				start="custom"
+				[choices]="[]"
+				[boxId]="boxId()"
+				[name]="label()"
+				[anchorClass]="look()"
+				[ends]="ends()"
+				[noEnd]="noEnd()"
+				[range]="days()"
+				[disabled]="disabled()"
+				(picked)="picked($event)"
+				(turned)="turned($event)"
+			/>
+			@if (clearable()) {
+			<button
+				type="button"
+				class="btn btn-sm p-0"
+				[attr.id]="boxId() ? boxId() + '_clear' : null"
+				[title]="'date_clear' | transloco"
+				(click)="clear()"
+			>
+				<i class="ri-close-line"></i>
+			</button>
+			}
+		</div>
+	</div>
+	@if (timed()) {
+	<div style="flex: 1 1 110px">
+		<span
+			class="d-block"
+			[class]="labelClass()"
+		>
+			{{ 'range_starts_at' | transloco }}
+		</span>
+		<select2
+			class="custom-select keep-case"
+			[id]="boxId() + '_from_time'"
+			[title]="'range_starts_at' | transloco"
+			[noResultMessage]="'no_data_found' | transloco"
+			[data]="first.times()"
+			[value]="from().slice(11)"
+			[disabled]="disabled() || !from()"
+			(update)="pickTime('from', $event.value)"
+		/>
+	</div>
+	<div style="flex: 1 1 110px">
+		<span
+			class="d-block"
+			[class]="labelClass()"
+		>
+			{{ 'range_ends_at' | transloco }}
+		</span>
+		<select2
+			class="custom-select keep-case"
+			[id]="boxId() + '_to_time'"
+			[title]="'range_ends_at' | transloco"
+			[noResultMessage]="'no_data_found' | transloco"
+			[data]="last.times()"
+			[value]="to().slice(11)"
+			[disabled]="disabled() || !to()"
+			(update)="pickTime('to', $event.value)"
+		/>
+	</div>
+	}
+</div>
+<!-- Only what is wrong with the days, or what follows from them; the limits are in the calendar. -->
+@if (refusal(); as why) {
+<div
+	class="invalid-feedback d-block"
+	aria-live="polite"
+	[attr.id]="boxId() ? boxId() + '_note' : null"
+>
+	{{ why }}
+</div>
+} @else if (consequence(); as then) {
+<p
+	class="help-text text-warning mb-0"
+	[attr.id]="boxId() ? boxId() + '_note' : null"
+>
+	<i class="ri-error-warning-line"></i>
+	{{ then }}
+</p>
+}

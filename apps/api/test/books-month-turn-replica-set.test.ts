@@ -5,6 +5,7 @@ import {
 	MongoNumberAllocator,
 	MongoPeriodLockRepository,
 	MongoTransactionManager,
+	MongoYearCloseRepository,
 } from '@saha-textile/adapters-db-mongo';
 import {
 	BOOK_PARTS,
@@ -18,7 +19,7 @@ import {
 	ShopDetailsWrite,
 	VoucherEdit,
 } from '@saha-textile/contracts';
-import { booksMonthTurn, periodStateOf } from '@saha-textile/core-domain';
+import { booksMonthTurn, monthsBetween, periodStateOf } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { CompanyService } from '../src/company/company.service';
@@ -143,11 +144,12 @@ describe.skipIf(!canRun())('an entry and the shutting of its month at the same m
 				OWNER_ID,
 			),
 		);
-	const shut = (month: string) =>
+	const setMonths = (months: readonly string[], state: 'open' | 'locked') =>
 		ledger().lockPeriods(
-			PeriodLockWrite.parse({ months: [month], parts: [...BOOK_PARTS], state: 'locked', reason: 'Checked' }),
+			PeriodLockWrite.parse({ months, parts: [...BOOK_PARTS], state, reason: 'Checked' }),
 			owner,
 		);
+	const shut = (month: string) => setMonths([month], 'locked');
 	const stateOf = async (month: string) => periodStateOf(await locks.list(), month, 'journal');
 	/** Somebody's step done whole right after the entry read which months are shut. */
 	const onceRead = (change: () => Promise<unknown>) =>
@@ -169,7 +171,16 @@ describe.skipIf(!canRun())('an entry and the shutting of its month at the same m
 		expect([(await years().view(YEAR)).closedAt, await stateOf('2027-03')]).toEqual([null, 'open']);
 		// Posted again on what the books hold now, the year closes, its months with it.
 		await years().postClosing(YEAR, owner);
-		expect((await years().close(YEAR, owner)).closedAt).not.toBeNull();
+		expect((await years().view(YEAR)).canClose).toBe(true);
+	});
+
+	it('opens no month of a year being closed, whose months were all locked by hand before', async () => {
+		await setMonths(monthsBetween('2026-04', '2027-03'), 'locked');
+		at('2027-04-21');
+		// The year reads as open to who opens the month; the close then writes the locks that stand once more.
+		meanwhile(MongoYearCloseRepository.prototype, 'list', 'after', () => years().close(YEAR, owner));
+		expect(await refusal(setMonths(['2027-03'], 'open'))).toBe('period_lock_changed');
+		expect((await years().view(YEAR)).closedAt).not.toBeNull();
 		expect([await stateOf('2026-04'), await stateOf('2027-03')]).toEqual(['locked', 'locked']);
 		expect(await refusal(typed('2027-03-25', 700))).toBe('voucher_problem:period_locked');
 	});

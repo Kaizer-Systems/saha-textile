@@ -4,6 +4,7 @@ import { Logger } from '@nestjs/common';
 import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import {
 	MongoAuditLogRepository,
+	MongoBalanceComparison,
 	MongoCommunicationSwitchRepository,
 	MongoCountryHolidaysRepository,
 	MongoCountryNotOfferedRepository,
@@ -58,7 +59,9 @@ import { LibphonenumberPhoneCodes, LibphonenumberPhoneCountry } from '@saha-text
 import {
 	type CdnPurgePort,
 	brandStripLogo,
+	compareBalances,
 	deliverStockAlerts,
+	describeBalances,
 	cutSwatch,
 	dropUnusedCut,
 	processMediaAsset,
@@ -473,6 +476,17 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				`Search check: ${result.live} live, ${result.indexed} indexed, ${result.missing} missing, ${result.extra} extra, ${result.requested} queued`,
 			);
 			return result;
+		},
+		// Names what differs and corrects nothing. A figure that couldn't be read fails the run, so the queue tries again.
+		'balance-check': async () => {
+			const result = await compareBalances({
+				balances: new MongoBalanceComparison(),
+				found: (figure, { name, says }) => logger.warn(`Balances check, ${figure}: ${name}: ${says}`),
+			});
+			const said = describeBalances(result);
+			if (result.figures.some(({ stopped }) => stopped !== null)) throw new Error(said);
+			logger.log(`Balances check: ${said}`);
+			return said;
 		},
 		'trash-purge': async () => {
 			const result = await purgeMediaTrash(

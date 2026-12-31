@@ -304,6 +304,13 @@ describe('stock counts: reading one', () => {
 		expect(shown.totals.missingValueINR).toBeNull();
 	});
 
+	it('reads a line of a cancelled count, whose value was never worked out, as worth nothing', async () => {
+		const { service } = build({ found: count({ status: 'cancelled', lines: [line({ counted: 4 })] }) });
+		expect((await service.get('sc_1', reviewer)).lines[0]?.valueINR).toBe(0);
+		// Without the right to see cost there is no figure at all.
+		expect((await service.get('sc_1', counter)).lines[0]?.valueINR).toBeNull();
+	});
+
 	it('names the bill that came for pieces found over, its gain only to someone who sees cost', async () => {
 		const bill = { number: 'PE/26-27/00041', units: 2, gainINR: 9_000 };
 		const found = line({ counted: 7, difference: 2, valueINR: 9_000, cameWith: [bill] });

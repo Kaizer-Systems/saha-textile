@@ -522,12 +522,15 @@ describe('money a payout file doesn’t say plainly (31 Dec 2026)', () => {
 		const names = ['UTR', 'Date', 'Order No', 'Fee Currency', 'Fee', 'Amount Currency', 'Amount', 'currency_code'];
 		expect(guessPayoutColumns([names]).columns).toMatchObject({ charges: 4, gross: 6 });
 		const all = [
-			['1/12/2026', 'P1', 'ST-1', 'INR', '2', 'INR', '100', 'INR'],
-			['1/12/2026', 'P2', 'ST-2'],
+			['P1', '1/12/2026', 'ST-1', 'INR', '2', 'INR', '100', 'INR'],
+			['P2', '1/12/2026', 'ST-2'],
 		];
 		expect(read(all, true, names).rows.map((row) => row.payoutReference)).toEqual(['P1']);
 		// Two currencies in one row: the money may be in either.
-		expect(read([['1/12/2026', 'P1', 'ST-1', 'INR', '2', 'INR', '100', 'USD']], true, names).rows).toEqual([]);
+		expect(read([['P1', '1/12/2026', 'ST-1', 'INR', '2', 'INR', '100', 'USD']], true, names)).toMatchObject({
+			rows: [],
+			waiting: [{ payoutReference: 'P1', rows: [2] }],
+		});
 		const said = ['UTR', 'Date', 'Order No', 'Amount in settlement currency'];
 		expect(guessPayoutColumns([said]).columns.gross).toBe(3);
 		expect(read([['P1', '1/12/2026', 'ST-1', '100']], true, said).rows).toHaveLength(1);

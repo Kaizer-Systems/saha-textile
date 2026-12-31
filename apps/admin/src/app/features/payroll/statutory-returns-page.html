@@ -14,7 +14,7 @@
 			[class.btn-outline]="tab() !== 'due'"
 			(click)="tab.set('due')"
 		>
-			{{ 'payroll_statutory_due' | transloco }} {{ split().due.length }}
+			{{ 'payroll_statutory_due' | transloco }} {{ returns.data() && split().due.length }}
 		</button>
 		<button
 			type="button"
@@ -23,7 +23,7 @@
 			[class.btn-outline]="tab() !== 'filed'"
 			(click)="tab.set('filed')"
 		>
-			{{ 'payroll_statutory_filed' | transloco }} {{ split().filed.length }}
+			{{ 'payroll_statutory_filed' | transloco }} {{ returns.data() && split().filed.length }}
 		</button>
 		<button
 			type="button"

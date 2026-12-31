@@ -282,7 +282,7 @@ describe('Payroll › Increments (SR3)', () => {
 		expect([page.rowOf('e1'), page.blocked('e1'), page.selected('e1')]).toEqual([null, false, true]);
 		expect(text(find('tbody tr td:nth-child(4)'))).toBe('…');
 		expect(text(find('tbody tr td:nth-child(8)'))).toBe('');
-		expect(text(find('#inc_year_cost'))).toBe('0');
+		expect(text(find('#inc_year_cost'))).toBe('—');
 		const calls = gateway.incrementsPreview.mock.calls.length;
 		page.from.set('');
 		fixture.detectChanges();
@@ -492,7 +492,8 @@ describe('Payroll › Increments (SR3)', () => {
 	});
 
 	it('names each person before the staff list is read by their id', async () => {
-		const { page } = await increments({ waiting: true, gateway: { employees: vi.fn(() => NEVER) } });
+		const { page, find } = await increments({ waiting: true, gateway: { employees: vi.fn(() => NEVER) } });
+		expect(text(find('#inc_year_cost'))).toBe('—');
 		expect([page.name('e1'), page.people(), page.departments()]).toEqual(['e1', [], []]);
 	});
 

@@ -217,7 +217,7 @@ describe('store links, image profiles, the Brand Kit and share links: the last c
 			kit: { invalidate: vi.fn() },
 		});
 		expect(
-			(await brand.save({ logoAssetId: null, imageVersions: { med_old: 'v2' } } as never)).imageVersions,
+			(await brand.save({ logoAssetId: null, imageVersions: { med_old: 'v2' } } as never, null)).imageVersions,
 		).toEqual({});
 	});
 

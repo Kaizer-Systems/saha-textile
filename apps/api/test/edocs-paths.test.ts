@@ -244,7 +244,7 @@ describe('e-document settings without a GSTIN, and their keys (addendum 2)', () 
 		expect(await service.view()).toMatchObject({ gstin: null, settings: null });
 		expect(await service.eInvoiceEnabled()).toBe(false);
 		expect(await service.automatic('eInvoice')).toBeNull();
-		await expect(service.removeKeys('irpDirect')).rejects.toThrow('edoc_shop_gstin_needed');
+		await expect(service.removeKeys('irpDirect', null)).rejects.toThrow('edoc_shop_gstin_needed');
 		await service.recordForOrder(order(), 'eWayBill', 'manual', 'usr_1');
 		expect(await setup({ shop: null }).service.gstin()).toBeNull();
 	});
@@ -272,8 +272,8 @@ describe('e-document settings without a GSTIN, and their keys (addendum 2)', () 
 		await connect('irpDirect');
 		await connect('ewbDirect');
 		expect(settings()).toMatchObject({ eInvoicePath: 'irpDirect', eWayBillPath: 'ewbDirect' });
-		await service.removeKeys('irpDirect');
-		await service.removeKeys('ewbDirect');
+		await service.removeKeys('irpDirect', null);
+		await service.removeKeys('ewbDirect', null);
 		expect(settings()).toMatchObject({ eInvoicePath: 'manual', eWayBillPath: 'manual', keys: [] });
 	});
 

@@ -270,7 +270,7 @@ describe('when a banner shows', () => {
 
 	it('starts from now on and ends after it; a banner already showing keeps its start', async () => {
 		const sent = (service: ContentBlocksService, startsAt: string | null, endsAt: string | null) =>
-			refusedDay(service.upsert(input(startsAt, endsAt)));
+			refusedDay(service.upsert(input(startsAt, endsAt), null));
 		expect(await sent(setup(), NEW_YEAR, LAST_MINUTE_OF_JANUARY)).toBe('taken');
 		expect(await sent(setup(), TWO_HOURS_AGO, null)).toMatchObject({ code: 'date_before_now', path: 'startsAt' });
 		expect(await sent(setup(), null, TWO_HOURS_AGO)).toMatchObject({ code: 'date_before_now', path: 'endsAt' });

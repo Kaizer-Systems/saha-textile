@@ -61,9 +61,9 @@ describe('BrandService', () => {
 			{ shopName: 'Shop', logoAssetId: 'old', sealAssetId: null },
 			{ old: asset('old'), new: asset('new') },
 		);
-		await service.save(kit({ shopName: 'Renamed', logoAssetId: 'old', sealAssetId: null }));
+		await service.save(kit({ shopName: 'Renamed', logoAssetId: 'old', sealAssetId: null }), null);
 		expect(roles.save).not.toHaveBeenCalled();
-		await service.save(kit({ shopName: 'Shop', logoAssetId: 'new', sealAssetId: null }));
+		await service.save(kit({ shopName: 'Shop', logoAssetId: 'new', sealAssetId: null }), null);
 		expect(roles.save).toHaveBeenCalledExactlyOnceWith({ key: 'share', brandStrip: true, version: 4 });
 	});
 
@@ -240,7 +240,7 @@ describe('BrandService', () => {
 			vi.setSystemTime(Date.now() + BRAND_MAX_AGE_MS);
 			await service.storefront();
 			expect(reads()).toBe(2);
-			expect(await service.save(value)).toEqual(value);
+			expect(await service.save(value, null)).toEqual(value);
 			expect(settings.set).toHaveBeenCalledWith('brand', value);
 			// The save reads the old logo once; the next page read is fresh, not cached.
 			expect(reads()).toBe(3);
@@ -378,14 +378,16 @@ describe('BrandService', () => {
 
 	it('refuses an image uploaded for something else', async () => {
 		const { service, settings } = build(null, { p: asset('p', 'product'), b: asset('b') });
-		await expect(service.save(kit({ shopName: '', logoAssetId: 'p', sealAssetId: null }))).rejects.toThrow();
-		await expect(service.save(kit({ shopName: '', logoAssetId: 'gone', sealAssetId: null }))).rejects.toThrow();
+		await expect(service.save(kit({ shopName: '', logoAssetId: 'p', sealAssetId: null }), null)).rejects.toThrow();
+		await expect(
+			service.save(kit({ shopName: '', logoAssetId: 'gone', sealAssetId: null }), null),
+		).rejects.toThrow();
 		expect(settings.set).not.toHaveBeenCalled();
-		await expect(service.save(kit({ faviconAssetId: 'p' }))).rejects.toThrow();
-		await expect(service.save(kit({ admin: { ...kit().admin, logoDarkAssetId: 'p' } }))).rejects.toThrow();
-		await expect(service.save(kit({ shareImageAssetId: 'p' }))).rejects.toThrow();
+		await expect(service.save(kit({ faviconAssetId: 'p' }), null)).rejects.toThrow();
+		await expect(service.save(kit({ admin: { ...kit().admin, logoDarkAssetId: 'p' } }), null)).rejects.toThrow();
+		await expect(service.save(kit({ shareImageAssetId: 'p' }), null)).rejects.toThrow();
 		expect(settings.set).not.toHaveBeenCalled();
-		await service.save(kit({ shopName: '', logoAssetId: 'b', sealAssetId: 'b', faviconAssetId: 'b' }));
+		await service.save(kit({ shopName: '', logoAssetId: 'b', sealAssetId: 'b', faviconAssetId: 'b' }), null);
 		expect(settings.set).toHaveBeenCalled();
 	});
 
@@ -398,6 +400,7 @@ describe('BrandService', () => {
 				sealAssetId: null,
 				imageVersions: { b: 'logo_keep_shape.as_is', gone: 'x.y' },
 			}),
+			null,
 		);
 		expect(settings.set).toHaveBeenCalledWith(
 			'brand',
@@ -417,8 +420,8 @@ describe('BrandService', () => {
 		const reused = { ...asset('r', 'product'), versions: [ready('product_3x4'), ready('logo_keep_shape')] };
 		const plain = { ...asset('p', 'product'), versions: [ready('product_3x4')] };
 		const { service, settings } = build(null, { r: reused, p: plain });
-		await expect(service.save(kit({ shopName: '', logoAssetId: 'p', sealAssetId: null }))).rejects.toThrow();
-		await service.save(kit({ shopName: '', logoAssetId: 'r', sealAssetId: null }));
+		await expect(service.save(kit({ shopName: '', logoAssetId: 'p', sealAssetId: null }), null)).rejects.toThrow();
+		await service.save(kit({ shopName: '', logoAssetId: 'r', sealAssetId: null }), null);
 		expect(settings.set).toHaveBeenCalled();
 	});
 });

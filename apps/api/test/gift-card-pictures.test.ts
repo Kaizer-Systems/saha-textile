@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import type { GiftCard, GiftCardDesign, GiftCardEntry } from '@saha-textile/contracts';
+import type { GiftCard, GiftCardArt, GiftCardDesign, GiftCardEntry } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GiftCardNotices, cardDay, smsDay, smsName } from '../src/gift-cards/gift-card-notices';
@@ -502,9 +502,10 @@ describe('a design’s art and a sent card’s picture', () => {
 				if (!current) throw new Error('gift_card_design_not_found');
 				return current;
 			}),
-			saveDesign: vi.fn(async (next: GiftCardDesign) => {
-				current = next;
-				return next;
+			saveArt: vi.fn(async (_id: string, art: GiftCardArt) => {
+				const { art: was, history } = current as GiftCardDesign;
+				current = { ...(current as GiftCardDesign), art, history: was ? [was, ...history] : history };
+				return current;
 			}),
 		};
 		const documents = {

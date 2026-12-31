@@ -1,5 +1,5 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { getMongoose, MongoEmployeeRepository } from '@saha-textile/adapters-db-mongo';
+import { getMongoose, MongoAuditLogRepository, MongoEmployeeRepository } from '@saha-textile/adapters-db-mongo';
 import {
 	AdvanceGive,
 	BonusPay,
@@ -210,7 +210,28 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 			first: START,
 			days: { '2027-12-01': 'paid_in_future', '2026-10-31': 'statutory_paid_before_period' },
 		});
-		expect(await file(TODAY)).toMatchObject({ status: 'filed', filedOn: TODAY });
+		// Marked filed by two copies at the same moment: once, with one line of who, when and by which receipt.
+		const filed = await raceAtOnce(2, () => file(TODAY));
+		expect(filed.filter((one) => one.ok).map((one) => one.value)).toEqual([
+			expect.objectContaining({ status: 'filed', filedOn: TODAY }),
+		]);
+		const { items } = await new MongoAuditLogRepository().list({
+			action: 'statutory.return.filed',
+			audience: 'admin',
+			page: 1,
+			pageSize: 10,
+		});
+		expect(items).toEqual([
+			expect.objectContaining({
+				actorUserId: owner.userId,
+				entityType: 'statutoryReturn',
+				entityId: 'pt:2026-11:19',
+				diffs: [
+					{ field: 'filedOn', before: null, after: TODAY },
+					{ field: 'reference', before: null, after: 'GRIPS-1' },
+				],
+			}),
+		]);
 		// The challan sent by two copies at the same moment pays once, and sent again it owes nothing more.
 		expect((await raceAtOnce(2, () => pay(TODAY))).filter((one) => one.ok)).toHaveLength(1);
 		await expect(pay(TODAY)).rejects.toMatchObject({ response: { message: 'statutory_payment_over_due' } });

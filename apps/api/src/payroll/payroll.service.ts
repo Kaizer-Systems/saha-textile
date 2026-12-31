@@ -602,7 +602,7 @@ export class PayrollService {
 				action: 'payroll.employee.pay',
 				entityType: 'employee',
 				entityId: after.id,
-				retentionTier: 'books',
+				retentionTier: 'financial_security',
 				diffs,
 				metadata: { name: after.name },
 				createdAt: now.toISOString(),

@@ -796,6 +796,27 @@ describe('plain files', () => {
 		expect(await photo([{ profileKey: 'product_3x4', fill: 'as_is' }], { width: 8200, height: 10933 })).toBe(
 			'too_many_pixels',
 		);
+		// The refusal names the limit of the photo's own type.
+		for (const [contentType, mp] of [
+			['image/jpeg', 50],
+			['image/jxl', 8],
+		] as const) {
+			const over = h.service.presignFile('adm_1', {
+				fileName: 'a.jxl',
+				contentType,
+				byteSize: 1000,
+				folderId: null,
+				width: 6300,
+				height: 8100,
+				versions: [{ profileKey: 'product_3x4', fill: 'as_is' }],
+			});
+			expect(await refusalIssue(over)).toEqual({
+				path: 'request',
+				code: 'too_many_pixels',
+				message: `The photo is larger than 8192 px on its long edge or ${mp} megapixels`,
+				params: { px: 8192, mp },
+			});
+		}
 		expect(
 			await photo([
 				{ profileKey: 'product_3x4', fill: 'as_is' },

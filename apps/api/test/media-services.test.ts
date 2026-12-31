@@ -1,5 +1,6 @@
 import { HttpException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { PHOTO_UPLOAD_MAX_BYTES, REVIEW_PHOTO_MAX_BYTES } from '@saha-textile/contracts';
+import { maxMegapixels } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminContentController } from '../src/media/admin-content.controller';
@@ -172,6 +173,14 @@ describe('MediaService', () => {
 			code: 'too_many_pixels',
 			message: 'The image is larger than 8192 px on its long edge or 50 megapixels.',
 			params: { px: 8192, mp: 50 },
+		});
+		// A type the worker needs more memory for has a limit of its own, and the refusal names that one.
+		const avif = maxMegapixels('image/avif');
+		expect(await refused({ contentType: 'image/avif', width: 8000, height: 6000 })).toEqual({
+			status: 422,
+			code: 'too_many_pixels',
+			message: `The image is larger than 8192 px on its long edge or ${avif} megapixels.`,
+			params: { px: 8192, mp: avif },
 		});
 		expect(await refused({ width: 900 })).toEqual({
 			status: 422,

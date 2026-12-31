@@ -322,6 +322,20 @@ describe('deleting for good, a hundred photos at a time', () => {
 		expect(world.records.size).toBe(50);
 	});
 
+	it('asks the worker for nothing when all of a hundred were put back before their turn came', async () => {
+		const world = shop(some(101));
+		// Steps 1 to 3 look at what is asked for; the last one is put back while the first hundred go.
+		world.run.before.set(5, () => {
+			const last = world.records.get('med_0100') as MediaAsset;
+			world.records.set('med_0100', { ...last, trashedAt: null });
+		});
+		expect(await world.press()).toMatchObject({ ok: true, done: 100 });
+		expect([...world.queue.values()].map((job) => job.photos.length)).toEqual([100]);
+		await world.work();
+		expect([...world.records.keys()]).toEqual(['med_0100']);
+		expect([...world.stored].sort()).toEqual(filesOf('med_0100').sort());
+	});
+
 	it('does nothing at the storage or the CDN when every photo of the job is there again', async () => {
 		const world = shop(some(1, { trashedAt: null }));
 		const job: Deletion = {

@@ -42,6 +42,7 @@ import {
 	type AddonTemplateRepository,
 	type AttributeDefinitionRepository,
 	requestSearchSync,
+	SEARCH_AT_ONCE,
 	type SearchOutboxRepository,
 	type SearchPort,
 	valueSearchWords,
@@ -213,9 +214,9 @@ export class CatalogService {
 	 * Products whose categories or tags changed may have joined or left a running sale: every API copy reads the sale
 	 * prices again, and search takes them from there.
 	 */
-	async pricesMoved(products: readonly Product[]): Promise<void> {
+	async pricesMoved(productIds: readonly string[]): Promise<void> {
 		await this.sales?.changed();
-		await this.syncSearchMany(products);
+		await this.searchNow(productIds);
 	}
 
 	/** Whether a save changed what a sale chooses its products by. */
@@ -1070,7 +1071,7 @@ export class CatalogService {
 	 * search change queue, the change waits there until search takes it.
 	 */
 	async syncSearch(product: Product): Promise<void> {
-		if (this.searchOutbox) return this.sendToSearch([product]);
+		if (this.searchOutbox) return this.sendToSearch([product.id]);
 		try {
 			if (isShownOnShop(product)) await this.indexLive([product]);
 			else await this.search?.removeProduct(product.id);
@@ -1080,31 +1081,27 @@ export class CatalogService {
 	}
 
 	/**
-	 * Re-indexes many products in one pass, for a search word or a Storefront setting that
-	 * changes how they are found. Products not on the shop leave the index.
+	 * Search at once, right after the step that asked for these products (`askForSearch`): the first of them, so that this
+	 * copy never holds the products of a whole shop. The worker sends the rest from the queue in its next passes.
 	 */
-	async syncSearchMany(products: readonly Product[]): Promise<number> {
-		const live = products.filter((product) => isShownOnShop(product));
-		if (this.searchOutbox) await this.sendToSearch(products);
-		else await this.indexLive(live);
-		return live.length;
+	async searchNow(productIds: readonly string[]): Promise<void> {
+		const first = [...new Set(productIds)].slice(0, SEARCH_AT_ONCE);
+		if (!first.length) return;
+		if (this.searchOutbox) return this.sendToSearch(first);
+		await this.indexLive((await this.productsById(first)).filter((product) => isShownOnShop(product)));
 	}
 
 	/**
 	 * Queues the products' search changes and sends them at once; what search refuses waits for the worker. Copied value:
-	 * the products are read again here, once they are in the queue, so whatever was saved last goes out, also by somebody
-	 * else since the save that asks for it.
+	 * the products are read here, once they are in the queue, so whatever was saved last goes out, also by somebody else
+	 * since the save that asks for it.
 	 */
-	private async sendToSearch(products: readonly Product[]): Promise<void> {
+	private async sendToSearch(ids: readonly string[]): Promise<void> {
 		const outbox = this.searchOutbox;
 		const search = this.search;
-		if (!outbox || !search || !products.length) return;
-		const ids = [...new Set(products.map((product) => product.id))];
+		if (!outbox || !search) return;
 		let stored: Promise<Map<string, Product>> | null = null;
-		const readAgain = async () => {
-			const { items } = await this.products.list({ audience: 'admin', ids, page: 1, pageSize: ids.length });
-			return new Map(items.map((product) => [product.id, product]));
-		};
+		const readAgain = async () => new Map((await this.productsById(ids)).map((product) => [product.id, product]));
 		try {
 			const result = await requestSearchSync(
 				{
@@ -1123,6 +1120,10 @@ export class CatalogService {
 			// Even the queue or the products are unreachable: what was queued waits, and the nightly check repairs the rest.
 			this.logger.warn(`Search change not queued for ${ids.join(', ')}: ${String(error)}`);
 		}
+	}
+
+	private async productsById(ids: readonly string[]): Promise<Product[]> {
+		return (await this.products.list({ audience: 'admin', ids, page: 1, pageSize: ids.length })).items;
 	}
 
 	private async indexLive(products: readonly Product[]): Promise<void> {

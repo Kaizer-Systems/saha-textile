@@ -35,6 +35,9 @@ export const EVENT_SWEEP_MS = 60_000;
 /** The clock's lease: one copy runs it at a time; a copy that stops lets it lapse after this. */
 export const EVENT_CLOCK_LEASE_MS = 2 * EVENT_SWEEP_MS;
 
+/** How many of a launch's picked products are read at a time. */
+const PAGE = 200;
+
 /** Thrown in the step that puts a launch's product live: the launch is over, or another server has put it live. */
 class LaunchItemTaken extends Error {}
 
@@ -188,16 +191,32 @@ export class EventClock implements OnModuleInit {
 	 */
 	private async launchList(event: ShopEvent): Promise<Pick<LaunchList, 'productIds' | 'skippedProductIds'>> {
 		const held = new Set(event.launch.heldProductIds);
-		const picked = await Promise.all(event.launch.productIds.map((id) => this.products.findById(id, 'admin')));
+		const picked = await this.picked(event.launch.productIds);
 		const inGroups = [
 			...(await this.catalog.inCategories(event.launch.categoryIds)),
 			...(await this.catalog.withTags(event.launch.tagIds)),
 		].filter((product) => !held.has(product.id));
 		const items = new Map<string, boolean>();
 		for (const product of [...picked, ...inGroups])
-			if (product && product.status !== 'discontinued') items.set(product.id, product.status === 'live');
+			if (product.status !== 'discontinued') items.set(product.id, product.status === 'live');
 		const those = (live: boolean) => [...items].flatMap(([id, isLive]) => (isLive === live ? [id] : []));
 		return { productIds: those(false), skippedProductIds: those(true) };
+	}
+
+	/** The products picked one by one, in the order they were picked, read a page at a time. */
+	private async picked(ids: readonly string[]): Promise<Product[]> {
+		const found = new Map<string, Product>();
+		for (let from = 0; from < ids.length; from += PAGE) {
+			const part = ids.slice(from, from + PAGE);
+			const { items } = await this.products.list({
+				audience: 'admin',
+				ids: part,
+				page: 1,
+				pageSize: part.length,
+			});
+			for (const product of items) found.set(product.id, product);
+		}
+		return ids.flatMap((id) => found.get(id) ?? []);
 	}
 
 	/**
@@ -209,8 +228,9 @@ export class EventClock implements OnModuleInit {
 	private async goOn(event: ShopEvent, list: LaunchList): Promise<void> {
 		const failed: LaunchReport['failed'] = [];
 		const skipped = [...list.skippedProductIds];
+		const alreadyLive = new Set(list.liveProductIds);
 		for (const productId of list.productIds) {
-			if (list.liveProductIds.includes(productId)) continue;
+			if (alreadyLive.has(productId)) continue;
 			const product = await this.products.findById(productId, 'admin');
 			if (!product || product.status === 'discontinued') continue;
 			if (product.status === 'live') {
@@ -308,7 +328,7 @@ export class EventClock implements OnModuleInit {
 		if (!won) return false;
 		// The ended or cancelled sale leaves every copy's book.
 		await this.book.changed();
-		await this.reindex(reached);
+		await this.catalogService.searchNow(reached);
 		return true;
 	}
 
@@ -333,16 +353,12 @@ export class EventClock implements OnModuleInit {
 		return this.catalogService.askForSearch(productIds);
 	}
 
-	/** Search at once after a sale was started or changed: the products asked for, and any that joined it meanwhile. */
+	/** Search at once after a sale was started or changed. Those that joined it since the step are asked for here. */
 	async reindexSale(eventId: string, asked: readonly string[]): Promise<void> {
-		await this.reindex([...new Set([...asked, ...this.book.productsIn(eventId)])]);
-	}
-
-	/** Search, price filters and sorting read the new prices. */
-	async reindex(productIds: readonly string[]): Promise<void> {
-		if (!productIds.length) return;
-		const found = await Promise.all(productIds.map((id) => this.products.findById(id, 'admin')));
-		await this.catalogService.syncSearchMany(found.filter((product): product is Product => !!product));
+		const known = new Set(asked);
+		const joined = this.book.productsIn(eventId).filter((id) => !known.has(id));
+		if (joined.length) await this.catalogService.askForSearch(joined);
+		await this.catalogService.searchNow([...joined, ...asked]);
 	}
 
 	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {

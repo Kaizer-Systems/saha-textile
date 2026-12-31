@@ -9,8 +9,19 @@ import type {
 } from '../ports/search-outbox.repository';
 import { isShownOnShop } from './product-visibility';
 
-/** How many queued changes one pass takes. */
+/** How many queued changes are taken at a time. */
 export const SEARCH_OUTBOX_BATCH = 200;
+/**
+ * How many products a save sends to search itself, right after it. The rest of a large one (a sale over the whole shop)
+ * waits for the worker, so that a copy of the API never builds the entries of thirty thousand products in one go.
+ */
+export const SEARCH_AT_ONCE = 200;
+/**
+ * How long one pass of the worker goes on while whole batches are waiting. It runs every 30 seconds: with one batch a
+ * pass, a sale over thirty thousand products would take more than an hour to reach search. Shorter than those 30
+ * seconds, so that the next pass seldom runs beside it.
+ */
+const DRAIN_MS = 20_000;
 const FIRST_RETRY_MS = 30_000;
 const MAX_RETRY_MS = 30 * 60_000;
 /** Products changed this recently are refreshed again by the nightly check: a day, and an overlap for a late start. */
@@ -95,7 +106,7 @@ export async function flushSearchChanges(
 	return { indexed: live.length, removed: removed.length, failed: entries.length };
 }
 
-/** Queues these products and tries to send them at once; what fails waits for the worker. */
+/** Queues these products and tries to send the first of them at once; the rest and what fails wait for the worker. */
 export async function requestSearchSync(
 	deps: SearchSyncDeps,
 	productIds: readonly string[],
@@ -106,25 +117,32 @@ export async function requestSearchSync(
 	await deps.outbox.request(ids, at);
 	return flushSearchChanges(
 		deps,
-		ids.map((productId) => ({ productId, changedAt: at })),
+		ids.slice(0, SEARCH_AT_ONCE).map((productId) => ({ productId, changedAt: at })),
 	);
 }
 
 /**
- * One worker pass over the queue. With several copies, each copy takes the changes it has not taken yet, on its own,
- * so a copy that is down never holds the others back.
+ * One worker pass over the queue: the lists of large asks become rows first, then the changes go to search a batch at a
+ * time, until none is left or the pass has run for `DRAIN_MS`. With several copies, each copy takes the changes it has
+ * not taken yet, on its own, so a copy that is down never holds the others back.
  */
 export async function drainSearchOutbox(deps: SearchSyncDeps, limit = SEARCH_OUTBOX_BATCH): Promise<SearchFlushResult> {
-	if (!deps.copies) {
-		const due: SearchOutboxEntry[] = await deps.outbox.due(deps.now(), limit);
-		return flushSearchChanges(deps, due);
-	}
 	const total: SearchFlushResult = { indexed: 0, removed: 0, failed: 0 };
-	for (const copy of deps.copies) {
-		const result = await flushSearchChanges(deps, await deps.outbox.due(deps.now(), limit, copy), [copy]);
-		total.indexed += result.indexed;
-		total.removed += result.removed;
-		total.failed += result.failed;
+	const until = deps.now().getTime() + DRAIN_MS;
+	await deps.outbox.writeLists(deps.now);
+	let waiting: ReadonlyArray<string | undefined> = deps.copies ?? [undefined];
+	while (waiting.length && deps.now().getTime() < until) {
+		const more: Array<string | undefined> = [];
+		for (const copy of waiting) {
+			const due: SearchOutboxEntry[] = await deps.outbox.due(deps.now(), limit, copy);
+			const result = await flushSearchChanges(deps, due, copy === undefined ? undefined : [copy]);
+			total.indexed += result.indexed;
+			total.removed += result.removed;
+			total.failed += result.failed;
+			// A whole batch that went in: more may wait. After one that failed the next pass tries again.
+			if (due.length === limit && !result.failed) more.push(copy);
+		}
+		waiting = more;
 	}
 	return total;
 }

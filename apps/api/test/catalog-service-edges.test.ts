@@ -849,12 +849,16 @@ describe('saving the product form', () => {
 	});
 
 	it('re-indexes many products at once, leaving out those not on the shop', async () => {
-		const { service, search } = build();
-		const count = await service.syncSearchMany([
-			product({ id: 'prd_1', status: 'live' }),
-			product({ id: 'prd_2', status: 'draft' }),
-		]);
-		expect(count).toBe(1);
+		const { service, search, products } = build();
+		const both = [product({ id: 'prd_1', status: 'live' }), product({ id: 'prd_2', status: 'draft' })];
+		products.list.mockResolvedValueOnce({ items: both, total: 2, page: 1, pageSize: 2 });
+		await service.searchNow(['prd_1', 'prd_2', 'prd_1']);
+		expect(products.list).toHaveBeenLastCalledWith({
+			audience: 'admin',
+			ids: ['prd_1', 'prd_2'],
+			page: 1,
+			pageSize: 2,
+		});
 		expect(search.indexProducts).toHaveBeenLastCalledWith([
 			expect.objectContaining({ product: expect.objectContaining({ id: 'prd_1' }) }),
 		]);
@@ -916,12 +920,27 @@ describe('saving the product form', () => {
 			const outbox = queue();
 			const { service, search, products } = build({ outbox });
 			products.list.mockResolvedValueOnce(shelf(product({ id: 'prd_2', status: 'draft' })));
-			const count = await service.syncSearchMany([product({ id: 'prd_2', status: 'draft' })]);
-			expect(count).toBe(0);
+			await service.searchNow(['prd_2']);
 			expect(search.removeProduct).toHaveBeenCalledWith('prd_2');
 			await service.syncSearch(product({ id: 'prd_gone' }));
 			expect(search.removeProduct).toHaveBeenLastCalledWith('prd_gone');
-			await expect(service.syncSearchMany([])).resolves.toBe(0);
+			outbox.request.mockClear();
+			await service.searchNow([]);
+			expect(outbox.request).not.toHaveBeenCalled();
+		});
+
+		it('reads and sends the first few hundred of a large ask, and leaves the rest to the worker', async () => {
+			const outbox = queue();
+			const { service, search, products } = build({ outbox });
+			const ids = Array.from({ length: 30_000 }, (_, at) => `prd_${at}`);
+			products.list.mockClear();
+			products.list.mockResolvedValueOnce(shelf(product({ id: 'prd_0' })));
+			await service.searchNow(ids);
+			expect(products.list.mock.calls).toEqual([
+				[{ audience: 'admin', ids: ids.slice(0, 200), page: 1, pageSize: 200 }],
+			]);
+			expect(outbox.request.mock.calls).toEqual([[ids.slice(0, 200), expect.any(Date)]]);
+			expect(search.indexProducts).toHaveBeenCalledTimes(1);
 		});
 
 		it('leaves a change waiting when search is down, and never fails the save', async () => {

@@ -60,6 +60,84 @@ export function saleGroupsOf(
 	};
 }
 
+/** What one sale says of one product, or null when it doesn't reach it. */
+function entryOf(
+	event: ShopEvent,
+	productId: string,
+	filedIn: Pick<Product, 'categoryIds' | 'tags'>,
+	below: ReadonlyMap<string, ReadonlySet<string>>,
+): BookEntry | null {
+	const resolution = resolveSaleRule(event.sale, productId, saleGroupsOf(filedIn, below));
+	if (!resolution?.candidates.length) return null;
+	return {
+		eventId: event.id,
+		startsAt: Date.parse(event.startsAt as string),
+		endsAt: endMoment(event.endsAt as string).getTime(),
+		candidates: resolution.candidates,
+		includeSets: event.sale.includeSets,
+	};
+}
+
+const salesAmong = (published: readonly ShopEvent[]): ShopEvent[] =>
+	published.filter((event) => event.type === 'sale' && event.startsAt && event.endsAt);
+
+const runningAt = (entries: readonly BookEntry[] | undefined, at: number): BookEntry[] =>
+	(entries ?? []).filter((entry) => entry.startsAt <= at && at < entry.endsAt);
+
+type PricedRow = Pick<ProductVariant, 'productId' | 'sku' | 'priceINR' | 'salePriceINR'>;
+type RunningPrice = { saleINR: number; eventId: string; endsAt: string };
+
+/** The lowest price these running sales give a SKU, or null when none lowers it. */
+function lowestOf(running: readonly BookEntry[], row: PricedRow): RunningPrice | null {
+	const normal = sellingPriceINR(row.priceINR, row.salePriceINR);
+	let best: RunningPrice | null = null;
+	for (const entry of running) {
+		const price = salePriceINR(entry.candidates, normal, row.sku);
+		if (price !== null && (best === null || price < best.saleINR))
+			best = { saleINR: price, eventId: entry.eventId, endsAt: new Date(entry.endsAt).toISOString() };
+	}
+	return best;
+}
+
+/** A row with a sale's price laid over its own; as it is without one. */
+function laidOver(row: ProductVariant, sale: RunningPrice | null): ShopPricedVariant {
+	if (!sale) return row;
+	const { eventId, saleINR } = sale;
+	const regularINR = sellingPriceINR(row.priceINR, row.salePriceINR);
+	return { ...row, salePriceINR: saleINR, sale: { eventId, regularINR, saleINR } };
+}
+
+/** Lays the running sales' prices over a row, as the shop sees it. */
+export interface SaleOverlay {
+	overlay(row: ProductVariant, now?: Date): ShopPricedVariant;
+}
+
+/**
+ * The published sales as they are now, for whoever has the products in hand: the worker, which writes their prices into
+ * search a batch at a time. What a sale says of a product is worked out from the product itself, so a batch takes as
+ * long in a shop of thirty thousand products as in a small one. A read that fails fails: going on without the sales
+ * would write normal prices.
+ */
+export async function publishedSales(
+	events: Pick<ShopEventRepository, 'listPublished'>,
+	tree: readonly Category[],
+): Promise<(products: readonly Product[]) => SaleOverlay> {
+	const sales = salesAmong(await events.listPublished());
+	const below = descendants(tree);
+	return (products) => {
+		const byProduct = new Map(
+			products.map((product) => [
+				product.id,
+				sales.flatMap((event) => entryOf(event, product.id, product, below) ?? []),
+			]),
+		);
+		return {
+			overlay: (row, now = new Date()) =>
+				laidOver(row, lowestOf(runningAt(byProduct.get(row.productId), now.getTime()), row)),
+		};
+	};
+}
+
 /**
  * Every published sale's rules, per product, held in memory so pricing never waits on a read.
  *
@@ -101,16 +179,6 @@ export class SalePriceBook {
 		await this.remember();
 	}
 
-	/**
-	 * Reads every published sale now, or fails. For a pass that writes the prices it reads (the worker's search entries):
-	 * going on with an empty or older book would save its prices, so a failed read stops the pass, and the next one
-	 * tries again.
-	 */
-	async readNow(): Promise<void> {
-		this.loads.invalidate();
-		this.byProduct = await this.loads.get();
-	}
-
 	/** After a sale changed in this copy: read the book here and tell every other copy. */
 	async changed(): Promise<void> {
 		await this.refresh();
@@ -118,9 +186,7 @@ export class SalePriceBook {
 	}
 
 	private async read(): Promise<Map<string, BookEntry[]>> {
-		const sales = (await this.events.listPublished()).filter(
-			(event) => event.type === 'sale' && event.startsAt && event.endsAt,
-		);
+		const sales = salesAmong(await this.events.listPublished());
 		const next = new Map<string, BookEntry[]>();
 		if (sales.length) {
 			const below = descendants(await this.categories.tree());
@@ -162,37 +228,20 @@ export class SalePriceBook {
 		const productIds = new Set([...members.keys(), ...event.sale.products.map((line) => line.productId)]);
 		for (const productId of productIds) {
 			// One the sale names by itself needs no groups: its own rule wins.
-			const groups = saleGroupsOf(members.get(productId) ?? { categoryIds: [], tags: [] }, below);
-			const resolution = resolveSaleRule(event.sale, productId, groups);
-			if (!resolution?.candidates.length) continue;
-			const entry: BookEntry = {
-				eventId: event.id,
-				startsAt: Date.parse(event.startsAt as string),
-				endsAt: endMoment(event.endsAt as string).getTime(),
-				candidates: resolution.candidates,
-				includeSets: event.sale.includeSets,
-			};
-			into.set(productId, [...(into.get(productId) ?? []), entry]);
+			const entry = entryOf(event, productId, members.get(productId) ?? { categoryIds: [], tags: [] }, below);
+			if (entry) into.set(productId, [...(into.get(productId) ?? []), entry]);
 		}
 	}
 
 	private running(productId: string, at: number): BookEntry[] {
 		// A book past its age (or dropped by a change) is read again behind this price.
 		void this.remember();
-		return (this.byProduct.get(productId) ?? []).filter((entry) => entry.startsAt <= at && at < entry.endsAt);
+		return runningAt(this.byProduct.get(productId), at);
 	}
 
 	/** The sale price this SKU sells at now, or null when no sale lowers it. */
 	priceFor(row: Pick<ProductVariant, 'productId' | 'sku' | 'priceINR' | 'salePriceINR'>, now = new Date()) {
-		const normal = sellingPriceINR(row.priceINR, row.salePriceINR);
-		let best: { saleINR: number; eventId: string; endsAt: string } | null = null;
-		for (const entry of this.running(row.productId, now.getTime())) {
-			const price = salePriceINR(entry.candidates, normal, row.sku);
-			if (price !== null && (best === null || price < best.saleINR)) {
-				best = { saleINR: price, eventId: entry.eventId, endsAt: new Date(entry.endsAt).toISOString() };
-			}
-		}
-		return best;
+		return lowestOf(this.running(row.productId, now.getTime()), row);
 	}
 
 	/**
@@ -207,11 +256,7 @@ export class SalePriceBook {
 
 	/** The row as the shop sees it now: while a sale lowers it, the sale price in `salePriceINR` and the sale itself. */
 	overlay(row: ProductVariant, now = new Date()): ShopPricedVariant {
-		const sale = this.priceFor(row, now);
-		if (!sale) return row;
-		const { eventId, saleINR } = sale;
-		const regularINR = sellingPriceINR(row.priceINR, row.salePriceINR);
-		return { ...row, salePriceINR: saleINR, sale: { eventId, regularINR, saleINR } };
+		return laidOver(row, this.priceFor(row, now));
 	}
 
 	/**

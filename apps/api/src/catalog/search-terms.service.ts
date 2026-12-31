@@ -15,7 +15,6 @@ import {
 	type AdminSearchTermListResponse,
 	type AuditLog,
 	type GoLiveResult,
-	type Product,
 	SearchTerm,
 	type SearchTermSaveResult,
 	type SearchTermStatus,
@@ -263,7 +262,7 @@ export class SearchTermsService {
 			showFirstCategoryIds: await this.knownCategories(body.showFirstCategoryIds, stored.showFirstCategoryIds),
 		});
 		// The order of every product on the shop can change, so every one is queued.
-		const products = (await this.listProducts(null)).map((product) => product.id);
+		const products = await this.onShop(null);
 		await this.step((context) =>
 			this.picked.holding(
 				settings.showFirstCategoryIds,
@@ -311,9 +310,9 @@ export class SearchTermsService {
 		const words = versions.filter((term): term is SearchTerm => term !== null);
 		const categoryIds = words.flatMap((term) => term.categoryIds);
 		const inCategories = categoryIds.length
-			? await this.listProducts(withDescendants(categoryIds, await this.categories.tree()))
+			? await this.onShop(withDescendants(categoryIds, await this.categories.tree()))
 			: [];
-		return [...inCategories.map((product) => product.id), ...words.flatMap((term) => term.productIds)];
+		return [...inCategories, ...words.flatMap((term) => term.productIds)];
 	}
 
 	/**
@@ -325,8 +324,9 @@ export class SearchTermsService {
 		await this.outbox.request([...new Set(productIds)], new Date());
 	}
 
-	private async listProducts(categoryIds: readonly string[] | null): Promise<Product[]> {
-		const found: Product[] = [];
+	/** The products on the shop, those of these categories or every one: their ids alone are kept from each page. */
+	private async onShop(categoryIds: readonly string[] | null): Promise<string[]> {
+		const found: string[] = [];
 		for (let page = 1; ; page += 1) {
 			const { items, total } = await this.products.list({
 				audience: 'public',
@@ -334,7 +334,7 @@ export class SearchTermsService {
 				pageSize: PAGE,
 				...(categoryIds ? { categoryIds: [...categoryIds] } : {}),
 			});
-			found.push(...items);
+			found.push(...items.map((product) => product.id));
 			if (!items.length || found.length >= total) return found;
 		}
 	}

@@ -213,8 +213,7 @@ export class ProductTagsService {
 	private async pricesFollow(productIds: readonly string[], tagIds: readonly string[]): Promise<void> {
 		const uses = [...(await this.tags.uses(tagIds, new Date())).values()].flat();
 		if (!uses.some((use) => use.kind === 'sale')) return;
-		const products = await Promise.all(productIds.map((id) => this.products.findById(id, 'admin')));
-		await this.catalog.pricesMoved(products.filter((product): product is Product => !!product));
+		await this.catalog.pricesMoved(productIds);
 		this.logger.log(`Sale prices read again for ${productIds.length} products after a tag change`);
 	}
 

@@ -327,11 +327,12 @@ describe('tags and prices beside a save', () => {
 	});
 
 	it('reads the sale prices again before the moved products go to search', async () => {
-		const { service, sales, search } = shop();
+		const { service, sales, search, products } = shop();
+		products.list.mockResolvedValue({ items: [product()] as never[], total: 1, page: 1, pageSize: 1 });
 		const order: string[] = [];
 		sales.changed.mockImplementation(async () => void order.push('sale prices'));
 		search.indexProducts.mockImplementation(async () => void order.push('search'));
-		await service.pricesMoved([product()]);
+		await service.pricesMoved(['prd_1']);
 		expect(order).toEqual(['sale prices', 'search']);
 	});
 
@@ -509,7 +510,7 @@ describe('categories and attributes', () => {
 			{
 				inTransaction: async (work: () => Promise<unknown>) => work(),
 				record: async () => undefined,
-				syncSearchMany: async () => 0,
+				searchNow: async () => undefined,
 				pricesMoved: async () => undefined,
 				dropLeftBehindSwatches: async () => undefined,
 				followAddresses: async () => undefined,

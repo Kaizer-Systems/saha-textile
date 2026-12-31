@@ -5,16 +5,20 @@ import {
 	MongoProductTagRepository,
 	MongoProductVariantRepository,
 	MongoReviewRepository,
+	MongoSearchOutboxRepository,
 	MongoShopEventRepository,
+	MongoTransactionManager,
 	ProductModel,
+	ProductVariantModel,
 	ReviewModel,
 	SearchOutboxModel,
+	SearchRequestListModel,
 	SearchTermModel,
 	ShopEventModel,
 	SiteSettingModel,
 } from '@saha-textile/adapters-db-mongo';
 import { Product, ProductVariant, type SaleRule, ShopEvent, ShopEventUpdate } from '@saha-textile/contracts';
-import type { SearchEntry, StockMovementPort } from '@saha-textile/core-domain';
+import type { SearchEntry, StockMovementPort, TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CatalogService } from '../src/catalog/catalog.service';
@@ -118,22 +122,25 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 			...over,
 		});
 	/** One piece sold: what a stock movement asks of search is written in its own step. */
-	const sellOne = (id: string) =>
-		app.get<StockMovementPort>(STOCK_MOVEMENT, { strict: false }).move({
-			variantId: `v_${id}`,
-			productId: id,
-			quantityDelta: -1,
-			heldDelta: 0,
-			source: 'order_placed',
-			reasonCode: null,
-			note: null,
-			referenceType: 'order',
-			referenceId: 'o_1',
-			referenceNumber: null,
-			actorUserId: OWNER_ID,
-			approverUserId: null,
-			at: new Date().toISOString(),
-		});
+	const sellOne = (id: string, context?: TransactionContext) =>
+		app.get<StockMovementPort>(STOCK_MOVEMENT, { strict: false }).move(
+			{
+				variantId: `v_${id}`,
+				productId: id,
+				quantityDelta: -1,
+				heldDelta: 0,
+				source: 'order_placed',
+				reasonCode: null,
+				note: null,
+				referenceType: 'order',
+				referenceId: 'o_1',
+				referenceNumber: null,
+				actorUserId: OWNER_ID,
+				approverUserId: null,
+				at: new Date().toISOString(),
+			},
+			context,
+		);
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
@@ -174,6 +181,7 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 		await Promise.all([
 			ShopEventModel.deleteMany({}),
 			SearchOutboxModel.deleteMany({}),
+			SearchRequestListModel.deleteMany({}),
 			SearchTermModel.deleteMany({}),
 			SiteSettingModel.deleteMany({}),
 			ReviewModel.deleteMany({}),
@@ -270,6 +278,123 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 			await change([], ['tag_puja']);
 			await workerPass();
 			expect(priceInSearch('p_shawl')).toBe(1_500);
+		});
+	});
+
+	describe('a sale over more products than a step writes rows for', () => {
+		const COUNT = 620;
+		const ids = Array.from({ length: COUNT }, (_, at) => `p_many_${String(at).padStart(3, '0')}`);
+		const stats = () => new MongoSearchOutboxRepository().stats();
+		/** Work that starts outside any step when it is let go, as another request does, and is waited for. */
+		const besides = <T>(work: () => Promise<T>) => {
+			let start = (): void => undefined;
+			const done = new Promise<void>((free) => (start = free)).then(work);
+			return () => {
+				start();
+				return done;
+			};
+		};
+		const saleOverAll = () =>
+			events.create(
+				sale('evt_all', {
+					status: 'scheduled',
+					sale: {
+						categories: [],
+						tags: [],
+						products: ids.map((productId) => ({ productId, rule: off(20) })),
+						includeSets: false,
+					},
+				}),
+			);
+		/** An order of one piece, placed in a step of its own. */
+		const order = (id: string) => new MongoTransactionManager().withTransaction((context) => sellOne(id, context));
+		const realOrder = MongoSearchOutboxRepository.prototype.requestStockMoved;
+		/** How often the sale's step and the orders' steps ran: more than once each is a step that had to try again. */
+		const runs = () => ({
+			sale: vi.spyOn(service(app, CatalogService), 'askForSearch'),
+			orders: vi.spyOn(MongoSearchOutboxRepository.prototype, 'requestStockMoved'),
+		});
+		const isLive = async () => expect((await events.findById('evt_all'))?.status).toBe('live');
+		const [first, second] = ids as [string, string];
+
+		beforeAll(async () => {
+			const variants = new MongoProductVariantRepository();
+			for (let from = 0; from < COUNT; from += 100)
+				await Promise.all(
+					ids.slice(from, from + 100).map(async (id) => {
+						await products.save(
+							Product.parse({
+								id,
+								type: 'simple',
+								sku: `SKU-${id}`,
+								title: { en: id },
+								slug: id.replaceAll('_', '-'),
+								basePriceINR: 1_000,
+								status: 'live',
+							}),
+						);
+						await variants.save(
+							ProductVariant.parse({
+								id: `v_${id}`,
+								productId: id,
+								sku: `SKU-${id}`,
+								status: 'live',
+								optionSelections: [{ attributeCode: 'base', termCode: 'base' }],
+								optionSelectionHash: 'base',
+								isBaseVariant: true,
+								priceINR: 1_000,
+								stock: { tracked: true, quantity: 50, held: 0 },
+							}),
+						);
+					}),
+				);
+		}, 120_000);
+
+		afterAll(async () => {
+			await ProductModel.deleteMany({ _id: { $in: ids } });
+			await ProductVariantModel.deleteMany({ productId: { $in: ids } });
+		});
+
+		it('starts at the first try while orders take pieces of them, and the orders go through at theirs', async () => {
+			const due = await saleOverAll();
+			const { sale: started, orders } = runs();
+			const twoOrders = besides(() => Promise.all([order(first), order(second)]));
+			started.mockImplementationOnce(async (productIds) => {
+				await CatalogService.prototype.askForSearch.call(service(app, CatalogService), productIds);
+				// Every product is asked for and the sale's step is still open when the orders come in.
+				await twoOrders();
+			});
+			await service(app, EventClock).start(due);
+			await isLive();
+			expect([started.mock.calls.length, orders.mock.calls.length]).toEqual([1, 2]);
+			// The first few hundred were tried at once, all of them wait in the list: the operations page counts both.
+			expect(await waiting()).toEqual(ids.slice(0, 200));
+			expect(await stats()).toMatchObject({ waiting: COUNT + 200, oldestWaitingAt: expect.any(Date) });
+
+			// One pass of the worker writes every price, also when two run at once.
+			const passes = await Promise.all([workerPass(), workerPass()]);
+			expect(passes.map(({ failed }) => failed)).toEqual([0, 0]);
+			expect(ids.filter((id) => priceInSearch(id) !== 800)).toEqual([]);
+			expect(await stats()).toMatchObject({ waiting: 0 });
+		});
+
+		it('starts while an order of one of them is still open, and neither has to try again', async () => {
+			const due = await saleOverAll();
+			const { sale: started, orders } = runs();
+			let starting: Promise<void> | undefined;
+			const start = besides(async () => {
+				starting = service(app, EventClock).start(due);
+				await vi.waitFor(isLive, 20_000);
+			});
+			orders.mockImplementationOnce(async function (this: MongoSearchOutboxRepository, ...asked) {
+				await realOrder.apply(this, asked);
+				await start();
+			});
+			await order(first);
+			await starting;
+			expect([started.mock.calls.length, orders.mock.calls.length]).toEqual([1, 1]);
+			await workerPass();
+			expect([priceInSearch(first), priceInSearch(ids.at(-1) as string)]).toEqual([800, 800]);
 		});
 	});
 

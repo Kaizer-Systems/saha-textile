@@ -30,7 +30,7 @@ import {
 
 import { loadConfig } from '../config/app-config';
 import { SaleAwareVariantRepository } from '../events/sale-aware-variant.repository';
-import { SalePriceBook } from '../events/sale-price-book';
+import { publishedSales } from '../events/sale-price-book';
 import { LanguageStore } from '../languages/language-store';
 import { MeilisearchSearch, noProductsLoaded } from './meilisearch-search';
 import { storedSynonyms } from './stored-synonyms';
@@ -81,24 +81,18 @@ async function vocabularyNow() {
 }
 
 /**
- * What a product's entry takes from elsewhere in the catalogue: the category names, search words, attributes, and the
- * variants with the prices of the sales running now. Copied values, read again for every pass, so an entry written here
- * says what one written by the API does: a sale's start, end and change queue their products (`EventClock`), and a sale
- * that can't be read stops the pass instead of writing normal prices.
+ * What a product's entry takes from elsewhere in the catalogue: the category names, search words, attributes and the
+ * running sales. Copied values, read again for every batch, so an entry written here says what one written by the API
+ * does: a sale's start, end and change queue their products (`EventClock`), and a sale that can't be read stops the
+ * batch instead of writing normal prices.
  */
 async function catalogueFacts() {
 	const { tree, vocabulary } = await vocabularyNow();
-	const sales = new SalePriceBook(
-		new MongoShopEventRepository(),
-		new MongoProductRepository(),
-		new MongoCategoryRepository(),
-	);
-	await sales.readNow();
 	return {
 		vocabulary,
 		names: new Map(tree.map((row) => [row.id, Object.values(row.name)])),
 		definitions: await new MongoAttributeDefinitionRepository().listAll(),
-		variants: new SaleAwareVariantRepository(new MongoProductVariantRepository(), sales),
+		salesOver: await publishedSales(new MongoShopEventRepository(), tree),
 	};
 }
 
@@ -108,7 +102,8 @@ export async function searchEntriesFor(
 	facts?: Awaited<ReturnType<typeof catalogueFacts>>,
 ): Promise<SearchEntry[]> {
 	if (!products.length) return [];
-	const { vocabulary, names, definitions, variants } = facts ?? (await catalogueFacts());
+	const { vocabulary, names, definitions, salesOver } = facts ?? (await catalogueFacts());
+	const variants = new SaleAwareVariantRepository(new MongoProductVariantRepository(), salesOver(products));
 	const rows = await variants.listForProducts(
 		products.map((product) => product.id),
 		'public',
@@ -146,6 +141,8 @@ export function searchSyncDeps(search: MeilisearchSearch): SearchSyncDeps {
 export async function catchUpSearch(search: MeilisearchSearch, copies = search.copyNames): Promise<number> {
 	const deps = searchSyncDeps(search);
 	let replayed = 0;
+	// The lists of large asks are changes as well: as rows they are replayed with the others.
+	await deps.outbox.writeLists(deps.now);
 	for (const copy of copies) {
 		const record = await search.buildRecord(copy);
 		if (!record) continue;

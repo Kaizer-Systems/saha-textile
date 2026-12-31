@@ -98,7 +98,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoProductVariantRepository: repository(() => h.variants),
 		MongoAttributeDefinitionRepository: repository(() => ({ listAll: async () => [] })),
 		MongoCategoryRepository: repository(() => ({
-			tree: async () => [{ id: 'cat_1', name: { en: 'Sarees', bn: 'শাড়ি' }, ancestors: [] }],
+			tree: async () => [{ id: 'cat_1', path: ['cat_1'], name: { en: 'Sarees', bn: 'শাড়ি' }, ancestors: [] }],
 		})),
 		MongoSearchTermRepository: repository(() => ({ listLive: async () => [] })),
 		MongoShopEventRepository: repository(() => ({ listPublished: async () => [] })),
@@ -156,6 +156,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			recordCheck: async () => undefined,
 			lastCheck: async () => null,
 			request: async () => undefined,
+			writeLists: async () => 0,
 		})),
 		lastBuiltSearchVersion: async () => h.search.built ?? null,
 		recordSearchVersionBuilt: async (version: number) => {

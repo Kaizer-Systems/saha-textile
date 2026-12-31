@@ -24,6 +24,8 @@ const h = vi.hoisted(() => ({
 	built: [] as number[],
 	checks: [] as unknown[],
 	settled: [] as string[][],
+	/** The products of large asks, not yet rows. */
+	lists: [] as string[][],
 	sales: async (): Promise<unknown[]> => [],
 }));
 
@@ -67,6 +69,11 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 						doneAt: null,
 						copiesDone: [],
 					});
+			};
+			writeLists = async (now: () => Date) => {
+				const ids = h.lists.splice(0).flat();
+				if (ids.length) await this.request(ids, now());
+				return ids.length;
 			};
 			due = async (_now: Date, _limit: number, copy?: string) =>
 				[...h.rows.values()].filter((row) => !row.doneAt && !(copy && row.copiesDone.includes(copy)));
@@ -153,6 +160,7 @@ beforeEach(() => {
 	h.checks = [];
 	h.settled = [];
 	h.sales = async () => [];
+	h.lists = [];
 });
 
 describe('the search change queue with two copies', () => {
@@ -203,6 +211,14 @@ describe('the search change queue with two copies', () => {
 		expect(index.applyChanges).toHaveBeenCalledWith(expect.any(Array), [], [B]);
 		expect(index.recordCatchUp).toHaveBeenCalledWith(expect.any(Date), [B]);
 		expect(h.rows.get('p1')?.copiesDone).toEqual([B]);
+	});
+
+	it('replays the products of a large ask that still wait in their list', async () => {
+		const index = search({ [A]: 'ready', [B]: 'ready' });
+		h.lists = [['p1']];
+		await expect(catchUpSearch(as(index), [A])).resolves.toBe(1);
+		expect(index.applyChanges).toHaveBeenCalledWith([expect.anything()], [], [A]);
+		expect(h.lists).toEqual([]);
 	});
 });
 

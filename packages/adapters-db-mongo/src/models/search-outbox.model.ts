@@ -54,6 +54,30 @@ SearchOutboxSchema.index({ doneAt: 1 }, { expireAfterSeconds: 14 * 24 * 60 * 60,
 export const SearchOutboxModel: Model<SearchOutboxDoc> =
 	(models.SearchOutbox as Model<SearchOutboxDoc>) ?? model<SearchOutboxDoc>('SearchOutbox', SearchOutboxSchema);
 
+/**
+ * The products of one large ask (`searchRequestLists`), a part of them a row: a sale over the whole shop saves these in
+ * its own step instead of one `searchOutbox` row a product, which every order writes too. The worker turns a list into
+ * those rows and then takes it away, so the collection is empty most of the time.
+ */
+export interface SearchRequestListDoc {
+	_id: string;
+	productIds: string[];
+	askedAt: Date;
+}
+
+const SearchRequestListSchema = new Schema<SearchRequestListDoc>(
+	{
+		_id: { type: String, required: true },
+		productIds: { type: [String], required: true },
+		askedAt: { type: Date, required: true },
+	},
+	{ collection: 'searchRequestLists', timestamps: false },
+);
+
+export const SearchRequestListModel: Model<SearchRequestListDoc> =
+	(models.SearchRequestList as Model<SearchRequestListDoc>) ??
+	model<SearchRequestListDoc>('SearchRequestList', SearchRequestListSchema);
+
 /** One run of the nightly search check (`searchChecks`), kept 90 days for the health report. */
 export interface SearchCheckDoc {
 	_id: string;

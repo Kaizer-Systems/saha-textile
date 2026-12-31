@@ -23,7 +23,7 @@ export interface SearchOutboxEntry {
 
 /** How far one search copy is behind the queue. */
 export interface SearchCopyLag {
-	/** Changes this copy has not taken yet. */
+	/** Changes this copy has not taken yet, those of large asks still in their lists included. */
 	waiting: number;
 	/** When the oldest of them was asked for; null when the copy is in step. */
 	oldestWaitingAt: Date | null;
@@ -38,7 +38,7 @@ export interface SearchCopiesTaken {
 export type SearchOutboxKey = Pick<SearchOutboxEntry, 'productId' | 'changedAt'>;
 
 export interface SearchOutboxStats {
-	/** Changes not yet in search. */
+	/** Changes not yet in search, those of large asks still in their lists included. */
 	waiting: number;
 	/** Of those, how many have failed at least once. */
 	failing: number;
@@ -63,8 +63,21 @@ export interface SearchCheckResult {
 }
 
 export interface SearchOutboxRepository {
-	/** Asks for these products' search entries to be refreshed, as of `at`. */
+	/**
+	 * Asks for these products' search entries to be refreshed, as of `at`. In the step of a change it is saved with it.
+	 *
+	 * A small ask writes the products' own rows. A large one (a sale over the whole shop) writes the list of their ids
+	 * alone, in rows of its own that nobody else touches, and `writeLists` turns it into the products' rows afterwards:
+	 * every order placed writes the rows of its products in its own step, and would otherwise wait for the large step, or
+	 * make it start again and again.
+	 */
 	request(productIds: readonly string[], at: Date): Promise<void>;
+	/**
+	 * Turns the lists of large asks into the products' rows, outside any step and a part at a time, and takes each list
+	 * away once all of its rows are written. Safe to run again after a stop, and on two servers at once. Answers how many
+	 * products the lists named.
+	 */
+	writeLists(now: () => Date): Promise<number>;
 	/** Waiting rows whose next attempt is due, oldest change first; with `copy`, only those that copy has not taken. */
 	due(now: Date, limit: number, copy?: string): Promise<SearchOutboxEntry[]>;
 	/** Rows changed at or after `since`, done or not, ordered by product id after `afterProductId`. */

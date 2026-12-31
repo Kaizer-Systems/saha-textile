@@ -25,7 +25,13 @@ import { EventsAdminService } from '../src/events/events-admin.service';
 import { EventsPublicController } from '../src/events/events-public.controller';
 import { EventsPublicService } from '../src/events/events-public.service';
 import { SaleAwareVariantRepository } from '../src/events/sale-aware-variant.repository';
-import { SALE_BOOK_MAX_AGE_MS, SALE_PRICE_BOOK_TOPIC, SalePriceBook, descendants } from '../src/events/sale-price-book';
+import {
+	descendants,
+	publishedSales,
+	SALE_BOOK_MAX_AGE_MS,
+	SALE_PRICE_BOOK_TOPIC,
+	SalePriceBook,
+} from '../src/events/sale-price-book';
 import type { ChangeSignals } from '../src/infra/cluster/change-signals';
 import { StartupTasks } from '../src/infra/cluster/startup-tasks';
 import { LanguageStore } from '../src/languages/language-store';
@@ -165,9 +171,10 @@ function harness() {
 	];
 	const productRepo = {
 		findById: async (id: string) => products.get(id) ?? null,
-		list: async (filter: { categoryIds?: string[]; tagIds?: string[]; page: number }) => {
+		list: async (filter: { ids?: string[]; categoryIds?: string[]; tagIds?: string[]; page: number }) => {
 			const items = [...products.values()].filter(
 				(row) =>
+					filter.ids?.includes(row.id) ||
 					row.categoryIds.some((id) => filter.categoryIds?.includes(id)) ||
 					row.tags.some((id) => filter.tagIds?.includes(id)),
 			);
@@ -207,7 +214,7 @@ function harness() {
 		}),
 	};
 	const catalogService = {
-		syncSearchMany: vi.fn(async (rows: readonly Product[]) => rows.length),
+		searchNow: vi.fn(async (_productIds: readonly string[]) => undefined),
 		askForSearch: vi.fn(async (_productIds: readonly string[]) => undefined),
 	};
 	const orders = {
@@ -360,6 +367,53 @@ describe('sale prices', () => {
 		await h.book.refresh();
 		expect(h.book.priceFor(variant('p2', 'P2-A', 10_000))).toBeNull();
 	});
+
+	it('are the same for the worker, which works them out from the products in hand', async () => {
+		const tagged = h.products.get('p3') as Product;
+		h.products.set('p3', { ...tagged, tags: ['tag_puja'] });
+		const groups = saleBody(h.now - HOUR, h.now + HOUR);
+		const byName = saleBody(h.now, h.now + 3 * HOUR);
+		const rule = (value: number) => ({ kind: 'percent' as const, value, skuPrices: {} });
+		const sales = [
+			groups.sale,
+			{
+				...byName.sale,
+				categories: [],
+				tags: [{ tagId: 'tag_puja', rule: rule(50), exceptions: [] }],
+				products: [{ productId: 'p1', rule: rule(30) }],
+			},
+		];
+		for (const [at, { startsAt, endsAt }] of [groups, byName].entries()) {
+			const created = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+			await h.events.save({ ...created, startsAt, endsAt, sale: sales[at] as ShopEvent['sale'], status: 'live' });
+		}
+		// Neither a launch nor a sale without its days lowers a price.
+		const other = await h.admin.create(groups, null);
+		await h.events.save({ ...other, type: 'launch', status: 'live' });
+		await h.book.refresh();
+		const rows = [
+			variant('p1', 'P1-A', 5_000),
+			variant('p1', 'P1-B', 6_000, 5_500),
+			variant('p2', 'P2-A', 10_000),
+			variant('p3', 'P3-A', 2_000),
+			variant('p_other', 'OTHER', 700),
+		];
+		const over = (await publishedSales(h.events, await h.categoryRepo.tree()))([...h.products.values()]);
+		const pricesAt = (hours: number) => {
+			const now = new Date(h.now + hours * HOUR);
+			const shown = rows.map((row) => h.book.overlay(row, now));
+			expect(rows.map((row) => over.overlay(row, now))).toEqual(shown);
+			return shown.map((row) => row.salePriceINR);
+		};
+		expect([-2, -0.5, 0.5, 2, 4].map(pricesAt)).toEqual([
+			[null, 5_500, null, null, null],
+			[4_000, 4_400, null, 1_600, null],
+			[3_500, 3_850, null, 1_000, null],
+			[3_500, 3_850, null, 1_000, null],
+			[null, 5_500, null, null, null],
+		]);
+		expect(over.overlay(rows[0] as ProductVariant).salePriceINR).toBe(3_500);
+	});
 });
 
 describe('the event form and Publish', () => {
@@ -426,13 +480,44 @@ describe('the clock', () => {
 		h = harness();
 	});
 
+	it('asks also for a product that joins the sale while it starts', async () => {
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		await h.events.save({ ...created, status: 'scheduled' });
+		h.catalogService.askForSearch.mockImplementationOnce(async () => {
+			h.products.set('p9', product('p9', ['cat_cotton']));
+		});
+		await h.clock.sweep(new Date(h.now + HOUR));
+		expect(h.catalogService.askForSearch.mock.calls).toEqual([[['p1', 'p3']], [['p9']]]);
+		expect(h.catalogService.searchNow).toHaveBeenCalledWith(['p9', 'p1', 'p3']);
+	});
+
+	it('reads the products picked for a launch a page at a time, and keeps them in the order picked', async () => {
+		const ids = Array.from({ length: 250 }, (_, at) => `gone_${at}`);
+		const launch = await h.admin.create(
+			{
+				...saleBody(h.now + HOUR, h.now + 2 * HOUR),
+				type: 'launch',
+				launch: { categoryIds: [], tagIds: [], productIds: ['d2', ...ids, 'd1', 'p1'], heldProductIds: [] },
+			},
+			null,
+		);
+		await h.events.save({ ...launch, status: 'scheduled' });
+		const list = vi.spyOn(h.productRepo, 'list');
+		await h.clock.start((await h.events.findById(launch.id)) as ShopEvent, new Date(h.now + HOUR));
+		expect(list.mock.calls.flatMap(([filter]) => (filter.ids ? [filter.ids.length] : []))).toEqual([200, 53]);
+		expect(h.events.rows.get(launch.id)?.launchList).toMatchObject({
+			productIds: ['d2', 'd1'],
+			skippedProductIds: ['p1'],
+		});
+	});
+
 	it('starts a sale once, re-reads search, then ends it with a record', async () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
 		await h.events.save({ ...created, status: 'scheduled' });
 		await h.book.refresh();
 		await Promise.all([h.clock.sweep(new Date(h.now + HOUR)), h.clock.sweep(new Date(h.now + HOUR))]);
 		expect(h.events.rows.get(created.id)?.status).toBe('live');
-		expect(h.catalogService.syncSearchMany).toHaveBeenCalledTimes(1);
+		expect(h.catalogService.searchNow).toHaveBeenCalledTimes(1);
 
 		await h.clock.sweep(new Date(h.now + 2 * HOUR));
 		const ended = h.events.rows.get(created.id);
@@ -1432,7 +1517,6 @@ describe('the clock edges', () => {
 		vi.spyOn(h.events, 'transition').mockResolvedValueOnce(null);
 		await h.clock.end(sale, new Date(h.now + HOUR));
 		expect(h.events.rows.get(sale.id)?.status).toBe('live');
-		await h.clock.reindex([]);
 	});
 
 	it('goes on with a launch left half done, and leaves what went live or came off since its start', async () => {

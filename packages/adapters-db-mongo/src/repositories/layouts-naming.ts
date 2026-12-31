@@ -21,10 +21,12 @@ export interface LayoutNaming {
 	name: string;
 	pageType: string;
 	ids: string[];
+	/** False when only the draft names them: shoppers don't see it, and no schedule or waiting Go Live will show it. */
+	shown: boolean;
 }
 
 /** The ids the product rows of one kind name. */
-const rowIds = (sections: readonly PageSection[], source: ProductRow['source']): string[] =>
+export const rowIds = (sections: readonly PageSection[], source: ProductRow['source']): string[] =>
 	sections.flatMap((section) =>
 		section.type === 'product_row' && section.source === source ? section.sourceIds : [],
 	);
@@ -78,14 +80,17 @@ export async function layoutsNaming(
 		.lean<Array<Pick<LayoutRevisionDoc, '_id' | 'layoutId' | 'sections'>>>()
 		.exec();
 	const named = new Map<string, Set<string>>();
+	const seen = new Set<string>();
 	for (const { _id, layoutId, sections } of revisions) {
 		const stored = sections as PageSection[];
-		const rows = [...(shown.has(_id) ? stored : []), ...(drafts.has(_id) ? withLinkedBlocks(stored, linked) : [])];
-		const found = rowIds(rows, source).filter((id) => asked.has(id));
+		const asSeen = rowIds(shown.has(_id) ? stored : [], source).filter((id) => asked.has(id));
+		const asDraft = rowIds(drafts.has(_id) ? withLinkedBlocks(stored, linked) : [], source);
+		const found = [...asSeen, ...asDraft.filter((id) => asked.has(id))];
+		if (asSeen.length) seen.add(layoutId);
 		if (found.length) named.set(layoutId, new Set([...(named.get(layoutId) ?? []), ...found]));
 	}
 	return layouts.flatMap(({ _id, name, pageType }) => {
 		const found = named.get(_id);
-		return found ? [{ id: _id, name, pageType, ids: [...found] }] : [];
+		return found ? [{ id: _id, name, pageType, ids: [...found], shown: seen.has(_id) }] : [];
 	});
 }

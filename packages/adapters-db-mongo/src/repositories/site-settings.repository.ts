@@ -1,7 +1,8 @@
 import { SITE_SETTING_SCHEMAS, type SiteSettingKey, type SiteSettingValue } from '@saha-textile/contracts';
-import type { SiteSettingsRepository } from '@saha-textile/core-domain';
+import type { SiteSettingsRepository, TransactionContext } from '@saha-textile/core-domain';
 
 import { SiteSettingModel, type SiteSettingDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 /**
  * Typed settings store. Values are validated by their key's schema on the way IN and on the
@@ -16,8 +17,14 @@ export class MongoSiteSettingsRepository implements SiteSettingsRepository {
 		return parsed.success ? (parsed.data as SiteSettingValue<K>) : null;
 	}
 
-	async set<K extends SiteSettingKey>(key: K, value: SiteSettingValue<K>): Promise<void> {
+	async set<K extends SiteSettingKey>(
+		key: K,
+		value: SiteSettingValue<K>,
+		context?: TransactionContext,
+	): Promise<void> {
 		const parsed = SITE_SETTING_SCHEMAS[key].parse(value);
-		await SiteSettingModel.updateOne({ _id: key }, { $set: { value: parsed } }, { upsert: true }).exec();
+		// Only by the context given: a setting saved in the middle of somebody else's step stands whatever becomes of it.
+		const session = context && sessionFrom(context);
+		await SiteSettingModel.updateOne({ _id: key }, { $set: { value: parsed } }, { upsert: true, session }).exec();
 	}
 }

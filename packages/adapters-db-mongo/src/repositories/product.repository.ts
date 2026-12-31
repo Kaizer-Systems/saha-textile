@@ -1,4 +1,4 @@
-import type { AttributeDefinition, Product } from '@saha-textile/contracts';
+import type { AttributeDefinition, Product, ProductOptionGroup } from '@saha-textile/contracts';
 import {
 	type CatalogAudience,
 	type Paginated,
@@ -283,6 +283,14 @@ export class MongoProductRepository implements ProductRepository {
 			.lean<Pick<ProductDoc, 'categoryIds'>>()
 			.exec();
 		return doc?.categoryIds ?? [];
+	}
+
+	async storedOptionGroups(id: string, context?: TransactionContext): Promise<ProductOptionGroup[] | null> {
+		const doc = await ProductModel.findById(id)
+			.session(sessionFrom(context) ?? null)
+			.lean<ProductDoc>()
+			.exec();
+		return doc && toProduct(doc).optionGroups;
 	}
 
 	async listByMainCategory(categoryId: string): Promise<Product[]> {

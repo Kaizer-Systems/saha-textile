@@ -322,4 +322,23 @@ export class MongoAttributeDefinitionRepository implements AttributeDefinitionRe
 	async deleteByCode(code: string, context?: TransactionContext): Promise<void> {
 		await AttributeDefinitionModel.deleteOne({ code }, { session: sessionFrom(context) }).exec();
 	}
+
+	async listByCodes(codes: readonly string[], context?: TransactionContext): Promise<AttributeDefinition[]> {
+		const docs = await AttributeDefinitionModel.find({ code: { $in: [...codes] } })
+			.sort({ code: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AttributeDefinitionDoc[]>()
+			.exec();
+		return docs.map(toAttributeDefinition);
+	}
+
+	async hold(codes: readonly string[], context?: TransactionContext): Promise<void> {
+		if (!codes.length) return;
+		// Nothing of the attribute itself changed, so the time of its last change stays.
+		await AttributeDefinitionModel.updateMany(
+			{ code: { $in: [...codes] } },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom(context), timestamps: false },
+		).exec();
+	}
 }

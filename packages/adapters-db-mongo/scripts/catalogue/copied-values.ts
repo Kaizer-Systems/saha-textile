@@ -67,7 +67,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'employees.salaryHistory.acceptedByName': asIssued('adminUsers.displayName', `${API}/payroll/salary-revisions.ts`),
 
 	// Catalogue, search, pictures
-	// The names always; a shade, picture or second line where the product still has what the attribute had.
+	// The names always; a shade, picture or second line where the product still has what the attribute had. The product's
+	// own save takes the names from the attribute (`CatalogService.optionsToSave`).
 	'products.optionGroups': sameStep('attributeDefinitions.terms', `${STORE}/product.repository.ts`),
 	'products.ratingsSummary': sameStep('reviews.rating', `${API}/media/reviews.service.ts`),
 	'ratingAggregates.count': sameStep('reviews.rating', `${API}/media/reviews.service.ts`),
@@ -512,6 +513,8 @@ export const OWN_VALUES: Readonly<Record<string, readonly string[]>> = {
 	savedBlocks: ['section'],
 	savedReplies: ['title'],
 	searchQueryAggregates: ['count'],
+	// The products a large save asks search for: ids, taken away once each has its row in the queue.
+	searchRequestLists: ['productIds'],
 	selfInvoices: ['attachments', 'supplierBillNumber'],
 	seoRoutes: ['title'],
 	sequences: ['opening'],

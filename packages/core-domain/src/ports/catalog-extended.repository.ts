@@ -71,6 +71,13 @@ export interface AttributeDefinitionRepository {
 	listAll(): Promise<AttributeDefinition[]>;
 	save(definition: AttributeDefinition, context?: TransactionContext): Promise<AttributeDefinition>;
 	deleteByCode(code: string, context?: TransactionContext): Promise<void>;
+	/** Those of these attributes that exist, as stored in the running step. */
+	listByCodes(codes: readonly string[], context?: TransactionContext): Promise<AttributeDefinition[]>;
+	/**
+	 * Holds attributes for a product that comes to offer them or a value of them, in its step: a save or a delete of one
+	 * of them at the same moment waits or runs again, so it finds the product, or the product finds what it left.
+	 */
+	hold(codes: readonly string[], context?: TransactionContext): Promise<void>;
 }
 
 export interface VariantFilter extends PageQuery {

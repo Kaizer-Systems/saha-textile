@@ -65,7 +65,8 @@ Each value has:
 - A corrected colour, default swatch picture or second line goes to the products whose value still has what the attribute had before. A colour or a picture that a product chose itself stays, and the second line is compared for each language by itself. A picture and its cut count as one choice.
 - A product's own choices for the group (its role, its look, its base value, its prices, its picked values) are left as they are.
 - The attribute, these copies, the request to send each of the products to search again and the line in the edit log are saved together or not at all. Nothing else of a product is written: whatever somebody else saves to it at the same moment stays.
-- A value that a product uses cannot be removed: the save is refused and names the values to hide instead.
+- A product form that was open meanwhile doesn't bring the old names back: a product's own save takes them from the attribute ([Products](./products.md#options-and-variants)), and so does a copy of a product.
+- A value that a product uses cannot be removed: the save is refused and names the values to hide instead. The same holds for a value that somebody is just adding to a product: the product's save and the attribute's wait for one another.
 - A hidden value keeps its chip on the product form, marked as hidden, until someone takes it out there. Taking out a value of a variation switches its variant off, whatever stock it has. To sell that stock again, on the product form's **Inventory** tab pick the value under **Values** and set its variant's **Availability** to Available under **Variants**; one save takes both. A hidden value is offered there again only after **Show** is pressed on it here.
 - A default swatch picture that the save replaces is deleted once nothing uses it, when it was a swatch cut.
 

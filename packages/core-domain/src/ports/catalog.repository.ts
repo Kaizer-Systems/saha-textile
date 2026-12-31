@@ -1,4 +1,11 @@
-import type { AttributeDefinition, Category, CategoryUseKind, Product, ProductStatus } from '@saha-textile/contracts';
+import type {
+	AttributeDefinition,
+	Category,
+	CategoryUseKind,
+	Product,
+	ProductOptionGroup,
+	ProductStatus,
+} from '@saha-textile/contracts';
 
 import type { ValueCorrection } from '../catalog/attribute-values';
 import type { CategoryPlace } from '../catalog/category-places';
@@ -104,6 +111,8 @@ export interface ProductRepository {
 	 * transaction replaces, even when somebody else saved the product a moment before. Empty for an unknown product.
 	 */
 	storedCategoryIds?(id: string): Promise<string[]>;
+	/** A product's option groups as stored now, read inside the running transaction; null for an unknown product. */
+	storedOptionGroups?(id: string, context?: TransactionContext): Promise<ProductOptionGroup[] | null>;
 	/** Whether any product, of any status, is filed in the category. A step passes its context and reads inside itself. */
 	anyInCategory(categoryId: string, context?: TransactionContext): Promise<boolean>;
 	deleteById(id: string): Promise<void>;

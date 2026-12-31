@@ -175,6 +175,17 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 			expect(await groups(suit.id)).toEqual([group('weave', ['silk'])]);
 		});
 
+		it('and reads the options of one product as they stand in the running step', async () => {
+			const fabric = [group('fabric', ['silk'])];
+			await elsewhere({ optionGroups: fabric });
+			expect(await products.storedOptionGroups(saree.id)).toEqual(fabric);
+			expect(await products.storedOptionGroups('gone')).toBeNull();
+			await tx.withTransaction(async (context) => {
+				await products.followAttribute({ code: 'fabric', label: { en: 'Cloth' }, terms: [] }, [], context);
+				expect((await products.storedOptionGroups(saree.id, context))?.[0]?.label).toEqual({ en: 'Cloth' });
+			});
+		});
+
 		it('when it has no values left', async () => {
 			await elsewhere({ optionGroups: [group('fabric', ['silk'])] });
 			await products.followAttribute({ code: 'fabric', label: { en: 'Cloth' }, terms: [] }, []);

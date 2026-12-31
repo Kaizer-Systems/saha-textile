@@ -644,8 +644,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	logger.log(`Media worker consuming with concurrency ${config.media.workerConcurrency}`);
 
 	// Business documents (owner decision 2026-11-17): one browser, opened on the first PDF and closed after a minute
-	// without work. One document is drawn at a time: two long exports together need more memory than the worker has, and
-	// the largest export is sized to fit beside the worker's own (`EXPORT_PDF_CELLS_MAX`).
+	// without work. One document, or one part of a long one, is drawn at a time: a part is sized to fit beside the
+	// worker's own memory (`DRAWN_IN_ONE_GO`), and two together need more than the worker has.
 	const documents = new ChromiumDocumentRenderer({
 		channel: config.documents.chromiumChannel,
 		executablePath: config.documents.chromiumExecutable,

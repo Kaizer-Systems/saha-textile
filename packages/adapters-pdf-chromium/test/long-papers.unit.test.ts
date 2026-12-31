@@ -119,13 +119,13 @@ describe('a paper too long for one go', () => {
 	it('is cut where a paper or a sheet begins a page of its own, and nothing is drawn twice there', async () => {
 		const drawn = smallBrowser(45);
 		const papers = Array.from({ length: 12 }, (_, at) => {
-			const inside = `<h1>Invoice ${at}</h1>${table(at * 1000, at * 1000 + 600)}<p>Signed</p>`;
+			const inside = `<h1>Invoice ${at}</h1>${table(at * 1000, at * 1000 + 400)}<p>Signed</p>`;
 			return at ? onItsOwnPage(cutInside('<div style="break-before:page">', inside, '</div>')) : inside;
 		});
 		const long = paper(papers.join('\n'));
 		const { pages } = await readPdf(await new ChromiumDocumentRenderer(config).renderPdf(long));
 		expect(pages).toEqual(inOneGo(long.html, 45));
-		// Three papers of 1,800 elements to a part: no part begins or ends inside one.
+		// Three papers of 1,200 elements to a part: no part begins or ends inside one.
 		expect(drawn).toHaveLength(5);
 		const shown = (html: string) => html.slice(html.indexOf('class="part-margins"'));
 		expect(drawn.slice(0, 4).map(({ html }) => shown(html).match(/<h1/g)?.length)).toEqual([3, 3, 3, 3]);
@@ -277,7 +277,7 @@ describe('several papers in one file', () => {
 		});
 
 		it('counts only what is drawn: three of these fill a turn, and the fourth waits for the next', async () => {
-			const longer = file(Array.from({ length: 40 }, (_, at) => slip(at, 500)));
+			const longer = file(Array.from({ length: 40 }, (_, at) => slip(at, 300)));
 			expect(await print(0, 3_000, longer)).toMatchObject({
 				pdf: { fault: 'document_too_large', detail: '7 % drawn: all of it would take 120 s' },
 				drawn: 3,
@@ -305,7 +305,7 @@ describe('when there is less room than there usually is', () => {
 		const { pages } = await readPdf(await new ChromiumDocumentRenderer(config).renderPdf(long));
 		expect(pages).toEqual(inOneGo(long.html, 45));
 		const sizes = drawn.map(({ html }) => html.match(/id="part-piece/g)?.length ?? 0);
-		expect(sizes[0]).toBe(DRAWN_IN_ONE_GO / 3);
+		expect(sizes[0]).toBe(Math.floor(DRAWN_IN_ONE_GO / 3));
 		expect(Math.max(...sizes.slice(1))).toBeLessThanOrEqual(DRAWN_IN_ONE_GO / 6 + 1);
 	});
 
@@ -322,7 +322,7 @@ describe('when there is less room than there usually is', () => {
 		await expect(new ChromiumDocumentRenderer(config).renderPdf(paper(table(0, ROWS)))).rejects.toMatchObject({
 			fault: 'document_too_large',
 		});
-		// 6,000 elements, 3,000, 1,500 and 750.
+		// 4,000 elements, 2,000, 1,000 and 500.
 		expect(drawn).toHaveLength(4);
 	});
 
@@ -348,7 +348,7 @@ describe('when there is less room than there usually is', () => {
 		smallBrowser(100_000);
 		await expect(new ChromiumDocumentRenderer(config).renderPdf(paper(table(0, ROWS)))).rejects.toMatchObject({
 			fault: 'document_too_large',
-			detail: 'no page is full after 2000 pieces',
+			detail: `no page is full after ${Math.floor(DRAWN_IN_ONE_GO / 3)} pieces`,
 		});
 	});
 });

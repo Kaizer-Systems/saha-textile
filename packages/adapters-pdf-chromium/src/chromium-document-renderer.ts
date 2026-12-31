@@ -74,8 +74,15 @@ type Turn = Omit<Drawing, 'html' | 'footerHtml'> & { papers: readonly DocumentPa
 /** Short papers of one file that are drawn in one turn: opening a tab for each takes as long as drawing it. */
 const PAPERS_IN_A_TURN = 10;
 
-/** A part that ran short is halved, but not below this: two or three pages full of rows, no more than a short paper has. */
-const LEAST_IN_A_PART = 700;
+/** A part that ran short is halved, but not below this: a page or two full of rows, no more than a short paper has. */
+const LEAST_IN_A_PART = 500;
+
+/**
+ * What one browser draws, as `workOf` counts it, before the next document gets a new one. Something of every document is kept
+ * for as long as its browser lives, in this program as well: in a worker of 1 GB, 480 papers later, it held 456 MB, and 316 MB
+ * once that browser was gone. With 140 MB less room the programs' own files are dropped and read again without end.
+ */
+const A_BROWSERS_WORK = 30_000;
 
 const tooLarge = (error: unknown): boolean =>
 	error instanceof DocumentRenderError && error.fault === 'document_too_large';
@@ -148,8 +155,9 @@ interface Opened {
 	/** Its process group, where its memory is watched. */
 	groups: readonly number[];
 	watch: MemoryWatch | null;
-	/** How many documents it was given. */
+	/** How many documents it was given, and how much work they are. */
 	given: number;
+	work: number;
 	/** The next document gets a new browser. */
 	forget: () => void;
 }
@@ -278,7 +286,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			watch?.end();
 			forget();
 		});
-		return { browser, groups, watch, given: 0, forget };
+		return { browser, groups, watch, given: 0, work: 0, forget };
 	}
 
 	private async open(): Promise<Opened> {
@@ -288,9 +296,12 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		}
 		for (;;) {
 			const opened = await (this.opened ??= this.start());
-			if (!opened.watch?.hasEnded()) return opened;
-			// It was ended just as its last document was done.
+			// `running` counts the document that asks: with one more, another may be in this browser.
+			const goesOn = opened.work < A_BROWSERS_WORK || this.running > 1;
+			if (goesOn && !opened.watch?.hasEnded()) return opened;
+			// It has drawn enough, or it was ended just as its last document was done.
 			await letGo(opened);
+			clearAway();
 		}
 	}
 
@@ -491,6 +502,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	private async drawOnce(request: Turn, until: number): Promise<Uint8Array[]> {
 		const opened = await this.open();
 		const before = opened.given++;
+		opened.work += request.papers.reduce((work, { html }) => work + workOf(html), 0);
 		try {
 			return await this.within(until, this.draw(opened.browser, request), opened.watch, before > 0);
 		} catch (caught) {

@@ -45,7 +45,7 @@ export const pageHeadRule = (css: string): string => `${MARK.heads}${css}${MARK.
 /**
  * The most that is drawn in one go, in elements (`elementsIn`). A longer paper, and a part of one, is cut to this.
  */
-export const DRAWN_IN_ONE_GO = 6_000;
+export const DRAWN_IN_ONE_GO = 4_000;
 
 /** What stands around a piece: its own tags, and what they stand in. */
 export interface Around {

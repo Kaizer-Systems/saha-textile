@@ -8,11 +8,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ShopAnswers } from '@shared/ui/pick-box/saved-picks.testing';
 import {
+	figure,
 	list,
 	openPage,
 	record,
 	saysGoneOnlyWhenGone,
 	saysNoneOnlyWhenRead,
+	showsFiguresOnlyWhenRead,
+	valuesShown,
 } from '@shared/ui/read-failed/read-failed.testing';
 
 import { BusinessList } from './business-list';
@@ -72,6 +75,26 @@ saysNoneOnlyWhenRead([
 	}),
 ]);
 
+/** "₹0 owed, the whole limit free" of a business whose balance couldn't be read would let more goods go out on credit. */
+const owes = (row: number) => `.tracking-wrapper li:nth-child(${row}) h4`;
+const figuresOf = (balances: object, ledger: object) => ({
+	'businesses/one': business,
+	'businesses/one/balances': balances,
+	'businesses/one/ledger': ledger,
+	'suppliers/one/summary': summary,
+	'businesses/one/account-money': { unspentINR: 0, papers: [] },
+});
+
+showsFiguresOnlyWhenRead([
+	figure({
+		name: 'what we owe a business',
+		read: 'businesses/one/balances',
+		says: { [owes(2)]: ['— (biz_side_supplier)', '₹0 (biz_side_supplier)'] },
+		type: BusinessPage,
+		answers: figuresOf({ theyOweUsINR: 40_000, weOweThemINR: 0, setOffOpen: false }, statement),
+	}),
+]);
+
 saysGoneOnlyWhenGone([
 	record({ name: 'a business', read: 'businesses/one', gone: 'biz_not_found', type: BusinessPage }),
 ]);
@@ -113,4 +136,55 @@ it('one account that can’t be read says so above the other’s rows', async ()
 		el.textContent?.includes('RC/26-27/000009'),
 		el.textContent?.includes('biz_no_activity'),
 	]).toEqual([1, true, false]);
+});
+
+/** The figures of a business as customer: what they owe, their credit used and free, and their money on no order. */
+async function standing(refused: string[], answers: Record<string, unknown> = {}) {
+	const shop = new ShopAnswers();
+	for (const path of refused) shop.refuses.set(`businesses/one/${path}`, 500);
+	const { el } = await openPage(shop, {
+		...inBusiness('customer'),
+		with: { providers: [valuesShown] },
+		answers: {
+			...figuresOf(
+				{ theyOweUsINR: 40_000, weOweThemINR: 0, setOffOpen: false },
+				{ ...statement, closingINR: 40_000 },
+			),
+			...answers,
+		},
+	});
+	const text = (at: string) => el.querySelector(at)?.textContent?.replace(/\s+/g, ' ').trim();
+	return {
+		owed: text(owes(1)),
+		onAccount: text('#biz_account_money'),
+		credit: [1, 2].map((part) => text(`.col-md-7 .small span:nth-child(${part})`)),
+		percent: el.querySelector('.progress')?.getAttribute('aria-valuenow'),
+		bar: el.querySelector<HTMLElement>('.progress-bar')?.style.width,
+	};
+}
+
+it('what a business owes stands on its balance or its statement, and is a dash without either', async () => {
+	const read = {
+		owed: '₹40,000 (biz_side_customer)',
+		onAccount: undefined,
+		credit: ['biz_used ₹40,000', 'biz_available ₹60,000'],
+		percent: '40',
+		bar: '40%',
+	};
+	expect(await standing([])).toEqual(read);
+	expect(await standing(['balances'])).toEqual(read);
+	expect(await standing(['balances', 'ledger'])).toEqual({
+		owed: '— (biz_side_customer)',
+		onAccount: undefined,
+		credit: ['biz_used —', 'biz_available —'],
+		percent: null,
+		bar: '0%',
+	});
+});
+
+it('money on no order that couldn’t be read shows a dash, and none shows no line', async () => {
+	expect((await standing(['account-money'])).onAccount).toBe('—');
+	expect((await standing([])).onAccount).toBeUndefined();
+	const held = { 'businesses/one/account-money': { unspentINR: 700, papers: [] } };
+	expect((await standing([], held)).onAccount).toBe('₹700');
 });

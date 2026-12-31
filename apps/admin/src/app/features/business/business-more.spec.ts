@@ -77,7 +77,7 @@ vi.mock('@core/business/party-openings.gateway', () => ({
 	injectPartyOpeningsQuery: () => ({ data: () => undefined }),
 	injectAccountMoneyQuery: (id: () => unknown, enabled: () => unknown) => {
 		h.reads.push(() => [id(), enabled()]);
-		return { data: () => h.accountMoney };
+		return { data: () => h.accountMoney, isLoadingError: () => false };
 	},
 }));
 // Settings › Shop details: new businesses start in the company's home State (audit MC-05).
@@ -724,10 +724,13 @@ describe('business page (bz03, bz04, so04)', () => {
 	it('reads balances, credit and activity from both accounts', () => {
 		const empty = make(BusinessPage, { id: null });
 		expect(empty.c.business()).toBeNull();
-		expect(empty.c.owesUs()).toBe(0);
-		expect(empty.c.weOwe()).toBe(0);
-		expect(empty.c.available()).toBe(0);
-		expect(empty.c.usedPercent()).toBe(0);
+		// Nothing is read of a business that isn't there: no figure, and no nought in its place.
+		expect([empty.c.owesUs(), empty.c.weOwe(), empty.c.available(), empty.c.usedPercent()]).toEqual([
+			null,
+			null,
+			null,
+			null,
+		]);
 		expect(empty.c.zoneName()).toBe('');
 		h.business = business();
 		h.zones = [{ id: 'zone_w', name: 'Wholesale' }];
@@ -767,7 +770,7 @@ describe('business page (bz03, bz04, so04)', () => {
 		put({ zones: [] });
 		expect(c.zoneName()).toBe('zone_w');
 		put({ business: business({ roles: { customer: null, supplier: false } }) });
-		expect(c.zoneName()).toBe('');
+		expect([c.zoneName(), c.available()]).toEqual(['', 0]);
 		expect(c.usedPercent()).toBe(0);
 		for (const read of h.reads) read();
 		c.tab.set('supplier');

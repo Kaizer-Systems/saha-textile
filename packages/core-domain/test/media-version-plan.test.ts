@@ -1,5 +1,5 @@
 import type { MediaAsset, MediaProfile, MediaRoleDefinition, MediaVersion } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { cropKeeps } from '../src/catalog/media-files';
 
@@ -13,6 +13,7 @@ import {
 	estimateVersionBytes,
 	fillsForPhoto,
 	planVersion,
+	processMainPhoto,
 	processMediaAsset,
 	purposeForProfile,
 	servesProfile,
@@ -507,6 +508,29 @@ describe('processMediaAsset with versions asked for', () => {
 			expect(run.jobs).toHaveLength(1);
 		},
 	);
+
+	it('marks a product’s first photo and makes the sizes only such a photo has', async () => {
+		const run = harness(photo({ processing: { state: 'ready', attempts: 1, error: null, processedAt: null } }));
+		await expect(processMainPhoto(run.deps, { assetId: 'med_1' })).resolves.toMatchObject({ status: 'ready' });
+		expect(run.row()).toMatchObject({ servesAsPrimary: true, processing: { state: 'ready' } });
+		expect(run.row().derivatives.map((file) => file.role)).toContain('share');
+		expect(run.jobs).toEqual([]);
+	});
+
+	it('only marks a first photo that another run has, which asks for one more at its end', async () => {
+		const outcomes: unknown[] = [];
+		const run = harness(photo(), {
+			duringRun: () => {
+				if (outcomes.push('begun') === 1)
+					void processMainPhoto(run.deps, { assetId: 'med_1' }).then((outcome) => outcomes.push(outcome));
+			},
+		});
+		await processMediaAsset(run.deps, { assetId: 'med_1', reprocess: false });
+		await vi.waitFor(() => expect(outcomes.at(-1)).toMatchObject({ status: 'not_claimed' }));
+		expect(run.jobs).toEqual([{ type: 'reprocess', assetId: 'med_1', reason: 'primary' }]);
+		await processMainPhoto(run.deps, { assetId: 'med_1' });
+		expect(run.row().derivatives.map((file) => file.role)).toContain('share');
+	});
 
 	it('refuses the whole upload past the caps, and fails versions when the original is gone', async () => {
 		const run = harness(photo());

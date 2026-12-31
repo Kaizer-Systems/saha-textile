@@ -90,6 +90,7 @@ export class RangeBox implements OnInit {
 			end: this.to,
 			filled: this.filled,
 			off: this.disabled,
+			narrow: true,
 		},
 		this.say,
 		(value) => this.put({ from: value, to: this.to() }),
@@ -104,6 +105,7 @@ export class RangeBox implements OnInit {
 			start: this.from,
 			filled: () => this.filled() && !this.noEnd(),
 			off: this.disabled,
+			narrow: true,
 		},
 		this.say,
 		(value) => this.put({ from: this.from(), to: value }),
@@ -124,7 +126,7 @@ export class RangeBox implements OnInit {
 	readonly invalid = computed(() => this.placed() && !!this.refusal());
 	protected readonly look = computed(
 		() =>
-			`form-control d-flex align-items-center justify-content-between gap-2 text-nowrap${this.refusal() ? ' is-invalid' : ''}`,
+			`form-control d-flex align-items-center justify-content-between gap-2${this.refusal() ? ' is-invalid' : ''}`,
 	);
 	protected readonly clearable = computed(
 		() => !this.disabled() && !this.fixedStart() && !!this.days() && (!this.required() || this.startStays()),

@@ -304,7 +304,11 @@ describe('one box for a from and an until', () => {
 	});
 
 	it('keeps both times together, so neither falls to a line of its own, each under its own label', () => {
-		const { root } = setup(COUPON);
+		const { root, time } = setup({ ...COUPON, from: '2027-01-02T00:00', to: '2027-01-05T23:59' });
+		// The day's last minute is a time like the others: "End of the day (11:59 pm)" is wider than its list.
+		expect(
+			[time('from'), time('to')].map((list) => text(list.querySelector('.select2-selection__rendered'))),
+		).toEqual(['12:00 am', '11:59 pm']);
 		const [first, last] = [...root.querySelectorAll('select2')];
 		expect(first?.parentElement?.parentElement).toBe(last?.parentElement?.parentElement);
 		expect([...root.querySelectorAll('label')].map((label) => [label.htmlFor, text(label)])).toEqual([

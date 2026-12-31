@@ -142,6 +142,19 @@ describe('a paper too long for one go', () => {
 		expect(drawn.at(-1)?.footerTemplate).toBe(footerHtml);
 	});
 
+	it('lets node clear away what is done with before each part, so that the browser has the room for it', async () => {
+		const drawn = smallBrowser(45);
+		const partsBefore: number[] = [];
+		vi.stubGlobal('gc', () => partsBefore.push(drawn.length));
+		try {
+			await new ChromiumDocumentRenderer(config).renderPdf(paper(table(0, ROWS)));
+		} finally {
+			vi.unstubAllGlobals();
+		}
+		// Not before the page numbers, which are drawn last and take little.
+		expect(partsBefore).toEqual(Array.from({ length: drawn.length - 1 }, (_, at) => at));
+	});
+
 	it('has no page numbers where the paper writes none', async () => {
 		const drawn = smallBrowser(45);
 		const long = paper(table(0, ROWS));

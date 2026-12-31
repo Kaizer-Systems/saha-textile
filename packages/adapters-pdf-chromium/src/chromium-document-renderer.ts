@@ -180,6 +180,12 @@ const named = (error: unknown): unknown => {
 	return STOPPED.test(error.message) ? new DocumentRenderError('document_too_large') : error;
 };
 
+/**
+ * Before each turn of a file that takes several: node keeps what is done with, such as the part it has just joined, until it runs
+ * short itself, and the browser needs that room for the next part.
+ */
+const clearAway = (): void => globalThis.gc?.();
+
 /** How one file that takes several turns gets on, for whoever waits for it. */
 interface Progress {
 	/** Until when the turn that has just come may draw. */
@@ -350,6 +356,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		let together = PAPERS_IN_A_TURN;
 		for (let at = 0; at < papers.length;) {
 			progress.goOn();
+			clearAway();
 			const turn: DocumentPages[] = [];
 			let work = 0;
 			for (const paper of papers.slice(at, at + together)) {
@@ -394,6 +401,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		const joined = await joinedPdf();
 		for (let from = 0; from < parts.pieces;) {
 			progress.goOn();
+			clearAway();
 			const to = parts.reach(from, elements);
 			let pdf: Uint8Array;
 			try {

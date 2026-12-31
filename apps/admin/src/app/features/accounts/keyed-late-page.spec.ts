@@ -10,6 +10,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { KeyedLateGateway } from '@core/accounts/keyed-late.gateway';
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -312,6 +313,36 @@ describe('the list', () => {
 				'Undone',
 				'Left before its invoice: INV/7, 3 Dec 2026, GST ₹47.62',
 			],
+		]);
+	});
+
+	it('waits out too many calls, and stays with what was chosen when it began', async () => {
+		const { page, gateway } = await opened();
+		const { from, to } = page.query();
+		const lines = [row(), row({ id: 'aud_2' })];
+		gateway.list.mockImplementation(
+			refusedOnce(
+				(query) => query['pageSize'] === 100 && query['page'] === 2,
+				(query) => of({ items: [lines[Number(query['page']) - 1]!], total: 2, counts: COUNTS }),
+				() => {
+					page.setChip('all');
+					page.setPeriod({ period: 'custom', from: '2026-04-01', to: '2026-04-30' });
+				},
+			),
+		);
+		gateway.list.mockClear();
+		const source = await page.exportSource();
+		const reads = gateway.list.mock.calls.map(([query]) => query).filter((query) => query['pageSize'] === 100);
+		expect(reads.map((query) => [query['page'], query['from'], query['chip']])).toEqual([
+			[1, from, 'to_look_at'],
+			[2, from, 'to_look_at'],
+			[2, from, 'to_look_at'],
+		]);
+		expect([page.query().chip, page.query().from]).toEqual(['all', '2026-04-01']);
+		expect(source.rows).toHaveLength(2);
+		expect([source.fileName, source.filters]).toEqual([
+			`keyed-late-${from}-${to}`,
+			[{ label: en.al_period, period: { from, to } }],
 		]);
 	});
 });

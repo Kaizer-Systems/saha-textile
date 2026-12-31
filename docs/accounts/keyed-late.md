@@ -3,7 +3,7 @@ title: Keyed late
 description: Accounts › Keyed late, the entries keyed more days after they happened than the levels in Settings › Date rules and the parcels that left before their invoice, what Seen does, when a line leaves the list by itself, and where each line is written.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: keyed late backdated entries typed late days late accountant look at seen levels shipped before invoice parcel left undone audit log menu number export
 source_of_truth:
     - packages/contracts/src/keyed-late.ts

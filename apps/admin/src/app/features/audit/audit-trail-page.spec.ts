@@ -13,6 +13,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuditGateway } from '@core/worklist/audit.gateway';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
@@ -469,6 +470,36 @@ describe('Settings › Audit trail (AU1)', () => {
 		expect(source.rows).toHaveLength(450);
 		const reads = gateway.list.mock.calls.map(([q]) => q).filter((q) => q['pageSize'] === 200);
 		expect(reads).toEqual([1, 2, 3].map((n) => ({ page: n, pageSize: 200, audience: 'admin', module: 'stock' })));
+	});
+
+	it('waits out too many calls, and names the filters it began with when others are set meanwhile', async () => {
+		const { page, gateway } = await trail();
+		page.set('module', 'payroll');
+		page.set('from', '2026-11-01');
+		gateway.list.mockImplementation(
+			refusedOnce(
+				(query) => query['pageSize'] === 200 && query['page'] === 2,
+				(query) => of({ items: [entry({ id: `au_${query['page']}` })], total: 2, page: 1, pageSize: 1 }),
+				() => {
+					page.set('module', 'stock');
+					page.set('from', '');
+					page.set('to', '2026-04-30');
+				},
+			),
+		);
+		const source = await page.exportSource();
+		const reads = gateway.list.mock.calls.map(([q]) => q).filter((q) => q['pageSize'] === 200);
+		expect(reads.map((q) => [q['page'], q['module'], q['to']])).toEqual([
+			[1, 'payroll', undefined],
+			[2, 'payroll', undefined],
+			[2, 'payroll', undefined],
+		]);
+		expect([page.module(), page.to()]).toEqual(['stock', '2026-04-30']);
+		expect(source.rows).toHaveLength(2);
+		expect(source.filters).toEqual([
+			{ label: 'atr_module', value: 'Payroll' },
+			{ label: 'atr_when', period: { from: '2026-11-01', to: '' } },
+		]);
 	});
 
 	it('writes no file when a page comes back empty, though the total says there are more', async () => {

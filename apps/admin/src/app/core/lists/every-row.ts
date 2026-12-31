@@ -1,5 +1,9 @@
 import { firstValueFrom, type Observable } from 'rxjs';
 
+import { callInTurn } from '@core/interceptors/request-flags';
+
+import { waitAsked, waited } from './too-many-calls';
+
 /** One page of a list, as the reader of it hands it over. */
 export interface ListPart<Row> {
 	rows: readonly Row[];
@@ -9,6 +13,20 @@ export interface ListPart<Row> {
 
 /** How many times a list that changes under the reader is read from its start before the export is given up. */
 export const LIST_READS = 3;
+
+/** How many times in a row a page is asked for again after the API's "too many calls". */
+export const TURNS_WAITED = 3;
+
+/** How a list is read. */
+export interface ListReading {
+	/**
+	 * An export's choice: when the API takes no more calls for now (429), the reader waits as long as the answer says and
+	 * asks for the same page again. A screen leaves it out: somebody looking at an empty box is told at once.
+	 *
+	 * The page is free while the reader waits, so what the list is asked with is read once, before the first page.
+	 */
+	waits?: true;
+}
 
 /**
  * An export refused on the screen, before the server is asked for a file: a code in the shape the API refuses in, so
@@ -33,17 +51,33 @@ export class ExportRefusal extends Error {
  *   that got shorter): the list is read again from its start, and after `LIST_READS` times the reading fails;
  * - a page that brings nothing new before the list's end, with nothing added, is no way forward either: read again, so
  *   the reading always ends;
- * - a page that can't be read fails with the server's own reason.
+ * - a page that can't be read fails with the server's own reason, for an export (`waits`) once waiting didn't help either.
  */
 export async function everyRow<Row>(
 	read: (page: number) => Promise<ListPart<Row>>,
 	keyOf: (row: Row) => string,
+	{ waits }: ListReading = {},
 ): Promise<Row[]> {
+	const readPage = waits ? (page: number) => inTurn(() => read(page)) : read;
 	for (let attempt = 1; attempt <= LIST_READS; attempt += 1) {
-		const rows = await wholeList(read, keyOf);
+		const rows = await wholeList(readPage, keyOf);
 		if (rows) return rows;
 	}
 	throw new ExportRefusal('list_changed');
+}
+
+/** What `ask` gives, asked again after each 429 a few times in a row; the last answer stands, whatever it is. */
+async function inTurn<Answer>(ask: () => Promise<Answer>): Promise<Answer> {
+	for (let turn = 1; turn <= TURNS_WAITED; turn += 1) {
+		try {
+			return await callInTurn(ask);
+		} catch (error) {
+			const wait = waitAsked(error);
+			if (wait === null) throw error;
+			await waited(wait);
+		}
+	}
+	return ask();
 }
 
 /** The list read once from its start; null when rows left it meanwhile. */
@@ -72,6 +106,7 @@ async function wholeList<Row>(
 /** `everyRow` for a list that answers `{ items, total }` and whose rows are told apart by their id. */
 export function everyItem<Row extends { id: string }>(
 	read: (page: number) => Observable<{ items: readonly Row[]; total: number }>,
+	reading?: ListReading,
 ): Promise<Row[]> {
 	return everyRow(
 		async (page) => {
@@ -79,5 +114,6 @@ export function everyItem<Row extends { id: string }>(
 			return { rows: items, total };
 		},
 		(row) => row.id,
+		reading,
 	);
 }

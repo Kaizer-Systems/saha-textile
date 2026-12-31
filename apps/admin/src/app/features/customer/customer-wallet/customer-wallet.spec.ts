@@ -6,6 +6,7 @@ import { todayInIndia } from '@saha-textile/core-domain/days';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { yearStart } from '@features/purchasing/purchase-entry/differences-page';
@@ -170,6 +171,30 @@ describe('the customer wallet card (wallet brief W8, W19)', () => {
 		expect(wallet.mock.calls).toEqual([1, 2].map((n) => [{ kind: 'business', id: 'biz_1' }, n, tab.period()]));
 		fixture.componentRef.setInput('title', '');
 		expect((await tab.exportSource())?.fileName).toBe(`wallet-wallet_${yearStart(today)}_${today}`);
+		// Too many calls are waited out; another business opened meanwhile doesn't lend this statement its name.
+		fixture.componentRef.setInput('title', 'Bose Boutique');
+		wallet.mockClear();
+		wallet.mockImplementation(
+			refusedOnce(
+				(_owner: unknown, n: number) => n === 2,
+				(_owner: unknown, n: number) => of({ openingINR: 0, entries: entries.slice(n - 1, n), total: 2 }),
+				() => {
+					fixture.componentRef.setInput('owner', { kind: 'business', id: 'biz_2' });
+					fixture.componentRef.setInput('title', 'Nadia Weaves');
+				},
+			),
+		);
+		const first = await tab.exportSource();
+		expect([first?.title, first?.fileName, first?.rows.length]).toEqual([
+			'Bose Boutique · cwal_title',
+			`Bose Boutique-wallet_${yearStart(today)}_${today}`,
+			2,
+		]);
+		expect(wallet.mock.calls.map(([owner, n]) => [owner.id, n])).toEqual([
+			['biz_1', 1],
+			['biz_1', 2],
+			['biz_1', 2],
+		]);
 		// A person's card, embedded or not, reads no period.
 		fixture.componentRef.setInput('owner', { kind: 'customer', id: 'cus_1' });
 		expect(tab.period()).toBeNull();

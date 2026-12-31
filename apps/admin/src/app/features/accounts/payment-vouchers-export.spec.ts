@@ -7,6 +7,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { PaymentVouchersListPage } from './payment-vouchers-list';
@@ -66,6 +67,18 @@ describe('payment vouchers for the Export menu (EX1)', () => {
 		// Too long for a PDF, it is cut after a whole day of the period asked for.
 		expect(source?.days).toEqual(source?.rows.map(([, date]) => date));
 		expect(source?.fileName).toBe(`payment-vouchers-${source?.asked?.from}-${source?.asked?.to}.csv`);
+	});
+
+	it('waits out too many calls', async () => {
+		const read = ({ page: n }: { page: number; pageSize: number }) =>
+			of({ items: [voucher(String(n))], total: 2, counts: { all: 2 } });
+		const voucherList = vi.fn(refusedOnce(({ page: n }) => n === 2, read));
+		const { page, notifier } = setup(voucherList);
+		expect((await page.exportSource())?.rows.map((row) => row[0])).toEqual(['PV/26-27/000001', 'PV/26-27/000002']);
+		// The screen reads its own page of the list beside it, with fewer rows.
+		const forFile = voucherList.mock.calls.flatMap(([query]) => (query.pageSize === 100 ? [query.page] : []));
+		expect(forFile).toEqual([1, 2, 2]);
+		expect(notifier.showError).not.toHaveBeenCalled();
 	});
 
 	it('hands over nothing, with the reason said, when the vouchers cannot be read', async () => {

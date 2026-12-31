@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -187,6 +188,20 @@ describe('a business’s statement as a customer, for the Export menu (EX1)', ()
 		expect(rows).toHaveLength(430);
 		expect([rows[0]?.[4], rows.at(-1)?.[4]]).toEqual([10, 4_300]);
 		expect(businesses.ledger).toHaveBeenLastCalledWith('biz_1', { side: 'receivable', page: 3, pageSize: 200 });
+	});
+
+	it('waits out too many calls', async () => {
+		const { page, businesses } = mount();
+		await settle();
+		const read = (_id: string, q: { page: number; pageSize: number }) =>
+			of({ total: 2, rows: [{ ...LEDGER.rows[0], id: `led_${q.page}`, balanceINR: q.page }] });
+		businesses.ledger.mockImplementation(
+			refusedOnce((_id, q) => q.pageSize === 200 && q.page === 2, read) as never,
+		);
+		expect((await page.statementSource())?.rows).toHaveLength(2);
+		expect(businesses.ledger.mock.calls.slice(-3)).toEqual(
+			[1, 2, 2].map((n) => ['biz_1', { side: 'receivable', page: n, pageSize: 200 }]),
+		);
 	});
 });
 

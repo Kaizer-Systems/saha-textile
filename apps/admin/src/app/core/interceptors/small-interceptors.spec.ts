@@ -1,17 +1,27 @@
-import { HttpContext, HttpErrorResponse, HttpRequest } from '@angular/common/http';
+import {
+	HTTP_INTERCEPTORS,
+	HttpClient,
+	HttpContext,
+	HttpErrorResponse,
+	HttpRequest,
+	provideHttpClient,
+	withInterceptorsFromDi,
+} from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { firstValueFrom, map, of, throwError, timer } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { TURNS_WAITED, everyItem } from '@core/lists/every-row';
 import { LoaderStore } from '@core/state/loader.store';
 import { ErrorService } from '@data-access/services/error.service';
 import { LoggingService } from '@data-access/services/logging.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { GlobalErrorHandlerInterceptor } from './global-error-handler.interceptor';
-import { CSRF_REPLAY, QUIET_ERRORS } from './request-flags';
 import { LoaderInterceptor, NO_PAGE_COVER } from './loader.interceptor';
+import { CSRF_REPLAY, QUIET_ERRORS, callInTurn, isCalledInTurn } from './request-flags';
 
 const request = new HttpRequest('GET', '/x');
 const handler = (result: unknown) => ({ handle: () => result }) as never;
@@ -77,6 +87,75 @@ describe('GlobalErrorHandlerInterceptor', () => {
 		expect(notifier.showError).toHaveBeenCalledWith('Readable');
 		expect(logger.logError).toHaveBeenCalledWith('Readable');
 		vi.restoreAllMocks();
+	});
+
+	/** A list read through the app's own `HttpClient` and this interceptor, as an export reads it. */
+	const listRead = (reading?: { waits: true }) => {
+		const notifier = { showError: vi.fn() };
+		vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			providers: [
+				provideHttpClient(withInterceptorsFromDi()),
+				provideHttpClientTesting(),
+				{ provide: HTTP_INTERCEPTORS, useClass: GlobalErrorHandlerInterceptor, multi: true },
+				{ provide: ErrorService, useValue: { getClientErrorMessage: () => 'Readable' } },
+				{ provide: LoggingService, useValue: { logError: vi.fn() } },
+				{ provide: NotificationService, useValue: notifier },
+			],
+		});
+		const client = TestBed.inject(HttpClient);
+		const http = TestBed.inject(HttpTestingController);
+		const done = everyItem(
+			(page) => client.get<{ items: { id: string }[]; total: number }>('/list', { params: { page } }),
+			reading,
+		).catch((error: HttpErrorResponse) => error.status);
+		const next = () => vi.waitFor(() => http.expectOne((sent) => sent.url === '/list'));
+		const refuse = async (status: number) =>
+			(await next()).flush(null, { status, statusText: 'Refused', headers: { 'retry-after': '0' } });
+		return { done, next, refuse, notifier };
+	};
+
+	it('says nothing of too many calls while an export’s reader waits to call again', async () => {
+		const { done, next, refuse, notifier } = listRead({ waits: true });
+		await refuse(429);
+		(await next()).flush({ items: [{ id: 'a' }], total: 1 });
+		expect(await done).toEqual([{ id: 'a' }]);
+		expect(notifier.showError).not.toHaveBeenCalled();
+		vi.restoreAllMocks();
+	});
+
+	it('says it once when waiting didn’t help, and at once on a screen that doesn’t wait', async () => {
+		const reading = listRead({ waits: true });
+		for (let turn = 0; turn <= TURNS_WAITED; turn += 1) {
+			expect(reading.notifier.showError).not.toHaveBeenCalled();
+			await reading.refuse(429);
+		}
+		expect(await reading.done).toBe(429);
+		expect(reading.notifier.showError).toHaveBeenCalledOnce();
+
+		const screen = listRead();
+		await screen.refuse(429);
+		expect(await screen.done).toBe(429);
+		expect(screen.notifier.showError).toHaveBeenCalledOnce();
+		vi.restoreAllMocks();
+	});
+
+	it('shows every other failure of such a reading', async () => {
+		const { done, refuse, notifier } = listRead({ waits: true });
+		await refuse(500);
+		expect(await done).toBe(500);
+		expect(notifier.showError).toHaveBeenCalledOnce();
+		vi.restoreAllMocks();
+	});
+
+	it('holds that mark for the call alone, also when making it fails', () => {
+		expect([isCalledInTurn(), callInTurn(isCalledInTurn), isCalledInTurn()]).toEqual([false, true, false]);
+		const making = () => {
+			throw new Error('no address');
+		};
+		expect(() => callInTurn(making)).toThrow('no address');
+		expect(isCalledInTurn()).toBe(false);
 	});
 });
 

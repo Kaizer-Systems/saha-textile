@@ -269,10 +269,11 @@ export class KeyedLatePage {
 
 	/** EX1: every line of the chip, period, location and search. */
 	readonly exportSource = async (): Promise<ExportSource> => {
-		const { from, to } = this.query();
-		const rows = await everyItem<KeyedLateRow>((page) =>
-			this.gateway.list({ ...this.query(), page, pageSize: 100 }),
-		);
+		const query = this.query();
+		const { from, to } = query;
+		const rows = await everyItem<KeyedLateRow>((page) => this.gateway.list({ ...query, page, pageSize: 100 }), {
+			waits: true,
+		});
 		return {
 			fileName: `keyed-late-${from}-${to}`,
 			title: this.t('accounts_keyed_late'),

@@ -11,6 +11,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GIFT_CARD_KEYS, GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -201,5 +202,17 @@ describe('Customers › Gift cards', () => {
 		]);
 		expect(source.rows[1]?.[3]).toBe('gc_not_added_yet');
 		expect(source.rows[2]?.[6]).toBe('2026-12-31');
+	});
+
+	it('waits out too many calls', async () => {
+		const { page } = await render();
+		const read = vi.spyOn(TestBed.inject(GiftCardsGateway), 'list').mockImplementation(
+			refusedOnce(
+				({ page: n }) => n === 2,
+				({ page: n }) => of({ ...list(), rows: [row({ id: `gc_${n}` })], total: 2 }),
+			),
+		);
+		expect((await page.exportSource()).rows).toHaveLength(2);
+		expect(read.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 2]);
 	});
 });

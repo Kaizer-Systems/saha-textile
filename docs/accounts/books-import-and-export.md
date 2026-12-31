@@ -90,12 +90,13 @@ A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's 
 
 What one import can't hold is said on the first step's **Next**, before any ledger is matched, and refused by **Bring in** too (`importRowCount` for the rows, `importTooMuch` for the rest):
 
-| What                                    | At most                                                                                                                            | Refused with           |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| Rows in one file                        | 20,000 (`VOUCHER_LINES_MAX`), whether they have a balance or not; in a Tally export, its ledgers or its groups, whichever are more | `import_too_many_rows` |
-| The name of a new ledger                | 2 to 80 characters                                                                                                                 | `import_name_length`   |
-| A customer's or supplier's name         | 182 characters: with its first words it fills the line's narration                                                                 | `import_name_length`   |
-| The total of either side of the journal | The largest amount an entry of the books holds                                                                                     | `import_too_large`     |
+| What                                    | At most                                                                                                                                          | Refused with           |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| Rows in one file                        | 20,000 (`VOUCHER_LINES_MAX`), whether they have a balance or not; in a Tally export, its ledgers or its groups, whichever are more               | `import_too_many_rows` |
+| The journal's size in the database      | 8 MB (`VOUCHER_BYTES_MAX`), half of what a record holds; only thousands of very long names come near it. The refusal says how many such rows fit | `import_too_many_rows` |
+| The name of a new ledger                | 2 to 80 characters                                                                                                                               | `import_name_length`   |
+| A customer's or supplier's name         | 182 characters: with its first words it fills the line's narration                                                                               | `import_name_length`   |
+| The total of either side of the journal | The largest amount an entry of the books holds                                                                                                   | `import_too_large`     |
 
 The rows are counted on the text as it is, before one of them is read: a file of 5 MB can have two hundred thousand short rows, more than a copy of the API has memory for. A larger business splits its file into parts that each balance and brings them in one by one, for the same start day and location. Each part is an import of its own, with its own opening journal, and is undone by itself, the later one first.
 

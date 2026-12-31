@@ -255,6 +255,71 @@ describe('the list of books', () => {
 	});
 });
 
+describe('the books with a leaf missing, for the Worklist', () => {
+	const seeing = (...ids: string[]) =>
+		({ ...accountant, reach: { see: { every: false, ids }, act: { every: false, ids: [] } } }) as never;
+	const BOOKS = [
+		book(),
+		book({ id: 'pb_bar', locationId: 'loc_bar', prefix: 'BR/' }),
+		book({ id: 'pb_new', prefix: 'NW/' }),
+		book({ id: 'pb_gone', locationId: 'loc_gone', prefix: 'GN/' }),
+	];
+	const of = (bookId: string, leaf: PaperLeaf) => ({ ...leaf, bookId });
+	const LINES = () => [
+		used(1),
+		used(41),
+		cancelled(43, { at: '2026-12-13T05:00:00.000Z' }),
+		of('pb_bar', used(1)),
+		of('pb_gone', cancelled(2)),
+	];
+
+	it('names the book, its shop, how many leaves, the first one and since when', async () => {
+		const { service } = setup({ books: BOOKS, lines: LINES() });
+		expect(await service.missing(seeing('loc_mad', 'loc_bar'))).toEqual([
+			{
+				id: 'pb_hb',
+				shop: 'Madhyamgram',
+				firstNumber: 'HB/0001',
+				lastNumber: 'HB/0100',
+				count: 40,
+				first: 'HB/0002',
+				since: '2026-12-13T05:00:00.000Z',
+			},
+		]);
+	});
+
+	it('goes with the last missing leaf, whichever way it is written down', async () => {
+		const { service, lines } = setup({ books: [book()], lines: [used(1), used(4)] });
+		const left = async () => (await service.missing(seeing('loc_mad'))).map(({ count, first }) => [count, first]);
+		expect(await left()).toEqual([[2, 'HB/0002']]);
+		lines.push(cancelled(2));
+		expect(await left()).toEqual([[1, 'HB/0003']]);
+		lines.push(used(3));
+		expect(await left()).toEqual([]);
+	});
+
+	it('leaves out a book whose last missing leaf is written down between the two reads', async () => {
+		const { service, lines } = setup({ books: [book()], lines: [used(1), used(3)] });
+		const { leaves } = service['books'];
+		vi.spyOn(service['books'], 'leaves').mockImplementation(async (id) => {
+			lines.push(cancelled(2));
+			return leaves(id);
+		});
+		expect(await service.missing(seeing('loc_mad'))).toEqual([]);
+	});
+
+	it('shows only the books of the shops a person may see, and names a shop that is gone by its id', async () => {
+		const { service } = setup({ books: BOOKS, lines: LINES() });
+		expect(await service.missing(seeing('loc_bar'))).toEqual([]);
+		expect(await service.missing(undefined)).toEqual([]);
+		const all = await service.missing({ ...accountant, reach: EVERYWHERE });
+		expect(all.map(({ id, shop }) => [id, shop])).toEqual([
+			['pb_hb', 'Madhyamgram'],
+			['pb_gone', 'loc_gone'],
+		]);
+	});
+});
+
 describe('setting a book up', () => {
 	it('takes the GSTIN of the shop, the zeros of the first leaf, and leaves an audit row', async () => {
 		const { service, books, logged } = setup();

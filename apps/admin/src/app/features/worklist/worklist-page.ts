@@ -172,6 +172,12 @@ export class WorklistPage {
 				},
 			);
 		}
+		// A paper invoice book with a leaf missing, or several: the first one's number.
+		if (r.kind === 'paper_leaf_missing')
+			return this.transloco.translate(
+				r.params['count'] === 1 ? 'wl_what_paper_leaf_missing' : 'wl_what_paper_leaves_missing',
+				r.params,
+			);
 		// A small supplier's bill to pay by its last legal day, or how late it is.
 		if (r.kind === 'pay_by_law')
 			return this.transloco.translate(r.params['late'] ? 'wl_what_pay_by_law_late' : 'wl_what_pay_by_law', {

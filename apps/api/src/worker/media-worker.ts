@@ -46,6 +46,7 @@ import { ChromiumDocumentRenderer, containerMemory } from '@saha-textile/adapter
 import {
 	BullMqMediaJobQueue,
 	type MediaJobHandlers,
+	clearOldDocuments,
 	startDocumentWorker,
 	startMediaWorker,
 } from '@saha-textile/adapters-queue-bullmq';
@@ -590,6 +591,17 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			run: async () => {
 				const reconciled = await reconcileSeededRoles(roles);
 				return reconciled.length > 0 ? `Media roles reconciled: ${reconciled.join(', ')}` : undefined;
+			},
+		}),
+	);
+	// And the PDFs that Redis kept before 31 Dec 2026: a Redis that is full of them takes no schedule and no job.
+	beforeJobs.register(
+		defineStartupTask({
+			name: 'old-documents',
+			safeTwice: 'keyed',
+			run: async () => {
+				const { events, jobs } = await clearOldDocuments(config.redis);
+				return events + jobs > 0 ? `${events} events and ${jobs} finished jobs let go` : undefined;
 			},
 		}),
 	);

@@ -37,7 +37,7 @@ type Sender = (message: WaitingMessage) => Promise<WaitingMessageOutcome>;
  * copy stops in between, the round sends it from another one.
  *
  * - A row names the record and never what the message says. The service that wrote it reads the address and the facts
- *   when it sends (`sentBy`), and sends nothing when they no longer hold: no "Order confirmed" for a cancelled order.
+ *   when it sends (`onSend`), and sends nothing when they no longer hold: no "Order confirmed" for a cancelled order.
  * - One copy at a time holds a row, on the database's clock. The message's own key in the message outbox is the last
  *   guard, so a slow copy that is overtaken still sends one message.
  * - One try, as before: a message MSG91 refuses, or that is switched off, is recorded in the message outbox and is done.
@@ -66,7 +66,7 @@ export class WaitingMessages implements OnModuleInit {
 	}
 
 	/** Called by the service that writes a kind down, when its module starts: how that kind is sent. */
-	sentBy(kind: WaitingMessageKind, send: Sender): void {
+	onSend(kind: WaitingMessageKind, send: Sender): void {
 		this.senders.set(kind, send);
 	}
 

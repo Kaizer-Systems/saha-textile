@@ -394,6 +394,16 @@
 			"acceptedBy": "lead, 16 Dec 2026"
 		},
 		{
+			"file": "apps/api/src/infra/waiting-messages.ts",
+			"line": 49,
+			"rule": "service-state",
+			"symbol": "WaitingMessages.senders",
+			"text": "private readonly senders = new Map<WaitingMessageKind, Sender>();",
+			"fix": "F-SIGNAL",
+			"reason": "how each kind of message is sent, registered by its own service at start; the same in every copy",
+			"acceptedBy": "asked of the lead, 31 Dec 2026"
+		},
+		{
 			"file": "apps/api/src/invite-local-admin.ts",
 			"line": 62,
 			"rule": "host",

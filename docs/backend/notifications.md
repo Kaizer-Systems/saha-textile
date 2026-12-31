@@ -252,7 +252,7 @@ A message is tried once, as before. One that a switch stops, or that MSG91 refus
 
 An invitation's link is worked out from its id with the server's key (`AuthService.messageSecrets`) and only its hash is stored, so another copy sends the same link.
 
-To add such a message: call `keep` inside the transaction, `send` after it, and register how the kind is sent with `sentBy`. The sender reads the record, answers `done` when there is nothing left to say, and gives every send a key. `apps/api/test/whole-messages-replica-set.test.ts` stops the server before and after each change.
+To add such a message: call `keep` inside the transaction, `send` after it, and register how the kind is sent with `onSend`. The sender reads the record, answers `done` when there is nothing left to say, and gives every send a key. `apps/api/test/whole-messages-replica-set.test.ts` stops the server before and after each change.
 
 These messages are not on the list yet: the shipped email of a new parcel, the receipt of a payment recorded by hand and of a business's account, a customer's activation link, and the answer to a product question.
 

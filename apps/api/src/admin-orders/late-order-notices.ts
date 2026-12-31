@@ -64,7 +64,7 @@ export class LateOrderNotices implements OnModuleInit {
 	) {}
 
 	onModuleInit(): void {
-		this.waiting.sentBy('order', (message) => this.send(message));
+		this.waiting.onSend('order', (message) => this.send(message));
 	}
 
 	async send({ recordId, about }: WaitingMessage): Promise<WaitingMessageOutcome> {

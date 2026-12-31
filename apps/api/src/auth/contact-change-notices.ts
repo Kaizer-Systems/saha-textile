@@ -44,7 +44,7 @@ export class ContactChangeNotices {
 		private readonly pending: Pick<PendingContactChangeRepository, 'findByCustomerId'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'findById'>,
 	) {
-		waiting.sentBy('contact_change', (message) => this.warn(message));
+		waiting.onSend('contact_change', (message) => this.warn(message));
 	}
 
 	/** The warning of a change the customer asked for. A record keeps its id when it is started again, not its last moment. */

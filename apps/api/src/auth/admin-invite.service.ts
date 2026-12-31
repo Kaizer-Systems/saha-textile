@@ -129,7 +129,7 @@ export class AdminInviteService {
 		private readonly staffIds: StaffIdService,
 		private readonly waiting: WaitingMessages,
 	) {
-		waiting.sentBy('admin_invite', (message) => this.email(message));
+		waiting.onSend('admin_invite', (message) => this.email(message));
 	}
 
 	/**

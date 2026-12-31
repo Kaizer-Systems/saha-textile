@@ -99,7 +99,7 @@ export class NewsletterService {
 		private readonly layouts: Pick<PageLayoutRepository, 'revision' | 'layout' | 'page'>,
 		private readonly waiting: WaitingMessages,
 	) {
-		waiting.sentBy('newsletter_confirm', (message) => this.confirmEmail(message));
+		waiting.onSend('newsletter_confirm', (message) => this.confirmEmail(message));
 	}
 
 	async subscribe(

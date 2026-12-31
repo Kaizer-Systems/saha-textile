@@ -24,7 +24,7 @@ describe('messages that follow a change', () => {
 		made = waitingMessagesInMemory();
 		told = [];
 		outcome = 'done';
-		made.service.sentBy('order', async ({ id }) => {
+		made.service.onSend('order', async ({ id }) => {
 			told.push(id);
 			if (typeof outcome !== 'string' || outcome === 'broken') throw outcome;
 			return outcome as WaitingMessageOutcome;

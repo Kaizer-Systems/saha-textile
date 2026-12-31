@@ -19,12 +19,15 @@ import { ledgerRefusal } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
+import { askAgain, openedByQuery } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DocumentLockBanner } from '@shared/components/document-lock/document-lock';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { type JournalRow, journalChecks, rupees, toPaise } from './ledger-helpers';
 
@@ -102,7 +105,16 @@ export function contraOf(rows: readonly JournalRow[]): { from: string; to: strin
  */
 @Component({
 	selector: 'app-voucher-form',
-	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, DocumentLockBanner],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		DocumentLockBanner,
+		ReadFailed,
+		RecordMissing,
+	],
 	templateUrl: './voucher-form.html',
 })
 export class VoucherFormPage {
@@ -126,6 +138,7 @@ export class VoucherFormPage {
 		queryKey: LEDGER_KEYS.voucher(this.editId() ?? ''),
 		queryFn: () => firstValueFrom(this.gateway.voucher(this.editId() as string)),
 		enabled: !!this.editId(),
+		retry: askAgain,
 	}));
 	/** E1: why the voucher changes, five letters or more. */
 	readonly reason = signal('');
@@ -140,7 +153,14 @@ export class VoucherFormPage {
 		// Asked only once there is an id.
 		queryFn: () => firstValueFrom(this.gateway.draft(this.draftId() as string)),
 		enabled: !!this.draftId(),
+		retry: askAgain,
 	}));
+	/** What the address names, the voucher being edited or the draft being finished: read before anything is sent. */
+	readonly record = computed(() => (this.editId() ? this.editing : this.draft));
+	readonly opened = openedByQuery(() => !!this.editId() || !!this.draftId(), {
+		data: () => this.record().data(),
+		error: () => this.record().error(),
+	});
 
 	/** Q4: one form with tabs, in the order drawn. */
 	readonly kinds: HandKind[] = ['receipt', 'payment', 'contra', 'journal'];
@@ -295,6 +315,7 @@ export class VoucherFormPage {
 	readonly canPost = computed(() => {
 		const c = this.checks();
 		return (
+			!this.opened.waiting() &&
 			c.balanced &&
 			c.noSystemLedger &&
 			c.enoughLines &&
@@ -422,6 +443,7 @@ export class VoucherFormPage {
 
 	/** Q3 Save draft: keeps what is typed, with no number; opens as `vouchers/drafts/:id` to finish later. */
 	async saveDraft(): Promise<void> {
+		if (this.opened.waiting()) return;
 		this.savingDraft.set(true);
 		try {
 			const saved = await firstValueFrom(this.gateway.saveDraft(this.draftId(), this.draftWrite()));

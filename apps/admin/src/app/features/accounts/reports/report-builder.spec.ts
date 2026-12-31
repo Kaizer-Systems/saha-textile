@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
@@ -43,6 +44,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
+const nobodyHasIt = new HttpErrorResponse({ status: 404 });
 const refusal = (code: string) => ({ error: { issues: [{ code, message: code }] } });
 
 const field = (key: string, type: string, summable = false) => ({ key, type, summable });
@@ -615,10 +617,11 @@ describe('saving as a template (V2)', () => {
 		);
 		expect(saved.navigate).not.toHaveBeenCalled();
 
-		// A saved report that could not be read is saved with version 0.
-		const unread = await builder({ one: vi.fn(() => throwError(() => new Error('gone'))) }, { id: 'rep1' });
-		await unread.page.save();
-		expect(unread.calls.update).toHaveBeenCalledWith('rep1', expect.objectContaining({ version: 0 }));
+		// One that nobody has is not saved over, and no other is made in its place.
+		const gone = await builder({ one: vi.fn(() => throwError(() => nobodyHasIt)) }, { id: 'rep1' });
+		await gone.page.save();
+		expect(gone.calls.update).not.toHaveBeenCalled();
+		expect(gone.calls.create).not.toHaveBeenCalled();
 
 		const refused = await builder({ create: vi.fn(() => throwError(() => refusal('report_roles_needed'))) });
 		await refused.page.save();
@@ -656,7 +659,7 @@ describe('a new report’s first columns, filled once', () => {
 	});
 
 	it('fills nothing for a saved report', async () => {
-		const { page } = await builder({ one: vi.fn(() => throwError(() => new Error('gone'))) }, { id: 'rep1' });
+		const { page } = await builder({ one: vi.fn(() => throwError(() => nobodyHasIt)) }, { id: 'rep1' });
 		expect(page.columns()).toEqual([]);
 	});
 });

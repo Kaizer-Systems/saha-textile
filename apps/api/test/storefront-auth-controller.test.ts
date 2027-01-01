@@ -326,11 +326,17 @@ describe('guest cart adoption', () => {
 		expect(response.setCookie).toHaveBeenCalledTimes(1);
 	});
 
-	it('never fails a sign-in because a merge failed', async () => {
+	it('never fails a sign-in because a merge failed, and leaves the browser its guest cookie', async () => {
 		h.carts.mergeGuestCartForUser.mockRejectedValue(new Error('cart down'));
+		const response = reply();
 		await expect(
-			h.controller.login({ identifier: 'a@example.test', password: 'p' } as never, request(), reply() as never),
+			h.controller.login(
+				{ identifier: 'a@example.test', password: 'p' } as never,
+				request({ [names.guest]: 'token' }),
+				response as never,
+			),
 		).resolves.toBeDefined();
+		expect(response.setCookie).not.toHaveBeenCalled();
 	});
 
 	it('copes with a request that has no cookies at all', async () => {

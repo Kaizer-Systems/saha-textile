@@ -181,7 +181,11 @@ export class StorefrontAuthController {
 	}
 
 	/**
-	 * Merge a proven guest cart into the new session, then drop `st_guest`.
+	 * Merge a proven guest cart into the account's, then drop `st_guest`.
+	 *
+	 * The cookie is the only way to the guest's cart, so it goes only once the store has answered: after a merge that
+	 * failed the browser keeps it, and the next renewal of the session tries again. A token that opens no cart any
+	 * more (unknown, or merged before) is an answer too, and loses its cookie.
 	 *
 	 * Never fatal. Every call site reaches this AFTER the session has been established and its
 	 * cookies written, so a failing merge would answer 500 to somebody who is, in fact, signed
@@ -198,6 +202,7 @@ export class StorefrontAuthController {
 			await this.carts.mergeGuestCartForUser(userId, guestToken);
 		} catch (error) {
 			this.logger.warn(`Guest cart merge failed for ${userId}: ${(error as Error).message}`);
+			return;
 		}
 		if (guestToken) {
 			void reply.setCookie(names.guest, '', sessionCookieOptions(this.config, 0));

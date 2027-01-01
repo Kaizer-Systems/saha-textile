@@ -5,11 +5,13 @@ import {
 	AdminUserModel,
 	AuditLogModel,
 	AuthSessionModel,
+	CartModel,
 	CustomerModel,
 	MongoAdminUserAuthRepository,
 	MongoAuditLogRepository,
 	MongoAuthIdentityRepository,
 	MongoAuthSessionRepository,
+	MongoCartRepository,
 	MongoCustomerAuthRepository,
 	MongoEmailVerificationTokenRepository,
 	MongoLegalPageRepository,
@@ -20,6 +22,7 @@ import {
 	OtpChallengeModel,
 	PendingSignupModel,
 } from '@saha-textile/adapters-db-mongo';
+import { Cart } from '@saha-textile/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -31,6 +34,7 @@ import { AuthService } from '../src/auth/auth.service';
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { SessionService } from '../src/auth/session.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
+import { CartService } from '../src/cart/cart.service';
 import { cookieNames } from '../src/common/cookies';
 import { APP_CONFIG, type AppConfig } from '../src/config/app-config';
 import { MarketingConsentService } from '../src/consent/marketing-consent.service';
@@ -270,6 +274,19 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 			expect(await live(id)).toEqual([]);
 		});
 
+		it('turns on an account staff made, in the step that sets its first password', async () => {
+			const me = await shopper({ status: 'pending', emailVerified: false });
+			const token = await link(me.id, { sentTo: me.email });
+			const activate = () => service(app, AuthService).activateCustomer(token, NEW_PASSWORD);
+			await nothingOfItStays([MongoCustomerAuthRepository.prototype, 'setStatus'], activate);
+			await nothingOfItStays([MongoCustomerAuthRepository.prototype, 'markEmailVerified'], activate);
+
+			expect(await activate()).toEqual({ userId: me.id });
+			expect(await CustomerModel.findById(me.id).lean()).toMatchObject({ status: 'active', emailVerified: true });
+			expect(await passwordIs(await customers.findAuthStateById(me.id), NEW_PASSWORD)).toBe(true);
+			expect(await activate()).toBeNull();
+		});
+
 		it('is set once when the link is used four times at that moment', async () => {
 			const me = await shopper();
 			const token = await link(me.id, { sentTo: me.email });
@@ -401,6 +418,113 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 		await signOut();
 		expect(await live(id)).toEqual([]);
 		expect(await AuditLogModel.countDocuments({ action: 'signin.signout', entityId: id })).toBe(1);
+	});
+
+	describe('a bag filled before signing in', () => {
+		const shop = () => service(app, StorefrontAuthController);
+		const line = (productId: string, quantity: number) => ({ id: `line_${randomUUID()}`, productId, quantity });
+		const bag = (over: object) =>
+			new MongoCartRepository().save(Cart.parse({ id: `cart_${randomUUID()}`, ...over }));
+		const bagsOf = async (userId: string) =>
+			(await CartModel.find({ userId }).lean()).map((one) =>
+				Object.fromEntries((one.lines as Cart['lines']).map((row) => [row.productId, row.quantity])),
+			);
+
+		/** A browser that keeps the cookies it is given and sends those it has, with the bag it filled as a guest. */
+		async function guest() {
+			const cookies: Record<string, string> = {};
+			const given = {
+				request: { cookieAudience: 'storefront' },
+				setCookie: (name: string, value: string) => {
+					if (value) cookies[name] = value;
+					else delete cookies[name];
+					return given;
+				},
+				header: () => given,
+			};
+			const sent = () => request({ cookies: { ...cookies } });
+			const answer = given as never;
+			const names = cookieNames(app.get<AppConfig>(APP_CONFIG, { strict: false }));
+			const { raw, hash } = service(app, CartService).mintGuestToken();
+			const { id } = await bag({ guestToken: hash, lines: [line('prod_saree', 2), line('prod_blouse', 1)] });
+			cookies[names.guest] = raw;
+			return {
+				raw,
+				token: () => cookies[names.guest],
+				holds: (token: string) => (cookies[names.guest] = token),
+				waits: async () => (await CartModel.findById(id).lean())?.userId === null,
+				signIn: (identifier: string) =>
+					shop().login({ identifier, password: OLD_PASSWORD } as never, sent(), answer),
+				renew: () => shop().refresh(sent(), answer),
+				signOut: () => shop().logout(sent(), answer),
+			};
+		}
+
+		it.each(['findByGuestToken', 'adoptGuestCart'] as const)(
+			'stays this browser’s when the database does not answer at the sign-in (%s), and the next renewal joins it once',
+			async (asked) => {
+				const me = await shopper();
+				await bag({ userId: me.id, lines: [line('prod_saree', 1)] });
+				const here = await guest();
+				vi.spyOn(MongoCartRepository.prototype, asked).mockRejectedValueOnce(
+					new Error('the database did not answer'),
+				);
+				expect((await here.signIn(me.email)).user).toMatchObject({ id: me.id });
+				expect(here.token()).toBe(here.raw);
+				expect(await here.waits()).toBe(true);
+				expect(await bagsOf(me.id)).toEqual([{ prod_saree: 1 }]);
+				await here.renew();
+				expect(here.token()).toBeUndefined();
+				expect(await bagsOf(me.id)).toEqual([{ prod_saree: 3, prod_blouse: 1 }]);
+				await here.renew();
+				expect(await bagsOf(me.id)).toEqual([{ prod_saree: 3, prod_blouse: 1 }]);
+			},
+		);
+
+		it('joins once when two sign-ins, or two renewals, are sent at the same moment', async () => {
+			const me = await shopper();
+			const here = await guest();
+			const signIns = await raceAtOnce(2, () => here.signIn(me.email));
+			expect(signIns.filter((one) => !one.ok)).toEqual([]);
+			expect(await bagsOf(me.id)).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
+
+			const other = await shopper();
+			const there = await guest();
+			vi.spyOn(MongoCartRepository.prototype, 'adoptGuestCart').mockRejectedValueOnce(
+				new Error('the database did not answer'),
+			);
+			await there.signIn(other.email);
+			// The second one's session cookie was used already, so it may be refused; the bag has joined either way.
+			const renewals = await raceAtOnce(2, () => there.renew());
+			expect(renewals.filter((one) => one.ok).length).toBeGreaterThan(0);
+			expect(await bagsOf(other.id)).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
+		});
+
+		it('joins the account that signs in next on that browser when the first one signed out before it was joined', async () => {
+			const [first, next] = [await shopper(), await shopper()];
+			const here = await guest();
+			vi.spyOn(MongoCartRepository.prototype, 'adoptGuestCart').mockRejectedValueOnce(
+				new Error('the database did not answer'),
+			);
+			await here.signIn(first.email);
+			await here.signOut();
+			expect(here.token()).toBe(here.raw);
+			await here.signIn(next.email);
+			expect(await bagsOf(first.id)).toEqual([]);
+			expect(await bagsOf(next.id)).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
+		});
+
+		it('is not asked for again: a cookie nobody knows, or of a bag that was joined, goes at the next renewal', async () => {
+			const me = await shopper();
+			const here = await guest();
+			await here.signIn(me.email);
+			for (const token of [here.raw, 'a-token-nobody-knows']) {
+				here.holds(token);
+				await here.renew();
+				expect(here.token()).toBeUndefined();
+			}
+			expect(await bagsOf(me.id)).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
+		});
 	});
 
 	describe('staff', () => {

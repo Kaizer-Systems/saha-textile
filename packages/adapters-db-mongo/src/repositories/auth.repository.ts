@@ -1103,7 +1103,7 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	}
 
 	async setStatus(customerId: string, status: CustomerStatus): Promise<void> {
-		await CustomerModel.updateOne({ _id: customerId }, { $set: { status } }).exec();
+		await CustomerModel.updateOne({ _id: customerId }, { $set: { status } }, { session: sessionFrom() }).exec();
 	}
 
 	async holdForSignIn(customerId: string, tokenVersion: number, context?: TransactionContext): Promise<boolean> {

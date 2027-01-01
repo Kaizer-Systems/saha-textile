@@ -293,4 +293,3 @@ A backup that has never been restored is not a recovery plan.
 - Stock moves made by `applyDelta` rely on one conditional update, not on a transaction.
 - The accounts families are loose documents, so the catalogue lists only the fields their schemas declare.
 - The catalogue does not show request and response mappings, migration history or retention rules: the generator reads neither the contracts nor the release migrations.
-- Merging a guest cart into a customer's cart at sign-in does not use a transaction.

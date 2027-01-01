@@ -139,7 +139,7 @@ Refresh tokens are 256-bit opaque values stored as hashes. Each refresh issues a
 
 A public route that binds what it reads or writes to the signed-in person carries `@BindsToPerson()` beside `@Public()`: the bag (`CartController`), the cookie choices (`GET` and `POST /privacy/consent`), a product question (`POST /catalog/questions`) and the newsletter box (`POST /newsletter/subscribe`). On such a route, a request that holds a refresh cookie but no usable access token is refused with 401 `session_expired`, as a protected route would refuse it, so the browser rotates the session and asks again as the person. A request with no refresh cookie is a guest. A session that has really ended passes as a guest too: the API clears its cookies when it refuses the rotation, and the shop's interceptor then asks once more as that guest (`replayAsGuest`). Server rendering sends no cookies to the API, and the shop reads the bag in the browser only.
 
-`POST /auth/storefront/refresh` joins the browser's guest bag into the account's bag, as signing in does (`CartService.mergeGuestCartForUser`). The guest bag is claimed and its lines added in one step in the store, so two tabs or two API copies rotating together add its lines once.
+`POST /auth/storefront/refresh` joins the browser's guest bag into the account's bag, as signing in does (`CartService.mergeGuestCartForUser`). The guest bag is claimed and its lines added in one step in the store, so two tabs or two API copies rotating together add its lines once. The `st_guest` cookie is cleared only after the join has been answered: after a failed one the browser keeps it, and the next refresh joins the bag.
 
 ## CSRF rule
 

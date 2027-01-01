@@ -17,11 +17,14 @@ import {
 	MongoCustomerAuthRepository,
 	MongoCustomerRepository,
 	MongoEmailVerificationTokenRepository,
+	MongoLegalPageRepository,
+	MongoMarketingConsentRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
 	MongoPendingAccountMessageRepository,
 	MongoPendingContactChangeRepository,
 	MongoPendingSignupRepository,
+	MongoTermsAcceptanceRepository,
 	MongoTransactionManager,
 	MongoWaitingMessageRepository,
 	OtpChallengeModel,
@@ -45,6 +48,8 @@ import { SignupService } from '../src/auth/signup.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
 import { cookieNames } from '../src/common/cookies';
 import { loadConfig } from '../src/config/app-config';
+import { MarketingConsentService } from '../src/consent/marketing-consent.service';
+import { OfferLinks } from '../src/consent/offer-links';
 import { WaitingMessages } from '../src/infra/waiting-messages';
 import { LanguageStore } from '../src/languages/language-store';
 import { ContactChangeService } from '../src/storefront/contact-change.service';
@@ -182,6 +187,15 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 		LanguageStore.fixed(['en', 'bn']),
 	);
 	const pendingContact = options.pendingContact ?? new MongoPendingContactChangeRepository();
+	const offers = new MarketingConsentService(
+		new MongoMarketingConsentRepository(),
+		new MongoTermsAcceptanceRepository(),
+		new MongoTransactionManager(),
+		customers,
+		new MongoLegalPageRepository(),
+		config,
+		new OfferLinks(config),
+	);
 	const contact = new ContactChangeService(
 		pendingContact,
 		customers,
@@ -196,8 +210,9 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 		new MongoAuditLogRepository(),
 		new MongoTransactionManager(),
 		auth,
+		offers,
 	);
-	return { auth, signup, shop, contact, sent, opened, customers, customerAuth };
+	return { auth, signup, shop, contact, offers, sent, opened, customers, customerAuth };
 }
 
 /** Another network each time, so one test's callers never share a caller's budget by chance. */

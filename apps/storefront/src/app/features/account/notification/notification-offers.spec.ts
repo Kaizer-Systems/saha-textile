@@ -114,13 +114,42 @@ describe('Account › Notifications: offers by email and SMS', () => {
 	it('saves a switch at once, in the page’s language, and says "Saved"', async () => {
 		const { page, gateway } = await render();
 		await page.toggle('sms', input(true));
-		expect(gateway.setAccountOffer.mock.lastCall?.[0]).toMatchObject({ channel: 'sms', on: true });
+		expect(gateway.setAccountOffer.mock.lastCall?.[0]).toMatchObject({
+			channel: 'sms',
+			on: true,
+			address: '+919830012345',
+		});
 		expect(gateway.setAccountOffer.mock.lastCall?.[1]).toBe('en');
 		expect(page.saved()).toBe('ofr_saved_sms_on');
 		expect(page.rows()[1]?.on).toBe(true);
 		expect(page.busy()).toBe(false);
 		await page.toggle('email', input(false));
 		expect(page.saved()).toBe('ofr_saved_email_off');
+	});
+
+	it('shows the switch of the new address, off, when the account’s was changed since, and never says "Saved"', async () => {
+		const sms = {
+			on: false,
+			address: '+919830099999',
+			since: '2026-12-24T04:00:00.000Z',
+			source: 'contact_change',
+		};
+		const { page } = await render({ set: () => of({ ...OFFERS, sms }) });
+		const box = input(true);
+		await page.toggle('sms', box);
+		expect(box.checked).toBe(false);
+		expect([page.saved(), page.refusal()]).toEqual([null, null]);
+		expect(page.rows()[1]).toMatchObject({
+			line: { key: 'ofr_row_off_since', params: { address: '+919830099999', date: '24 Dec 2026' } },
+			how: 'ofr_how_contact_change_sms',
+			on: false,
+		});
+	});
+
+	it('names no address while the rows are not read', async () => {
+		const { page, gateway } = await render({ read: () => throwError(() => new Error('offline')) });
+		await page.toggle('email', input(true));
+		expect(gateway.setAccountOffer.mock.lastCall?.[0]).toMatchObject({ channel: 'email', address: undefined });
 	});
 
 	it('puts the switch back and says why when the change is refused', async () => {

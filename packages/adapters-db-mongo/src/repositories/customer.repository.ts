@@ -87,6 +87,18 @@ export class MongoCustomerRepository implements CustomerRepository {
 		return doc ? mapCustomer(doc) : null;
 	}
 
+	/** The row's own save counter goes up, as `holdForSignIn` does it; the day it was last changed stays as it was. */
+	async hold(id: string, context: TransactionContext): Promise<Customer | null> {
+		const doc = await CustomerModel.findOneAndUpdate(
+			{ _id: id, ...NOT_DELETED },
+			{ $inc: { __v: 1 } },
+			{ returnDocument: 'after', session: sessionFrom(context), timestamps: false },
+		)
+			.lean<CustomerDoc>()
+			.exec();
+		return doc ? mapCustomer(doc) : null;
+	}
+
 	async findManyByIds(ids: readonly string[]): Promise<Customer[]> {
 		const docs = await CustomerModel.find({ _id: { $in: [...ids] }, ...NOT_DELETED })
 			.lean<CustomerDoc[]>()

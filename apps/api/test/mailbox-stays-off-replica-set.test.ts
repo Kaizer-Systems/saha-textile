@@ -56,7 +56,7 @@ describe.skipIf(!canRun())('a mailbox that changes while Google is asked', { tim
 		importMessage: vi.fn(async () => ({ id: 'gm_9' })),
 	};
 	const config = { mail: { tokenKey: KEY.toString('base64'), adminUrl: 'https://admin.test' } } as never;
-	const books = new MailboxBookkeeping(mailboxes, audit, new MongoAdminUserRepository());
+	const books = new MailboxBookkeeping(mailboxes, audit, new MongoAdminUserRepository(), transactions);
 	const inbox = new InboxService(
 		google as never,
 		mailboxes,

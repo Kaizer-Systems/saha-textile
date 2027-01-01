@@ -28,9 +28,9 @@ import { canRun } from './accuracy/boot';
 import { clusterHarness } from './cluster-harness';
 
 /**
- * Every save of the mailboxes is saved whole with its line in the edit log, once, and a mailbox that somebody switched
- * off or connected again while Google was asked stays as they left it: the shipping services and the stores' own rows on
- * the replica set, with Google answering from here.
+ * Every save of the mailboxes is saved whole with its line in the edit log, once: the shipping services and the stores'
+ * own rows on the replica set, with Google answering from here. What stands when a mailbox changes while Google is asked
+ * is `mailbox-stays-off-replica-set.test.ts`.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_mail_whole_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/mail-saved-whole-replica-set.test.ts
  */
@@ -54,10 +54,8 @@ describe.skipIf(!canRun())('a save of the mailboxes is whole, and there once', {
 	const transactions = new MongoTransactionManager();
 	const google = {
 		featuresMissing: () => [],
-		unreadCount: vi.fn(async () => 3),
 		listSendAs: vi.fn(async () => [alias('<p>New</p>')]),
 		updateSignature: vi.fn(async () => undefined),
-		revoke: vi.fn(async () => undefined),
 		sendDraft: vi.fn(async (): Promise<{ id: string; threadId: string } | null> => null),
 		findByMessageId: vi.fn(async (): Promise<{ id: string; threadId: string } | null> => null),
 		getDraft: vi.fn(async () => null),
@@ -238,19 +236,6 @@ describe.skipIf(!canRun())('a save of the mailboxes is whole, and there once', {
 			expect(await both(() => inbox.cancelSend(ACTOR, CARE, 'obx_1'))).toEqual(['fulfilled', 'rejected']);
 			expect(await lines('mailbox.send_undone')).toHaveLength(1);
 		});
-
-		it('switch a mailbox off once: a withdrawal that Google has done already is not called failed', async () => {
-			// The later of the two asks for what is withdrawn already, and Google refuses it.
-			google.revoke.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
-				await vi.waitFor(async () => expect((await care()).revocation).toBe('done'), { timeout: 20_000 });
-				throw new Error('already withdrawn');
-			});
-			await both(() => admin.disconnect(CARE, ACTOR));
-			expect(await care()).toMatchObject({ status: 'disconnected', revocation: 'done', sendAs: [] });
-			expect(await tokens.get(CARE)).toBeNull();
-			expect(await lines('mailbox.disconnected')).toHaveLength(1);
-			expect(await lines('mailbox.access_withdrawn')).toHaveLength(1);
-		});
 	});
 
 	describe('a message that Gmail has sent', () => {
@@ -301,47 +286,6 @@ describe.skipIf(!canRun())('a save of the mailboxes is whole, and there once', {
 			await outbox.claimDue(new Date().toISOString(), 5);
 			await expect(inbox.cancelSend(ACTOR, CARE, 'obx_1')).rejects.toMatchObject({ status: 409 });
 			expect(await lines('mailbox.send_undone')).toEqual([]);
-		});
-	});
-
-	describe('a mailbox that changes while Google is asked', () => {
-		it('stays switched off when somebody’s Inbox was just counting its unread mail', async () => {
-			google.unreadCount.mockImplementationOnce(async () => {
-				await admin.disconnect(CARE, ACTOR);
-				return 3;
-			});
-			await inbox.summary(ACTOR);
-			expect(await care()).toMatchObject({ status: 'disconnected', revocation: 'done', lastSyncAt: LONG_AGO });
-		});
-
-		it('stays switched off when the withdrawal makes a running call fail', async () => {
-			google.unreadCount.mockImplementationOnce(async () => {
-				await admin.disconnect(CARE, ACTOR);
-				throw new MailboxAccessRevoked(ADDRESS);
-			});
-			await inbox.summary(ACTOR);
-			expect(await care()).toMatchObject({ status: 'disconnected', revocation: 'done', sendAs: [] });
-		});
-
-		it('stays connected when a call made with its older key fails after it was connected again', async () => {
-			const connectedAt = new Date().toISOString();
-			google.unreadCount.mockImplementationOnce(async () => {
-				await connected({ connectedAt });
-				throw new MailboxAccessRevoked(ADDRESS);
-			});
-			await inbox.summary(ACTOR);
-			expect(await care()).toMatchObject({ status: 'connected', connectedAt });
-		});
-
-		it('keeps the key it got while the older one was being withdrawn', async () => {
-			const connectedAt = new Date().toISOString();
-			google.revoke.mockImplementationOnce(async () => {
-				await connected({ connectedAt });
-				await tokens.put(CARE, 'r2');
-			});
-			expect(await admin.disconnect(CARE, ACTOR)).toMatchObject({ status: 'connected', connectedAt });
-			expect(await tokens.get(CARE)).toBe('r2');
-			expect(await lines('mailbox.access_withdrawn')).toEqual([]);
 		});
 	});
 

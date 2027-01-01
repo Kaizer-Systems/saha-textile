@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
 	runInsightsRefresh: vi.fn(async (): Promise<{ orders: number; rows: number } | null> => ({ orders: 0, rows: 0 })),
 	warmPage: vi.fn(async (): Promise<unknown> => ({ skipped: null, statuses: [200, 200] })),
 	websiteStock: vi.fn(async () => 0),
+	attributes: vi.fn(async (): Promise<{ products: number; failed: object[] }> => ({ products: 0, failed: [] })),
 	setStock: vi.fn(async () => ({
 		pieces: 0,
 		sets: 0,
@@ -280,6 +281,7 @@ vi.mock('../src/fx/fx-fetch', () => ({ fetchRatesIfDue: h.fetchRatesIfDue }));
 vi.mock('../src/insights/insights-refresh', () => ({ runInsightsRefresh: h.runInsightsRefresh }));
 vi.mock('../src/page-builder/page-warm', () => ({ warmPage: h.warmPage }));
 vi.mock('../src/worker/website-stock-sync', () => ({ composeWebsiteStockSync: () => h.websiteStock }));
+vi.mock('../src/worker/attribute-follow', () => ({ composeAttributeFollow: () => h.attributes }));
 vi.mock('../src/worker/bundle-stock-sync', () => ({ composeBundleStockSync: () => h.setStock }));
 vi.mock('../src/infra/cluster/copy-name', async (original) => ({
 	...(await original<typeof import('../src/infra/cluster/copy-name')>()),
@@ -493,6 +495,28 @@ describe('the media worker’s jobs', () => {
 			'media_nightly_check',
 			expect.objectContaining({ missingCount: 1 }),
 		);
+	});
+
+	it('lets the products of changed attributes follow, and fails when some could not, after the others have', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const all = await handlers();
+		log.mockClear();
+		expect(await run(all, 'attribute-changes')).toEqual({ products: 0, failed: [] });
+		expect(log).not.toHaveBeenCalled();
+		h.attributes.mockResolvedValueOnce({ products: 1_200, failed: [] });
+		await run(all, 'attribute-changes');
+		expect(log).toHaveBeenCalledExactlyOnceWith('Changed attributes: 1200 products follow them');
+		h.attributes.mockResolvedValueOnce({
+			products: 3,
+			failed: [
+				{ code: 'size', error: 'Error: connection lost' },
+				{ code: 'weave', error: 'Error: too long' },
+			],
+		});
+		await expect(run(all, 'attribute-changes')).rejects.toThrow(
+			'attribute size: Error: connection lost; attribute weave: Error: too long',
+		);
+		log.mockRestore();
 	});
 
 	it('says which balances aren’t what their entries add up to, and fails when one couldn’t be read', async () => {

@@ -199,7 +199,7 @@ describe('a run whose copy was killed', () => {
 
 describe('the worker’s timed jobs', () => {
 	it('are its queue’s schedules and the safety net, each said to be quiet or not', () => {
-		expect(WORKER_TIMED_JOBS).toHaveLength(21);
+		expect(WORKER_TIMED_JOBS).toHaveLength(22);
 		expect(WORKER_TIMED_JOBS.filter((job) => job.quiet).map((job) => job.job)).toEqual([
 			'worker-search-outbox',
 			'worker-page-go-live-waiting',

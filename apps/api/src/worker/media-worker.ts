@@ -3,8 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import {
-	MongoAttributeChangeRepository,
-	MongoAttributeDefinitionRepository,
 	MongoAuditLogRepository,
 	MongoBalanceComparison,
 	MongoCommunicationSwitchRepository,
@@ -29,7 +27,6 @@ import {
 	MongoNotificationTemplateRepository,
 	MongoOrderRepository,
 	MongoProductInsightSetRepository,
-	MongoSearchOutboxRepository,
 	MongoInsightsRepository,
 	MongoProductRelationRepository,
 	MongoProductRepository,
@@ -66,7 +63,6 @@ import {
 	compareBalances,
 	deliverStockAlerts,
 	describeBalances,
-	followAttributeChanges,
 	cutSwatch,
 	dropUnusedCut,
 	processMediaAsset,
@@ -118,6 +114,7 @@ import { fetchRatesIfDue } from '../fx/fx-fetch';
 import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
+import { composeAttributeFollow } from './attribute-follow';
 import { composeBundleStockSync } from './bundle-stock-sync';
 import { leaseScheduledHandlers } from './leased-schedules';
 import { lostDocument } from './lost-document';
@@ -254,6 +251,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 
 	const syncWebsiteStock = composeWebsiteStockSync();
 	const syncBundleStock = composeBundleStockSync();
+	const followAttributes = composeAttributeFollow(now);
 
 	// Folder downloads as .zip (media step 5).
 	const zipRecords = new MongoMediaZipRepository();
@@ -495,14 +493,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		},
 		// An attribute that fails keeps its place for the next pass and fails this run, once the others have followed.
 		'attribute-changes': async () => {
-			const result = await followAttributeChanges({
-				changes: new MongoAttributeChangeRepository(),
-				attributes: new MongoAttributeDefinitionRepository(),
-				products: new MongoProductRepository(),
-				inStep: (work) => new MongoTransactionManager().withTransaction(work),
-				askForSearch: (productIds) => new MongoSearchOutboxRepository().request(productIds, now()),
-				now,
-			});
+			const result = await followAttributes();
 			if (result.products) logger.log(`Changed attributes: ${result.products} products follow them`);
 			if (result.failed.length)
 				throw new Error(result.failed.map(({ code, error }) => `attribute ${code}: ${error}`).join('; '));

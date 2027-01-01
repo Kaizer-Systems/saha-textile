@@ -168,6 +168,11 @@ export const FileImport = z.object({
 	/** How many rows still need an answer, and how many a person is shown: those with a mark or a need. */
 	open: z.number().int().nonnegative(),
 	listed: z.number().int().nonnegative(),
+	/**
+	 * What its rows were matched against, as the kind's own mark of it, taken before the first was looked up. The last step
+	 * is refused when it has changed since, and the rows are looked up again.
+	 */
+	basis: z.string().nullable(),
 	/** The same sums again, from the second reading. */
 	check: z.record(z.string(), ExactSum),
 	/** Grows with every answer and choice, so "Bring in" is for what the person looked at. */

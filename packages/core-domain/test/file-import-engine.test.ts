@@ -622,6 +622,10 @@ describe('what people do with an import', () => {
 		const undone = await Promise.all([one.desk.undo(id, 'adm_1'), other.desk.undo(id, 'adm_1')]);
 		expect(undone).toMatchObject([{ state: 'undone' }, { state: 'undone' }]);
 		expect(seen(world.database)).toEqual([]);
+		// What nobody sees any more goes as well, batch by batch.
+		expect(world.database.writtenOf(id).length).toBeGreaterThan(3);
+		expect(await world.goOn(id, one)).toMatchObject({ state: 'undone', tidied: true, written: false });
+		expect(world.database.writtenOf(id)).toEqual([]);
 		expect(world.database.broken).toEqual([]);
 	});
 
@@ -704,6 +708,35 @@ describe('what people do with an import', () => {
 		worker.kind.refuse = { code: 'already_used', number: 2, details: {} };
 		expect(await worker.desk.undo(id, null)).toEqual(worker.kind.refuse);
 		expect(seen(world.database)).toEqual(shown(file));
+		expect(world.database.broken).toEqual([]);
+	});
+
+	it('looks its rows up again when what they were matched against has changed since', async () => {
+		const world = made();
+		const worker = world.worker();
+		const file = good(98, 11);
+		const id = await world.brought(file, worker);
+		expect(await world.goOn(id, worker, 'last_step')).toMatchObject({ basis: 'of today' });
+		worker.kind.names = 'of tomorrow';
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'needs_you', trouble: { code: 'names_changed' } });
+		expect(seen(world.database)).toEqual([]);
+		// Pressing "Try again" doesn't help, choosing again does.
+		await worker.desk.bringIn(id, world.find(id).choices);
+		expect((await world.goOn(id, worker)).trouble?.code).toBe('names_changed');
+		await worker.desk.chooseAgain(id);
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'brought_in', basis: 'of tomorrow' });
+		expect(seen(world.database)).toEqual(shown(file));
+		expect(world.database.broken).toEqual([]);
+	});
+
+	it('takes away what it wrote when it is undone long after its file is gone', async () => {
+		const world = made();
+		const worker = world.worker();
+		const id = await world.brought(good(99, 13), worker);
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'brought_in', tidied: true });
+		expect(await worker.desk.undo(id, null)).toMatchObject({ state: 'undone', tidied: false });
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'undone', tidied: true });
+		expect(world.database.writtenOf(id)).toEqual([]);
 		expect(world.database.broken).toEqual([]);
 	});
 

@@ -133,6 +133,8 @@ export function enterState(file: FileImport, state: FileImportState, now: Date):
 		movedAt: now.toISOString(),
 		...(state === 'matching' ? { found: {}, open: 0, listed: 0 } : {}),
 		...(state === 'checking' ? { check: {} } : {}),
+		// What it wrote goes after an undo, also when its file and its waiting rows are long gone.
+		...(state === 'undone' ? { tidied: false } : {}),
 		...(['brought_in', 'given_up', 'undone'].includes(state) ? { endedAt: now.toISOString() } : {}),
 	};
 }
@@ -318,7 +320,7 @@ class Round {
 		if (file.state === 'matching') return file.written ? this.takingAway(file, work) : this.matching(file, work);
 		if (file.state === 'bringing') return this.bringing(file, work);
 		if (file.state === 'checking') return this.checking(file, work);
-		if (file.state === 'removing') return this.takingAway(file, work);
+		if (file.state === 'removing' || (file.state === 'undone' && file.written)) return this.takingAway(file, work);
 		return this.tidying(file);
 	}
 
@@ -432,6 +434,7 @@ class Round {
 
 	private async matching(file: FileImport, work: ImportWork): Promise<number> {
 		const { rows, last } = await this.nextRows(file);
+		const basis = file.at.row === 1 ? await work.basis(file) : file.basis;
 		const looked = await work.lookUp(rows, file);
 		const matches = rows.map(({ row, marks }, at) => {
 			const { match, found, needs } = looked[at] as (typeof looked)[number];
@@ -439,6 +442,7 @@ class Round {
 			return { row, marks, match, found, needs: needs || [...marks, ...found].some(({ stops }) => stops) };
 		});
 		const found: Partial<FileImport> = {
+			basis,
 			found: addMarks(
 				file.found,
 				matches.flatMap((match) => match.found),
@@ -536,11 +540,11 @@ class Round {
 		return null;
 	}
 
-	/** Takes away what it wrote, before its rows are looked up again or because it was given up. */
+	/** Takes away what it wrote, before its rows are looked up again or because it was given up or undone. */
 	private async takingAway(file: FileImport, work: ImportWork): Promise<number> {
 		const most = Math.min(this.paceOf(file.id).rows, this.parts.most ?? MOST_ROWS);
 		return this.parts.transactions.withTransaction(async (context) => {
-			const gone = await work.takeAway(file.id, most, context);
+			const gone = await work.takeAway(file, most, context);
 			const all = gone < most;
 			const over = all && file.state === 'removing';
 			const to = over ? this.entering(file, 'ended_right') : { begun: 0 };

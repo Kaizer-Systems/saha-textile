@@ -444,6 +444,9 @@ const paiseOf = (text: string): bigint | null => {
 	return minus ? -sum : sum;
 };
 
+/** A made kind whose last step can be refused, and the names its rows are matched against, as one mark. */
+export type MadeKind = ImportWork & ImportCounting & { refuse: FileImportTrouble | null; names: string };
+
 /**
  * The made kind: a name and an amount in each row. An amount that isn't one has to be answered, and so has a name that
  * begins with "Ask"; a name that begins with "New" comes up when the rows are looked up. `{ leaveOut: true }` leaves a row
@@ -452,7 +455,7 @@ const paiseOf = (text: string): bigint | null => {
 export function madeKind(
 	hands: { readonly written: WrittenThings },
 	over: { asksForColumns?: boolean; failsAt?: (rows: readonly number[], what: string) => void } = {},
-): ImportWork & ImportCounting & { refuse: FileImportTrouble | null } {
+): MadeKind {
 	const { failsAt = () => undefined } = over;
 	const thingOf = ({ row, values, answer }: FileImportRow, importId: string): WrittenThing => {
 		const out = answer?.leaveOut === true;
@@ -460,9 +463,10 @@ export function madeKind(
 		return { importId, row, name: out ? '' : name, amount: out ? '0' : String(values.amount ?? 0) };
 	};
 	const textOf = ({ name, amount }: WrittenThing) => `${name} ${amount}`;
-	const kind: ImportWork & ImportCounting & { refuse: FileImportTrouble | null } = {
+	const kind: MadeKind = {
 		kind: 'parcels',
 		refuse: null,
+		names: 'of today',
 		asksForColumns: over.asksForColumns ?? false,
 		columnsFit: (columns, heading) =>
 			Object.keys(columns).sort().join() === 'amount,name' &&
@@ -486,6 +490,7 @@ export function madeKind(
 		},
 		wrong: ({ marks, rows }) =>
 			marks.amount_unreadable === rows ? { code: 'no_amounts', number: null, details: {} } : null,
+		basis: async () => kind.names,
 		async lookUp(rows) {
 			failsAt(
 				rows.map(({ row }) => row),
@@ -531,14 +536,15 @@ export function madeKind(
 			const amount = things.reduce((sum, thing) => sum + BigInt(thing.amount), 0n);
 			return { rows: things.length, sums: { amount: String(amount) } };
 		},
-		async takeAway(importId, atMost, context) {
-			const keys = (await hands.written.of(importId, context)).slice(0, atMost).map(([key]) => key);
+		async takeAway({ id }, atMost, context) {
+			const keys = (await hands.written.of(id, context)).slice(0, atMost).map(([key]) => key);
 			await hands.written.takeAway(keys, context);
 			return keys.length;
 		},
 		async count(file, context) {
 			failsAt([], 'count');
 			if (kind.refuse) return kind.refuse;
+			if (file.basis !== kind.names) return { code: 'names_changed', number: null, details: {} };
 			await hands.written.count(file.id, true, context);
 			return null;
 		},

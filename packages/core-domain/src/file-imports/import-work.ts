@@ -42,6 +42,8 @@ export interface ImportWork extends ImportKind {
 	read(row: RawRow, file: FileImport): ReadRow;
 	/** What is wrong with the file as a whole, once all of it is read; null when nothing is. */
 	wrong(file: FileImport): FileImportTrouble | null;
+	/** A mark of everything the rows are about to be matched against, which changes with it; `count` compares the import's. */
+	basis(file: FileImport): Promise<string | null>;
 	/** What each row of a batch is matched to, in their order. It only reads. */
 	lookUp(
 		rows: readonly FileImportRow[],
@@ -61,14 +63,20 @@ export interface ImportWork extends ImportKind {
 	): Promise<{ rows: number; sums: Readonly<Record<string, ExactSum>> }>;
 	/** The first and the last row it wrote. */
 	writtenEnds(file: FileImport): Promise<{ first: number | null; last: number | null }>;
-	/** Takes away up to so many of what it wrote, and says how many those were: fewer than that when it is the last of it. */
-	takeAway(importId: string, atMost: number, context: TransactionContext): Promise<number>;
+	/**
+	 * Takes away up to so many of what it wrote, and says how many those were: fewer than that when it is the last of it. Nobody
+	 * sees them: the import was given up, its rows are looked up again, or it was undone.
+	 */
+	takeAway(file: FileImport, atMost: number, context: TransactionContext): Promise<number>;
 }
 
 /** The last small step of a kind, and its undo: the one moment at which all of an import counts, or none of it any more. */
 export interface ImportCounting {
 	readonly kind: FileImportKind;
-	/** Makes it count, with its line in the edit log, in the step given; or says why it can't, and has written nothing. */
+	/**
+	 * Makes it count, with its line in the edit log, in the step given; or says why it can't, and has written nothing. What the
+	 * rows were matched against may have changed since (`basis`): then it can't.
+	 */
 	count(file: FileImport, context: TransactionContext): Promise<FileImportTrouble | null>;
 	/** Takes that back in the same way. */
 	uncount(file: FileImport, by: string | null, context: TransactionContext): Promise<FileImportTrouble | null>;

@@ -114,8 +114,8 @@ export function brokenRules(
 	}
 	if (WRITES.includes(state)) rule('R15 none open', file.open === 0);
 
-	// R4: written is what was placed, each row once, with what was answered.
-	if (WRITES.includes(state) && !dropped) {
+	// R4: written is what was placed, each row once, with what was answered. After an undo it goes, batch by batch.
+	if (WRITES.includes(state) && state !== 'undone' && !dropped) {
 		const due = state === 'bringing' ? rows.slice(0, at.row - 1) : rows;
 		rule(
 			'R4',
@@ -133,7 +133,7 @@ export function brokenRules(
 				}),
 			written.length,
 		);
-	} else if (!dropped && !file.written && state !== 'removing' && state !== 'stopped')
+	} else if (!dropped && !file.written && !['removing', 'stopped', 'undone'].includes(state))
 		rule('R4 nothing yet', written.length === 0);
 
 	// R6: nobody sees anything of it before it counts, and everybody all of it after that.
@@ -169,7 +169,7 @@ export function brokenRules(
 function leftOver(database: Standing, storage: MadeStorage, file: FileImport): string[] {
 	const broken: string[] = [];
 	if (database.rowsOf(file.id).length) broken.push('R10: waiting rows are left');
-	if (file.state === 'given_up' && database.writtenOf(file.id).length) broken.push('R10: written rows are left');
+	if (file.state !== 'brought_in' && database.writtenOf(file.id).length) broken.push('R10: written rows are left');
 	if ([...storage.files.keys()].some((key) => key.includes(file.id))) broken.push('R10: its file is left');
 	if ([...storage.uploads.values()].some(({ key }) => key.includes(file.id))) broken.push('R10: an upload is left');
 	return broken;

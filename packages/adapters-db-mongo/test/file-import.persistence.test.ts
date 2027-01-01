@@ -366,6 +366,8 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			{ state: 'undone' },
 		]);
 		expect(await world.seen()).toEqual([]);
+		expect(await world.goOn(worker)).toMatchObject({ state: 'undone', tidied: true });
+		expect(await things().countDocuments({ importId: id })).toBe(0);
 		expect(world.broken).toEqual([]);
 	});
 

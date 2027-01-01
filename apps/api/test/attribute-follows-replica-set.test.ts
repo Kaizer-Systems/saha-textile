@@ -32,7 +32,7 @@ import { oneWithItsLine } from './accuracy/line-with-step';
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/attribute-follows-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_attribute_follows_test';
+const DATABASE = 'saha_textile_attribute_follows_test';
 
 describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;

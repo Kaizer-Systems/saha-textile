@@ -226,13 +226,18 @@ export class DocumentFormatsService {
 	 * Kept as issued on purpose, so only when each of those records could be read: the next print keeps them otherwise.
 	 */
 	async sellerOf(ref: DocumentRef): Promise<DocumentData['seller']> {
+		return issuerSeller((await this.detailsOf(ref)).issuer);
+	}
+
+	/** The same details by name, for a paper that is sent and not printed; not `whole` when one of the records could not be read. */
+	async detailsOf(ref: DocumentRef): Promise<{ issuer: DocumentIssuer; whole: boolean }> {
 		const key = ref.id ? `${ref.doc}:${ref.id}` : null;
 		const kept = key && this.kept ? await this.kept.find(key).catch(() => null) : null;
-		if (kept) return issuerSeller(kept.issuer);
+		if (kept) return { issuer: kept.issuer, whole: true };
 		const { issuer, whole } = await this.issuerOf(ref);
-		if (!key || !this.kept || !whole) return issuerSeller(issuer);
+		if (!key || !this.kept || !whole) return { issuer, whole };
 		const saved = await this.kept.keep(key, issuer, new Date().toISOString()).catch(() => null);
-		return issuerSeller(saved?.issuer ?? issuer);
+		return { issuer: saved?.issuer ?? issuer, whole };
 	}
 
 	/** A document's details from what can be read now; not `whole` when one of the records could not be. */

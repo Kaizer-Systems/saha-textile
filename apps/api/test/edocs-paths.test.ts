@@ -1,5 +1,12 @@
 import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
-import { EDocSettings, OrderSettings, TaxInvoice, type EDocCall, type EDocument } from '@saha-textile/contracts';
+import {
+	EDocSettings,
+	OrderSettings,
+	TaxInvoice,
+	type DocumentIssuer,
+	type EDocCall,
+	type EDocument,
+} from '@saha-textile/contracts';
 import {
 	EDocRefusedError,
 	type EDocKeyStore,
@@ -97,7 +104,9 @@ interface Options {
 	invoices?: TaxInvoice[];
 	/** The company's 2025-26 PAN turnover (e-invoicing applies above RS-LIMITS' limit). */
 	turnoverINR?: number;
-	locations?: unknown[];
+	/** What the printed invoice names as its seller, and whether every record behind it could be read. */
+	paper?: Partial<DocumentIssuer>;
+	paperWhole?: boolean;
 	shop?: Record<string, unknown> | null;
 	/** Settings › Shipping, for an order sent abroad; the shop's defaults when left out. */
 	shippingRules?: Pick<ShippingRuleRepository, 'getSettings'>;
@@ -172,18 +181,25 @@ function setup(options: Options = {}) {
 		EINVOICE_LAW as never,
 		companyWithTurnover(options.turnoverINR) as never,
 	);
+	const detailsOf = vi.fn(async () => ({
+		whole: options.paperWhole ?? true,
+		issuer: {
+			legalName: 'Saha Textile Private Limited',
+			tradeName: 'Saha Textile',
+			addressLines: ['K.B. Bose Road', 'First floor'],
+			city: 'Barasat',
+			pin: '700124',
+			phone: '+91 33 0000 0000',
+			email: 'office@saha-textile.test',
+			...options.paper,
+		} as DocumentIssuer,
+	}));
 	/** One API copy's bridge over this setup's stores; `signals` follows the change records it is given. */
 	const copy = (signals: ChangeSignals | null = null) =>
 		new EDocsOrderBridge(
 			service,
 			{ listForOrder: async () => options.invoices ?? [] },
-			{
-				list: async () =>
-					(options.locations ?? [
-						{ id: 'loc_bar', address: 'K.B. Bose Road', city: 'Barasat', pin: '700124', phone: '' },
-					]) as never,
-			},
-			shop,
+			{ detailsOf },
 			null,
 			signals,
 			options.shippingRules,
@@ -209,6 +225,7 @@ function setup(options: Options = {}) {
 		service,
 		bridge,
 		copy,
+		detailsOf,
 		docs,
 		calls,
 		sent,
@@ -477,14 +494,55 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 		}
 	});
 
+	it('names the seller as the printed invoice does, of the invoice’s own day and not of today', async () => {
+		const { bridge, connect, sent, detailsOf } = setup({
+			invoices: [INVOICE],
+			shop: {
+				gstin: GSTIN,
+				legalName: 'Saha Textile Retail Private Limited',
+				phone: '1',
+				email: 'new@saha-textile.test',
+			},
+		});
+		await connect('irpDirect');
+		await bridge.raise(order(), 'eInvoice');
+		expect(detailsOf).toHaveBeenCalledExactlyOnceWith({
+			doc: 'taxInvoice',
+			id: INVOICE.id,
+			locationId: INVOICE.locationId,
+			registrationId: INVOICE.gstRegistrationId,
+			issuedAt: INVOICE.createdAt,
+		});
+		expect(sent[0]).toMatchObject({
+			SellerDtls: {
+				Gstin: GSTIN,
+				LglNm: 'Saha Textile Private Limited',
+				TrdNm: 'Saha Textile',
+				Addr1: 'K.B. Bose Road, First floor',
+				Loc: 'Barasat',
+				Pin: 700124,
+			},
+		});
+	});
+
 	it('fills the seller from what is known, with stand-ins where nothing is', async () => {
-		const { bridge, connect, sent } = setup({ invoices: [INVOICE], locations: [], shop: { gstin: GSTIN } });
+		const { bridge, connect, sent } = setup({
+			invoices: [INVOICE],
+			paper: { legalName: 'K.R. Marketing', addressLines: [], city: '', pin: '', phone: '', email: '' },
+		});
 		await connect('irpDirect');
 		await bridge.raise(order({ buyer: undefined }), 'eInvoice');
 		expect(sent[0]).toMatchObject({
 			SellerDtls: { LglNm: 'K.R. Marketing', Addr1: 'Barasat', Loc: 'NA' },
 			BuyerDtls: { LglNm: 'Rang Mahal', Addr1: 'Linking Road', Loc: 'Mumbai', Pin: 400050, Stcd: '27' },
 		});
+	});
+
+	it('sends nothing to the portal while a record the paper is made of can’t be read', async () => {
+		const { bridge, connect, sent } = setup({ invoices: [INVOICE], paperWhole: false });
+		await connect('irpDirect');
+		await expect(bridge.raise(order(), 'eInvoice')).rejects.toThrow('documents_unavailable');
+		expect(sent).toEqual([]);
 	});
 
 	const surat = {

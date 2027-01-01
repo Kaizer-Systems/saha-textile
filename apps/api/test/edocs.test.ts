@@ -31,6 +31,7 @@ const BARASAT = {
 	city: 'Barasat',
 	pin: '700124',
 	phone: '',
+	email: '',
 };
 const IRN_RESULT: EInvoiceResult = {
 	irn: 'a'.repeat(64),
@@ -186,8 +187,17 @@ function setup(
 	const bridge = new EDocsOrderBridge(
 		service,
 		{ listForOrder: async () => options.invoices ?? [] },
-		{ list: async () => [BARASAT] as never },
-		shop,
+		{
+			detailsOf: async () => ({
+				whole: true,
+				issuer: {
+					...BARASAT,
+					legalName: 'Ananya Sen',
+					tradeName: 'K.R. Marketing',
+					addressLines: [BARASAT.address],
+				} as never,
+			}),
+		},
 	);
 	return { service, repo, keys, bridge, sent, orderSettings: () => orderSettings };
 }

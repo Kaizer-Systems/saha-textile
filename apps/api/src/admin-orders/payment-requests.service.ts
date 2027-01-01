@@ -76,6 +76,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { OrderPictures } from '../orders/order-pictures';
 import { AdminOrdersService, type Actor } from './admin-orders.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { PaymentRoutingService } from '../fx/payment-routing.service';
@@ -210,6 +211,8 @@ export class PaymentRequestsService {
 		/** A split order's parcels, for the email's Extra delivery row. Always wired: a missing provider stops the start. */
 		@Inject(SHIPMENT_REPOSITORY)
 		private readonly shipments: Pick<ShipmentRepository, 'listByOrder'> | null = null,
+		/** The pictures of the email’s lines by their photos; the app always wires it: a missing provider stops the start. */
+		@Inject(OrderPictures) private readonly pictures: Pick<OrderPictures, 'today'> | null = null,
 	) {}
 
 	/**
@@ -1111,7 +1114,7 @@ export class PaymentRequestsService {
 				// for them. Copied values, kept as issued on purpose: a sent email keeps the order as it was then.
 				...(channel === 'email'
 					? {
-							items: noticeItems(order),
+							items: noticeItems((await this.pictures?.today(order)) ?? order),
 							...paymentLinkRows(order, request, (await this.shipments?.listByOrder(orderId)) ?? []),
 							pays_by: PAYS_BY[request.gateway],
 						}

@@ -317,7 +317,9 @@ Where stored files are named, and who asks before they are deleted:
 
 Products, categories, pages, blog posts, legal pages, reviews, orders and the other records of `MEDIA_OWNER_REGISTRY` name a photo by its id and read its address from the photo each time, so they follow a Replace by themselves, and a photo one of them names is never deleted.
 
-Five records keep a copy of a picture's whole address as it was that day: the lines of `orders`, `purchaseInvoices`, `purchaseReturns` and `stockCounts`, and `stockAdjustments`. So does a text with a picture's address typed into it. These copies keep no file: when the photo is replaced, its old files go after seven days as above, and the record then shows the stand-in picture.
+Four records keep a copy of a picture's whole address as it was that day, and nothing else of the photo: the lines of `purchaseInvoices`, `purchaseReturns` and `stockCounts`, and `stockAdjustments`. So does a text with a picture's address typed into it. These copies keep no file: when the photo is replaced, its old files go after seven days as above, and the record then shows the stand-in picture.
+
+An order's line keeps both the photo's id and that address. Wherever an order is shown, in the shop, the admin and its emails, `OrderPictures` looks the photo up by the id: the kept address is shown while it is one of the photo's files, and the photo's present address after a Replace. The kept address also stays for a line without an id and for a photo that is gone. An email that has been sent keeps the address it was sent with.
 
 What a photo's own record drops (a version taken off, a picture its new settings no longer make, the original of a photo that was refused) goes on the photo's list of kept files, due at once, in the write that drops it. Its deletion is asked for right after. When the queue is away it stays on the list, and `kept-files-sweep` asks again.
 

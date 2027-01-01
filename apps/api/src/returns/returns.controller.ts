@@ -231,6 +231,7 @@ export class CreditNotesController {
 			locationId: note.locationId,
 			registrationId: note.gstRegistrationId,
 			issuedAt: issuedMoment(note),
+			day: note.date,
 		});
 		const data = creditNoteData(note, seller);
 		const pdf = await this.formats.renderActive(creditNoteFormat(note), data);
@@ -269,6 +270,7 @@ export class CreditNotesController {
 			locationId: note.locationId,
 			registrationId: note.gstRegistrationId,
 			issuedAt: note.createdAt,
+			day: note.date,
 		});
 		const data = debitNoteData(note, seller);
 		// An extra charge prints as a supplementary invoice (picture 24), one undoing a commercial note as a commercial note.

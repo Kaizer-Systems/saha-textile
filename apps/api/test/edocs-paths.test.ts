@@ -512,6 +512,7 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 			locationId: INVOICE.locationId,
 			registrationId: INVOICE.gstRegistrationId,
 			issuedAt: INVOICE.createdAt,
+			day: INVOICE.date,
 		});
 		expect(sent[0]).toMatchObject({
 			SellerDtls: {

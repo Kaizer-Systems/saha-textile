@@ -592,6 +592,7 @@ describe('credit note routes', () => {
 				locationId: 'loc_bar',
 				registrationId: 'reg_wb',
 				issuedAt: '2026-11-25T05:00:00.000Z',
+				day: note.date,
 			})),
 			...[1, 2].map(() => ({
 				doc: 'debitNote',
@@ -599,6 +600,7 @@ describe('credit note routes', () => {
 				locationId: 'loc_bar',
 				registrationId: 'reg_wb',
 				issuedAt: '2026-11-25T05:00:00.000Z',
+				day: debit.date,
 			})),
 		]);
 		expect(await routes.creditNoteLog('cn_1')).toEqual(['creditNote', 'cn_1']);

@@ -228,6 +228,7 @@ export class EDocsOrderBridge implements OnModuleInit {
 			locationId: invoice.locationId,
 			registrationId: invoice.gstRegistrationId,
 			issuedAt: invoice.createdAt,
+			day: invoice.date,
 		});
 		// What goes to the portal can't be amended there: with a record that could not be read, nothing is sent.
 		if (!whole) throw new ServiceUnavailableException(accountsRefusal('documents_unavailable'));

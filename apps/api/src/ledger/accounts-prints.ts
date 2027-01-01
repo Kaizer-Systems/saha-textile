@@ -99,6 +99,7 @@ export class AccountsPrints {
 			gstRegistrationId?: string | null;
 			issuedAt?: string | null;
 			createdAt: string;
+			date?: string | null;
 		},
 	): Promise<Seller> {
 		return this.formats.sellerOf({
@@ -107,6 +108,7 @@ export class AccountsPrints {
 			locationId: row.locationId ?? null,
 			registrationId: row.gstRegistrationId ?? null,
 			issuedAt: issuedMoment(row),
+			day: row.date ?? null,
 		});
 	}
 

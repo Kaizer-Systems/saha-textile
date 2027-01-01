@@ -903,6 +903,7 @@ describe('prints and routes', () => {
 			locationId: latest.locationId,
 			registrationId: latest.gstRegistrationId,
 			issuedAt: latest.issuedAt,
+			day: latest.date,
 		});
 		// A draft's print is no issued paper: its details are today's, and none are kept.
 		expect(formats.sellerOf.mock.calls[1]?.[0]).toMatchObject({ id: fresh.id, issuedAt: null });
@@ -911,6 +912,7 @@ describe('prints and routes', () => {
 			id: voucher.id,
 			locationId: voucher.locationId,
 			issuedAt: voucher.createdAt,
+			day: voucher.date,
 		});
 		// Records from before locations were kept: the default stock location's details.
 		const bare = { printed: async () => undefined };

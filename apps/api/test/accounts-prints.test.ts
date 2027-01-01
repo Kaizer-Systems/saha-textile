@@ -48,6 +48,7 @@ function setup() {
 			pv_1: {
 				id: 'pv_1',
 				number: 'PV/1',
+				date: '2026-11-18',
 				locationId: 'loc_mad',
 				gstRegistrationId: 'reg_wb',
 				createdAt: '2026-11-20T05:00:00.000Z',
@@ -159,6 +160,7 @@ describe('printing the picked documents', () => {
 			locationId: 'loc_mad',
 			registrationId: 'reg_wb',
 			issuedAt: '2026-11-20T05:00:00.000Z',
+			day: '2026-11-18',
 		});
 		// A row that records neither: the default location, no registration.
 		await prints.picked('debitNotes', ['dn_1']);
@@ -168,6 +170,7 @@ describe('printing the picked documents', () => {
 			locationId: null,
 			registrationId: null,
 			issuedAt: '2026-11-21T05:00:00.000Z',
+			day: null,
 		});
 	});
 

@@ -46,6 +46,7 @@ import {
 	type DocumentFieldRules,
 	GST_YEAR_SET,
 	istDay,
+	lastMomentOf,
 	type NumberAllocatorPort,
 	numberingExamples,
 	orderYearOf,
@@ -108,8 +109,8 @@ export function keepSignatures(stored: readonly DocumentBlock[], sent: readonly 
 /**
  * Locations brief §9b (9.2, approved 7 Dec 2026): which document is printing and where it belongs: its own location
  * (and GST registration), never the location of the person printing it. `id` keys the copy of its details kept from
- * its first print on; `issuedAt` picks the location's details as they were that day. `companyWide` (Form 16, under the
- * TAN) prints the company's own details.
+ * its first print on; `issuedAt` and `day` pick the location's details as they were then. `companyWide` (Form 16, under
+ * the TAN) prints the company's own details.
  */
 export interface DocumentRef {
 	doc: DocumentKind;
@@ -118,8 +119,17 @@ export interface DocumentRef {
 	registrationId?: string | null;
 	/** The moment it was issued. Null for a draft and a working paper: they print today's details, and no copy is kept. */
 	issuedAt: string | null;
+	/** The day it carries, where that can be earlier than its issue: a leaf of a bill book that is typed in later. */
+	day?: string | null;
 	companyWide?: boolean;
 }
+
+/** The moment whose details a paper carries: its issue, or the end of the earlier day it is dated. */
+const detailsAt = ({ issuedAt, day }: DocumentRef): string => {
+	if (!issuedAt) return new Date().toISOString();
+	const dayEnds = day ? lastMomentOf(day) : issuedAt;
+	return dayEnds < issuedAt ? dayEnds : issuedAt;
+};
 
 /** When a numbered paper was issued: null while it has no number, so a draft's print is never taken for the paper. */
 export const issuedMoment = (paper: {
@@ -253,7 +263,7 @@ export class DocumentFormatsService {
 
 	/** A document's details from what can be read now; not `whole` when one of the records could not be. */
 	private async issuerOf(ref: DocumentRef): Promise<{ issuer: DocumentIssuer; whole: boolean }> {
-		const at = ref.issuedAt ?? new Date().toISOString();
+		const at = detailsAt(ref);
 		let whole = true;
 		const read = async <T>(record: Promise<T> | null | undefined, without: T): Promise<T> => {
 			try {

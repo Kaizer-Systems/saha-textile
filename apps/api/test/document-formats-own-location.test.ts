@@ -284,6 +284,29 @@ describe('a document’s seller details from its own location (§9b)', () => {
 		expect(made.kept?.keep).toHaveBeenCalledTimes(1);
 	});
 
+	it('gives a paper dated earlier than it was typed the shop’s details of its own day', async () => {
+		const versionAt = vi.fn(async (id: string, at: string) => ({
+			...LOCATIONS[0],
+			id,
+			city: at < '2026-11-22T00:00:00.000Z' ? 'Old Barasat' : 'New Barasat',
+		}));
+		const made = setup({ versionAt });
+		// A leaf of 20 November typed in on the 25th; the shop moved on the 22nd.
+		const typed = { doc: 'taxInvoice', locationId: 'loc_bar', issuedAt: '2026-11-25T05:00:00.000Z' } as const;
+		const leaf = await made.service.sellerOf({ ...typed, id: 'ti_leaf', day: '2026-11-20' });
+		expect(versionAt).toHaveBeenLastCalledWith('loc_bar', '2026-11-20T18:29:59.999Z');
+		expect(issuerOf(leaf)).toMatchObject({ city: 'Old Barasat', asOf: '2026-11-20T18:29:59.999Z' });
+		// Dated the day it is issued: the moment of issue itself, so what changes later that day is not on it.
+		const same = await made.service.sellerOf({ ...typed, id: 'ti_same', day: '2026-11-25' });
+		expect(versionAt).toHaveBeenLastCalledWith('loc_bar', '2026-11-25T05:00:00.000Z');
+		expect(issuerOf(same).city).toBe('New Barasat');
+		// The copy is kept under the issue, so the leaf's next print finds it.
+		expect(issuerOf(await made.service.sellerOf({ ...typed, id: 'ti_leaf', day: '2026-11-20' })).city).toBe(
+			'Old Barasat',
+		);
+		expect(made.kept?.keep).toHaveBeenCalledTimes(2);
+	});
+
 	it('tells an issued paper from a draft by its number', () => {
 		const createdAt = '2026-11-20T05:00:00.000Z';
 		expect(issuedMoment({ number: null, createdAt, issuedAt: null })).toBeNull();

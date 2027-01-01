@@ -223,6 +223,7 @@ export class SelfInvoicesController {
 			locationId: invoice.locationId ?? null,
 			registrationId: invoice.gstRegistrationId ?? null,
 			issuedAt: issuedMoment(invoice),
+			day: invoice.date,
 		});
 		const pdf = await this.formats.renderActive('selfInvoice', selfInvoiceData(invoice, seller));
 		await this.selfInvoices.printed('selfInvoice', id, principal?.userId ?? null);
@@ -306,6 +307,7 @@ export class PaymentVouchersController {
 			id: voucher.id,
 			locationId: voucher.locationId ?? null,
 			issuedAt: voucher.createdAt,
+			day: voucher.date,
 		});
 		const pdf = await this.formats.renderActive(
 			'paymentVoucher',

@@ -20886,7 +20886,7 @@
 	"chg_list_kind": "Paper",
 	"chg_list_can": "What can be done",
 	"chg_list_till": "Till",
-	"chg_paper_einvoice": "{{paper}}, e-invoice",
+	"chg_paper_einvoice": "e-invoice",
 	"chg_can_cancel": "Can still be cancelled",
 	"chg_not_handed_name": "Not handed out yet: takes the right name",
 	"chg_not_handed_address": "Not handed out yet: takes the right address",

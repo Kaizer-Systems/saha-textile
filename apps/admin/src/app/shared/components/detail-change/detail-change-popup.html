@@ -206,7 +206,11 @@
 						} @else { {{ paper.number }} }
 					</td>
 					<td class="text-start text-nowrap">{{ day(paper.day) }}</td>
-					<td class="text-start">{{ kindWords(paper) }}</td>
+					<td class="text-start">
+						{{ 'docf_doc_' + paper.paper | transloco }}@if (paper.can === 'cancel') {,
+						<span class="text-nowrap">{{ 'chg_paper_einvoice' | transloco }}</span>
+						}
+					</td>
 					@if (kind() === 'slip') {
 					<td class="text-start">
 						<span [class.text-muted]="paper.can === 'stays'">{{ canWords(paper) | transloco }}</span>

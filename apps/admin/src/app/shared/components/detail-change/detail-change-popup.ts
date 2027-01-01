@@ -247,10 +247,6 @@ export class DetailChangePopup {
 		this.left.set(withOne(this.left(), String(key), !on));
 	}
 	readonly linkOf = paperLink;
-	kindWords({ paper, can }: DetailPaper): string {
-		const name = this.transloco.translate(`docf_doc_${paper}`);
-		return can === 'cancel' ? this.transloco.translate('chg_paper_einvoice', { paper: name }) : name;
-	}
 	canWords({ can }: DetailPaper): string {
 		if (can === 'cancel') return 'chg_can_cancel';
 		return can === 'put_right' ? `chg_not_handed_${this.asked().words}` : 'chg_stays_issued';

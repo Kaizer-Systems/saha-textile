@@ -1,0 +1,292 @@
+import type { ImageDerivative, MediaAsset, MediaReplacement, MediaVersion } from '@saha-textile/contracts';
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+	FILES_WAIT_MS,
+	SEEDED_MEDIA_PROFILES,
+	SEEDED_MEDIA_ROLES,
+	deleteFiles,
+	filesNamed,
+	replaceMediaAsset,
+	type DeleteFilesDeps,
+	type MediaAssetRepository,
+	type MediaJob,
+	type StoragePort,
+} from '../src/index';
+
+const NOW = new Date('2027-01-02T06:00:00.000Z');
+const LATER = '2027-01-05T00:00:00.000Z';
+const EARLIER = '2027-01-01T00:00:00.000Z';
+const ORIGINAL = 'media/med_p/original.jpg';
+const CARD = 'media/med_p/product_3x4-as-is/red-card-400w-aaaaaaaa.webp';
+const LEFT = 'media/med_p/product_3x4-as-is/red-card-400w-bbbbbbbb.webp';
+
+const file = (storageKey: string): ImageDerivative => ({
+	role: 'card',
+	storageKey,
+	width: 400,
+	height: 533,
+	byteSize: 100,
+	format: 'image/webp',
+	roleVersion: 1,
+	versionId: 'product_3x4.as_is',
+});
+const version = (state: MediaVersion['state'] = 'ready'): MediaVersion => ({
+	id: 'product_3x4.as_is',
+	profileKey: 'product_3x4',
+	profileVersion: 1,
+	fill: 'as_is',
+	state,
+	error: null,
+	createdAt: EARLIER,
+});
+const replacing = (overrides: Partial<MediaReplacement> = {}): MediaReplacement => ({
+	key: 'media/med_p/original-20270102055900.jpg',
+	contentType: 'image/jpeg',
+	byteSize: 2000,
+	width: 3000,
+	height: 4000,
+	sha256: null,
+	phase: 'queued',
+	reason: 'replace',
+	made: 0,
+	total: 0,
+	error: null,
+	startedAt: NOW.toISOString(),
+	by: 'adm_1',
+	...overrides,
+});
+const photo = (overrides: Partial<MediaAsset> = {}): MediaAsset => ({
+	id: 'med_p',
+	kind: 'image',
+	purpose: 'product',
+	originalStorageKey: ORIGINAL,
+	originalFormat: 'image/jpeg',
+	originalByteSize: 2000,
+	width: 3000,
+	height: 4000,
+	slug: 'red',
+	derivatives: [file(CARD)],
+	versions: [version()],
+	dominantColor: '#111111',
+	thumbHash: 'OLD',
+	visibility: 'public',
+	processing: { state: 'ready', attempts: 1, error: null, processedAt: EARLIER },
+	warnings: [],
+	servesAsPrimary: false,
+	maxDisplayWidth: null,
+	renditions: [],
+	hlsPlaylistKey: null,
+	durationSeconds: null,
+	text: { alt: {}, title: {}, caption: {} },
+	status: 'draft',
+	uploadedBy: null,
+	deletedAt: null,
+	...overrides,
+});
+
+/** A bucket with these files, and the records the job asks. */
+const worker = (stored: string[], records: () => MediaAsset[], feed: unknown = null) => {
+	const bucket = new Set(stored);
+	const queued: { job: MediaJob; delayMs: number | undefined }[] = [];
+	const purged: string[] = [];
+	const findManyByIds = vi.fn(async (ids: readonly string[]) => records().filter((row) => ids.includes(row.id)));
+	const deps: DeleteFilesDeps = {
+		assets: { findManyByIds },
+		settings: { get: vi.fn(async () => feed) as never },
+		storage: { deleteMany: async (keys) => keys.forEach((key) => bucket.delete(key)) },
+		cdn: { purgeUrls: async (urls) => void purged.push(...urls) },
+		queue: { enqueue: async (job, options) => void queued.push({ job, delayMs: options?.delayMs }) },
+		now: () => NOW,
+	};
+	return { deps, bucket, queued, purged, findManyByIds };
+};
+const job = (keys: string[], more: { urls?: string[]; gone?: string[] } = {}) => ({
+	type: 'delete-objects' as const,
+	keys,
+	urls: [],
+	...more,
+});
+
+describe('the worker deletes stored files nobody names', () => {
+	it('a file the photo shows again, its original and what is kept for some days stay; the rest goes', async () => {
+		const kept = 'media/med_p/original-old.jpg';
+		const due = 'media/med_p/original-older.jpg';
+		const row = photo({
+			keptFiles: [
+				{ keys: [kept], bytes: 1, deleteAfter: LATER, reason: 'replace' },
+				{ keys: [due], bytes: 1, deleteAfter: EARLIER, reason: 'replace' },
+			],
+		});
+		const run = worker([CARD, ORIGINAL, LEFT, kept, due], () => [row]);
+		await expect(
+			deleteFiles(run.deps, job([CARD, ORIGINAL, LEFT, kept, due], { urls: ['https://cdn.example.test/left'] })),
+		).resolves.toEqual({ deleted: 2, kept: 3, waiting: 0 });
+		expect([...run.bucket]).toEqual([CARD, ORIGINAL, kept]);
+		expect(run.purged).toEqual(['https://cdn.example.test/left']);
+		expect(run.queued).toEqual([]);
+	});
+
+	it('an email picture a photo shows again stays, in either folder it can lie in', async () => {
+		const picture = 'media/email/med_p/red-300w-aaaaaaaa.jpg';
+		const older = 'media/med_p/red-email-thumb-300w-aaaaaaaa.jpg';
+		const run = worker([picture, older], () => [photo({ derivatives: [file(picture), file(older)] })]);
+		await deleteFiles(run.deps, job([picture, older]));
+		expect(run.bucket.size).toBe(2);
+	});
+
+	it('videos’ files and a new photo on its way in are named; the new photo of a failed Replace is not', () => {
+		const playlist = 'media/med_p/hls/index.m3u8';
+		const rendition = 'media/med_p/hls/720.mp4';
+		const film = photo({ hlsPlaylistKey: playlist, renditions: [{ storageKey: rendition } as never] });
+		expect([...filesNamed(film, NOW)]).toEqual([ORIGINAL, playlist, CARD, rendition]);
+		const coming = replacing({ phase: 'uploading' });
+		expect(filesNamed(photo({ replacing: coming }), NOW).has(coming.key)).toBe(true);
+		expect(filesNamed(photo({ replacing: { ...coming, phase: 'failed' } }), NOW).has(coming.key)).toBe(false);
+		expect(filesNamed(photo({ originalStorageKey: null, derivatives: [] }), NOW).size).toBe(0);
+	});
+
+	it.each([
+		['it waits for the worker', photo({ processing: { ...photo().processing, state: 'queued' } })],
+		['its sizes are made', photo({ processing: { ...photo().processing, state: 'processing' } })],
+		['a version is made', photo({ versions: [version('making')] })],
+		['its Replace waits', photo({ replacing: replacing() })],
+		['its Replace is made', photo({ replacing: replacing({ phase: 'making' }) })],
+	])('while %s, a photo’s unnamed files wait five minutes, and only those', async (_when, row) => {
+		const other = 'media/med_x/original.jpg';
+		const run = worker([CARD, LEFT, other], () => [row]);
+		await expect(deleteFiles(run.deps, job([CARD, LEFT, other], { urls: ['u'] }))).resolves.toEqual({
+			deleted: 1,
+			kept: 1,
+			waiting: 1,
+		});
+		expect([...run.bucket]).toEqual([CARD, LEFT]);
+		expect(run.queued).toEqual([{ job: job([LEFT], { urls: ['u'] }), delayMs: FILES_WAIT_MS }]);
+	});
+
+	it('a photo deleted with its files is not asked: they go whatever its record still says', async () => {
+		const run = worker([CARD, ORIGINAL], () => [photo()]);
+		await deleteFiles(run.deps, job([CARD, ORIGINAL], { gone: ['med_p'] }));
+		expect(run.bucket.size).toBe(0);
+		expect(run.findManyByIds).not.toHaveBeenCalled();
+	});
+
+	it('a video’s picture the shop shows stays; one no list holds goes', async () => {
+		const row = (posterKey: string | null) => ({ videoId: 'v', posterKey });
+		const run = worker(['youtube/a.webp', 'youtube/b.webp', 'youtube/c.webp'], () => [], {
+			videos: [row('youtube/a.webp'), row(null)],
+			shorts: [row('youtube/b.webp')],
+		});
+		await deleteFiles(run.deps, job(['youtube/a.webp', 'youtube/b.webp', 'youtube/c.webp']));
+		expect([...run.bucket]).toEqual(['youtube/a.webp', 'youtube/b.webp']);
+		const empty = worker(['youtube/a.webp'], () => []);
+		await deleteFiles(empty.deps, job(['youtube/a.webp']));
+		expect(empty.bucket.size).toBe(0);
+	});
+});
+
+describe('a Replace that fails after it made pictures alike', () => {
+	/** The worker's Replace with a made-up image library: pictures of the same width come out alike, as those of one photo do. */
+	const made = (start: MediaAsset, fails: (width: number) => boolean) => {
+		let row = start;
+		const bucket = new Set([...filesNamed(start, NOW), ...(start.replacing ? [start.replacing.key] : [])]);
+		const jobs: MediaJob[] = [];
+		const change = (next: MediaAsset) => (row = next);
+		const deps = {
+			assets: {
+				moveReplace: async (
+					_id: string,
+					from: readonly MediaReplacement['phase'][],
+					to: Partial<MediaReplacement> | null,
+				) =>
+					row.replacing && from.includes(row.replacing.phase)
+						? change({ ...row, replacing: to ? { ...row.replacing, ...to } : null })
+						: null,
+				finishReplace: async (input: Parameters<MediaAssetRepository['finishReplace']>[0]) =>
+					row.replacing?.phase === 'making'
+						? change({
+								...row,
+								...input.set,
+								derivatives: [...input.derivatives],
+								versions: [...input.versions],
+								keptFiles: [...input.keptFiles],
+								replacing: null,
+							})
+						: null,
+			} as unknown as MediaAssetRepository,
+			roles: { list: async () => [...SEEDED_MEDIA_ROLES] } as never,
+			profiles: { list: async () => [...SEEDED_MEDIA_PROFILES] },
+			storage: {
+				listKeys: async function* (key: string) {
+					yield { key, bytes: 2000 };
+				},
+				download: async () => new Uint8Array(2000),
+				upload: async (input: { key: string }) => void bucket.add(input.key),
+				getUrl: (key: string) => `https://cdn.example.test/${key}`,
+			} as unknown as StoragePort,
+			codec: {
+				probe: async () => ({ width: 3000, height: 4000, format: 'jpeg', hasAlpha: false }),
+				placeholder: async () => ({ thumbHash: 'NEW', dominantColor: '#aa3322' }),
+				render: async (_bytes: Uint8Array, spec: { width: number; height?: number }) => {
+					if (fails(spec.width)) throw new Error('storage is away');
+					return {
+						bytes: new Uint8Array(10),
+						width: spec.width,
+						height: spec.height ?? spec.width,
+						sha256: `${spec.width}`.padEnd(8, 'a'),
+					};
+				},
+			} as never,
+			queue: { enqueue: async (one: MediaJob) => void jobs.push(one) },
+			now: () => NOW,
+		};
+		return { deps, bucket, jobs, row: () => row, change };
+	};
+	/** The bucket after every deletion asked for has run, the ones that wait too. */
+	const afterDeletions = async (run: ReturnType<typeof made>) => {
+		const deleting = worker([...run.bucket], () => [run.row()]);
+		for (const one of run.jobs) if (one.type === 'delete-objects') await deleteFiles(deleting.deps, one);
+		for (const { job: one } of deleting.queued)
+			if (one.type === 'delete-objects') await deleteFiles(deleting.deps, one);
+		return deleting.bucket;
+	};
+
+	it('the pictures the shop shows stay, and the new photo’s file goes', async () => {
+		const first = made(photo({ replacing: replacing() }), () => false);
+		await expect(replaceMediaAsset(first.deps, { assetId: 'med_p' })).resolves.toMatchObject({ status: 'ready' });
+		const shown = first.row();
+		const widths = shown.derivatives.map((row) => row.width);
+
+		// The same photo is sent once more, and its last picture can't be stored.
+		const again = made(
+			{ ...shown, replacing: replacing({ key: 'media/med_p/original-20270102060000.jpg' }) },
+			(width) => width === widths.at(-1),
+		);
+		await expect(replaceMediaAsset(again.deps, { assetId: 'med_p' })).resolves.toMatchObject({
+			status: 'rejected',
+		});
+		expect(again.jobs.flatMap((one) => (one.type === 'delete-objects' ? one.keys : []))).toEqual(
+			expect.arrayContaining([shown.derivatives[0]?.storageKey]),
+		);
+		const bucket = await afterDeletions(again);
+		for (const key of filesNamed(shown, NOW)) expect(bucket).toContain(key);
+		expect(bucket).not.toContain('media/med_p/original-20270102060000.jpg');
+	});
+
+	it('a second run of a Replace that the first one finished leaves the new original and its pictures', async () => {
+		const run = made(photo({ replacing: replacing() }), () => false);
+		const late = run.deps.assets.finishReplace.bind(run.deps.assets);
+		// The other run puts the photo in place a moment before this one does.
+		run.deps.assets.finishReplace = async (input) => {
+			await late(input);
+			return late(input);
+		};
+		await expect(replaceMediaAsset(run.deps, { assetId: 'med_p' })).resolves.toEqual({
+			status: 'rejected',
+			reason: 'replace_gone',
+		});
+		const bucket = await afterDeletions(run);
+		expect(run.row().originalStorageKey).toBe(replacing().key);
+		for (const key of filesNamed(run.row(), NOW)) expect(bucket).toContain(key);
+	});
+});

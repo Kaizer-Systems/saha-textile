@@ -238,6 +238,7 @@ describe('a photo deleted for good', () => {
 			type: 'delete-objects',
 			keys: ['media/a1/saree-card-600w-0a1b2c3d.webp', 'originals/a1.tif'],
 			urls: ['https://cdn.test/media/a1/saree-card-600w-0a1b2c3d.webp'],
+			gone: ['a1'],
 		});
 		expect(hardDelete).toHaveBeenCalledWith('a1');
 	});

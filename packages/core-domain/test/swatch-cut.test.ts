@@ -316,6 +316,7 @@ describe('replaced cuts are deleted once nothing uses them (owner, 22 Nov 2026)'
 				type: 'delete-objects',
 				keys: ['d/80.webp', 'd/160.webp', 'd/old.webp', 'originals/med_cut.jpg'],
 				urls: ['https://cdn.test/d/80.webp', 'https://cdn.test/d/160.webp', 'https://cdn.test/d/old.webp'],
+				gone: ['med_cut'],
 			},
 		]);
 		expect(run.deps.assets.hardDelete).toHaveBeenCalledWith('med_cut');

@@ -43,6 +43,7 @@ const hoisted = vi.hoisted(() => ({
 	weekly: vi.fn(async () => ({ insightSetId: 'w', relations: 2 })),
 	alerts: vi.fn(async () => ({ sent: 1, held: 0, waiting: 0 })),
 	roles: vi.fn(async () => [{ key: 'card', version: 2 }]),
+	photos: vi.fn(async (_ids: readonly string[]): Promise<unknown[]> => []),
 	stale: vi.fn(async () => [
 		{ id: 'm1', originalStorageKey: 'k', originalFormat: 'image/jpeg', originalByteSize: 1, width: 10, height: 10 },
 		{ id: 'm2', originalStorageKey: null },
@@ -215,6 +216,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoSavedBlockRepository: plain,
 		MongoMediaAssetRepository: class {
 			listStaleForRole = hoisted.stale;
+			findManyByIds = hoisted.photos;
 		},
 		MongoMediaRoleRepository: class {
 			list = hoisted.roles;
@@ -357,6 +359,29 @@ describe('composeMediaWorker', () => {
 		hoisted.started.length = 0;
 		const logging = await started(config({ media: { workerConcurrency: 1, cloudflareZoneId: 'z' } }));
 		await expect(logging.entry.handlers['purge']?.({ urls: ['v'] } as never)).resolves.toBeUndefined();
+	});
+
+	it('keeps a stored file that a photo shows, and says so', async () => {
+		const { entry } = await started();
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const shown = 'media/med_1/product_3x4-as-is/red-card-400w-aaaaaaaa.webp';
+		const left = 'media/med_1/product_3x4-as-is/red-card-400w-bbbbbbbb.webp';
+		hoisted.photos.mockResolvedValueOnce([
+			{
+				id: 'med_1',
+				originalStorageKey: 'media/med_1/original.jpg',
+				derivatives: [{ storageKey: shown }],
+				renditions: [],
+				processing: { state: 'ready' },
+			},
+		]);
+		await expect(
+			entry.handlers['delete-objects']?.({ type: 'delete-objects', keys: [shown, left], urls: [] } as never),
+		).resolves.toEqual({ deleted: 1, kept: 1, waiting: 0 });
+		expect(hoisted.photos).toHaveBeenCalledWith(['med_1']);
+		expect(hoisted.storage.deleteMany).toHaveBeenLastCalledWith([left]);
+		expect(log).toHaveBeenCalledWith('Files: 1 not deleted, a photo or a video shows them again');
+		log.mockRestore();
 	});
 
 	it('runs garbage collection as a dry run unless it is live', async () => {

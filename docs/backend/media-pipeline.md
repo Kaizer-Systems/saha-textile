@@ -292,6 +292,12 @@ Nothing the website uses is ever removed, and every removal has a waiting time.
 
 Delete for good, and `trash-purge`, go a hundred photos at a time (`deleteMediaForever`, `DELETE_TOGETHER`). For each hundred a `delete-media` job is queued first, with every photo's stored keys, public addresses and email pictures; only then do the records go, with their stars and share links. A request that stops in the middle therefore leaves each photo either whole in Trash or with its job in the queue, and the worker finishes it (`finishDeletion`): it removes the records that are still there, then the objects of every photo without a record, then their addresses at Cloudflare, so the edge stops serving them. Deleting a key that is already gone is not an error, so a job may be tried again. A photo is deleted only as it lay in Trash when it was asked for: one that somebody puts back while the deletion runs keeps everything, also when it is moved to Trash again. Other removals (an unfinished upload, files kept after a Replace, one version of a photo) queue a `delete-objects` job with their keys. Without `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` the purge is only logged.
 
+A file's address is made of what is in it, so a picture made again alike gets the address it had, and a deletion that waits for storage can find its file in use again. `deleteFiles` therefore asks who names a file just before it goes:
+
+- **A file the photo's record names stays:** a picture or original it has, a new photo being uploaded, a file kept after a Replace whose day has not come. So does a video's picture that the shop shows.
+- **Files of a photo whose pictures are being made wait** five minutes (`FILES_WAIT_MS`) and are asked about again, because the record does not name what is being made yet.
+- **Files of a photo deleted with them go.** The job names such photos in `gone`: an unfinished upload, a swatch cut nothing uses, a photo the garbage collection removes.
+
 The garbage collection writes an audit line (`media.gc.run`) on every run. It is a dry run, which changes nothing and reports what it would do, until `MEDIA_GC_LIVE` is true.
 
 ## Timed jobs
@@ -343,18 +349,18 @@ Without `YOUTUBE_API_KEY` the refresh and the check are skipped and say so in th
 
 ## Jobs on the media queue
 
-| Job               | Key                          | Queued by                                                      |
-| ----------------- | ---------------------------- | -------------------------------------------------------------- |
-| `process`         | `process-<asset>`            | Finalize                                                       |
-| `reprocess`       | `reprocess-<asset>-<reason>` | Reprocess, added versions, a main photo, a role edit           |
-| `replace`         | `replace-<asset>`            | Replace, focal point, new file name, bring versions up to date |
-| `cut`             | `cut-<asset>`                | Save cut, and a Replace of the cut's photo                     |
-| `drop-cut`        | none                         | A value saved without a cut it held                            |
-| `zip`             | `zip-<zip>`                  | A folder download                                              |
-| `delete-media`    | `delete-media-<its photos>`  | Delete for good and `trash-purge`, a hundred photos a job      |
-| `delete-objects`  | none                         | The other removals of stored files                             |
-| `purge`           | none                         | A CDN purge alone                                              |
-| `youtube-refresh` | none                         | **Refresh now**                                                |
+| Job               | Key                          | Queued by                                                        |
+| ----------------- | ---------------------------- | ---------------------------------------------------------------- |
+| `process`         | `process-<asset>`            | Finalize                                                         |
+| `reprocess`       | `reprocess-<asset>-<reason>` | Reprocess, added versions, a main photo, a role edit             |
+| `replace`         | `replace-<asset>`            | Replace, focal point, new file name, bring versions up to date   |
+| `cut`             | `cut-<asset>`                | Save cut, and a Replace of the cut's photo                       |
+| `drop-cut`        | none                         | A value saved without a cut it held                              |
+| `zip`             | `zip-<zip>`                  | A folder download                                                |
+| `delete-media`    | `delete-media-<its photos>`  | Delete for good and `trash-purge`, a hundred photos a job        |
+| `delete-objects`  | none                         | The other removals of stored files, as far as nothing names them |
+| `purge`           | none                         | A CDN purge alone                                                |
+| `youtube-refresh` | none                         | **Refresh now**                                                  |
 
 A keyed job folds a second request into the one waiting or running. A finished job keeps its key for a day, so a request a person can make again (`reprocess`, `replace`, `cut`, `delete-media`) clears a finished or failed job first. Jobs are tried five times with a growing wait; finished ones are kept a day and failed ones a week. The two deletions carry long lists of files, so they leave the queue as soon as they are done, and they are tried fifteen times, for nearly two days, because their records are gone by then.
 

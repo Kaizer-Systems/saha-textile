@@ -429,8 +429,9 @@ describe('runMediaGarbageCollection paging', () => {
 				type: 'delete-objects',
 				keys: ['media/med_1/old.webp', 'media/med_1/original.jpg'],
 				urls: ['https://cdn.test/media/med_1/old.webp'],
+				gone: ['public'],
 			},
-			{ type: 'delete-objects', keys: ['media/private/a.webp'], urls: [] },
+			{ type: 'delete-objects', keys: ['media/private/a.webp'], urls: [], gone: ['private'] },
 		]);
 		expect(assets.rows.size).toBe(0);
 	});

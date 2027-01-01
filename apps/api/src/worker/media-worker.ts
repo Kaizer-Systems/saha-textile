@@ -64,6 +64,7 @@ import {
 	deliverStockAlerts,
 	describeBalances,
 	cutSwatch,
+	deleteFiles,
 	dropUnusedCut,
 	processMediaAsset,
 	sweepUnusedCuts,
@@ -406,8 +407,9 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				job,
 			),
 		'delete-objects': async (job) => {
-			await storage.deleteMany(job.keys);
-			if (job.urls.length > 0) await cdn.purgeUrls(job.urls);
+			const files = await deleteFiles({ assets, settings, storage, cdn, queue, now }, job);
+			if (files.kept) logger.log(`Files: ${files.kept} not deleted, a photo or a video shows them again`);
+			return files;
 		},
 		purge: (job) => cdn.purgeUrls(job.urls),
 		gc: async () => {

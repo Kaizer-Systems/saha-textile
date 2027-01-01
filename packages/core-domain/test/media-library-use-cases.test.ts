@@ -203,7 +203,9 @@ describe('the nightly sweep of unfinished uploads', () => {
 		);
 		expect(swept).toBe(2);
 		expect(cutoffs).toEqual(['2026-11-15T22:00:00.000Z']);
-		expect(enqueued).toEqual([{ type: 'delete-objects', keys: ['media/med_a/original.pdf'], urls: [] }]);
+		expect(enqueued).toEqual([
+			{ type: 'delete-objects', keys: ['media/med_a/original.pdf'], urls: [], gone: ['med_a', 'med_b'] },
+		]);
 		expect(deleted).toEqual(['med_a', 'med_b']);
 		expect(released).toEqual(['res_med_a', 'res_med_b']);
 		expect(recorded).toEqual([{ action: 'media.unfinished_swept', metadata: { files: ['med_a', 'med_b'] } }]);

@@ -9,6 +9,7 @@ export * from './email-pictures';
 export * from './stored-photo';
 export * from './process-asset';
 export * from './replace-photo';
+export * from './delete-files';
 export * from './resolve-image';
 export * from './garbage-collection';
 export * from './review-photos';

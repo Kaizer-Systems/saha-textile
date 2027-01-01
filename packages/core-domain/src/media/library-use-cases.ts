@@ -217,7 +217,8 @@ export async function sweepUnfinishedUploads(deps: UnfinishedSweepDeps, now: Dat
 	if (!left.length) return 0;
 	const keys = left.flatMap((asset) => (asset.originalStorageKey ? [asset.originalStorageKey] : []));
 	// Private and never public: there is nothing at the CDN to forget.
-	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls: [] });
+	const gone = left.map((asset) => asset.id);
+	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls: [], gone });
 	for (const asset of left) {
 		await deps.assets.hardDelete(asset.id);
 		await deps.release(`res_${asset.id}`);

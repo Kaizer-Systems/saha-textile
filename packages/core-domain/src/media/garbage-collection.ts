@@ -130,6 +130,6 @@ export const purgeAsset = async (
 		asset.visibility === 'public' ? files.map((derivative) => deps.storage.getUrl(derivative.storageKey)) : [];
 	const leaving = emailPicturesLeaving(asset, new Set(), 'deleted', new Date(), null);
 	if (leaving.length) await deps.emailPictures?.keep(leaving);
-	if (keys.length > 0) await deps.queue.enqueue({ type: 'delete-objects', keys, urls });
+	if (keys.length > 0) await deps.queue.enqueue({ type: 'delete-objects', keys, urls, gone: [asset.id] });
 	await deps.assets.hardDelete(asset.id);
 };

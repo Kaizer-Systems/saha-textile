@@ -368,6 +368,7 @@ const storage = (bytes = new Uint8Array([1, 2, 3])) => {
 		listUploadedParts: async () => [],
 		completeMultipartUpload: async () => undefined,
 		abortMultipartUpload: async () => undefined,
+		stopUploads: async () => undefined,
 	};
 	return { port, uploads };
 };

@@ -686,6 +686,68 @@ describe('what people do with an import', () => {
 		expect(world.database.broken).toEqual([]);
 	});
 
+	it('answers by how it stands when somebody else finished the upload or gave it up meanwhile, and leaves no file', async () => {
+		const file = good(97, 12);
+		const asked = { kind: 'parcels' as const, placeId: 'shop', name: 'list.csv', bytes: file.bytes.byteLength };
+		const own = { ...asked, sameness: 'same', by: 'adm_1' };
+		const met = { finished: 0, given_up: 0 };
+		for (const does of ['finished', 'given_up'] as const)
+			for (let at = 1; ; at += 1) {
+				const world = made();
+				const [one, other] = [world.worker(), world.worker()];
+				const place = `${does} at call ${at}`;
+				const { id, file: begun } = await one.desk.start(own);
+				world.database.truth.set(id, file);
+				world.storage.uploads.get(String(begun.uploadId))?.parts.push(file.bytes);
+				let call = 0;
+				let was = false;
+				world.storage.beside = async () => {
+					call += 1;
+					if (call !== at || was) return;
+					was = true;
+					if (does === 'finished') await other.desk.fileFinished(id);
+					else {
+						await other.desk.giveUp(id);
+						await world.goOn(id, other);
+					}
+				};
+				const answer = await one.desk.fileFinished(id);
+				if (!was) break;
+				met[does] += 1;
+				expect(answer.state, place).toBe(does === 'finished' ? 'reading' : 'given_up');
+				const end = await world.goOn(id, one);
+				expect(end, place).toMatchObject({
+					state: does === 'finished' ? 'brought_in' : 'given_up',
+					tidied: true,
+				});
+				expect(world.storage.files.size + world.storage.uploads.size, place).toBe(0);
+				expect(world.database.broken, place).toEqual([]);
+			}
+		expect(met).toEqual({ finished: 4, given_up: 4 });
+
+		// Given up while its upload was being begun, by somebody who saw it in the list already.
+		const world = made();
+		const [one, other] = [world.worker(), world.worker()];
+		world.storage.beside = async () => {
+			const [{ id }] = world.database.imports();
+			await other.desk.giveUp(id);
+			await world.goOn(id, other);
+		};
+		expect(await one.desk.start(own)).toMatchObject({ state: 'given_up', tidied: true });
+		expect(world.storage.uploads.size).toBe(0);
+	});
+
+	it('takes away an upload whose id nobody kept', async () => {
+		const world = made();
+		const worker = world.worker();
+		const id = await world.brought(good(98, 12), worker);
+		// Whoever began it ended before the id was written down.
+		world.storage.uploads.set('up_lost', { key: String(world.find(id).file.key), parts: [] });
+		world.storage.uploads.set('up_other', { key: 'imports/another/file', parts: [] });
+		await world.goOn(id, worker);
+		expect([...world.storage.uploads.keys()]).toEqual(['up_other']);
+	});
+
 	it('refuses what can’t be done now, and a row or an import there isn’t', async () => {
 		const world = made();
 		const worker = world.worker();
@@ -842,6 +904,21 @@ describe('what people do with an import', () => {
 		expect(await world.goOn(begun.id, worker)).toMatchObject({ state: 'given_up', tidied: true });
 		expect(world.storage.uploads.size).toBe(0);
 		expect(world.database.broken).toEqual([]);
+	});
+
+	it('gives up an upload the storage doesn’t know any more after a second day', async () => {
+		const world = made();
+		const { desk } = world.worker();
+		const asked = { kind: 'parcels' as const, placeId: 'shop', name: 'list.csv', by: null, sameness: 'same' };
+		const begun = await desk.start({ ...asked, bytes: 40 });
+		world.storage.uploads.clear();
+		const day = 24 * 3_600_000;
+		world.later(2 * day - 1);
+		await expect(desk.giveUpForgotten(begun)).rejects.toThrow('no such upload');
+		expect(world.find(begun.id).state).toBe('arriving');
+		world.later(1);
+		expect(await desk.giveUpForgotten(begun)).toBe(true);
+		expect(world.find(begun.id).state).toBe('removing');
 	});
 
 	it('hands out signed addresses for the parts asked for, and says which have arrived', async () => {

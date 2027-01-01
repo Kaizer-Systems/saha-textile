@@ -235,6 +235,32 @@ describe('multipart errors', () => {
 		);
 	});
 
+	it('stops every upload begun for a key and for no other, page by page', async () => {
+		const begun = (id: string, key = upload.key) => ({ Key: key, UploadId: id });
+		const send = vi
+			.fn()
+			.mockResolvedValueOnce({ Uploads: [begun('1'), begun('2', `${upload.key}2`)], IsTruncated: true })
+			.mockResolvedValueOnce({})
+			.mockResolvedValueOnce({ Uploads: [begun('3')] })
+			.mockResolvedValueOnce({});
+		await adapterSending(send).stopUploads(upload.key);
+		const sent = send.mock.calls.map(([command]) => (command as { input: Record<string, unknown> }).input);
+		const listed = { Bucket: config.bucket, Prefix: upload.key };
+		const stopped = (UploadId: string) => ({ Bucket: config.bucket, Key: upload.key, UploadId });
+		expect(sent).toEqual([listed, stopped('1'), listed, stopped('3')]);
+
+		// None of its own on a full page: there are none.
+		const others = vi.fn().mockResolvedValue({ Uploads: [begun('2', `${upload.key}2`)], IsTruncated: true });
+		await adapterSending(others).stopUploads(upload.key);
+		expect(others).toHaveBeenCalledTimes(1);
+		const none = vi.fn().mockResolvedValue({});
+		await adapterSending(none).stopUploads(upload.key);
+		expect(none).toHaveBeenCalledTimes(1);
+		await expect(broken().stopUploads(upload.key)).rejects.toThrow(
+			`Failed to list the multipart uploads of "${upload.key}"`,
+		);
+	});
+
 	it('reports a failed completion after listing the parts', async () => {
 		const refused = new Error('storage refused to join parts');
 		const send = vi

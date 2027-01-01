@@ -214,7 +214,16 @@ export class FileImportDesk {
 			const file = await this.found(id);
 			const next = this.follows(file, event);
 			if (!next) return file;
-			const moved = await this.move(file, next, await more(file));
+			let changes;
+			try {
+				changes = await more(file);
+			} catch (error) {
+				// Refused by what somebody else did meanwhile: their press has the answer, not this one's.
+				const { run, choices } = await this.found(id);
+				if (run === file.run && choices === file.choices) throw error;
+				continue;
+			}
+			const moved = await this.move(file, next, changes);
 			if (moved) return moved;
 		}
 	}
@@ -253,15 +262,17 @@ export class FileImportDesk {
 			const { key, uploadId, bytes } = file.file;
 			const incomplete = new ImportRefusedError('import_file_incomplete', file);
 			if (!key || !uploadId) throw incomplete;
-			// Put together already when the answer to a first press got lost: then it stands there whole.
-			if (!(await this.parts.files.look(key))) {
+			const putTogether = async () => {
 				const arrived = await this.parts.files.listUploadedParts({ key, uploadId });
 				if (arrived.reduce((sum, { size }) => sum + size, 0) !== bytes) throw incomplete;
-				// Two who press at once both get here, and the storage puts it together for one of them.
-				await this.parts.files.completeMultipartUpload({ key, uploadId }).catch(async (error: unknown) => {
+				await this.parts.files.completeMultipartUpload({ key, uploadId });
+			};
+			// Put together already when the answer to a first press got lost: then it stands there whole. Two who press at
+			// once may both get past this look: the storage does it for one, and the other finds it done.
+			if (!(await this.parts.files.look(key)))
+				await putTogether().catch(async (error: unknown) => {
 					if (!(await this.parts.files.look(key))) throw error;
 				});
-			}
 			const stored = await this.parts.files.look(key);
 			if (stored?.bytes !== bytes) throw incomplete;
 			return { file: { ...file.file, uploadId: null, etag: stored.etag } };
@@ -393,11 +404,19 @@ export class FileImportDesk {
 		const quietMs = this.parts.now().getTime() - new Date(file.movedAt).getTime();
 		if (file.state !== 'arriving' || quietMs < NOTHING_ARRIVED_MS) return false;
 		// Parts go straight to the storage, so only it knows whether any came since it was last asked.
-		const arrived = key && uploadId ? await this.parts.files.listUploadedParts({ key, uploadId }) : [];
-		if (arrived.length === parts) return !!(await this.move(file, 'removing', {}));
+		const asked = key && uploadId ? this.parts.files.listUploadedParts({ key, uploadId }) : [];
+		let arrived;
+		try {
+			arrived = (await asked).length;
+		} catch (error) {
+			// It may not know the upload any more. An hourly look that had no answer for another day waits for none.
+			if (quietMs < 2 * NOTHING_ARRIVED_MS) throw error;
+			arrived = parts;
+		}
+		if (arrived === parts) return !!(await this.move(file, 'removing', {}));
 		const movedAt = this.parts.now().toISOString();
 		const from = { state: file.state, run: file.run };
-		await this.parts.imports.change(file.id, from, { file: { ...file.file, parts: arrived.length }, movedAt });
+		await this.parts.imports.change(file.id, from, { file: { ...file.file, parts: arrived }, movedAt });
 		return false;
 	}
 }

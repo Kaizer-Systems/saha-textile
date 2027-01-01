@@ -6,6 +6,7 @@ import {
 	DeleteObjectsCommand,
 	GetObjectCommand,
 	HeadObjectCommand,
+	ListMultipartUploadsCommand,
 	ListObjectsV2Command,
 	ListPartsCommand,
 	PutObjectAclCommand,
@@ -534,6 +535,22 @@ export class SpacesStorageAdapter implements StoragePort {
 		} catch (err) {
 			if (refusalOf(err).name === 'NoSuchUpload') return;
 			throw new SpacesStorageError(`Failed to stop the multipart upload of "${input.key}"`, err);
+		}
+	}
+
+	async stopUploads(key: string): Promise<void> {
+		assertWritableStorageKey(key);
+		for (;;) {
+			let begun;
+			try {
+				begun = await this.client.send(new ListMultipartUploadsCommand({ Bucket: this.bucket, Prefix: key }));
+			} catch (err) {
+				throw new SpacesStorageError(`Failed to list the multipart uploads of "${key}"`, err);
+			}
+			// The prefix also finds keys that only begin like this one.
+			const own = (begun.Uploads ?? []).filter((upload) => upload.Key === key);
+			for (const { UploadId } of own) await this.abortMultipartUpload({ key, uploadId: String(UploadId) });
+			if (!own.length || !begun.IsTruncated) return;
 		}
 	}
 }

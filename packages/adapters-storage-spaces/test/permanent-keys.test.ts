@@ -56,6 +56,7 @@ describe('permanent folders', () => {
 			(a: SpacesStorageAdapter) => a.upload({ key: LOGO, body: new Uint8Array([1]), contentType: 'image/png' }),
 		],
 		['delete', (a: SpacesStorageAdapter) => a.delete(LOGO)],
+		['stopUploads', (a: SpacesStorageAdapter) => a.stopUploads(LOGO)],
 		['deleteMany', (a: SpacesStorageAdapter) => a.deleteMany(['media/med_1/a.webp', LOGO])],
 		['setVisibility', (a: SpacesStorageAdapter) => a.setVisibility(LOGO, 'private')],
 		[

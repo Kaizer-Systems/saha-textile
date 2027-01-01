@@ -95,6 +95,8 @@ export interface StoragePort {
 	}): Promise<{ partNumber: number; etag: string; size: number }[]>;
 	completeMultipartUpload(input: { key: string; uploadId: string }): Promise<void>;
 	abortMultipartUpload(input: { key: string; uploadId: string }): Promise<void>;
+	/** Stops every multipart upload begun for a key, also one whose id nobody kept because whoever began it ended. */
+	stopUploads(key: string): Promise<void>;
 	/** Every stored file under a prefix, page by page (the nightly Spaces check, media step 5). */
 	listKeys(prefix: string): AsyncIterable<{ key: string; bytes: number }>;
 	/** An object's bytes as they arrive, for files too big to hold whole (the .zip job, media step 5). */

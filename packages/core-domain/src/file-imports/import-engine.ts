@@ -30,7 +30,7 @@ const TRIES = 3;
 export interface ImportEngineParts {
 	readonly imports: FileImportRepository;
 	readonly rows: FileImportRowRepository;
-	readonly files: Pick<StoragePort, 'readFrom' | 'delete' | 'abortMultipartUpload'>;
+	readonly files: Pick<StoragePort, 'readFrom' | 'delete' | 'stopUploads'>;
 	readonly transactions: TransactionManagerPort;
 	readonly database: DatabaseRoomPort;
 	readonly works: readonly ImportWork[];
@@ -582,10 +582,13 @@ class Round {
 
 	/** Its file and its waiting rows, once it is over. The storage is asked first, so a file is never forgotten. */
 	private async tidying(file: FileImport): Promise<number> {
-		const { key, uploadId } = file.file;
+		const { key } = file.file;
 		try {
-			if (key && uploadId) await this.parts.files.abortMultipartUpload({ key, uploadId });
-			if (key) await this.parts.files.delete(key);
+			if (key) {
+				// In this order: an upload being put together is either stopped, or stands before the file is deleted.
+				await this.parts.files.stopUploads(key);
+				await this.parts.files.delete(key);
+			}
 		} catch (error) {
 			throw new StorageAway(String(error));
 		}

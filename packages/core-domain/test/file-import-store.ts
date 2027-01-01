@@ -152,6 +152,8 @@ export class MadeStorage {
 	/** The line breaks off after so many bytes of a stream, without a word. */
 	cutAfter: number | null = null;
 	inStep: () => boolean = () => false;
+	/** What others do at that moment, just before a call to do with an upload is answered. */
+	beside: (call: string) => Promise<void> = async () => undefined;
 	private made = 0;
 
 	private reach(what: string): void {
@@ -162,6 +164,7 @@ export class MadeStorage {
 
 	async startMultipartUpload({ key }: { key: string }): Promise<{ uploadId: string }> {
 		this.reach('start');
+		await this.beside('start');
 		const uploadId = `up_${(this.made += 1)}`;
 		this.uploads.set(uploadId, { key, parts: [] });
 		return { uploadId };
@@ -172,11 +175,14 @@ export class MadeStorage {
 	}
 	async listUploadedParts({ uploadId }: { uploadId: string }) {
 		this.reach('parts');
-		const parts = this.uploads.get(uploadId)?.parts ?? [];
-		return parts.map((part, at) => ({ partNumber: at + 1, etag: `part_${at}`, size: part.byteLength }));
+		await this.beside('parts');
+		const upload = this.uploads.get(uploadId);
+		if (!upload) throw new Error('no such upload');
+		return upload.parts.map((part, at) => ({ partNumber: at + 1, etag: `part_${at}`, size: part.byteLength }));
 	}
 	async completeMultipartUpload({ key, uploadId }: { key: string; uploadId: string }): Promise<void> {
 		this.reach('complete');
+		await this.beside('complete');
 		const upload = this.uploads.get(uploadId);
 		if (!upload) throw new Error('no such upload');
 		this.uploads.delete(uploadId);
@@ -186,8 +192,13 @@ export class MadeStorage {
 		this.reach('abort');
 		this.uploads.delete(uploadId);
 	}
+	async stopUploads(key: string): Promise<void> {
+		this.reach('stop uploads');
+		for (const [id, upload] of this.uploads) if (upload.key === key) this.uploads.delete(id);
+	}
 	async look(key: string): Promise<{ bytes: number; etag: string } | null> {
 		this.reach('look');
+		await this.beside('look');
 		const file = this.files.get(key);
 		return file ? { bytes: file.bytes.byteLength, etag: file.etag } : null;
 	}

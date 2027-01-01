@@ -888,6 +888,7 @@ describe('FormCategory', () => {
 		description: { en: 'How to choose' },
 		status: 'draft',
 		displayOrder: 0,
+		updatedAt: '2026-12-31T10:00:00.000Z',
 	};
 	const render = (
 		id?: string,
@@ -1127,6 +1128,7 @@ describe('FormCategory', () => {
 			description: { en: '' },
 			slug: 'care-and-styling',
 			status: 'live',
+			expectedUpdatedAt: null,
 		});
 		expect(blog.router.navigateByUrl).toHaveBeenCalledWith('/blog/category');
 	});
@@ -1135,6 +1137,13 @@ describe('FormCategory', () => {
 		const blog = render('bcat_1', { categoryType: 'post' });
 		expect(blog.page.form.value).toMatchObject({ name: 'Saree guides', slug: 'saree-guides', status: false });
 		expect(blog.page.gaps()['bn']?.map((gap) => gap.key)).toEqual(['name', 'description']);
+		// Its save names the copy it was filled from, so an older form never writes over a newer one.
+		blog.page.submit();
+		expect(blog.blogs.saveTerm).toHaveBeenCalledWith(
+			'categories',
+			'bcat_1',
+			expect.objectContaining({ slug: 'saree-guides', expectedUpdatedAt: blogRow.updatedAt }),
+		);
 	});
 
 	it('opens the missing language when a blog category is refused for going live', () => {

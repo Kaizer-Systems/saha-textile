@@ -23,6 +23,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	type BlogPost,
+	BlogPostUpdate,
 	BlogPostWrite,
 	BlogTagWrite,
 	type LegalPage,
@@ -318,6 +319,9 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 		return id;
 	};
 	const stored = async (id: string) => (await posts.findById(id)) as BlogPost;
+	/** The form of a saved post, filled from the post as it is now. */
+	const edited = async (id: string, over: Record<string, unknown> = {}) =>
+		BlogPostUpdate.parse({ ...post(over), expectedUpdatedAt: (await stored(id)).updatedAt });
 
 	beforeAll(async () => {
 		await connectMongo({ dbName: DATABASE, autoIndex: false });
@@ -495,12 +499,10 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 			'a blog post at another address with its cover’s words',
 			'blog.post.save',
 			() => blogStands('live'),
-			(id: string) =>
-				blog.update(
-					id,
-					post({ slug: 'real-banarasi', coverText: { alt: words('Red'), title: {}, caption: {} } }),
-					ACTOR,
-				),
+			async (id: string) => {
+				const coverText = { alt: words('Red'), title: {}, caption: {} };
+				return blog.update(id, await edited(id, { slug: 'real-banarasi', coverText }), ACTOR);
+			},
 		],
 		['a blog post that goes live', 'blog.post.go-live', () => blogStands(), (id: string) => blog.goLive(id, ACTOR)],
 		[
@@ -675,11 +677,12 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 
 		it('a blog tag that a post starts to name while it is being deleted is taken off that post too', async () => {
 			const id = await blogStands();
-			await blog.update(id, post({ tagIds: [] }), ACTOR);
+			await blog.update(id, await edited(id, { tagIds: [] }), ACTOR);
+			const naming = await edited(id);
 			const pause = pausedAt(posts, 'detachTerm', 'after');
 			const deleting = blog.removeTerm('tag', 'btag_1', ACTOR);
 			await pause.there;
-			await blog.update(id, post(), 'adm_2');
+			await blog.update(id, naming, 'adm_2');
 			pause.goOn();
 			await deleting;
 			pause.restore();
@@ -687,15 +690,18 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 			expect(await tags.findById('btag_1')).toBeNull();
 		});
 
-		it('a post taken down while it is being saved stays down, with the words that were saved', async () => {
+		it('a post taken down while it is being saved stays down: its form is older now, and is refused', async () => {
 			const id = await blogStands('live');
+			const form = await edited(id, { title: words('A true Banarasi') });
 			const pause = pausedAt(posts, 'save', 'before');
-			const saving = blog.update(id, post({ title: words('A true Banarasi') }), ACTOR);
+			const saving = blog.update(id, form, ACTOR).catch((error) => error);
 			await pause.there;
 			await blog.takeDown(id, 'adm_2');
 			pause.goOn();
-			await saving;
+			expect(await saving).toMatchObject({ status: 409, response: { issues: [{ code: 'stale_revision' }] } });
 			pause.restore();
+			expect(await stored(id)).toMatchObject({ status: 'draft', title: { en: 'A real Banarasi' } });
+			await blog.update(id, await edited(id, { title: words('A true Banarasi') }), ACTOR);
 			expect(await stored(id)).toMatchObject({ status: 'draft', title: { en: 'A true Banarasi' } });
 		});
 	});

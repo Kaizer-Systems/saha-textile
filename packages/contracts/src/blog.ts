@@ -97,6 +97,15 @@ export const BlogTagWrite = z.object({
 });
 export type BlogTagWrite = z.infer<typeof BlogTagWrite>;
 
+/** `updatedAt` of the copy a form was filled from: a save over somebody else's newer one is refused. */
+const filledFrom = { expectedUpdatedAt: IsoDateTime.nullable() };
+
+/** `POST /admin/blog/categories/:id` and `POST /admin/blog/tags/:id`: the same words, over the copy they were made from. */
+export const BlogCategoryUpdate = BlogCategoryWrite.extend(filledFrom);
+export type BlogCategoryUpdate = z.infer<typeof BlogCategoryUpdate>;
+export const BlogTagUpdate = BlogTagWrite.extend(filledFrom);
+export type BlogTagUpdate = z.infer<typeof BlogTagUpdate>;
+
 /** The cover's own words, written to the picture in the media library. */
 export const BlogCoverText = z.object({
 	alt: Text.default({}),
@@ -127,6 +136,14 @@ export const BlogPostWrite = z.object({
 	seoDescription: Text.default({}),
 });
 export type BlogPostWrite = z.infer<typeof BlogPostWrite>;
+
+/**
+ * `POST /admin/blog/posts/:id`: the form of a saved post. The cover's words belong to the photo, which other pages change
+ * too: `coverText` holds the ones changed on the form, and `coverTextRead` what they said when the form read them. It is
+ * left out for a picture chosen on the form.
+ */
+export const BlogPostUpdate = BlogPostWrite.extend({ ...filledFrom, coverTextRead: BlogCoverText.optional() });
+export type BlogPostUpdate = z.infer<typeof BlogPostUpdate>;
 
 /** `POST /admin/blog/posts/:id/status` — the list's switch: take a post off the shop, or try Go Live. */
 export const BlogStatusWrite = z.object({ status: BlogStatus });

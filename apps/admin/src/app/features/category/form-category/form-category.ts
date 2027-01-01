@@ -249,8 +249,12 @@ export class FormCategory {
 		});
 	}
 
+	/** `updatedAt` of the blog category the form was filled from, which its save names. */
+	private blogCopy: string | null = null;
+
 	private loadBlog(row: BlogCategory) {
 		this.id = row.id;
+		this.blogCopy = row.updatedAt ?? null;
 		this.form.patchValue({ slug: row.slug, status: row.status === 'live' });
 		this.fields.load({ name: row.name, description: row.description });
 	}
@@ -450,6 +454,7 @@ export class FormCategory {
 			description: this.fields.text('description'),
 			slug,
 			status: raw['status'] ? ('live' as const) : ('draft' as const),
+			expectedUpdatedAt: this.blogCopy,
 		};
 		this.blogs.saveTerm('categories', this.id ?? null, body).subscribe({
 			next: () => {

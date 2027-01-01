@@ -274,7 +274,14 @@ describe('Tag list', () => {
 		];
 		return { blogs, toasts, ...render(Tag, providers) };
 	};
-	const blogTag = { id: 'btag_1', slug: 'silk', name: { en: 'Silk' }, description: {}, status: 'draft' };
+	const blogTag = {
+		id: 'btag_1',
+		slug: 'silk',
+		name: { en: 'Silk' },
+		description: {},
+		status: 'draft',
+		updatedAt: '2026-12-31T10:00:00.000Z',
+	};
 
 	it('fills the table and opens the edit screen', () => {
 		const { page, router } = tagSetup();
@@ -297,6 +304,7 @@ describe('Tag list', () => {
 			description: {},
 			slug: 'silk',
 			status: 'live',
+			expectedUpdatedAt: blogTag.updatedAt,
 		});
 		page.onActionClicked({ actionToPerform: 'delete', data: { id: 'btag_1', blog: blogTag } } as never);
 		page.onActionClicked({ actionToPerform: 'deleteAll', data: ['btag_2'] } as never);

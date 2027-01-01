@@ -8,10 +8,14 @@ import {
 	type AdminBlogPostRow,
 	type AuditLog,
 	BlogCategory,
+	type BlogCategoryUpdate,
 	type BlogCategoryWrite,
+	type BlogCoverText,
 	BlogPost,
+	type BlogPostUpdate,
 	type BlogPostWrite,
 	BlogTag,
+	type BlogTagUpdate,
 	type BlogTagWrite,
 	DEFAULT_BLOG_AUTHOR,
 	GoLiveResult,
@@ -37,7 +41,7 @@ import {
 import { istDay } from '@saha-textile/core-domain/days';
 
 import { type AddressChange, followAddresses, saveOldAddress, typedRowsGone } from '../catalog/old-addresses';
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
 import {
@@ -71,6 +75,12 @@ const cleanHtml = (values: Readonly<Record<string, string>>): Record<string, str
 			.map(([locale, html]) => [locale, sanitizeArticleHtml(html)] as const)
 			.filter(([, html]) => html.length > 0),
 	);
+
+/** The words of a post's cover that are written to its photo. */
+const COVER_WORDS = ['alt', 'title', 'caption'] as const;
+
+/** What saving a category or a tag answers. */
+type SavedTerm = { id: string; gaps: GoLiveResult['gaps'] };
 
 const postPath = (slug: string): string => `/blog/${slug}`;
 
@@ -194,8 +204,11 @@ export class BlogAdminService {
 		return this.detail(id);
 	}
 
-	/** Saves the form. A changed address leaves a permanent redirect from the old one. */
-	async update(id: string, body: BlogPostWrite, actorUserId: string | null): Promise<AdminBlogPostRow> {
+	/**
+	 * Saves the form, over the copy it was filled from: an older one is refused. A changed address leaves a permanent
+	 * redirect from the old one.
+	 */
+	async update(id: string, body: BlogPostUpdate, actorUserId: string | null): Promise<AdminBlogPostRow> {
 		const seen = await this.requirePost(id);
 		if (!body.title['en']?.trim())
 			throw new BadRequestException(
@@ -205,6 +218,7 @@ export class BlogAdminService {
 		await this.inTransaction(async (context) => {
 			// The post as it is now: one taken down meanwhile stays down, and an address somebody gave it leaves its row.
 			const current = await this.requirePost(seen.id);
+			refuseOlderCopy(body.expectedUpdatedAt, current.updatedAt ?? null);
 			const slug =
 				body.slug && body.slug !== current.slug ? await this.freeSlug(body.slug, current.id) : current.slug;
 			const next = BlogPost.parse({
@@ -227,7 +241,7 @@ export class BlogAdminService {
 					actorUserId,
 					context,
 				);
-			await this.writeCoverText(body);
+			await this.writeCoverText(body, body.coverTextRead);
 			await this.record(
 				actorUserId,
 				'blog.post.save',
@@ -370,19 +384,25 @@ export class BlogAdminService {
 	}
 
 	/** The cover's alt, title and caption live on the picture, so every place it shows reads them. */
-	private async writeCoverText(body: BlogPostWrite): Promise<void> {
-		if (!body.coverAssetId || !body.coverText) return;
+	private async writeCoverText(body: BlogPostWrite, read?: BlogCoverText): Promise<void> {
+		const words = body.coverText;
+		if (!body.coverAssetId || !words || !COVER_WORDS.some((field) => Object.keys(words[field]).length)) return;
 		// fields() has already refused a cover that is not in the media library.
 		const asset = (await this.assets.findById(body.coverAssetId)) as MediaAsset;
+		// The photo's words are changed on other pages too: the ones to write still say what the form read.
+		if (read)
+			for (const field of COVER_WORDS)
+				for (const locale of Object.keys(words[field]))
+					refuseOlderCopy(read[field][locale] ?? '', asset.text[field][locale] ?? '');
 		const merge = (stored: Record<string, string>, typed: Record<string, string>) => ({
 			...stored,
 			...Object.fromEntries(Object.entries(typed).map(([locale, value]) => [locale, value.trim()])),
 		});
 		await this.assets.change(asset.id, {
 			text: {
-				alt: merge(asset.text.alt, body.coverText.alt),
-				title: merge(asset.text.title, body.coverText.title),
-				caption: merge(asset.text.caption, body.coverText.caption),
+				alt: merge(asset.text.alt, words.alt),
+				title: merge(asset.text.title, words.title),
+				caption: merge(asset.text.caption, words.caption),
 			},
 		});
 	}
@@ -450,15 +470,27 @@ export class BlogAdminService {
 	}
 
 	/**
-	 * Saves a category or tag. Live needs a name in every language; otherwise nothing is saved
-	 * and the gaps come back, the same answer Go Live gives.
+	 * Adds a category or tag (no id), or saves one over the copy its form was filled from: an older one is refused. Live
+	 * needs a name in every language; otherwise nothing is saved and the gaps come back, the same answer Go Live gives.
 	 */
+	saveTerm(
+		kind: TermKind,
+		id: null,
+		body: BlogCategoryWrite | BlogTagWrite,
+		actorUserId: string | null,
+	): Promise<SavedTerm>;
+	saveTerm(
+		kind: TermKind,
+		id: string,
+		body: BlogCategoryUpdate | BlogTagUpdate,
+		actorUserId: string | null,
+	): Promise<SavedTerm>;
 	async saveTerm(
 		kind: TermKind,
 		id: string | null,
 		body: BlogCategoryWrite | BlogTagWrite,
 		actorUserId: string | null,
-	): Promise<{ id: string; gaps: GoLiveResult['gaps'] }> {
+	): Promise<SavedTerm> {
 		const name = clean(body.name);
 		if (!name['en'])
 			throw new BadRequestException(codedRefusal('english_name_needed', 'A name in English is required', 'name'));
@@ -468,6 +500,7 @@ export class BlogAdminService {
 		return this.inTransaction(async (context) => {
 			const existing = id ? await repository.findById(id) : null;
 			if (id && !existing) throw termNotFound(kind);
+			if (existing) refuseOlderCopy((body as BlogTagUpdate).expectedUpdatedAt, existing.updatedAt ?? null);
 			const sameSlug = await repository.findBySlug(body.slug);
 			if (sameSlug && sameSlug.id !== id)
 				throw new BadRequestException(

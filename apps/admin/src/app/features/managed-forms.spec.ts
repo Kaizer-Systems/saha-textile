@@ -529,19 +529,54 @@ describe('FormTag', () => {
 
 	it('fills from a saved tag', () => {
 		const { page } = render(FormTag, tagProviders().providers, { type: 'edit' }, { id: '3' });
-		q.tag.set({ name: 'New', description: 'D', status: false });
+		const blog = { id: '3', slug: 'new', name: { en: 'New' }, description: { en: 'D' }, status: 'draft' };
+		q.tag.set({ name: 'New', blog });
 		TestBed.tick();
-		expect(page.form.value).toMatchObject({ name: 'New', status: false });
+		expect(page.form.value).toEqual({ name: 'New', description: 'D', slug: 'new', status: false });
 		expect(page.tag).toMatchObject({ name: 'New' });
 	});
 
+	it('follows the saved tag until something is typed, and its save names the copy it was filled from', () => {
+		const setup = tagProviders(() => throwError(() => refusedWith('stale_revision')) as never);
+		const { page } = render(FormTag, setup.providers, { type: 'edit' }, { id: 'btag_1' });
+		const saved = (name: string, minute: number) => ({
+			name,
+			blog: {
+				id: 'btag_1',
+				slug: 'silk',
+				name: { en: name, bn: 'রেশম' },
+				description: {},
+				status: 'live',
+				updatedAt: `2026-12-31T10:0${minute}:00.000Z`,
+			},
+		});
+		q.tag.set(saved('Silk', 0));
+		TestBed.tick();
+		q.tag.set(saved('Pure silk', 1));
+		TestBed.tick();
+		expect(page.form.value.name).toBe('Pure silk');
+		page.form.patchValue({ slug: null, status: false });
+		q.tag.set(saved('Their silk', 2));
+		TestBed.tick();
+		expect(page.form.value).toMatchObject({ name: 'Pure silk', status: false });
+		page.submit();
+		expect(setup.blogs.saveTerm).toHaveBeenCalledWith('tags', 'btag_1', {
+			name: { en: 'Pure silk', bn: 'রেশম' },
+			description: { en: '' },
+			slug: 'pure-silk',
+			status: 'draft',
+			expectedUpdatedAt: '2026-12-31T10:01:00.000Z',
+		});
+		expect(page.form.value.name).toBe('Pure silk');
+	});
+
 	it('fills a blog tag in every language', () => {
-		const blog = { id: 'btag_1', slug: 'silk', name: { en: 'Silk', bn: 'রেশম' }, description: {}, status: 'live' };
+		const blog = { id: 'btag_1', slug: 'silk', name: { en: 'Silk', bn: 'রেশম' }, description: {} };
 		const { page } = render(FormTag, tagProviders().providers, { type: 'edit' }, { id: 'btag_1' });
-		q.tag.set({ name: 'Silk', slug: 'silk', status: '0', blog });
+		q.tag.set({ name: 'Silk', blog: { ...blog, status: 'draft' } });
 		TestBed.tick();
 		expect(page.form.value.status).toBe(false);
-		q.tag.set({ name: 'Silk', slug: 'silk', status: '1', blog });
+		q.tag.set({ name: 'Silk', blog: { ...blog, status: 'live' } });
 		TestBed.tick();
 		expect(page.form.value.status).toBe(true);
 		page.switchLanguage('bn');
@@ -562,6 +597,7 @@ describe('FormTag', () => {
 			description: { en: '' },
 			slug: 'wedding-wear',
 			status: 'live',
+			expectedUpdatedAt: null,
 		});
 		expect(router.navigateByUrl).toHaveBeenLastCalledWith('/blog/tag');
 	});

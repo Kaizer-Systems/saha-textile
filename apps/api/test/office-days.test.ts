@@ -61,6 +61,7 @@ describe('the day a blog post carries', () => {
 			author: {},
 			seoTitle: {},
 			seoDescription: {},
+			expectedUpdatedAt: null,
 			...(publishedAt === undefined ? {} : { publishedAt }),
 		}) as never;
 	const NEW_YEAR = '2026-12-31T18:30:00.000Z';

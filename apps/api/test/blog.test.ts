@@ -165,6 +165,10 @@ const write = (overrides: Record<string, unknown> = {}) =>
 		...overrides,
 	}) as never;
 
+/** When a post of this store was last saved: the copy its form was filled from. */
+const SAVED = '2026-11-08T00:00:00.000Z';
+const edit = (overrides: Record<string, unknown> = {}) => write({ expectedUpdatedAt: SAVED, ...overrides });
+
 describe('blog admin service', () => {
 	let h: ReturnType<typeof harness>;
 
@@ -255,7 +259,7 @@ describe('blog admin service', () => {
 			{ field: 'category', locale: null },
 		]);
 
-		await h.admin.update(post.id, write({ categoryIds: [categoryId()] }), null);
+		await h.admin.update(post.id, edit({ categoryIds: [categoryId()] }), null);
 		const done = await h.admin.goLive(post.id, 'adm_1');
 		expect(done).toEqual({ live: true, gaps: [] });
 		expect(h.posts.get(post.id)?.publishedAt).toBeTruthy();
@@ -266,19 +270,19 @@ describe('blog admin service', () => {
 		const { post } = await h.admin.create(write({ categoryIds: [categoryId()] }), null);
 		await h.admin.goLive(post.id, null);
 		await expect(
-			h.admin.update(post.id, write({ categoryIds: [categoryId()], content: { en: '<p>x</p>' } }), null),
+			h.admin.update(post.id, edit({ categoryIds: [categoryId()], content: { en: '<p>x</p>' } }), null),
 		).rejects.toThrow(BadRequestException);
 	});
 
 	it('leaves a redirect from an old address and jumps older ones straight to the new one', async () => {
 		const { post } = await h.admin.create(write({ categoryIds: [categoryId()] }), null);
-		await h.admin.update(post.id, write({ slug: 'real-banarasi', categoryIds: [categoryId()] }), null);
-		await h.admin.update(post.id, write({ slug: 'real-banarasi-checks', categoryIds: [categoryId()] }), null);
+		await h.admin.update(post.id, edit({ slug: 'real-banarasi', categoryIds: [categoryId()] }), null);
+		await h.admin.update(post.id, edit({ slug: 'real-banarasi-checks', categoryIds: [categoryId()] }), null);
 		expect(h.redirects.get('/blog/how-to-spot-a-real-banarasi')?.targetPath).toBe('/blog/real-banarasi-checks');
 		expect(h.redirects.get('/blog/real-banarasi')?.targetPath).toBe('/blog/real-banarasi-checks');
 
 		// Going back to an old address makes it its own again.
-		await h.admin.update(post.id, write({ slug: 'real-banarasi', categoryIds: [categoryId()] }), null);
+		await h.admin.update(post.id, edit({ slug: 'real-banarasi', categoryIds: [categoryId()] }), null);
 		expect(h.redirects.has('/blog/real-banarasi')).toBe(false);
 		expect(h.redirects.get('/blog/real-banarasi-checks')?.targetPath).toBe('/blog/real-banarasi');
 	});
@@ -293,7 +297,7 @@ describe('blog admin service', () => {
 			targetPath: '/offers',
 			reason: 'manual',
 		});
-		await h.admin.update(post.id, write({ slug: 'banarasi', categoryIds: [categoryId()] }), 'adm_1');
+		await h.admin.update(post.id, edit({ slug: 'banarasi', categoryIds: [categoryId()] }), 'adm_1');
 		expect([...h.redirects.values()].map((row) => [row.sourcePath, row.targetPath])).toEqual([
 			['/blog/how-to-spot-a-real-banarasi', '/blog/banarasi'],
 		]);

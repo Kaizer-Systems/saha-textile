@@ -37,6 +37,7 @@ import { AccountMoneyService } from '../party-openings/account-money.service';
 import { ParcelEndStatesController } from './parcel-end-states.controller';
 import { ParcelEndStatesService } from './parcel-end-states.service';
 import { BusinessAddressesService } from './business-addresses.service';
+import { BusinessReceiptEmail } from './business-receipt-email';
 import { BusinessReceiptsService } from './business-receipts.service';
 import { BusinessReceiptUndoController, OrderPaymentUndoController } from './receipt-undo.controller';
 import { ReceiptUndoService } from './receipt-undo.service';
@@ -108,6 +109,7 @@ import { RupeeOrderService } from './rupee-order.service';
 		AdminCartService,
 		AdminOrdersService,
 		BusinessReceiptsService,
+		BusinessReceiptEmail,
 		AccountMoneyService,
 		ReceiptUndoService,
 		BusinessAddressesService,

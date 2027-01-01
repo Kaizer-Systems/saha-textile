@@ -440,6 +440,7 @@ export class OpenOrdersService {
 			// The whole order is held and every payment it already has is given to the account (R1-02).
 			if (input.then === 'toAccount')
 				await this.accountHold?.goesOnAccount(saved, { dueOn, note: null }, actor.id, at, context);
+			await this.orders.keepTold(before, saved, context);
 			return { before, saved };
 		});
 		await this.orders.tell(before, saved);

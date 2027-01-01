@@ -142,6 +142,19 @@ describe('locale middleware', () => {
 		expect(english.node.req).not.toHaveProperty('originalUrl');
 	});
 
+	it('renders the not-found page for a product that is not on the shop, and never caches it', async () => {
+		address.storefrontAddress.mockReturnValue({ status: 404 });
+		const request = event('/product/off-for-now', { originalUrl: '/product/off-for-now' });
+		expect(await run(request)).toBeUndefined();
+		expect(request.node.res.statusCode).toBe(404);
+		expect(request.node.req.url).toBe('/en/404');
+		expect(request.node.req).toHaveProperty('originalUrl', '/en/404');
+		expect(h3.setResponseHeaders).toHaveBeenCalledWith(expect.anything(), {
+			'Cache-Control': 'no-store',
+			'X-Robots-Tag': 'noindex',
+		});
+	});
+
 	it('refuses to cache a 410 before the catalogue has loaded', async () => {
 		address.storefrontAddress.mockReturnValue({ status: 410 });
 		address.legacyCatalogReady.mockReturnValue(false);

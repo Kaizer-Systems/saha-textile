@@ -2,8 +2,8 @@
  * One hop off an old WordPress or WooCommerce address.
  *
  * Order is fixed: junk patterns, then an exact redirect row, then a same-path
- * English prefix only when that page exists, otherwise 410 on the original URL.
- * The homepage is never the fallback.
+ * English prefix only when that page exists, otherwise 410 on the original URL (404 for a
+ * product's address, which may be a page again). The homepage is never the fallback.
  *
  * The address is normalised first: lower case, no trailing slash, no `/page/N`, no shop
  * filters. Rows are stored without a language; the target takes the request's language.
@@ -16,8 +16,8 @@ export interface SeoRedirectRow {
 }
 
 export interface LegacyResolution {
-	status: 301 | 302 | 410;
-	/** Absent when the answer is 410. */
+	status: 301 | 302 | 404 | 410;
+	/** Absent when the answer is 404 or 410. */
 	location?: string;
 }
 
@@ -226,7 +226,11 @@ export function resolveLegacyAddress(
 		const clean = `/${locale}${path}`;
 		return live && pathname !== clean ? { status: 301, location: `${clean}${cleaned}` } : null;
 	}
-	return live ? { status: 301, location: `/en${path}${cleaned}` } : { status: 410 };
+	if (live) return { status: 301, location: `/en${path}${cleaned}` };
+	// "Gone" is for good, and a product may only be off the shop for now: hidden, a draft again, or waiting for its
+	// launch. The shop is never told which, so its address is not found, as it is under a language. A product that ended
+	// has a row that says so, above.
+	return { status: path.startsWith('/product/') ? 404 : 410 };
 }
 
 export interface CollapsedRedirect {

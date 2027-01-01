@@ -32,6 +32,18 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 		return answer.body as T;
 	};
 	const listed = async () => (await get<CatalogSitemap>('/catalog/sitemap')).paths;
+	/** What the shop answers at an address before it draws a page: null where the page itself answers. */
+	const answerAt = async (path: string) => {
+		const rows = await get<SeoRedirectRow[]>('/catalog/products/legacy-redirects');
+		const live = await get<{ products: string[]; collections: string[] }>('/catalog/live-paths');
+		const pages = new Set([
+			...live.products.map((slug) => `/product/${slug}`),
+			...live.collections.map((collection) => `/collections/${collection}`),
+		]);
+		return resolveLegacyAddress(path, rows, (bare) => pages.has(bare));
+	};
+	const viewOf = async (slug: string) =>
+		(await ask(copy, GUEST, { method: 'GET', url: `/catalog/products/${slug}/view` })).status;
 	const head = async (path: string, locale = 'en') =>
 		(await get<{ route: SeoRoute | null }>(`/catalog/seo-route?path=${encodeURIComponent(path)}&locale=${locale}`))
 			.route;
@@ -160,19 +172,11 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 
 		// Each address listed is a page of the shop: neither sent elsewhere, nor gone, nor unknown.
 		const rows = await get<SeoRedirectRow[]>('/catalog/products/legacy-redirects');
-		const live = await get<{ products: string[]; collections: string[] }>('/catalog/live-paths');
-		const pages = new Set([
-			...live.products.map((slug) => `/product/${slug}`),
-			...live.collections.map((path) => `/collections/${path}`),
-		]);
 		expect(rows.map((row) => row.sourcePath)).toEqual(
 			expect.arrayContaining(['/product/shantipur-tant', '/collections/jamdani']),
 		);
 		for (const path of renamed) {
-			expect(
-				resolveLegacyAddress(path, rows, (bare) => pages.has(bare)),
-				path,
-			).toBeNull();
+			expect(await answerAt(path), path).toBeNull();
 			const [, , kind, name] = path.split('/');
 			if (kind === 'product') await get(`/catalog/products/${name}/view`);
 			if (kind === 'collections') await get(`/catalog/placements?path=${name}`);
@@ -185,13 +189,23 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 			['bn', 4],
 		]);
 
-		// Off the list of the shop, and gone from it for good.
+		// Off the shop for now: not listed and not found, with a language (the page finds no product) and without one.
 		await saveForm(tant, 'SM-1', { showOnShop: false });
 		expect(await listed()).not.toContain('/en/product/phulia-tant');
+		expect(await answerAt('/product/phulia-tant')).toEqual({ status: 404 });
+		expect(await answerAt('/en/product/phulia-tant')).toBeNull();
+		expect(await viewOf('phulia-tant')).toBe(404);
+		// Back, and its address is a page again.
 		await saveForm(tant, 'SM-1', { showOnShop: true });
 		expect(await listed()).toContain('/en/product/phulia-tant');
+		expect(await answerAt('/product/phulia-tant')).toEqual({ status: 301, location: '/en/product/phulia-tant' });
+		expect(await viewOf('phulia-tant')).toBe(200);
+
+		// Gone for good, which a row says: the same answer with a language and without one.
 		await save(`/admin/catalog/products/${kurta}/discontinue`, {});
 		expect((await listed()).filter((path) => path.includes('kurta'))).toEqual([]);
+		expect(await answerAt('/product/handloom-kurta')).toEqual({ status: 410 });
+		expect(await answerAt('/en/product/handloom-kurta')).toEqual({ status: 410 });
 	});
 
 	it('refuses a part the addresses do not have', async () => {

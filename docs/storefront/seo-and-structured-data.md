@@ -82,7 +82,7 @@ Fixed pages take a shortcut: `translatedBreadcrumb(key, head)` (`shared/util/bre
 
 Titles and descriptions are in the page's language. The words come from the language files or from content that staff wrote in that language.
 
-**Head data by address.** After its defaults, every public page asks `GET /catalog/seo-route?path=&locale=` for the head data of its address. For a product or a category it is read from the product or the category itself: the SEO title and description written in the admin, else the name (and a product's description). An address that is no longer a product or category of the shop has none. A description fills an empty or generated one, so a category's own meta description takes the place of the generated sentence. A row stored for the address in `seoRoutes` adds only its robots value, which applies when the page set none; any other address has what is stored for it, or nothing. The page's own values always win, and a failed request changes nothing.
+**Head data by address.** After its defaults, every public page asks `GET /catalog/seo-route?path=&locale=` for the head data of its address. For a product or a category it is read from the product or the category itself: the SEO title and description written in the admin, else the name (and a product's description). An address that is not a product or category on the shop has none. A description fills an empty or generated one, so a category's own meta description takes the place of the generated sentence. A row stored for the address in `seoRoutes` adds only its robots value, which applies when the page set none; any other address has what is stored for it, or nothing. The page's own values always win, and a failed request changes nothing.
 
 **A hidden tab.** While the tab is in the background its title alternates two short lines ("⚡ Come Back !!" and an offers line, or the running event's countdown) and returns to the page's title when the shopper comes back. Search engines read the server's HTML, which carries the page's own title.
 
@@ -138,8 +138,8 @@ The shop never redirects on a browser language or an IP address. `/` answers `30
 
 ### Not found and gone
 
-- **Not found.** The catch-all route and `/404` export `notFoundRouteMeta`. The server answers them `404`, so a mistyped address is never a `200` page claiming itself as canonical. A product or category the catalogue does not have, and a blog post the API does not know, draw the same page at the same address.
-- **Gone.** A retired address draws the gone page with status `410` and `X-Robots-Tag: noindex`. The answer may be cached for an hour once the old-address lists have loaded, and is `no-store` before that.
+- **Not found.** The catch-all route and `/404` export `notFoundRouteMeta`. The server answers them `404`, so a mistyped address is never a `200` page claiming itself as canonical. A product or category the catalogue does not have, and a blog post the API does not know, draw the same page at the same address. A product that is off the shop for now (hidden, a draft again or waiting for its launch) is one of them: its address answers `404` with a language and without one, and is a page again as soon as the product is back. The answer does not say that there is such a product.
+- **Gone.** An address retired for good, such as a discontinued product's without a replacement, draws the gone page with status `410` and `X-Robots-Tag: noindex`. The answer may be cached for an hour once the old-address lists have loaded, and is `no-store` before that.
 
 ### Staging and development servers
 
@@ -164,7 +164,7 @@ The counts of addresses in Settings › Languages come from the same place, so t
 | One part             | The list itself                                      | `/sitemap.xml`                                         |
 | More                 | A sitemap index that names one file for each of them | `/sitemap-part-1.xml`, `/sitemap-part-2.xml` and so on |
 
-An item's languages are always in the same file. The first part has Home and the shop's fixed pages. A part that is no longer there, because the list became shorter, answers `404` with `no-store`. Search engines are given `/sitemap.xml` only, and follow the index from there.
+An item's languages are always in the same file. The first part has Home and the shop's fixed pages. A part beyond the last one answers `404` with `no-store`; that happens when the list becomes shorter. Search engines are given `/sitemap.xml` only, and follow the index from there.
 
 When the API does not answer, the sitemap answers `503` with `Retry-After: 60` and `no-store`, never an empty list. Every other sitemap address, such as those of the previous website, answers `410`.
 
@@ -239,7 +239,7 @@ An address from the previous website is resolved in one hop, before the language
 3. WordPress leftovers (`/wp-admin`, `/wp-content`, `/wp-json`, feeds, other sitemaps, builder and attachment queries) answer `410`. A site search (`/?s=…`) answers `301` to `/search`; `/my-account` answers `302` to `/account`.
 4. An exact redirect row answers with its own status (`301`, `302` or `410`) and its target in the language of the request. A row never applies to the shop's own live page under a language.
 5. Old category and tag addresses (`/product-category/…`, `/product-tag/…`) without a row answer `410`.
-6. An address without a language answers `301` to its `/en/` address when it is a live page, and `410` when it is not. A live page is a fixed page on the `LIVE_EXACT` list, anything under `/blog/`, `/account/` or `/auth/`, a product slug the catalogue has, or a category path it has. The home page is never the fallback.
+6. An address without a language answers `301` to its `/en/` address when it is a live page. When it is not, a product's address (`/product/…`) answers `404` with `no-store`, as the same address under a language does, because the product may come back; every other one answers `410`. A live page is a fixed page on the `LIVE_EXACT` list, anything under `/blog/`, `/account/` or `/auth/`, a product slug the catalogue has, or a category path it has. The home page is never the fallback.
 7. An address under a language is served as it is; an untidy form of a live page answers `301` to its clean address.
 
 The middleware keeps two lists in memory, refreshed from the API every 15 seconds with an ETag: the redirect rows (`GET /catalog/products/legacy-redirects`) and the live product and category paths (`GET /catalog/live-paths`). Staff manage redirect rows through `GET`, `POST` and `DELETE /admin/catalog/redirects` (`product.index` to read, `product.edit` to change); saving one collapses any chain. The API also writes rows by itself: for a product whose slug changes, a category whose path moves, and a published blog post that is removed. How the rows are seeded and approved is in [Storefront data and search](../database/storefront-cutover.md#old-addresses); how the lists are shared between copies is in [Page server under load](./page-server-under-load.md#the-old-address-lists).

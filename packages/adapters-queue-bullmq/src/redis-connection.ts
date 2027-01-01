@@ -93,6 +93,8 @@ const SENTINEL_ANSWER_MS = 2_000;
 /**
  * How long a connection to the main Redis may take to open. A server that is gone answers nothing, and until this ends
  * the client can't ask the Sentinels again, though they name a standby a few seconds after the main one is lost.
+ * A healthy one opens within milliseconds, or within a second when its first packet is lost. One that takes longer is
+ * tried again at once by the client, and by BullMQ after a second; what was asked meanwhile waits, without an error.
  */
 const MAIN_OPENS_MS = 3_000;
 

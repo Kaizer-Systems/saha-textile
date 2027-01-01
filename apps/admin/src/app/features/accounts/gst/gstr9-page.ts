@@ -6,6 +6,7 @@ import { ActivatedRoute } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
@@ -51,7 +52,15 @@ export function monthAgrees(m: GstMonthCheck): boolean {
  */
 @Component({
 	selector: 'app-gstr9-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ExportMenu],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		ExportMenu,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './gstr9-page.html',
 })
 export class Gstr9Page {

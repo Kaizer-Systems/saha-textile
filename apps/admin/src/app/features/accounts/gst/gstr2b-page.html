@@ -15,17 +15,20 @@
 				[required]="true"
 				[(value)]="month"
 			/>
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="gstr2b_registration"
-				[attr.aria-label]="'gst_registration' | transloco"
-				[ngModel]="registrationId()"
-				(ngModelChange)="registrationId.set($event)"
+				[title]="'gst_registration' | transloco"
+				[value]="registrationId()"
+				(update)="registrationId.set($any($event.value))"
 			>
 				@for (r of active(); track r.id) {
-				<option [value]="r.id">GSTIN: {{ r.gstin }}</option>
+				<ng-option
+					[value]="r.id"
+					[label]="'GSTIN: ' + r.gstin"
+				/>
 				}
-			</select>
+			</select2>
 			@if (!view.data()?.locked) {
 			<label
 				*hasPermission="'accounts.edit'"
@@ -119,27 +122,29 @@
 						} } @if (row.tie; as tie) { @if (v.locked || !canEdit()) { @if (noteBillNumber(tie); as bill) {
 						<small class="d-block">{{ 'gstr2b_note_on' | transloco: { bill } }}</small>
 						} } @else {
-						<select
-							class="form-select form-select-sm w-auto"
-							[attr.aria-label]="'gstr2b_note_bill' | transloco"
+						<select2
+							class="custom-select min-w-cls keep-case"
+							[title]="'gstr2b_note_bill' | transloco"
+							[value]="noteBill(tie)"
 							[disabled]="busy()"
-							[ngModel]="noteBill(tie)"
-							(ngModelChange)="sayNoteBill(row, $event)"
+							(update)="sayNoteBill(row, $any($event.value))"
 						>
-							<option
+							<ng-option
 								value=""
+								[label]="'gstr2b_note_bill' | transloco"
 								disabled
-							>
-								{{ 'gstr2b_note_bill' | transloco }}
-							</option>
+							/>
 							@for (one of tie.choices; track one.billId) {
-							<option [value]="one.billId">
-								{{ one.number }} · {{ day(one.date) }}{{ one.gone ? ' · ' + ('gstr2b_note_voided' |
-								transloco) : '' }}
-							</option>
+							<ng-option
+								[value]="one.billId"
+								[label]="one.number + ' · ' + day(one.date) + (one.gone ? ' · ' + ('gstr2b_note_voided' | transloco) : '')"
+							/>
 							}
-							<option value="none">{{ 'gstr2b_note_none' | transloco }}</option>
-						</select>
+							<ng-option
+								value="none"
+								[label]="'gstr2b_note_none' | transloco"
+							/>
+						</select2>
 						} }
 					</td>
 					<td class="text-nowrap">{{ side(row.books) }}</td>

@@ -7,17 +7,20 @@
 			<h5 class="mb-1">{{ 'gst_returns_title' | transloco }}</h5>
 			<small class="text-muted">{{ heading() }}</small>
 		</div>
-		<select
-			class="form-select w-auto"
+		<select2
+			class="custom-select min-w-cls keep-case"
 			id="gst_registration"
-			[attr.aria-label]="'gst_registration' | transloco"
-			[ngModel]="registrationId()"
-			(ngModelChange)="registrationId.set($event)"
+			[title]="'gst_registration' | transloco"
+			[value]="registrationId()"
+			(update)="registrationId.set($any($event.value))"
 		>
 			@for (r of active(); track r.id) {
-			<option [value]="r.id">GSTIN: {{ r.gstin }}</option>
+			<ng-option
+				[value]="r.id"
+				[label]="'GSTIN: ' + r.gstin"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 	@if (calendarProblem(); as problem) {
 	<app-read-failed

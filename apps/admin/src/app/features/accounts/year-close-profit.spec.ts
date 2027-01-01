@@ -16,6 +16,7 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { choose, chosenIn, isList, isOff } from '@shared/ui/select/select.testing';
 
 import { YearClosePage } from './year-close-page';
 
@@ -188,8 +189,9 @@ const cells = (row: Element | null | undefined) =>
 	[...(row?.querySelectorAll('th, td') ?? [])].map((cell) => cell.textContent?.trim() ?? '');
 const enter = (control: Element | null, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 describe('a firm’s profit shared as the deed says (YC1, YC3)', () => {
@@ -347,7 +349,7 @@ describe('a proprietor’s profit to capital (YC1)', () => {
 describe('a company’s general reserve, and picking and saving a choice (YC1)', () => {
 	it('shows the reserve basis and value only for general reserve, and what moves to it', async () => {
 		const { fixture, page } = await opened(COMPANY);
-		expect(el<HTMLSelectElement>(fixture, '#yc_reserve_basis')?.value).toBe('percent');
+		expect(chosenIn(el(fixture, '#yc_reserve_basis'))).toBe('percent');
 		expect(el<HTMLInputElement>(fixture, '#yc_reserve_value')?.value).toBe('10');
 		expect(notes(fixture)).toContain('year_close_reserve_moves');
 		expect(page.chosen()).toEqual(choice('to_general_reserve', { reserveValue: 10 }));
@@ -406,7 +408,7 @@ describe('a company’s general reserve, and picking and saving a choice (YC1)',
 		const { fixture } = await opened({ ...COMPANY, closedAt: '2026-05-10T06:00:00.000Z' });
 		expect(radios(fixture).every((radio) => radio.disabled)).toBe(true);
 		expect(el<HTMLButtonElement>(fixture, '#yc_choice_save')?.disabled).toBe(true);
-		expect(el<HTMLSelectElement>(fixture, '#yc_reserve_basis')?.disabled).toBe(true);
+		expect(isOff(el(fixture, '#yc_reserve_basis'))).toBe(true);
 		expect(el<HTMLInputElement>(fixture, '#yc_reserve_value')?.disabled).toBe(true);
 	});
 

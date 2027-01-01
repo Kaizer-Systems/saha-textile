@@ -4,16 +4,22 @@
 >
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div class="d-flex align-items-center gap-2">
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select keep-case"
 				id="periods_year"
-				[attr.aria-label]="'accounts_year' | transloco"
-				[ngModel]="year()"
-				(ngModelChange)="year.set($event)"
+				[title]="'accounts_year' | transloco"
+				[value]="year()"
+				(update)="year.set($any($event.value))"
 			>
-				<option value="this">{{ 'accounts_this_year' | transloco }}</option>
-				<option value="last">{{ 'accounts_last_year' | transloco }}</option>
-			</select>
+				<ng-option
+					value="this"
+					[label]="'accounts_this_year' | transloco"
+				/>
+				<ng-option
+					value="last"
+					[label]="'accounts_last_year' | transloco"
+				/>
+			</select2>
 			<small class="text-muted">{{ yearLabel() }} · {{ 'accounts_periods_sub' | transloco }}</small>
 		</div>
 		<a
@@ -324,19 +330,24 @@
 		<label
 			class="form-label-title"
 			for="file_gstin"
+			id="file_gstin_label"
 		>
 			GSTIN
 		</label>
-		<select
-			class="form-select mb-3"
+		<select2
+			class="custom-select keep-case d-block mb-3"
 			id="file_gstin"
-			[ngModel]="fileRegistration()"
-			(ngModelChange)="fileRegistration.set($event)"
+			ariaLabelledby="file_gstin_label"
+			[value]="fileRegistration()"
+			(update)="fileRegistration.set($any($event.value))"
 		>
 			@for (r of unfiledRegistrations(); track r.id) {
-			<option [value]="r.id">{{ r.gstin }}</option>
+			<ng-option
+				[value]="r.id"
+				[label]="r.gstin"
+			/>
 			}
-		</select>
+		</select2>
 		}
 		<div class="row g-3">
 			<div class="col-md-6">

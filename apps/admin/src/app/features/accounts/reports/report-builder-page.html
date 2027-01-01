@@ -65,19 +65,24 @@
 							<label
 								class="form-label-title"
 								for="report_dataset"
+								id="report_dataset_label"
 							>
 								{{ 'report_data' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="report_dataset"
-								[ngModel]="dataset()"
-								(ngModelChange)="setDataset($event)"
+								ariaLabelledby="report_dataset_label"
+								[value]="dataset()"
+								(update)="setDataset($any($event.value))"
 							>
 								@for (d of datasets(); track d) {
-								<option [value]="d">{{ 'report_dataset_' + d | transloco }}</option>
+								<ng-option
+									[value]="d"
+									[label]="'report_dataset_' + d | transloco"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="col-md-6">
 							<span class="form-label-title d-block">{{ 'report_period' | transloco }}</span>
@@ -111,18 +116,24 @@
 						</span>
 						}
 					</div>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="report_add_column"
-						[attr.aria-label]="'report_add_column' | transloco"
-						[ngModel]="''"
-						(ngModelChange)="addColumn($event)"
+						[title]="'report_add_column' | transloco"
+						[value]="''"
+						(update)="addColumn($any($event.value))"
 					>
-						<option value="">{{ 'report_add_column' | transloco }}</option>
+						<ng-option
+							value=""
+							[label]="'report_add_column' | transloco"
+						/>
 						@for (f of fields(); track f.key) { @if (!columns().includes(f.key)) {
-						<option [value]="f.key">{{ label(f.key) }}</option>
+						<ng-option
+							[value]="f.key"
+							[label]="label(f.key)"
+						/>
 						} }
-					</select>
+					</select2>
 				</div>
 			</div>
 			<div class="card">
@@ -133,53 +144,68 @@
 					<!-- Brief 26 N9: the report's own conditions join by all, any or none; groups add their own. -->
 					<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
 						<span>{{ 'report_keep_rows' | transloco }}</span>
-						<select
-							class="form-select w-auto"
+						<select2
+							class="custom-select keep-case"
 							id="report_match"
-							[attr.aria-label]="'report_keep_rows' | transloco"
-							[ngModel]="match()"
-							(ngModelChange)="match.set($event)"
+							[title]="'report_keep_rows' | transloco"
+							[value]="match()"
+							(update)="match.set($any($event.value))"
 						>
 							@for (m of matches; track m) {
-							<option [value]="m">{{ 'report_match_' + m | transloco }}</option>
+							<ng-option
+								[value]="m"
+								[label]="'report_match_' + m | transloco"
+							/>
 							}
-						</select>
+						</select2>
 						<span>{{ 'report_of' | transloco }}</span>
 					</div>
 					@for (f of filters(); track $index; let i = $index) {
 					<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
-						<select
-							class="form-select w-auto"
-							[attr.aria-label]="'report_filter_field' | transloco"
-							[ngModel]="f.field"
-							(ngModelChange)="setFilter(i, { field: $event })"
+						<select2
+							class="custom-select min-w-cls keep-case"
+							[title]="'report_filter_field' | transloco"
+							[value]="f.field"
+							(update)="setFilter(i, { field: $any($event.value) })"
 						>
 							@for (field of fields(); track field.key) {
-							<option [value]="field.key">{{ label(field.key) }}</option>
+							<ng-option
+								[value]="field.key"
+								[label]="label(field.key)"
+							/>
 							}
-						</select>
-						<select
-							class="form-select w-auto"
-							[attr.aria-label]="'report_filter_op' | transloco"
-							[ngModel]="f.op"
-							(ngModelChange)="setFilter(i, { op: $event })"
+						</select2>
+						<select2
+							class="custom-select keep-case"
+							[title]="'report_filter_op' | transloco"
+							[value]="f.op"
+							(update)="setFilter(i, { op: $any($event.value) })"
 						>
 							@for (op of opsFor(f.field); track op) {
-							<option [value]="op">{{ 'report_op_' + op | transloco }}</option>
+							<ng-option
+								[value]="op"
+								[label]="'report_op_' + op | transloco"
+							/>
 							}
-						</select>
+						</select2>
 						@if (compares(f.op)) {
-						<select
-							class="form-select w-auto"
-							[attr.aria-label]="'report_filter_values' | transloco"
-							[ngModel]="f.values[0] ?? ''"
-							(ngModelChange)="setFilter(i, { values: [$event] })"
+						<select2
+							class="custom-select min-w-cls keep-case"
+							[title]="'report_filter_values' | transloco"
+							[value]="f.values[0] ?? ''"
+							(update)="setFilter(i, { values: [$any($event.value)] })"
 						>
-							<option value="">—</option>
+							<ng-option
+								value=""
+								label="—"
+							/>
 							@for (field of fields(); track field.key) {
-							<option [value]="field.key">{{ label(field.key) }}</option>
+							<ng-option
+								[value]="field.key"
+								[label]="label(field.key)"
+							/>
 							}
-						</select>
+						</select2>
 						} @if (!compares(f.op) && !valueless(f.op)) {
 						<input
 							class="form-control w-auto flex-grow-1"
@@ -204,16 +230,19 @@
 						[id]="'report_group_' + gi"
 					>
 						<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
-							<select
-								class="form-select w-auto"
-								[attr.aria-label]="'report_group' | transloco"
-								[ngModel]="g.match"
-								(ngModelChange)="setGroupMatch(gi, $event)"
+							<select2
+								class="custom-select keep-case"
+								[title]="'report_group' | transloco"
+								[value]="g.match"
+								(update)="setGroupMatch(gi, $any($event.value))"
 							>
 								@for (m of matches; track m) {
-								<option [value]="m">{{ 'report_match_' + m | transloco }}</option>
+								<ng-option
+									[value]="m"
+									[label]="'report_match_' + m | transloco"
+								/>
 								}
-							</select>
+							</select2>
 							<span>{{ 'report_of' | transloco }}</span>
 							<button
 								type="button"
@@ -226,38 +255,50 @@
 						</div>
 						@for (f of g.filters; track $index; let i = $index) {
 						<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
-							<select
-								class="form-select w-auto"
-								[attr.aria-label]="'report_filter_field' | transloco"
-								[ngModel]="f.field"
-								(ngModelChange)="setGroupFilter(gi, i, { field: $event })"
+							<select2
+								class="custom-select min-w-cls keep-case"
+								[title]="'report_filter_field' | transloco"
+								[value]="f.field"
+								(update)="setGroupFilter(gi, i, { field: $any($event.value) })"
 							>
 								@for (field of fields(); track field.key) {
-								<option [value]="field.key">{{ label(field.key) }}</option>
+								<ng-option
+									[value]="field.key"
+									[label]="label(field.key)"
+								/>
 								}
-							</select>
-							<select
-								class="form-select w-auto"
-								[attr.aria-label]="'report_filter_op' | transloco"
-								[ngModel]="f.op"
-								(ngModelChange)="setGroupFilter(gi, i, { op: $event })"
+							</select2>
+							<select2
+								class="custom-select keep-case"
+								[title]="'report_filter_op' | transloco"
+								[value]="f.op"
+								(update)="setGroupFilter(gi, i, { op: $any($event.value) })"
 							>
 								@for (op of opsFor(f.field); track op) {
-								<option [value]="op">{{ 'report_op_' + op | transloco }}</option>
+								<ng-option
+									[value]="op"
+									[label]="'report_op_' + op | transloco"
+								/>
 								}
-							</select>
+							</select2>
 							@if (compares(f.op)) {
-							<select
-								class="form-select w-auto"
-								[attr.aria-label]="'report_filter_values' | transloco"
-								[ngModel]="f.values[0] ?? ''"
-								(ngModelChange)="setGroupFilter(gi, i, { values: [$event] })"
+							<select2
+								class="custom-select min-w-cls keep-case"
+								[title]="'report_filter_values' | transloco"
+								[value]="f.values[0] ?? ''"
+								(update)="setGroupFilter(gi, i, { values: [$any($event.value)] })"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (field of fields(); track field.key) {
-								<option [value]="field.key">{{ label(field.key) }}</option>
+								<ng-option
+									[value]="field.key"
+									[label]="label(field.key)"
+								/>
 								}
-							</select>
+							</select2>
 							} @if (!compares(f.op) && !valueless(f.op)) {
 							<input
 								class="form-control w-auto flex-grow-1"
@@ -312,63 +353,81 @@
 						<div class="col-md-6">
 							<span class="form-label-title d-block">{{ 'report_group_by' | transloco }}</span>
 							@for (n of [0, 1, 2]; track n) { @if (n <= groupBy().length) {
-							<select
-								class="form-select mb-2"
-								[attr.aria-label]="'report_group_by' | transloco"
-								[ngModel]="groupBy()[n] ?? ''"
-								(ngModelChange)="setGroup(n, $event)"
+							<select2
+								class="custom-select keep-case d-block mb-2"
+								[title]="'report_group_by' | transloco"
+								[value]="groupBy()[n] ?? ''"
+								(update)="setGroup(n, $any($event.value))"
 							>
-								<option value="">
-									{{ n ? ('report_then_nothing' | transloco) : ('report_no_groups' | transloco) }}
-								</option>
+								<ng-option
+									value=""
+									[label]="n ? ('report_then_nothing' | transloco) : ('report_no_groups' | transloco)"
+								/>
 								@for (c of columns(); track c) { @if (typeOf(c) === 'text' || typeOf(c) === 'date') {
-								<option [value]="c">{{ label(c) }}</option>
+								<ng-option
+									[value]="c"
+									[label]="label(c)"
+								/>
 								} }
-							</select>
+							</select2>
 							@if (groupBy()[n]; as g) { @if (typeOf(g) === 'date') {
-							<select
-								class="form-select mb-2"
+							<select2
+								class="custom-select keep-case d-block mb-2"
 								[id]="'report_bucket_' + n"
-								[attr.aria-label]="'report_bucket' | transloco"
-								[ngModel]="buckets()[g] ?? 'day'"
-								(ngModelChange)="setBucket(g, $event)"
+								[title]="'report_bucket' | transloco"
+								[value]="buckets()[g] ?? 'day'"
+								(update)="setBucket(g, $any($event.value))"
 							>
 								@for (b of bucketChoices; track b) {
-								<option [value]="b">{{ 'report_bucket_' + b | transloco }}</option>
+								<ng-option
+									[value]="b"
+									[label]="'report_bucket_' + b | transloco"
+								/>
 								}
-							</select>
+							</select2>
 							} } } }
 							<!-- B3: the Columns shelf spreads the grouped list into a pivot. -->
 							@if (groupBy().length) {
 							<label
 								class="form-label-title d-block mt-2"
 								for="report_pivot"
+								id="report_pivot_label"
 							>
 								{{ 'report_pivot' | transloco }}
 							</label>
-							<select
-								class="form-select mb-2"
+							<select2
+								class="custom-select keep-case d-block mb-2"
 								id="report_pivot"
-								[ngModel]="pivot() ?? ''"
-								(ngModelChange)="setPivot($event)"
+								ariaLabelledby="report_pivot_label"
+								[value]="pivot() ?? ''"
+								(update)="setPivot($any($event.value))"
 							>
-								<option value="">{{ 'report_pivot_none' | transloco }}</option>
+								<ng-option
+									value=""
+									[label]="'report_pivot_none' | transloco"
+								/>
 								@for (c of pivotChoices(); track c) {
-								<option [value]="c">{{ label(c) }}</option>
+								<ng-option
+									[value]="c"
+									[label]="label(c)"
+								/>
 								}
-							</select>
+							</select2>
 							@if (pivot(); as p) { @if (typeOf(p) === 'date') {
-							<select
-								class="form-select mb-2"
+							<select2
+								class="custom-select keep-case d-block mb-2"
 								id="report_bucket_pivot"
-								[attr.aria-label]="'report_bucket' | transloco"
-								[ngModel]="buckets()[p] ?? 'day'"
-								(ngModelChange)="setBucket(p, $event)"
+								[title]="'report_bucket' | transloco"
+								[value]="buckets()[p] ?? 'day'"
+								(update)="setBucket(p, $any($event.value))"
 							>
 								@for (b of bucketChoices; track b) {
-								<option [value]="b">{{ 'report_bucket_' + b | transloco }}</option>
+								<ng-option
+									[value]="b"
+									[label]="'report_bucket_' + b | transloco"
+								/>
 								}
-							</select>
+							</select2>
 							} } }
 						</div>
 						<div class="col-md-6">
@@ -380,21 +439,29 @@
 								<label
 									class="mb-0 flex-grow-1"
 									[for]="'report_agg_' + c"
+									[id]="'report_agg_' + c + '_label'"
 								>
 									{{ label(c) }}
 								</label>
-								<select
-									class="form-select w-auto"
+								<select2
+									class="custom-select keep-case"
 									[id]="'report_agg_' + c"
-									[ngModel]="shownAggregate(c)"
-									(ngModelChange)="setAggregate(c, $event)"
+									[ariaLabelledby]="'report_agg_' + c + '_label'"
+									[value]="shownAggregate(c)"
+									(update)="setAggregate(c, $any($event.value))"
 								>
 									@if (!numeric(c)) {
-									<option value="">{{ 'report_agg_none' | transloco }}</option>
+									<ng-option
+										value=""
+										[label]="'report_agg_none' | transloco"
+									/>
 									} @for (a of aggregatesFor(typeOf(c)); track a) {
-									<option [value]="a">{{ 'report_agg_' + a | transloco }}</option>
+									<ng-option
+										[value]="a"
+										[label]="'report_agg_' + a | transloco"
+									/>
 									}
-								</select>
+								</select2>
 							</div>
 							} }
 							<span class="form-label-title d-block">{{ 'report_totals' | transloco }}</span>
@@ -417,27 +484,39 @@
 							}
 							<span class="form-label-title d-block mt-2">{{ 'report_sort' | transloco }}</span>
 							<div class="d-flex gap-2">
-								<select
-									class="form-select"
-									[attr.aria-label]="'report_sort' | transloco"
-									[ngModel]="sort()?.field ?? ''"
-									(ngModelChange)="setSort($event, sort()?.direction ?? 'desc')"
+								<select2
+									class="custom-select keep-case"
+									[title]="'report_sort' | transloco"
+									[value]="sort()?.field ?? ''"
+									(update)="setSort($any($event.value), sort()?.direction ?? 'desc')"
 								>
-									<option value="">{{ 'report_sort_none' | transloco }}</option>
+									<ng-option
+										value=""
+										[label]="'report_sort_none' | transloco"
+									/>
 									@for (c of columns(); track c) {
-									<option [value]="c">{{ label(c) }}</option>
+									<ng-option
+										[value]="c"
+										[label]="label(c)"
+									/>
 									}
-								</select>
-								<select
-									class="form-select w-auto"
-									[attr.aria-label]="'report_sort_direction' | transloco"
+								</select2>
+								<select2
+									class="custom-select keep-case"
+									[title]="'report_sort_direction' | transloco"
+									[value]="sort()?.direction ?? 'desc'"
 									[disabled]="!sort()"
-									[ngModel]="sort()?.direction ?? 'desc'"
-									(ngModelChange)="setSort(sort()?.field ?? '', $event)"
+									(update)="setSort(sort()?.field ?? '', $any($event.value))"
 								>
-									<option value="desc">{{ 'report_sort_desc' | transloco }}</option>
-									<option value="asc">{{ 'report_sort_asc' | transloco }}</option>
-								</select>
+									<ng-option
+										value="desc"
+										[label]="'report_sort_desc' | transloco"
+									/>
+									<ng-option
+										value="asc"
+										[label]="'report_sort_asc' | transloco"
+									/>
+								</select2>
 							</div>
 						</div>
 					</div>

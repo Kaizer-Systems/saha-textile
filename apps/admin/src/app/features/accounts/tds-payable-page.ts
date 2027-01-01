@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode, refusalWords, type RefusalWords } from '@core/accounts/books-refusal';
@@ -65,6 +66,8 @@ export function quarterDays(quarter: string, quarters: readonly TdsQuarter[]): [
 		HasPermissionDirective,
 		RouterLink,
 		ReadFailed,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './tds-payable-page.html',
 })

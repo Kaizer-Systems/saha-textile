@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -43,7 +44,7 @@ export const THEN_CHOICES: readonly string[] = [...WORD_THENS, ...TOP_UP_GATEWAY
  */
 @Component({
 	selector: 'app-matching-rules',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, Select2, Select2OptionDirective],
 	templateUrl: './matching-rules.html',
 })
 export class MatchingRulesPage {

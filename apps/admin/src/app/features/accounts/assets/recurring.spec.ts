@@ -22,6 +22,7 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { RecurringPage, dueThisWeek, entryAmount } from './recurring-page';
 
@@ -167,12 +168,13 @@ const all = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 const modal = (selector: string) => document.querySelector(`.rec-test-modal ${selector}`) as HTMLElement | null;
 const lineRows = () =>
 	[...document.querySelectorAll('.rec-test-modal tbody tr')].filter((tr) =>
-		tr.querySelector('select'),
+		tr.querySelector('select2'),
 	) as HTMLElement[];
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 describe('the recurring entries routes', () => {
@@ -277,18 +279,20 @@ describe('adding and changing an entry', () => {
 		expect(modal('#rec_day')).not.toBeNull();
 		expect(modal('#rec_reverse')).not.toBeNull();
 		expect((modal('#rec_save') as HTMLButtonElement).disabled).toBe(true);
-		expect(
-			[...(lineRows()[0]?.querySelectorAll('select')[0]?.querySelectorAll('option') ?? [])].map((o) => o.value),
-		).toEqual(['', 'rent', 'cash']);
+		expect(optionsOf(lineRows()[0]?.querySelectorAll('select2')[0]).map((o) => o.value)).toEqual([
+			'',
+			'rent',
+			'cash',
+		]);
 
 		enter(modal('#rec_what'), '  Water bill ');
-		enter(lineRows()[0]?.querySelectorAll('select')[0], 'rent');
+		enter(lineRows()[0]?.querySelectorAll('select2')[0], 'rent');
 		redraw();
 		expect(recurring.ready()).toBe(false);
-		enter(lineRows()[0]?.querySelectorAll('select')[1], 'l2');
+		enter(lineRows()[0]?.querySelectorAll('select2')[1], 'l2');
 		redraw();
 		expect(recurring.ready()).toBe(true);
-		enter(lineRows()[1]?.querySelectorAll('select')[0], 'cash');
+		enter(lineRows()[1]?.querySelectorAll('select2')[0], 'cash');
 		redraw();
 		expect(recurring.ready()).toBe(false);
 		(modal('#rec_add_line') as HTMLButtonElement).click();

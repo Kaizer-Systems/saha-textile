@@ -14,22 +14,33 @@
 			<label
 				class="form-label-title"
 				for="fee_provider"
+				id="fee_provider_label"
 			>
 				{{ 'fee_provider' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="fee_provider"
-				[ngModel]="methodRowId()"
-				(ngModelChange)="pick($event)"
+				ariaLabelledby="fee_provider_label"
+				[value]="methodRowId()"
+				(update)="pick($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (p of providers(); track p.id) {
-				<option [value]="p.id">{{ p.name.en }}@if (p.merchantId) { · MID {{ p.merchantId }} }</option>
+				<ng-option
+					[value]="p.id"
+					[label]="p.name.en + (p.merchantId ? ' · MID ' + p.merchantId : '')"
+				/>
 				} @for (b of banks(); track b.id) {
-				<option [value]="bankInvoiceOf(b.id)">{{ b.name }}</option>
+				<ng-option
+					[value]="bankInvoiceOf(b.id)"
+					[label]="b.name"
+				/>
 				}
-			</select>
+			</select2>
 			@if (listUnread()) {
 			<small
 				class="help-text d-block"
@@ -162,30 +173,39 @@
 					</td>
 					<td>
 						@if (bank()) { {{ 'fee_how_debitedFromBank' | transloco }} } @else {
-						<select
-							class="form-select mb-1"
+						<select2
+							class="custom-select keep-case d-block mb-1"
 							[id]="'fee_how_' + i"
-							[attr.aria-label]="'fee_how_paid' | transloco"
-							[ngModel]="line.how"
-							(ngModelChange)="setLine(i, { how: $event })"
+							[title]="'fee_how_paid' | transloco"
+							[value]="line.how"
+							(update)="setLine(i, { how: $any($event.value) })"
 						>
 							@for (h of hows; track h) {
-							<option [value]="h">{{ 'fee_how_' + h | transloco }}</option>
+							<ng-option
+								[value]="h"
+								[label]="'fee_how_' + h | transloco"
+							/>
 							}
-						</select>
+						</select2>
 						@if (line.how === 'debitedFromBank') {
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							[id]="'fee_bank_' + i"
-							[attr.aria-label]="'cn_refund_from' | transloco"
-							[ngModel]="line.bankLedgerId"
-							(ngModelChange)="setLine(i, { bankLedgerId: $event })"
+							[title]="'cn_refund_from' | transloco"
+							[value]="line.bankLedgerId"
+							(update)="setLine(i, { bankLedgerId: $any($event.value) })"
 						>
-							<option value="">—</option>
+							<ng-option
+								value=""
+								label="—"
+							/>
 							@for (b of banks(); track b.id) {
-							<option [value]="b.id">{{ b.name }}</option>
+							<ng-option
+								[value]="b.id"
+								[label]="b.name"
+							/>
 							}
-						</select>
+						</select2>
 						} }
 					</td>
 					<td class="text-end">

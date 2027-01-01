@@ -4,22 +4,30 @@
 		<label
 			class="form-label-title col-sm-4 mb-0"
 			[for]="prefix() + '_asked_how'"
+			[id]="prefix() + '_asked_how' + '_label'"
 		>
 			{{ 'rf_asked_how' | transloco }}
 			<span class="theme-color required-dot ms-2">*</span>
 		</label>
 		<div class="col-sm-8">
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				[id]="prefix() + '_asked_how'"
-				[ngModel]="how()"
-				(ngModelChange)="how.set($event)"
+				[ariaLabelledby]="prefix() + '_asked_how' + '_label'"
+				[value]="how()"
+				(update)="how.set($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (h of hows; track h) {
-				<option [value]="h">{{ 'rf_asked_how_' + h | transloco }}</option>
+				<ng-option
+					[value]="h"
+					[label]="'rf_asked_how_' + h | transloco"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 	</div>
 	<div class="row align-items-center mb-3">

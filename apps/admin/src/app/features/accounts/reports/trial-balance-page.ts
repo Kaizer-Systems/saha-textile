@@ -1,9 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -58,7 +58,7 @@ export function trialRows(
 /** Trial balance (accounts brief U4): group level, or every ledger under its group, as at a day; debits equal credits. */
 @Component({
 	selector: 'app-trial-balance-page',
-	imports: [DateBox, PageWrapper, ReadFailed, TranslocoModule, FormsModule, ExportMenu],
+	imports: [DateBox, PageWrapper, ReadFailed, TranslocoModule, ExportMenu, Select2, Select2OptionDirective],
 	templateUrl: './trial-balance-page.html',
 })
 export class TrialBalancePage {

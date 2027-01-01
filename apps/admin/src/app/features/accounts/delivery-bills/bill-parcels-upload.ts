@@ -1,8 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
@@ -21,7 +21,7 @@ import type { BillParcelsView } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-bill-parcels-upload',
-	imports: [TranslocoModule, FormsModule],
+	imports: [TranslocoModule, Select2, Select2OptionDirective],
 	templateUrl: './bill-parcels-upload.html',
 })
 export class BillParcelsUploadPopup {

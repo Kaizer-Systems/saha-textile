@@ -15,6 +15,7 @@ import { CompanyGateway } from '@core/company/company.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { YearClosePage, checkIcon, lastEndedYear, openingYear, yearChoices, yearLabel } from './year-close-page';
 
@@ -150,8 +151,9 @@ const lines = (fixture: { nativeElement: HTMLElement }) =>
 	[...fixture.nativeElement.querySelectorAll('.card-body > div.border-bottom')] as HTMLElement[];
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 const button = (row: HTMLElement | undefined) => row?.querySelector('button') as HTMLButtonElement | null;
 

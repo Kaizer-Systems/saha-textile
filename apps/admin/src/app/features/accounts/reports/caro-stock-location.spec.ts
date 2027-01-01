@@ -16,6 +16,7 @@ import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { yearToDate } from '@features/accounts/books-export-page';
+import { choose, nameOf, optionsOf } from '@shared/ui/select/select.testing';
 
 import { CaroStockPage } from './caro-stock-page';
 
@@ -68,14 +69,14 @@ async function opened() {
 }
 
 const location = (fixture: { nativeElement: HTMLElement }) =>
-	fixture.nativeElement.querySelector('#caro_location') as HTMLSelectElement;
+	fixture.nativeElement.querySelector('#caro_location') as HTMLElement;
 
 describe('the CARO stock report by location (SC2)', () => {
 	it('reads every location’s counts first, and offers each location by name', async () => {
 		const { fixture, caroStock } = await opened();
 		expect(caroStock).toHaveBeenCalledWith(yearToDate('2026-11-25'));
-		expect(location(fixture).getAttribute('aria-label')).toBe('caro_location');
-		expect([...location(fixture).options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
+		expect(nameOf(location(fixture))).toBe('caro_location');
+		expect(optionsOf(location(fixture)).map((o) => [o.value, o.textContent])).toEqual([
 			['', 'count_every_location'],
 			['loc_barasat', 'Barasat'],
 			['loc_hq', 'Head office'],
@@ -84,13 +85,11 @@ describe('the CARO stock report by location (SC2)', () => {
 
 	it('reads one location’s counts when it is picked, and every location’s again when cleared', async () => {
 		const { fixture, page, caroStock } = await opened();
-		location(fixture).value = 'loc_hq';
-		location(fixture).dispatchEvent(new Event('change'));
+		choose(location(fixture), 'loc_hq');
 		await settle(fixture);
 		expect(page.locationId()).toBe('loc_hq');
 		expect(caroStock).toHaveBeenLastCalledWith({ ...yearToDate('2026-11-25'), locationId: 'loc_hq' });
-		location(fixture).value = '';
-		location(fixture).dispatchEvent(new Event('change'));
+		choose(location(fixture), '');
 		await settle(fixture);
 		expect(caroStock).toHaveBeenLastCalledWith(yearToDate('2026-11-25'));
 	});

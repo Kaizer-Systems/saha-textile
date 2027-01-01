@@ -194,35 +194,51 @@
 					<label
 						class="form-label-title"
 						for="rec_kind"
+						id="rec_kind_label"
 					>
 						{{ 'recurring_col_makes' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="rec_kind"
-						[ngModel]="kind()"
-						(ngModelChange)="kind.set($event)"
+						ariaLabelledby="rec_kind_label"
+						[value]="kind()"
+						(update)="kind.set($any($event.value))"
 					>
-						<option value="journal">{{ 'recurring_makes_journal' | transloco }}</option>
-						<option value="payment">{{ 'recurring_makes_payment' | transloco }}</option>
-					</select>
+						<ng-option
+							value="journal"
+							[label]="'recurring_makes_journal' | transloco"
+						/>
+						<ng-option
+							value="payment"
+							[label]="'recurring_makes_payment' | transloco"
+						/>
+					</select2>
 				</div>
 				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_every"
+						id="rec_every_label"
 					>
 						{{ 'recurring_col_every' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="rec_every"
-						[ngModel]="every()"
-						(ngModelChange)="every.set($event)"
+						ariaLabelledby="rec_every_label"
+						[value]="every()"
+						(update)="every.set($any($event.value))"
 					>
-						<option value="monthDay">{{ 'recurring_every_month_day' | transloco }}</option>
-						<option value="monthEnd">{{ 'recurring_every_month_end' | transloco }}</option>
-					</select>
+						<ng-option
+							value="monthDay"
+							[label]="'recurring_every_month_day' | transloco"
+						/>
+						<ng-option
+							value="monthEnd"
+							[label]="'recurring_every_month_end' | transloco"
+						/>
+					</select2>
 				</div>
 				@if (every() === 'monthDay') {
 				<div class="col-md-4">
@@ -276,30 +292,43 @@
 						@for (l of lines(); track $index; let i = $index) {
 						<tr>
 							<td>
-								<select
-									class="form-select"
-									[attr.aria-label]="'accounts_ledger' | transloco"
-									[ngModel]="l.ledgerId"
-									(ngModelChange)="setLine(i, { ledgerId: $event })"
+								<select2
+									class="custom-select keep-case"
+									[title]="'accounts_ledger' | transloco"
+									[value]="l.ledgerId"
+									[minCountForSearch]="0"
+									(update)="setLine(i, { ledgerId: $any($event.value) })"
 								>
-									<option value="">—</option>
+									<ng-option
+										value=""
+										label="—"
+									/>
 									@for (ledger of ledgers(); track ledger.id) {
-									<option [value]="ledger.id">{{ ledger.name }}</option>
+									<ng-option
+										[value]="ledger.id"
+										[label]="ledger.name"
+									/>
 									}
-								</select>
+								</select2>
 							</td>
 							<td>
-								<select
-									class="form-select"
-									[attr.aria-label]="'statement_location' | transloco"
-									[ngModel]="l.locationId"
-									(ngModelChange)="setLine(i, { locationId: $event })"
+								<select2
+									class="custom-select keep-case"
+									[title]="'statement_location' | transloco"
+									[value]="l.locationId"
+									(update)="setLine(i, { locationId: $any($event.value) })"
 								>
-									<option value="">—</option>
+									<ng-option
+										value=""
+										label="—"
+									/>
 									@for (loc of locations.data() ?? []; track loc.id) { @if (!loc.lookOnly) {
-									<option [value]="loc.id">{{ loc.name }}</option>
+									<ng-option
+										[value]="loc.id"
+										[label]="loc.name"
+									/>
 									} }
-								</select>
+								</select2>
 							</td>
 							<td>
 								<input

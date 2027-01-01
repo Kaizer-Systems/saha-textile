@@ -1,5 +1,4 @@
 import { Component, Injectable, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
@@ -9,6 +8,7 @@ import { ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { parseCsv } from '@features/purchasing/shared/sheet-rows';
 
 import type { BankAccountRow, BankLayout } from '@saha-textile/contracts';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 /** A statement file as read in the popup, carried to the page that matches its columns and checks its lines. */
 export interface StatementRead {
@@ -39,7 +39,7 @@ export interface StatementImportStart {
 @Component({
 	selector: 'app-statement-import-popup',
 	templateUrl: './statement-import-popup.html',
-	imports: [TranslocoModule, FormsModule, ShortDatePipe],
+	imports: [TranslocoModule, ShortDatePipe, Select2, Select2OptionDirective],
 })
 export class StatementImportPopup {
 	readonly modal = inject(NgbActiveModal);

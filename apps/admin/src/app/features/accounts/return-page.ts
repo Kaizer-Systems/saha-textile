@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { RETURN_KEYS, ReturnsGateway } from '@core/accounts/returns.gateway';
@@ -30,7 +31,16 @@ export const OUTCOMES: readonly ReturnOutcome[] = ['restock', 'damaged', 'write_
 /** A return (accounts brief B3, as drawn): where it is, each piece checked, then the credit note. */
 @Component({
 	selector: 'app-return-page',
-	imports: [HasPermissionDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink, StockQuantityPipe],
+	imports: [
+		HasPermissionDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		StockQuantityPipe,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './return-page.html',
 })
 export class ReturnPage {

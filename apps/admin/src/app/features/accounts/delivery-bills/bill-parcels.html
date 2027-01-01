@@ -92,20 +92,24 @@
 								} @else { {{ 'bp_twice_here' | transloco }} }
 							</small>
 							} } @if (takesReason(row, at)) {
-							<select
-								class="form-select form-select-sm w-auto"
-								[attr.aria-label]="(row.shipmentId ? 'bp_reason_again' : 'bp_reason_pick') | transloco"
+							<select2
+								class="custom-select min-w-cls keep-case"
+								[title]="(row.shipmentId ? 'bp_reason_again' : 'bp_reason_pick') | transloco"
+								[value]="reasonOf(row, at)"
 								[disabled]="!canEdit() || busy()"
-								[ngModel]="reasonOf(row, at)"
-								(ngModelChange)="giveReason(row, at, $event)"
+								(update)="giveReason(row, at, $any($event.value))"
 							>
-								<option value="">
-									{{ (row.shipmentId ? 'bp_reason_again' : 'bp_reason_pick') | transloco }}
-								</option>
+								<ng-option
+									value=""
+									[label]="(row.shipmentId ? 'bp_reason_again' : 'bp_reason_pick') | transloco"
+								/>
 								@for (reason of reasons; track reason) {
-								<option [value]="reason">{{ 'bp_reason_' + reason | transloco }}</option>
+								<ng-option
+									[value]="reason"
+									[label]="'bp_reason_' + reason | transloco"
+								/>
 								}
-							</select>
+							</select2>
 							@if (reasonOf(row, at) === 'other') {
 							<input
 								class="form-control form-control-sm mt-1"

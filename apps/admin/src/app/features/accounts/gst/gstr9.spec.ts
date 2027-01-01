@@ -13,6 +13,7 @@ import { CompanyGateway } from '@core/company/company.gateway';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { Gstr9Page, figure, monthAgrees, pastYears, yearOf } from './gstr9-page';
 
@@ -201,9 +202,8 @@ describe('the GSTR-9 page (G9)', () => {
 		expect(page.year()).toBe(page.years()[0]);
 		expect(page.registrationId()).toBe('r1');
 		expect(annual).toHaveBeenCalledWith({ gstRegistrationId: 'r1', year: page.years()[0] });
-		const year = el(fixture, '#gstr9_year') as HTMLSelectElement;
-		year.value = page.years()[2] as string;
-		year.dispatchEvent(new Event('change'));
+		const year = el(fixture, '#gstr9_year') as HTMLElement;
+		choose(year, page.years()[2]);
 		await settle(fixture);
 		expect(annual).toHaveBeenLastCalledWith({ gstRegistrationId: 'r1', year: page.years()[2] });
 	});

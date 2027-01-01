@@ -18,6 +18,7 @@ import { dayRefused } from '@core/date-rules/day-refused.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, chosenIn, optionsOf } from '@shared/ui/select/select.testing';
 
 import { GSTR2B_CHIPS, GSTR2B_MAX_BYTES, GSTR2B_PILL, Gstr2bPage, lastMonth, sideText } from './gstr2b-page';
 
@@ -171,7 +172,7 @@ describe('the GSTR-2B page (G5)', () => {
 		expect(rows[2]?.textContent).toContain('—');
 		expect(rows[3]?.textContent).toContain('19AAACW1234F1Z5');
 		expect(rows[4]?.textContent).toContain('gstr2b_result_note_credit');
-		expect(rows.map((row) => !!row.querySelector('select'))).toEqual([true, true, true, false, true]);
+		expect(rows.map((row) => !!row.querySelector('select2'))).toEqual([true, true, true, false, true]);
 		expect(rows[3]?.textContent).toContain('gstr2b_action_accept');
 		expect(rows.map((row) => row.textContent?.includes('gstr2b_hint_'))).toEqual([false, true, true, true, true]);
 		expect(page.claimText()).toBe('IGST ₹0.00 · CGST ₹181.50 · SGST ₹181.50');
@@ -187,9 +188,8 @@ describe('the GSTR-2B page (G5)', () => {
 		(el(harness.fixture, '#gstr2b_chip_note') as HTMLButtonElement).click();
 		await settle(harness.fixture);
 		expect(twoB).toHaveBeenLastCalledWith({ gstRegistrationId: 'r1', month: '2026-10', chip: 'note' });
-		const gstin = el(harness.fixture, '#gstr2b_registration') as HTMLSelectElement;
-		gstin.value = 'r2';
-		gstin.dispatchEvent(new Event('change'));
+		const gstin = el(harness.fixture, '#gstr2b_registration') as HTMLElement;
+		choose(gstin, 'r2');
 		await settle(harness.fixture);
 		expect(twoB).toHaveBeenLastCalledWith({ gstRegistrationId: 'r2', month: '2026-10', chip: 'note' });
 		const calls = twoB.mock.calls.length;
@@ -216,13 +216,13 @@ describe('the GSTR-2B page (G5)', () => {
 	it('shows what was done on the portal as words in a locked month or to someone who may not edit', async () => {
 		const locked = mount({ twoB: vi.fn(() => of(view({ locked: true }))) });
 		await onOctober(locked);
-		expect(all(locked.fixture, 'tbody select')).toHaveLength(0);
+		expect(all(locked.fixture, 'tbody select2')).toHaveLength(0);
 		expect(locked.fixture.nativeElement.textContent).toContain('gstr2b_action_pending');
 
 		const reader = mount({ twoB: vi.fn(() => of(view())) }, { permissions: ['accounts.index'] });
 		await onOctober(reader);
 		expect(reader.page.canEdit()).toBe(false);
-		expect(all(reader.fixture, 'tbody select')).toHaveLength(0);
+		expect(all(reader.fixture, 'tbody select2')).toHaveLength(0);
 		expect(el(reader.fixture, 'label[for="gstr2b_file"]')).toBeNull();
 	});
 
@@ -233,9 +233,8 @@ describe('the GSTR-2B page (G5)', () => {
 			.mockReturnValueOnce(throwError(() => refusal('gstr2b_changed')));
 		const harness = mount({ twoB: vi.fn(() => of(view())), decide2b });
 		await onOctober(harness);
-		const select = all(harness.fixture, 'tbody select')[2] as HTMLSelectElement;
-		select.value = 'reject';
-		select.dispatchEvent(new Event('change'));
+		const select = all(harness.fixture, 'tbody select2')[2] as HTMLElement;
+		choose(select, 'reject');
 		await settle(harness.fixture);
 		expect(decide2b).toHaveBeenCalledWith({
 			gstRegistrationId: 'r1',
@@ -278,16 +277,15 @@ describe('the GSTR-2B page (G5)', () => {
 			return harness;
 		};
 		const asked = await shown(note({}));
-		const [bills] = all(asked.fixture, 'tbody select') as HTMLSelectElement[];
-		expect([...(bills?.options ?? [])].map((one) => one.value)).toEqual(['', 'pe_1', 'pe_2', 'none']);
+		const [bills] = all(asked.fixture, 'tbody select2') as HTMLElement[];
+		expect(optionsOf(bills).map((one) => one.value)).toEqual(['', 'pe_1', 'pe_2', 'none']);
 		expect(bills?.textContent).toContain('gstr2b_note_voided');
 		expect(asked.fixture.nativeElement.textContent).toContain('gstr2b_note_ask');
 		for (const [picked, onBill] of [
 			['pe_1', 'pe_1'],
 			['none', null],
 		] as const) {
-			(bills as HTMLSelectElement).value = picked;
-			bills?.dispatchEvent(new Event('change'));
+			choose(bills, picked);
 			await settle(asked.fixture);
 			expect(decide2b).toHaveBeenLastCalledWith(
 				expect.objectContaining({ key: 'k5', action: 'accept', onBill, version: 3 }),
@@ -296,10 +294,10 @@ describe('the GSTR-2B page (G5)', () => {
 		// Set by itself against the voided entry: shown, and open to change until the month is filed.
 		const only = { ...tie, billId: 'pe_1', how: 'only', asks: false };
 		const set = await shown(note({ action: 'accept', tie: only }));
-		expect((all(set.fixture, 'tbody select')[0] as HTMLSelectElement).value).toBe('pe_1');
+		expect(chosenIn(all(set.fixture, 'tbody select2')[0])).toBe('pe_1');
 		expect(set.fixture.nativeElement.textContent).toContain('gstr2b_note_only');
 		const filed = await shown(note({ action: 'accept', tie: only }), true);
-		expect(all(filed.fixture, 'tbody select')).toHaveLength(0);
+		expect(all(filed.fixture, 'tbody select2')).toHaveLength(0);
 		expect(filed.fixture.nativeElement.textContent).toContain('gstr2b_note_on');
 		expect(set.page.noteBill({ ...tie, how: 'said', asks: false })).toBe('none');
 	});

@@ -50,6 +50,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { adminNames } from '../common/admin-names';
 import { yearStartMonthOf } from '../common/company-year';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -531,7 +532,8 @@ export class ReportBuilderService {
 	async list(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<ReportDefinition[]> {
 		const all = await this.definitions.list();
 		const open = await Promise.all(all.map((d) => this.mayOpen(d, principal)));
-		return [...(mayAudit(principal) ? auditTemplates(now) : []), ...all.filter((_, i) => open[i])];
+		const mine = all.filter((_, i) => open[i]);
+		return [...(mayAudit(principal) ? auditTemplates(now) : []), ...(await this.named(mine))];
 	}
 
 	async get(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<ReportDefinition> {
@@ -545,7 +547,23 @@ export class ReportBuilderService {
 		if (!definition) throw new NotFoundException(accountsRefusal('report_definition_not_found'));
 		if (!(await this.mayOpen(definition, principal)))
 			throw new ForbiddenException(accountsRefusal('report_definition_not_yours'));
-		return definition;
+		const [shown] = await this.named([definition]);
+		return shown as ReportDefinition;
+	}
+
+	/**
+	 * Saved reports with the name their maker has now. Copied value: the name kept with each is the one of the day it was
+	 * made, and stands only when the account is gone.
+	 */
+	private async named(definitions: readonly ReportDefinition[]): Promise<ReportDefinition[]> {
+		const names = await adminNames(
+			this.admins,
+			definitions.map((row) => row.createdBy),
+		);
+		return definitions.map((row) => ({
+			...row,
+			createdByName: names.get(row.createdBy ?? '') ?? row.createdByName,
+		}));
 	}
 
 	private checkSpec(write: ReportDefinitionWrite) {
@@ -594,8 +612,10 @@ export class ReportBuilderService {
 		const current = await this.own(id, principal);
 		const { version, ...fields } = write;
 		this.checkSpec(fields);
+		const next = { ...current, ...fields, updatedAt: now.toISOString() };
 		try {
-			return await this.definitions.save({ ...current, ...fields, updatedAt: now.toISOString() }, version);
+			const [saved] = await this.named([await this.definitions.save(next, version)]);
+			return saved as ReportDefinition;
 		} catch (error) {
 			if (error instanceof Error && error.message === 'report_definition_changed')
 				throw new ConflictException(accountsRefusal('report_definition_changed'));

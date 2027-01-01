@@ -573,6 +573,31 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		await expect(service.takeOverDocument('voucher', 'jv_1', manager)).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
+	it('names who made a draft as they are called now, and by the name kept when the account is gone', async () => {
+		const admins = { findById: async (id: string) => (id === 'adm_gone' ? null : { displayName: 'Asha Roy' }) };
+		const { service, books } = setup({ admins });
+		const write = {
+			kind: 'journal' as const,
+			date: '2026-11-05',
+			narration: 'x',
+			lines: [],
+			reverseOn: null,
+			attachments: [],
+			expectedUpdatedAt: null,
+		};
+		const made = await service.saveDraft(null, write, owner);
+		for (const [id, createdBy] of [
+			['vd_mine', 'adm_owner'],
+			['vd_gone', 'adm_gone'],
+			['vd_none', null],
+		] as const)
+			books.drafts.set(id, { ...made, id, createdBy, createdByName: 'Asha Sen' });
+		books.drafts.delete(made.id);
+		const names = (await service.drafts()).map((draft) => draft.createdByName);
+		expect(names).toEqual(['Asha Roy', 'Asha Sen', 'Asha Sen']);
+		expect((await service.draft('vd_mine')).createdByName).toBe('Asha Roy');
+	});
+
 	it('saves a half-filled draft, then posts it with its attachment and uses the draft up', async () => {
 		const { service, books } = setup();
 		const draft = await service.saveDraft(

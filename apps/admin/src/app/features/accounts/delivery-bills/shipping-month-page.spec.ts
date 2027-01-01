@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -128,8 +128,25 @@ function setup(view: ShippingMonthView) {
 	return { fixture, page, gateway, loaded: () => vi.waitFor(() => expect(page.query.isSuccess()).toBe(true)) };
 }
 
+const today = (moment: string) => vi.useFakeTimers({ now: new Date(moment), toFake: ['Date'] });
+afterEach(() => vi.useRealTimers());
+
 describe('month-end shipping: charged and paid (MS1)', () => {
+	it('opens on the month India is in, also in the first hours of a year', async () => {
+		for (const [moment, asked, words] of [
+			['2026-12-31T18:29:59.000Z', '2026-12', 'December 2026'],
+			['2026-12-31T18:30:00.000Z', '2027-01', 'January 2027'],
+		] as const) {
+			today(moment);
+			const made = setup(month({ month: asked }));
+			await made.loaded();
+			expect(made.gateway.month).toHaveBeenCalledWith(asked);
+			expect(made.page.monthLabel()).toBe(words);
+		}
+	});
+
 	it('shows the month’s tiles: charged, paid, what shipping cost us and the GST on each side', async () => {
+		today('2026-11-30T06:30:00.000Z');
 		const made = setup(month());
 		expect(made.page.tiles()).toBeNull();
 		await made.loaded();
@@ -144,7 +161,7 @@ describe('month-end shipping: charged and paid (MS1)', () => {
 			gst: '₹927.60',
 			gstLine: 'more in: ₹1,101.60 in, ₹174 out',
 		});
-		expect(made.page.monthLabel()).toMatch(/2026$/);
+		expect(made.page.monthLabel()).toBe('November 2026');
 		expect(made.fixture.nativeElement.querySelectorAll('tbody tr').length).toBe(7);
 		// Charged more than paid, and more output GST than input.
 		const ahead = setup(

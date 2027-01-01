@@ -1782,7 +1782,7 @@ The server enforces public visibility, not the caller. Public repository calls d
 | `GET`  | `/catalog/cards`                           | Public             | Live cards for a personal slug list                                            |
 | `GET`  | `/catalog/recent-purchases`                | Public             | Real sales from the last day, without buyer data                               |
 | `GET`  | `/catalog/seo-route`                       | Public             | Head data for one public address                                               |
-| `GET`  | `/catalog/sitemap`                         | Public             | Indexable addresses for the sitemap                                            |
+| `GET`  | `/catalog/sitemap`                         | Public             | One part of the addresses for the sitemap                                      |
 | `GET`  | `/catalog/share-settings`                  | Public             | The share menu's shop-wide choices                                             |
 | `GET`  | `/catalog/code/:code`                      | Public             | The product slug behind a short `/p/:code` address                             |
 | `GET`  | `/catalog/live-paths`                      | Public             | Live product slugs and category paths                                          |

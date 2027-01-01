@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
+import { NgbCalendar } from '@ng-bootstrap/ng-bootstrap';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
@@ -19,6 +20,7 @@ import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-h
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
 import { OnceKeyInterceptor } from '@core/interceptors/once-key.interceptor';
 import { RefusalBodyInterceptor } from '@core/interceptors/refusal-body.interceptor';
+import { IndiaCalendar } from '@shared/ui/date-box/india-calendar';
 
 import { appConfig } from './app.config';
 import { routes } from './app.routes';
@@ -62,6 +64,10 @@ describe('the admin’s providers', () => {
 			// Last, so that the others already find the reason of a refused download read out of the file it came as.
 			RefusalBodyInterceptor,
 		]);
+	});
+
+	it('draw every calendar with India’s today', () => {
+		expect(TestBed.inject(NgbCalendar)).toBeInstanceOf(IndiaCalendar);
 	});
 
 	it('open the admin’s own pages, in English until another language is chosen', () => {

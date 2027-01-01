@@ -115,7 +115,7 @@ function setup(
 		reverseCharge?: readonly TaxRuleEntry[];
 		staff?: ReturnType<typeof memoryStores>;
 		dates?: ReturnType<typeof dateRulesOver>;
-		/** How often the database runs a step: again after somebody else saved what it writes. */
+		/** How often the database runs a step: again after somebody else saved what it writes, and nothing of a first try stays. */
 		runs?: number;
 	} = {},
 ) {
@@ -139,12 +139,17 @@ function setup(
 	};
 	const tx = {
 		withTransaction: async <T>(work: (context: never) => Promise<T>) => {
-			for (let run = 1; run < (options.runs ?? 1); run += 1) await work({} as never);
+			for (let run = 1; run < (options.runs ?? 1); run += 1) {
+				const [boxes, ledgers] = [new Map(repo.boxMap), [...ledger.chartNow.ledgers]];
+				await work({} as never);
+				[repo.boxMap, ledger.chartNow.ledgers] = [boxes, ledgers];
+			}
 			return work({} as never);
 		},
 	};
 	const books = {
 		balanceBefore: async (id: string) => ledger.balance(id),
+		ledgersIn: (groupIds: readonly string[]) => ledger.ledgersIn(groupIds),
 		ledgerInUse: async (id: string) => ledger.balance(id) !== 0,
 		ledgersOf: async (ids: readonly string[]) => ledger.chartNow.ledgers.filter(({ id }) => ids.includes(id)),
 	};
@@ -368,7 +373,8 @@ describe('Settings › Cash boxes (O1)', () => {
 	it('makes a new box’s ledger once, or uses one of its name that a refused Save left empty', async () => {
 		const s = setup({ runs: 2 });
 		const ledgers = () => s.ledger.chartNow.ledgers.filter(({ name }) => name.startsWith('Counter till'));
-		const left = await s.ledger.addLedger({ name: 'Counter till · Gariahat store', groupId: 'g_cash' });
+		const name = 'Counter till · Gariahat store';
+		const left = await s.ledger.addLedgerIn({}, { name, group: { id: 'g_cash' } });
 		// Two new boxes of one name: the first takes the ledger left there, the second gets its own.
 		await s.cash.saveSettings(
 			{ boxes: [boxWrite(), boxWrite()], denominations: DENOMS, rules, expectedUpdatedAt: null },

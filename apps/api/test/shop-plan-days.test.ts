@@ -167,7 +167,14 @@ describe('the days of a price zone’s rule', () => {
 });
 
 describe('the days a set is sold on', () => {
-	const kit = { id: 'prd_kit', slug: 'kit', type: 'bundle', status: 'live', lowStockThreshold: null };
+	const kit = {
+		id: 'prd_kit',
+		slug: 'kit',
+		type: 'bundle',
+		status: 'live',
+		lowStockThreshold: null,
+		media: { gallery: [] },
+	};
 	const setup = (saleWindow: unknown = null) => {
 		const save = vi.fn(async (row: unknown) => row);
 		const service = new ProductBuilderService(

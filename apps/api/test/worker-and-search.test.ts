@@ -43,6 +43,8 @@ const hoisted = vi.hoisted(() => ({
 	weekly: vi.fn(async () => ({ insightSetId: 'w', relations: 2 })),
 	alerts: vi.fn(async () => ({ sent: 1, held: 0, waiting: 0 })),
 	roles: vi.fn(async () => [{ key: 'card', version: 2 }]),
+	photos: vi.fn(async (_ids: readonly string[]): Promise<unknown[]> => []),
+	emailPictures: vi.fn(async (_keys: readonly string[]): Promise<unknown[]> => []),
 	stale: vi.fn(async () => [
 		{ id: 'm1', originalStorageKey: 'k', originalFormat: 'image/jpeg', originalByteSize: 1, width: 10, height: 10 },
 		{ id: 'm2', originalStorageKey: null },
@@ -167,6 +169,8 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			}
 		},
 		MongoAuditLogRepository: plain,
+		MongoAttributeChangeRepository: plain,
+		MongoAttributeDefinitionRepository: plain,
 		MongoMarketingConsentRepository: plain,
 		MongoCommunicationSwitchRepository: plain,
 		// The offer SMS window the worker's sender reads (owner, 24 Dec 2026).
@@ -215,12 +219,17 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoSavedBlockRepository: plain,
 		MongoMediaAssetRepository: class {
 			listStaleForRole = hoisted.stale;
+			findManyByIds = hoisted.photos;
+			holdFiles = async () => 'hold_1';
+			releaseFiles = async () => undefined;
 		},
 		MongoMediaRoleRepository: class {
 			list = hoisted.roles;
 		},
 		MongoMediaProfileRepository: plain,
-		MongoEmailPictureRepository: plain,
+		MongoEmailPictureRepository: class {
+			findByKeys = hoisted.emailPictures;
+		},
 		// Folder downloads as .zip (media step 5): made when the worker starts.
 		MongoMediaZipRepository: plain,
 		MongoStorageLedgerRepository: plain,
@@ -347,16 +356,51 @@ describe('composeMediaWorker', () => {
 			config({ media: { workerConcurrency: 1, cloudflareZoneId: 'z', cloudflarePurgeToken: 't' } }),
 		);
 		expect(hoisted.CloudflareCalls).toEqual([{ zoneId: 'z', apiToken: 't' }]);
-		await purging.entry.handlers['delete-objects']?.({ keys: ['k'], urls: ['u'] } as never);
-		expect(hoisted.storage.deleteMany).toHaveBeenCalledWith(['k']);
+		const key = 'media/med_gone/original.jpg';
+		await purging.entry.handlers['delete-objects']?.({ keys: [key], urls: ['u'] } as never);
+		expect(hoisted.storage.deleteMany).toHaveBeenCalledWith([key], { withinMs: 60_000 });
 		expect(hoisted.purge).toHaveBeenCalledWith(['u']);
-		await purging.entry.handlers['delete-objects']?.({ keys: ['k'], urls: [] } as never);
+		await purging.entry.handlers['delete-objects']?.({ keys: [key], urls: [] } as never);
 		expect(hoisted.purge).toHaveBeenCalledTimes(1);
 		await purging.entry.handlers['purge']?.({ urls: ['v'] } as never);
 		expect(hoisted.purge).toHaveBeenLastCalledWith(['v']);
 		hoisted.started.length = 0;
 		const logging = await started(config({ media: { workerConcurrency: 1, cloudflareZoneId: 'z' } }));
 		await expect(logging.entry.handlers['purge']?.({ urls: ['v'] } as never)).resolves.toBeUndefined();
+	});
+
+	it('keeps a stored file that a photo shows or Clean up lists, and one of no photo, and says so', async () => {
+		const { entry } = await started();
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const email = 'media/email/med_1/red-300w-cccccccc.jpg';
+		const loader = 'brand/loaders/a.webp';
+		hoisted.emailPictures.mockResolvedValueOnce([{ key: email }]);
+		const shown = 'media/med_1/product_3x4-as-is/red-card-400w-aaaaaaaa.webp';
+		const left = 'media/med_1/product_3x4-as-is/red-card-400w-bbbbbbbb.webp';
+		hoisted.photos.mockResolvedValueOnce([
+			{
+				id: 'med_1',
+				originalStorageKey: 'media/med_1/original.jpg',
+				derivatives: [{ storageKey: shown }],
+				renditions: [],
+				processing: { state: 'ready' },
+			},
+		]);
+		await expect(
+			entry.handlers['delete-objects']?.({
+				type: 'delete-objects',
+				keys: [shown, left, email, loader],
+				urls: [],
+			} as never),
+		).resolves.toEqual({ deleted: 1, kept: 2, waiting: 0, unknown: [loader] });
+		expect(hoisted.photos).toHaveBeenCalledWith(['med_1']);
+		expect(hoisted.emailPictures).toHaveBeenCalledWith([email]);
+		expect(hoisted.storage.deleteMany).toHaveBeenLastCalledWith([left], { withinMs: 60_000 });
+		expect(log).toHaveBeenCalledWith('Files: 2 not deleted, a photo or Clean up names them');
+		expect(warn).toHaveBeenCalledWith(`Files not deleted, they belong to no photo: ${loader}`);
+		log.mockRestore();
+		warn.mockRestore();
 	});
 
 	it('runs garbage collection as a dry run unless it is live', async () => {

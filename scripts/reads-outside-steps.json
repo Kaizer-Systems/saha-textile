@@ -4,7 +4,6 @@
 			"store": [
 				"MongoAccountsTemplateRepository.findByCode",
 				"MongoAccountsTemplateRepository.list",
-				"MongoBankRepository.list",
 				"MongoBundlePriceMethodRepository.findById",
 				"MongoCommissionRepository.findRuleSet",
 				"MongoCompanyRepository.findRegistrationByGstin",

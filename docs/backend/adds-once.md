@@ -3,7 +3,7 @@ title: Saves that add something once
 description: How Save pressed twice, or again after a lost answer, adds one record - the form's once-only key, the step that keeps it, and what a new route needs.
 status: implemented
 audience: [backend, frontend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/once.ts
     - packages/http-transport/src/once-keys.ts
@@ -50,9 +50,10 @@ signed in is never told a number either.
 
 ## How it works
 
-1. **The page makes the key.** `OnceKeyInterceptor` in the admin and in the shop puts it on every POST. A form is the page
-   until the person goes to another one, or a popup until it closes. The key stays the same until an answer "done"; a
-   refusal or no answer keeps it. The same contents sent again within 3 seconds of "done" are still the same press.
+1. **The page makes the key.** `OnceKeyInterceptor` in the shop puts it on every POST, in the admin on every POST and PUT:
+   there a few forms save a new record and a changed one to the same address with PUT. A form is the page until the person
+   goes to another one, or a popup until it closes. The key stays the same until an answer "done"; a refusal or no answer
+   keeps it. The same contents sent again within 3 seconds of "done" are still the same press.
 2. **`OnceInterceptor` reads it.** For a route marked `@AddsOnce` it looks for a save that is done under this person, route
    and key. If there is one, it answers with the record as it is now, by the rights the person has now. If not, it lays the
    key ready.
@@ -104,7 +105,7 @@ return addingOnce(
 
 | Need                                                 | Say                                                        | Example                                          |
 | ---------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------ |
-| Some saves of the route write over what is there     | `{ when: (body) => … }`: true for the ones that add        | A draft of changes writes over the one there is  |
+| Some saves of the route write over what is there     | `{ when: (body) => … }`: true for the ones that add        | A bank matching rule that carries its id         |
 | The page puts a new value in the body at every press | `{ apart: ['reservationId'] }`                             | The hold on storage a .zip gets                  |
 | An answer can say that nothing was added             | `{ nothing: (answer) => … }`                               | None of the products picked can join a sale      |
 | One request adds many, each for itself               | `@AddsEachOnce(kind)` and `addingEachOnce(…, { name }, …)` | Copies of twenty products, a cycle of increments |
@@ -143,6 +144,7 @@ allows one, or what it books has a key of its own that is kept for good. The rea
 the route's name. The check fails on:
 
 - a route with neither a mark nor a reason, or with both;
+- a route set aside for later: there is no such list;
 - a line for a route that is gone;
 - a mark whose kind no service adds, and a kind added that no route is marked with;
 - a marked route that no test saves twice;

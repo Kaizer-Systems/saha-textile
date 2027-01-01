@@ -4,7 +4,6 @@ import type { z } from 'zod';
 
 import { CatalogService } from '../src/catalog/catalog.service';
 import { changeThrough } from './change-through';
-import { changeIn } from './media-asset-change';
 
 type ProductRow = z.output<typeof Product>;
 
@@ -34,10 +33,11 @@ const asset = (id: string, servesAsPrimary: boolean, state: 'ready' | 'queued' =
 		processing: { state },
 	});
 
-function harness(gallery: string[], assets: z.output<typeof MediaAsset>[]) {
+function harness(gallery: string[], assets: z.output<typeof MediaAsset>[], refused = false) {
 	let saved = product(gallery);
 	const store = new Map(assets.map((row) => [row.id, row]));
 	const jobs: unknown[] = [];
+	const change = changeThrough((row: ProductRow) => (saved = row));
 	const variant = ProductVariant.parse({
 		id: 'var_1',
 		productId: 'prd_saree',
@@ -53,7 +53,10 @@ function harness(gallery: string[], assets: z.output<typeof MediaAsset>[]) {
 		{
 			findById: async () => saved,
 			findBySlug: async () => saved,
-			change: changeThrough((row: ProductRow) => (saved = row)),
+			change: async (...given: Parameters<typeof change>) => {
+				if (refused) throw new Error('the database did not answer');
+				return change(...given);
+			},
 		} as never,
 		{ findById: async () => null } as never,
 		{ listForProduct: async () => [variant], save: async (row: unknown) => row } as never,
@@ -66,7 +69,6 @@ function harness(gallery: string[], assets: z.output<typeof MediaAsset>[]) {
 		{
 			findById: async (id: string) => store.get(id) ?? null,
 			findManyByIds: async (ids: string[]) => ids.flatMap((id) => store.get(id) ?? []),
-			change: changeIn(store),
 		} as never,
 		none,
 		none,
@@ -109,18 +111,24 @@ function harness(gallery: string[], assets: z.output<typeof MediaAsset>[]) {
 				],
 			}),
 		);
-	return { save, store, jobs, catalog };
+	return { save, jobs, catalog };
 }
 
 describe('main-photo sizes on product save', () => {
-	it('marks the first photo as a main photo and queues the extra sizes', async () => {
-		const { save, store, jobs } = harness(
-			['med_one', 'med_two'],
-			[asset('med_one', false), asset('med_two', false)],
-		);
-		await save();
-		expect(store.get('med_one')?.servesAsPrimary).toBe(true);
-		expect(store.get('med_two')?.servesAsPrimary).toBe(false);
+	it('asks the worker for them for the first photo alone, whether it is ready or still being made', async () => {
+		for (const state of ['ready', 'queued'] as const) {
+			const { save, jobs } = harness(
+				['med_one', 'med_two'],
+				[asset('med_one', false, state), asset('med_two', false)],
+			);
+			await save();
+			expect(jobs).toEqual([{ type: 'reprocess', assetId: 'med_one', reason: 'primary' }]);
+		}
+	});
+
+	it('asks before the save, so a server that stops in between leaves no first photo without them', async () => {
+		const { save, jobs } = harness(['med_one'], [asset('med_one', false)], true);
+		await expect(save()).rejects.toThrow('the database did not answer');
 		expect(jobs).toEqual([{ type: 'reprocess', assetId: 'med_one', reason: 'primary' }]);
 	});
 
@@ -130,17 +138,12 @@ describe('main-photo sizes on product save', () => {
 		expect(jobs).toEqual([]);
 	});
 
-	it('marks a photo still processing without queueing, as its first run makes every size', async () => {
-		const { save, store, jobs } = harness(['med_one'], [asset('med_one', false, 'queued')]);
-		await save();
-		expect(store.get('med_one')?.servesAsPrimary).toBe(true);
-		expect(jobs).toEqual([]);
-	});
-
-	it('does nothing for a product with no photos', async () => {
-		const { save, jobs } = harness([], []);
-		await save();
-		expect(jobs).toEqual([]);
+	it('does nothing for a product with no photos, or one whose photo is gone', async () => {
+		for (const gallery of [[], ['med_gone']]) {
+			const { save, jobs } = harness(gallery, []);
+			await save();
+			expect(jobs).toEqual([]);
+		}
 	});
 });
 

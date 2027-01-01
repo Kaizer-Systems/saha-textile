@@ -11,10 +11,16 @@ import { API_URL, SHOP } from './support';
  */
 interface Made {
 	assetId: string;
-	csrf: string;
 	/** The name Media gave it: “(1)” is added when an earlier run left one behind. */
 	name: string;
 }
+
+/**
+ * The CSRF token of the session a request goes out with. A case starts from the saved session, which is replaced by a new
+ * one while the run lasts (`admin-session.ts`), so a token is never kept from one case to the next.
+ */
+const csrfOf = async (request: APIRequestContext) =>
+	((await (await request.get(`${API_URL}/auth/admin/csrf`)).json()) as { csrfToken: string }).csrfToken;
 
 const upload = async (
 	request: APIRequestContext,
@@ -46,7 +52,7 @@ const upload = async (
 
 const link = async (request: APIRequestContext, made: Made, data: Record<string, unknown>) => {
 	const answer = await request.post(`${API_URL}/admin/media/library/files/${made.assetId}/links`, {
-		headers: { 'x-csrf-token': made.csrf, ...formKey() },
+		headers: { 'x-csrf-token': await csrfOf(request), ...formKey() },
 		data,
 	});
 	expect(answer.ok(), await answer.text()).toBe(true);
@@ -62,21 +68,20 @@ test.describe('Share link page', () => {
 	test.beforeAll(async ({ browser }) => {
 		const context = await browser.newContext({ storageState: 'node_modules/.cache/playwright/admin-state.json' });
 		const request = context.request;
-		const csrf = ((await (await request.get(`${API_URL}/auth/admin/csrf`)).json()) as { csrfToken: string })
-			.csrfToken;
+		const csrf = await csrfOf(request);
 		const bytes = Buffer.from('Saha Textile share e2e\n'.repeat(4000));
-		zip = { csrf, ...(await upload(request, csrf, 'bridal-catalogue-e2e.zip', 'application/zip', bytes)) };
+		zip = await upload(request, csrf, 'bridal-catalogue-e2e.zip', 'application/zip', bytes);
 		const pdfBody = Buffer.from(
 			'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
 		);
-		pdf = { csrf, ...(await upload(request, csrf, 'size-chart-e2e.pdf', 'application/pdf', pdfBody)) };
+		pdf = await upload(request, csrf, 'size-chart-e2e.pdf', 'application/pdf', pdfBody);
 		await context.close();
 	});
 
 	test.afterAll(async ({ browser }) => {
 		const context = await browser.newContext({ storageState: 'node_modules/.cache/playwright/admin-state.json' });
 		const ids = [zip?.assetId, pdf?.assetId].filter(Boolean);
-		const headers = { 'x-csrf-token': zip?.csrf ?? '' };
+		const headers = { 'x-csrf-token': await csrfOf(context.request) };
 		await context.request.post(`${API_URL}/admin/media/library/trash`, { headers, data: { fileIds: ids } });
 		await context.request.post(`${API_URL}/admin/media/library/delete-forever`, {
 			headers,
@@ -177,7 +182,7 @@ test.describe('Share link page', () => {
 	test('S6: stopped and unknown links show the not-found page, saying the link has ended', async ({ page }) => {
 		const made = await link(page.request, zip, { expiry: '1h', who: 'anyone' });
 		const stopped = await page.request.patch(`${API_URL}/admin/media/library/links/${made.id}`, {
-			headers: { 'x-csrf-token': zip.csrf },
+			headers: { 'x-csrf-token': await csrfOf(page.request) },
 			data: { stop: true },
 		});
 		expect(stopped.ok()).toBe(true);

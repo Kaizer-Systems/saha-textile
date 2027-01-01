@@ -60,7 +60,6 @@ interface Options {
 	category?: unknown;
 	bundle?: unknown;
 	template?: unknown;
-	routes?: unknown[];
 	route?: unknown;
 	relations?: unknown[];
 	retired?: string[];
@@ -116,7 +115,6 @@ const build = (options: Options = {}) => {
 	};
 	const seo = {
 		find: vi.fn(async () => options.route ?? null),
-		listIndexable: vi.fn(async () => options.routes ?? []),
 	};
 	const service =
 		options.withAll === false
@@ -299,12 +297,5 @@ describe('product cards and related products: the remaining cases', () => {
 		const cards = await service.relationCards('red-saree');
 		expect(cards.related.length).toBeGreaterThanOrEqual(6);
 		expect(products.list).toHaveBeenCalledTimes(1);
-	});
-});
-
-describe('sitemap paths: the remaining cases', () => {
-	it('keeps a page address with no language in front as it is', async () => {
-		const routes = [{ entityType: 'page', path: '/about', canonicalPath: '/about', locale: 'en' }];
-		expect(await build({ routes, languages: ['en', 'bn'] }).service.sitemapPaths()).toContain('/about');
 	});
 });

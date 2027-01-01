@@ -295,7 +295,7 @@ describe('replaced cuts are deleted once nothing uses them (owner, 22 Nov 2026)'
 				assets: {
 					findById: vi.fn(async () => row as never),
 					countReferences: vi.fn(async () => references),
-					hardDelete: vi.fn(async () => undefined),
+					hardDelete: vi.fn(async () => true),
 				},
 				storage: { getUrl: (key: string) => `https://cdn.test/${key}` },
 				queue: { enqueue: vi.fn(async (job: unknown) => void jobs.push(job)) },

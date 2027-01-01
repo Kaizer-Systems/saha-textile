@@ -16,7 +16,7 @@ import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_option_value_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/option-value-kept-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_option_value_test';
+const DATABASE = 'saha_textile_option_value_test';
 const { productId, hsn } = CATALOGUE.kurta;
 const SLUG = 'acc-kurta';
 const RED = 'var_opt_red';

@@ -3,7 +3,7 @@ title: Order fulfilment
 description: The path of a paid order to a delivered parcel, covering where it goes from, kept stock, the stock-out note and its check, the tax invoice made from the note, pieces left out and the money held for them, parcels and split shipments, delivery challans, the supplementary invoice for an extra delivery charge, whole rupees, cancelling, and the refusals each step can give.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: fulfilment stock-out note check pieces good can't go left out swap spare make the tax invoice packed parcel split shipment delivery challan supplementary invoice debit note extra delivery round off whole rupees held money cancel and refund credit note not sent order_status_changed parcel_status_changed stale tab waiting to ship kept stock reserved
 source_of_truth:
     - packages/contracts/src/stock-out-notes.ts
@@ -63,7 +63,7 @@ An order has one status. The status machine (`status-machine.ts`) lists what may
 | `awaiting_payment` | Saved and waiting for its money.                                                             | Pay on the shop, or Create order with a payment link or a bank transfer that has not arrived.                                           | Placed, Cancelled                   |
 | `placed`           | Paid, on account or due on delivery.                                                         | The payment, or Create order with a payment that settles it.                                                                            | Processing, Cancelled               |
 | `processing`       | Its pieces are being checked.                                                                | The first print or mark of a stock-out note; or the status menu.                                                                        | Packed, Cancelled                   |
-| `packed`           | Every piece is on a tax invoice or left out.                                                 | The last stock-out note decided, with at least one tax invoice. With tax invoices off, the status menu.                                 | Shipped, Cancelled                  |
+| `packed`           | Every piece is on a tax invoice or left out.                                                 | The last stock-out note decided, with at least one tax invoice. Never the status menu while a piece is undecided.                       | Shipped, Cancelled                  |
 | `shipped`          | The first parcel has left.                                                                   | **Shipped** on the status menu, with the courier and tracking number.                                                                   | Out for delivery, Delivered         |
 | `out_for_delivery` | A connected courier reports the parcel out for delivery.                                     | A courier's message.                                                                                                                    | Delivered                           |
 | `delivered`        | Every piece has shipped, no parcel is on its way, and at least one parcel reached the buyer. | **Delivered** on the status menu or on the last parcel; or the last parcel on its way coming back or being lost beside a delivered one. | None                                |
@@ -76,6 +76,7 @@ A step the order cannot take is listed greyed with its reason (`StatusBlockReaso
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `notPaid`                   | Placed needs the order paid, on account or due on delivery.                                                        |
 | `closeOpenOrderFirst`       | An open order with no line cannot be placed.                                                                       |
+| `giftCardsOnly`             | The order holds only gift cards, so it has nothing to check or pack. It is Delivered when its last card has gone.  |
 | `addInvoiceAddressFirst`    | Packed needs the Indian invoice address on an order that needs one.                                                |
 | `invoiceFirst`              | Tax invoices are on and a piece is neither on a tax invoice nor left out: Packed comes from the stock-out notes.   |
 | `taxInvoicesOff`            | The Tax invoices feature is off and a piece is neither on a tax invoice nor left out. Packed waits for the switch. |
@@ -177,7 +178,7 @@ The pop-up asks what happens to it: **Hold it** until the buyer decides, refund 
 | Bank transfer               | The same route, by bank.                                                                                                                  |
 | **Use it for another item** | Opens Create order for the buyer with the money counted first, as a payment of its own (`heldMoney`). Needs an account, and Create order. |
 
-Giving it back needs **See orders** and **Give money back** (`order.index`, `refund.action`). Held money cannot be counted against what a business buyer owes on unpaid invoices. It shows on the order's **Held** card, on the customer's or business's page, and on the Worklist's Orders tab (for people with `order.edit` and `refund.action`, from the places they work at), each worked out from the orders at every read.
+Giving it back needs **See orders** and **Give money back** (`order.index`, `refund.action`). Held money cannot be counted against what a business buyer owes on unpaid invoices. It shows on the order's **Held** card, on the customer's or business's page, and on the Worklist's Orders tab (for people with `order.index` and `refund.action`, from the places they work at), each worked out from the orders at every read.
 
 A new order made with held money may go in the first order's parcel, with no delivery charge of its own, only while that order still has pieces in no parcel and both go to the same delivery address. The server decides this (`sameParcelPossible`); the screen only offers the tick.
 

@@ -5,7 +5,7 @@ slug: /database/schema-nebula
 wide: true
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2027-01-02'
+last_verified: '2026-12-31'
 search_keywords: 'schema nebula collections database mongodb star map models ghosts graph relationships bounded context DEC'
 source_of_truth:
     - docs/engineering-live-context/owner-decisions-log.mdx
@@ -72,7 +72,7 @@ Some collections sit with the area they serve, beside their nearest neighbour:
 | `previewCodes`, `criticalCssAnswers`                                                                                 | With the page and content collections                                                                                                                               | One-minute preview codes; the critical CSS answers that every shop copy shares                                                                                                |
 | `edocSessions`                                                                                                       | With the e-invoice and e-way bill collections                                                                                                                       | The sign-ins to the e-invoice and e-way bill services that every API copy shares                                                                                              |
 
-Runtime collections that exist to keep other records safe are not stars: `authRateLimits`, `pendingSignups`, `pendingContactChanges`, `pendingAccountMessages`, `waitingMessages`, `releaseMigrations`, `releaseMarkers`, `searchChecks`, `searchRequestLists`, `insightOrderChanges`, `cashTurns`, `storageReservations`, `giftCardWrongCodes`, `mailboxOutbox`, `supplierBillKeys`, `supplierReturnNotes` and `onceKeys`. `searchOutbox` is the exception: it has a model and stays on the map as a planned star.
+Runtime collections that exist to keep other records safe are not stars: `authRateLimits`, `pendingSignups`, `pendingContactChanges`, `pendingAccountMessages`, `waitingMessages`, `releaseMigrations`, `releaseMarkers`, `searchChecks`, `searchRequestLists`, `attributeChanges`, `insightOrderChanges`, `cashTurns`, `storageReservations`, `giftCardWrongCodes`, `mailboxOutbox`, `supplierBillKeys`, `supplierReturnNotes` and `onceKeys`. `searchOutbox` is the exception: it has a model and stays on the map as a planned star.
 
 ## Controls
 

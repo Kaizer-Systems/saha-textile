@@ -46,7 +46,8 @@ export interface StoragePort {
 	download(key: string): Promise<Uint8Array>;
 	getUrl(key: string): string;
 	delete(key: string): Promise<void>;
-	deleteMany(keys: readonly string[]): Promise<void>;
+	/** With `withinMs`, a deletion that storage hasn't answered by then is given up and fails. */
+	deleteMany(keys: readonly string[], options?: { withinMs?: number }): Promise<void>;
 	/** Flips an object's ACL; used when a moderator approves (or withdraws) a review photo. */
 	setVisibility(key: string, visibility: ObjectVisibility): Promise<void>;
 	/**

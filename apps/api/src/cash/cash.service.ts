@@ -28,6 +28,7 @@ import {
 	type CashSheet,
 	type CashSheetList,
 	type CashSheetListQuery,
+	type ChartOfAccounts,
 	type CashSheetView,
 	type DateStamp,
 	type CashCountWrite,
@@ -157,7 +158,10 @@ export class CashService implements OnModuleInit {
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById' | 'list'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locationRepo: Pick<LocationRepository, 'list'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
-		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgerInUse' | 'ledgersOf'>,
+		private readonly books: Pick<
+			GeneralLedgerRepository,
+			'balanceBefore' | 'ledgersIn' | 'ledgerInUse' | 'ledgersOf'
+		>,
 		private readonly ledger: LedgerService,
 		private readonly locations: LocationsService,
 		private readonly log: EditLogService,
@@ -383,19 +387,34 @@ export class CashService implements OnModuleInit {
 	/**
 	 * O1 Save: boxes (a new one gets its own ledger under Cash in hand), the notes and coins, and the rules. All in one
 	 * step, so a Save refused at any row leaves no box behind, and the next press makes each new box once. Every Save
-	 * moves the settings' `updatedAt`, which stands for the whole page: one made from an older page is refused, before a
-	 * new box's ledger is made and again in the step.
+	 * moves the settings' `updatedAt`, which stands for the whole page: one made from an older page is refused, first thing in
+	 * the step.
 	 */
 	async saveSettings(write: CashSettingsWrite, by: string | null, now = new Date()): Promise<CashSettingsView> {
 		if (!write.denominations.some((d) => d.on)) throw refuse('cash_no_denomination_on');
-		refuseOlderCopy(write.expectedUpdatedAt, (await this.settings()).updatedAt);
 		const at = now.toISOString();
-		const [chart, existing, places] = await Promise.all([
-			this.ledger.chart(),
-			this.repo.boxes(),
-			this.locationRepo.list(),
-		]);
+		const [chart, places] = await Promise.all([this.ledger.chart(), this.locationRepo.list()]);
 		const placeName = new Map(places.map((p) => [p.id, p.name]));
+		await addingOnce(
+			this.tx,
+			'cashBox',
+			(context) => this.keepSettings(write, { chart, placeName }, by, at, context),
+			(added) => added.map(({ id }) => ({ id })),
+		);
+		return this.settingsView();
+	}
+
+	/** The save's one step; the boxes it added. */
+	private async keepSettings(
+		write: CashSettingsWrite,
+		{ chart, placeName }: { chart: ChartOfAccounts; placeName: ReadonlyMap<string, string> },
+		by: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<CashBox[]> {
+		const { rules, updatedAt } = await this.settings(context);
+		refuseOlderCopy(write.expectedUpdatedAt, updatedAt);
+		const existing = await this.repo.boxes(context);
 		const rows = write.boxes.map((row) => {
 			const place = placeName.get(row.locationId);
 			if (!place) throw refuse('location_unknown');
@@ -403,68 +422,71 @@ export class CashService implements OnModuleInit {
 			if (row.id && !before) throw new NotFoundException(accountsRefusal('cash_box_not_found'));
 			return { row, before, ledgerName: boxLedgerName(row.name, place) };
 		});
-		const groupId = cashGroup(chart)?.id;
+		const group = cashGroup(chart);
 		const taken = new Set(existing.map((b) => b.ledgerId));
-		const boxes: { box: CashBox; before?: CashBox }[] = [];
+		const saved: CashBox[] = [];
+		const added: CashBox[] = [];
+		// Of this save and a rename of a box's location at that moment, the second sees what the first saved.
+		await this.repo.takeTurns(
+			rows.map(({ row }) => placeNameTurn(row.locationId)),
+			null,
+			context,
+		);
 		for (const { row, before, ledgerName } of rows) {
-			if (before) {
-				boxes.push({ box: CashBox.parse({ ...before, ...row, updatedAt: at }), before });
+			if (!before) {
+				if (!group) throw refuse('voucher_problem:role_not_mapped:cash_in_hand');
+				const own = { name: ledgerName, group, active: true };
+				const { id: ledgerId } = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by, context);
+				taken.add(ledgerId);
+				const box = CashBox.parse({
+					...row,
+					id: `box_${randomUUID()}`,
+					ledgerId,
+					createdAt: at,
+					updatedAt: at,
+				});
+				await this.repo.saveBox(box, context);
+				added.push(box);
+				saved.push(box);
 				continue;
 			}
-			if (!groupId) throw refuse('voucher_problem:role_not_mapped:cash_in_hand');
-			const own = { name: ledgerName, groupId, active: true };
-			const ledgerId = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by);
-			taken.add(ledgerId);
-			const id = `box_${randomUUID()}`;
-			boxes.push({ box: CashBox.parse({ ...row, id, ledgerId, createdAt: at, updatedAt: at }) });
-		}
-		await this.tx.withTransaction(async (context) => {
-			const { rules, updatedAt } = await this.settings(context);
-			refuseOlderCopy(write.expectedUpdatedAt, updatedAt);
-			// Of this save and a rename of a box's location at that moment, the second sees what the first saved.
-			await this.repo.takeTurns(
-				boxes.map(({ box }) => placeNameTurn(box.locationId)),
-				null,
-				context,
-			);
-			for (const { box, before } of boxes) {
-				if (before && before.locationId !== box.locationId) {
-					// Of a move and a sheet being opened at that moment, the second sees what the first saved.
-					await this.takeBox(box, context);
-					if (await this.repo.openSheet(box.id, context)) throw conflict('cash_box_has_open_sheet');
-				}
-				await this.repo.saveBox(box, context);
+			const box = CashBox.parse({ ...before, ...row, updatedAt: at });
+			if (before.locationId !== box.locationId) {
+				// Of a move and a sheet being opened at that moment, the second sees what the first saved.
+				await this.takeBox(box, context);
+				if (await this.repo.openSheet(box.id, context)) throw conflict('cash_box_has_open_sheet');
 			}
-			await this.repo.saveSettings(
-				{ denominations: write.denominations, rules: write.rules, updatedAt: at },
-				context,
-			);
-			await this.log.append(
+			await this.repo.saveBox(box, context);
+			saved.push(box);
+		}
+		await this.repo.saveSettings(
+			{ denominations: write.denominations, rules: write.rules, updatedAt: at },
+			context,
+		);
+		await this.log.append(
+			by,
+			'cash.settings.save',
+			'cashSettings',
+			'cash',
+			[{ field: 'rules', before: JSON.stringify(rules), after: JSON.stringify(write.rules) }],
+			{},
+			context,
+		);
+		// Copied value: a box's ledger takes its name and whether it is active in the box's own step, with the location's
+		// name as it is in this step; a location renamed later renames them in its own (`LocationsService`).
+		const named = await this.locationRepo.list(context);
+		const ledgers = await this.books.ledgersOf(
+			saved.map(({ ledgerId }) => ledgerId),
+			context,
+		);
+		for (const { ledger, name, active } of boxLedgersBehind(saved, named, ledgers))
+			await this.ledger.saveLedger(
+				ledger.id,
+				{ name, groupId: ledger.groupId, active, expectedUpdatedAt: null },
 				by,
-				'cash.settings.save',
-				'cashSettings',
-				'cash',
-				[{ field: 'rules', before: JSON.stringify(rules), after: JSON.stringify(write.rules) }],
-				{},
 				context,
 			);
-			// Copied value: a box's ledger takes its name and whether it is active in the box's own step, with the location's
-			// name as it is in this step; a location renamed later renames them in its own (`LocationsService`).
-			const saved = boxes.map(({ box }) => box);
-			const named = await this.locationRepo.list(context);
-			const ledgers = await this.books.ledgersOf(
-				saved.map(({ ledgerId }) => ledgerId),
-				context,
-			);
-			for (const { ledger, name, active } of boxLedgersBehind(saved, named, ledgers))
-				await this.ledger.saveLedger(
-					ledger.id,
-					{ name, groupId: ledger.groupId, active, expectedUpdatedAt: null },
-					by,
-					context,
-				);
-		});
-		return this.settingsView();
+		return added;
 	}
 
 	/* ------------------------------------------------------------------ today's sheet (O2, O3, O9, O14) */

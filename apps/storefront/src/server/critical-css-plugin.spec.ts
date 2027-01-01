@@ -120,7 +120,11 @@ vi.mock('./critical-css', () => ({
 	fontPreloads: () => new Set<string>(),
 	preloadedFontsOnly: (css: string) => (css === 'empty' ? '' : css),
 	warmPaths: (sitemap: string) =>
-		sitemap.includes('<loc>') ? { homes: ['/en/'], rest: ['/en/product/a'] } : { homes: [], rest: [] },
+		sitemap.includes('<loc>')
+			? { homes: ['/en/'], rest: sitemap.includes('part two') ? ['/en/product/b'] : ['/en/product/a'] }
+			: { homes: [], rest: [] },
+	warmSitemapFiles: (sitemap: string) =>
+		sitemap.includes('index') ? ['/sitemap-part-1.xml', '/sitemap-part-2.xml'] : [],
 }));
 
 type Hook = (event: unknown, response: { body?: unknown }) => void;
@@ -176,6 +180,8 @@ const shop = (sitemaps: Array<{ status: number; body: string } | 'down'>, pages:
 			if (next === 'down') throw new Error('refused');
 			return { status: next.status, text: async () => next.body };
 		}
+		if (path.startsWith('/sitemap-part-'))
+			return { status: 200, text: async () => (path.includes('2') ? 'part two' : 'part one') };
 		const status = pages[path] ?? 200;
 		// A dark page links one more stylesheet, so its answer has a key of its own.
 		if (status === 200)
@@ -302,6 +308,20 @@ describe('critical CSS plugin', () => {
 			{ path: '/en/product/a', cookie: undefined },
 			{ path: '/en/product/a', cookie: 'st_theme=dark' },
 		]);
+	});
+
+	it('reads the files of a long sitemap before it chooses its pages', async () => {
+		vi.useFakeTimers();
+		const { opened } = shop([{ status: 200, body: 'index <loc>x</loc>' }]);
+		await vi.advanceTimersByTimeAsync(WARM_START_MS + WARM_GAP_MS * 2);
+		expect(opened.slice(0, 4).map((page) => page.path)).toEqual([
+			'/sitemap.xml',
+			'/sitemap-part-1.xml',
+			'/sitemap-part-2.xml',
+			'/en/',
+		]);
+		await vi.advanceTimersByTimeAsync(WARM_HOME_LIMIT_MS);
+		expect(opened.at(-1)?.path).toBe('/en/product/b');
 	});
 
 	it('opens its pages only while no shopper’s page is being drawn or waiting', async () => {

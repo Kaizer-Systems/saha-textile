@@ -26,11 +26,13 @@ import {
 	type PayrollAdvanceRepository,
 	type PayrollRunRepository,
 	roundMoney,
+	type TransactionContext,
 	type TransactionManagerPort,
 	wasGiven,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { addingOnce } from '../common/once/adding-once';
 import {
 	EMPLOYEE_REPOSITORY,
 	PAYROLL_ADVANCE_REPOSITORY,
@@ -229,51 +231,50 @@ export class PayrollAdvancesService {
 		const by = principal?.userId ?? null;
 		const salaries = await payrollLedger(this.ledger, 'salaries', by);
 		const id = paidOverAdvanceId(month, employeeId);
-		await this.inOne(() =>
-			this.transactions.withTransaction(async (context) => {
-				const voucher = await this.ledger.post(
-					{
-						kind: 'journal',
-						date: istDay(now),
-						narration: `Paid over to ${employee.name} for ${month}, to recover: ${write.note}`,
-						source: { type: 'payrollOverpayment', id, number: null },
-						idempotencyKey: `payrollOverpayment:${id}`,
-						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-						lines: [
-							{ ledger: { id: staffAdvance }, locationId, debitPaise: amount },
-							{ ledger: { id: salaries }, locationId, creditPaise: amount },
-						],
-					},
-					context,
-					by,
-				);
-				await this.advances.insert(
-					{
-						id,
-						employeeId,
-						givenOn: istDay(now),
-						amountPaise: amount,
-						ledgerId: salaries,
-						voucherId: voucher.id,
-						note: `Paid over for ${month}: ${write.note}`,
-						createdBy: by,
-						createdAt: now.toISOString(),
-					},
-					context,
-				);
-				await this.employees.save(
-					{
-						...employee,
-						advanceDueINR: employee.advanceDueINR + write.amountINR,
-						// Someone who has left is not paid again: nothing is recovered from pay; it stays due from them.
-						advancePerMonthINR: found.hasLeft ? employee.advancePerMonthINR : write.perMonthINR,
-						updatedAt: now.toISOString(),
-					},
-					employee.version,
-					context,
-				);
-			}),
-		);
+		const keep = async (context: TransactionContext): Promise<void> => {
+			const voucher = await this.ledger.post(
+				{
+					kind: 'journal',
+					date: istDay(now),
+					narration: `Paid over to ${employee.name} for ${month}, to recover: ${write.note}`,
+					source: { type: 'payrollOverpayment', id, number: null },
+					idempotencyKey: `payrollOverpayment:${id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					lines: [
+						{ ledger: { id: staffAdvance }, locationId, debitPaise: amount },
+						{ ledger: { id: salaries }, locationId, creditPaise: amount },
+					],
+				},
+				context,
+				by,
+			);
+			await this.advances.insert(
+				{
+					id,
+					employeeId,
+					givenOn: istDay(now),
+					amountPaise: amount,
+					ledgerId: salaries,
+					voucherId: voucher.id,
+					note: `Paid over for ${month}: ${write.note}`,
+					createdBy: by,
+					createdAt: now.toISOString(),
+				},
+				context,
+			);
+			await this.employees.save(
+				{
+					...employee,
+					advanceDueINR: employee.advanceDueINR + write.amountINR,
+					// Someone who has left is not paid again: nothing is recovered from pay; it stays due from them.
+					advancePerMonthINR: found.hasLeft ? employee.advancePerMonthINR : write.perMonthINR,
+					updatedAt: now.toISOString(),
+				},
+				employee.version,
+				context,
+			);
+		};
+		await this.inOne(() => addingOnce(this.transactions, 'payOverpaid', keep, () => ({ id })));
 		return this.schedule(employeeId);
 	}
 
@@ -323,38 +324,37 @@ export class PayrollAdvancesService {
 		const other = money ?? (await payrollLedger(this.ledger, 'overpaymentWrittenOff', by));
 		const amount = paise(write.amountINR);
 		const id = `ovs_${randomUUID()}`;
-		await this.inOne(() =>
-			this.transactions.withTransaction(async (context) => {
-				await this.ledger.post(
-					{
-						kind: money ? 'receipt' : 'journal',
-						date: write.on,
-						narration: `${employee.name}: ${gone ? 'owed after leaving' : 'owed in cash'}, ${money ? 'received back' : 'written off'} · ${write.reason}`,
-						source: { type: 'payrollOverpaymentSettle', id, number: null },
-						idempotencyKey: `payrollOverpaymentSettle:${id}`,
-						stamp,
-						about: { party: employee.name, reason: write.reason },
-						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
-						lines: [
-							{ ledger: { id: other }, locationId: employee.locationId, debitPaise: amount },
-							{ ledger: { id: staffAdvance }, locationId: employee.locationId, creditPaise: amount },
-						],
-					},
-					context,
-					by,
-				);
-				await this.employees.save(
-					{
-						...employee,
-						...owed,
-						updatedAt: now.toISOString(),
-					},
-					employee.version,
-					context,
-				);
-			}),
-		);
+		const keep = async (context: TransactionContext): Promise<void> => {
+			await this.ledger.post(
+				{
+					kind: money ? 'receipt' : 'journal',
+					date: write.on,
+					narration: `${employee.name}: ${gone ? 'owed after leaving' : 'owed in cash'}, ${money ? 'received back' : 'written off'} · ${write.reason}`,
+					source: { type: 'payrollOverpaymentSettle', id, number: null },
+					idempotencyKey: `payrollOverpaymentSettle:${id}`,
+					stamp,
+					about: { party: employee.name, reason: write.reason },
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
+					lines: [
+						{ ledger: { id: other }, locationId: employee.locationId, debitPaise: amount },
+						{ ledger: { id: staffAdvance }, locationId: employee.locationId, creditPaise: amount },
+					],
+				},
+				context,
+				by,
+			);
+			await this.employees.save(
+				{
+					...employee,
+					...owed,
+					updatedAt: now.toISOString(),
+				},
+				employee.version,
+				context,
+			);
+		};
+		await this.inOne(() => addingOnce(this.transactions, 'payOverpaidSettled', keep, () => ({ id })));
 		return this.schedule(employeeId);
 	}
 
@@ -393,70 +393,69 @@ export class PayrollAdvancesService {
 		const by = principal?.userId ?? null;
 		const id = `adv_${randomUUID()}`;
 		const amount = paise(write.amountINR);
-		await this.inOne(() =>
-			this.transactions.withTransaction(async (context) => {
-				const overLimit = inCash
-					? await cashPaymentsOf(this.cash).answerFor(
-							{
-								day: write.givenOn,
-								to: { supplierId: null, employeeId, name: employee.name, pan: employee.pan },
-								cashINR: write.amountINR,
-								pick: write.cashOverLimit,
-								by,
-								at: now.toISOString(),
-							},
-							context,
-						)
-					: null;
-				const voucher = await this.ledger.post(
-					{
-						kind: 'payment',
-						date: write.givenOn,
-						narration: `Advance to ${employee.name}`,
-						source: { type: 'payrollAdvance', id, number: null },
-						idempotencyKey: advanceKey(id),
-						stamp,
-						about: { party: employee.name },
-						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
-						lines: [
-							{ ledger: { id: staffAdvance }, locationId: employee.locationId, debitPaise: amount },
-							{ ledger: { id: write.ledgerId }, locationId: employee.locationId, creditPaise: amount },
-						],
-					},
-					context,
-					by,
-				);
-				await this.advances.insert(
-					{
-						id,
-						employeeId,
-						givenOn: write.givenOn,
-						amountPaise: amount,
-						ledgerId: write.ledgerId,
-						voucherId: voucher.id,
-						note: write.note,
-						// Kept as they were on purpose: undoing this advance puts the earlier amount back.
-						perMonth: { setINR: write.perMonthINR, beforeINR: employee.advancePerMonthINR },
-						...(inCash ? { inCash } : {}),
-						...(overLimit ? { cashOverLimit: overLimit } : {}),
-						createdBy: by,
-						createdAt: now.toISOString(),
-					},
-					context,
-				);
-				await this.employees.save(
-					{
-						...employee,
-						advanceDueINR: employee.advanceDueINR + write.amountINR,
-						advancePerMonthINR: write.perMonthINR,
-						updatedAt: now.toISOString(),
-					},
-					employee.version,
-					context,
-				);
-			}),
-		);
+		const keep = async (context: TransactionContext): Promise<void> => {
+			const overLimit = inCash
+				? await cashPaymentsOf(this.cash).answerFor(
+						{
+							day: write.givenOn,
+							to: { supplierId: null, employeeId, name: employee.name, pan: employee.pan },
+							cashINR: write.amountINR,
+							pick: write.cashOverLimit,
+							by,
+							at: now.toISOString(),
+						},
+						context,
+					)
+				: null;
+			const voucher = await this.ledger.post(
+				{
+					kind: 'payment',
+					date: write.givenOn,
+					narration: `Advance to ${employee.name}`,
+					source: { type: 'payrollAdvance', id, number: null },
+					idempotencyKey: advanceKey(id),
+					stamp,
+					about: { party: employee.name },
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
+					lines: [
+						{ ledger: { id: staffAdvance }, locationId: employee.locationId, debitPaise: amount },
+						{ ledger: { id: write.ledgerId }, locationId: employee.locationId, creditPaise: amount },
+					],
+				},
+				context,
+				by,
+			);
+			await this.advances.insert(
+				{
+					id,
+					employeeId,
+					givenOn: write.givenOn,
+					amountPaise: amount,
+					ledgerId: write.ledgerId,
+					voucherId: voucher.id,
+					note: write.note,
+					// Kept as they were on purpose: undoing this advance puts the earlier amount back.
+					perMonth: { setINR: write.perMonthINR, beforeINR: employee.advancePerMonthINR },
+					...(inCash ? { inCash } : {}),
+					...(overLimit ? { cashOverLimit: overLimit } : {}),
+					createdBy: by,
+					createdAt: now.toISOString(),
+				},
+				context,
+			);
+			await this.employees.save(
+				{
+					...employee,
+					advanceDueINR: employee.advanceDueINR + write.amountINR,
+					advancePerMonthINR: write.perMonthINR,
+					updatedAt: now.toISOString(),
+				},
+				employee.version,
+				context,
+			);
+		};
+		await this.inOne(() => addingOnce(this.transactions, 'payAdvance', keep, () => ({ id })));
 		return this.schedule(employeeId);
 	}
 

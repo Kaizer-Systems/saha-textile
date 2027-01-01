@@ -375,6 +375,38 @@ describe('accepting a revision (SR2)', () => {
 		await expect(none).rejects.toMatchObject({ status: 404 });
 	});
 
+	it('keeps what was typed on a payslip in one save: the new pay, the advance’s instalment, or both', async () => {
+		const { service, saved, audit } = build(PRIYA);
+		const lines = () => (audit.mock.calls as unknown as [{ action: string }][]).map(([{ action }]) => action);
+		const revision = ask({ way: { kind: 'heads', structure: { ...PRIYA_PAY, special: 6_000 } } });
+		await service.keepFigures(
+			'emp_priya',
+			{ revision, advancePerMonthINR: 500 },
+			{ userId: 'adm_acc', permissions: [] } as never,
+			now,
+		);
+		expect(saved).toHaveLength(1);
+		expect(saved[0]).toMatchObject({ structure: { special: 6_000 }, advancePerMonthINR: 500, updatedAt: at });
+		expect(lines()).toEqual(['payroll.salary.revise', 'payroll.employee.details']);
+		expect(audit).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				actorUserId: 'adm_acc',
+				entityId: 'emp_priya',
+				diffs: [{ field: 'advancePerMonthINR', before: 0, after: 500 }],
+				metadata: { name: 'emp_priya' },
+			}),
+			expect.anything(),
+		);
+		await service.keepFigures('emp_priya', { revision }, undefined);
+		expect([saved[1]?.advancePerMonthINR, lines().length]).toEqual([0, 3]);
+		await service.keepFigures('emp_priya', { revision: null, advancePerMonthINR: 250 }, undefined, now);
+		expect(saved[2]).toMatchObject({ structure: PRIYA_PAY, advancePerMonthINR: 250 });
+		expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ actorUserId: null }), expect.anything());
+		await expect(service.keepFigures('emp_gone', { revision }, undefined, now)).rejects.toSatisfy(
+			(e) => status(e) === 404,
+		);
+	});
+
 	it('adds to a history already kept and names the month arrears go with', async () => {
 		const revised = {
 			...PRIYA,

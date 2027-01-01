@@ -85,7 +85,7 @@ Under the customer's page, two cards show the wallet and what the customer still
 
 ## Customer Ledger
 
-**Customer Ledger** has a **Select Consumer** picker (the first 100 customers) and, once one is chosen, an **Orders** table for that customer: **Order Number**, **Amount**, **Status** and **Created At**, with a date range (both days whole, in India's time) and search. It reads `GET /admin/customers/:customerId/orders`.
+**Customer Ledger** has a **Select Consumer** picker and, once one is chosen, an **Orders** table for that customer: **Order Number**, **Amount**, **Status** and **Created At**, with a date range (both days whole, in India's time) and search. It reads `GET /admin/customers/:customerId/orders`. The picker opens with the first 100 customers, and what is typed in it is looked for among all of them on the server.
 
 ## Gift cards
 

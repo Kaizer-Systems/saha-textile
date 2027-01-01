@@ -334,6 +334,24 @@ describe.skipIf(!hasMongoEnv())('catalog persistence (integration, rs0)', () => 
 
 			expect((await variants.list({ productId, audience: 'admin' })).total).toBe(0);
 		});
+
+		it('deletes the rows of one product with the step it is in, and no others', async () => {
+			const productId = `${TEST_PREFIX}prod_own_${randomUUID()}`;
+			const other = `${TEST_PREFIX}prod_other_${randomUUID()}`;
+			await variants.saveMany([variant({ productId }), variant({ productId }), variant({ productId: other })]);
+			const rowsOf = async (id: string) => (await variants.list({ productId: id, audience: 'admin' })).total;
+
+			await expect(
+				transactions.withTransaction(async (context) => {
+					await variants.deleteForProduct(productId, context);
+					throw new Error('fail after the rows were deleted');
+				}),
+			).rejects.toThrow('fail after the rows were deleted');
+			expect(await rowsOf(productId)).toBe(2);
+
+			await variants.deleteForProduct(productId);
+			expect([await rowsOf(productId), await rowsOf(other)]).toEqual([0, 1]);
+		});
 	});
 
 	describe('bundles and relations', () => {

@@ -210,37 +210,78 @@ export class MongoProductRepository implements ProductRepository {
 		).exec();
 	}
 
-	async offering(
-		attributeCode: string,
+	async followReplacements(
+		moves: readonly { from: string; to: string }[],
 		context?: TransactionContext,
-	): Promise<{ productId: string; valueCodes: string[] }[]> {
-		type Offering = { _id: string; optionGroups: { attributeCode: string; terms: { code: string }[] }[] };
-		const docs = await ProductModel.find(
-			{ 'optionGroups.attributeCode': attributeCode },
-			{ 'optionGroups.attributeCode': 1, 'optionGroups.terms.code': 1 },
-		)
-			.sort({ _id: 1 })
+	): Promise<void> {
+		const path = '$replacementTarget.path';
+		// Copied value: a discontinued product names the page its visitors go to by its address, and this writes the
+		// page's new one to it, in the step that gives the page that address.
+		await ProductModel.updateMany(
+			{ status: 'discontinued', 'replacementTarget.path': { $in: moves.map(({ from }) => from) } },
+			[
+				{
+					$set: {
+						'replacementTarget.path': {
+							$switch: {
+								branches: moves.map(({ from, to }) => ({
+									case: { $eq: [path, from] },
+									then: { $literal: to },
+								})),
+								default: path,
+							},
+						},
+					},
+				},
+			],
+			{ session: sessionFrom(context), updatePipeline: true },
+		).exec();
+	}
+
+	async anyOffering(attributeCode: string, context?: TransactionContext): Promise<boolean> {
+		const found = await ProductModel.exists({ 'optionGroups.attributeCode': attributeCode })
 			.session(sessionFrom(context) ?? null)
-			.lean<Offering[]>()
 			.exec();
-		return docs.map(({ _id, optionGroups }) => ({
-			productId: _id,
-			valueCodes: optionGroups
-				.filter((group) => group.attributeCode === attributeCode)
-				.flatMap((group) => group.terms.map((term) => term.code)),
-		}));
+		return found !== null;
+	}
+
+	async valuesOffered(attributeCode: string, context?: TransactionContext): Promise<string[]> {
+		const offers = { 'optionGroups.attributeCode': attributeCode };
+		// Added up in the database: a shop's whole catalogue is never read here to see whether one value is in use.
+		const values = await ProductModel.aggregate<{ _id: string }>([
+			{ $match: offers },
+			{ $project: { 'optionGroups.attributeCode': 1, 'optionGroups.terms.code': 1 } },
+			{ $unwind: '$optionGroups' },
+			{ $match: offers },
+			{ $unwind: '$optionGroups.terms' },
+			{ $group: { _id: '$optionGroups.terms.code' } },
+			{ $sort: { _id: 1 } },
+		])
+			.session(sessionFrom(context) ?? null)
+			.exec();
+		return values.map((value) => value._id);
 	}
 
 	async followAttribute(
 		{ code, label, terms }: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>,
 		corrections: readonly ValueCorrection[],
+		{ after, limit }: { after: string; limit: number },
 		context?: TransactionContext,
-	): Promise<void> {
-		// Copied values: a product keeps the names its options had when it was saved, and the shade, picture and second
-		// line of each value as it was picked. They follow the attribute here, in the transaction of its save. Only these
-		// are written, each where its own value stands in the product, whatever else is saved meanwhile.
-		const offers = { 'optionGroups.attributeCode': code };
+	): Promise<string[]> {
 		const session = sessionFrom(context);
+		const next = await ProductModel.find({ _id: { $gt: after }, 'optionGroups.attributeCode': code }, { _id: 1 })
+			.sort({ _id: 1 })
+			.limit(limit)
+			.session(session ?? null)
+			.lean<Pick<ProductDoc, '_id'>[]>()
+			.exec();
+		const ids = next.map((product) => product._id);
+		if (!ids.length) return ids;
+		// Copied values: a product keeps the names its options had when it was saved, and the shade, picture and second
+		// line of each value as it was picked. They follow the attribute here, after its save: that save writes the change
+		// down in its own step, and the products follow it part by part (`followAttributePart`), each whole in one step.
+		// Only these are written, each where its own value stands in the product, whatever else is saved meanwhile.
+		const offers = { _id: { $in: ids } };
 		const group = { 'group.attributeCode': code };
 		await ProductModel.updateMany(
 			offers,
@@ -273,6 +314,7 @@ export class MongoProductRepository implements ProductRepository {
 				{ arrayFilters: [group, { 'term.code': termCode, ...still }], session },
 			).exec();
 		}
+		return ids;
 	}
 
 	async anyInCategory(categoryId: string, context?: TransactionContext): Promise<boolean> {
@@ -402,12 +444,16 @@ export class MongoProductRepository implements ProductRepository {
 		}
 	}
 
-	async listPublicSlugs(): Promise<string[]> {
-		const docs = await ProductModel.find({ status: 'live', showOnShop: { $ne: false } })
-			.select('slug')
+	async listPublicSlugs(range?: { skip: number; limit: number }): Promise<string[]> {
+		const found = ProductModel.find(shopClause('public')).select('slug').sort({ slug: 1 });
+		const docs = await (range ? found.skip(range.skip).limit(range.limit) : found)
 			.lean<Array<{ slug: string }>>()
 			.exec();
 		return docs.map((doc) => doc.slug);
+	}
+
+	countPublicSlugs(): Promise<number> {
+		return ProductModel.countDocuments(shopClause('public')).exec();
 	}
 
 	async findPublicSlugBySku(sku: string): Promise<string | null> {

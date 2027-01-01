@@ -18,11 +18,14 @@ export interface ValueCorrection {
 
 type ValueLooks = Pick<AttributeDefinitionTerm, 'code' | 'hex' | 'swatchAssetId' | 'swatchVersionId' | 'subLabel'>;
 
+/** Before the language of a second line, in the name of its field. */
+const SECOND_LINE = 'subLabel.';
+
 const looksOf = ({ hex, swatchAssetId, swatchVersionId, subLabel = {} }: ValueLooks): ValueCorrection['was'] => ({
 	hex,
 	swatchAssetId,
 	swatchVersionId,
-	...Object.fromEntries(Object.entries(subLabel).map(([language, text]) => [`subLabel.${language}`, text])),
+	...Object.fromEntries(Object.entries(subLabel).map(([language, text]) => [`${SECOND_LINE}${language}`, text])),
 });
 
 const only = (looks: ValueCorrection['was'], fields: readonly string[]) =>
@@ -39,11 +42,51 @@ export function valueCorrections(before: readonly ValueLooks[], after: readonly 
 		if (!old) return [];
 		const was = looksOf(old);
 		const becomes = looksOf(value);
-		const secondLines = Object.keys({ ...was, ...becomes }).filter((field) => field.startsWith('subLabel.'));
+		const secondLines = Object.keys({ ...was, ...becomes }).filter((field) => field.startsWith(SECOND_LINE));
 		return [['hex'], ['swatchAssetId', 'swatchVersionId'], ...secondLines.map((field) => [field])]
 			.filter((fields) => fields.some((field) => was[field] !== becomes[field]))
 			.map((fields) => ({ termCode: value.code, was: only(was, fields), becomes: only(becomes, fields) }));
 	});
+}
+
+/** A value with these of its looks changed; undefined takes one away. */
+function withLooks(value: ProductOptionTerm, looks: ValueCorrection['becomes']): ProductOptionTerm {
+	const all = Object.entries({ ...looksOf(value), ...looks }).filter(([, look]) => look !== undefined);
+	const secondLine = all.filter(([field]) => field.startsWith(SECOND_LINE));
+	const { hex: _hex, swatchAssetId: _asset, swatchVersionId: _version, subLabel: _subLabel, ...rest } = value;
+	return {
+		...rest,
+		...Object.fromEntries(all.filter(([field]) => !field.startsWith(SECOND_LINE))),
+		...(secondLine.length
+			? {
+					subLabel: Object.fromEntries(
+						secondLine.map(([field, text]) => [field.slice(SECOND_LINE.length), text]),
+					),
+				}
+			: {}),
+	} as ProductOptionTerm;
+}
+
+/**
+ * Options with these corrections made, in their order, each where the value still has what it corrects: what a product
+ * that follows the attribute gets (`ProductRepository.followAttribute`), for one that is saved before its turn comes.
+ */
+export function withCorrections(
+	groups: readonly ProductOptionGroup[],
+	corrections: readonly { code: string; correction: ValueCorrection }[],
+): ProductOptionGroup[] {
+	return groups.map((group) => ({
+		...group,
+		terms: group.terms.map((term) =>
+			corrections.reduce((value, { code, correction: { termCode, was, becomes } }) => {
+				const has = looksOf(value);
+				const still = Object.entries(was).every(([field, look]) => has[field] === look);
+				return code === group.attributeCode && termCode === value.code && still
+					? withLooks(value, becomes)
+					: value;
+			}, term),
+		),
+	}));
 }
 
 /** An option's value that its attribute no longer has, as people know both. */

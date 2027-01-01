@@ -91,6 +91,7 @@ function world(options: { holders?: string[]; late?: boolean } = {}) {
 		{ list: async () => [{ id: 'loc_gar', name: 'Gariahat store', active: true }] } as never,
 		{
 			balanceBefore: async (id: string) => ledger.balance(id),
+			ledgersIn: (groupIds: readonly string[]) => ledger.ledgersIn(groupIds),
 			ledgerInUse: async () => false,
 			ledgersOf: async () => [],
 		},

@@ -203,6 +203,9 @@ export class PayrollSetupController {
 	}
 
 	@Post('overpayments/:month/:employeeId')
+	@AddsOnce<PayrollSetupController>('payOverpaid', ({ advances }, { params }) =>
+		advances.schedule(String(params['employeeId'])),
+	)
 	@RequirePermissions('payroll.post')
 	@ApiOperation({
 		operationId: 'payrollOverpaymentRecord',
@@ -218,6 +221,9 @@ export class PayrollSetupController {
 	}
 
 	@Post('overpayments/settle/:employeeId')
+	@AddsOnce<PayrollSetupController>('payOverpaidSettled', ({ advances }, { params }) =>
+		advances.schedule(String(params['employeeId'])),
+	)
 	@RequirePermissions('payroll.post')
 	@ApiOperation({
 		operationId: 'payrollOverpaymentSettle',
@@ -232,6 +238,9 @@ export class PayrollSetupController {
 	}
 
 	@Post('advances/:employeeId')
+	@AddsOnce<PayrollSetupController>('payAdvance', ({ advances }, { params }) =>
+		advances.schedule(String(params['employeeId'])),
+	)
 	@RequirePermissions('payroll.post')
 	@ApiOperation({ operationId: 'payrollAdvanceGive', summary: 'Give an advance, paid from cash or bank' })
 	giveAdvance(

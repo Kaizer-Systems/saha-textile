@@ -64,6 +64,7 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { yearStartMonthOf } from '../common/company-year';
+import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { appealFacts, decidedFacts, demandPaidFacts, orderedFacts } from '../date-rules/records-books';
@@ -206,6 +207,11 @@ export class GovCorrectionsService {
 		const correction = await this.register.get(id);
 		if (!correction) throw new NotFoundException(accountsRefusal('gov_correction_not_found'));
 		return correction;
+	}
+
+	/** One correction as the list shows it: the second answer to one that was added, or to a payment of it. */
+	async row(id: string): Promise<GovCorrectionRow> {
+		return rowOf(await this.found(id));
 	}
 
 	/** One correction's page: whether its year is finalised or closed, its entries with names, and its history. */
@@ -352,7 +358,7 @@ export class GovCorrectionsService {
 		await this.checkLocation(write.locationId, principal);
 		const actor = actorOf(principal);
 		const at = now.toISOString();
-		return this.tx.withTransaction(async (context) => {
+		const adding = async (context: TransactionContext): Promise<GovCorrectionRow> => {
 			const correctionId = `gc_${randomUUID()}`;
 			const number = await this.numbers.issue(
 				'govCorrection',
@@ -382,7 +388,8 @@ export class GovCorrectionsService {
 			});
 			await this.statusRow(context, actor, correction, today);
 			return rowOf(correction);
-		});
+		};
+		return addingOnce(this.tx, 'govCorrection', adding, ({ id, number }) => ({ id, number }));
 	}
 
 	/** Change a correction (the version read): each field changed is in its history, and a status set writes its own row. */
@@ -529,7 +536,7 @@ export class GovCorrectionsService {
 		await this.ensureLedgers(lines, actor);
 		const paymentId = `gcp_${randomUUID()}`;
 		const narration = correctionNarration(correction, { kind: write.kind, against });
-		return this.tx.withTransaction(async (context) => {
+		const paying = async (context: TransactionContext): Promise<GovCorrectionRow> => {
 			const posted = await this.post(
 				correction,
 				{ date: write.paidOn, narration, key: paymentId, lines, stamp },
@@ -579,7 +586,8 @@ export class GovCorrectionsService {
 				},
 			);
 			return rowOf(saved);
-		});
+		};
+		return addingOnce(this.tx, 'govCorrectionPayment', paying, () => ({ id: paymentId }));
 	}
 
 	/**

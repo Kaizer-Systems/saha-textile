@@ -661,7 +661,7 @@ export const SCREENS = [
  * thrown texts are read. `codes`: a code thrown by a repository, which no function's type can show.
  */
 export const ELSEWHERE = {
-	'banks/reconcile.service.ts#saveRule': { from: [`${CORE}/bank/reconcile-rules.ts#ruleProblem`] },
+	'banks/reconcile.service.ts#keepRule': { from: [`${CORE}/bank/reconcile-rules.ts#ruleProblem`] },
 	'cash/cash-moves.service.ts#decide': { from: [`${CORE}/cash/cash-moves.ts#moveApprovalProblem`] },
 	'cash/cash.service.ts#counted': { from: [`${CORE}/cash/cash-rules.ts#countOf`] },
 	'cash/cash.service.ts#settle': { from: [`${CORE}/cash/cash-rules.ts#settlementProblem`] },

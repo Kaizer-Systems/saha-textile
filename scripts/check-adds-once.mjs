@@ -8,13 +8,13 @@
  *
  *   "routes"   the routes by reason; the reasons are written out under "reasons"
  *   "own"      a route with a reason of its own
- *   "toDo"     the routes that add and don't take the key yet, by the part of the code whose work it is. The list only
- *              gets shorter, and goes when it is empty
+ *
+ * There is no third list: a route that adds and doesn't take the key can't wait there for later. It is refused.
  *
  *   pnpm check:adds-once                       in `pnpm lint`: fails on a route with neither a mark nor a reason, or with
- *                                              both; on a line for a route that is gone; on a mark whose kind no service
- *                                              adds, and a kind added that no route is marked with; on a marked route
- *                                              that no test saves twice
+ *                                              both; on a route set aside under "toDo"; on a line for a route that is
+ *                                              gone; on a mark whose kind no service adds, and a kind added that no
+ *                                              route is marked with; on a marked route that no test saves twice
  *   node scripts/check-adds-once.mjs --list    every route that writes, with its mark or its reason
  *
  * It reads that the mark and the step are there, not that they work: `savesOnce` (apps/api/test/accuracy/saves-once.ts)
@@ -79,13 +79,11 @@ export function namedByHand(root) {
 }
 
 /** Every line of the register: the route, its reason, and the reason's name where it has one. */
-function linesOf({ reasons = {}, routes = {}, own = {}, toDo = {} }) {
+function linesOf({ reasons = {}, routes = {}, own = {} }) {
 	const lines = [];
 	for (const [name, list] of Object.entries(routes))
 		for (const route of list) lines.push({ route, name, reason: reasons[name] ?? '' });
 	for (const [route, reason] of Object.entries(own)) lines.push({ route, name: null, reason });
-	for (const [who, list] of Object.entries(toDo))
-		for (const route of list) lines.push({ route, name: null, reason: `to do: ${who}` });
 	return lines;
 }
 
@@ -96,6 +94,10 @@ function linesOf({ reasons = {}, routes = {}, own = {}, toDo = {} }) {
 export function problemsIn(register, writing, added, tested) {
 	const found = [];
 	const seen = new Set();
+	for (const route of Object.values(register.toDo ?? {}).flat())
+		found.push(
+			`${route}: it can't wait on a list. Mark it @AddsOnce and add in addingOnce(…), or write its reason`,
+		);
 	for (const { route, reason } of linesOf(register)) {
 		if (!writing.has(route)) found.push(`${route}: the API has no such route now. Take it off ${REGISTER}`);
 		else if (writing.get(route))
@@ -159,9 +161,8 @@ export function main(argv, { root = ROOT, log = console.log, error = console.err
 		return 1;
 	}
 	const marked = [...writing.values()].filter(Boolean).length;
-	const toDo = Object.entries(register.toDo ?? {}).map(([who, routes]) => `${routes.length} ${who}`);
 	log(
-		`check-adds-once: OK (${writing.size} routes write: ${marked} add once, ${writing.size - marked} with their reason${toDo.length ? `; still to do: ${toDo.join(', ')}` : ''})`,
+		`check-adds-once: OK (${writing.size} routes write: ${marked} add once, ${writing.size - marked} with their reason)`,
 	);
 	return 0;
 }

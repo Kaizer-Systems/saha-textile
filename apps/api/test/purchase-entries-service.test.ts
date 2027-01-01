@@ -820,6 +820,7 @@ describe('posting', () => {
 			},
 		});
 		const keys = ['price_jump:l3', 'price_jump:gone', 'no_hsn:'];
+		const pressed = Date.now();
 		const posted = (await service.post(
 			'pe_1',
 			{ requestKey: 'post-key-0001', acceptWarningCodes: keys } as never,
@@ -832,7 +833,9 @@ describe('posting', () => {
 			supplierOnPaper: { ...SUPPLIER, copied: 'atIssue' },
 		});
 		expect(layers).toHaveLength(3);
-		expect(layers[0]).toMatchObject({ unitCostINR: 100, receivedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
+		expect(layers[0]).toMatchObject({ unitCostINR: 100 });
+		// Goods that came in today count from the moment the entry is posted.
+		expect(Date.parse(String(layers[0]?.['receivedAt']))).toBeGreaterThanOrEqual(pressed);
 		expect(moves).toHaveLength(3);
 		expect(remembered).toEqual([['sup_1', 'BS-11', 'v1', {}]]);
 		expect(posted.lines[1]?.['costLayerId']).toBeNull();

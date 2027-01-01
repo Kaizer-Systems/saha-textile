@@ -64,7 +64,9 @@ import {
 	deliverStockAlerts,
 	describeBalances,
 	cutSwatch,
+	deleteFiles,
 	dropUnusedCut,
+	processMainPhoto,
 	processMediaAsset,
 	sweepUnusedCuts,
 	replaceMediaAsset,
@@ -114,6 +116,7 @@ import { fetchRatesIfDue } from '../fx/fx-fetch';
 import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
+import { composeAttributeFollow } from './attribute-follow';
 import { composeBundleStockSync } from './bundle-stock-sync';
 import { leaseScheduledHandlers } from './leased-schedules';
 import { lostDocument } from './lost-document';
@@ -250,6 +253,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 
 	const syncWebsiteStock = composeWebsiteStockSync();
 	const syncBundleStock = composeBundleStockSync();
+	const followAttributes = composeAttributeFollow(now);
 
 	// Folder downloads as .zip (media step 5).
 	const zipRecords = new MongoMediaZipRepository();
@@ -329,7 +333,13 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			return result;
 		},
 		process: ({ assetId }) => andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: false })),
-		reprocess: ({ assetId }) => andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: true })),
+		reprocess: ({ assetId, reason }) =>
+			andCount(
+				assetId,
+				reason === 'primary'
+					? processMainPhoto(processDeps, { assetId })
+					: processMediaAsset(processDeps, { assetId, reprocess: true }),
+			),
 		replace: ({ assetId }) => andCount(assetId, replaceMediaAsset(processDeps, { assetId })),
 		// A cut replaced on a value (owner, 22 Nov 2026): deleted for good, with its files, once nothing uses it.
 		'drop-cut': async (job) => {
@@ -406,8 +416,11 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				job,
 			),
 		'delete-objects': async (job) => {
-			await storage.deleteMany(job.keys);
-			if (job.urls.length > 0) await cdn.purgeUrls(job.urls);
+			const files = await deleteFiles({ assets, emailPictures, storage, cdn, queue, now }, job);
+			if (files.kept) logger.log(`Files: ${files.kept} not deleted, a photo or Clean up names them`);
+			if (files.unknown.length)
+				logger.warn(`Files not deleted, they belong to no photo: ${files.unknown.slice(0, 20).join(', ')}`);
+			return files;
 		},
 		purge: (job) => cdn.purgeUrls(job.urls),
 		gc: async () => {
@@ -427,7 +440,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			}
 			const refreshed = await refreshYouTubeFeed({ youtube, settings, now });
 			// Our CDN copies of the pictures; a failure here never undoes the refreshed list.
-			const posters = await copyYouTubePosters({ youtube, codec, storage, queue, settings }).catch((error) => {
+			const posters = await copyYouTubePosters({ youtube, codec, storage, cdn, settings }).catch((error) => {
 				logger.warn(`YouTube posters not copied: ${String(error)}`);
 				return null;
 			});
@@ -487,6 +500,14 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					`Search queue: ${result.indexed} indexed, ${result.removed} removed, ${result.failed} still waiting`,
 				);
 			}
+			return result;
+		},
+		// An attribute that fails keeps its place for the next pass and fails this run, once the others have followed.
+		'attribute-changes': async () => {
+			const result = await followAttributes();
+			if (result.products) logger.log(`Changed attributes: ${result.products} products follow them`);
+			if (result.failed.length)
+				throw new Error(result.failed.map(({ code, error }) => `attribute ${code}: ${error}`).join('; '));
 			return result;
 		},
 		'search-check': async () => {

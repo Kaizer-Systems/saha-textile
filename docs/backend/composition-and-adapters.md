@@ -156,6 +156,7 @@ Every worker start registers the schedules again (idempotently) in the `Asia/Kol
 | Job                    | Schedule         | Work                                                                                                                                                       |
 | ---------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search-outbox`        | Every 30 seconds | Counts the website's stock again after a location's switch, works out the stock of sets whose pieces moved, then sends waiting search changes to the index |
+| `attribute-changes`    | Every 30 seconds | Lets the products of a changed attribute follow it, 500 at a time, and asks search for them                                                                |
 | `page-go-live-waiting` | Every minute     | Page Builder Go Lives waiting for pictures                                                                                                                 |
 | `insights-refresh`     | Every 2 minutes  | Rewrites the Insights daily summaries of orders changed since the last run                                                                                 |
 | `reprocess-stale`      | Every 15 minutes | Finishes reprocessing after an image size ladder edit                                                                                                      |

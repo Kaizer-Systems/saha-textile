@@ -3,7 +3,7 @@ title: Releases, approvals and rollback
 description: How Ship › Release works in the Release Console; Live deploy on this computer and on a server, deploys in waves, deploying with blank values, approving a deploy, reading a failed release, the reachable check, rolling back and the release calendar.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console release freeze warning sale event live deploy deploy.yml local pipeline approve reject rollback deploy an older version release tag waves allow blank may-deploy-blank reachable origin pulls what changed release calendar approvals ship page
 source_of_truth:
     - apps/release-console/src/app/screens/server-deploy-screen.ts

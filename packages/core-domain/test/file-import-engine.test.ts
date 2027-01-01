@@ -462,6 +462,63 @@ describe('a file that can’t be brought in as it is', () => {
 		bytes: new TextEncoder().encode(text),
 		heading: new TextEncoder().encode(`${text.split('\n')[0]}\n`).byteLength,
 		rows: [],
+		open: false,
+	});
+
+	/** A file as it is when its sending or its making ended after so many of its bytes. */
+	const cutAt = (file: MadeFile, bytes: number): MadeFile => ({ ...file, bytes: file.bytes.slice(0, bytes) });
+	/** The cells of its last row, when they make a whole row: told without the reader of the import. */
+	const lastCells = (file: MadeFile, from: number) =>
+		new TextDecoder().decode(file.bytes.slice(from)).match(/^(?:"(?:[^"]|"")*"|[^",\n]*),[^,\n]*$/)?.[0];
+
+	it('never takes the rest of a broken off file for a whole row', async () => {
+		const ends = { whole: 0, marked: 0, refused: 0 };
+		for (const start of [1, 2, 3, 4, 5, 6])
+			for (let bytes = good(start, 7).heading; bytes <= good(start, 7).bytes.byteLength; bytes += 1) {
+				const file = good(start, 7);
+				const world = made();
+				const worker = world.worker();
+				const id = await world.brought(cutAt(file, bytes), worker);
+				world.database.truth.delete(id);
+				await world.goOn(id, worker, 'placing');
+				const place = `file ${start} cut at ${bytes}`;
+				const end = world.find(id);
+				// A file with an LF after a CR is whole without it.
+				const ended = file.rows.filter(({ to }, at) => {
+					const open = file.open && at === file.rows.length - 1;
+					return to <= bytes || (!open && to === bytes + 1 && file.bytes[bytes - 1] === 0x0d);
+				});
+				const whole = ended.filter((row) => row.cells).length;
+				const from = ended.at(-1)?.to ?? file.heading;
+				const last = file.open && ended.length === file.rows.length;
+				if (from >= bytes && !last) {
+					ends.whole += 1;
+					expect(end.marks.last_row_open, place).toBeUndefined();
+					expect(end.rows ?? 0, place).toBe(whole);
+				} else if (last || lastCells(cutAt(file, bytes), from)) {
+					ends.marked += 1;
+					expect(end.marks.last_row_open, place).toBe(1);
+					expect(end.rows, place).toBe(whole + (last ? 0 : 1));
+					expect(world.database.rowsOf(id).at(-1)?.marks.at(-1), place).toMatchObject({ stops: false });
+				} else {
+					ends.refused += 1;
+					expect(end, place).toMatchObject({ state: 'stopped', trouble: { code: 'file_breaks_off' } });
+					expect(seen(world.database)).toEqual([]);
+				}
+			}
+		for (const often of Object.values(ends)) expect(often).toBeGreaterThan(20);
+	}, 60_000);
+
+	it('takes blank cells without a line end for a row somebody has to look at, and spaces alone for none', async () => {
+		const world = made();
+		const worker = world.worker();
+		const file = { ...fileOf('Name,Amount\nAnu,5\n,'), open: true };
+		const id = await world.brought(file, worker);
+		world.database.truth.delete(id);
+		await world.goOn(id, worker, 'placing');
+		expect(world.find(id)).toMatchObject({ rows: 2, open: 1, marks: { last_row_open: 1, amount_unreadable: 1 } });
+		const spaces = await stopped(fileOf('Name,Amount\nAnu,5\n  '));
+		expect(spaces.end).toMatchObject({ state: 'brought_in', rows: 1, marks: {}, sums: { blank: '1' } });
 	});
 
 	it('stops at a start that isn’t a list, at a list without rows, and where its kind finds the whole wrong', async () => {

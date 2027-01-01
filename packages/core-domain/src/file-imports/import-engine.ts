@@ -1,4 +1,11 @@
-import type { ExactSum, FileImport, FileImportRow, FileImportState, FileImportTrouble } from '@saha-textile/contracts';
+import type {
+	ExactSum,
+	FileImport,
+	FileImportMark,
+	FileImportRow,
+	FileImportState,
+	FileImportTrouble,
+} from '@saha-textile/contracts';
 
 import {
 	StoredFileChangedError,
@@ -92,12 +99,22 @@ class OpenFile {
 	}
 }
 
-const isBlank = (row: RawRow) => !row.fault && row.cells.every((cell) => !cell.trim());
+/** A row of blank cells is none; but the last one without its line end may be the beginning of a row that isn't. */
+const isBlank = ({ fault, cells, cutOff }: RawRow) =>
+	!fault && cells.every((cell) => !cell.trim()) && !(cutOff && cells.length > 1);
+/**
+ * The file breaks off inside this row: no line end closes it, and a cell is missing or a quote still open. A rest of spaces
+ * alone is no row.
+ */
+const breaksOff = ({ cutOff, fault, cells }: RawRow, width: number) =>
+	cutOff && (!!fault || (cells.length < width && cells.some((cell, at) => at > 0 || cell.trim())));
 const trouble = (code: string, details: FileImportTrouble['details'] = {}, number: number | null = null) => ({
 	code,
 	number,
 	details,
 });
+/** The file's last row has no line end: a person looks whether it is whole. */
+const LAST_ROW_OPEN = 'last_row_open';
 /** How often each mark came up stands among the second reading's sums, under these. */
 const MARK = 'mark:';
 const FOUND = 'found:';
@@ -368,7 +385,12 @@ class Round {
 	private kept(raw: RawRow, row: number, file: FileImport, work: ImportWork): FileImportRow {
 		const { values, marks, sums }: ReadRow = work.read(raw, file);
 		const { line, lines, number, from, to } = raw;
-		const place = { row, line, lines, number, from, to, values: { ...values }, marks: [...marks] };
+		// Without a line end nobody can tell whether its last cell is whole.
+		const last = raw.cells.at(-1) ?? '';
+		const open: FileImportMark[] = raw.cutOff
+			? [{ code: LAST_ROW_OPEN, said: last, made: last, stops: false }]
+			: [];
+		const place = { row, line, lines, number, from, to, values: { ...values }, marks: [...marks, ...open] };
 		const needs = marks.some(({ stops }) => stops);
 		const own = sumsWith({}, { ...sums, [LINES]: BigInt(lines), [PRINT]: printOf(place) });
 		return { ...place, sums: own, match: null, found: [], needs, answer: null };
@@ -390,12 +412,17 @@ class Round {
 			const row = at.row + (isBlank(one) ? 0 : 1);
 			at = { byte: one.to, line: one.line + one.lines, number: one.number + 1, row };
 		}
-		return { rows, at, sums, last, through: raw.length };
+		const broken = raw.find((one) => breaksOff(one, file.head?.heading.length ?? 0))?.number ?? null;
+		return { rows, at, sums, last, broken, through: raw.length };
 	}
 
 	private async reading(file: FileImport, work: ImportWork): Promise<number> {
 		if (file.at.row === 1) await this.parts.rows.open(file.id);
-		const { rows, at, sums, last, through } = await this.readBatch(file, work, this.size(file));
+		const { rows, at, sums, last, broken, through } = await this.readBatch(file, work, this.size(file));
+		if (broken !== null) {
+			await this.stopIt(file, trouble('file_breaks_off', {}, broken));
+			return through;
+		}
 		const marks = rows.flatMap((row) => row.marks);
 		const read: Partial<FileImport> = {
 			sums: sumsWith(file.sums, sums),

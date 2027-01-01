@@ -95,6 +95,8 @@ export function brokenRules(
 		rule('R3', (file.sums.amount ?? '0') === sum(doneRows.map(({ cells }) => cells?.paise ?? null)));
 		const unreadable = doneRows.filter(({ cells }) => cells?.paise === null).length;
 		rule('R15 marks', (file.marks.amount_unreadable ?? 0) === unreadable, file.marks.amount_unreadable);
+		const lastIsOpen = made.open && done.length === made.rows.length;
+		rule('C15', (file.marks.last_row_open ?? 0) === Number(lastIsOpen), file.marks.last_row_open);
 	}
 	const looked = state === 'matching' ? kept.slice(0, at.row - 1) : kept;
 	if (['matching', 'placing', ...WRITES].includes(state) && !dropped) {
@@ -108,7 +110,10 @@ export function brokenRules(
 		).length;
 		rule('R15 open', file.open === open, `${file.open} for ${open}`);
 		const listed = looked.filter(
-			({ cells }) => cells?.paise === null || /^(New|Ask)/.test(cells?.name ?? ''),
+			({ cells }, place) =>
+				cells?.paise === null ||
+				/^(New|Ask)/.test(cells?.name ?? '') ||
+				(made.open && place === kept.length - 1),
 		).length;
 		rule('R15 listed', file.listed === listed, `${file.listed} for ${listed}`);
 	}

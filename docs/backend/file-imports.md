@@ -89,6 +89,9 @@ The kind's own route begins an import with `FileImportsService.start`, after it 
 
 `basis` is a mark of everything the rows are matched against. Take one that changes whenever that does: `count` compares it, and refuses when something changed between the match and the last step.
 
+A file that breaks off inside a row is refused (`file_breaks_off`), and a last row without a line end is marked
+(`last_row_open`), since nobody can tell whether its last cell is whole. The common part does both.
+
 Mark what is odd in a row instead of refusing the file. A mark tells the person; a mark that `stops` needs an answer before **Bring in**. Give every refusal and every mark words in both languages.
 
 ## How it is proved

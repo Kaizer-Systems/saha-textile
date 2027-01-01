@@ -40,6 +40,8 @@ export interface MadeFile {
 	/** The byte after the heading. */
 	readonly heading: number;
 	readonly rows: readonly MadeRow[];
+	/** No line end closes its last row. */
+	readonly open: boolean;
 }
 
 const NAMES = ['Nila', 'New Rani', 'Ask Gopal', 'তাঁত', 'Sari, red', 'two\nlines', 'say "yes"', 'Anu'];
@@ -54,8 +56,10 @@ export function madeFile(start: number, count: number): MadeFile {
 	const heading = size(text);
 	const rows: MadeRow[] = [];
 	let line = 2;
+	let open = false;
 	for (let at = 0; at < count; at += 1) {
 		const last = at === count - 1 && next(2) === 0;
+		open = last;
 		if (next(6) === 0 && !last) {
 			text += lineEnd;
 			rows.push({ line, lines: 1, to: size(text), cells: null });
@@ -72,5 +76,5 @@ export function madeFile(start: number, count: number): MadeFile {
 		rows.push({ line, lines, to: size(text), cells: { name, paise } });
 		line += lines;
 	}
-	return { bytes: new TextEncoder().encode(text), heading, rows };
+	return { bytes: new TextEncoder().encode(text), heading, rows, open };
 }

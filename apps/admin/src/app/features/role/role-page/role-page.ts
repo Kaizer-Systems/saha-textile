@@ -43,6 +43,7 @@ import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { MadeFrom } from '@shared/util/made-from';
 
 import { ADMINISTRATOR_ONLY_STEPS } from '../../user/person-access/person-access';
 
@@ -70,6 +71,13 @@ export function roleKeyFromName(label: string): string {
 
 /** How many times a new role's key is tried with a number after it when the name is already a key. */
 const KEY_TRIES = 6;
+
+/** What the page shows for a role, whichever order its permissions stand in. */
+const onThePage = (name: string, description: string | null, permissions: readonly string[]) => ({
+	name,
+	description: description ?? '',
+	permissions: [...permissions].sort(),
+});
 
 /**
  * Add role and Edit role (Users and Roles brief, pictures 7, 8 and 9; approved 22 Dec 2026): a name, what the role
@@ -177,8 +185,9 @@ export class RolePage {
 	/** An Admin-level role can be made only by someone of that level (or an Administrator). */
 	readonly mayMakeAdmin = computed(() => this.giver().administrator || isWithinTier('admin', this.giver().level));
 
-	/** The role as the boxes were filled from it: what a save compares with, and names as its copy. */
+	/** The role as the boxes were filled from it, which the question before saving compares with. */
 	private readonly filledFrom = signal<RoleWithPermissions | null>(null);
+	private readonly madeFrom = new MadeFrom<ReturnType<typeof onThePage>>();
 	private readonly before = computed(() => new Set<string>(this.filledFrom()?.permissions ?? []));
 	private readonly set = computed(() => new Set(this.ticked()));
 
@@ -268,14 +277,14 @@ export class RolePage {
 	});
 
 	constructor() {
-		// Edit role: the boxes follow the saved role while nobody has changed one. After that what was typed stays, also
-		// when somebody else's save arrives, and this one is refused.
+		// Edit role: the boxes follow the saved role while nobody has changed one. After that what was typed stays.
 		effect(() => {
 			const role = this.saved();
 			if (!role) return;
 			untracked(() => {
-				const from = this.filledFrom();
-				if (from?.id === role.id && this.changedSince(from)) return;
+				const shown = onThePage(this.name(), this.description(), this.ticked());
+				if (!this.madeFrom.fillsWith(role, onThePage(role.label, role.description, role.permissions), shown))
+					return;
 				this.filledFrom.set(role);
 				this.name.set(role.label);
 				this.description.set(role.description ?? '');
@@ -293,16 +302,6 @@ export class RolePage {
 				if (!this.startFrom()) this.copyFrom(from);
 			});
 		});
-	}
-
-	/** Whether anything on the page differs from the role its boxes were filled from. */
-	private changedSince(from: RoleWithPermissions): boolean {
-		const { added, removed } = this.changes();
-		return (
-			added.length + removed.length > 0 ||
-			this.name() !== from.label ||
-			this.description() !== (from.description ?? '')
-		);
 	}
 
 	pickStart(event: Select2UpdateEvent): void {
@@ -457,7 +456,7 @@ export class RolePage {
 						label,
 						description,
 						permissions: this.ticked(),
-						expectedUpdatedAt: from.updatedAt,
+						expectedUpdatedAt: this.madeFrom.expectedUpdatedAt,
 					}),
 				);
 			} else {

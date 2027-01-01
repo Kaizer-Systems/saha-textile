@@ -212,11 +212,11 @@ export class PageBuilderGateway {
 		);
 	}
 
-	/** SG-15: bring back the layout that showed before the one showing now. */
-	putBack(type: string): Observable<AdminBuilderPage> {
+	/** SG-15: bring back the layout that showed before the one showing now, named as the page offered it. */
+	putBack(type: string, revisionId: string): Observable<AdminBuilderPage> {
 		return this.http.post<AdminBuilderPage>(
 			this.url(`/pages/${encodeURIComponent(type)}/put-back`),
-			{},
+			{ revisionId },
 			PAGE_EXPLAINS_ERRORS,
 		);
 	}

@@ -212,6 +212,7 @@ const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Reco
 			go_live_not_waiting: {},
 			switch_not_found: {},
 			nothing_to_put_back: {},
+			put_back_changed: {},
 			page_draft_not_allowed: {},
 			page_go_live_not_allowed: {},
 			safe_mode_super_admin_only: {},

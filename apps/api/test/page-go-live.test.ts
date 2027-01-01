@@ -424,6 +424,42 @@ describe('Go Live (E2, Q10 A)', () => {
 	});
 });
 
+describe('the same Go Live pressed again', () => {
+	it('adds one switch to the schedule, and its hand-back; a changed one is a switch of its own', async () => {
+		const h = harness();
+		await h.filledSettings();
+		const today = await h.layout('Today’s home page', [letter]);
+		const now = { expectedDraftId: today.draft, from: null, until: null, handBackTo: null, whenReady: false };
+		await h.goLive.goLive('adm_1', today.id, now, OWNER, T0);
+		const second = await h.goLive.goLive('adm_1', today.id, now, OWNER, later(1));
+		expect(second.state).toBe('live');
+		expect(second.page.schedule).toHaveLength(1);
+		const puja = await h.layout('Puja', [row('new'), letter]);
+		const planned = {
+			...now,
+			expectedDraftId: puja.draft,
+			from: later(60).toISOString(),
+			until: later(120).toISOString(),
+		};
+		const press = async (id: string, request: typeof planned | typeof now, minute: number) =>
+			(await h.goLive.goLive('adm_1', id, request, OWNER, later(minute))).page.schedule;
+		const first = await press(puja.id, planned, 2);
+		expect(first).toHaveLength(2);
+		expect(await press(puja.id, planned, 3)).toEqual(first);
+		// With a layout to hand back to, it says something new.
+		const handing = { ...planned, handBackTo: today.id };
+		const handed = await press(puja.id, handing, 4);
+		expect(handed.at(-1)).toMatchObject({ layoutId: today.id, revisionId: today.draft, until: null });
+		expect(await press(puja.id, handing, 5)).toEqual(handed);
+		// Another layout shows since, so going live again is a new switch.
+		await press(puja.id, { ...now, expectedDraftId: puja.draft }, 6);
+		expect((await press(today.id, now, 7)).at(-1)).toMatchObject({
+			layoutId: today.id,
+			from: later(7).toISOString(),
+		});
+	});
+});
+
 describe('Go Live by itself when pictures are ready (E5)', () => {
 	it('waits while a picture is being made, then goes live on the next settle; Wait takes it off', async () => {
 		const h = harness();
@@ -439,6 +475,9 @@ describe('Go Live by itself when pictures are ready (E5)', () => {
 		expect(waiting.page.waiting).toEqual([
 			{ layoutId: id, layoutName: 'New hero', from: T0.toISOString(), requestedAt: T0.toISOString() },
 		]);
+		// Asked again, it waits once.
+		await h.goLive.goLive('adm_1', id, { ...request, whenReady: true }, OWNER, later(1));
+		expect((await h.builder.page('home', later(1))).waiting).toHaveLength(1);
 		expect(await h.goLive.settleWaiting(later(1))).toBe(0);
 		h.photos.set('med_making', photo('med_making', 'ready'));
 		expect(await h.goLive.settleWaiting(later(2))).toBe(1);
@@ -509,9 +548,23 @@ describe('History, Put back and safe mode (E3, SG-15)', () => {
 			layoutName: 'Today’s home page',
 			revisionId: today.draft,
 		});
-		const after = await h.goLive.putBack('adm_1', 'home', later(7));
+		const offered = { revisionId: today.draft };
+		const after = await h.goLive.putBack('adm_1', 'home', offered, later(7));
 		expect(after.liveRevisionId).toBe(today.draft);
 		expect(after.putBack?.layoutId).toBe(puja.id);
+		// Pressed again after a lost answer: it shows already, and the other one does not come back.
+		const again = await h.goLive.putBack('adm_1', 'home', offered, later(8));
+		expect(again.schedule).toEqual(after.schedule);
+		const lines = h.audit.append.mock.calls as unknown as [{ action: string }][];
+		expect(lines.filter(([line]) => line.action === 'page_layout.put_back')).toHaveLength(1);
+		// What a page opened before this one offered is not what showed before any more.
+		const winter = await h.layout('Winter', [row('new'), letter]);
+		await h.goLive.goLive('adm_1', winter.id, { ...base, expectedDraftId: winter.draft }, OWNER, later(9));
+		await expect(h.goLive.putBack('adm_2', 'home', { revisionId: puja.draft }, later(10))).rejects.toMatchObject(
+			refused('put_back_changed', 409),
+		);
+		// Nothing named: whatever showed before comes back.
+		expect((await h.goLive.putBack('adm_1', 'home', undefined, later(11))).liveRevisionId).toBe(today.draft);
 	});
 
 	it('lets only super admins put a page on the fixed code; Go Live does not undo it', async () => {

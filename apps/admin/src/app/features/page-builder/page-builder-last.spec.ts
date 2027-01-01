@@ -206,9 +206,9 @@ describe('Page Builder › Home: the last cases', () => {
 		Object.defineProperty(home, 'confirm', { value: () => ({ openModal }) });
 		home.ask('safe_off', { why: 'test' });
 		expect(openModal).toHaveBeenCalledWith('safe_off', { why: 'test' });
-		await home.confirmed({ actionToPerform: 'put_back' });
+		await home.confirmed({ actionToPerform: 'put_back', data: 'rev_before' });
 		await home.confirmed({ actionToPerform: 'safe_off' });
-		expect(gateway.putBack).toHaveBeenCalledWith('home');
+		expect(gateway.putBack).toHaveBeenCalledWith('home', 'rev_before');
 		expect(gateway.safeMode).toHaveBeenCalledWith('home', false);
 		expect(toastr.success).toHaveBeenCalledWith('pb_done_safe_off');
 	});

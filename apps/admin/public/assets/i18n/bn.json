@@ -5647,6 +5647,7 @@
 	"pb_refused_go_live_not_waiting": "এই লেআউট আর লাইভ হওয়ার অপেক্ষায় নেই।",
 	"pb_refused_switch_not_found": "এই বদলটা আর বাকি নেই: হয়ে গেছে, বা কেউ বাতিল করেছেন।",
 	"pb_refused_nothing_to_put_back": "এই পেজে এর আগে অন্য কোনও লেআউট দেখানো হয়নি, তাই ফিরিয়ে আনার কিছু নেই।",
+	"pb_refused_put_back_changed": "আপনি খোলার পর এই পেজে যা দেখানো হয়, তা বদলে গেছে। পেজটা আবার খুলে তারপর বেছে নিন।",
 	"pb_refused_page_draft_not_allowed": "আপনার রোলে এই পেজের লেআউট বদলানো যায় না।",
 	"pb_refused_page_go_live_not_allowed": "এই পেজে ক্রেতারা কী দেখবেন, আপনার রোলে তা বদলানো যায় না।",
 	"pb_refused_safe_mode_super_admin_only": "শুধু সুপার অ্যাডমিন সেফ মোড চালু বা বন্ধ করতে পারেন।",

@@ -15,6 +15,7 @@ import {
 	LayoutExport,
 	BringBackRequest,
 	CancelSwitchRequest,
+	PutBackRequest,
 	GoLiveRequest,
 	ReviewRequest,
 	SafeModeRequest,
@@ -311,10 +312,11 @@ export class AdminPageGoLiveController {
 	@ApiOperation({ operationId: 'builderPutBack', summary: 'Bring back the layout that showed before' })
 	async putBack(
 		@Param('type') type: string,
+		@Body(new ZodValidationPipe(PutBackRequest)) body: PutBackRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<AdminBuilderPage> {
 		await this.goLive.assertMayGoLive(principal?.permissions ?? [], type);
-		return this.goLive.putBack(principal?.userId ?? null, type);
+		return this.goLive.putBack(principal?.userId ?? null, type, body);
 	}
 
 	@Put('pages/:type/safe-mode')

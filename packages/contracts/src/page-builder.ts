@@ -805,6 +805,14 @@ export type BringBackRequest = z.infer<typeof BringBackRequest>;
 export const CancelSwitchRequest = z.object({ revisionId: Id, from: IsoDateTime });
 export type CancelSwitchRequest = z.infer<typeof CancelSwitchRequest>;
 
+/**
+ * `POST /admin/page-builder/pages/:type/put-back` — Put back (SG-15): `revisionId` names what the page offered to bring
+ * back. Pressed again it finds that showing already; when something else showed before by now, it is refused. Without it,
+ * whatever showed before comes back.
+ */
+export const PutBackRequest = z.object({ revisionId: Id.nullable().default(null) });
+export type PutBackRequest = z.infer<typeof PutBackRequest>;
+
 /** `PUT /admin/page-builder/pages/:type/safe-mode` — super admins only (SG-15). */
 export const SafeModeRequest = z.object({ on: z.boolean() });
 export type SafeModeRequest = z.infer<typeof SafeModeRequest>;

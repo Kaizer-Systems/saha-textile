@@ -27,6 +27,7 @@ const ALONE = new Set([
 	'Coupon.code',
 	// One row for a variant at a location, and the location is chosen.
 	'LocationStock.variantId',
+	'Product.slug',
 	'ProductVariant.sku',
 	'PettyExpense.number',
 ]);

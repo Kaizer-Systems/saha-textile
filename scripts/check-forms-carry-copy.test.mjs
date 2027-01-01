@@ -22,6 +22,7 @@ export class SuppliersController {
 	}
 
 	@Patch(':id/name')
+	@AddsOnce('name', null, { when: isNew })
 	rename(@Param('id') id: string, @Body(new ZodValidationPipe(SupplierName)) body: SupplierName) {
 		return this.suppliers.rename(id, body);
 	}
@@ -41,7 +42,7 @@ export class SuppliersController {
 		return this.suppliers.papers(body);
 	}
 
-	@Put('opening')
+	@Post('opening')
 	@AddsOnce('opening')
 	opening(@Body(new ZodValidationPipe(SupplierName)) body: SupplierName) {
 		return this.suppliers.opening(body);
@@ -141,7 +142,7 @@ describe('the copy a save takes', () => {
 });
 
 describe('the routes it reads', () => {
-	test('a PUT, a PATCH and a POST that writes over its record: not one that adds, and not the shop’s', () => {
+	test('a PUT, a PATCH that may add as well and a POST that writes over its record: not a POST that adds, and not the shop’s', () => {
 		const { saves, problems } = savesIn(repo(), new Set(ADDS_ONCE.routes.over));
 		assert.deepEqual(problems, []);
 		assert.deepEqual(

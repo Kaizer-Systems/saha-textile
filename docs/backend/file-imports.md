@@ -92,8 +92,19 @@ A row has a `key`: what its kind knows it by, such as a number or a name. `lookU
 
 `basis` is a mark of everything the rows are matched against. Take one that changes whenever that does: `count` compares it, and refuses when something changed between the match and the last step.
 
-A file that breaks off inside a row is refused (`file_breaks_off`), and a last row without a line end is marked
-(`last_row_open`), since nobody can tell whether its last cell is whole. The common part does both.
+What can be odd in any file is found and marked by the common part. `read` gets a row that couldn't be taken apart with its `fault` and without cells, and has only to leave its values empty:
+
+| Code                 | What was found                                                                                                                     | What follows                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `file_rows_too_wide` | Most of the first rows have more cells than the heading names: a column without a name, or amounts such as 1,250.00 without quotes | The file is refused                                                                    |
+| `file_breaks_off`    | The file ends inside a row                                                                                                         | The file is refused, with the row                                                      |
+| `cells_differ`       | More cells than the heading names, or fewer and a quote where none may stand                                                       | The row has no cells and waits for an answer: nobody can tell which cell belongs where |
+| `quote_open`         | A quote that is never closed                                                                                                       | Its first line waits for an answer, and the next line is read as a row                 |
+| `too_long`           | A row of more than 1 MB                                                                                                            | The row waits for an answer                                                            |
+| `perhaps_several`    | A row over several lines, each of which alone has as many cells                                                                    | Marked; the row is taken as it stands                                                  |
+| `stray_quote`        | A quote where none may stand, as in 12" wide                                                                                       | Marked; that cell is taken as it is written                                            |
+| `letters_damaged`    | A letter that can't be shown, in a cell the kind reads                                                                             | Marked; the cell is taken as it is                                                     |
+| `last_row_open`      | No line end after the last row, so nobody can tell whether its last cell is whole                                                  | Marked; the row is taken as it stands                                                  |
 
 Mark what is odd in a row instead of refusing the file. A mark tells the person; a mark that `stops` needs an answer before **Bring in**. A row that is only marked may be corrected in the same way. Give every refusal and every mark words in both languages.
 
@@ -106,6 +117,7 @@ The rules every import must keep are written as one function, `brokenRules` (`pa
 - The worker's list of kinds is empty, so no screen brings in a file this way.
 - It reads CSV text in UTF-8 and UTF-16. An Excel or PDF file is refused by name.
 - One row may be 1 MB long. A longer one is kept as a marked row without its cells.
+- A row may have fewer cells than the heading, since Excel leaves empty last cells out. So a cell that is missing in the middle of such a row can't be told from an empty last one, nor can a comma too many in a row whose last cells were left out: `T1,1,250.00` under three headings is taken for a 1 and a 250.00. The kind marks what is missing for it, and the person compares the file's total before **Bring in**.
 - After an older backup is put back, no record knows the files of imports that began after it was made. They stay in the storage under `imports/` until somebody deletes them there.
 
 ## Related pages

@@ -105,17 +105,41 @@ const isBlank = ({ fault, cells, cutOff }: RawRow) =>
 	!fault && cells.every((cell) => !cell.trim()) && !(cutOff && cells.length > 1);
 /**
  * The file breaks off inside this row: no line end closes it, and a cell is missing or a quote still open. A rest of spaces
- * alone is no row.
+ * alone is no row, and one with too many cells has them all.
  */
 const breaksOff = ({ cutOff, fault, cells }: RawRow, width: number) =>
-	cutOff && (!!fault || (cells.length < width && cells.some((cell, at) => at > 0 || cell.trim())));
+	cutOff &&
+	(fault === 'quote_open' ||
+		fault === 'too_long' ||
+		(cells.length < width && cells.some((cell, at) => at > 0 || cell.trim())));
 const trouble = (code: string, details: FileImportTrouble['details'] = {}, number: number | null = null) => ({
 	code,
 	number,
 	details,
 });
-/** The file's last row has no line end: a person looks whether it is whole. */
-const LAST_ROW_OPEN = 'last_row_open';
+/** A letter that can't be shown: one the file's alphabet doesn't have, or a control mark within a cell. */
+const DAMAGED = /\uFFFD|(?![\t\r\n])\p{Cc}/u;
+/**
+ * What is odd in a row whatever its kind, for a person to look at: it couldn't be taken apart (`fault`) and waits for their
+ * answer; it may have been meant otherwise (`doubt`); a letter in a cell its kind reads can't be shown; no line end closes
+ * it, so nobody can tell whether its last cell is whole.
+ */
+function oddities({ cells, fault, doubt, said, cutOff }: RawRow, { columns }: FileImport): FileImportMark[] {
+	const mark = (code: string, what: string, made: string | null) => ({
+		code,
+		said: what,
+		made,
+		stops: code === fault,
+	});
+	const read = columns ? Object.values(columns).map((column) => cells[column] ?? '') : cells;
+	const last = cells.at(-1) ?? null;
+	return [
+		...(fault ? [mark(fault, said, null)] : []),
+		...(doubt ? [mark(doubt, said, null)] : []),
+		...read.filter((cell) => DAMAGED.test(cell)).map((cell) => mark('letters_damaged', cell, cell)),
+		...(cutOff ? [mark('last_row_open', last ?? said, last)] : []),
+	];
+}
 /** How often each mark came up stands among the second reading's sums, under these. */
 const MARK = 'mark:';
 const FOUND = 'found:';
@@ -356,8 +380,7 @@ class Round {
 		let open = this.open.get(file.id);
 		if (open?.byte !== at.byte) {
 			await this.close(file.id);
-			const shape = { letters: head.letters, separator: head.separator, width: head.heading.length };
-			const reader = new RowReader(shape, this.parts.read, at);
+			const reader = new RowReader(head, this.parts.read, at);
 			const pieces = this.parts.files.readFrom({ key, from: at.byte, etag });
 			open = new OpenFile(pieces, at.byte, reader, bytes - at.byte);
 			this.open.set(file.id, open);
@@ -392,13 +415,9 @@ class Round {
 	private kept(raw: RawRow, row: number, file: FileImport, work: ImportWork): FileImportRow {
 		const { key, values, marks, sums }: ReadRow = work.read(raw, file);
 		const { line, lines, number, from, to } = raw;
-		// Without a line end nobody can tell whether its last cell is whole.
-		const last = raw.cells.at(-1) ?? '';
-		const open: FileImportMark[] = raw.cutOff
-			? [{ code: LAST_ROW_OPEN, said: last, made: last, stops: false }]
-			: [];
-		const place = { row, line, lines, number, from, to, key, values: { ...values }, marks: [...marks, ...open] };
-		const needs = marks.some(({ stops }) => stops);
+		const all = [...marks, ...oddities(raw, file)];
+		const place = { row, line, lines, number, from, to, key, values: { ...values }, marks: all };
+		const needs = all.some(({ stops }) => stops);
 		const own = sumsWith({}, { ...sums, [LINES]: BigInt(lines), [PRINT]: printOf(place) });
 		return { ...place, sums: own, match: null, found: [], needs, answer: null };
 	}

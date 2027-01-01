@@ -47,6 +47,23 @@ describe('the start of a file', () => {
 		expect(head('AWB No,Weight')).toMatchObject({ heading: ['AWB No', 'Weight'], byte: 13 });
 	});
 
+	it('refuses a file most of whose rows have more cells than its heading names', () => {
+		const wide = 'file_rows_too_wide';
+		// Amounts with a comma and no quotes, also where the last cells are empty.
+		expect(head('AWB,Freight\nSR1,1,250.00\nSR2,90\nSR3,2,000.00\n')).toBe(wide);
+		expect(head('AWB,Freight,Note\nSR1,1,250.00,\n')).toBe(wide);
+		// A last column without a name, whether the heading has a cell for it or not; and a title taken for the heading.
+		expect(head('AWB,Freight\nSR1,90,late\nSR2,80,\n')).toBe(wide);
+		expect(head('AWB,Freight,\nSR1,90,late\n')).toBe(wide);
+		expect(head('Freight,November\nAWB,Weight,Freight,Zone\nSR1,1,90,B\n')).toBe(wide);
+		// One in two isn't most of them: each such row is asked about by itself.
+		expect(head('AWB,Freight\nSR1,1,250.00\nSR2,90\n')).toMatchObject({ heading: ['AWB', 'Freight'] });
+		// Every row ends with a separator, the heading too; and blank rows say nothing.
+		expect(head('AWB,Freight,\nSR1,90,\nSR2,80,\n')).toMatchObject({ heading: ['AWB', 'Freight', ''] });
+		expect(head('AWB,Freight\nSR1,90\n,,,,\n,,,,\n')).toMatchObject({ heading: ['AWB', 'Freight'] });
+		expect(head('AWB,Freight\n')).toMatchObject({ heading: ['AWB', 'Freight'] });
+	});
+
 	it('says what a file is that it can’t read', () => {
 		const first = (...bytes: number[]) => readHead(new Uint8Array(bytes), true, readLetters);
 		expect(first()).toBe('file_empty');

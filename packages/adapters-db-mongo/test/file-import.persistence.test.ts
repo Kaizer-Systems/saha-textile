@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { madeFile, readLetters, type MadeFile } from '../../core-domain/test/file-import-made-files';
 import { brokenRules, type Standing } from '../../core-domain/test/file-import-rules';
 import {
+	asStep,
 	EndedHere,
 	madeKind,
 	MadeStorage,
@@ -96,19 +97,14 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 		async withTransaction<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {
 			this.alive();
 			await this.moment(this.writes + 1, 'step', this);
-			this.world.storage.inStep = () => true;
-			try {
-				const answer = await transactions.withTransaction(async (context) => {
-					const done = await work(context);
-					// Right before the step is saved.
-					await this.write(async () => undefined, context);
-					return done;
-				});
-				await this.world.look();
-				return answer;
-			} finally {
-				this.world.storage.inStep = () => false;
-			}
+			const answer = await transactions.withTransaction(async (context) => {
+				const done = await asStep(true, () => work(context));
+				// Right before the step is saved.
+				await this.write(async () => undefined, context);
+				return done;
+			});
+			await this.world.look();
+			return answer;
 		}
 
 		readonly imports = new Proxy(imports, {
@@ -343,7 +339,6 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			let at = 0;
 			const sleeping = world.worker(async (_write, when) => {
 				if (when !== 'step' || (at += 1) !== step) return;
-				world.storage.inStep = () => false;
 				await world.goOn(other);
 			});
 			await world.brought(file, sleeping);

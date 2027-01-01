@@ -50,6 +50,7 @@ export interface ImportKind {
  * else (the batches, the stops, the sums, the check, giving up) is the same for all of them.
  */
 export interface ImportWork extends ImportKind {
+	/** A row that couldn't be taken apart (`fault`) has no cells; the common part marks it, and it waits for an answer. */
 	read(row: RawRow, file: FileImport): ReadRow;
 	/** What is wrong with the file as a whole, once all of it is read; null when nothing is. */
 	wrong(file: FileImport): FileImportTrouble | null;

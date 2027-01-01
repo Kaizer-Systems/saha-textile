@@ -13,7 +13,6 @@ function made(over: { asksForColumns?: boolean; most?: number; mostBytes?: numbe
 	storage.pieceBytes = over.pieceBytes ?? 16;
 	const database = new MadeDatabase(storage);
 	database.asksForColumns = over.asksForColumns ?? false;
-	storage.inStep = () => database.steps > 0;
 	const faults: unknown[] = [];
 	let ids = 0;
 
@@ -261,7 +260,9 @@ describe('bringing in a file', () => {
 			await world.goOn(id, person);
 			const place = `write ${write}`;
 			expect(world.database.broken, place).toEqual([]);
-			if (gave === 'done') {
+			// The first write is the record itself, and the second ends that step: before them there is nothing to give up.
+			if (!gave) expect([write, world.find(id).state]).toEqual([2, 'brought_in']);
+			else if (gave === 'done') {
 				expect(world.find(id), place).toMatchObject({ state: 'given_up', tidied: true });
 				expect(world.database.all('written|'), place).toEqual([]);
 				expect(world.database.all('row|'), place).toEqual([]);
@@ -403,7 +404,7 @@ describe('bringing in a file', () => {
 		let failures = 2;
 		const worker = world.worker(undefined, {
 			failsAt: (rows, doing) => {
-				if (doing === 'read' && rows[0] === 5 && failures > 0) {
+				if (doing === 'read' && Number(rows[0]) > 1 && failures > 0) {
 					failures -= 1;
 					throw new Error('once in a while');
 				}
@@ -423,7 +424,8 @@ describe('bringing in a file', () => {
 		const number = (good(52, 12).rows.filter(({ cells }) => cells)[4] as { line: number }).line;
 		expect(stopped).toMatchObject({ state: 'stopped', trouble: { code: 'row_fails' } });
 		expect(stopped.trouble?.number).toBeLessThanOrEqual(number);
-		expect(other.faults).toHaveLength(6);
+		// The first time in a round that had done other rows, then twice three rounds that began with it.
+		expect(other.faults).toHaveLength(7);
 	});
 
 	it('shows its marked rows also once it counts, as they were, and none of them after an undo', async () => {
@@ -569,13 +571,77 @@ describe('a file that can’t be brought in as it is', () => {
 	it('takes blank cells without a line end for a row somebody has to look at, and spaces alone for none', async () => {
 		const world = made();
 		const worker = world.worker();
-		const file = { ...fileOf('Name,Amount\nAnu,5\n,'), open: true };
+		const file = { ...fileOf('Name,Amount\nAnu,5.00\n,'), open: true };
 		const id = await world.brought(file, worker);
 		world.database.truth.delete(id);
 		await world.goOn(id, worker, 'placing');
 		expect(world.find(id)).toMatchObject({ rows: 2, open: 1, marks: { last_row_open: 1, amount_unreadable: 1 } });
-		const spaces = await stopped(fileOf('Name,Amount\nAnu,5\n  '));
+		const spaces = await stopped(fileOf('Name,Amount\nAnu,5.00\n  '));
 		expect(spaces.end).toMatchObject({ state: 'brought_in', rows: 1, marks: {}, sums: { blank: '1' } });
+	});
+
+	it('marks what is odd in a row whatever its kind, and stops where its cells can’t be told apart', async () => {
+		const rows = [
+			'12" wide,5.00,x',
+			'"Anu,5.00,x\nRam 12",6.00,y',
+			'Ni\uFFFDla,7.00,x',
+			'Ge\u0007eta,8.00',
+			'Nila,1,250.00,x',
+			'"two\tlines\nhere",9.00,\u0001',
+			'Gita,1,000.00,x',
+		];
+		const file = fileOf(`Name,Amount,Note\n${rows.join('\n')}`);
+		const marksOf = async (asksForColumns: boolean) => {
+			const world = made({ asksForColumns });
+			const worker = world.worker();
+			const id = await world.brought(file, worker);
+			world.database.truth.delete(id);
+			await world.goOn(id, worker, 'placing');
+			const marks = world.database.rowsOf(id).map((row) => row.marks);
+			const needs = world.database.rowsOf(id).map((row) => row.needs);
+			return { marks, needs, end: await world.goOn(id, worker), faults: world.faults };
+		};
+		const mark = (code: string, said: string, as: string | null, stops = false) => ({
+			code,
+			said,
+			made: as,
+			stops,
+		});
+		const expected = [
+			[mark('stray_quote', '12" wide,5.00,x', null)],
+			[mark('perhaps_several', '"Anu,5.00,x\nRam 12",6.00,y', null)],
+			[mark('letters_damaged', 'Ni\uFFFDla', 'Ni\uFFFDla')],
+			[mark('letters_damaged', 'Ge\u0007eta', 'Ge\u0007eta')],
+			[mark('cells_differ', 'Nila,1,250.00,x', null, true)],
+			[],
+			// It has all its cells, so it isn't the place where the file breaks off; but it may be cut.
+			[mark('cells_differ', 'Gita,1,000.00,x', null, true), mark('last_row_open', 'Gita,1,000.00,x', null)],
+		];
+		// Only the cells its kind reads are looked at: the note isn't one of them.
+		const picked = await marksOf(true);
+		expect(picked.marks).toEqual(expected);
+		expect(picked.needs).toEqual([false, false, false, false, true, false, true]);
+		expect(picked.end).toMatchObject({
+			state: 'brought_in',
+			rows: 7,
+			sums: { amount: '3500' },
+			marks: { stray_quote: 1, perhaps_several: 1, letters_damaged: 2, cells_differ: 2, last_row_open: 1 },
+		});
+		expect(picked.faults).toEqual([]);
+		// A kind that asks for no columns reads them all.
+		const all = await marksOf(false);
+		expect(all.marks[5]).toEqual([mark('letters_damaged', '\u0001', '\u0001')]);
+		expect(all.marks.filter((_, at) => at !== 5)).toEqual(expected.filter((_, at) => at !== 5));
+		// Columns behind the last cell of a row are empty ones.
+		const short = made({ asksForColumns: true });
+		const worker = short.worker();
+		const id = await short.brought(fileOf('Name,Amount\nAnu,5.00\nGita\n'), worker);
+		short.database.truth.delete(id);
+		await short.goOn(id, worker, 'placing');
+		expect(short.database.rowsOf(id).map(({ marks }) => marks.map(({ code: what }) => what))).toEqual([
+			[],
+			['amount_unreadable'],
+		]);
 	});
 
 	it('stops at a start that isn’t a list, at a list without rows, and where its kind finds the whole wrong', async () => {
@@ -657,17 +723,17 @@ describe('the check before anything counts', () => {
 	});
 
 	it('finds a waiting row that is lost or changed, and sums, marks or rows that don’t agree', async () => {
-		const change = (row: number, over: object) => (world: ReturnType<typeof made>, id: string) =>
-			world.database.tamper(key('row', id, row), { ...world.database.rowsOf(id)[row - 1], ...over });
+		const change =
+			(row: number, over: object, as = row) =>
+			(world: ReturnType<typeof made>, id: string) =>
+				world.database.tamper(key('row', id, as), { ...world.database.rowsOf(id)[row - 1], ...over });
 		const record = (over: (file: FileImport) => object) => (world: ReturnType<typeof made>, id: string) =>
 			world.database.tamper(`import|${id}`, { ...world.find(id), ...over(world.find(id)) });
 		const what = async (found: ReturnType<typeof tampered>) => (await found)?.details.what;
 		expect(await what(tampered((world, id) => world.database.tamper(key('row', id, 4), undefined)))).toBe('row');
 		expect(await what(tampered(change(4, { values: { name: 'Else', amount: '1' } })))).toBe('row');
 		expect(await what(tampered(change(4, { needs: true, answer: null })))).toBe('kept');
-		expect(await what(tampered((world, id) => world.database.tamper(key('row', id, 99), { row: 99 })))).toBe(
-			'kept',
-		);
+		expect(await what(tampered((world, id) => change(1, { row: 99 }, 99)(world, id)))).toBe('kept');
 		expect(await what(tampered(change(3, { sums: { amount: '1', lines: '1', print: '1' } })))).toBe('row');
 		expect(await what(tampered(record(({ rows }) => ({ rows: Number(rows) + 1 }))))).toBe('rows');
 		expect(await what(tampered(record(({ sums }) => ({ sums: { ...sums, amount: '5' } }))))).toBe('sums');
@@ -677,7 +743,7 @@ describe('the check before anything counts', () => {
 		expect(await what(tampered(change(2, { found: [{ code: 'x', said: '', made: null, stops: false }] })))).toBe(
 			'sums',
 		);
-		expect(await what(tampered(record(({ head }) => ({ head: { ...head, line: 5 } }))))).toBe('row');
+		expect(await what(tampered(record(({ head }) => ({ head: { ...head, line: 5 } }))))).toBe('lines');
 	});
 
 	it('stops before anything is written where waiting rows are missing, as after an older backup was put back', async () => {

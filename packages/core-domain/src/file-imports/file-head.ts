@@ -1,6 +1,6 @@
 import type { FileImportHead, FileLetters } from '@saha-textile/contracts';
 
-import { RowReader, type RawRow, type ReadLetters } from './raw-rows';
+import { isWider, RowReader, type RawRow, type ReadLetters } from './raw-rows';
 
 /** How much of a file is read to see what it is: its alphabet, what parts its cells, and its heading. */
 export const HEAD_BYTES = 256 * 1024;
@@ -10,7 +10,13 @@ const ROWS_LOOKED_AT = 30;
 const LETTERS_LOOKED_AT = 1024;
 
 export type HeadRefusal =
-	'file_empty' | 'file_is_excel' | 'file_is_old_excel' | 'file_is_pdf' | 'file_not_text' | 'file_without_heading';
+	| 'file_empty'
+	| 'file_is_excel'
+	| 'file_is_old_excel'
+	| 'file_is_pdf'
+	| 'file_not_text'
+	| 'file_without_heading'
+	| 'file_rows_too_wide';
 
 /** Files that are something else, by their first bytes. */
 const SOMETHING_ELSE: readonly (readonly [HeadRefusal, readonly number[]])[] = [
@@ -52,6 +58,10 @@ const filled = (row: RawRow) => row.cells.filter((cell) => cell.trim()).length;
  * The heading is the first row with at least half as many filled cells as the fullest of the first rows, and two at least
  * where any has two: a title or an address over a table has fewer. What parts the cells is whatever gives the heading the
  * most of them.
+ *
+ * Where most of the rows under it have more cells than it names, the file is refused: a column has no name, or its amounts
+ * have a comma and no quotes, and which of the two can't be told. Where only some have, each of those is a row nobody can
+ * take apart (`cells_differ`).
  */
 export function readHead(bytes: Uint8Array, whole: boolean, read: ReadLetters): FileImportHead | HeadRefusal {
 	const other = SOMETHING_ELSE.find(([, mark]) => beginsWith(bytes, mark));
@@ -59,18 +69,20 @@ export function readHead(bytes: Uint8Array, whole: boolean, read: ReadLetters): 
 	const text = alphabet(bytes);
 	if (!text) return 'file_not_text';
 	const { letters, begins } = text;
-	let best: { row: RawRow; separator: FileImportHead['separator'] } | null = null;
+	let best: { row: RawRow; separator: FileImportHead['separator']; under: RawRow[] } | null = null;
 	for (const separator of [',', ';', '\t'] as const) {
-		const reader = new RowReader({ letters, separator, width: null }, read, { byte: begins, line: 1, number: 1 });
+		const reader = new RowReader({ letters, separator, heading: null }, read, { byte: begins, line: 1, number: 1 });
 		const rows = reader.push(bytes.subarray(begins));
 		if (whole) rows.push(...reader.end());
 		const first = rows.slice(0, ROWS_LOOKED_AT);
 		const fullest = Math.max(0, ...first.map(filled));
 		const row = first.find((one) => filled(one) >= Math.max(Math.min(2, fullest), fullest / 2) && filled(one) > 0);
-		if (row && (!best || filled(row) > filled(best.row))) best = { row, separator };
+		if (row && (!best || filled(row) > filled(best.row)))
+			best = { row, separator, under: rows.slice(rows.indexOf(row) + 1).filter(filled) };
 	}
 	if (!best) return whole && !read(bytes.subarray(begins), letters).trim() ? 'file_empty' : 'file_without_heading';
-	const { row, separator } = best;
+	const { row, separator, under } = best;
 	const heading = row.cells.map((cell) => cell.trim());
+	if (under.filter(({ cells }) => isWider(cells, heading)).length * 2 > under.length) return 'file_rows_too_wide';
 	return { letters, separator, heading, byte: row.to, line: row.line + row.lines, number: row.number + 1 };
 }

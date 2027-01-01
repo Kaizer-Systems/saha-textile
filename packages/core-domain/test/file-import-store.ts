@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { ExactSum, FileImport, FileImportRow, FileImportTrouble } from '@saha-textile/contracts';
 
 import {
@@ -18,6 +20,11 @@ import {
 } from '../src/index';
 import { brokenRules } from './file-import-rules';
 import type { MadeFile } from './file-import-made-files';
+
+/** Whether whoever calls is inside a step of its own: others may be in one at the same moment. */
+const inStep = new AsyncLocalStorage<boolean>();
+/** Does something as part of a step; or, with false, as somebody else would in the middle of it. */
+export const asStep = <T>(inside: boolean, work: () => T): T => inStep.run(inside, work);
 
 /** What ends a worker in the middle of something: from then on nothing it asks for is answered. */
 export class EndedHere extends Error {}
@@ -56,7 +63,6 @@ interface Step {
 export class MadeDatabase {
 	private readonly documents = new Map<string, unknown>();
 	private readonly versions = new Map<string, number>();
-	steps = 0;
 	/** What was broken, and when. */
 	readonly broken: string[] = [];
 	/** Each change of a record, for the order of the batches. */
@@ -147,7 +153,7 @@ export class MadeDatabase {
 	}
 }
 
-/** A storage for the tests: files and uploads in parts, and it knows whether a step was running when it was called. */
+/** A storage for the tests: files and uploads in parts, and it refuses whoever calls it from inside a step. */
 export class MadeStorage {
 	readonly files = new Map<string, { bytes: Uint8Array; etag: string }>();
 	readonly uploads = new Map<string, { key: string; parts: Uint8Array[] }>();
@@ -162,14 +168,13 @@ export class MadeStorage {
 	away: (call: number) => boolean = () => false;
 	/** The line breaks off after so many bytes of a stream, without a word. */
 	cutAfter: number | null = null;
-	inStep: () => boolean = () => false;
 	/** What others do at that moment, just before a call to do with an upload is answered. */
 	beside: (call: string) => Promise<void> = async () => undefined;
 	private made = 0;
 
 	private reach(what: string): void {
 		this.calls.push(what);
-		if (this.inStep()) throw new Error(`C3: ${what} inside a step`);
+		if (inStep.getStore()) throw new Error(`C3: ${what} inside a step`);
 		if (this.away(this.calls.length)) throw new Error('the storage does not answer');
 	}
 
@@ -261,7 +266,6 @@ export class MadeStorage {
 export class Hands implements TransactionManagerPort {
 	writes = 0;
 	ended = false;
-	running = 0;
 
 	constructor(
 		readonly database: MadeDatabase,
@@ -273,10 +277,10 @@ export class Hands implements TransactionManagerPort {
 		this.alive();
 		this.writes += 1;
 		const write = this.writes;
-		await this.moment(write, 'before', this);
+		await asStep(false, () => this.moment(write, 'before', this));
 		this.alive();
 		act();
-		await this.moment(write, 'after', this);
+		await asStep(false, () => this.moment(write, 'after', this));
 		this.alive();
 	}
 	private alive(): void {
@@ -287,18 +291,14 @@ export class Hands implements TransactionManagerPort {
 		for (;;) {
 			this.alive();
 			const step: Step = { writes: new Map(), seen: new Map() };
-			this.database.steps += 1;
-			this.running += 1;
 			let done = false;
 			try {
-				const answer = await work(step as unknown as TransactionContext);
+				const answer = await asStep(true, () => work(step as unknown as TransactionContext));
 				await this.write(() => {
 					done = this.database.end(step);
 				});
 				if (done) return answer;
 			} finally {
-				this.running -= 1;
-				this.database.steps -= 1;
 			}
 		}
 	}
@@ -531,13 +531,8 @@ export function madeKind(
 		read(raw: RawRow, file): ReadRow {
 			failsAt([file.at.row], 'read');
 			const { name = 0, amount = 1 } = file.columns ?? {};
-			if (raw.fault)
-				return {
-					key: null,
-					values: { name: '', amount: null },
-					marks: [{ code: raw.fault, said: raw.said, made: null, stops: true }],
-					sums: {},
-				};
+			// The common part says what is wrong with it.
+			if (raw.fault) return { key: null, values: { name: '', amount: null }, marks: [], sums: {} };
 			const said = raw.cells[amount] ?? '';
 			const paise = paiseOf(said);
 			return {

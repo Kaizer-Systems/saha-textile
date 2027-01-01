@@ -83,7 +83,8 @@ export function brokenRules(
 				const is = doneRows[place];
 				const paise = is?.cells?.paise ?? null;
 				return (
-					is?.line === line &&
+					!!is &&
+					is.line === line &&
 					is.lines === lines &&
 					is.to === to &&
 					values.name === is.cells?.name &&
@@ -180,8 +181,10 @@ export function brokenRules(
 	const several = new Set(keys.map((key) => key.split('|')[1])).size;
 	rule('R13', several === 1 || keys.every((key) => key.startsWith('import|')), keys.join());
 
-	// R14: no more of the file was asked for than the piece in hand and the row it cuts.
-	if (reading && file.head && storage.streamsOf(String(file.file.key)) === 1) {
+	// R14: no more of the file was asked for than the piece in hand and the row it cuts. Whoever moved it on has its stream
+	// open, so a single open one is theirs, and not that of a worker that fell asleep with a batch read.
+	const moved = !!was && was.run === file.run && at.byte > was.at.byte;
+	if (reading && moved && storage.streamsOf(String(file.file.key)) === 1) {
 		const ahead = (storage.given.get(String(file.file.key)) ?? 0) - at.byte;
 		const longest = Math.max(
 			...made.rows.map(({ to }, place) => to - (made.rows[place - 1]?.to ?? made.heading)),

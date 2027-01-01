@@ -26,19 +26,25 @@ export interface RawRow {
 	readonly cells: readonly string[];
 	/**
 	 * `quote_open`: a quote begins in it that nobody closes, so its cells can't be told from the rows after it. It is one
-	 * line then, and the next row begins right after it. `too_long`: longer than a row can be.
+	 * line then, and the next row begins right after it. `too_long`: longer than a row can be. `cells_differ`: it has more
+	 * cells than the heading names, or fewer and a quote where none may stand, so nobody can tell which cell belongs under
+	 * which heading: "1,250.00" without its quotes is a 1 and a 250.00.
 	 */
-	readonly fault: 'quote_open' | 'too_long' | null;
-	/** The start of what the file says where there are no cells, for the list. */
+	readonly fault: 'quote_open' | 'too_long' | 'cells_differ' | null;
+	/**
+	 * It has its cells, but may have been meant otherwise. `perhaps_several`: it goes over several lines and each of them
+	 * alone has as many cells, so two stray quotes may have joined several rows. `stray_quote`: a quote stands where none may,
+	 * within a cell without quotes or with something behind it; that cell is taken as it is written.
+	 */
+	readonly doubt: 'perhaps_several' | 'stray_quote' | null;
+	/** The start of what the file says, for the list, where there is a fault or a doubt. */
 	readonly said: string;
-	/** It goes over several lines, and one of them alone would make a whole row: perhaps a stray quote joined several. */
-	readonly perhapsSeveral: boolean;
 	/** The file ends in it, without a line end. */
 	readonly cutOff: boolean;
 }
 
-/** What to read: the alphabet, what parts the cells, and how many the heading has (null while that isn't known). */
-export type RowShape = Pick<FileImportHead, 'letters' | 'separator'> & { readonly width: number | null };
+/** What to read: the alphabet, what parts the cells, and the heading (null while it isn't known). */
+export type RowShape = Pick<FileImportHead, 'letters' | 'separator'> & { readonly heading: readonly string[] | null };
 
 /** How much of a row that can't be taken apart is shown. */
 const SAID_BYTES = 400;
@@ -49,21 +55,24 @@ const CR = 0x0d;
 const SPACE = 0x20;
 
 /**
- * Where the scan stands within a cell. `afterQuote` is right after a quote inside a quoted cell: the cell's end, or the
- * first half of a doubled one that is meant. `closed`: only spaces came after the closing quote.
+ * Where the scan stands within a cell. `start`: nothing but spaces yet. `afterQuote` is right after a quote inside a quoted
+ * cell: the cell's end, or the first half of a doubled one that is meant. `closed`: only spaces came after the closing quote.
  */
 type At = 'start' | 'plain' | 'quoted' | 'afterQuote' | 'closed';
 
-/** A cell that began with a quote: what stands between its quotes, each doubled one once, and what follows them. */
-function unquoted(cell: string): string {
-	let text = '';
-	for (let from = 1; ;) {
-		const quote = cell.indexOf('"', from);
-		text += cell.slice(from, quote);
-		if (cell[quote + 1] !== '"') return text + cell.slice(quote + 1).trimEnd();
-		text += '"';
-		from = quote + 2;
-	}
+/** What stands between the quotes of a cell, each doubled one once; only spaces stand before and after them. */
+const unquoted = (cell: string) => cell.slice(cell.indexOf('"') + 1, cell.lastIndexOf('"')).replaceAll('""', '"');
+
+/** Up to which cell there is something in them: 0 for a blank row. */
+const lastFilled = (cells: readonly string[]) => cells.findLastIndex((cell) => cell.trim()) + 1;
+
+/**
+ * Whether a row has more cells than its heading names: one too many, even an empty one, as in `T1,1,250.00,` under three
+ * names; or something under the nameless end of the heading.
+ */
+export function isWider(cells: readonly string[], heading: readonly string[]): boolean {
+	const filled = lastFilled(cells);
+	return filled > 0 && (cells.length > heading.length || filled > lastFilled(heading));
 }
 
 /**
@@ -73,9 +82,12 @@ function unquoted(cell: string): string {
  * any row's end as if it had never stopped. How the file is cut into pieces never changes its rows.
  *
  * A quote nobody closes would swallow every row after it. It shows in three ways: the row becomes longer than a row can be,
- * or the file ends, inside the quotes; something else than the next cell follows the closing quote; the cells of a row over
- * several lines aren't as many as the heading's. Then the row's first line alone is given up, and the next row begins after
- * it. Where none of the three shows, `perhapsSeveral` says what a person should look at.
+ * or the file ends, inside the quotes; something else than the next cell follows the closing quote; a row over several lines
+ * has more cells than the heading, or fewer although one of its lines alone has enough, or another quote where none may
+ * stand. Then the row's first line alone is given up, and the next row begins after it. Where none of the three shows,
+ * `doubt` says what a person should look at.
+ *
+ * A row may have fewer cells than the heading and no fault: Excel leaves the separators of empty last cells out.
  */
 export class RowReader {
 	private held: Uint8Array = new Uint8Array(0);
@@ -97,6 +109,8 @@ export class RowReader {
 	private breaks = 0;
 	/** The row's first line end, inside a quoted cell: what is given up when that quote is a stray one. */
 	private firstBreak = 0;
+	/** A quote stands in one of its cells where none may. */
+	private stray = false;
 
 	constructor(
 		private readonly shape: RowShape,
@@ -197,13 +211,17 @@ export class RowReader {
 
 	/** One letter further within a cell. False: its closing quote wasn't one, and the cell has swallowed a line end. */
 	private goOn(letter: number): boolean {
-		if (letter === QUOTE && this.at !== 'plain' && this.at !== 'closed')
-			this.at = this.at === 'quoted' ? 'afterQuote' : 'quoted';
-		else if (this.at === 'start') this.at = 'plain';
-		else if (this.at === 'afterQuote' || this.at === 'closed') {
-			if (letter === SPACE) this.at = 'closed';
-			else if (this.cellHasBreak) return false;
-			else this.at = 'plain';
+		if (this.at === 'quoted') {
+			if (letter === QUOTE) this.at = 'afterQuote';
+		} else if (this.at === 'start') {
+			if (letter !== SPACE) this.at = letter === QUOTE ? 'quoted' : 'plain';
+		} else if (this.at === 'plain') this.stray ||= letter === QUOTE;
+		else if (this.at === 'afterQuote' && letter === QUOTE) this.at = 'quoted';
+		else if (letter === SPACE) this.at = 'closed';
+		else if (this.cellHasBreak) return false;
+		else {
+			this.at = 'plain';
+			this.stray = true;
 		}
 		return true;
 	}
@@ -221,7 +239,7 @@ export class RowReader {
 
 	private endCell(): void {
 		const text = this.read(this.held.subarray(this.cellFrom, this.pos), this.shape.letters);
-		this.cells.push(this.letter(this.cellFrom) === QUOTE ? unquoted(text) : text);
+		this.cells.push(this.at === 'afterQuote' || this.at === 'closed' ? unquoted(text) : text);
 	}
 
 	/** The row up to `to` is done; the next one begins there. */
@@ -230,6 +248,7 @@ export class RowReader {
 		to: number,
 		lines: number,
 		row: Pick<RawRow, 'cells' | 'fault' | 'said' | 'cutOff'>,
+		doubt: RawRow['doubt'] = null,
 	): RawRow {
 		const place = { line: this.line, lines, number: this.number, from, to: this.byte + to };
 		this.line += lines;
@@ -237,22 +256,39 @@ export class RowReader {
 		this.pos = to;
 		this.cells = [];
 		this.breaks = 0;
+		this.stray = false;
 		this.startCell(to);
-		return { ...place, ...row, perhapsSeveral: lines > 1 && this.hidesRows(row.cells) };
+		return { ...place, ...row, doubt };
 	}
 
-	/** A line inside one of the cells has as many cells of its own as the heading. */
-	private hidesRows(cells: readonly string[]): boolean {
-		const { separator, width } = this.shape;
-		if (width === null || width < 2) return false;
-		return cells.some((cell) => cell.split(/\r\n|\r|\n/).some((line) => line.split(separator).length >= width));
+	/** How many cells each line of a row over several has by itself, whatever its quotes say; blank ones have none. */
+	private linesAlone(from: number, to: number): number[] {
+		const text = this.read(this.held.subarray(from, to), this.shape.letters);
+		const lines = text.split(/\r\n|\r|\n/).filter((line) => line.trim());
+		return lines.map((line) => line.split(this.shape.separator).length);
 	}
 
 	private whole(from: number, to: number, cutOff: boolean): RawRow {
 		this.endCell();
-		const { width } = this.shape;
-		if (this.breaks && width !== null && this.cells.length !== width) return this.giveUp(from);
-		return this.done(this.byte + from, to, this.breaks + 1, { cells: this.cells, fault: null, said: '', cutOff });
+		const { cells, stray, breaks } = this;
+		const first = this.byte + from;
+		const { heading } = this.shape;
+		if (!heading) return this.done(first, to, breaks + 1, { cells, fault: null, said: '', cutOff });
+		const alone = breaks ? this.linesAlone(from, to) : [];
+		const width = heading.length;
+		const short = cells.length < width;
+		// One line the file breaks off in is another matter: whoever reads the whole file sees that.
+		const shifted = breaks ? stray || (short && alone.some((own) => own >= width)) : stray && short && !cutOff;
+		if (shifted || isWider(cells, heading)) {
+			if (breaks) return this.giveUp(from);
+			const said = this.said(from, to);
+			return this.done(first, to, 1, { cells: [], fault: 'cells_differ', said, cutOff });
+		}
+		// In a list of one column each line is a whole row, which says nothing there.
+		const several = breaks > 0 && width > 1 && alone.every((own) => own >= Math.max(2, cells.length));
+		const doubt = several ? 'perhaps_several' : stray ? 'stray_quote' : null;
+		const said = doubt ? this.said(from, to) : '';
+		return this.done(first, to, breaks + 1, { cells, fault: null, said, cutOff }, doubt);
 	}
 
 	private said(from: number, to: number): string {

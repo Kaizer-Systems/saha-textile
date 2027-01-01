@@ -153,7 +153,7 @@ export const FileImport = z.object({
 	file: z.object({
 		name: z.string().trim().min(1).max(255),
 		bytes: z.number().int().positive(),
-		/** Its first and last piece and its size, as one mark: the same file is known again when an upload goes on. */
+		/** A mark made from all of its bytes: an upload goes on with the same file only, never with one that was changed since. */
 		sameness: z.string().min(1).max(200),
 		/** Its private key in the storage; null once it is deleted there. */
 		key: z.string().min(1).nullable(),

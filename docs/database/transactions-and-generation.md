@@ -86,7 +86,11 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | Staff's change of a customer                                      | Name, status, offers, addresses, search words of their orders, audit record                                                            |
 | A settings page                                                   | The settings, what follows from them, audit record                                                                                     |
 | The day's exchange rates                                          | Every rate, what the page shows of the fetch, audit record                                                                             |
-| Review moderation and edit                                        | Review decision, product rating aggregate                                                                                              |
+| Review moderation and edit                                        | Review decision, its photos, product rating aggregate, audit record                                                                    |
+| A save on the Media page                                          | The file, folder, link, profile, role or setting, audit record                                                                         |
+| A photo replaced, renamed or given a focal point                  | The point or the words, the run that makes its files again, audit record                                                               |
+| A Replace put in place                                            | The photo's new files, the list of old ones, the email pictures it leaves, its cuts waiting to be cut again                            |
+| Files deleted for good                                            | A hundred records, their stars and share links, the email pictures they leave, audit record                                            |
 | Shop order placement                                              | Order number, stock reservation, the order, the wallet spend and the order's updated totals                                            |
 | Order creation from a cart (`POST /orders`)                       | Order save, cart removal                                                                                                               |
 | A gateway's payment on a shop order                               | The attempt's answer, the payment, its books voucher, the pieces kept, the order placed, its mark for staff, its pieces out of the bag |
@@ -143,6 +147,9 @@ Do not wrap external network calls inside a database transaction. Use durable st
 - Join through the ambient session when a port exposes no transaction context. Pass the opaque context only through ports that declare it. Never leak a Mongoose session into core.
 - Save a change and its line in the edit log in one step: `withTransaction`, with its context given to the store and to
   the log. A change with no line would stand in the books without who made it.
+- A use case in core-domain that saves more than one record takes the transaction manager among its dependencies
+  (`OneStepDeps`) and saves inside `inOneStep`. The API and the worker always hand it over; without it, as in a unit test,
+  the saves run one by one.
 - Ask for a step of its own (`withTransaction(work, { apart: true })`) only for what has to stay when the running step is
   undone. The one use is the ledger made for a role the first time something posts to it (`LedgerService.saveNew`): two
   first uses at the same moment make one, the refused entry leaves it empty in the chart, and the next one uses it. Its

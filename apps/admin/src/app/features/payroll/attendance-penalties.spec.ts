@@ -11,6 +11,7 @@ import { AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { AttendancePenalties, penaltyLines, type PenaltyLine } from './attendance-penalties';
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
@@ -182,8 +183,11 @@ const text = (node: Element | null | undefined) => node?.textContent?.replace(/\
 const inModal = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 	[...document.querySelectorAll('.pnc-test-modal')].at(-1)?.querySelector(selector) as T | null;
 const enter = async (redraw: () => Promise<void>, box: Element | null | undefined, value: string) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	if (isList(box)) choose(box, value);
+	else {
+		(box as HTMLInputElement).value = value;
+		box?.dispatchEvent(new Event('input'));
+	}
 	await redraw();
 };
 const lineOf = (lines: PenaltyLine[], firedId: string) => lines.find((l) => l.fired?.id === firedId) as PenaltyLine;
@@ -300,7 +304,7 @@ describe('Payroll › Attendance › Penalties (PN3)', () => {
 		find('#pnc_add_e3')?.click();
 		await redraw();
 		expect(page.form()).toMatchObject({ kind: 'add', penaltyId: '', leaveKey: 'CL', days: 0.5 });
-		expect([...(inModal<HTMLSelectElement>('#pnc_leave')?.options ?? [])].map((o) => [o.value, text(o)])).toEqual([
+		expect(optionsOf(inModal('#pnc_leave')).map((o) => [o.value, text(o)])).toEqual([
 			['CL', 'Casual leave'],
 			['EL', 'Earned leave'],
 			['', 'without pay'],

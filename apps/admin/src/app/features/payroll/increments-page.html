@@ -37,39 +37,55 @@
 			<label
 				class="form-label-title"
 				for="inc_store"
+				id="inc_store_label"
 			>
 				{{ 'location' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="inc_store"
-				[ngModel]="store()"
-				(ngModelChange)="store.set($event)"
+				ariaLabelledby="inc_store_label"
+				[value]="store()"
+				(update)="store.set($any($event.value))"
 			>
-				<option value="">{{ 'inc_all_stores' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'inc_all_stores' | transloco"
+				/>
 				@for (l of locations.data() ?? []; track l.id) {
-				<option [value]="l.id">{{ l.name }}</option>
+				<ng-option
+					[value]="l.id"
+					[label]="l.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-6 col-xl-3">
 			<label
 				class="form-label-title"
 				for="inc_department"
+				id="inc_department_label"
 			>
 				{{ 'inc_department' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="inc_department"
-				[ngModel]="department()"
-				(ngModelChange)="department.set($event)"
+				ariaLabelledby="inc_department_label"
+				[value]="department()"
+				(update)="department.set($any($event.value))"
 			>
-				<option value="">{{ 'inc_all_departments' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'inc_all_departments' | transloco"
+				/>
 				@for (d of departments(); track d) {
-				<option [value]="d">{{ d }}</option>
+				<ng-option
+					[value]="d"
+					[label]="d"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-6 col-xl-3">
 			<label
@@ -120,38 +136,57 @@
 			<label
 				class="form-label-title"
 				for="inc_plan_pick"
+				id="inc_plan_pick_label"
 			>
 				{{ 'inc_saved_plans' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="inc_plan_pick"
-				[ngModel]="''"
-				(ngModelChange)="usePlan($event)"
+				ariaLabelledby="inc_plan_pick_label"
+				[value]="''"
+				(update)="usePlan($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (p of plans.data() ?? []; track p.id) {
-				<option [value]="p.id">{{ p.name }}</option>
+				<ng-option
+					[value]="p.id"
+					[label]="p.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-3">
 			<label
 				class="form-label-title"
 				for="inc_kind"
+				id="inc_kind_label"
 			>
 				{{ 'inc_plan' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="inc_kind"
-				[ngModel]="kind()"
-				(ngModelChange)="setKind($event)"
+				ariaLabelledby="inc_kind_label"
+				[value]="kind()"
+				(update)="setKind($any($event.value))"
 			>
-				<option value="rating">{{ 'inc_kind_rating' | transloco }}</option>
-				<option value="percent">{{ 'inc_kind_percent' | transloco }}</option>
-				<option value="amount">{{ 'inc_kind_amount' | transloco }}</option>
-			</select>
+				<ng-option
+					value="rating"
+					[label]="'inc_kind_rating' | transloco"
+				/>
+				<ng-option
+					value="percent"
+					[label]="'inc_kind_percent' | transloco"
+				/>
+				<ng-option
+					value="amount"
+					[label]="'inc_kind_amount' | transloco"
+				/>
+			</select2>
 		</div>
 		@if (kind() === 'percent') {
 		<div class="col-md-2">
@@ -308,17 +343,20 @@
 					</td>
 					<td>
 						@if (kind() === 'rating') {
-						<select
-							class="form-select form-select-sm w-auto"
+						<select2
+							class="custom-select keep-case"
 							[id]="'inc_rating_' + e.id"
-							[attr.aria-label]="'inc_rating' | transloco"
-							[ngModel]="ratingOf(e)"
-							(ngModelChange)="setRating(e.id, $event)"
+							[title]="'inc_rating' | transloco"
+							[value]="ratingOf(e)"
+							(update)="setRating(e.id, $any($event.value))"
 						>
 							@for (b of bands(); track $index) {
-							<option [value]="b.rating">{{ b.rating }}</option>
+							<ng-option
+								[value]="b.rating"
+								[label]="b.rating"
+							/>
 							}
-						</select>
+						</select2>
 						} @else { — }
 					</td>
 					<td class="text-end">{{ r ? r.ctcYearNowINR.toLocaleString('en-IN') : '…' }}</td>

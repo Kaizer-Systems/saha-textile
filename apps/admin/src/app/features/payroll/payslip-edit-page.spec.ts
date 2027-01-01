@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import {
@@ -138,8 +139,11 @@ async function editing(options: Options = {}) {
 	const find = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 		fixture.nativeElement.querySelector(selector) as T | null;
 	const enter = async (box: Element | null, value: string) => {
-		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		if (isList(box)) choose(box, value);
+		else {
+			(box as HTMLInputElement).value = value;
+			box?.dispatchEvent(new Event('input'));
+		}
 		await settle(fixture);
 	};
 	return {

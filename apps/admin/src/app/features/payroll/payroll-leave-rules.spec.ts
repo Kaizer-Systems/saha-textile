@@ -13,6 +13,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { PayrollRulesPage, startingForm, stateToForm, stateToWrite, type StateForm } from './payroll-rules-page';
 
@@ -162,13 +163,15 @@ async function editing(words: Record<string, string> = {}) {
 const modal = <T extends HTMLElement = HTMLElement>(selector: string) =>
 	document.querySelector(`.lv-test-modal ${selector}`) as T | null;
 const enter = async (redraw: () => Promise<void>, box: Element | null | undefined, value: string) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	if (isList(box)) choose(box, value);
+	else {
+		(box as HTMLInputElement).value = value;
+		box?.dispatchEvent(new Event('input'));
+	}
 	await redraw();
 };
 const pickAt = async (redraw: () => Promise<void>, box: Element | null, index: number) => {
-	(box as HTMLSelectElement).selectedIndex = index;
-	box?.dispatchEvent(new Event('change'));
+	choose(box, optionsOf(box)[index]?.value ?? null);
 	await redraw();
 };
 const click = async (redraw: () => Promise<void>, target: Element | null | undefined) => {
@@ -274,7 +277,7 @@ describe('leave in a State’s set (LV1, LV2)', () => {
 		await enter(redraw, modal('#pr_leave_key_FL'), 'pl2');
 		expect(notifier.showError).toHaveBeenCalledWith('payroll_leave_key_taken');
 		expect([leaveKeys(page), page.leaveOpen()]).toEqual([['PL2', 'FL'], 'FL']);
-		await enter(redraw, typeRow('FL').querySelector('select'), 'half');
+		await enter(redraw, typeRow('FL').querySelector('select2'), 'half');
 		const active = typeRow('FL').querySelector('input[type="checkbox"]') as HTMLInputElement;
 		expect(active.checked).toBe(false);
 		await click(redraw, active);

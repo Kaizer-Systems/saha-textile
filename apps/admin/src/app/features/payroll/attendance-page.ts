@@ -7,6 +7,7 @@ import { NgbModal, NgbOffcanvas, type NgbModalRef } from '@ng-bootstrap/ng-boots
 import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { dayLetter, daysOfMonth, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
@@ -180,6 +181,8 @@ export function fileBase64(file: Blob): Promise<string> {
 		ToolItemDirective,
 		ToolChoice,
 		TimeBox,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './attendance-page.html',
 })

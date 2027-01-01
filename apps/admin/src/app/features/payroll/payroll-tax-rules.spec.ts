@@ -12,6 +12,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import {
 	PayrollRulesPage,
@@ -412,9 +413,8 @@ describe('section 126’s limits, the rounding and the rent cities (brief 26 TX4
 		const { page, redraw } = await editing();
 		const keys = ['self', 'selfSenior', 'parents', 'parentsSenior', 'checkup'] as const;
 		for (const [i, key] of keys.entries()) enter(modal(`#pr_tax_126_${key}`), String(10_000 + i));
-		const rounding = modal<HTMLSelectElement>('#pr_tax_rounding') as HTMLSelectElement;
-		rounding.value = 'rupee';
-		rounding.dispatchEvent(new Event('change'));
+		const rounding = modal<HTMLElement>('#pr_tax_rounding') as HTMLElement;
+		choose(rounding, 'rupee');
 		await redraw();
 		expect(page.form()?.incomeTax?.health).toEqual({
 			self: 10_000,

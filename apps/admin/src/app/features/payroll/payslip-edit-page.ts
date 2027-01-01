@@ -19,6 +19,7 @@ import {
 	type StateRules,
 } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
@@ -165,7 +166,16 @@ export function keptEarnings(row: PayrollRow, history: readonly Pick<SalaryVersi
  */
 @Component({
 	selector: 'app-payslip-edit-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink, ReadFailed],
+	imports: [
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './payslip-edit-page.html',
 })
 export class PayslipEditPage {

@@ -12,6 +12,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, chosenIn, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import {
 	PayrollRulesPage,
@@ -186,8 +187,9 @@ const modalAll = <T extends HTMLElement = HTMLElement>(selector: string) =>
 	[...document.querySelectorAll(`.st-test-modal ${selector}`)] as T[];
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 /** The State chips: the buttons before the picker, by their words. */
 const chips = () =>
@@ -292,8 +294,8 @@ describe('the States in the add-a-version pop-up (ST1)', () => {
 			['West Bengal', true],
 			['Kerala', false],
 		]);
-		const picker = modal<HTMLSelectElement>('#pr_state_pick') as HTMLSelectElement;
-		const codes = [...picker.options].map((o) => o.value);
+		const picker = modal<HTMLElement>('#pr_state_pick') as HTMLElement;
+		const codes = optionsOf(picker).map((o) => o.value);
 		expect(codes[0]).toBe('');
 		expect(codes).not.toContain('19');
 		expect(codes).not.toContain('32');
@@ -301,7 +303,7 @@ describe('the States in the add-a-version pop-up (ST1)', () => {
 		expect(codes).not.toContain('25');
 		expect(modal<HTMLButtonElement>('#pr_state_add')?.disabled).toBe(true);
 		expect(modal('.text-danger.d-block')).toBeNull();
-		expect(modal<HTMLSelectElement>('#pr_pt_freq')?.value).toBe('monthly');
+		expect(chosenIn(modal('#pr_pt_freq'))).toBe('monthly');
 		expect(modal('#pr_pt_months')).toBeNull();
 		expect(slabRows()).toHaveLength(3);
 		expect(slabRows()[2]?.textContent).toContain('payroll_f_pt_above');
@@ -319,7 +321,7 @@ describe('the States in the add-a-version pop-up (ST1)', () => {
 		expect(page.stateAt()).toBe(1);
 		expect(page.picked()?.stateCode).toBe('32');
 		expect(chips().map((b) => b.classList.contains('btn-outline'))).toEqual([true, false]);
-		expect(modal<HTMLSelectElement>('#pr_pt_freq')?.value).toBe('half_yearly');
+		expect(chosenIn(modal('#pr_pt_freq'))).toBe('half_yearly');
 		expect(modal<HTMLInputElement>('#pr_pt_months')?.value).toBe('9, 3');
 		enter(modal('#pr_pt_months'), '10, 4');
 		redraw();
@@ -402,9 +404,7 @@ describe('the States in the add-a-version pop-up (ST1)', () => {
 		});
 		expect(page.stateAt()).toBe(2);
 		expect(page.stateToAdd()).toBe('');
-		expect([...(modal<HTMLSelectElement>('#pr_state_pick')?.options ?? [])].map((o) => o.value)).not.toContain(
-			'10',
-		);
+		expect(optionsOf(modal('#pr_state_pick')).map((o) => o.value)).not.toContain('10');
 		expect(chips().map((b) => b.textContent?.trim())).toEqual(['West Bengal', 'Kerala', 'Bihar']);
 	});
 

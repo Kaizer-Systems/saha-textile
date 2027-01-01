@@ -7,6 +7,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { dayAfter } from '@saha-textile/core-domain/days';
 import { financialYearOfDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { yearStartMonth } from '@core/accounts/company-year';
@@ -52,7 +53,17 @@ export const STARTING_BANDS = [
  */
 @Component({
 	selector: 'app-increments-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ExportMenu, DateBox, ReadFailed],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		ExportMenu,
+		DateBox,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './increments-page.html',
 })
 export class IncrementsPage {

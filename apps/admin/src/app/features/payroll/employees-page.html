@@ -286,19 +286,24 @@
 					<label
 						class="form-label-title"
 						for="emp_location"
+						id="emp_location_label"
 					>
 						{{ 'statement_location' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="emp_location"
-						[ngModel]="f.locationId"
-						(ngModelChange)="patch({ locationId: $event })"
+						ariaLabelledby="emp_location_label"
+						[value]="f.locationId"
+						(update)="patch({ locationId: $any($event.value) })"
 					>
 						@for (l of locations.data() ?? []; track l.id) { @if (l.active) {
-						<option [value]="l.id">{{ l.name }}</option>
+						<ng-option
+							[value]="l.id"
+							[label]="l.name"
+						/>
 						} }
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-6 col-lg-3">
 					<label
@@ -499,18 +504,26 @@
 					<label
 						class="form-label-title"
 						for="emp_regime"
+						id="emp_regime_label"
 					>
 						{{ 'payroll_tax_regime' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="emp_regime"
-						[ngModel]="declaration()?.regime ?? f.taxRegime"
-						(ngModelChange)="setDeclaration({ regime: $event })"
+						ariaLabelledby="emp_regime_label"
+						[value]="declaration()?.regime ?? f.taxRegime"
+						(update)="setDeclaration({ regime: $any($event.value) })"
 					>
-						<option value="new">{{ 'payroll_regime_new' | transloco }}</option>
-						<option value="old">{{ 'payroll_regime_old' | transloco }}</option>
-					</select>
+						<ng-option
+							value="new"
+							[label]="'payroll_regime_new' | transloco"
+						/>
+						<ng-option
+							value="old"
+							[label]="'payroll_regime_old' | transloco"
+						/>
+					</select2>
 				</div>
 				<div class="col-md-3 d-flex align-items-end flex-wrap gap-3">
 					<div class="form-check">
@@ -598,18 +611,24 @@
 			<span class="form-label-title d-block mt-3">{{ 'payroll_structure' | transloco }}</span>
 			@if (templates.data()?.length && !editing()?.payByRevision) {
 			<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
-				<select
-					class="form-select w-auto"
+				<select2
+					class="custom-select min-w-cls keep-case"
 					id="emp_template"
-					[attr.aria-label]="'payroll_apply_structure' | transloco"
-					[ngModel]="templateId()"
-					(ngModelChange)="templateId.set($event)"
+					[title]="'payroll_apply_structure' | transloco"
+					[value]="templateId()"
+					(update)="templateId.set($any($event.value))"
 				>
-					<option value="">{{ 'payroll_apply_structure' | transloco }}</option>
+					<ng-option
+						value=""
+						[label]="'payroll_apply_structure' | transloco"
+					/>
 					@for (t of templates.data() ?? []; track t.id) {
-					<option [value]="t.id">{{ t.name }}</option>
+					<ng-option
+						[value]="t.id"
+						[label]="t.name"
+					/>
 					}
-				</select>
+				</select2>
 				<input
 					class="form-control w-auto"
 					id="emp_template_pay"
@@ -815,46 +834,63 @@
 					<label
 						class="form-label-title"
 						for="emp_shift_kind"
+						id="emp_shift_kind_label"
 					>
 						{{ 'emp_shift' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="emp_shift_kind"
-						[ngModel]="shiftChoice()"
-						(ngModelChange)="setShiftChoice($event)"
+						ariaLabelledby="emp_shift_kind_label"
+						[value]="shiftChoice()"
+						(update)="setShiftChoice($any($event.value))"
 					>
-						<option value="store">
-							{{ 'emp_shift_store' | transloco: { start: storeShift().start, end: storeShift().end } }}
-						</option>
+						<ng-option
+							value="store"
+							[label]="'emp_shift_store' | transloco: { start: storeShift().start, end: storeShift().end }"
+						/>
 						@for (sh of locationShifts().slice(1); track sh.key) {
-						<option [value]="sh.key">{{ sh.name }} ({{ sh.start }}–{{ sh.end }})</option>
+						<ng-option
+							[value]="sh.key"
+							[label]="sh.name + ' (' + sh.start + '–' + sh.end + ')'"
+						/>
 						}
-						<option value="own">{{ 'emp_shift_own' | transloco }}</option>
-					</select>
+						<ng-option
+							value="own"
+							[label]="'emp_shift_own' | transloco"
+						/>
+					</select2>
 				</div>
 				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="emp_penalty_set"
+						id="emp_penalty_set_label"
 					>
 						{{ 'emp_penalty_set' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="emp_penalty_set"
-						[ngModel]="penaltyChoice()"
-						(ngModelChange)="setPenaltyChoice($event)"
+						ariaLabelledby="emp_penalty_set_label"
+						[value]="penaltyChoice()"
+						(update)="setPenaltyChoice($any($event.value))"
 					>
-						<option value="">
-							{{ 'emp_penalty_default' | transloco: { name: defaultPenaltySet()?.name ||
-							('emp_penalty_none' | transloco) } }}
-						</option>
-						<option value="__none">{{ 'emp_penalty_none' | transloco }}</option>
+						<ng-option
+							value=""
+							[label]="'emp_penalty_default' | transloco: { name: defaultPenaltySet()?.name || ('emp_penalty_none' | transloco) }"
+						/>
+						<ng-option
+							value="__none"
+							[label]="'emp_penalty_none' | transloco"
+						/>
 						@for (set of penaltySets(); track set.key) {
-						<option [value]="set.key">{{ set.name }}</option>
+						<ng-option
+							[value]="set.key"
+							[label]="set.name"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				@if (f.shift; as sh) {
 				<div class="col-md-3 col-6">
@@ -944,39 +980,55 @@
 					<label
 						class="form-label-title"
 						for="emp_skill"
+						id="emp_skill_label"
 					>
 						{{ 'payroll_f_skill_level' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="emp_skill"
-						[ngModel]="f.skillLevel ?? ''"
-						(ngModelChange)="patch({ skillLevel: $event || null })"
+						ariaLabelledby="emp_skill_label"
+						[value]="f.skillLevel ?? ''"
+						(update)="patch({ skillLevel: $any($event.value) || null })"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (s of skillLevels; track s) {
-						<option [value]="s">{{ 'payroll_skill_' + s | transloco }}</option>
+						<ng-option
+							[value]="s"
+							[label]="'payroll_skill_' + s | transloco"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="emp_gender"
+						id="emp_gender_label"
 					>
 						{{ 'payroll_f_gender' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="emp_gender"
-						[ngModel]="f.gender ?? ''"
-						(ngModelChange)="patch({ gender: $event })"
+						ariaLabelledby="emp_gender_label"
+						[value]="f.gender ?? ''"
+						(update)="patch({ gender: $any($event.value) })"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (g of genders; track g) {
-						<option [value]="g">{{ 'payroll_gender_' + g | transloco }}</option>
+						<ng-option
+							[value]="g"
+							[label]="'payroll_gender_' + g | transloco"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-4">
 					<span class="form-label-title d-block">&nbsp;</span>
@@ -1088,20 +1140,29 @@
 							<td>
 								{{ 'payroll_decl_rent' | transloco }}
 								<!-- Brief 26 TX5: the city from the version's list, or another city (40%). -->
-								<select
-									class="form-select form-select-sm mt-1"
+								<select2
+									class="custom-select keep-case d-block mt-1"
 									id="emp_rent_city"
-									[attr.aria-label]="'payroll_decl_rent_city' | transloco"
-									[ngModel]="rentCityValue()"
-									(ngModelChange)="pickRentCity($event)"
+									[title]="'payroll_decl_rent_city' | transloco"
+									[value]="rentCityValue()"
+									(update)="pickRentCity($any($event.value))"
 								>
-									<option value="">{{ 'payroll_decl_rent_city_other' | transloco }}</option>
+									<ng-option
+										value=""
+										[label]="'payroll_decl_rent_city_other' | transloco"
+									/>
 									@for (c of rentCities(); track c) {
-									<option [value]="c">{{ c }}</option>
+									<ng-option
+										[value]="c"
+										[label]="c"
+									/>
 									} @if (rentCityValue() === metroBefore) {
-									<option [value]="metroBefore">{{ 'payroll_decl_metro' | transloco }}</option>
+									<ng-option
+										[value]="metroBefore"
+										[label]="'payroll_decl_metro' | transloco"
+									/>
 									}
-								</select>
+								</select2>
 							</td>
 							<td>
 								<input

@@ -79,18 +79,26 @@
 							<label
 								class="form-label-title"
 								for="sst_basis"
+								id="sst_basis_label"
 							>
 								{{ 'payroll_structure_basis' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="sst_basis"
-								[ngModel]="basis()"
-								(ngModelChange)="basis.set($event)"
+								ariaLabelledby="sst_basis_label"
+								[value]="basis()"
+								(update)="basis.set($any($event.value))"
 							>
-								<option value="ctc">{{ 'payroll_basis_ctc' | transloco }}</option>
-								<option value="gross">{{ 'payroll_basis_gross' | transloco }}</option>
-							</select>
+								<ng-option
+									value="ctc"
+									[label]="'payroll_basis_ctc' | transloco"
+								/>
+								<ng-option
+									value="gross"
+									[label]="'payroll_basis_gross' | transloco"
+								/>
+							</select2>
 						</div>
 						<div class="col-md-4">
 							@if (basis() === 'ctc') {
@@ -159,41 +167,47 @@
 								@for (c of components(); track $index; let i = $index) {
 								<tr>
 									<td>
-										<select
-											class="form-select"
-											[attr.aria-label]="'payroll_col_component' | transloco"
-											[ngModel]="c.head"
-											(ngModelChange)="setLine(i, { head: $event })"
+										<select2
+											class="custom-select keep-case"
+											[title]="'payroll_col_component' | transloco"
+											[value]="c.head"
+											(update)="setLine(i, { head: $any($event.value) })"
 										>
 											@for (h of heads; track h) {
-											<option
+											<ng-option
 												[value]="h"
+												[label]="'payroll_head_' + h | transloco"
 												[disabled]="h !== c.head && !free().includes(h)"
-											>
-												{{ 'payroll_head_' + h | transloco }}
-											</option>
+											/>
 											}
-										</select>
+										</select2>
 									</td>
 									<td>{{ 'payroll_kind_earning' | transloco }}</td>
 									<td>
 										<div class="d-flex gap-2">
-											<select
-												class="form-select w-auto"
-												[attr.aria-label]="'payroll_col_how' | transloco"
-												[ngModel]="c.how"
-												(ngModelChange)="setLine(i, { how: $event })"
+											<select2
+												class="custom-select min-w-cls keep-case"
+												[title]="'payroll_col_how' | transloco"
+												[value]="c.how"
+												(update)="setLine(i, { how: $any($event.value) })"
 											>
-												<option value="percent">
-													{{ (basis() === 'ctc' ? 'payroll_how_percent_ctc' :
-													'payroll_how_percent') | transloco }}
-												</option>
-												<option value="percent_basic">
-													{{ 'payroll_how_percent_basic' | transloco }}
-												</option>
-												<option value="fixed">{{ 'payroll_how_fixed' | transloco }}</option>
-												<option value="rest">{{ 'payroll_how_rest' | transloco }}</option>
-											</select>
+												<ng-option
+													value="percent"
+													[label]="(basis() === 'ctc' ? 'payroll_how_percent_ctc' : 'payroll_how_percent') | transloco"
+												/>
+												<ng-option
+													value="percent_basic"
+													[label]="'payroll_how_percent_basic' | transloco"
+												/>
+												<ng-option
+													value="fixed"
+													[label]="'payroll_how_fixed' | transloco"
+												/>
+												<ng-option
+													value="rest"
+													[label]="'payroll_how_rest' | transloco"
+												/>
+											</select2>
 											@if (c.how !== 'rest') {
 											<input
 												class="form-control"

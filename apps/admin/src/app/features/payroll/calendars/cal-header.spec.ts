@@ -6,6 +6,7 @@ import { Select2 } from 'ng-select2-component';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { CalHeader } from './cal-header';
 
@@ -101,9 +102,8 @@ describe('the calendars’ shared header (K A)', () => {
 
 	it('picks a team, a person (cleared: none), a view, the dates and a season', () => {
 		const { h, out, find, fixture } = header({ team: 'Sales', person: 'rina', season: 'puja', view: 'week' });
-		const team = find<HTMLSelectElement>('#cal_team') as HTMLSelectElement;
-		team.value = 'Warehouse';
-		team.dispatchEvent(new Event('change'));
+		const team = find<HTMLElement>('#cal_team') as HTMLElement;
+		choose(team, 'Warehouse');
 		expect(out.team).toHaveBeenCalledWith('Warehouse');
 		expect(h.teamEntries().map((e) => [e.id, e.active])).toEqual([
 			['cal_more_team_all', false],
@@ -131,9 +131,8 @@ describe('the calendars’ shared header (K A)', () => {
 		find<HTMLButtonElement>('#cal_today')?.click();
 		find<HTMLButtonElement>('#cal_later')?.click();
 		expect(out.move.mock.calls).toEqual([[-1], [0], [1]]);
-		const season = find<HTMLSelectElement>('#cal_season') as HTMLSelectElement;
-		season.value = '';
-		season.dispatchEvent(new Event('change'));
+		const season = find<HTMLElement>('#cal_season') as HTMLElement;
+		choose(season, '');
 		h.seasonEntries()[0]?.run();
 		h.seasonEntries()[1]?.run();
 		expect(out.season.mock.calls).toEqual([[''], [''], ['puja']]);

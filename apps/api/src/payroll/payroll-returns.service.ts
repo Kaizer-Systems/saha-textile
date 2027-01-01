@@ -7,7 +7,6 @@ import {
 	Optional,
 } from '@nestjs/common';
 import type {
-	Employee,
 	Payslip,
 	PayrollRow,
 	PayrollRun,
@@ -48,7 +47,6 @@ import {
 	type EmployeeRepository,
 	type LocationRepository,
 	type PayrollRunRepository,
-	type ShopDetailsRepository,
 	type StatutoryFilingRepository,
 	type StatutoryPaymentRecord,
 } from '@saha-textile/core-domain';
@@ -60,7 +58,6 @@ import {
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
-	SHOP_DETAILS_REPOSITORY,
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
 import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
@@ -69,6 +66,7 @@ import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { statutoryFiledFacts } from '../date-rules/records-payroll';
 import { DocumentFormatsService } from '../documents/document-formats.service';
+import { factsOnPayslip, salaryOfMonth, salaryPaise } from '../documents/payslip-facts';
 import { payslipData, pfChargesShare } from '../documents/payslip-print';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { PayrollAdvancesService } from './payroll-advances.service';
@@ -76,17 +74,17 @@ import { PayrollRulesService } from './payroll-rules.service';
 import { switchedOffSchemes } from './switched-off';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const paise = (inr: number) => Math.round(inr * 100);
 const whole = (p: number) => Math.round(p / 100);
 const istMonth = (now: Date) => istDay(now).slice(0, 7);
 const sum = <T>(rows: readonly T[], pick: (r: T) => number) => rows.reduce((s, r) => s + pick(r), 0);
-const structurePaise = (e: Employee) => ({
-	basic: paise(e.structure.basic),
-	da: paise(e.structure.da),
-	hra: paise(e.structure.hra),
-	special: paise(e.structure.special),
-	conveyance: paise(e.structure.conveyance),
-	other: paise(e.structure.other),
+/** The payslip whose details are asked for, at the place the run paid the person at. */
+const payslipRef = (run: PayrollRun, row: PayrollRow) => ({
+	doc: 'payslip' as const,
+	id: `${run.month}:${row.employeeId}`,
+	// Locations brief §9b: a payslip prints the person's work location, the one of the month it pays.
+	locationId: row.locationId,
+	// A month still being prepared has no payslips yet: what is printed before its approval is a draft.
+	issuedAt: run.status === 'draft' ? null : (run.approvedAt ?? run.createdAt),
 });
 
 /** What each monthly return collects from a run's rows (paise). */
@@ -116,11 +114,13 @@ export class PayrollReturnsService {
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
 		@Inject(STATUTORY_FILING_REPOSITORY) private readonly filings: StatutoryFilingRepository,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'get'>,
-		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth' | 'usedBy'>,
 		@Inject(PayrollAdvancesService) private readonly advances: Pick<PayrollAdvancesService, 'schedule'>,
 		@Inject(DocumentFormatsService)
-		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'sellerOf' | 'renderActiveCopies'>,
+		private readonly formats: Pick<
+			DocumentFormatsService,
+			'seller' | 'sellerOf' | 'shownOf' | 'renderActiveCopies'
+		>,
 		// Owner, 2 Dec 2026: a scheme switched off in Settings › Features reads "Switched off" in the schemes table.
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
@@ -193,14 +193,7 @@ export class PayrollReturnsService {
 		};
 		const page = async (row: PayrollRow) => {
 			const state = stateOfRow(row);
-			// Locations brief §9b: a payslip prints the person's work location.
-			const seller = await this.formats.sellerOf({
-				doc: 'payslip',
-				id: `${month}:${row.employeeId}`,
-				locationId: people.get(row.employeeId)?.locationId ?? null,
-				// A month still being prepared has no payslips yet: what is printed before its approval is a draft.
-				issuedAt: run.status === 'draft' ? null : (run.approvedAt ?? run.createdAt),
-			});
+			const seller = await this.formats.sellerOf(payslipRef(run, row));
 			return payslipData({
 				seller,
 				month,
@@ -237,7 +230,7 @@ export class PayrollReturnsService {
 		const onRoll = (await this.employees.list()).filter(
 			(e) => e.joinedOn <= end && (!e.leftOn || e.leftOn >= start),
 		);
-		const esiEligible = onRoll.filter((e) => structureTotal(structurePaise(e)) <= pay.esiGrossLimitPaise);
+		const esiEligible = onRoll.filter((e) => structureTotal(salaryPaise(e.structure)) <= pay.esiGrossLimitPaise);
 		return schemeLines(
 			{
 				headcount: onRoll.length,
@@ -265,10 +258,12 @@ export class PayrollReturnsService {
 		// As the run was worked out, whatever the rules of the month say since.
 		const { pay } = await this.rules.usedBy(run);
 		const days = daysInMonth(month);
+		const facts = factsOnPayslip(row, employee ?? null, month);
 		const heads =
 			row.headsPaise ??
-			(employee ? payslipHeads(structurePaise(employee), days, row.paidDays, row.grossPaise) : {});
-		const shop = await this.shop.get();
+			(employee ? payslipHeads(salaryOfMonth(employee, month), days, row.paidDays, row.grossPaise) : {});
+		// The same names as its PDF; looking at it on the screen keeps no copy of them.
+		const { legalName, tradeName } = await this.formats.shownOf(payslipRef(run, row));
 		const location = await this.locations.get(row.locationId);
 		const schedule = row.advancePaise ? await this.advances.schedule(employeeId) : null;
 		const recoveries = schedule?.rows.filter((r) => r.recoveredPaise > 0) ?? [];
@@ -319,10 +314,9 @@ export class PayrollReturnsService {
 		];
 		const otherDeductions = addedOf(['after_tax', 'before_tax', 'tax_adjustment']);
 		const total = deductions.reduce((s, d) => s + d.paise, 0) + otherDeductions.reduce((s, d) => s + d.paise, 0);
-		const last4 = employee?.bankAccount.slice(-4) ?? '';
 		return {
 			month,
-			company: shop?.legalName || shop?.tradeName || '',
+			company: legalName || tradeName,
 			employeeId,
 			name: row.name,
 			code: employee?.code ?? '',
@@ -346,7 +340,10 @@ export class PayrollReturnsService {
 			totalDeductionsPaise: total,
 			netPaise: row.netPaise,
 			netWords: rupeesInWords(row.netPaise / 100),
-			paidTo: last4 && employee ? { bank: ifscBank(employee.ifsc) ?? employee.ifsc, last4 } : null,
+			paidTo: facts.paidTo && {
+				bank: ifscBank(facts.paidTo.ifsc) ?? facts.paidTo.ifsc,
+				last4: facts.paidTo.account.slice(-4),
+			},
 			paidOn: run.paidOn ?? null,
 			rulesFrom: run.rulesFrom,
 			schemesFrom: run.schemesFrom ?? null,

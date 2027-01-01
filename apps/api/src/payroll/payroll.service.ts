@@ -31,6 +31,7 @@ import {
 	type DateStamp,
 	type IncomeTaxView,
 	type PayrollRow,
+	type PayslipFacts,
 	type PayrollRun,
 	type PayrollRunChange,
 	type PayrollRunView,
@@ -98,7 +99,6 @@ import {
 	stateRulesFor,
 	payChangeUsedIn,
 	payInsideMonth,
-	structureOn,
 	toppedUpBy,
 	schemesOffThatApply,
 	SWITCHED_SCHEMES,
@@ -120,7 +120,6 @@ import {
 	type PayrollRules,
 	type PayInput,
 	type PayrollRunRepository,
-	type SalaryStructure,
 	type StatutoryFilingRepository,
 	type TaxYearInput,
 	type TransactionContext,
@@ -152,6 +151,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { changedFields } from '../infra/settings-log';
+import { factsOf, factsWhenPaid, salaryOfMonth } from '../documents/payslip-facts';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { roleLedgerId } from '../ledger/ledgers-named';
@@ -195,15 +195,6 @@ export async function approvedRunAsking(
 }
 export const refuseAdvanceInRun = (run: { month: string; askedINR: number }) =>
 	new BadRequestException(accountsRefusal('employee_advance_in_run', run));
-/** A structure kept in rupees, in paise. */
-const paiseOf = (s: Employee['structure']): SalaryStructure => ({
-	basic: paise(s.basic),
-	da: paise(s.da),
-	hra: paise(s.hra),
-	special: paise(s.special),
-	conveyance: paise(s.conveyance),
-	other: paise(s.other),
-});
 const mask = (value: string) => (value ? `••••${value.slice(-4)}` : '');
 
 /**
@@ -1414,8 +1405,7 @@ export class PayrollService {
 		const mine = closed.flatMap((r) =>
 			r.rows.filter((x) => x.employeeId === e.id).map((x) => ({ run: r, row: x })),
 		);
-		const dated = history.map((v) => ({ from: v.from, structure: paiseOf(v.structure) }));
-		const dueOn = (m: string) => structureOn(paiseOf(e.structure), dated, monthEnd(m));
+		const dueOn = (m: string) => salaryOfMonth(e, m);
 		const heads = arrearsDue({
 			since: (history[1] as (typeof history)[number]).from,
 			// What the heads paid: never the extra-day pay or lines added on the payslip (2 Dec 2026).
@@ -1538,11 +1528,7 @@ export class PayrollService {
 			const e = people.get(a.employeeId);
 			if (!e) return [];
 			// Brief 26 SR2: the salary in force in the month.
-			const structure = structureOn(
-				paiseOf(e.structure),
-				e.salaryHistory?.map((v) => ({ from: v.from, structure: paiseOf(v.structure) })),
-				monthEnd(month),
-			);
+			const structure = salaryOfMonth(e, month);
 			const stateCode = stateOf.get(e.locationId) ?? e.ptState;
 			const stateRules = stateRulesFor(states, stateCode);
 			if (!stateRules) missing.add(stateCode);
@@ -1764,6 +1750,23 @@ export class PayrollService {
 		};
 	}
 
+	/**
+	 * The run's rows, each with what its payslip says of the person beside the figures, read in the step that saves them.
+	 * Kept as issued on purpose ("When a detail changes", 31 Dec 2026): an old payslip printed again says what was paid.
+	 */
+	private async keepingFacts(
+		rows: readonly PayrollRow[],
+		factsFor: (row: PayrollRow, e: Employee) => PayslipFacts,
+		context: TransactionContext,
+	): Promise<PayrollRow[]> {
+		const kept: PayrollRow[] = [];
+		for (const row of rows) {
+			const e = await this.employees.get(row.employeeId, context);
+			kept.push(e ? { ...row, onPayslip: factsFor(row, e) } : row);
+		}
+		return kept;
+	}
+
 	private async save(run: PayrollRun, version: number | null, context?: Parameters<PayrollRunRepository['save']>[2]) {
 		try {
 			return await this.runs.save(run, version, context);
@@ -1982,6 +1985,7 @@ export class PayrollService {
 					return this.save(
 						{
 							...run,
+							rows: await this.keepingFacts(run.rows, (_row, e) => factsOf(e, month), context),
 							status: 'approved',
 							approvedBy: by,
 							approvedAt: now.toISOString(),
@@ -2212,7 +2216,7 @@ export class PayrollService {
 			);
 			// PS-D2: each payslip takes its number now, in the year of the day paid; a reprint carries the same one.
 			const rows: PayrollRow[] = [];
-			for (const row of run.rows)
+			for (const row of await this.keepingFacts(run.rows, (r, e) => factsWhenPaid(r, e, month), context))
 				rows.push({
 					...row,
 					...answerOf(answers, row.employeeId),

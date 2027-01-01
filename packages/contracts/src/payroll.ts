@@ -931,6 +931,21 @@ export const PayslipCommissionSales = z.object({
 });
 export type PayslipCommissionSales = z.infer<typeof PayslipCommissionSales>;
 
+/**
+ * What a payslip says of the person beside its figures, as paid ("When a detail changes", 31 Dec 2026): the month's
+ * salary by head, the designation and the department from the run's approval, and the account from the day it was paid,
+ * its last four digits only. Copies of the employee's record, kept as issued on purpose: a raise, a new post or another
+ * account later never changes an old payslip. PAN, UAN and the ESI number are always the ones on the employee's record.
+ */
+export const PayslipFacts = z.object({
+	ratesPaise: z.record(z.string(), z.number().int()),
+	designation: z.string(),
+	department: z.string(),
+	/** Null for somebody with no account; missing until the run is paid. */
+	paidTo: z.object({ account: z.string(), ifsc: z.string() }).nullable().optional(),
+});
+export type PayslipFacts = z.infer<typeof PayslipFacts>;
+
 /** S5: one person's pay for the month (paise). */
 export const PayrollRow = z.object({
 	employeeId: Id,
@@ -1024,6 +1039,8 @@ export const PayrollRow = z.object({
 			}),
 		)
 		.optional(),
+	/** Kept at the run's approval and payment; a run from before it was kept has none. */
+	onPayslip: PayslipFacts.optional(),
 	/** PS-D2: the payslip's number, given when the run is paid; a reprint carries the same one. */
 	payslipNo: z.string().optional(),
 	/** Audit A-70: the answer for net pay handed over in cash above the day's limit to one person; null within it. */

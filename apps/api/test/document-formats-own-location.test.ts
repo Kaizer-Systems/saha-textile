@@ -284,6 +284,26 @@ describe('a document’s seller details from its own location (§9b)', () => {
 		expect(made.kept?.keep).toHaveBeenCalledTimes(1);
 	});
 
+	it('shows a paper on a screen with the details its print has, and keeps none by looking', async () => {
+		const made = setup();
+		const slip = {
+			doc: 'payslip',
+			id: '2026-11:emp_1',
+			locationId: 'loc_aga',
+			issuedAt: '2026-11-20T05:00:00.000Z',
+		} as const;
+		const seen = await made.service.shownOf(slip);
+		expect(seen).toMatchObject({ locationId: 'loc_aga', stateName: 'Tripura' });
+		expect(made.kept?.keep).not.toHaveBeenCalled();
+		const printed = issuerOf(await made.service.sellerOf(slip));
+		expect(printed).toEqual(seen);
+		made.keptRows.set('payslip:2026-11:emp_1', {
+			issuer: { ...printed, legalName: 'As printed' },
+			keptAt: '2026-11-21T05:00:00.000Z',
+		});
+		expect((await made.service.shownOf(slip)).legalName).toBe('As printed');
+	});
+
 	it('prints a draft with today’s details and keeps none of them, so the note issued later takes its own', async () => {
 		const made = setup();
 		const draft = { doc: 'creditNote', id: 'cn_7', locationId: 'loc_bar', issuedAt: null } as const;

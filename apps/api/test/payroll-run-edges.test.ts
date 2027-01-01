@@ -546,4 +546,32 @@ describe('salaries paid to someone taken off the register', () => {
 		expect(paid.status).toBe('paid');
 		expect(paid.rows.every((row) => !!row.payslipNo)).toBe(true);
 	});
+
+	it('keep nothing of the person for the payslip when the record itself is gone', async () => {
+		const { payroll, stores, upTo } = desk();
+		const posted = await upTo('posted');
+		vi.spyOn(stores.employees, 'get').mockResolvedValue(null);
+		const paid = await step(payroll, MONTH, 'paid');
+		expect(paid.rows.map((row) => row.onPayslip)).toEqual(posted.rows.map((row) => row.onPayslip));
+	});
+});
+
+describe('what the run keeps for its payslips', () => {
+	it('is the salary and the post from its approval on, and the account from its payment on', async () => {
+		const { payroll, stores, upTo } = desk([
+			{ ...ASHA, designation: 'Sales', bankAccount: '50100012', ifsc: 'HDFC0000123' },
+		]);
+		const kept = async () => (await stores.runs.get(MONTH))?.rows[0]?.onPayslip;
+		await upTo('draft');
+		expect(await kept()).toBeUndefined();
+		await step(payroll, MONTH, 'approved');
+		const approved = await kept();
+		expect(approved).toMatchObject({ designation: 'Sales', ratesPaise: { basic: ASHA.structure.basic * 100 } });
+		expect(approved?.paidTo).toBeUndefined();
+		const asha = (await stores.employees.get(ASHA.id)) as Employee;
+		await stores.employees.save({ ...asha, designation: 'Manager', bankAccount: '999911112222' }, asha.version);
+		await step(payroll, MONTH, 'posted');
+		await step(payroll, MONTH, 'paid');
+		expect(await kept()).toEqual({ ...approved, paidTo: { account: 'XXXXXXXX2222', ifsc: 'HDFC0000123' } });
+	});
 });

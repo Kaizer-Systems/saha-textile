@@ -340,6 +340,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'payrollRuns.rows': asIssued('employees, payrollAttendance, expenseClaims', `${API}/payroll/payroll.service.ts`),
 	// A month not paid yet takes an employee's new name in the step that saves it; a paid one keeps the name it was paid to.
 	'payrollRuns.rows.name': sameStep('employees.name', `${API}/payroll/payroll.service.ts`),
+	// The salary, the post and the account a month was paid with: an old payslip printed again says what was paid.
+	'payrollRuns.rows.onPayslip': asIssued('employees', `${API}/payroll/payroll.service.ts`),
 
 	// The details a paper prints
 	// The details that held on the paper's own day, as they were recorded when it was issued, whenever it is printed first.

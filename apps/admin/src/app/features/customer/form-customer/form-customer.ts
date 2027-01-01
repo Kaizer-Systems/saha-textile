@@ -45,6 +45,7 @@ import { eachOnce, onceStep } from '@core/interceptors/once-saves';
 import { ORDER_STATUS_PILL, orderMoment } from '@core/orders/order-format';
 import { escapeHtml, pill, rupees } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
+import { shippingProblemText, staleSave } from '@core/shipping/shipping.gateway';
 import { openedByQuery } from '@core/state/opened-record';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -274,6 +275,9 @@ export class FormCustomer {
 		},
 	}));
 
+	/** That somebody saved this customer after the form was opened, in words; what was typed stays in the form. */
+	readonly savedFirst = signal<string | null>(null);
+
 	private readonly updateMutation = injectMutation(() => ({
 		mutationFn: (vars: {
 			customerId: string;
@@ -296,6 +300,10 @@ export class FormCustomer {
 			this.madeFrom.saved({ id: customerId, updatedAt }, shown);
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+		},
+		onMutate: () => this.savedFirst.set(null),
+		onError: (error) => {
+			if (staleSave(error)) this.savedFirst.set(shippingProblemText(error, this.transloco));
 		},
 	}));
 

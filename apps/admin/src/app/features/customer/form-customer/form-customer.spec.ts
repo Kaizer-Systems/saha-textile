@@ -8,6 +8,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
 import { ONCE_ITEM, ONCE_STEP } from '@core/interceptors/request-flags';
@@ -432,8 +433,14 @@ describe('FormCustomer.submit', () => {
 		// Their new mobile does: the save names the copy of before, so it is refused, and what was typed stays.
 		arrives({ updatedAt: AT[1], displayName: 'Asha Roy', phone: '+919111111111' });
 		expect([page.form.value.displayName, page.form.value.phone]).toEqual(['Asha Sen', '9000000000']);
+		gateway.update.mockReturnValueOnce(throwError(() => refusedStep('stale_revision')) as never);
+		expect(await named()).toBe(AT[2]);
+		// Said above the form, and gone with the next save.
+		expect(page.savedFirst()).toBe('ship_err_stale_revision');
+		expect(page.form.value.displayName).toBe('Asha Sen');
 		gateway.update.mockReturnValueOnce(of({ updatedAt: AT[0] }) as never);
 		expect(await named()).toBe(AT[2]);
+		expect(page.savedFirst()).toBeNull();
 		// Saved: the next save of the same page names the answer's copy.
 		expect(await named()).toBe(AT[0]);
 	});

@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -15,7 +16,6 @@ import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 
 import { SupplierForm, gstinVerdict } from './supplier-form';
 import { SupplierList, toSupplierRow, type SupplierTableRow } from './supplier-list';
-
 import { OrderSending } from '../purchase-order/order-sending';
 
 import type { SupplierGstinCheck, SupplierListRow } from '@saha-textile/contracts';
@@ -476,6 +476,31 @@ describe('SupplierForm', () => {
 		expect(router.navigate).toHaveBeenLastCalledWith(['/suppliers', 'sup_1']);
 		ask.mockRestore();
 		again.mockRestore();
+	});
+
+	it('says who saved the supplier first above the form, and keeps what was typed (picture 13)', async () => {
+		const supplier = {
+			...{ id: 'sup_1', gstin: null, kind: 'unregistered', legalName: 'Shantipur Tant Ghar', shortName: '' },
+			address: { line: '12 Station Road', city: 'Shantipur', pin: '741404' },
+			...{ stateCode: '19', pan: null, revision: 6, paymentTermsDays: 0, active: true },
+		};
+		const params = { changedBy: 'Debashis Pal', changedAt: '2026-12-31T10:35:00.000Z' };
+		const refused = refusedStep('stale_revision', params);
+		const saveSupplier = vi.fn(() => throwError(() => refused));
+		const { page, router, toasts } = render(SupplierForm, { supplier: () => of(supplier), saveSupplier }, 'sup_1');
+		await settle();
+		const ask = vi.spyOn(DetailChanges.prototype, 'save');
+		ask.mockImplementation(async (_question, save) => ({ saved: await save(null), change: null }));
+		page.form.patchValue({ contactName: 'Ravi' });
+		await page.save();
+		expect(page.savedFirst()).toMatch(/^ship_err_stale_revision_by/);
+		expect([page.form.value.contactName, page.saving(), page.serverErrors()]).toEqual(['Ravi', false, {}]);
+		expect(toasts.showError).not.toHaveBeenCalled();
+		saveSupplier.mockReturnValueOnce(of({ id: 'sup_1' }) as never);
+		await page.save();
+		expect(page.savedFirst()).toBeNull();
+		expect(router.navigate).toHaveBeenLastCalledWith(['/suppliers', 'sup_1']);
+		ask.mockRestore();
 	});
 
 	it('cancels to the list for a new supplier, or one that could not be read', async () => {

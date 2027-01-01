@@ -14,6 +14,7 @@ import { issueRefusal, purchaseRefusal } from '@core/purchasing/purchase-refusal
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery, injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
+import { shippingProblemText, staleSave } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { OpenedRecord } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -208,6 +209,8 @@ export class SupplierForm {
 		if (verdict.kind !== 'ok' || verdict.taxType === null) return null;
 		return verdict.taxType === 'intra_state' ? 'tax_cgst_sgst' : 'tax_igst';
 	});
+	/** Who saved this supplier after the form was opened, in words; what was typed stays in the form. */
+	readonly savedFirst = signal<string | null>(null);
 	/** Field errors the API sent back on save, by field. */
 	readonly serverErrors = signal<Record<string, string>>({});
 	readonly saving = signal(false);
@@ -441,6 +444,7 @@ export class SupplierForm {
 		this.form.markAllAsTouched();
 		if (!this.canSave()) return;
 		this.saving.set(true);
+		this.savedFirst.set(null);
 		this.serverErrors.set({});
 		try {
 			const [id, body, before] = [this.id(), this.body(), this.loaded];
@@ -471,6 +475,10 @@ export class SupplierForm {
 			await this.sending.again(change?.sendAgain ?? []);
 			void this.router.navigate(['/suppliers', saved.id]);
 		} catch (error) {
+			if (staleSave(error)) {
+				this.savedFirst.set(shippingProblemText(error, this.transloco));
+				return;
+			}
 			const errors: Record<string, string> = {};
 			for (const issue of apiIssues(error)) {
 				const field = issue.code.startsWith('gstin') ? 'gstin' : (issue.target ?? issue.code);

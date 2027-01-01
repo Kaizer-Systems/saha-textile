@@ -302,18 +302,26 @@
 						<label
 							class="form-label-title"
 							for="tr_short"
+							id="tr_short_label"
 						>
 							{{ 'tr_short_piece' | transloco }}
 						</label>
-						<select
-							class="form-select w-auto"
+						<select2
+							class="custom-select min-w-cls keep-case"
 							id="tr_short"
-							[ngModel]="short()"
-							(ngModelChange)="short.set($event)"
+							ariaLabelledby="tr_short_label"
+							[value]="short()"
+							(update)="short.set($any($event.value))"
 						>
-							<option value="carrier_claim">{{ 'tr_short_carrier_claim' | transloco }}</option>
-							<option value="transit_loss">{{ 'tr_short_transit_loss' | transloco }}</option>
-						</select>
+							<ng-option
+								value="carrier_claim"
+								[label]="'tr_short_carrier_claim' | transloco"
+							/>
+							<ng-option
+								value="transit_loss"
+								[label]="'tr_short_transit_loss' | transloco"
+							/>
+						</select2>
 						<p class="help-text mb-0">{{ 'tr_damaged_held' | transloco }}</p>
 					</div>
 					} }

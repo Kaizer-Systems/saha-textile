@@ -8,20 +8,28 @@
 				<label
 					class="form-label-title"
 					for="au_module"
+					id="au_module_label"
 				>
 					{{ 'atr_module' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="au_module"
-					[ngModel]="module()"
-					(ngModelChange)="set('module', $event)"
+					ariaLabelledby="au_module_label"
+					[value]="module()"
+					(update)="set('module', $any($event.value))"
 				>
-					<option value="">{{ 'atr_every_module' | transloco }}</option>
+					<ng-option
+						value=""
+						[label]="'atr_every_module' | transloco"
+					/>
 					@for (m of modules; track m) {
-					<option [value]="m">{{ 'atr_module_' + m | transloco }}</option>
+					<ng-option
+						[value]="m"
+						[label]="'atr_module_' + m | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div>
 				<label
@@ -42,20 +50,28 @@
 				<label
 					class="form-label-title"
 					for="au_actor"
+					id="au_actor_label"
 				>
 					{{ 'atr_who' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="au_actor"
-					[ngModel]="actor()"
-					(ngModelChange)="set('actor', $event)"
+					ariaLabelledby="au_actor_label"
+					[value]="actor()"
+					(update)="set('actor', $any($event.value))"
 				>
-					<option value="">{{ 'atr_anyone' | transloco }}</option>
+					<ng-option
+						value=""
+						[label]="'atr_anyone' | transloco"
+					/>
 					@for (p of people.data() ?? []; track p.id) {
-					<option [value]="p.id">{{ p.name }}</option>
+					<ng-option
+						[value]="p.id"
+						[label]="p.name"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<!-- Payfix (REQUEST-24): From–To on the admin's period picker, the days in the admin's dates. -->
 			<div>

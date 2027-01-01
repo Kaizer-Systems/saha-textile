@@ -120,16 +120,22 @@
 									</td>
 									<td class="text-end">{{ rupees(backWorth(row)) }}</td>
 									<td>
-										<select
-											class="form-select w-auto"
-											[attr.aria-label]="'counter_goes' | transloco"
+										<select2
+											class="custom-select keep-case"
+											[title]="'counter_goes' | transloco"
+											[value]="back()[row.lineId]?.goes ?? 'stock'"
 											[disabled]="!row.returnable"
-											[ngModel]="back()[row.lineId]?.goes ?? 'stock'"
-											(ngModelChange)="setGoes(row, $event)"
+											(update)="setGoes(row, $any($event.value))"
 										>
-											<option value="stock">{{ 'ret_outcome_restock' | transloco }}</option>
-											<option value="damaged">{{ 'ret_outcome_damaged' | transloco }}</option>
-										</select>
+											<ng-option
+												value="stock"
+												[label]="'ret_outcome_restock' | transloco"
+											/>
+											<ng-option
+												value="damaged"
+												[label]="'ret_outcome_damaged' | transloco"
+											/>
+										</select2>
 									</td>
 								</tr>
 								}
@@ -140,19 +146,24 @@
 						<label
 							class="form-label-title"
 							for="exchange_reason"
+							id="exchange_reason_label"
 						>
 							{{ 'counter_exchange_reason' | transloco }}
 						</label>
-						<select
-							class="form-select w-auto"
+						<select2
+							class="custom-select min-w-cls keep-case"
 							id="exchange_reason"
-							[ngModel]="reason()"
-							(ngModelChange)="setReason($event)"
+							ariaLabelledby="exchange_reason_label"
+							[value]="reason()"
+							(update)="setReason($any($event.value))"
 						>
 							@for (r of reasons; track r) {
-							<option [value]="r">{{ 'ret_reason_' + r | transloco }}</option>
+							<ng-option
+								[value]="r"
+								[label]="'ret_reason_' + r | transloco"
+							/>
 							}
-						</select>
+						</select2>
 					</div>
 				</div>
 			</div>
@@ -287,19 +298,30 @@
 						<label
 							class="form-label-title"
 							for="exchange_settle"
+							id="exchange_settle_label"
 						>
 							{{ 'counter_exchange_settle' | transloco: { amount: rupees(buyerPaysINR()) } }}
 						</label>
-						<select
-							class="form-select mb-2"
+						<select2
+							class="custom-select keep-case d-block mb-2"
 							id="exchange_settle"
-							[ngModel]="settle()"
-							(ngModelChange)="settle.set($event)"
+							ariaLabelledby="exchange_settle_label"
+							[value]="settle()"
+							(update)="settle.set($any($event.value))"
 						>
-							<option value="cash">{{ 'ord_method_cash' | transloco }}</option>
-							<option value="upi">{{ 'ord_method_upi' | transloco }}</option>
-							<option value="card">{{ 'ord_method_card' | transloco }}</option>
-						</select>
+							<ng-option
+								value="cash"
+								[label]="'ord_method_cash' | transloco"
+							/>
+							<ng-option
+								value="upi"
+								[label]="'ord_method_upi' | transloco"
+							/>
+							<ng-option
+								value="card"
+								[label]="'ord_method_card' | transloco"
+							/>
+						</select2>
 						@if (settle() !== 'cash') {
 						<input
 							class="form-control"

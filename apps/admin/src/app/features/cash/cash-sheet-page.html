@@ -156,20 +156,28 @@
 							<label
 								class="form-label-title"
 								for="cash_settle_bank"
+								id="cash_settle_bank_label"
 							>
 								{{ 'cash_move_bank' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="cash_settle_bank"
-								[ngModel]="bankLedgerId()"
-								(ngModelChange)="bankLedgerId.set($event)"
+								ariaLabelledby="cash_settle_bank_label"
+								[value]="bankLedgerId()"
+								(update)="bankLedgerId.set($any($event.value))"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (b of choices.data()?.banks ?? []; track b.id) {
-								<option [value]="b.id">{{ b.name }}</option>
+								<ng-option
+									[value]="b.id"
+									[label]="b.name"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="col-md-4">
 							<label
@@ -208,20 +216,28 @@
 							<label
 								class="form-label-title"
 								for="cash_settle_staff"
+								id="cash_settle_staff_label"
 							>
 								{{ 'cash_staff_member' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="cash_settle_staff"
-								[ngModel]="staffUserId()"
-								(ngModelChange)="staffUserId.set($event)"
+								ariaLabelledby="cash_settle_staff_label"
+								[value]="staffUserId()"
+								(update)="staffUserId.set($any($event.value))"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (p of choices.data()?.staff ?? []; track p.id) {
-								<option [value]="p.id">{{ p.name }}</option>
+								<ng-option
+									[value]="p.id"
+									[label]="p.name"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="col-md-6">
 							<span class="form-label-title d-block">{{ 'cash_repay_by' | transloco }}</span>
@@ -325,20 +341,28 @@
 						<label
 							class="form-label-title mt-2"
 							for="cash_settle_ledger"
+							id="cash_settle_ledger_label"
 						>
 							{{ 'cash_settle_ledger' | transloco }}
 						</label>
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							id="cash_settle_ledger"
-							[ngModel]="ledgerId()"
-							(ngModelChange)="ledgerId.set($event)"
+							ariaLabelledby="cash_settle_ledger_label"
+							[value]="ledgerId()"
+							(update)="ledgerId.set($any($event.value))"
 						>
-							<option value="">—</option>
+							<ng-option
+								value=""
+								label="—"
+							/>
 							@for (l of choices.data()?.ledgers ?? []; track l.id) {
-							<option [value]="l.id">{{ l.name }}</option>
+							<ng-option
+								[value]="l.id"
+								[label]="l.name"
+							/>
 							}
-						</select>
+						</select2>
 					</ng-template>
 				</div>
 			</div>

@@ -269,7 +269,7 @@ describe('the petty expense pop-up (O4)', () => {
 		expect(popup.ready()).toBe(false);
 		popup.gstin.set('19aaaaa0000a1z5');
 		popup.billNumber.set('PH/88');
-		popup.setRate('18');
+		popup.setRate(18);
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(popup.ready()).toBe(true));
 		await popup.pay();

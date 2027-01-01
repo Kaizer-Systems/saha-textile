@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
@@ -48,7 +49,17 @@ interface Count {
  */
 @Component({
 	selector: 'app-transfer-page',
-	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, EWayBillActionsView, RouterLink],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		EWayBillActionsView,
+		RouterLink,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './transfer-page.html',
 })
 export class TransferPage {

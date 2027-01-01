@@ -17,6 +17,7 @@ import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { optionsOf } from '@shared/ui/select/select.testing';
 
 import { RequestPopup } from './request-popup';
 import { STOCK_CHIPS, StockByLocationPage } from './stock-by-location';
@@ -285,8 +286,8 @@ describe('stock by location (N1) and a request (N2)', () => {
 			10,
 		]);
 		// "For" lists only the reader's own locations (brief "Locations, refunds and money from abroad" §3).
-		const forOptions = fixture.nativeElement.querySelector('#tr_to') as HTMLSelectElement;
-		expect([...forOptions.options].map((option) => option.value)).toEqual(['', 'loc_gar']);
+		const forOptions = fixture.nativeElement.querySelector('#tr_to') as HTMLElement;
+		expect(optionsOf(forOptions).map((option) => option.value)).toEqual(['', 'loc_gar']);
 		expect(page.sources()).toEqual([{ id: 'loc_bar', name: 'Barasat', free: 400 }]);
 		expect(page.text(15)).toBe('1.5 m');
 		page.variantId.set('v_kan');

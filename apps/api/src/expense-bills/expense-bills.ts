@@ -103,6 +103,8 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, meets, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesModule } from '../date-rules/date-rules.module';
@@ -489,9 +491,14 @@ export class ExpenseBillsService {
 	/**
 	 * A draft, saved with its keys in the bill register in one transaction: the same supplier bill cannot also stand
 	 * as another expense bill, a purchase entry or a petty cash bill (A-28, A-68). A key another document holds is
-	 * refused in words before the write, and by the unique index when two saves race.
+	 * refused in words before the write, and by the unique index when two saves race. `alongside` is what the one who makes the
+	 * bill saves of it, in the same step: the fee invoice it is the bill of.
 	 */
-	async create(write: ExpenseBillWrite, now = new Date()): Promise<ExpenseBill> {
+	async create(
+		write: ExpenseBillWrite,
+		now = new Date(),
+		alongside: (bill: ExpenseBill, context: TransactionContext) => Promise<void> = async () => {},
+	): Promise<ExpenseBill> {
 		const figures = await this.worked(write);
 		const at = now.toISOString();
 		const draft: ExpenseBill = {
@@ -513,13 +520,18 @@ export class ExpenseBillsService {
 		};
 		const keys = await this.paperKeys(draft);
 		await this.register.refuseIfSeen(keys, null);
-		return this.transactions
-			.withTransaction(async (context) => {
+		const adding = addingOnce(
+			this.transactions,
+			'expenseBill',
+			async (context) => {
 				const saved = await this.bills.save(draft, null, context);
 				await this.register.hold(this.holderOf(saved), keys, context, now);
+				await alongside(saved, context);
 				return saved;
-			})
-			.catch(this.register.rethrow(null));
+			},
+			({ id, billNumber }) => ({ id, number: billNumber }),
+		);
+		return adding.catch(this.register.rethrow(null));
 	}
 
 	private async saved(bill: ExpenseBill, version: number, context?: Parameters<ExpenseBillRepository['save']>[2]) {
@@ -1254,7 +1266,7 @@ export class ExpenseBillsService {
 			date: write.date,
 		});
 		await this.register.refuseIfSeen(noteKeys, null);
-		const noting = this.transactions.withTransaction(async (context) => {
+		const keepNote = async (context: TransactionContext): Promise<ExpenseBill> => {
 			// H3: a note on a recharge line takes it back out of Prepaid expenses, never from under what was used.
 			await this.prepaidStaysCovered(bill, write.lines, context);
 			await this.register.hold(noteHolder, noteKeys, context, now);
@@ -1307,7 +1319,11 @@ export class ExpenseBillsService {
 				context,
 			);
 			return noted;
-		});
+		};
+		const noting = addingOnce(this.transactions, 'expenseBillCreditNote', keepNote, () => ({
+			id: noteId,
+			number: write.number,
+		}));
 		return noting.catch(this.register.rethrow(null));
 	}
 
@@ -1499,6 +1515,7 @@ export class ExpenseBillsController {
 
 	@PlaceNamed('act', 'body', 'locationId')
 	@Post()
+	@AddsOnce<ExpenseBillsController>('expenseBill', ({ bills }, { id }) => bills.get(id))
 	// Users and Roles round 2: Enter expense bills. Posting stays Post vouchers.
 	@RequirePermissions('expense_bill.create')
 	@ApiOperation({ operationId: 'expenseBillCreate', summary: 'Save a new expense bill as a draft' })
@@ -1587,6 +1604,9 @@ export class ExpenseBillsController {
 
 	@AtPlace('expenseBill', 'act')
 	@Post(':id/credit-notes')
+	@AddsOnce<ExpenseBillsController>('expenseBillCreditNote', ({ bills }, { params }) =>
+		bills.get(String(params['id'])),
+	)
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'expenseBillCreditNote', summary: "Record the supplier's credit note on a bill (H4)" })
 	creditNote(
@@ -1615,6 +1635,7 @@ export class ExpenseBillsController {
 
 	@AtPlace('expenseBill', 'act')
 	@Post(':id/set-off')
+	@AddsOnce<ExpenseBillsController>('expenseBillSetOff', ({ bills }, { params }) => bills.get(String(params['id'])))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'expenseBillSetOff', summary: "Set a bill against the supplier's advance (H3)" })
 	setOff(

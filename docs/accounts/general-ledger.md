@@ -254,7 +254,7 @@ await ledger.post(
 
 If the document's transaction fails, neither the document nor its voucher is saved.
 
-A document that also needs new ledgers makes them in the same transaction with `LedgerService.ledgersFor`, which returns the ledger to use for each name and the ones it made; `post` takes those as its last argument, since the chart it reads does not show them before the transaction ends.
+A document that also needs new ledgers makes them in the same transaction with `LedgerService.ledgersFor`, which returns the ledger to use for each name and the ones it made; `post` takes those as its last argument, since the chart it reads does not show them before the transaction ends. A bank account and a cash box make their one ledger the same way with `LedgerService.addLedgerIn`, so an account that is refused leaves no ledger behind.
 
 ## Roles
 

@@ -17,6 +17,7 @@ import {
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PickedCategories } from '../src/catalog/picked-categories';
 import { LanguageStore } from '../src/languages/language-store';
 import {
 	DEFAULT_SHIPPING_SETTINGS,
@@ -26,6 +27,7 @@ import {
 	overviewChecks,
 	usageOf,
 } from '../src/shipping/shipping-admin.service';
+import { inSteps } from './steps';
 
 /** In-memory twin of the Mongo repository, with the same revision rules. */
 function memoryRepository(
@@ -181,7 +183,7 @@ const snapshots = {
 	},
 };
 
-const harness = (options: { audit?: boolean } = {}) => {
+const harness = (options: { audit?: boolean; categoriesGone?: boolean } = {}) => {
 	const repo = memoryRepository();
 	const audit = { append: vi.fn(async (_entry: { action: string }) => undefined) };
 	const categories = {
@@ -197,6 +199,7 @@ const harness = (options: { audit?: boolean } = {}) => {
 		LanguageStore.fixed(['en', 'bn']),
 		(options.audit === false ? null : audit) as never,
 		{ findById: async (id: string) => (id === 'admin-1' ? { displayName: 'Moulik Patra' } : null) } as never,
+		options.categoriesGone ? new PickedCategories({ hold: async () => [] }, inSteps) : undefined,
 	);
 	return { service, repo, audit };
 };
@@ -353,6 +356,21 @@ describe('rule sets: the remaining cases', () => {
 		await repo.createRuleSet(ruleSet({ id: 'rs_x', updatedBy: 'admin-gone' }));
 		expect((await service.list()).find((row) => row.ruleSet.id === 'rs_x')?.updatedByName).toBeNull();
 		await expect(service.detail('rs_none')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('copies one that still names a category which is gone', async () => {
+		const { service, repo } = harness({ categoriesGone: true });
+		const named = structuredClone(DOMESTIC);
+		const [step] = named.steps;
+		if (step?.node?.kind !== 'if') throw new Error('The rule set starts with a condition');
+		step.node.when.items = [
+			{ kind: 'condition', id: 'c-1', field: 'line.category', op: 'isOneOf', value: ['cat_deleted'] },
+		];
+		await repo.createRuleSet(ruleSet({ id: 'rs_old', draft: named }));
+		const input = { name: 'Domestic again', description: '', use: 'domestic' as const, copyFromId: 'rs_old' };
+		const copy = await service.create(input, 'admin-1');
+		expect(copy.ruleSet).toMatchObject({ copiedFromId: 'rs_old', draft: named });
+		expect((await repo.findRuleSet(copy.ruleSet.id))?.draft).toEqual(named);
 	});
 
 	it('refuses a save that lost the race, and names who won when it can', async () => {

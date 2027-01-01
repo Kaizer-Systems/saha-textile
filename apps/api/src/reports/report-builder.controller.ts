@@ -4,6 +4,7 @@ import { ReportDefinitionEdit, ReportDefinitionWrite, ReportRun } from '@saha-te
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { ReportBuilderService } from './report-builder.service';
@@ -50,6 +51,7 @@ export class ReportBuilderController {
 	}
 
 	@Post('saved')
+	@AddsOnce<ReportBuilderController>('savedReport', ({ builder }, { id, principal }) => builder.get(id, principal))
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'reportSavedCreate', summary: 'Save a report as a template' })
 	create(

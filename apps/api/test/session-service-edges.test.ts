@@ -57,6 +57,7 @@ const harness = (overrides: Record<string, unknown> = {}) => {
 		revoke: vi.fn(async () => {}),
 		rotate: vi.fn(async () => session() as unknown),
 		revokeAllForUser: vi.fn(async () => 3),
+		revokeOthers: vi.fn(async () => 1),
 		updateDeviceLabel: vi.fn(async () => {}),
 		listActiveForUser: vi.fn(async () => [] as unknown[]),
 		create: vi.fn(async (row: unknown) => row),
@@ -346,9 +347,12 @@ describe('own sessions', () => {
 	});
 
 	it('keeps the current session when revoking the rest', async () => {
-		h.sessions.listActiveForUser.mockResolvedValue([session(), session({ id: 's2' })]);
 		expect(await h.service.revokeOtherSessions(principal)).toBe(1);
-		expect(h.sessions.revoke).toHaveBeenCalledWith('s2', 'logout_all', expect.any(String));
+		expect(h.sessions.revokeOthers).toHaveBeenCalledExactlyOnceWith(
+			{ id: principal.sessionId, userId: principal.userId, audience: principal.audience },
+			'logout_all',
+			expect.any(String),
+		);
 	});
 
 	it('finds by the refresh cookie', async () => {

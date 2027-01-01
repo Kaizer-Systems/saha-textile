@@ -126,6 +126,69 @@
 			"reason": "The mark alone changes nothing on the shop. After a stop the queue runs the same job again, which marks the photo again and makes the sizes."
 		},
 		{
+			"in": ["AdminAuthController.pinLogin", "AdminAuthController.resume"],
+			"reason": "The right PIN's count is given back first, or the lock comes off the screen. After a stop the person types it again, and nothing else has changed."
+		},
+		{
+			"in": ["StaffIdService.reserve"],
+			"reason": "Each try is one claim of a number, and the next is made only when somebody else had it."
+		},
+		{
+			"in": ["AdminInviteService.create", "AdminInviteService.resend"],
+			"reason": "The staff ID is claimed first, so that the email can show it: after a stop that number stays unused and the next try draws another. The invitation, its line in the edit log and its email are one step, and the round sends the email of a server that stopped."
+		},
+		{
+			"in": ["AuthService.issueOtp", "AuthService.issueEmailVerification", "SignupService.requestOtp"],
+			"reason": "The code or the link is kept before it is sent, so that what arrives always works. After a stop the person asks again, and the newer one counts."
+		},
+		{
+			"in": [
+				"AuthService.sendPendingMessages",
+				"AuthService.sendPending",
+				"AuthService.sendSignInCode",
+				"AuthService.issueResetToken"
+			],
+			"reason": "The message was written down when it was asked for and is held by one server at a time. After a stop another one makes the same code or link from the row, sends it under the row's own key, once, and takes the row off."
+		},
+		{
+			"in": [
+				"AuthService.assertStepUp",
+				"AuthService.stepUpCodeFits",
+				"SignupService.verifyOtp",
+				"StorefrontAuthController.connectIdentity",
+				"StorefrontAuthController.disconnectIdentity",
+				"StorefrontAuthController.setPassword"
+			],
+			"reason": "The code is spent before what it proves, so that it never proves anything twice. After a stop the change isn't made, and the person asks for a new code."
+		},
+		{
+			"in": ["SessionService.refresh"],
+			"reason": "A token used twice ends its sessions and is refused there. Another one is exchanged, and only when somebody was faster are the sessions ended. A stop before the answer leaves the browser with the exchanged one, and the person signs in again."
+		},
+		{
+			"in": ["SignupService.start"],
+			"reason": "Each box of the form is its own value, and the form sends both again when it is pressed again."
+		},
+		{
+			"in": [
+				"StorefrontAuthController.login",
+				"StorefrontAuthController.verifyOtp",
+				"StorefrontAuthController.refresh",
+				"StorefrontAuthController.signInFromSignup",
+				"StorefrontAuthController.completeOAuth",
+				"StorefrontAuthController.finaliseSignup"
+			],
+			"reason": "The bag of a guest joins the account's after the sign-in. After a stop the browser still has the bag, and the next sign-in or renewal of the session joins it, once."
+		},
+		{
+			"in": ["StorefrontAuthController.activate", "StorefrontAuthController.verifyEmail"],
+			"reason": "The account is turned on, or its email proved, in one step. The sign-in after it is a convenience: after a stop the person signs in by themselves."
+		},
+		{
+			"in": ["TokenHasher.find"],
+			"reason": "It saves nothing itself: what it is given is looked up, or spent, under the key of today, and under the one before it only when nothing was found."
+		},
+		{
 			"in": ["AdminCustomersService.resendActivation"],
 			"reason": "The links and their messages are one step. Sending them comes after it, each under its own key; a server that stops before or between them leaves them on the list, and the round sends them."
 		},
@@ -247,6 +310,10 @@
 			"reason": "Each word is switched in a step of its own, with its line in the edit log and its products in the search queue. After a stop the words done show it, and pressing again leaves them alone."
 		},
 		{
+			"in": ["ContactChangeNotices.warn"],
+			"reason": "Each warning goes out under its own key, and the row stays until all of them have gone. After a stop another server sends those that are left."
+		},
+		{
 			"in": ["ActivationLinks.send"],
 			"reason": "Each activation link's message is its own row, written with the link in one step and sent under its own key. A server that stops between two of them leaves the rest on the list, and the round sends each of those once."
 		},
@@ -318,12 +385,6 @@
 			},
 			"each": []
 		},
-		"api/access": {
-			"several": {
-				"StaffIdService.reserve": 2
-			},
-			"each": []
-		},
 		"api/accounts-templates": {
 			"several": {
 				"AccountsTemplatesService.ensureLibrary": 2
@@ -373,40 +434,6 @@
 		"api/assets": {
 			"several": {},
 			"each": ["RecurringService.makeDue"]
-		},
-		"api/auth": {
-			"several": {
-				"AdminAuthController.pinLogin": 2,
-				"AdminAuthController.resume": 4,
-				"AdminInviteService.create": 3,
-				"AdminInviteService.resend": 2,
-				"AuthService.activateCustomer": 3,
-				"AuthService.assertStepUp": 2,
-				"AuthService.issueEmailVerification": 2,
-				"AuthService.issueOtp": 2,
-				"AuthService.issueResetToken": 2,
-				"AuthService.sendPending": 2,
-				"AuthService.sendPendingMessages": 2,
-				"AuthService.sendSignInCode": 3,
-				"AuthService.stepUpCodeFits": 2,
-				"SessionService.refresh": 3,
-				"SignupService.requestOtp": 3,
-				"SignupService.start": 2,
-				"SignupService.verifyOtp": 2,
-				"StorefrontAuthController.activate": 2,
-				"StorefrontAuthController.completeOAuth": 4,
-				"StorefrontAuthController.connectIdentity": 3,
-				"StorefrontAuthController.disconnectIdentity": 2,
-				"StorefrontAuthController.finaliseSignup": 4,
-				"StorefrontAuthController.login": 2,
-				"StorefrontAuthController.refresh": 2,
-				"StorefrontAuthController.setPassword": 2,
-				"StorefrontAuthController.signInFromSignup": 3,
-				"StorefrontAuthController.verifyEmail": 2,
-				"StorefrontAuthController.verifyOtp": 3,
-				"TokenHasher.find": 2
-			},
-			"each": ["ContactChangeNotices.warn", "SessionService.revokeOtherSessions"]
 		},
 		"api/banks": {
 			"several": {},

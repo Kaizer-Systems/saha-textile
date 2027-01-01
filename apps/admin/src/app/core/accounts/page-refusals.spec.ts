@@ -267,7 +267,6 @@ const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Reco
 			label_gone: {},
 			label_name_slashes: {},
 			mailbox_address_not_found: {},
-			stale_revision: {},
 			mailbox_right_missing_bin: {},
 			mailbox_right_missing_delete_forever: {},
 			mailbox_right_missing_labels: {},

@@ -99,6 +99,7 @@ import { ledgerOfItsOwn } from '../ledger/ledgers-named';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
 import { everyPage } from '../common/every-page';
+import { boxLedgerName, boxLedgersBehind, placeNameTurn } from './box-ledgers';
 import { cashGroup, groupPlays, ledgersUnder, personName } from './cash-books';
 import { CashReceiptLimit } from './cash-receipt-limit';
 import { AS_KEPT, cashOn, LateCashEntries, lateKey, type CashInBox } from './late-cash-entries';
@@ -155,7 +156,7 @@ export class CashService implements OnModuleInit {
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById' | 'list'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locationRepo: Pick<LocationRepository, 'list'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
-		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgerInUse'>,
+		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgerInUse' | 'ledgersOf'>,
 		private readonly ledger: LedgerService,
 		private readonly locations: LocationsService,
 		private readonly log: EditLogService,
@@ -396,14 +397,14 @@ export class CashService implements OnModuleInit {
 			if (!place) throw refuse('location_unknown');
 			const before = row.id ? existing.find((b) => b.id === row.id) : undefined;
 			if (row.id && !before) throw new NotFoundException(accountsRefusal('cash_box_not_found'));
-			return { row, before, ledgerName: `${row.name} · ${place}` };
+			return { row, before, ledgerName: boxLedgerName(row.name, place) };
 		});
 		const groupId = cashGroup(chart)?.id;
 		const taken = new Set(existing.map((b) => b.ledgerId));
-		const boxes: { box: CashBox; before?: CashBox; ledgerName: string }[] = [];
+		const boxes: { box: CashBox; before?: CashBox }[] = [];
 		for (const { row, before, ledgerName } of rows) {
 			if (before) {
-				boxes.push({ box: CashBox.parse({ ...before, ...row, updatedAt: at }), before, ledgerName });
+				boxes.push({ box: CashBox.parse({ ...before, ...row, updatedAt: at }), before });
 				continue;
 			}
 			if (!groupId) throw refuse('voucher_problem:role_not_mapped:cash_in_hand');
@@ -411,9 +412,15 @@ export class CashService implements OnModuleInit {
 			const ledgerId = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by);
 			taken.add(ledgerId);
 			const id = `box_${randomUUID()}`;
-			boxes.push({ box: CashBox.parse({ ...row, id, ledgerId, createdAt: at, updatedAt: at }), ledgerName });
+			boxes.push({ box: CashBox.parse({ ...row, id, ledgerId, createdAt: at, updatedAt: at }) });
 		}
 		await this.tx.withTransaction(async (context) => {
+			// Of this save and a rename of a box's location at that moment, the second sees what the first saved.
+			await this.repo.takeTurns(
+				boxes.map(({ box }) => placeNameTurn(box.locationId)),
+				null,
+				context,
+			);
 			for (const { box, before } of boxes) {
 				if (before && before.locationId !== box.locationId) {
 					// Of a move and a sheet being opened at that moment, the second sees what the first saved.
@@ -436,17 +443,21 @@ export class CashService implements OnModuleInit {
 				{},
 				context,
 			);
-			// Copied value: a box's ledger takes its name and whether it is active in the box's own step.
-			for (const { box, before, ledgerName } of boxes) {
-				const ledger = before && chart.ledgers.find((l) => l.id === box.ledgerId);
-				if (ledger && (ledger.name !== ledgerName || ledger.active !== box.active))
-					await this.ledger.saveLedger(
-						ledger.id,
-						{ name: ledgerName, groupId: ledger.groupId, active: box.active, expectedUpdatedAt: null },
-						by,
-						context,
-					);
-			}
+			// Copied value: a box's ledger takes its name and whether it is active in the box's own step, with the location's
+			// name as it is in this step; a location renamed later renames them in its own (`LocationsService`).
+			const saved = boxes.map(({ box }) => box);
+			const named = await this.locationRepo.list(context);
+			const ledgers = await this.books.ledgersOf(
+				saved.map(({ ledgerId }) => ledgerId),
+				context,
+			);
+			for (const { ledger, name, active } of boxLedgersBehind(saved, named, ledgers))
+				await this.ledger.saveLedger(
+					ledger.id,
+					{ name, groupId: ledger.groupId, active, expectedUpdatedAt: null },
+					by,
+					context,
+				);
 		});
 		return this.settingsView();
 	}

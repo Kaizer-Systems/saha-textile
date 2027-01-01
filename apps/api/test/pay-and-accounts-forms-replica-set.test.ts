@@ -1,42 +1,86 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { type IncrementPlan, IncrementPlanWrite, type MoneyLanding, MoneyLandingWrite } from '@saha-textile/contracts';
-import { afterAll, beforeAll, describe } from 'vitest';
+import {
+	EmployeeWrite,
+	type IncrementPlan,
+	IncrementPlanWrite,
+	type MoneyLanding,
+	MoneyLandingWrite,
+	type PayrollRun,
+	PayslipEditsWrite,
+} from '@saha-textile/contracts';
+import { afterAll, beforeAll, describe, vi } from 'vitest';
 
+import { CompanyService } from '../src/company/company.service';
 import { MoneyLandingService } from '../src/ledger/money-landing';
+import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { IncrementsService } from '../src/payroll/increments';
-import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { PayrollService } from '../src/payroll/payroll.service';
+import { PayslipEditsService } from '../src/payroll/payslip-edits';
+import { bootOn, canRun, OWNER_ID, owner, rs, service, shutDown } from './accuracy/boot';
 import { eachKeepsTheFirstSave, form } from './accuracy/one-form';
 import { oneStore } from './accuracy/one-store';
 
 /**
- * Two people have one form of pay or of the accounts open: where money lands, or an increment plan. A save goes through only over the copy its
+ * Two people have one form of pay or of the accounts open: where money lands, an increment plan, a payslip
+ * of a draft. A save goes through only over the copy its
  * form was filled from, on the whole API and the replica set.
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/pay-and-accounts-forms-replica-set.test.ts
  */
 const DATABASE = 'saha_textile_pay_and_accounts_forms_test';
+const MONTH = '2027-01';
 
 describe.skipIf(!canRun())('a form of pay or the accounts two people have open', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
 	/** The ledgers picked in turn: the bank for an even save, cash for an odd one. */
 	let ledgers: [bank: string, cash: string];
 
+	let asha = '';
+
+	/** What a form opens with, a minute after whatever was saved last: each save has a time of its own. */
+	const opened =
+		<Opened>(read: () => Promise<Opened>) =>
+		() => {
+			vi.setSystemTime(Date.now() + 60_000);
+			return read();
+		};
 	const landing = () => service(app, MoneyLandingService);
 	const increments = () => service(app, IncrementsService);
 	const plan = async () => (await increments().plansList()).find(({ name }) => name === 'Shop staff');
+	const run = async () => (await service(app, PayrollService).getRun(MONTH, owner)) as PayrollRun;
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-02-01T12:30:00+05:30') });
 		const shop = await oneStore(app, '2026-04-01');
 		ledgers = [shop.bankId, shop.books.ledgerId('Cash')];
+		// January's payroll, a draft.
+		await service(app, CompanyService).saveFeatures({ payroll: true }, OWNER_ID, true, null);
+		const hired = EmployeeWrite.parse({
+			name: 'Asha Das',
+			locationId: shop.storeId,
+			joinedOn: `${MONTH}-01`,
+			dateOfBirth: '1990-05-01',
+			pfOn: false,
+			esiOn: false,
+			structure: { basic: 20_000 },
+		});
+		asha = (await service(app, PayrollService).createEmployee(hired)).id;
+		const attendance = service(app, AttendanceDaysService);
+		const mark = { status: 'present' as const, reason: 'Full attendance' };
+		for (let day = 1; day <= 31; day += 1)
+			await attendance.markEveryone(owner, shop.storeId, `${MONTH}-${String(day).padStart(2, '0')}`, mark);
+		await attendance.lock(owner, MONTH);
+		await service(app, PayrollService).prepare(MONTH);
 	}, 240_000);
 	afterAll(async () => {
+		vi.useRealTimers();
 		await shutDown(app);
 	});
 
 	eachKeepsTheFirstSave({
 		'where money lands': form<MoneyLanding>({
-			open: () => landing().get(),
+			open: opened(() => landing().get()),
 			save: ({ updatedAt, ...choices }, n) =>
 				landing().save(
 					MoneyLandingWrite.parse({
@@ -53,7 +97,7 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 		}),
 		// The first save is of a name nobody has saved yet.
 		'an increment plan': form<IncrementPlan | undefined>({
-			open: plan,
+			open: opened(plan),
 			save: (opened, n) =>
 				increments().savePlan(
 					IncrementPlanWrite.parse({
@@ -67,6 +111,24 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 			value: (n) => n,
 			older: 'stale_revision',
 			line: null,
+		}),
+		'a payslip of a draft': form<PayrollRun>({
+			open: opened(run),
+			save: ({ version }, n) =>
+				service(app, PayslipEditsService).edit(
+					MONTH,
+					asha,
+					PayslipEditsWrite.parse({
+						heads: { special: rs(n) },
+						reasons: { special: 'Agreed' },
+						version,
+					}),
+					owner,
+				),
+			now: async () => (await run()).rows[0]?.headsPaise?.special,
+			value: rs,
+			older: 'payroll_run_changed',
+			line: 'payroll.payslip.edit',
 		}),
 	});
 });

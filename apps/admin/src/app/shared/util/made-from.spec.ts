@@ -56,6 +56,14 @@ describe('the copy a form was made from', () => {
 		expect(from.expectedUpdatedAt).toBe(SECOND);
 	});
 
+	it('is the number of its last save for a record that counts them, the first one too', () => {
+		const from = new MadeFrom<string, number>();
+		expect(from.fillsWith({ id: 'r1', updatedAt: 0 }, 'Packer', '')).toBe(true);
+		expect(from.expectedUpdatedAt).toBe(0);
+		expect(from.fillsWith({ id: 'r1', updatedAt: 1 }, 'Packer two', 'My name')).toBe(false);
+		expect(from.expectedUpdatedAt).toBe(0);
+	});
+
 	it('starts again with another record, and is null for one nobody has saved', () => {
 		const from = opened();
 		expect(from.fillsWith(record(undefined, 'r2'), values('Other'), values('My name'))).toBe(true);

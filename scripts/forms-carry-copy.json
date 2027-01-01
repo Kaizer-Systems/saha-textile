@@ -156,7 +156,6 @@
 		],
 		"pay, attendance and the year's end": [
 			"PUT /admin/attendance/days/:employeeId/:day",
-			"PUT /admin/payroll/runs/:month/rows/:employeeId/edits",
 			"POST /admin/accounts/gst/opening",
 			"POST /admin/accounts/year-close/:year/confirm"
 		]

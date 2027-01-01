@@ -8,6 +8,7 @@ import { accountsRefusal } from '../src/ledger/accounts-refusal';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { applyEdits, byRulesOf, PayslipEditsController, PayslipEditsService } from '../src/payroll/payslip-edits';
+import { editsAsRead } from './edit-as-read';
 
 /**
  * Brief 26 PE2: payslips edited on a draft run: worked out again from their lines, checked, kept when the draft is
@@ -162,7 +163,17 @@ function service(runOver: Partial<PayrollRun> = {}) {
 		{ append: audit } as never,
 		revisions as never,
 	);
-	return { payroll, editor, runs, store, ledger, audit, runOver, revisions };
+	return {
+		payroll,
+		editor: editsAsRead(editor, runs),
+		opened: editor,
+		runs,
+		store,
+		ledger,
+		audit,
+		runOver,
+		revisions,
+	};
 }
 
 describe('a payslip edited on a draft (PE2)', () => {
@@ -262,7 +273,7 @@ describe('a payslip edited on a draft (PE2)', () => {
 	});
 
 	it('refuses a run not there, one not a draft, a person not on it; answers 409 on a save over another', async () => {
-		const { payroll, editor, runs, store } = service();
+		const { payroll, editor, opened, runs, store } = service();
 		await expect(editor.edit('2026-11', 'emp_priya', edits({}), undefined)).rejects.toSatisfy(
 			(e) => status(e) === 404,
 		);
@@ -270,6 +281,13 @@ describe('a payslip edited on a draft (PE2)', () => {
 		await expect(editor.edit('2026-11', 'nobody', edits({}), undefined)).rejects.toSatisfy(
 			(e) => status(e) === 404,
 		);
+		// The page read the run before its last save.
+		const older = { ...edits({}), version: 7 };
+		await expect(opened.edit('2026-11', 'emp_priya', older, undefined)).rejects.toSatisfy(
+			(e) => status(e) === 409 && code(e) === 'payroll_run_changed',
+		);
+		expect(runs.save).toHaveBeenCalledTimes(1);
+		// Somebody else's save goes in between this one's reading and its save.
 		runs.save.mockRejectedValueOnce(new Error('payroll_run_changed'));
 		await expect(editor.edit('2026-11', 'emp_priya', edits({}), undefined)).rejects.toSatisfy(
 			(e) => status(e) === 409,
@@ -304,8 +322,8 @@ describe('a payslip edited on a draft (PE2)', () => {
 		]);
 		// A draft prepared before the run kept them reads the switches as they are now: none here.
 		store.set('2026-11', { ...prepared, switchedOff: undefined });
-		const older = await editor.edit('2026-11', 'emp_priya', edits({ heads: { basic: 900_000 } }), undefined);
-		expect(older.rows[0]?.pfEmployeePaise).toBe(108_000);
+		const now = await editor.edit('2026-11', 'emp_priya', edits({ heads: { basic: 900_000 } }), undefined);
+		expect(now.rows[0]?.pfEmployeePaise).toBe(108_000);
 		store.set('2026-11', { ...(store.get('2026-11') as PayrollRun), status: 'approved' });
 		await expect(editor.edit('2026-11', 'emp_priya', edits({}), undefined)).rejects.toSatisfy(
 			(e) => code(e) === 'payroll_run_approved',
@@ -361,7 +379,7 @@ describe('applying edits to a row (PE2)', () => {
 
 	it('hands the route to the service', () => {
 		const svc = { edit: vi.fn() };
-		const body = edits({});
+		const body = { ...edits({}), version: 2 };
 		new PayslipEditsController(svc as never).edit({ month: '2026-11', employeeId: 'emp_priya' }, body, undefined);
 		expect(svc.edit).toHaveBeenCalledWith('2026-11', 'emp_priya', body, undefined);
 	});

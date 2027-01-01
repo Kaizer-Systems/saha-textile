@@ -740,7 +740,10 @@ export const PayslipEditsInput = z.object({
 	reasons: z.record(z.string(), z.string().trim().max(300)).default({}),
 });
 export type PayslipEditsInput = z.infer<typeof PayslipEditsInput>;
-export type PayslipEditsInputValue = z.input<typeof PayslipEditsInput>;
+/** PE2: the edits as the page sends them, over the run as it read it: an older one is refused. */
+export const PayslipEditsWrite = PayslipEditsInput.extend({ version: z.number().int().nonnegative() });
+export type PayslipEditsWrite = z.infer<typeof PayslipEditsWrite>;
+export type PayslipEditsWriteInput = z.input<typeof PayslipEditsWrite>;
 
 /** PE4: the people whose edited figures on a published run become their salary. */
 export const PayslipKeepFiguresRequest = z.object({ employeeIds: z.array(z.string().min(1)).min(1).max(500) });

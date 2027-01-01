@@ -1,6 +1,6 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { localized } from './catalog-locale';
 import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from './picked-categories';
@@ -11,7 +11,8 @@ import {
 	toPublicQuestion,
 	type AdminQuestionListQuery,
 	type AdminQuestionListResponse,
-	type FaqEntry,
+	FaqEntry,
+	type FaqUpdate,
 } from '@saha-textile/contracts';
 import {
 	type AuditLogRepository,
@@ -75,36 +76,56 @@ export class ContentService {
 		return { items, total: items.length, page: 1, pageSize: items.length };
 	}
 
-	/**
-	 * Adds an entry or changes one, with its line in the edit log. `held` is the signed-in person's permissions when a
-	 * person is saving (the route passes them): an entry that is not stored yet needs Add FAQs, a stored one needs Edit
-	 * FAQs. A caller that is not a person (a script) passes none and is not asked.
-	 */
-	async saveFaq(entry: FaqEntry, actorUserId: string | null, held?: readonly string[]) {
+	/** Adds an entry, once for one opening of its form. */
+	async addFaq(entry: FaqEntry, actorUserId: string | null): Promise<FaqEntry> {
+		const { faqs } = this;
+		if (!faqs) throw new NotFoundException('FAQ is unavailable');
+		return addingOnce(
+			this.transactions,
+			'faqEntry',
+			(context) => this.keepFaq(faqs, entry, [], actorUserId, context),
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** Saves an entry over the copy it was made from: an older one is refused. */
+	async saveFaq(
+		id: string,
+		{ expectedUpdatedAt, ...write }: FaqUpdate,
+		actorUserId: string | null,
+	): Promise<FaqEntry> {
 		const { faqs } = this;
 		if (!faqs) throw new NotFoundException('FAQ is unavailable');
 		return this.transactions.withTransaction(async (context) => {
-			const stored = await faqs.findById(entry.id);
-			if (held) {
-				const needs = stored ? 'faq.edit' : 'faq.create';
-				if (!held.includes(needs)) throw new ForbiddenException('Insufficient permissions');
-			}
-			const { categoryIds } = entry;
-			const left = (gone: readonly string[]) => categoryIds.filter((id) => !gone.includes(id));
-			// A category deleted before categories were held falls out of the entry here: the form no longer shows it. One
-			// the entry comes to name, or the only one it had, is asked for again.
-			const saved = await this.picked.holding(
-				faqCategories(entry),
-				(gone) =>
-					newlyNamed(stored?.categoryIds ?? [], gone).length || !left(gone).length
-						? pickedCategoryGone('categoryIds')
-						: null,
-				(gone) => faqs.save(gone.length ? { ...entry, categoryIds: left(gone) } : entry),
-			);
-			const { scope, status } = saved;
-			await this.record(actorUserId, 'catalog.faq.save', saved.id, { scope, status }, context);
-			return saved;
+			const stored = await faqs.findById(id);
+			if (!stored) throw new NotFoundException(codedRefusal('question_not_found', 'FAQ entry not found', 'id'));
+			refuseOlderCopy(expectedUpdatedAt, stored.updatedAt ?? null);
+			const displayOrder = write.displayOrder ?? stored.displayOrder;
+			const next = FaqEntry.parse({ ...stored, ...write, displayOrder });
+			return this.keepFaq(faqs, next, stored.categoryIds, actorUserId, context);
 		});
+	}
+
+	/** Writes an entry with its line in the edit log, in the caller's step. `had` is the categories it named before. */
+	private async keepFaq(
+		faqs: FaqRepository,
+		entry: FaqEntry,
+		had: readonly string[],
+		actorUserId: string | null,
+		context: TransactionContext,
+	): Promise<FaqEntry> {
+		const { categoryIds } = entry;
+		const left = (gone: readonly string[]) => categoryIds.filter((id) => !gone.includes(id));
+		// A category deleted before categories were held falls out of the entry here: the form no longer shows it. One
+		// the entry comes to name, or the only one it had, is asked for again.
+		const saved = await this.picked.holding(
+			faqCategories(entry),
+			(gone) => (newlyNamed(had, gone).length || !left(gone).length ? pickedCategoryGone('categoryIds') : null),
+			(gone) => faqs.save(gone.length ? { ...entry, categoryIds: left(gone) } : entry),
+		);
+		const { scope, status } = saved;
+		await this.record(actorUserId, 'catalog.faq.save', saved.id, { scope, status }, context);
+		return saved;
 	}
 
 	async removeFaq(id: string, actorUserId: string | null): Promise<void> {

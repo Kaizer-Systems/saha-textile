@@ -47,11 +47,6 @@
 			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
 		},
 		{
-			"store": "MongoAddonTemplateRepository.findByCode",
-			"in": ["CatalogPublicService.pageOf"],
-			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
-		},
-		{
 			"store": "MongoAuthIdentityRepository.findByProviderSubject",
 			"in": ["OAuthService.findCustomerIdFor"],
 			"reason": "One identity belongs to one account (unique index): the later of two gets a plain error instead of the right words."

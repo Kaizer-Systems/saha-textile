@@ -880,6 +880,7 @@ describe('FormCategory', () => {
 		productCount: 0,
 		image: { id: 'a1', url: 'https://cdn.test/a1' },
 		icon: null,
+		updatedAt: '2026-12-30T10:00:00.000Z',
 	};
 	const blogRow = {
 		id: 'bcat_1',
@@ -1083,7 +1084,7 @@ describe('FormCategory', () => {
 		created.page.submit();
 		expect(created.service.saveCategory.mock.calls[0]).toMatchObject([
 			null,
-			{ name: { en: 'New' }, slug: 'new', parentId: null, alsoUnder: [] },
+			{ name: { en: 'New' }, slug: 'new', parentId: null, alsoUnder: [], expectedUpdatedAt: null },
 		]);
 		expect(created.client.invalidateQueries).toHaveBeenCalledOnce();
 		expect(created.router.navigateByUrl).toHaveBeenCalledWith('/category');
@@ -1098,6 +1099,7 @@ describe('FormCategory', () => {
 				name: { en: 'Sarees', bn: 'শাড়ি' },
 				parentId: 'cat_0',
 				alsoUnder: ['cat_9'],
+				expectedUpdatedAt: '2026-12-30T10:00:00.000Z',
 				// Nobody touched the picture: left out, the API keeps it.
 				imageId: undefined,
 				iconId: 'a7',

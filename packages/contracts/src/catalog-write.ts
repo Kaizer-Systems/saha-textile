@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { AttributeDefinition } from './attribute';
-import { Id, ListIds, LocaleCode, Slug } from './common';
+import { filledFrom, Id, IsoDateTime, ListIds, LocaleCode, Slug } from './common';
 import { FreeWith } from './free-with';
 import { BundleStockSummary } from './product-bundle';
 import { ProductShippingDefaults, ProductStatus, ProductType, QuickLength } from './product';
@@ -355,27 +355,33 @@ export const AdminReplacementTarget = z.object({
 });
 export type AdminReplacementTarget = z.infer<typeof AdminReplacementTarget>;
 
-export const FaqWrite = z
-	.object({
-		id: z.string().min(1).optional(),
-		question: z.object({ en: z.string().min(1), bn: z.string().optional() }),
-		answer: z.object({ en: z.string().min(1), bn: z.string().optional() }),
-		scope: z.enum(['global', 'category', 'product', 'mixed']).default('global'),
-		categoryIds: z.array(z.string()).default([]),
-		productIds: z.array(z.string()).default([]),
-		status: z.enum(['draft', 'live']).default('draft'),
-		displayOrder: z.number().int().default(0),
-	})
-	.superRefine((row, ctx) => {
-		if (row.status === 'live' && (!row.question.bn?.trim() || !row.answer.bn?.trim())) {
-			ctx.addIssue({
-				code: 'custom',
-				message: 'english_and_bengali_needed',
-				path: ['question'],
-			});
-		}
-	});
+const faqFields = {
+	question: z.object({ en: z.string().min(1), bn: z.string().optional() }),
+	answer: z.object({ en: z.string().min(1), bn: z.string().optional() }),
+	scope: z.enum(['global', 'category', 'product', 'mixed']).default('global'),
+	categoryIds: z.array(z.string()).default([]),
+	productIds: z.array(z.string()).default([]),
+	status: z.enum(['draft', 'live']).default('draft'),
+};
+
+/** A live entry is written in both languages. */
+const liveInBoth = (
+	row: { status: 'draft' | 'live'; question: { bn?: string }; answer: { bn?: string } },
+	ctx: z.RefinementCtx,
+): void => {
+	if (row.status === 'live' && (!row.question.bn?.trim() || !row.answer.bn?.trim()))
+		ctx.addIssue({ code: 'custom', message: 'english_and_bengali_needed', path: ['question'] });
+};
+
+/** `POST /admin/catalog/faq`: a new entry; the API gives it its id. */
+export const FaqWrite = z.object({ ...faqFields, displayOrder: z.number().int().default(0) }).superRefine(liveInBoth);
 export type FaqWrite = z.infer<typeof FaqWrite>;
+
+/** `POST /admin/catalog/faq/:id`: a saved entry, over the copy it was made from. Left out, it keeps its place. */
+export const FaqUpdate = z
+	.object({ ...faqFields, displayOrder: z.number().int().optional(), ...filledFrom })
+	.superRefine(liveInBoth);
+export type FaqUpdate = z.infer<typeof FaqUpdate>;
 
 export const QuestionWrite = z.object({
 	productSlug: z.string().min(1),
@@ -441,6 +447,10 @@ export const AdminCategoryWrite = z.object({
 });
 export type AdminCategoryWrite = z.infer<typeof AdminCategoryWrite>;
 
+/** `POST /admin/catalog/categories/:id`: the form of a saved category, over the copy it was filled from. */
+export const AdminCategoryUpdate = AdminCategoryWrite.extend(filledFrom);
+export type AdminCategoryUpdate = z.infer<typeof AdminCategoryUpdate>;
+
 /** F03: which products a category HSN change would reach, and which keep their own code. */
 export const CategoryHsnImpact = z.object({
 	categoryHsn: z.string().nullable(),
@@ -481,6 +491,7 @@ export const AdminCategoryRow = z.object({
 	hsnCode: z.string().nullable().default(null),
 	returnable: z.boolean().default(true),
 	shipping: CategoryShipping.nullable().default(null),
+	updatedAt: IsoDateTime.nullable().default(null),
 });
 export type AdminCategoryRow = z.infer<typeof AdminCategoryRow>;
 

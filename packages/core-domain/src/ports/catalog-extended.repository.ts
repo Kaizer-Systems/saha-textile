@@ -369,6 +369,8 @@ export interface AddonTemplateRow {
 		step: number | null;
 	}>;
 	sizeGuide: Array<{ size: string; values: Readonly<Record<string, number>> }>;
+	/** When it was last saved, as the store keeps it: the form of the admin names it. */
+	updatedAt?: string;
 }
 
 export interface AddonTemplateRepository {

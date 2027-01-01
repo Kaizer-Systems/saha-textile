@@ -144,7 +144,6 @@
 			"POST /admin/businesses/:id/set-off-setting"
 		],
 		"pages, blog, messages and media": [
-			"POST /admin/catalog/categories/:id",
 			"PUT /admin/notifications/messages",
 			"PUT /admin/notifications/templates",
 			"PATCH /admin/media/:assetId",

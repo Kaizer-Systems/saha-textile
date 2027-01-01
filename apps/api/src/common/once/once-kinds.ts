@@ -16,6 +16,7 @@ type OtherKind =
 	| 'disputeRecovery'
 	| 'documentFormat'
 	| 'documentSignature'
+	| 'faqEntry'
 	| 'giftCard'
 	| 'giftCardDesign'
 	| 'giftCardOccasion'

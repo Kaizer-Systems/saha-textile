@@ -718,6 +718,13 @@ describe('FormFaq', () => {
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/faq');
 	});
 
+	it('names the copy the form was filled from', () => {
+		const updatedAt = '2027-01-01T04:30:00.000Z';
+		const { page, service } = setup({ id: 'f1' }, [{ id: 'f1', title: 'Q', description: 'A', updatedAt }]);
+		page.submit();
+		expect((service.save.mock.lastCall as unknown[])[0]).toMatchObject({ id: 'f1', updatedAt });
+	});
+
 	it('asks only for what is missing, and saves English alone', () => {
 		const { page, service } = setup();
 		page.form.patchValue({ description: 'A' });

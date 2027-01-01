@@ -605,6 +605,15 @@ describe('FAQ list', () => {
 		expect(refetch).toHaveBeenCalledTimes(3);
 	});
 
+	it('reads the list again when somebody else saved the question first', () => {
+		const { page, service } = setup();
+		service.save.mockReturnValueOnce(throwError(() => refusedWith('stale_revision')) as never);
+		const updatedAt = '2027-01-01T04:30:00.000Z';
+		page.onActionClicked({ actionToPerform: 'status', data: { id: 'f1', status: 1, updatedAt } } as never);
+		expect(service.save).toHaveBeenCalledWith({ id: 'f1', status: true, updatedAt });
+		expect(refetch).toHaveBeenCalledOnce();
+	});
+
 	it('deletes the ticked questions together, whatever stands in their place by now', () => {
 		const { page, service } = setup();
 		// f1 and f3 were ticked; since then another question came in at the top.
@@ -864,6 +873,22 @@ describe('Redirects', () => {
 		expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/redirect']);
 	});
 
+	it('names the copy a row was made from, and none for a new one or under another old address', () => {
+		const updatedAt = '2027-01-01T04:30:00.000Z';
+		const open = (url: string, row: object = { updatedAt }) => {
+			const { page, api } = setup(url, of([{ ...rows[0], ...row }]));
+			return (sourcePath: string) => {
+				page.form.patchValue({ sourcePath, targetPath: '/b' });
+				page.save();
+				return (api.save.mock.lastCall as unknown as [{ expectedUpdatedAt: string | null }])[0]
+					.expectedUpdatedAt;
+			};
+		};
+		const edit = `/redirect/edit/${encodeURIComponent('/old')}`;
+		expect([open(edit)('/old'), open(edit)('/other')]).toEqual([updatedAt, null]);
+		expect([open(edit, {})('/old'), open('/redirect/create')('/old')]).toEqual([null, null]);
+	});
+
 	it('says when a save is refused', () => {
 		const { page, api } = setup();
 		api.save.mockReturnValue(throwError(() => new Error('refused')) as never);
@@ -989,7 +1014,14 @@ describe('Add-on templates', () => {
 	it('keeps the code of a saved field', () => {
 		const { page, api } = setup('/addon-template/edit/fall');
 		page.save();
-		expect((api.save.mock.lastCall as unknown[])[0]).toMatchObject({ fields: [{ code: 'chest' }] });
+		expect((api.save.mock.lastCall as unknown[])[0]).toMatchObject({
+			fields: [{ code: 'chest' }],
+			expectedUpdatedAt: null,
+		});
+		const updatedAt = '2027-01-01T04:30:00.000Z';
+		const read = setup('/addon-template/edit/fall', of([{ ...rows[0], updatedAt }]));
+		read.page.save();
+		expect((read.api.save.mock.lastCall as unknown[])[0]).toMatchObject({ expectedUpdatedAt: updatedAt });
 	});
 
 	it('edits the size guide, and saves only named sizes and fields that still exist', () => {

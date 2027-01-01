@@ -100,6 +100,7 @@ function harness() {
 		findById: async (id: string) => store.get(id) ?? null,
 		findBySlug: async (slug: string) => [...store.values()].find((term) => term.slug === slug) ?? null,
 		findManyByIds: async (ids: readonly string[]) => ids.flatMap((id) => store.get(id) ?? []),
+		hold: async (ids: readonly string[]) => ids.filter((id) => store.has(id)),
 		save: async (term: T) => {
 			store.set(term.id, term);
 			return term;

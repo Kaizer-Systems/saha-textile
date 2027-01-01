@@ -16,6 +16,8 @@ import {
 	type LegalPageRepository,
 	type MediaAssetRepository,
 	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
 	legalPageGaps,
 	legalPageText,
 	legalPageToSave,
@@ -29,6 +31,7 @@ import {
 	LEGAL_PAGE_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
 const isSlug = (slug: string): slug is LegalPageSlug => (LEGAL_PAGE_SLUGS as readonly string[]).includes(slug);
@@ -47,6 +50,8 @@ export class LegalPagesService {
 		@Inject(MEDIA_ASSET_REPOSITORY) private readonly assets: Pick<MediaAssetRepository, 'findById'>,
 		@Inject(STORAGE_PORT) private readonly storage: Pick<StoragePort, 'getUrl'>,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	async list(): Promise<AdminLegalPage[]> {
@@ -61,7 +66,7 @@ export class LegalPagesService {
 	}
 
 	async save(actor: string | null, slug: string, write: LegalPageWrite, now = new Date()): Promise<AdminLegalPage> {
-		const current = await this.require(slug);
+		await this.require(slug);
 		const gaps = legalPageGaps(write, this.languages.shop());
 		const missing = Object.entries(gaps).flatMap(([locale, fields]) => fields.map((field) => ({ locale, field })));
 		if (missing.length) {
@@ -75,10 +80,19 @@ export class LegalPagesService {
 				})),
 			});
 		}
-		const page = legalPageToSave({ slug: current.slug, write, current, actor, now });
-		await this.pages.save(page, current);
-		await this.record(actor, page);
+		const page = await this.inOneStep(async (context) => {
+			// Read in the step: a version somebody else saved a moment ago is kept as the one this save replaces.
+			const current = await this.require(slug);
+			const next = legalPageToSave({ slug: current.slug, write, current, actor, now });
+			await this.pages.save(next, current);
+			await this.record(actor, next, context);
+			return next;
+		});
 		return this.view(page);
+	}
+
+	private inOneStep<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
 	}
 
 	/** The shop: one language of a page, English where that language is empty. Unknown slugs are not found. */
@@ -130,7 +144,7 @@ export class LegalPagesService {
 		return best?.url ?? null;
 	}
 
-	private async record(actor: string | null, page: LegalPage): Promise<void> {
+	private async record(actor: string | null, page: LegalPage, context?: TransactionContext): Promise<void> {
 		if (!this.audit) return;
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
@@ -149,6 +163,6 @@ export class LegalPagesService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

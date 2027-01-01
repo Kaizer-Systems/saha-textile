@@ -22,7 +22,12 @@ afterEach(() => {
 describe('the day a blog post carries', () => {
 	const setup = () => {
 		const posts = new Map<string, BlogPost>();
-		const nothing = { findManyByIds: async () => [], findById: async () => null, findBySource: async () => null };
+		const nothing = {
+			findManyByIds: async () => [],
+			hold: async () => [],
+			findById: async () => null,
+			findBySource: async () => null,
+		};
 		const repo = {
 			findById: async (id: string) => posts.get(id) ?? null,
 			findBySlug: async () => null,

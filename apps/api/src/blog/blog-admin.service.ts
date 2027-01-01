@@ -115,8 +115,9 @@ export class BlogAdminService {
 	) {}
 
 	/**
-	 * One step for a post and the old addresses its save leaves: both are saved or neither, and it takes its turn among
-	 * all saves of old addresses (`OLD_ADDRESSES_TURN`).
+	 * One step for what one press saves: a post or a term, the old addresses it leaves (a post takes its turn among all
+	 * saves of old addresses, `OLD_ADDRESSES_TURN`), its cover's words and the line in the edit log. What the step
+	 * decides on is read in it.
 	 */
 	private inTransaction<T>(write: (context?: TransactionContext) => Promise<T>): Promise<T> {
 		return this.transactions ? this.transactions.withTransaction(write) : write();
@@ -170,52 +171,55 @@ export class BlogAdminService {
 				codedRefusal('english_title_needed', 'A post needs an English title', 'title'),
 			);
 		await this.checkDay(body.publishedAt, null);
-		const slug = await this.freeSlug(body.slug ?? blogSlugFrom(english), null);
-		const post = BlogPost.parse({
-			id: `blg_${randomUUID()}`,
-			slug,
-			status: 'draft',
-			publishedAt: body.publishedAt ?? null,
-			...(await this.fields(body)),
-		});
+		const id = `blg_${randomUUID()}`;
 		await addingOnce(
 			this.transactions,
 			'blogPost',
 			async (context) => {
-				await this.posts.save(post);
+				const slug = await this.freeSlug(body.slug ?? blogSlugFrom(english), null);
+				await this.posts.save(
+					BlogPost.parse({
+						id,
+						slug,
+						status: 'draft',
+						publishedAt: body.publishedAt ?? null,
+						...(await this.fields(body)),
+					}),
+				);
 				await this.writeCoverText(body);
-				await this.record(actorUserId, 'blog.post.create', post.id, { slug }, context);
+				await this.record(actorUserId, 'blog.post.create', id, { slug }, context);
 			},
-			() => ({ id: post.id }),
+			() => ({ id }),
 		);
-		return this.detail(post.id);
+		return this.detail(id);
 	}
 
 	/** Saves the form. A changed address leaves a permanent redirect from the old one. */
 	async update(id: string, body: BlogPostWrite, actorUserId: string | null): Promise<AdminBlogPostRow> {
-		const current = await this.requirePost(id);
+		const seen = await this.requirePost(id);
 		if (!body.title['en']?.trim())
 			throw new BadRequestException(
 				codedRefusal('english_title_needed', 'A post needs an English title', 'title'),
 			);
-		await this.checkDay(body.publishedAt, current.publishedAt);
-		const slug = body.slug && body.slug !== current.slug ? await this.freeSlug(body.slug, id) : current.slug;
-		const next = BlogPost.parse({
-			...current,
-			...(await this.fields(body)),
-			slug,
-			publishedAt: body.publishedAt === undefined ? current.publishedAt : body.publishedAt,
-		});
-		// A live post keeps every language complete: an edit that empties one is refused.
-		if (next.status === 'live') {
-			const gaps = await this.gaps(next);
-			if (gaps.length) throw gapRefusal(gaps);
-		}
-		const saved = await this.inTransaction(async (context) => {
-			// The address it has now: one somebody else gave it since it was read leaves its row too.
-			const from = postPath(foundPost(await this.posts.findById(current.id)).slug);
-			const stored = await this.posts.save(next);
-			const to = postPath(slug);
+		await this.checkDay(body.publishedAt, seen.publishedAt);
+		await this.inTransaction(async (context) => {
+			// The post as it is now: one taken down meanwhile stays down, and an address somebody gave it leaves its row.
+			const current = await this.requirePost(seen.id);
+			const slug =
+				body.slug && body.slug !== current.slug ? await this.freeSlug(body.slug, current.id) : current.slug;
+			const next = BlogPost.parse({
+				...current,
+				...(await this.fields(body)),
+				slug,
+				publishedAt: body.publishedAt === undefined ? current.publishedAt : body.publishedAt,
+			});
+			// A live post keeps every language complete: an edit that empties one is refused.
+			if (next.status === 'live') {
+				const gaps = await this.gaps(next);
+				if (gaps.length) throw gapRefusal(gaps);
+			}
+			const saved = await this.posts.save(next);
+			const [from, to] = [postPath(current.slug), postPath(slug)];
 			if (from !== to)
 				await this.followAddresses(
 					{ moves: [{ from, to }], live: next.status === 'live' ? [to] : [] },
@@ -223,24 +227,25 @@ export class BlogAdminService {
 					actorUserId,
 					context,
 				);
-			return stored;
+			await this.writeCoverText(body);
+			await this.record(
+				actorUserId,
+				'blog.post.save',
+				current.id,
+				{ slug, status: saved.status, ...(slug !== current.slug ? { previousSlug: current.slug } : {}) },
+				context,
+			);
 		});
-		await this.writeCoverText(body);
-		await this.record(actorUserId, 'blog.post.save', id, {
-			slug,
-			status: saved.status,
-			...(slug !== current.slug ? { previousSlug: current.slug } : {}),
-		});
-		return this.detail(id);
+		return this.detail(seen.id);
 	}
 
 	/** The one check behind Go Live, from the form and from the list. */
 	async goLive(id: string, actorUserId: string | null): Promise<GoLiveResult> {
-		const post = await this.requirePost(id);
-		const gaps = await this.gaps(post);
-		if (gaps.length) return GoLiveResult.parse({ live: false, gaps });
-		if (post.status !== 'live') {
-			await this.inTransaction(async (context) => {
+		return this.inTransaction(async (context) => {
+			const post = await this.requirePost(id);
+			const gaps = await this.gaps(post);
+			if (gaps.length) return GoLiveResult.parse({ live: false, gaps });
+			if (post.status !== 'live') {
 				await this.posts.save({
 					...post,
 					status: 'live',
@@ -248,25 +253,27 @@ export class BlogAdminService {
 				});
 				// Its address is a page now: an old address of another post, or a row somebody typed, ends here.
 				await this.followAddresses({ moves: [], live: [postPath(post.slug)] }, post.id, actorUserId, context);
-			});
-			await this.record(actorUserId, 'blog.post.go-live', id, { slug: post.slug });
-		}
-		return GoLiveResult.parse({ live: true, gaps: [] });
+				await this.record(actorUserId, 'blog.post.go-live', post.id, { slug: post.slug }, context);
+			}
+			return GoLiveResult.parse({ live: true, gaps: [] });
+		});
 	}
 
 	/** Takes a post off the shop. Its address answers "not found" until it is live again. */
 	async takeDown(id: string, actorUserId: string | null): Promise<void> {
-		const post = await this.requirePost(id);
-		if (post.status === 'draft') return;
-		await this.posts.save({ ...post, status: 'draft' });
-		await this.record(actorUserId, 'blog.post.take-down', id, { slug: post.slug });
+		await this.inTransaction(async (context) => {
+			const post = await this.requirePost(id);
+			if (post.status === 'draft') return;
+			await this.posts.save({ ...post, status: 'draft' });
+			await this.record(actorUserId, 'blog.post.take-down', post.id, { slug: post.slug }, context);
+		});
 	}
 
 	/** Deletes a post. One that was ever published leaves its address answering "gone" (410). */
 	async remove(id: string, actorUserId: string | null): Promise<void> {
-		const post = await this.requirePost(id);
 		await this.inTransaction(async (context) => {
-			await this.posts.remove(id);
+			const post = await this.requirePost(id);
+			await this.posts.remove(post.id);
 			if (post.publishedAt)
 				await saveOldAddress(
 					this.redirects,
@@ -279,8 +286,8 @@ export class BlogAdminService {
 					},
 					context,
 				);
+			await this.record(actorUserId, 'blog.post.delete', post.id, { slug: post.slug }, context);
 		});
-		await this.record(actorUserId, 'blog.post.delete', id, { slug: post.slug });
 	}
 
 	/** The day a post carries: any past one, and one to come no further ahead than plans go. An unchanged one stays. */
@@ -292,10 +299,9 @@ export class BlogAdminService {
 	private async gaps(post: BlogPost) {
 		const cover = post.coverAssetId ? await this.assets.findById(post.coverAssetId) : null;
 		const usable = cover && !cover.deletedAt ? cover : null;
-		const [categories, tags] = await Promise.all([
-			this.categories.findManyByIds(post.categoryIds),
-			this.tags.findManyByIds(post.tagIds),
-		]);
+		// One read after the other: they are part of the step that saves the post.
+		const categories = await this.categories.findManyByIds(post.categoryIds);
+		const tags = await this.tags.findManyByIds(post.tagIds);
 		return blogGoLiveGaps({
 			post,
 			locales: this.languages.shop(),
@@ -309,18 +315,21 @@ export class BlogAdminService {
 		});
 	}
 
-	/** The stored fields of a write: text cleaned, the article sanitised, pictures and terms checked. */
+	/**
+	 * The stored fields of a write: text cleaned, the article sanitised, pictures and terms checked. The terms are held
+	 * in the running step, so one deleted at the same moment is taken off this post too.
+	 */
 	private async fields(body: BlogPostWrite) {
 		await this.requireBlogPicture(body.coverAssetId);
 		await this.requireBlogPicture(body.shareImageAssetId);
 		const categoryIds = [...new Set(body.categoryIds)];
 		const tagIds = [...new Set(body.tagIds)];
-		if ((await this.categories.findManyByIds(categoryIds)).length !== categoryIds.length) {
+		if ((await this.categories.hold(categoryIds)).length !== categoryIds.length) {
 			throw new BadRequestException(
 				codedRefusal('picked_blog_category_not_found', 'Unknown blog category', 'categoryIds'),
 			);
 		}
-		if ((await this.tags.findManyByIds(tagIds)).length !== tagIds.length) {
+		if ((await this.tags.hold(tagIds)).length !== tagIds.length) {
 			throw new BadRequestException(codedRefusal('picked_blog_tag_not_found', 'Unknown blog tag', 'tagIds'));
 		}
 		const author = clean(body.author);
@@ -456,37 +465,55 @@ export class BlogAdminService {
 		const gaps = body.status === 'live' ? blogTermGaps({ name }, this.languages.shop()) : [];
 		if (gaps.length) throw gapRefusal(gaps);
 		const repository = this.termRepository(kind);
-		const existing = id ? await repository.findById(id) : null;
-		if (id && !existing) throw termNotFound(kind);
-		const sameSlug = await repository.findBySlug(body.slug);
-		if (sameSlug && sameSlug.id !== id)
-			throw new BadRequestException(codedRefusal('web_address_taken', 'That address is already taken', 'slug'));
-		const termId = existing?.id ?? `${kind === 'category' ? 'bcat' : 'btag'}_${randomUUID()}`;
-		const base = { id: termId, slug: body.slug, name, description: clean(body.description), status: body.status };
-		const term =
-			kind === 'category'
-				? BlogCategory.parse({
-						...base,
-						displayOrder:
-							(body as BlogCategoryWrite).displayOrder ??
-							(existing as BlogCategory | null)?.displayOrder ??
-							0,
-					})
-				: BlogTag.parse(base);
-		await (repository as BlogCategoryRepository | BlogTagRepository).save(term as never);
-		// A term taken off the shop takes no live post with it: the posts keep the term, and the
-		// shop lists only live terms.
-		await this.record(actorUserId, `blog.${kind}.save`, termId, { slug: body.slug, status: body.status });
-		return { id: termId, gaps: [] };
+		return this.inTransaction(async (context) => {
+			const existing = id ? await repository.findById(id) : null;
+			if (id && !existing) throw termNotFound(kind);
+			const sameSlug = await repository.findBySlug(body.slug);
+			if (sameSlug && sameSlug.id !== id)
+				throw new BadRequestException(
+					codedRefusal('web_address_taken', 'That address is already taken', 'slug'),
+				);
+			const termId = existing?.id ?? `${kind === 'category' ? 'bcat' : 'btag'}_${randomUUID()}`;
+			const base = {
+				id: termId,
+				slug: body.slug,
+				name,
+				description: clean(body.description),
+				status: body.status,
+			};
+			const term =
+				kind === 'category'
+					? BlogCategory.parse({
+							...base,
+							displayOrder:
+								(body as BlogCategoryWrite).displayOrder ??
+								(existing as BlogCategory | null)?.displayOrder ??
+								0,
+						})
+					: BlogTag.parse(base);
+			await (repository as BlogCategoryRepository | BlogTagRepository).save(term as never);
+			// A term taken off the shop takes no live post with it: the posts keep the term, and the
+			// shop lists only live terms.
+			await this.record(
+				actorUserId,
+				`blog.${kind}.save`,
+				termId,
+				{ slug: body.slug, status: body.status },
+				context,
+			);
+			return { id: termId, gaps: [] };
+		});
 	}
 
 	async removeTerm(kind: TermKind, id: string, actorUserId: string | null): Promise<void> {
 		const repository = this.termRepository(kind);
-		const term = await repository.findById(id);
-		if (!term) throw termNotFound(kind);
-		await this.posts.detachTerm(kind, id);
-		await repository.remove(id);
-		await this.record(actorUserId, `blog.${kind}.delete`, id, { slug: term.slug });
+		await this.inTransaction(async (context) => {
+			const term = await repository.findById(id);
+			if (!term) throw termNotFound(kind);
+			await this.posts.detachTerm(kind, id);
+			await repository.remove(id);
+			await this.record(actorUserId, `blog.${kind}.delete`, id, { slug: term.slug }, context);
+		});
 	}
 
 	private termRepository(kind: TermKind): BlogCategoryRepository | BlogTagRepository {

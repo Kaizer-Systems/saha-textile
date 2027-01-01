@@ -121,8 +121,8 @@
 							{{ (op.state === 'done' ? 'fm_op_done' : (op.phase ?? 'fm_op_working')) | transloco }}
 						</span>
 						<small>
-							{{ 'fm_op_count' | transloco: { done: op.done, total: op.total } }} @if (op.state ===
-							'done') {
+							{{ op.count ?? ('fm_op_count' | transloco: { done: op.done, total: op.total }) }} @if
+							(op.state === 'done') {
 							<i class="ri-check-line"></i>
 							}
 						</small>

@@ -101,6 +101,8 @@ export interface MediaOperation {
 	icon: string;
 	done: number;
 	total: number;
+	/** How far it is, in words of its own ("7,46,000 of 12,40,318 rows"); "3 of 8" when absent. */
+	count?: string;
 	state: 'running' | 'done' | 'failed';
 	error: string | null;
 	/** The icon tile's colour class (a .zip's is `k-zip`); `k-other` when absent. */
@@ -406,6 +408,12 @@ export class MediaUploads {
 				return;
 			}
 		})();
+	}
+
+	/** A row that is kept elsewhere (a file that is brought in), in the place of the one it had before. */
+	putOperation(row: MediaOperation): void {
+		const stands = this.operations().some((op) => op.id === row.id);
+		this.operations.update((ops) => (stands ? ops.map((op) => (op.id === row.id ? row : op)) : [...ops, row]));
 	}
 
 	/** Dismiss on a ready .zip's box (A30B): only that one leaves; its link keeps working for the 24 hours. */

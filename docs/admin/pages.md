@@ -33,7 +33,7 @@ One Language switch changes Title, Content, Meta Title and Meta Description to t
 
 `PATCH /admin/pages/:slug` (`page.edit`) saves every language at once. Title and Content must be filled in every language the shop shows; a draft language may stay empty and counts as one of its to-dos in Settings › Languages. A save missing one is refused with `legal_page_incomplete` and the missing language and field; the form shows the red alert, and each line opens that language and field. Meta Title and Meta Description may stay empty: the shop then uses “Title | Saha Textile” and the page's opening words.
 
-Every save keeps the version it replaces (`legalPageRevisions`, no screen), writes an audit line, and cleans the content the way blog posts are cleaned: formatting, headings, lists, tables, links and pictures stay; scripts and styles go. Editing the Privacy Policy does not ask visitors for cookie consent again.
+Every save keeps the version it replaces (`legalPageRevisions`, no screen) and writes an audit line, all in one transaction: two saves at the same moment are two versions, and the one that is replaced is kept. A save cleans the content the way blog posts are cleaned: formatting, headings, lists, tables, links and pictures stay; scripts and styles go. Editing the Privacy Policy does not ask visitors for cookie consent again.
 
 ## On the shop
 

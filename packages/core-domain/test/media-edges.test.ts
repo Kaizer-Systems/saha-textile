@@ -761,7 +761,7 @@ describe('refreshYouTubeFeed', () => {
 	it('resolves the channel once and stores the 24 newest videos and 12 newest Shorts', async () => {
 		const { settings, youtube, set } = build(null, { channelId: 'UC1', uploadsPlaylistId: 'UU1' });
 		expect(await refreshYouTubeFeed({ settings, youtube, now })).toEqual({ videos: 24, shorts: 12 });
-		expect(set).toHaveBeenNthCalledWith(1, 'youtube', expect.objectContaining({ uploadsPlaylistId: 'UU1' }));
+		expect(set.mock.calls[0]).toMatchObject(['youtube', { uploadsPlaylistId: 'UU1' }, undefined]);
 		const feed = (set.mock.calls[1] as unknown as [string, Feed])[1];
 		expect(feed.videos).toHaveLength(24);
 		expect(feed.shorts).toHaveLength(12);

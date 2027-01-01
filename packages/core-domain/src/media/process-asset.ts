@@ -8,6 +8,7 @@ import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type { MediaAssetChange, MediaCutRepository, MediaAssetRepository } from '../ports/media.repository';
 import type { MediaProfileRepository } from '../ports/media-profile.repository';
 import type { MediaRoleRepository } from '../ports/media-role.repository';
+import type { OneStepDeps } from '../ports/one-step';
 import type { StoragePort } from '../ports/storage.port';
 import { planDerivatives } from './derivative-plan';
 import { deleteKeptDue, keptNow } from './kept-files';
@@ -17,7 +18,7 @@ import { derivativeStorageKey, isEmailPictureKey, versionStorageKey } from './st
 import { originalToOpen } from './stored-photo';
 import { checkProfileMinSize, checkVersionRequest, planVersion } from './version-plan';
 
-export interface ProcessMediaAssetDeps {
+export interface ProcessMediaAssetDeps extends OneStepDeps {
 	assets: MediaAssetRepository;
 	roles: MediaRoleRepository;
 	storage: StoragePort;

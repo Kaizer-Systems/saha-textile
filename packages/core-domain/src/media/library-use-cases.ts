@@ -219,10 +219,13 @@ export async function sweepUnfinishedUploads(deps: UnfinishedSweepDeps, now: Dat
 	const keys = left.flatMap((asset) => (asset.originalStorageKey ? [asset.originalStorageKey] : []));
 	// Private and never public: there is nothing at the CDN to forget.
 	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls: [] }, { delayMs: FILES_WAIT_MS });
-	for (const asset of left) {
-		await deps.assets.hardDelete(asset.id);
-		await deps.release(`res_${asset.id}`);
+	const gone: string[] = [];
+	for (const { id } of left) {
+		// One that finished since it was read stays, and its file with it: its record names it when the job runs.
+		if (!(await deps.assets.hardDelete(id, ['awaiting_upload']))) continue;
+		await deps.release(`res_${id}`);
+		gone.push(id);
 	}
-	await deps.record('media.unfinished_swept', { files: left.map((asset) => asset.id) });
-	return left.length;
+	if (gone.length) await deps.record('media.unfinished_swept', { files: gone });
+	return gone.length;
 }

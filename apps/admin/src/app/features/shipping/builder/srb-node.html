@@ -387,7 +387,7 @@
 		class="custom-select keep-case"
 		style="width: 210px"
 		[title]="'ship_per' | transloco"
-		[value]="r['per']"
+		[value]="$any(r['per'])"
 		[disabled]="readOnly()"
 		(update)="patchResult(n, $any({ per: $any($event.value) }))"
 	>
@@ -431,7 +431,7 @@
 		class="custom-select keep-case"
 		style="width: 210px"
 		[title]="'ship_per' | transloco"
-		[value]="r['per']"
+		[value]="$any(r['per'])"
 		[disabled]="readOnly()"
 		(update)="patchResult(n, $any({ per: $any($event.value) }))"
 	>
@@ -463,7 +463,7 @@
 		class="custom-select keep-case"
 		style="width: 190px"
 		[title]="'ship_percent_of' | transloco"
-		[value]="r['of']"
+		[value]="$any(r['of'])"
 		[disabled]="readOnly()"
 		(update)="patchResult(n, $any({ of: $any($event.value) }))"
 	>
@@ -552,7 +552,7 @@
 			class="custom-select keep-case"
 			style="width: 330px"
 			[title]="'ship_count' | transloco"
-			[value]="r['count']"
+			[value]="$any(r['count'])"
 			[disabled]="readOnly()"
 			(update)="patchResult(n, $any({ count: $any($event.value) }))"
 		>

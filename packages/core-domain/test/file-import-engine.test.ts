@@ -743,7 +743,7 @@ describe('what people do with an import', () => {
 		const world = made();
 		const [one, other] = [world.worker(), world.worker()];
 		world.storage.beside = async () => {
-			const [{ id }] = world.database.imports();
+			const id = String(world.database.imports()[0]?.id);
 			await other.desk.giveUp(id);
 			await world.goOn(id, other);
 		};

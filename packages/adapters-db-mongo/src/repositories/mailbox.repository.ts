@@ -350,8 +350,8 @@ export class MongoContactMessageRepository implements ContactMessageRepository {
 		return doc ? toContactMessage(doc) : null;
 	}
 
-	async listPending(limit: number): Promise<ContactMessage[]> {
-		const docs = await ContactMessageModel.find(CONTACT_DUE)
+	async listPending(arrivedSince: string, limit: number): Promise<ContactMessage[]> {
+		const docs = await ContactMessageModel.find({ ...CONTACT_DUE, createdAt: { $gte: new Date(arrivedSince) } })
 			.sort({ createdAt: 1 })
 			.limit(limit)
 			.lean<ContactMessageDoc[]>()

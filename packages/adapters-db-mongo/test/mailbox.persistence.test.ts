@@ -212,8 +212,11 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 		expect(await messages.findById(`${prefix}none`)).toBeNull();
 		expect((await messages.findRecentByHash(`${prefix}hash-q`, '2026-11-09T00:00:00.000Z'))?.id).toBe(queued.id);
 		expect(await messages.findRecentByHash(`${prefix}hash-q`, '2026-11-09T10:00:00.000Z')).toBeNull();
-		const pending = (await messages.listPending(500)).filter((row) => row.id.startsWith(prefix));
-		expect(pending.map((row) => row.id)).toEqual([`${prefix}q`, `${prefix}f`]);
+		const waitingSince = async (at: string) =>
+			(await messages.listPending(at, 500)).map((row) => row.id).filter((id) => id.startsWith(prefix));
+		expect(await waitingSince('2026-11-09T09:00:00.000Z')).toEqual([`${prefix}q`, `${prefix}f`]);
+		expect(await waitingSince('2026-11-09T09:00:00.001Z')).toEqual([`${prefix}f`]);
+		expect(await messages.listPending('2026-11-09T09:00:00.000Z', 1)).toHaveLength(1);
 	});
 
 	describe('delivery claims (any number of API copies)', () => {
@@ -232,6 +235,9 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 				}),
 			);
 
+		const due = async (id: string) =>
+			(await messages.listPending('2026-11-09T00:00:00.000Z', 500)).some((row) => row.id === id);
+
 		it('gives a message to exactly one of two copies claiming it at once', async () => {
 			const message = await queued('race');
 			const results = await Promise.all([
@@ -248,7 +254,7 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 			const until = new Date(stored?.claimUntil ?? 0).getTime();
 			expect(until).toBeGreaterThan(Date.now() + 60_000);
 			expect(until).toBeLessThan(Date.now() + 180_000);
-			expect((await messages.listPending(500)).some((row) => row.id === message.id)).toBe(false);
+			expect(await due(message.id)).toBe(false);
 		});
 
 		it('lets only the holder settle, and lets another copy take over once the hold runs out', async () => {
@@ -262,7 +268,7 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 				{ _id: message.id },
 				{ $set: { claimUntil: new Date(Date.now() - 1_000) } },
 			);
-			expect((await messages.listPending(500)).some((row) => row.id === message.id)).toBe(true);
+			expect(await due(message.id)).toBe(true);
 			const taken = await messages.claim(message.id, 'copy-b', 120_000);
 			expect(taken?.previous).toBe('sending');
 			expect(taken?.message.claimedBy).toBe('copy-b');

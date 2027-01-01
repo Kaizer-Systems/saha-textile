@@ -33,6 +33,7 @@ import {
 	takesOutOnly,
 	verdictFits,
 	verdictOn,
+	watcherSays,
 } from './checks.mjs';
 import { chosenDrills, primarySeenBy } from './drills.mjs';
 import { serverOfMember } from './stand-in.mjs';
@@ -719,7 +720,7 @@ export function watcherReports(io, servers, work, away) {
  * @param {Io} io
  * @param {import('./stand-in.mjs').StandIn[]} servers
  * @param {string} away
- * @returns {Array<{ watcher: string, matrix: { servers: Array<{ server: string, verdict: string }> } | null }>}
+ * @returns {Array<{ watcher: string, matrix: Parameters<typeof watcherSays>[1] }>}
  */
 export function watcherMatrices(io, servers, away) {
 	return servers
@@ -928,10 +929,7 @@ export async function runDrills(io, servers, work, drills) {
 				SEEN_AWAY_MS,
 				5_000,
 			);
-			const said = matrices.map(
-				({ watcher, matrix }) =>
-					`${watcher} says ${matrix?.servers.map((row) => `${row.server} ${row.verdict}`).join(', ') ?? 'nothing'}`,
-			);
+			const said = matrices.map(({ watcher, matrix }) => watcherSays(watcher, matrix));
 			record(
 				only,
 				`${acted.words}: the watchers would take ${acted.target} out, and no other server${only ? '' : ` (${said.join('; ')})`}`,

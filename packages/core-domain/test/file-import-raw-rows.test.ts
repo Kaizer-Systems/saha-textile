@@ -53,7 +53,8 @@ function secondReading(text: string, separator: string, width: number | null, lo
 				rest = rest.slice(end + 1);
 				continue;
 			}
-			const inside = /^"((?:[^"]+|"")*)"(?!")( *)/.exec(rest);
+			// One character at a time: in an open quote a `+` in here tries every way to divide the text, without end.
+			const inside = /^"((?:[^"]|"")*)"(?!")( *)/.exec(rest);
 			if (!inside) return 'open';
 			const value = (inside[1] as string).replaceAll('""', '"');
 			rest = rest.slice(inside[0].length);

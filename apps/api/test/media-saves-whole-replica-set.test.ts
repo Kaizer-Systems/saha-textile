@@ -511,9 +511,9 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 
 		it('change two things of one profile, or of one role, and both stay', async () => {
 			await both((index) =>
-				profileRules.update(ACTOR, 'product_3x4', index ? { enabled: false } : { name: 'Saree photo' }),
+				profileRules.update(ACTOR, 'hero_21x9', index ? { enabled: false } : { name: 'Saree photo' }),
 			);
-			expect(await profiles.findByKey('product_3x4')).toMatchObject({ enabled: false, name: 'Saree photo' });
+			expect(await profiles.findByKey('hero_21x9')).toMatchObject({ enabled: false, name: 'Saree photo' });
 			await both((index) => media.updateRole(ACTOR, 'card', index ? { quality: 70 } : { widths: [200, 400] }));
 			const card = SEEDED_MEDIA_ROLES.find((role) => role.key === 'card');
 			expect(await roles.findByKey('card')).toMatchObject({

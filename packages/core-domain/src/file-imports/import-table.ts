@@ -1,4 +1,4 @@
-import type { FileImportState } from '@saha-textile/contracts';
+import type { FileImport, FileImportState } from '@saha-textile/contracts';
 
 /** What can happen to an import. */
 export type FileImportEvent =
@@ -95,7 +95,7 @@ export function afterEvent(state: FileImportState, event: FileImportEvent, asksF
 	return state === 'arriving' && event === 'file_finished' && !asksForColumns ? 'reading' : answer;
 }
 
-/** The states in which the worker has something to do. In `columns` only until the start of the file is read. */
+/** The states in which the worker has something to do, and those of an import that is over. */
 export const WORKER_STATES = [
 	'columns',
 	'reading',
@@ -104,6 +104,17 @@ export const WORKER_STATES = [
 	'checking',
 	'removing',
 ] as const satisfies readonly FileImportState[];
+export const TO_TIDY = ['brought_in', 'given_up', 'undone'] as const satisfies readonly FileImportState[];
+
+/**
+ * Whether the worker has something to do for it: in `columns` only until the start of the file is read; and once it is
+ * over, until its file and its waiting rows are gone.
+ */
+export const hasWork = ({ state, head, tidied }: Pick<FileImport, 'state' | 'head' | 'tidied'>): boolean =>
+	state === 'columns'
+		? !head
+		: (WORKER_STATES as readonly FileImportState[]).includes(state) ||
+			(!tidied && (TO_TIDY as readonly FileImportState[]).includes(state));
 
 /**
  * One import is under way for one kind and place, until all of it counts or it is given up. While one that was given up is

@@ -31,12 +31,21 @@ export function addMarks(
 	return more;
 }
 
+/** Something as text, with the names in it in one order: the database may give them back in another. */
+export function inOneOrder(value: unknown): string {
+	return JSON.stringify(value, (_key, part: unknown) =>
+		part && typeof part === 'object' && !Array.isArray(part)
+			? Object.fromEntries(Object.entries(part).sort(([one], [other]) => (one < other ? -1 : 1)))
+			: part,
+	);
+}
+
 /**
  * A number that stands for what a row holds. Added up over all rows, in whatever order, it shows a row that was lost,
  * doubled or changed. (A hash of 53 bits after cyrb53, public domain; nobody has to be kept from forging it.)
  */
 export function printOf(row: Pick<FileImportRow, 'row' | 'from' | 'to' | 'values' | 'marks'>): bigint {
-	const text = JSON.stringify([row.row, row.from, row.to, row.values, row.marks]);
+	const text = inOneOrder([row.row, row.from, row.to, row.values, row.marks]);
 	let [high, low] = [0xdeadbeef, 0x41c6ce57];
 	for (let at = 0; at < text.length; at += 1) {
 		const unit = text.charCodeAt(at);

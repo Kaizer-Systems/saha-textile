@@ -12,7 +12,7 @@ import {
 
 import { HEAD_BYTES, readHead } from './file-head';
 import { afterBatch, BATCH_BYTES, FIRST_PACE, MOST_ROWS, nextTryMs, roomMissing, type ImportPace } from './import-pace';
-import { addMarks, addSums, BLANK, LINES, PRINT, printOf, sameSums, type ExactSums } from './import-sums';
+import { addMarks, addSums, BLANK, inOneOrder, LINES, PRINT, printOf, sameSums, type ExactSums } from './import-sums';
 import { afterEvent, type FileImportEvent } from './import-table';
 import type { ImportWork, ReadRow } from './import-work';
 import { RowReader, type RawRow, type ReadLetters } from './raw-rows';
@@ -97,8 +97,8 @@ const trouble = (code: string, details: FileImportTrouble['details'] = {}, numbe
 const WRITTEN = 'written.';
 /** A row as the file says it now, and as it waited: what was found in it, and where it stands in the file. */
 function sameRow(now: FileImportRow, waited: FileImportRow): boolean {
-	const asRead = ({ row, line, lines, number, from, to, values, marks, sums }: FileImportRow) =>
-		JSON.stringify([row, line, lines, number, from, to, values, marks, Object.entries(sums).sort()]);
+	const asRead = ({ match: _match, found: _found, needs: _needs, answer: _answer, ...row }: FileImportRow) =>
+		inOneOrder(row);
 	return asRead(now) === asRead(waited);
 }
 /** Where the rows begin, for a state that goes through them from the first one on. */
@@ -152,8 +152,6 @@ class Round {
 	private readonly open = new Map<string, OpenFile>();
 	private readonly pace = new Map<string, ImportPace>();
 	private readonly begun = new Set<string>();
-	/** Those that failed in this round: the others go on, and the next round tries them again. */
-	private readonly failed: string[] = [];
 
 	constructor(private readonly parts: ImportEngineParts) {}
 
@@ -161,7 +159,7 @@ class Round {
 		let batches = 0;
 		while (!stop()) {
 			const looked = this.parts.now().getTime();
-			const file = await this.parts.imports.nextForWork(this.parts.now().toISOString(), this.failed);
+			const file = await this.parts.imports.nextForWork(this.parts.now().toISOString());
 			if (!file) break;
 			const before = this.parts.now().getTime();
 			try {
@@ -177,8 +175,8 @@ class Round {
 				else if (error instanceof StoredFileChangedError) await this.stopIt(file, trouble('file_changed'));
 				else if (error instanceof RowsMissing) await this.stopIt(file, trouble('rows_missing'));
 				else {
-					this.failed.push(file.id);
 					this.parts.onFault(error, file);
+					await this.wait(file, 'again', null);
 				}
 			}
 			const { restMs } = this.paceOf(file.id);
@@ -210,7 +208,7 @@ class Round {
 
 	/** Changes the import if it still stands where this batch found it. */
 	private async move(file: FileImport, to: Partial<FileImport>, context?: TransactionContext): Promise<FileImport> {
-		const from = { state: file.state, run: file.run, row: file.at.row };
+		const from = { state: file.state, run: file.run, row: file.at.row, byte: file.at.byte };
 		const moved = await this.parts.imports.change(
 			file.id,
 			from,
@@ -233,17 +231,24 @@ class Round {
 		});
 	}
 
-	private async wait(file: FileImport, what: 'storage' | 'room', missingBytes: number | null): Promise<void> {
+	/**
+	 * It is tried again in a while, at longer and longer intervals, without end: the storage didn't answer, the disk has no
+	 * room, or a batch failed for a reason nobody knows. Only the last counts as a try of that batch.
+	 */
+	private async wait(
+		file: FileImport,
+		what: NonNullable<FileImport['waiting']>['for'],
+		missingBytes: number | null,
+	): Promise<void> {
 		this.begun.delete(file.id);
-		const times = file.waiting?.for === what ? file.waiting.times + 1 : 1;
+		const before = file.waiting?.for === what ? file.waiting : null;
 		const now = this.parts.now();
-		const since = times > 1 ? (file.waiting as NonNullable<FileImport['waiting']>).since : now.toISOString();
+		const times = (before?.times ?? 0) + 1;
 		const again = new Date(now.getTime() + nextTryMs(times)).toISOString();
-		await this.move(file, { begun: 0, waiting: { for: what, since, missingBytes, again, times } }).catch(
-			(error: unknown) => {
-				if (!(error instanceof Overtaken)) throw error;
-			},
-		);
+		const waiting = { for: what, since: before?.since ?? now.toISOString(), missingBytes, again, times };
+		await this.move(file, what === 'again' ? { waiting } : { waiting, begun: 0 }).catch((error: unknown) => {
+			if (!(error instanceof Overtaken)) throw error;
+		});
 	}
 
 	/**
@@ -490,8 +495,7 @@ class Round {
 		const stand = await this.parts.rows.totals(file.id, Object.keys(ofRows));
 		if (stand.rows !== rows || stand.first !== 1 || stand.last !== rows || stand.open) return 'rows';
 		if (!sameSums(stand.sums, ofRows)) return 'sums';
-		const counts = (one: Readonly<Record<string, number>>) => JSON.stringify(Object.entries(one).sort());
-		if (counts(stand.marks) !== counts(marks) || counts(stand.found) !== counts(found)) return 'marks';
+		if (inOneOrder([stand.marks, stand.found]) !== inOneOrder([marks, found])) return 'marks';
 		const due = Object.entries(check).flatMap(([key, sum]) =>
 			key.startsWith(WRITTEN) ? [[key.slice(WRITTEN.length), sum] as const] : [],
 		);
@@ -502,7 +506,7 @@ class Round {
 
 	/** Takes away what it wrote, before its rows are looked up again or because it was given up. */
 	private async takingAway(file: FileImport, work: ImportWork): Promise<number> {
-		const most = this.size(file);
+		const most = Math.min(this.paceOf(file.id).rows, this.parts.most ?? MOST_ROWS);
 		return this.parts.transactions.withTransaction(async (context) => {
 			const gone = await work.takeAway(file.id, most, context);
 			const all = gone < most;

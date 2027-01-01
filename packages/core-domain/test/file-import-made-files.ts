@@ -25,3 +25,52 @@ export function inBytes(text: string, letters: FileLetters): Uint8Array {
 
 export const readLetters = (bytes: Uint8Array, letters: FileLetters): string =>
 	new TextDecoder(letters, { ignoreBOM: true }).decode(bytes);
+
+/** One row of a made file as whoever made it knows it: nothing of it was read from the file. */
+export interface MadeRow {
+	/** Its first line and how many it takes; and the byte after its line end. */
+	readonly line: number;
+	readonly lines: number;
+	readonly to: number;
+	/** Null for a blank row. */
+	readonly cells: { readonly name: string; readonly paise: bigint | null } | null;
+}
+export interface MadeFile {
+	readonly bytes: Uint8Array;
+	/** The byte after the heading. */
+	readonly heading: number;
+	readonly rows: readonly MadeRow[];
+}
+
+const NAMES = ['Nila', 'New Rani', 'Ask Gopal', 'তাঁত', 'Sari, red', 'two\nlines', 'say "yes"', 'Anu'];
+const cell = (text: string) => (/[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+
+/** A file of names and amounts made by chance: blank lines, cells over two lines, amounts that aren't any, two line ends. */
+export function madeFile(start: number, count: number): MadeFile {
+	const next = chance(start);
+	const lineEnd = next(2) ? '\n' : '\r\n';
+	const size = (text: string) => new TextEncoder().encode(text).byteLength;
+	let text = `Name,Amount${lineEnd}`;
+	const heading = size(text);
+	const rows: MadeRow[] = [];
+	let line = 2;
+	for (let at = 0; at < count; at += 1) {
+		const last = at === count - 1 && next(2) === 0;
+		if (next(6) === 0 && !last) {
+			text += lineEnd;
+			rows.push({ line, lines: 1, to: size(text), cells: null });
+			line += 1;
+			continue;
+		}
+		const name = NAMES[next(NAMES.length)] as string;
+		const paise = next(8) === 0 ? null : BigInt(next(2_000_000)) - 500_000n;
+		const whole = paise === null ? 0n : paise < 0n ? -paise : paise;
+		const amount =
+			paise === null ? 'ten' : `${paise < 0n ? '-' : ''}${whole / 100n}.${String(whole % 100n).padStart(2, '0')}`;
+		text += `${cell(name)},${amount}${last ? '' : lineEnd}`;
+		const lines = name.includes('\n') ? 2 : 1;
+		rows.push({ line, lines, to: size(text), cells: { name, paise } });
+		line += lines;
+	}
+	return { bytes: new TextEncoder().encode(text), heading, rows };
+}

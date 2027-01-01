@@ -17,7 +17,8 @@ import {
 
 import { enterState } from './import-engine';
 import { afterEvent, type FileImportEvent } from './import-table';
-import type { ImportCounting } from './import-work';
+import { nextTryMs } from './import-pace';
+import type { ImportCounting, ImportKind } from './import-work';
 
 /** Why something a person asked for isn't done, as a code; its words are the API's. */
 export type ImportRefusal =
@@ -64,8 +65,7 @@ export interface ImportDeskParts {
 	>;
 	readonly transactions: TransactionManagerPort;
 	readonly countings: readonly ImportCounting[];
-	/** The kinds for which a person says which heading holds what. */
-	readonly asksForColumns: (kind: FileImportKind) => boolean;
+	readonly kinds: readonly ImportKind[];
 	readonly now: () => Date;
 	/** A new id, and a key nobody can guess. */
 	readonly newId: () => string;
@@ -218,7 +218,7 @@ export class FileImportDesk {
 
 	/** What follows from an event; null when the import stays as it is, as after a second press. */
 	private follows(file: FileImport, event: FileImportEvent): FileImportState | null {
-		const answer = afterEvent(file.state, event, this.parts.asksForColumns(file.kind));
+		const answer = afterEvent(file.state, event, this.kindOf(file).asksForColumns);
 		if (answer === 'same' || answer === 'stays') return null;
 		if (answer === 'no' || answer === 'late' || answer === 'new' || answer === 'row')
 			throw new ImportRefusedError('import_not_now', file);
@@ -254,7 +254,10 @@ export class FileImportDesk {
 			if (!(await this.parts.files.look(key))) {
 				const arrived = await this.parts.files.listUploadedParts({ key, uploadId });
 				if (arrived.reduce((sum, { size }) => sum + size, 0) !== bytes) throw incomplete;
-				await this.parts.files.completeMultipartUpload({ key, uploadId });
+				// Two who press at once both get here, and the storage puts it together for one of them.
+				await this.parts.files.completeMultipartUpload({ key, uploadId }).catch(async (error: unknown) => {
+					if (!(await this.parts.files.look(key))) throw error;
+				});
 			}
 			const stored = await this.parts.files.look(key);
 			if (stored?.bytes !== bytes) throw incomplete;
@@ -265,8 +268,7 @@ export class FileImportDesk {
 	/** Which heading holds what. Every column named is one of the heading's. */
 	async pickColumns(id: string, columns: Readonly<Record<string, number>>): Promise<FileImport> {
 		return this.press(id, 'columns_picked', (file) => {
-			const width = file.head?.heading.length ?? 0;
-			if (!Object.values(columns).length || Object.values(columns).some((column) => column >= width))
+			if (!file.head || !this.kindOf(file).columnsFit(columns, file.head.heading))
 				throw new ImportRefusedError('import_columns_needed', file);
 			return { columns: { ...columns } };
 		});
@@ -311,9 +313,15 @@ export class FileImportDesk {
 		return this.press(id, 'give_up', () => ({}));
 	}
 
-	private counting(file: FileImport): ImportCounting {
-		const counting = this.parts.countings.find(({ kind }) => kind === file.kind);
-		if (!counting) throw new Error(`No import of the kind ${file.kind} counts here`);
+	private kindOf({ kind }: Pick<FileImport, 'kind'>): ImportKind {
+		const known = this.parts.kinds.find((one) => one.kind === kind);
+		if (!known) throw new Error(`No import of the kind ${kind} is known here`);
+		return known;
+	}
+
+	private counting({ kind }: Pick<FileImport, 'kind'>): ImportCounting {
+		const counting = this.parts.countings.find((one) => one.kind === kind);
+		if (!counting) throw new Error(`No import of the kind ${kind} counts here`);
 		return counting;
 	}
 
@@ -324,6 +332,19 @@ export class FileImportDesk {
 	async lastStep(file: FileImport): Promise<FileImport | null> {
 		const done = await this.inOneStep(file, 'brought_in', (context) => this.counting(file).count(file, context));
 		return done && 'code' in done ? this.move(file, 'needs_you', { trouble: done }) : done;
+	}
+
+	/** The last step failed for a reason nobody knows: it is asked for again in a while, at longer and longer intervals. */
+	async lastStepFailed(file: FileImport): Promise<void> {
+		const now = this.parts.now();
+		const times = (file.waiting?.times ?? 0) + 1;
+		const again = new Date(now.getTime() + nextTryMs(times)).toISOString();
+		const since = file.waiting?.since ?? now.toISOString();
+		const from = { state: file.state, run: file.run };
+		await this.parts.imports.change(file.id, from, {
+			waiting: { for: 'again', since, missingBytes: null, again, times },
+			movedAt: now.toISOString(),
+		});
 	}
 
 	/** Takes back an import that counts: every reader answers as before it. A second press does nothing. */

@@ -109,9 +109,12 @@ export const FileImportRow = z.object({
 });
 export type FileImportRow = z.infer<typeof FileImportRow>;
 
-/** Why it isn't going on just now; it goes on by itself once this has passed. */
+/**
+ * Why it isn't going on just now; it goes on by itself once this has passed: the storage doesn't answer, the database's disk
+ * has no room, or what it did last failed and is tried `again`.
+ */
 export const FileImportWaiting = z.object({
-	for: z.enum(['storage', 'room']),
+	for: z.enum(['storage', 'room', 'again']),
 	since: IsoDateTime,
 	/** How many bytes the database's disk is short of. */
 	missingBytes: z.number().int().positive().nullable(),

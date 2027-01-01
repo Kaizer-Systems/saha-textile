@@ -1,0 +1,532 @@
+import type { ExactSum, FileImport, FileImportRow, FileImportTrouble } from '@saha-textile/contracts';
+
+import {
+	hasWork,
+	ImportUnderWayError,
+	inOneOrder,
+	isUnderWay,
+	StoredFileChangedError,
+	type FileImportRepository,
+	type FileImportRowRepository,
+	type ImportCounting,
+	type ImportStand,
+	type ImportWork,
+	type RawRow,
+	type TransactionContext,
+	type TransactionManagerPort,
+} from '../src/index';
+import { brokenRules } from './file-import-rules';
+import type { MadeFile } from './file-import-made-files';
+
+/** What ends a worker in the middle of something: from then on nothing it asks for is answered. */
+export class EndedHere extends Error {}
+
+/** What the made kind writes for each row where it will count. */
+export interface WrittenThing {
+	readonly importId: string;
+	readonly row: number;
+	readonly name: string;
+	readonly amount: ExactSum;
+}
+
+const keyOf = (kind: 'import' | 'row' | 'written' | 'counts' | 'place', id: string, row?: number) =>
+	`${kind}|${id}${row === undefined ? '' : `|${String(row).padStart(9, '0')}`}`;
+const copyOf = <T>(value: T): T => structuredClone(value);
+
+/** One step: its own writes, which nobody else sees before it ends, and the version of each document it first saw. */
+interface Step {
+	readonly writes: Map<string, unknown>;
+	readonly seen: Map<string, number>;
+}
+
+/**
+ * A database for the tests, with what the import rests on: steps that count whole or not at all, two writers of one document
+ * (the later one begins its step again), one unique rule. After every single change the rules are checked.
+ */
+export class MadeDatabase {
+	private readonly documents = new Map<string, unknown>();
+	private readonly versions = new Map<string, number>();
+	steps = 0;
+	/** What was broken, and when. */
+	readonly broken: string[] = [];
+	/** Each change of a record, for the order of the batches. */
+	readonly moves: { id: string; state: string; row: number }[] = [];
+	readonly truth = new Map<string, MadeFile>();
+	asksForColumns = false;
+	disk: { totalBytes: number; usedBytes: number } | null = null;
+	now = new Date('2027-01-02T04:00:00.000Z');
+
+	constructor(readonly storage: MadeStorage) {}
+
+	read<T>(key: string, step?: Step): T | null {
+		const own = step?.writes.has(key) ? step.writes.get(key) : this.documents.get(key);
+		return own === undefined ? null : (copyOf(own) as T);
+	}
+
+	all<T>(prefix: string, step?: Step): [string, T][] {
+		const keys = new Set([...this.documents.keys(), ...(step?.writes.keys() ?? [])]);
+		return [...keys]
+			.filter((key) => key.startsWith(prefix))
+			.sort()
+			.flatMap((key) => {
+				const value = this.read<T>(key, step);
+				return value === null ? [] : [[key, value] as [string, T]];
+			});
+	}
+
+	put(key: string, value: unknown, step?: Step): void {
+		if (step) {
+			if (!step.seen.has(key)) step.seen.set(key, this.versions.get(key) ?? 0);
+			step.writes.set(key, value === undefined ? undefined : copyOf(value));
+		} else this.apply(new Map([[key, value]]));
+	}
+
+	/** False when somebody else changed a document of the step meanwhile: then it begins again. */
+	end(step: Step): boolean {
+		if ([...step.seen].some(([key, version]) => (this.versions.get(key) ?? 0) !== version)) return false;
+		this.apply(step.writes);
+		return true;
+	}
+
+	private apply(writes: ReadonlyMap<string, unknown>): void {
+		const before = this.imports();
+		for (const [key, value] of writes) {
+			if (value === undefined) this.documents.delete(key);
+			else this.documents.set(key, copyOf(value));
+			this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
+		}
+		const underWay = this.imports().filter(({ state }) => isUnderWay(state));
+		if (new Set(underWay.map(({ kind, placeId }) => `${kind} ${placeId}`)).size !== underWay.length)
+			this.broken.push('R8: two under way for one place');
+		for (const file of this.imports()) {
+			const was = before.find(({ id }) => id === file.id) ?? null;
+			if (inOneOrder(was) !== inOneOrder(file))
+				this.moves.push({ id: file.id, state: file.state, row: file.at.row });
+			this.broken.push(...brokenRules(this, this.storage, file, was, [...writes.keys()]));
+		}
+	}
+
+	imports(): FileImport[] {
+		return this.all<FileImport>('import|').map(([, file]) => file);
+	}
+	rowsOf(id: string): FileImportRow[] {
+		return this.all<FileImportRow>(`${keyOf('row', id)}|`).map(([, row]) => row);
+	}
+	writtenOf(id: string): WrittenThing[] {
+		return this.all<WrittenThing>(`${keyOf('written', id)}|`).map(([, thing]) => thing);
+	}
+	/** What a reader of the books sees: what belongs to an import that counts. */
+	seen(): WrittenThing[] {
+		return this.all<{ id: string }>('counts|').flatMap(([, { id }]) => this.writtenOf(id));
+	}
+	/** Changes something by another way than the import does, as a fault would. */
+	tamper(key: string, value: unknown): void {
+		if (value === undefined) this.documents.delete(key);
+		else this.documents.set(key, copyOf(value));
+	}
+}
+
+/** A storage for the tests: files and uploads in parts, and it knows whether a step was running when it was called. */
+export class MadeStorage {
+	readonly files = new Map<string, { bytes: Uint8Array; etag: string }>();
+	readonly uploads = new Map<string, { key: string; parts: Uint8Array[] }>();
+	/** Every call of it, in order. */
+	readonly calls: string[] = [];
+	open = 0;
+	private readonly streams = new Map<string, number>();
+	/** How far the last stream of each file was read, and how large its pieces are. */
+	readonly given = new Map<string, number>();
+	pieceBytes = 16;
+	/** It doesn't answer to these calls, counted from 1. */
+	away: (call: number) => boolean = () => false;
+	inStep: () => boolean = () => false;
+	private made = 0;
+
+	private reach(what: string): void {
+		this.calls.push(what);
+		if (this.inStep()) throw new Error(`C3: ${what} inside a step`);
+		if (this.away(this.calls.length)) throw new Error('the storage does not answer');
+	}
+
+	async startMultipartUpload({ key }: { key: string }): Promise<{ uploadId: string }> {
+		this.reach('start');
+		const uploadId = `up_${(this.made += 1)}`;
+		this.uploads.set(uploadId, { key, parts: [] });
+		return { uploadId };
+	}
+	async createSignedPartUrl({ uploadId, partNumber }: { uploadId: string; partNumber: number }): Promise<string> {
+		this.reach('sign');
+		return `https://storage.test/${uploadId}/${partNumber}`;
+	}
+	async listUploadedParts({ uploadId }: { uploadId: string }) {
+		this.reach('parts');
+		const parts = this.uploads.get(uploadId)?.parts ?? [];
+		return parts.map((part, at) => ({ partNumber: at + 1, etag: `part_${at}`, size: part.byteLength }));
+	}
+	async completeMultipartUpload({ key, uploadId }: { key: string; uploadId: string }): Promise<void> {
+		this.reach('complete');
+		const upload = this.uploads.get(uploadId);
+		if (!upload) throw new Error('no such upload');
+		this.uploads.delete(uploadId);
+		this.put(key, upload.parts);
+	}
+	async abortMultipartUpload({ uploadId }: { uploadId: string }): Promise<void> {
+		this.reach('abort');
+		this.uploads.delete(uploadId);
+	}
+	async look(key: string): Promise<{ bytes: number; etag: string } | null> {
+		this.reach('look');
+		const file = this.files.get(key);
+		return file ? { bytes: file.bytes.byteLength, etag: file.etag } : null;
+	}
+	async delete(key: string): Promise<void> {
+		this.reach('delete');
+		this.files.delete(key);
+	}
+	async *readFrom({ key, from, etag }: { key: string; from: number; etag: string }): AsyncGenerator<Uint8Array> {
+		this.reach('read');
+		this.open += 1;
+		this.streams.set(key, this.streamsOf(key) + 1);
+		this.given.set(key, from);
+		try {
+			for (let at = from; ; at += this.pieceBytes) {
+				const file = this.files.get(key);
+				if (file?.etag !== etag) throw new StoredFileChangedError(key);
+				if (at >= file.bytes.byteLength) return;
+				if (at > from) this.reach('piece');
+				const piece = file.bytes.slice(at, at + this.pieceBytes);
+				this.given.set(key, at + piece.byteLength);
+				yield piece;
+			}
+		} finally {
+			this.open -= 1;
+			this.streams.set(key, this.streamsOf(key) - 1);
+		}
+	}
+
+	streamsOf(key: string): number {
+		return this.streams.get(key) ?? 0;
+	}
+
+	put(key: string, parts: readonly Uint8Array[]): void {
+		const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
+		let at = 0;
+		for (const part of parts) {
+			bytes.set(part, at);
+			at += part.byteLength;
+		}
+		this.files.set(key, { bytes, etag: `etag_${(this.made += 1)}` });
+	}
+}
+
+/**
+ * One worker's or one request's hands on the database: each write is counted, and the test may do something right before or
+ * right after it: end the worker, let it sleep, press something.
+ */
+export class Hands implements TransactionManagerPort {
+	writes = 0;
+	ended = false;
+	running = 0;
+
+	constructor(
+		readonly database: MadeDatabase,
+		private readonly moment: (write: number, when: 'before' | 'after', hands: Hands) => void | Promise<void> = () =>
+			undefined,
+	) {}
+
+	private async write(act: () => void): Promise<void> {
+		this.alive();
+		this.writes += 1;
+		const write = this.writes;
+		await this.moment(write, 'before', this);
+		this.alive();
+		act();
+		await this.moment(write, 'after', this);
+		this.alive();
+	}
+	private alive(): void {
+		if (this.ended) throw new EndedHere();
+	}
+
+	async withTransaction<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {
+		for (;;) {
+			this.alive();
+			const step: Step = { writes: new Map(), seen: new Map() };
+			this.database.steps += 1;
+			this.running += 1;
+			let done = false;
+			try {
+				const answer = await work(step as unknown as TransactionContext);
+				await this.write(() => {
+					done = this.database.end(step);
+				});
+				if (done) return answer;
+			} finally {
+				this.running -= 1;
+				this.database.steps -= 1;
+			}
+		}
+	}
+
+	private stepOf = (context?: TransactionContext) => context as unknown as Step | undefined;
+
+	readonly imports: FileImportRepository = {
+		insert: async (made, context) => {
+			const step = this.stepOf(context);
+			const others = this.database
+				.all<FileImport>('import|', step)
+				.some(([, one]) => isUnderWay(one.state) && one.kind === made.kind && one.placeId === made.placeId);
+			if (others) throw new ImportUnderWayError();
+			await this.write(() => this.database.put(keyOf('import', made.id), made, step));
+		},
+		find: async (id, context) => {
+			this.alive();
+			return this.database.read<FileImport>(keyOf('import', id), this.stepOf(context));
+		},
+		underWay: async (kind, placeId) => {
+			this.alive();
+			const all = this.database.imports();
+			return all.find((one) => isUnderWay(one.state) && one.kind === kind && one.placeId === placeId) ?? null;
+		},
+		change: async (id, from, to, context) => {
+			const step = this.stepOf(context);
+			let changed: FileImport | null = null;
+			await this.write(() => {
+				const file = this.database.read<FileImport>(keyOf('import', id), step);
+				if (!file || !standsAt(file, from)) return;
+				changed = { ...file, ...to };
+				this.database.put(keyOf('import', id), changed, step);
+			});
+			return changed;
+		},
+		nextForWork: async (now) => {
+			this.alive();
+			return this.oldest((file) => hasWork(file) && (!file.waiting || file.waiting.again <= now))[0] ?? null;
+		},
+		atLastStep: async (now) => {
+			this.alive();
+			return this.oldest((file) => file.state === 'last_step' && (!file.waiting || file.waiting.again <= now));
+		},
+		quietUploads: async (before) => {
+			this.alive();
+			return this.oldest((file) => file.state === 'arriving' && file.movedAt < before);
+		},
+	};
+
+	private oldest(which: (file: FileImport) => boolean): FileImport[] {
+		return this.database
+			.imports()
+			.filter(which)
+			.sort((one, other) => (`${one.movedAt}${one.id}` < `${other.movedAt}${other.id}` ? -1 : 1));
+	}
+
+	readonly rows: FileImportRowRepository = {
+		open: async (id) => this.write(() => this.database.put(keyOf('place', id), { id })),
+		insert: async (id, rows, context) =>
+			this.write(() => {
+				for (const row of rows) {
+					const key = keyOf('row', id, row.row);
+					if (this.database.read(key, this.stepOf(context))) throw new Error(`row ${row.row} is there`);
+					this.database.put(key, row, this.stepOf(context));
+				}
+			}),
+		range: async (id, from, to) => {
+			this.alive();
+			return this.database.rowsOf(id).filter(({ row }) => row >= from && row <= to);
+		},
+		match: async (id, rows, context) =>
+			this.write(() => {
+				for (const { row, match, found, needs } of rows) {
+					const key = keyOf('row', id, row);
+					const stands = this.database.read<FileImportRow>(key, this.stepOf(context));
+					this.database.put(key, { ...stands, match, found, needs }, this.stepOf(context));
+				}
+			}),
+		answer: async (id, row, answer, context) => {
+			const key = keyOf('row', id, row);
+			const stands = this.database.read<FileImportRow>(key, this.stepOf(context));
+			if (!stands?.needs) return null;
+			await this.write(() => this.database.put(key, { ...stands, answer }, this.stepOf(context)));
+			return { first: stands.answer === null };
+		},
+		marked: async (id, { page, pageSize }) => {
+			const all = this.database.rowsOf(id).filter((row) => row.needs || row.marks.length || row.found.length);
+			const sorted = [...all.filter(({ needs }) => needs), ...all.filter(({ needs }) => !needs)];
+			return { rows: sorted.slice((page - 1) * pageSize, page * pageSize), total: all.length };
+		},
+		totals: async (id, sums) => {
+			this.alive();
+			const rows = this.database.rowsOf(id);
+			const count = (marks: readonly { code: string }[]) => {
+				const counts: Record<string, number> = {};
+				for (const { code } of marks) counts[code] = (counts[code] ?? 0) + 1;
+				return counts;
+			};
+			return {
+				rows: rows.length,
+				first: rows[0]?.row ?? null,
+				last: rows.at(-1)?.row ?? null,
+				sums: Object.fromEntries(
+					sums.map((key) => [key, String(rows.reduce((sum, row) => sum + BigInt(row.sums[key] ?? 0), 0n))]),
+				),
+				marks: count(rows.flatMap(({ marks }) => marks)),
+				found: count(rows.flatMap(({ found }) => found)),
+				open: rows.filter(({ needs, answer }) => needs && !answer).length,
+			};
+		},
+		roomBytes: async (id) => {
+			this.alive();
+			return this.database.rowsOf(id).length * 300;
+		},
+		drop: async (id) => {
+			await this.write(() => {
+				for (const { row } of this.database.rowsOf(id)) this.database.tamper(keyOf('row', id, row), undefined);
+				this.database.put(keyOf('place', id), undefined);
+			});
+		},
+	};
+
+	/** Where the made kind writes: a row each, seen by nobody before its import counts. */
+	readonly written = {
+		put: async (things: readonly WrittenThing[], context: TransactionContext) =>
+			this.write(() => {
+				for (const thing of things) {
+					const key = keyOf('written', thing.importId, thing.row);
+					if (this.database.read(key, this.stepOf(context))) throw new Error(`written ${thing.row} is there`);
+					this.database.put(key, thing, this.stepOf(context));
+				}
+			}),
+		of: async (id: string, context?: TransactionContext) => {
+			this.alive();
+			return this.database.all<WrittenThing>(`${keyOf('written', id)}|`, this.stepOf(context));
+		},
+		takeAway: async (keys: readonly string[], context: TransactionContext) =>
+			this.write(() => {
+				for (const key of keys) this.database.put(key, undefined, this.stepOf(context));
+			}),
+		count: async (id: string, counts: boolean, context: TransactionContext) =>
+			this.write(() => {
+				this.database.put(keyOf('counts', id), counts ? { id } : undefined, this.stepOf(context));
+			}),
+	};
+}
+
+function standsAt(file: FileImport, from: ImportStand): boolean {
+	return (
+		file.state === from.state &&
+		file.run === from.run &&
+		(from.row === undefined || file.at.row === from.row) &&
+		(from.byte === undefined || file.at.byte === from.byte) &&
+		(from.choices === undefined || file.choices === from.choices)
+	);
+}
+
+/** The amount of a made file's cell in paise; null when it isn't one. */
+const paiseOf = (text: string): bigint | null => {
+	const [, minus, rupees, paise] = /^(-?)(\d+)\.(\d\d)$/.exec(text.trim()) ?? [];
+	if (rupees === undefined) return null;
+	const sum = BigInt(rupees) * 100n + BigInt(paise as string);
+	return minus ? -sum : sum;
+};
+
+/**
+ * The made kind: a name and an amount in each row. An amount that isn't one has to be answered, and so has a name that
+ * begins with "Ask"; a name that begins with "New" comes up when the rows are looked up. `{ leaveOut: true }` leaves a row
+ * out: it is written with nothing in it.
+ */
+export function madeKind(
+	hands: Hands,
+	over: { asksForColumns?: boolean; failsAt?: (rows: readonly number[], what: string) => void } = {},
+): ImportWork & ImportCounting & { refuse: FileImportTrouble | null } {
+	const { failsAt = () => undefined } = over;
+	const thingOf = ({ row, values, answer }: FileImportRow, importId: string): WrittenThing => {
+		const out = answer?.leaveOut === true;
+		const name = typeof answer?.name === 'string' ? answer.name : String(values.name);
+		return { importId, row, name: out ? '' : name, amount: out ? '0' : String(values.amount ?? 0) };
+	};
+	const textOf = ({ name, amount }: WrittenThing) => `${name} ${amount}`;
+	const kind: ImportWork & ImportCounting & { refuse: FileImportTrouble | null } = {
+		kind: 'parcels',
+		refuse: null,
+		asksForColumns: over.asksForColumns ?? false,
+		columnsFit: (columns, heading) =>
+			Object.keys(columns).sort().join() === 'amount,name' &&
+			Object.values(columns).every((column) => column >= 0 && column < heading.length),
+		read(raw: RawRow, file) {
+			failsAt([file.at.row], 'read');
+			const { name = 0, amount = 1 } = file.columns ?? {};
+			if (raw.fault)
+				return {
+					values: { name: '', amount: null },
+					marks: [{ code: raw.fault, said: raw.said, made: null, stops: true }],
+					sums: {},
+				};
+			const said = raw.cells[amount] ?? '';
+			const paise = paiseOf(said);
+			return {
+				values: { name: raw.cells[name] ?? '', amount: paise === null ? null : String(paise) },
+				marks: paise === null ? [{ code: 'amount_unreadable', said, made: null, stops: true }] : [],
+				sums: { amount: paise ?? 0n },
+			};
+		},
+		wrong: ({ marks, rows }) =>
+			marks.amount_unreadable === rows ? { code: 'no_amounts', number: null, details: {} } : null,
+		async lookUp(rows) {
+			failsAt(
+				rows.map(({ row }) => row),
+				'look up',
+			);
+			return rows.map(({ values }) => {
+				const name = String(values.name);
+				const isNew = name.startsWith('New');
+				return {
+					match: isNew ? null : { name },
+					found: isNew ? [{ code: 'new_name', said: name, made: null, stops: false }] : [],
+					needs: name.startsWith('Ask'),
+				};
+			});
+		},
+		async write(rows, file, context) {
+			failsAt(
+				rows.map(({ row }) => row),
+				'write',
+			);
+			await hands.written.put(
+				rows.map((row) => thingOf(row, file.id)),
+				context,
+			);
+		},
+		expected(row, file) {
+			const thing = thingOf(row, file.id);
+			return { text: textOf(thing), sums: { amount: BigInt(thing.amount) } };
+		},
+		async written(file, from, to) {
+			const things = (await hands.written.of(file.id)).map(([, thing]) => thing);
+			return things
+				.filter(({ row }) => row >= from && row <= to)
+				.map((thing) => ({ row: thing.row, text: textOf(thing) }));
+		},
+		async writtenTotals(file) {
+			const things = (await hands.written.of(file.id)).map(([, thing]) => thing);
+			const amount = things.reduce((sum, thing) => sum + BigInt(thing.amount), 0n);
+			return { rows: things.length, sums: { amount: String(amount) } };
+		},
+		async takeAway(importId, atMost, context) {
+			const keys = (await hands.written.of(importId, context)).slice(0, atMost).map(([key]) => key);
+			await hands.written.takeAway(keys, context);
+			return keys.length;
+		},
+		async count(file, context) {
+			failsAt([], 'count');
+			if (kind.refuse) return kind.refuse;
+			await hands.written.count(file.id, true, context);
+			return null;
+		},
+		async uncount(file, _by, context) {
+			if (kind.refuse) return kind.refuse;
+			await hands.written.count(file.id, false, context);
+			return null;
+		},
+	};
+	return kind;
+}

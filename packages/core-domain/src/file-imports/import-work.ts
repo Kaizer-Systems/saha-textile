@@ -25,14 +25,20 @@ export interface WrittenRow {
 	readonly text: string;
 }
 
+/** What has to be known of a kind before any of its rows is read. */
+export interface ImportKind {
+	readonly kind: FileImportKind;
+	/** A person says which heading holds what before the rows are read. */
+	readonly asksForColumns: boolean;
+	/** Whether these columns will do for this heading: each name one of the kind's, and none missing it can't do without. */
+	columnsFit(columns: Readonly<Record<string, number>>, heading: readonly string[]): boolean;
+}
+
 /**
  * What one kind of file brings to the common way: how a row is read, what it is matched to, where it is written. Everything
  * else (the batches, the stops, the sums, the check, giving up) is the same for all of them.
  */
-export interface ImportWork {
-	readonly kind: FileImportKind;
-	/** A person says which heading holds what before the rows are read. */
-	readonly asksForColumns: boolean;
+export interface ImportWork extends ImportKind {
 	read(row: RawRow, file: FileImport): ReadRow;
 	/** What is wrong with the file as a whole, once all of it is read; null when nothing is. */
 	wrong(file: FileImport): FileImportTrouble | null;

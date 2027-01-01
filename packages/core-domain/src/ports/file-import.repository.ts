@@ -14,8 +14,9 @@ export class ImportUnderWayError extends Error {
 export interface ImportStand {
 	readonly state: FileImportState;
 	readonly run: number;
-	/** The row the next batch begins at: nobody else did the batch meanwhile. */
+	/** Where the next batch begins: nobody else did the batch meanwhile. Blank rows move only the byte. */
 	readonly row?: number;
+	readonly byte?: number;
 	/** What the person looked at is still what stands. */
 	readonly choices?: number;
 }
@@ -34,10 +35,14 @@ export interface FileImportRepository {
 		context?: TransactionContext,
 	): Promise<FileImport | null>;
 	/**
-	 * What the worker does next: an import with work to do, whose wait is over, and that isn't among `except`. The one that
-	 * moved longest ago comes first, so several take turns.
+	 * What the worker does next: an import with work to do whose wait is over (`hasWork`). The one that moved longest ago
+	 * comes first, so several take turns.
 	 */
-	nextForWork(now: string, except: readonly string[]): Promise<FileImport | null>;
+	nextForWork(now: string): Promise<FileImport | null>;
+	/** Those at their last step whose wait is over, the one that moved longest ago first. */
+	atLastStep(now: string): Promise<FileImport[]>;
+	/** Uploads nobody has gone on with since then. */
+	quietUploads(before: string): Promise<FileImport[]>;
 }
 
 /** What the database itself adds up over the waiting rows of an import. */

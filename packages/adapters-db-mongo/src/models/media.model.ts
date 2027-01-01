@@ -42,6 +42,8 @@ export interface MediaAssetDoc {
 	cutFrom?: { assetId: string; region: { x: number; y: number; width: number; height: number } } | null;
 	/** Files kept after a Replace until they are swept (decision 11). */
 	keptFiles?: unknown[];
+	/** Deletions of this photo's files that are under way (`holdFiles`): the store's own, no part of the photo it answers. */
+	filesHeld?: { hold: string; until: Date }[];
 	dominantColor: string | null;
 	thumbHash: string | null;
 	visibility: string;
@@ -89,6 +91,8 @@ const MediaAssetSchema = new Schema<MediaAssetDoc>(
 		cutFrom: { type: Schema.Types.Mixed, default: null },
 		/** Files kept after a Replace until their `deleteAfter` (ISO time), then swept (decision 11). */
 		keptFiles: { type: [Schema.Types.Mixed], default: [] },
+		/** Deletions of this photo's files that are under way, each until when at most (`holdFiles`); absent for most photos. */
+		filesHeld: { type: [{ _id: false, hold: String, until: Date }], default: undefined },
 		dominantColor: { type: String, default: null },
 		thumbHash: { type: String, default: null },
 		visibility: { type: String, enum: MediaVisibility.options, default: 'public' },

@@ -1,7 +1,7 @@
 import type { YouTubeFeedCache, YouTubeVideoSummary } from '@saha-textile/contracts';
 
+import type { CdnPurgePort } from '../ports/cdn-purge.port';
 import type { ImageCodecPort } from '../ports/image-codec.port';
-import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type { SiteSettingsRepository } from '../ports/site-settings.repository';
 import type { StoragePort } from '../ports/storage.port';
 import type { YouTubePort } from '../ports/youtube.port';
@@ -16,14 +16,18 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
  * Each poster is rendered to WebP and stored at `youtube/<id>-<fingerprint>.webp`. The key
  * changes whenever the picture does, so a cached old copy can never be shown in its place, and
  * an unchanged picture keeps its key. Keys no longer used (a changed picture, a video that left
- * the list) are queued for deletion and CDN purge, so the set stays exactly what the shop shows.
+ * the list) are deleted and purged from the CDN here, so the set stays exactly what the shop shows.
  * A picture that cannot be fetched or decoded keeps its old copy, or YouTube's own URL.
+ *
+ * Only a refresh shows a poster, and refreshes run one at a time (the worker's lease), so none can be shown again between
+ * finding it unused and deleting it. Should storage not answer, the list of old files stays with the videos and the next
+ * refresh deletes those the shop still doesn't show.
  */
 export const copyYouTubePosters = async (deps: {
 	youtube: Pick<YouTubePort, 'downloadThumbnail'>;
 	codec: Pick<ImageCodecPort, 'render'>;
-	storage: Pick<StoragePort, 'upload' | 'getUrl'>;
-	queue: MediaJobQueuePort;
+	storage: Pick<StoragePort, 'upload' | 'getUrl' | 'deleteMany'>;
+	cdn: CdnPurgePort;
 	settings: SiteSettingsRepository;
 }): Promise<{ copied: number; kept: number; removed: number }> => {
 	const feed: YouTubeFeedCache | null = await deps.settings.get('youtube.feed');
@@ -68,14 +72,7 @@ export const copyYouTubePosters = async (deps: {
 		const made = done.get(row.videoId);
 		return made ? { ...row, posterKey: made.posterKey, posterUrl: made.posterUrl } : row;
 	};
-	const next = {
-		...latest,
-		videos: latest.videos.map(withPoster),
-		shorts: latest.shorts.map(withPoster),
-		retiredPosters: [],
-	};
-	await deps.settings.set('youtube.feed', next);
-
+	const next = { ...latest, videos: latest.videos.map(withPoster), shorts: latest.shorts.map(withPoster) };
 	const used = new Set([...next.videos, ...next.shorts].flatMap((row) => (row.posterKey ? [row.posterKey] : [])));
 	// Old files are named by key; the addresses to purge are this bucket's, not the ones saved.
 	const before = [
@@ -83,12 +80,12 @@ export const copyYouTubePosters = async (deps: {
 		...(latest.retiredPosters ?? []).map((item) => item.key),
 	];
 	const stale = [...new Set(before.filter((key) => !used.has(key)))];
+	const retiredPosters = stale.map((key) => ({ key, url: deps.storage.getUrl(key) }));
+	await deps.settings.set('youtube.feed', { ...next, retiredPosters });
 	if (stale.length) {
-		await deps.queue.enqueue({
-			type: 'delete-objects',
-			keys: stale,
-			urls: stale.map((key) => deps.storage.getUrl(key)),
-		});
+		await deps.storage.deleteMany(stale);
+		await deps.cdn.purgeUrls(retiredPosters.map((item) => item.url));
+		await deps.settings.set('youtube.feed', { ...next, retiredPosters: [] });
 	}
 	return { copied, kept, removed: stale.length };
 };

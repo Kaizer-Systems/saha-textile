@@ -1,9 +1,11 @@
 import type { MediaAsset, MediaCutRegion, MediaVersion } from '@saha-textile/contracts';
 
 import type { ImageCutPort } from '../ports/image-codec.port';
+import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type { MediaAssetRepository, MediaCutRepository } from '../ports/media.repository';
 import type { StoragePort } from '../ports/storage.port';
 
+import { FILES_WAIT_MS } from './delete-files';
 import { maxPhotoBytes } from './policy';
 import type { ProcessOutcome } from './process-asset';
 import { versionIdOf } from './profiles';
@@ -229,7 +231,7 @@ export function swatchesLeftBehind(
 export interface DropCutDeps {
 	assets: Pick<MediaAssetRepository, 'findById' | 'countReferences' | 'hardDelete'>;
 	storage: Pick<StoragePort, 'getUrl'>;
-	queue: { enqueue(job: { type: 'delete-objects'; keys: string[]; urls: string[] }): Promise<void> };
+	queue: Pick<MediaJobQueuePort, 'enqueue'>;
 }
 
 export type DropCutOutcome = 'dropped' | 'in_use' | 'not_a_cut' | 'gone';
@@ -250,7 +252,8 @@ export async function dropUnusedCut(deps: DropCutDeps, input: { assetId: string 
 	];
 	const keys = cut.originalStorageKey ? [...sizes, cut.originalStorageKey] : sizes;
 	const urls = cut.visibility === 'public' ? sizes.map((key) => deps.storage.getUrl(key)) : [];
-	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls });
+	// Asked for first, so that a stop leaves no file behind; the files go once their record has gone.
+	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls }, { delayMs: FILES_WAIT_MS });
 	await deps.assets.hardDelete(cut.id);
 	return 'dropped';
 }

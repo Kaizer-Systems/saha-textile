@@ -207,6 +207,11 @@ export async function buildZip(deps: ZipBuildDeps, input: { zipId: string }): Pr
 		}
 	}
 
+	/** Nothing is kept of a .zip not made, unless another run of it has: its file has this same name. */
+	const leave = async () => {
+		if ((await deps.zips.find(zip.id))?.state === 'ready') return;
+		await deps.storage.delete(zip.storageKey).catch(() => undefined);
+	};
 	try {
 		const stored = await deps.storage.uploadStream({
 			key: zip.storageKey,
@@ -215,7 +220,7 @@ export async function buildZip(deps: ZipBuildDeps, input: { zipId: string }): Pr
 			signal: stop,
 		});
 		if (stop.aborted) {
-			await deps.storage.delete(zip.storageKey).catch(() => undefined);
+			await leave();
 			return 'cancelled';
 		}
 		const readyAt = deps.now();
@@ -227,13 +232,13 @@ export async function buildZip(deps: ZipBuildDeps, input: { zipId: string }): Pr
 			expiresAt: new Date(readyAt.getTime() + ZIP_KEEP_HOURS * 3_600_000).toISOString(),
 		});
 		if (!done) {
-			// Cancelled at the very end: nothing is kept.
-			await deps.storage.delete(zip.storageKey).catch(() => undefined);
+			// Cancelled at the very end.
+			await leave();
 			return 'cancelled';
 		}
 		return 'ready';
 	} catch (error) {
-		await deps.storage.delete(zip.storageKey).catch(() => undefined);
+		await leave();
 		if (stop.aborted) return 'cancelled';
 		await deps.zips.update(zip.id, {
 			state: 'failed',

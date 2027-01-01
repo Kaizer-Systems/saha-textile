@@ -90,6 +90,18 @@
 		{
 			"in": ["CatalogService.sendToSearch"],
 			"reason": "Search is asked at once, right after the step that put these products in the search queue. After a stop, or when search refuses, the worker finds them there."
+		},
+		{
+			"in": ["MongoMediaAssetRepository.holdFiles", "MongoMediaAssetRepository.releaseFiles"],
+			"reason": "While a worker deletes files of a photo, no run makes pictures that could need them. The hold runs out by itself after two minutes."
+		},
+		{
+			"in": ["MongoMediaAssetRepository.dropKept"],
+			"reason": "Forgets the files whose deletion was asked for. After a stop they stay on the photo's list, and the daily sweep asks for them again."
+		},
+		{
+			"in": ["MongoStorageLedgerRepository.reserve", "MongoStorageLedgerRepository.release"],
+			"reason": "Room held for a file on its way into storage. It runs out by itself: after an hour for an upload, with its file for a .zip download."
 		}
 	],
 	"several": [
@@ -112,6 +124,10 @@
 		{
 			"in": ["processMainPhoto"],
 			"reason": "The mark alone changes nothing on the shop. After a stop the queue runs the same job again, which marks the photo again and makes the sizes."
+		},
+		{
+			"in": ["copyYouTubePosters"],
+			"reason": "The posters' old files are listed in the same save that shows the new ones. Once they are deleted the list is emptied; after a stop the next refresh finds it."
 		}
 	],
 	"each": [
@@ -438,13 +454,8 @@
 			"several": {
 				"BrandService.save": 2,
 				"EmailPicturesService.remove": 2,
-				"MediaLibraryService.addVersions": 3,
-				"MediaLibraryService.cancelUpload": 2,
-				"MediaLibraryService.finalizeFile": 2,
-				"MediaLibraryService.finalizePhoto": 2,
+				"MediaLibraryService.addVersions": 2,
 				"MediaLibraryService.makeCut": 2,
-				"MediaLibraryService.presignFile": 2,
-				"MediaLibraryService.presignPhoto": 2,
 				"MediaLibraryService.removeVersion": 2,
 				"MediaLibraryService.renameFile": 2,
 				"MediaLibraryService.renameFolder": 2,
@@ -452,24 +463,19 @@
 				"MediaLibraryService.writeVersions": 2,
 				"MediaProfilesService.remove": 2,
 				"MediaProfilesService.update": 2,
-				"MediaReplaceService.cancel": 2,
 				"MediaReplaceService.eachOlder": 2,
-				"MediaReplaceService.finish": 3,
-				"MediaReplaceService.refresh": 4,
-				"MediaReplaceService.rename": 4,
-				"MediaReplaceService.setFocal": 5,
-				"MediaReplaceService.start": 3,
-				"MediaService.finalize": 2,
-				"MediaService.presign": 2,
+				"MediaReplaceService.finish": 2,
+				"MediaReplaceService.refresh": 2,
+				"MediaReplaceService.rename": 2,
+				"MediaReplaceService.setFocal": 3,
 				"MediaService.remove": 2,
 				"MediaService.updateRole": 2,
 				"MediaService.updateText": 3,
 				"MediaSharingService.create": 2,
 				"MediaSharingService.update": 2,
-				"MediaStorageService.check": 3,
+				"MediaStorageService.check": 2,
 				"MediaStorageService.saveSettings": 2,
 				"MediaZipsService.cancel": 2,
-				"MediaZipsService.create": 2,
 				"ReviewsService.moderate": 2,
 				"ReviewsService.update": 2
 			},
@@ -645,7 +651,6 @@
 				"drainStockMoved",
 				"publishReviewPhotos",
 				"refreshBrandStrips",
-				"sweepKeptFiles",
 				"sweepUnfinishedUploads",
 				"sweepUnusedCuts",
 				"sweepZips"

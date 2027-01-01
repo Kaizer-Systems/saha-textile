@@ -33,7 +33,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { CountryOffer } from '../countries/country-offer';
 import { CurrencyService } from '../currency/currency.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -109,10 +109,12 @@ export class GiftCardCatalogueService {
 		return (await this.store.settings(context)) ?? GiftCardSettings.parse({});
 	}
 
+	/** Saved only from the settings the page was filled from. */
 	saveSettings(write: GiftCardSettingsWrite, by: string | null, now = new Date()): Promise<GiftCardSettings> {
 		const line = { entityType: 'gift_card_settings', retentionTier: 'financial_security' } as const;
 		return this.log.step({ ...line, action: 'settings.gift_card.update', by }, async (context) => {
 			const stored = await this.settings(context);
+			refuseOlderCopy(write.expectedUpdatedAt, stored.updatedAt);
 			const saved = await this.store.saveSettings(
 				GiftCardSettings.parse({
 					...write,

@@ -154,12 +154,20 @@ describe('Settings › Gift cards', () => {
 				amountsINR: [5_000, 1_000, 5_000],
 				minINR: 500,
 				maxINR: 50_000,
+				expectedUpdatedAt: null,
 			},
 			'adm_1',
 			NOW,
 		);
 		expect(saved).toMatchObject({ amountsINR: [1_000, 5_000], updatedBy: 'adm_1', updatedAt: NOW.toISOString() });
+		expect(saved).not.toHaveProperty('expectedUpdatedAt');
 		expect((await service.settings()).sellOnWebsite).toBe(false);
+		// The page as somebody else read it before that save.
+		const older = { ...GiftCardSettings.parse({}), expectedUpdatedAt: null };
+		await expect(service.saveSettings(older, 'adm_2', NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+		});
+		expect(await service.settings()).toEqual(saved);
 	});
 });
 
@@ -425,7 +433,14 @@ describe('a gift card in the bag', () => {
 			refusal('gift_card_above_max'),
 		);
 		await service.saveSettings(
-			{ sellOnWebsite: false, validityMonths: 12, amountsINR: [1_000], minINR: 500, maxINR: 50_000 },
+			{
+				sellOnWebsite: false,
+				validityMonths: 12,
+				amountsINR: [1_000],
+				minINR: 500,
+				maxINR: 50_000,
+				expectedUpdatedAt: (await service.settings()).updatedAt,
+			},
 			null,
 		);
 		await expect(service.price(choice({ designId: dhunuchi.id }), 'en', NOW)).rejects.toMatchObject(

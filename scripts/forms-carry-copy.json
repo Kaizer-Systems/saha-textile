@@ -122,7 +122,6 @@
 			"PUT /admin/accounts/banks/layouts",
 			"PUT /admin/commission/exceptions/:id",
 			"POST /admin/shipping/exceptions/:id",
-			"PUT /admin/gift-cards/settings",
 			"PUT /admin/settings/brand",
 			"PUT /admin/storefront-settings/search",
 			"PUT /admin/storefront-settings/share",

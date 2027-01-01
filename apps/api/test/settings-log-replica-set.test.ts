@@ -190,7 +190,11 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			save: async (n) => {
 				const now = await gifts().settings();
 				return gifts().saveSettings(
-					GiftCardSettingsWrite.parse({ ...now, maxINR: 60_000 + 100 * n }),
+					GiftCardSettingsWrite.parse({
+						...now,
+						maxINR: 60_000 + 100 * n,
+						expectedUpdatedAt: now.updatedAt,
+					}),
 					OWNER_ID,
 				);
 			},

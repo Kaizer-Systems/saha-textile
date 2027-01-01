@@ -205,6 +205,7 @@ The two ledgers come with **CH-COMMON v12**. Books set up from an earlier chart 
 - **Amounts offered** is a chip field. Each amount is a chip with × to remove it. Add amount takes a typed amount on Enter or when the box loses focus; "20,000" is one amount. There are at most 8 amounts, and Save checks the hundreds rule and the range.
 - **Reminders** (30 and 7 days before a card lapses) and **Refund grace** (90 days) are fixed rules, shown as plain text.
 - **Who may issue promotional cards** names the permission, Issue promotional gift cards, and links to Roles.
+- **Save** goes through only from the settings the page was filled from: `PUT /admin/gift-cards/settings` names their `updatedAt` (`expectedUpdatedAt`, null before the first Save), and an older one is refused with "Someone else saved this first. Reload to see their changes." What was typed stays on the page.
 
 **The holder's name.** Customers › Gift cards and a card's page show the name the holder's account has now, and the search finds a card by it. The card itself keeps the name of the day it was added (`heldBy.name`): it is shown once the account is deleted, and the search still finds the card by it.
 

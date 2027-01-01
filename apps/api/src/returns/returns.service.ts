@@ -123,6 +123,7 @@ import {
 	refundsToWallet,
 	refundWayRefusal,
 	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
+	type LedgerRef,
 	roundMoney,
 	rupeeShareToWallet,
 	buyerAskedRecord,
@@ -153,6 +154,7 @@ import {
 
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { BooksPostingService } from '../ledger/books-posting';
 import { AdminOrdersService, metaOf } from '../admin-orders/admin-orders.service';
 import { ParcelEndStatesService } from '../admin-orders/parcel-end-states.service';
 import { CommissionEntriesService } from '../commission/commission-entries.service';
@@ -395,6 +397,9 @@ export class ReturnsService {
 		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
 		@Inject(DateRulesService)
 		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** The gateway's own clearing, which its refunds come out of; last. Not optional where the app wires it. */
+		@Inject(BooksPostingService)
+		private readonly books: Pick<BooksPostingService, 'gatewayMoney'> | null = null,
 	) {}
 
 	/**
@@ -3000,6 +3005,8 @@ export class ReturnsService {
 			);
 			const money = refundInPaymentCurrency(paid, restPaise / 100, earlier);
 			if (!money.fits) throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
+			// Where its money waits, known before the gateway is asked: nothing may fail between its answer and the books.
+			ledger = await this.gatewayMoney(paid, actorId);
 			reference = gatewayRefundReference(roundPrefix('CN', note), note.id);
 			// The intent first: the claims and "being sent" are saved before the gateway hears of this refund.
 			gatewayClaim = [{ paymentId: paid.id, paise: restPaise, gatewayReference: reference }];
@@ -3025,7 +3032,6 @@ export class ReturnsService {
 			if (said && said !== 'made')
 				throw new ConflictException(accountsRefusal('credit_note_refund_gateway_unanswered'));
 			paidBack = { paymentId: paid.id, currency: money.currency, amount: money.amountMinor / 100 };
-			ledger = { role: 'gateway_clearing' };
 		} else if (write.how === 'by_hand') {
 			const chart = await this.ledger.chart();
 			const from = chart.ledgers.find((l) => l.id === write.ledgerId);
@@ -3259,6 +3265,11 @@ export class ReturnsService {
 			...this.claimsOf(this.giftCardShares(walletPays, walletPaise)),
 			...this.claimsOf(this.giftCardShares(giftPays, giftPaise)),
 		];
+		// Where each gateway's money waits, known before any gateway is asked: nothing may fail between its answer and the
+		// books.
+		const gatewayLedgers = new Map<string, LedgerRef>();
+		for (const { payment, ask } of parts)
+			if (ask) gatewayLedgers.set(payment.id, await this.gatewayMoney(payment, actorId));
 		const allPaise = walletPaise + restPaise + giftPaise + keptPaise;
 		const live = await this.startRefund(note, write, claims, allPaise, actorId, now, replaced);
 		// Each share where it goes: the gateway asked now (its own reference), the others as typed.
@@ -3290,7 +3301,7 @@ export class ReturnsService {
 					amount: money.amountMinor / 100,
 					reference,
 					ledgerId: null,
-					ledger: { role: 'gateway_clearing' },
+					ledger: gatewayLedgers.get(payment.id) as LedgerRef,
 				});
 			} else if (way.how === 'card_machine') {
 				const clearing = await this.machineClearing(payment, actorId);
@@ -3500,6 +3511,11 @@ export class ReturnsService {
 	): 'cash' | 'bank' | 'other' {
 		const from = chart.ledgers.find((l) => l.id === ledgerId);
 		return from ? ledgerClass(from, chart.groups) : 'other';
+	}
+
+	/** Where the gateway that took a payment keeps the shop's money: its refund comes out of there (audit A-10). */
+	private async gatewayMoney({ gateway }: Pick<OrderPayment, 'gateway'>, by: string | null): Promise<LedgerRef> {
+		return (await this.books?.gatewayMoney(gateway?.id, by)) ?? { role: 'gateway_clearing' };
 	}
 
 	/** The clearing a card machine payment waited in: the one fixed when it was taken, else its machine's, else none. */

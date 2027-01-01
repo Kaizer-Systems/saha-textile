@@ -3,7 +3,7 @@ title: Refund vouchers
 description: Cancel and refund a paid order before its invoice; the refund voucher (Rule 51) made with each refund, tried again or paid by bank transfer when the gateway refuses.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch buyer asked wallet at your request how the buyer asked their words one refund instruction per payment each way card machine refund machine refund reference UPI back cash refund change link refund table refund refused refund still due gateway's answer what happened amber toast paid so far refunded
 source_of_truth:
     - packages/contracts/src/refund-ways.ts
@@ -178,6 +178,8 @@ Once the money has gone back (refunded):
 | Debit            | Credit                                                                                                                  |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Customer advance | Gateway clearing (gateway refund), the card machine's clearing (card machine refund), or the chosen cash or bank ledger |
+
+A gateway refund comes out of the clearing that gateway's payments wait in: its own (CCAvenue clearing) once the gateway has a bank, else where Settings › Where money lands puts gateway money (`BooksPostingService.gatewayMoney`).
 
 A card machine refund goes against the clearing the payment waited in: the ledger fixed when it was taken, else its Settings › Payment methods row's clearing, else the shared UPI and card clearing.
 

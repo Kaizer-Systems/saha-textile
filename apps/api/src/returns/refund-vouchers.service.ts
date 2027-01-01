@@ -32,6 +32,7 @@ import {
 	gatewayRefundReference,
 	istDay,
 	ledgerClass,
+	type LedgerRef,
 	type LocationRepository,
 	leftOutPieces,
 	type OrderMoney,
@@ -69,6 +70,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { BooksPostingService } from '../ledger/books-posting';
 import { type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
 import { orderMoved, refuseIfMoved } from '../admin-orders/order-moved';
 import { PaymentRequestsService } from '../admin-orders/payment-requests.service';
@@ -234,6 +236,9 @@ export class RefundVouchersService {
 		@Optional()
 		@Inject(PaymentMethodsService)
 		private readonly paymentMethods: Pick<PaymentMethodsService, 'landingFor'> | null = null,
+		/** The gateway's own clearing, which its refunds come out of; last. Not optional where the app wires it. */
+		@Inject(BooksPostingService)
+		private readonly books: Pick<BooksPostingService, 'gatewayMoney'> | null = null,
 	) {}
 
 	/**
@@ -1250,13 +1255,10 @@ export class RefundVouchersService {
 									{ role: 'debtors_control' }
 								: voucher.ledgerId
 									? { id: voucher.ledgerId }
-									: // A card machine with no clearing of its own: the shared UPI and card clearing.
-										{
-											role:
-												voucher.how === 'card_machine'
-													? 'upi_card_clearing'
-													: 'gateway_clearing',
-										},
+									: voucher.how === 'card_machine'
+										? // A card machine with no clearing of its own: the shared UPI and card clearing.
+											{ role: 'upi_card_clearing' }
+										: await this.gatewayMoney(voucher.paymentId, actorId),
 					voucher.chargeINR,
 					voucher.markupINR > 0
 						? { ledger: { id: await this.markupLedger(actorId) }, amountINR: voucher.markupINR }
@@ -1271,6 +1273,12 @@ export class RefundVouchersService {
 			actorId,
 		);
 		return { ...voucher, voucherId: posted.id, ...(giftCardLots ? { giftCardLots } : {}) };
+	}
+
+	/** Where the gateway that took a payment keeps the shop's money: its refund comes out of there (audit A-10). */
+	private async gatewayMoney(paymentId: string, by: string | null): Promise<LedgerRef> {
+		const { gateway } = await this.payment(paymentId);
+		return (await this.books?.gatewayMoney(gateway?.id, by)) ?? { role: 'gateway_clearing' };
 	}
 
 	/** Gift cards outstanding; books set up before CH-COMMON v12 get it at first use (no migration). */

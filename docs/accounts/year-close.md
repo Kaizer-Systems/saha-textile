@@ -3,7 +3,7 @@ title: Year close
 description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), how a closed year is reopened or marked finalised, and how reports read the years after.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: year close reopen closed year second person approve request lapse finalised finalise accounts approved audited income-tax return filed years close in order history capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -50,6 +50,8 @@ be closed once they are posted and up to date.
 - **GST**: each active GSTIN's returns for the months it was registered; a quarterly return is due for its quarter,
   named by the quarter's last month, as the GST module's periods give it.
 - **Stock count**: every active warehouse's year-end stock settled (see [The year-end stock](#the-year-end-stock)).
+- **Suspense and clearing**: every ledger under Suspense, and every clearing ledger: each payment gateway's own, a
+  payment method's own, Payment gateway clearing, UPI and card clearing, and Cash on delivery with couriers.
 
 ### What is settled on the page itself
 

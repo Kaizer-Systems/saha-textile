@@ -39,6 +39,8 @@ import {
 	type YearCloseView,
 } from '@saha-textile/contracts';
 import {
+	GATEWAY_CLEARING,
+	PAYMENT_METHOD_CLEARING_ROLE,
 	PROFIT_CHOICES,
 	PROFIT_LEDGERS,
 	addDays,
@@ -132,7 +134,14 @@ const refuse = (code: string, params?: Record<string, string | number>) =>
 /** The financial year's first month when the company has saved none: the contract's own default (data, not code). */
 const YEAR_START_DEFAULT = CompanyProfile.shape.financialYearStartMonth.parse(undefined);
 /** Clearing ledgers that should be empty at the year's end, besides everything under Suspense. */
-const CLEARING_ROLES = ['gateway_clearing', 'upi_card_clearing', 'cod_receivable'] as const;
+const CLEARING_ROLES: readonly string[] = [
+	'gateway_clearing',
+	...Object.values(GATEWAY_CLEARING).map(({ role }) => role),
+	// The clearing of a UPI, card machine or courier row with a bank of its own.
+	PAYMENT_METHOD_CLEARING_ROLE,
+	'upi_card_clearing',
+	'cod_receivable',
+];
 const KEEP: ProfitChoice = { option: 'keep', reserveBasis: 'percent', reserveValue: 0 };
 /** What a choice posts, as a key: the reserve's figures count only for the general reserve. */
 const choiceKey = (choice: ProfitChoice): string =>

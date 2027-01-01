@@ -3247,6 +3247,41 @@ describe('Refund now with one instruction per payment (brief "Refunds, fees and 
 		});
 	});
 
+	it('takes each gateway’s refund out of that gateway’s own clearing, one way or one per payment (A-10)', async () => {
+		const gatewayMoney = vi.fn(async (gateway: string) => ({ id: `led_${gateway}` }));
+		const one = setup({ payments: [online('pm_on', 4_680)] });
+		Object.assign(one.service, { books: { gatewayMoney } });
+		await one.service.refund((await issued(one)).note.id, { how: 'gateway' }, 'adm_1', NOW);
+		expect(credit(one, -1)).toEqual({ id: 'led_ccavenue' });
+
+		const two = setup({ payments: [online('pm_a', 3_000, 'CCA-A'), online('pm_b', 3_000, 'CCA-B')] });
+		Object.assign(two.service, { books: { gatewayMoney } });
+		await two.service.refund(
+			(await issued(two)).note.id,
+			each([
+				{ paymentId: 'pm_a', way: { how: 'gateway' } },
+				{ paymentId: 'pm_b', way: { how: 'gateway' } },
+			]),
+			'adm_1',
+			NOW,
+		);
+		expect([credit(two, -2), credit(two, -1)]).toEqual([{ id: 'led_ccavenue' }, { id: 'led_ccavenue' }]);
+		expect(gatewayMoney).toHaveBeenLastCalledWith('ccavenue', 'adm_1');
+	});
+
+	it('asks no gateway while where its money waits can’t be read (A-10)', async () => {
+		const refundCalls: unknown[] = [];
+		const made = setup({ payments: [online('pm_on', 4_680)], refundCalls });
+		const gatewayMoney = async () => Promise.reject(new Error('db_down'));
+		Object.assign(made.service, { books: { gatewayMoney } });
+		const { note } = await issued(made);
+		const ways = each([{ paymentId: 'pm_on', way: { how: 'gateway' } }]);
+		await expect(made.service.refund(note.id, { how: 'gateway' }, 'adm_1', NOW)).rejects.toThrow('db_down');
+		await expect(made.service.refund(note.id, ways, 'adm_1', NOW)).rejects.toThrow('db_down');
+		expect(refundCalls).toEqual([]);
+		expect(made.notes.find((x) => x.id === note.id)?.refund).not.toHaveProperty('sending');
+	});
+
 	it('names each later gateway share’s own reference, and a card machine with no clearing uses the shared one', async () => {
 		const refundCalls: { refundReference: string }[] = [];
 		const made = setup({

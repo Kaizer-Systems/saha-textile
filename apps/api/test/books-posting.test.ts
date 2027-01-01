@@ -936,6 +936,15 @@ describe('a gateway payment waits in its gateway’s own clearing (brief 26 revi
 		);
 	});
 
+	it('takes a gateway’s refund from where its payments wait: its own clearing, else Where money lands (A-10)', async () => {
+		const own = setup({ routing: banked });
+		expect(await own.service.gatewayMoney('paypal', 'adm_1')).toEqual({ id: 'led_role_gateway_clearing_paypal' });
+		const none = setup({ routing: null });
+		expect(await none.service.gatewayMoney('ccavenue', 'adm_1')).toEqual({ role: 'gateway_clearing' });
+		// A payment that names no gateway: where gateway money lands.
+		expect(await own.service.gatewayMoney(undefined, 'adm_1')).toEqual({ role: 'gateway_clearing' });
+	});
+
 	it('lands where Where money lands puts gateway money while the gateway has no bank, or none is stored', async () => {
 		for (const over of [
 			{ routing: null },

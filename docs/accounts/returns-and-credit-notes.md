@@ -3,7 +3,7 @@ title: Returns and credit notes
 description: Returns checked piece by piece, credit notes taken from the invoice line, price adjustments, parcels brought back, Cancel and debit notes, Refund now, the edit log, one editor at a time, and the order's Documents card.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: return credit note debit note extra charge supplementary invoice split delivery price adjustment undelivered parcel refund s.34 deadline commercial credit note late rule 53 restock damaged write off input tax s.17(5)(h) cancel super admin edit log document lock take over return note documents card buyer asked wallet refund to wallet at your request
 source_of_truth:
     - packages/contracts/src/returns.ts
@@ -61,7 +61,7 @@ A **price adjustment** is a credit note without goods: each line lowered by an a
 
 The input tax line is a voucher of its own: each written-off piece's cost times the line's GST rate, split into CGST and SGST (purchases are taken as made within the State). Nothing is posted when no piece was written off. Cancel and debit notes post its opposite.
 
-Refund: debit Sundry debtors, credit Gateway clearing (gateway) or the chosen cash or bank ledger (by hand). A gateway refund uses our own reference, `CN` and the note's id in letters and digits only (at most 30, CCAvenue's limit), so a retry never refunds twice.
+Refund: debit Sundry debtors, credit the gateway's own clearing (gateway; where Where money lands puts gateway money while the gateway has no bank) or the chosen cash or bank ledger (by hand). A gateway refund uses our own reference, `CN` and the note's id in letters and digits only (at most 30, CCAvenue's limit), so a retry never refunds twice.
 
 A PayPal payment's share goes to the customer's wallet instead (Credit: Customer wallet balances). When the return
 wasn't the customer's choice, the wallet also gets the PayPal mark-up that was in the order's foreign price: the PayPal

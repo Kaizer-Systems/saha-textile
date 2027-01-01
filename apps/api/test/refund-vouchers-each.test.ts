@@ -1,5 +1,5 @@
 import type { OrderPayment } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { refundMethodWords } from '../src/documents/refund-voucher-print';
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
@@ -133,6 +133,20 @@ const actor = { id: 'adm_1', name: null };
 const credited = (made: ReturnType<typeof setup>, i: number) => made.posted[i]?.lines.at(-1);
 
 describe('one refund instruction per payment (brief "Refunds, fees and draft entries" §1)', () => {
+	it('takes a gateway’s refund out of that gateway’s own clearing (A-10)', async () => {
+		const made = setup({ payments: [online] });
+		const gatewayMoney = vi.fn(async () => ({ id: 'led_ccavenue' }));
+		Object.assign(made.service, { books: { gatewayMoney } });
+		await made.service.cancelAndRefund(
+			'ord_1',
+			each([{ paymentId: 'pay_on', way: { how: 'gateway' } }]),
+			actor,
+			NOW,
+		);
+		expect(credited(made, 0)).toMatchObject({ ledger: { id: 'led_ccavenue' }, creditPaise: 200_000 });
+		expect(gatewayMoney).toHaveBeenCalledWith('ccavenue', 'adm_1');
+	});
+
 	it('refunds an order paid online and by UPI each its own way, the gateway for its share only', async () => {
 		const made = setup();
 		const vouchers = await made.service.cancelAndRefund(

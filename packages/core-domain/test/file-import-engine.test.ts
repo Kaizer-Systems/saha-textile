@@ -78,7 +78,7 @@ function made(over: { asksForColumns?: boolean; most?: number; mostBytes?: numbe
 			const file = find(id);
 			if (file.state === until) return file;
 			if (file.waiting) later(61_000);
-			if (hasWork(file)) await engine.round(() => false);
+			if (hasWork(file)) await engine.round(() => find(id).state === until);
 			else if (file.state === 'columns') await desk.pickColumns(id, { name: 0, amount: 1 });
 			else if (file.state === 'placing' && file.open) {
 				const row = database.rowsOf(id).find(({ needs, answer }) => needs && !answer);

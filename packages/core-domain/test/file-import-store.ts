@@ -91,9 +91,16 @@ export class MadeDatabase {
 		} else this.apply(new Map([[key, value]]));
 	}
 
-	/** False when somebody else changed a document of the step meanwhile: then it begins again. */
+	/**
+	 * False when somebody else changed a document of the step meanwhile, or began an import for the same place: then it
+	 * begins again, and finds what the other one wrote.
+	 */
 	end(step: Step): boolean {
 		if ([...step.seen].some(([key, version]) => (this.versions.get(key) ?? 0) !== version)) return false;
+		const places = this.all<FileImport>('import|', step)
+			.filter(([, { state }]) => isUnderWay(state))
+			.map(([, { kind, placeId }]) => `${kind} ${placeId}`);
+		if (new Set(places).size !== places.length) return false;
 		this.apply(step.writes);
 		return true;
 	}

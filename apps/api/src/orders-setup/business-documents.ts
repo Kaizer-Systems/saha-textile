@@ -1,5 +1,11 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { type BusinessRepository, type LedgerRepository, payableSetOffRows } from '@saha-textile/core-domain';
+import {
+	businessOn,
+	type BusinessRepository,
+	istDay,
+	type LedgerRepository,
+	payableSetOffRows,
+} from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
 import { DocumentFormatsService } from '../documents/document-formats.service';
@@ -33,6 +39,13 @@ export class BusinessDocuments {
 		// F-15: a receipt's TDS row shares its document; the receipt prints from the money received.
 		const first = entries.find((row) => row.kind !== 'tdsDeducted');
 		if (!first) throw new NotFoundException(codedRefusal('document_missing', 'No such document', 'documentId'));
+		// The business as it was on the paper's day, by what was recorded when the paper was made.
+		const known = await this.formats.issuedAt(
+			['receipt', 'moneyReceipt', 'journal'],
+			first.documentNumber,
+			documentId,
+		);
+		const held = businessOn(business, { day: istDay(first.at), known: known ?? first.at });
 		const number = (first.documentNumber ?? documentId).replace(/[^A-Za-z0-9-]+/g, '-');
 		if (first.documentType === 'receipt') {
 			// Locations brief §9b: a business's receipt or journal records no location: the default stock location's.
@@ -43,7 +56,7 @@ export class BusinessDocuments {
 				issuedAt: first.at,
 			});
 			const issued = await this.formats.issuedReceipt(first.documentNumber, documentId);
-			const data = businessReceiptData(business, first, seller, issued);
+			const data = businessReceiptData(held, first, seller, issued);
 			return { fileName: `receipt-${number}.pdf`, data: await this.formats.renderActive('receipt', data) };
 		}
 		if (first.documentType === 'journal') {
@@ -54,7 +67,7 @@ export class BusinessDocuments {
 				issuedAt: first.at,
 			});
 			const record = setOffs.find((row) => row.id === (first.reversalOf ?? first.id))?.setOff;
-			const data = journalData(business, entries, seller, record);
+			const data = journalData(held, entries, seller, record);
 			return { fileName: `journal-${number}.pdf`, data: await this.formats.renderActive('journal', data) };
 		}
 		throw new ConflictException(

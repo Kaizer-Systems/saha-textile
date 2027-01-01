@@ -23,6 +23,7 @@ import {
 	type DocumentPaper,
 	type Location,
 	type NumberedDocumentType,
+	type NumberSeries,
 } from '@saha-textile/contracts';
 import {
 	type CompanyRepository,
@@ -219,12 +220,21 @@ export class DocumentFormatsService {
 	 * receipt voucher. `holderId` picks the record's own line when the number was copied onto several.
 	 */
 	async issuedReceipt(number: string | null | undefined, holderId?: string): Promise<IssuedReceipt | null> {
-		if (!number || !this.register) return null;
-		const lines = await this.register.findIssued(['receipt', 'moneyReceipt'], number);
-		const line = lines.find((row) => row.holder?.id === holderId) ?? lines[0];
+		const line = await this.registered(['receipt', 'moneyReceipt'], number, holderId);
 		return line
 			? { paper: line.series === 'moneyReceipt' ? 'moneyReceipt' : 'receipt', issuedOn: istDay(line.issuedAt) }
 			: null;
+	}
+
+	/** When a paper got its number: what was recorded until then is what it prints. Null from before the register. */
+	async issuedAt(series: readonly NumberSeries[], number: string | null, holderId: string): Promise<string | null> {
+		return (await this.registered(series, number, holderId))?.issuedAt ?? null;
+	}
+
+	/** A number's line in the register: the record's own when it stands on several. */
+	private async registered(series: readonly NumberSeries[], number: string | null | undefined, holderId?: string) {
+		const lines = number && this.register ? await this.register.findIssued(series, number) : [];
+		return lines.find((row) => row.holder?.id === holderId) ?? lines[0] ?? null;
 	}
 
 	/**

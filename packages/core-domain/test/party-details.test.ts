@@ -147,10 +147,16 @@ describe('an open order whose business changed its details', () => {
 	const elsewhere = held({ line1: '4 Example Road', city: 'Howrah', postalCode: '711101' });
 
 	it('takes the new name and GSTIN, and the new address where it was billed to the old one', () => {
-		const before = order({ billing: held(), delivery: elsewhere, invoice: { source: 'billing', address: held() } });
+		const before = order({
+			billing: held(),
+			delivery: { ...elsewhere, fullName: 'Rina Das' },
+			billingSameAsDelivery: false,
+			invoice: { source: 'billing', address: held() },
+		});
 		const moved = orderForBuyer(before, was, is, AT);
 		expect(moved.buyer).toMatchObject({ name: 'Nila Traders LLP', gstin: is.gstin });
 		expect(moved.addresses?.billing).toMatchObject({
+			fullName: 'Nila Traders LLP',
 			line1: '9 Example Lane',
 			city: 'Patna',
 			postalCode: '800001',
@@ -161,7 +167,6 @@ describe('an open order whose business changed its details', () => {
 		expect(moved.addresses?.billing).not.toHaveProperty('landmark');
 		expect(moved.addresses?.billing).not.toHaveProperty('subdivisionCode');
 		expect(moved.addresses?.invoice.address).toMatchObject({ gstStateCode: '10' });
-		expect(moved.addresses?.billingSameAsDelivery).toBe(false);
 		// The goods still go where they were to go.
 		expect(moved.addresses?.delivery).toEqual(before.addresses?.delivery);
 		expect(moved.buyerBefore).toEqual([
@@ -169,30 +174,47 @@ describe('an open order whose business changed its details', () => {
 		]);
 	});
 
-	it('keeps an address that was not the registered one, and its second line', () => {
-		for (const billing of [elsewhere, held({ line2: 'Second floor' }), held({ city: 'Howrah' })]) {
-			const before = order({ billing, delivery: elsewhere });
-			const moved = orderForBuyer(before, was, is, AT);
-			expect(moved.addresses).toEqual(before.addresses);
-			expect(moved.buyerBefore).toMatchObject([{ billing: null }]);
+	it('is billed somewhere else than it is sent once the business moved, and not for a new name alone', () => {
+		const same = order({ billing: held(), delivery: held(), billingSameAsDelivery: true });
+		const moved = orderForBuyer(same, was, is, AT).addresses;
+		expect([moved?.billingSameAsDelivery, moved?.delivery.city]).toEqual([false, 'Kolkata']);
+		const named = orderForBuyer(same, was, { ...was, legalName: 'Nila Traders LLP' }, AT).addresses;
+		expect(named?.billingSameAsDelivery).toBe(true);
+		expect(named?.billing).toEqual({ ...same.addresses?.billing, fullName: 'Nila Traders LLP' });
+		expect(named?.delivery).toEqual(named?.billing);
+	});
+
+	it('keeps an address that was not the registered one, and the name of a person on it', () => {
+		const person = { fullName: 'Rina Das' };
+		for (const other of [
+			{ ...elsewhere, ...person },
+			held({ ...person, line2: 'Second floor' }),
+			held({ ...person, city: 'Howrah' }),
+		]) {
+			const before = order({ billing: other, delivery: other, billingSameAsDelivery: true });
+			expect(orderForBuyer(before, was, is, AT).addresses).toEqual(before.addresses);
 		}
-		const inAbroad = orderForBuyer(
+		const unknown = orderForBuyer(
 			order({ billing: held(), delivery: held() }),
 			was,
 			{ ...is, stateCode: '??' },
 			AT,
 		);
-		expect(inAbroad.addresses?.billing.state).toBe('West Bengal');
-		expect(inAbroad.addresses?.invoice.address).toBeNull();
+		expect(unknown.addresses?.billing.state).toBe('West Bengal');
+		expect(unknown.addresses?.invoice.address).toBeNull();
 	});
 
-	it('leaves an order without a buyer or an address as it is', () => {
+	it('leaves an order without a buyer as it is, and one saved long ago without what it lacks', () => {
 		const nobody = order(null, null);
 		expect(orderForBuyer(nobody, was, is, AT)).toBe(nobody);
 		expect(orderForBuyer(order(null), was, is, AT)).toMatchObject({
 			buyer: { name: 'Nila Traders LLP' },
 			buyerBefore: [{ billing: null }],
 		});
+		const old = { ...order(null), addresses: { delivery: held() } } as unknown as Order;
+		const moved = orderForBuyer(old, was, is, AT);
+		expect(moved.addresses).toMatchObject({ delivery: { fullName: 'Nila Traders LLP', city: 'Kolkata' } });
+		expect(moved.addresses).not.toHaveProperty('billing');
 	});
 
 	it('still says who the buyer was when a receipt was made', () => {

@@ -1,7 +1,15 @@
-import type { Business, Order, OrderAddress, PartyDetails, Supplier, SupplierOnPaper } from '@saha-textile/contracts';
+import type {
+	Business,
+	Order,
+	OrderAddress,
+	OrderAddresses,
+	PartyDetails,
+	Supplier,
+	SupplierOnPaper,
+} from '@saha-textile/contracts';
 
 import { gstStateName } from '../company/gst-identity';
-import { type DetailFields, type DetailMoment, detailOn } from './dated-details';
+import { type DetailFields, type DetailMoment, detailOn, detailsDiffer } from './dated-details';
 
 /** What papers print of a business or a supplier. */
 export type PartyFields = DetailFields<PartyDetails>;
@@ -57,15 +65,23 @@ export function businessOn(business: Business, when: DetailMoment): Business {
 }
 
 const plain = (text: string | null | undefined): string => (text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const movesAway = (was: PartyFields, is: PartyFields): boolean =>
+	detailsDiffer(was.address, is.address) || was.stateCode !== is.stateCode;
 const isAt = (held: OrderAddress, { address }: PartyFields): boolean =>
 	!held.line2 &&
 	plain(held.line1) === plain(address.line) &&
 	plain(held.city) === plain(address.city) &&
 	plain(held.postalCode) === plain(address.pin);
 
+/** An address of the order written to the business by its old name, to its new one; a person's name there stays. */
+const renamed = (held: OrderAddress, was: PartyFields, is: PartyFields): OrderAddress =>
+	was.legalName !== is.legalName && plain(held.fullName) === plain(was.legalName)
+		? { ...held, fullName: is.legalName }
+		: held;
+
 /** An address of the order at the business's old registered address, as its new one; any other address stays. */
 function movedTo(held: OrderAddress, was: PartyFields, is: PartyFields): OrderAddress {
-	if (!isAt(held, was)) return held;
+	if (!isAt(held, was) || !movesAway(was, is)) return held;
 	const { landmark: _landmark, subdivisionCode: _subdivision, savedAddressId: _saved, ...rest } = held;
 	return {
 		...rest,
@@ -86,41 +102,38 @@ function movedTo(held: OrderAddress, was: PartyFields, is: PartyFields): OrderAd
 export function orderForBuyer(order: Order, was: PartyFields, is: PartyFields, at: string): Order {
 	const { buyer, addresses } = order;
 	if (!buyer) return order;
-	// An order saved before the billing address was kept on its own has none.
-	const billing = addresses?.billing ? movedTo(addresses.billing, was, is) : null;
-	const moved = !!addresses && !!billing && billing !== addresses.billing;
+	const before = { until: at, name: buyer.name, gstin: buyer.gstin, billing: addresses?.billing ?? null };
 	return {
 		...order,
 		buyer: { ...buyer, name: is.legalName, gstin: is.gstin },
-		buyerBefore: [
-			...(order.buyerBefore ?? []),
-			{ until: at, name: buyer.name, gstin: buyer.gstin, billing: moved ? addresses.billing : null },
-		],
-		...(moved
-			? {
-					addresses: {
-						...addresses,
-						billing,
-						billingSameAsDelivery: false,
-						invoice: {
-							...addresses.invoice,
-							address: addresses.invoice.address && movedTo(addresses.invoice.address, was, is),
-						},
-					},
-				}
-			: {}),
+		buyerBefore: [...(order.buyerBefore ?? []), before],
+		...(addresses ? { addresses: addressesFor(addresses, was, is) } : {}),
+	};
+}
+
+/** The goods still go where they were to go: only what is billed follows the registered address. */
+function addressesFor(addresses: OrderAddresses, was: PartyFields, is: PartyFields): OrderAddresses {
+	const { billing, delivery, invoice } = addresses;
+	const billed = (held: OrderAddress) => renamed(movedTo(held, was, is), was, is);
+	return {
+		...addresses,
+		// An order saved before the billing address was kept on its own has none.
+		...(billing ? { billing: billed(billing) } : {}),
+		delivery: renamed(delivery, was, is),
+		billingSameAsDelivery:
+			addresses.billingSameAsDelivery && !(billing && isAt(billing, was) && movesAway(was, is)),
+		...(invoice?.address ? { invoice: { ...invoice, address: billed(invoice.address) } } : {}),
 	};
 }
 
 /** An order with the buyer it had at a moment, for a paper made then: the receipt of a payment. */
 export function orderAt(order: Order, moment: string): Order {
-	const later = (order.buyerBefore ?? []).filter(({ until }) => moment < until);
-	const [then] = later;
+	const then = (order.buyerBefore ?? []).find(({ until }) => moment < until);
 	if (!then || !order.buyer) return order;
-	const billing = later.find((one) => one.billing)?.billing;
+	const { name, gstin, billing } = then;
 	return {
 		...order,
-		buyer: { ...order.buyer, name: then.name, gstin: then.gstin },
+		buyer: { ...order.buyer, name, gstin },
 		...(billing && order.addresses ? { addresses: { ...order.addresses, billing } } : {}),
 	};
 }

@@ -32,13 +32,17 @@ const entry = (over: Record<string, unknown>) => ({
 	...over,
 });
 
-function documents(rows: Record<string, unknown>[], found = true) {
+function documents(
+	rows: Record<string, unknown>[],
+	found = true,
+	{ recorded = null, details }: { recorded?: string | null; details?: object[] } = {},
+) {
 	const rendered: string[] = [];
 	const printed: DocumentData[] = [];
 	const asked: unknown[][] = [];
 	const issued: (string | null)[] = [];
 	const service = new BusinessDocuments(
-		{ findById: async () => (found ? business : null) } as never,
+		{ findById: async () => (found ? { ...business, ...(details ? { details } : {}) } : null) } as never,
 		{
 			forDocument: async (id: string) => rows.filter((row) => row['documentId'] === id),
 			setOffsOf: async () => rows.filter((row) => row['kind'] === 'setOff' || row['kind'] === 'reversal'),
@@ -46,6 +50,7 @@ function documents(rows: Record<string, unknown>[], found = true) {
 		{
 			sellerOf: async (ref: { issuedAt: string | null }) => (issued.push(ref.issuedAt), null),
 			issuedReceipt: async (...args: unknown[]) => (asked.push(args), null),
+			issuedAt: async () => recorded,
 			renderActive: async (doc: string, data: DocumentData) => {
 				rendered.push(doc);
 				printed.push(data);
@@ -64,6 +69,27 @@ describe('a business account’s documents as PDF', () => {
 		// The shop's details are those of the moment the money was recorded.
 		expect(issued).toEqual(['2026-11-20T06:00:00.000Z']);
 		expect(rendered).toEqual(['receipt']);
+	});
+
+	it('prints the business by the name it had on the paper’s day, as far as that was known when it was made', async () => {
+		const held = (legalName: string, from: string | null, recordedAt: string) => ({
+			...{ id: legalName, from, recordedAt, recordedBy: null, kind: from ? 'day' : 'first', reason: null },
+			...{ legalName, gstin: null, pan: null, stateCode: '19', address: business.registeredAddress },
+		});
+		const details = [
+			held('Boutique & Co', null, '2026-04-01T06:00:00.000Z'),
+			held('Boutique Ltd', '2026-11-15', '2026-11-25T06:00:00.000Z'),
+		];
+		const payer = async (recorded: string | null, documentType = 'receipt') => {
+			const { service, printed } = documents([entry({ documentType })], true, { recorded, details });
+			await service.pdf('biz_1', 'doc_1');
+			return Object.values(printed[0]?.parties ?? {})[0]?.lines[0];
+		};
+		// Made on the day it says, before anybody had typed the new name.
+		expect(await payer('2026-11-20T06:00:00.000Z')).toBe('Boutique & Co');
+		expect(await payer(null, 'journal')).toBe('Boutique & Co');
+		// Typed later for that day, when the new name was known to hold from the 15th.
+		expect(await payer('2026-12-01T06:00:00.000Z')).toBe('Boutique Ltd');
 	});
 
 	it('prints a receipt with TDS from the money received, never from its TDS row (F-15)', async () => {

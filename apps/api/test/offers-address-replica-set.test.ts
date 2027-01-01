@@ -59,22 +59,22 @@ describe.runIf(hasMongoEnv())('a yes to offers as the address changes (rs0)', { 
 		await copy.contact.start({ customerId: me.id, field, rawValue: to, proof: { password: PASSWORD }, ip });
 		const code = codeSentTo(copy.sent, to);
 		const body = { channel, on: true, address: me[field] };
+		// The real calls first: a stand-in put in their place runs them at the moment the test picks.
+		const holdNow = copy.customers.hold.bind(copy.customers);
+		const moveNow = copy.customerAuth[move].bind(copy.customerAuth);
 		return {
 			to,
-			hold: { spy: vi.spyOn(copy.customers, 'hold'), call: copy.customers.hold.bind(copy.customers) },
-			move: {
-				spy: vi.spyOn(copy.customerAuth, move),
-				call: copy.customerAuth[move].bind(copy.customerAuth),
-			},
+			hold: { spy: vi.spyOn(copy.customers, 'hold'), call: holdNow },
+			move: { spy: vi.spyOn(copy.customerAuth, move), call: moveNow },
 			sayYes: () => copy.offers.setFromAccount(me.id, body, { locale: 'en', requestKey: 'one-press' }),
 			change: () => copy.contact.confirm(me.id, code, ip, noOtherDevices),
 			stored: async () => {
 				const account = await CustomerModel.findById(me.id).lean<Record<string, unknown>>();
-				const record = await MarketingConsentModel.findOne({ customerId: me.id }).lean<
-					Record<string, { state: string; address: string }>
-				>();
+				const record = await MarketingConsentModel.findOne({ customerId: me.id }).lean<MarketingConsentDoc>();
 				const rows = record
-					? await MarketingConsentEventModel.find({ consentId: record['_id'] }).sort({ at: 1, _id: 1 }).lean()
+					? await MarketingConsentEventModel.find({ consentId: record._id }).lean<
+							MarketingConsentEventDoc[]
+						>()
 					: [];
 				return {
 					address: account?.[field],

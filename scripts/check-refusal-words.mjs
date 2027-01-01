@@ -466,7 +466,7 @@ export const SCREENS = [
 	// says so beside it), and the words and terms a sign-up shows.
 	{
 		file: 'consent/marketing-consent.service.ts',
-		by: ['invalid', 'oneClick', 'stale', 'undo'],
+		by: ['invalid', 'oneClick', 'resume', 'stale', 'undo'],
 		prefix: '',
 		words: SHOP_WORDS,
 		named: [`${SHOP}/features/page/offers-links/offers-links.ts`, 'PROBLEM_WORDS'],

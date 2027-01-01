@@ -24,7 +24,8 @@ async function render(options: { platform?: string; read?: () => unknown; set?: 
 		accountOffers: vi.fn(options.read ?? (() => of<unknown>(OFFERS))),
 		setAccountOffer: vi.fn(
 			options.set ??
-				((_body: unknown, _locale?: string) => of<unknown>({ ...OFFERS, sms: { ...OFFERS.sms, on: true } })),
+				(({ channel, on }: { channel: 'email' | 'sms'; on: boolean }, _locale?: string) =>
+					of<unknown>({ ...OFFERS, [channel]: { ...OFFERS[channel], on } })),
 		),
 	};
 	TestBed.resetTestingModule();

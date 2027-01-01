@@ -4,6 +4,7 @@ import type {
 	CustomerRepository,
 	CustomerUpdateInput,
 	SignInAddressChange,
+	TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { asDuplicateIdentifier } from '../duplicate-key';

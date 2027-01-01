@@ -29,7 +29,7 @@ interface Setup {
 	started?: boolean;
 	moved?: MediaAsset | null;
 	pages?: MediaAsset[][];
-	deleteFails?: boolean;
+	queueAway?: boolean;
 }
 
 function setup(options: Setup = {}) {
@@ -46,10 +46,14 @@ function setup(options: Setup = {}) {
 			return pages[index] ?? [];
 		}),
 		refreshCounts: async () => ({ older: 0, running: 0, failed: 0 }),
+		dropKept: vi.fn(async () => undefined),
+	};
+	const queue = {
+		enqueue: vi.fn(async () => (options.queueAway ? Promise.reject(new Error('away')) : undefined)),
 	};
 	const storage = {
 		createSignedUploadUrl: async ({ key }: { key: string }) => ({ url: `https://spaces.test/${key}` }),
-		delete: vi.fn(async () => (options.deleteFails ? Promise.reject(new Error('gone')) : undefined)),
+		getUrl: (key: string) => `https://cdn.test/${key}`,
 	};
 	const storageCheck = { admit: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
 	const service = new MediaReplaceService(
@@ -62,11 +66,11 @@ function setup(options: Setup = {}) {
 			},
 		},
 		storage as never,
-		{ enqueue: vi.fn(async () => undefined) },
+		queue,
 		{ append: async (entry: (typeof audit)[number]) => (audit.unshift(entry), entry) } as never,
 		storageCheck as never,
 	);
-	return { service, assets, storage, storageCheck, audit };
+	return { service, assets, queue, storageCheck, audit };
 }
 
 const refusalCode = async (promise: Promise<unknown>) => {
@@ -183,7 +187,7 @@ describe('Replace a photo: the remaining cases', () => {
 		await expect(idle.service.cancel('med_idle')).resolves.toBeUndefined();
 		const keyless = setup({ files: [photo('med_idle')], moved: photo('med_idle') });
 		await keyless.service.cancel('med_idle');
-		expect(keyless.storage.delete).not.toHaveBeenCalled();
+		expect(keyless.queue.enqueue).not.toHaveBeenCalled();
 		const failing = photo('med_fail', {
 			replacing: {
 				key: 'media/med_fail/new.jpg',
@@ -195,8 +199,17 @@ describe('Replace a photo: the remaining cases', () => {
 				phase: 'uploading',
 			},
 		});
-		const broken = setup({ files: [failing], moved: failing, deleteFails: true });
+		const left = [{ keys: ['media/med_fail/new.jpg'], bytes: 0, deleteAfter: '2026-11-16T00:00:00.000Z' }];
+		const moved = { ...failing, replacing: null, keptFiles: left } as MediaAsset;
+		const broken = setup({ files: [failing], moved, queueAway: true });
 		await expect(broken.service.cancel('med_fail')).resolves.toBeUndefined();
+		expect(broken.queue.enqueue).toHaveBeenCalledWith({
+			type: 'delete-objects',
+			keys: ['media/med_fail/new.jpg'],
+			urls: [],
+		});
+		// It stays among the kept files, where the daily sweep finds it.
+		expect(broken.assets.dropKept).not.toHaveBeenCalled();
 		expect(broken.storageCheck.release).toHaveBeenCalled();
 	});
 });

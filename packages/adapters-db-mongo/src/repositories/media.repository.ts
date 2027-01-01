@@ -98,6 +98,25 @@ const olderVersionsFilter = (profileKey: string, version: number) => ({
 	versions: { $elemMatch: { profileKey, state: 'ready', profileVersion: { $lt: version } } },
 });
 
+/**
+ * A Replace cleared in one write: the file of its new photo goes among the kept files, due now, so that nothing that stops
+ * afterwards can leave it behind. A Replace on the photo's own original (a focal point, a new name, a refresh) leaves no file.
+ */
+const clearedReplace = (now: string) => {
+	const kept = { $ifNull: ['$keptFiles', []] };
+	const left = { keys: ['$replacing.key'], bytes: 0, deleteAfter: now, reason: '$replacing.reason' };
+	return {
+		replacing: null,
+		keptFiles: {
+			$cond: [
+				{ $eq: ['$replacing.key', { $ifNull: ['$originalStorageKey', null] }] },
+				kept,
+				{ $concatArrays: [kept, [left]] },
+			],
+		},
+	};
+};
+
 export class MongoMediaAssetRepository
 	implements MediaAssetRepository, MediaBrowseRepository, WordSpotsRepository, MediaCutRepository
 {
@@ -340,16 +359,22 @@ export class MongoMediaAssetRepository
 		from: readonly MediaReplacement['phase'][],
 		change: Partial<MediaReplacement> | null,
 	): Promise<MediaAsset | null> {
-		const $set: Record<string, unknown> = {};
-		if (change === null) $set['replacing'] = null;
-		else for (const [field, value] of Object.entries(change)) $set[`replacing.${field}`] = value;
-		const doc = await MediaAssetModel.findOneAndUpdate(
-			{ _id: assetId, 'replacing.phase': { $in: [...from] } },
-			{ $set },
-			{ returnDocument: 'after' },
-		)
-			.lean<MediaAssetDoc>()
-			.exec();
+		const inPhase = { _id: assetId, 'replacing.phase': { $in: [...from] } };
+		const moving = change
+			? MediaAssetModel.findOneAndUpdate(
+					inPhase,
+					{
+						$set: Object.fromEntries(
+							Object.entries(change).map(([field, value]) => [`replacing.${field}`, value]),
+						),
+					},
+					{ returnDocument: 'after' },
+				)
+			: MediaAssetModel.findOneAndUpdate(inPhase, [{ $set: clearedReplace(new Date().toISOString()) }], {
+					returnDocument: 'after',
+					updatePipeline: true,
+				});
+		const doc = await moving.lean<MediaAssetDoc>().exec();
 		return doc ? toAsset(doc) : null;
 	}
 

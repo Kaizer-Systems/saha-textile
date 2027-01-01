@@ -117,8 +117,10 @@ export interface MediaAssetRepository {
 	 */
 	startReplace(assetId: string, replacing: MediaReplacement): Promise<MediaAsset | null>;
 	/**
-	 * Moves a Replace on, only from one of the phases given: changes some of its fields, or clears it (null). Answers
-	 * the photo afterwards, or null when the Replace wasn't in one of those phases.
+	 * Moves a Replace on, only from one of the phases given: changes some of its fields, or clears it (null). Clearing one
+	 * puts its new photo's file among the kept files, due at once, in the same write; the photo's own original, which a
+	 * focal point, a new name and a refresh run on, is never put there. Answers the photo afterwards, or null when the
+	 * Replace wasn't in one of those phases.
 	 */
 	moveReplace(
 		assetId: string,

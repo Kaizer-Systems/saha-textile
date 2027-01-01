@@ -202,6 +202,36 @@ describe('Replace a photo (media step 3b)', () => {
 		expect((await refusal(h.service.cancel('med_r')))?.code).toBe('not_cancellable');
 	});
 
+	it.each(['focal', 'rename', 'refresh'] as const)(
+		'clearing a failed %s keeps the original it ran on',
+		async (reason) => {
+			const h = harness();
+			h.photo('med_r');
+			const original = h.files.get('med_r') as MediaAsset;
+			h.files.set('med_r', {
+				...original,
+				replacing: {
+					key: original.originalStorageKey as string,
+					contentType: 'image/jpeg',
+					byteSize: 1000,
+					width: 3000,
+					height: 4000,
+					sha256: null,
+					phase: 'failed',
+					reason,
+					made: 0,
+					total: 0,
+					error: 'worker_stopped',
+					startedAt: NOW.toISOString(),
+					by: 'adm_1',
+				},
+			});
+			await h.service.cancel('med_r');
+			expect(h.files.get('med_r')?.replacing).toBeNull();
+			expect(h.deleted).toEqual([]);
+		},
+	);
+
 	it('a photo in Trash or a missing one is not found; versions being made wait', async () => {
 		const h = harness();
 		h.photo('med_t', { trashedAt: '2026-11-16T00:00:00.000Z' });

@@ -126,7 +126,7 @@ The rules every import must keep are written as one function, `brokenRules` (`pa
 
 ## Limitations
 
-- The worker's list of kinds is empty, so no screen brings in a file this way.
+- One kind of file is brought in this way: a delivery partner's list of parcels ([Delivery partners' bills](../accounts/delivery-bills.md)).
 - It reads CSV text in UTF-8 and UTF-16. An Excel or PDF file is refused by name.
 - One row may be 1 MB long. A longer one is kept as a marked row without its cells.
 - A CSV row may have fewer cells than the heading, since Excel leaves empty last cells out. A cell missing in its middle then can't be seen where the columns beside it hold the same sort of thing and the last column is often empty: a weight, a charge and a tax are all amounts. The same holds for a file none of whose first rows has all its cells. Nor can a comma too many be seen in a row whose last cells were left out: under `AWB, Charge, Note` the row `T1,1,250.00` has three cells, and is taken for a 1 with a 250.00 behind it. The person compares the file's total before **Bring in**. In an Excel file each cell says where it stands, so its reader must place cells by their address and never count them.

@@ -23,6 +23,9 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 /** So many parcels are asked about in one query, whatever number a bill or a month has. */
 export const PARCELS_AT_ONCE = 1_000;
 
+/** Why a bill can't be matched to parcels. */
+export type NotLinkable = 'bill_parcels_bill_not_posted' | 'bill_parcels_not_delivery_partner';
+
 /** What is read of delivery partners' bills wherever they are matched, shown or added up. */
 @Injectable()
 export class CourierBills {
@@ -46,7 +49,7 @@ export class CourierBills {
 	}
 
 	/** Why this bill can't be matched to parcels; null when it can: posted, from a partner that delivers them. */
-	whyNot({ bill, supplier }: { bill: ExpenseBill; supplier: Supplier | null }): string | null {
+	whyNot({ bill, supplier }: { bill: ExpenseBill; supplier: Supplier | null }): NotLinkable | null {
 		if (bill.status !== 'posted') return 'bill_parcels_bill_not_posted';
 		return this.delivers(supplier) ? null : 'bill_parcels_not_delivery_partner';
 	}

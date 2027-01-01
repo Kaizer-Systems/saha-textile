@@ -1328,22 +1328,26 @@ export class CashService implements OnModuleInit {
 	async releaseSuspense(now = new Date()): Promise<{ released: number; failed: string[] }> {
 		const today = istDay(now);
 		const answer = { released: 0, failed: [] as string[] };
-		for (const sheet of await this.repo.suspenseDue(today)) {
-			const box = await this.repo.box(sheet.boxId);
+		for (const { id, boxId, date } of await this.repo.suspenseDue(today)) {
+			const box = await this.repo.box(boxId);
 			if (!box) continue;
 			try {
-				await this.release(sheet, box, today, now);
-				answer.released += 1;
+				if (await this.release(id, box, today, now)) answer.released += 1;
 			} catch (error) {
-				answer.failed.push(`${box.name}, ${sheet.date}: ${errorText(error)}`);
+				answer.failed.push(`${box.name}, ${date}: ${errorText(error)}`);
 			}
 		}
 		return answer;
 	}
 
-	/** One sheet's excesses whose days are up go to other income, and the sheet keeps the entry of each. */
-	private async release(sheet: CashSheet, box: CashBox, today: string, now: Date): Promise<void> {
-		await this.tx.withTransaction(async (context) => {
+	/**
+	 * One sheet's excesses whose days are up go to other income, and the sheet keeps the entry of each. The sheet is read in
+	 * the step: false when another run has let them go meanwhile.
+	 */
+	private async release(id: string, box: CashBox, today: string, now: Date): Promise<boolean> {
+		return this.tx.withTransaction(async (context) => {
+			const sheet = await this.repo.sheet(id, context);
+			if (!sheet || !settlementsOf(sheet).some((settlement) => suspenseEnded(settlement, today))) return false;
 			/** The sheet's settlements again, the last one apart, as the sheet keeps them. */
 			let kept: Pick<CashSheet, 'settlement' | 'earlierSettlements'> = { settlement: null };
 			const keep = (settlement: CashSettlement) =>
@@ -1378,6 +1382,7 @@ export class CashService implements OnModuleInit {
 				sheet.version,
 				context,
 			);
+			return true;
 		});
 	}
 }

@@ -1683,6 +1683,11 @@ describe('settling a difference (O8)', () => {
 		expect([await gone(first.id), await gone('sh_second')]).toEqual([false, true]);
 		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 1, failed: [] });
 		expect(await gone(first.id)).toBe(true);
+		// Another run let it go after this one had listed it, or the sheet isn't there: nothing is entered, and nothing failed.
+		const entries = vi.spyOn(s.ledger, 'post').mockClear();
+		due.mockResolvedValueOnce([first, { ...first, id: 'sh_gone' }]);
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 0, failed: [] });
+		expect(entries).not.toHaveBeenCalled();
 	});
 });
 

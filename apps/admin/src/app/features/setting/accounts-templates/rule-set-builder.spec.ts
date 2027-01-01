@@ -71,6 +71,8 @@ function setup(options: { template?: unknown; code?: string | null; fail?: unkno
 						co_kind_llp: 'LLP',
 						co_kind_partnership: 'Firm',
 						rs_per_payment: 'a payment',
+						rs_value_days_one: '{{count}} day',
+						rs_value_days_other: '{{count}} days',
 					},
 				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -294,6 +296,16 @@ describe('TDS sections and limits (AT5b, AT5c)', () => {
 		expect(setup({ code: null }).page.list()).toBe('reverseCharge');
 	});
 
+	it('opens a TDS entry’s own terms under its box, and keeps what is changed there', async () => {
+		const { page, fixture } = await loaded({ template: tds });
+		page.choose(0);
+		fixture.detectChanges();
+		const firm = fixture.nativeElement.querySelector('#rs_class_firm') as HTMLInputElement;
+		firm.click();
+		expect(page.entry()?.tds?.deductors).toEqual(['individual_huf', 'company']);
+		expect(page.dirty()).toBe(true);
+	});
+
 	it('takes a limit typed in rupees, clears an empty box, and never goes below nothing', async () => {
 		const { page } = await loaded({ template: tds });
 		page.choose(0);
@@ -390,5 +402,82 @@ describe('an entry with the key of another period', () => {
 		expect(page.entry()).toEqual(reviewed);
 		await again([old, other, reviewed], 'u3');
 		expect(page.selected()).toBeNull();
+	});
+});
+
+/** SA-05: the table's columns follow what the set lists. */
+describe('the table of each list', () => {
+	const table = async (list: string | undefined, entries: TaxRuleEntry[]) => {
+		const content = { kind: 'taxRules', list, entries };
+		const { fixture } = await loaded({ template: { ...rcm, versions: [{ version: 1, content }] } });
+		const texts = (selector: string) =>
+			[...(fixture.nativeElement as HTMLElement).querySelectorAll(selector)].map((cell) =>
+				cell.textContent?.replace(/\s+/g, ' ').trim(),
+			);
+		return { heads: texts('th'), cells: texts('tbody td') };
+	};
+	const force = '1 Jul 2017 – 31 Mar 2026';
+	const own = (over: Partial<TaxRuleEntry>) => entry('rule', { to: '2026-03-31', expenseRole: null, ...over });
+
+	it('shows a law value, the day it is tested on and its States', async () => {
+		const { heads, cells } = await table('lawValues', [
+			own({ code: '', ratePercent: 0, limitINR: 100_000, testedOn: 'invoice_date' }),
+			own({ code: 'micro', ratePercent: 0, caReview: 'reviewed', states: ['05'] }),
+		]);
+		expect(heads).toEqual(['name', 'rs_value', 'payroll_rules_in_force', 'rs_tested_on', 'rs_states', 'rs_source']);
+		expect(cells).toEqual([
+			...['rule', '₹1,00,000', force, 'rs_tested_invoice_date', 'rs_every_state', '13/2017 at_ca_review'],
+			...['rule', 'micro', force, '—', '05', '13/2017'],
+		]);
+	});
+
+	it('shows a count of days in the words of its number', async () => {
+		const { cells } = await table('lawValues', [
+			own({ code: '', ratePercent: 0, days: 1 }),
+			own({ code: '', ratePercent: 0, days: 180 }),
+		]);
+		expect([cells[1], cells[7]]).toEqual(['1 day', '180 days']);
+	});
+
+	it('shows a GST rate by HSN with its price band', async () => {
+		const { heads, cells } = await table('hsnRates', [own({ code: '61', ratePercent: 5 })]);
+		expect(heads.slice(0, 4)).toEqual(['name', 'rs_hsn_or_sac', 'rs_rate', 'rs_band']);
+		expect(cells.slice(0, 4)).toEqual(['rule', '61', '5%', 'rs_band_any']);
+	});
+
+	it('shows a document’s line and whether it is always printed', async () => {
+		const field = { documents: 'gst', line: 'gstin', print: 'locked' } as const;
+		const { heads, cells } = await table('documentFields', [own({ field }), own({})]);
+		expect(heads.slice(1, 4)).toEqual(['rs_documents', 'rs_line', 'rs_printed']);
+		expect(cells.slice(1, 4)).toEqual(['rs_documents_gst', 'docf_field_brand_gstin', 'rs_print_locked']);
+		expect(cells.slice(7, 10)).toEqual(['—', '—', '—']);
+	});
+
+	it('shows who deducts TDS, with what else the section says under it', async () => {
+		const terms = {
+			effect: 'deduct',
+			deductors: null,
+			test: { test: 'always' },
+			onExcess: true,
+			noPanRatePercent: null,
+			form: '26Q',
+			tanNeeded: true,
+			deductAt: 'payment_or_credit',
+		} as const;
+		const { heads, cells } = await table('tds', [own({ code: '393', tds: terms })]);
+		expect(heads).toEqual([
+			...['name', 'rs_section', 'rs_rate', 'rs_limit', 'rs_who'],
+			...['payroll_rules_in_force', 'rs_source'],
+		]);
+		expect(cells[4]).toBe('All: rs_who_always rs_who_on_excess');
+	});
+
+	it('keeps the reverse-charge list’s columns, and shows a list it does not know by name, dates and source', async () => {
+		const services = await table(undefined, [own({ expenseRole: 'legal_fees' }), own({})]);
+		expect(services.heads[3]).toBe('rs_expense_role');
+		expect([services.cells[3], services.cells[10]]).toEqual(['legal_fees', '—']);
+		const unknown = await table('something_new', [own({})]);
+		expect(unknown.heads).toEqual(['name', 'payroll_rules_in_force', 'rs_source']);
+		expect(unknown.cells).toEqual(['rule', force, '13/2017 at_ca_review']);
 	});
 });

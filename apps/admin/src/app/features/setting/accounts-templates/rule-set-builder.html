@@ -61,21 +61,9 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th class="holds-text">{{ nameKey() | transloco }}</th>
-							@if (list() === 'dueDates') {
-							<th class="holds-text">{{ 'rs_due_return' | transloco }}</th>
-							<th class="holds-text">{{ 'rs_due_when' | transloco }}</th>
-							} @else { @if (list() !== 'limits') {
-							<th class="holds-text">{{ codeKey() | transloco }}</th>
-							<th class="holds-count">{{ 'rs_rate' | transloco }}</th>
-							} @if (list() === 'reverseCharge') {
-							<th class="holds-text">{{ 'rs_expense_role' | transloco }}</th>
-							} @else {
-							<th class="holds-money">{{ 'rs_limit' | transloco }}</th>
-							} }
-							<th class="holds-text">{{ 'at_applies_to' | transloco }}</th>
-							<th class="holds-label">{{ 'rs_from' | transloco }}</th>
-							<th class="holds-text">{{ 'rs_source' | transloco }}</th>
+							@for (column of columns(); track column) {
+							<th [class]="columnClass[column]">{{ headOf(column) | transloco }}</th>
+							}
 						</tr>
 					</thead>
 					<tbody>
@@ -92,36 +80,24 @@
 									{{ e.name }}
 								</a>
 							</td>
-							@if (e.due; as d) {
-							<td class="text-nowrap">
-								{{ d.returnType }}@if (d.scheme) { · {{ 'rs_due_scheme_' + d.scheme | transloco }} }
-							</td>
-							<td>{{ dueText(e) }}</td>
-							} @else { @if (list() !== 'limits') {
-							<td>{{ e.code }}</td>
-							<td>{{ e.ratePercent }}%</td>
-							} @if (list() === 'reverseCharge') {
-							<td>{{ rolesText(e) || '—' }}</td>
-							} @else {
-							<td class="text-nowrap">{{ limitText(e) }}</td>
-							} }
-							<td>{{ appliesTo(e) }}</td>
-							<td>
+							@for (column of afterName(); track column) {
+							<td [class.text-nowrap]="column === 'return' || column === 'limit'">
+								@switch (column) { @case ('force') {
 								<span class="d-inline text-nowrap">{{ day(e.from) }}</span>
 								@if (e.to) { –
 								<span class="d-inline text-nowrap">{{ day(e.to) }}</span>
-								}
-							</td>
-							<td>
-								{{ e.source }} @if (e.caReview === 'pending') {
+								} } @case ('source') { {{ e.source }} @if (e.caReview === 'pending') {
 								<span class="badge bg-light text-dark ms-1">{{ 'at_ca_review' | transloco }}</span>
-								}
+								} } @case ('who') { {{ cell(e, column) }} @for (note of whoNotes(e); track note) {
+								<small class="d-block text-muted">{{ note }}</small>
+								} } @default { {{ cell(e, column) }} } }
 							</td>
+							}
 						</tr>
 						} @empty {
 						<tr>
 							<td
-								[attr.colspan]="list() === 'limits' ? 5 : list() === 'dueDates' ? 6 : 7"
+								[attr.colspan]="columns().length"
 								class="text-muted py-4 text-center"
 							>
 								{{ 'rs_empty' | transloco }}
@@ -456,7 +432,14 @@
 						</label>
 					</div>
 				</div>
-				} @else {
+				@if (list() === 'tds') {
+				<app-rule-tds-terms
+					[entry]="e"
+					[entries]="c.entries"
+					[disabled]="!canEdit()"
+					(changed)="patch($event)"
+				/>
+				} } @else {
 				<p class="text-muted mb-0">{{ 'rs_pick' | transloco }}</p>
 				}
 			</div>

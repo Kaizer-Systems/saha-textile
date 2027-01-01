@@ -20,7 +20,7 @@ source_of_truth:
     - apps/api/src/disputes/payment-disputes.controller.ts
     - apps/api/src/disputes/payment-disputes.service.ts
     - apps/api/src/disputes/dispute-check.ts
-    - apps/api/src/disputes/paypal-dispute-notice.ts
+    - packages/adapters-payments/src/paypal/paypal-dispute-notice.ts
     - packages/core-domain/src/disputes/dispute-rules.ts
     - packages/core-domain/src/disputes/dispute-hold.ts
     - packages/core-domain/src/disputes/wallet-hold.ts

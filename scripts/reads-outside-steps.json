@@ -98,7 +98,7 @@
 		},
 		{
 			"store": "MongoCompanyRepository.saveRegistration",
-			"in": ["CompanyService.saveRegistration"],
+			"in": ["CompanyService.saveRegistration", "GstOpeningService.record"],
 			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
 		},
 		{

@@ -104,6 +104,17 @@
 		{
 			"in": ["PayrollService.step", "PayrollService.keepAnswered"],
 			"reason": "The month is posted, or paid, in one save. The pay that Publish was told to keep follows person by person, and only then are their names taken off the run. After a stop the names still stand on it, and Mark paid keeps what is left."
+		},
+		{
+			"in": [
+				"AdminCustomersService.create",
+				"AdminCustomersService.resendActivation",
+				"GiftCardsService.resend",
+				"GiftCardsService.resent",
+				"PaymentRequestsService.sendMessage",
+				"PaymentRequestsService.messageSent"
+			],
+			"reason": "The message waits in a row of its own, written in the step that saves what it speaks of, and goes after it. After a stop the round of waiting messages sends it under the same key and closes the row."
 		}
 	],
 	"each": [
@@ -130,6 +141,10 @@
 		{
 			"in": ["PayslipEditsService.keep"],
 			"reason": "Each person's pay is kept in one save of their own, and the answer says for each whether it was. Sent again, those who are done are found by the form's key. What Publish was told to keep stands on the run until all of it is done, and Mark paid does what a stop left."
+		},
+		{
+			"in": ["AdminCustomersService.sendActivation"],
+			"reason": "The link goes by email and by text message, each under a key of its own. After a stop the round of waiting messages goes on with the one that is left."
 		}
 	],
 	"toDo": {
@@ -154,8 +169,6 @@
 		"api/admin": {
 			"several": {
 				"AdminCustomersController.update": 2,
-				"AdminCustomersService.create": 2,
-				"AdminCustomersService.mintAndSendActivation": 3,
 				"AdminUsersService.giveStaffId": 2,
 				"AdminUsersService.setName": 2,
 				"CustomerLifecycleService.changeSignInAddress": 3,
@@ -185,7 +198,6 @@
 				"PaymentRequestsService.cancel": 3,
 				"PaymentRequestsService.create": 2,
 				"PaymentRequestsService.finish": 2,
-				"PaymentRequestsService.sendMessage": 3,
 				"PaymentRequestsService.sendRefund": 2,
 				"PaymentRequestsService.settleMaking": 2,
 				"PaymentRequestsService.stopAtGateway": 2,
@@ -368,7 +380,6 @@
 				"GiftCardsService.issueClaimed": 4,
 				"GiftCardsService.issueForOrder": 3,
 				"GiftCardsService.remindOne": 2,
-				"GiftCardsService.resend": 2,
 				"GiftCardsService.send": 4,
 				"GiftCardsService.sweep": 6
 			},

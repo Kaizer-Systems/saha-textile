@@ -89,7 +89,7 @@ describe('the routes of a file that is brought in', () => {
 			fileFinished: ['imp_1'],
 			pickColumns: ['imp_1', { amount: 2 }],
 			answer: ['imp_1', 5, { amount: '12' }, 'adm_1'],
-			bringIn: ['imp_1', 2],
+			bringIn: ['imp_1', 2, 'adm_1'],
 			chooseAgain: ['imp_1'],
 			giveUp: ['imp_1'],
 			undo: ['imp_1', 'adm_1'],

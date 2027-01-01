@@ -23,20 +23,20 @@ A date in the admin is picked in a calendar, never typed. The calendar offers on
 
 ## What the page holds
 
-| Row                                                     | Starts at | What it decides                                                                                                                                     |
-| ------------------------------------------------------- | --------: | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Shipped and delivered**                               |    2 days | How many days after the day itself an entry of this kind may be keyed before it counts as keyed late                                                |
-| **Money in and out**                                    |    7 days | The same                                                                                                                                            |
-| **Stock received, moved or counted**                    |    7 days | The same                                                                                                                                            |
-| **Supplier bills**                                      |   30 days | The same                                                                                                                                            |
-| **Journals**                                            |    7 days | The same                                                                                                                                            |
-| **Planning horizon**                                    | 12 months | The furthest day a plan may have. It is counted from today at the moment the plan goes live or is changed                                           |
-| **Staff claims may be for a day up to**                 |   90 days | How old a spend a person may still claim. An older one is entered for them by a manager, with why it is late                                        |
-| **Staff may date entries back**                         |    7 days | How far back somebody without **Post journals and vouchers** (`accounts.post`) may date an entry. With it, a person goes back to the first open day |
-| **Staff may ask to fix attendance back**                |    7 days | How far back a person may ask for their own attendance to be put right                                                                              |
-| **Managers may fix attendance back**                    |   30 days | How far back a manager may put attendance right                                                                                                     |
-| **Youngest age on the joining day**                     | The law's | The youngest a new employee may be. Never below the law's age, which is read from RS-LABOUR on the day                                              |
-| **A full stock count may be worked back or forward by** | The law's | How many days from the year's end a full count may lie. It is the one field the year's close reads (`InventorySettings.yearEndCount.rollDays`)      |
+| Row                                                     | Starts at | What it decides                                                                                                                                |
+| ------------------------------------------------------- | --------: | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Shipped and delivered**                               |    2 days | How many days after the day itself an entry of this kind may be keyed before it counts as keyed late                                           |
+| **Money in and out**                                    |    7 days | The same                                                                                                                                       |
+| **Stock received, moved or counted**                    |    7 days | The same                                                                                                                                       |
+| **Supplier bills**                                      |   30 days | The same                                                                                                                                       |
+| **Journals**                                            |    7 days | The same                                                                                                                                       |
+| **Planning horizon**                                    | 12 months | The furthest day a plan may have. It is counted from today at the moment the plan goes live or is changed                                      |
+| **Staff claims may be for a day up to**                 |   90 days | How old a spend a person may still claim. An older one is entered for them by a manager, with why it is late                                   |
+| **Staff may date entries back**                         |    7 days | How far back somebody without **Post vouchers** (`accounts.post`) may date an entry. With it, a person goes back to the first open day         |
+| **Staff may ask to fix attendance back**                |    7 days | How far back a person may ask for their own attendance to be put right                                                                         |
+| **Managers may fix attendance back**                    |   30 days | How far back a manager may put attendance right                                                                                                |
+| **Youngest age on the joining day**                     | The law's | The youngest a new employee may be. Never below the law's age, which is read from RS-LABOUR on the day                                         |
+| **A full stock count may be worked back or forward by** | The law's | How many days from the year's end a full count may lie. It is the one field the year's close reads (`InventorySettings.yearEndCount.rollDays`) |
 
 - A day that is keyed late is never refused for it. The record shows the day that was picked; the day it was keyed is in the audit trail. Later than its level, it is listed on [Accounts › Keyed late](../accounts/keyed-late.md) until the accountant has looked at it.
 - An emptied **Youngest age** or stock count box, or one that holds the law's own number, keeps nothing of the company's, so a change of the law is followed by itself.

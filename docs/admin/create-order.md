@@ -90,7 +90,7 @@ A line the server cannot sell carries a `problem`:
 `/order/checkout` asks the server for a quote on every change (`POST /admin/orders/checkout/quote`) and shows its answer.
 
 1. **Buyer.** The chosen buyer, with **Change**. A business shows its standing: with credit on hold it can still order and pay by link, UPI, bank transfer or cash; a blocked business cannot order at all.
-2. **Delivery address.** Pick one of the buyer's saved addresses (`GET /admin/orders/buyer-addresses`), or **Add new** and type one with the country's own rules (the State list, the phone code, what the postal code is called; in India the PIN code fills the city and State). A new address is saved to a customer's addresses only when **Save to their addresses** is ticked and named.
+2. **Delivery address.** Pick one of the buyer's saved addresses (`GET /admin/orders/buyer-addresses`), or **Add new** and type one with the country's own rules (the State list, the phone code, what the postal code is called; in India the PIN code fills the city and State). A new address is saved to a customer's addresses only when **Save to the customer's addresses** is ticked and named.
 3. **Billing address.** **Same as delivery address** unless unticked. A business's GST invoice carries its legal name and GSTIN.
 4. **Indian invoice address** (optional). Shown when both addresses are outside India and the shop does not export. Left empty, the order says "Invoice address needed" and cannot be packed until staff add it on the order page.
 5. **Delivery.** The shipping charge with the reason and the rule set that priced it ("Priced by … version 3."). A piece that cannot go to the address names itself and stops Place order.

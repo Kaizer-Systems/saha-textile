@@ -172,7 +172,7 @@ describe('the GSTR-2B page (G5)', () => {
 		expect(rows[2]?.textContent).toContain('—');
 		expect(rows[3]?.textContent).toContain('19AAACW1234F1Z5');
 		expect(rows[4]?.textContent).toContain('gstr2b_result_note_credit');
-		expect(rows.map((row) => !!row.querySelector('select2'))).toEqual([true, true, true, false, true]);
+		expect(rows.map((row) => !!row.querySelector('select'))).toEqual([true, true, true, false, true]);
 		expect(rows[3]?.textContent).toContain('gstr2b_action_accept');
 		expect(rows.map((row) => row.textContent?.includes('gstr2b_hint_'))).toEqual([false, true, true, true, true]);
 		expect(page.claimText()).toBe('IGST ₹0.00 · CGST ₹181.50 · SGST ₹181.50');
@@ -216,13 +216,13 @@ describe('the GSTR-2B page (G5)', () => {
 	it('shows what was done on the portal as words in a locked month or to someone who may not edit', async () => {
 		const locked = mount({ twoB: vi.fn(() => of(view({ locked: true }))) });
 		await onOctober(locked);
-		expect(all(locked.fixture, 'tbody select2')).toHaveLength(0);
+		expect(all(locked.fixture, 'tbody select')).toHaveLength(0);
 		expect(locked.fixture.nativeElement.textContent).toContain('gstr2b_action_pending');
 
 		const reader = mount({ twoB: vi.fn(() => of(view())) }, { permissions: ['accounts.index'] });
 		await onOctober(reader);
 		expect(reader.page.canEdit()).toBe(false);
-		expect(all(reader.fixture, 'tbody select2')).toHaveLength(0);
+		expect(all(reader.fixture, 'tbody select')).toHaveLength(0);
 		expect(el(reader.fixture, 'label[for="gstr2b_file"]')).toBeNull();
 	});
 
@@ -233,8 +233,9 @@ describe('the GSTR-2B page (G5)', () => {
 			.mockReturnValueOnce(throwError(() => refusal('gstr2b_changed')));
 		const harness = mount({ twoB: vi.fn(() => of(view())), decide2b });
 		await onOctober(harness);
-		const select = all(harness.fixture, 'tbody select2')[2] as HTMLElement;
-		choose(select, 'reject');
+		const select = all(harness.fixture, 'tbody select')[2] as HTMLSelectElement;
+		select.value = 'reject';
+		select.dispatchEvent(new Event('change'));
 		await settle(harness.fixture);
 		expect(decide2b).toHaveBeenCalledWith({
 			gstRegistrationId: 'r1',

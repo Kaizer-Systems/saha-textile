@@ -364,6 +364,8 @@ describe('choosing what the report shows', () => {
 		expect(page.columns()).toEqual(['number', 'date', 'customer', 'city', 'taxable', 'margin']);
 		await settle(fixture);
 		expect(options()).toEqual(['', 'tax', 'lines']);
+		// The list starts again for the next column.
+		expect(chosenIn(el(fixture, '#report_add_column'))).toBe('');
 		page.totals.set(['taxable']);
 		page.groupBy.set(['city', 'taxable']);
 		page.sort.set({ field: 'taxable', direction: 'asc' });
@@ -395,7 +397,7 @@ describe('choosing what the report shows', () => {
 		pick(fieldSelect, 'city');
 		pick(opSelect, 'in');
 		await settle(fixture);
-		const values = all(row(), 'input')[0] as HTMLInputElement;
+		const values = all(row(), 'input.form-control')[0] as HTMLInputElement;
 		expect(values.placeholder).toBe('report_values_commas');
 		pick(values, 'Kolkata, Barasat', 'input');
 		expect(page.filters()).toEqual([{ field: 'city', op: 'in', values: ['Kolkata', 'Barasat'] }]);
@@ -412,7 +414,7 @@ describe('choosing what the report shows', () => {
 		expect(page.filters()[1]).toEqual({ field: 'number', op: 'is', values: [''] });
 		page.removeFilter(1);
 		await settle(fixture);
-		expect((all(row(), 'input')[0] as HTMLInputElement).placeholder).toBe('report_value');
+		expect((all(row(), 'input.form-control')[0] as HTMLInputElement).placeholder).toBe('report_value');
 		page.typed(4, 'nothing there');
 		expect(page.filters()).toHaveLength(1);
 		(all(row(), 'button')[0] as HTMLButtonElement).click();
@@ -801,13 +803,13 @@ describe('conditions in groups of all, any or none (brief 26 N9)', () => {
 		expect(optionsOf(compare).map((o) => o.value)).toEqual(['', ...CATALOGUE.invoices.map((f) => f.key)]);
 		pick(compare, 'customer');
 		expect(page.filters()[0]).toEqual({ field: 'number', op: 'sameAs', values: ['customer'] });
-		expect(all(row(), 'input')).toHaveLength(0);
+		expect(all(row(), 'input.form-control')).toHaveLength(0);
 		page.setFilter(0, { op: 'empty', values: [] });
 		await settle(fixture);
-		expect([all(row(), 'input').length, all(row(), 'select2').length]).toEqual([0, 2]);
+		expect([all(row(), 'input.form-control').length, all(row(), 'select2').length]).toEqual([0, 2]);
 		page.setFilter(0, { op: 'notBetween', values: [''] });
 		await settle(fixture);
-		expect((all(row(), 'input')[0] as HTMLInputElement).placeholder).toBe('report_values_commas');
+		expect((all(row(), 'input.form-control')[0] as HTMLInputElement).placeholder).toBe('report_values_commas');
 		page.setFilter(0, { op: 'empty', values: [] });
 		await settle(fixture);
 		expect(calls.run).toHaveBeenLastCalledWith(
@@ -836,7 +838,7 @@ describe('conditions in groups of all, any or none (brief 26 N9)', () => {
 		pick(all(first, 'select2')[0], 'city');
 		pick(all(first, 'select2')[1], 'in');
 		await settle(fixture);
-		const values = all(groupRows(fixture, 0)[0] as HTMLElement, 'input')[0] as HTMLInputElement;
+		const values = all(groupRows(fixture, 0)[0] as HTMLElement, 'input.form-control')[0] as HTMLInputElement;
 		expect(values.placeholder).toBe('report_values_commas');
 		pick(values, 'Kolkata, Barasat', 'input');
 		pick(all(second, 'select2')[1], 'notSameAs');
@@ -851,10 +853,10 @@ describe('conditions in groups of all, any or none (brief 26 N9)', () => {
 		});
 		page.setGroupFilter(0, 1, { op: 'thisMonth', values: [] });
 		await settle(fixture);
-		expect(all(groupRows(fixture, 0)[1] as HTMLElement, 'input')).toHaveLength(0);
+		expect(all(groupRows(fixture, 0)[1] as HTMLElement, 'input.form-control')).toHaveLength(0);
 		page.setGroupFilter(0, 1, { op: 'is', values: [''] });
 		await settle(fixture);
-		expect((all(groupRows(fixture, 0)[1] as HTMLElement, 'input')[0] as HTMLInputElement).placeholder).toBe(
+		expect((all(groupRows(fixture, 0)[1] as HTMLElement, 'input.form-control')[0] as HTMLInputElement).placeholder).toBe(
 			'report_value',
 		);
 		page.addGroup();

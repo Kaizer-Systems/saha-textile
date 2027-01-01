@@ -111,7 +111,6 @@ export const DeliveryListColumns = z.object({
 });
 export type DeliveryListColumns = z.infer<typeof DeliveryListColumns>;
 
-export const BILL_PARCELS_PAGE = 50;
 export const BillParcelsQuery = z.object({ page: z.coerce.number().int().positive().default(1) });
 export type BillParcelsQuery = z.infer<typeof BillParcelsQuery>;
 

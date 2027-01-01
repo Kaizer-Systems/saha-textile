@@ -63,7 +63,7 @@
 		</div>
 		} @else {
 		<p class="small text-muted">{{ lead() }}</p>
-		@if (rows().length) {
+		@if (v.totals.rows && v.match) {
 		<div class="table-responsive datatable-wrapper border-table">
 			<table class="all-package theme-table no-footer table">
 				<thead>
@@ -77,13 +77,13 @@
 					</tr>
 				</thead>
 				<tbody>
-					@for (row of rows(); track $index; let at = $index) {
+					@for (row of rows(); track row.id) {
 					<tr>
-						<td>{{ row.trackingNumber }}</td>
+						<td>{{ row.trackingNumber || '—' }}</td>
 						<td>
 							@if (row.orderId) {
 							<a [routerLink]="['/order/details', row.orderId]">{{ row.parcelNumber }}</a>
-							@if (repeatOf(at); as again) {
+							@if (repeatOf(row); as again) {
 							<small class="d-block text-danger">
 								@if (again.expenseBillId) { {{ 'bp_also_on' | transloco }}
 								<a [routerLink]="['/expense-bills', again.expenseBillId]">
@@ -91,13 +91,13 @@
 								</a>
 								} @else { {{ 'bp_twice_here' | transloco }} }
 							</small>
-							} } @if (takesReason(row, at)) {
+							} } @if (takesReason(row)) {
 							<select
 								class="form-select form-select-sm w-auto"
 								[attr.aria-label]="(row.shipmentId ? 'bp_reason_again' : 'bp_reason_pick') | transloco"
 								[disabled]="!canEdit() || busy()"
-								[ngModel]="reasonOf(row, at)"
-								(ngModelChange)="giveReason(row, at, $event)"
+								[ngModel]="reasonOf(row)"
+								(ngModelChange)="giveReason(row, $event)"
 							>
 								<option value="">
 									{{ (row.shipmentId ? 'bp_reason_again' : 'bp_reason_pick') | transloco }}
@@ -106,27 +106,27 @@
 								<option [value]="reason">{{ 'bp_reason_' + reason | transloco }}</option>
 								}
 							</select>
-							@if (reasonOf(row, at) === 'other') {
+							@if (reasonOf(row) === 'other') {
 							<input
 								class="form-control form-control-sm mt-1"
 								maxlength="200"
 								[attr.aria-label]="'bp_note_placeholder' | transloco"
 								[placeholder]="'bp_note_placeholder' | transloco"
 								[disabled]="!canEdit() || busy()"
-								[ngModel]="noteOf(row, at)"
-								(ngModelChange)="setNote(row, at, $event)"
-								(blur)="saveNote(row, at)"
-								(keydown.enter)="saveNote(row, at)"
+								[ngModel]="noteOf(row)"
+								(ngModelChange)="setNote(row, $event)"
+								(blur)="saveNote(row)"
+								(keydown.enter)="saveNote(row)"
 							/>
 							} }
 						</td>
 						<td class="text-nowrap">{{ row.sentOn ? day(row.sentOn) : '—' }}</td>
-						<td class="text-end text-nowrap">{{ money(row.amountINR) }}</td>
+						<td class="text-end text-nowrap">{{ row.amountINR === null ? '—' : money(row.amountINR) }}</td>
 						<td class="text-end text-nowrap">
 							{{ row.chargedINR === null ? '—' : money(row.chargedINR) }}
 						</td>
 						<td>
-							@switch (status(row, at)) { @case ('matched') {
+							@switch (status(row)) { @case ('matched') {
 							<div class="status-success">
 								<span>{{ 'bp_matched' | transloco }}</span>
 							</div>
@@ -149,7 +149,16 @@
 				</tbody>
 			</table>
 		</div>
-		@if (summary(); as s) {
+		@if (v.totals.rows > pageSize) {
+		<nav class="custom-pagination">
+			<app-pagination
+				[total]="v.totals.rows"
+				[currentPage]="page()"
+				[pageSize]="pageSize"
+				(setPage)="page.set($event)"
+			/>
+		</nav>
+		} @if (summary(); as s) {
 		<ul class="list-unstyled small mt-3 mb-0">
 			<li class="d-flex justify-content-between border-bottom py-1">
 				<span class="text-muted">{{ s.rows }}</span>

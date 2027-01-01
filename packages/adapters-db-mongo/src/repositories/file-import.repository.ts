@@ -128,9 +128,10 @@ export class MongoFileImportRepository implements FileImportRepository {
 type RowDoc = Omit<FileImportRow, 'row' | 'key'> & { _id: number; key?: string; list?: 0 | 1 };
 const LIST = { needs: 0, marked: 1 } as const;
 const SHOWN = {
-	all: { $exists: true },
-	needed: LIST.needs,
-	marked: LIST.marked,
+	all: { list: { $exists: true } },
+	open: { list: LIST.needs, answer: null },
+	answered: { list: LIST.needs, answer: { $ne: null } },
+	marked: { list: LIST.marked },
 } as const satisfies Record<FileImportRowsShown, unknown>;
 const toRow = ({ _id, list: _list, ...rest }: RowDoc): FileImportRow =>
 	FileImportRow.parse({ key: null, ...rest, row: _id });
@@ -235,15 +236,15 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 		importId: string,
 		{ page, pageSize, show = 'all' }: { page: number; pageSize: number; show?: FileImportRowsShown },
 	): Promise<FileImportRow[]> {
-		const list = SHOWN[show];
+		const which = SHOWN[show];
 		const docs = await this.of(importId)
-			.find({ list })
+			.find(which)
 			.sort({ list: 1, _id: 1 })
 			.skip((page - 1) * pageSize)
 			.limit(pageSize)
 			.toArray();
 		if (docs.length) return docs.map(toRow);
-		const kept = await FileImportRowModel.find({ importId, list })
+		const kept = await FileImportRowModel.find({ importId, ...which })
 			.sort({ list: 1, row: 1 })
 			.skip((page - 1) * pageSize)
 			.limit(pageSize)

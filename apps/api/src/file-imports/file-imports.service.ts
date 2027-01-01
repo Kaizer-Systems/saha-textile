@@ -113,10 +113,10 @@ export class FileImportsService {
 		{ page, show }: FileImportRowsQuery,
 		principal: AuthenticatedPrincipal,
 	): Promise<FileImportRows> {
-		const { listed } = await this.mine(id, principal);
+		const { listed, open } = await this.mine(id, principal);
 		const rows = await this.rows.listed(id, { page, pageSize: FILE_IMPORT_PAGE, show });
 		const needed = await this.rows.needed(id);
-		const total = { all: listed, needed, marked: listed - needed }[show];
+		const total = { all: listed, open, answered: needed - open, marked: listed - needed }[show];
 		const by = new Set(rows.flatMap(({ answer }) => answer?.by ?? []));
 		return { rows, total, listed, needed, names: Object.fromEntries(await this.people.namesOf([...by])) };
 	}

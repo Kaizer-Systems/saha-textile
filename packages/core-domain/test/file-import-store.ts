@@ -398,8 +398,10 @@ export class Hands implements TransactionManagerPort {
 		listed: async (id, { page, pageSize, show = 'all' }) => {
 			const all = this.shown(id);
 			const needed = all.filter(({ needs }) => needs);
+			const open = needed.filter(({ answer }) => answer === null);
+			const answered = needed.filter(({ answer }) => answer !== null);
 			const marked = all.filter(({ needs }) => !needs);
-			const asked = { all: [...needed, ...marked], needed, marked }[show];
+			const asked = { all: [...needed, ...marked], open, answered, marked }[show];
 			return asked.slice((page - 1) * pageSize, page * pageSize);
 		},
 		needed: async (id) => this.shown(id).filter(({ needs }) => needs).length,

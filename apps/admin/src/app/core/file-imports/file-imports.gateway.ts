@@ -19,6 +19,7 @@ const quiet = () => ({ context: new HttpContext().set(QUIET_ERRORS, true) });
 
 export const FILE_IMPORT_KEYS = {
 	mine: ['file-imports', 'mine'] as const,
+	rows: (id: string) => ['file-imports', id, 'rows'] as const,
 };
 
 /** A file of any size that is brought in, whatever its kind. It is begun at the route of the record it is for. */

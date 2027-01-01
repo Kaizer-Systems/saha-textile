@@ -581,12 +581,15 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect((await rows.listed(id, { page: 1, pageSize: 1 })).map((one) => one.row)).toEqual([2]);
 			expect((await rows.listed(id, { page: 2, pageSize: 1 })).map((one) => one.row)).toEqual([1]);
 			expect(await rows.listed(id, { page: 3, pageSize: 1 })).toEqual([]);
+			const shown = async (show: 'open' | 'answered' | 'marked') =>
+				(await rows.listed(id, { page: 1, pageSize: 9, show })).map((one) => one.row);
 			const byKind = async () => ({
-				needed: (await rows.listed(id, { page: 1, pageSize: 9, show: 'needed' })).map((one) => one.row),
-				marked: (await rows.listed(id, { page: 1, pageSize: 9, show: 'marked' })).map((one) => one.row),
+				open: await shown('open'),
+				answered: await shown('answered'),
+				marked: await shown('marked'),
 				count: await rows.needed(id),
 			});
-			expect(await byKind()).toEqual({ needed: [2], marked: [1], count: 1 });
+			expect(await byKind()).toEqual({ open: [2], answered: [], marked: [1], count: 1 });
 			expect((await rows.totals(id, [], 1, 5)).found).toEqual({ new: 1 });
 			const given = { says: { leaveOut: true }, by: null, at: '2027-01-02T04:00:00.000Z' };
 			const answer = (number: number) => step((context) => rows.answer(id, number, given, context));
@@ -596,6 +599,8 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect(await answer(1)).toMatchObject({ row: 1, needs: false, answer: null });
 			expect(await answer(2)).toMatchObject({ row: 2, values: { name: 'Row 2' }, needs: true, answer: null });
 			expect(await answer(2)).toMatchObject({ row: 2, needs: true, answer: given });
+			const answered = { open: [], answered: [2], marked: [1], count: 1 };
+			expect(await byKind()).toEqual(answered);
 			expect(await rows.totals(id, [], 2, 2)).toMatchObject({ open: 0 });
 			expect(await rows.roomBytes(id)).toBeGreaterThan(500);
 
@@ -611,7 +616,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			await rows.drop(id);
 			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual(shown);
 			expect(await rows.listed(id, { page: 2, pageSize: 1 })).toEqual(shown.slice(1));
-			expect(await byKind()).toEqual({ needed: [2], marked: [1], count: 1 });
+			expect(await byKind()).toEqual(answered);
 			const forget = (atMost: number) => step((context) => rows.forget(id, atMost, context));
 			expect([await forget(1), await forget(5), await forget(5)]).toEqual([1, 1, 0]);
 			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual([]);

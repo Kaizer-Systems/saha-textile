@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { type FileImport, FileImportView } from '@saha-textile/contracts';
+import { type FileImport, type FileImportRowsShown, FileImportView } from '@saha-textile/contracts';
 import { ImportRefusedError, type ImportAsked } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -75,15 +75,17 @@ const refusal = (error: unknown) => {
 
 describe('the routes of a file that is brought in', () => {
 	it('shows it without where its file lies, and its marked rows 50 a page', async () => {
-		const { controller, rows, people } = bench();
+		const waits = { ...FILE, open: 1 };
+		const { controller, rows, people } = bench(waits);
 		const view = await controller.view('imp_1', MAY);
-		expect(view).toEqual(FileImportView.parse(FILE));
+		expect(view).toEqual(FileImportView.parse(waits));
 		expect(JSON.stringify(view)).not.toMatch(/imports\/|etag|basis/);
 		const counts = { listed: 7, needed: 2 };
-		const asked = (show: 'all' | 'needed' | 'marked', page = 1) => controller.rows('imp_1', { page, show }, MAY);
+		const asked = (show: FileImportRowsShown, page = 1) => controller.rows('imp_1', { page, show }, MAY);
 		expect(await asked('all', 3)).toEqual({ rows: [], total: 7, ...counts, names: {} });
 		expect(rows.listed).toHaveBeenCalledWith('imp_1', { page: 3, pageSize: 50, show: 'all' });
-		expect(await asked('needed')).toMatchObject({ total: 2, ...counts });
+		expect(await asked('open')).toMatchObject({ total: 1, ...counts });
+		expect(await asked('answered')).toMatchObject({ total: 1, ...counts });
 		expect(await asked('marked')).toMatchObject({ total: 5, ...counts });
 		// Who answered them, each asked for once.
 		const answer = (by: string | null) => ({ answer: { says: {}, by, at: NOW.toISOString() } });

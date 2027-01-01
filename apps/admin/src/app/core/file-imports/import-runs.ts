@@ -13,7 +13,7 @@ import { MediaUploads, type MediaOperation } from '@core/media-library/media-upl
 import { fileMark } from './file-mark';
 import { FILE_IMPORT_KEYS, FileImportsGateway } from './file-imports.gateway';
 import { type BarWords, barAtHand, goesOn, importBars } from './import-bars';
-import { importKind } from './import-kinds';
+import { importKind, OPEN_IMPORT } from './import-kinds';
 import { importTrouble } from './import-trouble';
 
 import type { FileImportStart, FileImportView } from '@saha-textile/contracts';
@@ -51,8 +51,12 @@ class PartNotTaken extends Error {
 		super('The storage did not take the part');
 	}
 }
+/** Something that went wrong in the browser itself, with the words for it. */
+class SaidHere extends Error {}
 /** The file on this computer was changed or moved since it was chosen: what is sent now wouldn't fit the rest. */
-class FileMoved extends Error {}
+const fileMoved = (): never => {
+	throw new SaidHere('import_file_moved');
+};
 /** Somebody gave the import up while its file was on its way. */
 class SendingOver extends Error {}
 
@@ -93,10 +97,11 @@ export class ImportRuns {
 
 	/**
 	 * Begins with a file at the route of the record it is for, or goes on where it stopped; answers as soon as the import
-	 * stands. Throws the API's refusal.
+	 * stands. Throws why it can't (`why`).
 	 */
 	async bring(file: File, begin: (start: FileImportStart) => Observable<FileImportView>): Promise<FileImportView> {
-		const sameness = await fileMark(file);
+		if (!file.size) throw new SaidHere('import_stopped_file_empty');
+		const sameness = await fileMark(file).catch(fileMoved);
 		const begun = await firstValueFrom(begin({ name: file.name, bytes: file.size, sameness }));
 		this.take(begun);
 		if (begun.state === 'arriving' && !this.sending.has(begun.id)) void this.send(begun.id, file);
@@ -121,7 +126,7 @@ export class ImportRuns {
 		if (goesOn(file)) void this.look();
 	}
 
-	/** Gives an import up: nothing more of its file is sent. Throws the API's refusal. */
+	/** Gives an import up: nothing more of its file is sent. Throws why it can't (`why`). */
 	async giveUp(id: string): Promise<void> {
 		const file = await firstValueFrom(this.gateway.giveUp(id));
 		this.stopSending(id);
@@ -157,7 +162,8 @@ export class ImportRuns {
 		this.looking = false;
 	}
 
-	private async lookAt(id: string): Promise<void> {
+	/** How it stands now; one that isn't there any more isn't followed any more. */
+	async lookAt(id: string): Promise<void> {
 		try {
 			const file = await firstValueFrom(this.gateway.view(id));
 			// Given up while the answer was on its way.
@@ -227,12 +233,7 @@ export class ImportRuns {
 				await this.put(String(urls[0]?.url), piece, sending, (sent) => show(part, sent)).catch(
 					async (error: unknown) => {
 						show(part, 0);
-						await piece
-							.slice(0, 1)
-							.arrayBuffer()
-							.catch(() => {
-								throw new FileMoved();
-							});
+						await piece.slice(0, 1).arrayBuffer().catch(fileMoved);
 						throw error;
 					},
 				);
@@ -294,10 +295,17 @@ export class ImportRuns {
 		for (const request of sending.requests) request.abort();
 	}
 
-	private why(error: unknown): string {
-		if (error instanceof FileMoved) return this.transloco.translate('import_file_moved');
+	/** Why something didn't go through, in a sentence. */
+	why(error: unknown): string {
+		if (error instanceof SaidHere) return this.transloco.translate(error.message);
 		if (error instanceof PartNotTaken) return this.transloco.translate('import_part_refused');
 		return refusalSentence(error, 'file_import_problem_', this.transloco);
+	}
+
+	/** The page it belongs to, with the import open there unless it is over. */
+	open(file: FileImportView): Promise<boolean> {
+		const queryParams = file.state === 'brought_in' ? {} : { [OPEN_IMPORT]: '1' };
+		return this.router.navigate([...importKind(file).page(file.placeId)], { queryParams });
 	}
 
 	// --- The tray --------------------------------------------------------------------------------
@@ -320,7 +328,7 @@ export class ImportRuns {
 			total: 100,
 			state: 'running',
 			error: null,
-			action: { label: 'open', run: () => void this.router.navigate([...page(file.placeId)]) },
+			action: { label: 'open', run: () => void this.open(file) },
 		};
 		const why = problem ?? (file.state === 'stopped' ? importTrouble(file, this.words) : null);
 		if (why !== null) return this.tray.putOperation({ ...kept, state: 'failed', error: why });

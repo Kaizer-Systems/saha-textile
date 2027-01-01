@@ -261,9 +261,8 @@ export type FileImportAnswer = z.infer<typeof FileImportAnswer>;
 export const FileImportBringIn = FileImport.pick({ choices: true });
 export type FileImportBringIn = z.infer<typeof FileImportBringIn>;
 
-export const FILE_IMPORT_PAGE = 50;
-/** Which of them: all, those that needed an answer, or those that are only marked. */
-export const FileImportRowsShown = z.enum(['all', 'needed', 'marked']);
+/** Which of them: all, those that wait for an answer, those that needed one and have it, or those that are only marked. */
+export const FileImportRowsShown = z.enum(['all', 'open', 'answered', 'marked']);
 export type FileImportRowsShown = z.infer<typeof FileImportRowsShown>;
 export const FileImportRowsQuery = z.object({
 	page: z.coerce.number().int().positive().default(1),

@@ -49,6 +49,7 @@ export * from './marketing-consent.model';
 export * from './held-offer-sms.model';
 export * from './sms-send-window.model';
 export * from './catalog-structure.model';
+export * from './attribute-change.model';
 export * from './product-variant.model';
 export * from './merchandising.model';
 export * from './seoRoute.model';

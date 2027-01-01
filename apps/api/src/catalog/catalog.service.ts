@@ -33,6 +33,7 @@ import {
 	isShownOnShop,
 	optionGroupsAsSaved,
 	quoteBundle,
+	withCorrections,
 	type ProductBundleRepository,
 	swatchesLeftBehind,
 	normaliseSourcePath,
@@ -43,6 +44,7 @@ import {
 	sellingPriceINR,
 	skusWithoutPrice,
 	type AddonTemplateRepository,
+	type AttributeChangeRepository,
 	type AttributeDefinitionRepository,
 	requestSearchSync,
 	SEARCH_AT_ONCE,
@@ -93,6 +95,7 @@ import {
 	PRODUCT_REPOSITORY,
 	PRODUCT_RELATION_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
+	ATTRIBUTE_CHANGE_REPOSITORY,
 	ATTRIBUTE_DEFINITION_REPOSITORY,
 	SEARCH_OUTBOX,
 	SEARCH_PORT,
@@ -181,6 +184,9 @@ export class CatalogService {
 		@Inject(PRODUCT_TAG_REPOSITORY)
 		private readonly tags: Pick<ProductTagRepository, 'hold' | 'idsNamed' | 'changeOnProduct'> | null = null,
 		@Inject(SALE_PRICE_BOOK) private readonly sales: Pick<SalePriceBook, 'changed'> | null = null,
+		/** The changes of attributes that products have yet to follow. Not optional where the app wires it. */
+		@Inject(ATTRIBUTE_CHANGE_REPOSITORY)
+		private readonly attributeChanges: Pick<AttributeChangeRepository, 'corrections'> | null = null,
 	) {}
 
 	/**
@@ -796,7 +802,11 @@ export class CatalogService {
 		const stored = (await this.products.storedOptionGroups?.(product.id, context)) ?? product.optionGroups;
 		await this.attributes.hold(held(stored), context);
 		const codes = asked.map((group) => group.attributeCode);
-		return optionGroupsAsSaved(asked, stored, await this.attributes.listByCodes(codes, context));
+		const named = optionGroupsAsSaved(asked, stored, await this.attributes.listByCodes(codes, context));
+		// A changed attribute's products follow it part by part. One that is saved before its turn has come takes the new
+		// names here, so it takes the corrected shades, pictures and second lines too: never one without the other.
+		const waiting = (await this.attributeChanges?.corrections(codes, context)) ?? [];
+		return { ...named, groups: withCorrections(named.groups, waiting) };
 	}
 
 	/**

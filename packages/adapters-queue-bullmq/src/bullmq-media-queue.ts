@@ -22,6 +22,8 @@ export type ScheduledMediaJob =
 	| { type: 'stock-alerts' }
 	/** Sends waiting search changes (the search change queue). */
 	| { type: 'search-outbox' }
+	/** Lets the products of a changed attribute follow it, part by part. */
+	| { type: 'attribute-changes' }
 	/** Compares the database with the search index and queues any difference. */
 	| { type: 'search-check' }
 	/** Removes for good what has been in the Media page's Trash for 30 days. */
@@ -76,6 +78,8 @@ export const MEDIA_SCHEDULES: readonly MediaSchedule[] = [
 	{ scheduler: 'product-videos-check', type: 'product-videos-check', when: { pattern: '30 4 * * 1' } },
 	// Search changes that could not be sent at save time wait here; 30 s keeps search close.
 	{ scheduler: 'search-outbox', type: 'search-outbox', when: { every: 30_000 } },
+	// The products of a changed attribute beyond the first few hundred, which follow right after its save.
+	{ scheduler: 'attribute-changes', type: 'attribute-changes', when: { every: 30_000 } },
 	// The nightly safety net for search, before the media GC (03:00 IST).
 	{ scheduler: 'search-check', type: 'search-check', when: { pattern: '0 3 * * *' } },
 	// The Media page's Trash: items 30 days old go for good (03:45 IST, after the media GC).

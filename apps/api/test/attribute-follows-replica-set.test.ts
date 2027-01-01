@@ -1,7 +1,9 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	AttributeChangeModel,
 	AttributeDefinitionModel,
 	AuditLogModel,
+	MongoAttributeChangeRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
 	ProductModel,
@@ -25,10 +27,11 @@ import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { oneWithItsLine } from './accuracy/line-with-step';
 
 /**
- * What a product copies of an attribute follows it in the step of the attribute's save, on the whole API and the
- * replica set: the names always, a corrected shade, default picture or second line where the product still has what it
- * was given. The search entry is asked for in the same step, and the line of the edit log is written in it. A product's
- * own save takes the names from the attribute too, also from a form that was open while they changed.
+ * What a product copies of an attribute follows it right after the attribute's save, on the whole API and the replica
+ * set: the names always, a corrected shade, default picture or second line where the product still has what it was
+ * given. The search entry is asked for in the products' step, and the line of the edit log is written in the
+ * attribute's. A product's own save takes the names from the attribute too, also from a form that was open while they
+ * changed. More products than one step writes: `attribute-any-size-replica-set.test.ts`.
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/attribute-follows-replica-set.test.ts
  */
@@ -88,7 +91,11 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 		await service(app, LanguageStore).refresh();
 	}, 240_000);
 	beforeEach(async () => {
-		await Promise.all([ProductModel.deleteMany({}), SearchOutboxModel.deleteMany({})]);
+		await Promise.all([
+			ProductModel.deleteMany({}),
+			SearchOutboxModel.deleteMany({}),
+			AttributeChangeModel.deleteMany({}),
+		]);
 		await taxonomy().saveAttribute(colour(red), OWNER_ID);
 	});
 	afterAll(() => shutDown(app));
@@ -212,6 +219,27 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 				['blue', 'Sky', '#87ceeb', undefined],
 			]);
 			expect((await group('p_red'))?.label).toEqual({ en: 'Colour', bn: 'রং' });
+		});
+
+		it('with the corrected shade and second line beside the new name, also before its turn to follow has come', async () => {
+			const form = await opened('p_red');
+			// The change is written down and waits: the product still has the old name and the old shade.
+			vi.spyOn(MongoAttributeChangeRepository.prototype, 'next').mockResolvedValue(null);
+			const garnet = { ...ruby, hex: '#733635', subLabel: { en: 'Deep', bn: 'গাঢ়' } };
+			await taxonomy().saveAttribute(colours(garnet, blue, green), OWNER_ID);
+			expect(await values('p_red')).toEqual([['red', 'Red', '#b00020', undefined]]);
+			await send(form, ([first]) => [{ ...first!, priceDeltaINR: 90 }]);
+			expect(await values('p_red')).toEqual([['red', 'Ruby', '#733635', 90]]);
+
+			await ProductModel.updateOne(
+				{ _id: 'p_red' },
+				{ $set: { 'optionGroups.0.terms.0.hex': '#b00020', 'optionGroups.0.terms.0.label': { en: 'Red' } } },
+			);
+			const { rows } = await service(app, ProductBulkService).duplicate(
+				ProductBulkWrite.parse({ ids: ['p_red'], dryRun: false }),
+				OWNER_ID,
+			);
+			expect(await values(rows[0]!.copyId!)).toEqual([['red', 'Ruby', '#733635', 90]]);
 		});
 
 		it('with the new name of a value that is picked at the same moment', async () => {

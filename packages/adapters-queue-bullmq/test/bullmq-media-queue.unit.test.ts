@@ -128,6 +128,7 @@ describe('BullMqMediaJobQueue', () => {
 			'stock-alerts',
 			'product-videos-check',
 			'search-outbox',
+			'attribute-changes',
 			'search-check',
 			'trash-purge',
 			'upload-sweep',

@@ -85,7 +85,11 @@ const EVERY_NOTE = { commercial: true } as const;
 export class DeliveryBillsService {
 	constructor(
 		@Inject(BILL_PARCELS_REPOSITORY) private readonly links: BillParcelsRepository,
-		@Inject(BILL_PARCEL_ROW_REPOSITORY) private readonly rows: BillParcelRowRepository,
+		@Inject(BILL_PARCEL_ROW_REPOSITORY)
+		private readonly rows: Pick<
+			BillParcelRowRepository,
+			'page' | 'sums' | 'find' | 'firstOf' | 'replace' | 'add' | 'giveReason' | 'dropPicked'
+		>,
 		@Inject(FILE_IMPORT_REPOSITORY) private readonly imports: Pick<FileImportRepository, 'underWay'>,
 		private readonly courierBills: CourierBills,
 		private readonly lists: ParcelListsService,

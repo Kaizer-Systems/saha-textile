@@ -116,6 +116,8 @@ describe('uploading the partner’s list (DB1)', () => {
 	it('takes a file and begins with it at the bill’s own route', async () => {
 		const made = setup();
 		expect([made.popup.step(), made.buttons()]).toEqual(['file', ['Cancel', 'Read the file (off)']]);
+		// Nothing is known of its columns before it is read.
+		expect([made.popup.heading(), made.popup.columnsFit()]).toEqual([[], false]);
 		await made.popup.send();
 		expect(made.runs.bring).not.toHaveBeenCalled();
 		made.popup.chosen.set(list);

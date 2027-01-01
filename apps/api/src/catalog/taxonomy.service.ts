@@ -35,7 +35,7 @@ import {
 	valueCorrections,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal, namesInWords } from '../common/coded-refusal';
+import { codedRefusal, namesInWords, refuseOlderCopy } from '../common/coded-refusal';
 import { SearchVocabularyService } from './search-vocabulary.service';
 import { CatalogPublicService } from './catalog-public.service';
 import { CatalogService } from './catalog.service';
@@ -498,7 +498,8 @@ export class TaxonomyService {
 	/**
 	 * Adds an attribute or changes one. `held` is the signed-in person's permissions when a person is saving (the
 	 * route passes them): a code that is not stored yet needs Add attributes, a stored one needs Edit attributes. A
-	 * caller that is not a person passes none and is not asked.
+	 * caller that is not a person passes none and is not asked. The form is saved from the attribute it was filled from:
+	 * an older one is refused in the step, and so is a new attribute whose code somebody else's has.
 	 */
 	async saveAttribute(body: AdminAttributeWrite, actorUserId: string | null, held?: readonly string[]) {
 		if (!body.label['en']?.trim())
@@ -509,6 +510,7 @@ export class TaxonomyService {
 			const existing = await this.attributes.findByCode(body.code, context);
 			if (held && !held.includes(existing ? 'attribute.edit' : 'attribute.create'))
 				throw new ForbiddenException('Insufficient permissions');
+			refuseOlderCopy(body.expectedUpdatedAt, existing?.updatedAt ?? null);
 			const kept = new Set(body.terms.map((term) => term.code));
 			const removed = (await this.products.valuesOffered(body.code, context)).filter((code) => !kept.has(code));
 			if (removed.length) {

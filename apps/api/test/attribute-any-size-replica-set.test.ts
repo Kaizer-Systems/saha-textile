@@ -17,6 +17,7 @@ import { LanguageStore } from '../src/languages/language-store';
 import { composeAttributeFollow } from '../src/worker/attribute-follow';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
+import { saveAttributeAsItIs } from './attribute-as-it-is';
 
 /**
  * An attribute that more products offer than one step can write, on the whole API and the replica set. Its save writes
@@ -36,11 +37,12 @@ describe.skipIf(!canRun())('an attribute that many products offer', { timeout: 1
 	const taxonomy = () => service(app, TaxonomyService);
 	const colour = (name: string, hex: string) =>
 		AdminAttributeWrite.parse({
+			expectedUpdatedAt: null,
 			code: 'colour',
 			label: { en: 'Colour' },
 			terms: [{ code: 'red', slug: 'red', label: { en: name }, hex }],
 		});
-	const save = (name: string, hex: string) => taxonomy().saveAttribute(colour(name, hex), OWNER_ID);
+	const save = (name: string, hex: string) => saveAttributeAsItIs(taxonomy(), colour(name, hex), OWNER_ID);
 	const pass = () => composeAttributeFollow(() => new Date())();
 	/** What the products say of the value, each pair of name and shade with the number of products that have it. */
 	const said = async () => {

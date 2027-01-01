@@ -177,13 +177,17 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				slug: name.toLowerCase(),
 				...more,
 			});
-			const settings = (blue: object) =>
-				api.ok('POST', '/admin/catalog/attributes', {
+			/** The attribute's page, opened now and saved: it names the copy it read. */
+			const settings = async (blue: object) => {
+				const rows = await api.ok<{ code: string; updatedAt?: string }[]>('GET', '/admin/catalog/attributes');
+				return api.ok('POST', '/admin/catalog/attributes', {
+					expectedUpdatedAt: rows.find((row) => row.code === code)?.updatedAt ?? null,
 					code,
 					label: { en: `Shade ${run}`, bn: `Shade ${run}` },
 					defaultRole: 'variation_axis',
 					terms: [value('Red'), value('Blue', blue), value('Green')],
 				});
+			};
 			const path = `/admin/catalog/products/${id}`;
 			let blue = '';
 			const now = async () => {

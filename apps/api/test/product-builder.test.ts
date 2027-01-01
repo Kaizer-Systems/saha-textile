@@ -780,6 +780,7 @@ describe('TaxonomyService', () => {
 
 	const attribute = (over: Record<string, unknown> = {}) =>
 		({
+			expectedUpdatedAt: null,
 			code: 'color',
 			label: { en: 'Colour' },
 			defaultRole: 'filter_only',
@@ -811,6 +812,20 @@ describe('TaxonomyService', () => {
 		await expect(service.saveAttribute(attribute({ label: { en: ' ' } }), null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'english_name_needed' }] },
 		});
+	});
+
+	it('refuses a form made from an older copy, and a new one whose code is in use, with nothing saved', async () => {
+		const { service, attributes, catalog, changes } = repositories();
+		const AT = '2026-12-31T10:00:00.000Z';
+		attributes.findByCode.mockResolvedValue({ id: 'attr_color', updatedAt: AT });
+		for (const expectedUpdatedAt of ['2026-12-31T09:55:00.000Z', null])
+			await expect(service.saveAttribute(attribute({ expectedUpdatedAt }), null)).rejects.toMatchObject({
+				response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+			});
+		expect([attributes.save, changes.ask, catalog.record].map((call) => call.mock.calls)).toEqual([[], [], []]);
+		await service.saveAttribute(attribute({ expectedUpdatedAt: AT }), null);
+		// The copy is no part of the attribute.
+		expect(attributes.save.mock.calls[0]?.[0]).not.toHaveProperty('expectedUpdatedAt');
 	});
 
 	it('refuses to drop a value a product uses, and saves nothing', async () => {

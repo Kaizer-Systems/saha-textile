@@ -144,6 +144,7 @@
 		],
 		"pages, blog, messages and media": [
 			"POST /admin/catalog/categories/:id",
+			"POST /admin/catalog/redirects",
 			"POST /admin/blog/posts/:id",
 			"POST /admin/blog/categories/:id",
 			"POST /admin/blog/tags/:id",

@@ -265,7 +265,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		return id;
 	};
 	const folder = async (id: string, over: Record<string, unknown> = {}) =>
-		folders.create(MediaFolder.parse({ id, name: id, parentId: null, ancestors: [], createdBy: ACTOR, ...over }));
+		folders.save(MediaFolder.parse({ id, name: id, parentId: null, ancestors: [], createdBy: ACTOR, ...over }));
 	const run = (id: string, over: Partial<MediaReplacement> = {}) =>
 		MediaReplacement.parse({
 			key: `media/${id}/original-20270102.jpg`,
@@ -726,7 +726,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			expect(await reconcileMediaJobs({ waiting, jobs: missing, now: later(3) })).toMatchObject({ requeued: 1 });
 			await expect(make()).resolves.toMatchObject({ status: 'ready' });
 			expect((await record('med_1')).originalStorageKey).toBe(KEY);
-			expect((await emailPictures.findByKeys([thumb.storageKey])).map((row) => row.reason)).toEqual(['replaced']);
+			expect((await emailPictures.findByKeys([thumb.storageKey])).map((row) => row.why)).toEqual(['replaced']);
 			expect((await record(cut.id)).versions).toMatchObject([{ state: 'making' }]);
 			expect(jobs).toContainEqual({ type: 'cut', assetId: cut.id });
 			// Its job lost: the cut's own record says that it waits.

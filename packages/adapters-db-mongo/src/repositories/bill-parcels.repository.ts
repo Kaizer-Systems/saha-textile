@@ -43,9 +43,11 @@ export class MongoBillParcelsRepository implements BillParcelsRepository {
 			if (!made.upsertedCount) throw new Error('bill_parcels_changed');
 			return parsed;
 		}
+		// A link the release before saved, whose rows aren't records yet (steps 0152 and 0153), is never saved over.
+		const moved = { listId: { $exists: true }, rowsAt: { $in: [null, expectedVersion] } };
 		const done = await BillParcelsModel.updateOne(
-			{ _id: id, version: expectedVersion },
-			{ $set: rest },
+			{ _id: id, version: expectedVersion, ...moved },
+			{ $set: rest, $unset: { rowsAt: '' } },
 			{ session },
 		).exec();
 		if (done.matchedCount === 0) throw new Error('bill_parcels_changed');

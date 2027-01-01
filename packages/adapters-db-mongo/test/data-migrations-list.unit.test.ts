@@ -305,6 +305,9 @@ vi.mock('../src/migrations/closed-day-to-month-locks', () => ({
 vi.mock('../src/migrations/counter-sales-say-paid', () => ({
 	counterSalesSayPaid: step('counterSalesSayPaid'),
 }));
+vi.mock('../src/migrations/parcel-rows-of-their-own', () => ({
+	giveParcelRowsRecords: step('giveParcelRowsRecords'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -421,6 +424,9 @@ describe('the release data migrations list', () => {
 			'putCategoryPlacesRight',
 			'closedDayToMonthLocks',
 			'counterSalesSayPaid',
+			// Before the change-over, and once more after it.
+			'giveParcelRowsRecords',
+			'giveParcelRowsRecords',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

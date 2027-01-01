@@ -1,8 +1,16 @@
 import type { BillParcelRow, BillParcels, FileImport, KeptParcelRow, ParcelRowReason } from '@saha-textile/contracts';
-import { trackingKey, type BillParcelRowRepository, type StandingParcels } from '@saha-textile/core-domain';
+import {
+	trackingKey,
+	type BillParcelRowRepository,
+	type GivenReasons,
+	type StandingParcels,
+} from '@saha-textile/core-domain';
 
-/** The rows of bills in the plainest way there is, for unit tests; on a real database: `bill-parcels.persistence.test.ts`. */
-export class ParcelRows implements Omit<BillParcelRowRepository, 'between' | 'totalsBetween' | 'ends' | 'given'> {
+/**
+ * The rows of bills in the plainest way there is: for unit tests, and for the store's own test on a real database, which
+ * has to answer as this does (`packages/adapters-db-mongo/test/bill-parcels.persistence.test.ts`).
+ */
+export class ParcelRows implements BillParcelRowRepository {
 	rows: KeptParcelRow[] = [];
 
 	constructor(private readonly links: ReadonlyMap<string, BillParcels>) {}
@@ -14,6 +22,28 @@ export class ParcelRows implements Omit<BillParcelRowRepository, 'between' | 'to
 
 	async add(rows: readonly KeptParcelRow[]) {
 		this.rows.push(...structuredClone(rows));
+	}
+	async between(listId: string, from: number, to: number) {
+		return this.rows
+			.filter((row) => row.listId === listId && row.place >= from && row.place <= to)
+			.sort((one, other) => one.place - other.place);
+	}
+	async totalsBetween(listId: string, from: number, to: number) {
+		const rows = await this.between(listId, from, to);
+		return { rows: rows.length, paise: String(rows.reduce((sum, row) => sum + (row.amountPaise ?? 0), 0)) };
+	}
+	async ends(listId: string) {
+		const rows = await this.between(listId, 1, Infinity);
+		return { first: rows[0]?.place ?? null, last: rows.at(-1)?.place ?? null };
+	}
+	async given(of: StandingParcels, keys: readonly string[]): Promise<GivenReasons[]> {
+		return keys.flatMap((key) => {
+			const rows = this.standing(of).filter((row) => row.key === key && row.reason !== null);
+			const last = rows.at(-1);
+			if (!last) return [];
+			const again = rows.filter(({ shipmentId }) => shipmentId !== null);
+			return [{ key, last: { reason: last.reason, note: last.note }, again }];
+		});
 	}
 	async takeAway(listId: string, atMost: number) {
 		const gone = new Set(this.rows.filter((row) => row.listId === listId).slice(0, atMost));

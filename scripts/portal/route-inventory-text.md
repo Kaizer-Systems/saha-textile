@@ -398,6 +398,15 @@ file ^assets/
 file ^(expense-bills|delivery-bills|self-invoices)/
 -->
 
+## Admin accounts: files brought in routes
+
+A file of any size that is brought in, whatever its kind. The record it is for begins it on a route of its own; from then on
+these routes show where it stands and take what people do with it. The rows are read, written and checked by the worker.
+
+<!-- routes
+file ^file-imports/
+-->
+
 ## Admin accounts: GST and TDS routes
 
 <!-- routes

@@ -84,7 +84,7 @@ export class FileImportsService {
 		const file = await this.imports.find(id);
 		if (!file) throw new NotFoundException(accountsRefusal('import_not_found'));
 		const needed = this.kinds.find(({ kind }) => kind === file.kind)?.permission;
-		if (!needed || !permissions.includes(needed)) throw new ForbiddenException('Missing permission');
+		if (!needed || !permissions.includes(needed)) throw new ForbiddenException('Insufficient permissions');
 		return file;
 	}
 
@@ -145,7 +145,10 @@ export class FileImportsService {
 	undo(id: string, principal: AuthenticatedPrincipal): Promise<FileImportView> {
 		return this.pressed(id, principal, async () => {
 			const done = await this.desk.undo(id, principal.userId);
-			if ('code' in done) throw new ConflictException(accountsRefusal(done.code, done.details));
+			if ('code' in done)
+				throw new ConflictException(
+					accountsRefusal('import_undo_refused', { ...done.details, reason: done.code }),
+				);
 			return done;
 		});
 	}

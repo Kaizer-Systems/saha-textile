@@ -146,8 +146,8 @@ describe('the routes of a file that is brought in', () => {
 		vi.spyOn(desk, 'undo').mockResolvedValueOnce(used);
 		expect(await why(controller.undo('imp_1', MAY))).toEqual({
 			status: 409,
-			code: 'ledger_used',
-			params: { ledger: 'Freight' },
+			code: 'import_undo_refused',
+			params: { reason: 'ledger_used', ledger: 'Freight' },
 		});
 	});
 

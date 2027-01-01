@@ -571,6 +571,8 @@ export const SCREENS = [
 		prefix: 'cno_error_',
 		named: [`${ADMIN}/features/setting/countries-not-offered/countries-not-offered.ts`, 'REFUSAL_KEYS'],
 	},
+	// A file that is brought in, whatever its kind.
+	{ file: 'file-imports/', prefix: 'file_import_problem_' },
 	{
 		file: 'delivery-bills/',
 		prefix: 'bp_problem_',

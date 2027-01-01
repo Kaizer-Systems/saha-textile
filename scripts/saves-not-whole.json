@@ -136,6 +136,22 @@
 		{
 			"in": ["PayrollService.step", "PayrollService.keepAnswered"],
 			"reason": "The month is posted, or paid, in one save. The pay that Publish was told to keep follows person by person, and only then are their names taken off the run. After a stop the names still stand on it, and Mark paid keeps what is left."
+		},
+		{
+			"in": ["FileImportDesk.start"],
+			"reason": "The import is claimed in one step, then the storage is asked for an upload, then the upload's number is kept. After a stop the same file sent again finds the import and begins its upload."
+		},
+		{
+			"in": ["FileImportDesk.press", "FileImportDesk.undo"],
+			"reason": "One change is saved. When somebody else changed the import in between, nothing was saved and it is read and tried again."
+		},
+		{
+			"in": ["FileImportDesk.lastStep"],
+			"reason": "The second save is made only when the first was refused and left nothing. After a stop the next round asks for the last step again and is refused again."
+		},
+		{
+			"in": ["Round.run"],
+			"reason": "One batch is one step with the import's own record. After a stop the next round goes on from that record."
 		}
 	],
 	"each": [
@@ -181,6 +197,10 @@
 		{
 			"in": ["PayslipEditsService.keep"],
 			"reason": "Each person's pay is kept in one save of their own, and the answer says for each whether it was. Sent again, those who are done are found by the form's key. What Publish was told to keep stands on the run until all of it is done, and Mark paid does what a stop left."
+		},
+		{
+			"in": ["FileImportRounds.lastSteps", "FileImportRounds.forgotten"],
+			"reason": "Each import is a matter of its own, in one step. After a stop the next round finds the ones that are left."
 		}
 	],
 	"toDo": {

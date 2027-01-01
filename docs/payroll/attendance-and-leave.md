@@ -354,7 +354,7 @@ The lock counts every person's month into the rows the run reads. It is one lock
 | `attendance_days_incomplete`  | A day has a mark in and no mark out                   |
 | `attendance_days_unmarked`    | A day on someone's roll has no answer                 |
 
-A day with no answer is never guessed. Every open day is marked, given leave, or covered by a closure first. Days still to come need an answer too, so a running month is locked before its last day only when the days left are off, holidays or closed.
+A day with no answer is never guessed. Every open day is marked, given leave, or covered by a closure first. Days still to come need an answer too, so a running month is locked before its last day only when the days left are off, holidays, closed or leave already given.
 
 The grid returns what holds the lock at every location (`lockBlockers`: past days nobody answered, days still to come with no answer, requests waiting and incomplete days). The page offers **Lock the month** only when every location is clear. Otherwise it lists this location's open days with **Mark everyone present**, **Closed by the company** and **Open the day**, and names the other locations still holding the lock, each with a link to its month. A location outside the person's charge is counted without its name.
 

@@ -69,6 +69,8 @@ The days of Settings › Company are picked in the date box, and the API judges 
 | **A new deed from a date** | `company.deedFrom`      | from the day after the deed in force began, up to today                                                                         |
 | A director's **Since**     | `company.directorSince` | today or earlier                                                                                                                |
 
+The names, the PAN and a registration's names keep the day they hold from. A save that changes one papers already carry asks which kind of change it is, and takes the answer as `change`; names for a day to come can be undone until that day (`POST /admin/company/names/:rowId/undo`), and the earlier ones are listed under the legal name. A registration's GSTIN stays once papers carry it (`gst_registration_gstin_on_papers`). The day is `company.detailsFrom`; `location.detailsFrom`, `business.detailsFrom` and `employee.detailsFrom` are its like on the other records ([When a detail changes](../admin/detail-changes.md)).
+
 Each year's turnover for the whole PAN, split into business and profession, is confirmed in April for the year just ended (`GET`/`PUT /admin/company/turnover`). The year has to be over, by India's day; one from before the books start is taken, since the first year's duty needs it. The TDS duty reads the year before a payment's. A company's books year starts in the month `RS-YEARS` gives (`books_year_fixed_by_law` otherwise).
 
 Saving the company profile or a GST registration writes one edit log row (retention tier `books`) naming each field that changed with its value before and after; a save that changed nothing writes none.
@@ -114,7 +116,7 @@ The library ships these starter templates, each marked for CA review (`packages/
 - `RS-LABOUR`: labour law values with dates: when wages and a leaver's dues are paid, when the bonus is paid, and the ages of work (payroll's own rule versions hold the slabs and rates);
 - `RS-ITC-BLOCKED`: the expense heads whose input tax the GST law usually allows no credit on, which petty cash asks about before it claims;
 - `RS-PARTNERS` (partnerships and LLPs): what a firm may deduct for its partners in a year, the most interest on capital and the scale of remuneration on book profit, read on the year's last day;
-- `RS-DOC-FIELDS`: the seller lines GST documents print (`locked`: always; `ticked`: on in the starter format);
+- `RS-DOC-FIELDS`: the seller lines GST documents print (`locked`: always; `ticked`: on in the starter format). Version 2 adds a company's former name, for two years after the change, on the papers it names;
 - `RS-GSTR1-DOCS`: the row of GSTR-1 table 13 (documents issued) each numbered paper is listed in (the paper's document type in `code`, the row in `tableRow`; see [GST returns](./gst-returns.md));
 - `RS-GST-RETURNS`: what the GST returns read of the form and the portal: the row of GSTR-3B table 4(B) for each ground credit is taken back on, what the portal allows for a supplier's credit note, and the day that puts reverse-charge tax in a return (see [GST returns](./gst-returns.md));
 - `RS-DUE`: GST return due dates; version 2 adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6, version 3 gives GSTR-4 until 30 June from 2024-25 (see [GST returns](./gst-returns.md));

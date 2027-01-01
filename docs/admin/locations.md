@@ -48,7 +48,7 @@ A location is a place the business works from: a warehouse, a store or an office
 
 The contract is `Location` in `packages/contracts/src/locations.ts`. The rules are pure functions in `packages/core-domain/src/locations/location-rules.ts`; the API checks a save with them and the form shows the same problems.
 
-The first read of the locations makes the first location from Settings › Shop details when none exists and the shop has a GSTIN and an address: "City warehouse", holding stock, a courier pickup point, shipping online orders, in the State of the shop's GSTIN. Two API copies that start together end with one, because the short code is unique.
+The first read of the locations makes the first location from the shop's details when none exists and they hold a GSTIN and an address of their own: "City warehouse", holding stock, a courier pickup point, shipping online orders, in the State of the shop's GSTIN. Two API copies that start together end with one, because the short code is unique.
 
 ## Settings › Locations
 
@@ -114,7 +114,7 @@ The server normalises the kinds first (Store switches Warehouse on; Warehouse or
 | `shift_in_use`                   | A named shift was removed while employees at the location still work it. The refusal carries the `shift` and the `people`.              |
 | `in_use`                         | The location is being switched off while something is open or held there. The refusal carries each reason with its count (see below).   |
 
-A save names the copy it read (`expectedUpdatedAt`) and is refused when someone else saved first. Every save keeps a version of the location (`locationVersions`), so a document printed later shows the address and name in force on the day it was issued.
+A save names the copy it read (`expectedUpdatedAt`) and is refused when someone else saved first. Every save keeps a version of the location (`locationVersions`), and the name, the address, the State and the registration are kept with the day they held from (`places`), so a document printed later shows those of its own day. A save that changes one of them asks which kind of change it is once papers carry it, and takes the answer as `change` ([When a detail changes](./detail-changes.md)). A move can be told ahead: the new address takes over by itself on its day.
 
 ### Switching a location off
 

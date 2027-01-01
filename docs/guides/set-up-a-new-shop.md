@@ -54,7 +54,7 @@ Have these papers at hand: the GST registration certificate, the PAN and TAN, ea
 | ---- | --------------------------------- | ----------------------------------------------------- |
 | 1    | **Settings › Company**            | The kind of business and the books                    |
 | 2    | **Settings › GST registrations**  | The GSTINs that locations bill under                  |
-| 3    | **Settings › Shop details**       | The name and address on business documents            |
+| 3    | **Settings › Shop details**       | The phone and email on business documents             |
 | 4    | **Settings › Locations**          | The places stock, cash, people and postings belong to |
 | 5    | **Accounts › Bank accounts**      | Somewhere for money to land                           |
 | 6    | **Settings › Payment methods**    | The ways a customer can pay                           |
@@ -93,9 +93,9 @@ Terms are dated. When the business moves from quarterly to monthly filing, add t
 
 ## Step 3: shop details
 
-**Settings › Shop details** holds how the shop names itself on business documents: the legal name as on the GST certificate, the trade name, the principal place of business and the GSTIN. The form checks the GSTIN's format and reads the State from it. The registration whose GSTIN stands here is the home registration: a location with no registration of its own in the same State bills under it.
+**Settings › Shop details** shows how the shop names itself on business documents. The legal name, the trade name and the PAN come from step 1, the GSTIN and its State from step 2, and the address from the location of step 4; each has a link to the page it is changed on. Type the **Phone on documents** and the **Email on documents** here and press **Save**.
 
-Press **Save**. Changes apply to documents made from then on; documents already sent keep what they were printed with.
+The first registration is the home registration: a location with no registration of its own in the same State bills under it. Its first location is the principal place of business, whose address the documents print.
 
 ## Step 4: locations
 

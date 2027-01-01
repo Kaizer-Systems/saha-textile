@@ -308,8 +308,7 @@
 			"each": []
 		},
 		"api/cash": {
-			"several": {
-			},
+			"several": {},
 			"each": []
 		},
 		"api/catalog": {

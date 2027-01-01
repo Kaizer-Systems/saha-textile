@@ -110,31 +110,31 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 		});
 
 		it('is saved over the copy that was read, whichever form saved the party since', async () => {
-			await repo.save(supplier('sup_rev'));
-			const first = await repo.findById('sup_rev');
+			await suppliers.save(supplier('sup_rev'));
+			const first = await suppliers.findById('sup_rev');
 			expect(first?.revision).toBe(0);
 			const row = {
 				...{ id: 'dtl_1', from: null, recordedAt: AT, recordedBy: null, kind: 'first' as const, reason: null },
 				...{ legalName: 'Loom sup_rev', gstin: null, pan: null, stateCode: '19' },
 				address: { line: '4 Mill Road', city: 'Kolkata', pin: '700001' },
 			};
-			await repo.save(supplier('sup_rev', { legalName: 'Loom LLP', details: [row] }), undefined, 0);
-			expect(await repo.findById('sup_rev')).toMatchObject({
+			await suppliers.save(supplier('sup_rev', { legalName: 'Loom LLP', details: [row] }), undefined, 0);
+			expect(await suppliers.findById('sup_rev')).toMatchObject({
 				legalName: 'Loom LLP',
 				revision: 1,
 				details: [row],
 			});
-			const late = repo.save(supplier('sup_rev', { legalName: 'Loom & Co' }), undefined, 0);
+			const late = suppliers.save(supplier('sup_rev', { legalName: 'Loom & Co' }), undefined, 0);
 			await expect(late).rejects.toThrow(StaleRevisionError);
 			// The Businesses form counts on the same record.
 			const businesses = new MongoBusinessRepository();
 			const business = await businesses.findById('sup_rev');
 			expect(business).toMatchObject({ revision: 1, details: [row] });
 			await businesses.save({ ...(business as Business), notes: 'Pays by cheque' }, 1);
-			await expect(repo.save(supplier('sup_rev'), undefined, 1)).rejects.toThrow(StaleRevisionError);
+			await expect(suppliers.save(supplier('sup_rev'), undefined, 1)).rejects.toThrow(StaleRevisionError);
 			// A change of its tax type with the home State, in that save's own step, counts nothing.
-			await repo.save(supplier('sup_rev', { taxType: 'inter_state' }));
-			expect(await repo.findById('sup_rev')).toMatchObject({ revision: 2, taxType: 'inter_state' });
+			await suppliers.save(supplier('sup_rev', { taxType: 'inter_state' }));
+			expect(await suppliers.findById('sup_rev')).toMatchObject({ revision: 2, taxType: 'inter_state' });
 		});
 
 		it('passes on a refusal that is not about the GSTIN', async () => {

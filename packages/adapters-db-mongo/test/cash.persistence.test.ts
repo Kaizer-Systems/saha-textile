@@ -182,7 +182,11 @@ describe.skipIf(!hasMongoEnv())('cash boxes, sheets, petty expenses and claims (
 			return repo.settings(context);
 		});
 		expect(inStep?.rules.suspenseDays).toBe(45);
-		await tx.withTransaction((context) => repo.saveBox(box('box_till'), context));
+		const boxes = await tx.withTransaction(async (context) => {
+			await repo.saveBox(box('box_till'), context);
+			return [await repo.boxes(context), await repo.boxes()].map((rows) => rows.map(({ id }) => id));
+		});
+		expect(boxes).toEqual([['box_till'], []]);
 		await repo.saveBox(box('box_petty', { name: 'Petty cash', kind: 'fixed_float' }));
 		await repo.saveBox(box('box_till', { floatPaise: 250_000 }));
 		expect((await repo.boxes()).map((b) => [b.name, b.floatPaise])).toEqual([

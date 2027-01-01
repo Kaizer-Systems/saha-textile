@@ -3,7 +3,7 @@ title: Pack, invoice and ship an order
 description: Take a paid order from Placed to Delivered, by checking each piece on the stock-out note, making the tax invoice, adding the e-way bill, sending the parcel and marking it delivered.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: pack order stock-out note good can't go left out make the tax invoice money left held parcel courier tracking shipped delivered e-way bill e-invoice irn delivery challan split shipment two places assign location update status proof of delivery
 source_of_truth:
     - apps/admin/src/app/features/order/details/details.html
@@ -139,9 +139,11 @@ The order becomes **Shipped**, the parcel appears on the **Shipments** card, and
 
 The pop-up lists every piece with **Ordered**, **Shipped** and the number going in this parcel. Lower a number and those pieces wait for a later parcel. The order is **Shipped** as soon as its first parcel leaves.
 
-To send the rest, press **Send another parcel** on the **Shipments** card. Under **Extra delivery charge for splitting (₹)**, type a whole-rupee amount when the buyer pays for the second journey; ₹0 means no charge. An extra charge is added to the order's delivery and shows as due. Press **Send parcel …**.
+**Extra delivery charge for splitting (₹)** shows once a number is lowered. Type a whole-rupee amount when the buyer pays for the second journey; ₹0 means no charge. The charge is added to the order's delivery and shows as due.
 
-Each parcel prints its own **Delivery challan** from the Shipments card, showing the pieces in it and its share of the order.
+To send the rest, press **Send another parcel** on the **Shipments** card, type its courier and tracking number, and press **Send parcel …**. An extra charge typed with the parcel before it is billed now, on a supplementary invoice; the **Shipping charge** card gives its number.
+
+When the pieces of one tax invoice leave in several parcels, each parcel has its own **Delivery challan**, printed from the Shipments card, with the pieces in it and its share of that invoice.
 
 ## Step 6: Mark the parcel delivered
 
@@ -162,6 +164,7 @@ A parcel marked delivered by mistake is put right with the back arrow beside it 
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | "Make the tax invoice from the stock-out note first"                                 | Packed is reached only through the stock-out notes.                             | Mark every piece, then make the tax invoice.                                                                                                                            |
 | "Add the invoice address first"                                                      | Both addresses are abroad and the order has no complete Indian invoice address. | Press **Add invoice address** on the order.                                                                                                                             |
+| "Only gift cards: nothing to pack. It's delivered when the last card has gone"       | Every line of the order is a gift card.                                         | Nothing. Each card goes to its holder by email, and the order becomes Delivered after the last one.                                                                     |
 | "A payment dispute holds this order, so nothing of it is checked, invoiced or sent." | The buyer disputed a payment, or their bank took it back.                       | Wait until the dispute ends. When the pieces should still be sent, someone with Accounts › Post vouchers presses **Let the order go on** in **Payments** and types why. |
 | "Pack it first" / "Ship it first"                                                    | The step is further along than the order.                                       | Do the earlier step.                                                                                                                                                    |
 | "Add the e-invoice and e-way bill first"                                             | A needed e-document is missing.                                                 | Generate it on the **E-invoice and e-way bill** card.                                                                                                                   |

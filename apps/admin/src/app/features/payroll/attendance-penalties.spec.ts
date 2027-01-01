@@ -304,7 +304,7 @@ describe('Payroll › Attendance › Penalties (PN3)', () => {
 		find('#pnc_add_e3')?.click();
 		await redraw();
 		expect(page.form()).toMatchObject({ kind: 'add', penaltyId: '', leaveKey: 'CL', days: 0.5 });
-		expect(optionsOf(inModal('#pnc_leave')).map((o) => [o.value, text(o)])).toEqual([
+		expect(optionsOf(inModal('#pnc_leave')).map((o) => [o.value, o.textContent])).toEqual([
 			['CL', 'Casual leave'],
 			['EL', 'Earned leave'],
 			['', 'without pay'],

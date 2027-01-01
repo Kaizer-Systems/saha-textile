@@ -295,7 +295,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		const { page, gateway, find, settle } = await attendance();
 		expect([page.month(), page.locationId()]).toEqual(['2026-11', 'loc_b']);
 		expect(gateway.grid).toHaveBeenCalledWith('2026-11', 'loc_b');
-		expect(optionsOf(find('#att_store')).map((o) => [o.value, text(o)])).toEqual([
+		expect(optionsOf(find('#att_store')).map((o) => [o.value, o.textContent])).toEqual([
 			['loc_b', 'Barasat'],
 			['loc_s', 'Sodepur'],
 		]);
@@ -551,7 +551,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		find<HTMLButtonElement>('#att_cell_emp_1_2026-11-04')?.click();
 		await redraw();
 		expect(page.form()).toMatchObject({ status: 'leave', leaveKey: 'CL', inTime: '', outTime: '' });
-		expect(optionsOf(inModal('#att_day_leave')).map((o) => text(o))).toEqual([
+		expect(optionsOf(inModal('#att_day_leave')).map((o) => o.textContent)).toEqual([
 			'Earned leave (EL)',
 			'Casual leave (CL)',
 		]);
@@ -609,7 +609,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		const { page, find, redraw, gateway } = await attendance();
 		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-27')?.click();
 		await redraw();
-		expect(optionsOf(inModal('#att_day_status')).map((o) => text(o))).toEqual([
+		expect(optionsOf(inModal('#att_day_status')).map((o) => o.textContent)).toEqual([
 			'att_status_leave',
 			'att_status_half',
 			'att_status_weekly_off',

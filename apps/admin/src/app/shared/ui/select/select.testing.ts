@@ -13,7 +13,7 @@ const rowsOf = (list: Element | null | undefined): Select2Option[] =>
 	(listOf(list).filteredData() ?? []).flatMap((row) => (Select2Utils.isGroup(row) ? row.options : [row]));
 
 /** Whether a field is a theme dropdown, where a spec fills boxes of every kind. */
-export const isList = (field: Element | null | undefined): field is HTMLElement => field?.tagName === 'SELECT2';
+export const isList = (field: Element | null | undefined): boolean => field?.tagName === 'SELECT2';
 
 /** The name a screen reader says for a theme dropdown: its label's words, or its own title. */
 export const nameOf = (list: Element | null | undefined) => {

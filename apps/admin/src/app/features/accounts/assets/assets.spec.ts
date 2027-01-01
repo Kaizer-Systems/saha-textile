@@ -913,6 +913,13 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		expect(el(booked.fixture, '#asset_undo_purchase')).toBeNull();
 	});
 
+	it('keeps the cost ledger of an asset whose purchase was posted here when the rest is changed', async () => {
+		const { page, calls } = await saved({ one: vi.fn(() => of(asset({ acquisitionVoucherId: 'jv_7' }))) });
+		await page.save();
+		const [, edit] = calls.update.mock.lastCall as unknown as [string, Record<string, unknown>];
+		expect(edit).not.toHaveProperty('assetLedgerId');
+	});
+
 	it('sends nothing for an asset that could not be read', async () => {
 		const { page, calls } = await saved({ one: vi.fn(() => throwError(() => new Error('gone'))) });
 		await page.save();

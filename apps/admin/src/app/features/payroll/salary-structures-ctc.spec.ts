@@ -102,7 +102,7 @@ describe('salary structures built from the yearly CTC (SR1)', () => {
 	it('builds from the monthly gross as before, and offers the yearly CTC instead', async () => {
 		const { page, find, calls } = await structures();
 		expect([page.basis(), page.example()]).toEqual(['gross', 20_000]);
-		expect(optionsOf(find('#sst_basis')).map((o) => [o.value, text(o)])).toEqual([
+		expect(optionsOf(find('#sst_basis')).map((o) => [o.value, o.textContent])).toEqual([
 			['ctc', 'payroll_basis_ctc'],
 			['gross', 'payroll_basis_gross'],
 		]);

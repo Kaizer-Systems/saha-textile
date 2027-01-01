@@ -4,6 +4,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
 import { refundTableOf } from '@core/accounts/refund-table';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { RefundWaysTable } from './refund-ways-table';
 
@@ -114,11 +115,10 @@ describe('the refund table (pictures a1–a6)', () => {
 		// The wallet: how the buyer asked and their words.
 		el.querySelector<HTMLInputElement>('#rf_d_pm_on_wallet')?.dispatchEvent(new Event('change'));
 		fixture.detectChanges();
-		const how = el.querySelector<HTMLSelectElement>('[id="rf_d_pm_on_wallet_asked_how"]');
+		const how = el.querySelector('[id="rf_d_pm_on_wallet_asked_how"]');
 		const words = el.querySelector<HTMLInputElement>('[id="rf_d_pm_on_wallet_asked_words"]');
 		if (!how || !words) throw new Error('no request fields');
-		how.value = 'phone';
-		how.dispatchEvent(new Event('change'));
+		choose(how, 'phone');
 		words.value = 'Keep it';
 		words.dispatchEvent(new Event('input'));
 		fixture.detectChanges();

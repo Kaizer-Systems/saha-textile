@@ -163,7 +163,7 @@ const enter = async (redraw: () => Promise<void>, box: Element | null | undefine
 	if (isList(box)) choose(box, value);
 	else {
 		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		box?.dispatchEvent(new Event('input'));
 	}
 	await redraw();
 };
@@ -401,14 +401,19 @@ describe('the State tax section of the pop-up (PT1–PT4)', () => {
 		expect(year().classList.contains('text-muted')).toBe(true);
 		const top = () => slabRows(0)[1] as HTMLElement;
 		expect(top().querySelector('input[aria-label="payroll_pt_other_tax"]')).toBeNull();
-		await enter(redraw, top().querySelector('select'), '2');
+		const month = top().querySelector('select') as HTMLSelectElement;
+		month.selectedIndex = 2;
+		month.dispatchEvent(new Event('change'));
+		await redraw();
 		expect(page.picked()?.ptSlabs[1]?.otherMonth).toBe(2);
 		await enter(redraw, top().querySelector('input[aria-label="payroll_pt_other_tax"]'), '500');
 		expect(page.yearMost()).toBe(rupees(2_700));
 		expect(year().classList.contains('text-danger')).toBe(true);
 		expect(year().textContent).toContain('payroll_pt_year_over');
 		expect(page.yearCapText()).toBe('2,500');
-		await enter(redraw, top().querySelector('select'), '0');
+		(top().querySelector('select') as HTMLSelectElement).selectedIndex = 0;
+		top().querySelector('select')?.dispatchEvent(new Event('change'));
+		await redraw();
 		expect(page.picked()?.ptSlabs[1]?.otherMonth).toBeNull();
 		expect(top().querySelector('input[aria-label="payroll_pt_other_tax"]')).toBeNull();
 	});

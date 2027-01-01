@@ -267,7 +267,7 @@ describe('Settings › Audit trail (AU1)', () => {
 
 	it('narrows by module, action, person (picked by name) and India days, each change back to the first page', async () => {
 		const { page, gateway, find, enter, picker, settle } = await trail();
-		expect(optionsOf(find('#au_actor')).map((o) => [o.value, text(o)])).toEqual([
+		expect(optionsOf(find('#au_actor')).map((o) => [o.value, o.textContent])).toEqual([
 			['', 'atr_anyone'],
 			['usr_1', 'Asha Das'],
 			['usr_9', 'Mitali Sen'],

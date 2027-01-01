@@ -628,6 +628,7 @@ export class MediaLibraryService {
 			stars: this.stars,
 			links: this.links,
 			queue: this.queue,
+			transactions: this.transactions,
 			publicUrl: (key: string) => this.storage.getUrl(key),
 			record: (action: string, metadata: Record<string, unknown>) => this.record(actor, action, metadata),
 			...(this.emailPictures ? { emailPictures: this.emailPictures } : {}),

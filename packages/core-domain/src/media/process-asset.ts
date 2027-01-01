@@ -10,6 +10,7 @@ import type { MediaProfileRepository } from '../ports/media-profile.repository';
 import type { MediaRoleRepository } from '../ports/media-role.repository';
 import type { StoragePort } from '../ports/storage.port';
 import { planDerivatives } from './derivative-plan';
+import { deleteKeptDue, keptNow } from './kept-files';
 import { IMMUTABLE_CACHE_CONTROL, checkCaps, checkIngest, maxPhotoBytes } from './policy';
 import { PER_PHOTO_ROLES, assignExistingVersions } from './profiles';
 import { derivativeStorageKey, isEmailPictureKey, versionStorageKey } from './storage-keys';
@@ -64,9 +65,9 @@ export type ProcessOutcome =
  * length → download it → check its first bytes, before anything unpacks it → DECODE it, which
  * is the real trust boundary (a renamed MP4 or a PDF fails here and its object is deleted) →
  * re-check the ingest policy against the decoded size → compute the placeholder → render the
- * plan → write each file under its content-hashed key → record the result. Files the new set no longer contains are deleted and purged through a queued
- * job, never inline. Review photos then drop their original (named exception to "retain
- * original").
+ * plan → write each file under its content-hashed key → record the result. Files the new set no longer contains are put on
+ * the photo's list of files to delete in that same write, then deleted and purged through a queued job, never inline: after
+ * a stop the daily sweep finds them there. Review photos then drop their original (named exception to "retain original").
  *
  * A thrown error leaves the asset `failed` and propagates, so the queue retries it.
  */
@@ -451,25 +452,16 @@ const settle = async (
 		(derivative) => !kept.has(derivative.storageKey) && !isEmailPictureKey(derivative.storageKey),
 	);
 	const discardOriginal = asset.purpose === 'review' && asset.originalStorageKey !== null;
+	const now = deps.now();
+	const gone = keptNow(dropped, discardOriginal ? asset.originalStorageKey : null, now);
 
 	const stored = await deps.assets.change(asset.id, {
 		...made,
 		...(discardOriginal ? { originalStorageKey: null } : {}),
-		processing: { state: 'ready', error: null, processedAt: deps.now().toISOString() },
+		...(gone ? { keptFiles: [...(asset.keptFiles ?? []), gone] } : {}),
+		processing: { state: 'ready', error: null, processedAt: now.toISOString() },
 	});
-
-	const keys = dropped.map((derivative) => derivative.storageKey);
-	if (discardOriginal && asset.originalStorageKey) keys.push(asset.originalStorageKey);
-	if (keys.length > 0) {
-		await deps.queue.enqueue({
-			type: 'delete-objects',
-			keys,
-			urls:
-				asset.visibility === 'public'
-					? dropped.map((derivative) => deps.storage.getUrl(derivative.storageKey))
-					: [],
-		});
-	}
+	if (gone && stored) await deleteKeptDue(deps, stored, now);
 	await runAgain(deps, asset, stored);
 	return outcome;
 };
@@ -486,11 +478,13 @@ const reject = async (
 	reason: string,
 ): Promise<ProcessOutcome> => {
 	const kept = wasReady(asset);
+	const now = deps.now();
+	const gone = kept ? null : keptNow([], originalKey, now);
 	const asked = (asset.versions ?? []).filter((version) => version.state === 'making');
 	const stored = await deps.assets.settleVersions({
 		assetId: asset.id,
 		set: {
-			...(kept ? {} : { originalStorageKey: null }),
+			...(gone ? { originalStorageKey: null, keptFiles: [...(asset.keptFiles ?? []), gone] } : {}),
 			processing: { ...asset.processing, state: kept ? 'ready' : 'failed', error: kept ? null : reason },
 		},
 		addDerivatives: [],
@@ -500,6 +494,6 @@ const reject = async (
 		const what = asked.map((version) => version.id).join(', ') || 'its pictures again';
 		deps.warn?.(`Photo ${asset.id} stays as it was: ${what} can't be made (${reason})`);
 		await runAgain(deps, asset, stored);
-	} else await deps.queue.enqueue({ type: 'delete-objects', keys: [originalKey], urls: [] });
+	} else if (stored) await deleteKeptDue(deps, stored, now);
 	return { status: 'rejected', reason };
 };

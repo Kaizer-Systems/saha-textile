@@ -150,7 +150,7 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 	}
 
 	async hardDelete(ids: readonly string[]): Promise<void> {
-		await MediaFolderModel.deleteMany({ _id: { $in: [...ids] } }).exec();
+		await MediaFolderModel.deleteMany({ _id: { $in: [...ids] } }, { session: sessionFrom() }).exec();
 	}
 
 	/**
@@ -247,7 +247,10 @@ export class MongoMediaFavouriteRepository implements MediaFavouriteRepository {
 	}
 
 	async removeTargets(type: 'folder' | 'file', ids: readonly string[]): Promise<void> {
-		await MediaFavouriteModel.deleteMany({ targetType: type, targetId: { $in: [...ids] } }).exec();
+		await MediaFavouriteModel.deleteMany(
+			{ targetType: type, targetId: { $in: [...ids] } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 }
 
@@ -355,7 +358,10 @@ export class MongoShareLinkRepository implements ShareLinkRepository {
 
 	async removeForAssets(assetIds: readonly string[]): Promise<number> {
 		if (!assetIds.length) return 0;
-		const result = await MediaShareLinkModel.deleteMany({ assetId: { $in: [...assetIds] } }).exec();
+		const result = await MediaShareLinkModel.deleteMany(
+			{ assetId: { $in: [...assetIds] } },
+			{ session: sessionFrom() },
+		).exec();
 		return result.deletedCount;
 	}
 }

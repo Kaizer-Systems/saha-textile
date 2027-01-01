@@ -48,7 +48,7 @@ export class MongoEmailPictureRepository implements EmailPictureRepository {
 					upsert: true,
 				},
 			})),
-			{ ordered: false },
+			{ ordered: false, session: sessionFrom() },
 		);
 	}
 

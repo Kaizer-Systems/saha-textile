@@ -437,7 +437,7 @@ export class MongoMediaAssetRepository
 					replacing: null,
 				},
 			},
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -586,7 +586,11 @@ export class MongoMediaAssetRepository
 	}
 
 	async restore(assetId: string): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { deletedAt: null } }).exec();
+		await MediaAssetModel.updateOne(
+			{ _id: assetId },
+			{ $set: { deletedAt: null } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	/**
@@ -595,10 +599,10 @@ export class MongoMediaAssetRepository
 	 * removing the Spaces objects is the caller's job too, since storage is a separate port.
 	 */
 	async hardDelete(assetId: string, from?: readonly MediaAsset['processing']['state'][]): Promise<boolean> {
-		const { deletedCount } = await MediaAssetModel.deleteOne({
-			_id: assetId,
-			...(from ? { 'processing.state': { $in: [...from] } } : {}),
-		}).exec();
+		const { deletedCount } = await MediaAssetModel.deleteOne(
+			{ _id: assetId, ...(from ? { 'processing.state': { $in: [...from] } } : {}) },
+			{ session: sessionFrom() },
+		).exec();
 		return deletedCount > 0;
 	}
 
@@ -607,7 +611,7 @@ export class MongoMediaAssetRepository
 			photos.map(({ id, trashedAt }) => ({
 				deleteOne: { filter: { _id: id, trashedAt: new Date(trashedAt) } },
 			})),
-			{ ordered: false },
+			{ ordered: false, session: sessionFrom() },
 		);
 	}
 

@@ -18,8 +18,13 @@ packages:
 #   range check.
 # - Angular's build tools pin terser 5.51.2 exactly; 5.51.3 stops a source map's
 #   contents from getting into the output.
+# - Angular's build tools pin vite (8.3.0 and 8.3.5) and http-proxy-middleware 4.2.0
+#   exactly; before vite 8.3.7 somebody on the same network could run code through a
+#   development server open to it, before http-proxy-middleware 4.2.2 stop one.
 overrides:
   '@jridgewell/sourcemap-codec': '1.6.0'
+  '@angular-devkit/build-angular>http-proxy-middleware': '4.2.2'
+  '@angular/build>vite': '8.3.8'
   'exceljs>unzipper': '0.12.5'
   'semver@7.8.5': '7.8.6'
   'terser@5.51.2': '5.51.4'

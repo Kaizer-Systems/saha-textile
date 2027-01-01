@@ -259,7 +259,7 @@ describe('accounts templates library (T2)', () => {
 			[
 				{ code: 'RS-CARO', name: 'CARO limits', entries: 7 },
 				{ code: 'RS-CASH-EXCEPTIONS', name: 'Cash payments above the limit that stay deductible', entries: 7 },
-				{ code: 'RS-DOC-FIELDS', name: 'Document lines', entries: 5 },
+				{ code: 'RS-DOC-FIELDS', name: 'Document lines', entries: 6 },
 				{ code: 'RS-DUE', name: 'GST return due dates', entries: 11 },
 				{ code: 'RS-GST', name: 'GST law values', entries: 40 },
 				{ code: 'RS-GST-RETURNS', name: 'GST return rules', entries: 10 },

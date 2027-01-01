@@ -21,19 +21,24 @@ const standsOver = (row: DetailRow, other: DetailRow): boolean =>
 		? row.recordedAt >= other.recordedAt
 		: (row.from ?? '') > (other.from ?? '');
 
+/** The rows known at a moment whose day has come. */
+export function rowsBy<Row extends DetailRow>(rows: readonly Row[], { day, known, paper }: DetailMoment): Row[] {
+	return rows.filter(
+		(row) =>
+			(row.recordedAt <= known || (paper !== undefined && !!row.papers?.includes(paper))) &&
+			(row.from === null || row.from <= day),
+	);
+}
+
 /**
  * The row that holds on a day, as it was known at a moment: of the rows recorded by then, the latest one whose day has
  * come. A paper asks with its own day and the moment it was issued, so a row recorded later never reaches it, whatever
  * day that row is for; a leaf of a bill book typed in later asks with the leaf's day. What was asked before the first
  * row was recorded gets the first row: nothing older is known. Null only when there are no rows at all.
  */
-export function detailOn<Row extends DetailRow>(rows: readonly Row[], { day, known, paper }: DetailMoment): Row | null {
+export function detailOn<Row extends DetailRow>(rows: readonly Row[], when: DetailMoment): Row | null {
 	let found: Row | null = null;
-	for (const row of rows) {
-		const counts = row.recordedAt <= known || (paper !== undefined && !!row.papers?.includes(paper));
-		if (!counts || (row.from !== null && row.from > day)) continue;
-		if (!found || standsOver(row, found)) found = row;
-	}
+	for (const row of rowsBy(rows, when)) if (!found || standsOver(row, found)) found = row;
 	return found ?? rows[0] ?? null;
 }
 

@@ -294,7 +294,7 @@ describe('what a kind opens (AT1)', () => {
 			{ code: 'RS-YEARS', name: 'Law years and dates', version: 3, entries: 4 },
 			// Every labour value, the pension scheme's three with them, is in force on 24 Nov 2026.
 			{ code: 'RS-LABOUR', name: 'Labour law values', version: 2, entries: 8 },
-			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 1, entries: 5 },
+			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 2, entries: 5 },
 			{
 				code: 'RS-GSTR1-DOCS',
 				name: 'GSTR-1 documents issued: the row of each paper',

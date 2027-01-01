@@ -197,9 +197,13 @@ function listProblems(entry: TaxRuleEntry, list: TaxRuleSetContent['list'], limi
 	if (list === 'dueDates' ? !entry.due : !!entry.due && list !== 'lawValues') problems.push('template_entry_due');
 	// TDS terms sit only on TDS entries (an older TDS entry without them deducts for every class, always).
 	if (entry.tds && list !== 'tds') problems.push('template_entry_tds');
+	// A former name is printed on the papers the entry names, for as long as it says.
+	const former = entry.field?.line === 'formerName' ? entry.field : null;
 	if (list === 'documentFields' ? !entry.field : !!entry.field) problems.push('template_entry_field');
+	else if (former && !(former.papers && entry.count)) problems.push('template_entry_field');
 	if (list === 'hsnRates' ? !/^\d{2,8}$/.test(entry.code) : !!entry.hsnRate) problems.push('template_entry_hsn');
-	if ((entry.days || entry.window || entry.count || entry.month || entry.tableRow) && list !== 'lawValues')
+	const counted = entry.count && !former;
+	if ((entry.days || entry.window || counted || entry.month || entry.tableRow) && list !== 'lawValues')
 		problems.push('template_entry_value');
 	const test = entry.tds?.test;
 	if (test?.test === 'prev_year_turnover_above' && test.limits.some((key) => !limits().has(key)))

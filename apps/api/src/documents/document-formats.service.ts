@@ -12,6 +12,7 @@ import {
 	DocumentGroup,
 	shopOnDocument,
 	DocumentKind,
+	type CompanyProfile,
 	type DocumentBlock,
 	type DocumentFormatCreate,
 	type DocumentFormatPreview,
@@ -45,6 +46,9 @@ import {
 	DOCUMENT_SPECS,
 	documentSpec,
 	type DocumentFieldRules,
+	type DetailMoment,
+	formerNameMonths,
+	formerNamesOn,
 	GST_YEAR_SET,
 	istDay,
 	lastMomentOf,
@@ -308,6 +312,7 @@ export class DocumentFormatsService {
 		if (!registration && (!location || !location.gstRegistrationId) && shop?.gstin)
 			registration = await read(this.company?.findRegistrationByGstin(shop.gstin), null);
 		const signed = location?.signatureId ? await read(this.signatures?.findById(location.signatureId), null) : null;
+		const formerNames = profile ? await read(this.formerNames(ref.doc, profile, when), []) : [];
 		const issuer = buildIssuer({
 			location,
 			registration: registration && withDetailsOn(registration, registration.names, when),
@@ -315,9 +320,22 @@ export class DocumentFormatsService {
 			profile: profile && withDetailsOn(profile, profile.names, when),
 			brandName: brand.shopName,
 			signature: signed ? { id: signed.id, name: signed.name, title: signed.title } : null,
+			formerNames,
 			asOf: at,
 		});
 		return { issuer, whole };
+	}
+
+	/** "When a detail changes" (approved 31 Dec 2026): the names a company had before, where the rules print them that day. */
+	private async formerNames(
+		doc: DocumentKind,
+		{ kind, names }: CompanyProfile,
+		when: DetailMoment,
+	): Promise<string[]> {
+		if (!names?.length || !this.documentLines) return [];
+		const entries = await this.documentLines.ruleSetEntries(DOCUMENT_FIELDS_RULE_SET);
+		const months = formerNameMonths(entries, { doc, day: when.day, kind });
+		return months === null ? [] : formerNamesOn(names, when, months);
 	}
 
 	/** §9b: a format saved before the seller lines reads with them (the release step saves them too). */

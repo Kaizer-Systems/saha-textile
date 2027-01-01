@@ -377,6 +377,36 @@ describe('a document’s seller details from its own location (§9b)', () => {
 		expect(await on(null)).toEqual(now);
 	});
 
+	it('names the former name beside the new one on a letter, for the time and the companies the rules say', async () => {
+		const row = (legalName: string, from: string | null) => ({
+			...{ id: legalName, from, recordedAt: `${from ?? '2026-04-01'}T05:00:00.000Z`, recordedBy: null },
+			...{ kind: from ? 'day' : 'first', reason: null, legalName, tradeName: 'K.R. Marketing', pan: null },
+		});
+		const names = [row('Old Looms Pvt Ltd', null), row('New Looms Pvt Ltd', '2027-01-05')];
+		const profile = { kind: 'private_limited', legalName: 'New Looms Pvt Ltd', names };
+		const former = async (made: ReturnType<typeof setup>, doc: DocumentKind, day: string) => {
+			const ref = { doc, id: `${doc}_${day}`, locationId: 'loc_bar', issuedAt: `${day}T05:00:01.000Z` };
+			return issuerOf(await made.service.sellerOf(ref)).formerNames;
+		};
+		const made = setup({ profile });
+		expect(await former(made, 'revisionLetter', '2027-01-04')).toBeUndefined();
+		expect(await former(made, 'revisionLetter', '2027-01-05')).toEqual(['Old Looms Pvt Ltd']);
+		expect(await former(made, 'revisionLetter', '2029-01-04')).toEqual(['Old Looms Pvt Ltd']);
+		expect(await former(made, 'revisionLetter', '2029-01-05')).toBeUndefined();
+		// Whether a tax invoice says it is for the CA to answer.
+		expect(await former(made, 'taxInvoice', '2027-01-05')).toBeUndefined();
+		const firm = setup({ profile: { ...profile, kind: 'partnership' } });
+		expect(await former(firm, 'revisionLetter', '2027-01-05')).toBeUndefined();
+		const without = setup({ profile, lineEntries: null });
+		expect(await former(without, 'revisionLetter', '2027-01-05')).toBeUndefined();
+
+		// Rules that could not be read: the paper prints without, and the next print keeps its details.
+		const broken = setup({ profile });
+		broken.ruleSetEntries.mockRejectedValueOnce(new Error('down'));
+		expect(await former(broken, 'revisionLetter', '2027-01-06')).toBeUndefined();
+		expect(await former(broken, 'revisionLetter', '2027-01-06')).toEqual(['Old Looms Pvt Ltd']);
+	});
+
 	it('tells an issued paper from a draft by its number', () => {
 		const createdAt = '2026-11-20T05:00:00.000Z';
 		expect(issuedMoment({ number: null, createdAt, issuedAt: null })).toBeNull();

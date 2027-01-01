@@ -5,6 +5,7 @@ import type { AuditLogRepository } from '../ports/governance.repository';
 import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type { MediaAssetRepository } from '../ports/media.repository';
 import type { StoragePort } from '../ports/storage.port';
+import { FILES_WAIT_MS } from './delete-files';
 import { emailPicturesLeaving } from './email-pictures';
 import { MEDIA_INGEST_POLICY } from './policy';
 import { isEmailPictureKey } from './storage-keys';
@@ -130,6 +131,7 @@ export const purgeAsset = async (
 		asset.visibility === 'public' ? files.map((derivative) => deps.storage.getUrl(derivative.storageKey)) : [];
 	const leaving = emailPicturesLeaving(asset, new Set(), 'deleted', new Date(), null);
 	if (leaving.length) await deps.emailPictures?.keep(leaving);
-	if (keys.length > 0) await deps.queue.enqueue({ type: 'delete-objects', keys, urls, gone: [asset.id] });
+	// Asked for first, so that a stop leaves no file behind; the files go once their record has gone.
+	if (keys.length > 0) await deps.queue.enqueue({ type: 'delete-objects', keys, urls }, { delayMs: FILES_WAIT_MS });
 	await deps.assets.hardDelete(asset.id);
 };

@@ -1,6 +1,7 @@
 import type { MediaAsset, MediaFolder } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { FILES_WAIT_MS } from '../src/media/delete-files';
 import type { MediaJob } from '../src/ports/media-job-queue.port';
 import {
 	type DeleteForeverDeps,
@@ -178,6 +179,7 @@ describe('nightly Trash purge', () => {
 describe('the nightly sweep of unfinished uploads', () => {
 	it('removes uploads still waiting a day after they started: bytes, record and hold', async () => {
 		const enqueued: unknown[] = [];
+		const waits: unknown[] = [];
 		const deleted: string[] = [];
 		const released: string[] = [];
 		const recorded: unknown[] = [];
@@ -195,7 +197,9 @@ describe('the nightly sweep of unfinished uploads', () => {
 					},
 				},
 				assets: { hardDelete: async (id: string) => void deleted.push(id) },
-				queue: { enqueue: async (job: unknown) => void enqueued.push(job) } as never,
+				queue: {
+					enqueue: async (job: unknown, options: unknown) => void (enqueued.push(job), waits.push(options)),
+				} as never,
 				release: async (holdId) => void released.push(holdId),
 				record: async (action, metadata) => recorded.push({ action, metadata }),
 			},
@@ -203,9 +207,9 @@ describe('the nightly sweep of unfinished uploads', () => {
 		);
 		expect(swept).toBe(2);
 		expect(cutoffs).toEqual(['2026-11-15T22:00:00.000Z']);
-		expect(enqueued).toEqual([
-			{ type: 'delete-objects', keys: ['media/med_a/original.pdf'], urls: [], gone: ['med_a', 'med_b'] },
-		]);
+		expect(enqueued).toEqual([{ type: 'delete-objects', keys: ['media/med_a/original.pdf'], urls: [] }]);
+		// The files go once the records have gone.
+		expect(waits).toEqual([{ delayMs: FILES_WAIT_MS }]);
 		expect(deleted).toEqual(['med_a', 'med_b']);
 		expect(released).toEqual(['res_med_a', 'res_med_b']);
 		expect(recorded).toEqual([{ action: 'media.unfinished_swept', metadata: { files: ['med_a', 'med_b'] } }]);

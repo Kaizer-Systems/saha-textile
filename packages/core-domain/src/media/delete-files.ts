@@ -6,7 +6,10 @@ import type { MediaAssetRepository } from '../ports/media.repository';
 import type { SiteSettingsRepository } from '../ports/site-settings.repository';
 import type { StoragePort } from '../ports/storage.port';
 
-/** A photo's pictures are being made: its files wait this long before they are asked about again. */
+/**
+ * How long files wait: those of a photo whose pictures are being made, before they are asked about again, and those of a record
+ * about to be deleted, until it has gone.
+ */
 export const FILES_WAIT_MS = 5 * 60_000;
 
 /** The photo a stored file belongs to; null for a file of no photo. */
@@ -56,15 +59,13 @@ export interface DeleteFilesDeps {
  *
  * - a file its photo's record names stays;
  * - files of a photo whose pictures are being made wait until that is done, then they are asked about again;
- * - files of a photo deleted with them (`gone`) go, whatever its record still says;
  * - a video's picture the shop shows stays.
  */
 export async function deleteFiles(
 	deps: DeleteFilesDeps,
 	job: Extract<MediaJob, { type: 'delete-objects' }>,
 ): Promise<{ deleted: number; kept: number; waiting: number }> {
-	const gone = new Set(job.gone);
-	const ids = new Set(job.keys.flatMap((key) => photoOf(key) ?? []).filter((id) => !gone.has(id)));
+	const ids = new Set(job.keys.flatMap((key) => photoOf(key) ?? []));
 	const photos = new Map(
 		(ids.size ? await deps.assets.findManyByIds([...ids]) : []).map((photo) => [photo.id, photo]),
 	);

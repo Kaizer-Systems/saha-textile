@@ -297,7 +297,7 @@ A file's address is made of what is in it, so a picture made again alike gets th
 
 - **A file the photo's record names stays:** a picture or original it has, a new photo being uploaded, a file kept after a Replace whose day has not come. So does a video's picture that the shop shows.
 - **Files of a photo whose pictures are being made wait** five minutes (`FILES_WAIT_MS`) and are asked about again, because the record does not name what is being made yet.
-- **Files of a photo deleted with them go.** The job names such photos in `gone`: an unfinished upload, a swatch cut nothing uses, a photo the garbage collection removes.
+- **Files of a record about to be deleted wait the same five minutes:** an unfinished upload, a swatch cut nothing uses, a photo the garbage collection removes. Their job is queued first, so a stop leaves no file behind, and a record that is still there when it runs keeps its files.
 
 The garbage collection writes an audit line (`media.gc.run`) on every run. It is a dry run, which changes nothing and reports what it would do, until `MEDIA_GC_LIVE` is true.
 

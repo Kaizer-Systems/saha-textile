@@ -11,6 +11,7 @@ import type {
 import type { EmailPictureRepository } from '../ports/email-picture.repository';
 import type { MediaAssetRepository } from '../ports/media.repository';
 import type { StoragePort } from '../ports/storage.port';
+import { FILES_WAIT_MS } from './delete-files';
 import { TRASH_DAYS } from './library';
 import { emailPicturesLeaving } from './email-pictures';
 import { isEmailPictureKey } from './storage-keys';
@@ -217,8 +218,7 @@ export async function sweepUnfinishedUploads(deps: UnfinishedSweepDeps, now: Dat
 	if (!left.length) return 0;
 	const keys = left.flatMap((asset) => (asset.originalStorageKey ? [asset.originalStorageKey] : []));
 	// Private and never public: there is nothing at the CDN to forget.
-	const gone = left.map((asset) => asset.id);
-	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls: [], gone });
+	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls: [] }, { delayMs: FILES_WAIT_MS });
 	for (const asset of left) {
 		await deps.assets.hardDelete(asset.id);
 		await deps.release(`res_${asset.id}`);

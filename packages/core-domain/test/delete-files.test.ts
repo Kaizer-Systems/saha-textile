@@ -101,7 +101,7 @@ const worker = (stored: string[], records: () => MediaAsset[], feed: unknown = n
 	};
 	return { deps, bucket, queued, purged, findManyByIds };
 };
-const job = (keys: string[], more: { urls?: string[]; gone?: string[] } = {}) => ({
+const job = (keys: string[], more: { urls?: string[] } = {}) => ({
 	type: 'delete-objects' as const,
 	keys,
 	urls: [],
@@ -164,11 +164,15 @@ describe('the worker deletes stored files nobody names', () => {
 		expect(run.queued).toEqual([{ job: job([LEFT], { urls: ['u'] }), delayMs: FILES_WAIT_MS }]);
 	});
 
-	it('a photo deleted with its files is not asked: they go whatever its record still says', async () => {
-		const run = worker([CARD, ORIGINAL], () => [photo()]);
-		await deleteFiles(run.deps, job([CARD, ORIGINAL], { gone: ['med_p'] }));
-		expect(run.bucket.size).toBe(0);
-		expect(run.findManyByIds).not.toHaveBeenCalled();
+	it('a deleted photo’s files go; those of a record that is still there stay', async () => {
+		const gone = worker([CARD, ORIGINAL], () => []);
+		await deleteFiles(gone.deps, job([CARD, ORIGINAL]));
+		expect(gone.findManyByIds).toHaveBeenCalledWith(['med_p']);
+		expect(gone.bucket.size).toBe(0);
+		// An upload finished after all, a moment before the clean-up would have removed its record.
+		const there = worker([ORIGINAL], () => [photo({ derivatives: [] })]);
+		await deleteFiles(there.deps, job([ORIGINAL]));
+		expect(there.bucket.size).toBe(1);
 	});
 
 	it('a video’s picture the shop shows stays; one no list holds goes', async () => {

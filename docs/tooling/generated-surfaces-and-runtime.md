@@ -3,7 +3,7 @@ title: Generated surfaces and persistent portal runtime
 description: How Storybook, TypeDoc, Scalar, the database catalogue and the route inventory are built and served.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2027-01-02'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/developer-portal
     - apps/developer-portal-storybook

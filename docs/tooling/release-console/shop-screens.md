@@ -3,7 +3,7 @@ title: Shop screens
 description: The Release Console screens that read the shop itself; job queues, schedules, the message switches, messages, client versions and search engines, and the shop API's read-only operations address they use.
 status: implemented
 audience: [operator, backend]
-last_verified: '2027-01-02'
+last_verified: '2026-12-31'
 search_keywords: release console shop screens job queues schedules timed jobs switches kill switches messages client versions x-client-build search engines sitemap check pages not found redirect search console ops token operations address
 source_of_truth:
     - apps/release-console/src/app/screens/ops-screens.ts

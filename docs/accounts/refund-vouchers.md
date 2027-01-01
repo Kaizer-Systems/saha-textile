@@ -94,6 +94,7 @@ The popup sends one instruction per payment: `refund: { how: 'each', payments: [
 - every rupee payment it gives money back to has an instruction (`refund_payment_way_missing`);
 - a gateway refund only for money a gateway took with its reference (`refund_payment_not_by_gateway`), a card machine refund only for a card payment (`refund_card_machine_not_card`), UPI back only for UPI money (`refund_upi_not_upi`);
 - UPI is paid from a bank (`refund_upi_needs_bank`), cash from a cash ledger (`refund_cash_needs_cash_ledger`), a bank transfer from a cash or bank ledger (`refund_needs_cash_or_bank`);
+- a cash box only at a location the person works at (`location_out_of_scope`), whichever way names it, and on **Pay by bank transfer** too. An Administrator and the box's own people go through; a refund the system makes by itself has no person and is not checked (`refuseOthersCashBox`);
 - the wallet needs the buyer's request (`refund_wallet_needs_buyer_request`) and a customer account (`refund_wallet_needs_customer`).
 
 Then each payment goes back its own way, each with its own voucher in its own transaction, so a gateway refund already made is never undone by a later one. An order paid online and by hand is refunded both ways in one Cancel and refund. A single `how` (`gateway`, `bank_transfer`, `wallet`, `gift_card`) in place of `each` sends every payment back one way.
@@ -265,7 +266,7 @@ Every route that sends money back asks `refund.action` (Give money back). Cancel
 
 Every pop-up that gives money back by hand (Cancel and refund, Cancel pieces, Give back held money, a credit note's Refund now, Pay by bank transfer) lists the accounts it is paid from through one reader, `readPayingLedgers`. `refund.action` is enough to read them: someone without `accounts.index` is given the cash, bank and overdraft ledgers alone ([the chart](./general-ledger.md#api)). Where a way has no account to pay from, the pop-up says why in place of an empty list: the person may not read them, the read failed, or the books have none of that kind. A counter exchange pays from the till and a gift card's refund goes back through its own voucher, so neither lists accounts.
 
-Refusals: `nothing_to_refund`, `refund_after_invoice_needs_credit_note`, `refund_payment_way_missing`, `refund_payment_not_by_gateway`, `refund_card_machine_not_card`, `refund_upi_not_upi`, `refund_upi_needs_bank`, `refund_cash_needs_cash_ledger`, `refund_needs_cash_or_bank`, `refund_needs_a_location`, `refund_voucher_already_refunded`, `refund_voucher_not_by_gateway`, `refund_voucher_changed`. Set-off: `set_off_unavailable`, `set_off_paypal_off`, `set_off_nothing_owed`, `set_off_rest_needed`, `set_off_not_for_pieces`.
+Refusals: `nothing_to_refund`, `refund_after_invoice_needs_credit_note`, `refund_payment_way_missing`, `refund_payment_not_by_gateway`, `refund_card_machine_not_card`, `refund_upi_not_upi`, `refund_upi_needs_bank`, `refund_cash_needs_cash_ledger`, `refund_needs_cash_or_bank`, `location_out_of_scope`, `refund_needs_a_location`, `refund_voucher_already_refunded`, `refund_voucher_not_by_gateway`, `refund_voucher_changed`. Set-off: `set_off_unavailable`, `set_off_paypal_off`, `set_off_nothing_owed`, `set_off_rest_needed`, `set_off_not_for_pieces`.
 
 ## Collection
 

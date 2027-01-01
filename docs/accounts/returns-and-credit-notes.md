@@ -102,6 +102,9 @@ because the buyer asked" with **How the buyer asked** and **Their words**.
   share, and marks the note paid. `CreditNote.refund.parts` lists each share (payment, how, amount, reference,
   ledger, voucher); the note's other refund fields name the first. `GET …/refund-split` returns `rest`: one row per
   payment with what it paid and its share.
+- **Out of a cash box** a refund is paid only by somebody who works at the box's location (`location_out_of_scope`), by any
+  of the ways above and for the rest of a set-off. It is asked before a gateway is, and before anything is saved. The
+  counter's exchange pays its difference from the till of the bill's own location in the same way.
 
 - A return started to the wallet (`refundTo: 'wallet'`, with `buyerAsked`) keeps the request; the credit note made from it
   carries it (`CreditNote.buyerAsked`), and Refund now opens on the wallet with the request filled in. Without the request

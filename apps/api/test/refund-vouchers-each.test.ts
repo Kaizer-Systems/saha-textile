@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { refundMethodWords } from '../src/documents/refund-voucher-print';
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+import { cashPaymentsOver, person } from './cash-box-people';
 import { refusalsInWords } from './refusals-in-words';
 import { refundGateway, RefundMemory } from './selling-refund-memory';
 
@@ -46,6 +47,12 @@ interface Options {
 	customerId?: string;
 	wallet?: boolean;
 	setOff?: { owedINR: number };
+	/** `led_cash` is the ledger of this location's cash box; left out, it is plain Cash, which is no location's. */
+	box?: string;
+	/** The gateway answers each refund with a refusal. */
+	refused?: boolean;
+	/** One of the two pieces was left out by its stock-out note, and its money is held. */
+	held?: boolean;
 }
 
 function setup(options: Options = {}) {
@@ -59,11 +66,19 @@ function setup(options: Options = {}) {
 			shipsFromLocationId: 'loc_bar',
 			currencyRecord: { markupPercent: 6 },
 			buyer: { name: 'Priya Sharma', customerId: options.customerId ?? null },
-			lines: [{ lineId: 'a', quantity: 2, lineTotalINR: 3_000 }],
+			lines: [
+				{
+					lineId: 'a',
+					quantity: 2,
+					lineTotalINR: 3_000,
+					...(options.held ? { leftOut: [{ quantity: 1 }] } : {}),
+				},
+			],
+			...(options.held ? { moneyLeft: { amountINR: 1_500, since: NOW.toISOString(), settledAt: null } } : {}),
 		},
 		[...(options.payments ?? [online, byHandPayment('pay_upi', 'upi', 1_000)])] as unknown as OrderPayment[],
 	);
-	const gateway = refundGateway({});
+	const gateway = refundGateway(options.refused ? { answer: 'refused' } : {});
 	const service = new RefundVouchersService(
 		memory.adminOrders as never,
 		{ findById: async () => memory.order } as never,
@@ -113,6 +128,8 @@ function setup(options: Options = {}) {
 						options.landing === 'none' || options.landing === undefined ? null : { id: options.landing }
 					),
 				}) as never,
+		null,
+		cashPaymentsOver(async () => (options.box ? [{ ledgerId: 'led_cash', locationId: options.box }] : [])),
 	);
 	return {
 		service,
@@ -332,6 +349,94 @@ describe('one refund instruction per payment (brief "Refunds, fees and draft ent
 			['gateway', 1_000],
 			['cash', 500],
 		]);
+	});
+
+	describe('out of a cash box (R4-18)', () => {
+		const cash = byHandPayment('pay_cash', 'cash', 3_000);
+		const slip = { ledgerId: 'led_cash', reference: 'Till 2 slip' };
+		type Made = ReturnType<typeof setup>;
+		type Refund = (made: Made, by: string | null, rights?: ReturnType<typeof person>) => Promise<unknown>;
+		const step = (refund: unknown) => ({ comment: null, cancel, revision: 4, refund }) as never;
+		const inCash = { how: 'each', payments: [{ paymentId: 'pay_cash', way: { how: 'cash', ...slip } }] };
+		// A bank transfer may name a cash ledger too: the box is judged by its ledger, not by the refund's name.
+		const asTransfer = { how: 'bank_transfer', ...slip };
+		const steps: [string, Refund][] = [
+			...[inCash, asTransfer].map((refund): [string, Refund] => [
+				`Cancel and refund (${refund.how})`,
+				({ service }, by, rights) =>
+					service.cancelAndRefund('ord_1', step(refund), { id: by, name: null }, NOW, rights),
+			]),
+			[
+				'cancelling a waiting piece',
+				({ service }, by, rights) =>
+					service.cancelWaitingPieces(
+						'ord_1',
+						{ ...(step(inCash) as object), pieces: [{ lineId: 'a', quantity: 1 }] } as never,
+						{ id: by, name: null },
+						NOW,
+						rights,
+					),
+			],
+			[
+				'giving held money back',
+				({ service }, by, rights) =>
+					service.giveBackLeft('ord_1', step(inCash), { id: by, name: null }, NOW, rights),
+			],
+		];
+
+		it.each(steps)(
+			'%s: only by somebody of the box’s own location, and by the system itself',
+			async (name, refund) => {
+				const held = name === 'giving held money back';
+				const atBaranagar = () => setup({ payments: [cash], box: 'loc_bar', held });
+				// Somebody of another location, and a person whose rights were not handed on: nothing has happened.
+				for (const rights of [person('adm_gar'), undefined]) {
+					const made = atBaranagar();
+					await expect(refund(made, 'adm_gar', rights)).rejects.toThrow('location_out_of_scope');
+					expect([made.changed, made.posted]).toEqual([[], []]);
+				}
+				for (const [by, rights] of [
+					['adm_bar', person('adm_bar')],
+					['adm_owner', person('adm_owner', true)],
+					[null, undefined],
+				] as const) {
+					const made = atBaranagar();
+					await refund(made, by, rights);
+					expect(made.posted).toHaveLength(1);
+					expect(credited(made, 0)).toMatchObject({ ledger: { id: 'led_cash' } });
+				}
+			},
+		);
+
+		it('paying a refused gateway refund by hand keeps to the same rule', async () => {
+			const made = setup({ payments: [online], box: 'loc_bar', refused: true });
+			const [voucher] = await made.service.cancelAndRefund('ord_1', step({ how: 'gateway' }), actor, NOW);
+			const pay = (userId: string) => made.service.byHand(voucher!.id, slip, userId, NOW, person(userId));
+			await expect(pay('adm_gar')).rejects.toThrow('location_out_of_scope');
+			expect(made.posted).toEqual([]);
+			expect(await made.service.get(voucher!.id)).toMatchObject({ how: 'gateway', status: 'failed' });
+			expect(await pay('adm_bar')).toMatchObject({
+				how: 'bank_transfer',
+				status: 'refunded',
+				ledgerId: 'led_cash',
+			});
+			expect(made.posted).toHaveLength(1);
+		});
+
+		it('refuses cash where the service was built without the cash payments, never skips the check', async () => {
+			const made = setup({ payments: [cash], box: 'loc_bar' });
+			Object.assign(made.service, { cash: null });
+			await expect(
+				made.service.cancelAndRefund(
+					'ord_1',
+					step(inCash),
+					{ id: 'adm_bar', name: null },
+					NOW,
+					person('adm_bar'),
+				),
+			).rejects.toThrow('cash_payments_unavailable');
+			expect(made.changed).toEqual([]);
+		});
 	});
 
 	it('prints how each one went back', () => {

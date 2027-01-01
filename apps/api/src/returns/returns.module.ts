@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
+import { CashModule } from '../cash/cash.module';
 import { CommissionModule } from '../commission/commission.module';
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
@@ -26,6 +27,8 @@ import { ReturnsService } from './returns.service';
 		OrdersSetupModule,
 		DocumentsModule,
 		AdminOrdersModule,
+		// R4-18: a refund in cash leaves only a cash box of the person's own locations (`CashPayments`).
+		CashModule,
 		// Salesman and commission brief (S7): a credit note takes back, or gives back, its bill's commission.
 		CommissionModule,
 		WalletModule,

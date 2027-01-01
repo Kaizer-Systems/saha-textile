@@ -10,6 +10,7 @@ import { FAULT_RETURN_REASONS, GST_LAW, LAW_YEARS, StockMovementRefusedError } f
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsService } from '../src/returns/returns.service';
+import { cashPaymentsOver, person } from './cash-box-people';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('cn_undo_problem_', 'ord_problem_', 'ret_problem_', 'rf_problem_');
@@ -81,6 +82,8 @@ const order = {
 };
 
 interface Options {
+	/** `led_cash` is the ledger of this location's cash box; left out, it is plain Cash, which is no location's. */
+	box?: string;
 	shipments?: unknown[];
 	payments?: unknown[];
 	gateway?: null | { outcome: string; refusalCode?: string | null };
@@ -389,6 +392,7 @@ function setup(options: Options = {}) {
 					}),
 				} as never)
 			: undefined,
+		cashPaymentsOver(async () => (options.box ? [{ ledgerId: 'led_cash', locationId: options.box }] : [])),
 	);
 	return {
 		/** From now on the store of returns fails. */
@@ -2523,6 +2527,57 @@ describe('Refund now (B5)', () => {
 		await expect(
 			none.service.refund((await issuedFrom(none)).note.id, { how: 'set_off', rest: null }, 'adm_1', NOW),
 		).rejects.toThrow('set_off_unavailable');
+	});
+
+	describe('in cash out of a cash box (R4-18)', () => {
+		const slip = { ledgerId: 'led_cash', reference: 'Till 2 slip' };
+		const byHand = { how: 'by_hand' as const, method: 'cash' as const, ...slip };
+		const cash = {
+			id: 'pm_cash',
+			method: 'cash',
+			state: 'received',
+			currency: 'INR',
+			amount: 50_000,
+			amountINR: 50_000,
+			reference: null,
+			receiptNumber: 'RC/pm_cash',
+		};
+		const each = {
+			how: 'each' as const,
+			payments: [{ paymentId: 'pm_cash', way: { how: 'cash' as const, ...slip } }],
+		};
+		const setOff = { how: 'set_off' as const, rest: byHand };
+
+		it.each([
+			['by hand', byHand],
+			['payment by payment', each],
+			['the rest of a set-off', setOff],
+		])('%s: only by somebody of the box’s own location, and by the system itself', async (_name, write) => {
+			const atBaranagar = async () => {
+				const made = setup({ box: 'loc_bar', payments: [cash], ...(write === setOff ? { owed: 1_000 } : {}) });
+				return { made, note: (await issuedFrom(made)).note };
+			};
+			// Somebody of another location, and a person whose rights were not handed on: nothing has happened.
+			for (const rights of [person('adm_gar'), undefined]) {
+				const { made, note } = await atBaranagar();
+				const before = made.posted.length;
+				await expect(made.service.refund(note.id, write as never, 'adm_gar', NOW, rights)).rejects.toThrow(
+					'location_out_of_scope',
+				);
+				expect([made.posted.length, made.setOffs]).toEqual([before, []]);
+				expect((await made.service.creditNote(note.id)).refund).toEqual(note.refund);
+			}
+			for (const [by, rights] of [
+				['adm_bar', person('adm_bar')],
+				['adm_owner', person('adm_owner', true)],
+				[null, undefined],
+			] as const) {
+				const { made, note } = await atBaranagar();
+				const paid = await made.service.refund(note.id, write as never, by, NOW, rights);
+				expect(paid.refund?.status).toBe('paid');
+				expect(made.posted.at(-1)?.lines.at(-1)).toMatchObject({ ledger: { id: 'led_cash' } });
+			}
+		});
 	});
 
 	it('stays due for what a lost dispute didn’t take, which is refunded after it, and only then is its return refunded (R1-15)', async () => {

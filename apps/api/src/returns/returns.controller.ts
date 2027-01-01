@@ -392,7 +392,7 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CreditNoteRefundWrite)) body: CreditNoteRefundWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.refund(id, body, principal?.userId ?? null);
+		return this.returns.refund(id, body, principal?.userId ?? null, new Date(), principal);
 	}
 
 	@AtPlace('creditNote', 'see')

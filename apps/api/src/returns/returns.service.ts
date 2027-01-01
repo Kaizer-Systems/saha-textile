@@ -169,6 +169,7 @@ type Replaced = { claims: readonly Claim[]; made: readonly Claim[] };
 import { refuseStale } from '../orders-setup/orders-audit';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { CashPayments } from '../cash/cash-payments';
 import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import type { DatePerson } from '../date-rules/date-person';
@@ -207,7 +208,15 @@ import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { homeCountryOf } from '../shipping/home-country';
+import { refuseOthersCashBox } from './refund-cash-box';
 import { SetOffService } from './set-off.service';
+
+/** The cash and bank ledgers a refund names to be paid from by hand, a set-off's rest included. */
+const ledgersNamed = (write: CreditNoteRefundWrite): string[] => {
+	if (write.how === 'by_hand') return [write.ledgerId];
+	if (write.how === 'each') return write.payments.flatMap(({ way }) => ('ledgerId' in way ? [way.ledgerId] : []));
+	return write.how === 'set_off' && write.rest ? ledgersNamed(write.rest) : [];
+};
 
 /** A goods line that put pieces back in stock (or into held) when its note was issued. */
 const backInStock = (line: CreditNoteLine): boolean =>
@@ -428,6 +437,9 @@ export class ReturnsService {
 		/** A-73: the locations of the invoice's GST registration; last. Not optional where the app wires it. */
 		@Inject(GstLocations)
 		private readonly gstPlaces: Pick<GstLocations, 'under'> | null = null,
+		/** R4-18: whose cash box a person may pay out of; last. Not optional where the app wires it: without it cash is refused. */
+		@Inject(CashPayments)
+		private readonly cash: Pick<CashPayments, 'leaves'> | null = null,
 	) {}
 
 	/**
@@ -2746,6 +2758,7 @@ export class ReturnsService {
 		write: Extract<CreditNoteRefundWrite, { how: 'set_off' }>,
 		actorId: string | null,
 		now: Date,
+		principal: AuthenticatedPrincipal | undefined,
 	): Promise<CreditNote> {
 		if (!this.setOff) throw new ConflictException(accountsRefusal('set_off_unavailable'));
 		const setOff = this.setOff;
@@ -2790,7 +2803,13 @@ export class ReturnsService {
 		});
 		return saved.refund?.status === 'kept'
 			? saved
-			: this.refund(note.id, write.rest as Exclude<CreditNoteRefundWrite, { how: 'set_off' }>, actorId, now);
+			: this.refund(
+					note.id,
+					write.rest as Exclude<CreditNoteRefundWrite, { how: 'set_off' }>,
+					actorId,
+					now,
+					principal,
+				);
 	}
 
 	/**
@@ -2950,21 +2969,26 @@ export class ReturnsService {
 	/**
 	 * B5 Refund now: back through the order's gateway payment (our own reference, so a retry never refunds twice), or
 	 * recorded as paid by hand from a cash or bank ledger. Posts the customer's credit against where the money went.
+	 * `principal`: the person at the screen, for whose cash box it is (R4-18); none when the system refunds by itself.
 	 */
 	async refund(
 		id: string,
 		write: CreditNoteRefundWrite,
 		actorId: string | null,
 		now = new Date(),
+		principal?: AuthenticatedPrincipal,
 	): Promise<CreditNote> {
 		const note = await this.creditNote(id);
 		if (note.status !== 'issued' || note.debitNoteId || !(await this.refundOpen(note)))
 			throw new ConflictException(accountsRefusal('credit_note_refund_not_due'));
+		// R4-18: each ledger named, a set-off's rest included, before a gateway is asked or anything is saved.
+		for (const ledgerId of ledgersNamed(write))
+			await refuseOthersCashBox(this.cash, await this.ledger.chart(), ledgerId, actorId, principal);
 		// A set-off never takes the place of a refund being sent; the same refund is finished first.
 		if (write.how === 'set_off') refuseWhileRefundIsSent(note);
 		// A refund of this note started earlier is gone on with, or gives way as this one takes its claims.
 		let replaced = await this.resume(note, write);
-		if (write.how === 'set_off') return this.refundBySetOff(note, write, actorId, now);
+		if (write.how === 'set_off') return this.refundBySetOff(note, write, actorId, now, principal);
 		const shared = await this.walletShare(note, !replaced);
 		const { walletShares, restShares, giftShares, walletPaise, giftPaise, restPaise, keptPaise } = shared;
 		// A-58: nothing was received above what the order is worth, so there is nothing to give back.
@@ -3001,7 +3025,7 @@ export class ReturnsService {
 		// the wallet's share is all there is.
 		if (write.how === 'each' && restPaise > 0)
 			return this.refundEach(note, write, actorId, now, replaced, { ...shared, setOffINR });
-		if (write.how === 'each') return this.refund(id, { how: 'wallet', buyerAsked: null }, actorId, now);
+		if (write.how === 'each') return this.refund(id, { how: 'wallet', buyerAsked: null }, actorId, now, principal);
 		if (restPaise === 0 && walletPaise > 0 && write.how !== 'wallet')
 			throw new BadRequestException(accountsRefusal('credit_note_refund_paypal_to_wallet'));
 		// Owner, 7 Dec 2026: the rupee share goes to the wallet only when the buyer asked, recorded with their words; then

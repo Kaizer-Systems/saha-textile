@@ -3,7 +3,7 @@ title: Inbox and mailboxes
 description: How staff read and answer the shop's Gmail mailboxes in the admin, how mailboxes are connected and shared, and how Contact Us messages reach them.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/mailbox.ts
     - packages/core-domain/src/mailbox
@@ -160,7 +160,8 @@ Mail HTML passes two barriers before anyone sees it.
 - **Undo Send.** **Send** saves the finished message, with its signature and quote, as a Gmail draft and answers at once. The message goes ten seconds later (`UNDO_SEND_SECONDS`); a toast offers **Undo** until then. **Undo** leaves the message in Drafts and reopens it. Closing the tab does not stop the send. **Send** pressed twice, or again after the API's answer got lost, queues one message: each opening of the compose box carries one once-only key ([Saves that add something once](../backend/adds-once.md)). When the text was changed in between, the page says that the message was sent the first time.
 - **The outbox.** Each waiting message is a row in `mailboxOutbox` (ids and counts only, removed after seven days). `UndoSendDispatcher` in the API sends what is due every two seconds, so a restart loses nothing. Each row is claimed in one atomic step, so several API instances never send it twice, and the writer's Send right is checked again at that moment.
 - **Lost answers.** A message gets its own `Message-ID`. When Gmail's answer to a send is lost, the API looks for that id in Sent, then for the draft, before anything is tried again: found in Sent means sent, a draft still there means try again (three tries in all), neither for a minute means gone. A message is never sent twice on a guess. The admin reports the outcome once: sent, not sent (still in Drafts), gone, or unconfirmed.
-- **Purchase orders.** Purchase orders are emailed at once through `InboxService.send()`, without the wait.
+- **Refused by Gmail.** When Gmail answers that it will not send a message, the message is not tried again and stays in Drafts. A busy Gmail is asked three times in all.
+- **Purchase orders.** An order's email uses the same outbox without the ten seconds. The finished message is saved as a Gmail draft first; the step that saves the order as sent keeps the outbox row (`keepMail`), and the message goes right after it (`sendKept`). When the API stops in between, the dispatcher finds the row and sends the message. A message that can't go (refused by Gmail, the Send right gone, its draft deleted) takes back in one step what the order says of it: see [Purchases and stock](./purchases-and-stock.md#purchase-orders-sent-by-email).
 
 ### Saved replies
 

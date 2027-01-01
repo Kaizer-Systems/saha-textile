@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { StoreLocationModel } from '../src/models/index';
 import { MongoStoreLocationRepository } from '../src/repositories/store-location.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv, runPrefix } from './mongo-test-env';
 
 /**
@@ -60,6 +61,23 @@ describe.runIf(hasMongoEnv())('store location persistence (rs0)', () => {
 		await stores.setOrder([`${prefix}b`, `${prefix}a`]);
 		await stores.setOrder([]);
 		expect((await mine()).map((row) => row.id)).toEqual([`${prefix}b`, `${prefix}a`]);
+	});
+
+	it('moves a store in the order without touching the time it was saved, which its form goes by', async () => {
+		const before = (await stores.findById(`${prefix}a`))?.updatedAt;
+		await stores.setOrder([`${prefix}a`, `${prefix}b`]);
+		expect(await stores.findById(`${prefix}a`)).toMatchObject({ displayOrder: 0, updatedAt: before });
+	});
+
+	it('lists the stores as they stand in the step it is read in', async () => {
+		const listed = await new MongoTransactionManager().withTransaction(async () => {
+			await stores.save(store('c', 3));
+			const ids = (await mine()).map((row) => row.id);
+			await stores.remove(`${prefix}c`);
+			return ids;
+		});
+		expect(listed).toContain(`${prefix}c`);
+		expect((await mine()).map((row) => row.id)).not.toContain(`${prefix}c`);
 	});
 
 	it('fills a short or broken stored week and a missing geo', async () => {

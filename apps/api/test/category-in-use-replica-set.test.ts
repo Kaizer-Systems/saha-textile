@@ -397,7 +397,11 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 					SaveLayoutDraft.parse({ sections: [linked], expectedDraftId: null }),
 				);
 				return {
-					name: () => blocks.update(OWNER_ID, block.id, request(pageRow('row-1', id))),
+					name: () =>
+						blocks.update(OWNER_ID, block.id, {
+							...request(pageRow('row-1', id)),
+							expectedUpdatedAt: block.updatedAt,
+						}),
 					named: () => SavedBlockModel.exists({ 'section.sourceIds': id }),
 				};
 			},

@@ -394,6 +394,7 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 			heading: { en: 'Saha Textile', bn: 'সাহা টেক্সটাইল' },
 			headingShown: false,
 			shareImage: null,
+			expectedUpdatedAt: null,
 		};
 		await expect(service.saveSettings('adm_1', 'home', settings)).rejects.toMatchObject({
 			response: { issues: [{ path: ['description', 'bn'], code: 'page_settings_incomplete' }] },
@@ -405,6 +406,13 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 		});
 		expect(saved.settings.description).toEqual({ en: 'Woven by hand.', bn: 'হাতে বোনা।' });
 		expect(saved.settingsGaps).toEqual({});
+		// Filled before anybody had saved them, sent after somebody has.
+		await expect(
+			service.saveSettings('adm_2', 'home', { ...settings, description: settings.heading }),
+		).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] },
+		});
 		expect(lines(audit)).toContainEqual(expect.objectContaining({ action: 'page_builder.settings.save' }));
 		// The shop reads them in its language, whichever page is drawn: the fixed one too.
 		switches.value = { home: false };
@@ -442,6 +450,7 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 			heading: words,
 			headingShown: true,
 			shareImage: { assetId: 'med_1', versionId: 'ver_1' },
+			expectedUpdatedAt: null,
 		});
 		expect(saved.shareImageUrl).toBe('https://cdn/s1');
 		expect((await service.shopLayout('home', 'en')).settings).toMatchObject({
@@ -586,9 +595,12 @@ describe('saved blocks (SG-5, P7)', () => {
 		const changed = await service.update('adm_1', made.block.id, {
 			name: 'Join us',
 			section: section({ id: 'news', type: 'newsletter', title: { en: 'Join us', bn: 'যোগ দিন' } }),
+			expectedUpdatedAt: made.block.updatedAt,
 		});
 		expect(changed).toMatchObject({ linkedUses: 1, block: { name: 'Join us' } });
-		await expect(service.update(null, 'blk_none', { name: 'x', section: letter })).rejects.toMatchObject({
+		await expect(
+			service.update(null, 'blk_none', { name: 'x', section: letter, expectedUpdatedAt: null }),
+		).rejects.toMatchObject({
 			status: 404,
 		});
 	});

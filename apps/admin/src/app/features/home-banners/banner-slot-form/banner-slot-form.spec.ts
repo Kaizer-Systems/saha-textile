@@ -12,12 +12,17 @@ import { BannerSlotForm } from './banner-slot-form';
 
 /** A banner's schedule is India time, whatever zone the computer is set to, and saving it unchanged moves nothing. */
 
+const READ_AT = '2027-01-01T04:30:00.000Z';
+
 const open = async (
 	existing: Record<string, unknown>,
 	get: (id: string) => Observable<unknown> = (id) => of({ id }),
 	meanwhile: (page: BannerSlotForm) => void = () => undefined,
 ) => {
-	const gateway = { save: vi.fn((_block: Record<string, unknown>) => of({})) };
+	const gateway = {
+		save: vi.fn((_block: Record<string, unknown>): Observable<{ updatedAt?: string }> => of({})),
+		remove: vi.fn(() => of({})),
+	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })],
@@ -40,6 +45,7 @@ const open = async (
 		alt: {},
 		link: null,
 		status: 'active',
+		updatedAt: READ_AT,
 		...existing,
 	});
 	// The form reads its pictures when it starts, once.
@@ -48,7 +54,7 @@ const open = async (
 	await start.mock.results[0]?.value;
 	expect(start).toHaveBeenCalledOnce();
 	start.mockRestore();
-	return { page: fixture.componentInstance, saved: () => gateway.save.mock.lastCall?.[0] };
+	return { page: fixture.componentInstance, fixture, gateway, saved: () => gateway.save.mock.lastCall?.[0] };
 };
 
 it('shows a banner’s start and end in India time, and saves them as they were', async () => {
@@ -93,4 +99,26 @@ it('keeps the version chosen for the same picture while it is still being read',
 	);
 	expect(page.previews().desktop).toEqual({ id: 'd1', versionId: 'square' });
 	expect(page.imageVersions()).toEqual({ d1: 'square' });
+});
+
+it('names the banner it was filled from, also when the page reads a newer one of somebody else', async () => {
+	const { page, fixture, gateway, saved } = await open({ key: 'home:-:hero:main' });
+	const theirs = { ...fixture.componentInstance.existing(), heading: { en: 'Theirs' }, updatedAt: 'newer' };
+	fixture.componentRef.setInput('existing', theirs);
+	gateway.save.mockReturnValueOnce(of({ updatedAt: '2027-01-02T04:30:00.000Z' }));
+	await page.save();
+	expect(saved()).toMatchObject({ heading: {}, expectedUpdatedAt: READ_AT });
+	// Saved again, it is made from its own last save.
+	await page.save();
+	expect(saved()).toMatchObject({ expectedUpdatedAt: '2027-01-02T04:30:00.000Z' });
+});
+
+it('names no banner for a slot that has none: a new one, one removed, one without a save time', async () => {
+	const { page, saved } = await open({ key: 'home:-:hero:main' });
+	await page.remove();
+	await page.save();
+	expect(saved()).toMatchObject({ expectedUpdatedAt: null });
+	const bare = await open({ updatedAt: undefined });
+	await bare.page.save();
+	expect(bare.saved()).toMatchObject({ expectedUpdatedAt: null });
 });

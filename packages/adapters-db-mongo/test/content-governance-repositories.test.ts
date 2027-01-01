@@ -687,6 +687,15 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 			await repo.save(block('b4', { status: 'draft' }));
 		});
 
+		it('answers a save with the banner as it is kept, with the time it was saved', async () => {
+			const first = await repo.save(block('again'));
+			expect(first).toMatchObject({ id: `${P}again`, updatedAt: expect.any(String) });
+			const next = await repo.save(block('again', { ownerId: `${P}other`, heading: { en: 'Winter' } }));
+			expect(next).toMatchObject({ heading: { en: 'Winter' }, createdAt: first.createdAt });
+			expect(await repo.findByKey(`${P}again`)).toEqual(next);
+			await repo.deleteByKey(`${P}again`);
+		});
+
 		it('finds by key', async () => {
 			expect(await repo.findByKey(`${P}b2`)).toMatchObject({
 				images: { tablet: 't', phone: 'p' },

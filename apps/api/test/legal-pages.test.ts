@@ -82,6 +82,7 @@ describe('legal pages (Legal Pages brief)', () => {
 				metaDescription: {},
 				metaImageAssetId: null,
 				metaImageVersionId: null,
+				expectedUpdatedAt: stored().updatedAt,
 			}),
 		).rejects.toMatchObject({
 			response: { issues: [{ path: ['content', 'bn'], code: 'legal_page_incomplete' }] },
@@ -101,6 +102,7 @@ describe('legal pages (Legal Pages brief)', () => {
 				metaDescription: {},
 				metaImageAssetId: null,
 				metaImageVersionId: null,
+				expectedUpdatedAt: stored().updatedAt,
 			},
 			new Date('2026-11-16T10:00:00.000Z'),
 		);
@@ -121,6 +123,24 @@ describe('legal pages (Legal Pages brief)', () => {
 		});
 		expect(shop.content).not.toContain('script');
 		expect((await service.publicPage('privacy-policy', 'hi')).title).toBe('Privacy Policy');
+	});
+
+	it('refuses a form filled from an older version, and saves the newest one', async () => {
+		const { service, repo } = harness();
+		const { metaTitle, metaDescription, metaImageAssetId, metaImageVersionId, title } = stored();
+		const save = (words: string, expectedUpdatedAt: string | null) =>
+			service.save('adm_1', 'privacy-policy', {
+				...{ metaTitle, metaDescription, metaImageAssetId, metaImageVersionId, title, expectedUpdatedAt },
+				content: { en: `<p>${words}</p>`, bn: `<p>${words}</p>` },
+			});
+		const first = await save('Mine', stored().updatedAt);
+		await expect(save('Theirs', stored().updatedAt)).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] },
+		});
+		await expect(save('Theirs', null)).rejects.toMatchObject({ status: 409 });
+		expect(repo.save).toHaveBeenCalledTimes(1);
+		expect((await save('Theirs', first.page.updatedAt)).page.version).toBe(3);
 	});
 
 	it('answers not found for an address that is not one of the four pages', async () => {

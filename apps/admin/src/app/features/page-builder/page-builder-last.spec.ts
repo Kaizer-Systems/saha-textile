@@ -49,6 +49,7 @@ const page: AdminBuilderPage = {
 	],
 	templates: [],
 	settings: { title: {}, description: {}, heading: {}, headingShown: false, shareImage: null },
+	settingsUpdatedAt: null,
 	settingsGaps: { bn: ['title', 'description', 'heading'] },
 	shareImageUrl: null,
 	builderOn: true,
@@ -363,10 +364,15 @@ describe('Page settings: the last cases', () => {
 			saveSettings,
 		} as never);
 		await vi.waitFor(() => expect(settings.page()).not.toBeNull());
+		saveSettings.mockReturnValueOnce(of({ ...saved, settingsUpdatedAt: '2027-01-02T04:30:00.000Z' }));
 		await settings.submit();
+		expect(saveSettings).toHaveBeenLastCalledWith('home', expect.objectContaining({ expectedUpdatedAt: null }));
 		expect(notifications.showSuccess).toHaveBeenCalledWith('pb_settings_saved');
 		saveSettings.mockReturnValueOnce(throwError(() => refusedWith('Too long')) as never);
 		await settings.submit();
+		// Made from the settings the save before it left.
+		const next = expect.objectContaining({ expectedUpdatedAt: '2027-01-02T04:30:00.000Z' });
+		expect(saveSettings).toHaveBeenLastCalledWith('home', next);
 		expect(notifications.showError).toHaveBeenCalledWith('Too long');
 		saveSettings.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		await settings.submit();

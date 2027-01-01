@@ -403,6 +403,7 @@ describe('FormPage (Legal Pages brief, P3–P6)', () => {
 				title: row.page.title,
 				metaImageAssetId: 'med_share',
 				metaImageVersionId: 'link_preview.blur',
+				expectedUpdatedAt: row.page.updatedAt,
 			}),
 		);
 		// A new share picture brings its own version; removing it clears both.

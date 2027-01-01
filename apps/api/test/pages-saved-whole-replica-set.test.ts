@@ -22,16 +22,19 @@ import {
 	MongoTransactionManager,
 } from '@saha-textile/adapters-db-mongo';
 import {
+	type AdminBuilderPage,
 	type BlogPost,
 	BlogPostUpdate,
 	BlogPostWrite,
 	BlogTagWrite,
 	type LegalPage,
+	type LegalPageUpdate,
 	LegalPageWrite,
 	MediaAsset,
 	MediaVersion,
 	PageSection,
 	PageSettings,
+	type SavedBlock,
 } from '@saha-textile/contracts';
 import type { MediaJob } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -296,6 +299,11 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 		updatedAt: LONG_AGO,
 		updatedBy: null,
 	};
+	/** The form of the legal page, filled from the page as it is now. */
+	const legalEdit = async (content: string): Promise<LegalPageUpdate> => ({
+		...legalWrite(content),
+		expectedUpdatedAt: (await legal.find('shipping-policy'))?.updatedAt ?? null,
+	});
 	const words = (en: string) => ({ en, bn: 'আসল বেনারসি' });
 	const post = (over: Record<string, unknown> = {}) =>
 		BlogPostWrite.parse({
@@ -353,8 +361,9 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 		[
 			'the settings of a page',
 			'page_builder.settings.save',
-			async () => undefined,
-			() => builder.saveSettings(ACTOR, 'home', { ...filled, headingShown: true }, at(3)),
+			() => builder.page('home'),
+			({ settingsUpdatedAt: expectedUpdatedAt }: AdminBuilderPage) =>
+				builder.saveSettings(ACTOR, 'home', { ...filled, headingShown: true, expectedUpdatedAt }, at(3)),
 		],
 		[
 			'a draft',
@@ -402,6 +411,7 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 				await blocks.update(ACTOR, block.id, {
 					name: 'Join us',
 					section: { ...letter, title: words } as never,
+					expectedUpdatedAt: block.updatedAt,
 				});
 				return layout('Puja', [{ ...letter, block: { id: block.id, linked: true } } as PageSection]);
 			},
@@ -474,8 +484,8 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 			'a saved block',
 			'page_block.update',
 			() => blocks.create(ACTOR, { name: 'Join us', section: letter }, at(0)),
-			({ block: { id } }: { block: Made }) =>
-				blocks.update(ACTOR, id, { name: 'Join the list', section: letter }, at(3)),
+			({ block: { id, updatedAt: expectedUpdatedAt } }: { block: SavedBlock }) =>
+				blocks.update(ACTOR, id, { name: 'Join the list', section: letter, expectedUpdatedAt }, at(3)),
 		],
 		[
 			'a saved block deleted',
@@ -486,8 +496,8 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 		[
 			'a legal page with the version it replaces',
 			'legal_page.save',
-			async () => undefined,
-			() => legalPages.save(ACTOR, 'shipping-policy', legalWrite('Second'), at(3)),
+			() => legalEdit('Second'),
+			(write: LegalPageUpdate) => legalPages.save(ACTOR, 'shipping-policy', write, at(3)),
 		],
 		[
 			'a new blog post with its cover’s words',
@@ -599,15 +609,15 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 			expect(ids).toEqual([first.id, second.id].sort());
 		});
 
-		it('save a legal page twice as two versions, and keep each one it replaced', async () => {
-			await both((index) =>
-				legalPages.save(`adm_${index}`, 'shipping-policy', legalWrite(index ? 'Ours' : 'Theirs'), at(3)),
+		it('save a legal page from one copy as one version, and refuse the other, with the one it replaced kept', async () => {
+			const forms = [await legalEdit('Theirs'), await legalEdit('Ours')];
+			const ended = await both((index) =>
+				legalPages.save(`adm_${index}`, 'shipping-policy', forms[index] as LegalPageUpdate, at(3)),
 			);
-			expect((await legal.find('shipping-policy'))?.version).toBe(3);
-			const kept = await LegalPageRevisionModel.find().sort({ version: 1 }).lean().exec();
-			expect(kept.map(({ version }) => version)).toEqual([1, 2]);
-			const all = [kept[1]?.content['en'], (await legal.find('shipping-policy'))?.content['en']].sort();
-			expect(all).toEqual(['<p>Ours</p>', '<p>Theirs</p>']);
+			expect(ended).toEqual(['fulfilled', 'rejected']);
+			expect((await legal.find('shipping-policy'))?.version).toBe(2);
+			const kept = await LegalPageRevisionModel.find().lean().exec();
+			expect(kept.map(({ version, content }) => [version, content['en']])).toEqual([[1, '<p>First</p>']]);
 		});
 
 		it('give two posts of one title each an address of its own', async () => {

@@ -280,11 +280,22 @@ describe.runIf(hasMongoEnv())('Page Builder persistence (rs0)', () => {
 		expect(page?.settings).toEqual(settings);
 		expect(page?.schedule).toEqual([]);
 		expect(page?.updatedAt).toBe(at(2));
+		expect(page?.settingsUpdatedAt).toBe(at(2));
+		// The schedule moves the page on, and leaves its settings' own time.
+		await layouts.setSchedule('home', 'pb_test_target', [], at(3));
+		expect(await layouts.page('home', 'pb_test_target')).toMatchObject({
+			settingsUpdatedAt: at(2),
+			updatedAt: at(3),
+		});
 	});
 
 	it('keeps safe mode and the Go Lives waiting for pictures on the page, and drops a waiting row that no longer reads (SG-15, E5)', async () => {
 		await layouts.setSchedule('home', 'pb_test_target', [], at(1));
-		expect(await layouts.page('home', 'pb_test_target')).toMatchObject({ safeMode: null, pending: [] });
+		expect(await layouts.page('home', 'pb_test_target')).toMatchObject({
+			safeMode: null,
+			pending: [],
+			settingsUpdatedAt: null,
+		});
 		await layouts.setSafeMode('home', 'pb_test_target', { by: 'adm_1', at: at(2) }, at(2));
 		const waiting = {
 			entry: { revisionId: 'rev_1', layoutId: LAYOUT, from: at(5), until: null, by: 'adm_1' },

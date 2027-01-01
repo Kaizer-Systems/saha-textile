@@ -255,6 +255,7 @@ describe('when a banner shows', () => {
 			status: 'draft',
 			startsAt,
 			endsAt,
+			expectedUpdatedAt: null,
 		}) as never;
 	const setup = (existing: Partial<ContentBlock> | null = null) =>
 		new ContentBlocksService(

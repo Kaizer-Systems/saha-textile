@@ -24,13 +24,13 @@ describe('businesses gateway (bz01–bz06, so01–so04)', () => {
 		const base = '/admin/businesses';
 		const body = {} as never;
 		const cases: [Observable<unknown>, string, string][] = [
-			[gateway.list({ q: 'roy' }), 'GET', base],
+			[gateway.list({ q: 'roy' }), 'GET', `${base}?q=roy`],
 			[gateway.get('b/1'), 'GET', `${base}/b%2F1`],
 			[gateway.save(null, body), 'POST', base],
 			[gateway.save('b1', body), 'PUT', `${base}/b1`],
 			[gateway.setStanding('b1', body), 'POST', `${base}/b1/standing`],
 			[gateway.setZone('b1', body), 'POST', `${base}/b1/zone`],
-			[gateway.ledger('b1', { side: 'payable' }), 'GET', `${base}/b1/ledger`],
+			[gateway.ledger('b1', { side: 'payable' }), 'GET', `${base}/b1/ledger?side=payable`],
 			[gateway.addAddress('b1', body), 'POST', `${base}/b1/addresses`],
 			[gateway.replaceAddress('b1', 'a1', body), 'PUT', `${base}/b1/addresses/a1`],
 			[gateway.removeAddress('b1', 'a1', 4), 'DELETE', `${base}/b1/addresses/a1?revision=4`],
@@ -43,14 +43,13 @@ describe('businesses gateway (bz01–bz06, so01–so04)', () => {
 			[gateway.reverseSetOff('b1', 'so1', body), 'POST', `${base}/b1/set-offs/so1/reverse`],
 			[gateway.balances('b1'), 'GET', `${base}/b1/balances`],
 			[gateway.setOffSwitch(), 'GET', `${base}/set-off-switch`],
-			[gateway.setOffChoices('b1', '2026-12-25'), 'GET', `${base}/b1/set-off-choices`],
+			[gateway.setOffChoices('b1', '2026-12-25'), 'GET', `${base}/b1/set-off-choices?on=2026-12-25`],
 			[gateway.recordSetOff('b1', body), 'POST', `${base}/b1/set-offs`],
 			[gateway.zones(), 'GET', '/admin/zones'],
 		];
 		for (const [call, method, path] of cases) {
 			call.subscribe();
-			const sent = http.expectOne((request) => request.method === method && request.url.endsWith(path));
-			if (path.endsWith('/set-off-choices')) expect(sent.request.params.get('on')).toBe('2026-12-25');
+			const sent = http.expectOne((request) => request.method === method && request.urlWithParams.endsWith(path));
 			sent.flush(sent.request.responseType === 'blob' ? new Blob() : {});
 		}
 		http.verify();

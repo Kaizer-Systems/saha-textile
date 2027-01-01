@@ -51,15 +51,22 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<object>()),
 	injectQueryClient: () => client,
 	injectMutation: (
-		build: () => { mutationFn: (vars: unknown) => Promise<unknown>; onSuccess?: (result: never) => void },
+		build: () => {
+			mutationFn: (vars: unknown) => Promise<unknown>;
+			onMutate?: () => void;
+			onSuccess?: (result: never, vars: never) => void;
+			onError?: (error: unknown) => void;
+		},
 	) => {
 		const options = build();
 		return {
-			mutate: (vars: unknown) =>
+			mutate: (vars: unknown) => {
+				options.onMutate?.();
 				void options.mutationFn(vars).then(
-					(result) => options.onSuccess?.(result as never),
-					() => undefined,
-				),
+					(result) => options.onSuccess?.(result as never, vars as never),
+					(error) => options.onError?.(error),
+				);
+			},
 		};
 	},
 }));

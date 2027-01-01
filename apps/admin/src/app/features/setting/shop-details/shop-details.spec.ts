@@ -135,7 +135,7 @@ describe('the details typed elsewhere', () => {
 		const english = await opened(EMPTY);
 		for (const id of ['gstin', 'legal_name', 'address', 'state', 'pan'])
 			expect(english.text(`#shop_${id}`), id).toBe('');
-		expect(english.text('#shop_details_missing')).toContain('GSTIN, Legal Name and PIN Code');
+		expect(english.text('#shop_details_missing')).toContain('GSTIN, Legal name and PIN code');
 		const bengali = await opened(EMPTY, 'bn');
 		expect(bengali.text('#shop_details_missing')).toMatch(/GSTIN, .+ (ও|এবং) .+/);
 		expect(bengali.text('#shop_details_missing')).not.toContain('legal_name');

@@ -338,7 +338,8 @@ describe('adding and editing a registration (G1, G2)', () => {
 			}),
 		);
 		const stock = { shopDetails: () => of({ gstin: BENGAL, registrationId: 'reg_1' }), shopDetailsImpact };
-		const { fixture, page, calls } = await opened({ stock });
+		const other = registration('reg_2', { gstin: gstin('29AAPFU0939F1Z'), stateCode: '29' });
+		const { fixture, page, calls } = await opened({ stock, list: [IN_FORCE, other] });
 		page.edit(IN_FORCE);
 		await settle(fixture);
 		const another = gstin('19AAPFU0939F2Z');
@@ -351,7 +352,7 @@ describe('adding and editing a registration (G1, G2)', () => {
 		expect(shopDetailsImpact).toHaveBeenCalledWith(another);
 		expect(calls.saveRegistration).toHaveBeenCalledWith('reg_1', expect.objectContaining({ gstin: another }));
 		// Under another registration the shop's own GSTIN stays: nothing is asked.
-		page.edit(LATER);
+		page.edit(other);
 		await settle(fixture);
 		await page.save();
 		expect([ask.mock.calls.length, calls.saveRegistration.mock.calls.length]).toEqual([2, 2]);

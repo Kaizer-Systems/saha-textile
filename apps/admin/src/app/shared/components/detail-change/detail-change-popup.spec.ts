@@ -212,6 +212,9 @@ describe('the company’s name', () => {
 			['New papers, website, emails', '', 'The new name from 1 Apr 2027.'],
 		]);
 		expect(made.find('#chg_save').disabled).toBe(false);
+		// Without a day there is nothing to save.
+		await made.choose('');
+		expect(made.find('#chg_save').disabled).toBe(true);
 	});
 
 	it('from a day some papers already carry the old one on: the amber box, and a reason', async () => {

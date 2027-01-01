@@ -98,7 +98,8 @@ export class DetailChangePopup {
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 
-	private saving: (change: DetailChange) => Promise<unknown> = () => Promise.resolve();
+	/** The form's own save: `start` gives it with the question, and without a question nothing can be pressed. */
+	private saving!: (change: DetailChange) => Promise<unknown>;
 	readonly question = signal<DetailQuestion | null>(null);
 	readonly kind = signal<DetailChange['kind']>('day');
 	readonly on = signal('');

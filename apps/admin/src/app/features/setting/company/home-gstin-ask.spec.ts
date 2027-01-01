@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { said } from '@core/accounts/refused-screen.testing';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 
 import { homeGstinAsk, movesHomeGstin } from './home-gstin-ask';
 
@@ -28,7 +29,7 @@ const words = (lang: 'en' | 'bn') =>
 	({
 		translate: (key: string, params?: Record<string, unknown>) => said(lang, key, params),
 		getActiveLang: () => lang,
-		getTranslation: () => ({}),
+		getTranslation: () => shippedWords(lang, /^shop_change_/),
 	}) as unknown as TranslocoService;
 const items = (made: Partial<ShopDetailsImpact>, gstin: string, lang: 'en' | 'bn' = 'en') =>
 	homeGstinAsk(shop, impact(made), gstin, words(lang)).items;

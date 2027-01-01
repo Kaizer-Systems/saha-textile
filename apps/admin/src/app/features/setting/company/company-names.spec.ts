@@ -98,7 +98,7 @@ describe('the company’s names over time', () => {
 		// Truly empty: on a phone's card its label then goes too.
 		expect(el.querySelector('#co_names tbody td:nth-child(3)')?.matches(':empty')).toBe(true);
 		expect(rows()).toEqual([
-			['Saha Textile Limited Next name', '1 Apr 2027', '', 'Anita Sen 31 Dec 2026, 4:10 pm', ''],
+			['Saha Textile LimitedNext name', '1 Apr 2027', '', 'Anita Sen 31 Dec 2026, 4:10 pm', ''],
 			[
 				...['Saha Textile Traders Private Limited · Saha Traders', '2 Apr 2024', '14 Aug 2025'],
 				...['Anita Sen 15 Aug 2025, 11:20 am', ''],

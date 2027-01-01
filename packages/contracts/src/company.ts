@@ -408,6 +408,8 @@ export const GstRegistrationWrite = z.object({
 	active: z.boolean().default(true),
 	/** Sent only while export is on: a LUT, or null to clear it; left out, the registration keeps the one it has. */
 	lut: GstLut.nullable().optional(),
+	/** The copy the page was read from: a save over somebody else's newer one is refused. Left out: the last one. */
+	expectedUpdatedAt: IsoDateTime.optional(),
 	/** What kind of change a new name is; asked when papers carry the old one. */
 	change: DetailChange.nullable().optional(),
 });

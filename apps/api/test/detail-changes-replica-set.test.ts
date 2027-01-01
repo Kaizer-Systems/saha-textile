@@ -1,0 +1,282 @@
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+	AuditLogListQuery,
+	CompanyProfileWrite,
+	DetailChange,
+	GstRegistrationWrite,
+	LocationWrite,
+} from '@saha-textile/contracts';
+import { getMongoose } from '@saha-textile/adapters-db-mongo';
+import type {
+	AuditLogRepository,
+	CompanyRepository,
+	DetailPapersPort,
+	LocationRepository,
+} from '@saha-textile/core-domain';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AuditLogsService } from '../src/admin/audit-logs.service';
+import { CompanyService } from '../src/company/company.service';
+import { DocumentFormatsService } from '../src/documents/document-formats.service';
+import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, DETAIL_PAPERS, LOCATION_REPOSITORY } from '../src/infra/tokens';
+import { LocationsService } from '../src/locations/locations.service';
+import { bootOn, canRun, gstin, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
+import { meanwhile } from './accuracy/meanwhile';
+
+/**
+ * A name or an address that papers carry, saved on the whole API and the replica set ("When a detail changes", approved
+ * 31 Dec 2026): the record, its row and its line in the edit log are one step, a second press or somebody else's save
+ * in between changes nothing twice, and every issued paper keeps the name of its own day.
+ *
+ *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_details_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/detail-changes-replica-set.test.ts
+ */
+const DATABASE = 'saha_textile_details_test';
+const PAN = 'AAAPS4321Q';
+const OLD = 'Saha Textile (old name)';
+const NEW = 'Saha Textile (new name)';
+
+describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, () => {
+	let app: NestFastifyApplication;
+	const company = () => service(app, CompanyService);
+	const locations = () => service(app, LocationsService);
+	const papers = () => app.get<DetailPapersPort>(DETAIL_PAPERS, { strict: false });
+	const at = (moment: string) => vi.setSystemTime(new Date(moment));
+
+	beforeEach(async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		at('2026-12-01T06:00:00.000Z');
+		app = await bootOn(DATABASE);
+		await saveName(OLD, null);
+	}, 120_000);
+	afterEach(async () => {
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+		await app.close();
+	});
+	afterAll(() => shutDown(undefined));
+
+	const saveName = async (legalName: string, change: object | null, readAt?: string | null) =>
+		company().saveProfile(
+			CompanyProfileWrite.parse({
+				kind: 'proprietorship',
+				legalName,
+				tradeName: 'Saha Textile',
+				pan: PAN,
+				booksStartOn: '2026-04-01',
+				proprietor: { name: 'Rina Das', pan: PAN, openingCapitalINR: 0 },
+			}),
+			OWNER_ID,
+			true,
+			readAt === undefined ? (await company().profile()).updatedAt : readAt,
+			change && DetailChange.parse(change),
+		);
+	/** An invoice as the register of numbers and the invoices hold it. */
+	const issue = async (number: string, locationId: string | null = null) => {
+		const now = new Date().toISOString();
+		const day = now.slice(0, 10);
+		const { connection } = getMongoose();
+		const held = { number, gstin: 'GSTIN-OF-THE-TEST', createdAt: now };
+		await connection
+			.collection('taxInvoices')
+			.insertOne({ _id: number as never, ...held, date: day, locationId, status: 'issued' });
+		await connection.collection('issuedNumbers').insertOne({
+			_id: `reg_${number}` as never,
+			...held,
+			series: 'taxInvoice',
+			day,
+			issuedAt: now,
+			holder: { kind: 'taxInvoice', id: number },
+		});
+	};
+	/** The name an invoice prints, issued at a moment. */
+	const printed = async (id: string, issuedAt: string, locationId: string | null = null) =>
+		service(app, DocumentFormatsService).sellerOf({ doc: 'taxInvoice', id, locationId, issuedAt });
+	const lines = async (action: string) => {
+		const { items } = await service(app, AuditLogsService).list(AuditLogListQuery.parse({ action }));
+		return items.map(({ diffs, metadata }) => ({ diffs, metadata }));
+	};
+	const logLines = 'company.profile.save';
+	const both = async (one: () => Promise<unknown>) => {
+		const done = await Promise.allSettled([one(), one()]);
+		const lost = done.find((each): each is PromiseRejectedResult => each.status === 'rejected');
+		return {
+			won: done.filter((each) => each.status === 'fulfilled').length,
+			lost: await refusal(Promise.reject(lost?.reason)),
+		};
+	};
+
+	it('stays on the papers of its time, and the new one holds from its day', async () => {
+		await issue('INV-1');
+		at('2026-12-20T06:00:00.000Z');
+		expect(await refusal(saveName(NEW, null))).toBe('detail_change_needed');
+		const saved = await saveName(NEW, { kind: 'day', on: '2026-12-20' });
+		expect(saved).toMatchObject({ legalName: NEW, names: [{ legalName: OLD }, { legalName: NEW }] });
+		expect((await lines(logLines))[0]).toEqual({
+			diffs: [{ field: 'legalName', before: OLD, after: NEW }],
+			metadata: { change: 'day', on: '2026-12-20', reason: null },
+		});
+		expect((await printed('INV-1', '2026-12-01T06:00:00.000Z')).name).toBe(OLD);
+		expect((await printed('INV-2', '2026-12-20T07:00:00.000Z')).name).toBe(NEW);
+	});
+
+	it('is saved once when Save is pressed twice at the same moment', async () => {
+		await issue('INV-1');
+		at('2026-12-20T06:00:00.000Z');
+		const { updatedAt } = await company().profile();
+		const twice = await both(() => saveName(NEW, { kind: 'day', on: '2026-12-20' }, updatedAt));
+		expect(twice).toEqual({ won: 1, lost: 'company_profile_changed' });
+		expect((await company().profile()).names).toHaveLength(2);
+		expect(await lines(logLines)).toHaveLength(2);
+	});
+
+	it('leaves nothing behind when the save stops before its line in the edit log', async () => {
+		await issue('INV-1');
+		const before = await company().profile();
+		at('2026-12-20T06:00:00.000Z');
+		const log = app.get<AuditLogRepository>(AUDIT_LOG_REPOSITORY, { strict: false });
+		vi.spyOn(log, 'append').mockRejectedValueOnce(new Error('the server stopped'));
+		await expect(saveName(NEW, { kind: 'day', on: '2026-12-20' })).rejects.toThrow('the server stopped');
+		expect(await company().profile()).toEqual(before);
+		expect(await lines(logLines)).toHaveLength(1);
+	});
+
+	it('asks after all when the first paper is issued while the page is being saved', async () => {
+		const asked = meanwhile(papers(), 'carried', 'before', () => issue('INV-1'));
+		expect(await refusal(saveName(NEW, null))).toBe('detail_change_needed');
+		expect(asked.calls()).toBe(1);
+		expect((await company().profile()).legalName).toBe(OLD);
+	});
+
+	it('goes on a paper that was ticked, and is refused when somebody has printed that paper meanwhile', async () => {
+		await issue('INV-1');
+		await issue('INV-2');
+		at('2026-12-20T06:00:00.000Z');
+		const slip = { kind: 'slip', reason: 'A letter was missing', putRight: ['taxInvoice:INV-2'] };
+		const issuedAt = '2026-12-01T06:00:00.000Z';
+		const printing = meanwhile(papers(), 'notHandedOut', 'before', () => printed('INV-2', issuedAt));
+		expect(await refusal(saveName(NEW, slip))).toBe('detail_paper_handed_out');
+		expect(printing.calls()).toBe(1);
+		expect((await company().profile()).names).toBeUndefined();
+		// The other one hasn't been printed yet.
+		await saveName(NEW, { ...slip, putRight: ['taxInvoice:INV-1'] });
+		expect((await printed('INV-1', issuedAt)).name).toBe(NEW);
+		expect((await printed('INV-2', issuedAt)).name).toBe(OLD);
+	});
+
+	it('takes back a name still to come once, and not one whose day has come', async () => {
+		await issue('INV-1');
+		await saveName(NEW, { kind: 'day', on: '2027-01-15' });
+		const { names = [], updatedAt, legalName } = await company().profile();
+		expect([legalName, names.length]).toEqual([OLD, 2]);
+		const rowId = String(names[1]?.id);
+		const undo = () => company().undoNames(rowId, OWNER_ID, true, updatedAt);
+		at('2027-01-15T06:00:00.000Z');
+		expect((await company().profile()).legalName).toBe(NEW);
+		expect(await refusal(undo())).toBe('detail_has_begun');
+		at('2026-12-02T06:00:00.000Z');
+		const twice = await both(undo);
+		expect(twice.won).toBe(1);
+		expect(['company_profile_changed', 'detail_row_unknown']).toContain(twice.lost);
+		expect((await company().profile()).names).toHaveLength(1);
+		expect(await lines('company.names.undo')).toEqual([
+			{ diffs: [{ field: 'legalName', before: NEW, after: OLD }], metadata: { on: '2027-01-15' } },
+		]);
+		expect(await refusal(company().undoNames(rowId, OWNER_ID, false, updatedAt))).toBe('company_edit_needed');
+		await getMongoose().connection.collection('companyProfile').deleteMany({});
+		expect(await refusal(company().undoNames(rowId, OWNER_ID, true, null))).toBe('detail_row_unknown');
+	});
+
+	const terms = {
+		from: '2026-04-01',
+		kind: 'regular',
+		scheme: 'monthly',
+		compositionRatePercent: null,
+		lastYearTurnoverINR: 1_000_000,
+		eInvoice: false,
+		eInvoiceThirtyDays: false,
+		annualReturn: false,
+		reconciliationStatement: false,
+		hsnDigits: 4,
+	};
+	const register = (id: string | null, write: object) =>
+		company().saveRegistration(
+			id,
+			GstRegistrationWrite.parse({ gstin: gstin('19', PAN), legalName: OLD, terms, ...write }),
+			true,
+			() => 'gst_1',
+			OWNER_ID,
+		);
+	const open = (write: object) =>
+		LocationWrite.parse({
+			name: 'Hatibagan store',
+			shortCode: 'HAT',
+			warehouse: true,
+			store: true,
+			address: '12 Example Street',
+			city: 'Kolkata',
+			pin: '700004',
+			stateCode: '19',
+			gstRegistrationId: 'gst_1',
+			...write,
+		});
+
+	it('is kept with the registration, whose GSTIN stays once papers carry it', async () => {
+		await register(null, {});
+		const { id: locationId } = await locations().create(open({}), OWNER_ID);
+		const other = gstin('19', PAN, '2');
+		expect((await register('gst_1', { gstin: other })).gstin).toBe(other);
+		const { updatedAt } = await register('gst_1', {});
+		await issue('INV-1', locationId);
+		at('2026-12-20T06:00:00.000Z');
+		expect(await refusal(register('gst_1', { gstin: other }))).toBe('gst_registration_gstin_on_papers');
+		const change = { kind: 'day', on: '2026-12-20' };
+		const twice = await both(() => register('gst_1', { legalName: NEW, change, expectedUpdatedAt: updatedAt }));
+		expect(twice).toEqual({ won: 1, lost: 'gst_registration_changed' });
+		const store = app.get<CompanyRepository>(COMPANY_REPOSITORY, { strict: false });
+		expect(await store.getRegistration('gst_1')).toMatchObject({
+			legalName: NEW,
+			names: [{ legalName: OLD }, { legalName: NEW }],
+		});
+		expect((await lines('company.registration.save'))[0]).toMatchObject({ metadata: change });
+	});
+
+	it('is kept with the location: its papers print the address of their own day', async () => {
+		await register(null, {});
+		const made = await locations().create(open({}), OWNER_ID);
+		await issue('INV-1', made.id);
+		at('2026-12-20T06:00:00.000Z');
+		const moved = { address: '9 Example Lane', pin: '700006', expectedUpdatedAt: made.updatedAt };
+		const save = (change: object | null) =>
+			locations().update(made.id, open({ ...moved, phone: '9000000001', change }), OWNER_ID);
+		expect(await refusal(save(null))).toBe('detail_change_needed');
+		const twice = await both(() => save({ kind: 'day', on: '2026-12-20' }));
+		expect(twice).toEqual({ won: 1, lost: 'stale_revision' });
+		const [line] = await lines('settings.location.update');
+		expect(line?.metadata).toMatchObject({ shortCode: 'HAT', change: 'day', on: '2026-12-20' });
+		expect(line?.diffs.map(({ field }) => field).sort()).toEqual(['address', 'phone', 'pin']);
+		const old = await printed('INV-1', '2026-12-01T06:00:00.000Z', made.id);
+		const now = await printed('INV-2', '2026-12-20T07:00:00.000Z', made.id);
+		expect([old, now].map(({ lines: printedLines }) => printedLines.join(' '))).toEqual([
+			expect.stringContaining('12 Example Street'),
+			expect.stringContaining('9 Example Lane'),
+		]);
+	});
+
+	it('leaves the location whole when its save stops before the line in the edit log', async () => {
+		await register(null, {});
+		const made = await locations().create(open({}), OWNER_ID);
+		const log = app.get<AuditLogRepository>(AUDIT_LOG_REPOSITORY, { strict: false });
+		vi.spyOn(log, 'append').mockRejectedValueOnce(new Error('the server stopped'));
+		await expect(locations().update(made.id, open({ address: '9 Example Lane' }), OWNER_ID)).rejects.toThrow(
+			'the server stopped',
+		);
+		const store = app.get<LocationRepository>(LOCATION_REPOSITORY, { strict: false });
+		expect(await store.get(made.id)).toMatchObject({
+			address: '12 Example Street',
+			updatedAt: made.updatedAt,
+		});
+		// With no paper yet a new address replaces the old one.
+		const saved = await locations().update(made.id, open({ address: '9 Example Lane' }), OWNER_ID);
+		expect([saved.address, saved.places]).toEqual(['9 Example Lane', undefined]);
+	});
+});

@@ -156,7 +156,8 @@ export class CompanyService implements OnModuleInit {
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 		/** What a changed name or PAN must answer once papers carry the old one. Not optional where the app wires it. */
-		@Inject(DetailChangesService) private readonly details: Pick<DetailChangesService, 'keep'> | null = null,
+		@Inject(DetailChangesService)
+		private readonly details: Pick<DetailChangesService, 'keep' | 'onPapers'> | null = null,
 	) {}
 
 	private step(write: (context?: TransactionContext) => Promise<void>): Promise<void> {
@@ -627,11 +628,15 @@ export class CompanyService implements OnModuleInit {
 		};
 		let saved = next;
 		await this.step(async (context) => {
+			const subject = { kind: 'registration' as const, id: next.id };
+			// Another GSTIN is another registration: what was issued under this one stays found by it.
+			if (existing && existing.gstin !== next.gstin && (await this.details?.onPapers(subject, context)))
+				throw new ConflictException(accountsRefusal('gst_registration_gstin_on_papers'));
 			const names =
 				existing && this.details
 					? await this.details.keep(
 							{
-								subject: { kind: 'registration', id: existing.id },
+								subject,
 								rows: existing.names,
 								present: registrationNames(existing),
 								next: registrationNames(next),
@@ -645,7 +650,7 @@ export class CompanyService implements OnModuleInit {
 					: null;
 			saved = names ? { ...next, ...names.shown, ...(names.rows ? { names: names.rows } : {}) } : next;
 			await this.repository
-				.saveRegistration(saved, existing?.updatedAt ?? null, context)
+				.saveRegistration(saved, existing ? (write.expectedUpdatedAt ?? existing.updatedAt) : null, context)
 				.catch(savedMeanwhile('gst_registration_changed'));
 			await this.logChanges(
 				'company.registration.save',

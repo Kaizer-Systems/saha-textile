@@ -130,6 +130,11 @@ export class DetailChangesService {
 		return { kind: 'places', ids, unplaced: ids.includes(defaultStockLocation(all) ?? '') };
 	}
 
+	/** Whether an issued paper carries the subject's details, read in the save's own step. */
+	async onPapers(subject: DetailSubject, context?: TransactionContext): Promise<boolean> {
+		return this.papers.carried(await this.papersOf(subject, context), null, context);
+	}
+
 	/**
 	 * What a save leaves behind, decided in the save's own step. Refused without an answer once an issued paper carries the
 	 * detail; and only an Administrator, with a reason, gives a day before papers that carry the old one or puts right what

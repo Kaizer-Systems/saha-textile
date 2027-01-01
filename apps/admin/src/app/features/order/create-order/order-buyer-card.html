@@ -92,25 +92,25 @@
 				<label
 					class="form-label-title d-block mb-2"
 					for="order_currency"
+					id="order_currency_label"
 				>
 					{{ 'ord_currency' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="order_currency"
-					[disabled]="counter()"
+					ariaLabelledby="order_currency_label"
 					[value]="currency()"
-					(change)="draft.setCurrency($any($event.target).value)"
+					[disabled]="counter()"
+					(update)="draft.setCurrency($any($event.value))"
 				>
 					@for (row of currencyRows(); track row.code) {
-					<option
+					<ng-option
 						[value]="row.code"
-						[selected]="row.code === currency()"
-					>
-						{{ row.symbol }} · {{ currencyName(row.code) }}
-					</option>
+						[label]="row.symbol + ' · ' + currencyName(row.code)"
+					/>
 					}
-				</select>
+				</select2>
 				@if (counter()) {
 				<p class="help-text mt-1 mb-0">{{ 'counter_rupees_help' | transloco }}</p>
 				}

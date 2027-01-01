@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { istDay } from '@saha-textile/core-domain/days';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
@@ -72,7 +73,7 @@ export function rupeesTyped(text: string): number | null {
 @Component({
 	selector: 'app-counter-payment',
 	templateUrl: './counter-payment.html',
-	imports: [NumberDirective, TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule, Select2, Select2OptionDirective],
 })
 export class CounterPayment {
 	readonly modal = inject(NgbActiveModal);

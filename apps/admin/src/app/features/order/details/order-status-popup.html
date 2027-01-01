@@ -480,19 +480,24 @@
 			<label
 				class="form-label"
 				for="cancel_reason"
+				id="cancel_reason_label"
 			>
 				{{ 'ord_cancel_reason' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="cancel_reason"
-				[ngModel]="cancelReason()"
-				(ngModelChange)="cancelReason.set($event)"
+				ariaLabelledby="cancel_reason_label"
+				[value]="cancelReason()"
+				(update)="cancelReason.set($any($event.value))"
 			>
 				@for (reason of cancelReasons; track reason) {
-				<option [value]="reason">{{ 'ord_cancel_' + reason | transloco }}</option>
+				<ng-option
+					[value]="reason"
+					[label]="'ord_cancel_' + reason | transloco"
+				/>
 				}
-			</select>
+			</select2>
 			@if (walletRefund()?.paypal) {
 			<p class="help-text mb-0">
 				{{ 'rf_markup_reason_help' | transloco: { percent: walletRefund()?.percent } }}

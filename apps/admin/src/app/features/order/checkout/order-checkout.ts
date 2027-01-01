@@ -5,6 +5,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { istDay } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
@@ -115,6 +116,8 @@ const HELD_REFUSALS: Readonly<Record<string, string>> = {
 		RupeesPipe,
 		TranslocoModule,
 		TitleCaseDirective,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class OrderCheckout {

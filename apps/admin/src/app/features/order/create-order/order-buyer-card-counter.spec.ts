@@ -16,6 +16,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { paperBooks } from '@core/orders/paper-books.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { isOff } from '@shared/ui/select/select.testing';
 
 import { CounterCustomerPopup } from './counter-customer-popup';
 import { CounterDesk } from './counter-desk';
@@ -238,7 +239,7 @@ describe('the buyer card at the counter, as drawn (picture 12)', () => {
 		expect(text).toContain('counter_business_help');
 		expect(text).toContain('counter_customer_help');
 		expect(text).toContain('counter_rupees_help');
-		expect((el.querySelector('#order_currency') as HTMLSelectElement).disabled).toBe(true);
+		expect(isOff(el.querySelector('#order_currency'))).toBe(true);
 		expect(el.querySelector('#counter_address')).toBeNull();
 		desk.setKind('business');
 		await settle(fixture);

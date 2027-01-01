@@ -52,24 +52,25 @@
 						} @else if (only) {
 						<span class="small">{{ 'counter_only_one' | transloco: { name: only } }}</span>
 						} @else {
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							[id]="'counter_which_' + m.id"
-							[attr.aria-label]="'counter_which' | transloco"
-							[ngModel]="instrumentOf(m) ?? ''"
-							(ngModelChange)="setEntry(m.id, { instrumentId: $event })"
+							[title]="'counter_which' | transloco"
+							[value]="instrumentOf(m) ?? ''"
+							(update)="setEntry(m.id, { instrumentId: $any($event.value) })"
 						>
-							<option value="">{{ 'counter_pick_which' | transloco }}</option>
+							<ng-option
+								value=""
+								[label]="'counter_pick_which' | transloco"
+							/>
 							@for (i of m.instruments; track i.id) {
-							<option
+							<ng-option
 								[value]="i.id"
+								[label]="(i.off ? ('counter_no_bank_yet' | transloco: { name: i.path.join(' › ') }) : i.path.join(' › ')) + (i.isDefault ? ' (' + ('pm_default_here' | transloco) + ')' : '')"
 								[disabled]="!!i.off"
-							>
-								{{ i.off ? ('counter_no_bank_yet' | transloco: { name: i.path.join(' › ') }) :
-								i.path.join(' › ') }} @if (i.isDefault) { ({{ 'pm_default_here' | transloco }}) }
-							</option>
+							/>
 							}
-						</select>
+						</select2>
 						}
 					</td>
 					<td>

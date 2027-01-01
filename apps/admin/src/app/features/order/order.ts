@@ -1,6 +1,5 @@
 import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, type ParamMap, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -14,6 +13,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { Table } from '@shared/ui/table/table';
 
 import type { OrderChannel, OrderListFilter, OrderListQuery, OrderPaymentStatus } from '@saha-textile/contracts';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 /** Split shipments v5 § 7.2 (approved 29 Nov): widths matched to what each column holds; Buyer takes the rest. */
 const LIST_COLUMNS: ITableColumn[] = [
@@ -82,7 +82,15 @@ export function scopeOf(params: ParamMap): OrderScope {
 	selector: 'app-order',
 	templateUrl: './order.html',
 	styleUrls: ['./order.scss'],
-	imports: [FormsModule, HasPermissionDirective, PageWrapper, RouterModule, Table, TranslocoModule],
+	imports: [
+		HasPermissionDirective,
+		PageWrapper,
+		RouterModule,
+		Select2,
+		Select2OptionDirective,
+		Table,
+		TranslocoModule,
+	],
 })
 export class Order {
 	private readonly router = inject(Router);

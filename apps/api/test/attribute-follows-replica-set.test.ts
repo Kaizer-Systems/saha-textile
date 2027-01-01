@@ -23,6 +23,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { CatalogService } from '../src/catalog/catalog.service';
 import { ProductBulkService } from '../src/catalog/product-bulk.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
+import { MEDIA_JOB_QUEUE } from '../src/infra/tokens';
 import { LanguageStore } from '../src/languages/language-store';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { oneWithItsLine } from './accuracy/line-with-step';
@@ -41,6 +42,7 @@ const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_attribute_follows_
 describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
 	const products = new MongoProductRepository();
+	const jobs = vi.fn(async (_job: unknown) => undefined);
 	const taxonomy = () => service(app, TaxonomyService);
 	const red = {
 		code: 'red',
@@ -92,6 +94,9 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 		await service(app, LanguageStore).refresh();
 	}, 240_000);
 	beforeEach(async () => {
+		// The worker that deletes a cut nothing uses any more is a program of its own.
+		jobs.mockClear();
+		vi.spyOn(app.get(MEDIA_JOB_QUEUE, { strict: false }), 'enqueue').mockImplementation(jobs);
 		await Promise.all([
 			ProductModel.deleteMany({}),
 			SearchOutboxModel.deleteMany({}),
@@ -273,6 +278,7 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 			// One that is there is the person's choice.
 			await send(form, ([first]) => [{ ...first!, swatchAssetId: 'med_own', swatchVersionId: 'own_1' }]);
 			expect(await picture()).toEqual(['med_own', 'own_1', undefined]);
+			expect(jobs).toHaveBeenLastCalledWith({ type: 'drop-cut', assetId: 'med_second' });
 		});
 
 		it('with the new name of a value that is picked at the same moment', async () => {

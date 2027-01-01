@@ -44,6 +44,12 @@ export interface ContentBlockInput {
 export interface ContentBlock extends ContentBlockInput {
 	id: string;
 	key: string;
+	updatedAt?: string;
+}
+
+/** `ContentBlockUpdate`: what the form sends, over the banner it was filled from; null for a slot that had none. */
+export interface ContentBlockUpdate extends ContentBlockInput {
+	expectedUpdatedAt: string | null;
 }
 
 /** Banners and the home hero layout (owner log § Media → Banners and content blocks). */
@@ -71,7 +77,7 @@ export class ContentBlocksGateway {
 		return this.http.get<ContentBlock[]>(this.url('/content-blocks'), { params: { ownerType } });
 	}
 
-	save(block: ContentBlockInput): Observable<ContentBlock> {
+	save(block: ContentBlockUpdate): Observable<ContentBlock> {
 		return this.http.put<ContentBlock>(this.url('/content-blocks'), block);
 	}
 

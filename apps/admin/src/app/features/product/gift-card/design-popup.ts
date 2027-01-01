@@ -172,8 +172,12 @@ export class DesignPopup {
 		try {
 			const current = this.design();
 			const saved = await firstValueFrom(
-				current ? this.gateway.saveDesign(current.id, write) : this.gateway.addDesign(write),
+				current
+					? this.gateway.saveDesign(current.id, { ...write, expectedUpdatedAt: current.updatedAt })
+					: this.gateway.addDesign(write),
 			);
+			// Its picture is saved after it: when that fails, the next press is made from this copy.
+			if (current) this.design.set(saved);
 			const file = this.file();
 			const type = this.reading()?.facts.type as 'image/png' | 'image/jpeg';
 			this.modal.close(file ? await saveDesignArt(this.gateway, saved.id, file, type) : saved);

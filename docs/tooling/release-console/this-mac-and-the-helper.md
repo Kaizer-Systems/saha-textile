@@ -3,7 +3,7 @@ title: This Mac and the Mac helper
 description: How the Release Console reads and drives an environment that runs on the operator's Mac; the Mac helper's place, its fixed commands and inspection tools, the jobs it runs, the screens that read this Mac, and the figures the console keeps.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console mac helper runner 4419 runner-token local environment this mac docker stats inspect fixed commands terminal jobs pipeline stack test-file figures history local stack pnpm dev
 source_of_truth:
     - scripts/release-console/runner.mjs
@@ -31,7 +31,7 @@ The helper is `scripts/release-console/runner.mjs`, started by `pnpm console:up`
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Where it listens | `127.0.0.1:4419` only                                                                                                                                                                                                         |
 | Who may call it  | Only requests that carry the token in `docker/release-console/env/runner-token`, which the helper writes on its first start                                                                                                   |
-| What it runs     | A fixed list of commands: read-only Mac and Docker figures, container logs, the local stack's own commands and `pnpm pipeline:local`                                                                                          |
+| What it runs     | A fixed list of commands: read-only Mac and Docker figures, container logs, the inspection tools, the local stack's own commands, `pnpm pipeline:local`, and what a new server, GitHub and Infisical need from this Mac       |
 | Where it runs    | From the repository's main folder only. It refuses to start from a git worktree, because it drives the stack and the pipeline in its checkout                                                                                 |
 | How it reads     | Its read-only tools run without blocking, and one reading of the Mac, Docker or the shop's health is shared between requests that arrive within two seconds, so it answers at once even while `docker stats` is still running |
 
@@ -142,7 +142,7 @@ Processes, Server patches and links, Terminal, older log lines, Network, Databas
 
 ### The helper's own routes
 
-The console API is the helper's only caller. The helper answers `/health`, `/mac`, `/docker`, `/shop-health`, `/dev-servers`, `/logs`, `/jobs`, `/ops`, `/inspect/*`, `/coverage/*`, `/traces/*`, `/tracing/state`, `/git/branches`, `/git/file`, `/github/*`, `/secrets`, `/secrets/places`, `/secrets/save`, `/secrets/rotate`, `/agent-key`, `/server/first-boot`, `/server/tools-first-boot`, and `/layout/first-boot`, `/layout/server-keys` and `/layout/server-names`.
+The console API is the helper's only caller. The helper answers `/health`, `/mac`, `/docker`, `/shop-health`, `/dev-servers`, `/logs`, `/jobs`, `/ops`, `/inspect/*`, `/coverage/*`, `/traces/*`, `/tracing/state`, `/git/branches`, `/git/file`, `/github/*`, `/secrets`, `/secrets/places`, `/secrets/save`, `/secrets/rotate`, `/agent-key`, `/server/*` (a new server's first-boot file, certificates, deploy identity, observer and host key), and `/layout/first-boot`, `/layout/server-keys` and `/layout/server-names`.
 
 ## Related pages
 

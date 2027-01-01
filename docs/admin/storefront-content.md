@@ -69,7 +69,7 @@ The list accepts `status`, `search`, `page` and `pageSize` (at most 100, default
 
 ## FAQ's
 
-**FAQ's** (`/faq`, `faq.index`) lists entries with **Title**, **Created At** and a **Status** switch, with **Edit** (`faq.edit`) and **Delete** (`faq.destroy`). **Add FAQ's** opens the form. The create page asks for `faq.create` and the edit page for `faq.edit`; saving either goes through `POST /admin/catalog/faq`, which opens for `faq.create` or `faq.edit` and asks for the one its entry needs: `faq.create` for an entry not stored yet, `faq.edit` for a stored one.
+**FAQ's** (`/faq`, `faq.index`) lists entries with **Title**, **Created At** and a **Status** switch, with **Edit** (`faq.edit`) and **Delete** (`faq.destroy`). **Add FAQ's** opens the form. The create page and its save ask for `faq.create`; the edit page, its save and the Status switch ask for `faq.edit`. Add pressed twice, or again after a lost answer, adds one entry.
 
 The edit page's address (`/faq/edit/:id`) holds the entry's own id, and so do the rows ticked for **Delete**: both stay on the same entry when others are added or deleted. An address whose entry was deleted shows “That couldn’t be found. It may have been deleted.” in place of the form.
 
@@ -86,13 +86,16 @@ A product page shows its own questions first, then those of its categories, when
 
 An entry is `draft` or `live`. The API refuses to save a `live` entry unless the question and the answer are written in both English and বাংলা. The status switch in the list saves the entry again with the new status.
 
-| Method and path                 | Permission                 |
-| ------------------------------- | -------------------------- |
-| `GET /admin/catalog/faq`        | `faq.index`                |
-| `POST /admin/catalog/faq`       | `faq.create` or `faq.edit` |
-| `DELETE /admin/catalog/faq/:id` | `faq.destroy`              |
+A form filled before somebody else saved the entry is refused (`409 stale_revision`): the page says "Someone else saved this first. Reload to see their changes." and keeps what was typed. A Status switch pressed on an older list is refused in the same way, and the list reads the entries again.
 
-`POST` creates when the body has no `id` and replaces when it does. The list reads every entry. Entries live in `faqEntries`; the public `GET /catalog/faq?productId=&categoryId=` returns live entries for one page. Saves are audited (`catalog.faq.save`, `catalog.faq.remove`).
+| Method and path                 | Permission    |
+| ------------------------------- | ------------- |
+| `GET /admin/catalog/faq`        | `faq.index`   |
+| `POST /admin/catalog/faq`       | `faq.create`  |
+| `POST /admin/catalog/faq/:id`   | `faq.edit`    |
+| `DELETE /admin/catalog/faq/:id` | `faq.destroy` |
+
+`POST /admin/catalog/faq` gives the entry its id. `POST /admin/catalog/faq/:id` replaces the entry and names the copy the form was filled from (`expectedUpdatedAt`); a `displayOrder` left out keeps the entry's place. The list reads every entry. Entries live in `faqEntries`; the public `GET /catalog/faq?productId=&categoryId=` returns live entries for one page. Saves are audited (`catalog.faq.save`, `catalog.faq.remove`).
 
 ## Home banners
 

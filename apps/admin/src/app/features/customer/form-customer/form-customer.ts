@@ -658,6 +658,7 @@ export class FormCustomer {
 		(ref.componentInstance as CustomerAddressPopup).start({
 			customerId: this.type() === 'create' ? null : this.customerId(),
 			customerName: String(this.form.get('displayName')?.value ?? '').trim(),
+			customerUpdatedAt: this.customer()?.updatedAt,
 			...(row ? { row } : {}),
 			firstAddress: this.addresses().length === 0,
 		});

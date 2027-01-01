@@ -561,11 +561,12 @@ describe('FormCustomer address popup (ad04–ad05)', () => {
 
 	it('opens a row for editing with that row', () => {
 		const { page, modal } = setup('edit', 'c1');
-		customer.set(saved());
+		const customerUpdatedAt = '2026-12-31T10:00:00.000Z';
+		customer.set({ ...saved(), updatedAt: customerUpdatedAt });
 		TestBed.tick();
 		const start = opened(modal, new Promise(() => undefined));
 		page.openAddressModal(address());
-		expect(start).toHaveBeenCalledWith(expect.objectContaining({ row: address() }));
+		expect(start).toHaveBeenCalledWith(expect.objectContaining({ row: address(), customerUpdatedAt }));
 	});
 
 	it('keeps a new customer’s address and saves it checked once the customer exists', async () => {

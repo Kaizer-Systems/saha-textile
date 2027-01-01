@@ -19,11 +19,13 @@ import {
 	MongoTransactionManager,
 	MongoWaitingMessageRepository,
 } from '@saha-textile/adapters-db-mongo';
-import type { Customer, UpdateCustomerRequest } from '@saha-textile/contracts';
+import { type Customer, SavedAddressWrite, type UpdateCustomerRequest } from '@saha-textile/contracts';
 import type { NotificationMessage } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { AdminCustomerAddressBookController } from '../src/addresses/address-book.controller';
+import { AddressBookService } from '../src/addresses/address-book.service';
 import { AdminCustomersController } from '../src/admin/admin-customers.controller';
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
@@ -43,11 +45,23 @@ function hasMongoEnv(): boolean {
 	}
 }
 
-/** One API copy: the customer page's route over services and repositories of its own, on the shared database. */
+const INDIA = {
+	...{ code: 'IN', name: 'India', callingCode: '91', subdivisionLabel: 'state', postalCodeLabel: 'pin' },
+	...{ postalCodeRequired: true, postalCodePattern: '\\d{6}', mobileLengths: [10], hasSubdivisions: true },
+	subdivisions: [{ code: 'WB', name: 'West Bengal', gstStateCode: '19' }],
+};
+const HOME = SavedAddressWrite.parse({
+	...{ label: 'Home', fullName: 'Ananya Das', line1: '12 Lake Road', city: 'Kolkata', subdivisionCode: 'WB' },
+	...{ postalCode: '700029', countryCode: 'IN', mobile: { countryCallingCode: '91', number: '9830012345' } },
+});
+const geo = { country: async () => INDIA, pin: async () => null, mobileLengths: async () => [10] };
+
+/** One API copy: the customer page's routes over services and repositories of its own, on the shared database. */
 function copy(sent: NotificationMessage[] = []) {
 	const transactions = new MongoTransactionManager();
 	const customers = new MongoCustomerRepository();
 	const audit = new MongoAuditLogRepository();
+	const log = new SettingsLog(transactions, audit);
 	const notifications = {
 		send: async (message: NotificationMessage) => {
 			sent.push(message);
@@ -64,7 +78,7 @@ function copy(sent: NotificationMessage[] = []) {
 		null,
 		null,
 		null,
-		new SettingsLog(transactions, audit),
+		log,
 	);
 	const lifecycle = new CustomerLifecycleService(
 		transactions,
@@ -85,11 +99,24 @@ function copy(sent: NotificationMessage[] = []) {
 			audit,
 		),
 	);
-	const route = new AdminCustomersController(directory, lifecycle, {} as never);
+	const offered = { refuseAddress: async () => undefined };
+	const book = new AddressBookService(geo as never, customers, offered, transactions, log);
+	const route = new AdminCustomersController(directory, lifecycle, book);
+	const addresses = new AdminCustomerAddressBookController(book, customers);
 	const staff = { userId: 'adm_1', sessionId: 's1', audience: 'admin', permissions: [] } as never;
 	return {
 		open: (id: string) => route.get(id),
 		save: (id: string, form: UpdateCustomerRequest) => route.update(id, form, staff, { id: 'req-1' } as never),
+		addAddress: (id: string, address: SavedAddressWrite) => addresses.add(id, address, staff),
+		saveAddress: (from: Customer, line1: string, isDefault = false) =>
+			addresses.replace(
+				from.id,
+				from.addresses[0]?.id ?? '',
+				{ ...HOME, line1, isDefault, expectedUpdatedAt: from.updatedAt ?? null },
+				staff,
+			),
+		makeDefault: (from: Customer) =>
+			route.updateAddress(from.id, from.addresses[0]?.id ?? '', { isDefault: true }, staff, {} as never),
 	};
 }
 
@@ -200,6 +227,51 @@ describe.runIf(hasMongoEnv())('a customer two members of staff have open (rs0)',
 
 		expect(await stored(waiting.id)).toEqual(before);
 		expect([await lines(waiting.id), sent]).toEqual([[], []]);
+	});
+
+	describe('a saved address', () => {
+		const withHome = async () => {
+			const { id } = await customer();
+			await copy().addAddress(id, HOME);
+			await copy().addAddress(id, { ...HOME, label: 'Office', isDefault: true });
+			return copy().open(id);
+		};
+		const kept = async (id: string) => {
+			const home = (await copy().open(id)).addresses.find((row) => row.label === 'Home');
+			return [home?.line1, home?.isDefault];
+		};
+
+		it('keeps the street the first one corrected, when the second one saves the popup opened before', async () => {
+			const opened = await withHome();
+			await copy().saveAddress(opened, '14 Lake Road');
+			await expect(copy().saveAddress(opened, '12 Lake Road, second floor')).rejects.toMatchObject(OLDER);
+			expect(await kept(opened.id)).toEqual(['14 Lake Road', false]);
+			expect((await lines(opened.id)).filter((action) => action === 'customer.address.update')).toHaveLength(1);
+		});
+
+		it('takes one of two saves of it at the same moment', async () => {
+			for (let round = 0; round < 4; round += 1) {
+				const opened = await withHome();
+				const typed = ['14 Lake Road', '16 Lake Road'];
+				const saves = await raceAtOnce(2, (index) => copy().saveAddress(opened, typed[index] ?? ''));
+				const won = saves.filter((save) => save.ok);
+				expect(won).toHaveLength(1);
+				expect(saves.find((save) => !save.ok)?.error).toMatchObject(OLDER);
+				expect(await kept(opened.id)).toEqual([typed[won[0]?.index ?? 0], false]);
+			}
+		});
+
+		it('made the default while its street is saved ends with both', async () => {
+			for (let round = 0; round < 6; round += 1) {
+				const opened = await withHome();
+				const saves = await raceAtOnce(2, (index) =>
+					index === 0 ? copy().makeDefault(opened) : copy().saveAddress(opened, '14 Lake Road', true),
+				);
+				// The radio sends no street, so it always goes through; the popup may find itself the older one.
+				expect(saves[0]?.ok).toBe(true);
+				expect(await kept(opened.id)).toEqual([saves[1]?.ok ? '14 Lake Road' : '12 Lake Road', true]);
+			}
+		});
 	});
 
 	it('goes through when the customer only signed in meanwhile', async () => {

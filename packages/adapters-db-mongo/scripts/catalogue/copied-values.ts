@@ -67,9 +67,14 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'employees.salaryHistory.acceptedByName': asIssued('adminUsers.displayName', `${API}/payroll/salary-revisions.ts`),
 
 	// Catalogue, search, pictures
-	// The names always; a shade, picture or second line where the product still has what the attribute had. The product's
-	// own save takes the names from the attribute (`CatalogService.optionsToSave`).
-	'products.optionGroups': sameStep('attributeDefinitions.terms', `${STORE}/product.repository.ts`),
+	// The names always; a shade, picture or second line where the product still has what the attribute had. The products
+	// follow part by part (`followAttributeChanges`), each whole in its part's step; one that is saved or copied before its
+	// turn takes all of it in its own step (`CatalogService.optionsNamedNow`).
+	'products.optionGroups': queue(
+		'attributeDefinitions.terms',
+		`${API}/catalog/taxonomy.service.ts`,
+		'attributeChanges.ask(',
+	),
 	'products.ratingsSummary': sameStep('reviews.rating', `${API}/media/reviews.service.ts`),
 	'ratingAggregates.count': sameStep('reviews.rating', `${API}/media/reviews.service.ts`),
 	'products.basePriceINR': sameStep('productVariants.priceINR', `${API}/catalog/catalog.service.ts`),

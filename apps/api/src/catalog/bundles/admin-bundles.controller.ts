@@ -60,13 +60,7 @@ export class AdminBundleBuilderController {
 		@Body(new ZodValidationPipe(ProductBundleWrite)) body: ProductBundleWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		const saved = await this.builder.saveBundle(
-			idOrSlug,
-			body,
-			principal?.userId ?? null,
-			productRightsOf(principal),
-		);
-		await this.bundles.syncPhotos(saved.productId);
+		await this.builder.saveBundle(idOrSlug, body, principal?.userId ?? null, productRightsOf(principal));
 		return this.bundles.view(idOrSlug);
 	}
 

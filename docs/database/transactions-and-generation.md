@@ -79,7 +79,10 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | An order's status, payment or parcel that is told to the customer | The change, and its message on the waiting list                                                                                        |
 | A new sign-in address asked for or set                            | The request or the change, the warning to the old address on the waiting list                                                          |
 | A guest's newsletter request                                      | The consent record, its confirmation email on the waiting list                                                                         |
-| Product save and discontinuation                                  | Product, variants, redirect for a changed address                                                                                      |
+| Product save and discontinuation                                  | Product, variants, its questions, the products it offers, redirect for a changed address                                               |
+| Product deletion                                                  | Product, variants, set, its questions, the products it offers, redirects, drafts, audit record                                         |
+| A set's Build and Price rules                                     | The set, the photos its product shows, audit record                                                                                    |
+| FAQ, customer questions, sharing settings                         | The entry, the answer or the settings with the Brand Kit's X address, audit record                                                     |
 | Category save or deletion                                         | Category, the line of parents of those under it, menu places, HSN of its products, audit record                                        |
 | Draft product from a supplier's bill line                         | Product, its variant, the supplier's code for it, audit record                                                                         |
 | A supplier or a business account                                  | The account, its places and copied names, one audit line per field that changed                                                        |

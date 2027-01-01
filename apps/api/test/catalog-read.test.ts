@@ -52,6 +52,7 @@ function serviceFor(rows: Variant[], status: typeof product.status = 'live') {
 	};
 	const variants = {
 		listForProduct: async () => rows,
+		deleteForProduct: async () => undefined,
 	};
 	const redirects = {
 		list: async () => [...stored.values()],

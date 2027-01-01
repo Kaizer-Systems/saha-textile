@@ -105,6 +105,8 @@ export interface ProductVariantRepository {
 	save(variant: ProductVariant, context?: TransactionContext): Promise<ProductVariant>;
 	saveMany(variants: readonly ProductVariant[], context?: TransactionContext): Promise<ProductVariant[]>;
 	deleteById(variantId: string, context?: TransactionContext): Promise<void>;
+	/** Every variant of a product that is being deleted, also one a save added a moment before. */
+	deleteForProduct(productId: string, context?: TransactionContext): Promise<void>;
 }
 
 /**

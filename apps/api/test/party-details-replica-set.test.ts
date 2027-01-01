@@ -1,6 +1,7 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AuditLogListQuery,
+	BusinessAddressWrite,
 	type BusinessWrite,
 	type DetailChange,
 	Order,
@@ -12,6 +13,7 @@ import {
 import type { AuditLogRepository, DetailPapersPort, PurchaseOrderRepository } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BusinessAddressesService } from '../src/admin-orders/business-addresses.service';
 import { AuditLogsService } from '../src/admin/audit-logs.service';
 import { DetailChangesService } from '../src/details/detail-changes.service';
 import { AUDIT_LOG_REPOSITORY, DETAIL_PAPERS, PURCHASE_ORDER_REPOSITORY } from '../src/infra/tokens';
@@ -166,6 +168,68 @@ describe.skipIf(!canRun())('a party whose details changed', { timeout: 120_000 }
 		});
 	});
 
+	describe('two people who have the same business open', () => {
+		const book = () => service(app, BusinessAddressesService);
+		const godown = (revision: number | undefined) => ({
+			...{
+				fullName: 'Nila',
+				line1: '4 Godown Lane',
+				city: 'Kolkata',
+				state: 'West Bengal',
+				subdivisionCode: 'WB',
+			},
+			...{ postalCode: '700016', countryCode: 'IN', mobile: { countryCallingCode: '91', number: '9830012345' } },
+			...{ label: 'Godown', isDefault: false, revision },
+		});
+		/** What a refused save leaves alone: the record with its dated details, and the edit log. */
+		const now = async () => [await shop.businesses.get(partyId), await lines('business.update')];
+
+		it('refuses the second one’s address, and then their Save, so the old name does not come back', async () => {
+			const open = await shop.businesses.get(partyId);
+			const first = await business({ change: change() });
+			// The second one's form has the old name on it, and no answer about a change: to them nothing changed.
+			const second = await business({ legalName: open.legalName, notes: 'Pays by cheque' });
+			const kept = await book().add(partyId, BusinessAddressWrite.parse(godown(open.revision)), OWNER_ID);
+			const [{ id: addressId = '' } = {}] = kept.addresses;
+			const renamed = await saveBusiness({ ...first, revision: kept.revision });
+			expect(renamed.details?.map(({ legalName }) => legalName)).toEqual([open.legalName, NEW]);
+			const before = await now();
+			const stale = kept.revision;
+			for (const press of [
+				() => book().add(partyId, BusinessAddressWrite.parse(godown(stale)), OWNER_ID),
+				() => book().replace(partyId, addressId, BusinessAddressWrite.parse(godown(stale)), OWNER_ID),
+				() => book().remove(partyId, addressId, stale, OWNER_ID),
+				() => saveBusiness({ ...second, revision: stale }),
+			])
+				expect(await refusal(press())).toBe('stale_revision');
+			expect(await now()).toEqual(before);
+		});
+
+		it('keeps one of two addresses saved at the same moment, with one line in the edit log', async () => {
+			const { revision, addresses } = await shop.businesses.get(partyId);
+			const typed = BusinessAddressWrite.parse(godown(revision));
+			expect(await both(() => book().add(partyId, typed, OWNER_ID))).toEqual([1, 'stale_revision']);
+			const saved = await shop.businesses.get(partyId);
+			expect([saved.addresses.length, saved.revision]).toEqual([addresses.length + 1, revision + 1]);
+			expect(await lines('business.update')).toHaveLength(1);
+			const [{ id: addressId = '' } = {}] = saved.addresses;
+			expect(await both(() => book().remove(partyId, addressId, saved.revision, OWNER_ID))).toEqual([
+				1,
+				'stale_revision',
+			]);
+		});
+
+		it('leaves the address as it was when the save stops before its line in the edit log', async () => {
+			const before = await now();
+			const log = app.get<AuditLogRepository>(AUDIT_LOG_REPOSITORY, { strict: false });
+			vi.spyOn(log, 'append').mockRejectedValueOnce(new Error('the server stopped'));
+			const { revision } = await shop.businesses.get(partyId);
+			const typed = BusinessAddressWrite.parse(godown(revision));
+			await expect(book().add(partyId, typed, OWNER_ID)).rejects.toThrow('the server stopped');
+			expect(await now()).toEqual(before);
+		});
+	});
+
 	describe('a supplier with purchase orders', () => {
 		const suppliers = () => service(app, SuppliersService);
 		const orders = () => service(app, PurchaseOrdersService);
@@ -217,6 +281,20 @@ describe.skipIf(!canRun())('a party whose details changed', { timeout: 120_000 }
 				],
 			});
 			expect((await suppliers().get(partyId)).legalName).toBe(read.legalName);
+		});
+
+		it('keeps the name the first of two people gave, with no dated change for the second', async () => {
+			const open = await suppliers().get(partyId);
+			const first = await suppliers().update(partyId, typed(open), OWNER_ID);
+			expect(first.details?.map(({ legalName }) => legalName)).toEqual([open.legalName, NEW]);
+			// The second form still has the old name, and its person only changed the notes.
+			const second = typed(open, { legalName: open.legalName, notes: 'Pays by cheque', change: null });
+			expect(await refusal(suppliers().update(partyId, second, OWNER_ID))).toBe('stale_revision');
+			// Not even with an answer of their own about what the older copy would change back.
+			const back = typed(open, { legalName: open.legalName });
+			expect(await refusal(suppliers().update(partyId, back, OWNER_ID))).toBe('stale_revision');
+			expect(await suppliers().get(partyId)).toEqual(first);
+			expect(await lines('purchase.supplier.update')).toHaveLength(1);
 		});
 
 		it('leaves the supplier and its drafts as they were when the save stops between its writes', async () => {

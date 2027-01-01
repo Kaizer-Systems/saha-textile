@@ -25,6 +25,7 @@ import { BusinessPage } from './business-page';
 import { BusinessReceiptPopup } from './business-receipt-popup';
 import { BusinessStandingPopup } from './business-standing-popup';
 
+import type { OwnAddressBook } from '@features/customer/form-customer/customer-address-popup';
 import type { Business, LedgerStatementRow } from '@saha-textile/contracts';
 
 /** Each query is a stand-in read from `h`; the popups answer what `h` says. */
@@ -158,6 +159,26 @@ const popupRef = (result: unknown) => {
 	promise.catch(() => undefined);
 	return { componentInstance: instance, result: promise };
 };
+
+/** The address window with Save pressed on what was typed: it closes once the page kept it, else it says why. */
+const addressWindow = (address: object) => {
+	const said: string[] = [];
+	let close = (_kept: object | null): void => undefined;
+	const result = new Promise<object | null>((done) => (close = done));
+	const start = vi.fn(async ({ own }: { own?: OwnAddressBook }) => {
+		const refused = await own?.save(address as never).then(
+			() => null,
+			(error: unknown) => own.said(error),
+		);
+		if (refused) said.push(refused);
+		// Refused, the person closes it in the end.
+		close(refused ? null : address);
+	});
+	return { ref: { componentInstance: { start }, result } as never, said, start };
+};
+/** Somebody else saved the business since this form was opened. */
+const savedSince = () =>
+	throwError(() => ({ error: { issues: [{ code: 'stale_revision', path: 'revision', message: 'x' }] } }));
 
 interface Setup {
 	id?: string | null;
@@ -491,33 +512,56 @@ describe('business form: contacts, set-off and delivery addresses (bz02, so01)',
 		expect(c.addressRows().map((row) => row.label)).toEqual(['Shop 2']);
 	});
 
-	it('adds, replaces and removes the addresses of a saved business', async () => {
+	it('adds, replaces and removes the addresses of a saved business, each from the copy on the form', async () => {
 		const { c, gateway, modals, notifier } = make(BusinessForm);
 		await settle();
+		const opened = (c.body() as { revision: number }).revision;
+		const shop = { label: 'Shop', isDefault: true };
+		const typed = (address: object) => {
+			const made = addressWindow(address);
+			modals.open.mockReturnValueOnce(made.ref);
+			return made;
+		};
+		typed(shop);
 		await c.openAddress();
-		expect(gateway.addAddress).toHaveBeenCalledWith('biz_1', true);
+		expect(gateway.addAddress).toHaveBeenCalledWith('biz_1', { ...shop, revision: opened });
 		expect(c.addresses()).toEqual([{ id: 'adr_1' }]);
+		typed(shop);
 		await c.openAddress({ id: 'adr_1' } as never);
-		expect(gateway.replaceAddress).toHaveBeenCalledWith('biz_1', 'adr_1', true);
-		expect(notifier.showSuccess).toHaveBeenCalledWith('cust_address_saved');
-		gateway.addAddress.mockReturnValueOnce(throwError(() => new Error('down')));
-		await c.openAddress();
-		expect(notifier.showError).toHaveBeenCalled();
+		expect(gateway.replaceAddress).toHaveBeenCalledWith('biz_1', 'adr_1', { ...shop, revision: opened + 1 });
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(2);
 		h.confirm = false;
 		await c.removeAddress({ id: 'adr_1', label: null } as never);
 		expect(gateway.removeAddress).not.toHaveBeenCalled();
 		h.confirm = true;
 		await c.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
+		expect(gateway.removeAddress).toHaveBeenCalledWith('biz_1', 'adr_1', opened + 2);
 		expect(c.addresses()).toEqual([]);
-		gateway.removeAddress.mockReturnValueOnce(throwError(() => new Error('down')));
-		await c.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
-		expect(notifier.showError).toHaveBeenCalledTimes(2);
-		modals.open.mockImplementation(() => popupRef(null) as never);
-		await c.openAddress();
-		expect(gateway.addAddress).toHaveBeenCalledTimes(2);
+		// The mocks answer with any revision: the form goes on from its own save only.
+		expect(c.body()).toMatchObject({ revision: opened + 3 });
+		expect(notifier.showError).not.toHaveBeenCalled();
 	});
 
-	it('changes addresses before the business has loaded without touching its revision', async () => {
+	it('is refused in words when somebody saved the business since, and keeps the copy it was opened from', async () => {
+		const { c, gateway, modals, notifier } = make(BusinessForm);
+		await settle();
+		const before = [c.addresses(), c.body()];
+		gateway.addAddress.mockReturnValueOnce(savedSince());
+		const made = addressWindow({ label: 'Shop', isDefault: false });
+		modals.open.mockReturnValueOnce(made.ref);
+		await c.openAddress();
+		expect(made.said).toEqual(['ship_err_stale_revision']);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		gateway.removeAddress.mockReturnValueOnce(savedSince());
+		await c.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
+		expect(notifier.showError).toHaveBeenCalledExactlyOnceWith('ship_err_stale_revision');
+		gateway.removeAddress.mockReturnValueOnce(throwError(() => new Error('down')));
+		await c.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
+		expect(notifier.showError).toHaveBeenLastCalledWith('ord_action_failed');
+		expect([c.addresses(), c.body()]).toEqual(before);
+	});
+
+	it('opens no address window before the business is read', async () => {
 		const setup = services();
 		setup.gateway.get.mockReturnValue(throwError(() => new Error('down')));
 		TestBed.resetTestingModule();
@@ -526,7 +570,7 @@ describe('business form: contacts, set-off and delivery addresses (bz02, so01)',
 		const c = TestBed.createComponent(BusinessForm).componentInstance;
 		await settle();
 		await c.openAddress();
-		await c.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
+		expect(setup.modals.open).not.toHaveBeenCalled();
 		expect(c.body()).not.toHaveProperty('revision');
 		c.cancel();
 		expect(setup.router.navigate).toHaveBeenCalledWith(['/businesses']);

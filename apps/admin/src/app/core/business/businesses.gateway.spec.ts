@@ -33,7 +33,7 @@ describe('businesses gateway (bz01–bz06, so01–so04)', () => {
 			[gateway.ledger('b1', { side: 'payable' }), 'GET', `${base}/b1/ledger`],
 			[gateway.addAddress('b1', body), 'POST', `${base}/b1/addresses`],
 			[gateway.replaceAddress('b1', 'a1', body), 'PUT', `${base}/b1/addresses/a1`],
-			[gateway.removeAddress('b1', 'a1'), 'DELETE', `${base}/b1/addresses/a1`],
+			[gateway.removeAddress('b1', 'a1', 4), 'DELETE', `${base}/b1/addresses/a1?revision=4`],
 			[gateway.openOrders('b1'), 'GET', `${base}/b1/open-orders`],
 			[gateway.recordReceipt('b1', body), 'POST', `${base}/b1/receipts`],
 			[gateway.setSetOff('b1', body), 'POST', `${base}/b1/set-off-setting`],

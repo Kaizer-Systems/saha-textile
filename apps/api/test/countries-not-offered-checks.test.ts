@@ -129,10 +129,10 @@ describe('addresses', () => {
 		);
 		await expect(service.add('biz_1', typed('SM') as never)).rejects.toMatchObject(refused('countryCode'));
 		await expect(
-			service.replace('biz_1', 'adr_1', { ...typed('SM'), line1: '2 Via Piana' } as never),
+			service.replace('biz_1', 'adr_1', { ...typed('SM'), line1: '2 Via Piana', revision: 1 } as never),
 		).rejects.toMatchObject(refused('countryCode'));
 		expect(save).not.toHaveBeenCalled();
-		await service.replace('biz_1', 'adr_1', typed('IT') as never);
+		await service.replace('biz_1', 'adr_1', { ...typed('IT'), revision: 1 } as never);
 		expect(save).toHaveBeenCalledTimes(1);
 	});
 

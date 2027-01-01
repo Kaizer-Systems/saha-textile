@@ -347,6 +347,24 @@ describe('the customer address popup and card words (ad04, bz02)', () => {
 		expect(refused.c.busy()).toBe(false);
 	});
 
+	it('saves through the page that has an address book of its own, and stays open with what was typed when it refuses', async () => {
+		const { c, close, gateway } = popup();
+		const save = vi.fn(async () => undefined as unknown);
+		const said = (error: unknown) => `said ${(error as Error).message}`;
+		c.start({ customerId: null, customerName: 'Asha', own: { save, said } });
+		c.address.set(address);
+		c.label.set('Shop');
+		save.mockRejectedValueOnce(new Error('changed'));
+		await c.save();
+		expect([c.error(), c.busy(), c.label(), c.address()]).toEqual(['said changed', false, 'Shop', address]);
+		expect(close).not.toHaveBeenCalled();
+		await c.save();
+		expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'Shop' }));
+		expect(c.error()).toBeNull();
+		expect(close).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: 'Shop' }));
+		expect(gateway.save).not.toHaveBeenCalled();
+	});
+
 	it('writes a card line, its postal label and its phone', () => {
 		expect(addressCardLine(row({ line2: ' ', landmark: 'Park', state: 'West Bengal' }), 'en')).toBe(
 			'12 Road, Park, Kolkata, West Bengal, India',

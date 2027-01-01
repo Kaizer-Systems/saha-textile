@@ -85,11 +85,12 @@ export class BusinessesGateway {
 		);
 	}
 
-	removeAddress(id: string, addressId: string): Observable<Business> {
-		return this.http.delete<Business>(
-			this.api(`/${this.id(id)}/addresses/${this.id(addressId)}`),
-			PAGE_EXPLAINS_ERRORS,
-		);
+	/** `revision`: the business as it was on the form; saved by somebody since, the removal is refused. */
+	removeAddress(id: string, addressId: string, revision: number): Observable<Business> {
+		return this.http.delete<Business>(this.api(`/${this.id(id)}/addresses/${this.id(addressId)}`), {
+			params: { revision },
+			...PAGE_EXPLAINS_ERRORS,
+		});
 	}
 
 	/** bz06: the orders on account that still owe money, oldest first (the receipt's Settles table). */

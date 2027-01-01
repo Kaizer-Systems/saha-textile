@@ -7,7 +7,18 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap, tap } from 'rxjs';
+import {
+	type Observable,
+	Subject,
+	catchError,
+	debounceTime,
+	distinctUntilChanged,
+	firstValueFrom,
+	map,
+	of,
+	switchMap,
+	tap,
+} from 'rxjs';
 
 import { refusalCode } from '@core/accounts/books-refusal';
 import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
@@ -22,6 +33,7 @@ import { orderProblem } from '@core/orders/order-refusal';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
+import { staleSave } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { OpenedRecord } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -384,6 +396,9 @@ export class BusinessForm {
 
 	/** Add a delivery address (bz02): the shared address popup, with the country rules. */
 	async openAddress(row: CustomerAddressRow | null = null): Promise<void> {
+		const id = this.id();
+		// Nothing is saved before the business is read.
+		if (id && !this.loaded) return;
 		const popup = this.modals.open(CustomerAddressPopup, {
 			centered: true,
 			size: 'lg',
@@ -395,10 +410,23 @@ export class BusinessForm {
 			customerName: this.form.controls.tradeName.value || this.form.controls.legalName.value,
 			...(row ? { row } : {}),
 			firstAddress: !this.addressRows().length,
+			// Saved from the window itself, which stays open with what was typed when the save is refused.
+			...(id
+				? {
+						own: {
+							save: (address: SavedAddressWrite) =>
+								this.keepAddress((revision) =>
+									row
+										? this.gateway.replaceAddress(id, row.id, { ...address, revision })
+										: this.gateway.addAddress(id, { ...address, revision }),
+								),
+							said: (error: unknown) => this.addressProblem(error),
+						},
+					}
+				: {}),
 		});
 		const body = (await popup.result.catch(() => null)) as SavedAddressWrite | null;
 		if (!body) return;
-		const id = this.id();
 		if (!id) {
 			const typed: DraftAddress = { id: row?.id ?? `draft_${crypto.randomUUID()}`, body };
 			this.draftAddresses.update((rows) => {
@@ -411,16 +439,24 @@ export class BusinessForm {
 			});
 			return;
 		}
-		try {
-			const saved = await firstValueFrom(
-				row ? this.gateway.replaceAddress(id, row.id, body) : this.gateway.addAddress(id, body),
-			);
-			this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
-			if (this.loaded) this.loaded = { ...this.loaded, revision: saved.revision };
-			this.notifier.showSuccess(this.transloco.translate('cust_address_saved'));
-		} catch (error) {
-			this.notifier.showError(orderProblem(error, this.transloco));
-		}
+		this.notifier.showSuccess(this.transloco.translate('cust_address_saved'));
+	}
+
+	/**
+	 * An address saved, or taken off, on the business as this form opened it; refused when somebody saved it since. The
+	 * form goes on from its own save, never from a newer one: Save would write that one's old details back.
+	 */
+	private async keepAddress(send: (revision: number) => Observable<Business>): Promise<void> {
+		const held = this.loaded as Business;
+		const saved = await firstValueFrom(send(held.revision));
+		this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
+		this.loaded = { ...held, revision: held.revision + 1 };
+	}
+
+	private addressProblem(error: unknown): string {
+		return staleSave(error)
+			? this.transloco.translate('ship_err_stale_revision')
+			: orderProblem(error, this.transloco);
 	}
 
 	async removeAddress(row: CustomerAddressRow): Promise<void> {
@@ -439,11 +475,9 @@ export class BusinessForm {
 		});
 		if (!yes) return;
 		try {
-			const saved = await firstValueFrom(this.gateway.removeAddress(id, row.id));
-			this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
-			if (this.loaded) this.loaded = { ...this.loaded, revision: saved.revision };
+			await this.keepAddress((revision) => this.gateway.removeAddress(id, row.id, revision));
 		} catch (error) {
-			this.notifier.showError(orderProblem(error, this.transloco));
+			this.notifier.showError(this.addressProblem(error));
 		}
 	}
 

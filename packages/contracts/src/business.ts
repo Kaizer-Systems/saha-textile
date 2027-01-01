@@ -211,8 +211,15 @@ export const BusinessWrite = z
 	});
 export type BusinessWrite = z.infer<typeof BusinessWrite>;
 
-export const BusinessAddressWrite = SavedAddressWrite;
+/** `revision`: the business as it was on the form the window was opened from. Saved by somebody since, it is refused. */
+export const BusinessAddressWrite = SavedAddressWrite.extend({
+	revision: z.number().int().nonnegative().optional(),
+});
 export type BusinessAddressWrite = z.infer<typeof BusinessAddressWrite>;
+
+/** The same of a removal, which sends no contents. */
+export const BusinessAddressRemoval = z.object({ revision: z.coerce.number().int().nonnegative().optional() });
+export type BusinessAddressRemoval = z.infer<typeof BusinessAddressRemoval>;
 
 export const BusinessStandingWrite = z.object({
 	standing: BusinessStanding,

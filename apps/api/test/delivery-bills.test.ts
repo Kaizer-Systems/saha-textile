@@ -467,6 +467,27 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 		expect((await made.service.view('eb_2')).repeats).toMatchObject([{ row, expenseBillId: 'eb_1' }]);
 	});
 
+	it('points at the earliest of several other bills, whichever was matched first', async () => {
+		const dated = (id: string, billDate: string) => bill({ id, number: `no_${id}`, billDate });
+		const made = setup({
+			bills: {
+				eb_1: dated('eb_1', '2026-12-05'),
+				eb_2: dated('eb_2', '2026-11-20'),
+				eb_3: dated('eb_3', '2026-11-20'),
+				eb_4: dated('eb_4', '2026-12-31'),
+			},
+		});
+		const parcels = [{ shipmentId: 'shp_1', amountINR: 10 }];
+		for (const id of ['eb_1', 'eb_3', 'eb_2', 'eb_4'])
+			await made.service.pick(id, { parcels, version: null }, null);
+		const other = async (id: string) =>
+			(await made.service.view(id)).repeats.map(({ expenseBillId }) => expenseBillId);
+		// Of two of one day, the first by its id.
+		expect(await other('eb_4')).toEqual(['eb_2']);
+		expect(await other('eb_1')).toEqual(['eb_2']);
+		expect(await other('eb_2')).toEqual(['eb_3']);
+	});
+
 	it('names a parcel charged for twice on one bill on both rows, with no other bill to point at', async () => {
 		const { service, bring } = setup();
 		await bring([

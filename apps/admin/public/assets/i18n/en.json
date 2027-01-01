@@ -13637,6 +13637,7 @@
 	"gst_status_filed": "Filed",
 	"gst_prepare": "Prepare from the books",
 	"gst_empty": "No returns for this GSTIN here.",
+	"gst_wrong_arn": "{{return}} for {{period}} is marked filed with the ARN {{arn}}, which isn’t in the portal’s shape. Take the filing back on Accounts › Periods and locks, then mark it filed again with the right ARN.",
 	"gst_problem_calendar": "The returns could not be loaded.",
 	"gst_problem_failed": "That didn't go through. Try again.",
 	"gst_problem_return_not_ready": "Only GSTR-1 can be prepared from the books for now.",

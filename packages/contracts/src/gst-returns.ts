@@ -408,6 +408,10 @@ export const GstCalendar = z.object({
 	gstin: z.string(),
 	rows: z.array(GstCalendarRow),
 	counts: z.record(GstCalendarChip, z.number().int().nonnegative()),
+	/** This GSTIN's filed returns whose kept ARN isn't in the portal's shape (an import, a change by hand), to correct. */
+	wrongArns: z
+		.array(z.object({ returnType: GstCalendarRow.shape.returnType, month: YearMonth, arn: z.string() }))
+		.default([]),
 });
 export type GstCalendar = z.infer<typeof GstCalendar>;
 

@@ -100,7 +100,6 @@ import {
 	SearchQueryAggregateModel,
 	SentStockAlertModel,
 	ShipmentModel,
-	ShopDetailsModel,
 	ShopEventModel,
 	StockAlertModel,
 	SupplierModel,
@@ -115,6 +114,7 @@ import { orderChanged } from './insight-order-changes';
 import { readCustomerMapFacts } from './insights-customer-map';
 import { globeContext } from './insights-globe.repository';
 import { LOCATION_NAME_FIELDS, type NamedLocation, nameOfLocation } from './location.repository';
+import { MongoShopDetailsRepository } from './purchasing.repository';
 import { MongoShippingRuleRepository } from './shipping.repository';
 
 /** A read or write joins a transaction only when the caller hands its context over (see `role.repository.ts`). */
@@ -699,7 +699,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			GstRegistrationModel.find({}, { gstin: 1, stateCode: 1, terms: 1, lut: 1 })
 				.lean<Array<Omit<SaleTaxRegistration, 'id'> & { _id: string }>>()
 				.exec(),
-			ShopDetailsModel.findById('shop', { gstin: 1 }).lean<{ gstin?: string }>().exec(),
+			new MongoShopDetailsRepository().get(),
 			new MongoShippingRuleRepository().getSettings(),
 		]);
 		return saleTaxSetup({

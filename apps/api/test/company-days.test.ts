@@ -39,7 +39,7 @@ function setup(saved: Record<string, unknown> | null, posted: { kind: string; fi
 	const save = vi.fn(async (next: CompanyProfile) => void (profile = next));
 	const service = new CompanyService(
 		{ getProfile: async () => profile, saveProfile: save } as never,
-		{ get: async () => null, save: async () => undefined },
+		{ get: async () => null, save: async () => undefined, nameHome: async () => undefined },
 		{ booksSetUp: async () => false, ruleSetEntries: async () => [] },
 		{ append: async (row) => row },
 		{ postedDays: async () => posted.map((row) => ({ ...row, sourceType: null, last: row.first })) },

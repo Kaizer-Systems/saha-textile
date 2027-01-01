@@ -5,6 +5,7 @@ import {
 	type DetailSubject,
 	Location,
 	type PermissionCode,
+	ShopDetails,
 } from '@saha-textile/contracts';
 import type { CarryingPaper, DetailPapersOf, DetailPapersPort, PartyOnRecord } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -116,6 +117,7 @@ function setup({
 		dayChecks(),
 		{ findById: async () => business },
 		work,
+		{ get: async () => ShopDetails.parse({ locationId: 'hat' }) },
 	);
 	return { service, papers, access, asked, work };
 }
@@ -323,7 +325,7 @@ describe('the window', () => {
 				{ ...row('2026-06-01'), ...names('K.R. Marketing') },
 			],
 		});
-		const locations = [place('hat', 'gst_1', { principalPlace: true }), place('sil', 'gst_1')];
+		const locations = [place('hat', 'gst_1'), place('sil', 'gst_1')];
 		const routes = new DetailChangesController(setup({ profile, locations }).service);
 		const edits = person('company.edit', 'location.edit', 'supplier.edit');
 		expect(await routes.view(company, { on: '2026-12-01' }, edits)).toEqual({

@@ -4,7 +4,6 @@ import {
 	CompanyProfileWrite,
 	GstRegistrationWrite,
 	LocationWrite,
-	ShopDetailsWrite,
 	SupplierWrite,
 } from '@saha-textile/contracts';
 
@@ -12,7 +11,6 @@ import { BanksService } from '../../src/banks/banks.service';
 import { CompanyService } from '../../src/company/company.service';
 import { LedgerService } from '../../src/ledger/ledger.service';
 import { LocationsService } from '../../src/locations/locations.service';
-import { ShopDetailsService } from '../../src/purchasing/shop-details.service';
 import { SuppliersService } from '../../src/purchasing/suppliers.service';
 import { Books, gstin, OWNER_ID, owner, service } from './boot';
 
@@ -82,17 +80,6 @@ export async function oneStore(
 			gstRegistrationId: registration.id,
 		}),
 		OWNER_ID,
-	);
-	await service(app, ShopDetailsService).update(
-		ShopDetailsWrite.parse({
-			legalName: name,
-			gstin: ONE_STORE_GSTIN,
-			address: '2 Hatibagan Road',
-			city: 'Kolkata',
-			pin: '700004',
-		}),
-		OWNER_ID,
-		{ canEdit: true },
 	);
 	await service(app, LedgerService).setUpBooks(OWNER_ID);
 	await service(app, BanksService).add(

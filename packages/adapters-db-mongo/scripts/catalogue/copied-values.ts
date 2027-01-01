@@ -268,11 +268,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	stockTransfers: asIssued('locations, products, orders', `${API}/transfers/transfers.service.ts`),
 	'stockTransfers.ewayBillNumber': sameStep('eDocuments', `${API}/transfers/transfers.service.ts`),
 	'suppliers.stateName': sameStep('suppliers.stateCode', `${API}/purchasing/suppliers.service.ts`),
-	'suppliers.taxType': open(
-		'shopDetails.gstin',
-		`${API}/purchasing/shop-details.service.ts`,
-		'One supplier at a time.',
-	),
+	'suppliers.taxType': sameStep('gstRegistrations.stateCode', `${API}/purchasing/home-state-suppliers.ts`),
 
 	// Money, books, payroll
 	'employees.bonusPaid.cashOverLimit': asIssued('adminUsers.displayName', `${API}/cash/cash-payments.ts`),

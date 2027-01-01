@@ -85,7 +85,7 @@ import { SuppliersService } from './suppliers.service';
 		BillRegisterModule,
 		// The cash a payment leaves, and the limit on cash to one person in a day.
 		CashModule,
-		// The day opening stock stands on follows the books' start.
+		// The day opening stock stands on follows the books' start, and a supplier's tax type the home State.
 		CompanyModule,
 		DateRulesModule,
 		// The return that claimed a bill's credit (`CreditReturns`).

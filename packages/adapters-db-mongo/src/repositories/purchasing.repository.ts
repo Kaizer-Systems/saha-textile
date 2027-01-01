@@ -5,6 +5,7 @@ import {
 	CompanyProfile,
 	InventorySettings,
 	IssuedNumber,
+	type Location,
 	LocationStock,
 	type NumberSeries,
 	type NumberSeriesKey,
@@ -25,6 +26,7 @@ import {
 	type DocumentListFilter,
 	type InventorySettingsRepository,
 	type ShopDetailsRepository,
+	type ShopSources,
 	type LastPurchaseFact,
 	type ListPage,
 	type NumberAllocatorPort,
@@ -77,6 +79,8 @@ import {
 	normalizeBillNumber,
 	openingReceivedAt,
 	sameBillByYear,
+	shopDetailsNow,
+	withDetailsOf,
 } from '@saha-textile/core-domain';
 import type { Model, PipelineStage, QueryFilter } from 'mongoose';
 
@@ -86,13 +90,16 @@ import {
 	type AggregateDoc,
 	AttributeDefinitionModel,
 	CategoryModel,
+	CompanyProfileModel,
 	ExpenseBillModel,
+	GstRegistrationModel,
 	type InventoryCostLayerDoc,
 	type InventoryLedgerDoc,
 	InventoryCostLayerModel,
 	InventoryLedgerModel,
 	InventorySettingsModel,
 	LIVE_PURCHASE_ENTRY_STATUSES,
+	LocationModel,
 	LocationStockModel,
 	ShopDetailsModel,
 	OpeningStockModel,
@@ -1681,21 +1688,78 @@ export class MongoInventorySettingsRepository implements InventorySettingsReposi
 	}
 }
 
+/** The fields of a registration and of a location the shop's details are read from, each with the days they hold from. */
+const HOME_FIELDS = { gstin: 1, stateCode: 1, active: 1, createdAt: 1 } as const;
+const PLACE_FIELDS = {
+	address: 1,
+	city: 1,
+	pin: 1,
+	stateCode: 1,
+	gstRegistrationId: 1,
+	active: 1,
+	createdAt: 1,
+	places: 1,
+} as const;
+type Stored<Row> = Omit<Row, 'id'> & { _id: string };
+/** What a record saved before a field was there reads as, as its contract has it. */
+const UNSAID_HOME = { active: true, createdAt: '' };
+const UNSAID_PLACE = { ...UNSAID_HOME, address: '', city: '', pin: '', gstRegistrationId: null };
+
 export class MongoShopDetailsRepository implements ShopDetailsRepository {
+	/** The records the details are typed in, one read after the other: a step takes one at a time. */
+	private async sources(context?: TransactionContext): Promise<ShopSources> {
+		const session = sessionFrom(context) ?? null;
+		const now = new Date();
+		const company = await CompanyProfileModel.findById('company', { legalName: 1, tradeName: 1, names: 1 })
+			.session(session)
+			.lean<Pick<CompanyProfile, 'legalName' | 'tradeName' | 'names'>>()
+			.exec();
+		const registrations = await GstRegistrationModel.find({}, HOME_FIELDS)
+			.session(session)
+			.lean<Stored<ShopSources['registrations'][number]>[]>()
+			.exec();
+		const locations = await LocationModel.find({}, PLACE_FIELDS)
+			.session(session)
+			.lean<Array<Stored<ShopSources['locations'][number]> & Pick<Location, 'places'>>>()
+			.exec();
+		return {
+			company: company && withDetailsOf(company, company.names, now),
+			registrations: registrations.map(({ _id, ...one }) => ({ ...UNSAID_HOME, ...one, id: _id })),
+			locations: locations.map(({ _id, places, ...one }) => ({
+				...UNSAID_PLACE,
+				...withDetailsOf(one, places, now),
+				id: _id,
+			})),
+		};
+	}
+
 	async get(context?: TransactionContext): Promise<ShopDetails | null> {
 		const doc = await ShopDetailsModel.findById('shop')
 			.session(sessionFrom(context) ?? null)
 			.lean<AggregateDoc>()
 			.exec();
-		if (!doc) return null;
-		const { _id, ...rest } = doc;
+		const sources = await this.sources(context);
+		if (!doc && !sources.company?.legalName && !sources.registrations.length) return null;
+		const { _id, ...rest } = doc ?? { _id: 'shop' };
 		void _id;
-		return ShopDetails.parse(rest);
+		return shopDetailsNow(ShopDetails.parse(rest), sources);
 	}
 
-	async save(details: ShopDetails, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void> {
+	async save(
+		details: Parameters<ShopDetailsRepository['save']>[0],
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
 		if (await savedOverRead(ShopDetailsModel, 'shop', details, expectedUpdatedAt, context)) return;
 		throw changedSince('shop_details', 'shop', await this.get(context));
+	}
+
+	async nameHome(registrationId: string, context?: TransactionContext): Promise<void> {
+		await ShopDetailsModel.updateOne(
+			{ _id: 'shop' },
+			{ $set: { registrationId } },
+			{ upsert: true, session: sessionFrom(context) },
+		).exec();
 	}
 }
 

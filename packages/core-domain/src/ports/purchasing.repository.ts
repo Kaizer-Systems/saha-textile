@@ -583,13 +583,19 @@ export interface InventorySettingsRepository {
 }
 
 /**
- * Settings › Shop details (R3-1): one record for the shop. `get` is null until the first save.
- * `save` writes only over the copy the editor read (`expectedUpdatedAt`, null for the first save)
- * and throws `StaleVersionError` naming the newer copy otherwise.
+ * Settings › Shop details (R3-1): one record for the shop. `get` gives each detail from the place it is typed in (core
+ * `shopDetailsNow`), and null while none of them has any. `save` writes what it is given and nothing else, only over the
+ * copy the editor read (`expectedUpdatedAt`, null for the first save), and throws `StaleVersionError` naming the newer
+ * copy otherwise. `nameHome` says which registration is the home one, whatever GSTIN it has later.
  */
 export interface ShopDetailsRepository {
 	get(context?: TransactionContext): Promise<ShopDetails | null>;
-	save(details: ShopDetails, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
+	save(
+		details: Partial<ShopDetails> & Pick<ShopDetails, 'updatedAt' | 'updatedBy'>,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void>;
+	nameHome(registrationId: string, context?: TransactionContext): Promise<void>;
 }
 
 /**

@@ -92,11 +92,6 @@ export const Location = z.object({
 	 * papers carry. The fields themselves are always today's.
 	 */
 	places: z.array(LocationPlace).optional(),
-	/**
-	 * The company's principal place of business, as its GST certificate says: one location at most. Its registration and
-	 * its address are the company's own.
-	 */
-	principalPlace: z.boolean().optional(),
 	phone: z.string().trim().max(30).default(''),
 	openingHours: z.string().trim().max(120).default(''),
 	/** Brief 26 N4: the days it is open and its hours (closed days are its weekly offs); none set reads as before. */

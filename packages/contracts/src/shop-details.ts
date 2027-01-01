@@ -1,16 +1,18 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
-import { Gstin, gstStateName, panFromGstin } from './gst';
+import { gstStateName, panFromGstin } from './gst';
 
 /**
  * Settings › Shop details (purchases brief revision 3, R3-1; owner round 2026-11-18): how the
  * shop names itself on business documents. Purchase orders print it now; debit notes, delivery
  * challans and tax invoices will. Names and addresses are printed as typed, never translated.
  *
- * One record for the shop. Its GSTIN's State is the home State for purchase tax (CGST + SGST
- * from suppliers in the same State, IGST from others). Until a GSTIN is saved there is no home
- * State: nothing assumes one, and purchase tax waits for the GSTIN (audit MC-05).
+ * One record for the shop, of which only the phone and the email are typed here ("When a detail changes", approved
+ * 31 Dec 2026): the names come from Settings › Company, the GSTIN from the home registration and the address from the
+ * principal place of business, each as it is at the moment of reading (core `shopDetailsNow`). Its GSTIN's State is the
+ * home State for purchase tax (CGST + SGST from suppliers in the same State, IGST from others). Until a GSTIN is saved
+ * there is no home State: nothing assumes one, and purchase tax waits for the GSTIN (audit MC-05).
  */
 export const ShopDetails = z.object({
 	legalName: z.string().trim().max(200).default(''),
@@ -22,17 +24,15 @@ export const ShopDetails = z.object({
 	pin: z.string().trim().max(6).default(''),
 	phone: z.string().trim().max(30).default(''),
 	email: z.string().trim().max(200).default(''),
+	/** The home registration, and the location that is the principal place of business. */
+	registrationId: Id.nullable().optional(),
+	locationId: Id.nullable().optional(),
 	updatedAt: IsoDateTime.nullable().default(null),
 	updatedBy: Id.nullable().default(null),
 });
 export type ShopDetails = z.infer<typeof ShopDetails>;
 
 export const EMPTY_SHOP_DETAILS: ShopDetails = ShopDetails.parse({});
-
-const Pin = z
-	.string()
-	.trim()
-	.regex(/^[1-9]\d{5}$/, { message: 'pin_shape' });
 
 /** An Indian phone as printed on a document: digits, spaces, +, -, brackets; 8–15 digits in all. */
 const DocumentPhone = z
@@ -55,24 +55,17 @@ const DocumentEmail = z
 	.refine((value) => value === '' || z.email().safeParse(value).success, { message: 'email_shape' });
 
 /**
- * A save from X04. GSTIN, legal name, address, city and PIN are required (the drawing's starred
- * rows); trade name, phone and email may be empty. `expectedUpdatedAt` is the copy the editor
- * read: a save over a newer copy is refused with who saved it and when.
+ * A save from X04: what is typed there and nowhere else; either may be empty. `expectedUpdatedAt` is the copy the
+ * editor read: a save over a newer copy is refused with who saved it and when.
  */
 export const ShopDetailsWrite = z.object({
-	legalName: z.string().trim().min(1).max(200),
-	tradeName: z.string().trim().max(200).default(''),
-	gstin: Gstin,
-	address: z.string().trim().min(1).max(400),
-	city: z.string().trim().min(1).max(100),
-	pin: Pin,
 	phone: DocumentPhone.default(''),
 	email: DocumentEmail.default(''),
 	expectedUpdatedAt: IsoDateTime.nullable().default(null),
 });
 export type ShopDetailsWrite = z.infer<typeof ShopDetailsWrite>;
 
-/** The fields X04 lists as missing while the record is not filled in. */
+/** The fields X04 lists as missing while the places they are typed in don't have them. */
 export const SHOP_DETAILS_REQUIRED = ['gstin', 'legalName', 'address', 'city', 'pin'] as const;
 export type ShopDetailsRequiredField = (typeof SHOP_DETAILS_REQUIRED)[number];
 
@@ -94,7 +87,7 @@ export const ShopDetailsView = ShopDetails.extend({
 export type ShopDetailsView = z.infer<typeof ShopDetailsView>;
 
 /**
- * X04 and X04B: a typed GSTIN checked by the server (the admin cannot load this package's code),
+ * X04B: a GSTIN typed for the home registration, checked by the server (the admin cannot load this package's code),
  * and, when it reads, what it would change: the State and the suppliers whose tax type moves.
  */
 export const ShopDetailsImpact = z.object({

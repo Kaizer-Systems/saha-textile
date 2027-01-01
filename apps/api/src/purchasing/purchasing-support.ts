@@ -143,7 +143,7 @@ export function requireHomeStateOf(details: Pick<ShopDetails, 'gstin'>): string 
 }
 
 /**
- * The turn (`CashRepository.takeTurns`) of the home State: taken by the save that moves it (Settings › Shop details) and
+ * The turn (`CashRepository.takeTurns`) of the home State: taken by the save that moves it (a GST registration's) and
  * by every save that keeps a tax type worked out from it (a supplier, a business that sells to us). Of two at the same
  * moment, in one copy of the app or two, the second starts again and reads what the first saved.
  */
@@ -353,11 +353,6 @@ export class PurchasingSupport {
 	/** The home State for a supplier's save, in its step (`homeStateOfStep`). */
 	homeStateOfStep(context: TransactionContext): Promise<string> {
 		return homeStateOfStep(this.turns, this.shop, this.settingsRepository, context);
-	}
-
-	/** The save that moves the home State takes its turn before it lists whom that moves. */
-	takeHomeStateTurn(context: TransactionContext): Promise<void> {
-		return this.turns.takeTurns([HOME_STATE_TURN], null, context);
 	}
 
 	inTransaction<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {

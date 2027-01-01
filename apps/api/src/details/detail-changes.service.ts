@@ -32,6 +32,7 @@ import {
 	istDay,
 	type LocationRepository,
 	partyFields,
+	type ShopDetailsRepository,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
@@ -41,7 +42,13 @@ import { codedRefusal } from '../common/coded-refusal';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { changedFields } from '../infra/settings-log';
-import { BUSINESS_REPOSITORY, COMPANY_REPOSITORY, DETAIL_PAPERS, LOCATION_REPOSITORY } from '../infra/tokens';
+import {
+	BUSINESS_REPOSITORY,
+	COMPANY_REPOSITORY,
+	DETAIL_PAPERS,
+	LOCATION_REPOSITORY,
+	SHOP_DETAILS_REPOSITORY,
+} from '../infra/tokens';
 import { type PartyChange, PartyWorkService } from './party-work.service';
 
 /** The right that saves each detail: the same one asks what the change would do. */
@@ -133,6 +140,7 @@ export class DetailChangesService {
 		@Inject(DateRulesService) private readonly dates: DayChecks,
 		@Inject(BUSINESS_REPOSITORY) private readonly businesses: Pick<BusinessRepository, 'findById'>,
 		@Inject(PartyWorkService) private readonly work: Pick<PartyWorkService, 'any' | 'list' | 'settle'>,
+		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
 	) {}
 
 	/** The papers that carry the subject's details: a registration's are those of the locations that bill under it. */
@@ -239,7 +247,8 @@ export class DetailChangesService {
 		if (kind === 'registration') return { ...NOTHING, rows: (await this.company.getRegistration(id))?.names ?? [] };
 		if (kind === 'location') {
 			const place = (await this.locations.list()).find((one) => one.id === id);
-			return { ...NOTHING, rows: place?.places ?? [], principalPlace: place?.principalPlace === true };
+			const principal = (await this.shop.get())?.locationId === id;
+			return { ...NOTHING, rows: place?.places ?? [], principalPlace: principal };
 		}
 		const party = kind === 'employee' ? null : await this.businesses.findById(id);
 		if (!party) return NOTHING;

@@ -569,7 +569,8 @@ export class ShopDetailsController {
 
 	@Get('impact')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('shop_details.edit')
+	// The form of a GST registration asks it before the home registration takes another GSTIN.
+	@RequirePermissions('company.edit')
 	@Returns(ShopDetailsImpact)
 	@ApiOperation({ operationId: 'shopDetailsImpact', summary: 'What a new GSTIN changes: State and suppliers' })
 	impact(@Query('gstin') gstin: string | undefined) {

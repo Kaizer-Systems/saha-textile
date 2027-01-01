@@ -32,6 +32,7 @@ import {
 	type TurnoverStatus,
 	type YearTurnover,
 	type YearTurnoverWrite,
+	homeGstStateOf,
 } from '@saha-textile/contracts';
 import {
 	type AdminUserRoleAssignmentRepository,
@@ -92,6 +93,7 @@ import { DateRulesService } from '../date-rules/date-rules.service';
 import { lutFacts, termsFacts } from '../date-rules/records-books';
 import { accountsRefusal, savedMeanwhile } from '../ledger/accounts-refusal';
 import { type DetailsKept, DetailChangesService } from '../details/detail-changes.service';
+import { HomeStateSuppliers } from '../purchasing/home-state-suppliers';
 import { OpeningStockDays } from '../purchasing/opening-stock-days';
 import { booksStartOf } from './books-start';
 
@@ -158,6 +160,9 @@ export class CompanyService implements OnModuleInit {
 		/** What a changed name or PAN must answer once papers carry the old one. Not optional where the app wires it. */
 		@Inject(DetailChangesService)
 		private readonly details: Pick<DetailChangesService, 'keep' | 'onPapers'> | null = null,
+		/** The suppliers whose tax type follows the home State. Not optional where the app wires it. */
+		@Inject(HomeStateSuppliers)
+		private readonly suppliers: Pick<HomeStateSuppliers, 'follow'> | null = null,
 	) {}
 
 	private step(write: (context?: TransactionContext) => Promise<void>): Promise<void> {
@@ -649,9 +654,11 @@ export class CompanyService implements OnModuleInit {
 						)
 					: null;
 			saved = names ? { ...next, ...names.shown, ...(names.rows ? { names: names.rows } : {}) } : next;
+			const shop = await this.shop.get(context);
 			await this.repository
 				.saveRegistration(saved, existing ? (write.expectedUpdatedAt ?? existing.updatedAt) : null, context)
 				.catch(savedMeanwhile('gst_registration_changed'));
+			await this.moveHome(shop, existing, saved, actorId, context);
 			await this.logChanges(
 				'company.registration.save',
 				'gstRegistration',
@@ -664,6 +671,25 @@ export class CompanyService implements OnModuleInit {
 			);
 		});
 		return saved;
+	}
+
+	/**
+	 * What a registration's save does to the home one: the first registration is it, and it stays it under another GSTIN.
+	 * When the home State moves by it, the suppliers' tax type follows in the same step.
+	 */
+	private async moveHome(
+		before: ShopDetails | null,
+		existing: GstRegistration | null,
+		saved: GstRegistration,
+		actorId: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		const home = before?.registrationId ?? null;
+		if (!home || (home === existing?.id && existing.gstin !== saved.gstin))
+			await this.shop.nameHome(saved.id, context);
+		const from = homeGstStateOf(before);
+		const to = homeGstStateOf(await this.shop.get(context));
+		if (to && to !== from && context) await this.suppliers?.follow(from, to, actorId, context);
 	}
 
 	/**

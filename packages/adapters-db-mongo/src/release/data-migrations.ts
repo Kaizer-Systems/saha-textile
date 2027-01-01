@@ -98,6 +98,7 @@ import { readCounterPhonesAsNumbers } from '../migrations/counter-phones-as-numb
 import { counterSalesSayPaid } from '../migrations/counter-sales-say-paid';
 import { putCategoryPlacesRight } from '../migrations/category-places';
 import { reportChallansInNoReturn } from '../migrations/challans-in-no-return';
+import { nameShopDetailsPlaces } from '../migrations/shop-details-from-their-places';
 import { listAdvancesOffTheirEntries } from '../migrations/staff-advances-off-their-entries';
 import { tieChallansToTheirLines } from '../migrations/tds-challans-by-line';
 import { tieTdsDeductions } from '../migrations/tds-deductions-tied';
@@ -905,5 +906,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Counter sales (31 Dec 2026): the order of a sale at the till said "paid 0" and its whole total as due, beside its status "Paid", because its summary was worked out without its payments. The till works it out with them now. This step puts the orders already stored right: paid is the total and nothing is due, wherever the payments that came in come to the total. A sale with a return or a refund had its summary worked out again from the payments and is left alone. One whose payments don’t come to its total is named for a person. No payment, invoice, voucher, stock or day changes. Safe to run twice: an order that says it is paid is left alone',
 		half: 'expand',
 		up: () => counterSalesSayPaid(),
+	},
+	{
+		id: '0158-shop-details-from-their-places',
+		description:
+			'Shop details (2 Jan 2027): the names, the GSTIN and the address on Settings › Shop details were typed a second time there, beside Settings › Company, the GST registrations and the locations, and papers could print the older of the two. Only the phone and the email are typed there now; the rest is read where it is typed. This step writes down by their ids the home registration and the location that is the principal place of business, found as before by the GSTIN and the PIN code typed there, so they stay the same when either changes. What was typed there stays on the record for a rollback; a detail that reads otherwise in its own place is named here for a person, since papers made from now on carry that one. No paper, registration, location, supplier or tax type changes. Safe to run twice: a record that names both is left alone',
+		half: 'expand',
+		up: () => nameShopDetailsPlaces(),
 	},
 ];

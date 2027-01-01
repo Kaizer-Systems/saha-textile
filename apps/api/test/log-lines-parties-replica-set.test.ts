@@ -11,22 +11,16 @@ import {
 	MongoSupplierRepository,
 	OrderModel,
 } from '@saha-textile/adapters-db-mongo';
-import {
-	type BusinessWrite,
-	SavedAddressWrite,
-	ShopDetailsWrite,
-	SupplierWrite,
-	UpdateOwnProfileRequest,
-} from '@saha-textile/contracts';
+import { type BusinessWrite, SavedAddressWrite, SupplierWrite, UpdateOwnProfileRequest } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AddressBookService } from '../src/addresses/address-book.service';
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { GEO_DATA_PORT } from '../src/infra/tokens';
-import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
 import { bootOn, canRun, gstin, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { homeStateTo } from './accuracy/home-state';
 import { nothingOfItStays, oneWithItsLine } from './accuracy/line-with-step';
 import { TwoAccounts } from './accuracy/two-accounts';
 
@@ -142,23 +136,11 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 	});
 
 	/**
-	 * A party is saved while the shop's own GSTIN moves to another State: held at its own save until the other had the time
+	 * A party is saved while the home registration moves to another State: held at its own save until the other had the time
 	 * to be done. Whichever ends first, the tax type is the one of the new State.
 	 */
 	describe('the tax type of a party saved in the moment the home State changes', () => {
 		const suppliers = () => service(app, SuppliersService);
-		async function moveTo(state: '19' | '27') {
-			const details = service(app, ShopDetailsService);
-			const { updatedAt } = await details.view(true);
-			await details.update(
-				ShopDetailsWrite.parse({
-					...{ legalName: 'Sample Textile', gstin: gstin(state, 'AABCS1234K'), address: '1 Sample Road' },
-					...{ city: 'Kolkata', pin: '700001', expectedUpdatedAt: updatedAt },
-				}),
-				OWNER_ID,
-				{ canEdit: true },
-			);
-		}
 		async function meanwhile<T>(
 			store: typeof MongoSupplierRepository.prototype | typeof MongoBusinessRepository.prototype,
 			state: '19' | '27',
@@ -172,7 +154,7 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 				...args
 			) {
 				if (!moving) {
-					moving = elsewhere(() => moveTo(state));
+					moving = elsewhere(() => homeStateTo(app, state));
 					await Promise.race([moving, new Promise((resolve) => setTimeout(resolve, 1_500))]);
 				}
 				return real.apply(this, args);

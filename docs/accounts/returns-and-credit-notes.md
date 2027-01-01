@@ -35,7 +35,7 @@ A return changes nothing in stock or the books until its credit note is issued. 
 5. **Issue** (one transaction): the `CN/` number for the invoice's GSTIN (a commercial one takes the company's `CC/`), pieces back at the invoice's location in a cost layer at their own cost (held when damaged), the posting, and the return moves to Credit note.
 6. **Refund now**: each payment back its own way, in the refund table ([Refund vouchers](./refund-vouchers.md#the-refund-table-each-payment-back-its-own-way)). The return moves to Refunded.
 
-A **price adjustment** is a credit note without goods: each line lowered by an amount, with the tax taken out at the line's rate. A **parcel brought back** undelivered gets a credit note for all of its invoice's pieces, back to stock, and is marked `returned` in the same transaction ([How a parcel ends](../business-flows/order-fulfilment.md#how-a-parcel-ends)).
+A **price adjustment** is a credit note without goods: each line lowered by an amount, with the tax taken out at the line's rate. Its lines are all on one invoice; lines of another are refused by their SKUs (`credit_note_problem:one_invoice_only:<SKUs>`), and each invoice gets its own note. A **parcel brought back** undelivered gets a credit note for all of its invoice's pieces, back to stock, and is marked `returned` in the same transaction ([How a parcel ends](../business-flows/order-fulfilment.md#how-a-parcel-ends)).
 
 ## Rules
 

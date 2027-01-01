@@ -169,7 +169,7 @@ type Replaced = { claims: readonly Claim[]; made: readonly Claim[] };
 import { refuseStale } from '../orders-setup/orders-audit';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import type { DatePerson } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -988,11 +988,10 @@ export class ReturnsService {
 		const wanted = fault
 			? fault.pieces.map((piece) => piece.lineId)
 			: write.lines.filter((line) => line.lowerByINR > 0).map((line) => line.lineId);
-		const invoice = invoices.find((inv) => inv.lines.some((l) => wanted.includes(l.lineId)));
-		if (!invoice) throw new BadRequestException(accountsRefusal('credit_note_problem:nothing_to_credit'));
+		const invoice = this.oneInvoiceOf(invoices, wanted);
 		refuseAccountWithoutBusiness(write.refundTo, await this.order(orderId));
 		const before = await this.credited(invoice.id, null);
-		if (fault) await this.refuseKeptPieces(orderId, invoice, fault.pieces, istDay(now));
+		if (fault) await this.refuseKeptPieces(orderId, fault.pieces, istDay(now));
 		const lines = fault
 			? keptPieceLines(invoice.lines, fault.pieces, before.pieces, before.taken)
 			: priceAdjustmentLines(invoice.lines, write.lines, invoice.interState);
@@ -1028,19 +1027,32 @@ export class ReturnsService {
 	}
 
 	/**
-	 * Pieces the buyer keeps, checked before their note: all on one invoice (a credit note quotes one), and none that a
-	 * return has already asked back or another note refunded in full.
+	 * The one issued invoice that holds every line a price adjustment names: a credit note quotes one invoice, so lines of
+	 * another are refused by their SKUs, never left out of the note without a word (audit R1-11).
 	 */
+	private oneInvoiceOf(invoices: readonly TaxInvoice[], lineIds: readonly string[]): TaxInvoice {
+		const holds = (invoice: TaxInvoice, lineId: string) => invoice.lines.find((line) => line.lineId === lineId);
+		const invoice = invoices.find((one) => lineIds.some((lineId) => holds(one, lineId)));
+		if (!invoice) throw new BadRequestException(accountsRefusal('credit_note_problem:nothing_to_credit'));
+		const elsewhere = lineIds
+			.filter((lineId) => !holds(invoice, lineId))
+			.map((lineId) => invoices.flatMap((one) => holds(one, lineId) ?? [])[0]?.sku);
+		if (elsewhere.includes(undefined)) throw new BadRequestException(accountsRefusal('return_line_unknown'));
+		if (elsewhere.length)
+			throw new BadRequestException(
+				accountsRefusal(`credit_note_problem:one_invoice_only:${namesInWords(elsewhere as string[])}`),
+			);
+		return invoice;
+	}
+
+	/** Pieces the buyer keeps, checked before their note: none that a return has already asked back or a note refunded. */
 	private async refuseKeptPieces(
 		orderId: string,
-		invoice: TaxInvoice,
 		pieces: readonly { lineId: string; quantity: number }[],
 		today: string,
 	): Promise<void> {
 		const { returnable } = await this.view(orderId, today);
 		for (const piece of pieces) {
-			if (!invoice.lines.some((line) => line.lineId === piece.lineId))
-				throw new BadRequestException(accountsRefusal('credit_note_problem:one_invoice_only'));
 			const left = returnable
 				.filter((row) => row.lineId === piece.lineId)
 				.reduce((sum, row) => sum + row.bought - row.returnedBefore, 0);

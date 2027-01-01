@@ -792,6 +792,31 @@ describe('credit note drafts (B4, B10, B11)', () => {
 		expect(kept.refundTo).toBe('customer_account');
 	});
 
+	it('refuses a price cut on pieces of two invoices by their SKUs, and drafts nothing (R1-11)', async () => {
+		const second = invoice({ id: 'inv_2', number: 'TI/26-27/000002' });
+		second.lines = second.lines.slice(0, 2).map((line, at) => ({ ...line, lineId: `d${at}`, sku: `BAN-d${at}` }));
+		const made = setup({ invoices: [invoice(), second] });
+		const cut = (lineIds: string[]) =>
+			made.service.priceAdjustment(
+				'ord_1',
+				{
+					lines: lineIds.map((lineId) => ({ lineId, lowerByINR: 200 })),
+					reason: 'Agreed after the sale',
+					refundTo: 'original_payment',
+				},
+				'adm_1',
+				NOW,
+			);
+		await expect(cut(['a', 'd0', 'd1'])).rejects.toThrow(/^credit_note_problem:one_invoice_only:BAN-d0, BAN-d1$/);
+		await expect(cut(['a', 'gone'])).rejects.toThrow('return_line_unknown');
+		expect(made.notes).toEqual([]);
+		// One for each invoice, as the refusal asks.
+		expect([await cut(['a']), await cut(['d0', 'd1'])].map((note) => [note.invoiceId, note.totalINR])).toEqual([
+			['ti_1', 200],
+			['inv_2', 400],
+		]);
+	});
+
 	it('drafts the whole parcel brought back, once, and only for that order’s issued invoice', async () => {
 		const made = setup({ delivered: null });
 		const note = await made.service.undelivered('ord_1', 'shp_1', 'adm_1', NOW);
@@ -2084,7 +2109,7 @@ describe('Refund now (B5)', () => {
 				{ lineId: 'd', quantity: 1 },
 			];
 			await expect(made.service.priceAdjustment('ord_1', keeps(both), null, NOW)).rejects.toThrow(
-				'credit_note_problem:one_invoice_only',
+				/^credit_note_problem:one_invoice_only:COT-1$/,
 			);
 			await expect(
 				made.service.priceAdjustment('ord_1', keeps([{ lineId: 'gone', quantity: 1 }]), null, NOW),

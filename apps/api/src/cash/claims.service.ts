@@ -446,7 +446,7 @@ export class ClaimsService {
 	/** The run's salaries left the bank: the claims it took are paid back, by the same payment. */
 	async paidByRun(
 		run: Pick<PayrollRun, 'id' | 'month' | 'rows'>,
-		paymentVoucherId: string,
+		paymentVoucherId: string | null,
 		at: string,
 		context: TransactionContext,
 	): Promise<void> {

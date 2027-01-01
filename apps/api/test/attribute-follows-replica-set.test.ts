@@ -3,6 +3,7 @@ import {
 	AttributeChangeModel,
 	AttributeDefinitionModel,
 	AuditLogModel,
+	MediaAssetModel,
 	MongoAttributeChangeRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
@@ -240,6 +241,38 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 				OWNER_ID,
 			);
 			expect(await values(rows[0]!.copyId!)).toEqual([['red', 'Ruby', '#733635', 90]]);
+		});
+
+		it('with the picture it has now, from a form that still shows one deleted since', async () => {
+			const media = (...ids: string[]) =>
+				MediaAssetModel.collection.insertMany(ids.map((id) => ({ _id: id, deletedAt: null })) as never);
+			const picture = async () => {
+				const [term] = (await group('p_red'))?.terms ?? [];
+				return [term?.swatchAssetId, term?.swatchVersionId, term?.priceDeltaINR];
+			};
+			const cut = (id: string) => ({ ...redNow, swatchAssetId: id, swatchVersionId: `${id}_1` });
+			await MediaAssetModel.collection.deleteMany({});
+			await media('med_first', 'med_own');
+			await taxonomy().saveAttribute(colours(cut('med_first'), blue, green), OWNER_ID);
+			await ProductModel.updateOne(
+				{ _id: 'p_red' },
+				{
+					$set: {
+						'optionGroups.0.terms.0.swatchAssetId': 'med_first',
+						'optionGroups.0.terms.0.swatchVersionId': 'med_first_1',
+					},
+				},
+			);
+			const form = await opened('p_red');
+			// The default picture is cut again and the product follows, so nothing uses the first cut: the worker deletes it.
+			await media('med_second');
+			await taxonomy().saveAttribute(colours(cut('med_second'), blue, green), OWNER_ID);
+			await MediaAssetModel.collection.deleteOne({ _id: 'med_first' as never });
+			await send(form, ([first]) => [{ ...first!, priceDeltaINR: 90 }]);
+			expect(await picture()).toEqual(['med_second', 'med_second_1', 90]);
+			// One that is there is the person's choice.
+			await send(form, ([first]) => [{ ...first!, swatchAssetId: 'med_own', swatchVersionId: 'own_1' }]);
+			expect(await picture()).toEqual(['med_own', 'own_1', undefined]);
 		});
 
 		it('with the new name of a value that is picked at the same moment', async () => {

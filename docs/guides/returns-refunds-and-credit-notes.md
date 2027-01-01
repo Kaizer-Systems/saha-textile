@@ -3,7 +3,7 @@ title: Returns, refunds and credit notes
 description: Take goods back on a delivered order, issue the credit note, give the money back the way it was paid, lower a price after the sale, and cancel an order with its refund.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: return goods back start a return return window check each piece back to stock damaged write off credit note issue refund now refund voucher price adjustment cancel order cancel and refund money held give back debit note reverse refund wallet bank transfer parcel came back commercial credit note late after deadline
 source_of_truth:
     - apps/admin/src/app/features/order/details/order-returns.html

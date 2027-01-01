@@ -157,10 +157,10 @@
 												} @else { {{ row.names.join(' · ') }} }
 											</td>
 											<td class="text-start text-nowrap">
-												{{ row.from ? (row.from | shortDate) : '' }}
+												@if (row.from; as day) { {{ day | shortDate }} }
 											</td>
 											<td class="text-start text-nowrap">
-												{{ row.to ? (row.to | shortDate) : '' }}
+												@if (row.to; as day) { {{ day | shortDate }} }
 											</td>
 											<td class="text-start">
 												{{ row.by }}

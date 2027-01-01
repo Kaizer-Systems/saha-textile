@@ -95,6 +95,8 @@ describe('the company’s names over time', () => {
 		const { el, rows } = await opened({ since: '2025-08-15', rows: [NEXT, EARLIER, FIRST] });
 		expect(el.querySelector('#co_legal')?.parentElement?.textContent).toContain('Since 15 Aug 2025');
 		expect(el.textContent).toContain('The names and the PAN are typed only here.');
+		// Truly empty: on a phone's card its label then goes too.
+		expect(el.querySelector('#co_names tbody td:nth-child(3)')?.matches(':empty')).toBe(true);
 		expect(rows()).toEqual([
 			['Saha Textile Limited Next name', '1 Apr 2027', '', 'Anita Sen 31 Dec 2026, 4:10 pm', ''],
 			[

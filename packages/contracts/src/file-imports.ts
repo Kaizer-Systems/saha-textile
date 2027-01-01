@@ -83,6 +83,14 @@ export const FileImportMark = z.object({
 });
 export type FileImportMark = z.infer<typeof FileImportMark>;
 
+/** What a person said to a row that needed it, who it was and when. */
+export const FileImportAnswered = z.object({
+	says: z.record(z.string(), z.unknown()),
+	by: Id.nullable(),
+	at: IsoDateTime,
+});
+export type FileImportAnswered = z.infer<typeof FileImportAnswered>;
+
 /** One row of the file while its import is under way. */
 export const FileImportRow = z.object({
 	/** 1, 2, 3 … without a gap. */
@@ -104,8 +112,7 @@ export const FileImportRow = z.object({
 	found: z.array(FileImportMark),
 	/** It can't be brought in before a person has answered it. */
 	needs: z.boolean(),
-	/** What they answered. */
-	answer: z.record(z.string(), z.unknown()).nullable(),
+	answer: FileImportAnswered.nullable(),
 });
 export type FileImportRow = z.infer<typeof FileImportRow>;
 
@@ -193,3 +200,45 @@ export const FileImport = z.object({
 	endedAt: IsoDateTime.nullable(),
 });
 export type FileImport = z.infer<typeof FileImport>;
+
+/** An import as its page shows it: all of it but where its file lies. */
+export const FileImportView = FileImport.omit({ basis: true }).extend({
+	file: FileImport.shape.file.pick({ name: true, bytes: true }),
+});
+export type FileImportView = z.infer<typeof FileImportView>;
+
+/** A file somebody wants to bring in, before its first part is sent. */
+export const FileImportStart = FileImport.shape.file.pick({ name: true, bytes: true, sameness: true });
+export type FileImportStart = z.infer<typeof FileImportStart>;
+
+/** The parts of the file the browser wants to send next. */
+export const FileImportPartsAsked = z.object({ numbers: z.array(z.number().int().min(1).max(10_000)).max(50) });
+export type FileImportPartsAsked = z.infer<typeof FileImportPartsAsked>;
+
+/** How large a part is, which ones have arrived, and a signed address in the storage for each one asked for. */
+export const FileImportParts = z.object({
+	partBytes: z.number().int().positive(),
+	arrived: z.array(z.object({ partNumber: z.number().int().positive(), size: z.number().int().nonnegative() })),
+	urls: z.array(z.object({ partNumber: z.number().int().positive(), url: z.string().min(1) })),
+});
+export type FileImportParts = z.infer<typeof FileImportParts>;
+
+/** Which heading holds what, by the column's place in the row. */
+export const FileImportColumns = z.object({ columns: z.record(z.string().max(40), z.number().int().nonnegative()) });
+export type FileImportColumns = z.infer<typeof FileImportColumns>;
+
+/** What a person says to one row; each kind says which answers fit. */
+export const FileImportAnswer = z.object({ says: FileImportAnswered.shape.says });
+export type FileImportAnswer = z.infer<typeof FileImportAnswer>;
+
+/** "Bring in", for the choices the person looked at. */
+export const FileImportBringIn = FileImport.pick({ choices: true });
+export type FileImportBringIn = z.infer<typeof FileImportBringIn>;
+
+export const FILE_IMPORT_PAGE = 50;
+export const FileImportRowsQuery = z.object({ page: z.coerce.number().int().positive().default(1) });
+export type FileImportRowsQuery = z.infer<typeof FileImportRowsQuery>;
+
+/** The rows with a mark or a need, those to be answered first, 50 a page; `total` is the import's own count of them. */
+export const FileImportRows = z.object({ rows: z.array(FileImportRow), total: z.number().int().nonnegative() });
+export type FileImportRows = z.infer<typeof FileImportRows>;

@@ -122,9 +122,9 @@ export function brokenRules(
 			written.length === due.length &&
 				due.every(({ row, answer }, place) => {
 					const cells = kept[row - 1]?.cells;
-					const out = answer?.leaveOut === true;
+					const out = answer?.says.leaveOut === true;
 					const thing = written[place];
-					const name = out ? '' : (answer?.name ?? cells?.name);
+					const name = out ? '' : (answer?.says.name ?? cells?.name);
 					return (
 						thing?.row === row &&
 						thing.name === name &&

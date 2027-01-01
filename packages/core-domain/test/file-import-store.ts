@@ -458,8 +458,8 @@ export function madeKind(
 ): MadeKind {
 	const { failsAt = () => undefined } = over;
 	const thingOf = ({ row, values, answer }: FileImportRow, importId: string): WrittenThing => {
-		const out = answer?.leaveOut === true;
-		const name = typeof answer?.name === 'string' ? answer.name : String(values.name);
+		const out = answer?.says.leaveOut === true;
+		const name = typeof answer?.says.name === 'string' ? answer.says.name : String(values.name);
 		return { importId, row, name: out ? '' : name, amount: out ? '0' : String(values.amount ?? 0) };
 	};
 	const textOf = ({ name, amount }: WrittenThing) => `${name} ${amount}`;
@@ -471,6 +471,7 @@ export function madeKind(
 		columnsFit: (columns, heading) =>
 			Object.keys(columns).sort().join() === 'amount,name' &&
 			Object.values(columns).every((column) => column >= 0 && column < heading.length),
+		answerFits: ({ name, leaveOut }) => leaveOut === true || typeof name === 'string',
 		read(raw: RawRow, file): ReadRow {
 			failsAt([file.at.row], 'read');
 			const { name = 0, amount = 1 } = file.columns ?? {};

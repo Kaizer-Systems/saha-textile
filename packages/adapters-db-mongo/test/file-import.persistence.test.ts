@@ -248,7 +248,12 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 						({ needs, answer }) => needs && !answer,
 					);
 					const unreadable = row?.values.amount === null;
-					await desk.answer(file.id, row?.row ?? 0, unreadable ? { leaveOut: true } : { name: 'Gopal' });
+					await desk.answer(
+						file.id,
+						row?.row ?? 0,
+						unreadable ? { leaveOut: true } : { name: 'Gopal' },
+						null,
+					);
 				} else if (file.state === 'placing') await desk.bringIn(file.id, file.choices);
 				else if (file.state === 'last_step') await desk.lastStep(file);
 				else return file;
@@ -527,7 +532,8 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect((await rows.listed(id, { page: 2, pageSize: 1 })).map((one) => one.row)).toEqual([1]);
 			expect(await rows.listed(id, { page: 3, pageSize: 1 })).toEqual([]);
 			expect((await rows.totals(id, [], 1, 5)).found).toEqual({ new: 1 });
-			const answer = (number: number) => step((context) => rows.answer(id, number, { leaveOut: true }, context));
+			const given = { says: { leaveOut: true }, by: null, at: '2027-01-02T04:00:00.000Z' };
+			const answer = (number: number) => step((context) => rows.answer(id, number, given, context));
 			expect(await answer(1)).toBeNull();
 			expect(await answer(9)).toBeNull();
 			expect(await answer(2)).toEqual({ first: true });

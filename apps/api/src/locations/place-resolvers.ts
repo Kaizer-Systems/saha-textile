@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { FileImportKind } from '@saha-textile/contracts';
 import {
 	type AdjustmentRequestRepository,
 	type AdminOrderRepository,
@@ -10,6 +11,7 @@ import {
 	type EDocRepository,
 	type EmployeeRepository,
 	type ExpenseBillRepository,
+	type FileImportRepository,
 	type FixedAssetRepository,
 	type GeneralLedgerRepository,
 	type GovCorrectionRepository,
@@ -43,6 +45,7 @@ import {
 	EDOC_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
+	FILE_IMPORT_REPOSITORY,
 	FIXED_ASSET_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	GOV_CORRECTION_REPOSITORY,
@@ -83,6 +86,9 @@ const coded = (code: string) => () => ({ ...codedRefusal(code, code, 'id'), mess
 
 /** One location, or none yet. */
 const one = (locationId: string | null | undefined): PlacesOfRecord => [locationId ?? null];
+
+/** What a file of each kind is brought in for. */
+const IMPORT_PLACE = { parcels: 'expenseBill' } as const satisfies Record<FileImportKind, PlaceKind>;
 
 /** Distinct locations, in order; an empty list for a record with none. */
 const distinct = (ids: readonly (string | null | undefined)[]): PlacesOfRecord => [
@@ -132,6 +138,7 @@ export class PlaceResolvers {
 		@Inject(SETTLEMENT_REPOSITORY) settlements: Pick<SettlementRepository, 'get'>,
 		@Inject(LOCATION_REPOSITORY) locations: Pick<LocationRepository, 'list'>,
 		@Inject(PAPER_BOOK_REPOSITORY) paperBooks: Pick<PaperBookRepository, 'get'>,
+		@Inject(FILE_IMPORT_REPOSITORY) fileImports: Pick<FileImportRepository, 'find'>,
 	) {
 		/** An order belongs to every location it goes from (a split order: each note's and invoice's location). */
 		const orderAt = async (id: string) => found(await orders.findById(id), (order) => placesOf(order));
@@ -226,6 +233,14 @@ export class PlaceResolvers {
 			expenseBill: {
 				locate: async (id) => found(await expenseBills.get(id), (bill) => one(bill.locationId)),
 				missing: coded('expense_bill_not_found'),
+			},
+			// A file belongs where the record it is brought in for does.
+			fileImport: {
+				locate: async (id) => {
+					const file = await fileImports.find(id);
+					return file ? this.byKind[IMPORT_PLACE[file.kind]].locate(file.placeId, {}) : undefined;
+				},
+				missing: coded('import_not_found'),
 			},
 			paymentVoucher: {
 				locate: async (id) => found(await paymentVouchers.get(id), (voucher) => one(voucher.locationId)),

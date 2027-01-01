@@ -82,7 +82,7 @@ function made(over: { asksForColumns?: boolean; most?: number; pieceBytes?: numb
 			else if (file.state === 'placing' && file.open) {
 				const row = database.rowsOf(id).find(({ needs, answer }) => needs && !answer);
 				const unreadable = row?.values.amount === null;
-				await desk.answer(id, row?.row ?? 0, unreadable ? { leaveOut: true } : { name: 'Gopal' });
+				await desk.answer(id, row?.row ?? 0, unreadable ? { leaveOut: true } : { name: 'Gopal' }, null);
 			} else if (file.state === 'placing') await desk.bringIn(id, file.choices);
 			else if (file.state === 'last_step') {
 				for (const one of await hands.imports.atLastStep(database.now.toISOString())) await desk.lastStep(one);
@@ -602,11 +602,11 @@ describe('what people do with an import', () => {
 		const [row] = needing;
 		// The same row answered twice at once is answered once more, and counted once.
 		await Promise.all([
-			one.desk.answer(id, row?.row ?? 0, { leaveOut: true }),
-			other.desk.answer(id, row?.row ?? 0, { leaveOut: true }),
+			one.desk.answer(id, row?.row ?? 0, { leaveOut: true }, null),
+			other.desk.answer(id, row?.row ?? 0, { leaveOut: true }, null),
 		]);
 		expect(world.find(id)).toMatchObject({ open: needing.length - 1, choices: 2 });
-		for (const more of needing.slice(1)) await one.desk.answer(id, more.row, { leaveOut: true });
+		for (const more of needing.slice(1)) await one.desk.answer(id, more.row, { leaveOut: true }, null);
 		const { choices } = world.find(id);
 		expect(await code(one.desk.bringIn(id, choices - 1))).toBe('import_changed');
 		const brought = await Promise.all([one.desk.bringIn(id, choices), other.desk.bringIn(id, choices)]);
@@ -636,19 +636,20 @@ describe('what people do with an import', () => {
 		for (const press of [
 			desk.giveUp('imp_none'),
 			desk.undo('imp_none', null),
-			desk.answer('imp_none', 1, {}),
+			desk.answer('imp_none', 1, {}, null),
 			desk.uploadParts('imp_none', [1]),
 		])
 			expect(await code(press)).toBe('import_not_found');
 		const id = await world.brought(good(92, 12), worker);
 		expect(await code(desk.undo(id, null))).toBe('import_not_now');
 		expect(await code(desk.bringIn(id, 0))).toBe('import_not_now');
-		expect(await code(desk.answer(id, 1, {}))).toBe('import_not_now');
+		expect(await code(desk.answer(id, 1, {}, null))).toBe('import_not_now');
 		expect(await code(desk.uploadParts(id, [1]))).toBe('import_not_now');
 		await world.goOn(id, worker, 'placing');
 		const fine = world.database.rowsOf(id).find(({ needs }) => !needs);
-		expect(await code(desk.answer(id, fine?.row ?? 0, {}))).toBe('import_row_not_asked');
-		expect(await code(desk.answer(id, 999, {}))).toBe('import_row_not_asked');
+		expect(await code(desk.answer(id, fine?.row ?? 0, {}, null))).toBe('import_answer_unfit');
+		expect(await code(desk.answer(id, fine?.row ?? 0, { leaveOut: true }, null))).toBe('import_row_not_asked');
+		expect(await code(desk.answer(id, 999, { leaveOut: true }, null))).toBe('import_row_not_asked');
 	});
 
 	it('goes on with the same file, and refuses another one until the first has ended', async () => {

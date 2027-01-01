@@ -1,7 +1,7 @@
 import type {
 	FileImport,
+	FileImportAnswered,
 	FileImportKind,
-	FileImportRow,
 	FileImportState,
 	FileImportTrouble,
 } from '@saha-textile/contracts';
@@ -27,6 +27,7 @@ export type ImportRefusal =
 	| 'import_not_now'
 	| 'import_changed'
 	| 'import_row_not_asked'
+	| 'import_answer_unfit'
 	| 'import_rows_open'
 	| 'import_file_incomplete'
 	| 'import_columns_needed';
@@ -277,19 +278,21 @@ export class FileImportDesk {
 	}
 
 	/** What a person says to a row that needs it. Everybody's other answers stay. */
-	async answer(id: string, row: number, answer: NonNullable<FileImportRow['answer']>): Promise<FileImport> {
+	async answer(id: string, row: number, says: FileImportAnswered['says'], by: string | null): Promise<FileImport> {
 		return this.parts.transactions.withTransaction(async (context) => {
 			const file = await this.parts.imports.find(id, context);
 			if (!file) throw new ImportRefusedError('import_not_found');
 			if (afterEvent(file.state, 'row_answered') !== 'stays')
 				throw new ImportRefusedError('import_not_now', file);
-			const answered = await this.parts.rows.answer(id, row, answer, context);
+			if (!this.kindOf(file).answerFits(says)) throw new ImportRefusedError('import_answer_unfit', file);
+			const at = this.parts.now().toISOString();
+			const answered = await this.parts.rows.answer(id, row, { says, by, at }, context);
 			if (!answered) throw new ImportRefusedError('import_row_not_asked', file);
 			const from = { state: file.state, run: file.run, choices: file.choices };
 			const to = {
 				open: file.open - (answered.first ? 1 : 0),
 				choices: file.choices + 1,
-				movedAt: this.parts.now().toISOString(),
+				movedAt: at,
 			};
 			const moved = await this.parts.imports.change(id, from, to, context);
 			if (!moved) throw new ImportRefusedError('import_changed', file);

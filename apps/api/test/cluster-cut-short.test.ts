@@ -206,6 +206,7 @@ describe('the worker’s timed jobs', () => {
 			'worker-page-go-live-waiting',
 			'worker-insights-refresh',
 			SAFETY_NET,
+			'worker-file-imports',
 		]);
 		expect(recordsEveryRun({ when: { pattern: '30 3 * * *' } })).toBe(true);
 	});

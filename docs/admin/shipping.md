@@ -56,7 +56,7 @@ The decision blocks, the condition groups, the walk through them and their check
 
 ## Where rules apply
 
-Chooses the rule set each zone uses site-wide. It also lists **exceptions**: a category (with or without its sub-categories) or a product, with a choice for each zone. The choices are the site-wide rule set, another active rule set, free, or can't ship to that zone.
+Chooses the rule set each zone uses site-wide. It also lists **exceptions**: a category (with or without its sub-categories) or a product, with a choice for each zone. The choices are the site-wide rule set, another active rule set, free, or can't ship to that zone. A change is saved only over the exception its pop-up was filled from (`expectedUpdatedAt`): if somebody else changed it meanwhile, theirs stays and the save is refused.
 
 ## Couriers
 

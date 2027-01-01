@@ -35,6 +35,8 @@ interface ShopDraft {
 /** The exception pop-up as edited. */
 interface ExceptionDraft {
 	id: string | null;
+	/** Of the exception the pop-up was filled from; null for a new one. */
+	updatedAt: string | null;
 	kind: 'employee' | 'designation';
 	employeeId: string;
 	designation: string;
@@ -214,6 +216,7 @@ export class WhereCommissionApplies {
 			exception
 				? {
 						id: exception.id,
+						updatedAt: exception.updatedAt ?? null,
 						kind: exception.target.kind,
 						employeeId: exception.target.kind === 'employee' ? exception.target.employeeId : '',
 						designation: exception.target.kind === 'designation' ? exception.target.designation : '',
@@ -223,6 +226,7 @@ export class WhereCommissionApplies {
 					}
 				: {
 						id: null,
+						updatedAt: null,
 						kind: 'employee',
 						employeeId: '',
 						designation: '',
@@ -264,7 +268,7 @@ export class WhereCommissionApplies {
 			note: draft.note.trim(),
 		};
 		this.saving.set(true);
-		this.gateway.saveException(draft.id, body).subscribe({
+		this.gateway.saveException(draft.id, body, draft.updatedAt).subscribe({
 			next: () => {
 				this.openPopup?.close();
 				this.saved('ship_exception_saved');

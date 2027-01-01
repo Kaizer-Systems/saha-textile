@@ -3247,6 +3247,70 @@ describe('Refund now with one instruction per payment (brief "Refunds, fees and 
 		});
 	});
 
+	it('asks each payment for no more than earlier refunds left on it, the others giving the rest (R1-14)', async () => {
+		const refundCalls: { amountMinor: number }[] = [];
+		const made = setup({
+			payments: [
+				{ ...online(), refundClaimedINR: 2_000 },
+				pay('pm_upi', 'upi', 5_000),
+				{ ...pay('pm_gone', 'cash', 900), refundClaimedINR: 900 },
+			],
+			refundCalls,
+		});
+		const { note } = await issued(made);
+		const split = await made.service.refundSplit(note.id, NOW);
+		// ₹4,680 as they paid is ₹1,577.53, ₹2,629.21 and ₹473.26: the card has ₹1,000 left, the cash nothing.
+		expect(split.rest.map((row) => [row.paymentId, row.backINR])).toEqual([
+			['pm_on', 1_000],
+			['pm_upi', 3_680],
+		]);
+		expect(split.paidFrom.map((row) => row.method)).toEqual(['gateway', 'upi']);
+		const refunded = await withBank(made).service.refund(
+			note.id,
+			each([
+				{ paymentId: 'pm_on', way: { how: 'gateway' } },
+				{ paymentId: 'pm_upi', way: { how: 'upi', ledgerId: 'led_bank', reference: 'UTR412345678901' } },
+			]),
+			'adm_1',
+			NOW,
+		);
+		expect(refundCalls).toEqual([expect.objectContaining({ amountMinor: 100_000 })]);
+		expect(refunded.refund?.claims).toEqual([
+			expect.objectContaining({ paymentId: 'pm_on', paise: 100_000 }),
+			expect.objectContaining({ paymentId: 'pm_upi', paise: 368_000 }),
+		]);
+	});
+
+	it('goes on with the amounts it started with, whatever was refunded meanwhile (R1-14)', async () => {
+		const refundCalls: { amountMinor: number; refundReference: string }[] = [];
+		const options: Options = {
+			payments: [{ ...online(), refundClaimedINR: 2_000 }, pay('pm_cash', 'cash', 5_000)],
+			gateway: { outcome: 'throw' },
+			refundCalls,
+		};
+		const made = setup(options);
+		const { note } = await issued(made);
+		const ways = each([
+			{ paymentId: 'pm_on', way: { how: 'gateway' } },
+			{ paymentId: 'pm_cash', way: { how: 'cash', ledgerId: 'led_cash', reference: 'Till 2 slip' } },
+		]);
+		await expect(made.service.refund(note.id, ways, 'adm_1', NOW)).rejects.toThrow('timeout');
+		expect(made.notes.find((x) => x.id === note.id)?.refund?.sending?.shares).toEqual([
+			{ paymentId: 'pm_on', paise: 100_000 },
+			{ paymentId: 'pm_cash', paise: 368_000 },
+		]);
+		// Another refund gives its ₹2,000 back to the card meanwhile; only this one's own ₹1,000 stays claimed.
+		// A payment taken since has no share in it.
+		const since = pay('pm_late', 'upi', 500);
+		options.payments = [{ ...online(), refundClaimedINR: 1_000 }, pay('pm_cash', 'cash', 5_000), since];
+		options.gateway = { outcome: 'accepted' };
+		expect((await made.service.refundSplit(note.id, NOW)).rest.map((row) => row.backINR)).toEqual([1_000, 3_680]);
+		const done = await made.service.refund(note.id, ways, 'adm_1', NOW);
+		expect(done.refund?.parts?.map((part) => part.amountINR)).toEqual([1_000, 3_680]);
+		expect(refundCalls.map((call) => call.amountMinor)).toEqual([100_000, 100_000]);
+		expect(new Set(refundCalls.map((call) => call.refundReference)).size).toBe(1);
+	});
+
 	it('takes each gateway’s refund out of that gateway’s own clearing, one way or one per payment (A-10)', async () => {
 		const gatewayMoney = vi.fn(async (gateway: string) => ({ id: `led_${gateway}` }));
 		const one = setup({ payments: [online('pm_on', 4_680)] });

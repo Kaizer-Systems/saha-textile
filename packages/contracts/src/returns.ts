@@ -309,10 +309,17 @@ export const CreditNoteRefund = z.object({
 	 * A refund that was started and has not finished: its intent, saved with its claims before any gateway is asked.
 	 * `write` is the request that started it, so a retry finishes the same refund with the same references; a different
 	 * request is taken only once the gateway has said it made none of this one. Cleared when the refund is paid or
-	 * the gateway refuses it.
+	 * the gateway refuses it. `shares`: what each payment gives back of it, a part that claims nothing (cash, a bank
+	 * transfer) too, so a retry asks for the same amounts whatever else was refunded meanwhile.
 	 */
 	sending: z
-		.object({ at: IsoDateTime, by: Id.nullable(), write: z.unknown(), claims: z.array(CreditNoteRefundClaim) })
+		.object({
+			at: IsoDateTime,
+			by: Id.nullable(),
+			write: z.unknown(),
+			claims: z.array(CreditNoteRefundClaim),
+			shares: z.array(z.object({ paymentId: Id, paise: z.number().int().nonnegative() })).default([]),
+		})
 		.nullable()
 		.optional(),
 	/**

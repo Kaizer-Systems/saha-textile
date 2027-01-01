@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	gatewayRefundReference,
+	creditNoteRefundShares,
 	proRataParts,
 	refundablePayments,
 	refundInPaymentCurrency,
@@ -149,5 +150,55 @@ describe('a refund of an order paid in more than one way (wallet brief Q5 A)', (
 		expect(proRataParts([pay('card', 100)], 0)).toEqual([]);
 		expect(proRataParts([pay('card', 100)], -5)).toEqual([]);
 		expect(proRataParts([], 100)).toEqual([]);
+	});
+});
+
+describe('a credit note’s refund shared over the order’s payments (wallet brief Q5 A, audit R1-14)', () => {
+	const pay = (id: string, paidPaise: number, leftPaise = paidPaise) => ({ id, paidPaise, leftPaise });
+	const none = { rest: [], wallet: [], giftCard: [], setOff: [] };
+	const shares = (pays: Partial<Parameters<typeof creditNoteRefundShares>[0]>, paise: number) =>
+		Object.fromEntries(creditNoteRefundShares({ ...none, ...pays }, paise));
+
+	it('shares it as the order was paid, the last payment taking what rounding leaves', () => {
+		const pays = {
+			rest: [pay('online', 300_000), pay('upi', 100_000), pay('card', 200_000), pay('cash', 100_000)],
+		};
+		expect(shares(pays, 468_000)).toEqual({ online: 200_571, upi: 66_857, card: 133_714, cash: 66_858 });
+	});
+
+	it('gives each group its own share: the wallet’s, the gift cards’ and a set-off’s', () => {
+		const pays = {
+			rest: [pay('upi', 400)],
+			wallet: [pay('paypal', 300)],
+			giftCard: [pay('gift', 200)],
+			setOff: [pay('account', 100)],
+		};
+		expect(shares(pays, 500)).toEqual({ upi: 200, paypal: 150, gift: 100, account: 50 });
+	});
+
+	it('loses no paisa to rounding when only the wallet and the gift cards paid', () => {
+		const pays = { wallet: [pay('paypal', 100)], giftCard: [pay('gift', 100)] };
+		expect(shares(pays, 101)).toEqual({ paypal: 51, gift: 50 });
+	});
+
+	it('takes no more from a payment than it has left, the others giving the rest', () => {
+		// ₹800 of the card's ₹1,000 went back already: the card gives its last ₹200, the UPI payment ₹800.
+		const pays = { rest: [pay('card', 100_000, 20_000), pay('upi', 100_000)] };
+		expect(shares(pays, 100_000)).toEqual({ card: 20_000, upi: 80_000 });
+		expect(
+			shares(
+				{ rest: [pay('card', 100, 0)], wallet: [pay('paypal', 100, 30)], setOff: [pay('account', 100)] },
+				90,
+			),
+		).toEqual({ card: 0, paypal: 30, account: 60 });
+	});
+
+	it('leaves what no payment has room for on the first, whose claim then refuses it', () => {
+		expect(shares({ rest: [pay('card', 100, 10), pay('upi', 100, -5)] }, 50)).toEqual({ card: 50, upi: 0 });
+	});
+
+	it('keeps all of it on the account when only a set-off paid, and shares nothing over no payment', () => {
+		expect(shares({ setOff: [pay('account', 100)] }, 40)).toEqual({ account: 40 });
+		expect(shares({}, 40)).toEqual({});
 	});
 });

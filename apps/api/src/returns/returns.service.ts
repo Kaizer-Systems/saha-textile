@@ -64,6 +64,7 @@ import {
 	creditLinesFor,
 	creditNoteCancelAllowed,
 	creditNoteDeadline,
+	creditNoteRefundShares,
 	creditNotePosting,
 	creditNoteProblems,
 	creditNoteStands,
@@ -138,6 +139,7 @@ import {
 	type ShipmentRepository,
 	type ShippingRuleRepository,
 	shipmentStatusOf,
+	spreadAsPaid,
 	type SiteSettingsRepository,
 	type StockHoldRepository,
 	type StockMovementPort,
@@ -296,6 +298,25 @@ export function refuseWhileRefundIsSent(note: Pick<CreditNote, 'refund'>): void 
 
 /** Paise given back by one way. */
 type Given = { way: CreditNoteBackWay; paise: number };
+/** A payment and its share of a refund, in paise; never an empty one. */
+type PaymentShare = [OrderPayment, number];
+const sharePaise = (shares: readonly PaymentShare[]) => shares.reduce((sum, [, paise]) => sum + paise, 0);
+/** What a credit note's refund gives back now, and through which payments, each group on its own. */
+interface RefundShares {
+	walletPays: OrderPayment[];
+	otherPays: OrderPayment[];
+	giftPays: OrderPayment[];
+	walletShares: PaymentShare[];
+	restShares: PaymentShare[];
+	giftShares: PaymentShare[];
+	walletPaise: number;
+	giftPaise: number;
+	restPaise: number;
+	/** What an earlier set-off paid: it stays on the business account. */
+	keptPaise: number;
+	/** Every payment's share as it is saved when the refund starts. */
+	shares: NonNullable<NonNullable<CreditNoteRefund['sending']>['shares']>;
+}
 
 /**
  * F-17 (audit, 12 Dec 2026; `DEC-CUSTOMER-CREDIT`): "kept on the customer's account" means a business buyer's own
@@ -2452,15 +2473,7 @@ export class ReturnsService {
 	 * order paid partly that way and partly another gets each share back where it came from, in proportion: the
 	 * wallet's share to the nearest paisa, all of it when nothing else paid.
 	 */
-	private async walletShare(note: CreditNote): Promise<{
-		walletPays: OrderPayment[];
-		otherPays: OrderPayment[];
-		giftPays: OrderPayment[];
-		walletPaise: number;
-		giftPaise: number;
-		restPaise: number;
-		keptPaise: number;
-	}> {
+	private async walletShare(note: CreditNote, keepStarted: boolean): Promise<RefundShares> {
 		const live = (await this.payments.listByOrder(note.orderId)).filter(
 			(p) => p.amountINR > 0 && p.state !== 'failed' && p.state !== 'void' && p.state !== 'refunded',
 		);
@@ -2472,22 +2485,53 @@ export class ReturnsService {
 		const giftPays = paidOut.filter((p) => refundsToGiftCard(p));
 		const walletPays = paidOut.filter((p) => !refundsToGiftCard(p) && refundsToWallet(p));
 		const otherPays = paidOut.filter((p) => !refundsToGiftCard(p) && !refundsToWallet(p));
-		const sum = (list: readonly OrderPayment[]) =>
-			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
-		const refundablePaise = toPaise(await this.refundableINR(note));
-		const keptPaise = setOffPays.length ? Math.round((refundablePaise * sum(setOffPays)) / sum(live)) : 0;
-		const totalPaise = refundablePaise - keptPaise;
-		const all = sum(walletPays) + sum(otherPays) + sum(giftPays);
-		const walletPaise = walletPays.length ? Math.round((totalPaise * sum(walletPays)) / all) : 0;
-		const giftPaise = giftPays.length ? Math.round((totalPaise * sum(giftPays)) / all) : 0;
+		const sending = note.refund?.sending;
+		const saved = keepStarted ? (sending?.shares ?? []) : [];
+		// R1-14: what each payment has left: what it paid less what refunds have claimed of it, but for this note's own
+		// claims, which this refund keeps or gives back. A refund gone on with keeps the shares it started with.
+		const mine = (id: string) =>
+			(sending?.claims ?? []).reduce((sum, claim) => sum + (claim.paymentId === id ? claim.paise : 0), 0);
+		const asked = (list: readonly OrderPayment[]) =>
+			list.map(({ id, amountINR, refundClaimedINR }) => {
+				const paidPaise = toPaise(amountINR);
+				return { id, paidPaise, leftPaise: paidPaise - toPaise(refundClaimedINR ?? 0) + mine(id) };
+			});
+		const refundablePaise = saved.length
+			? saved.reduce((sum, share) => sum + share.paise, 0)
+			: toPaise(await this.refundableINR(note));
+		const shares = saved.length
+			? new Map(saved.map((share) => [share.paymentId, share.paise]))
+			: creditNoteRefundShares(
+					{
+						rest: asked(otherPays),
+						wallet: asked(walletPays),
+						giftCard: asked(giftPays),
+						setOff: asked(setOffPays),
+					},
+					refundablePaise,
+				);
+		const sharesOf = (list: readonly OrderPayment[]) =>
+			list.flatMap((payment): PaymentShare[] => {
+				const paise = shares.get(payment.id) ?? 0;
+				return paise > 0 ? [[payment, paise]] : [];
+			});
+		const walletShares = sharesOf(walletPays);
+		const giftShares = sharesOf(giftPays);
+		const keptPaise = sharePaise(sharesOf(setOffPays));
+		const walletPaise = sharePaise(walletShares);
+		const giftPaise = sharePaise(giftShares);
 		return {
 			walletPays,
 			otherPays,
 			giftPays,
+			walletShares,
+			restShares: sharesOf(otherPays),
+			giftShares,
 			walletPaise,
 			giftPaise,
-			restPaise: totalPaise - walletPaise - giftPaise,
+			restPaise: refundablePaise - keptPaise - walletPaise - giftPaise,
 			keptPaise,
+			shares: [...shares].map(([paymentId, paise]) => ({ paymentId, paise })),
 		};
 	}
 
@@ -2499,12 +2543,9 @@ export class ReturnsService {
 	private async markupBack(
 		note: CreditNote,
 		order: Order,
-		walletPays: OrderPayment[],
-		walletPaise: number,
+		walletShares: readonly PaymentShare[],
 	): Promise<{ paise: number; percent: number; why: NonNullable<CreditNoteRefundSplit['markupWhy']> }> {
-		const sum = (list: readonly OrderPayment[]) =>
-			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
-		const paypalPaise = sum(walletPays.filter(isPaypal));
+		const paypalPaise = sharePaise(walletShares.filter(([payment]) => isPaypal(payment)));
 		const entry = note.returnId ? await this.returns.get(note.returnId) : null;
 		// W10: the return's reason, the fault its price adjustment names, or the note's own kind (a parcel lost, a price
 		// agreed lower, refused at the door).
@@ -2512,25 +2553,18 @@ export class ReturnsService {
 		const why = reason ?? note.kind;
 		const percent = paypalPaise ? (order.currencyRecord?.markupPercent ?? 0) : 0;
 		if (!percent || !markupBackOnCreditNote(note.kind, reason)) return { paise: 0, percent, why };
-		return { paise: markupOn(Math.round((walletPaise * paypalPaise) / sum(walletPays)), percent), percent, why };
-	}
-
-	/**
-	 * Brief "Refunds, fees and draft entries" §1 (19 Dec 2026): the rest shared between the payments it goes back to, in the
-	 * proportion they paid, to the paisa (the last takes what rounding leaves).
-	 */
-	private restShares(pays: readonly OrderPayment[], restPaise: number): [OrderPayment, number][] {
-		return this.giftCardShares(pays, restPaise);
+		return { paise: markupOn(paypalPaise, percent), percent, why };
 	}
 
 	/** Wallet brief W10: how a credit note's refund splits between the customer's wallet and the rest, before it is made. */
 	async refundSplit(id: string, now = new Date()): Promise<CreditNoteRefundSplit> {
 		const note = await this.creditNote(id);
-		const { walletPays, otherPays, giftPays, walletPaise, giftPaise, restPaise } = await this.walletShare(note);
+		const { walletPays, otherPays, giftPays, walletPaise, giftPaise, restPaise, ...shares } =
+			await this.walletShare(note, true);
 		const sumOf = (list: readonly OrderPayment[]) =>
 			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0) / 100;
 		const order = await this.order(note.orderId);
-		const markup = walletPaise > 0 ? await this.markupBack(note, order, walletPays, walletPaise) : null;
+		const markup = walletPaise > 0 ? await this.markupBack(note, order, shares.walletShares) : null;
 		return {
 			walletINR: walletPaise / 100,
 			restINR: restPaise / 100,
@@ -2538,7 +2572,7 @@ export class ReturnsService {
 			markupPercent: markup?.percent ?? 0,
 			markupWhy: markup?.why ?? null,
 			// Owner, 7 Dec 2026: "Back to the … it was paid from (…)" names the payments the rest goes back to.
-			paidFrom: otherPays.map((p) => ({
+			paidFrom: shares.restShares.map(([p]) => ({
 				method: p.method,
 				gateway: p.gateway?.id ?? null,
 				reference: p.gateway?.reference ?? p.reference ?? p.receiptNumber,
@@ -2546,12 +2580,12 @@ export class ReturnsService {
 			walletAskable: !!walletOwner(order.buyer) && !!this.wallet,
 			// Gift cards (7 Dec 2026): the gift card share, back as new lots, each with its date and why.
 			giftCardINR: giftPaise / 100,
-			giftCardLots: this.giftCardShares(giftPays, giftPaise).flatMap(
+			giftCardLots: shares.giftShares.flatMap(
 				([payment, share]) => this.giftCards?.refundPreview(payment, share / 100, istDay(now)) ?? [],
 			),
 			paidINR: { giftCard: sumOf(giftPays), wallet: sumOf(walletPays), rest: sumOf(otherPays) },
 			// One row per payment the rest goes back to, each its own way (19 Dec 2026).
-			rest: this.restShares(otherPays, restPaise).map(([p, share]) => ({
+			rest: shares.restShares.map(([p, share]) => ({
 				paymentId: p.id,
 				method: p.method,
 				gateway: p.gateway?.id ?? null,
@@ -2574,26 +2608,14 @@ export class ReturnsService {
 	}
 
 	/** The payments a refund to the wallet came from, each with its share; the mark-up given back is PayPal's own. */
-	private walletFrom(shares: readonly [OrderPayment, number][], markupPaise: number): WalletEntryPart[] {
-		const paypal = shares.flatMap(([payment]) => (isPaypal(payment) ? [payment] : []));
-		const markups = new Map(this.giftCardShares(paypal, markupPaise).map(([{ id }, paise]) => [id, paise]));
+	private walletFrom(shares: readonly PaymentShare[], markupPaise: number): WalletEntryPart[] {
+		const paypal = shares.flatMap(([payment, paidPaise]) =>
+			isPaypal(payment) ? [{ id: payment.id, paidPaise }] : [],
+		);
+		const markups = new Map(spreadAsPaid(paypal, markupPaise).map(({ id, paise }) => [id, paise]));
 		return shares
 			.map(([{ id }, paise]) => ({ paymentId: id, amountINR: fromPaise(paise + (markups.get(id) ?? 0)) }))
 			.filter(({ amountINR }) => amountINR > 0);
-	}
-
-	/** A gift card share spread over the order's gift card payments (usually one), to the paisa. */
-	private giftCardShares(pays: readonly OrderPayment[], giftPaise: number): [OrderPayment, number][] {
-		const total = pays.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
-		let left = giftPaise;
-		return pays.map((payment, index) => {
-			const share =
-				index === pays.length - 1
-					? left
-					: Math.round((giftPaise * Math.round(payment.amountINR * 100)) / total);
-			left -= share;
-			return [payment, share];
-		});
 	}
 
 	/**
@@ -2602,7 +2624,7 @@ export class ReturnsService {
 	 */
 	private async giftCardShare(
 		note: CreditNote,
-		pays: readonly OrderPayment[],
+		shares: readonly PaymentShare[],
 		giftPaise: number,
 		actorId: string | null,
 		now: Date,
@@ -2634,7 +2656,7 @@ export class ReturnsService {
 			actorId,
 		);
 		const lots: NonNullable<CreditNoteRefund['giftCard']>['lots'] = [];
-		for (const [payment, share] of this.giftCardShares(pays, giftPaise)) {
+		for (const [payment, share] of shares) {
 			const back = await giftCards.refundToCards(
 				payment,
 				share / 100,
@@ -2727,6 +2749,7 @@ export class ReturnsService {
 		claims: readonly Claim[],
 		/** All this refund gives back, asked again as it starts. */
 		totalPaise: number,
+		shares: RefundShares['shares'],
 		actorId: string | null,
 		now: Date,
 		replaced: Replaced | null,
@@ -2750,7 +2773,13 @@ export class ReturnsService {
 					...note,
 					refund: {
 						...note.refund,
-						sending: { at: now.toISOString(), by: actorId, write, claims: [...claims] },
+						sending: {
+							at: now.toISOString(),
+							by: actorId,
+							write,
+							claims: [...claims],
+							shares: [...shares],
+						},
 					},
 				}),
 				note.version,
@@ -2845,11 +2874,9 @@ export class ReturnsService {
 				throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
 	}
 
-	/** Shares of payments as claims, without the empty ones. */
-	private claimsOf(shares: readonly [OrderPayment, number][], gatewayReference: string | null = null): Claim[] {
-		return shares
-			.filter(([, paise]) => paise > 0)
-			.map(([payment, paise]) => ({ paymentId: payment.id, paise, gatewayReference }));
+	/** Shares of payments as claims. */
+	private claimsOf(shares: readonly PaymentShare[]): Claim[] {
+		return shares.map(([payment, paise]) => ({ paymentId: payment.id, paise, gatewayReference: null }));
 	}
 
 	/**
@@ -2880,15 +2907,15 @@ export class ReturnsService {
 		// A refund of this note started earlier is gone on with, or gives way as this one takes its claims.
 		let replaced = await this.resume(note, write);
 		if (write.how === 'set_off') return this.refundBySetOff(note, write, actorId, now);
-		const { walletPays, otherPays, giftPays, walletPaise, giftPaise, restPaise, keptPaise } =
-			await this.walletShare(note);
+		const shared = await this.walletShare(note, !replaced);
+		const { walletShares, restShares, giftShares, walletPaise, giftPaise, restPaise, keptPaise } = shared;
 		// A-58: nothing was received above what the order is worth, so there is nothing to give back.
 		const allPaise = walletPaise + restPaise + giftPaise + keptPaise;
 		if (allPaise <= 0) throw new ConflictException(accountsRefusal('credit_note_refund_nothing_received'));
 		// The gift card share goes back by itself (below); the rest of this is the wallet's and the other ways'.
 		const totalPaise = walletPaise + restPaise;
 		if (totalPaise === 0 && giftPaise > 0)
-			return this.refundToGiftCardsOnly(note, giftPays, giftPaise, keptPaise, actorId, now, replaced);
+			return this.refundToGiftCardsOnly(note, giftShares, giftPaise, keptPaise, actorId, now, replaced);
 		// W24: what an earlier set-off paid stays on the business account; the note's credit there already covers it.
 		const setOffINR = ((note.refund?.setOffINR ?? 0) * 100 + keptPaise) / 100;
 		if (keptPaise > 0 && totalPaise === 0)
@@ -2915,16 +2942,7 @@ export class ReturnsService {
 		// One instruction per payment (19 Dec 2026): the rest goes back payment by payment, each its own way; with no rest,
 		// the wallet's share is all there is.
 		if (write.how === 'each' && restPaise > 0)
-			return this.refundEach(note, write, actorId, now, replaced, {
-				walletPays,
-				otherPays,
-				giftPays,
-				walletPaise,
-				giftPaise,
-				restPaise,
-				keptPaise,
-				setOffINR,
-			});
+			return this.refundEach(note, write, actorId, now, replaced, { ...shared, setOffINR });
 		if (write.how === 'each') return this.refund(id, { how: 'wallet', buyerAsked: null }, actorId, now);
 		if (restPaise === 0 && walletPaise > 0 && write.how !== 'wallet')
 			throw new BadRequestException(accountsRefusal('credit_note_refund_paypal_to_wallet'));
@@ -2944,9 +2962,9 @@ export class ReturnsService {
 		// hand from a cash or bank ledger is tied to no payment (owner, 16 Dec 2026: the only ways that may pay out more
 		// than a payment's own share), so it claims none; the rule's cap above still holds it.
 		const ownClaims: Claim[] = [
-			...this.claimsOf(this.giftCardShares(walletPays, walletPaise)),
-			...this.claimsOf(this.giftCardShares(giftPays, giftPaise)),
-			...(atRequest ? this.claimsOf(this.restShares(otherPays, restPaise)) : []),
+			...this.claimsOf(walletShares),
+			...this.claimsOf(giftShares),
+			...(atRequest ? this.claimsOf(restShares) : []),
 		];
 		let gatewayClaim: Claim[] = [];
 		let live = note;
@@ -2963,7 +2981,7 @@ export class ReturnsService {
 				'current_liabilities',
 				actorId,
 			);
-			markupPaise = walletPaise > 0 ? (await this.markupBack(note, order, walletPays, walletPaise)).paise : 0;
+			markupPaise = walletPaise > 0 ? (await this.markupBack(note, order, walletShares)).paise : 0;
 			// CA A2.10 (a): the mark-up given back is our cost, an indirect expense (CH-COMMON v11), made at first use.
 			if (markupPaise > 0)
 				markupLedger = await this.ledger.ensureRoleLedger(
@@ -2984,12 +3002,12 @@ export class ReturnsService {
 		let reference = walletReference;
 		// All of it to the wallet: the PayPal share, and the rupee share when the buyer asked.
 		let paidBack: Pick<CreditNoteRefund, 'paymentId' | 'currency' | 'amount'> = {
-			paymentId: (walletPays[0] ?? otherPays[0])?.id ?? null,
+			paymentId: (walletShares[0] ?? restShares[0])?.[0].id ?? null,
 			currency: 'INR',
 			amount: totalPaise / 100,
 		};
 		if (write.how === 'gateway') {
-			const paid = otherPays.find((p) => p.method === 'gateway' && p.gateway?.reference);
+			const paid = shared.otherPays.find((p) => p.method === 'gateway' && p.gateway?.reference);
 			if (!paid?.gateway?.reference)
 				throw new BadRequestException(accountsRefusal('credit_note_refund_no_gateway_payment'));
 			// FX8: back through the gateway that took it, in the currency it came in, as the same share of what was paid,
@@ -3011,7 +3029,7 @@ export class ReturnsService {
 			// The intent first: the claims and "being sent" are saved before the gateway hears of this refund.
 			gatewayClaim = [{ paymentId: paid.id, paise: restPaise, gatewayReference: reference }];
 			const claims = [...ownClaims, ...gatewayClaim];
-			live = await this.startRefund(note, write, claims, allPaise, actorId, now, replaced);
+			live = await this.startRefund(note, write, claims, allPaise, shared.shares, actorId, now, replaced);
 			// Whatever it replaced gave way as it started.
 			replaced = null;
 			const result = await port.refundPayment({
@@ -3087,7 +3105,7 @@ export class ReturnsService {
 					)
 				: null;
 			const giftCard =
-				giftPaise > 0 ? await this.giftCardShare(note, giftPays, giftPaise, actorId, now, context) : null;
+				giftPaise > 0 ? await this.giftCardShare(note, giftShares, giftPaise, actorId, now, context) : null;
 			const order = await this.order(note.orderId);
 			await this.account(order, note, 'refund', (totalPaise + giftPaise) / 100, actorId, at, context);
 			await this.promoBack(note, actorId, now, context);
@@ -3099,13 +3117,7 @@ export class ReturnsService {
 						amountINR: ((atRequest ? totalPaise : walletPaise) + markupPaise) / 100,
 						order: { id: note.orderId, number: note.orderNumber },
 						document: { type: 'creditNote', id: note.id, number: note.number },
-						from: this.walletFrom(
-							[
-								...this.giftCardShares(walletPays, walletPaise),
-								...(atRequest ? this.restShares(otherPays, restPaise) : []),
-							],
-							markupPaise,
-						),
+						from: this.walletFrom([...walletShares, ...(atRequest ? restShares : [])], markupPaise),
 						...(markupPaise ? { note: `PayPal mark-up refunded: ₹${markupPaise / 100}` } : {}),
 						by: actorId,
 						generation: refundUndos(note),
@@ -3129,7 +3141,7 @@ export class ReturnsService {
 					wallet: walletVoucher
 						? {
 								amountINR: walletPaise / 100,
-								paymentId: walletPays[0]?.id as string,
+								paymentId: (walletShares[0] as PaymentShare)[0].id,
 								voucherId: walletVoucher.id,
 								reference: walletReference,
 							}
@@ -3183,43 +3195,32 @@ export class ReturnsService {
 		actorId: string | null,
 		now: Date,
 		replaced: Replaced | null,
-		share: {
-			walletPays: OrderPayment[];
-			otherPays: OrderPayment[];
-			giftPays: OrderPayment[];
-			walletPaise: number;
-			giftPaise: number;
-			restPaise: number;
-			keptPaise: number;
-			setOffINR: number;
-		},
+		share: RefundShares & { setOffINR: number },
 	): Promise<CreditNote> {
-		const { walletPays, walletPaise, giftPays, giftPaise, restPaise, keptPaise, setOffINR } = share;
+		const { walletShares, walletPaise, giftShares, giftPaise, restPaise, keptPaise, setOffINR } = share;
 		const ways = new Map(write.payments.map((p) => [p.paymentId, p.way]));
 		const chart = await this.ledger.chart();
 		const at = now.toISOString();
 		const earlier = await this.notes.listForOrder(note.orderId);
 		// Every share is checked first, its gateway and what is left on its payment too: nothing is claimed, marked as being
 		// sent or asked of a gateway until all of them can go.
-		const parts = this.restShares(share.otherPays, restPaise)
-			.filter(([, paise]) => paise > 0)
-			.map(([payment, paise]) => {
-				const way = ways.get(payment.id);
-				if (!way) throw new BadRequestException(accountsRefusal('refund_payment_way_missing'));
-				const refusal =
-					refundWayRefusal(payment, way.how) ??
-					(way.how === 'upi' || way.how === 'bank_transfer' || way.how === 'cash'
-						? refundLedgerRefusal(way.how, this.ledgerKind(chart, way.ledgerId))
-						: null);
-				if (refusal) throw new BadRequestException(accountsRefusal(refusal));
-				if (way.how === 'gateway')
-					return { payment, paise, way, asked: null, ask: this.gatewayShare(payment, paise, earlier) };
-				if (way.how !== 'wallet') return { payment, paise, way, asked: null, ask: null };
-				// Owner, 7 Dec 2026: a rupee share to the wallet only because the buyer asked, with their words.
-				if (!rupeeShareToWallet(way.buyerAsked))
-					throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
-				return { payment, paise, way, asked: way.buyerAsked, ask: null };
-			});
+		const parts = share.restShares.map(([payment, paise]) => {
+			const way = ways.get(payment.id);
+			if (!way) throw new BadRequestException(accountsRefusal('refund_payment_way_missing'));
+			const refusal =
+				refundWayRefusal(payment, way.how) ??
+				(way.how === 'upi' || way.how === 'bank_transfer' || way.how === 'cash'
+					? refundLedgerRefusal(way.how, this.ledgerKind(chart, way.ledgerId))
+					: null);
+			if (refusal) throw new BadRequestException(accountsRefusal(refusal));
+			if (way.how === 'gateway')
+				return { payment, paise, way, asked: null, ask: this.gatewayShare(payment, paise, earlier) };
+			if (way.how !== 'wallet') return { payment, paise, way, asked: null, ask: null };
+			// Owner, 7 Dec 2026: a rupee share to the wallet only because the buyer asked, with their words.
+			if (!rupeeShareToWallet(way.buyerAsked))
+				throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
+			return { payment, paise, way, asked: way.buyerAsked, ask: null };
+		});
 		const order = await this.order(note.orderId);
 		const asked = parts.find((part) => part.asked)?.asked;
 		const buyerAsked = asked ? buyerAskedRecord(asked, actorId, at) : null;
@@ -3237,7 +3238,7 @@ export class ReturnsService {
 				'current_liabilities',
 				actorId,
 			);
-			markupPaise = walletPaise > 0 ? (await this.markupBack(note, order, walletPays, walletPaise)).paise : 0;
+			markupPaise = walletPaise > 0 ? (await this.markupBack(note, order, walletShares)).paise : 0;
 			if (markupPaise > 0)
 				markupLedger = await this.ledger.ensureRoleLedger(
 					'paypal_markup_refunded',
@@ -3262,8 +3263,8 @@ export class ReturnsService {
 							},
 						],
 			),
-			...this.claimsOf(this.giftCardShares(walletPays, walletPaise)),
-			...this.claimsOf(this.giftCardShares(giftPays, giftPaise)),
+			...this.claimsOf(walletShares),
+			...this.claimsOf(giftShares),
 		];
 		// Where each gateway's money waits, known before any gateway is asked: nothing may fail between its answer and the
 		// books.
@@ -3271,7 +3272,7 @@ export class ReturnsService {
 		for (const { payment, ask } of parts)
 			if (ask) gatewayLedgers.set(payment.id, await this.gatewayMoney(payment, actorId));
 		const allPaise = walletPaise + restPaise + giftPaise + keptPaise;
-		const live = await this.startRefund(note, write, claims, allPaise, actorId, now, replaced);
+		const live = await this.startRefund(note, write, claims, allPaise, share.shares, actorId, now, replaced);
 		// Each share where it goes: the gateway asked now (its own reference), the others as typed.
 		const done: (Omit<CreditNoteRefundPart, 'voucherId'> & { ledger: { role: string } | { id: string } })[] = [];
 		for (const [index, { payment, paise, way, ask }] of parts.entries()) {
@@ -3383,7 +3384,7 @@ export class ReturnsService {
 						)
 					: null;
 			const giftCard =
-				giftPaise > 0 ? await this.giftCardShare(note, giftPays, giftPaise, actorId, now, context) : null;
+				giftPaise > 0 ? await this.giftCardShare(note, giftShares, giftPaise, actorId, now, context) : null;
 			await this.account(
 				order,
 				note,
@@ -3404,7 +3405,7 @@ export class ReturnsService {
 						document: { type: 'creditNote', id: note.id, number: note.number },
 						from: this.walletFrom(
 							[
-								...this.giftCardShares(walletPays, walletPaise),
+								...walletShares,
 								...parts.flatMap(({ payment, paise, way }): [OrderPayment, number][] =>
 									way.how === 'wallet' ? [[payment, paise]] : [],
 								),
@@ -3436,7 +3437,7 @@ export class ReturnsService {
 					wallet: walletVoucher
 						? {
 								amountINR: walletPaise / 100,
-								paymentId: (walletPays[0] as OrderPayment).id,
+								paymentId: (walletShares[0] as PaymentShare)[0].id,
 								voucherId: walletVoucher.id,
 								reference: walletReference,
 							}
@@ -3527,7 +3528,7 @@ export class ReturnsService {
 	/** An order paid wholly by gift card: all of the note comes back to the gift card balance as new lots. */
 	private async refundToGiftCardsOnly(
 		note: CreditNote,
-		pays: readonly OrderPayment[],
+		shares: readonly PaymentShare[],
 		giftPaise: number,
 		/** The share an earlier set-off paid, which stays on the business buyer's account. */
 		keptPaise: number,
@@ -3536,10 +3537,10 @@ export class ReturnsService {
 		replaced: Replaced | null,
 	): Promise<CreditNote> {
 		const at = now.toISOString();
-		const claims = this.claimsOf(this.giftCardShares(pays, giftPaise));
+		const claims = this.claimsOf(shares);
 		return this.tx.withTransaction(async (context) => {
 			await this.claimNow(note, claims, giftPaise + keptPaise, context, replaced);
-			const giftCard = await this.giftCardShare(note, pays, giftPaise, actorId, now, context);
+			const giftCard = await this.giftCardShare(note, shares, giftPaise, actorId, now, context);
 			await this.account(await this.order(note.orderId), note, 'refund', giftPaise / 100, actorId, at, context);
 			await this.promoBack(note, actorId, now, context);
 			const next = await this.saveRefund(
@@ -3553,7 +3554,7 @@ export class ReturnsService {
 					reference: giftCard.reference,
 					voucherId: giftCard.voucherId,
 					// Gift card money on the note means a gift card payment behind it: the first is named.
-					paymentId: (pays[0] as OrderPayment).id,
+					paymentId: (shares[0] as PaymentShare)[0].id,
 					currency: 'INR',
 					amount: giftPaise / 100,
 					wallet: null,

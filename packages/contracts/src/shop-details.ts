@@ -18,6 +18,8 @@ export const ShopDetails = z.object({
 	legalName: z.string().trim().max(200).default(''),
 	tradeName: z.string().trim().max(200).default(''),
 	gstin: z.string().trim().max(15).nullable().default(null),
+	/** The company's PAN, where Settings › Company has one. */
+	pan: z.string().nullable().optional(),
 	/** The principal place of business, as on the registration; several lines allowed. */
 	address: z.string().trim().max(400).default(''),
 	city: z.string().trim().max(100).default(''),
@@ -157,7 +159,7 @@ export function shopOnDocument(details: ShopDetails, brandShopName: string): Sho
 	};
 }
 
-/** The PAN inside the saved GSTIN, or null. */
-export function shopPan(details: Pick<ShopDetails, 'gstin'>): string | null {
-	return details.gstin ? panFromGstin(details.gstin) : null;
+/** The PAN typed in Settings › Company, else the one inside the GSTIN, or null. */
+export function shopPan(details: Pick<ShopDetails, 'gstin' | 'pan'>): string | null {
+	return details.pan || (details.gstin ? panFromGstin(details.gstin) : null);
 }

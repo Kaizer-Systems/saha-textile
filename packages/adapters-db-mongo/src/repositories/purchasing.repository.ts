@@ -1710,9 +1710,9 @@ export class MongoShopDetailsRepository implements ShopDetailsRepository {
 	private async sources(context?: TransactionContext): Promise<ShopSources> {
 		const session = sessionFrom(context) ?? null;
 		const now = new Date();
-		const company = await CompanyProfileModel.findById('company', { legalName: 1, tradeName: 1, names: 1 })
+		const company = await CompanyProfileModel.findById('company', { legalName: 1, tradeName: 1, pan: 1, names: 1 })
 			.session(session)
-			.lean<Pick<CompanyProfile, 'legalName' | 'tradeName' | 'names'>>()
+			.lean<Pick<CompanyProfile, 'legalName' | 'tradeName' | 'pan' | 'names'>>()
 			.exec();
 		const registrations = await GstRegistrationModel.find({}, HOME_FIELDS)
 			.session(session)

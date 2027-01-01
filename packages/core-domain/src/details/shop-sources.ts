@@ -3,8 +3,8 @@ import type { CompanyProfile, GstRegistration, Location, ShopDetails } from '@sa
 import { registrationOfLocation } from '../gst/location-gstin';
 
 /*
- * Each detail of the business is typed in one place ("When a detail changes", approved 31 Dec 2026): its names under
- * Settings › Company, its GSTIN under GST registrations, its address under Locations. Settings › Shop details types the
+ * Each detail of the business is typed in one place ("When a detail changes", approved 31 Dec 2026): its names and PAN
+ * under Settings › Company, its GSTIN under GST registrations, its address under Locations. Settings › Shop details types the
  * phone and the email, and shows the rest from there. What Shop details kept of its own before that is read only where
  * the place it is typed in now has nothing.
  */
@@ -16,7 +16,7 @@ type Place = Pick<
 >;
 
 export interface ShopSources {
-	company: Pick<CompanyProfile, 'legalName' | 'tradeName'> | null;
+	company: Pick<CompanyProfile, 'legalName' | 'tradeName' | 'pan'> | null;
 	registrations: readonly Registration[];
 	locations: readonly Place[];
 }
@@ -67,6 +67,7 @@ export function shopDetailsNow(kept: ShopDetails, { company, registrations, loca
 	return {
 		...kept,
 		...(company?.legalName ? { legalName: company.legalName, tradeName: company.tradeName } : {}),
+		...(company?.pan ? { pan: company.pan } : {}),
 		...(home ? { gstin: home.gstin } : {}),
 		...(place?.address ? { address: place.address, city: place.city, pin: place.pin } : {}),
 		registrationId: home?.id ?? null,

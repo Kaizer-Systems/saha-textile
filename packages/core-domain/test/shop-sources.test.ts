@@ -88,7 +88,7 @@ describe('the principal place of business', () => {
 describe('the shop’s details', () => {
 	it('come from the company, the home registration and the principal place, with the phone and email typed there', () => {
 		const sources = {
-			company: { legalName: 'K.R. Marketing', tradeName: '' },
+			company: { legalName: 'K.R. Marketing', tradeName: '', pan: 'AAPFS4821K' },
 			registrations: [bengal],
 			locations: [place('hat')],
 		};
@@ -96,6 +96,7 @@ describe('the shop’s details', () => {
 			...typed,
 			legalName: 'K.R. Marketing',
 			tradeName: '',
+			pan: 'AAPFS4821K',
 			gstin: '19NEW',
 			address: 'hat Road',
 			city: 'Kolkata',
@@ -111,7 +112,7 @@ describe('the shop’s details', () => {
 			...typed,
 			...nothing,
 		});
-		const bare = { company: { legalName: '', tradeName: '' }, registrations: [], locations: [] };
+		const bare = { company: { legalName: '', tradeName: '', pan: null }, registrations: [], locations: [] };
 		expect(shopDetailsNow(typed, bare)).toMatchObject({ legalName: 'Typed before', tradeName: 'Typed trade' });
 		const unaddressed = { ...bare, locations: [place('hat', { address: '' })] };
 		expect(shopDetailsNow({ ...typed, gstin: null }, unaddressed)).toMatchObject({

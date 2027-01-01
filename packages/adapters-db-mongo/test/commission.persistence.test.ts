@@ -250,8 +250,16 @@ describe.runIf(hasMongoEnv())('commission persistence (rs0)', () => {
 		} as never);
 		await OrderModel.collection.insertOne({
 			_id: `${P}ord_given`,
+			orderNumber: `${P}given`,
 			salesman: { employeeId: `${P}another` },
 			history: [{ kind: 'salesman', at }],
+		} as never);
+		// Its salesman was never changed, so it isn't read: what it says of them plays no part.
+		await OrderModel.collection.insertOne({
+			_id: `${P}ord_kept`,
+			orderNumber: `${P}kept`,
+			salesman: null,
+			history: [{ kind: 'placed', at }],
 		} as never);
 		const month = (context?: TransactionContext) =>
 			repository.salesBetween(seller, '2026-12-01', '2026-12-31', context);

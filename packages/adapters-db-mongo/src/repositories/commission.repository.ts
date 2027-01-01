@@ -241,6 +241,8 @@ export class MongoCommissionRepository implements CommissionRepository {
 			_id: { $in: [...new Set(sold.map((entry) => entry.orderId))] },
 			'history.kind': 'salesman',
 		})
+			// The history is kept as the contract shapes it, so the schema names none of the fields inside it.
+			.setOptions({ strictQuery: false })
 			.select({ salesman: 1, history: 1 })
 			.session(session)
 			.lean<(Pick<Order, 'salesman' | 'history'> & { _id: string })[]>()

@@ -6,6 +6,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ImportRuns } from '@core/file-imports/import-runs';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NavService } from '@data-access/services/nav.service';
@@ -31,6 +32,10 @@ vi.mock('@data-access/queries/media-library.queries', () => ({
 vi.mock('@data-access/queries/page-builder.queries', () => ({
 	injectPageBuilderAlertsQuery: () => ({ data: () => undefined }),
 }));
+vi.mock('@core/file-imports/file-imports.gateway', async (original) => ({
+	...(await original<object>()),
+	injectImportsToTellQuery: () => ({ data: () => undefined }),
+}));
 vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 	...(await original<object>()),
 	injectStockAlertsQuery: () => ({ data: () => undefined }),
@@ -53,6 +58,7 @@ function bell(count: number | undefined) {
 			{ provide: NavService, useValue: {} },
 			{ provide: AuthStore, useValue: { permissions: signal([]) } },
 			{ provide: StockGateway, useValue: { markSeen: vi.fn() } },
+			{ provide: ImportRuns, useValue: {} },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn(() => Promise.resolve()) } },
 		],
 	});

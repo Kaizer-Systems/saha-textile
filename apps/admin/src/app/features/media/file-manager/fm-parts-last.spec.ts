@@ -276,6 +276,18 @@ describe('media pieces: the last cases', () => {
 		state.active.set([{}]);
 		state.failedCount.set(0);
 		expect(tray.head()).not.toContain('fm_tray_failed');
+		// A change that went wrong is counted like a file that did, and one that waits for the person says so (2 Jan 2027).
+		state.active.set([]);
+		expect([tray.head(), tray.headIcon()]).toEqual(['fm_op_all_done', 'ri-checkbox-circle-line']);
+		state.operations.set([{ state: 'waits' }]);
+		expect([tray.head(), tray.headIcon()]).toEqual(['import_state_you', 'ri-error-warning-line']);
+		state.doneCount.set(2);
+		expect(tray.head()).toContain('import_state_you · fm_tray_done');
+		state.operations.set([{ state: 'failed' }]);
+		expect(tray.head()).toContain('fm_tray_failed');
+		expect(tray.headIcon()).toBe('ri-error-warning-line');
+		state.active.set([{}]);
+		expect(tray.headIcon()).toBe('ri-loader-4-line');
 		state.renamed.next({ savedAs: 'brief (1).pdf' });
 		expect(toastr.success).toHaveBeenCalledWith('fm_uploaded_as(brief (1).pdf)');
 		expect(tray.kind({ name: 'a.pdf' } as never).icon).toBe('ri-file-pdf-2-line');

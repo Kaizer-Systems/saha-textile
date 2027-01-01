@@ -1,0 +1,297 @@
+import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { of, Subject, throwError, type Observable } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
+import { FileImportsGateway } from '@core/file-imports/file-imports.gateway';
+import { ImportRuns, type ImportRun } from '@core/file-imports/import-runs';
+import { madeHead, madeImport, shippedBarWords } from '@core/file-imports/made-import.testing';
+import { ImportProgress } from '@shared/ui/file-import/import-progress';
+import { ImportRows } from '@shared/ui/file-import/import-rows';
+import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
+
+import { BillParcelsUploadPopup } from './bill-parcels-upload';
+
+import type { BillParcelsView, FileImportStart, FileImportView } from '@saha-textile/contracts';
+
+/** Split-charge brief DB1: the partner's list, a file of any length, from choosing it until its rows count. */
+
+const view = (over: Partial<BillParcelsView> = {}) =>
+	({ bill: { id: 'eb_1' }, match: null, columns: null, importing: null, ...over }) as BillParcelsView;
+const refusal = (code: string) =>
+	throwError(() => ({ error: { error: { message: `${code} x`, issues: [{ code, message: `${code} x` }] } } }));
+const list = new File(['AWB No,Freight\nT1,168'], 'nov.csv');
+const placing = (over: Partial<FileImportView> = {}) =>
+	madeImport({ state: 'placing', run: 5, rows: 1_200, choices: 2, head: madeHead, ...over });
+
+/** What the admin follows, with the part of it that the pop-up asks for. */
+function followed(standing: readonly ImportRun[]) {
+	const runs = signal<ReadonlyMap<string, ImportRun>>(new Map(standing.map((run) => [run.file.id, run])));
+	const take = vi.fn((file: FileImportView) =>
+		runs.update((all) => {
+			const before = all.get(file.id) ?? { sent: null, paused: false, problem: null };
+			return new Map(all).set(file.id, { ...before, file });
+		}),
+	);
+	return {
+		runs,
+		take,
+		lookAt: vi.fn(async () => undefined),
+		bring: vi.fn(async (_file: File, _begin: (start: FileImportStart) => Observable<FileImportView>) => {
+			const begun = madeImport();
+			runs.update((all) => new Map(all).set(begun.id, { file: begun, sent: 0, paused: false, problem: null }));
+			return begun;
+		}),
+		giveUp: vi.fn(async () => undefined),
+		why: (error: unknown) => `why: ${JSON.stringify(error).slice(0, 60)}`,
+		words: shippedBarWords(),
+	};
+}
+
+function setup(standing: readonly (Partial<ImportRun> & { file: FileImportView })[] = [], started = view()) {
+	const modal = { close: vi.fn(), dismiss: vi.fn() };
+	const runs = followed(standing.map((run) => ({ sent: null, paused: false, problem: null, ...run })));
+	const answer = (state: FileImportView['state']) => vi.fn(() => of(placing({ state, run: 6 })));
+	const imports = {
+		pickColumns: answer('reading'),
+		bringIn: answer('bringing'),
+		chooseAgain: answer('removing'),
+	};
+	const gateway = { import: vi.fn((_billId: string, _start: FileImportStart) => of(madeImport())) };
+	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({
+		imports: [
+			BillParcelsUploadPopup,
+			TranslocoTestingModule.forRoot({
+				langs: {
+					en: shippedWords('en', /^(import_|bp_|bank_|file_import_|(cancel|close|try_again)$)/),
+				},
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
+		providers: [
+			{ provide: NgbActiveModal, useValue: modal },
+			{ provide: DeliveryBillsGateway, useValue: gateway },
+			{ provide: FileImportsGateway, useValue: imports },
+			{ provide: ImportRuns, useValue: runs },
+		],
+	}).overrideComponent(BillParcelsUploadPopup, {
+		remove: { imports: [ConfirmationModal, ImportProgress, ImportRows] },
+		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+	});
+	const fixture = TestBed.createComponent(BillParcelsUploadPopup);
+	const popup = fixture.componentInstance;
+	popup.start(started);
+	fixture.detectChanges();
+	const page = fixture.nativeElement as HTMLElement;
+	const press = async (id: string) => {
+		(page.querySelector(`#${id}`) as HTMLButtonElement).click();
+		await fixture.whenStable();
+		fixture.detectChanges();
+	};
+	return {
+		fixture,
+		popup,
+		page,
+		modal,
+		runs,
+		imports,
+		gateway,
+		press,
+		buttons: () =>
+			[...page.querySelectorAll<HTMLButtonElement>('.modal-footer button')].map(
+				(one) => `${one.textContent?.trim()}${one.disabled ? ' (off)' : ''}`,
+			),
+		said: () => page.querySelector('.modal-body')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+	};
+}
+
+describe('uploading the partner’s list (DB1)', () => {
+	it('takes a file and begins with it at the bill’s own route', async () => {
+		const made = setup();
+		expect([made.popup.step(), made.buttons()]).toEqual(['file', ['Cancel', 'Read the file (off)']]);
+		await made.popup.send();
+		expect(made.runs.bring).not.toHaveBeenCalled();
+		made.popup.chosen.set(list);
+		made.fixture.detectChanges();
+		await made.press('bp_read');
+		const [[file, begin]] = made.runs.bring.mock.calls as [(typeof made.runs.bring.mock.calls)[0]];
+		expect(file).toBe(list);
+		const start = { name: 'nov.csv', bytes: 9, sameness: 'mark' };
+		begin(start);
+		expect(made.gateway.import).toHaveBeenCalledWith('eb_1', start);
+		expect([made.popup.step(), made.popup.chosen(), made.buttons()]).toEqual(['bars', null, ['Give up', 'Close']]);
+		expect(made.said()).toContain('Keep this tab open until the file is sent.');
+		expect(made.page.querySelector('app-import-progress')).not.toBeNull();
+		// Nothing is sent for a bill that isn't known yet.
+		const early = setup();
+		early.popup.view.set(null);
+		early.popup.chosen.set(list);
+		await early.popup.send();
+		expect(early.runs.bring).not.toHaveBeenCalled();
+	});
+
+	it('opens where the list of this bill stands, whoever began it, and never with another bill’s', () => {
+		const other = madeImport({ id: 'imp_9', placeId: 'eb_9', state: 'placing' });
+		const before = madeImport({ id: 'imp_8', state: 'brought_in' });
+		const made = setup([{ file: other }, { file: before }]);
+		expect([made.popup.file(), made.runs.lookAt.mock.calls.length]).toEqual([null, 0]);
+		const begun = setup([{ file: other }], view({ importing: placing() }));
+		expect([begun.popup.step(), begun.popup.file()?.id]).toEqual(['ready', 'imp_1']);
+		// The card may be older than the list: how it stands now is asked at once.
+		expect(begun.runs.lookAt).toHaveBeenCalledExactlyOnceWith('imp_1');
+	});
+
+	it('asks for the same file again when its upload stopped, and says why it did', () => {
+		const made = setup([{ file: madeImport() }]);
+		expect([made.popup.step(), made.buttons()]).toEqual(['file', ['Give up', 'Cancel', 'Read the file (off)']]);
+		expect(made.said()).toContain('If it closes, choose the same file again and it carries on from there.');
+		const refused = setup([{ file: madeImport(), problem: 'The storage did not take the file.' }]);
+		expect(refused.said()).toContain('The storage did not take the file.');
+		expect(refused.said()).not.toContain('If it closes');
+	});
+
+	it('picks its columns as remembered for the partner, else by a guess, and needs two different ones', async () => {
+		const head = { ...madeHead, heading: ['AWB No', 'Freight', ' '] };
+		const file = madeImport({ state: 'columns', run: 2, head });
+		const remembered = { supplierId: 'sup', tracking: 'freight', amount: 'AWB No', updatedAt: '' };
+		expect(setup([{ file }], view({ columns: remembered })).popup.columns()).toEqual({ tracking: 1, amount: 0 });
+		const made = setup([{ file }]);
+		expect([made.popup.step(), made.popup.columns()]).toEqual(['columns', { tracking: 0, amount: 1 }]);
+		const offered = [...made.page.querySelectorAll('#bp_col_amount option')].map((one) => one.textContent?.trim());
+		expect(offered).toEqual(['—', 'AWB No', 'Freight', 'Column 3']);
+		made.popup.setColumn('amount', '0');
+		made.fixture.detectChanges();
+		expect(made.buttons()).toEqual(['Give up', 'Next (off)']);
+		for (const field of ['amount', 'tracking'] as const) {
+			made.popup.setColumn(field, '');
+			expect(made.popup.columnsFit()).toBe(false);
+			await made.popup.pickColumns();
+			made.popup.setColumn(field, field === 'amount' ? '2' : '0');
+		}
+		expect(made.imports.pickColumns).not.toHaveBeenCalled();
+		made.fixture.detectChanges();
+		await made.press('bp_next');
+		expect(made.imports.pickColumns).toHaveBeenCalledExactlyOnceWith('imp_1', { tracking: 0, amount: 2 });
+		expect([made.popup.step(), made.said()]).toEqual([
+			'bars',
+			expect.stringContaining('It goes on by itself, and the bell tells you when it needs you.'),
+		]);
+		// The heading is still being read on the server.
+		expect(setup([{ file: madeImport({ state: 'columns' }) }]).popup.step()).toBe('bars');
+	});
+
+	it('shows how many rows it read, and matches them once those that need an answer have one', async () => {
+		const made = setup([{ file: placing({ listed: 7, open: 2 }) }]);
+		expect(made.said()).toContain('1,200 rows read. 7 rows are marked. See them');
+		expect(made.said()).toContain('2 rows have to be answered before the import can go on.');
+		expect(made.buttons()).toEqual(['Give up', 'Match 1,200 rows (off)']);
+		await made.press('bp_see_rows');
+		expect(made.page.querySelector('app-import-rows')).not.toBeNull();
+		await made.press('bp_rows_back');
+		expect(made.page.querySelector('app-import-rows')).toBeNull();
+		made.runs.take(placing({ listed: 7, open: 1 }));
+		made.fixture.detectChanges();
+		expect(made.said()).toContain('One row still has to be answered');
+		made.runs.take(placing({ listed: 7, choices: 4 }));
+		await made.press('bp_see_rows');
+		await made.press('bp_match');
+		expect(made.imports.bringIn).toHaveBeenCalledExactlyOnceWith('imp_1', 4);
+		expect([made.popup.step(), made.popup.looking()]).toEqual(['bars', false]);
+		// Nothing marked, and one row only.
+		const one = setup([{ file: placing({ rows: 1 }) }]);
+		expect([one.said(), one.buttons()]).toEqual(['nov.csv 1 row read.', ['Give up', 'Match 1 row']]);
+		expect(setup([{ file: placing({ rows: null }) }]).said()).toBe('nov.csv 0 rows read.');
+	});
+
+	it('closes as saved once every row counts', async () => {
+		const made = setup([{ file: placing({ state: 'last_step', run: 8 }) }]);
+		expect(made.modal.close).not.toHaveBeenCalled();
+		made.runs.take(placing({ state: 'brought_in', run: 9 }));
+		made.fixture.detectChanges();
+		expect(made.modal.close).toHaveBeenCalledExactlyOnceWith(true);
+	});
+
+	it('says why the last step was refused, and lets it be tried or chosen again', async () => {
+		const trouble = { code: 'bill_parcels_changed', number: null, details: {} };
+		const refused = placing({ state: 'needs_you', run: 8, trouble });
+		const made = setup([{ file: refused }]);
+		expect([made.popup.step(), made.buttons()]).toEqual(['refused', ['Give up', 'Choose again', 'Try again']]);
+		expect(made.said()).toContain(
+			'but the last step was refused: The parcels on this bill were changed meanwhile.',
+		);
+		await made.press('bp_try_again');
+		expect(made.imports.bringIn).toHaveBeenCalledWith('imp_1', 2);
+		made.runs.take(refused);
+		made.fixture.detectChanges();
+		await made.press('bp_choose_again');
+		expect(made.imports.chooseAgain).toHaveBeenCalledWith('imp_1');
+	});
+
+	it('takes a corrected file for one that stopped, and sends the developer’s cases to the developer', async () => {
+		const stopped = (code: string) =>
+			madeImport({ state: 'stopped', run: 4, trouble: { code, number: 77, details: {} } });
+		const made = setup([{ file: stopped('file_breaks_off') }]);
+		expect([made.popup.step(), made.buttons()]).toEqual(['stopped', ['Give up', 'Choose the corrected file']]);
+		expect(made.said()).toContain('The file ends in the middle of row 77.');
+		await made.press('bp_corrected');
+		expect([made.popup.step(), made.buttons()]).toEqual(['file', ['Cancel', 'Read the file (off)']]);
+		made.popup.chosen.set(list);
+		await made.popup.send();
+		expect([made.popup.anew(), made.popup.step()]).toEqual([false, 'bars']);
+		const lost = setup([{ file: stopped('check_differs') }]);
+		expect(lost.buttons()).toEqual(['Give up']);
+		expect(lost.said()).toContain('Checking found a difference at row 77.');
+		expect(lost.said()).toContain('Tell the developer');
+		expect([setup().popup.trouble(), setup().popup.forDeveloper()]).toEqual(['', false]);
+	});
+
+	it('says in words why a press was refused, and takes one press at a time', async () => {
+		const made = setup([{ file: placing() }]);
+		made.imports.bringIn.mockReturnValueOnce(refusal('bill_parcels_bill_not_posted'));
+		await made.press('bp_match');
+		expect(made.popup.error()).toBe('Only a posted bill can be matched to parcels.');
+		const answer = new Subject<FileImportView>();
+		made.imports.bringIn.mockReturnValueOnce(answer);
+		const [first, second] = [made.popup.match(), made.popup.match()];
+		made.fixture.detectChanges();
+		expect([made.popup.error(), made.buttons()]).toEqual([null, ['Give up (off)', 'Match 1,200 rows (off)']]);
+		await made.popup.giveUp();
+		expect(made.runs.giveUp).not.toHaveBeenCalled();
+		answer.next(placing({ state: 'bringing', run: 6 }));
+		answer.complete();
+		await Promise.all([first, second]);
+		expect(made.imports.bringIn).toHaveBeenCalledTimes(2);
+		made.imports.chooseAgain.mockReturnValueOnce(refusal('import_not_now'));
+		await made.popup.chooseAgain();
+		expect(made.popup.error()).toContain('why: ');
+		// With nothing under way there is nothing to press on.
+		const none = setup();
+		await none.popup.match();
+		await none.popup.giveUp();
+		expect([none.imports.bringIn.mock.calls.length, none.runs.giveUp.mock.calls.length]).toEqual([0, 0]);
+	});
+
+	it('gives it up only after asking, and stays open when that is refused', async () => {
+		const made = setup([{ file: placing() }]);
+		const ask = made.page.querySelector('app-confirmation-modal') as HTMLElement & { openModal: () => void };
+		ask.openModal = vi.fn();
+		expect(ask.getAttribute('message')).toBe('import_give_up_ask');
+		await made.press('bp_give_up');
+		expect(ask.openModal).toHaveBeenCalledWith('give_up');
+		expect(made.runs.giveUp).not.toHaveBeenCalled();
+		made.runs.giveUp.mockRejectedValueOnce({ status: 503 });
+		await made.popup.giveUp();
+		expect([made.popup.error(), made.popup.busy()]).toEqual(['why: {"status":503}', false]);
+		expect(made.modal.close).not.toHaveBeenCalled();
+		ask.dispatchEvent(new CustomEvent('confirmed'));
+		await vi.waitFor(() => expect(made.modal.close).toHaveBeenCalledExactlyOnceWith(false));
+		expect(made.runs.giveUp).toHaveBeenLastCalledWith('imp_1');
+	});
+});

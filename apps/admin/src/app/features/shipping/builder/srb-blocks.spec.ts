@@ -326,7 +326,7 @@ describe('a condition group (srb-group, rb04)', () => {
 			],
 		});
 		await settle();
-		const values = () => listsNamed(fixture.nativeElement as HTMLElement, 'en.ship_condition_value');
+		const values = () => listsNamed(fixture.nativeElement as HTMLElement, 'ship_condition_value');
 		expect([chosenIn(values()[0]), optionsOf(values()[0])[0]?.disabled]).toEqual(['', true]);
 		expect(optionsOf(values()[2])).toEqual([]);
 		expect(chosenIn(values()[3])).toBe(false);

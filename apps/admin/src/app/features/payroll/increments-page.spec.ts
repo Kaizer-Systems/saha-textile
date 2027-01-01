@@ -250,10 +250,11 @@ describe('Payroll › Increments (SR3)', () => {
 			})),
 		});
 		const rows = [...(find('tbody')?.querySelectorAll('tr') ?? [])] as HTMLElement[];
+		// The rating's box says A, and its list holds A+, A, B and C.
 		expect(rows.map((tr) => [...tr.querySelectorAll('td')].slice(1, 8).map((td) => text(td)))).toEqual([
-			['Asha Das', 'A+ABC', '3,00,000', '', '3,24,000', '2,000', '✓'],
-			['Rafiq Ali', 'A+ABC', '1,50,000', '', '1,54,500', '375', 'rev_check_below_minimum_wage'],
-			['Mitali Sen', 'A+ABC', '2,40,000', '', '2,52,000', '1,000', 'rev_check_wages_under_half'],
+			['Asha Das', 'AA+ABC', '3,00,000', '', '3,24,000', '2,000', '✓'],
+			['Rafiq Ali', 'AA+ABC', '1,50,000', '', '1,54,500', '375', 'rev_check_below_minimum_wage'],
+			['Mitali Sen', 'AA+ABC', '2,40,000', '', '2,52,000', '1,000', 'rev_check_wages_under_half'],
 		]);
 		expect(chosenIn(find('#inc_rating_e1'))).toBe('A');
 		expect(find<HTMLInputElement>('#inc_pct_e1')?.value).toBe('8');

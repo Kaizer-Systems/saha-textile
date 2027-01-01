@@ -574,7 +574,7 @@ describe('zone conditions', () => {
 		const settle = async () => {
 			for (let i = 0; i < 3; i += 1) {
 				fixture.detectChanges();
-				await new Promise((done) => setTimeout(done));
+				await vi.advanceTimersByTimeAsync(0);
 			}
 		};
 		fixture.componentRef.setInput('group', {
@@ -586,8 +586,8 @@ describe('zone conditions', () => {
 		});
 		await settle();
 		const root = fixture.nativeElement as HTMLElement;
-		const categories = () => listsNamed(root, 'en.zone_categories')[0];
-		const yesNo = () => listsNamed(root, 'en.zone_value')[0];
+		const categories = () => listsNamed(root, 'zone_categories')[0];
+		const yesNo = () => listsNamed(root, 'zone_value')[0];
 		expect([chosenIn(yesNo()), optionsOf(categories()).length]).toEqual(['no', 0]);
 		fixture.componentRef.setInput('categories', [
 			{ id: 'a', label: 'Sarees' },

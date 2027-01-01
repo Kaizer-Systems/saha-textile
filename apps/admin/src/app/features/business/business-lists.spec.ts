@@ -87,7 +87,7 @@ describe('the business form’s lists', () => {
 		expect(chosenIn(list('biz_state'))).toBeUndefined();
 		// Until the zones are read the list holds the business's own, under the everyday words.
 		expect(optionsOf(list('biz_zone'))).toEqual([
-			{ value: 'zone_w', textContent: 'en.biz_zone_retail', disabled: false },
+			{ value: 'zone_w', textContent: 'biz_zone_retail', disabled: false },
 		]);
 
 		states.next([
@@ -103,7 +103,7 @@ describe('the business form’s lists', () => {
 		expect([chosenIn(list('biz_state')), chosenIn(list('biz_zone'))]).toEqual(['27', 'zone_w']);
 		expect(optionsOf(list('biz_zone')).map((row) => row.textContent)).toEqual([
 			'RETAIL',
-			'Wholesale (en.biz_zone_not_live)',
+			'Wholesale (biz_zone_not_live)',
 		]);
 		expect([page.form.controls.stateCode.value, page.form.controls.zoneId.value]).toEqual(['27', 'zone_w']);
 
@@ -127,15 +127,15 @@ describe('the business form’s lists', () => {
 		]);
 		expect(optionsOf(list('biz_type'))).toHaveLength(9);
 		expect(optionsOf(list('biz_kind')).map((row) => row.textContent)).toEqual([
-			'en.supplier_kind_regular_long',
-			'en.supplier_kind_composition_long',
-			'en.supplier_kind_unregistered_long',
+			'supplier_kind_regular_long',
+			'supplier_kind_composition_long',
+			'supplier_kind_unregistered_long',
 		]);
 		expect(['biz_type', 'biz_kind', 'biz_state', 'biz_zone'].map((id) => nameOf(list(id)))).toEqual([
-			'en.biz_type',
-			'en.biz_gst_registration',
-			'en.ord_state',
-			'en.biz_zone',
+			'biz_type',
+			'biz_gst_registration',
+			'ord_state',
+			'biz_zone',
 		]);
 		choose(list('biz_standing_select'), 'creditOnHold');
 		expect(page.form.controls.standing.value).toBe('creditOnHold');

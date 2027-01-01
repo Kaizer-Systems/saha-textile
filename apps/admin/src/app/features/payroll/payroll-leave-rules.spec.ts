@@ -409,7 +409,8 @@ describe('leave in a State’s set (LV1, LV2)', () => {
 		page.stateSection.set('leave');
 		await redraw();
 		await click(redraw, modal('#pr_leave_rules_T3'));
-		const number = () => modal('#pr_leave_valid')?.parentElement?.querySelector('input') as HTMLInputElement | null;
+		const number = () =>
+			modal('#pr_leave_valid')?.parentElement?.querySelector('input.form-control') as HTMLInputElement | null;
 		expect(number()).toBeNull();
 		await enter(redraw, modal('#pr_leave_valid'), 'days');
 		expect(page.openRule()?.validity).toEqual({ kind: 'days', n: 90 });

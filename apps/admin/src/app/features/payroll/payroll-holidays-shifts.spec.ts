@@ -178,7 +178,7 @@ const click = async (redraw: () => Promise<void>, target: Element | null | undef
 	await redraw();
 };
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
-const optionsOf = (id: string) => optionsOf(modal(id)).map((o) => [o.value, text(o)]);
+const offered = (id: string) => optionsOf(modal(id)).map((o) => [o.value, o.textContent]);
 /** A holiday's day as its box says it. */
 const daySaid = (at: number) => saidBy(modal(`#pr_holiday_day_${at}`)).day;
 
@@ -236,7 +236,7 @@ describe('holidays and shifts in the add-a-version pop-up (LV1, AT1, AT2)', () =
 		expect(page.picked()?.holidays).toEqual([{ day: '2026-11-26', name: '', locationId: null }]);
 		expect(modal('td[colspan="4"]')).toBeNull();
 		// Only the State's own stores, after "every store".
-		expect(optionsOf('#pr_holiday_store_0')).toEqual([
+		expect(offered('#pr_holiday_store_0')).toEqual([
 			['', 'payroll_holiday_every_store'],
 			['loc_b', 'Barasat'],
 			['loc_s', 'Sodepur'],
@@ -269,7 +269,7 @@ describe('holidays and shifts in the add-a-version pop-up (LV1, AT1, AT2)', () =
 		page.stateSection.set('holidays');
 		await redraw();
 		expect(modal<HTMLInputElement>('#pr_holiday_name_0')?.value).toBe('Ganesh Chaturthi');
-		expect(optionsOf('#pr_holiday_store_0')).toEqual([
+		expect(offered('#pr_holiday_store_0')).toEqual([
 			['', 'payroll_holiday_every_store'],
 			['loc_p', 'Pune'],
 		]);
@@ -295,7 +295,7 @@ describe('holidays and shifts in the add-a-version pop-up (LV1, AT1, AT2)', () =
 			{ locationId: 'loc_b', start: '10:00', end: '19:00', fullDayHours: 8, graceMinutes: 0, weeklyOff: [0] },
 		]);
 		expect(modal('td[colspan="7"]')).toBeNull();
-		expect(optionsOf('#pr_shift_store_0').map(([id]) => id)).toEqual(['loc_b', 'loc_s', 'loc_p', 'loc_w']);
+		expect(offered('#pr_shift_store_0').map(([id]) => id)).toEqual(['loc_b', 'loc_s', 'loc_p', 'loc_w']);
 		for (let i = 0; i < 3; i++) await click(redraw, add);
 		expect(page.form()?.shifts.map((sh) => sh.locationId)).toEqual(['loc_b', 'loc_s', 'loc_p', 'loc_w']);
 		// A change to one shift leaves the others as they were.
@@ -360,12 +360,12 @@ describe('holidays and shifts in the add-a-version pop-up (LV1, AT1, AT2)', () =
 			['loc_b', 'loc_p', 'loc_w'],
 			['loc_s', 'loc_p', 'loc_w'],
 		]);
-		expect(optionsOf('#pr_shift_store_0').map(([id]) => id)).toEqual(['loc_b', 'loc_p', 'loc_w']);
-		expect(optionsOf('#pr_shift_store_1').map(([id]) => id)).toEqual(['loc_s', 'loc_p', 'loc_w']);
+		expect(offered('#pr_shift_store_0').map(([id]) => id)).toEqual(['loc_b', 'loc_p', 'loc_w']);
+		expect(offered('#pr_shift_store_1').map(([id]) => id)).toEqual(['loc_s', 'loc_p', 'loc_w']);
 		// A place with no shift yet may take any store not taken.
 		expect(ids(2)).toEqual(['loc_p', 'loc_w']);
 		await enter(redraw, modal('#pr_shift_store_1'), 'loc_w');
-		expect(optionsOf('#pr_shift_store_0').map(([id]) => id)).toEqual(['loc_b', 'loc_s', 'loc_p']);
+		expect(offered('#pr_shift_store_0').map(([id]) => id)).toEqual(['loc_b', 'loc_s', 'loc_p']);
 		page.form.set(null);
 		expect(ids(0)).toEqual(['loc_b', 'loc_s', 'loc_p', 'loc_w']);
 		const loading = await editing({ locations: null });

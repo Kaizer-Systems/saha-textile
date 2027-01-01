@@ -176,10 +176,10 @@ describe('the salary structures page (S4)', () => {
 				.map((o) => o.value),
 		).toEqual(['da', 'hra', 'conveyance', 'special']);
 		enter(how, 'fixed');
-		enter(first.querySelector('input'), '9000');
+		enter(first.querySelector('input.form-control'), '9000');
 		expect(page.components()[0]).toEqual({ head: 'basic', how: 'fixed', value: 9_000 });
 		await settle(fixture);
-		expect(lineRows(fixture)[4]?.querySelector('input')).toBeNull();
+		expect(lineRows(fixture)[4]?.querySelector('input.form-control')).toBeNull();
 		([...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[])
 			.find((b) => !b.closest('table') && b.textContent?.includes('payroll_add_line'))
 			?.click();

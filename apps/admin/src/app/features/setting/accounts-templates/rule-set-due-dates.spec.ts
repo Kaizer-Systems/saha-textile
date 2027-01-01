@@ -15,7 +15,7 @@ import { pickDay } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
-import { chosenIn } from '@shared/ui/select/select.testing';
+import { choose, chosenIn, isList, isOff } from '@shared/ui/select/select.testing';
 
 import { RuleSetBuilderPage } from './rule-set-builder';
 
@@ -120,9 +120,10 @@ const field = <T extends HTMLElement>(fixture: { nativeElement: HTMLElement }, i
 	fixture.nativeElement.querySelector(`#${id}`) as T;
 
 /** Types into a box or picks an option, as the person would. */
-function enter(control: HTMLInputElement | HTMLSelectElement, value: string): void {
-	control.value = value;
-	control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input'));
+function enter(control: HTMLElement, value: string): void {
+	if (isList(control)) return choose(control, value);
+	(control as HTMLInputElement).value = value;
+	control.dispatchEvent(new Event('input'));
 }
 
 describe('a due-date rule in words', () => {
@@ -283,7 +284,8 @@ describe('adding and changing a due-date rule', () => {
 		page.selected.set(0);
 		await drawn(fixture);
 		const ids = ['rs_due_return', 'rs_due_scheme', 'rs_due_day', 'rs_due_months', 'rs_due_states', 'rs_due_period'];
-		expect(ids.map((id) => field<HTMLInputElement>(fixture, id).disabled)).toEqual(ids.map(() => true));
+		const off = (box: HTMLInputElement) => (isList(box) ? isOff(box) : box.disabled);
+		expect(ids.map((id) => off(field<HTMLInputElement>(fixture, id)))).toEqual(ids.map(() => true));
 		expect(field(fixture, 'rs_add')).toBeNull();
 	});
 });

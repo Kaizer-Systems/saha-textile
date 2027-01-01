@@ -2,7 +2,6 @@ import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { Select2 } from 'ng-select2-component';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
@@ -26,9 +25,9 @@ function header(inputs: Record<string, unknown> = {}) {
 			}),
 		],
 	});
-	// The theme's select2 and the admin's period picker are their own components; the header drives them.
+	// The admin's period picker is its own component; the header drives it.
 	TestBed.overrideComponent(CalHeader, {
-		remove: { imports: [Select2, PeriodPicker] },
+		remove: { imports: [PeriodPicker] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(CalHeader);

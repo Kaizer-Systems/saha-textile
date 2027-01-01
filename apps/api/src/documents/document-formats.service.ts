@@ -57,6 +57,7 @@ import {
 	seedDocumentFormats,
 	deleteRefusal,
 	isStatementDoc,
+	signaturesOnSwitch,
 	switchOffRefusal,
 	type TransactionManagerPort,
 	withDetailsOn,
@@ -542,7 +543,13 @@ export class DocumentFormatsService {
 			const wasOn = (await this.formats.findById(id, context))?.active;
 			const result = await this.formats.switchOn(id, by, context);
 			if (!result) throw new NotFoundException(accountsRefusal('document_format_not_found'));
-			const { on, off } = result;
+			const { off } = result;
+			// The papers issued on the other format keep their signature when they are printed again on this one.
+			const blocks = off && signaturesOnSwitch(off.blocks, result.on.blocks, new Date().toISOString());
+			const on = blocks
+				? await this.formats.update({ ...result.on, blocks }, result.on.version, context)
+				: result.on;
+			if (!on) throw new ConflictException(accountsRefusal('document_format_changed'));
 			return {
 				...loggedFormat(on),
 				result: { active: on, switchedOff: off },
@@ -692,14 +699,19 @@ export class DocumentFormatsService {
 		const drawn = async ({ format, data }: PrintPage): Promise<DocumentPages> => {
 			// Owner lock (12 Dec 2026): the seller lines the law locks on the document's own date print, whatever the format
 			// was saved with (a document never issued prints by today's rules).
-			const day = istDay(data.issuedAt ?? new Date());
+			const day = istDay(data.issuedAt ?? data.seller.issuer?.asOf ?? new Date());
 			const blocks = rules ? printedBlocks(data.doc, format.blocks, { ...rules, day }) : format.blocks;
 			const band = eInvoiceBand({ blocks }, data);
 			const brand = {
 				logoSrc: logo.asset ? 'logo' : null,
 				themeColor: logo.themeColor,
 				fontFaces: DOCUMENT_FONT_FACES,
-				signatureSrc: await this.signatureOf(blocks, data.issuedAt, data.seller.issuer?.signature?.id ?? null),
+				// A paper that names no moment of its own signs as on the day its seller's details are from.
+				signatureSrc: await this.signatureOf(
+					blocks,
+					data.issuedAt ?? data.seller.issuer?.asOf,
+					data.seller.issuer?.signature?.id ?? null,
+				),
 			};
 			return {
 				html: documentHtml({ ...format, blocks }, data, brand, { band: !!band }),

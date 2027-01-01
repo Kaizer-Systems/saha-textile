@@ -18,6 +18,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentFormatsController } from '../src/documents/document-formats.controller';
+import { previewDocument } from '../src/documents/document-previews';
 import { DocumentFormatsService, issuedMoment } from '../src/documents/document-formats.service';
 import { STATEMENT_PRINTER } from '../src/documents/statement-printer';
 
@@ -97,6 +98,8 @@ interface Options {
 	logo?: boolean;
 	modules?: 'none' | 'empty';
 	signatureFiles?: boolean;
+	/** Somebody else saved the format first. */
+	updateClash?: boolean;
 }
 
 function setup(options: Options = {}) {
@@ -111,8 +114,15 @@ function setup(options: Options = {}) {
 				null,
 		),
 		create: async (row: DocumentFormat) => (store.set(row.id, row), created.push(row), row),
-		update: async (row: DocumentFormat) => row,
-		switchOn: async () => null,
+		update: async (row: DocumentFormat) => (options.updateClash ? null : (store.set(row.id, row), row)),
+		switchOn: async (id: string) => {
+			const on = store.get(id);
+			if (!on) return null;
+			const off = [...store.values()].find((row) => row.doc === on.doc && row.active && row.id !== id) ?? null;
+			if (off) store.set(off.id, { ...off, active: false });
+			store.set(id, { ...on, active: true });
+			return { on: { ...on, active: true }, off };
+		},
 	};
 	const paperwork = {
 		logo: async () => ({ asset: options.logo ? LOGO : null, shopName: 'Saha Textile', themeColor: '#123456' }),
@@ -819,6 +829,73 @@ describe('a statement’s PDF and Excel formats (§9)', () => {
 			['Cache-Control', 'no-store'],
 			Buffer.from([2]),
 		]);
+	});
+});
+
+/**
+ * "When a detail changes" (approved 31 Dec 2026): an old paper printed again has its own words, figures and signature, on
+ * today's logo and layout.
+ */
+describe('the signature of an old paper printed again', () => {
+	const signs = (format: DocumentFormat | undefined) =>
+		format?.blocks.find((block) => block.type === 'signature') as DocumentBlock;
+	/** A bill of supply's page: nothing on it names a moment, only its seller's details. */
+	const page = async (made: ReturnType<typeof setup>, issuedAt: string | null, day?: string) => ({
+		...previewDocument('purchaseReturnNote'),
+		issuedAt: undefined,
+		seller: await made.service.sellerOf({
+			doc: 'purchaseReturnNote',
+			id: issuedAt && 'prn_1',
+			locationId: 'loc_mad',
+			issuedAt,
+			...(day ? { day } : {}),
+		}),
+	});
+
+	it('signs each paper as on its own day, whichever paper it is', async () => {
+		const made = setup({ kept: 'none' });
+		await made.service.renderActive('purchaseReturnNote', await page(made, '2026-11-20T05:00:00.000Z'));
+		expect(made.imageFor).toHaveBeenLastCalledWith(expect.anything(), '2026-11-20T05:00:00.000Z', null);
+		// A leaf of a bill book typed in later signs as on the day it carries.
+		await made.service.renderActive(
+			'purchaseReturnNote',
+			await page(made, '2026-11-20T05:00:00.000Z', '2026-11-02'),
+		);
+		expect(made.imageFor).toHaveBeenLastCalledWith(expect.anything(), '2026-11-02T18:29:59.999Z', null);
+		// The moment the paper names itself goes first, and a plain page without details signs as the format does now.
+		const own = { ...(await page(made, '2026-11-20T05:00:00.000Z')), issuedAt: '2026-11-21T05:00:00.000Z' };
+		await made.service.renderActive('purchaseReturnNote', own);
+		expect(made.imageFor).toHaveBeenLastCalledWith(expect.anything(), '2026-11-21T05:00:00.000Z', null);
+		await made.service.renderActive('purchaseReturnNote', {
+			...own,
+			issuedAt: undefined,
+			seller: { name: 'S', lines: [] },
+		});
+		expect(made.imageFor).toHaveBeenLastCalledWith(expect.anything(), undefined, null);
+	});
+
+	it('keeps it when another format is switched on, in the same step', async () => {
+		const first = 'dfm_purchaseReturnNote_standard';
+		const made = setup();
+		const ours = made.store.get(first) as DocumentFormat;
+		const stamp = { id: 'dsg_owner', from: '2026-11-01T00:00:00.000Z' };
+		made.store.set(first, {
+			...ours,
+			blocks: ours.blocks.map((block) =>
+				block.type === 'signature' ? { ...block, signatureId: stamp.id, signatureHistory: [stamp] } : block,
+			),
+		});
+		const copy = await made.service.duplicate(first, 'usr_1');
+		expect(signs(copy).signatureHistory?.[0]?.from).not.toBe(stamp.from);
+		const { active, switchedOff } = await made.service.switchOn(copy.id, 'usr_1');
+		expect(switchedOff?.id).toBe(first);
+		expect(signs(active).signatureHistory).toEqual([stamp, { id: stamp.id, from: expect.any(String) }]);
+		expect(signs(made.store.get(copy.id))).toEqual(signs(active));
+		// Switched on again there is nothing to hand over.
+		expect((await made.service.switchOn(copy.id, 'usr_1')).switchedOff).toBeNull();
+
+		const clash = setup({ formats: [...made.store.values()], updateClash: true });
+		await expect(clash.service.switchOn(first, 'usr_1')).rejects.toThrow('document_format_changed');
 	});
 });
 

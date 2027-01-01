@@ -123,7 +123,10 @@ describe.skipIf(!canRun())('two people at the same moment', { timeout: 60_000 },
 			const rows = (await roles().rows()).filter((row) => row.target === 'ledger' && row.holderId);
 			const { key, holderId } = rows[(freed += 1)] as (typeof rows)[number];
 			const holder = (await books.chart()).ledgers.find(({ id }) => id === holderId) as Ledger;
-			await books.changeLedger({ ...holder, roles: withoutRole(holder, key) }, holder.updatedAt);
+			const without = { ...holder, roles: withoutRole(holder, key) };
+			await new MongoTransactionManager().withTransaction((context) =>
+				books.changeLedger(without, holder.updatedAt, context),
+			);
 			expect(await players(key)).toEqual([]);
 			return key;
 		};

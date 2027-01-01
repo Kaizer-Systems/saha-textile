@@ -288,7 +288,8 @@ describe('occasions and their designs', () => {
 	it('refuses an occasion, a design or an order changed from an older copy, and keeps what somebody else saved', async () => {
 		const { service, store, puja, plain, dhunuchi } = await setup();
 		const older = { status: 409, ...refusal('stale_revision') };
-		const first = over(store, puja.id, { name: { en: 'Mine' }, kind: 'festival', season: null, live: true });
+		const mine = { name: { en: 'Mine' }, kind: 'festival' as const, season: null, live: true };
+		const first = over(store, puja.id, mine);
 		const later = new Date(NOW.getTime() + 60_000);
 		await service.updateOccasion(puja.id, first, null, later);
 		await expect(service.updateOccasion(puja.id, { ...first, name: { en: 'Theirs' } }, null)).rejects.toMatchObject(

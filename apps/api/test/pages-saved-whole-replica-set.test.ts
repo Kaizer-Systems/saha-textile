@@ -235,6 +235,7 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 				visibility: 'public',
 				originalFormat: 'image/jpeg',
 				originalStorageKey: `media/${id}/original.jpg`,
+				originalByteSize: 1000,
 				slug: id.replaceAll('_', '-'),
 				displayName: `${id}.jpg`,
 				width: 3380,
@@ -269,7 +270,7 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 		return id;
 	};
 	const pictureReady = async (id: string) => {
-		const versions = ((await assets.findById(id)) as MediaAsset).versions.map((one) => ({
+		const versions = ((await assets.findById(id)) as MediaAsset).versions?.map((one) => ({
 			...one,
 			state: 'ready' as const,
 		}));

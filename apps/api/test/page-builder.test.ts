@@ -83,7 +83,7 @@ const asset = (state: 'ready' | 'making'): MediaAsset =>
 const harness = (media: MediaAsset | null = null) => {
 	const switches: { value: { home: boolean } | null } = { value: { home: true } };
 	const store = memoryLayouts();
-	const audit = { append: vi.fn(async () => undefined) };
+	const audit = { append: vi.fn(async (_line: unknown) => undefined) };
 	const service = new PageBuilderService(
 		store.repo,
 		LanguageStore.fixed(['en', 'bn']),
@@ -99,6 +99,9 @@ const harness = (media: MediaAsset | null = null) => {
 	);
 	return { service, store, audit, switches };
 };
+
+/** What was written to the edit log, without the step it was written in. */
+const lines = (audit: ReturnType<typeof harness>['audit']) => audit.append.mock.calls.map(([line]) => line);
 
 describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 	it('keeps core’s written-out section defaults equal to the contract’s (core reads contracts as types only)', () => {
@@ -187,7 +190,7 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 		});
 		expect(blank.draft).toBeNull();
 		expect(blank.problems).toEqual([{ kind: 'empty' }]);
-		expect(audit.append).toHaveBeenCalledWith(
+		expect(lines(audit)).toContainEqual(
 			expect.objectContaining({ action: 'page_layout.create', entityType: 'page_layout' }),
 		);
 	});
@@ -278,7 +281,7 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 			bringPictures: true,
 		});
 		expect((await service.rename('adm_1', layout.layout.id, { name: 'New' })).layout.name).toBe('New');
-		expect(audit.append).toHaveBeenCalledWith(
+		expect(lines(audit)).toContainEqual(
 			expect.objectContaining({ action: 'page_layout.rename', metadata: { from: 'Old', to: 'New' } }),
 		);
 		await expect(service.rename(null, 'lay_none', { name: 'x' })).rejects.toMatchObject(
@@ -402,7 +405,7 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 		});
 		expect(saved.settings.description).toEqual({ en: 'Woven by hand.', bn: 'হাতে বোনা।' });
 		expect(saved.settingsGaps).toEqual({});
-		expect(audit.append).toHaveBeenCalledWith(expect.objectContaining({ action: 'page_builder.settings.save' }));
+		expect(lines(audit)).toContainEqual(expect.objectContaining({ action: 'page_builder.settings.save' }));
 		// The shop reads them in its language, whichever page is drawn: the fixed one too.
 		switches.value = { home: false };
 		const shop = await service.shopLayout('home', 'bn');

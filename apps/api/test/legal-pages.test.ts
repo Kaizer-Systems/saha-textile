@@ -51,7 +51,7 @@ const harness = (page: LegalPage = stored()) => {
 		save: vi.fn(async (page: LegalPage) => void pages.set(page.slug, page)),
 		createIfMissing: async () => false,
 	};
-	const audit = { append: vi.fn(async () => undefined) };
+	const audit = { append: vi.fn(async (_line: unknown) => undefined) };
 	const service = new LegalPagesService(
 		repo as never,
 		LanguageStore.fixed(['en', 'bn']),
@@ -110,7 +110,7 @@ describe('legal pages (Legal Pages brief)', () => {
 			expect.objectContaining({ version: 2 }),
 			expect.objectContaining({ version: 1 }),
 		);
-		expect(audit.append).toHaveBeenCalledWith(
+		expect(audit.append.mock.calls.map(([line]) => line)).toContainEqual(
 			expect.objectContaining({ action: 'legal_page.save', entityId: 'privacy-policy' }),
 		);
 		const shop = await service.publicPage('privacy-policy', 'bn');

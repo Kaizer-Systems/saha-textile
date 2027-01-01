@@ -700,6 +700,10 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		).rejects.toThrow('group_unknown');
 		const ledger = await service.addLedger({ name: 'Electricity', groupId: group.id, active: true } as never, null);
 		expect(ledger.roles).toEqual([]);
+		// The second answer to a group or a ledger that was added, and none for one that isn't there.
+		expect([await service.group(group.id), await service.one(ledger.id)]).toEqual([group, ledger]);
+		await expect(service.group('grp_x')).rejects.toMatchObject({ status: 404 });
+		await expect(service.one('led_x')).rejects.toMatchObject({ status: 404 });
 		// The system adds a ledger with the roles it plays (payroll's expense heads, owner 29 Nov 2026).
 		const bonus = { name: 'Bonus', groupId: group.id, active: true } as never;
 		expect((await service.addLedger(bonus, null, ['bonus_expense'])).roles).toEqual(['bonus_expense']);

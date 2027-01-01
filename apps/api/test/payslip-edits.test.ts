@@ -1,4 +1,4 @@
-import type { Attendance, Employee, PayrollRow, PayrollRun } from '@saha-textile/contracts';
+import type { Attendance, Employee, PayrollRow, PayrollRun, SalaryRevisionInput } from '@saha-textile/contracts';
 import { PayslipEditsInput } from '@saha-textile/contracts';
 import type { SwitchedScheme } from '@saha-textile/core-domain';
 import { BadRequestException } from '@nestjs/common';
@@ -79,7 +79,10 @@ const EXTRA = [
 	{ ...PRIYA, id: 'emp_broken' },
 	{ ...PRIYA, id: 'emp_half' },
 	{ ...PRIYA, id: 'emp_none' },
+	{ ...PRIYA, id: 'emp_once' },
 ];
+/** What `keepFigures` is given: the new salary, when a head was typed, and the advance's instalment. */
+type KeptTyped = { revision: SalaryRevisionInput | null; advancePerMonthINR?: number };
 /** No scheme switched off in Settings › Features. */
 const NONE_OFF: ReadonlySet<SwitchedScheme> = new Set();
 const ctx = {
@@ -145,9 +148,8 @@ function service(runOver: Partial<PayrollRun> = {}) {
 		{ issue: async () => 'PS/26-27/000001' } as never,
 	);
 	const audit = vi.fn(async () => undefined);
-	const saved: Employee[] = [];
 	const revisions = {
-		accept: vi.fn(async (id: string) => {
+		keepFigures: vi.fn(async (id: string, _typed: KeptTyped) => {
 			if (id === 'emp_refused') throw new BadRequestException(accountsRefusal('revision_not_after_last'));
 			if (id === 'emp_broken') throw new Error('disk full');
 			return {};
@@ -155,18 +157,12 @@ function service(runOver: Partial<PayrollRun> = {}) {
 	};
 	const editor = new PayslipEditsService(
 		runs as never,
-		{
-			get: async (id: string) => [...PEOPLE, ...EXTRA].find((p) => p.id === id) ?? null,
-			save: vi.fn(async (e: Employee) => {
-				saved.push(e);
-				return e;
-			}),
-		} as never,
+		{ get: async (id: string) => [...PEOPLE, ...EXTRA].find((p) => p.id === id) ?? null } as never,
 		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ append: audit } as never,
 		revisions as never,
 	);
-	return { payroll, editor, runs, store, ledger, audit, runOver, revisions, saved };
+	return { payroll, editor, runs, store, ledger, audit, runOver, revisions };
 }
 
 describe('a payslip edited on a draft (PE2)', () => {
@@ -378,7 +374,7 @@ describe('keeping the new figures as the salary (PE4, PE-D3)', () => {
 		({ month: '2026-11', status: 'posted', rows, version: 3 }) as never;
 
 	it('saves the heads typed and the lines added every month from next month, and an advance’s instalment typed', async () => {
-		const { editor, store, revisions, saved } = service();
+		const { editor, store, revisions } = service();
 		store.set(
 			'2026-11',
 			published([
@@ -398,11 +394,16 @@ describe('keeping the new figures as the salary (PE4, PE-D3)', () => {
 				row('emp_refused', { edits: edits({ heads: { basic: 1 } }) }),
 				row('emp_broken', { edits: edits({ heads: { basic: 1 } }) }),
 				row('emp_plain', {}),
+				row('emp_once', {
+					edits: edits({
+						added: [{ id: 'c', kind: 'taxable', name: 'Puja gift', paise: 50_000, oneOff: true }],
+					}),
+				}),
 			]),
 		);
 		const results = await editor.keep(
 			'2026-11',
-			['emp_priya', 'emp_half', 'emp_none', 'emp_refused', 'emp_broken', 'emp_plain'],
+			['emp_priya', 'emp_half', 'emp_none', 'emp_refused', 'emp_broken', 'emp_plain', 'emp_once'],
 			{ userId: 'adm_acc' } as never,
 			now,
 		);
@@ -413,26 +414,18 @@ describe('keeping the new figures as the salary (PE4, PE-D3)', () => {
 			['emp_refused', false, 'revision_not_after_last'],
 			['emp_broken', false, 'failed'],
 			['emp_plain', false, 'payroll_row_not_found'],
+			['emp_once', true, null],
 		]);
-		const first = revisions.accept.mock.calls[0] as unknown as [
-			string,
-			{ way: { structure: Record<string, number> }; from: string },
-		];
-		expect(first[0]).toBe('emp_priya');
-		expect(first[1]).toMatchObject({
-			from: '2026-12-01',
-			way: { kind: 'heads', structure: { basic: 9_000, other: 500 } },
+		// What stays is the person's pay, each in one save: a one-off line changes nothing.
+		const typed = Object.fromEntries(revisions.keepFigures.mock.calls.map(([id, figures]) => [id, figures]));
+		expect(Object.keys(typed)).toEqual(['emp_priya', 'emp_half', 'emp_none', 'emp_refused', 'emp_broken']);
+		expect(typed['emp_priya']).toMatchObject({
+			revision: { from: '2026-12-01', way: { kind: 'heads', structure: { basic: 9_000, other: 500 } } },
+			advancePerMonthINR: 500,
 		});
-		const half = revisions.accept.mock.calls[1] as unknown as [
-			string,
-			{ way: { structure: Record<string, number> } },
-		];
-		expect(half[1].way.structure.basic).toBe(9_000);
-		expect(revisions.accept.mock.calls.map((c) => c[0])).not.toContain('emp_none');
-		expect(saved.map((e) => [e.id, e.advancePerMonthINR])).toEqual([
-			['emp_priya', 500],
-			['emp_none', 100],
-		]);
+		expect(typed['emp_half']).toMatchObject({ revision: { way: { structure: { basic: 9_000 } } } });
+		expect(typed['emp_half']).not.toHaveProperty('advancePerMonthINR');
+		expect(typed['emp_none']).toEqual({ revision: null, advancePerMonthINR: 100 });
 	});
 
 	it('refuses a run not there or not published yet, and hands the route to the service', async () => {

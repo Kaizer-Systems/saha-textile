@@ -99,6 +99,7 @@ Each guard runs alone under its own name and as part of `pnpm lint`. Each script
 | `pnpm check:date-boxes`          | A template holds a date, month or time box that can be typed into, such as `<input type="date">`                                    |
 | `pnpm check:day-rules`           | A route that writes takes a day, a month or a moment that no date rule or refusal holds, with no reason in `scripts/day-rules.json` |
 | `pnpm check:adds-once`           | A route that writes neither adds once (`@AddsOnce`) nor has its reason in `scripts/adds-once.json`, or no test saves it twice       |
+| `pnpm check:forms-carry-copy`    | An admin save writes over a record without the copy it was made from, with no reason in `scripts/forms-carry-copy.json`             |
 | `pnpm check:days`                | Shipping source reads a day, a month or an hour without India's zone, or writes one of the shared day helpers again                 |
 | `pnpm check:infisical-names`     | The settings the code reads differ from the Infisical names inventory                                                               |
 | `pnpm check:e2e-types`           | The browser tests or their helpers have a type error                                                                                |

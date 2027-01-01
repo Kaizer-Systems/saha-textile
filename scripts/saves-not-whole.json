@@ -204,7 +204,6 @@
 		},
 		"api/admin": {
 			"several": {
-				"AdminCustomersController.update": 2,
 				"AdminCustomersService.create": 2,
 				"AdminCustomersService.mintAndSendActivation": 3,
 				"AdminUsersService.giveStaffId": 2,

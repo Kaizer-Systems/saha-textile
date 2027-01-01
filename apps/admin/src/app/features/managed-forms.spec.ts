@@ -273,17 +273,29 @@ describe('FormRole', () => {
 
 	it('updates a loaded role', async () => {
 		const { page, gateway, router } = setup({ type: 'edit' }, { id: 'r1' });
-		q.role.set({ id: 'r1', name: 'Packer', key: 'packer', baseRole: 'staff', permissions: ['a'] });
+		const saved = { id: 'r1', name: 'Packer', key: 'packer', baseRole: 'staff', permissions: ['a'] };
+		q.role.set({ ...saved, updated_at: '2026-12-31T10:00:00.000Z' });
 		TestBed.tick();
 		page.form.patchValue({ description: 'D' });
 		page.submit();
 		await settle();
-		expect(gateway.update).toHaveBeenCalledWith('r1', { label: 'Packer', permissions: ['a'], description: 'D' });
+		expect(gateway.update).toHaveBeenCalledWith('r1', {
+			label: 'Packer',
+			permissions: ['a'],
+			description: 'D',
+			expectedUpdatedAt: '2026-12-31T10:00:00.000Z',
+		});
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/role');
+		// A role read without the time of its last save goes out with none, which the API refuses.
+		q.role.set(saved);
+		TestBed.tick();
 		page.form.patchValue({ description: '' });
 		page.submit();
 		await settle();
-		expect(gateway.update).toHaveBeenLastCalledWith('r1', expect.objectContaining({ description: null }));
+		expect(gateway.update).toHaveBeenLastCalledWith(
+			'r1',
+			expect.objectContaining({ description: null, expectedUpdatedAt: '' }),
+		);
 	});
 });
 

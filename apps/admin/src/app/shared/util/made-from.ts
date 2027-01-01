@@ -1,0 +1,40 @@
+/** Two sets of a form's values, each built by the same function, so their fields stand in the same order. */
+const same = (one: unknown, other: unknown): boolean => JSON.stringify(one) === JSON.stringify(other);
+
+/**
+ * The copy of a record that a form was made from, which its save names (`expectedUpdatedAt`): the API refuses an older one
+ * (`refuseOlderCopy`), so nobody writes over what somebody else has saved meanwhile. The record is read again while the
+ * form is open, after a save of another part of the page or when the window comes back to the front, and this decides what
+ * that does to the form (docs/backend/adds-once.md, "A save that writes over a record").
+ */
+export class MadeFrom<Values> {
+	private copy: { id: string; updatedAt: string | null; values: Values } | null = null;
+
+	/** What the save sends. Null for a record nobody has saved yet. */
+	get expectedUpdatedAt(): string | null {
+		return this.copy?.updatedAt ?? null;
+	}
+
+	/**
+	 * A copy of the record has arrived. `values` is what the form would show for it, `shown` what it shows now. True when
+	 * the form is to be filled with it: it is another record, or nothing was changed since the form was last filled.
+	 *
+	 * Otherwise what was typed stays. The save names the new copy only when that hides nothing: the form would have been
+	 * filled the same with it (another part of the record changed), or it holds what the form shows. In any other case the
+	 * save names the old one, and is refused.
+	 */
+	fillsWith(record: { id: string; updatedAt?: string | null }, values: Values, shown: Values): boolean {
+		const unchanged = this.copy?.id !== record.id || same(shown, this.copy.values);
+		if (unchanged || same(values, this.copy?.values) || same(values, shown)) this.saved(record, values);
+		return unchanged;
+	}
+
+	/**
+	 * The form's own save went through, on a page that stays open: `record` is the answer, `sent` what the form showed when
+	 * it was sent. The next save names this copy. What the record then reads as (an email in small letters) fills the form,
+	 * unless something was typed since.
+	 */
+	saved(record: { id: string; updatedAt?: string | null }, sent: Values): void {
+		this.copy = { id: record.id, updatedAt: record.updatedAt ?? null, values: sent };
+	}
+}

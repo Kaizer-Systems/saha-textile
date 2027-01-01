@@ -103,14 +103,19 @@ export type RoleCreateRequest = z.infer<typeof RoleCreateRequest>;
  * refer to. `baseRole` is the tier ceiling that stops a role granting above its holder's own
  * rank — editing it would silently re-rank everyone already holding the role, which is an
  * escalation dressed as an edit. Retiring a role and granting a new one is the honest path.
+ *
+ * `expectedUpdatedAt` is the role as the form was filled from it. All its permissions are sent, so an older form would
+ * give back one that was taken away meanwhile: it is refused (`stale_revision`).
  */
 export const RoleUpdateRequest = z
 	.object({
+		expectedUpdatedAt: IsoDateTime,
 		label: Role.shape.label.optional(),
 		description: z.string().max(500).nullable().optional(),
 		permissions: PermissionGrant.optional(),
 	})
-	.refine((value) => Object.keys(value).length > 0, { message: 'at least one field must be provided' });
+	// The copy is always named, and it changes nothing by itself.
+	.refine((value) => Object.keys(value).length > 1, { message: 'at least one field must be provided' });
 export type RoleUpdateRequest = z.infer<typeof RoleUpdateRequest>;
 
 /** A role as returned to the administration surface. */

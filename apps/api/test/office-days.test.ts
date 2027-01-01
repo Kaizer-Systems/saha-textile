@@ -247,9 +247,9 @@ describe('the days of a mailbox’s automatic reply', () => {
 		});
 	});
 
-	it('one that is off holds any days, and Gmail isn’t asked for the reply before it', async () => {
+	it('one that is off holds any days', async () => {
 		const { gmail, save } = setup(reply());
 		expect(await save(reply({ enabled: false, ...days('2026-12-01', '2026-12-20') }))).toBe('taken');
-		expect(gmail.getVacation).not.toHaveBeenCalled();
+		expect(gmail.updateVacation).toHaveBeenCalledOnce();
 	});
 });

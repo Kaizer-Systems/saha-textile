@@ -6,7 +6,12 @@ import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import type { AdminStoreLocationRow, StoreLocationSaveResult, StoreLocationWrite } from '@saha-textile/contracts';
+import type {
+	AdminStoreLocationRow,
+	StoreLocationSaveResult,
+	StoreLocationUpdate,
+	StoreLocationWrite,
+} from '@saha-textile/contracts';
 
 /** The query key every Stores screen and the home tile share, so a save refreshes them all. */
 export const STORE_LOCATIONS_KEY = ['store-locations'] as const;
@@ -25,16 +30,21 @@ export class StoreLocationGateway {
 		return this.http.get<AdminStoreLocationRow>(this.base(`/${encodeURIComponent(id)}`));
 	}
 
-	save(id: string | null, body: StoreLocationWrite): Observable<StoreLocationSaveResult> {
-		return this.http.post<StoreLocationSaveResult>(this.base(id ? `/${encodeURIComponent(id)}` : ''), body);
+	add(body: StoreLocationWrite): Observable<StoreLocationSaveResult> {
+		return this.http.post<StoreLocationSaveResult>(this.base(), body);
+	}
+
+	save(id: string, body: StoreLocationUpdate): Observable<StoreLocationSaveResult> {
+		return this.http.post<StoreLocationSaveResult>(this.base(`/${encodeURIComponent(id)}`), body);
 	}
 
 	setActive(id: string, active: boolean): Observable<StoreLocationSaveResult> {
 		return this.http.post<StoreLocationSaveResult>(this.base(`/${encodeURIComponent(id)}/active`), { active });
 	}
 
-	reorder(ids: readonly string[]): Observable<{ ok: boolean }> {
-		return this.http.post<{ ok: boolean }>(this.base('/order'), { ids });
+	/** `expectedIds`: the order they stood in before. */
+	reorder(ids: readonly string[], expectedIds: readonly string[]): Observable<{ ok: boolean }> {
+		return this.http.post<{ ok: boolean }>(this.base('/order'), { ids, expectedIds });
 	}
 
 	remove(id: string): Observable<{ ok: boolean }> {

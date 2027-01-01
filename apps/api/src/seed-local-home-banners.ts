@@ -16,7 +16,7 @@ import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
 import {
 	BANNER_MAX_DISPLAY_WIDTH,
 	type BannerPosition,
-	ContentBlockInput,
+	ContentBlockUpdate,
 	contentBlockKey,
 } from '@saha-textile/contracts';
 import sharp from 'sharp';
@@ -140,7 +140,9 @@ async function main(): Promise<void> {
 			}
 			const desktop = await upload(standIn);
 			await banners.upsert(
-				ContentBlockInput.parse({
+				ContentBlockUpdate.parse({
+					// Its slot has none.
+					expectedUpdatedAt: null,
 					ownerType: 'home',
 					ownerId: null,
 					position: standIn.position,

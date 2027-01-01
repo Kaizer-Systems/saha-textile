@@ -79,11 +79,20 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | An order's status, payment or parcel that is told to the customer | The change, and its message on the waiting list                                                                                        |
 | A new sign-in address asked for or set                            | The request or the change, the warning to the old address on the waiting list                                                          |
 | A guest's newsletter request                                      | The consent record, its confirmation email on the waiting list                                                                         |
-| Product save and discontinuation                                  | Product, variants, redirect for a changed address                                                                                      |
+| Product save and discontinuation                                  | Product, variants, its questions, the products it offers, redirect for a changed address                                               |
+| Product deletion                                                  | Product, variants, set, its questions, the products it offers, redirects, drafts, audit record                                         |
+| A set's Build and Price rules                                     | The set, the photos its product shows, audit record                                                                                    |
+| FAQ, customer questions, sharing settings                         | The entry, the answer or the settings with the Brand Kit's X address, audit record                                                     |
 | Category save or deletion                                         | Category, the line of parents of those under it, menu places, HSN of its products, audit record                                        |
 | Draft product from a supplier's bill line                         | Product, its variant, the supplier's code for it, audit record                                                                         |
 | A supplier or a business account                                  | The account, its places and copied names, one audit line per field that changed                                                        |
 | Staff's change of a customer                                      | Name, status, offers, addresses, search words of their orders, audit record                                                            |
+| A page's layout that goes live, now or later                      | Its linked blocks' content as a revision, the schedule, the revision's mark, the layout's pointer, the review answered, audit record   |
+| A Go Live that waits for its pictures                             | Off the waiting list, on the schedule or dropped, audit record                                                                         |
+| A draft, a name, the settings or a saved block of a page          | The record, its hold on the categories and tags it shows, audit record                                                                 |
+| A legal page                                                      | The page, the version it replaces, audit record                                                                                        |
+| A blog post                                                       | The post, the redirect from its old address, its cover's words, its hold on its categories and tags, audit record                      |
+| A blog category or tag deleted                                    | The term, its place on every post, audit record                                                                                        |
 | A settings page                                                   | The settings, what follows from them, audit record                                                                                     |
 | The day's exchange rates                                          | Every rate, what the page shows of the fetch, audit record                                                                             |
 | Review moderation and edit                                        | Review decision, its photos, product rating aggregate, audit record                                                                    |
@@ -107,7 +116,7 @@ Each workflow below opens one unit of work, and every record named commits or ro
 
 Admin orders, payments and payment requests, the wallet, PayPal refunds, cash, banks, TDS, GST set-off, year close, self-invoices, expense bills, fixed assets, counter sales, payroll and purchases follow the same shape. Each opens one unit of work around the document, the counters it uses and, where it posts to the books, its voucher.
 
-The repositories for legal pages, document formats, shipping rule sets and page layouts open their own transaction when a change touches several documents, such as making one version active and ending the previous one.
+The repositories for legal pages, document formats, shipping rule sets and page layouts open their own transaction when a change touches several documents, such as making one version active and ending the previous one. Those for legal pages and page layouts join the one that is open already.
 
 Do not wrap external network calls inside a database transaction. Use durable state, provider idempotency and reconciliation around the local changes. A message that follows a change is written on the waiting list inside the transaction and sent after it; see [Messages that follow a change](../backend/notifications.md#messages-that-follow-a-change).
 

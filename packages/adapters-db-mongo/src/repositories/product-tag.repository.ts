@@ -98,15 +98,16 @@ export class MongoProductTagRepository implements ProductTagRepository {
 			description: tag.description,
 			revision: (onRevision ?? 0) + 1,
 		};
+		const session = sessionFrom();
 		try {
 			if (onRevision === null) {
-				const added = await ProductTagModel.create({ _id: tag.id, ...row });
+				const added = await new ProductTagModel({ _id: tag.id, ...row }).save({ session });
 				return { saved: true, tag: toTag(added.toObject<ProductTagDoc>()) };
 			}
 			const written = await ProductTagModel.findOneAndUpdate(
 				{ _id: tag.id, revision: onRevision },
 				{ $set: row },
-				{ returnDocument: 'after' },
+				{ returnDocument: 'after', session },
 			)
 				.lean<ProductTagDoc>()
 				.exec();

@@ -66,6 +66,26 @@ export function staleSaveRefusal(message: string, last: LastSave, actor: string 
 	return new ConflictException(codedRefusal('stale_revision', message, 'revision', params));
 }
 
+/**
+ * Refuses a form made from an older copy of the record: `expected` is the `updatedAt` of the copy the form was filled
+ * from, null when nobody had saved one yet; `stored` is the record's own. Called in the save's own step, with the record
+ * as that step reads it: of two saves at the same moment the second one reads what the first one wrote. It says nothing
+ * of what the record holds. `pnpm check:forms-carry-copy` keeps the list of the forms that don't send their copy yet.
+ */
+export function refuseOlderCopy(expected: string | null, stored: string | null): void {
+	if (expected !== stored)
+		throw new ConflictException(
+			codedRefusal('stale_revision', 'Someone else saved this first', 'expectedUpdatedAt'),
+		);
+}
+
+/**
+ * The same for a list put in another order: `expected` is how its rows stood on the page before one was moved, `stored` how
+ * the same rows stand now.
+ */
+export const refuseOlderOrder = (expected: readonly string[], stored: readonly string[]): void =>
+	refuseOlderCopy(expected.join(), stored.join());
+
 /** The code of a refusal kept on one row of several, whose words the screen finds by it; `failed` for anything else. */
 export const refusalCodeOf = (error: unknown): string =>
 	(error as { response?: { issues?: CodedRefusalIssue[] } }).response?.issues?.[0]?.code ?? 'failed';

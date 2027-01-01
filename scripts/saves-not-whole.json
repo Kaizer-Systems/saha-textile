@@ -98,6 +98,10 @@
 		{
 			"in": ["MongoStorageLedgerRepository.reserve", "MongoStorageLedgerRepository.release"],
 			"reason": "Room held for a file on its way into storage. It runs out by itself: after an hour for an upload, with its file for a .zip download."
+		},
+		{
+			"in": ["CatalogService.sendToSearch"],
+			"reason": "Search is asked at once, right after the step that put these products in the search queue. After a stop, or when search refuses, the worker finds them there."
 		}
 	],
 	"several": [
@@ -156,6 +160,22 @@
 		{
 			"in": ["composeWebsiteStockSync"],
 			"reason": "The stock kept off the website is worked out first, then the request ends. After a stop the request is still there, and the next pass works it out again."
+		},
+		{
+			"in": ["MongoPageLayoutRepository.lock"],
+			"reason": "Each try is made only when the one before it found nothing to change, so one of the two writes."
+		},
+		{
+			"in": ["composePageBuilderJobs"],
+			"reason": "The night's checks, the old versions and the jobs that warm a page don't depend on each other. After a stop the next night does them again."
+		},
+		{
+			"in": ["BundleStockService.refreshBundle"],
+			"reason": "One try, and another only when the first saved nothing because the set or a piece moved meanwhile. A stop leaves the set's request in the queue."
+		},
+		{
+			"in": ["processMainPhoto"],
+			"reason": "The mark alone changes nothing on the shop. After a stop the queue runs the same job again, which marks the photo again and makes the sizes."
 		}
 	],
 	"each": [
@@ -186,6 +206,33 @@
 		{
 			"in": ["drainStockMoved"],
 			"reason": "A set's stock is saved first, then the request of its piece ends. After a stop the request is still there, and the next pass does it again."
+		},
+		{
+			"in": ["MongoPageLayoutRepository.prune"],
+			"reason": "Each layout's old versions go by themselves, in one delete. After a stop the next night removes the rest."
+		},
+		{
+			"in": ["seedLegalPages"],
+			"reason": "Each page is written once, and only where it is missing. After a stop the next release writes the rest."
+		},
+		{
+			"in": ["PageGoLiveService.settleWaiting"],
+			"reason": "Each waiting Go Live leaves the list in a step of its own, with what becomes of it. After a stop the next minute takes the rest."
+		},
+		{
+			"in": [
+				"ProductBulkService.each",
+				"ProductBulkService.goLive",
+				"ProductBulkService.takeOff",
+				"ProductBulkService.discontinue",
+				"ProductBulkService.duplicate",
+				"ProductBulkService.delete"
+			],
+			"reason": "Each product is changed in a step of its own, with its line in the edit log, and the answer says what became of each. After a stop the products done show it: pressing again skips them, and a copy is made once under its key."
+		},
+		{
+			"in": ["SearchTermsService.setStatus"],
+			"reason": "Each word is switched in a step of its own, with its line in the edit log and its products in the search queue. After a stop the words done show it, and pressing again leaves them alone."
 		}
 	],
 	"toDo": {
@@ -294,17 +341,6 @@
 			},
 			"each": ["ReconcileService.acceptSure", "ReconcileService.confirmMany", "SettlementsService.import"]
 		},
-		"api/blog": {
-			"several": {
-				"BlogAdminService.goLive": 2,
-				"BlogAdminService.remove": 2,
-				"BlogAdminService.removeTerm": 3,
-				"BlogAdminService.saveTerm": 2,
-				"BlogAdminService.takeDown": 2,
-				"BlogAdminService.update": 3
-			},
-			"each": []
-		},
 		"api/cart": {
 			"several": {
 				"CartLinesService.add": 2,
@@ -324,38 +360,9 @@
 		},
 		"api/catalog": {
 			"several": {
-				"AdminBundleBuilderController.build": 2,
-				"BundleAdminService.saveDetails": 3,
-				"BundleStockService.refreshBundle": 2,
-				"CatalogService.discontinue": 2,
-				"CatalogService.removeNeverLive": 2,
-				"CatalogService.replaceManualRelations": 2,
-				"CatalogService.syncProductFaq": 2,
-				"CatalogService.takeOff": 2,
-				"CatalogService.updateMerchandising": 7,
-				"ContentService.answer": 3,
-				"ContentService.reject": 2,
-				"ContentService.removeFaq": 2,
-				"ContentService.removeQuestion": 2,
-				"ContentService.saveFaq": 2,
-				"ProductBuilderService.goLive": 2,
-				"ProductBulkService.delete": 2,
-				"ProductDraftsService.remove": 2,
-				"ProductTagsService.change": 2,
-				"ProductTagsService.save": 2,
-				"ShareSettingsService.save": 3,
-				"TaxonomyService.saveAttribute": 2,
-				"TaxonomyService.saveCategory": 2
+				"ContentService.answer": 2
 			},
-			"each": [
-				"ProductBulkService.delete",
-				"ProductBulkService.discontinue",
-				"ProductBulkService.duplicate",
-				"ProductBulkService.each",
-				"ProductBulkService.goLive",
-				"ProductBulkService.takeOff",
-				"SearchTermsService.setStatus"
-			]
+			"each": []
 		},
 		"api/commands": {
 			"several": {
@@ -403,9 +410,7 @@
 		},
 		"api/events": {
 			"several": {
-				"EventClock.end": 2,
 				"EventClock.goOn": 2,
-				"EventClock.reindexSale": 2,
 				"EventClock.start": 2,
 				"EventClock.startLaunch": 2,
 				"EventMessageJob.sendOne": 3,
@@ -482,12 +487,6 @@
 			},
 			"each": ["BooksCatchUpService.releaseReceiptTdsLegs", "LedgerService.runDueReversals"]
 		},
-		"api/legal": {
-			"several": {
-				"LegalPagesService.save": 2
-			},
-			"each": []
-		},
 		"api/locations": {
 			"several": {
 				"LocationsService.keep": 2
@@ -521,20 +520,6 @@
 		},
 		"api/page-builder": {
 			"several": {
-				"PageBlocksService.remove": 2,
-				"PageBlocksService.update": 2,
-				"PageBuilderService.rename": 2,
-				"PageBuilderService.saveDraft": 2,
-				"PageBuilderService.saveSettings": 2,
-				"PageGoLiveService.askReview": 2,
-				"PageGoLiveService.bringBack": 2,
-				"PageGoLiveService.cancelSwitch": 2,
-				"PageGoLiveService.cancelWaiting": 2,
-				"PageGoLiveService.closeReview": 2,
-				"PageGoLiveService.goLive": 4,
-				"PageGoLiveService.putBack": 2,
-				"PageGoLiveService.safeMode": 2,
-				"PageGoLiveService.settleWaiting": 6,
 				"PagePreviewService.exchange": 3,
 				"composePageBuilderJobs": 2
 			},
@@ -710,7 +695,6 @@
 				"printDocumentsAtTheirLocation": 2,
 				"refundVouchersPerEvent": 4,
 				"seedProfilesAndNameVersions": 3,
-				"seedTodaysHomePage": 3,
 				"settleOfferSmsHours": 3,
 				"splitMessageTemplatesByChannel": 4,
 				"stampLinesWithTheirRegistration": 2,

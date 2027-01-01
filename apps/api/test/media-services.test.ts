@@ -819,13 +819,14 @@ describe('ContentBlocksService', () => {
 			status: 'draft',
 			startsAt: null,
 			endsAt: null,
+			expectedUpdatedAt: null,
 			...overrides,
 		}) as never;
 	const build = (found: unknown[] = [banner()], existing: unknown = null) => {
 		const blocks = {
 			list: vi.fn(async () => ['block']),
 			findByKey: vi.fn(async () => existing),
-			save: vi.fn(async () => {}),
+			save: vi.fn(async (block: object) => ({ ...block, updatedAt: '2027-01-02T04:30:00.000Z' })),
 			deleteByKey: vi.fn(async () => {}),
 			listLive: vi.fn(async () => [] as unknown[]),
 		};
@@ -906,6 +907,18 @@ describe('ContentBlocksService', () => {
 		const saved = await build([banner()], { id: 'cbk_old' }).service.upsert(input(), null);
 		expect(saved.id).toBe('cbk_old');
 		expect((await build().service.upsert(input(), null)).id).toMatch(/^cbk_/);
+	});
+
+	it('refuses a form filled from an older banner, or from a slot that had none yet, and answers with the new copy', async () => {
+		const at = '2027-01-01T04:30:00.000Z';
+		const { service, blocks } = build([banner()], { id: 'cbk_old', updatedAt: at });
+		const older = { status: 409, body: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] } };
+		for (const expectedUpdatedAt of [null, '2026-12-31T04:30:00.000Z'])
+			expect(await statusOf(service.upsert(input({ expectedUpdatedAt }), null))).toMatchObject(older);
+		expect(blocks.save).not.toHaveBeenCalled();
+		const saved = await service.upsert(input({ expectedUpdatedAt: at }), null);
+		expect(saved).toMatchObject({ id: 'cbk_old', updatedAt: '2027-01-02T04:30:00.000Z' });
+		expect(saved).not.toHaveProperty('expectedUpdatedAt');
 	});
 
 	it('removes, and refuses a stranger', async () => {

@@ -5,7 +5,7 @@ import {
 	MongoNotificationTemplateRepository,
 	MongoSeoRedirectRepository,
 } from '@saha-textile/adapters-db-mongo';
-import { AdminCategoryWrite, type SeoRedirectWrite } from '@saha-textile/contracts';
+import { AdminCategoryWrite } from '@saha-textile/contracts';
 import { OLD_ADDRESSES_TURN } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -18,6 +18,7 @@ import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { meanwhile } from './accuracy/meanwhile';
 import { addPlace, sendStock } from './accuracy/moving';
 import { oneStore, supplierOf } from './accuracy/one-store';
+import { saveCategoryForm } from './category-form';
 
 /**
  * What a step of the message texts, the shop's old addresses and a transfer judges by is read in the step's own
@@ -79,7 +80,7 @@ describe.skipIf(!canRun())('a step of the shop reads what it judges by with itse
 		const turns = () => new MongoCashRepository().turnsTaken(OLD_ADDRESSES_TURN);
 		const lead = (sourcePath: string, targetPath: string) =>
 			at(CatalogService).saveRedirect(
-				{ sourcePath, targetPath, statusCode: 301, reason: 'manual' } as SeoRedirectWrite,
+				{ sourcePath, targetPath, statusCode: 301, reason: 'manual', expectedUpdatedAt: null },
 				OWNER_ID,
 			);
 		const target = async (path: string) => (await addresses.findBySource(path))?.targetPath;
@@ -121,7 +122,7 @@ describe.skipIf(!canRun())('a step of the shop reads what it judges by with itse
 					alsoUnder: [],
 				});
 			const save = (id: string | null, body: AdminCategoryWrite) =>
-				at(TaxonomyService).saveCategory(id, body, OWNER_ID);
+				saveCategoryForm(at(TaxonomyService), id, body);
 			const { id } = await save(null, form('Silk', 'silk'));
 			const before = await turns();
 			await save(id, form('Silk sarees', 'silk'));

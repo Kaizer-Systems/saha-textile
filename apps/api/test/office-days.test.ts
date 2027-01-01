@@ -22,7 +22,12 @@ afterEach(() => {
 describe('the day a blog post carries', () => {
 	const setup = () => {
 		const posts = new Map<string, BlogPost>();
-		const nothing = { findManyByIds: async () => [], findById: async () => null, findBySource: async () => null };
+		const nothing = {
+			findManyByIds: async () => [],
+			hold: async () => [],
+			findById: async () => null,
+			findBySource: async () => null,
+		};
 		const repo = {
 			findById: async (id: string) => posts.get(id) ?? null,
 			findBySlug: async () => null,
@@ -56,6 +61,7 @@ describe('the day a blog post carries', () => {
 			author: {},
 			seoTitle: {},
 			seoDescription: {},
+			expectedUpdatedAt: null,
 			...(publishedAt === undefined ? {} : { publishedAt }),
 		}) as never;
 	const NEW_YEAR = '2026-12-31T18:30:00.000Z';

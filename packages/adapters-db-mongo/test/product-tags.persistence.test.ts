@@ -65,8 +65,19 @@ describe.skipIf(!hasMongoEnv())('product tags (integration, rs0)', () => {
 
 		// A second save under one id is not a name taken, and any refusal of the server is passed on.
 		await expect(tags.save(tag('t1', 'Jamdani'), null)).rejects.toMatchObject({ code: 11000 });
-		vi.spyOn(ProductTagModel, 'create').mockRejectedValueOnce({ code: 11000 });
+		vi.spyOn(ProductTagModel.prototype, 'save').mockRejectedValueOnce({ code: 11000 });
 		await expect(tags.save(tag('t3', 'Jamdani'), null)).rejects.toEqual({ code: 11000 });
+	});
+
+	it('adds and changes a tag in the step it is called in, so that a step given up leaves neither', async () => {
+		await put(ProductTagModel, row('t1', 'Tant'));
+		const step = transactions.withTransaction(async () => {
+			expect(await tags.save(tag('t2', 'Muslin'), null)).toMatchObject({ saved: true });
+			expect(await tags.save(tag('t1', 'Tant cotton'), 1)).toMatchObject({ saved: true });
+			throw new Error('given up');
+		});
+		await expect(step).rejects.toThrow('given up');
+		expect((await allStored(ProductTagModel)).map((one) => [one['_id'], one['name']])).toEqual([['t1', 'Tant']]);
 	});
 
 	it('lists by words in the name or description, in the order asked, and finds tags by their names', async () => {

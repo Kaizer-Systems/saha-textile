@@ -7,7 +7,8 @@ import { environment } from '../../../../public/environments/environment';
 
 import type { AddonTemplateWrite } from '@saha-textile/contracts';
 
-export type AddonTemplateRow = AddonTemplateWrite;
+/** A template as the list reads it, with the time it was last saved. */
+export type AddonTemplateRow = Omit<AddonTemplateWrite, 'expectedUpdatedAt'> & { updatedAt?: string };
 
 @Injectable({ providedIn: 'root' })
 export class AddonTemplateService {
@@ -17,7 +18,7 @@ export class AddonTemplateService {
 		return this.http.get<AddonTemplateRow[]>(`${environment.apiUrl}/admin/catalog/addon-templates`);
 	}
 
-	save(row: AddonTemplateRow): Observable<AddonTemplateRow> {
+	save(row: AddonTemplateWrite): Observable<AddonTemplateRow> {
 		return this.http.post<AddonTemplateRow>(`${environment.apiUrl}/admin/catalog/addon-templates`, row);
 	}
 

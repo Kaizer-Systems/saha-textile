@@ -113,6 +113,7 @@ const build = (options: Options = {}) => {
 		save,
 		change: changeThrough(save),
 		leaveCollection: vi.fn(async () => {}),
+		followReplacements: vi.fn(async () => {}),
 		usingAddonTemplate: vi.fn(async () => ({ count: 0, skus: [] as string[] })),
 	};
 	const categories = {
@@ -141,6 +142,7 @@ const build = (options: Options = {}) => {
 	};
 	const addons = {
 		list: vi.fn(async () => ['template']),
+		findByCode: vi.fn(async (): Promise<unknown> => null),
 		save: vi.fn(async (saved: unknown) => saved),
 		remove: vi.fn(async () => {}),
 	};
@@ -232,21 +234,34 @@ describe('reads', () => {
 });
 
 describe('redirects', () => {
-	const row = { sourcePath: '/Old/', statusCode: 301, targetPath: '/en/new', reason: 'legacy_woo' } as never;
+	const SAVED = '2027-01-01T04:30:00.000Z';
+	const typed = { sourcePath: '/Old/', statusCode: 301, targetPath: '/en/new', reason: 'legacy_woo' } as const;
+	const row = { ...typed, expectedUpdatedAt: null };
 
 	it('saves by normalised source, audits, and keeps an edit on the same row', async () => {
 		const { service, audit, redirects } = build({
-			redirects: [{ id: 'redir_1', sourcePath: '/old', statusCode: 410 }],
+			redirects: [{ id: 'redir_1', sourcePath: '/old', statusCode: 410, updatedAt: SAVED }],
 		});
-		const saved = await service.saveRedirect(row, 'a1');
+		const saved = await service.saveRedirect({ ...typed, expectedUpdatedAt: SAVED }, 'a1');
 		expect(saved).toMatchObject({ id: 'redir_1', sourcePath: '/old' });
 		expect(redirects.save).toHaveBeenCalledTimes(1);
 		expect(actions(audit)).toEqual(['catalog.redirect.save']);
 	});
 
+	it('refuses one made from an older copy, a new one for an address that has one, and one whose row is gone', async () => {
+		const older = { response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] } };
+		const kept = build({ redirects: [{ id: 'redir_1', sourcePath: '/old', statusCode: 410, updatedAt: SAVED }] });
+		for (const expectedUpdatedAt of ['2026-12-31T00:00:00.000Z', null])
+			await expect(kept.service.saveRedirect({ ...typed, expectedUpdatedAt })).rejects.toMatchObject(older);
+		const gone = build();
+		await expect(gone.service.saveRedirect({ ...typed, expectedUpdatedAt: SAVED })).rejects.toMatchObject(older);
+		expect([kept, gone].map(({ redirects }) => redirects.save.mock.calls.length)).toEqual([0, 0]);
+	});
+
 	it('records a row with no target', async () => {
 		const { service, audit } = build();
-		await service.saveRedirect({ sourcePath: '/gone', statusCode: 410, reason: 'legacy_woo' } as never);
+		const gone = { sourcePath: '/gone', statusCode: 410, reason: 'legacy_woo', expectedUpdatedAt: null } as const;
+		await service.saveRedirect(gone);
 		const entry = audit.append.mock.calls[0]?.[0 as never] as unknown as {
 			metadata: { targetPath: unknown };
 			actorUserId: unknown;
@@ -392,7 +407,7 @@ describe('discontinue', () => {
 		});
 	});
 
-	it('stands as with no replacement once the collection its visitors go to is deleted', async () => {
+	it('stands as with no replacement once the collection its visitors go to is deleted, as every old address does', async () => {
 		const row = (sourcePath: string, targetPath: string | undefined, over: object = {}) => ({
 			id: sourcePath,
 			sourcePath,
@@ -406,12 +421,14 @@ describe('discontinue', () => {
 		const { service, products, redirects } = build({
 			redirects: [
 				row('/product/red-saree', '/collections/silk'),
-				// An earlier address of it, one of no product known, and one sent somewhere else.
+				// An earlier address of it, one of no product known, one sent somewhere else, one typed, and the
+				// address the collection had before it was renamed.
 				row('/product/older', '/collections/home/silk'),
 				row('/product/unknown', '/collections/silk', { entityId: undefined }),
 				row('/product/blue', '/collections/tant'),
 				row('/product/over', undefined),
 				row('/typed', '/collections/silk', { entityType: undefined }),
+				row('/collections/old-silk', '/collections/silk', { entityType: 'category', entityId: 'c1' }),
 			],
 		});
 		await service.leaveCollections(['/collections/silk', '/collections/home/silk'], STEP);
@@ -419,6 +436,14 @@ describe('discontinue', () => {
 			[{ ...row('/product/red-saree', undefined), targetPath: undefined }, STEP],
 			[{ ...row('/product/older', undefined), targetPath: undefined }, STEP],
 			[{ ...row('/product/unknown', undefined, { entityId: undefined }), targetPath: undefined }, STEP],
+			[{ ...row('/typed', undefined, { entityType: undefined }), targetPath: undefined }, STEP],
+			[
+				{
+					...row('/collections/old-silk', undefined, { entityType: 'category', entityId: 'c1' }),
+					targetPath: undefined,
+				},
+				STEP,
+			],
 		]);
 		expect(products.leaveCollection).toHaveBeenCalledExactlyOnceWith(['prd_1', 'prd_1'], STEP);
 	});
@@ -1027,12 +1052,30 @@ describe('add-on templates', () => {
 		const { service, audit, addons } = build();
 		expect(await service.listAddonTemplates()).toEqual(['template']);
 		await service.saveAddonTemplate(
-			{ code: 'fall', label: { en: 'Fall' }, priceINR: 1, fields: [], sizeGuide: [] },
+			{ code: 'fall', label: { en: 'Fall' }, priceINR: 1, fields: [], sizeGuide: [], expectedUpdatedAt: null },
 			'a1',
 		);
+		expect(addons.save).toHaveBeenCalledExactlyOnceWith({
+			...{ code: 'fall', label: { en: 'Fall' }, priceINR: 1 },
+			...{ fields: [], sizeGuide: [] },
+		});
 		await service.removeAddonTemplate('fall');
 		expect(addons.remove).toHaveBeenCalledWith('fall');
 		expect(actions(audit)).toEqual(['catalog.addon-template.save', 'catalog.addon-template.remove']);
+	});
+
+	it('refuses one made from an older copy, and a new one under a code that is taken', async () => {
+		const { service, addons } = build();
+		const row = { code: 'fall', label: { en: 'Fall' }, priceINR: 1, fields: [], sizeGuide: [] };
+		const saved = '2027-01-01T04:30:00.000Z';
+		addons.findByCode.mockResolvedValue({ ...row, updatedAt: saved });
+		for (const expectedUpdatedAt of ['2026-12-31T00:00:00.000Z', null])
+			await expect(service.saveAddonTemplate({ ...row, expectedUpdatedAt })).rejects.toMatchObject({
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+			});
+		expect(addons.save).not.toHaveBeenCalled();
+		await service.saveAddonTemplate({ ...row, priceINR: 2, expectedUpdatedAt: saved });
+		expect(addons.save).toHaveBeenCalledExactlyOnceWith({ ...row, priceINR: 2 });
 	});
 
 	it('keeps a template that products still use, and says how many (B-18)', async () => {
@@ -1051,7 +1094,10 @@ describe('add-on templates', () => {
 		const { service } = build({ bare: true });
 		expect(await service.listAddonTemplates()).toEqual([]);
 		await expect(
-			service.saveAddonTemplate({ code: 'x', label: { en: 'X' }, priceINR: 1, fields: [], sizeGuide: [] }),
+			service.saveAddonTemplate({
+				...{ code: 'x', label: { en: 'X' }, priceINR: 1 },
+				...{ fields: [], sizeGuide: [], expectedUpdatedAt: null },
+			}),
 		).rejects.toBeInstanceOf(NotFoundException);
 		await expect(service.removeAddonTemplate('x')).rejects.toBeInstanceOf(NotFoundException);
 	});

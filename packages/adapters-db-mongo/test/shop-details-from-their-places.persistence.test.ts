@@ -112,7 +112,7 @@ describe.runIf(hasMongoEnv())('the shop’s details, each from its own place', (
 			await put(ShopDetailsModel, typed);
 			await put(CompanyProfileModel, company);
 			await put(GstRegistrationModel, { ...wb, _id: 'gst_old', gstin: '21X', createdAt: '2020' }, wb);
-			await put(LocationModel, { ...hat, _id: 'loc_a', pin: '700001', createdAt: '2020' }, hat);
+			await put(LocationModel, { ...hat, _id: 'loc_a', shortCode: 'ALP', pin: '700001', createdAt: '2020' }, hat);
 			expect(await nameShopDetailsPlaces()).toBe(
 				`named 2 of 2: the home registration ${wb.gstin}, the principal place Hatibagan; what was typed on Shop details says the same`,
 			);

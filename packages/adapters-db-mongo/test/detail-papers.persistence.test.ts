@@ -187,11 +187,14 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 				rows: [{ employeeId: id('emp'), payslipNo: null, locationId: HERE }],
 			}),
 		]);
+		let count = 0;
 		const register = (name: string, series: string, kind: string | null, holder = name, more: object = {}) =>
 			put(IssuedNumberModel, `reg_${name}`, {
 				number: id(name),
-				gstin: P,
 				series,
+				scope: P,
+				year: '2098-99',
+				count: (count += 1),
 				day: DAY,
 				issuedAt: AT,
 				holder: kind && { kind, id: id(holder) },

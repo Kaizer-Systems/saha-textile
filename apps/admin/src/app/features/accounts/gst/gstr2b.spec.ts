@@ -18,7 +18,7 @@ import { dayRefused } from '@core/date-rules/day-refused.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
-import { choose, chosenIn, optionsOf } from '@shared/ui/select/select.testing';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { GSTR2B_CHIPS, GSTR2B_MAX_BYTES, GSTR2B_PILL, Gstr2bPage, lastMonth, sideText } from './gstr2b-page';
 
@@ -278,15 +278,16 @@ describe('the GSTR-2B page (G5)', () => {
 			return harness;
 		};
 		const asked = await shown(note({}));
-		const [bills] = all(asked.fixture, 'tbody select2') as HTMLElement[];
-		expect(optionsOf(bills).map((one) => one.value)).toEqual(['', 'pe_1', 'pe_2', 'none']);
+		const [bills] = all(asked.fixture, 'tbody select') as HTMLSelectElement[];
+		expect([...(bills?.options ?? [])].map((one) => one.value)).toEqual(['', 'pe_1', 'pe_2', 'none']);
 		expect(bills?.textContent).toContain('gstr2b_note_voided');
 		expect(asked.fixture.nativeElement.textContent).toContain('gstr2b_note_ask');
 		for (const [picked, onBill] of [
 			['pe_1', 'pe_1'],
 			['none', null],
 		] as const) {
-			choose(bills, picked);
+			(bills as HTMLSelectElement).value = picked;
+			bills?.dispatchEvent(new Event('change'));
 			await settle(asked.fixture);
 			expect(decide2b).toHaveBeenLastCalledWith(
 				expect.objectContaining({ key: 'k5', action: 'accept', onBill, version: 3 }),
@@ -295,10 +296,10 @@ describe('the GSTR-2B page (G5)', () => {
 		// Set by itself against the voided entry: shown, and open to change until the month is filed.
 		const only = { ...tie, billId: 'pe_1', how: 'only', asks: false };
 		const set = await shown(note({ action: 'accept', tie: only }));
-		expect(chosenIn(all(set.fixture, 'tbody select2')[0])).toBe('pe_1');
+		expect((all(set.fixture, 'tbody select')[0] as HTMLSelectElement).value).toBe('pe_1');
 		expect(set.fixture.nativeElement.textContent).toContain('gstr2b_note_only');
 		const filed = await shown(note({ action: 'accept', tie: only }), true);
-		expect(all(filed.fixture, 'tbody select2')).toHaveLength(0);
+		expect(all(filed.fixture, 'tbody select')).toHaveLength(0);
 		expect(filed.fixture.nativeElement.textContent).toContain('gstr2b_note_on');
 		expect(set.page.noteBill({ ...tie, how: 'said', asks: false })).toBe('none');
 	});

@@ -755,23 +755,17 @@ left and the shop's own set block on the right. -->
 					</td>
 					<td>
 						@if (info?.variants?.length) {
-						<select2
-							class="custom-select keep-case"
-							[title]="'bundle_item_size' | transloco"
-							[value]="row.variantId ?? ''"
-							(update)="setVariant(where, at, itemAt, $any($event.value))"
+						<select
+							class="form-select form-select-sm"
+							[ngModel]="row.variantId ?? ''"
+							[attr.aria-label]="'bundle_item_size' | transloco"
+							(ngModelChange)="setVariant(where, at, itemAt, $event)"
 						>
-							<ng-option
-								value=""
-								[label]="'bundle_shopper_chooses' | transloco"
-							/>
+							<option value="">{{ 'bundle_shopper_chooses' | transloco }}</option>
 							@for (v of info?.variants ?? []; track v.id) {
-							<ng-option
-								[value]="v.id"
-								[label]="v.label"
-							/>
+							<option [value]="v.id">{{ v.label }}</option>
 							}
-						</select2>
+						</select>
 						} @else { — }
 					</td>
 					<td>{{ info?.mrpINR ?? '—' }}</td>

@@ -1825,23 +1825,17 @@
 								/>
 							</td>
 							<td>
-								<select2
-									class="custom-select keep-case"
-									[title]="'payroll_pt_other_month' | transloco"
-									[value]="s.otherMonth ?? 0"
-									(update)="setSlab(i, { otherMonth: +$any($event.value) || null }, list)"
+								<select
+									class="form-select"
+									[attr.aria-label]="'payroll_pt_other_month' | transloco"
+									[ngModel]="s.otherMonth ?? 0"
+									(ngModelChange)="setSlab(i, { otherMonth: +$event || null }, list)"
 								>
-									<ng-option
-										[value]="0"
-										label="—"
-									/>
+									<option [ngValue]="0">—</option>
 									@for (m of monthNumbers; track m) {
-									<ng-option
-										[value]="m"
-										[label]="'payroll_month_' + m | transloco"
-									/>
+									<option [ngValue]="m">{{ 'payroll_month_' + m | transloco }}</option>
 									}
-								</select2>
+								</select>
 							</td>
 							<td>
 								@if (s.otherMonth) {

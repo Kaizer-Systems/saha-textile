@@ -7,13 +7,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import {
-	Select2,
-	Select2Data,
-	Select2OptionDirective,
-	Select2SearchEvent,
-	Select2UpdateEvent,
-} from 'ng-select2-component';
+import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { type Observable, Subject, debounceTime, of, switchMap, takeUntil } from 'rxjs';
 
@@ -148,7 +142,6 @@ function flatten(rows: readonly ICategory[] = []): ICategory[] {
 		AdvancedDropdown,
 		ImageUpload,
 		Select2,
-		Select2OptionDirective,
 		NgxEditorModule,
 		Button,
 		DateBox,

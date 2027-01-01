@@ -103,19 +103,16 @@
 									</td>
 									<td>{{ line.quantity | stockQty: (line.unit === 'MTR' ? 'metre' : 'piece') }}</td>
 									<td>
-										<select2
-											class="custom-select keep-case"
-											[title]="('ret_what_happens' | transloco) + ': ' + line.title"
-											[value]="choice(line.lineId, line).outcome"
-											(update)="setChoice(line.lineId, line, { outcome: $any($event.value) })"
+										<select
+											class="form-select form-select-sm"
+											[attr.aria-label]="('ret_what_happens' | transloco) + ': ' + line.title"
+											[ngModel]="choice(line.lineId, line).outcome"
+											(ngModelChange)="setChoice(line.lineId, line, { outcome: $event })"
 										>
 											@for (o of outcomes; track o) {
-											<ng-option
-												[value]="o"
-												[label]="'ret_outcome_' + o | transloco"
-											/>
+											<option [value]="o">{{ 'ret_outcome_' + o | transloco }}</option>
 											}
-										</select2>
+										</select>
 									</td>
 									<td>
 										<input

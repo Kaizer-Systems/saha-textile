@@ -113,8 +113,8 @@ describe('salary structures built from the yearly CTC (SR1)', () => {
 			payINR: 20_000,
 			ctc: false,
 		});
-		const hows = [...(find('tbody tr')?.querySelectorAll('select2') ?? [])][1] as HTMLElement;
-		expect(optionsOf(hows).map((o) => [o.value, text(o)])).toEqual([
+		const hows = [...(find('tbody tr')?.querySelectorAll('select') ?? [])][1] as HTMLSelectElement;
+		expect([...hows.options].map((o) => [o.value, text(o)])).toEqual([
 			['percent', 'payroll_how_percent'],
 			['percent_basic', 'payroll_how_percent_basic'],
 			['fixed', 'payroll_how_fixed'],
@@ -140,8 +140,8 @@ describe('salary structures built from the yearly CTC (SR1)', () => {
 			expect.objectContaining({ payINR: 480_000, ctc: true }),
 		);
 		expect(text(find('h5 + small'))).toBe('payroll_example_ctc_line');
-		const hows = [...(find('tbody tr')?.querySelectorAll('select2') ?? [])][1];
-		expect(optionsOf(hows)[0]?.textContent).toBe('payroll_how_percent_ctc');
+		const hows = [...(find('tbody tr')?.querySelectorAll('select') ?? [])][1];
+		expect(text(hows?.options[0])).toBe('payroll_how_percent_ctc');
 		expect(text(find('#sst_employer'))).toBe(page.money(2_475.5));
 		expect(text(find('#sst_ctc_month'))).toBe(page.money(30_000));
 		expect(text(find('#sst_employer')?.previousElementSibling)).toBe('payroll_structure_employer');

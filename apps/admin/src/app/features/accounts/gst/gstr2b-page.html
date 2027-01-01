@@ -122,29 +122,27 @@
 						} } @if (row.tie; as tie) { @if (v.locked || !canEdit()) { @if (noteBillNumber(tie); as bill) {
 						<small class="d-block">{{ 'gstr2b_note_on' | transloco: { bill } }}</small>
 						} } @else {
-						<select2
-							class="custom-select min-w-cls keep-case"
-							[title]="'gstr2b_note_bill' | transloco"
-							[value]="noteBill(tie)"
+						<select
+							class="form-select form-select-sm w-auto"
+							[attr.aria-label]="'gstr2b_note_bill' | transloco"
 							[disabled]="busy()"
-							(update)="sayNoteBill(row, $any($event.value))"
+							[ngModel]="noteBill(tie)"
+							(ngModelChange)="sayNoteBill(row, $event)"
 						>
-							<ng-option
+							<option
 								value=""
-								[label]="'gstr2b_note_bill' | transloco"
 								disabled
-							/>
+							>
+								{{ 'gstr2b_note_bill' | transloco }}
+							</option>
 							@for (one of tie.choices; track one.billId) {
-							<ng-option
-								[value]="one.billId"
-								[label]="one.number + ' · ' + day(one.date) + (one.gone ? ' · ' + ('gstr2b_note_voided' | transloco) : '')"
-							/>
+							<option [value]="one.billId">
+								{{ one.number }} · {{ day(one.date) }}{{ one.gone ? ' · ' + ('gstr2b_note_voided' |
+								transloco) : '' }}
+							</option>
 							}
-							<ng-option
-								value="none"
-								[label]="'gstr2b_note_none' | transloco"
-							/>
-						</select2>
+							<option value="none">{{ 'gstr2b_note_none' | transloco }}</option>
+						</select>
 						} }
 					</td>
 					<td class="text-nowrap">{{ side(row.books) }}</td>

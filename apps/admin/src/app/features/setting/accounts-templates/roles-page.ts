@@ -3,7 +3,6 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -22,7 +21,7 @@ import type { RoleRow } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-roles-page',
-	imports: [PageWrapper, TranslocoModule, RouterLink, Select2, Select2OptionDirective],
+	imports: [PageWrapper, TranslocoModule, RouterLink],
 	templateUrl: './roles-page.html',
 })
 export class RolesPage {

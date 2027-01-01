@@ -15,7 +15,7 @@ import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, pickMo
 import { moveOrder, packFromNotes, paidByCheque, placeOrder } from './order-steps';
 import { pastTheScreen } from './phone-width';
 import { copyProduct } from './product-copy';
-import { ADMIN, pickedIn, pickFrom } from './support';
+import { ADMIN, pickFrom } from './support';
 import { wordKeysOn } from './word-keys';
 
 /**
@@ -912,12 +912,10 @@ test.describe('Money screens', () => {
 		const note = page.locator('tbody tr', { hasText: 'CN-9' });
 		await expect(note).toContainText('Say which bill this note is on.');
 		await readsRight(page);
-		const which = note.locator('select2', {
-			has: page.getByRole('combobox', { name: 'Which bill is this note on?' }),
-		});
-		await pickFrom(which, billNumber);
+		const which = note.getByLabel('Which bill is this note on?');
+		await which.selectOption({ label: await which.locator('option', { hasText: billNumber }).innerText() });
 		await expect(note).not.toContainText('Say which bill this note is on.');
-		await expect(pickedIn(which)).toContainText(billNumber);
+		await expect(which.locator('option:checked')).toContainText(billNumber);
 		await readsRight(page);
 		expect(behind).toEqual({ errors: [], refused: [] });
 	});

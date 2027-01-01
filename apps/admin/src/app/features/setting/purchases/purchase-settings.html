@@ -42,30 +42,28 @@
 						<tr>
 							<td>{{ row.label | transloco }}</td>
 							<td>
-								<select2
-									class="custom-select keep-case"
+								<select
+									class="form-select"
 									[id]="'step_role_' + row.step"
-									[title]="(row.label | transloco) + ' · ' + ('who_may_do_it' | transloco)"
-									[value]="roleOf(row.step)"
+									[attr.aria-label]="(row.label | transloco) + ' · ' + ('who_may_do_it' | transloco)"
 									[disabled]="!canChangeSteps()"
-									(update)="setRole(row.step, $any($event.value))"
+									[ngModel]="roleOf(row.step)"
+									(ngModelChange)="setRole(row.step, $event)"
 								>
-									<ng-option
-										value=""
-										[label]="'anyone_with_permission' | transloco: { permission: (row.permissionLabel | transloco) }"
-									/>
+									<option value="">
+										{{ 'anyone_with_permission' | transloco: { permission: (row.permissionLabel |
+										transloco) } }}
+									</option>
 									@for (role of optionsFor(row.permission); track role.id) {
-									<ng-option
-										[value]="role.id"
-										[label]="'only_role' | transloco: { role: role.label }"
-									/>
+									<option [value]="role.id">
+										{{ 'only_role' | transloco: { role: role.label } }}
+									</option>
 									} @if (roleOf(row.step) && !listed(row.permission, roleOf(row.step))) {
-									<ng-option
-										[value]="roleOf(row.step)"
-										[label]="'only_role' | transloco: { role: roleLabel(roleOf(row.step)) }"
-									/>
+									<option [value]="roleOf(row.step)">
+										{{ 'only_role' | transloco: { role: roleLabel(roleOf(row.step)) } }}
+									</option>
 									}
-								</select2>
+								</select>
 							</td>
 							<td>
 								@if (row.differentKey; as key) {

@@ -92,11 +92,11 @@ const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
 	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event('input'));
+	box.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input'));
 };
 const lineRows = (fixture: { nativeElement: HTMLElement }) =>
 	([...fixture.nativeElement.querySelectorAll('tbody tr')] as HTMLElement[]).filter((tr) =>
-		tr.querySelector('select2'),
+		tr.querySelector('select'),
 	);
 
 describe('the starting template and the heads left', () => {
@@ -169,12 +169,13 @@ describe('the salary structures page (S4)', () => {
 	it('changes, adds and removes lines, offering only free heads, and previews nothing with no lines', async () => {
 		const { fixture, page, calls } = await structures();
 		const first = lineRows(fixture)[0] as HTMLElement;
-		const [head, how] = [...first.querySelectorAll('select2')];
-		expect(
-			optionsOf(head)
-				.filter((o) => o.disabled)
-				.map((o) => o.value),
-		).toEqual(['da', 'hra', 'conveyance', 'special']);
+		const [head, how] = [...first.querySelectorAll('select')];
+		expect([...(head?.options ?? [])].filter((o) => o.disabled).map((o) => o.value)).toEqual([
+			'da',
+			'hra',
+			'conveyance',
+			'special',
+		]);
 		enter(how, 'fixed');
 		enter(first.querySelector('input.form-control'), '9000');
 		expect(page.components()[0]).toEqual({ head: 'basic', how: 'fixed', value: 9_000 });

@@ -167,47 +167,41 @@
 								@for (c of components(); track $index; let i = $index) {
 								<tr>
 									<td>
-										<select2
-											class="custom-select keep-case"
-											[title]="'payroll_col_component' | transloco"
-											[value]="c.head"
-											(update)="setLine(i, { head: $any($event.value) })"
+										<select
+											class="form-select"
+											[attr.aria-label]="'payroll_col_component' | transloco"
+											[ngModel]="c.head"
+											(ngModelChange)="setLine(i, { head: $event })"
 										>
 											@for (h of heads; track h) {
-											<ng-option
+											<option
 												[value]="h"
-												[label]="'payroll_head_' + h | transloco"
 												[disabled]="h !== c.head && !free().includes(h)"
-											/>
+											>
+												{{ 'payroll_head_' + h | transloco }}
+											</option>
 											}
-										</select2>
+										</select>
 									</td>
 									<td>{{ 'payroll_kind_earning' | transloco }}</td>
 									<td>
 										<div class="d-flex gap-2">
-											<select2
-												class="custom-select min-w-cls keep-case"
-												[title]="'payroll_col_how' | transloco"
-												[value]="c.how"
-												(update)="setLine(i, { how: $any($event.value) })"
+											<select
+												class="form-select w-auto"
+												[attr.aria-label]="'payroll_col_how' | transloco"
+												[ngModel]="c.how"
+												(ngModelChange)="setLine(i, { how: $event })"
 											>
-												<ng-option
-													value="percent"
-													[label]="(basis() === 'ctc' ? 'payroll_how_percent_ctc' : 'payroll_how_percent') | transloco"
-												/>
-												<ng-option
-													value="percent_basic"
-													[label]="'payroll_how_percent_basic' | transloco"
-												/>
-												<ng-option
-													value="fixed"
-													[label]="'payroll_how_fixed' | transloco"
-												/>
-												<ng-option
-													value="rest"
-													[label]="'payroll_how_rest' | transloco"
-												/>
-											</select2>
+												<option value="percent">
+													{{ (basis() === 'ctc' ? 'payroll_how_percent_ctc' :
+													'payroll_how_percent') | transloco }}
+												</option>
+												<option value="percent_basic">
+													{{ 'payroll_how_percent_basic' | transloco }}
+												</option>
+												<option value="fixed">{{ 'payroll_how_fixed' | transloco }}</option>
+												<option value="rest">{{ 'payroll_how_rest' | transloco }}</option>
+											</select>
 											@if (c.how !== 'rest') {
 											<input
 												class="form-control"

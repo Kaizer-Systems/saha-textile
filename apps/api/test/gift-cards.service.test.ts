@@ -315,6 +315,18 @@ describe('issuing the cards a paid order bought', () => {
 		(broken.store.cards.get(unsent.id) as { secret: { codeSealed: string | null } }).secret.codeSealed = null;
 		expect(await broken.service.sendScheduled(unsent.id, NOW)).toBe(false);
 	});
+
+	it('sends a card that names no order, and then has no order to deliver', async () => {
+		const made = giftCardHarness();
+		made.notices.sendCard.mockResolvedValueOnce(false);
+		const { card } = await issued(made);
+		const row = made.store.cards.get(card.id) as { card: GiftCard };
+		row.card = { ...row.card, orderId: null };
+		const before = structuredClone(made.orders.get('ord_1'));
+		expect(await made.service.sendScheduled(card.id, LATER(1))).toBe(true);
+		expect((await made.store.getCard(card.id))?.sentAt).toBe(LATER(1).toISOString());
+		expect(made.orders.get('ord_1')).toEqual(before);
+	});
 });
 
 describe('adding a card by its code or its link', () => {

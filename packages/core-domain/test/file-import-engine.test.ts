@@ -8,7 +8,7 @@ import { EndedHere, Hands, MadeDatabase, madeKind, MadeStorage } from './file-im
 type Moment = ConstructorParameters<typeof Hands>[1];
 
 /** A database, a storage and the people and workers on them. */
-function made(over: { asksForColumns?: boolean; most?: number; pieceBytes?: number } = {}) {
+function made(over: { asksForColumns?: boolean; most?: number; mostBytes?: number; pieceBytes?: number } = {}) {
 	const storage = new MadeStorage();
 	storage.pieceBytes = over.pieceBytes ?? 16;
 	const database = new MadeDatabase(storage);
@@ -36,6 +36,7 @@ function made(over: { asksForColumns?: boolean; most?: number; pieceBytes?: numb
 			},
 			onFault: (error) => faults.push(error),
 			most,
+			...(over.mostBytes ? { mostBytes: over.mostBytes } : {}),
 		});
 		const desk = new FileImportDesk({
 			imports: hands.imports,
@@ -120,18 +121,20 @@ describe('bringing in a file', () => {
 		for (let start = 1; start <= 60; start += 1) {
 			const file = good(start, 1 + (start % 23));
 			const ends = [];
-			for (const [most, pieceBytes] of [
+			for (const [most, pieceBytes, mostBytes] of [
 				[1, 7],
 				[2, 64],
 				[3, 1],
 				[7, 16],
 				[1000, 4096],
+				[1000, 64, 1],
+				[1000, 16, 40],
 			]) {
-				const world = made({ most, pieceBytes });
+				const world = made({ most, pieceBytes, mostBytes });
 				const worker = world.worker();
 				const id = await world.brought(file, worker);
 				const end = await world.goOn(id, worker);
-				expect(world.database.broken, `start ${start}, batches of ${most}`).toEqual([]);
+				expect(world.database.broken, `start ${start}, batches of ${most} and ${mostBytes}`).toEqual([]);
 				expect(end).toMatchObject({ state: 'brought_in', tidied: true, open: 0, trouble: null });
 				expect(seen(world.database)).toEqual(shown(file));
 				expect(world.storage.open).toBe(0);
@@ -141,6 +144,27 @@ describe('bringing in a file', () => {
 			expect(new Set(ends.map((end) => JSON.stringify(end))).size).toBe(1);
 		}
 	}, 60_000);
+
+	it('holds no more of the waiting rows at once than of the file, however large they are', async () => {
+		const file = good(71, 40);
+		const largest = Math.max(...file.rows.map(({ to }, at) => to - (file.rows[at - 1]?.to ?? file.heading)));
+		const mostBytes = 50;
+		const world = made({ most: 1000, mostBytes });
+		const worker = world.worker();
+		const atOnce: number[] = [];
+		const { range } = worker.hands.rows;
+		Object.assign(worker.hands.rows, {
+			range: async (...asked: Parameters<typeof range>) => {
+				const rows = await range(...asked);
+				atOnce.push(rows.reduce((sum, { from, to }) => sum + to - from, 0));
+				return rows;
+			},
+		});
+		expect((await world.goOn(await world.brought(file, worker), worker)).state).toBe('brought_in');
+		expect(seen(world.database)).toEqual(shown(file));
+		expect(atOnce.length).toBeGreaterThan(10);
+		expect(Math.max(...atOnce)).toBeLessThan(mostBytes + largest);
+	});
 
 	it('asks which heading holds what where the kind needs it, and reads the start of the file once', async () => {
 		const world = made({ asksForColumns: true });

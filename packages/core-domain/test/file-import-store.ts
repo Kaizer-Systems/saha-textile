@@ -354,9 +354,12 @@ export class Hands implements TransactionManagerPort {
 					this.database.put(key, row, this.stepOf(context));
 				}
 			}),
-		range: async (id, from, to) => {
+		range: async (id, from, to, mostBytes = Infinity) => {
 			this.alive();
-			return this.database.rowsOf(id).filter(({ row }) => row >= from && row <= to);
+			const rows = this.database.rowsOf(id).filter(({ row }) => row >= from && row <= to);
+			let bytes = 0;
+			const enough = rows.findIndex((row) => (bytes += row.to - row.from) >= mostBytes);
+			return enough < 0 ? rows : rows.slice(0, enough + 1);
 		},
 		match: async (id, rows, context) =>
 			this.write(() => {

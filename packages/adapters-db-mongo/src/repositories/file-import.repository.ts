@@ -148,12 +148,20 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 		await this.of(importId).insertMany(docs, { session: sessionFrom(context) });
 	}
 
-	async range(importId: string, from: number, to: number): Promise<FileImportRow[]> {
-		const docs = await this.of(importId)
+	async range(importId: string, from: number, to: number, mostBytes = Infinity): Promise<FileImportRow[]> {
+		const found = this.of(importId)
 			.find({ _id: { $gte: from, $lte: to } })
-			.sort({ _id: 1 })
-			.toArray();
-		return docs.map(toRow);
+			.sort({ _id: 1 });
+		const rows: FileImportRow[] = [];
+		let bytes = 0;
+		// Leaving the loop closes the search.
+		for await (const doc of found) {
+			const row = toRow(doc);
+			rows.push(row);
+			bytes += row.to - row.from;
+			if (bytes >= mostBytes) break;
+		}
+		return rows;
 	}
 
 	async match(

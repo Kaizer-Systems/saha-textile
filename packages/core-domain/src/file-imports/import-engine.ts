@@ -39,8 +39,9 @@ export interface ImportEngineParts {
 	readonly rest: (ms: number) => Promise<void>;
 	/** Told of a batch that failed for a reason the import doesn't know. */
 	readonly onFault: (error: unknown, file: FileImport) => void;
-	/** How large the first batch is, and the largest: the tests cut batches of 1, 2, 3 and 7 rows. */
+	/** How many rows the largest batch takes, and how many bytes of the file: the tests cut batches of 1, 2, 3 and 7 rows. */
 	readonly most?: number;
+	readonly mostBytes?: number;
 }
 
 /** The storage didn't answer: the import waits for it, and nothing is lost. */
@@ -69,19 +70,19 @@ class OpenFile {
 		this.reader = reader;
 	}
 
-	/** The next rows, up to so many and up to 8 MB of them, and whether they are the file's last. */
-	async take(most: number): Promise<{ rows: RawRow[]; last: boolean }> {
+	/** The next rows, up to so many and up to so many bytes of them, and whether they are the file's last. */
+	async take(most: number, mostBytes: number): Promise<{ rows: RawRow[]; last: boolean }> {
 		const rows: RawRow[] = [];
 		let bytes = 0;
 		for (;;) {
-			while (this.waiting.length && rows.length < most && bytes < BATCH_BYTES) {
+			while (this.waiting.length && rows.length < most && bytes < mostBytes) {
 				const row = this.waiting.shift() as RawRow;
 				rows.push(row);
 				bytes += row.to - row.from;
 				this.byte = row.to;
 			}
 			if (this.waiting.length || this.ended) break;
-			if (rows.length >= most || bytes >= BATCH_BYTES) break;
+			if (rows.length >= most || bytes >= mostBytes) break;
 			const piece = await this.pieces.next().catch((error: unknown) => {
 				throw error instanceof StoredFileChangedError ? error : new StorageAway(String(error));
 			});
@@ -237,6 +238,10 @@ class Round {
 		return Math.min(this.paceOf(file.id).rows, this.parts.most ?? MOST_ROWS);
 	}
 
+	private get mostBytes(): number {
+		return this.parts.mostBytes ?? BATCH_BYTES;
+	}
+
 	/** Changes the import if it still stands where this batch found it. */
 	private async move(file: FileImport, to: Partial<FileImport>, context?: TransactionContext): Promise<FileImport> {
 		const from = { state: file.state, run: file.run, row: file.at.row, byte: file.at.byte };
@@ -355,7 +360,7 @@ class Round {
 			open = new OpenFile(pieces, at.byte, reader, bytes - at.byte);
 			this.open.set(file.id, open);
 		}
-		return open.take(most);
+		return open.take(most, this.mostBytes);
 	}
 
 	/** What the start of the file says. Whoever brings it then says which heading holds what. */
@@ -447,12 +452,16 @@ class Round {
 		return through;
 	}
 
-	/** The next waiting rows, and whether they are the last. */
+	/** The next waiting rows, no more bytes of them than are read from the file at once, and whether they are the last. */
 	private async nextRows(file: FileImport): Promise<{ rows: FileImportRow[]; last: boolean }> {
-		const to = Math.min(file.at.row + this.size(file) - 1, file.rows ?? 0);
-		const rows = await this.parts.rows.range(file.id, file.at.row, to);
-		if (rows.length !== to - file.at.row + 1) throw new RowsMissing();
-		return { rows, last: to === file.rows };
+		const from = file.at.row;
+		const to = Math.min(from + this.size(file) - 1, file.rows ?? 0);
+		const rows = await this.parts.rows.range(file.id, from, to, this.mostBytes);
+		const bytes = rows.reduce((sum, row) => sum + row.to - row.from, 0);
+		// Fewer than asked for only where they are as many bytes as a batch holds; and there is none missing between them.
+		const until = from + rows.length - 1;
+		if ((until !== to && bytes < this.mostBytes) || rows.at(-1)?.row !== until) throw new RowsMissing();
+		return { rows, last: until === file.rows };
 	}
 
 	private pastThem(file: FileImport, rows: readonly FileImportRow[]): Partial<FileImport> {

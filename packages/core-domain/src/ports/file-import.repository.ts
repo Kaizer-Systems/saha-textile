@@ -59,8 +59,11 @@ export interface FileImportRowRepository {
 	/** Makes the place for them; done twice, it stays as it is. */
 	open(importId: string): Promise<void>;
 	insert(importId: string, rows: readonly FileImportRow[], context: TransactionContext): Promise<void>;
-	/** Those from one number to another, both included, in their order. */
-	range(importId: string, from: number, to: number): Promise<FileImportRow[]>;
+	/**
+	 * Those from one number to another, both included, in their order. Where a limit is given they end with the row that
+	 * reaches so many bytes of the file, and the ones after it aren't loaded.
+	 */
+	range(importId: string, from: number, to: number, mostBytes?: number): Promise<FileImportRow[]>;
 	/** What each was matched to, and whether it needs an answer; its marks are only told. An answer already given stays. */
 	match(
 		importId: string,

@@ -506,6 +506,11 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			];
 			await step((context) => rows.insert(id, all, context));
 			expect(await rows.range(id, 2, 4)).toEqual(all.slice(1, 4));
+			// With a limit they end with the row that reaches it: two of these for one byte more than one has.
+			const { from, to } = row(2);
+			expect(await rows.range(id, 2, 5, to - from)).toEqual(all.slice(1, 2));
+			expect(await rows.range(id, 2, 5, to - from + 1)).toEqual(all.slice(1, 3));
+			expect(await rows.range(id, 2, 5, 1_000_000)).toEqual(all.slice(1));
 			expect(await rows.ends(id)).toEqual({ first: 1, last: 5 });
 			expect(await rows.totals(id, ['amount', 'lines'], 1, 5)).toEqual({
 				rows: 5,

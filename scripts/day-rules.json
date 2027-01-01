@@ -582,7 +582,8 @@
 			"dateOfBirth": "employee.dateOfBirth",
 			"taxDeclarations[].year": "employee.taxYear",
 			"taxDeclarations[].chosenOn": "employee.regimeChosenOn",
-			"openingLeave[].asOf": "employee.leaveAsOf"
+			"openingLeave[].asOf": "employee.leaveAsOf",
+			"change.on": "employee.detailsFrom"
 		},
 		"POST /admin/payroll/bonus/:year/pay": {
 			":year": "refused: bonus_nothing",

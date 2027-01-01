@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { EnteredINR, FormKey, Id, IsoDateTime } from './common';
+import { DetailChange } from './dated-details';
 import { DocumentUndo, DocumentUndone, YearMonth } from './ledger';
 import { BiometricColumns } from './locations';
 import { CashOverLimit, CashOverLimitPick, IsoDate } from './purchasing';
@@ -357,7 +358,11 @@ export const EmployeeView = Employee.extend({
 });
 export type EmployeeView = z.infer<typeof EmployeeView>;
 
-export const EmployeeEdit = EmployeeWrite.extend({ version: z.number().int().nonnegative() });
+export const EmployeeEdit = EmployeeWrite.extend({
+	version: z.number().int().nonnegative(),
+	/** What kind of change a new name is; asked when payslips carry the old one. */
+	change: DetailChange.nullable().optional(),
+});
 export type EmployeeEdit = z.infer<typeof EmployeeEdit>;
 
 /**

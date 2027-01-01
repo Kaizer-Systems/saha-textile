@@ -17,6 +17,7 @@ import {
 	type AttendanceLeaveDifference,
 	type AttendanceWrite,
 	type AuditFieldDiff,
+	type DetailRow,
 	type Employee,
 	type EmployeeEdit,
 	type EmployeeView,
@@ -138,6 +139,8 @@ import { DateRulesService } from '../date-rules/date-rules.service';
 import { PersonDaysCheck } from '../date-rules/person-days';
 import { inTheSheetOf } from '../date-rules/records-attendance';
 import { bonusPaidFacts, salaryPaidFacts } from '../date-rules/records-payroll';
+import { type DetailSave, DetailChangesService } from '../details/detail-changes.service';
+import { NO_PAPERS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ATTENDANCE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -501,6 +504,9 @@ export class PayrollService {
 		/** PE4: keeps a published run's edited figures as the salary. The app always wires it. */
 		@Inject(PayslipEditsService)
 		private readonly edits: Pick<PayslipEditsService, 'keep'> | null = null,
+		/** What kind of change a new name is, once payslips carry the old one. The app always wires it. */
+		@Inject(DetailChangesService)
+		private readonly details: Pick<DetailChangesService, 'keep'> = NO_PAPERS_BY_HAND,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -629,13 +635,14 @@ export class PayrollService {
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
 		context: TransactionContext,
+		said: Record<string, unknown>,
 	): Promise<void> {
 		const pay = ({ structure, ctcYearINR }: Employee) => ({ structure, ctcYearINR });
 		const lines = [
-			['payroll.employee.pay', changedFields(pay(before), pay(after))],
-			['payroll.employee.details', detailsChanged(before, after)],
+			['payroll.employee.pay', changedFields(pay(before), pay(after)), {}],
+			['payroll.employee.details', detailsChanged(before, after), said],
 		] as const;
-		for (const [action, diffs] of lines) {
+		for (const [action, diffs, answered] of lines) {
 			if (!diffs.length) continue;
 			await this.audit.append(
 				AuditLog.parse({
@@ -647,7 +654,7 @@ export class PayrollService {
 					entityId: after.id,
 					retentionTier: 'financial_security',
 					diffs,
-					metadata: { name: after.name },
+					metadata: { name: after.name, ...answered },
 					createdAt: now.toISOString(),
 				}),
 				context,
@@ -690,7 +697,7 @@ export class PayrollService {
 		principal?: AuthenticatedPrincipal,
 	): Promise<Employee> {
 		const current = await this.employee(id);
-		const { version, ...write } = edit;
+		const { version, change, ...write } = edit;
 		await this.loginFree(write.userId, id);
 		await this.openingPay?.check(current, write, principal);
 		// The part to be repaid in cash is the server's own; it is never more than what is due.
@@ -716,12 +723,46 @@ export class PayrollService {
 				// A run being approved on the old pay at this very moment: one of the two waits, then finds the other's.
 				for (const draft of drafts) await this.save(draft, draft.version, context);
 				const saved = await this.employees.save(next, version, context);
+				const answer = { change, by: principal?.userId ?? null, now };
+				const said = await this.renamed(current, saved, answer, context);
 				await this.openingPay?.log(current, saved, principal, now, context);
 				await this.logLogin(current, saved, principal, now, context);
-				await this.logForm(current, saved, principal, now, context);
+				await this.logForm(current, saved, principal, now, context, said);
 				return saved;
 			}),
 		);
+	}
+
+	/**
+	 * A new name. Payslips already given keep the name of their month, so once there is one the save says what kind of
+	 * change it is. A month not paid yet takes the new name in the same step: the name on a run is a copy of the
+	 * employee's until its payslips are given, and kept as issued on purpose from then on.
+	 */
+	private async renamed(
+		before: Employee,
+		after: Employee,
+		answer: Pick<DetailSave<DetailRow>, 'change' | 'by' | 'now'>,
+		context: TransactionContext,
+	): Promise<Record<string, unknown>> {
+		const { id, name } = after;
+		if (name === before.name) return {};
+		const { said } = await this.details.keep<DetailRow & { name: string }>(
+			{
+				...answer,
+				subject: { kind: 'employee', id },
+				rows: undefined,
+				present: { name: before.name },
+				next: { name },
+				madeAt: before.createdAt,
+			},
+			context,
+		);
+		for (const run of await this.runs.list(context)) {
+			if (run.status === 'paid' || !run.rows.some((row) => row.employeeId === id)) continue;
+			const rows = run.rows.map((row) => (row.employeeId === id ? { ...row, name } : row));
+			await this.save({ ...run, rows }, run.version, context);
+		}
+		return said;
 	}
 
 	/**

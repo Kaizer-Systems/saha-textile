@@ -163,7 +163,8 @@ function harness() {
 		findById: async (id: string) => files.get(id) ?? null,
 		findManyByIds: async (ids: readonly string[]) =>
 			ids.flatMap((id) => (files.has(id) ? [files.get(id) as MediaAsset] : [])),
-		hardDelete: async (id: string) => void files.delete(id),
+		hardDelete: async (id: string, from?: readonly string[]) =>
+			(!from || from.includes(files.get(id)?.processing.state ?? '')) && files.delete(id),
 		hardDeleteTrashed: async (rows: ReadonlyArray<{ id: string; trashedAt: string }>) =>
 			rows.forEach((row) => files.get(row.id)?.trashedAt === row.trashedAt && files.delete(row.id)),
 		// Same rules as the Mongo write: new ones still missing, retried ones still failed, or nothing changes.
@@ -220,7 +221,6 @@ function harness() {
 			headers: {},
 		}),
 		setVisibility: vi.fn(async () => undefined),
-		delete: vi.fn(async () => undefined),
 		startMultipartUpload: vi.fn(async () => ({ uploadId: 'up_1' })),
 		createSignedPartUrl: vi.fn(
 			async (input: { partNumber: number }) => `https://spaces.test/part/${input.partNumber}`,
@@ -657,7 +657,7 @@ describe('uploads: the remaining cases', () => {
 		});
 		h.storage.abortMultipartUpload.mockRejectedValueOnce(new Error('already gone'));
 		await h.service.cancelUpload('adm_1', big.assetId, 'up_1');
-		expect(h.storage.delete).toHaveBeenCalledWith(`media/${big.assetId}/original.mp4`);
+		expect(h.jobs).toEqual([{ type: 'delete-objects', keys: [`media/${big.assetId}/original.mp4`], urls: [] }]);
 		expect(h.files.has(big.assetId)).toBe(false);
 	});
 

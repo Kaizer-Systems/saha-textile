@@ -277,7 +277,7 @@ describe('deleting media for good: the remaining cases', () => {
 		const swept = await sweepUnfinishedUploads(
 			{
 				files: { listUnfinishedBefore: async () => [photo('med_u', { originalStorageKey: null } as never)] },
-				assets: { hardDelete: vi.fn() },
+				assets: { hardDelete: vi.fn(async () => true) },
 				queue,
 				release: vi.fn(),
 				record: vi.fn(),

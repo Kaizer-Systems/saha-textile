@@ -6,6 +6,7 @@ import { provideRouter, withInMemoryScrolling } from '@angular/router';
 
 import { provideToastr } from '@damjantonkli/ngx-toastr';
 import { provideTransloco } from '@jsverse/transloco';
+import { NgbCalendar } from '@ng-bootstrap/ng-bootstrap';
 import { provideEffects } from '@ngrx/effects';
 import { provideStore } from '@ngrx/store';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
@@ -42,6 +43,7 @@ import { HttpMediaProfilesGateway } from '@core/media-profiles/http-media-profil
 import { MediaProfilesGateway } from '@core/media-profiles/media-profiles.gateway';
 import { CartEffects } from '@core/state/cart/cart.effects';
 import { cartReducer } from '@core/state/cart/cart.reducer';
+import { IndiaCalendar } from '@shared/ui/date-box/india-calendar';
 import { provideSearchThreshold } from '@shared/ui/select/search-threshold';
 import { AdminToast } from '@shared/ui/toast/admin-toast';
 
@@ -140,6 +142,8 @@ export const appConfig: ApplicationConfig = {
 		provideEffects(CartEffects),
 		provideTanStackQuery(new QueryClient()),
 		provideHttpClient(withInterceptorsFromDi(), withFetch()),
+		// Every calendar's own today is India's, whatever day this computer's zone is on.
+		{ provide: NgbCalendar, useClass: IndiaCalendar },
 		// Every theme dropdown shows its search box from 10 options; a field may set its own [minCountForSearch].
 		provideSearchThreshold(),
 		// The admin's one toast (brief "Dropdowns, alerts and screen polish", N4–N6): a × on every toast, 5 seconds

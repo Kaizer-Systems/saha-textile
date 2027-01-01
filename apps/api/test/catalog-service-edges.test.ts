@@ -113,6 +113,7 @@ const build = (options: Options = {}) => {
 		save,
 		change: changeThrough(save),
 		leaveCollection: vi.fn(async () => {}),
+		followReplacements: vi.fn(async () => {}),
 		usingAddonTemplate: vi.fn(async () => ({ count: 0, skus: [] as string[] })),
 	};
 	const categories = {
@@ -392,7 +393,7 @@ describe('discontinue', () => {
 		});
 	});
 
-	it('stands as with no replacement once the collection its visitors go to is deleted', async () => {
+	it('stands as with no replacement once the collection its visitors go to is deleted, as every old address does', async () => {
 		const row = (sourcePath: string, targetPath: string | undefined, over: object = {}) => ({
 			id: sourcePath,
 			sourcePath,
@@ -406,12 +407,14 @@ describe('discontinue', () => {
 		const { service, products, redirects } = build({
 			redirects: [
 				row('/product/red-saree', '/collections/silk'),
-				// An earlier address of it, one of no product known, and one sent somewhere else.
+				// An earlier address of it, one of no product known, one sent somewhere else, one typed, and the
+				// address the collection had before it was renamed.
 				row('/product/older', '/collections/home/silk'),
 				row('/product/unknown', '/collections/silk', { entityId: undefined }),
 				row('/product/blue', '/collections/tant'),
 				row('/product/over', undefined),
 				row('/typed', '/collections/silk', { entityType: undefined }),
+				row('/collections/old-silk', '/collections/silk', { entityType: 'category', entityId: 'c1' }),
 			],
 		});
 		await service.leaveCollections(['/collections/silk', '/collections/home/silk'], STEP);
@@ -419,6 +422,14 @@ describe('discontinue', () => {
 			[{ ...row('/product/red-saree', undefined), targetPath: undefined }, STEP],
 			[{ ...row('/product/older', undefined), targetPath: undefined }, STEP],
 			[{ ...row('/product/unknown', undefined, { entityId: undefined }), targetPath: undefined }, STEP],
+			[{ ...row('/typed', undefined, { entityType: undefined }), targetPath: undefined }, STEP],
+			[
+				{
+					...row('/collections/old-silk', undefined, { entityType: 'category', entityId: 'c1' }),
+					targetPath: undefined,
+				},
+				STEP,
+			],
 		]);
 		expect(products.leaveCollection).toHaveBeenCalledExactlyOnceWith(['prd_1', 'prd_1'], STEP);
 	});
@@ -1216,17 +1227,16 @@ describe('catalogue controllers', () => {
 			placement: vi.fn(async () => 'placement'),
 			cardsForSlugs: vi.fn(async () => 'cards'),
 			seoRoute: vi.fn(async () => 'route'),
-			sitemapPaths: vi.fn(async () => ['/en/']),
 			livePaths: vi.fn(async () => 'paths'),
 			slugForCode: vi.fn(async (code: string) => (code === 'KATA-1001' ? 'red-saree' : null)),
 		};
 		const recent = { list: vi.fn(async () => 'recent') };
-		const blog = { sitemapPaths: vi.fn(async () => ['/en/blog/real-banarasi']) };
+		const addresses = { part: vi.fn(async (part: number) => ({ paths: ['/en/'], parts: part })) };
 		const share = { get: vi.fn(async () => 'share settings') };
 		const controller = new StorefrontCatalogController(
 			catalog as never,
 			recent as never,
-			blog as never,
+			addresses as never,
 			share as never,
 			new LegacyAddressesService({} as never, catalog as never),
 		);
@@ -1240,7 +1250,7 @@ describe('catalogue controllers', () => {
 		expect(catalog.cardsForSlugs).toHaveBeenLastCalledWith([]);
 		expect(await controller.recent()).toBe('recent');
 		expect(await controller.seoRoute({ path: '/x', locale: 'en' } as never)).toEqual({ route: 'route' });
-		expect(await controller.sitemap()).toEqual({ paths: ['/en/', '/en/blog/real-banarasi'] });
+		expect(await controller.sitemap({ part: 2 })).toEqual({ paths: ['/en/'], parts: 2 });
 		expect(await controller.livePaths()).toBe('paths');
 		expect(await controller.byCode('KATA-1001')).toEqual({ slug: 'red-saree' });
 		expect(await controller.shareSettings()).toBe('share settings');

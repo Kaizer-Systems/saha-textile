@@ -141,7 +141,10 @@ describe('FAQ', () => {
 	it('loses a category that was deleted before the save, unless it is newly picked or the only one', async () => {
 		const named = (...categoryIds: string[]) =>
 			({ id: 'f1', scope: 'category', categoryIds, productIds: [], status: 'live' }) as never;
-		const faqs = { findById: async () => named('silk', 'gone'), save: vi.fn(async (row: unknown) => row) };
+		const faqs = {
+			findById: vi.fn(async (): Promise<unknown> => named('silk', 'gone')),
+			save: vi.fn(async (row: unknown) => row),
+		};
 		const picked = {
 			holding: async (
 				ids: readonly string[],
@@ -164,10 +167,12 @@ describe('FAQ', () => {
 			picked as unknown as PickedCategories,
 		);
 		expect(await service.saveFaq(named('silk', 'gone'), 'a')).toMatchObject({ categoryIds: ['silk'] });
+		const refused = { response: { issues: [{ code: 'picked_category_not_found', path: 'categoryIds' }] } };
 		for (const entry of [named('silk', 'linen'), named('gone')])
-			await expect(service.saveFaq(entry, 'a')).rejects.toMatchObject({
-				response: { issues: [{ code: 'picked_category_not_found', path: 'categoryIds' }] },
-			});
+			await expect(service.saveFaq(entry, 'a')).rejects.toMatchObject(refused);
+		// A new entry has picked every category it names.
+		faqs.findById.mockResolvedValue(null);
+		await expect(service.saveFaq(named('silk', 'gone'), 'a')).rejects.toMatchObject(refused);
 		expect(faqs.save).toHaveBeenCalledOnce();
 	});
 });

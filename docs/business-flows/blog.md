@@ -54,7 +54,7 @@ Public reads, in the language named by `?locale=`:
 
 Admin writes under `/admin/blog` use the `blog.*` permissions for posts and `category.*` and `tag.*` for blog categories and tags, the same codes the admin screens check. Every write leaves an audit record with entity type `blog`.
 
-Live posts join `GET /catalog/sitemap` once per language, so the sitemap pairs each English address with its Bengali one.
+Live posts join `GET /catalog/sitemap` in every language of the shop, so the sitemap pairs each English address with its Bengali one.
 
 ## Admin
 

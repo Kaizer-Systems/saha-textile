@@ -22,6 +22,7 @@ import {
 	type StoragePort,
 	type ReplaceCheck,
 	checkReplace,
+	deleteKeptDue,
 	estimateVersionBytes,
 	olderVersions,
 	replacementOriginalKey,
@@ -363,18 +364,22 @@ export class MediaReplaceService {
 		return { phase: next.phase, made: next.made, total: next.total, error: next.error, places };
 	}
 
-	/** Stops a Replace still uploading, or clears one that failed; the new photo's bytes go. */
+	/**
+	 * Stops a Replace still uploading, or clears one that failed; the new photo's file goes. A focal point, a new name and
+	 * a refresh run on the photo's own original, which stays. The write that clears the Replace puts the file among the
+	 * photo's kept files, due at once: with the queue away it waits there for the daily sweep.
+	 */
 	async cancel(id: string): Promise<void> {
 		const asset = await this.assets.findById(id);
 		if (!asset || asset.deletedAt)
 			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
-		const key = asset.replacing?.key;
 		const cleared = await this.assets.moveReplace(id, ['uploading', 'failed'], null);
 		if (!cleared) {
 			if (!asset.replacing) return;
 			throw refuse('not_cancellable');
 		}
-		if (key) await this.storage.delete(key).catch(() => undefined);
+		const { assets, queue, storage } = this;
+		await deleteKeptDue({ assets, queue, storage }, cleared, new Date()).catch(() => undefined);
 		await this.storageCheck.release(holdId(id));
 	}
 

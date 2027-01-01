@@ -60,7 +60,7 @@ async function harness() {
 }
 
 describe('Settings › Languages: the last cases', () => {
-	it('sorts undated languages first, by code, marks one the release lacks, and counts no addresses without the catalogue or blog', async () => {
+	it('sorts undated languages first, by code, marks one the release lacks, and counts no addresses without the catalogue', async () => {
 		const { service } = await harness();
 		const settings = await service.settings();
 		expect(settings.rows.map((row) => [row.code, row.adminFileComplete, row.addresses])).toEqual([

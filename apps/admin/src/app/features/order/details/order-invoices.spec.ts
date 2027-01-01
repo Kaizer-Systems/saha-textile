@@ -107,6 +107,22 @@ describe('the order page’s tax invoice card (D1, EI5B)', () => {
 		expect(bare).not.toContain('Barasat');
 	});
 
+	it('starts each status with its status class, which is what gives the pill its round shape (picture 3)', async () => {
+		const pills = async (listed: OrderTaxInvoice) => {
+			const { fixture, card } = setup(['order.index'], undefined, [listed]);
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(card.invoices.data()).toHaveLength(1));
+			fixture.detectChanges();
+			const all = (fixture.nativeElement as HTMLElement).querySelectorAll('.title-header .d-inline-block');
+			return [...all].map((pill) => [pill.className.split(' ')[0], pill.textContent?.trim()]);
+		};
+		expect(await pills({ ...placed, ratesPendingCa: false })).toEqual([['status-success', 'inv_status_issued']]);
+		expect(await pills({ ...placed, status: 'cancelled' })).toEqual([
+			['status-danger', 'inv_status_cancelled'],
+			['status-pending', 'inv_rates_wait'],
+		]);
+	});
+
 	it('opens a copy to print, saves one to download, and says when it fails', async () => {
 		Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
 		const open = vi.spyOn(window, 'open').mockReturnValue(null);

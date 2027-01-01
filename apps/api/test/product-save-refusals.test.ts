@@ -615,9 +615,9 @@ describe('categories and attributes', () => {
 			{
 				list: async () => ({ items: [], total: 0 }),
 				listByMainCategory: async () => [],
-				offering: async () => [],
-				followAttribute: async () => undefined,
+				valuesOffered: async () => [],
 			} as never,
+			{ ask: async () => undefined, next: async () => null } as never,
 			{} as never,
 			null,
 			null,

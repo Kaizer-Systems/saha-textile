@@ -54,6 +54,10 @@ describe('resolving an address', () => {
 
 	it('keeps the one sitemap and retires the rest', () => {
 		expect(resolve(SITEMAP_PATH)).toBeNull();
+		// Its own files, once it is too long for one.
+		expect(resolve('/sitemap-part-12.xml')).toBeNull();
+		expect(resolve('/sitemap-part-.xml')).toEqual({ status: 410 });
+		expect(resolve('/sitemap-1.xml')).toEqual({ status: 410 });
 		expect(resolve('/wp-sitemap.xml')).toEqual({ status: 410 });
 		expect(resolve('/page-sitemap.xml')).toEqual({ status: 410 });
 	});
@@ -111,6 +115,24 @@ describe('resolving an address', () => {
 		expect(resolve('/en/About-Us/')).toEqual({ status: 301, location: '/en/about-us' });
 		expect(resolve('/about-us?orderby=price&utm=1')).toEqual({ status: 301, location: '/en/about-us?utm=1' });
 		expect(resolve('/about-us?orderby=price')).toEqual({ status: 301, location: '/en/about-us' });
+	});
+
+	it('does not find a product that is not on the shop, and says "gone" only where a row does', () => {
+		// Hidden, a draft again or never there: nobody is told which. Under a language the page itself answers 404.
+		expect(resolve('/product/off-for-now')).toEqual({ status: 404 });
+		expect(resolve('/PRODUCT/Off-For-Now/?orderby=price')).toEqual({ status: 404 });
+		expect(resolve('/en/product/off-for-now')).toBeNull();
+		expect(resolve('/bn/product/off-for-now')).toBeNull();
+		// Back on the shop, the same address leads to it.
+		const back = (path: string) => path === '/product/off-for-now' || live(path);
+		expect(resolveLegacyAddress('/product/off-for-now', rows, back)).toEqual({
+			status: 301,
+			location: '/en/product/off-for-now',
+		});
+		// Ended, or not a product's address.
+		expect(resolve('/product/gone')).toEqual({ status: 410 });
+		expect(resolve('/product')).toEqual({ status: 410 });
+		expect(resolve('/product/off-for-now/feed')).toEqual({ status: 410 });
 	});
 
 	it('retires anything else, and old shapes even with a language', () => {

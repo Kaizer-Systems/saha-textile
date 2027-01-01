@@ -1,6 +1,7 @@
 import type { MediaAsset, MediaFolder } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { FILES_WAIT_MS } from '../src/media/delete-files';
 import type { MediaJob } from '../src/ports/media-job-queue.port';
 import {
 	type DeleteForeverDeps,
@@ -178,6 +179,7 @@ describe('nightly Trash purge', () => {
 describe('the nightly sweep of unfinished uploads', () => {
 	it('removes uploads still waiting a day after they started: bytes, record and hold', async () => {
 		const enqueued: unknown[] = [];
+		const waits: unknown[] = [];
 		const deleted: string[] = [];
 		const released: string[] = [];
 		const recorded: unknown[] = [];
@@ -194,8 +196,10 @@ describe('the nightly sweep of unfinished uploads', () => {
 						] as never;
 					},
 				},
-				assets: { hardDelete: async (id: string) => void deleted.push(id) },
-				queue: { enqueue: async (job: unknown) => void enqueued.push(job) } as never,
+				assets: { hardDelete: async (id: string) => deleted.push(id) > 0 },
+				queue: {
+					enqueue: async (job: unknown, options: unknown) => void (enqueued.push(job), waits.push(options)),
+				} as never,
 				release: async (holdId) => void released.push(holdId),
 				record: async (action, metadata) => recorded.push({ action, metadata }),
 			},
@@ -204,9 +208,44 @@ describe('the nightly sweep of unfinished uploads', () => {
 		expect(swept).toBe(2);
 		expect(cutoffs).toEqual(['2026-11-15T22:00:00.000Z']);
 		expect(enqueued).toEqual([{ type: 'delete-objects', keys: ['media/med_a/original.pdf'], urls: [] }]);
+		// The files go once the records have gone.
+		expect(waits).toEqual([{ delayMs: FILES_WAIT_MS }]);
 		expect(deleted).toEqual(['med_a', 'med_b']);
 		expect(released).toEqual(['res_med_a', 'res_med_b']);
 		expect(recorded).toEqual([{ action: 'media.unfinished_swept', metadata: { files: ['med_a', 'med_b'] } }]);
+	});
+
+	it('an upload that finishes while the sweep runs keeps its record, its hold and its line', async () => {
+		const release = vi.fn();
+		const record = vi.fn();
+		const asked: unknown[] = [];
+		const deps = {
+			files: {
+				listUnfinishedBefore: async () =>
+					['med_done', 'med_left'].map((id) => ({
+						id,
+						originalStorageKey: `media/${id}/original.pdf`,
+					})) as never,
+			},
+			assets: {
+				hardDelete: async (id: string, from?: readonly string[]) => {
+					asked.push(from);
+					return id === 'med_left';
+				},
+			},
+			queue: { enqueue: vi.fn() } as never,
+			release,
+			record,
+		};
+		expect(await sweepUnfinishedUploads(deps, new Date())).toBe(1);
+		expect(asked).toEqual([['awaiting_upload'], ['awaiting_upload']]);
+		expect(release.mock.calls).toEqual([['res_med_left']]);
+		expect(record).toHaveBeenCalledExactlyOnceWith('media.unfinished_swept', { files: ['med_left'] });
+		record.mockClear();
+		expect(await sweepUnfinishedUploads({ ...deps, assets: { hardDelete: async () => false } }, new Date())).toBe(
+			0,
+		);
+		expect(record).not.toHaveBeenCalled();
 	});
 
 	it('does nothing and records nothing when every upload finished', async () => {

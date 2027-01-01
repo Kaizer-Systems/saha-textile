@@ -11,6 +11,7 @@ import type {
 import type { EmailPictureRepository } from '../ports/email-picture.repository';
 import type { MediaAssetRepository } from '../ports/media.repository';
 import type { StoragePort } from '../ports/storage.port';
+import { FILES_WAIT_MS } from './delete-files';
 import { TRASH_DAYS } from './library';
 import { emailPicturesLeaving } from './email-pictures';
 import { isEmailPictureKey } from './storage-keys';
@@ -217,11 +218,14 @@ export async function sweepUnfinishedUploads(deps: UnfinishedSweepDeps, now: Dat
 	if (!left.length) return 0;
 	const keys = left.flatMap((asset) => (asset.originalStorageKey ? [asset.originalStorageKey] : []));
 	// Private and never public: there is nothing at the CDN to forget.
-	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls: [] });
-	for (const asset of left) {
-		await deps.assets.hardDelete(asset.id);
-		await deps.release(`res_${asset.id}`);
+	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls: [] }, { delayMs: FILES_WAIT_MS });
+	const gone: string[] = [];
+	for (const { id } of left) {
+		// One that finished since it was read stays, and its file with it: its record names it when the job runs.
+		if (!(await deps.assets.hardDelete(id, ['awaiting_upload']))) continue;
+		await deps.release(`res_${id}`);
+		gone.push(id);
 	}
-	await deps.record('media.unfinished_swept', { files: left.map((asset) => asset.id) });
-	return left.length;
+	if (gone.length) await deps.record('media.unfinished_swept', { files: gone });
+	return gone.length;
 }

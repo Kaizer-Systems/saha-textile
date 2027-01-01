@@ -168,8 +168,13 @@ class FakeAssets implements MediaAssetRepository {
 	}
 	async hardDeleteTrashed() {}
 	async hardDelete(id: string) {
-		this.rows.delete(id);
+		return this.rows.delete(id);
 	}
+	/** Deletions are held off in the store (`media-holds.persistence.test.ts`). */
+	async holdFiles() {
+		return 'hold_1';
+	}
+	async releaseFiles() {}
 }
 
 const storage = (bytes = new Uint8Array([1, 2, 3])) => {

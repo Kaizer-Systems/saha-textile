@@ -5,10 +5,10 @@ import {
 	CatalogPlacementQuery,
 	CatalogProductCode,
 	CatalogSeoRouteQuery,
+	CatalogSitemapQuery,
 } from '@saha-textile/contracts';
 
 import { Public } from '../auth/session.guard';
-import { BlogPublicService } from '../blog/blog-public.service';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CatalogEtagInterceptor } from './catalog-etag.interceptor';
@@ -17,6 +17,7 @@ import { CatalogPublicService } from './catalog-public.service';
 import { LegacyAddressesService } from './legacy-addresses.service';
 import { RecentPurchasesService } from './recent-purchases.service';
 import { ShareSettingsService } from './share-settings.service';
+import { ShopAddresses } from './shop-addresses.service';
 
 /**
  * Public catalogue reads for the storefront. Admin writes stay on `admin/catalog`.
@@ -30,7 +31,7 @@ export class StorefrontCatalogController {
 	constructor(
 		private readonly catalog: CatalogPublicService,
 		private readonly recentPurchases: RecentPurchasesService,
-		private readonly blog: BlogPublicService,
+		private readonly addresses: ShopAddresses,
 		private readonly share: ShareSettingsService,
 		private readonly legacy: LegacyAddressesService,
 	) {}
@@ -76,10 +77,9 @@ export class StorefrontCatalogController {
 
 	@Get('sitemap')
 	@Header('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600')
-	@ApiOperation({ operationId: 'catalogSitemap', summary: 'Indexable addresses for the sitemap' })
-	async sitemap() {
-		const [catalog, posts] = await Promise.all([this.catalog.sitemapPaths(), this.blog.sitemapPaths()]);
-		return { paths: [...catalog, ...posts].sort() };
+	@ApiOperation({ operationId: 'catalogSitemap', summary: 'One part of the addresses for the sitemap' })
+	sitemap(@Query(new ZodValidationPipe(CatalogSitemapQuery)) { part }: CatalogSitemapQuery) {
+		return this.addresses.part(part);
 	}
 
 	@Get('share-settings')

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { AuditLog, EmailPictureList, EmailPictureQuery } from '@saha-textile/contracts';
 import {
+	FILES_WAIT_MS,
 	isFirstHomeEmailPictureKey,
 	type AdminUserRepository,
 	type AuditLogRepository,
@@ -71,11 +72,11 @@ export class EmailPicturesService {
 		const found = (await this.pictures.findByKeys(keys)).filter((row) => !isFirstHomeEmailPictureKey(row.key));
 		if (!found.length) return { deleted: 0, bytes: 0 };
 		const gone = found.map((row) => row.key);
-		await this.queue.enqueue({
-			type: 'delete-objects',
-			keys: gone,
-			urls: gone.map((key) => this.storage.getUrl(key)),
-		});
+		// Asked for first, so that a stop leaves no file behind; the files go once their rows have gone.
+		await this.queue.enqueue(
+			{ type: 'delete-objects', keys: gone, urls: gone.map((key) => this.storage.getUrl(key)) },
+			{ delayMs: FILES_WAIT_MS },
+		);
 		await this.pictures.remove(gone);
 		const bytes = found.reduce((sum, row) => sum + row.bytes, 0);
 		const entry: AuditLog = {

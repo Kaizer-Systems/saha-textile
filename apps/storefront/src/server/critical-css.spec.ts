@@ -20,6 +20,7 @@ import {
 	WARM_COLLECTIONS,
 	WARM_PRODUCTS,
 	warmPaths,
+	warmSitemapFiles,
 } from './critical-css';
 
 const page = (head: string, body = '<main>x</main>') =>
@@ -174,6 +175,18 @@ describe('critical CSS (speed baseline, option A)', () => {
 			...sarees.map((path) => `/en${path}`),
 		]);
 		expect(warmPaths('The sitemap is unavailable.')).toEqual({ homes: [], rest: [] });
+	});
+
+	it('reads a long sitemap from some of the files its index names, the first among them', () => {
+		const index = (count: number) =>
+			`<sitemapindex>${Array.from(
+				{ length: count },
+				(_, n) => `<sitemap><loc>https://shop.test/sitemap-part-${n + 1}.xml</loc></sitemap>`,
+			).join('')}</sitemapindex>`;
+		expect(warmSitemapFiles(index(2))).toEqual(['/sitemap-part-1.xml', '/sitemap-part-2.xml']);
+		expect(warmSitemapFiles(index(12))).toEqual([1, 4, 7, 10].map((n) => `/sitemap-part-${n}.xml`));
+		// A list of pages is read as it is.
+		expect(warmSitemapFiles('<urlset><url><loc>https://shop.test/en/</loc></url></urlset>')).toEqual([]);
 	});
 
 	it('keeps only the font faces whose file the page preloads, and faces from the device', () => {

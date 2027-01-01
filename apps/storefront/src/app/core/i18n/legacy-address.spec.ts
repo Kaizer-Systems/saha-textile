@@ -52,13 +52,15 @@ describe('storefrontAddress', () => {
 		expect(storefrontAddress('/', 'bn')).toEqual({ location: '/bn/', status: 302 });
 	});
 
-	it('prefixes a live product path and answers a dead category with 410', () => {
+	it('prefixes a live product path, does not find another, and answers a dead category with 410', () => {
 		setLiveCatalog({ products: ['silk'] });
 		expect(storefrontAddress('/product/silk', undefined)).toEqual({
 			status: 301,
 			location: '/en/product/silk',
 		});
-		expect(storefrontAddress('/product/retired-saree', undefined)).toEqual({ status: 410 });
+		// Off the shop for now, or never there: not found, as `/en/product/retired-saree` answers by itself.
+		expect(storefrontAddress('/product/retired-saree', undefined)).toEqual({ status: 404 });
+		expect(storefrontAddress('/en/product/retired-saree', undefined)).toBeNull();
 		expect(storefrontAddress('/product-category/silk', undefined)).toEqual({ status: 410 });
 	});
 

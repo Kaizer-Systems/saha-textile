@@ -96,8 +96,9 @@ export class ProductTagsService {
 	}
 
 	/**
-	 * Adds a tag, or writes over the version the form was opened on. A second tag of the same name, whatever its case
-	 * and spaces, is refused by a unique index, so two people adding it at once make one.
+	 * Adds a tag, or writes over the version the form was opened on, in one step with its line in the edit log. A second
+	 * tag of the same name, whatever its case and spaces, is refused by a unique index, so two people adding it at once
+	 * make one.
 	 */
 	async save(id: string | null, body: ProductTagWrite, actorUserId: string | null): Promise<ProductTag> {
 		const existing = id ? await this.tags.findById(id) : null;
@@ -108,20 +109,26 @@ export class ProductTagsService {
 			description: body.description,
 			revision: body.revision,
 		};
-		const written = await this.tags.save(tag, existing ? body.revision : null);
-		if (!written.saved)
-			throw new ConflictException(
-				written.reason === 'stale'
-					? codedRefusal('product_tag_changed', 'Someone else changed this tag first', 'revision')
-					: codedRefusal('product_tag_name_taken', `There is a tag "${tag.name}" already`, 'name', {
-							name: tag.name,
-						}),
+		return this.transactions.withTransaction(async (context) => {
+			const written = await this.tags.save(tag, existing ? body.revision : null);
+			// Thrown inside the step: a name taken by another tag has ended its transaction.
+			if (!written.saved)
+				throw new ConflictException(
+					written.reason === 'stale'
+						? codedRefusal('product_tag_changed', 'Someone else changed this tag first', 'revision')
+						: codedRefusal('product_tag_name_taken', `There is a tag "${tag.name}" already`, 'name', {
+								name: tag.name,
+							}),
+				);
+			await this.record(
+				actorUserId,
+				existing ? 'catalog.product_tag.save' : 'catalog.product_tag.create',
+				tag.id,
+				{ name: tag.name, ...(existing && existing.name !== tag.name ? { from: existing.name } : {}) },
+				context,
 			);
-		await this.record(actorUserId, existing ? 'catalog.product_tag.save' : 'catalog.product_tag.create', tag.id, {
-			name: tag.name,
-			...(existing && existing.name !== tag.name ? { from: existing.name } : {}),
+			return written.tag;
 		});
-		return written.tag;
 	}
 
 	/**
@@ -222,7 +229,7 @@ export class ProductTagsService {
 		action: string,
 		entityId: string | null,
 		metadata: Record<string, unknown>,
-		context?: TransactionContext,
+		context: TransactionContext,
 	): Promise<void> {
 		if (!this.audit) return;
 		const entry: AuditLog = {

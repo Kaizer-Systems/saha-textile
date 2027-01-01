@@ -258,6 +258,8 @@ const SCHEMA_NEBULA_NON_TARGET_MODEL_FILES = new Set([
 	'release-migration.model.ts',
 	// The search change queue and the nightly search check's runs.
 	'search-outbox.model.ts',
+	// Changes of attributes that products have yet to follow: empty most of the time.
+	'attribute-change.model.ts',
 ]);
 const COMMAND_VERBS_ROUTE = '/frontend/portal-experience-layer';
 const COMMAND_VERB_ORDER = ['trace', 'gate', 'status'];

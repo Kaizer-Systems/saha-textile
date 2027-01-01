@@ -12824,6 +12824,7 @@
 	"prod_problem_category_has_children": "Not deleted. First move or delete the categories inside it.",
 	"prod_problem_category_has_products": "Not deleted. First move its products to another category.",
 	"prod_problem_category_in_use": "Not deleted. This category is still named in: {{uses}}. Take it out there first, then delete it here.",
+	"prod_problem_stale_revision": "Not deleted. Someone else changed this product just now. Reload the page and try again.",
 	"category_use_resting": "{{use}} (not in use at present)",
 	"category_use_delivery_exception": "Shipping › Where rules apply, an exception for this category",
 	"category_use_delivery_rules": "Delivery rule set",

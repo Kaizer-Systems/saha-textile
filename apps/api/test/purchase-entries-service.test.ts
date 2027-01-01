@@ -832,7 +832,7 @@ describe('posting', () => {
 			supplierOnPaper: { ...SUPPLIER, copied: 'atIssue' },
 		});
 		expect(layers).toHaveLength(3);
-		expect(layers[0]).toMatchObject({ unitCostINR: 100, receivedAt: expect.stringContaining('2026') });
+		expect(layers[0]).toMatchObject({ unitCostINR: 100, receivedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
 		expect(moves).toHaveLength(3);
 		expect(remembered).toEqual([['sup_1', 'BS-11', 'v1', {}]]);
 		expect(posted.lines[1]?.['costLayerId']).toBeNull();

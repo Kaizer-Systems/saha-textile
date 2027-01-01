@@ -7,7 +7,13 @@ import {
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
 import { MediaAsset, type Product } from '@saha-textile/contracts';
-import { type MediaJob, SEEDED_MEDIA_PROFILES, SEEDED_MEDIA_ROLES, processMediaAsset } from '@saha-textile/core-domain';
+import {
+	type MediaJob,
+	processMainPhoto,
+	processMediaAsset,
+	SEEDED_MEDIA_PROFILES,
+	SEEDED_MEDIA_ROLES,
+} from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { CatalogService } from '../src/catalog/catalog.service';
@@ -20,7 +26,8 @@ import { MediaService } from '../src/media/media.service';
  * Spaces, the image library and the queue are stand-ins.
  *
  * - Texts, Trash, a folder and a name saved during the run are kept; a new web file name waits until the run is over.
- * - A picture that becomes a product's first photo during the run gets the main photo's sizes in a run of its own.
+ * - A picture that becomes a product's first photo gets the main photo's sizes, also when the worker is asked for them
+ *   while another run has the picture.
  * - Texts, or a second "upload finished", read before the run ended and saved after it leave the sizes it made.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/picture-saves-kept-replica-set.test.ts
@@ -73,39 +80,40 @@ describe.skipIf(!hasMongoEnv())('a picture saved while its sizes are being made,
 	const queue = { enqueue: async (job: MediaJob) => void jobs.push(job) };
 	const picture = async () => (await repo.findById(ID)) as MediaAsset;
 
-	/** One run of the image worker; `meanwhile` happens while it is making the sizes. */
-	const run = (meanwhile: () => Promise<unknown> = async () => undefined, reprocess = false) =>
-		processMediaAsset(
-			{
-				assets: repo,
-				roles: { list: async () => [...SEEDED_MEDIA_ROLES] },
-				profiles: { list: async () => [...SEEDED_MEDIA_PROFILES] },
-				storage: {
-					listKeys: async function* (key: string) {
-						yield { key, bytes: 5 };
-					},
-					download: async () => new Uint8Array(5),
-					upload: async () => undefined,
-					getUrl: (key: string) => `https://cdn.example.test/${key}`,
+	/** What one run of the image worker has; `meanwhile` happens while it is making the sizes. */
+	const worker = (meanwhile: () => Promise<unknown> = async () => undefined) =>
+		({
+			assets: repo,
+			roles: { list: async () => [...SEEDED_MEDIA_ROLES] },
+			profiles: { list: async () => [...SEEDED_MEDIA_PROFILES] },
+			storage: {
+				listKeys: async function* (key: string) {
+					yield { key, bytes: 5 };
 				},
-				codec: {
-					probe: async () => ({ width: 3000, height: 4000, format: 'jpeg', hasAlpha: false }),
-					placeholder: async () => {
-						await meanwhile();
-						return { thumbHash: 'AAAA', dominantColor: '#aa3322' };
-					},
-					render: async (_bytes: Uint8Array, spec: { width: number; height: number | null }) => ({
-						bytes: new Uint8Array(10),
-						width: spec.width,
-						height: spec.height ?? spec.width,
-						sha256: `${spec.width}`.padEnd(8, 'a'),
-					}),
+				download: async () => new Uint8Array(5),
+				upload: async () => undefined,
+				getUrl: (key: string) => `https://cdn.example.test/${key}`,
+			},
+			codec: {
+				probe: async () => ({ width: 3000, height: 4000, format: 'jpeg', hasAlpha: false }),
+				placeholder: async () => {
+					await meanwhile();
+					return { thumbHash: 'AAAA', dominantColor: '#aa3322' };
 				},
-				queue,
-				now: () => new Date('2026-11-16T10:00:00.000Z'),
-			} as never,
-			{ assetId: ID, reprocess },
-		);
+				render: async (_bytes: Uint8Array, spec: { width: number; height: number | null }) => ({
+					bytes: new Uint8Array(10),
+					width: spec.width,
+					height: spec.height ?? spec.width,
+					sha256: `${spec.width}`.padEnd(8, 'a'),
+				}),
+			},
+			queue,
+			now: () => new Date('2026-11-16T10:00:00.000Z'),
+		}) as never;
+	const run = (meanwhile?: () => Promise<unknown>) =>
+		processMediaAsset(worker(meanwhile), { assetId: ID, reprocess: false });
+	/** The worker's run for a product's first photo. */
+	const mainPhotoRun = () => processMainPhoto(worker(), { assetId: ID });
 
 	/** The media service of one API copy; `afterRead` happens right after it has read the picture for the first time. */
 	const service = (afterRead: () => Promise<unknown> = async () => undefined) => {
@@ -201,12 +209,21 @@ describe.skipIf(!hasMongoEnv())('a picture saved while its sizes are being made,
 		['with versions', { versions: [VERSION] }],
 		['without versions', {}],
 	])('makes the main photo’s sizes of a picture %s that became a first photo during the run', async (_kind, over) => {
+		const asked = { type: 'reprocess', assetId: ID, reason: 'primary' };
+		const files = async () => (await picture()).derivatives.map((file) => file.role);
 		await repo.create(waiting(over));
-		await run(becomesFirstPhoto);
+		// The product is saved, and another worker takes its job up at once: the picture is taken, so it is only marked.
+		await run(async () => {
+			await becomesFirstPhoto();
+			expect(jobs).toEqual([asked]);
+			expect(await mainPhotoRun()).toMatchObject({ status: 'not_claimed' });
+		});
 		expect((await picture()).servesAsPrimary).toBe(true);
-		expect(jobs).toEqual([{ type: 'reprocess', assetId: ID, reason: 'primary' }]);
-		await run(undefined, true);
-		expect((await picture()).derivatives.map((file) => file.role)).toContain('share');
+		expect(await files()).not.toContain('share');
+		// The run that had it asks for one more at its end.
+		expect(jobs).toEqual([asked, asked]);
+		await mainPhotoRun();
+		expect(await files()).toContain('share');
 	});
 
 	it('leaves the sizes made when texts read before the run ended are saved after it', async () => {

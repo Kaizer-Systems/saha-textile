@@ -6,6 +6,7 @@ import {
 	ForbiddenException,
 	Inject,
 	Injectable,
+	Logger,
 	Optional,
 	NotFoundException,
 } from '@nestjs/common';
@@ -21,7 +22,9 @@ import {
 } from '@saha-textile/contracts';
 import {
 	categoryPlaces,
+	followAttributePart,
 	placesToCorrect,
+	type AttributeChangeRepository,
 	type AttributeDefinitionRepository,
 	type CategoryPlacementRepository,
 	type CategoryRepository,
@@ -38,6 +41,7 @@ import { CatalogPublicService } from './catalog-public.service';
 import { CatalogService } from './catalog.service';
 import { HsnRateCheck } from './hsn-rate-check.service';
 import {
+	ATTRIBUTE_CHANGE_REPOSITORY,
 	ATTRIBUTE_DEFINITION_REPOSITORY,
 	CATEGORY_PLACEMENT_REPOSITORY,
 	CATEGORY_REPOSITORY,
@@ -107,12 +111,15 @@ function categoryMedia(body: AdminCategoryWrite, existing: Category | null): Non
 /** Categories and attributes: the helpers the product form picks from. */
 @Injectable()
 export class TaxonomyService {
+	private readonly logger = new Logger(TaxonomyService.name);
+
 	constructor(
 		private readonly catalog: CatalogService,
 		@Inject(CATEGORY_REPOSITORY) private readonly categories: CategoryRepository,
 		@Inject(CATEGORY_PLACEMENT_REPOSITORY) private readonly placements: CategoryPlacementRepository,
 		@Inject(ATTRIBUTE_DEFINITION_REPOSITORY) private readonly attributes: AttributeDefinitionRepository,
 		@Inject(PRODUCT_REPOSITORY) private readonly products: ProductRepository,
+		@Inject(ATTRIBUTE_CHANGE_REPOSITORY) private readonly attributeChanges: AttributeChangeRepository,
 		private readonly publicCatalog: CatalogPublicService,
 		@Optional() @Inject(SearchVocabularyService) private readonly vocabulary: SearchVocabularyService | null = null,
 		/** Copy check 8: a renamed category's products wait in the search change queue, as a saved product does. */
@@ -498,13 +505,12 @@ export class TaxonomyService {
 			throw new BadRequestException(
 				codedRefusal('english_name_needed', 'An attribute needs an English name', 'label'),
 			);
-		const { existing, saved, offeredBy } = await this.catalog.inTransaction(async (context) => {
+		const { existing, saved } = await this.catalog.inTransaction(async (context) => {
 			const existing = await this.attributes.findByCode(body.code, context);
 			if (held && !held.includes(existing ? 'attribute.edit' : 'attribute.create'))
 				throw new ForbiddenException('Insufficient permissions');
-			const offering = await this.products.offering(body.code, context);
 			const kept = new Set(body.terms.map((term) => term.code));
-			const removed = [...new Set(offering.flatMap((row) => row.valueCodes))].filter((code) => !kept.has(code));
+			const removed = (await this.products.valuesOffered(body.code, context)).filter((code) => !kept.has(code));
 			if (removed.length) {
 				throw new BadRequestException(
 					codedRefusal(
@@ -520,11 +526,11 @@ export class TaxonomyService {
 				context,
 			);
 			// Copied values: a product holds the names of the values it offers, and their shade, picture and second line as
-			// they were picked. They follow in this same transaction, except what a product chose itself; its search entry,
-			// which holds the names and the search words, follows by the search queue, asked for here too.
-			await this.products.followAttribute(saved, valueCorrections(existing?.terms ?? [], saved.terms), context);
-			const offeredBy = offering.map((row) => row.productId);
-			await this.catalog.askForSearch(offeredBy);
+			// they were picked. They follow part by part after this step (`followAttributePart`), except what a product chose
+			// itself, each part with the request for its search entries, which hold the names and the search words. The
+			// change is written down here, so however many products there are, none is forgotten once this is saved.
+			const corrections = valueCorrections(existing?.terms ?? [], saved.terms);
+			await this.attributeChanges.ask(saved.code, corrections, new Date(), context);
 			await this.catalog.record(
 				actorUserId,
 				'catalog.attribute.save',
@@ -533,10 +539,11 @@ export class TaxonomyService {
 				undefined,
 				context,
 			);
-			return { existing, saved, offeredBy };
+			return { existing, saved };
 		});
-		await this.catalog.searchNow(offeredBy);
-		// A default picture replaced by a new cut or another picture: the old cut goes once nothing uses it.
+		await this.followNow(saved.code);
+		// A default picture replaced by a new cut or another picture: the old cut goes once nothing uses it. One that a
+		// product still to follow shows stays, and the nightly sweep of unused cuts takes it afterwards.
 		await this.catalog.dropLeftBehindSwatches(
 			(existing?.terms ?? []).map((term) => term.swatchAssetId),
 			saved.terms.map((term) => term.swatchAssetId),
@@ -544,11 +551,35 @@ export class TaxonomyService {
 		return saved;
 	}
 
+	/**
+	 * The first products of a saved change follow it at once, and go to search: of a small shop that is all of them. The
+	 * worker takes up the rest within half a minute, and everything when this is cut short, so the save itself stands.
+	 */
+	private async followNow(code: string): Promise<void> {
+		try {
+			const written = await followAttributePart(
+				{
+					changes: this.attributeChanges,
+					attributes: this.attributes,
+					products: this.products,
+					transactions: { withTransaction: (work) => this.catalog.inTransaction(work) },
+					askForSearch: (productIds) => this.catalog.askForSearch(productIds),
+				},
+				code,
+			);
+			await this.catalog.searchNow(written ?? []);
+		} catch (error) {
+			this.logger.warn(
+				`The products of attribute ${code} follow it with the worker's next pass: ${String(error)}`,
+			);
+		}
+	}
+
 	async deleteAttribute(code: string, actorUserId: string | null) {
 		await this.catalog.inTransaction(async (context) => {
 			if (!(await this.attributes.findByCode(code, context)))
 				throw new NotFoundException(codedRefusal('attribute_not_found', 'Attribute not found', 'attribute'));
-			if ((await this.products.offering(code, context)).length) {
+			if (await this.products.anyOffering(code, context)) {
 				throw new BadRequestException(
 					codedRefusal(
 						'attribute_in_use',
@@ -558,6 +589,7 @@ export class TaxonomyService {
 				);
 			}
 			await this.attributes.deleteByCode(code, context);
+			await this.attributeChanges.endAll(code, context);
 			await this.catalog.record(actorUserId, 'catalog.attribute.delete', code, { code }, undefined, context);
 		});
 	}

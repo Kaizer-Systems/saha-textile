@@ -19,6 +19,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	attendanceCalendar: 'One calendar day with its working or holiday status for a location.',
 	attendanceDays: 'The attendance of one employee for one day.',
 	attendancePenalties: 'The attendance penalties of one employee for a month, with corrections.',
+	attributeChanges:
+		'One saved change of an attribute that products have yet to follow, with how far it has come; taken away at the end.',
 	attributeDefinitions: 'Canonical attribute definitions and option display policy.',
 	auditLogs: 'Append-only operational and security audit evidence.',
 	authIdentities: 'External OAuth identity links for a subject (no provider secrets).',

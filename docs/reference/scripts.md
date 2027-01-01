@@ -29,30 +29,30 @@ The repository's own tools live in `scripts/`, and the scripts a server runs liv
 
 Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#repository-guards) says what each rejects.
 
-| File                                    | Command                                                                                                                            |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `scripts/check-nitro-handlers.mjs`      | `pnpm check:nitro-handlers`                                                                                                        |
-| `scripts/check-naming.sh`               | `pnpm check:naming`                                                                                                                |
-| `scripts/check-account-naming.mjs`      | `pnpm check:account-naming`                                                                                                        |
-| `scripts/check-browser-auth.mjs`        | `pnpm check:browser-auth`                                                                                                          |
-| `scripts/check-i18n-parity.mjs`         | `pnpm check:i18n-parity`                                                                                                           |
-| `scripts/check-route-contracts.mjs`     | `pnpm check:route-contracts`                                                                                                       |
-| `scripts/check-route-authorization.mjs` | `pnpm check:route-authorization`                                                                                                   |
-| `scripts/portal/route-inventory.mjs`    | `pnpm check:route-inventory`, `pnpm docs:routes`                                                                                   |
-| `scripts/check-permission-registry.mjs` | `pnpm check:permission-registry`                                                                                                   |
-| `scripts/check-icon-titles.mjs`         | `pnpm check:icon-titles`                                                                                                           |
-| `scripts/check-law-values.mjs`          | `pnpm check:law-values`, with its allowlist `scripts/law-values-allowlist.json`                                                    |
-| `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json`                                     |
-| `scripts/check-release-steps.mjs`       | `pnpm check:release-steps`                                                                                                         |
-| `scripts/check-query-fields.mjs`        | `pnpm check:query-fields`, with its allowlist `scripts/query-fields-allowlist.json`, a file made for the first exception           |
-| `scripts/check-steps-read-inside.mjs`   | `pnpm check:steps-read-inside`, with its list of reasons `scripts/reads-outside-steps.json`; `--all`, every place found            |
-| `scripts/check-saves-whole.mjs`         | `pnpm check:saves-whole`, with its list of reasons `scripts/saves-not-whole.json`; `--all`, every place found                      |
-| `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`, with `scripts/refusal-words-allowlist.json`; `--list`, codes; `--sentences`, sentences                 |
-| `scripts/check-date-boxes.mjs`          | `pnpm check:date-boxes`, with `scripts/date-boxes-allowlist.json`; `--list`, every box found                                       |
-| `scripts/check-day-rules.mjs`           | `pnpm check:day-rules`, with its register `scripts/day-rules.json`; `--list`, every route with its days                            |
-| `scripts/check-adds-once.mjs`           | `pnpm check:adds-once`, with its register `scripts/adds-once.json`; `--list`, every route that writes, with its mark or its reason |
-| `scripts/check-days.mjs`                | `pnpm check:days`, with `scripts/days-allowlist.json`; `--list`, every place found; `--prune`, entries that match nothing          |
-| `scripts/check-infisical-names.mjs`     | `pnpm check:infisical-names`                                                                                                       |
+| File                                    | Command                                                                                                                                                       |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/check-nitro-handlers.mjs`      | `pnpm check:nitro-handlers`                                                                                                                                   |
+| `scripts/check-naming.sh`               | `pnpm check:naming`                                                                                                                                           |
+| `scripts/check-account-naming.mjs`      | `pnpm check:account-naming`                                                                                                                                   |
+| `scripts/check-browser-auth.mjs`        | `pnpm check:browser-auth`                                                                                                                                     |
+| `scripts/check-i18n-parity.mjs`         | `pnpm check:i18n-parity`                                                                                                                                      |
+| `scripts/check-route-contracts.mjs`     | `pnpm check:route-contracts`                                                                                                                                  |
+| `scripts/check-route-authorization.mjs` | `pnpm check:route-authorization`                                                                                                                              |
+| `scripts/portal/route-inventory.mjs`    | `pnpm check:route-inventory`, `pnpm docs:routes`                                                                                                              |
+| `scripts/check-permission-registry.mjs` | `pnpm check:permission-registry`                                                                                                                              |
+| `scripts/check-icon-titles.mjs`         | `pnpm check:icon-titles`                                                                                                                                      |
+| `scripts/check-law-values.mjs`          | `pnpm check:law-values`, with its allowlist `scripts/law-values-allowlist.json`                                                                               |
+| `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json`                                                                |
+| `scripts/check-release-steps.mjs`       | `pnpm check:release-steps`                                                                                                                                    |
+| `scripts/check-query-fields.mjs`        | `pnpm check:query-fields`, with its allowlist `scripts/query-fields-allowlist.json`, a file made for the first exception                                      |
+| `scripts/check-steps-read-inside.mjs`   | `pnpm check:steps-read-inside`, with its list of reasons `scripts/reads-outside-steps.json`; `--all`, every place found                                       |
+| `scripts/check-saves-whole.mjs`         | `pnpm check:saves-whole`, with its list of reasons `scripts/saves-not-whole.json`; `--all`, every place found; `--tidy`, takes repaired places off its `toDo` |
+| `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`, with `scripts/refusal-words-allowlist.json`; `--list`, codes; `--sentences`, sentences                                            |
+| `scripts/check-date-boxes.mjs`          | `pnpm check:date-boxes`, with `scripts/date-boxes-allowlist.json`; `--list`, every box found                                                                  |
+| `scripts/check-day-rules.mjs`           | `pnpm check:day-rules`, with its register `scripts/day-rules.json`; `--list`, every route with its days                                                       |
+| `scripts/check-adds-once.mjs`           | `pnpm check:adds-once`, with its register `scripts/adds-once.json`; `--list`, every route that writes, with its mark or its reason                            |
+| `scripts/check-days.mjs`                | `pnpm check:days`, with `scripts/days-allowlist.json`; `--list`, every place found; `--prune`, entries that match nothing                                     |
+| `scripts/check-infisical-names.mjs`     | `pnpm check:infisical-names`                                                                                                                                  |
 
 `scripts/api-controllers.mjs` is the one reader of the API's routes. The route contract check, the route authorization check, the day rules check and the route inventory all find controllers through it: any class under `@Controller` in `apps/api/src`, whatever its file is called. `scripts/code-calls.mjs` reads the API, core and the Mongo adapter together, each call with the functions it can run, for the steps check and the saves check. `pnpm check:e2e-types` has no file here: it is TypeScript's own check of the `e2e` folder.
 
@@ -72,6 +72,7 @@ Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#reposit
 | `scripts/speed-floor.mjs`                | The floor itself: Performance 97, Accessibility, Best Practices and SEO 100, layout shift 0                                                                                                           | Imported by both speed checks                          |
 | `scripts/psi-check.mjs`                  | Google's PageSpeed Insights on real addresses, with the same floor                                                                                                                                    | The PageSpeed Insights workflow; directly with Node    |
 | `scripts/local-auth-proof.sh`            | Proves the "logins required" layers of the local MongoDB and Redis on throwaway copies                                                                                                                | `pnpm local-auth:proof`                                |
+| `scripts/docker-room.mjs`                | Runs an image build only while Docker has memory to spare                                                                                                                                             | `node scripts/docker-room.mjs docker build …`          |
 | `scripts/production-proof.sh`            | The production stack end to end on one machine                                                                                                                                                        | `pnpm production:proof`                                |
 | `scripts/check-gift-card-words-side.mjs` | Lists the gift card pictures whose words would sit on busy art, with the other side's reading                                                                                                         | `node scripts/check-gift-card-words-side.mjs [folder]` |
 

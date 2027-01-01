@@ -158,7 +158,6 @@
 			"several": {
 				"AdminCustomersController.update": 2,
 				"AdminCustomersService.create": 2,
-				"AdminCustomersService.mintAndSendActivation": 3,
 				"AdminUsersService.giveStaffId": 2,
 				"AdminUsersService.setName": 2,
 				"CustomerLifecycleService.changeSignInAddress": 3,
@@ -223,16 +222,16 @@
 				"StorefrontAuthController.completeOAuth": 4,
 				"StorefrontAuthController.connectIdentity": 3,
 				"StorefrontAuthController.disconnectIdentity": 2,
-				"StorefrontAuthController.finaliseSignup": 4,
+				"StorefrontAuthController.finaliseSignup": 3,
 				"StorefrontAuthController.login": 2,
 				"StorefrontAuthController.refresh": 2,
 				"StorefrontAuthController.setPassword": 2,
-				"StorefrontAuthController.signInFromSignup": 3,
+				"StorefrontAuthController.signInFromSignup": 2,
 				"StorefrontAuthController.verifyEmail": 2,
 				"StorefrontAuthController.verifyOtp": 3,
 				"TokenHasher.find": 2
 			},
-			"each": ["ContactChangeNotices.warn", "SessionService.revokeOtherSessions"]
+			"each": ["ContactChangeNotices.warn"]
 		},
 		"api/banks": {
 			"several": {

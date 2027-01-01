@@ -16,7 +16,9 @@ import {
 	MongoMarketingConsentRepository,
 	MongoPasswordResetTokenRepository,
 	MongoPendingContactChangeRepository,
+	MongoPendingSignupRepository,
 	OtpChallengeModel,
+	PendingSignupModel,
 } from '@saha-textile/adapters-db-mongo';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -29,6 +31,8 @@ import { AuthService } from '../src/auth/auth.service';
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { SessionService } from '../src/auth/session.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
+import { cookieNames } from '../src/common/cookies';
+import { APP_CONFIG, type AppConfig } from '../src/config/app-config';
 import { MarketingConsentService } from '../src/consent/marketing-consent.service';
 import { StorefrontContactController } from '../src/storefront/storefront-contact.controller';
 import { addStaff, bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
@@ -142,6 +146,88 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 		return token;
 	}
 
+	/** The pages a shopper accepts with a new account. */
+	async function pagesToAccept(): Promise<void> {
+		for (const slug of ['terms-conditions', 'privacy-policy'] as const)
+			await new MongoLegalPageRepository().createIfMissing({
+				slug,
+				title: { en: 'Terms' },
+				content: { en: '<p>Terms</p>' },
+				metaTitle: {},
+				metaDescription: {},
+				metaImageAssetId: null,
+				metaImageVersionId: null,
+				version: 1,
+				updatedAt: later(0),
+				updatedBy: null,
+			});
+	}
+
+	/** A sign-up whose email and phone are both proved, in the browser that holds its cookie. */
+	async function signup(value: { email: string; phone: string }) {
+		const proved = (of: string) => ({ value: of, verified: true, locked: false, sends: 1, lastSentAt: later(0) });
+		const sessionKey = `psk_${randomUUID()}`;
+		await new MongoPendingSignupRepository().start({
+			id: `psu_${randomUUID()}`,
+			sessionKey,
+			origin: 'password',
+			email: proved(value.email),
+			phone: proved(value.phone),
+			displayName: 'Asha Sen',
+			marketingOptIn: false,
+			guestCartId: null,
+			provider: null,
+			providerSubject: null,
+			createdAt: later(0),
+			expiresAt: later(HOUR_MS),
+			absoluteExpiresAt: later(HOUR_MS),
+		});
+		const cookie = cookieNames(app.get<AppConfig>(APP_CONFIG, { strict: false })).signup;
+		return {
+			request: request({ cookies: { [cookie]: sessionKey } }),
+			open: async () => (await PendingSignupModel.countDocuments({ sessionKey })) === 1,
+		};
+	}
+
+	describe('a sign-up', () => {
+		const accept = { termsAccepted: true, offers: true, password: NEW_PASSWORD } as never;
+		const newcomer = () => ({ email: `new-${randomUUID()}@example.test`, phone: newPhone() });
+
+		it('spends its codes with the account they make, and a stop leaves Sign Up to be pressed again', async () => {
+			await pagesToAccept();
+			const who = newcomer();
+			const mine = await signup(who);
+			const press = () => service(app, StorefrontAuthController).finaliseSignup(accept, mine.request, reply);
+			await nothingOfItStays([MongoCustomerAuthRepository.prototype, 'setPasswordHash'], press);
+			await nothingOfItStays([MongoMarketingConsentRepository.prototype, 'save'], press);
+			expect(await mine.open()).toBe(true);
+
+			const { user } = await press();
+			expect(user.email).toBe(who.email);
+			expect(await mine.open()).toBe(false);
+			expect(await live(user.id)).toHaveLength(1);
+			expect(await passwordIs(await customers.findAuthStateById(user.id), NEW_PASSWORD)).toBe(true);
+			expect(await service(app, MarketingConsentService).offersOf(user.id)).toEqual({ email: true, sms: true });
+			await expect(press()).rejects.toMatchObject({ status: 400 });
+			expect(await CustomerModel.countDocuments({ email: who.email })).toBe(1);
+		});
+
+		it('that finds an account spends its code with the session, once for two presses', async () => {
+			const me = await shopper();
+			const mine = await signup({ email: me.email, phone: newPhone() });
+			const press = () =>
+				service(app, StorefrontAuthController).signInFromSignup({ field: 'email' }, mine.request, reply);
+			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'create'], press);
+			await nothingOfItStays([MongoPendingSignupRepository.prototype, 'consume'], press);
+			expect(await mine.open()).toBe(true);
+
+			const presses = await raceAtOnce(2, press);
+			expect(presses.filter((one) => one.ok)).toHaveLength(1);
+			expect(await live(me.id)).toHaveLength(3);
+			expect(await mine.open()).toBe(false);
+		});
+	});
+
 	describe('a new password from a link', () => {
 		it('in the shop: link, password and sessions together, and the same link works after a stop', async () => {
 			const me = await shopper();
@@ -234,20 +320,7 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 		it('activates the account together with the password typed there', async () => {
 			const me = await shopper({ status: 'pending', emailVerified: false });
 			const token = await link(me.id, { purpose: 'activation', sentTo: me.email });
-			// The pages the shopper accepts there.
-			for (const slug of ['terms-conditions', 'privacy-policy'] as const)
-				await new MongoLegalPageRepository().createIfMissing({
-					slug,
-					title: { en: 'Terms' },
-					content: { en: '<p>Terms</p>' },
-					metaTitle: {},
-					metaDescription: {},
-					metaImageAssetId: null,
-					metaImageVersionId: null,
-					version: 1,
-					updatedAt: later(0),
-					updatedBy: null,
-				});
+			await pagesToAccept();
 			const activate = () =>
 				service(app, ActivationService).activate(
 					{
@@ -276,7 +349,7 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 					{ newPassword: NEW_PASSWORD, password: OLD_PASSWORD } as never,
 					here(me),
 				);
-			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revoke'], change);
+			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revokeOthers'], change);
 			await change();
 			expect(await passwordIs(await customers.findAuthStateById(me.id), NEW_PASSWORD)).toBe(true);
 			expect(await live(me.id)).toEqual([me.here]);
@@ -301,7 +374,9 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 			vi.spyOn(auth, 'tryOtp').mockResolvedValue({ userId: me.id });
 			const confirm = () =>
 				service(app, StorefrontContactController).confirm({ code: '135790' }, here(me), request(), reply);
-			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revoke'], confirm, [OtpChallengeModel]);
+			await nothingOfItStays([MongoAuthSessionRepository.prototype, 'revokeOthers'], confirm, [
+				OtpChallengeModel,
+			]);
 			expect((await confirm()).email).toBe(wanted);
 			expect(await live(me.id)).toEqual([me.here]);
 		});

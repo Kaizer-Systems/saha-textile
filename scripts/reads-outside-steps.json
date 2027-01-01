@@ -109,11 +109,6 @@
 			"reason": "Only the \"before\" in the edit log could be a moment old; the save itself takes only a country the standard table doesn't hold."
 		},
 		{
-			"store": "MongoCustomerRepository.findByPhone",
-			"in": ["CounterSalesService.accountOf"],
-			"reason": "Whose account a bill is linked to: read as it stands when the bill is made."
-		},
-		{
 			"store": "MongoDocumentNumberingRepository.get",
 			"in": ["DocumentNumbersService.settings"],
 			"reason": "Only the lock of a number format is written, and a second write of it changes nothing. A format changed in the very moment of the first number prints the old format on that one paper."

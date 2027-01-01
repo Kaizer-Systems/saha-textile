@@ -294,24 +294,23 @@ describe('signing in from a signup', () => {
 		expect(h.carts.mergeGuestCartForUser).toHaveBeenCalledWith('cus_1', null);
 	});
 
-	it('opens the account of the record that was spent, and none when that one may not be opened', async () => {
+	it('opens no account, and keeps the sign-up, when the record that was spent names another or none', async () => {
 		const spent = { ...h.record, id: 'spent' };
 		h.signup.consumeField.mockResolvedValue(spent);
-		h.signup.provenOwner.mockResolvedValueOnce('cus_1').mockResolvedValueOnce('cus_2');
-		h.repo.findAuthStateById
-			.mockResolvedValueOnce(activeUser)
-			.mockResolvedValueOnce({ ...activeUser, id: 'cus_2' });
-		await h.controller.signInFromSignup(body, request(), reply() as never);
-		expect(h.signup.provenOwner).toHaveBeenLastCalledWith(spent, 'email');
-		expect(h.sessions.establish).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({ user: expect.objectContaining({ id: 'cus_2' }) }),
-		);
-
-		h.signup.provenOwner.mockResolvedValueOnce('cus_1').mockResolvedValueOnce(null);
-		expect(await code(h.controller.signInFromSignup(body, request(), reply() as never))).toContain(
-			'signup_no_existing_account',
-		);
-		expect(h.sessions.establish).toHaveBeenCalledTimes(1);
+		for (const [owner, state, refusal] of [
+			['cus_2', { ...activeUser, id: 'cus_2' }, 'account_not_accessible'],
+			['cus_1', { ...activeUser, status: 'disabled' }, 'account_not_accessible'],
+			[null, null, 'signup_no_existing_account'],
+		] as const) {
+			const response = reply();
+			h.signup.provenOwner.mockResolvedValueOnce('cus_1').mockResolvedValueOnce(owner);
+			h.repo.findAuthStateById.mockResolvedValueOnce(activeUser);
+			if (state) h.repo.findAuthStateById.mockResolvedValueOnce(state);
+			expect(await code(h.controller.signInFromSignup(body, request(), response as never))).toContain(refusal);
+			expect(h.signup.provenOwner).toHaveBeenLastCalledWith(spent, 'email');
+			expect(response.setCookie).not.toHaveBeenCalled();
+		}
+		expect(h.carts.mergeGuestCartForUser).not.toHaveBeenCalled();
 	});
 });
 

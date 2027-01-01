@@ -215,6 +215,20 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 		return result.modifiedCount;
 	}
 
+	async revokeOthers(
+		keep: Pick<AuthSession, 'id' | 'userId' | 'audience'>,
+		reason: SessionRevokeReason,
+		at: string,
+	): Promise<number> {
+		const { userId, audience } = keep;
+		const result = await AuthSessionModel.updateMany(
+			{ _id: { $ne: keep.id }, userId, audience, revokedAt: null },
+			{ $set: { revokedAt: new Date(at), revokeReason: reason } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount;
+	}
+
 	async touch(sessionId: string, lastSeenAt: string): Promise<void> {
 		await AuthSessionModel.updateOne({ _id: sessionId }, { $set: { lastSeenAt: new Date(lastSeenAt) } }).exec();
 	}
@@ -1017,6 +1031,7 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 			email: emailNormalized,
 			status: { $in: UNIQUENESS_HOLDING_STATUSES },
 		})
+			.session(sessionFrom() ?? null)
 			.lean<CustomerAuthLean>()
 			.exec();
 		if (!doc) return null;

@@ -128,6 +128,7 @@ import {
 	shipmentProgress,
 	type ShipmentRepository,
 	shipmentStatusOf,
+	statusNotices,
 	type ShippingRuleRepository,
 	shrinkLine,
 	STATUS_MESSAGES,
@@ -720,6 +721,11 @@ export class AdminOrdersService implements OnModuleInit {
 	 */
 	async tell(before: Order, after: Order, facts: OrderNoticeFacts = {}): Promise<void> {
 		await this.notices?.afterChange(before, after, facts);
+	}
+
+	/** In the step of a change that `tell` follows: its messages are written down, so none is lost when the server stops in between. */
+	async keepTold(before: Order, after: Order, context: TransactionContext): Promise<void> {
+		await this.notices?.wait(after, statusNotices(before.status, after.status), {}, context);
 	}
 
 	/** The history's "Customer told" for these messages: only the ones that have somewhere to go. */
@@ -2096,6 +2102,7 @@ export class AdminOrdersService implements OnModuleInit {
 					...(abroad ? { currency: abroad.currency, amount: abroad.amountSent } : {}),
 				},
 			});
+			await this.notices?.wait(saved, receipt, { paymentId }, context, paymentId);
 			return { saved, payment };
 		};
 		const { saved, payment } = await addingOnce(this.transactions, 'orderPayment', record, (added) => ({
@@ -2606,6 +2613,7 @@ export class AdminOrdersService implements OnModuleInit {
 		this.refuseParcel(order, existing, pieces);
 		const stamp = await this.checkLeaving(order, input.shipped, actor, now);
 		const at = now.toISOString();
+		const place = `parcel:${existing.length + 1}`;
 		const leaving = async (context: TransactionContext) => {
 			const parcel = await this.shipParcel(
 				order,
@@ -2650,6 +2658,7 @@ export class AdminOrdersService implements OnModuleInit {
 			const { shipment } = parcel;
 			const saved =
 				shipment.extraDeliveryINR > 0 ? await this.chargeSplit(updated, parcel, actor, at, context) : updated;
+			await this.notices?.wait(saved, ['order_shipped'], { shipmentId: shipment.id }, context, place);
 			return { saved, shipment };
 		};
 		const { saved, shipment } = await addingOnce(
@@ -2658,12 +2667,7 @@ export class AdminOrdersService implements OnModuleInit {
 			leaving,
 			(added) => added.shipment,
 		);
-		await this.notices?.send(
-			saved,
-			['order_shipped'],
-			await this.parcelFacts(saved, shipment),
-			`parcel:${existing.length + 1}`,
-		);
+		await this.notices?.send(saved, ['order_shipped'], await this.parcelFacts(saved, shipment), place);
 		return this.detail(id, now);
 	}
 

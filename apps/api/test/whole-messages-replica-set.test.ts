@@ -3,12 +3,15 @@ import { randomUUID } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	CustomerModel,
+	DATA_MIGRATIONS,
 	getMongoose,
 	InsightOrderChangeModel,
 	MongoAdminOrderRepository,
 	MongoCustomerAuthRepository,
 	MongoOrderPaymentRepository,
+	MongoPasswordResetTokenRepository,
 	MongoPaymentAttemptRepository,
+	MongoProductQuestionRepository,
 	MongoShipmentRepository,
 	MongoWaitingMessageRepository,
 	OrderModel,
@@ -18,27 +21,40 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	AdminInviteRequest,
+	BusinessReceiptWrite,
+	BusinessWrite,
+	CreateCustomerRequest,
+	ManualPaymentWrite,
 	MarkPaymentReceivedWrite,
 	MoneyLandingWrite,
+	OpenOrderClose,
 	Order,
 	OrderPayment,
 	ParcelStatusWrite,
+	ParcelWrite,
 	PaymentAttempt,
+	ProductQuestion,
 	Shipment,
 	StatusChangeWrite,
 } from '@saha-textile/contracts';
 import type { NotificationMessage, NotificationPort, PaymentReport } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.service';
 import { LateOrderNotices } from '../src/admin-orders/late-order-notices';
+import { OpenOrdersService } from '../src/admin-orders/open-orders.service';
 import { AdminInviteService } from '../src/auth/admin-invite.service';
 import { AuthService } from '../src/auth/auth.service';
+import { ContentService } from '../src/catalog/content.service';
 import { NewsletterService } from '../src/consent/newsletter.service';
 import { NOTIFICATION_PORT } from '../src/infra/tokens';
 import { WaitingMessages } from '../src/infra/waiting-messages';
 import { MoneyLandingService } from '../src/ledger/money-landing';
+import { BusinessesService } from '../src/orders-setup/businesses.service';
+import { ShippingAdminService } from '../src/shipping/shipping-admin.service';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
 import { ContactChangeService } from '../src/storefront/contact-change.service';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
@@ -199,8 +215,18 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 			);
 		});
 
-		it('whose parcel arrived', async () => {
-			const { id, revision } = await order({ status: 'shipped' });
+		it('whose payment staff recorded', async () => {
+			const { id, revision } = await order();
+			const paid = { method: 'bankTransfer', amountINR: 500, reference: 'UTR 4412', receivedOn: '2026-08-20' };
+			await tells('payment_receipt', PRIYA, () =>
+				at(AdminOrdersService).recordPayment(id, ManualPaymentWrite.parse({ ...paid, revision }), clerk, NOW),
+			);
+			expect(sent[0]?.variables).toMatchObject({ amount: '₹500', method_line: 'Bank transfer · ref UTR 4412' });
+		});
+
+		/** An order on its way with one piece of its first parcel. */
+		async function onItsWay(over: Record<string, unknown> = {}) {
+			const { id, revision } = await order({ status: 'shipped', ...over });
 			await new MongoShipmentRepository().save(
 				Shipment.parse({
 					id: `shp_${id}`,
@@ -217,6 +243,44 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 					createdAt: NOW.toISOString(),
 				}),
 			);
+			return { id, revision };
+		}
+
+		it('whose second parcel left', async () => {
+			const { priceINR, productId, variantId, sku, hsn } = tant;
+			const lineTotal = priceINR * 2;
+			const { id, revision } = await onItsWay({
+				lines: [
+					{
+						lineId: 'l1',
+						productId,
+						variationId: variantId,
+						title: { en: 'Saree' },
+						sku,
+						quantity: 2,
+						unitPriceINR: priceINR,
+						unitPricePaid: priceINR,
+						lineTotalINR: lineTotal,
+						lineTotalPaid: lineTotal,
+						tax: { hsn },
+					},
+				],
+			});
+			const shipped = { courierName: 'India Post', trackingNumber: 'EE 2', shippedOn: '2026-08-20' };
+			await tells('order_shipped', PRIYA, () =>
+				at(AdminOrdersService).addParcel(
+					id,
+					ParcelWrite.parse({ shipped: { ...shipped, lineIds: ['l1'] }, revision }),
+					clerk,
+					NOW,
+				),
+			);
+			// The parcel that left, and not the first one.
+			expect(sent[0]?.variables).toMatchObject({ courier_name: 'India Post', tracking_number: 'EE 2' });
+		});
+
+		it('whose parcel arrived', async () => {
+			const { id, revision } = await onItsWay();
 			await tells('order_delivered', PRIYA, () =>
 				at(AdminOrdersService).moveParcel(
 					id,
@@ -226,6 +290,66 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 					NOW,
 				),
 			);
+		});
+
+		it('closed onto a business’s account, and the receipt that settles it', async () => {
+			await DATA_MIGRATIONS.find((row) => row.id.startsWith('0010'))?.up();
+			vi.spyOn(at(ShippingAdminService), 'tryCart').mockResolvedValue({
+				status: 'priced',
+				zone: 'domestic',
+				amountINR: 100,
+				groups: [],
+				lines: [],
+			} as never);
+			const accounts = 'accounts@nila.example.test';
+			const { id: businessId } = await at(BusinessesService).create(
+				BusinessWrite.parse({
+					legalName: 'Nila Traders',
+					businessType: 'other',
+					kind: 'unregistered',
+					stateCode: '19',
+					registeredAddress: { line: '10 Sample Street', city: 'Kolkata', pin: '700016' },
+					contacts: [{ name: 'Nila Roy', email: accounts, isAccounts: true }],
+					sellsToUs: false,
+					customer: { zoneId: 'zone_retail', creditLimitINR: 50_000, creditDays: 30 },
+				}),
+				OWNER_ID,
+				true,
+				true,
+			);
+			const address = {
+				fullName: 'Nila Traders',
+				line1: '10 Sample Street',
+				city: 'Kolkata',
+				state: 'West Bengal',
+				stateCode: '19',
+				postalCode: '700016',
+				country: 'IN',
+			};
+			const { id, revision, orderNumber } = await order({
+				status: 'open',
+				statusTimeline: [],
+				placedWith: 'keepOpen',
+				channel: 'admin',
+				buyer: { kind: 'business', businessId, name: 'Nila Traders', email: PRIYA },
+				addresses: { billing: address, delivery: address },
+			});
+			await tells('order_confirmed', PRIYA, () =>
+				at(OpenOrdersService).close(id, OpenOrderClose.parse({ then: 'toAccount', revision }), clerk, NOW),
+			);
+			sent = [];
+			const paid = { method: 'bankTransfer', amountINR: 990, reference: 'UTR 4413', receivedOn: '2026-08-20' };
+			await tells('payment_receipt', accounts, () =>
+				at(BusinessReceiptsService).record(businessId, BusinessReceiptWrite.parse(paid), clerk),
+			);
+			expect(sent[0]?.variables).toMatchObject({
+				name: 'Nila Traders',
+				amount: '₹990',
+				method_line: 'Bank transfer · ref UTR 4413',
+				received_on: '20 Aug 2026',
+				for_line: `Order ${orderNumber}`,
+				balance_line: 'Balance on your account: ₹1,000.',
+			});
 		});
 
 		describe('paid on the shop', () => {
@@ -321,6 +445,31 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 			expect(sent[0]?.variables?.['token']).not.toBe(first?.variables?.['token']);
 		});
 
+		it('a customer staff add, and the link sent again', async () => {
+			const email = 'riya@example.test';
+			const added = await tells('customer_activation', email, () =>
+				at(AdminCustomersService).create(
+					CreateCustomerRequest.parse({
+						displayName: 'Riya Sen',
+						email,
+						phone: '+919830012345',
+						activationChannels: ['email'],
+					}),
+				),
+			);
+			const [first] = sent;
+			sent = [];
+			await tells('customer_activation', email, () =>
+				at(AdminCustomersService).resendActivation(added.id, { activationChannels: ['email'] }),
+			);
+			// The link that reaches the customer is the one that works: the older one ended with it.
+			const links = new MongoPasswordResetTokenRepository();
+			const stored = async (message: NotificationMessage | undefined) =>
+				links.findByHash(at(AuthService).hash(String(message?.variables?.['token'])));
+			expect(await stored(first)).toMatchObject({ userId: added.id, usableUntil: NOW.toISOString() });
+			expect(await stored(sent[0])).toMatchObject({ userId: added.id, consumedAt: null, sentTo: email });
+		});
+
 		/** A shopper with an account and a password. */
 		async function shopper() {
 			const id = `cus_${randomUUID()}`;
@@ -368,6 +517,26 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 				),
 			);
 		});
+	});
+
+	it('a question answered', async () => {
+		const questions = new MongoProductQuestionRepository();
+		const asked = await questions.create(
+			ProductQuestion.parse({
+				id: 'question_1',
+				productId: tant.productId,
+				question: 'Does it come with a blouse piece?',
+				askerName: 'Mitali',
+				askerEmail: 'mitali@example.test',
+				createdAt: NOW.toISOString(),
+			}),
+		);
+		const answer = () => at(ContentService).answer(asked.id, 'It does, unstitched.', OWNER_ID);
+		await tells('product_question_answered', asked.askerEmail, answer);
+		expect(await questions.findById(asked.id)).toMatchObject({ status: 'answered' });
+		// A better answer is saved without a second email.
+		expect(await answer()).toMatchObject({ emailStatus: 'not_sent' });
+		expect(await WaitingMessageModel.countDocuments({})).toBe(0);
 	});
 
 	it('a guest asked to confirm the newsletter, also when asked for again', async () => {

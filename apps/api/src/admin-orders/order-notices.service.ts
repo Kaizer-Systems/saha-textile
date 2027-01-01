@@ -1,12 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type {
-	Business,
-	BusinessReceiptWrite,
-	Order,
-	OrderAddress,
-	OrderPayment,
-	Shipment,
-} from '@saha-textile/contracts';
+import type { Business, LedgerEntry, Order, OrderAddress, OrderPayment, Shipment } from '@saha-textile/contracts';
 import {
 	businessLine,
 	documentQuantityText,
@@ -484,48 +477,42 @@ export class OrderNoticesService {
 	 */
 	async sendBusinessReceipt(
 		business: Business,
-		receipt: { id: string; documentNumber: string | null },
-		input: Pick<BusinessReceiptWrite, 'method' | 'amountINR' | 'reference' | 'receivedOn'>,
+		receipt: Pick<LedgerEntry, 'id' | 'method' | 'amountINR' | 'reference' | 'at'>,
 		orderNumbers: readonly string[],
 		balanceINR: number,
-	): Promise<void> {
+	): Promise<'done' | 'held'> {
 		const contact =
 			business.contacts.find((row) => row.isAccounts && row.email) ??
 			business.contacts.find((row) => !!row.email);
-		if (!contact?.email) return;
-		const words: Readonly<Record<BusinessReceiptWrite['method'], string>> = {
+		if (!contact?.email) return 'done';
+		const words: Readonly<Record<NonNullable<LedgerEntry['method']>, string>> = {
 			upi: 'UPI',
 			bankTransfer: 'Bank transfer',
 			cash: 'Cash',
 			cheque: 'Cheque',
 			card: 'Card',
 		};
-		try {
-			await this.notifications.send({
-				channel: 'email',
-				category: 'transactional',
-				templateKey: 'payment_receipt',
-				destination: contact.email,
-				variables: {
-					name: business.tradeName || business.legalName,
-					amount: noticeMoney(input.amountINR, 'INR'),
-					method_line: `${words[input.method]} · ref ${input.reference}`,
-					received_on: DAY.format(new Date(`${input.receivedOn}T12:00:00+05:30`)),
-					for_line: orderNumbers.length
-						? orderNumbers.map((number) => `Order ${number}`).join(', ')
-						: 'Your account with us',
-					has_balance: true,
-					balance_line: `Balance on your account: ${noticeMoney(Math.max(0, balanceINR), 'INR')}.`,
-				},
-				idempotencyKey: `receipt:${receipt.id}:email`,
-			});
-		} catch (error) {
-			this.logger.warn(
-				`payment_receipt for ${receipt.documentNumber ?? receipt.id} not sent: ${
-					error instanceof Error ? error.message : 'unknown'
-				}`,
-			);
-		}
+		const how = [receipt.method && words[receipt.method], receipt.reference && `ref ${receipt.reference}`];
+		const { status } = await this.notifications.send({
+			channel: 'email',
+			category: 'transactional',
+			templateKey: 'payment_receipt',
+			destination: contact.email,
+			variables: {
+				name: business.tradeName || business.legalName,
+				// Its row takes what was received off the account.
+				amount: noticeMoney(-receipt.amountINR, 'INR'),
+				method_line: how.filter(Boolean).join(' · '),
+				received_on: DAY.format(new Date(receipt.at)),
+				for_line: orderNumbers.length
+					? orderNumbers.map((number) => `Order ${number}`).join(', ')
+					: 'Your account with us',
+				has_balance: true,
+				balance_line: `Balance on your account: ${noticeMoney(Math.max(0, balanceINR), 'INR')}.`,
+			},
+			idempotencyKey: `receipt:${receipt.id}:email`,
+		});
+		return status === 'queued' ? 'held' : 'done';
 	}
 
 	/** How it was or will be paid, as order_confirmed says it. */

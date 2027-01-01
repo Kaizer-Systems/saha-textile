@@ -10,7 +10,7 @@
 			"reason": "The built-in ways of paying are written at the first reading of the list. After a stop the next reading writes them."
 		},
 		{
-			"in": ["LedgerService.ensureRoleLedger", "payrollLedger", "commissionLedger"],
+			"in": ["LedgerService.ensureRoleLedger"],
 			"reason": "A ledger is opened the first time it is needed. It stays empty after a stop, and the next save finds it."
 		},
 		{
@@ -92,6 +92,10 @@
 			"reason": "Search is asked at once, right after the step that put these products in the search queue. After a stop, or when search refuses, the worker finds them there."
 		},
 		{
+			"in": ["payrollLedger", "commissionLedger"],
+			"reason": "A ledger is opened the first time it is needed. It stays empty after a stop, and the next save finds it."
+		},
+		{
 			"in": ["MongoMediaAssetRepository.holdFiles", "MongoMediaAssetRepository.releaseFiles"],
 			"reason": "While a worker deletes files of a photo, no run makes pictures that could need them. The hold runs out by itself after two minutes."
 		},
@@ -114,16 +118,24 @@
 			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
 		},
 		{
-			"in": ["TaxonomyService.saveAttribute"],
-			"reason": "The attribute, its line in the edit log and what its products have to follow are one step. What comes after it only hurries that on: the first part of the products is a step of its own with the request for their search entries, and the worker does all that is left after a stop."
-		},
-		{
 			"in": ["BundleStockService.refreshBundle"],
 			"reason": "One try, and another only when the first saved nothing because the set or a piece moved meanwhile. A stop leaves the set's request in the queue."
 		},
 		{
 			"in": ["processMainPhoto"],
 			"reason": "The mark alone changes nothing on the shop. After a stop the queue runs the same job again, which marks the photo again and makes the sizes."
+		},
+		{
+			"in": ["AdminCustomersService.resendActivation"],
+			"reason": "The links and their messages are one step. Sending them comes after it, each under its own key; a server that stops before or between them leaves them on the list, and the round sends them."
+		},
+		{
+			"in": ["ContentService.emailNow"],
+			"reason": "The answer and the request for its email are one step. The email goes after it under its own key (question-answer and the question's id) and is then taken off the list; a server that stops between the two leaves it on the list, and the round finds it sent and takes it off."
+		},
+		{
+			"in": ["TaxonomyService.saveAttribute"],
+			"reason": "The attribute, its line in the edit log and what its products have to follow are one step. What comes after it only hurries that on: the first part of the products is a step of its own with the request for their search entries, and the worker does all that is left after a stop."
 		},
 		{
 			"in": ["copyYouTubePosters"],
@@ -220,10 +232,6 @@
 			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
 		},
 		{
-			"in": ["followAttributeChanges"],
-			"reason": "Each part of an attribute's products is a step of its own, which also notes how far the change has come, so that a product somebody saves never waits for thousands of others. After a stop the next run goes on from there."
-		},
-		{
 			"in": [
 				"ProductBulkService.each",
 				"ProductBulkService.goLive",
@@ -237,6 +245,14 @@
 		{
 			"in": ["SearchTermsService.setStatus"],
 			"reason": "Each word is switched in a step of its own, with its line in the edit log and its products in the search queue. After a stop the words done show it, and pressing again leaves them alone."
+		},
+		{
+			"in": ["ActivationLinks.send"],
+			"reason": "Each activation link's message is its own row, written with the link in one step and sent under its own key. A server that stops between two of them leaves the rest on the list, and the round sends each of those once."
+		},
+		{
+			"in": ["followAttributeChanges"],
+			"reason": "Each part of an attribute's products is a step of its own, which also notes how far the change has come, so that a product somebody saves never waits for thousands of others. After a stop the next run goes on from there."
 		},
 		{
 			"in": ["ReconcileService.acceptSure", "ReconcileService.confirmMany"],
@@ -317,7 +333,6 @@
 		"api/admin": {
 			"several": {
 				"AdminCustomersService.create": 2,
-				"AdminCustomersService.mintAndSendActivation": 3,
 				"AdminUsersService.giveStaffId": 2,
 				"AdminUsersService.setName": 2,
 				"CustomerLifecycleService.changeSignInAddress": 3,

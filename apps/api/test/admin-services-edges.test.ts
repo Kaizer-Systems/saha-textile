@@ -3,6 +3,7 @@ import { DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
+import { activationLinksInMemory } from './activation-links-copy';
 import { AdminNotificationsService } from '../src/admin/admin-notifications.service';
 import { plainSteps } from './plain-steps';
 
@@ -27,7 +28,7 @@ const order = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
-const customersHarness = (config: Record<string, unknown> = { csrfSecret: 'pepper' }) => {
+const customersHarness = () => {
 	const customers = {
 		list: vi.fn(async () => 'page'),
 		findById: vi.fn(async () => customer() as unknown),
@@ -38,19 +39,14 @@ const customersHarness = (config: Record<string, unknown> = { csrfSecret: 'peppe
 		updateAddress: vi.fn(async () => customer() as unknown),
 		deleteAddress: vi.fn(async () => customer() as unknown),
 	};
-	const resets = { create: vi.fn(async () => {}), endActivations: vi.fn(async () => 0) };
-	const notifications = { send: vi.fn(async () => ({})) };
+	const notifications = {
+		send: vi.fn(async () => ({ status: 'sent' as const, providerMessageId: null, outboxEntryId: 'o1' })),
+	};
+	// No shop address (a computer without SHOP_ORIGIN): the activation link keeps its path alone.
+	const { links } = activationLinksInMemory({ notifications, customers: customers as never });
 	const orders = { listByUser: vi.fn(async () => ({ items: [order()] as unknown[], total: 1 })) };
-	const service = new AdminCustomersService(
-		// No shop address (a computer without SHOP_ORIGIN): the activation link keeps its path alone.
-		{ cookies: config, jwt: { refreshSecret: 'refresh' }, media: {} } as never,
-		customers as never,
-		resets as never,
-		notifications as never,
-		orders as never,
-		plainSteps,
-	);
-	return { service, customers, resets, notifications, orders };
+	const service = new AdminCustomersService(customers as never, links, orders as never, plainSteps);
+	return { service, customers, notifications, orders };
 };
 
 describe('AdminCustomersService', () => {
@@ -130,6 +126,7 @@ describe('AdminCustomersService', () => {
 			}) as never;
 
 		it('creates pending and sends on each channel', async () => {
+			h.customers.findById.mockResolvedValue(customer({ phone: '+919876543210' }));
 			const created = await h.service.create(body());
 			expect(created).toMatchObject({
 				email: 'a@example.test',
@@ -155,6 +152,7 @@ describe('AdminCustomersService', () => {
 
 		it('sends a blank name when there is none', async () => {
 			h.customers.create.mockResolvedValue(customer({ displayName: undefined }));
+			h.customers.findById.mockResolvedValue(customer({ displayName: undefined }));
 			await h.service.create(body({ activationChannels: ['email'] }));
 			expect(
 				(h.notifications.send.mock.calls[0] as unknown as [{ variables: { name: string } }])[0].variables.name,
@@ -181,12 +179,6 @@ describe('AdminCustomersService', () => {
 			await expect(h.service.create(body())).rejects.toBeInstanceOf(HttpException);
 			h.customers.create.mockRejectedValue(new Error('disk full'));
 			await expect(h.service.create(body())).rejects.toThrow('disk full');
-		});
-
-		it('falls back to the refresh secret as pepper', async () => {
-			const other = customersHarness({});
-			await other.service.create(body({ activationChannels: ['email'] }));
-			expect(other.resets.create).toHaveBeenCalledTimes(1);
 		});
 	});
 

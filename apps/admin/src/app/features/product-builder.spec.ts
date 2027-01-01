@@ -228,7 +228,9 @@ describe('variantCombinations', () => {
 	});
 });
 
+const SAVED_AT = '2026-12-31T10:00:00.000Z';
 const definition = (over: Record<string, unknown> = {}) => ({
+	updatedAt: SAVED_AT,
 	id: 'attr_color',
 	code: 'color',
 	label: both,
@@ -1487,7 +1489,12 @@ describe('FormAttribute', () => {
 		page.add();
 		page.submit();
 		expect(service.saveAttribute.mock.calls[0]).toMatchObject([
-			{ code: 'colour-family', valueType: 'color', terms: [{ code: 'red', slug: 'red' }] },
+			{
+				expectedUpdatedAt: null,
+				code: 'colour-family',
+				valueType: 'color',
+				terms: [{ code: 'red', slug: 'red' }],
+			},
 		]);
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/attribute');
 	});
@@ -1500,6 +1507,19 @@ describe('FormAttribute', () => {
 		expect(service.saveAttribute.mock.calls[0]).toMatchObject([
 			{ code: 'color', valueType: 'term', terms: [{ code: 'red', slug: 'red' }, {}, {}] },
 		]);
+	});
+
+	it('names the copy it was filled from, and keeps what was typed when somebody else saved first', () => {
+		const older = { code: 'stale_revision', message: 'Someone else saved this first', path: ['expectedUpdatedAt'] };
+		const refused = () => throwError(() => ({ error: { error: { issues: [older] } } })) as never;
+		const { page, service, router, toasts } = render('color', refused);
+		page.form.patchValue({ name: 'Shade' });
+		page.submit();
+		expect(service.saveAttribute.mock.calls[0]).toMatchObject([{ code: 'color', expectedUpdatedAt: SAVED_AT }]);
+		expect(page.form.value.name).toBe('Shade');
+		expect(router.navigateByUrl).not.toHaveBeenCalled();
+		// The notice of the failed call says it, in the words every page has for it.
+		expect(toasts.showError).not.toHaveBeenCalled();
 	});
 
 	it('says when a save is refused', () => {

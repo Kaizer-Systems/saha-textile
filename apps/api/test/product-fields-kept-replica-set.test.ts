@@ -19,6 +19,7 @@ import { bootOn, canRun, gstin, key, owner, OWNER_ID, service, shutDown } from '
 import { checkedBill } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore, supplierOf } from './accuracy/one-store';
+import { saveAttributeAsItIs } from './attribute-as-it-is';
 
 /**
  * A step that changes one thing of a product leaves the rest as it stands at that moment, also what another person
@@ -87,11 +88,12 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 	it('leaves a product off the shop that was taken off while a value of its attribute was renamed', async () => {
 		const fabric = (label: string) =>
 			AdminAttributeWrite.parse({
+				expectedUpdatedAt: null,
 				code: 'fabric',
 				label: { en: 'Fabric' },
 				terms: [{ code: 'cotton', slug: 'cotton', label: { en: label } }],
 			});
-		await service(app, TaxonomyService).saveAttribute(fabric('Cotton'), OWNER_ID);
+		await saveAttributeAsItIs(service(app, TaxonomyService), fabric('Cotton'), OWNER_ID);
 		await ProductModel.updateMany(
 			{ _id: { $in: [tant.productId, kurta.productId] } },
 			{
@@ -120,7 +122,7 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 			await elsewhere;
 			return real.apply(this, args);
 		});
-		await service(app, TaxonomyService).saveAttribute(fabric('Handloom cotton'), OWNER_ID);
+		await saveAttributeAsItIs(service(app, TaxonomyService), fabric('Handloom cotton'), OWNER_ID);
 
 		for (const id of [tant.productId, kurta.productId])
 			expect((await product(id)).optionGroups[0]?.terms[0]?.label.en).toBe('Handloom cotton');

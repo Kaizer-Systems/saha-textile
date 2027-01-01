@@ -106,6 +106,8 @@ interface Options {
 	/** People who hold Approve attendance as an extra permission, with no role that gives it. */
 	byExtra?: string[];
 	locked?: string[];
+	/** What was saved for the person between this request's sending and its turn. */
+	meanwhile?: AttendanceDay[];
 }
 
 function build(options: Options = {}) {
@@ -165,6 +167,11 @@ function build(options: Options = {}) {
 					]
 				: [],
 	};
+	const turns = {
+		takeTurns: vi.fn(async (..._turn: unknown[]) => {
+			for (const day of options.meanwhile ?? []) store.set(day.id, day);
+		}),
+	};
 	const attendance = new AttendanceDaysService(
 		days as never,
 		employees as never,
@@ -176,6 +183,9 @@ function build(options: Options = {}) {
 		audit as never,
 		null,
 		calendarStore as never,
+		undefined,
+		undefined,
+		turns,
 	);
 	const roles = {
 		listAll: async () => [
@@ -237,7 +247,7 @@ function build(options: Options = {}) {
 		off ? null : (users as never),
 		options.approvers === false ? null : ({ holdersOf } as never),
 	);
-	return { service, store, audit, attendance, holdersOf };
+	return { service, store, audit, attendance, holdersOf, turns };
 }
 const rina = { userId: 'adm_rina', permissions: ['attendance.use'] } as never;
 const manager = { userId: 'adm_manager', permissions: ['attendance.index'] } as never;
@@ -451,6 +461,24 @@ describe('a leave request (L A)', () => {
 			['07', '08', '09', '10', '11', '12', '14', '15'].map((d) => [`2026-12-${d}`, 'full'] as [string, 'full']),
 		);
 		await expect(service.askMine(rina, many, NOW)).rejects.toSatisfy(refused('leave_not_enough'));
+	});
+
+	it('counts what another request took before its turn came: the balance, a day asked for twice', async () => {
+		const first = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17'].map((day) => waiting('rina', day));
+		const asks = (from: number) =>
+			write(
+				'CL',
+				[0, 1, 2, 3].map((n) => [`2026-12-${from + n}`, 'full'] as [string, 'full']),
+			);
+		// Seven days are left: four and four are one too many, and either alone would do.
+		expect(await build().service.askMine(rina, asks(7), NOW)).toHaveLength(4);
+		const { service, store, turns, attendance } = build({ meanwhile: first });
+		await expect(service.askMine(rina, asks(7), NOW)).rejects.toSatisfy(refused('leave_not_enough'));
+		await expect(service.askMine(rina, asks(14), NOW)).rejects.toSatisfy(refused('leave_overlap'));
+		const fromTo = { leaveKey: 'CL', from: '2026-12-07', to: '2026-12-10', half: false, reason: '' };
+		await expect(attendance.askLeave(rina, fromTo, NOW)).rejects.toSatisfy(refused('leave_not_enough'));
+		expect([...store.keys()]).toEqual(first.map(({ id }) => id));
+		expect(turns.takeTurns.mock.calls.map(([names]) => names)).toEqual(Array(3).fill(['leave:rina']));
 	});
 
 	it('asks for leave on request, and leave without pay, with no balance to stop them', async () => {

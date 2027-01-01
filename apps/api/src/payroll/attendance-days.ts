@@ -83,6 +83,7 @@ import {
 	type AttendanceRepository,
 	type AuditLogRepository,
 	type CalendarDayRepository,
+	type CashRepository,
 	type EmployeeRepository,
 	type LeaveRule,
 	type LeaveType,
@@ -106,11 +107,13 @@ import {
 	ATTENDANCE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CALENDAR_DAY_REPOSITORY,
+	CASH_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { TURNS_BY_HAND } from '../infra/steps-by-hand';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
 import { API_TAGS } from '../openapi-tags';
@@ -211,6 +214,12 @@ function dayDiffs(before: AttendanceDay, change: DayChange): { field: string; be
 	}));
 }
 
+/** The turn (`CashRepository.takeTurns`) each request for one person's leave takes before it reads their balance. */
+const leaveTurn = (employeeId: string) => `leave:${employeeId}`;
+
+/** A month's rules for each store, as `monthContext` answers. */
+type MonthRules = Awaited<ReturnType<AttendanceDaysService['monthContext']>>;
+
 /**
  * Attendance day by day (brief 26 AT1-AT3; approved 2026-11-26). Each person marks their own day from their phone
  * (the server's time); people with "attendance.index" see and report on the stores in their charge; with
@@ -244,14 +253,27 @@ export class AttendanceDaysService {
 		@Inject(LocationsService)
 		private readonly reach: Pick<LocationsService, 'scope'> | null = null,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'limits'> | null = null,
+		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> = TURNS_BY_HAND,
 	) {}
 
 	/**
 	 * Adds one request for leave with its line in the edit log: every day of it, or none. Each day is saved over the
-	 * version it was read at, so a day somebody changed since then stops the whole request.
+	 * version it was read at, so a day somebody changed since then stops the whole request. Requests for one person take
+	 * turns, and each reads the balance in its own: of two at the same moment the second counts the first's days.
 	 */
-	requestOnce(add: (step: TransactionContext) => Promise<AttendanceDay[]>): Promise<AttendanceDay[]> {
-		return addingOnce(this.transactions, 'leaveRequest', add, (days) => days.map(({ id }) => ({ id })));
+	requestOnce(
+		employeeId: string,
+		add: (step: TransactionContext) => Promise<AttendanceDay[]>,
+	): Promise<AttendanceDay[]> {
+		return addingOnce(
+			this.transactions,
+			'leaveRequest',
+			async (step) => {
+				await this.turns.takeTurns([leaveTurn(employeeId)], null, step);
+				return add(step);
+			},
+			(days) => days.map(({ id }) => ({ id })),
+		);
 	}
 
 	/** The days of a request that was saved, as they are now: the second answer to it. */
@@ -670,8 +692,8 @@ export class AttendanceDaysService {
 	}
 
 	/** Nobody marks or asks for leave in a locked month. */
-	async refuseLocked(month: string): Promise<void> {
-		if ((await this.months.get(month))?.lockedAt) throw refuse('attendance_locked');
+	async refuseLocked(month: string, step?: TransactionContext): Promise<void> {
+		if ((await this.months.get(month, step))?.lockedAt) throw refuse('attendance_locked');
 	}
 
 	/**
@@ -878,50 +900,52 @@ export class AttendanceDaysService {
 		direct: boolean,
 		now: Date,
 	): Promise<AttendanceDay[]> {
-		// Every month the leave runs through: a locked one between its first and last month is as shut as those.
-		for (const month of monthsBetween(monthOf(ask.from), monthOf(ask.to))) await this.refuseLocked(month);
 		const today = istDay(now);
-		const context = await this.monthContext(monthOf(today));
-		const asked = (await this.leaveOf(e, today, context.leaveTypes(e.locationId))).find(
-			(l) => l.type.key === ask.leaveKey,
-		);
-		if (!asked) throw refuse('leave_type_unknown');
-		const days = await this.leaveDays(e, ask, asked.rule);
-		if (ask.half && !asked.rule.taking.halfDays) throw refuse('leave_no_half_days');
-		if (asked.rule.taking.noticeDays && ask.from < addDays(today, asked.rule.taking.noticeDays))
-			throw refuse('leave_notice');
-		if (!days.length) throw refuse('leave_no_working_days');
-		const asking = ask.half ? 0.5 : days.length;
-		const most =
-			asked.rule.credit.kind === 'on_request'
-				? asked.rule.credit.days - asked.waiting
-				: asked.left === null || asked.rule.taking.canGoNegative
-					? Number.POSITIVE_INFINITY
-					: asked.left - asked.waiting;
-		if (asking > most) throw refuse('leave_not_enough');
-		const next: { day: AttendanceDay; over: number | null }[] = [];
-		for (const d of days) {
-			const saved = await this.days.get(e.id, d);
-			const change: DayChange = {
-				status: ask.half ? 'half' : 'leave',
-				leaveKey: ask.leaveKey,
-				inAt: null,
-				outAt: null,
-				reason: ask.reason || 'Leave asked for',
-			};
-			const base = saved ?? blankDay(e, d);
-			next.push({
-				day: direct
-					? {
-							...changedDay(base, change, (await this.monthContext(monthOf(d))).shiftFor(e), true),
-							changedBy: userId,
-							pending: null,
-						}
-					: { ...base, pending: { ...change, askedBy: userId, askedAt: now.toISOString() } },
-				over: saved ? saved.version : null,
-			});
-		}
-		return this.requestOnce(async (step) => {
+		const types = (await this.monthContext(monthOf(today))).leaveTypes(e.locationId);
+		const months = monthsBetween(monthOf(ask.from), monthOf(ask.to));
+		const rules = new Map<string, MonthRules>();
+		for (const month of months) rules.set(month, await this.monthContext(month));
+		const rulesOn = (day: string) => rules.get(monthOf(day)) as MonthRules;
+		return this.requestOnce(e.id, async (step) => {
+			// Every month the leave runs through: a locked one between its first and last month is as shut as those.
+			for (const month of months) await this.refuseLocked(month, step);
+			const asked = (await this.leaveOf(e, today, types)).find((l) => l.type.key === ask.leaveKey);
+			if (!asked) throw refuse('leave_type_unknown');
+			const days = this.leaveDays(e, ask, asked.rule, rulesOn);
+			if (ask.half && !asked.rule.taking.halfDays) throw refuse('leave_no_half_days');
+			if (asked.rule.taking.noticeDays && ask.from < addDays(today, asked.rule.taking.noticeDays))
+				throw refuse('leave_notice');
+			if (!days.length) throw refuse('leave_no_working_days');
+			const asking = ask.half ? 0.5 : days.length;
+			const most =
+				asked.rule.credit.kind === 'on_request'
+					? asked.rule.credit.days - asked.waiting
+					: asked.left === null || asked.rule.taking.canGoNegative
+						? Number.POSITIVE_INFINITY
+						: asked.left - asked.waiting;
+			if (asking > most) throw refuse('leave_not_enough');
+			const next: { day: AttendanceDay; over: number | null }[] = [];
+			for (const d of days) {
+				const saved = await this.days.get(e.id, d);
+				const change: DayChange = {
+					status: ask.half ? 'half' : 'leave',
+					leaveKey: ask.leaveKey,
+					inAt: null,
+					outAt: null,
+					reason: ask.reason || 'Leave asked for',
+				};
+				const base = saved ?? blankDay(e, d);
+				next.push({
+					day: direct
+						? {
+								...changedDay(base, change, rulesOn(d).shiftFor(e), true),
+								changedBy: userId,
+								pending: null,
+							}
+						: { ...base, pending: { ...change, askedBy: userId, askedAt: now.toISOString() } },
+					over: saved ? saved.version : null,
+				});
+			}
 			const done = await this.saveDays(next, step);
 			await this.log(
 				userId,
@@ -940,18 +964,12 @@ export class AttendanceDaysService {
 	 * AT1: the days a leave asked for covers: the person's weekly offs, holidays and the days their location is closed
 	 * are left out unless the type counts them, as the leave form leaves them out (one count for both ways of asking).
 	 */
-	private async leaveDays(e: Employee, ask: LeaveAsk, rule: LeaveRule): Promise<string[]> {
-		const calendars = new Map<
-			string,
-			{ offDays: string[]; holidays: { day: string }[]; closures: { day: string }[] }
-		>();
+	private leaveDays(e: Employee, ask: LeaveAsk, rule: LeaveRule, rulesOn: (day: string) => MonthRules): string[] {
 		const out: string[] = [];
 		for (let d = ask.from; d <= ask.to; d = dayAfter(d)) {
 			if (!rule.taking.countOffsBetween) {
-				const month = monthOf(d);
 				// The person's own weekly offs (their own shift), not only the store's.
-				const calendar = calendars.get(month) ?? (await this.monthContext(month)).calendarFor(e);
-				calendars.set(month, calendar);
+				const calendar = rulesOn(d).calendarFor(e);
 				const nobodyWorks =
 					calendar.offDays.includes(d) ||
 					calendar.holidays.some((h) => h.day === d) ||

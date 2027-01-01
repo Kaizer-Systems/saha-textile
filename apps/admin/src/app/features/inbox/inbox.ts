@@ -29,7 +29,7 @@ import {
 	NgbOffcanvas,
 } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
+import { Select2, type Select2Data, Select2OptionDirective, type Select2UpdateEvent } from 'ng-select2-component';
 import { Editor, NgxEditorModule, type Toolbar, toHTML } from 'ngx-editor';
 import { type Subscription, firstValueFrom } from 'rxjs';
 
@@ -192,6 +192,7 @@ const statusOf = (error: unknown): number => (error instanceof HttpErrorResponse
 		PageWrapper,
 		TranslocoModule,
 		Select2,
+		Select2OptionDirective,
 		AdminDatePipe,
 		DateBox,
 		NgTemplateOutlet,

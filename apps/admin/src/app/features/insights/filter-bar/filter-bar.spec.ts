@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_DATES_KEY, InsightsState } from '@core/insights/insights-state';
 import { InsightsGateway } from '@core/insights/insights.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, chosenIn, optionsOf } from '@shared/ui/select/select.testing';
 
 import {
 	COMPARE_CHOICES,
@@ -336,7 +337,7 @@ describe('InsFilterField', () => {
 		const el = fixture.nativeElement as HTMLElement;
 		const state = TestBed.inject(InsightsState);
 		const options = () =>
-			[...el.querySelectorAll('option')].map((option) => [option.value, option.textContent?.trim()]);
+			optionsOf(el.querySelector('select2')).map((option) => [option.value, option.textContent]);
 		return { fixture, field: fixture.componentInstance, el, state, gateway, options };
 	}
 
@@ -415,20 +416,16 @@ describe('InsFilterField', () => {
 
 	it('filters to the picked choice under its shown name, and marks it picked', async () => {
 		const { fixture, el, state } = await field('kind', breakdown([{ key: 'saree', label: { en: 'Saree' } }]));
-		const select = el.querySelector('select') as HTMLSelectElement;
-		select.value = 'saree';
-		select.dispatchEvent(new Event('change'));
+		const select = el.querySelector('select2') as HTMLElement;
+		choose(select, 'saree');
 		expect(state.chips()).toEqual([{ key: 'kind', value: 'saree', name: 'Saree' }]);
 		await settle(fixture);
-		expect((el.querySelector('option[value="saree"]') as HTMLOptionElement).selected).toBe(true);
+		expect(chosenIn(el.querySelector('select2'))).toBe('saree');
 	});
 
-	it('uses the value as the name when no option is selected', async () => {
+	it('uses the value as the name when its row is gone', async () => {
 		const { field: component, state } = await field('kind');
-		component.pick({
-			value: 'k_7',
-			selectedOptions: [] as unknown as HTMLCollectionOf<HTMLOptionElement>,
-		} as HTMLSelectElement);
+		component.pick('k_7');
 		expect(state.chips()).toEqual([{ key: 'kind', value: 'k_7', name: 'k_7' }]);
 	});
 

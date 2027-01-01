@@ -534,16 +534,22 @@
 												<label
 													class="form-label"
 													for="cpn_order_of_use"
+													id="cpn_order_of_use_label"
 												>
 													{{ 'cpn_order_of_use' | transloco }}
 												</label>
-												<select
-													class="form-select"
+												<select2
+													class="custom-select keep-case"
 													id="cpn_order_of_use"
+													ariaLabelledby="cpn_order_of_use_label"
+													value=""
 													disabled
 												>
-													<option>{{ 'cpn_order_of_use_value' | transloco }}</option>
-												</select>
+													<ng-option
+														value=""
+														[label]="'cpn_order_of_use_value' | transloco"
+													/>
+												</select2>
 												<p class="help-text">{{ 'cpn_combines_help' | transloco }}</p>
 												<label class="form-label">
 													{{ 'cpn_automatic_offers' | transloco }}

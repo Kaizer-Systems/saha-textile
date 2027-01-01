@@ -30,6 +30,7 @@ import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import type { AdminCategoryRow, AdminCategoryWrite, BlogCategory } from '@saha-textile/contracts';
 
@@ -78,6 +79,11 @@ export class FormCategory {
 	private transloco = inject(TranslocoService);
 	private modals = inject(NgbModal);
 	private shipping = inject(ShippingGateway);
+
+	readonly returnableOptions = translatedOptions(() => [
+		{ value: 'yes', key: 'yes' },
+		{ value: 'no', key: 'no' },
+	]);
 	/** "Used by 214 products: 209 inherit these values, 5 set their own" (brief cat01); null when unknown. */
 	readonly shippingUsage = signal<{ products: number; ownCharges: number } | null>(null);
 	/** This category's own exception per zone, for the "Shipping rules" row (brief cat01). */

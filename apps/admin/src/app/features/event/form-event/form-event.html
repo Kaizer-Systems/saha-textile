@@ -277,14 +277,13 @@
 									[for]="'popup_image_side'"
 									[required]="false"
 								>
-									<select
-										class="form-select"
+									<select2
+										class="custom-select keep-case"
 										id="popup_image_side"
+										[title]="'event_picture_side' | transloco"
+										[data]="sideOptions()"
 										formControlName="popup_image_side"
-									>
-										<option value="right">{{ 'event_picture_right' | transloco }}</option>
-										<option value="left">{{ 'event_picture_left' | transloco }}</option>
-									</select>
+									/>
 									<p class="help-text">{{ 'event_picture_side_help' | transloco }}</p>
 								</app-form-fields>
 								@if (event()) {
@@ -573,22 +572,26 @@
 													}
 												</td>
 												<td>
-													<select
-														class="form-select"
+													<select2
+														class="custom-select keep-case"
+														[title]="'event_rule' | transloco"
 														[value]="line.rule.kind"
 														[disabled]="readOnly()"
-														(change)="setGroupRule(line, { kind: ruleKind($any($event.target).value) })"
+														(update)="setGroupRule(line, { kind: $any($event.value) })"
 													>
-														<option value="percent">
-															{{ 'event_rule_percent' | transloco }}
-														</option>
-														<option value="amount">
-															{{ 'event_rule_amount' | transloco }}
-														</option>
-														<option value="fixed">
-															{{ 'event_rule_fixed' | transloco }}
-														</option>
-													</select>
+														<ng-option
+															value="percent"
+															[label]="'event_rule_percent' | transloco"
+														/>
+														<ng-option
+															value="amount"
+															[label]="'event_rule_amount' | transloco"
+														/>
+														<ng-option
+															value="fixed"
+															[label]="'event_rule_fixed' | transloco"
+														/>
+													</select2>
 												</td>
 												<td>
 													<div class="input-group">
@@ -633,22 +636,26 @@
 											<tr>
 												<td class="text-start text-wrap">{{ productName(line.productId) }}</td>
 												<td>
-													<select
-														class="form-select"
+													<select2
+														class="custom-select keep-case"
+														[title]="'event_rule' | transloco"
 														[value]="line.rule.kind"
 														[disabled]="readOnly()"
-														(change)="setProductRule(line.productId, { kind: ruleKind($any($event.target).value) })"
+														(update)="setProductRule(line.productId, { kind: $any($event.value) })"
 													>
-														<option value="percent">
-															{{ 'event_rule_percent' | transloco }}
-														</option>
-														<option value="amount">
-															{{ 'event_rule_amount' | transloco }}
-														</option>
-														<option value="fixed">
-															{{ 'event_rule_fixed' | transloco }}
-														</option>
-													</select>
+														<ng-option
+															value="percent"
+															[label]="'event_rule_percent' | transloco"
+														/>
+														<ng-option
+															value="amount"
+															[label]="'event_rule_amount' | transloco"
+														/>
+														<ng-option
+															value="fixed"
+															[label]="'event_rule_fixed' | transloco"
+														/>
+													</select2>
 												</td>
 												<td>
 													@if (skuPrices(line).length) { @for (row of skuPrices(line); track
@@ -1059,16 +1066,29 @@
 						<td colspan="2">{{ 'event_held_back' | transloco }}</td>
 						} @else {
 						<td>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
+								[title]="'event_rule' | transloco"
 								[value]="row?.mode === 'own' ? (row?.rule?.kind ?? 'percent') : 'category'"
-								(change)="pickExceptionRule(product.productId, $any($event.target).value)"
+								(update)="pickExceptionRule(product.productId, $any($event.value))"
 							>
-								<option value="category">{{ lineRule | transloco }}</option>
-								<option value="percent">{{ 'event_rule_percent' | transloco }}</option>
-								<option value="amount">{{ 'event_rule_amount' | transloco }}</option>
-								<option value="fixed">{{ 'event_rule_fixed' | transloco }}</option>
-							</select>
+								<ng-option
+									value="category"
+									[label]="lineRule | transloco"
+								/>
+								<ng-option
+									value="percent"
+									[label]="'event_rule_percent' | transloco"
+								/>
+								<ng-option
+									value="amount"
+									[label]="'event_rule_amount' | transloco"
+								/>
+								<ng-option
+									value="fixed"
+									[label]="'event_rule_fixed' | transloco"
+								/>
+							</select2>
 						</td>
 						<td>
 							@if (row?.mode === 'own' && row?.rule; as rule) { @if (rule.kind === 'fixed' &&

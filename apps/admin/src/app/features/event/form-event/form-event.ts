@@ -7,7 +7,13 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
+import {
+	Select2,
+	Select2Data,
+	Select2OptionDirective,
+	Select2SearchEvent,
+	Select2UpdateEvent,
+} from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { type Observable, Subject, debounceTime, of, switchMap, takeUntil } from 'rxjs';
 
@@ -45,6 +51,7 @@ import { PickBox } from '@shared/ui/pick-box/pick-box';
 import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { istLabel } from '../events';
 
@@ -141,6 +148,7 @@ function flatten(rows: readonly ICategory[] = []): ICategory[] {
 		AdvancedDropdown,
 		ImageUpload,
 		Select2,
+		Select2OptionDirective,
 		NgxEditorModule,
 		Button,
 		DateBox,
@@ -251,6 +259,11 @@ export class FormEvent {
 		products: ShopEventCategoryProducts | ShopEventTagProducts;
 	} | null>(null);
 
+	readonly sideOptions = translatedOptions(() => [
+		{ value: 'right', key: 'event_picture_right' },
+		{ value: 'left', key: 'event_picture_left' },
+	]);
+
 	readonly form = new FormGroup({
 		name: new FormControl('', { nonNullable: true }),
 		title: new FormControl('', { nonNullable: true }),
@@ -325,6 +338,8 @@ export class FormEvent {
 			popup_image_side: event.popupImageSide,
 			now_live_days: event.nowLiveDays,
 		});
+		// A theme dropdown tells its form of the value it is given: what was just read is no change to save.
+		this.form.markAsPristine();
 		this.fields.load({ title: event.title, message: event.message });
 		this.linkKind.set(this.kindOf(event.linkHref ?? ''));
 		const href = event.linkHref;
@@ -915,7 +930,6 @@ export class FormEvent {
 		this.save(saved).subscribe({
 			next: (event) => {
 				this.load(event);
-				this.form.markAsPristine();
 				open();
 			},
 			error: (error: unknown) => {

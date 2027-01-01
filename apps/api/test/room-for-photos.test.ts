@@ -375,6 +375,8 @@ describe('photos and papers in the same memory', () => {
 		expect(others?.atWork()).toBe(true);
 		// A photo whose worker stopped once needs all of the room: it waits for the file, and the next file for the photo.
 		void start(job('process', 'stopped'));
+		// It stands in the line once its record was read.
+		await settled();
 		const second = file();
 		await settled();
 		expect(said).toEqual(['file']);

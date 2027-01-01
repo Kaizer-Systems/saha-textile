@@ -78,6 +78,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -381,10 +382,13 @@ export class CashService implements OnModuleInit {
 
 	/**
 	 * O1 Save: boxes (a new one gets its own ledger under Cash in hand), the notes and coins, and the rules. All in one
-	 * step, so a Save refused at any row leaves no box behind, and the next press makes each new box once.
+	 * step, so a Save refused at any row leaves no box behind, and the next press makes each new box once. Every Save
+	 * moves the settings' `updatedAt`, which stands for the whole page: one made from an older page is refused, before a
+	 * new box's ledger is made and again in the step.
 	 */
 	async saveSettings(write: CashSettingsWrite, by: string | null, now = new Date()): Promise<CashSettingsView> {
 		if (!write.denominations.some((d) => d.on)) throw refuse('cash_no_denomination_on');
+		refuseOlderCopy(write.expectedUpdatedAt, (await this.settings()).updatedAt);
 		const at = now.toISOString();
 		const [chart, existing, places] = await Promise.all([
 			this.ledger.chart(),
@@ -415,6 +419,8 @@ export class CashService implements OnModuleInit {
 			boxes.push({ box: CashBox.parse({ ...row, id, ledgerId, createdAt: at, updatedAt: at }) });
 		}
 		await this.tx.withTransaction(async (context) => {
+			const { rules, updatedAt } = await this.settings(context);
+			refuseOlderCopy(write.expectedUpdatedAt, updatedAt);
 			// Of this save and a rename of a box's location at that moment, the second sees what the first saved.
 			await this.repo.takeTurns(
 				boxes.map(({ box }) => placeNameTurn(box.locationId)),
@@ -429,7 +435,6 @@ export class CashService implements OnModuleInit {
 				}
 				await this.repo.saveBox(box, context);
 			}
-			const { rules } = await this.settings(context);
 			await this.repo.saveSettings(
 				{ denominations: write.denominations, rules: write.rules, updatedAt: at },
 				context,

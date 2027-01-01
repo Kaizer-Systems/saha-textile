@@ -290,6 +290,7 @@ async function withBoxes(s: ReturnType<typeof setup>, autoAcceptUpToPaise = 0) {
 			],
 			denominations: DENOMS,
 			rules: { ...rules, autoAcceptUpToPaise },
+			expectedUpdatedAt: null,
 		},
 		'adm_owner',
 		DAY,
@@ -331,8 +332,9 @@ describe('Settings › Cash boxes (O1)', () => {
 	it('renames a box’s ledger with the box, leaves it when nothing changed, and refuses what can’t be saved', async () => {
 		const s = setup();
 		const { till } = await withBoxes(s);
+		const expectedUpdatedAt = DAY.toISOString();
 		const save = (boxes: CashSettingsWrite['boxes'], denominations = DENOMS) =>
-			s.cash.saveSettings({ boxes, denominations, rules }, 'adm_owner', DAY);
+			s.cash.saveSettings({ boxes, denominations, rules, expectedUpdatedAt }, 'adm_owner', DAY);
 		await save([{ ...boxWrite({ name: 'Front till' }), id: till.id }]);
 		expect(s.ledger.saved).toEqual([[till.ledgerId, 'Front till · Gariahat store', true]]);
 		await save([{ ...boxWrite({ name: 'Front till' }), id: till.id }]);
@@ -368,7 +370,11 @@ describe('Settings › Cash boxes (O1)', () => {
 		const ledgers = () => s.ledger.chartNow.ledgers.filter(({ name }) => name.startsWith('Counter till'));
 		const left = await s.ledger.addLedger({ name: 'Counter till · Gariahat store', groupId: 'g_cash' });
 		// Two new boxes of one name: the first takes the ledger left there, the second gets its own.
-		await s.cash.saveSettings({ boxes: [boxWrite(), boxWrite()], denominations: DENOMS, rules }, null, DAY);
+		await s.cash.saveSettings(
+			{ boxes: [boxWrite(), boxWrite()], denominations: DENOMS, rules, expectedUpdatedAt: null },
+			null,
+			DAY,
+		);
 		expect(ledgers()).toHaveLength(2);
 		const own = (await s.repo.boxes()).map(({ ledgerId }) => ledgerId);
 		expect([own[0], new Set(own).size]).toEqual([left.id, 2]);
@@ -384,11 +390,24 @@ describe('Settings › Cash boxes (O1)', () => {
 				],
 				denominations: DENOMS,
 				rules,
+				expectedUpdatedAt: DAY.toISOString(),
 			},
 			null,
 			DAY,
 		);
 		expect((await s.repo.box(petty.id))?.locationId).toBe('loc_bar');
+	});
+
+	it('refuses a page read before somebody else’s Save, with no box and no ledger made', async () => {
+		const s = setup();
+		await withBoxes(s);
+		const ledgers = s.ledger.chartNow.ledgers.length;
+		const write = { boxes: [boxWrite({ name: 'Weekend till' })], denominations: DENOMS, rules };
+		for (const expectedUpdatedAt of [null, '2026-01-01T00:00:00.000Z'])
+			await expect(s.cash.saveSettings({ ...write, expectedUpdatedAt }, null, DAY)).rejects.toMatchObject({
+				response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+			});
+		expect([(await s.repo.boxes()).length, s.ledger.chartNow.ledgers.length]).toEqual([3, ledgers]);
 	});
 });
 
@@ -408,7 +427,12 @@ describe('today’s sheet: open, lines, close (O2–O7, O14)', () => {
 		// Someone with only a fixed float gets that box.
 		const pettyOnly = setup();
 		await pettyOnly.cash.saveSettings(
-			{ boxes: [boxWrite({ name: 'Petty cash', kind: 'fixed_float' })], denominations: DENOMS, rules },
+			{
+				boxes: [boxWrite({ name: 'Petty cash', kind: 'fixed_float' })],
+				denominations: DENOMS,
+				rules,
+				expectedUpdatedAt: null,
+			},
 			null,
 			DAY,
 		);

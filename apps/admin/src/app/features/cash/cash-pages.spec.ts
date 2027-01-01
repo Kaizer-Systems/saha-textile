@@ -540,6 +540,48 @@ describe('Settings › Cash boxes (O1)', () => {
 		expect(notifier.showSuccess).toHaveBeenCalledWith('cash_settings_saved');
 	});
 
+	it('keeps what is typed while somebody else saves the page, and names the copy it was made from', async () => {
+		const AT = ['10:00', '10:05', '10:10', '10:15'].map((time) => `2026-12-31T${time}:00.000Z`);
+		const [till] = settings.boxes;
+		const read = (updatedAt: string | undefined, box: object = {}, suspenseDays = 30) => ({
+			settings: { ...settings.settings, rules: { ...settings.settings.rules, suspenseDays }, updatedAt },
+			boxes: [{ ...till, ...box }],
+		});
+		const api = {
+			settings: vi.fn(() => of(read(AT[0]))),
+			saveSettings: vi.fn((_write: { expectedUpdatedAt: string | null }) => of(read(AT[3]))),
+		};
+		const { fixture, page } = setup(CashBoxesSettings, api);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.boxes()).toHaveLength(1));
+		const arrives = async (view: ReturnType<typeof read>) => {
+			api.settings.mockReturnValueOnce(of(view));
+			await page.settings.refetch();
+			fixture.detectChanges();
+		};
+		const named = async () => {
+			await page.save();
+			return api.saveSettings.mock.lastCall?.[0].expectedUpdatedAt;
+		};
+		// Nothing typed: the page shows their save.
+		await arrives(read(AT[1], { floatPaise: 300_000 }));
+		expect(page.boxes()[0]?.floatPaise).toBe(300_000);
+		// A pop-up open while they save the same box: only what was changed in it goes in.
+		page.editBox({} as never, page.boxes()[0] as never);
+		page.setEditing({ name: 'Front till' });
+		await arrives(read(AT[2], { floatPaise: 400_000, reviewedBy: 'owner' }));
+		page.keepBox();
+		expect(page.boxes()[0]).toMatchObject({ name: 'Front till', floatPaise: 400_000, reviewedBy: 'owner' });
+		// Typed now: their next save stays hidden, so this one names the copy of before and is refused.
+		await arrives(read(AT[3], { floatPaise: 500_000, reviewedBy: 'owner' }));
+		expect(page.boxes()[0]).toMatchObject({ name: 'Front till', floatPaise: 400_000 });
+		api.saveSettings.mockReturnValueOnce(throwError(() => new Error('refused')) as never);
+		expect(await named()).toBe(AT[2]);
+		// Saved: the next save of the same page names the answer's copy.
+		expect(await named()).toBe(AT[2]);
+		expect(await named()).toBe(AT[3]);
+	});
+
 	it('says why a save was refused, and reads only without the permission', async () => {
 		const api = {
 			settings: vi.fn(() => of(settings)),

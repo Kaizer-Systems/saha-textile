@@ -60,7 +60,10 @@ describe.skipIf(!canRun())('a location is renamed', () => {
 	const saveBoxes = async (changed: (name: string) => string, ...added: unknown[]) => {
 		const { settings, boxes } = await cash().settingsView();
 		const write = { boxes: [...boxes.map((row) => ({ ...row, name: changed(row.name) })), ...added] };
-		return cash().saveSettings(CashSettingsWrite.parse({ ...settings, ...write }), OWNER_ID);
+		return cash().saveSettings(
+			CashSettingsWrite.parse({ ...settings, expectedUpdatedAt: settings.updatedAt, ...write }),
+			OWNER_ID,
+		);
 	};
 	const asItIs = (name: string) => name;
 	/** The form as it was opened now, saved with another name. */

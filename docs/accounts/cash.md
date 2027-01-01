@@ -37,6 +37,8 @@ Every location keeps its cash in boxes: a till counted every day, or a petty cas
 
 **Save** keeps the boxes, the notes and coins and the rules together. When one row is refused (a location that is gone, a box moved while its sheet is open), nothing is saved and no ledger is renamed. The ledger of a new box is made first, on its own: after a refusal it stays in the chart with nothing on it, and the next Save under the same name uses it.
 
+The page is saved from the copy it was filled from. When somebody else has saved it since, **Save** answers "Someone else saved this first. Reload to see their changes." and writes nothing, so a float or a rule they changed isn't put back; what was typed stays on the page. While nothing was typed, the page shows their changes by itself.
+
 A box's ledger always carries the names of today. Renaming a box here renames its ledger in the same save, and so does renaming the location under Settings › Locations, for every box there, each with its line in the edit log. When a location is renamed while this page is saved, the one that finishes second works from what the first saved (a turn in `cashTurns`). Papers already printed keep the name of their day.
 
 ## The day's sheet

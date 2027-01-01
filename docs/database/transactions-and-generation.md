@@ -84,6 +84,8 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | Draft product from a supplier's bill line                         | Product, its variant, the supplier's code for it, audit record                                                                         |
 | A supplier or a business account                                  | The account, its places and copied names, one audit line per field that changed                                                        |
 | Staff's change of a customer                                      | Name, status, offers, addresses, search words of their orders, audit record                                                            |
+| A mailbox's sign-in, its people, its signature or a saved reply   | The record, for a sign-in its encrypted key too, audit record                                                                          |
+| An Inbox message taken back, or sent by Gmail                     | Its row in the outbox, audit record                                                                                                    |
 | A settings page                                                   | The settings, what follows from them, audit record                                                                                     |
 | The day's exchange rates                                          | Every rate, what the page shows of the fetch, audit record                                                                             |
 | Review moderation and edit                                        | Review decision, product rating aggregate                                                                                              |

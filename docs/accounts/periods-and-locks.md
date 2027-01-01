@@ -3,7 +3,7 @@ title: Periods and locks
 description: How a month of the books is closed for staff and locked part by part, the table that places every posting in a part, what a filed GST return shuts, where a late document posts, the checks before a lock, and who may reopen a month.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: periods and locks month lock close month closed for staff locked reopen parts of the books sales purchases stock cash bank payroll journals receipts refunds voucher sources GST return filed gst_filed late document first open day book on GST input awaiting claim lock checks period_locked period_closed_for_staff reopen_super_admin_only reopen_gst_filed year_closed_reopen_year_first year_finalised reopenedOn close the year closed year finalised year
 source_of_truth:
     - packages/contracts/src/ledger.ts

@@ -3,7 +3,7 @@ title: Settlements
 description: 'Payouts from payment gateways and card machines and cash-on-delivery remittances from couriers: importing a payout file, matching its rows to payments, what each payout posts, charges and their GST, money kept back, refunds taken out of a payout, the clearing ledgers and monthly fee invoices.'
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: settlements payout gateway payout card machine payout courier COD remittance UTR import payout file CSV match order payment clearing ledger gateway clearing UPI and card clearing cash on delivery with couriers charges TDR MDR GST on charges kept back refund taken expected difference unsettled fee invoice match terminal ID card type
 source_of_truth:
     - packages/contracts/src/settlements.ts
@@ -284,7 +284,7 @@ fit no rate in force is refused at Save and at Match (`fee_invoice_gst_not_a_rat
 rates), so they are checked against the provider's invoice.
 
 5. Save. The row reads **To match**, beside "Our books: … from n payouts".
-6. Press **Match**. It posts once and the row reads **Matched**.
+6. Press **Match**. It posts once and the row reads **Matched**. The expense bill for charges to be paid is saved together with its note on the invoice, so when posting it is refused (a closed month), the next Match goes on with that bill and makes no second one.
 
 **Undo the match** on a matched row (`POST /admin/accounts/fee-invoices/:id/unmatch`, `accounts.edit`, with a reason) turns round what the match posted, with the write-off of its credit if that was lost, and puts the invoice back to **To match**, so it can be matched again; its next match posts under new keys (`matchRun`). It is refused while the expense bill it made for charges to be paid is still posted (`fee_invoice_bill_stands`: cancel that bill on its own page first), once the month's GST return is filed (`undo_gst_filed`), and while a bank line is matched to its bank entry (`undo_bank_matched`).
 

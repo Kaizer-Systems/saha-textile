@@ -3,7 +3,7 @@ title: Payroll runs and payslips
 description: A month's payroll run from the locked attendance to the paid payslip - how each person's pay is worked out, editing payslips and their checks, Approve, Post, Mark paid, what posts to the books, Sales commission in a run, and the payslip documents.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: payroll run prepare draft approve publish post mark paid payslip edit payslip checks blocking gross net pf esi professional tax tds advance recovery arrears extra day pay journal salary payable payroll voucher payslip number PS series sales commission take back keep figures payroll-drafts
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -247,7 +247,9 @@ It then approves and posts. These are two requests, so the approval carries `pub
 - A head typed for the days paid is scaled to a whole month.
 - Lines added as **Every month** (taxable or exempt earnings) are added to the Other allowance. One-off lines are never carried.
 - The result is saved as a revision by heads from the first day of the next month, with the reason "Kept from the payslip of" and the month; the old salary is kept as a dated version. Somebody who leaves before that day is refused (`revision_after_leaving`).
-- An advance recovery typed becomes the monthly recovery.
+- An advance recovery typed becomes the monthly recovery, with its line in the edit log (`payroll.employee.details`).
+
+Everything kept for one person is saved together, or none of it. The same request sent again changes nothing more ([Saves that add something once](../backend/adds-once.md)).
 
 A person refused keeps the refusal on their result and the others go on. A draft is refused with `payroll_run_not_published`.
 

@@ -63,6 +63,8 @@ A cashier closes only a sheet they opened; a manager may close anyone's. Locking
 
 A box reviewed by the Administrator role is settled only by the Administrator role.
 
+The timed job `cash-suspense` takes each sheet by itself. One that can't be released, for example because the month is shut for the books or a ledger is missing, is named on the job's run and tried again every hour, while the others go.
+
 When the day in the last column is in a month shut for the books, the first open day is [offered for the entry](./periods-and-locks.md#who-accepts-the-first-open-day). The sheet and the deposit keep their own days.
 
 **Recover from a staff member** keeps the shortage with that person's advances, in the settlement's own transaction and on its one entry (`StaffOwed`, `apps/api/src/cash/staff-owed.ts`). The login chosen must be linked to an employee (`staff_has_no_employee`).

@@ -1644,12 +1644,12 @@ describe('settling a difference (O8)', () => {
 		const held = await s.cash.settle(opened.sheet.id, write({ how: 'excess_suspense' }), manager, NEXT);
 		expect(held.sheet.settlement?.suspenseUntil).toBe('2026-12-24');
 		expect(s.ledger.balance('led_susp')).toBe(-50_000);
-		expect(await s.cash.releaseSuspense(NEXT)).toBe(0);
-		expect(await s.cash.releaseSuspense(LATER)).toBe(1);
+		expect(await s.cash.releaseSuspense(NEXT)).toEqual({ released: 0, failed: [] });
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 1, failed: [] });
 		expect(s.ledger.balance('led_susp')).toBe(0);
 		expect(s.ledger.balance('led_other')).toBe(-50_000);
 		expect((await s.repo.sheet(opened.sheet.id))?.settlement?.releaseVoucherId).toBeTruthy();
-		expect(await s.cash.releaseSuspense(LATER)).toBe(0);
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 0, failed: [] });
 		// A box that has gone is skipped.
 		const sheet = (await s.repo.sheet(opened.sheet.id)) as CashSheet;
 		await s.repo.insertSheet({
@@ -1658,7 +1658,31 @@ describe('settling a difference (O8)', () => {
 			boxId: 'box_gone',
 			settlement: { ...(sheet.settlement as NonNullable<CashSheet['settlement']>), releaseVoucherId: null },
 		});
-		expect(await s.cash.releaseSuspense(LATER)).toBe(1);
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 0, failed: [] });
+	});
+
+	it('lets the other sheets go when one of them can’t, names that one, and takes it the next time', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		const opened = await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 250_000);
+		for (let count = 0; count < 2; count += 1) await s.cash.count(opened.sheet.id, notes(6), cashier, DAY);
+		await s.cash.submitDifference(opened.sheet.id, cashier, DAY);
+		await s.cash.settle(opened.sheet.id, write({ how: 'excess_suspense' }), manager, NEXT);
+		const first = (await s.repo.sheet(opened.sheet.id)) as CashSheet;
+		await s.repo.insertSheet({ ...first, id: 'sh_second', date: '2026-11-22' });
+		const due = vi.spyOn(s.repo, 'suspenseDue');
+		const sheets = [first, (await s.repo.sheet('sh_second')) as CashSheet];
+		due.mockResolvedValueOnce(sheets);
+		vi.spyOn(s.ledger, 'post').mockRejectedValueOnce(new Error('accounts_month_locked'));
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({
+			released: 1,
+			failed: [`${till.name}, ${first.date}: accounts_month_locked`],
+		});
+		const gone = async (id: string) => !!(await s.repo.sheet(id))?.settlement?.releaseVoucherId;
+		expect([await gone(first.id), await gone('sh_second')]).toEqual([false, true]);
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 1, failed: [] });
+		expect(await gone(first.id)).toBe(true);
 	});
 });
 
@@ -2431,7 +2455,7 @@ describe('the hourly sweep and the chart helpers', () => {
 
 	it('registers the hourly suspense release under the cash-suspense lease, and says how much it let go', async () => {
 		const s = setup();
-		const release = vi.spyOn(s.cash, 'releaseSuspense').mockResolvedValue(2);
+		const release = vi.spyOn(s.cash, 'releaseSuspense').mockResolvedValue({ released: 2, failed: [] });
 		const jobs = { register: vi.fn() };
 		Object.assign(s.cash, { jobs });
 		s.cash.onModuleInit();
@@ -2440,6 +2464,11 @@ describe('the hourly sweep and the chart helpers', () => {
 		await expect(job.run({} as never)).resolves.toBe('2 released to other income');
 		release.mockRejectedValueOnce(new Error('down'));
 		await expect(job.run({} as never)).rejects.toThrow('down');
+		// A sheet that stays makes the round a failed one, and the run's line names it.
+		release.mockResolvedValueOnce({ released: 1, failed: ['Till, 2026-11-23: accounts_month_locked'] });
+		await expect(job.run({} as never)).rejects.toThrow(
+			'1 released to other income; not released: Till, 2026-11-23: accounts_month_locked',
+		);
 	});
 
 	it('finds cash, banks and heads by the roles their groups play, never looping on a bad chart', () => {

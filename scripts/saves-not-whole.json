@@ -106,6 +106,10 @@
 		{
 			"in": ["MongoMediaFolderRepository.recountWrong"],
 			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
+		},
+		{
+			"in": ["CashService.releaseSuspense"],
+			"reason": "Each sheet's excess goes to other income in a step of its own, so that one that can't go holds up no other. After a stop the next hour finds the sheets that are left, and each entry has its own key."
 		}
 	],
 	"toDo": {
@@ -240,7 +244,7 @@
 				"CashMovesService.decide": 2,
 				"CashService.saveSettings": 2
 			},
-			"each": ["CashService.releaseSuspense"]
+			"each": []
 		},
 		"api/catalog": {
 			"several": {

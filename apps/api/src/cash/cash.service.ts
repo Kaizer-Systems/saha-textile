@@ -91,6 +91,7 @@ import {
 	LOCATION_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { errorText } from '../infra/cluster/cluster-config';
 import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
@@ -208,7 +209,13 @@ export class CashService implements OnModuleInit {
 				name: 'cash-suspense',
 				every: CASH_SWEEP_MS,
 				leaseMs: 10 * 60_000,
-				run: async () => `${await this.releaseSuspense()} released to other income`,
+				run: async () => {
+					const { released, failed } = await this.releaseSuspense();
+					const said = `${released} released to other income`;
+					// The round counts as failed, and its line names each sheet that stayed, for whoever looks at the job.
+					if (failed.length) throw new Error(`${said}; not released: ${failed.join('; ')}`);
+					return said;
+				},
 			}),
 		);
 	}
@@ -1313,50 +1320,64 @@ export class CashService implements OnModuleInit {
 		return this.viewOf(settled, box, access);
 	}
 
-	/** An excess held in suspense becomes other income once its days are up; safe to run again. */
-	async releaseSuspense(now = new Date()): Promise<number> {
+	/**
+	 * An excess held in suspense becomes other income once its days are up; safe to run again. Each sheet is its own step:
+	 * one that can't go (a locked month, a ledger that is missing) is named in the answer and waits for the next round,
+	 * and the others go.
+	 */
+	async releaseSuspense(now = new Date()): Promise<{ released: number; failed: string[] }> {
 		const today = istDay(now);
-		const due = await this.repo.suspenseDue(today);
-		for (const sheet of due) {
+		const answer = { released: 0, failed: [] as string[] };
+		for (const sheet of await this.repo.suspenseDue(today)) {
 			const box = await this.repo.box(sheet.boxId);
 			if (!box) continue;
-			await this.tx.withTransaction(async (context) => {
-				/** The sheet's settlements again, the last one apart, as the sheet keeps them. */
-				let kept: Pick<CashSheet, 'settlement' | 'earlierSettlements'> = { settlement: null };
-				const keep = (settlement: CashSettlement) =>
-					(kept = { settlement, earlierSettlements: settlementsOf(kept) });
-				for (const settlement of settlementsOf(sheet)) {
-					if (!suspenseEnded(settlement, today)) {
-						keep(settlement);
-						continue;
-					}
-					const voucher = await this.post(
-						{ date: today, lines: suspenseRelease(settlementAnswers(sheet, settlement)) },
-						box,
-						{
-							narration: `Unexplained cash over · ${box.name} · ${sheet.date} · to other income`,
-							source: { type: 'cashSuspenseRelease', id: sheet.id, number: null },
-							// A sheet that late entries changed can have been settled twice: each has its own.
-							key: `cashSuspenseRelease:${sheet.id}${sheet.explained ? `:${settlement.voucherId}` : ''}`,
-							kind: 'journal',
-							by: null,
-							context,
-						},
-					);
-					keep({ ...settlement, releaseVoucherId: voucher.id });
-				}
-				await this.repo.saveSheet(
-					{
-						...sheet,
-						settlement: kept.settlement,
-						...(sheet.earlierSettlements && { earlierSettlements: kept.earlierSettlements }),
-						updatedAt: now.toISOString(),
-					},
-					sheet.version,
-					context,
-				);
-			});
+			try {
+				await this.release(sheet, box, today, now);
+				answer.released += 1;
+			} catch (error) {
+				answer.failed.push(`${box.name}, ${sheet.date}: ${errorText(error)}`);
+			}
 		}
-		return due.length;
+		return answer;
+	}
+
+	/** One sheet's excesses whose days are up go to other income, and the sheet keeps the entry of each. */
+	private async release(sheet: CashSheet, box: CashBox, today: string, now: Date): Promise<void> {
+		await this.tx.withTransaction(async (context) => {
+			/** The sheet's settlements again, the last one apart, as the sheet keeps them. */
+			let kept: Pick<CashSheet, 'settlement' | 'earlierSettlements'> = { settlement: null };
+			const keep = (settlement: CashSettlement) =>
+				(kept = { settlement, earlierSettlements: settlementsOf(kept) });
+			for (const settlement of settlementsOf(sheet)) {
+				if (!suspenseEnded(settlement, today)) {
+					keep(settlement);
+					continue;
+				}
+				const voucher = await this.post(
+					{ date: today, lines: suspenseRelease(settlementAnswers(sheet, settlement)) },
+					box,
+					{
+						narration: `Unexplained cash over · ${box.name} · ${sheet.date} · to other income`,
+						source: { type: 'cashSuspenseRelease', id: sheet.id, number: null },
+						// A sheet that late entries changed can have been settled twice: each has its own.
+						key: `cashSuspenseRelease:${sheet.id}${sheet.explained ? `:${settlement.voucherId}` : ''}`,
+						kind: 'journal',
+						by: null,
+						context,
+					},
+				);
+				keep({ ...settlement, releaseVoucherId: voucher.id });
+			}
+			await this.repo.saveSheet(
+				{
+					...sheet,
+					settlement: kept.settlement,
+					...(sheet.earlierSettlements && { earlierSettlements: kept.earlierSettlements }),
+					updatedAt: now.toISOString(),
+				},
+				sheet.version,
+				context,
+			);
+		});
 	}
 }

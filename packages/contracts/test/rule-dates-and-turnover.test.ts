@@ -133,7 +133,15 @@ describe('company records (MC-01, DT-03)', () => {
 			note: '',
 			expectedUpdatedAt: null,
 		});
-		expect(TurnoverStatus.parse({ financialYear: '2025-26', record: null, years: [] }).record).toBeNull();
+		const status = TurnoverStatus.parse({
+			financialYear: '2025-26',
+			record: null,
+			years: [],
+			readIn: '2026-27',
+			rows: [{ financialYear: '2025-26', record: null, confirmedByName: null }],
+			updatedAt: null,
+		});
+		expect([status.record, status.rows.length, status.updatedAt]).toEqual([null, 1, null]);
 	});
 
 	it('reads a profile saved before these fields, and never takes them from a profile save', () => {

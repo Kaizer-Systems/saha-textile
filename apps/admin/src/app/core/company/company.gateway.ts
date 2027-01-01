@@ -16,6 +16,9 @@ import type {
 	FeatureSwitches,
 	GstRegistration,
 	GstRegistrationWrite,
+	TurnoverStatus,
+	YearTurnover,
+	YearTurnoverWrite,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -25,6 +28,7 @@ export const COMPANY_KEYS = {
 	registrations: ['company', 'registrations'] as const,
 	features: ['company', 'features'] as const,
 	booksStart: ['company', 'profile', 'books-start'] as const,
+	turnover: ['company', 'profile', 'turnover'] as const,
 };
 
 /**
@@ -48,6 +52,13 @@ export class CompanyGateway {
 	}
 	confirmBooksStart(booksStartOn: string, expectedUpdatedAt: string | null): Observable<BooksStartState> {
 		return this.http.put<BooksStartState>(this.api('/books-start'), { booksStartOn, expectedUpdatedAt }, QUIET);
+	}
+	/** SA-02: each year's turnover for the whole PAN, and which year today's TDS reads. */
+	turnover(): Observable<TurnoverStatus> {
+		return this.http.get<TurnoverStatus>(this.api('/turnover'));
+	}
+	confirmTurnover(write: YearTurnoverWrite): Observable<YearTurnover[]> {
+		return this.http.put<YearTurnover[]>(this.api('/turnover'), write, QUIET);
 	}
 	/** How an asset's first month of use is depreciated, for the assets put to use from a day on. */
 	saveAssetFirstMonth(write: AssetFirstMonthWrite): Observable<AssetFirstMonthChoice[]> {

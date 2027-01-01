@@ -320,6 +320,12 @@ describe('what was added to the setup list in December 2026', () => {
 		expect(missing({ booksStart: { on: '2026-04-01', confirmed: true } })).toEqual([]);
 	});
 
+	it('names the year just ended while nobody confirmed its turnover, and keeps its row until then', () => {
+		expect(setupItems(facts({ turnoverToConfirm: '2025-26' }))).toEqual([
+			{ check: 'turnover_not_confirmed', key: '2025-26', params: { year: '2025-26' }, recordId: null },
+		]);
+	});
+
 	it('names the people a new PF wage ceiling puts in PF, and in its pension scheme, one row for each', () => {
 		const pfCeiling = {
 			from: '2026-09-17',

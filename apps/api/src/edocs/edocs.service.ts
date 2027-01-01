@@ -128,8 +128,9 @@ export class EDocsService {
 	 * Company › Turnover) against RS-LIMITS' dated e-invoice limits, and RS-GST's reporting days. With no rule data or
 	 * company to read, the law can't be read as applying.
 	 */
-	async eInvoiceDuty(day: string): Promise<{ applies: boolean; reportWithinDays: number | null }> {
-		if (!this.templates || !this.company) return { applies: false, reportWithinDays: null };
+	async eInvoiceDuty(day: string): Promise<ReturnType<typeof eInvoiceDuty>> {
+		if (!this.templates || !this.company)
+			return { applies: false, reportWithinDays: null, turnoverConfirmed: false };
 		const [limits, law, profile] = await Promise.all([
 			this.templates.ruleSetEntries('RS-LIMITS'),
 			gstLaw(this.templates),

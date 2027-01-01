@@ -9,6 +9,7 @@ import {
 	precedingFinancialYear,
 	proposeBooksStart,
 	turnoverOf,
+	turnoverYears,
 	withTurnover,
 	yearStartOf,
 } from '../src/company/books-start';
@@ -117,6 +118,30 @@ describe('last year’s turnover (MC-01)', () => {
 		expect(turnoverOf({ yearTurnovers: again }, '2023-24')).toBeNull();
 		expect(turnoverOf({}, '2023-24')).toBeNull();
 		expect(withTurnover({}, record('2025-26', 2))).toHaveLength(1);
+	});
+});
+
+describe('the years Settings › Company shows a turnover for (SA-02)', () => {
+	const confirmed = (...years: string[]) =>
+		years.map((financialYear) => ({ financialYear }) as unknown as YearTurnover);
+
+	it('goes from the year before the books start to the year before the day’s, newest first', () => {
+		expect(turnoverYears({ booksStartOn: '2024-04-01' }, '2026-12-10', 4)).toEqual([
+			'2025-26',
+			'2024-25',
+			'2023-24',
+		]);
+		expect(turnoverYears({ booksStartOn: '2026-04-01' }, '2026-12-10', 4)).toEqual(['2025-26']);
+		// A company whose books follow the calendar year.
+		expect(turnoverYears({ booksStartOn: '2025-01-01' }, '2026-12-10', 1)).toEqual(['2025', '2024']);
+	});
+
+	it('starts from an older year when one is confirmed, and is that one year alone without a books start', () => {
+		const profile = { booksStartOn: '2026-04-01', yearTurnovers: confirmed('2025-26', '2023-24') };
+		expect(turnoverYears(profile, '2026-12-10', 4)).toEqual(['2025-26', '2024-25', '2023-24']);
+		expect(turnoverYears({ booksStartOn: null }, '2026-12-10', 4)).toEqual(['2025-26']);
+		// Books that start later than the day asked about.
+		expect(turnoverYears({ booksStartOn: '2028-04-01' }, '2026-12-10', 4)).toEqual(['2025-26']);
 	});
 });
 

@@ -31,6 +31,7 @@ import {
 	type YearTurnoverWrite,
 } from '@saha-textile/contracts';
 import {
+	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
 	BOOKS_START_NEEDED,
@@ -52,6 +53,7 @@ import {
 	booksYearProblem,
 	companyDaysChanged,
 	entryInForce,
+	financialYearOfDay,
 	istDay,
 	kindEffects,
 	kindStays,
@@ -62,15 +64,18 @@ import {
 	switchRefusals,
 	termsProblems,
 	turnoverOf,
+	turnoverYears,
 	withFirstMonthChoice,
 	withTurnover,
 } from '@saha-textile/core-domain';
 
 import { AccessService } from '../access/access.service';
+import { adminNames } from '../common/admin-names';
 import { yearStartMonthOf } from '../common/company-year';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
+	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CASH_REPOSITORY,
@@ -144,6 +149,8 @@ export class CompanyService implements OnModuleInit {
 		 */
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** Who confirmed a year's turnover, by name. */
+		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 	) {}
 
 	private step(write: (context?: TransactionContext) => Promise<void>): Promise<void> {
@@ -350,14 +357,33 @@ export class CompanyService implements OnModuleInit {
 		return profile ? turnoverOf(profile, financialYear) : null;
 	}
 
-	/** MC-01: the year a day's TDS duty reads (the one before the day's year) and every year confirmed so far. */
+	/**
+	 * MC-01: the year a day's TDS duty reads (the one before the day's year) and every year confirmed so far; SA-02: with
+	 * the rows Settings › Company shows, each with who confirmed it.
+	 */
 	async turnoverStatus(day: string): Promise<TurnoverStatus> {
 		const profile = await this.repository.getProfile();
-		const financialYear = precedingFinancialYear(day, yearStartMonthOf(profile));
+		const startMonth = yearStartMonthOf(profile);
+		const financialYear = precedingFinancialYear(day, startMonth);
+		const years = profile?.yearTurnovers ?? [];
+		const names = await adminNames(
+			this.admins,
+			years.map((record) => record.confirmedBy),
+		);
 		return {
 			financialYear,
 			record: profile ? turnoverOf(profile, financialYear) : null,
-			years: profile?.yearTurnovers ?? [],
+			years,
+			readIn: financialYearOfDay(day, startMonth).label,
+			rows: turnoverYears(profile ?? { booksStartOn: null }, day, startMonth).map((year) => {
+				const record = turnoverOf({ yearTurnovers: years }, year);
+				return {
+					financialYear: year,
+					record,
+					confirmedByName: (record?.confirmedBy && names.get(record.confirmedBy)) || null,
+				};
+			}),
+			updatedAt: profile?.updatedAt ?? null,
 		};
 	}
 

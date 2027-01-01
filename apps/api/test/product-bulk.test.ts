@@ -415,6 +415,7 @@ describe('ProductDraftsService', () => {
 			),
 		};
 		const catalog = {
+			inTransaction: (work: (context: object) => Promise<unknown>) => work({}),
 			record: vi.fn(async () => undefined),
 			thumbnailsFor: vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, `https://cdn/${id}.jpg`]))),
 		};

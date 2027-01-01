@@ -1,5 +1,5 @@
 import type { MediaAsset, MediaProfile, MediaRoleDefinition, MediaVersion } from '@saha-textile/contracts';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { cropKeeps } from '../src/catalog/media-files';
 
@@ -518,15 +518,15 @@ describe('processMediaAsset with versions asked for', () => {
 	});
 
 	it('only marks a first photo that another run has, which asks for one more at its end', async () => {
-		const outcomes: unknown[] = [];
-		const run = harness(photo(), {
-			duringRun: () => {
-				if (outcomes.push('begun') === 1)
-					void processMainPhoto(run.deps, { assetId: 'med_1' }).then((outcome) => outcomes.push(outcome));
-			},
-		});
+		const run = harness(photo());
+		const { probe } = run.deps.codec;
+		let meanwhile: unknown;
+		run.deps.codec.probe = async (bytes) => {
+			meanwhile ??= await processMainPhoto(run.deps, { assetId: 'med_1' });
+			return probe(bytes);
+		};
 		await processMediaAsset(run.deps, { assetId: 'med_1', reprocess: false });
-		await vi.waitFor(() => expect(outcomes.at(-1)).toMatchObject({ status: 'not_claimed' }));
+		expect(meanwhile).toEqual({ status: 'not_claimed' });
 		expect(run.jobs).toEqual([{ type: 'reprocess', assetId: 'med_1', reason: 'primary' }]);
 		await processMainPhoto(run.deps, { assetId: 'med_1' });
 		expect(run.row().derivatives.map((file) => file.role)).toContain('share');

@@ -90,6 +90,12 @@ export const REDIS_SILENT_MS = 15_000;
 /** How long one Sentinel may take to name the main Redis before the next one is asked: it may be on a frozen server. */
 const SENTINEL_ANSWER_MS = 2_000;
 
+/**
+ * How long a connection to the main Redis may take to open. A server that is gone answers nothing, and until this ends
+ * the client can't ask the Sentinels again, though they name a standby a few seconds after the main one is lost.
+ */
+const MAIN_OPENS_MS = 3_000;
+
 /** A main Redis turned standby answers writes with READONLY: the connection is opened again to the new main. */
 export const reconnectWhenReadOnly = (error: Error): boolean => error.message.startsWith('READONLY');
 
@@ -125,6 +131,7 @@ export function redisConnectionOptions(input: RedisConnectionConfig): RedisOptio
 		...(config.sentinelPassword ? { sentinelPassword: config.sentinelPassword } : {}),
 		// Told by the Sentinels the moment a standby is promoted, instead of waiting for the old main to fail.
 		failoverDetector: true,
+		connectTimeout: MAIN_OPENS_MS,
 		sentinelCommandTimeout: SENTINEL_ANSWER_MS,
 		socketTimeout: REDIS_SILENT_MS,
 		reconnectOnError: reconnectWhenReadOnly,

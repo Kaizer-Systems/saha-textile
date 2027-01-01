@@ -90,8 +90,13 @@ export const CreateCustomerRequest = z.object({
 });
 export type CreateCustomerRequest = z.infer<typeof CreateCustomerRequest>;
 
-/** Profile patch (`PATCH /admin/customers/:customerId`). Soft-delete is `DELETE`, not here. */
+/**
+ * The customer form (`PATCH /admin/customers/:customerId`). Soft-delete is `DELETE`, not here. `expectedUpdatedAt` is the
+ * customer as the form was filled from them: the form sends the email and the mobile every time, so an older one would
+ * give the account back to an address it no longer has. It is refused (`stale_revision`).
+ */
 export const UpdateCustomerRequest = z.object({
+	expectedUpdatedAt: IsoDateTime.nullable(),
 	displayName: EnglishName.optional(),
 	email: z.email().optional(),
 	/** When present, must be a non-empty phone — CRM edit always sends it. */

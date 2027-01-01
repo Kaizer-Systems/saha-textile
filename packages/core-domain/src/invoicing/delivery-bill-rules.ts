@@ -30,7 +30,10 @@ export interface ParcelFact {
 }
 
 /** A parcel with the delivery charge our issued invoice put on it. `invoices`: those of any of the parcels at hand. */
-export function parcelFact(parcel: Shipment, invoices: readonly TaxInvoice[]): ParcelFact {
+export function parcelFact(
+	parcel: Pick<Shipment, 'id' | 'orderId' | 'number' | 'trackingNumber' | 'shippedOn'>,
+	invoices: readonly Pick<TaxInvoice, 'shipmentId' | 'status' | 'shippingINR' | 'lines' | 'interState'>[],
+): ParcelFact {
 	const invoice = invoices.find(({ shipmentId, status }) => shipmentId === parcel.id && status === 'issued');
 	return {
 		shipmentId: parcel.id,

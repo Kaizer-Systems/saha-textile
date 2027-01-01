@@ -24,7 +24,12 @@ export class StockPrints {
 	async countSheet(id: string, principal: AuthenticatedPrincipal | undefined) {
 		const count = await this.counts.get(id, principal);
 		// Locations brief §9b: a stock paper prints its own location's details.
-		const seller = await this.formats.sellerOf({ doc: 'stockCount', id: count.id, locationId: count.locationId });
+		const seller = await this.formats.sellerOf({
+			doc: 'stockCount',
+			id: count.id,
+			locationId: count.locationId,
+			issuedAt: count.postedAt,
+		});
 		return {
 			fileName: fileName('stock-count', count.number),
 			data: await this.formats.renderActive('stockCount', stockCountData(count, seller)),
@@ -51,6 +56,7 @@ export class StockPrints {
 			doc: 'openingStock',
 			id: load.id,
 			locationId: (load as { locationId?: string | null }).locationId ?? null,
+			issuedAt: load.postedAt,
 		});
 		const data = openingStockData(load, titles, canSeeCost(principal), seller);
 		return {

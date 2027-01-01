@@ -382,13 +382,13 @@ const PEOPLE = [
 	{ ...MEERA, id: 'emp_priya', name: 'Priya Sen', pan: '', bankAccount: '' },
 ] as Employee[];
 
-function returns(people: Employee[] = PEOPLE) {
+function returns(people: Employee[] = PEOPLE, runs: PayrollRun[] = RUNS) {
 	const formats = {
 		sellerOf: vi.fn(async (_ref: unknown) => ({ name: 'K.R. Marketing', lines: [] })),
 		renderActiveCopies: vi.fn(async (_doc: string, _pages: DocumentData[]) => new Uint8Array([37, 80, 68, 70])),
 	};
 	const service = new PayrollReturnsService(
-		{ list: async () => RUNS, get: async (month: string) => RUNS.find((r) => r.month === month) ?? null } as never,
+		{ list: async () => runs, get: async (month: string) => runs.find((r) => r.month === month) ?? null } as never,
 		{ list: async () => people } as never,
 		{ list: async () => [], insert: vi.fn() } as never,
 		{ get: async (id: string) => (id === 'loc_bar' ? { id, name: 'Barasat' } : null) } as never,
@@ -425,9 +425,23 @@ describe('payslips as a PDF (PS4)', () => {
 		expect(pages(formats).every((p) => p.seller.name === 'K.R. Marketing')).toBe(true);
 		// Locations brief §9b: each payslip prints its person's work location; nobody's on the register: the default.
 		expect(formats.sellerOf.mock.calls.map(([ref]) => ref)).toEqual([
-			{ doc: 'payslip', id: '2026-11:emp_meera', locationId: 'loc_mad' },
-			{ doc: 'payslip', id: '2026-11:emp_priya', locationId: null },
-			{ doc: 'payslip', id: '2026-11:emp_gone', locationId: null },
+			{ doc: 'payslip', id: '2026-11:emp_meera', locationId: 'loc_mad', issuedAt: NOVEMBER.approvedAt },
+			{ doc: 'payslip', id: '2026-11:emp_priya', locationId: null, issuedAt: NOVEMBER.approvedAt },
+			{ doc: 'payslip', id: '2026-11:emp_gone', locationId: null, issuedAt: NOVEMBER.approvedAt },
+		]);
+	});
+
+	it('prints a month still being prepared as no issued payslip, and one approved before its moment was kept as of its making', async () => {
+		const meera = [row('emp_meera')];
+		const { service, formats } = returns(PEOPLE, [
+			runOf('2026-08', meera, { status: 'draft', approvedAt: null }),
+			runOf('2026-09', meera, { approvedAt: null, createdAt: '2026-09-30T06:00:00.000Z' }),
+		]);
+		await service.payslipsPdf('2026-08');
+		await service.payslipsPdf('2026-09');
+		expect(formats.sellerOf.mock.calls.map(([ref]) => (ref as { issuedAt: string | null }).issuedAt)).toEqual([
+			null,
+			'2026-09-30T06:00:00.000Z',
 		]);
 	});
 

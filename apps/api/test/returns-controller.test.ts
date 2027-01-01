@@ -470,6 +470,7 @@ describe('returns routes', () => {
 			id: entry.id,
 			locationId: 'loc_mad',
 			registrationId: 'reg_wb',
+			issuedAt: entry.createdAt,
 		});
 	});
 });
@@ -481,7 +482,14 @@ describe('credit note routes', () => {
 	const service = new Proxy(
 		{
 			creditNote: async () => note,
-			creditNoteView: async () => (commercial ? { ...note, commercial } : note),
+			creditNoteView: async (id: string) =>
+				id === 'cn_draft'
+					? { ...note, id, number: null, status: 'draft' }
+					: id === 'cn_later'
+						? { ...note, id, issuedAt: '2026-11-28T05:00:00.000Z' }
+						: commercial
+							? { ...note, commercial }
+							: note,
 			debitNoteById: async () =>
 				extraCharge
 					? { ...debit, kind: 'extra_charge', creditNoteId: null, creditNoteNumber: null }
@@ -600,5 +608,15 @@ describe('credit note routes', () => {
 		await routes.debitNotePdf('dn_1', reply() as never);
 		commercial = false;
 		expect(rendered.slice(-2)).toEqual(['commercialNote', 'commercialNote']);
+	});
+
+	it('prints a credit note’s draft as no issued paper, and an issued one as of its issue, not of its draft', async () => {
+		formats.sellerOf.mockClear();
+		await routes.creditNotePdf('cn_draft', reply() as never);
+		await routes.creditNotePdf('cn_later', reply() as never);
+		expect(formats.sellerOf.mock.calls.map(([ref]) => (ref as { issuedAt: string | null }).issuedAt)).toEqual([
+			null,
+			'2026-11-28T05:00:00.000Z',
+		]);
 	});
 });

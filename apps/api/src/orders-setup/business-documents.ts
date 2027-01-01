@@ -40,6 +40,7 @@ export class BusinessDocuments {
 				doc: 'receipt',
 				id: first.documentId,
 				locationId: null,
+				issuedAt: first.at,
 			});
 			const issued = await this.formats.issuedReceipt(first.documentNumber, documentId);
 			const data = businessReceiptData(business, first, seller, issued);
@@ -50,6 +51,7 @@ export class BusinessDocuments {
 				doc: 'journal',
 				id: first.documentId,
 				locationId: null,
+				issuedAt: first.at,
 			});
 			const record = setOffs.find((row) => row.id === (first.reversalOf ?? first.id))?.setOff;
 			const data = journalData(business, entries, seller, record);

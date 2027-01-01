@@ -36,6 +36,7 @@ function documents(rows: Record<string, unknown>[], found = true) {
 	const rendered: string[] = [];
 	const printed: DocumentData[] = [];
 	const asked: unknown[][] = [];
+	const issued: (string | null)[] = [];
 	const service = new BusinessDocuments(
 		{ findById: async () => (found ? business : null) } as never,
 		{
@@ -43,7 +44,7 @@ function documents(rows: Record<string, unknown>[], found = true) {
 			setOffsOf: async () => rows.filter((row) => row['kind'] === 'setOff' || row['kind'] === 'reversal'),
 		} as never,
 		{
-			sellerOf: async () => null,
+			sellerOf: async (ref: { issuedAt: string | null }) => (issued.push(ref.issuedAt), null),
 			issuedReceipt: async (...args: unknown[]) => (asked.push(args), null),
 			renderActive: async (doc: string, data: DocumentData) => {
 				rendered.push(doc);
@@ -52,14 +53,16 @@ function documents(rows: Record<string, unknown>[], found = true) {
 			},
 		} as never,
 	);
-	return { service, rendered, printed, asked };
+	return { service, rendered, printed, asked, issued };
 }
 
 describe('a business account’s documents as PDF', () => {
 	it('prints a receipt on the receipt format, named by its number', async () => {
-		const { service, rendered, asked } = documents([entry({})]);
+		const { service, rendered, asked, issued } = documents([entry({})]);
 		expect((await service.pdf('biz_1', 'doc_1')).fileName).toBe('receipt-RC-26-27-000001.pdf');
 		expect(asked).toEqual([['RC/26-27/000001', 'doc_1']]);
+		// The shop's details are those of the moment the money was recorded.
+		expect(issued).toEqual(['2026-11-20T06:00:00.000Z']);
 		expect(rendered).toEqual(['receipt']);
 	});
 

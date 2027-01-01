@@ -6,6 +6,9 @@ import type { DocumentIssuer, IssuedDetails } from '@saha-textile/contracts';
  */
 export interface DocumentIssuerRepository {
 	find(key: string): Promise<IssuedDetails | null>;
-	/** Keeps the copy unless one is kept already, and returns the one kept. */
-	keep(key: string, issuer: DocumentIssuer, at: string): Promise<IssuedDetails>;
+	/**
+	 * Keeps the copy unless one is kept already, and returns the one kept. One kept before the document was issued came
+	 * from a draft's print and gives way.
+	 */
+	keep(key: string, issuer: DocumentIssuer, when: { at: string; issuedAt: string }): Promise<IssuedDetails>;
 }

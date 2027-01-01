@@ -198,6 +198,8 @@ export class PayrollReturnsService {
 				doc: 'payslip',
 				id: `${month}:${row.employeeId}`,
 				locationId: people.get(row.employeeId)?.locationId ?? null,
+				// A month still being prepared has no payslips yet: what is printed before its approval is a draft.
+				issuedAt: run.status === 'draft' ? null : (run.approvedAt ?? run.createdAt),
 			});
 			return payslipData({
 				seller,

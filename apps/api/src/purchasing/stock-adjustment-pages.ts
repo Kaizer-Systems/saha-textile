@@ -261,7 +261,8 @@ export class StockAdjustmentPages {
 			doc: 'stockAdjustment',
 			id: adjustment.id,
 			locationId: adjustment.locationId ?? null,
-			issuedAt: adjustment.decidedAt ?? adjustment.requestedAt,
+			// Still asked for, or refused: the stock hasn't changed, so this is no paper of its own yet.
+			issuedAt: adjustment.status === 'applied' ? (adjustment.decidedAt ?? adjustment.requestedAt) : null,
 		});
 		const number = adjustment.number ?? adjustment.id;
 		return {

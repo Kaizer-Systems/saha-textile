@@ -303,14 +303,35 @@ describe.skipIf(!hasMongoEnv())('locations brief parts 7 and 8 (integration, rs0
 		});
 		const key = id('taxInvoice:ti_1');
 		expect(await issuers.find(key)).toBeNull();
-		expect(await issuers.keep(key, issuer, '2026-12-11T06:00:00.000Z')).toEqual({
+		const issuedAt = '2026-12-11T05:00:00.000Z';
+		expect(await issuers.keep(key, issuer, { at: '2026-12-11T06:00:00.000Z', issuedAt })).toEqual({
 			key,
 			issuer,
 			keptAt: '2026-12-11T06:00:00.000Z',
 		});
-		const again = await issuers.keep(key, { ...issuer, city: 'Elsewhere' }, '2026-12-12T06:00:00.000Z');
+		const later = { at: '2026-12-12T06:00:00.000Z', issuedAt };
+		const again = await issuers.keep(key, { ...issuer, city: 'Elsewhere' }, later);
 		expect(again).toMatchObject({ issuer: { city: 'Agartala' }, keptAt: '2026-12-11T06:00:00.000Z' });
 		expect((await issuers.find(key))?.issuer.city).toBe('Agartala');
+
+		// A copy from before the issue came from a draft's print: it gives way, to one copy for prints at the same moment.
+		const note = id('creditNote:cn_1');
+		await issuers.keep(note, issuer, { at: '2026-12-11T06:00:00.000Z', issuedAt });
+		const issued = '2026-12-20T06:00:00.000Z';
+		const both = await Promise.all(
+			['First', 'Second'].map((city, second) =>
+				issuers.keep(note, { ...issuer, city }, { at: `2026-12-20T07:00:0${second}.000Z`, issuedAt: issued }),
+			),
+		);
+		expect(both[0]).toEqual(both[1]);
+		expect(['First', 'Second']).toContain(both[0]?.issuer.city);
+		// An address that starts with a dollar sign is words, never a field's name.
+		const odd = await issuers.keep(
+			id('receipt:pay_1'),
+			{ ...issuer, city: '$keptAt' },
+			{ at: '2026-12-20T07:00:00.000Z', issuedAt: issued },
+		);
+		expect(odd.issuer.city).toBe('$keptAt');
 	});
 
 	it('runs release steps 0024 and 0025: formats say PDF, seller lines, the jurisdiction tick, first versions', async () => {

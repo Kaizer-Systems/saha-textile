@@ -18,11 +18,20 @@ export class MongoDocumentIssuerRepository implements DocumentIssuerRepository {
 		return doc ? toDetails(doc) : null;
 	}
 
-	async keep(key: string, issuer: DocumentIssuer, at: string): Promise<IssuedDetails> {
+	async keep(key: string, issuer: DocumentIssuer, when: { at: string; issuedAt: string }): Promise<IssuedDetails> {
+		// One statement decides and writes, so of two first prints at the same moment one copy is kept for both.
+		const fromDraft = { $lt: [{ $ifNull: ['$keptAt', ''] }, when.issuedAt] };
 		await DocumentIssuerModel.updateOne(
 			{ _id: key },
-			{ $setOnInsert: { issuer: DocumentIssuer.parse(issuer), keptAt: at } },
-			{ upsert: true },
+			[
+				{
+					$set: {
+						issuer: { $cond: [fromDraft, { $literal: DocumentIssuer.parse(issuer) }, '$issuer'] },
+						keptAt: { $cond: [fromDraft, when.at, '$keptAt'] },
+					},
+				},
+			],
+			{ upsert: true, updatePipeline: true },
 		).exec();
 		const kept = await DocumentIssuerModel.findById(key).lean<AggregateDoc>().exec();
 		return toDetails(kept as AggregateDoc);

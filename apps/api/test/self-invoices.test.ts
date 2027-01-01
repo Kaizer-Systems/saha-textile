@@ -902,8 +902,10 @@ describe('prints and routes', () => {
 			id: issued.id,
 			locationId: latest.locationId,
 			registrationId: latest.gstRegistrationId,
-			issuedAt: latest.createdAt,
+			issuedAt: latest.issuedAt,
 		});
+		// A draft's print is no issued paper: its details are today's, and none are kept.
+		expect(formats.sellerOf.mock.calls[1]?.[0]).toMatchObject({ id: fresh.id, issuedAt: null });
 		expect(formats.sellerOf).toHaveBeenLastCalledWith({
 			doc: 'paymentVoucher',
 			id: voucher.id,

@@ -311,7 +311,12 @@ describe('an order’s printed documents', () => {
 			locationId: null,
 			issuedAt: '2026-11-21T06:00:00.000Z',
 		});
-		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'packingSlip', id: 'ord_1', locationId: null });
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'packingSlip',
+			id: 'ord_1',
+			locationId: null,
+			issuedAt: null,
+		});
 	});
 
 	it('prints the receipt and the packing slip with the order’s ship-from location (locations brief §9b)', async () => {
@@ -334,6 +339,11 @@ describe('an order’s printed documents', () => {
 			issuedAt: '2026-11-22T06:00:00.000Z',
 		});
 		await controller(shipped).packingSlip('ord_1', reply().chain);
-		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'packingSlip', id: 'ord_1', locationId: 'loc_mad' });
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'packingSlip',
+			id: 'ord_1',
+			locationId: 'loc_mad',
+			issuedAt: null,
+		});
 	});
 });

@@ -116,9 +116,17 @@ export interface DocumentRef {
 	id: string | null;
 	locationId: string | null;
 	registrationId?: string | null;
-	issuedAt?: string | null;
+	/** The moment it was issued. Null for a draft and a working paper: they print today's details, and no copy is kept. */
+	issuedAt: string | null;
 	companyWide?: boolean;
 }
+
+/** When a numbered paper was issued: null while it has no number, so a draft's print is never taken for the paper. */
+export const issuedMoment = (paper: {
+	number?: string | null;
+	issuedAt?: string | null;
+	createdAt: string;
+}): string | null => (paper.number ? (paper.issuedAt ?? paper.createdAt) : null);
 
 /** One page of a file: a document's data on the format it prints with. */
 type PrintPage = { format: PrintFormat; data: DocumentData };
@@ -231,12 +239,15 @@ export class DocumentFormatsService {
 
 	/** The same details by name, for a paper that is sent and not printed; not `whole` when one of the records could not be read. */
 	async detailsOf(ref: DocumentRef): Promise<{ issuer: DocumentIssuer; whole: boolean }> {
-		const key = ref.id ? `${ref.doc}:${ref.id}` : null;
-		const kept = key && this.kept ? await this.kept.find(key).catch(() => null) : null;
-		if (kept) return { issuer: kept.issuer, whole: true };
+		const { id, issuedAt } = ref;
+		if (!id || !issuedAt || !this.kept) return this.issuerOf(ref);
+		const key = `${ref.doc}:${id}`;
+		const kept = await this.kept.find(key).catch(() => null);
+		// A copy from before the issue came from a draft's print: it is not the paper's, and is replaced below.
+		if (kept && kept.keptAt >= issuedAt) return { issuer: kept.issuer, whole: true };
 		const { issuer, whole } = await this.issuerOf(ref);
-		if (!key || !this.kept || !whole) return { issuer, whole };
-		const saved = await this.kept.keep(key, issuer, new Date().toISOString()).catch(() => null);
+		if (!whole) return { issuer, whole };
+		const saved = await this.kept.keep(key, issuer, { at: new Date().toISOString(), issuedAt }).catch(() => null);
 		return { issuer: saved?.issuer ?? issuer, whole };
 	}
 
@@ -313,7 +324,7 @@ export class DocumentFormatsService {
 		]);
 		if (!details || (!details.legalName && !details.address)) return fallback;
 		// §9b: with the locations known, the company's details are the default stock location's, as documents print.
-		if (this.places) return this.sellerOf({ doc: 'taxInvoice', id: null, locationId: null });
+		if (this.places) return this.sellerOf({ doc: 'taxInvoice', id: null, locationId: null, issuedAt: null });
 		const shop = shopOnDocument(details, brand.shopName);
 		return {
 			name: shop.legalName,
@@ -550,7 +561,12 @@ export class DocumentFormatsService {
 		};
 		const example = previewDocument(format.doc);
 		// §9b: "Preview as" a location: its details fill the seller lines (none chosen: the default stock location).
-		const seller = await this.sellerOf({ doc: format.doc, id: null, locationId: draft?.as ?? null });
+		const seller = await this.sellerOf({
+			doc: format.doc,
+			id: null,
+			locationId: draft?.as ?? null,
+			issuedAt: null,
+		});
 		brand.signatureSrc = await this.signatureOf(format.blocks, undefined, seller.issuer?.signature?.id ?? null);
 		return documentHtml(format, { ...example, seller }, brand, { outline: draft?.selected });
 	}
@@ -569,7 +585,12 @@ export class DocumentFormatsService {
 		const example = previewDocument(format.doc);
 		const data = {
 			...example,
-			seller: await this.sellerOf({ doc: format.doc, id: null, locationId: draft?.as ?? null }),
+			seller: await this.sellerOf({
+				doc: format.doc,
+				id: null,
+				locationId: draft?.as ?? null,
+				issuedAt: null,
+			}),
 		};
 		return {
 			fileName: `${format.name} - example.pdf`,

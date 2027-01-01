@@ -365,12 +365,15 @@ export const MediaReplacement = z.object({
 });
 export type MediaReplacement = z.infer<typeof MediaReplacement>;
 
-/** Files kept after a Replace until `deleteAfter` (decision 11: 7 days), then deleted by the worker. */
+/**
+ * Files kept after a Replace until `deleteAfter` (decision 11: 7 days), then deleted by the worker. `removed`: the files of
+ * a version taken off the photo, due at once.
+ */
 export const MediaKeptFiles = z.object({
 	keys: z.array(z.string().min(1)),
 	bytes: z.number().int().nonnegative(),
 	deleteAfter: IsoDateTime,
-	reason: z.enum(['replace', 'focal', 'rename', 'refresh']),
+	reason: z.enum(['replace', 'focal', 'rename', 'refresh', 'removed']),
 });
 export type MediaKeptFiles = z.infer<typeof MediaKeptFiles>;
 

@@ -10,6 +10,8 @@ import {
 	type EmailPictureRepository,
 	type MediaJobQueuePort,
 	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import {
@@ -18,6 +20,7 @@ import {
 	EMAIL_PICTURE_REPOSITORY,
 	MEDIA_JOB_QUEUE,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
 /** Rows a page of Clean up › Email pictures holds. */
@@ -36,6 +39,8 @@ export class EmailPicturesService {
 		@Inject(MEDIA_JOB_QUEUE) private readonly queue: MediaJobQueuePort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	async list(query: EmailPictureQuery, now = new Date()): Promise<EmailPictureList> {
@@ -77,7 +82,6 @@ export class EmailPicturesService {
 			{ type: 'delete-objects', keys: gone, urls: gone.map((key) => this.storage.getUrl(key)) },
 			{ delayMs: FILES_WAIT_MS },
 		);
-		await this.pictures.remove(gone);
 		const bytes = found.reduce((sum, row) => sum + row.bytes, 0);
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
@@ -96,7 +100,11 @@ export class EmailPicturesService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		const save = async (context?: TransactionContext) => {
+			await this.pictures.remove(gone);
+			await this.audit.append(entry, context);
+		};
+		await (this.transactions ? this.transactions.withTransaction(save) : save());
 		return { deleted: gone.length, bytes };
 	}
 }

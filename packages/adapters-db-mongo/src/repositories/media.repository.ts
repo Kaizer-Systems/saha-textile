@@ -188,7 +188,7 @@ export class MongoMediaAssetRepository
 	}
 
 	async create(asset: MediaAsset): Promise<MediaAsset> {
-		await MediaAssetModel.create([{ _id: asset.id, ...toDoc(asset) }]);
+		await MediaAssetModel.create([{ _id: asset.id, ...toDoc(asset) }], { session: sessionFrom() });
 		return asset;
 	}
 
@@ -227,6 +227,7 @@ export class MongoMediaAssetRepository
 	async findCutsOf(photoId: string): Promise<MediaAsset[]> {
 		const docs = await MediaAssetModel.find({ 'cutFrom.assetId': photoId, deletedAt: null, trashedAt: null })
 			.sort({ createdAt: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<MediaAssetDoc[]>()
 			.exec();
 		return docs.map(toAsset);
@@ -374,7 +375,7 @@ export class MongoMediaAssetRepository
 		const doc = await MediaAssetModel.findOneAndUpdate(
 			{ _id: input.assetId, deletedAt: null, $and: guards },
 			[{ $set: { versions: { $concatArrays: [kept, { $literal: [...input.add] }] } } }],
-			{ returnDocument: 'after', updatePipeline: true },
+			{ returnDocument: 'after', updatePipeline: true, session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -390,7 +391,7 @@ export class MongoMediaAssetRepository
 				'versions.state': { $ne: 'making' },
 			},
 			{ $set: { replacing } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -411,11 +412,12 @@ export class MongoMediaAssetRepository
 							Object.entries(change).map(([field, value]) => [`replacing.${field}`, value]),
 						),
 					},
-					{ returnDocument: 'after' },
+					{ returnDocument: 'after', session: sessionFrom() },
 				)
 			: MediaAssetModel.findOneAndUpdate(inPhase, [{ $set: clearedReplace(new Date().toISOString()) }], {
 					returnDocument: 'after',
 					updatePipeline: true,
+					session: sessionFrom(),
 				});
 		const doc = await moving.lean<MediaAssetDoc>().exec();
 		if (!doc) return null;
@@ -473,7 +475,7 @@ export class MongoMediaAssetRepository
 	}
 
 	async setFocal(assetId: string, focal: { x: number; y: number } | null): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { focal } }).exec();
+		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { focal } }, { session: sessionFrom() }).exec();
 	}
 
 	async listKeptDue(before: string, limit: number): Promise<MediaAsset[]> {
@@ -491,11 +493,40 @@ export class MongoMediaAssetRepository
 		).exec();
 	}
 
-	async removeVersion(assetId: string, versionId: string): Promise<MediaAsset | null> {
+	async removeVersion(assetId: string, versionId: string, now: string): Promise<MediaAsset | null> {
+		const versions = { $ifNull: ['$versions', []] };
+		const derivatives = { $ifNull: ['$derivatives', []] };
+		const own = { $filter: { input: derivatives, as: 'd', cond: { $eq: ['$$d.versionId', versionId] } } };
+		const gone = {
+			keys: { $map: { input: own, as: 'd', in: '$$d.storageKey' } },
+			bytes: { $sum: { $map: { input: own, as: 'd', in: '$$d.byteSize' } } },
+			deleteAfter: now,
+			reason: 'removed',
+		};
 		const doc = await MediaAssetModel.findOneAndUpdate(
-			{ _id: assetId, versions: { $elemMatch: { id: versionId, state: { $ne: 'making' } } } },
-			{ $pull: { versions: { id: versionId }, derivatives: { versionId } } },
-			{ returnDocument: 'before' },
+			{
+				_id: assetId,
+				versions: { $elemMatch: { id: versionId, state: { $ne: 'making' } } },
+				// A Replace that is being made writes every version at once.
+				'replacing.phase': { $nin: ['queued', 'making'] },
+			},
+			[
+				{
+					$set: {
+						versions: { $filter: { input: versions, as: 'v', cond: { $ne: ['$$v.id', versionId] } } },
+						derivatives: {
+							$filter: { input: derivatives, as: 'd', cond: { $ne: ['$$d.versionId', versionId] } },
+						},
+						keptFiles: {
+							$concatArrays: [
+								{ $ifNull: ['$keptFiles', []] },
+								{ $cond: [{ $eq: [own, []] }, [], [gone]] },
+							],
+						},
+					},
+				},
+			],
+			{ returnDocument: 'after', updatePipeline: true, session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -547,7 +578,11 @@ export class MongoMediaAssetRepository
 	}
 
 	async softDelete(assetId: string, at: string): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { deletedAt: new Date(at) } }).exec();
+		await MediaAssetModel.updateOne(
+			{ _id: assetId },
+			{ $set: { deletedAt: new Date(at) } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async restore(assetId: string): Promise<void> {

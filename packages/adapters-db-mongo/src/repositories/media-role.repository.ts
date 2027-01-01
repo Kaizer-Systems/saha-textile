@@ -2,6 +2,7 @@ import type { MediaRoleDefinition } from '@saha-textile/contracts';
 import type { MediaRoleRepository } from '@saha-textile/core-domain';
 
 import { MediaRoleModel, type MediaRoleDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const toRole = (doc: MediaRoleDoc): MediaRoleDefinition =>
 	({
@@ -29,17 +30,28 @@ const toDoc = (role: MediaRoleDefinition) => {
 
 export class MongoMediaRoleRepository implements MediaRoleRepository {
 	async list(): Promise<MediaRoleDefinition[]> {
-		const docs = await MediaRoleModel.find().sort({ _id: 1 }).lean<MediaRoleDoc[]>().exec();
+		const docs = await MediaRoleModel.find()
+			.sort({ _id: 1 })
+			.session(sessionFrom() ?? null)
+			.lean<MediaRoleDoc[]>()
+			.exec();
 		return docs.map(toRole);
 	}
 
 	async findByKey(key: string): Promise<MediaRoleDefinition | null> {
-		const doc = await MediaRoleModel.findById(key).lean<MediaRoleDoc>().exec();
+		const doc = await MediaRoleModel.findById(key)
+			.session(sessionFrom() ?? null)
+			.lean<MediaRoleDoc>()
+			.exec();
 		return doc ? toRole(doc) : null;
 	}
 
 	async save(role: MediaRoleDefinition): Promise<MediaRoleDefinition> {
-		await MediaRoleModel.updateOne({ _id: role.key }, { $set: toDoc(role) }, { upsert: true }).exec();
+		await MediaRoleModel.updateOne(
+			{ _id: role.key },
+			{ $set: toDoc(role) },
+			{ upsert: true, session: sessionFrom() },
+		).exec();
 		return role;
 	}
 

@@ -2,6 +2,7 @@ import type { EmailPicture, EmailPictureSent } from '@saha-textile/contracts';
 import { type EmailPictureRepository, emailPictureCutoff } from '@saha-textile/core-domain';
 
 import { EmailPictureModel, type EmailPictureDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const toPicture = (doc: EmailPictureDoc): EmailPicture => ({
 	key: doc._id,
@@ -81,12 +82,13 @@ export class MongoEmailPictureRepository implements EmailPictureRepository {
 
 	async findByKeys(keys: readonly string[]): Promise<EmailPicture[]> {
 		const docs = await EmailPictureModel.find({ _id: { $in: [...keys] } })
+			.session(sessionFrom() ?? null)
 			.lean<EmailPictureDoc[]>()
 			.exec();
 		return docs.map(toPicture);
 	}
 
 	async remove(keys: readonly string[]): Promise<void> {
-		await EmailPictureModel.deleteMany({ _id: { $in: [...keys] } }).exec();
+		await EmailPictureModel.deleteMany({ _id: { $in: [...keys] } }, { session: sessionFrom() }).exec();
 	}
 }

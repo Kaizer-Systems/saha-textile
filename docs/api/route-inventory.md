@@ -90,7 +90,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1399 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1400 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1215,6 +1215,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/accounts/templates/:code/publish`                       | `accounts_template.edit`                                                                                 | Publish the draft as the next version                                                              |
 | `GET`    | `/admin/company`                                                | `setting.index` or `accounts.index` or `accounts_template.edit`                                          | The kind of business, its numbers and its owners                                                   |
 | `PUT`    | `/admin/company`                                                | `setting.index`                                                                                          | Save the company profile over the copy read                                                        |
+| `GET`    | `/admin/company/names`                                          | `setting.index`                                                                                          | The earlier names, and one that holds from a day to come                                           |
 | `POST`   | `/admin/company/names/:rowId/undo`                              | `setting.index`                                                                                          | Take back names whose day hasn’t come                                                              |
 | `GET`    | `/admin/company/books-start`                                    | `setting.index`                                                                                          | The books start day, or the one proposed from the books                                            |
 | `PUT`    | `/admin/company/books-start`                                    | `setting.index`                                                                                          | Confirm or change the books start day; earlier needs the super admin                               |

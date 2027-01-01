@@ -260,6 +260,27 @@ export const CompanyProfileSave = z.object({
 });
 export type CompanyProfileSave = z.infer<typeof CompanyProfileSave>;
 
+/** The company's names and PAN over time, as Settings › Company lists them under the present ones: the newest on top. */
+export const CompanyNamesOverTime = z.object({
+	/** Since when the present legal name holds; null when it was there from the start. */
+	since: IsoDate.nullable(),
+	rows: z.array(
+		z.object({
+			id: Id,
+			/** What changed, as it was then: the legal name, the trade name or the PAN. */
+			names: z.array(z.string()),
+			from: IsoDate.nullable(),
+			to: IsoDate.nullable(),
+			/** It holds from a day to come: it can still be taken back. */
+			next: z.boolean(),
+			/** Who wrote the change down, by name, and when. */
+			by: z.string().nullable(),
+			at: IsoDateTime,
+		}),
+	),
+});
+export type CompanyNamesOverTime = z.infer<typeof CompanyNamesOverTime>;
+
 /** Takes back names whose day hasn't come, over the profile that was read. */
 export const CompanyNamesUndo = z.object({ expectedUpdatedAt: z.string().nullable() });
 export type CompanyNamesUndo = z.infer<typeof CompanyNamesUndo>;

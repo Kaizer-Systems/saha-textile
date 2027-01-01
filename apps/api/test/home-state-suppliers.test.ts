@@ -22,8 +22,8 @@ function build(rows: Supplier[], name: string | null = 'Rina') {
 	const suppliers = { list, save: vi.fn(done('save')) };
 	const turns = { takeTurns: vi.fn(done('turn')) };
 	const log = { append: vi.fn(done('line')) };
-	const admins = { findById: async () => (name ? { displayName: name } : null) };
-	const service = new HomeStateSuppliers(suppliers as never, turns, log as never, admins as never);
+	const admins = { namesOf: async (ids: readonly string[]) => new Map(name ? ids.map((id) => [id, name]) : []) };
+	const service = new HomeStateSuppliers(suppliers as never, turns, log as never, admins);
 	return { service, suppliers, turns, log, order };
 }
 

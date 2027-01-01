@@ -1,6 +1,7 @@
 export * from './days/days';
 export * from './details/dated-details';
 export * from './details/former-names';
+export * from './details/names-over-time';
 export * from './details/party-details';
 export * from './details/shop-sources';
 export * from './auth/index';

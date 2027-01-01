@@ -5,6 +5,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AssetFirstMonthWrite,
 	BooksStartConfirm,
+	CompanyNamesOverTime,
 	CompanyNamesUndo,
 	CompanyProfileSave,
 	FeatureSwitchesSave,
@@ -16,6 +17,7 @@ import { type FeatureUsePort, istDay } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { Returns } from '../common/returns.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { FEATURE_USE } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
@@ -72,6 +74,18 @@ export class CompanyController {
 			body.expectedUpdatedAt,
 			body.change,
 		);
+	}
+
+	@Get('names')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@Returns(CompanyNamesOverTime)
+	@ApiOperation({
+		operationId: 'getCompanyNames',
+		summary: 'The earlier names, and one that holds from a day to come',
+	})
+	names() {
+		return this.company.namesOverTime();
 	}
 
 	@Post('names/:rowId/undo')

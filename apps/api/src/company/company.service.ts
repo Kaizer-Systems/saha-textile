@@ -19,6 +19,7 @@ import {
 	AuditLog,
 	type BooksStartState,
 	type CompanyNames,
+	type CompanyNamesOverTime,
 	CompanyProfile,
 	type CompanyProfileWrite,
 	type DetailChange,
@@ -35,6 +36,7 @@ import {
 	homeGstStateOf,
 } from '@saha-textile/contracts';
 import {
+	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
 	BOOKS_START_NEEDED,
@@ -62,6 +64,7 @@ import {
 	kindEffects,
 	kindStays,
 	companyProblems,
+	namesOverTime,
 	precedingFinancialYear,
 	proposeBooksStart,
 	registrationLimitsFrom,
@@ -78,6 +81,7 @@ import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { changedFields } from '../infra/settings-log';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
+	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CASH_REPOSITORY,
@@ -163,6 +167,8 @@ export class CompanyService implements OnModuleInit {
 		/** The suppliers whose tax type follows the home State. Not optional where the app wires it. */
 		@Inject(HomeStateSuppliers)
 		private readonly suppliers: Pick<HomeStateSuppliers, 'follow'> | null = null,
+		/** The names of the people who changed the company's. */
+		@Inject(ADMIN_USER_REPOSITORY) private readonly people: Pick<AdminUserRepository, 'namesOf'> | null = null,
 	) {}
 
 	private step(write: (context?: TransactionContext) => Promise<void>): Promise<void> {
@@ -540,6 +546,14 @@ export class CompanyService implements OnModuleInit {
 					)
 				: null,
 		);
+	}
+
+	/** The names and the PAN over time, each change with who wrote it down and when. */
+	async namesOverTime(now = new Date()): Promise<CompanyNamesOverTime> {
+		const rows = (await this.repository.getProfile())?.names ?? [];
+		const listed = namesOverTime(rows, ({ legalName, tradeName, pan }) => [legalName, tradeName, pan], now);
+		const named = await this.people?.namesOf(listed.rows.flatMap((row) => row.by ?? []));
+		return { ...listed, rows: listed.rows.map((row) => ({ ...row, by: named?.get(row.by ?? '') ?? null })) };
 	}
 
 	/**

@@ -37,7 +37,7 @@ export class HomeStateSuppliers {
 		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'list' | 'save'>,
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly log: Pick<AuditLogRepository, 'append'>,
-		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'namesOf'>,
 	) {}
 
 	/**
@@ -56,7 +56,7 @@ export class HomeStateSuppliers {
 			await this.suppliers.save({ ...supplier, taxType, updatedAt: now }, context);
 		}
 		if (!moves.toIntraState.length && !moves.toInterState.length) return;
-		const name = (actor ? (await this.admins.findById(actor))?.displayName : null) ?? 'Someone';
+		const name = (await this.admins.namesOf(actor ? [actor] : [])).get(actor ?? '') ?? 'Someone';
 		await this.log.append(
 			AuditLog.parse({
 				id: `audit_${randomUUID()}`,

@@ -112,7 +112,6 @@
 		]
 	},
 	"toDo": {
-		"people, money and settings": ["PUT /admin/cash/settings"],
 		"taken as the newest without its copy": [
 			"PUT /admin/purchases/entries/:id",
 			"POST /admin/purchases/entries/:id/goods-check"

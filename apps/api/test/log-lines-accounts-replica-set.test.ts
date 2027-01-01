@@ -145,6 +145,7 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 					boxes: [box('Counter', 'day_sheet'), box('Second till', 'day_sheet'), box('Petty', 'fixed_float')],
 					denominations: settings.denominations,
 					rules: settings.rules,
+					expectedUpdatedAt: settings.updatedAt,
 				}),
 				OWNER_ID,
 			);

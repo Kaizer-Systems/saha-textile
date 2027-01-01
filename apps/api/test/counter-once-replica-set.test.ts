@@ -95,6 +95,7 @@ describe.skipIf(!canRun())('a counter bill sent twice', () => {
 				],
 				denominations: view.settings.denominations,
 				rules: view.settings.rules,
+				expectedUpdatedAt: view.settings.updatedAt,
 			}),
 			OWNER_ID,
 		);

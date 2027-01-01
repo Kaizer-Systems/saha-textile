@@ -79,6 +79,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -100,6 +101,7 @@ import { ledgerOfItsOwn } from '../ledger/ledgers-named';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
 import { everyPage } from '../common/every-page';
+import { boxLedgerName, boxLedgersBehind, placeNameTurn } from './box-ledgers';
 import { cashGroup, groupPlays, ledgersUnder, personName } from './cash-books';
 import { CashReceiptLimit } from './cash-receipt-limit';
 import { AS_KEPT, cashOn, LateCashEntries, lateKey, type CashInBox } from './late-cash-entries';
@@ -156,7 +158,10 @@ export class CashService implements OnModuleInit {
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById' | 'list'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locationRepo: Pick<LocationRepository, 'list'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
-		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgersIn' | 'ledgerInUse'>,
+		private readonly books: Pick<
+			GeneralLedgerRepository,
+			'balanceBefore' | 'ledgersIn' | 'ledgerInUse' | 'ledgersOf'
+		>,
 		private readonly ledger: LedgerService,
 		private readonly locations: LocationsService,
 		private readonly log: EditLogService,
@@ -381,7 +386,9 @@ export class CashService implements OnModuleInit {
 
 	/**
 	 * O1 Save: boxes (a new one gets its own ledger under Cash in hand), the notes and coins, and the rules. All in one
-	 * step, so a Save refused at any row leaves no box behind, and the next press makes each new box once.
+	 * step, so a Save refused at any row leaves no box behind, and the next press makes each new box once. Every Save
+	 * moves the settings' `updatedAt`, which stands for the whole page: one made from an older page is refused, first thing in
+	 * the step.
 	 */
 	async saveSettings(write: CashSettingsWrite, by: string | null, now = new Date()): Promise<CashSettingsView> {
 		if (!write.denominations.some((d) => d.on)) throw refuse('cash_no_denomination_on');
@@ -405,17 +412,26 @@ export class CashService implements OnModuleInit {
 		at: string,
 		context: TransactionContext,
 	): Promise<CashBox[]> {
+		const { rules, updatedAt } = await this.settings(context);
+		refuseOlderCopy(write.expectedUpdatedAt, updatedAt);
 		const existing = await this.repo.boxes(context);
 		const rows = write.boxes.map((row) => {
 			const place = placeName.get(row.locationId);
 			if (!place) throw refuse('location_unknown');
 			const before = row.id ? existing.find((b) => b.id === row.id) : undefined;
 			if (row.id && !before) throw new NotFoundException(accountsRefusal('cash_box_not_found'));
-			return { row, before, ledgerName: `${row.name} · ${place}` };
+			return { row, before, ledgerName: boxLedgerName(row.name, place) };
 		});
 		const group = cashGroup(chart);
 		const taken = new Set(existing.map((b) => b.ledgerId));
+		const saved: CashBox[] = [];
 		const added: CashBox[] = [];
+		// Of this save and a rename of a box's location at that moment, the second sees what the first saved.
+		await this.repo.takeTurns(
+			rows.map(({ row }) => placeNameTurn(row.locationId)),
+			null,
+			context,
+		);
 		for (const { row, before, ledgerName } of rows) {
 			if (!before) {
 				if (!group) throw refuse('voucher_problem:role_not_mapped:cash_in_hand');
@@ -431,6 +447,7 @@ export class CashService implements OnModuleInit {
 				});
 				await this.repo.saveBox(box, context);
 				added.push(box);
+				saved.push(box);
 				continue;
 			}
 			const box = CashBox.parse({ ...before, ...row, updatedAt: at });
@@ -440,17 +457,8 @@ export class CashService implements OnModuleInit {
 				if (await this.repo.openSheet(box.id, context)) throw conflict('cash_box_has_open_sheet');
 			}
 			await this.repo.saveBox(box, context);
-			// Copied value: a box's ledger takes its name and whether it is active in the box's own step.
-			const ledger = chart.ledgers.find((l) => l.id === box.ledgerId);
-			if (ledger && (ledger.name !== ledgerName || ledger.active !== box.active))
-				await this.ledger.saveLedger(
-					ledger.id,
-					{ name: ledgerName, groupId: ledger.groupId, active: box.active, expectedUpdatedAt: null },
-					by,
-					context,
-				);
+			saved.push(box);
 		}
-		const { rules } = await this.settings(context);
 		await this.repo.saveSettings(
 			{ denominations: write.denominations, rules: write.rules, updatedAt: at },
 			context,
@@ -464,6 +472,20 @@ export class CashService implements OnModuleInit {
 			{},
 			context,
 		);
+		// Copied value: a box's ledger takes its name and whether it is active in the box's own step, with the location's
+		// name as it is in this step; a location renamed later renames them in its own (`LocationsService`).
+		const named = await this.locationRepo.list(context);
+		const ledgers = await this.books.ledgersOf(
+			saved.map(({ ledgerId }) => ledgerId),
+			context,
+		);
+		for (const { ledger, name, active } of boxLedgersBehind(saved, named, ledgers))
+			await this.ledger.saveLedger(
+				ledger.id,
+				{ name, groupId: ledger.groupId, active, expectedUpdatedAt: null },
+				by,
+				context,
+			);
 		return added;
 	}
 

@@ -230,7 +230,7 @@ A role opens read only for a built-in role and for someone without `role.update`
 | `GET /admin/roles`              | `role.index`                         | Every role.                                                                                                                 |
 | `GET /admin/roles/:id`          | `role.index`                         | One role.                                                                                                                   |
 | `POST /admin/roles`             | `role.create`                        | Create. A key already in use answers `409 role_key_taken`. Audited.                                                         |
-| `PATCH /admin/roles/:id`        | `role.update`                        | Label, description, permissions (at least one field). Audited.                                                              |
+| `PATCH /admin/roles/:id`        | `role.update`                        | Label, description, permissions (at least one field). A form made from an older copy answers `409 stale_revision`. Audited. |
 | `GET /admin/roles/:id/see-kept` | `role.update` and `admin_user.index` | `without` (codes, separated by commas). How many holders would keep a See if the role were saved without these. Reads only. |
 | `DELETE /admin/roles/:id`       | `role.destroy`                       | Delete a role nobody holds (`role_in_use` otherwise). Audited.                                                              |
 

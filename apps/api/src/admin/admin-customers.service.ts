@@ -193,11 +193,12 @@ export class AdminCustomersService {
 	 * one hands the account to whoever holds the new address, so it is its own audited step that ends sessions and
 	 * warns the old details (`CustomerLifecycleService.changeSignInAddress`), and this method's type refuses them.
 	 *
-	 * One step: the customer, their offers, their orders' search words and the line that says what changed.
+	 * One step: the customer, their offers, their orders' search words and the line that says what changed. The form's save
+	 * calls it inside its own, where the copy the form was made from is compared.
 	 */
 	async update(
 		customerId: string,
-		body: Omit<UpdateCustomerRequest, 'email' | 'phone'>,
+		body: Omit<UpdateCustomerRequest, 'email' | 'phone' | 'expectedUpdatedAt'>,
 		staff: string,
 	): Promise<Customer> {
 		const current = await this.get(customerId);

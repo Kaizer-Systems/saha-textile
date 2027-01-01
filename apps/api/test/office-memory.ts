@@ -22,7 +22,8 @@ import { waitingMessagesInMemory } from './waiting-messages-copy';
  * ports the database serves, with the real access, users, roles, places and staff ID services on top. One person in
  * each: `boss` (the Administrator), `keeper` (runs the store: products, orders and people), `packer` (orders only).
  */
-const AT = '2026-01-01T00:00:00.000Z';
+/** When every role of the office was last saved: the copy a form of a role was filled from. */
+export const AT = '2026-01-01T00:00:00.000Z';
 
 export interface Person {
 	id: string;

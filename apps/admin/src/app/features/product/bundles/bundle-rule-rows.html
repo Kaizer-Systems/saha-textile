@@ -17,26 +17,34 @@
 		@for (c of rule.when.conditions; track $index; let ci = $index) {
 		<div class="row g-2 mb-2">
 			<div class="col-md-4">
-				<select
-					class="form-select"
-					[ngModel]="c.fact"
-					(ngModelChange)="setCondition(at, ci, { fact: $event, op: null, value: null })"
+				<select2
+					class="custom-select keep-case"
+					[title]="'rule_if' | transloco"
+					[value]="c.fact"
+					(update)="setCondition(at, ci, { fact: $any($event.value), op: null, value: null })"
 				>
 					@for (f of facts; track f) {
-					<option [value]="f">{{ 'bundle_fact_' + f.replace('.', '_') | transloco }}</option>
+					<ng-option
+						[value]="f"
+						[label]="'bundle_fact_' + f.replace('.', '_') | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-3">
-				<select
-					class="form-select"
-					[ngModel]="c.op"
-					(ngModelChange)="setCondition(at, ci, { op: $event })"
+				<select2
+					class="custom-select keep-case"
+					[title]="'ship_condition_operator' | transloco"
+					[value]="c.op"
+					(update)="setCondition(at, ci, { op: $any($event.value) })"
 				>
 					@for (op of operatorsFor(c.fact); track op) {
-					<option [value]="op">{{ 'op_' + op | transloco }}</option>
+					<ng-option
+						[value]="op"
+						[label]="'op_' + op | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-4">
 				<input
@@ -70,15 +78,19 @@
 		@for (a of rule.then; track $index; let ai = $index) {
 		<div class="row g-2 mb-2">
 			<div class="col-md-5">
-				<select
-					class="form-select"
-					[ngModel]="a.kind"
-					(ngModelChange)="setAction(at, ai, { kind: $event })"
+				<select2
+					class="custom-select keep-case"
+					[title]="'rule_then' | transloco"
+					[value]="a.kind"
+					(update)="setAction(at, ai, { kind: $any($event.value) })"
 				>
 					@for (k of actions; track k) {
-					<option [value]="k">{{ 'bundle_action_' + k | transloco }}</option>
+					<ng-option
+						[value]="k"
+						[label]="'bundle_action_' + k | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-5">
 				<input

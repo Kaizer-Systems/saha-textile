@@ -1,10 +1,10 @@
 import { CdkDrag, type CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
@@ -30,7 +30,7 @@ import type { GiftCardDesign, GiftCardOccasion, GiftCardOccasionKind } from '@sa
 	selector: 'app-gift-card-product',
 	templateUrl: './gift-card-product.html',
 	styleUrl: './gift-card-product.scss',
-	imports: [TranslocoModule, FormsModule, GiftCardPreview, CdkDropList, CdkDrag, CdkDragHandle],
+	imports: [TranslocoModule, GiftCardPreview, CdkDropList, CdkDrag, CdkDragHandle, Select2, Select2OptionDirective],
 })
 export class GiftCardProduct {
 	private readonly gateway = inject(GiftCardsGateway);

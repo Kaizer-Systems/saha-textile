@@ -23,6 +23,7 @@ import {
 import { ShippingModule } from '../shipping/shipping.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
+import { OrderPictures } from '../orders/order-pictures';
 import { ReturnableAtSale } from '../orders/returnable-at-sale';
 import { AdminCartService } from './admin-cart.service';
 import { AdminOrderCreateService } from './admin-order-create.service';
@@ -128,6 +129,8 @@ import { RupeeOrderService } from './rupee-order.service';
 		OpenOrdersService,
 		// Freezes on every line sold whether it can be returned; the shop's checkout and the counter use it too.
 		ReturnableAtSale,
+		// Where the photo of an order's line lies today, for the order page, its notes and its emails.
+		OrderPictures,
 		OrderNoticesService,
 		// The messages of an order change that a stopped server left behind.
 		LateOrderNotices,
@@ -148,6 +151,7 @@ import { RupeeOrderService } from './rupee-order.service';
 		OrderStock,
 		PieceHolds,
 		ParcelEndStatesService,
+		OrderPictures,
 		OrderNoticesService,
 		PaymentRequestsService,
 		ReturnableAtSale,

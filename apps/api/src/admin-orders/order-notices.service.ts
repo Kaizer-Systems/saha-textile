@@ -28,6 +28,7 @@ import {
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { NOTIFICATION_PORT } from '../infra/tokens';
 import { WaitingMessages } from '../infra/waiting-messages';
+import { OrderPictures } from '../orders/order-pictures';
 
 /** What a message needs beyond the order itself. */
 export interface OrderNoticeFacts {
@@ -270,6 +271,8 @@ export class OrderNoticesService {
 		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		private readonly waiting: WaitingMessages,
+		/** The pictures of the lines by their photos; the app always wires it: a missing provider stops the start. */
+		@Inject(OrderPictures) private readonly pictures: Pick<OrderPictures, 'today'> | null = null,
 	) {}
 
 	/** The billing contact: email from the buyer, mobile from the billing address (owner, message 16). */
@@ -364,7 +367,7 @@ export class OrderNoticesService {
 					category: 'transactional',
 					templateKey: notice.template,
 					destination,
-					variables: this.variables(order, notice, facts),
+					variables: this.variables((await this.pictures?.today(order)) ?? order, notice, facts),
 					...(order.userId ? { userId: order.userId } : {}),
 					idempotencyKey: `order:${order.id}:${notice.template}:${notice.channel}:${place}`,
 				});

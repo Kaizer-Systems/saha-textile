@@ -12,6 +12,7 @@ import {
 
 import { PayLinks } from '../admin-orders/pay-links';
 import { APP_CONFIG } from '../config/app-config';
+import { OrderPictures } from './order-pictures';
 import { type OpenPayRequest, type OrderGiftCardMoney, shopOrderSummary, shopOrderView } from './shop-order-view';
 import {
 	GIFT_CARD_REPOSITORY,
@@ -54,6 +55,8 @@ export class OrdersService {
 		@Optional()
 		@Inject(APP_CONFIG)
 		private readonly payLinkConfig: ConstructorParameters<typeof PayLinks>[0] | null = null,
+		/** The pictures of the lines by their photos; the app always wires it: a missing provider stops the start. */
+		@Inject(OrderPictures) private readonly pictures: Pick<OrderPictures, 'today' | 'todayOf'> | null = null,
 	) {}
 
 	/** A shopper's own orders, newest first, in the shape the shop shows (brief E06). */
@@ -62,7 +65,7 @@ export class OrdersService {
 		return {
 			// OD11: a shipped order's parcels, for "2 of 5 items shipped" on a split one.
 			items: await Promise.all(
-				page.items.map(async (order) =>
+				((await this.pictures?.todayOf(page.items)) ?? page.items).map(async (order) =>
 					shopOrderSummary(
 						order,
 						['shipped', 'out_for_delivery', 'delivered', 'not_delivered'].includes(order.status)
@@ -81,7 +84,7 @@ export class OrdersService {
 	async shopView(userId: string, orderNumber: string): Promise<ShopOrderView> {
 		const own = await this.own(userId, orderNumber);
 		return shopOrderView(
-			own,
+			(await this.pictures?.today(own)) ?? own,
 			(await this.shipments?.listByOrder(own.id)) ?? [],
 			await this.openRequest(own),
 			await this.giftCardMoney(own.id),

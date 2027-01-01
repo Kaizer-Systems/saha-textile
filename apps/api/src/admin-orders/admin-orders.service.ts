@@ -191,6 +191,7 @@ import {
 } from '../infra/tokens';
 import { APP_CONFIG } from '../config/app-config';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { OrderPictures } from '../orders/order-pictures';
 import { homeCountryOf } from '../shipping/home-country';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { orderMoved, parcelMoved, refuseIfMoved } from './order-moved';
@@ -584,6 +585,8 @@ export class AdminOrdersService implements OnModuleInit {
 		/** The date rules (Part 9): which days may be given. The app always wires them: a missing provider stops the start. */
 		@Inject(DateRulesService)
 		private readonly dates: Pick<DateRulesService, 'check' | 'checkRange' | 'problem'> | null = null,
+		/** The pictures of the lines by their photos; the app always wires it: a missing provider stops the start. */
+		@Inject(OrderPictures) private readonly pictures: Pick<OrderPictures, 'today'> | null = null,
 	) {}
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
@@ -965,7 +968,7 @@ export class AdminOrdersService implements OnModuleInit {
 		return {
 			// "On the invoice" is what the issued tax invoices state, added here so no screen adds invoices up itself.
 			order: {
-				...order,
+				...((await this.pictures?.today(order)) ?? order),
 				...live,
 				balance: live.balance && invoicedINR !== null ? { ...live.balance, invoicedINR } : live.balance,
 			},

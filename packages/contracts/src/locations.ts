@@ -130,6 +130,10 @@ export const LocationWrite = Location.omit({ id: true, createdAt: true, updatedA
 });
 export type LocationWrite = z.infer<typeof LocationWrite>;
 
+/** `PUT /admin/locations/:id`: with the `updatedAt` of the location it was filled from. */
+export const LocationUpdate = LocationWrite.extend({ expectedUpdatedAt: IsoDateTime });
+export type LocationUpdate = z.infer<typeof LocationUpdate>;
+
 export const LocationActiveWrite = z.object({ active: z.boolean() });
 export type LocationActiveWrite = z.infer<typeof LocationActiveWrite>;
 

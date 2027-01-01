@@ -16,6 +16,7 @@ import {
 	type LocationPage,
 	type LocationStockHere,
 	type LocationStockHereQuery,
+	type LocationUpdate,
 	type LocationWrite,
 	AdminUserLocations,
 } from '@saha-textile/contracts';
@@ -538,14 +539,14 @@ export class LocationsService {
 		return stillThere(await this.repo.get(id));
 	}
 
-	async update(id: string, write: LocationWrite, by: string | null): Promise<Location> {
+	async update(id: string, write: LocationUpdate, by: string | null): Promise<Location> {
 		const current = await this.repo.get(id);
 		if (!current) throw notHere();
-		const { expectedUpdatedAt, ...rest } = await this.check(write, id);
+		const { expectedUpdatedAt: _named, ...rest } = await this.check(write, id);
 		if (current.active && !rest.active) await this.mayStop(id);
 		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
-		await this.keep(current, next, expectedUpdatedAt ?? current.updatedAt, by);
+		await this.keep(current, next, write.expectedUpdatedAt, by);
 		return next;
 	}
 

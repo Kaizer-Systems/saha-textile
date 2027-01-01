@@ -993,7 +993,7 @@ describe('Inbox Gmail drafts and Undo Send (C2, C4)', () => {
 		expect(page.saveState()).toBe('conflict');
 		page.keepMine();
 		await vi.waitFor(() => expect(page.saveState()).toBe('saved'));
-		expect(gateway.saveDraft.mock.calls.at(-1)?.[2]).not.toHaveProperty('version');
+		expect(gateway.saveDraft.mock.calls.at(-1)?.[2]).toMatchObject({ version: null });
 		gateway.saveDraft.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
 		await page.saveNow();
 		gateway.draft.mockReturnValueOnce(of(gmailDraft({ text: 'Theirs', version: 'v9', inReplyTo: '<m1@x>' })));

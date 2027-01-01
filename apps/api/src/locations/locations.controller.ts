@@ -17,6 +17,7 @@ import {
 	LocationActiveWrite,
 	LocationChipWrite,
 	LocationStockHereQuery,
+	LocationUpdate,
 	LocationWrite,
 	LocationPage,
 	LocationStockHere,
@@ -111,7 +112,7 @@ export class LocationsController {
 	@ApiOperation({ operationId: 'saveLocation', summary: 'Save a location over the copy read' })
 	save(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(LocationWrite)) body: LocationWrite,
+		@Body(new ZodValidationPipe(LocationUpdate)) body: LocationUpdate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.locations.update(id, body, by(principal));

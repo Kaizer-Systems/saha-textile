@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { type AdminUserLocations, Location, type LocationWrite } from '@saha-textile/contracts';
+import { type AdminUserLocations, Location, type LocationUpdate, type LocationWrite } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LocationsController } from '../src/locations/locations.controller';
@@ -36,6 +36,11 @@ const write = (patch: Partial<LocationWrite> = {}): LocationWrite => ({
 	active: true,
 	expectedUpdatedAt: null,
 	...patch,
+});
+/** A change over the copy the form was filled from. */
+const over = (patch: Partial<LocationWrite> = {}, copy: string = at): LocationUpdate => ({
+	...write(patch),
+	expectedUpdatedAt: copy,
 });
 const place = (id: string, shortCode: string, patch: Partial<LocationWrite> = {}): Location => {
 	const { expectedUpdatedAt: _e, ...rest } = write({ shortCode, ...patch });
@@ -151,7 +156,7 @@ describe('where a person works', () => {
 describe('changing a location that holds stock', () => {
 	it('does not stop being a warehouse while pieces are there', async () => {
 		const { service, repo, use } = build();
-		const office = write({ warehouse: false, store: false, office: true });
+		const office = over({ warehouse: false, store: false, office: true });
 		await expect(service.update('loc_grh', office, 'usr_owner')).rejects.toMatchObject({
 			status: 400,
 			response: { issues: [{ code: 'used_cannot_stop_holding_stock' }] },
@@ -169,7 +174,7 @@ describe('changing a location that holds stock', () => {
 		const { service, rows } = build({ recountOffWebsite });
 		const warn = vi.spyOn((service as unknown as { logger: { warn(text: string): void } }).logger, 'warn');
 		warn.mockImplementation(() => undefined);
-		await service.update('loc_grh', write({ shipsOnline: true, courierPickup: true }), 'usr_owner');
+		await service.update('loc_grh', over({ shipsOnline: true, courierPickup: true }), 'usr_owner');
 		expect(rows.get('loc_grh')?.shipsOnline).toBe(true);
 		expect(recountOffWebsite).toHaveBeenCalledOnce();
 		expect(warn).toHaveBeenCalledWith(expect.stringContaining('waits for the worker: connection reset'));

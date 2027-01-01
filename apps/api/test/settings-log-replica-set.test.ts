@@ -13,6 +13,7 @@ import {
 	GiftCardOccasionWrite,
 	GiftCardSettingsWrite,
 	HomeHeroLayout,
+	LocationUpdate,
 	LocationWrite,
 	OrderRoutingSettingsWrite,
 } from '@saha-textile/contracts';
@@ -150,7 +151,7 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			value: (n) => `Shop ${n}`,
 			save: async (n) => {
 				const { updatedAt, ...now } = (await store()) as { name: string; updatedAt?: string };
-				const write = LocationWrite.parse({ ...now, name: `Shop ${n}`, expectedUpdatedAt: updatedAt });
+				const write = LocationUpdate.parse({ ...now, name: `Shop ${n}`, expectedUpdatedAt: updatedAt });
 				return places().update(storeId, write, OWNER_ID);
 			},
 			now: async () => (await store()).name,

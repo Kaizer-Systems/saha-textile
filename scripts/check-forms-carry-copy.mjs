@@ -106,7 +106,8 @@ export function copyIn(node, schemas, seen = new Set()) {
 	if (called === 'omit' && node.arguments[0]?.properties?.some((part) => COPY.has(part.name?.text))) return null;
 	if (!['pick', 'omit', 'refine', 'superRefine', 'transform', 'default', 'describe'].includes(called))
 		found.push(...parts.map((part) => copyIn(part, schemas, seen)));
-	const copy = found.find(Boolean) ?? null;
+	// What extends a schema comes after it, and takes the place of a field of the same name.
+	const copy = found.findLast(Boolean) ?? null;
 	return copy && called === 'partial' ? { ...copy, asked: false } : copy;
 }
 

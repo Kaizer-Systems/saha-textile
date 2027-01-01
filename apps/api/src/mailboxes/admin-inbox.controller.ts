@@ -17,6 +17,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	InboxAllQuery,
 	InboxBulkRequest,
+	InboxDraftUpdate,
 	InboxDraftWrite,
 	InboxLabelId,
 	InboxLabelWrite,
@@ -322,7 +323,7 @@ export class AdminInboxController {
 	saveDraft(
 		@Param('mailboxId') mailboxId: string,
 		@Param('draftId') draftId: string,
-		@Body(new ZodValidationPipe(InboxDraftWrite)) body: InboxDraftWrite,
+		@Body(new ZodValidationPipe(InboxDraftUpdate)) body: InboxDraftUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.inbox.saveDraft(me(principal), mailboxId, draftId, body);

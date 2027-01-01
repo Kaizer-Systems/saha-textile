@@ -1,4 +1,4 @@
-import { type AdminUserLocations, Location, type LocationWrite } from '@saha-textile/contracts';
+import { type AdminUserLocations, Location, type LocationUpdate, type LocationWrite } from '@saha-textile/contracts';
 import type {
 	CompanyRepository,
 	LocationRepository,
@@ -94,6 +94,11 @@ const write = (patch: Partial<LocationWrite> = {}): LocationWrite => ({
 	active: true,
 	expectedUpdatedAt: null,
 	...patch,
+});
+/** A change over the copy the form was filled from. */
+const over = (patch: Partial<LocationWrite> = {}, copy: string = at): LocationUpdate => ({
+	...write(patch),
+	expectedUpdatedAt: copy,
 });
 const place = (id: string, shortCode: string, patch: Partial<LocationWrite> = {}): Location => {
 	const { expectedUpdatedAt: _e, ...rest } = write({ shortCode, ...patch });
@@ -202,7 +207,7 @@ describe('switching a location off (B8)', () => {
 		const h = build({ use: busy });
 		h.repo.rows.set('loc_1', place('loc_1', 'GRH'));
 		await expect(h.service.setActive('loc_1', false, 'usr_owner')).rejects.toMatchObject(refusal);
-		await expect(h.service.update('loc_1', write({ active: false }), 'usr_owner')).rejects.toMatchObject(refusal);
+		await expect(h.service.update('loc_1', over({ active: false }), 'usr_owner')).rejects.toMatchObject(refusal);
 		expect(h.usage).toHaveBeenCalledWith('loc_1', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
 		expect(h.repo.rows.get('loc_1')?.active).toBe(true);
 	});
@@ -213,7 +218,7 @@ describe('switching a location off (B8)', () => {
 		expect((await h.service.setActive('loc_1', false, 'usr_owner')).active).toBe(false);
 		expect(h.usage).toHaveBeenCalledTimes(1);
 		expect((await h.service.setActive('loc_1', true, 'usr_owner')).active).toBe(true);
-		expect((await h.service.update('loc_1', write({ name: 'Gariahat main' }), 'usr_owner')).name).toBe(
+		expect((await h.service.update('loc_1', over({ name: 'Gariahat main' }), 'usr_owner')).name).toBe(
 			'Gariahat main',
 		);
 		expect(h.usage).toHaveBeenCalledTimes(1);
@@ -248,7 +253,7 @@ describe('removing a named shift (B8)', () => {
 			],
 		});
 		h.repo.rows.set('loc_1', place('loc_1', 'GRH', { shifts: [morning, evening] }));
-		await expect(h.service.update('loc_1', write({ shifts: [morning] }), 'usr_owner')).rejects.toMatchObject({
+		await expect(h.service.update('loc_1', over({ shifts: [morning] }), 'usr_owner')).rejects.toMatchObject({
 			status: 400,
 			response: { issues: [{ code: 'shift_in_use', params: { shift: 'Evening', people: 'Priya, Rahul' } }] },
 		});
@@ -257,14 +262,14 @@ describe('removing a named shift (B8)', () => {
 	it('removes a shift nobody still there works, and keeps the rest', async () => {
 		const h = build({ people: [person('Gone', { shiftKey: 'PM', leftOn: '2000-01-01' }), person('Priya', {})] });
 		h.repo.rows.set('loc_1', place('loc_1', 'GRH', { shifts: [morning, evening] }));
-		expect((await h.service.update('loc_1', write({ shifts: [morning] }), 'usr_owner')).shifts).toEqual([morning]);
+		expect((await h.service.update('loc_1', over({ shifts: [morning] }), 'usr_owner')).shifts).toEqual([morning]);
 		h.repo.rows.set('loc_2', place('loc_2', 'SLG'));
-		expect((await h.service.update('loc_2', write({ shortCode: 'SLG' }), 'usr_owner')).shifts).toBeUndefined();
+		expect((await h.service.update('loc_2', over({ shortCode: 'SLG' }), 'usr_owner')).shifts).toBeUndefined();
 	});
 
 	it('removes a shift without asking when the books keep no employees', async () => {
 		const h = build({ people: null });
 		h.repo.rows.set('loc_1', place('loc_1', 'GRH', { shifts: [morning, evening] }));
-		expect((await h.service.update('loc_1', write({ shifts: [] }), 'usr_owner')).shifts).toEqual([]);
+		expect((await h.service.update('loc_1', over({ shifts: [] }), 'usr_owner')).shifts).toEqual([]);
 	});
 });

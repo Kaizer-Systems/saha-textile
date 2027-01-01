@@ -796,7 +796,8 @@ export class LedgerService {
 
 	/**
 	 * Rename, move or switch off a ledger; a system ledger keeps its group, and a used one is never removed. With the step
-	 * of a bank account or a cash box (`context`), whose name its ledger carries, both are saved or neither.
+	 * of a bank account or a cash box (`context`), whose name its ledger carries, both are saved or neither. A form names
+	 * the copy it was filled from (`LedgerUpdate`); null is a step of the app's own, over the ledger as it reads it.
 	 */
 	async saveLedger(id: string, write: LedgerWrite, by: string | null, context?: TransactionContext): Promise<Ledger> {
 		const chart = await this.chart();

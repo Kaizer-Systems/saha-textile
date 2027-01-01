@@ -4,7 +4,7 @@ description: Mongoose models, repositories, mappers, seed tools and local replic
 search_keywords: 'mongo rs0 replica set connection uri directConnection seed list MONGODB_HOSTS models indexes repositories'
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/adapters-db-mongo/src/models
     - packages/adapters-db-mongo/src/repositories
@@ -70,7 +70,7 @@ The accounts families (company and locations, books, tax documents, banking and 
 
 ### Declared collection names
 
-Every schema passes an explicit `collection` option. `packages/adapters-db-mongo/src/collection-names.ts` is the single declaration, checked by `test/collection-names.test.ts`. The test fails when a model's physical name differs from its declared name, and when a collection with a model has no node on [Schema Nebula](./schema-nebula). Collections that are machinery rather than shop data (rate limits, pending signups and contact changes, account messages waiting to be sent, search queue and checks, the order changes Insights has still to work out, the turns cash payments take, the keys of supplier papers already in the books and what is used of each supplier credit note, release records, upload reservations, the Undo Send queue and the count of wrong gift card codes) are listed as runtime-only and have no node. `pnpm mongo:align-collections` moves data from inferred names to declared names. It is idempotent, refuses to merge when both names hold data, and never runs at startup.
+Every schema passes an explicit `collection` option. `packages/adapters-db-mongo/src/collection-names.ts` is the single declaration, checked by `test/collection-names.test.ts`. The test fails when a model's physical name differs from its declared name, and when a collection with a model has no node on [Schema Nebula](./schema-nebula). Collections that are machinery rather than shop data (rate limits, pending signups and contact changes, account messages waiting to be sent, search queue and checks, the order changes Insights has still to work out, the turns steps take, the once-only keys of done saves, the keys of supplier papers already in the books and what is used of each supplier credit note, release records, upload reservations, the Undo Send queue and the count of wrong gift card codes) are listed as runtime-only and have no node. `pnpm mongo:align-collections` moves data from inferred names to declared names. It is idempotent, refuses to merge when both names hold data, and never runs at startup.
 
 The sandbox's outbox (`sandboxOutbox`) has no model. It exists only in a sandbox database, whose name ends in `_sandbox`, and `MongoSandboxStore` (`repositories/sandbox-store.ts`) checks that name before every outbox write, export or restore, so it can never touch the shop's database.
 

@@ -3,7 +3,7 @@ title: General ledger
 description: The chart of accounts, vouchers and their lines, how documents post, month locks per part of the books, and document locks.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: general ledger chart of accounts voucher journal receipt payment contra reversal period lock month close document lock idempotency paise where money lands bank account gateway clearing
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -32,7 +32,7 @@ Setting up a firm's or LLP's books also makes each partner's own ledgers from Se
 
 Ledgers with `handPosting: false` are control ledgers: only documents post to them, never a voucher typed by hand. They can be renamed but keep their group.
 
-A group or a ledger added, a ledger changed, a draft thrown away, a role moved, a year asked to reopen or marked finalised: each is saved in one step with its line in the edit log, or not at all. So are the groups and ledgers a chart template's update adds, with the install itself, and the ledger that carries a bank account's or a cash box's name, with the account or the box. A ledger the system makes for a role is saved with its line in a step of its own: refused, the entry it was made for leaves the ledger in the chart with nothing on it, and the next entry uses it.
+A group or a ledger added, a ledger changed, a draft thrown away, a role moved, a year asked to reopen or marked finalised: each is saved in one step with its line in the edit log, or not at all. So are the groups and ledgers a chart template's update adds, with the install itself, and the ledger that carries a bank account's or a cash box's name, with the account or the box. A ledger the system makes for a role is saved with its line in a step of its own: refused, the entry it was made for leaves the ledger in the chart with nothing on it, and the next entry uses it. When somebody gives that role to another ledger at the same moment, the role still ends with one ledger.
 
 ## Vouchers
 

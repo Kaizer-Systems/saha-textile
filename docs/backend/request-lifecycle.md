@@ -3,7 +3,7 @@ title: Request lifecycle and boundary tracing
 description: How a request enters the API, crosses application and domain boundaries, reaches an adapter, and returns safely.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 wide: true
 search_keywords: 'flight simulator photon checkout place idempotency transaction ghost stages trace'
 source_of_truth:
@@ -91,6 +91,7 @@ Five global guards run in this order, as registered in `apps/api/src/app.module.
 
 After the guards:
 
+- `OnceInterceptor` reads the form's once-only key on a route marked `@AddsOnce` or `@AddsEachOnce`. A save that is done already is answered with its record as it is now, and nothing is added; a request without a key is refused with `once_key_missing`. See [Saves that add something once](./adds-once.md).
 - `ZodValidationPipe` parses the body and query where a contract is declared.
 - A request body is read up to the server's ordinary limit (Fastify's default, about 1 MB); a larger one is answered `413` before any guard runs. A route that reads a whole file as text names its own limit with `@RouteConfig({ bodyLimit: <bytes> })`, and `bodyLimitFromRouteConfig` (`apps/api/src/common/route-body-limit.ts`, an `onRoute` hook added in `bootstrap.ts`) copies it onto the route. The books import routes and the Export menu's route are the ones that do, and the edge has a location of its own for each address with the same limit ([Books import and export](../accounts/books-import-and-export.md#how-large-a-file-may-be), [Exports](../admin/exports.md#on-the-server)). Everywhere else the proxy's own, smaller limit applies first.
 - On those routes a request over the ordinary limit waits for its turn before its body is read (`LargeRequests` in `apps/api/src/common/large-requests.ts`), because its rows stay in the API's memory until the work with them is done. Each copy of the API reads and answers one at a time, in the order they came; a smaller request never waits.

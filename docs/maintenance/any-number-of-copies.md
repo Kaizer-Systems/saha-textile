@@ -3,7 +3,7 @@ title: Any number of copies
 description: The guard rails that keep code right with any number of copies of each part, on one server or many.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - scripts/check-single-copy.mjs
     - scripts/single-copy-allowlist.json
@@ -135,6 +135,7 @@ runs the other again on what the first one saved.
 | `ledger:<ledger>`                   | What a cash box should hold: a payment out of it, and an entry of an earlier day in it                                                                                                                                                                                           |
 | `account:<business>`                | What a business owes and is owed                                                                                                                                                                                                                                                 |
 | `books-month:<month>`               | Whether a month of the books takes an entry: each entry dated in it, a change of its locks, a return that covers it marked filed and the close of its year. With the books' first month goes the month of the day before, where the opening balances and the opening stock stand |
+| `ledger-role:<role>`                | Which ledger plays a role in the books: the role given to a ledger by a person or a chart template, and its ledger made at the first use                                                                                                                                         |
 | `gst-returns:<registration>`        | The papers of a GST return being closed, and those issued under its GSTIN meanwhile                                                                                                                                                                                              |
 | `stockCount`                        | A stock count being posted, and goods counted before their bill was entered                                                                                                                                                                                                      |
 | `openingStock`, `broughtInBalances` | The day the books start, and the balances brought in from before it                                                                                                                                                                                                              |

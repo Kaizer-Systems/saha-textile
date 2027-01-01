@@ -802,6 +802,37 @@ describe('month locks and filings', () => {
 		});
 	});
 
+	it('takes the turn of a role before it looks who plays it, in the step that gives it to a ledger', async () => {
+		const turns = {
+			takeTurns: vi.fn(async (_names: readonly string[], _day: string | null, _context: unknown) => undefined),
+			turnsTaken: async () => 0,
+		};
+		const { service, books, audit } = ledgerBench({ parts: { turns } });
+		const write = { name: 'Made', groupId: BOOK_GROUPS[0]!.id, active: true, expectedUpdatedAt: null };
+		const made = await service.addLedger(write, 'adm_ca', ['new_role', 'shared_role']);
+		// Given to that ledger since somebody else read the chart: theirs is the answer, and none is made.
+		expect(await service.addLedger({ ...write, name: 'Second' }, 'adm_ca', ['new_role'])).toBe(made);
+		expect([books.addLedger.mock.calls.length, audit.append.mock.calls.length]).toEqual([1, 1]);
+		// A ledger of no role has nobody to wait for.
+		await service.addLedger({ ...write, name: 'Third' }, 'adm_ca');
+		// A chart template's ledgers, each by its key until it names its roles.
+		const ledger = { groupKey: BOOK_GROUPS[0]!.systemKey, name: 'Freight', handPosting: true };
+		const content = {
+			kind: 'chart',
+			groups: [],
+			ledgers: [
+				{ ...ledger, key: 'freight_in', roles: [] },
+				{ ...ledger, key: 'freight_out', roles: ['freight_role'] },
+			],
+		};
+		await service.addToChart(content as never, new Date(), TX);
+		expect(turns.takeTurns.mock.calls).toEqual([
+			[['ledger-role:new_role'], null, TX],
+			[['ledger-role:new_role'], null, TX],
+			[['ledger-role:freight_in', 'ledger-role:freight_role'], null, TX],
+		]);
+	});
+
 	it('takes the turn of the books’ eve with their first month, where what stood before them stands', async () => {
 		const taken: string[][] = [];
 		const takeTurns = async (names: string[]) => void taken.push(names);

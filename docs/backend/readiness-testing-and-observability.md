@@ -4,7 +4,7 @@ wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/health
     - apps/api/src/ops
@@ -76,7 +76,7 @@ The operations address has two keys, so that the key kept on the operator's comp
 
 | Route                      | Answer                                                                                                                                                                                                    |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue and the document queue                                                                                                          |
+| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue, the document queue and the queue of long documents                                                                             |
 | `GET /ops/messages`        | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox; a message reported `undelivered` counts as failed                                               |
 | `GET /ops/timed-jobs`      | Every timed job of the API and the worker: how its last run ended, when, for how long, on which copy, what it said (masked), and when it is next due; running and late are judged on the database's clock |
 | `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                                                 |
@@ -154,13 +154,14 @@ flowchart TD
     Contract --> Unit["Many pure domain/application unit tests"]
 ```
 
-| Layer              | Location                                  | Covers                                                                                                                              |
-| ------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Unit               | `*.test.ts` and `*.spec.ts` beside source | Pure rules, services, stores, components, contracts                                                                                 |
-| Integration        | `packages/adapters-db-mongo/test`         | Repositories, indexes and transactions against a replica set                                                                        |
-| API end-to-end     | `apps/api/e2e`                            | Session rotation, media pipeline, banners, review photos, catalogue                                                                 |
-| Browser end-to-end | `e2e`                                     | Playwright on desktop and phone: listings, product pages, sign-in, addresses, stock alerts, SEO; admin journeys including the Inbox |
-| Portal             | `scripts/validate-developer-portal.mjs`   | Metadata, sources, links and interactive component data                                                                             |
+| Layer                | Location                                                                                      | Covers                                                                                                                              |
+| -------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Unit                 | `test` in the API and in each package, a few beside the source; beside the source in the apps | Pure rules, services, stores, components, contracts                                                                                 |
+| Integration          | `packages/adapters-db-mongo/test`                                                             | Repositories, indexes and transactions against a replica set                                                                        |
+| API on a replica set | `apps/api/test/*-replica-set.test.ts`                                                         | A save sent twice at once, stopped between its writes, and changed beside it                                                        |
+| API end-to-end       | `apps/api/e2e`                                                                                | Session rotation, media pipeline and sharing, banners, review photos, catalogue, the sandbox                                        |
+| Browser end-to-end   | `e2e`                                                                                         | Playwright on desktop and phone: listings, product pages, sign-in, addresses, stock alerts, SEO; admin journeys including the Inbox |
+| Portal               | `scripts/validate-developer-portal.mjs`                                                       | Metadata, sources, links and interactive component data                                                                             |
 
 Run them with:
 

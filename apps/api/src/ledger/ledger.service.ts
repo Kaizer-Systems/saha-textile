@@ -64,6 +64,7 @@ import {
 	bookPartOf,
 	booksEve,
 	booksMonthTurn,
+	ledgerRoleTurn,
 	chargedByRun,
 	type CashRepository,
 	checkEditTax,
@@ -417,6 +418,11 @@ export class LedgerService {
 		await this.turns?.takeTurns(months.map(booksMonthTurn), null, context);
 	}
 
+	/** Takes the turn of each of these roles (`ledgerRoleTurn`) in the step that gives it to a ledger. */
+	async takeRoles(roles: readonly string[], context: TransactionContext): Promise<void> {
+		if (roles.length) await this.turns?.takeTurns(roles.map(ledgerRoleTurn), null, context);
+	}
+
 	/**
 	 * Saves what rests on the entries of these months, such as a year's close: `work` judges it and gives the save, which
 	 * is written only while no entry came into the months since; else `work` judges again. Null when one came in every
@@ -528,6 +534,8 @@ export class LedgerService {
 
 	/** A chart template's groups and ledgers the books lack, added with the step that installs it; returns their names. */
 	async addToChart(content: ChartTemplateContent, now: Date, context: TransactionContext): Promise<string[]> {
+		const roles = content.ledgers.flatMap(({ key, roles }) => rolesOf({ systemKey: key, roles }));
+		await this.takeRoles(roles, context);
 		return addChartItems(this.books, content, await this.chart(), now.toISOString(), context);
 	}
 
@@ -690,18 +698,17 @@ export class LedgerService {
 
 	/**
 	 * A new ledger saved under its fixed id: two first uses at the same moment make one, and the second finds it (review
-	 * B8), by the role it plays, or by that id where it plays none. When the id belongs to a ledger someone switched off,
-	 * a new active one is made, under an id of its own.
+	 * B8), by the role it plays (`saveNew`), or by that id where it plays none. When the id belongs to a ledger someone
+	 * switched off or took the role from, a new active one is made, under an id of its own.
 	 */
 	private async saveOnce(ledger: Ledger, by: string | null): Promise<Ledger> {
-		const [role] = rolesOf(ledger);
 		try {
 			return await this.saveNew(ledger, by);
 		} catch (error) {
 			if (!(error instanceof StaleRevisionError)) throw error;
-			const standing = (await this.chart()).ledgers.find(
-				(one) => one.active !== false && (role ? rolesOf(one).includes(role) : one.id === ledger.id),
-			);
+			const standing = ledger.roles.length
+				? undefined
+				: (await this.chart()).ledgers.find((one) => one.active !== false && one.id === ledger.id);
 			return standing ?? this.saveNew({ ...ledger, id: `led_${randomUUID()}` }, by);
 		}
 	}
@@ -709,18 +716,27 @@ export class LedgerService {
 	/**
 	 * A new ledger with its line in the edit log, both or neither. They are a step of their own although another one runs:
 	 * a ledger made for a role stays when the entry it was made for is refused or begins again, and is used the next time,
-	 * so the line that says who made it has to stay with it.
+	 * so the line that says who made it has to stay with it. The role it is found by is looked for in that step: given to
+	 * another ledger since the chart was read, that ledger is the answer and none is made.
 	 */
 	private async saveNew(ledger: Ledger, by: string | null): Promise<Ledger> {
-		await this.tx.withTransaction(
+		return this.tx.withTransaction(
 			async (context) => {
+				const [role] = ledger.roles;
+				if (role) {
+					await this.takeRoles([role], context);
+					const playing = (await this.books.chart()).ledgers.find(
+						(one) => one.active !== false && rolesOf(one).includes(role),
+					);
+					if (playing) return playing;
+				}
 				await this.books.addLedger(ledger, context);
 				const named = [{ field: 'name', after: ledger.name }];
 				await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, named, {}, context);
+				return ledger;
 			},
 			{ apart: true },
 		);
-		return ledger;
 	}
 
 	/** A new active ledger playing its roles, if any (the first is the one it is found by), in the given group. */

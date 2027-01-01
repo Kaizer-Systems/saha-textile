@@ -340,6 +340,67 @@ describe('a store’s month and changes to it (AT2, AT3)', () => {
 	});
 });
 
+describe('one’s own days, for somebody who may change other people’s', () => {
+	const rights = ['attendance.index', 'attendance.edit', 'attendance.approve'];
+	const priya = { userId: 'adm_priya', permissions: rights } as never;
+	const administrator = { userId: 'adm_priya', permissions: rights, administrator: true } as never;
+	const change = { status: 'present' as const, leaveKey: null, inAt: null, outAt: null, reason: 'Forgot to mark' };
+	const day = '2026-11-09';
+
+	it('a change is asked for and answered by somebody else, whoever asked for it', async () => {
+		const { service } = build();
+		expect(await service.change(priya, 'priya', day, change)).toMatchObject({
+			status: 'absent',
+			changedBy: null,
+			pending: { status: 'present', askedBy: 'adm_priya' },
+		});
+		await expect(service.decide(priya, 'priya', day, true)).rejects.toSatisfy(
+			(e) => status(e) === 403 && code(e) === 'attendance_own_request',
+		);
+		// Asked for by the manager: still not the person's own to answer, yes or no.
+		await service.change(manager, 'priya', day, change);
+		for (const yes of [true, false])
+			await expect(service.decide(priya, 'priya', day, yes)).rejects.toSatisfy(
+				(e) => status(e) === 403 && code(e) === 'attendance_own_record',
+			);
+		expect(await service.decide(accountant, 'priya', day, true)).toMatchObject({
+			status: 'present',
+			pending: null,
+		});
+		// Everyone else's day changes at once, as before.
+		expect(await service.change(priya, 'amit', day, change)).toMatchObject({ status: 'present', pending: null });
+	});
+
+	it('takes no change to them once the month is locked', async () => {
+		const month = { month: '2026-11', daysInMonth: 30, rows: [], lockedAt: '2026-12-01T06:00:00.000Z' };
+		const { service, days } = build({ month: month as unknown as Attendance, run: { status: 'draft' } });
+		await expect(service.change(priya, 'priya', day, change)).rejects.toSatisfy(
+			(e) => status(e) === 400 && code(e) === 'attendance_locked',
+		);
+		expect(days.save).not.toHaveBeenCalled();
+		expect(await service.change(priya, 'amit', day, change)).toMatchObject({ status: 'present' });
+	});
+
+	it('an Administrator’s own change applies at once, and the month marks whose row is the reader’s', async () => {
+		const { service } = build();
+		expect(await service.change(administrator, 'priya', day, change)).toMatchObject({
+			status: 'present',
+			changedBy: 'adm_priya',
+			pending: null,
+		});
+		const own = async (who: never) =>
+			(await service.grid(who, '2026-11', 'loc_gariahat', at('12:00'))).people.map((p) => [p.employeeId, p.own]);
+		expect(await own(priya)).toEqual([
+			['priya', true],
+			['amit', false],
+		]);
+		expect(await own(administrator)).toEqual([
+			['priya', false],
+			['amit', false],
+		]);
+	});
+});
+
 describe('a user with no stores, and a day changed twice', () => {
 	it('refuses a store month to a login with no stores set, and changes an existing day over its version', async () => {
 		const none = build({ access: null }).service;

@@ -15773,6 +15773,7 @@
 	"payroll_problem_attendance_run_not_draft": "এই মাসের বেতন আগেই অনুমোদিত, তাই হাজিরা আর বদলানো যায় না।",
 	"payroll_problem_attendance_not_your_store": "ওই দোকান আপনার দায়িত্বে নেই।",
 	"payroll_problem_attendance_own_request": "নিজের অনুরোধ নিজে অনুমোদন করা যায় না।",
+	"payroll_problem_attendance_own_record": "এটি আপনার নিজের হাজিরা নিয়ে। অন্য কাউকে এর উত্তর দিতে হবে।",
 	"payroll_problem_attendance_nothing_waiting": "ওই দিনে আর কিছু অপেক্ষায় নেই।",
 	"payroll_problem_attendance_day_changed": "এর মধ্যে কেউ দিনটি বদলেছেন। আবার খুলুন।",
 	"payroll_problem_leave_type_unknown": "এই ধরনের ছুটি আপনার জন্য চালু নেই।",

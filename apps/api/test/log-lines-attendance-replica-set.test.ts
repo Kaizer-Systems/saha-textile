@@ -33,7 +33,7 @@ import { PayrollRulesService } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { WageNoticesService } from '../src/payroll/wage-notices';
 import { WorklistService } from '../src/payroll/worklist';
-import { addStaff, bootOn, canRun, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
+import { addStaff, bootOn, canRun, OWNER_ID, owner, principal, refusal, service, shutDown } from './accuracy/boot';
 import { oneWithItsLine } from './accuracy/line-with-step';
 import { oneStore } from './accuracy/one-store';
 
@@ -344,5 +344,41 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 		await Promise.all([accept('SL'), accept('CL')]);
 		const amit = await new MongoEmployeeRepository().get(ids.amit);
 		expect([...(amit?.openingLeaveAccepted ?? [])].sort()).toEqual(['CL', 'EL', 'SL']);
+	});
+
+	it('one’s own day, for somebody who may change other people’s: asked for once, and answered by somebody else', async () => {
+		const employee = person('Mina Sen', { userId: 'adm_mina' });
+		const { id: mina } = await service(app, PayrollService).createEmployee(employee, new Date(), owner);
+		const editor = principal('adm_mina', ['attendance.index', 'attendance.edit', 'attendance.approve']);
+		// Everyone marked for a day: the others at once and the editor's own asked for, all of it or nothing.
+		const all = await oneWithItsLine('attendance.day.ask', () =>
+			attendance().markEveryone(editor, storeId, TODAY, { status: 'present', reason: 'All here' }),
+		);
+		// Rina's day is the machine's already: Amit alone is marked.
+		expect(all.done).toEqual({ marked: 1 });
+		expect(all.line).toMatchObject({ entityId: `${mina}_${TODAY}`, metadata: { asked: 'present' } });
+		expect(await days.get(ids.amit, TODAY)).toMatchObject({ status: 'present', changedBy: 'adm_mina' });
+		expect(await days.get(mina, TODAY)).toMatchObject({ changedBy: null, pending: { askedBy: 'adm_mina' } });
+		expect(await refusal(attendance().decide(editor, mina, TODAY, true))).toBe('attendance_own_request');
+
+		// Asked for twice at the same moment: one request and one line.
+		const day = '2026-12-01';
+		const lines = () => AuditLogModel.countDocuments({ action: 'attendance.day.ask', entityId: `${mina}_${day}` });
+		const ask = (status: 'present' | 'absent') =>
+			attendance().change(editor, mina, day, said(status, 'Forgot to mark'));
+		const twice = await Promise.allSettled([ask('present'), ask('present')]);
+		expect(twice.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
+		expect([await lines(), (await days.get(mina, day))?.version]).toEqual([1, 0]);
+
+		// Answered while it is asked for anew: whichever is saved first stands, and the other is refused.
+		const beside = await Promise.allSettled([attendance().decide(owner, mina, day, true), ask('absent')]);
+		expect(beside.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
+		const answered = beside[0].status === 'fulfilled';
+		expect(await days.get(mina, day)).toMatchObject(
+			answered
+				? { status: 'present', changedBy: OWNER_ID, pending: null, version: 1 }
+				: { changedBy: null, pending: { status: 'absent' }, version: 1 },
+		);
+		expect(await lines()).toBe(answered ? 1 : 2);
 	});
 });

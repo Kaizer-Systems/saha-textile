@@ -15773,6 +15773,7 @@
 	"payroll_problem_attendance_run_not_draft": "This month's payroll is already approved, so its attendance can't change.",
 	"payroll_problem_attendance_not_your_store": "That store isn't in your charge.",
 	"payroll_problem_attendance_own_request": "You can't approve your own request.",
+	"payroll_problem_attendance_own_record": "This is about your own attendance. Someone else has to answer it.",
 	"payroll_problem_attendance_nothing_waiting": "Nothing waits on that day any more.",
 	"payroll_problem_attendance_day_changed": "Someone changed that day meanwhile. Open it again.",
 	"payroll_problem_leave_type_unknown": "That leave type isn't in force for you.",

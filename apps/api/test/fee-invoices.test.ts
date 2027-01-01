@@ -162,10 +162,13 @@ function setup(
 		clearingFor: vi.fn(async () => (options.clearing === undefined ? { id: 'led_pine_clr' } : options.clearing)),
 	};
 	const bills = {
-		create: vi.fn(async (_write: unknown) => {
-			if (options.billRefused) throw new Error(options.billRefused);
-			return { id: 'eb_fee' };
-		}),
+		create: vi.fn(
+			async (_write: unknown, _now?: Date, added?: (bill: { id: string }, context: unknown) => Promise<void>) => {
+				if (options.billRefused) throw new Error(options.billRefused);
+				await added?.({ id: 'eb_fee' }, { tx: 1 });
+				return { id: 'eb_fee' };
+			},
+		),
 		post: vi.fn(async () => ({ id: 'eb_fee' })),
 		get: vi.fn(async (id: string) => ({ id, status: options.madeBill ?? 'draft' })),
 	};
@@ -372,7 +375,7 @@ describe('Match', () => {
 			expenseBillId: 'eb_fee',
 			booked: { chargesPaise: 1_000, gstPaise: 180, payouts: 1 },
 		});
-		// The bill is kept on the invoice before anything posts, then the invoice is matched with it.
+		// The bill is kept on the invoice in the bill's own step, then the invoice is matched with it.
 		expect(saved.map((s) => [s.status, s.expenseBillId])).toEqual([
 			['saved', 'eb_fee'],
 			['matched', 'eb_fee'],

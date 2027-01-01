@@ -19,6 +19,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	bankOfFeeInvoice,
 	DocumentUndo,
+	type ExpenseBillWrite,
 	FeeInvoiceWrite,
 	type FeeInvoice,
 	type FeeInvoiceBooked,
@@ -54,6 +55,8 @@ import { z } from 'zod';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { addingOnce } from '../common/once/adding-once';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -360,23 +363,27 @@ export class FeeInvoicesService {
 			voucherId: null,
 			reason: null,
 		});
-		await this.transactions
-			.withTransaction(async (context) => {
+		const by = invoice.createdBy;
+		const adding = addingOnce(
+			this.transactions,
+			'feeInvoice',
+			async (context) => {
 				await this.store.insertFeeInvoice(invoice, context);
-				await this.log.append(
-					invoice.createdBy,
-					'feeInvoice.save',
-					'feeInvoice',
-					invoice.id,
-					[],
-					facts,
-					context,
-				);
-			})
-			.catch((error: Error) => {
-				if (error.message !== 'fee_invoice_month_taken') throw error;
-				throw new ConflictException(accountsRefusal('fee_invoice_month_taken'));
-			});
+				await this.log.append(by, 'feeInvoice.save', 'feeInvoice', invoice.id, [], facts, context);
+				return invoice;
+			},
+			({ id, number }) => ({ id, number }),
+		);
+		return adding.catch((error: Error) => {
+			if (error.message !== 'fee_invoice_month_taken') throw error;
+			throw new ConflictException(accountsRefusal('fee_invoice_month_taken'));
+		});
+	}
+
+	/** One fee invoice as it is saved: the second answer to an invoice that was added. */
+	async get(id: string): Promise<FeeInvoice> {
+		const invoice = await this.store.feeInvoice(id);
+		if (!invoice) throw new NotFoundException(accountsRefusal('fee_invoice_not_found'));
 		return invoice;
 	}
 
@@ -418,8 +425,7 @@ export class FeeInvoicesService {
 
 	/** Match: everything the invoice still has to post, once. */
 	async match(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<FeeInvoice> {
-		const invoice = await this.store.feeInvoice(id);
-		if (!invoice) throw new NotFoundException(accountsRefusal('fee_invoice_not_found'));
+		const invoice = await this.get(id);
 		if (invoice.status === 'matched') throw new ConflictException(accountsRefusal('fee_invoice_matched'));
 		const by = principal?.userId ?? null;
 		const sent = bankOfFeeInvoice(invoice.methodRowId);
@@ -588,8 +594,7 @@ export class FeeInvoicesService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<FeeInvoice> {
-		const invoice = await this.store.feeInvoice(id);
-		if (!invoice) throw new NotFoundException(accountsRefusal('fee_invoice_not_found'));
+		const invoice = await this.get(id);
 		if (invoice.status !== 'matched') throw new ConflictException(accountsRefusal('fee_invoice_not_matched'));
 		if (invoice.expenseBillId && (await this.bills.get(invoice.expenseBillId)).status === 'posted')
 			throw refuse('fee_invoice_bill_stands');
@@ -670,7 +675,7 @@ export class FeeInvoicesService {
 			if (made.status === 'draft') await this.bills.post(made.id, principal, new Date(), BILL_OF_FEE_INVOICE);
 			return made.id;
 		}
-		const bill = await this.bills.create({
+		const write: ExpenseBillWrite = {
 			supplierId: invoice.supplierId,
 			billNumber: invoice.number,
 			billDate: invoice.date,
@@ -685,9 +690,12 @@ export class FeeInvoicesService {
 				credit: 'claim',
 				blockedClause: '',
 			})),
-		});
-		// Kept on the invoice before posting, so a bill refused at posting (a locked month) is posted on the next Match.
-		await this.store.saveFeeInvoice({ ...invoice, expenseBillId: bill.id });
+		};
+		// Saved on the invoice in the bill's own step, so a bill refused at posting (a locked month) is posted on the next
+		// Match, and no draft is ever left that its invoice doesn't know of.
+		const bill = await this.bills.create(write, new Date(), ({ id: expenseBillId }, context) =>
+			this.store.saveFeeInvoice({ ...invoice, expenseBillId }, context),
+		);
 		await this.bills.post(bill.id, principal, new Date(), BILL_OF_FEE_INVOICE);
 		return bill.id;
 	}
@@ -719,6 +727,7 @@ export class FeeInvoicesController {
 
 	@EveryPlaceOnly('act')
 	@Post()
+	@AddsOnce<FeeInvoicesController>('feeInvoice', ({ invoices }, { id }) => invoices.get(id))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'feeInvoiceSave', summary: 'Save a fee invoice as typed (H8)' })
 	create(

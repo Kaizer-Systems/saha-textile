@@ -86,13 +86,17 @@ export class CashMovesService {
 		const decided = { ...request, decidedBy: access.userId, decidedAt: now.toISOString() };
 		if (!approve) {
 			if (!reason.trim()) throw refuse('cash_move_reason_needed');
-			const saved = await this.saved(
-				this.store.save({ ...decided, status: 'rejected', reason: reason.trim() }, request.version),
-			);
-			await this.log.append(access.userId, 'cash.move.reject', 'cashMove', id, [
-				{ field: 'status', before: 'waiting', after: 'rejected' },
-			]);
-			return saved;
+			return this.tx.withTransaction(async (context) => {
+				const rejected = await this.saved(
+					this.store.save(
+						{ ...decided, status: 'rejected', reason: reason.trim() },
+						request.version,
+						context,
+					),
+				);
+				await this.logAnswer(access.userId, id, 'rejected', context);
+				return rejected;
+			});
 		}
 		if (request.kind === 'box_move') {
 			// A-67: the box must still hold it, beside the other moves approved from it and on their way. The box's turn
@@ -106,7 +110,7 @@ export class CashMovesService {
 				const moved = await this.saved(
 					this.store.save({ ...decided, status: 'approved' }, request.version, context),
 				);
-				await this.logApproved(access.userId, id, context);
+				await this.logAnswer(access.userId, id, 'approved', context);
 				return moved;
 			});
 		}
@@ -139,19 +143,24 @@ export class CashMovesService {
 			const deposited = await this.saved(
 				this.store.save({ ...decided, status: 'approved', voucherId: voucher.id }, request.version, context),
 			);
-			await this.logApproved(access.userId, id, context);
+			await this.logAnswer(access.userId, id, 'approved', context);
 			return deposited;
 		});
 	}
 
-	/** The edit log's line of an approval, saved in its transaction: both are kept, or neither is. */
-	private logApproved(by: string | null, id: string, context: TransactionContext): Promise<void> {
+	/** The edit log's line of an answer, saved in its transaction: both are kept, or neither is. */
+	private logAnswer(
+		by: string | null,
+		id: string,
+		answer: 'approved' | 'rejected',
+		context: TransactionContext,
+	): Promise<void> {
 		return this.log.append(
 			by,
-			'cash.move.approve',
+			answer === 'approved' ? 'cash.move.approve' : 'cash.move.reject',
 			'cashMove',
 			id,
-			[{ field: 'status', before: 'waiting', after: 'approved' }],
+			[{ field: 'status', before: 'waiting', after: answer }],
 			{},
 			context,
 		);

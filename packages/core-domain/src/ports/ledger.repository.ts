@@ -91,7 +91,7 @@ export interface GeneralLedgerRepository {
 	/** Vouchers set to undo themselves on or before a day and not yet reversed (Q3 reversal date). */
 	dueReversals(day: string): Promise<JournalVoucher[]>;
 	/** Whether any posted line uses the ledger (a used ledger is switched off, never removed). */
-	ledgerInUse(ledgerId: string): Promise<boolean>;
+	ledgerInUse(ledgerId: string, context?: TransactionContext): Promise<boolean>;
 	/** Q3 drafts: not posted, no number. */
 	listDrafts(): Promise<VoucherDraft[]>;
 	getDraft(id: string): Promise<VoucherDraft | null>;

@@ -92,20 +92,26 @@ export interface ProductRepository {
 	 * visitors go to another product keeps it.
 	 */
 	leaveCollection(ids: readonly string[], context?: TransactionContext): Promise<void>;
-	/** The products that offer an attribute, whatever their status, each with the values of it that it offers. */
-	offering(
-		attributeCode: string,
-		context?: TransactionContext,
-	): Promise<{ productId: string; valueCodes: string[] }[]>;
 	/**
-	 * Writes an attribute's name, and the names of its values, to every product that offers it; and each correction to
-	 * the products whose value still has what it corrects. What a product chose itself stays.
+	 * Discontinued products that send their visitors to a page whose address changes keep sending them there. All moves
+	 * at once: of two pages that change places, neither one's products are moved twice.
+	 */
+	followReplacements(moves: readonly { from: string; to: string }[], context?: TransactionContext): Promise<void>;
+	/** Whether any product, whatever its status, offers the attribute. */
+	anyOffering(attributeCode: string, context?: TransactionContext): Promise<boolean>;
+	/** The values of an attribute that products offer, whatever their status, each once and in the order of their codes. */
+	valuesOffered(attributeCode: string, context?: TransactionContext): Promise<string[]>;
+	/**
+	 * Writes an attribute's name, and the names of its values, to the next products that offer it, in id order after
+	 * `part.after`; and each correction to those whose value still has what it corrects. What a product chose itself
+	 * stays. Answers the products it reached: fewer than `part.limit` when there is none behind them.
 	 */
 	followAttribute(
 		attribute: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>,
 		corrections: readonly ValueCorrection[],
+		part: { after: string; limit: number },
 		context?: TransactionContext,
-	): Promise<void>;
+	): Promise<string[]>;
 	/**
 	 * The categories a product is filed under as stored now, read inside the running transaction: what a save in that
 	 * transaction replaces, even when somebody else saved the product a moment before. Empty for an unknown product.
@@ -116,8 +122,13 @@ export interface ProductRepository {
 	/** Whether any product, of any status, is filed in the category. A step passes its context and reads inside itself. */
 	anyInCategory(categoryId: string, context?: TransactionContext): Promise<boolean>;
 	deleteById(id: string): Promise<void>;
-	/** Live product slugs for the storefront redirect allow-list. */
-	listPublicSlugs(): Promise<string[]>;
+	/**
+	 * The slugs of the products the shop serves, in slug order: all of them for the storefront's redirect allow-list, or
+	 * one range of them for a part of the sitemap.
+	 */
+	listPublicSlugs(range?: { skip: number; limit: number }): Promise<string[]>;
+	/** How many products `listPublicSlugs` lists. */
+	countPublicSlugs(): Promise<number>;
 	/** The live product with this product code, for the short `/p/<code>` address. */
 	findPublicSlugBySku(sku: string): Promise<string | null>;
 	/** Live products per category, with the first product's lead photo. */

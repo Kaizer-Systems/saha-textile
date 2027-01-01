@@ -68,6 +68,7 @@ export class LedgerController {
 
 	@NotPlaceBound('the chart of accounts is one for the whole company')
 	@Post('chart/groups')
+	@AddsOnce<LedgerController>('accountGroup', ({ ledger }, { id }) => ledger.group(id))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'addAccountGroup', summary: 'Add a group under another' })
 	addGroup(
@@ -79,6 +80,7 @@ export class LedgerController {
 
 	@NotPlaceBound('the chart of accounts is one for the whole company')
 	@Post('chart/ledgers')
+	@AddsOnce<LedgerController>('ledger', ({ ledger }, { id }) => ledger.one(id))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'addLedger', summary: 'Add a ledger to a group' })
 	addLedger(

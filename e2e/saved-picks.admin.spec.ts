@@ -148,6 +148,8 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 		});
 
 		test('a product keeps what it is offered with', async ({ page }) => {
+			// Three pickers, each searched, on the longest form there is: on CI's machine about a minute.
+			test.setTimeout(120_000);
 			const path = `/admin/catalog/products/${ids.form}`;
 			const lists = ['relatedProductIds', 'upsellProductIds', 'crossSellProductIds'] as const;
 			const form = await api.ok('GET', path);

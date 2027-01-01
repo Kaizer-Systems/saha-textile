@@ -127,6 +127,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { addingOnce } from '../common/once/adding-once';
 import { CashPayments } from '../cash/cash-payments';
 import { ClaimsService } from '../cash/claims.service';
 import { codedRefusal } from '../common/coded-refusal';
@@ -672,14 +673,19 @@ export class PayrollService {
 		};
 		await this.personDays?.check(null, employee, datePersonOf(principal), now);
 		if (birthDateNeeded(employee)) throw refuse('employee_birth_date_needed');
-		return this.keyed(() =>
-			this.transactions.withTransaction(async (context) => {
-				await this.employees.insert(employee, context);
-				await this.openingPay?.log(null, employee, principal, now, context);
-				await this.logLogin(null, employee, principal, now, context);
-				return employee;
-			}),
-		);
+		const adding = async (context: TransactionContext): Promise<Employee> => {
+			await this.employees.insert(employee, context);
+			await this.openingPay?.log(null, employee, principal, now, context);
+			await this.logLogin(null, employee, principal, now, context);
+			return employee;
+		};
+		return this.keyed(() => addingOnce(this.transactions, 'payrollEmployee', adding, ({ id }) => ({ id })));
+	}
+
+	/** The second answer to an employee who was added: as the list shows them, by what the person may see now. */
+	async added(id: string, principal: AuthenticatedPrincipal | undefined): Promise<EmployeeView> {
+		const [view] = await this.view([await this.employee(id)], principal);
+		return view as EmployeeView;
 	}
 
 	/** A masked number sent back unchanged keeps the stored one. */

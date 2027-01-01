@@ -63,4 +63,8 @@ export class SaleAwareVariantRepository implements ProductVariantRepository {
 	deleteById(variantId: string, context?: TransactionContext) {
 		return this.inner.deleteById(variantId, context);
 	}
+
+	deleteForProduct(productId: string, context?: TransactionContext) {
+		return this.inner.deleteForProduct(productId, context);
+	}
 }

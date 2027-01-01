@@ -4,7 +4,7 @@ wide: true
 description: NestJS module wiring, dependency-injection tokens, adapters, the background worker and deployment hardening.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/app.module.ts
     - apps/api/src/config/app-config.ts
@@ -41,7 +41,7 @@ flowchart TD
     App --> Content["Content: Media, Blog, LegalPages, PageBuilder, Events, StoreLocations, Languages, Countries, Communications, DeliveryReports, Mailboxes"]
     App --> Orders["Orders: AdminOrders, OrdersSetup, BusinessSetOff, OrderRouting, OrderShipsFrom, StockOutNotes, Returns, Disputes, Shipping, Fx"]
     App --> Stock["Stock: Purchasing, Locations, DeliveryBills, Transfers"]
-    App --> Accounts["Accounts: Company, Ledger, Banks, Cash, Counter, SelfInvoices, ExpenseBills, GovCorrections, Assets, Gst, GstSetOff, GstReports, Reports, Documents, Payroll, Exports"]
+    App --> Accounts["Accounts: Company, DateRules, AccountsTemplatesRoutes, PartyOpenings, Ledger, Banks, Cash, Counter, SelfInvoices, ExpenseBills, GovCorrections, Assets, Gst, GstSetOff, GstReports, Reports, Documents, Payroll, Exports"]
     App --> Insights["InsightsModule"]
     App --> Cluster["ClusterModule"]
     App --> Ops["HealthModule, OpsModule, CriticalCssModule"]
@@ -85,6 +85,7 @@ Tokens are declared in `apps/api/src/infra/tokens.ts`. There is one token for ea
 | Account repositories                                           | `MongoCustomerRepository`, `MongoAdminUserRepository`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Auth repositories                                              | Sessions, credentials, OTP, OAuth state, provider identities, pending signup and contact change, reset, verification, invite and rate-limit repositories, and the codes and links waiting to be sent                                                                                                                                                                                                                                                                                                                                                   |
 | Authorization repositories                                     | `MongoRoleRepository`, `MongoAdminUserRoleAssignmentRepository`; extra permissions and staff ID reservations                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Saves and what follows them                                    | `ONCE_KEY_REPOSITORY` (the one-time keys of saves that add something, [Saves that add something once](./adds-once.md)) and `WAITING_MESSAGE_REPOSITORY` (messages written in the step of a save and sent after it)                                                                                                                                                                                                                                                                                                                                     |
 | Governance repositories                                        | `MongoAuditLogRepository`, `MongoConsentRepository`, notification settings, templates and outbox, Communications switches, consent to offers and its history, terms acceptances, offer SMS held for the promotional hours, and each country's hours, public holidays, time zones and daily counts                                                                                                                                                                                                                                                      |
 | Media repositories                                             | Media assets, roles and profiles, folders, favourites, share links, the storage ledger, zip jobs, swatch cuts, email pictures, content blocks, site settings, reviews                                                                                                                                                                                                                                                                                                                                                                                  |
 | Content repositories                                           | Blog posts, categories and tags, legal pages, page layouts, saved blocks and preview tokens, shop events and the sale price book, store locations, languages and language coverage, countries we don't offer and what uses them, wishlist, search analytics                                                                                                                                                                                                                                                                                            |
@@ -140,7 +141,7 @@ Meilisearch has no package of its own; its adapter lives in `apps/api/src/search
 
 ## Background worker
 
-The worker is the same image as the API, started with `apps/api/src/worker.ts`. `composeMediaWorker` consumes two BullMQ queues.
+The worker is the same image as the API, started with `apps/api/src/worker.ts`. `composeMediaWorker` consumes three BullMQ queues.
 
 | Queue                         | Work                                                                                                    |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -155,6 +156,7 @@ Every worker start registers the schedules again (idempotently) in the `Asia/Kol
 | Job                    | Schedule         | Work                                                                                                                                                       |
 | ---------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search-outbox`        | Every 30 seconds | Counts the website's stock again after a location's switch, works out the stock of sets whose pieces moved, then sends waiting search changes to the index |
+| `attribute-changes`    | Every 30 seconds | Lets the products of a changed attribute follow it, 500 at a time, and asks search for them                                                                |
 | `page-go-live-waiting` | Every minute     | Page Builder Go Lives waiting for pictures                                                                                                                 |
 | `insights-refresh`     | Every 2 minutes  | Rewrites the Insights daily summaries of orders changed since the last run                                                                                 |
 | `reprocess-stale`      | Every 15 minutes | Finishes reprocessing after an image size ladder edit                                                                                                      |

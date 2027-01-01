@@ -1,6 +1,7 @@
 export * from './pagination';
 export * from './catalog.repository';
 export * from './catalog-extended.repository';
+export * from './attribute-change.repository';
 export * from './order.repository';
 export * from './cart.repository';
 export * from './customer.repository';

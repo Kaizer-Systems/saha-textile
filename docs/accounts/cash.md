@@ -3,7 +3,7 @@ title: Cash
 description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, cash entered after its day's sheet was closed, cash from one buyer and to one person against the income-tax limits, petty expenses, refills of a fixed float, and staff expense claims.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff late cash entry closed sheet explained by left to settle petty expense refill expense claim reimbursement 40A(3) cash limit paid anyway not deductible exception rule 6DD rule 26 RS-CASH-EXCEPTIONS
 source_of_truth:
     - packages/contracts/src/cash.ts
@@ -214,6 +214,8 @@ Version 3 of the shared chart (`CH-COMMON`) adds the Petty expenses group with e
 
 Cash follows the person's locations through [the place guard](../backend/security-and-identity.md). The lists, today's sheet and the petty check cover the locations the person works at, and are refused (`403 location_out_of_scope`) for someone who works at none. A sheet, a box's refill and a claim open at a location the person may see, and every step on them (opening a sheet on a box, counting, submitting, settling, a move and receiving it, a refill, deciding a claim) needs the person to work at the record's location. A new claim names its location (`location_needed` without one). Saving the settings, and releasing the suspense amounts that are due (every location's at once), need every location.
 
+A count, a cash move typed on the sheet, a petty expense, a refill and a claim each carry a one-time key. Pressed twice, or sent again after a lost answer, they count once and answer as the first time ([Saves that add something once](../backend/adds-once.md)).
+
 ## Collections
 
-`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per box, person's day (paid or paying) and order, so two cash payments at once are judged in turn; a day's rows remove themselves a week later).
+`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per box, person's day (paid or paying) and order, so two cash payments at once are judged in turn; a day's rows remove themselves a week later). The books keep their other turns there as well, such as a month's, a ledger role's and a business account's.

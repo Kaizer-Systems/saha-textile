@@ -24,7 +24,7 @@ import { canRun } from './accuracy/boot';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_folder_figures_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/media-folder-figures-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_folder_figures_test';
+const DATABASE = 'saha_textile_folder_figures_test';
 const ACTOR = 'adm_1';
 
 describe.skipIf(!canRun())('what a Media folder says it holds', { timeout: 60_000 }, () => {

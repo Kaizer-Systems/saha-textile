@@ -137,17 +137,34 @@ describe('a ledger the system adds the first time something posts to it', () => 
 	});
 
 	it.each([
-		['made for a role', (s: LedgerService) => s.ensureRoleLedger('pf', 'PF payable', 'duties_and_taxes', 'adm_ca')],
-		['added by a person', (s: LedgerService) => s.addLedger(PAYABLE, 'adm_ca')],
-	])('is saved with its line in one step, its own whatever step runs: one %s', async (_, add) => {
+		[
+			'made for a role, in a step of its own whatever step runs',
+			{ apart: true },
+			(s: LedgerService) => s.ensureRoleLedger('pf', 'PF payable', 'duties_and_taxes', 'adm_ca'),
+		],
+		['added by a person', undefined, (s: LedgerService) => s.addLedger(PAYABLE, 'adm_ca')],
+	])('is saved with its line in one step: one %s', async (_, step, add) => {
 		const { service, books, audit, withTransaction } = build();
 		await add(service);
-		expect(withTransaction.mock.calls.map(([, options]) => options)).toEqual([{ apart: true }]);
+		expect(withTransaction.mock.calls.map(([, options]) => options)).toEqual([step]);
 		expect([books.addLedger.mock.calls[0]?.[1], audit.append.mock.calls[0]?.[1]]).toEqual([STEP, STEP]);
 		// Its line can't be written: whoever asked for the ledger hears so.
 		const full = build();
 		full.audit.append.mockRejectedValueOnce(new Error('disk_full'));
 		await expect(add(full.service)).rejects.toThrow('disk_full');
+	});
+
+	it('is saved, with its line, in the step of what it is made for', async () => {
+		const { service, books, audit, withTransaction } = build();
+		const group = { id: 'grp_bank', nature: 'asset' as const };
+		const made = await service.addLedgerIn(STEP, { name: 'HDFC current', group, active: false }, 'adm_ca');
+		expect(made).toMatchObject({ name: 'HDFC current', groupId: 'grp_bank', nature: 'asset', active: false });
+		expect(books.addLedger).toHaveBeenCalledExactlyOnceWith(made, STEP);
+		expect(audit.append).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ action: 'accounts.ledger.create', entityId: made.id, actorUserId: 'adm_ca' }),
+			STEP,
+		);
+		expect(withTransaction).not.toHaveBeenCalled();
 	});
 
 	it('is the one somebody else made at that moment: by its id where it plays no role, renamed or not', async () => {

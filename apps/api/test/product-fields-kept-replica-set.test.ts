@@ -26,7 +26,7 @@ import { oneStore, supplierOf } from './accuracy/one-store';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_product_fields_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/product-fields-kept-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_product_fields_test';
+const DATABASE = 'saha_textile_product_fields_test';
 const { tant, kurta, banarasi } = CATALOGUE;
 
 describe.skipIf(!canRun())('a step that changes one thing of a product', { timeout: 120_000 }, () => {
@@ -108,18 +108,17 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 				},
 			},
 		);
-		// Taken off by somebody else (outside the attribute's step) right after the step has read which products offer it.
+		// Taken off by somebody else (outside the products' step) right after that step has read what they have to follow.
 		let hasRead!: () => void;
 		const elsewhere = new Promise<void>((go) => (hasRead = go)).then(() => takenOff(kurta.productId));
-		const real = MongoProductRepository.prototype.offering;
-		vi.spyOn(MongoProductRepository.prototype, 'offering').mockImplementation(async function (
+		const real = MongoProductRepository.prototype.followAttribute;
+		vi.spyOn(MongoProductRepository.prototype, 'followAttribute').mockImplementation(async function (
 			this: MongoProductRepository,
 			...args
 		) {
-			const found = await real.apply(this, args);
 			hasRead();
 			await elsewhere;
-			return found;
+			return real.apply(this, args);
 		});
 		await service(app, TaxonomyService).saveAttribute(fabric('Handloom cotton'), OWNER_ID);
 

@@ -508,7 +508,7 @@ Checkout holds the order's pieces for 15 minutes and hands the browser to the pa
 file ^orders/
 -->
 
-These routes need a session but not a particular audience; ownership decides the answer. Order creation validates cart ownership, then saves the order and removes the cart in one transaction. Reads return 404 for an order the caller does not own, unless the caller is an admin holding `order.index`.
+The signed-in shopper's own orders. They take only a storefront session and read by that shopper's own id, so another person's order number answers 404. An order is made by the checkout (`POST /storefront/checkout/place`) or in the admin, and the admin reads and moves orders through `/admin/orders`.
 
 ## Privacy routes
 
@@ -538,11 +538,10 @@ The stop page and the newsletter. These routes are public: a personal link, sign
 - One error shape, `ApiErrorResponse`, for every failure.
 - Response compression with Brotli or gzip above 1 KB.
 
-Four global guards run in this order on every route: the cookie audience guard, the refresh-reuse guard, the CSRF guard and the session guard.
+Five global guards run in this order on every route: the cookie audience guard, the refresh-reuse guard, the CSRF guard, the session guard and the location reach guard. After them a route marked `@AddsOnce` or `@AddsEachOnce` answers a save that is done already with its record. See [Request path](/backend/request-lifecycle#request-path).
 
 ## Limitations
 
-- `POST /orders` has no idempotency key. A retried request can create a second order. The shop's checkout (`POST /storefront/checkout/place`) uses an idempotency key.
 - `POST /privacy/export` and `POST /privacy/erase` acknowledge the request with 202 and do not run an export or an erasure.
 - Health readiness answers 503 when MongoDB or Redis is down. Search is reported but not required, because the shop lists from MongoDB without it.
 - Page Builder write routes mostly show `theme_option.index` as their access because the guard asks for that code; the service then checks the page-level draft or go-live permission.

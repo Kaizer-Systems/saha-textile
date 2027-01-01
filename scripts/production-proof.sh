@@ -57,7 +57,7 @@ build_images() {
 	echo 'Building images'
 	docker run -d --name saha-textile-proof-registry -p "127.0.0.1:$REGISTRY_PORT:5000" registry:3 >/dev/null
 	for target in api storefront admin ops; do
-		docker build --quiet -f "$ROOT_DIR/docker/images/Dockerfile" --target "$target" \
+		node "$ROOT_DIR/scripts/docker-room.mjs" docker build --quiet -f "$ROOT_DIR/docker/images/Dockerfile" --target "$target" \
 			-t "$REGISTRY/saha-textile-$target:proof" "$ROOT_DIR" >/dev/null
 		docker push --quiet "$REGISTRY/saha-textile-$target:proof" >/dev/null
 	done

@@ -242,7 +242,6 @@ describe('a set whose piece has no HSN of its own', () => {
 		};
 		const service = new BundleAdminService(
 			catalog as never,
-			products as never,
 			{ findByProductId: vi.fn(async () => bundle), countUsingMethod: vi.fn(async () => 1) } as never,
 			methods as never,
 			new BundleReader(products as never, variants as never, methods as never, null),

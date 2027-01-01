@@ -18,6 +18,7 @@ import {
 	type AuditLog,
 	PayslipEditsInput,
 	type Employee,
+	type SalaryRevisionInput,
 	type PayrollRow,
 	type PayrollRun,
 	type PayslipByRules,
@@ -59,6 +60,7 @@ import { z } from 'zod';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { refusalCodeOf } from '../common/coded-refusal';
+import { AddsEachOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -272,10 +274,10 @@ export function chargesOf(rows: readonly PayrollRow[], pay: PayrollRules, scheme
 export class PayslipEditsService {
 	constructor(
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'get' | 'save'>,
-		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'get' | 'save'>,
+		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'get'>,
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
-		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'accept'>,
+		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'keepFigures'>,
 		/** The Feature switches, for a draft prepared before the run kept the schemes switched off for it. */
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
@@ -322,32 +324,23 @@ export class PayslipEditsService {
 				if (typed !== undefined) structure[h] = whole(typed);
 			}
 			structure.other += whole(recurring);
+			const headsChanged = Object.values(edits.heads).some((v) => v !== undefined) || recurring > 0;
+			const revision: SalaryRevisionInput | null = headsChanged
+				? {
+						way: { kind: 'heads', structure },
+						from: next,
+						templateId: null,
+						typed: {},
+						lockCtc: false,
+						reason: `Kept from the payslip of ${month}`,
+						agreed: true,
+					}
+				: null;
+			const { advance } = edits.deductions;
+			const typed = { revision, ...(advance === undefined ? {} : { advancePerMonthINR: advance / 100 }) };
 			try {
-				const headsChanged = Object.values(edits.heads).some((v) => v !== undefined) || recurring > 0;
-				if (headsChanged) {
-					await this.revisions.accept(
-						id,
-						{
-							way: { kind: 'heads', structure },
-							from: next,
-							templateId: null,
-							typed: {},
-							lockCtc: false,
-							reason: `Kept from the payslip of ${month}`,
-							agreed: true,
-						},
-						principal,
-						now,
-					);
-				}
-				const advance = edits.deductions.advance;
-				if (advance !== undefined) {
-					const latest = (await this.employees.get(id)) as Employee;
-					await this.employees.save(
-						{ ...latest, advancePerMonthINR: advance / 100, updatedAt: now.toISOString() },
-						latest.version,
-					);
-				}
+				// A payslip with nothing typed that stays (a one-off line, a tax of that month) changes no pay.
+				if (revision || advance !== undefined) await this.revisions.keepFigures(id, typed, principal, now);
 				out.push({ employeeId: id, ok: true, problem: null });
 			} catch (error) {
 				out.push({ employeeId: id, ok: false, problem: refusalCodeOf(error) });
@@ -444,6 +437,7 @@ export class PayslipEditsController {
 	constructor(private readonly edits: PayslipEditsService) {}
 
 	@Post('keep-figures')
+	@AddsEachOnce('keptFigures')
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({
 		operationId: 'payrollKeepFigures',

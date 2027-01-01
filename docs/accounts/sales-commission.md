@@ -3,7 +3,7 @@ title: Sales commission
 description: Every counter bill names its salesman. While Sales commission is on for the business and the shop, the bill earns that salesman commission by a rule set, held until its pay date, paid by payroll once, taken back on a return, and booked on the sale day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: salesman sold by sales commission commission rule set rule builder where commission rules apply switch shop exception designation on hold pay date return window take back credit note payroll payslip statement my commission full and final settlement written off commission payable on hold try it on a sale test sale
 source_of_truth:
     - packages/contracts/src/commission.ts
@@ -112,6 +112,7 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 ## Right with any number of copies
 
 - Each entry carries a key that a unique index holds to one row (`once-per.ts`: one commission entry per sale line and step, salesman change, or credit note issued or undone and entry), so the same bill, change or credit note never writes twice.
+- A new rule set and a new exception carry a one-time key, so **Save** pressed twice, or sent again after a lost answer, adds one ([Saves that add something once](../backend/adds-once.md)). Each save of the settings, a rule set or an exception is one step with its line in the audit log.
 - Every change to an entry names the version it read. A payroll approval and a return on the same entry never both win: one is refused and nothing is half done.
 - A bill's salesman change saves the order over its revision, so two changes at once make one.
 - A credit note issued or undone on a bill with commission saves the order in the same transaction too, so it and a salesman change at the same moment never both go by the bill as it was: the change is made before it or after it, or is refused (`order_changed`) and can be made again.

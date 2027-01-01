@@ -169,6 +169,8 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			}
 		},
 		MongoAuditLogRepository: plain,
+		MongoAttributeChangeRepository: plain,
+		MongoAttributeDefinitionRepository: plain,
 		MongoMarketingConsentRepository: plain,
 		MongoCommunicationSwitchRepository: plain,
 		// The offer SMS window the worker's sender reads (owner, 24 Dec 2026).

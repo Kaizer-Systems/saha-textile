@@ -54,6 +54,7 @@ function harness(start: ProductRow = product(), faqs: unknown = null) {
 			return null;
 		},
 		change: changeThrough((row: ProductRow) => (saved = row)),
+		followReplacements: async () => undefined,
 	};
 	const variantRepo = {
 		listForProduct: async () => [...variants.values()],

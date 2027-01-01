@@ -427,6 +427,19 @@ const makeVersions = async (
 };
 
 /**
+ * A product's first photo, with the sizes only such a photo needs (`primaryOnly` roles). The job is queued before the
+ * product is saved, so the photo is marked here, by the run that makes them. While another run has the photo, this one
+ * only marks it: that run finds the mark at its end and asks for one more.
+ */
+export const processMainPhoto = async (
+	deps: ProcessMediaAssetDeps,
+	input: { assetId: string },
+): Promise<ProcessOutcome> => {
+	await deps.assets.change(input.assetId, { servesAsPrimary: true });
+	return processMediaAsset(deps, { assetId: input.assetId, reprocess: true });
+};
+
+/**
  * One more run when something it makes files for was asked while this one ran, when no other job could claim the photo:
  * a version, or the main photo's sizes of a photo that became a product's first one.
  */

@@ -3,7 +3,7 @@ title: Commands
 description: Every pnpm command a developer or operator runs, grouped by task, with what each does and when to use it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: pnpm commands scripts cheat sheet dev lint typecheck test coverage e2e build mongo redis stack secrets deploy server layout console portal seed search rebuild local refresh format
 source_of_truth:
     - package.json

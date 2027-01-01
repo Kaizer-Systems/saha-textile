@@ -1,9 +1,11 @@
 import { type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
 import { duplicateStep, newAdjust, newCondition, newGroup, newNode, newResult, newStep } from '@core/shipping/blocks';
+import { choose, chosenIn, listsNamed, optionsOf } from '@shared/ui/select/select.testing';
 
 import { SrbGroup } from './srb-group';
 import { SrbNode } from './srb-node';
@@ -284,22 +286,66 @@ describe('a condition group (srb-group, rb04)', () => {
 		expect((last().items[0] as ShippingCondition).value).toBeNull();
 		c.setRange(0, { ...range, value: [100, 200] }, 1, '300');
 		expect((last().items[0] as ShippingCondition).value).toEqual([100, 300]);
-		expect(c.selectedList(['a'])).toEqual(['a']);
-		expect(c.selectedList(5)).toEqual([]);
-		const select = document.createElement('select');
-		select.multiple = true;
-		for (const value of ['c1', 'c2']) {
-			const option = document.createElement('option');
-			option.value = value;
-			select.append(option);
-		}
-		c.pickCategories(0, range, select);
+		c.pickCategories(0, range, []);
 		expect((last().items[0] as ShippingCondition).value).toBeNull();
-		(select.options[1] as HTMLOptionElement).selected = true;
-		c.pickCategories(0, range, select);
+		c.pickCategories(0, range, ['c2']);
 		expect((last().items[0] as ShippingCondition).value).toEqual(['c2']);
 		const item = newCondition();
 		expect(c.asCondition(item)).toBe(item);
 		expect(c.asGroup(item)).toBe(item);
+	});
+
+	it('draws each value as a list: nothing chosen yet, one category, and several once the categories are read', async () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				SrbGroup,
+				TranslocoTestingModule.forRoot({
+					langs: { en: {} },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					preloadLangs: true,
+				}),
+			],
+		});
+		const fixture = TestBed.createComponent(SrbGroup);
+		const out: ShippingConditionGroup[] = [];
+		fixture.componentInstance.groupChange.subscribe((next) => out.push(next));
+		const settle = async () => {
+			for (let i = 0; i < 3; i += 1) {
+				fixture.detectChanges();
+				await new Promise((done) => setTimeout(done));
+			}
+		};
+		fixture.componentRef.setInput('group', {
+			...newGroup(),
+			items: [
+				condition({ field: 'delivery.zone', op: 'is', value: null }),
+				condition({ field: 'line.mainCategory', op: 'is', value: 'c2' }),
+				condition({ field: 'line.category', op: 'isOneOf', value: ['c1', 'c2'] }),
+				condition({ field: 'line.madeToOrder', op: 'is', value: false }),
+			],
+		});
+		await settle();
+		const values = () => listsNamed(fixture.nativeElement as HTMLElement, 'en.ship_condition_value');
+		expect([chosenIn(values()[0]), optionsOf(values()[0])[0]?.disabled]).toEqual(['', true]);
+		expect(optionsOf(values()[2])).toEqual([]);
+		expect(chosenIn(values()[3])).toBe(false);
+
+		fixture.componentRef.setInput('categories', [
+			{ id: 'c1', label: 'Sarees' },
+			{ id: 'c2', label: 'Silk' },
+			{ id: 'c3', label: 'Cotton' },
+		]);
+		await settle();
+		expect(chosenIn(values()[1])).toBe('c2');
+		expect(values()[2]?.textContent).toContain('Sarees');
+		expect(values()[2]?.textContent).toContain('Silk');
+		// Showing what is saved changes nothing by itself.
+		expect(out).toEqual([]);
+
+		choose(values()[2], 'c3');
+		expect((out.at(-1)?.items[2] as ShippingCondition).value).toEqual(['c1', 'c2', 'c3']);
+		choose(values()[0], 'international');
+		expect((out.at(-1)?.items[0] as ShippingCondition).value).toBe('international');
 	});
 });

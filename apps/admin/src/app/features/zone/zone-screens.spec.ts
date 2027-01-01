@@ -2,7 +2,7 @@ import { type Provider, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { TranslocoService } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
@@ -23,6 +23,7 @@ import {
 import { ZonesGateway } from '@core/zones/zones.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
+import { choose, chosenIn, listsNamed, optionsOf } from '@shared/ui/select/select.testing';
 
 import { ZoneConditions, startValue } from './zone-conditions';
 import { ZoneEditor, isoToLocalInput, zoneProblemsOf } from './zone-editor';
@@ -553,15 +554,55 @@ describe('zone conditions', () => {
 		expect(c.num('₹1,200')).toBe(1200);
 		expect(c.num('x')).toBe(0);
 		expect(c.splitIds(' p1, p2  p3,,')).toEqual(['p1', 'p2', 'p3']);
-		const select = document.createElement('select');
-		select.multiple = true;
-		for (const value of ['a', 'b']) {
-			const option = document.createElement('option');
-			option.value = value;
-			option.selected = value === 'b';
-			select.append(option);
-		}
-		expect(c.selected(select)).toEqual(['b']);
+	});
+
+	it('draws yes or no and several categories as lists, and shows the saved ones once the categories are read', async () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				ZoneConditions,
+				TranslocoTestingModule.forRoot({
+					langs: { en: {} },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					preloadLangs: true,
+				}),
+			],
+		});
+		const fixture = TestBed.createComponent(ZoneConditions);
+		const changes: ZoneConditionGroup[] = [];
+		fixture.componentInstance.groupChange.subscribe((next) => changes.push(next));
+		const settle = async () => {
+			for (let i = 0; i < 3; i += 1) {
+				fixture.detectChanges();
+				await new Promise((done) => setTimeout(done));
+			}
+		};
+		fixture.componentRef.setInput('group', {
+			...newZoneGroup(),
+			items: [
+				{ ...newZoneCondition(), field: 'line.isOnSale', op: 'is', value: false },
+				{ ...newZoneCondition(), field: 'line.categoryIds', op: 'isOneOf', value: ['a', 'b'] },
+			],
+		});
+		await settle();
+		const root = fixture.nativeElement as HTMLElement;
+		const categories = () => listsNamed(root, 'en.zone_categories')[0];
+		const yesNo = () => listsNamed(root, 'en.zone_value')[0];
+		expect([chosenIn(yesNo()), optionsOf(categories()).length]).toEqual(['no', 0]);
+		fixture.componentRef.setInput('categories', [
+			{ id: 'a', label: 'Sarees' },
+			{ id: 'b', label: 'Silk' },
+			{ id: 'c', label: 'Cotton' },
+		]);
+		await settle();
+		expect(categories()?.textContent).toContain('Sarees');
+		expect(categories()?.textContent).toContain('Silk');
+		// Showing what is saved changes nothing by itself.
+		expect(changes).toEqual([]);
+		choose(categories(), 'c');
+		expect(changes.at(-1)?.items[1]).toMatchObject({ value: ['a', 'b', 'c'] });
+		choose(yesNo(), 'yes');
+		expect(changes.at(-1)?.items[0]).toMatchObject({ value: true });
 	});
 
 	it('changes fields, operators, values and the join, and adds and removes rows', () => {

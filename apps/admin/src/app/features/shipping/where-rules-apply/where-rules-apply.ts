@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -58,7 +59,7 @@ const choiceOf = (value: string): ShippingExceptionChoice =>
 @Component({
 	selector: 'app-where-rules-apply',
 	templateUrl: './where-rules-apply.html',
-	imports: [PageWrapper, FormFields, FormsModule, TranslocoModule, ReadFailed],
+	imports: [PageWrapper, FormFields, FormsModule, TranslocoModule, ReadFailed, Select2, Select2OptionDirective],
 })
 export class WhereRulesApply {
 	private readonly gateway = inject(ShippingGateway);

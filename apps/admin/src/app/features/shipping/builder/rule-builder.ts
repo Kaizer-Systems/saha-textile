@@ -18,6 +18,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbDropdownModule, NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { ruleSetReadsWeight, validateShippingRuleSet, type ShippingIssue } from '@saha-textile/core-domain/shipping';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { Subject, catchError, debounceTime, firstValueFrom, forkJoin, map, of, switchMap } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
@@ -83,6 +84,8 @@ const HISTORY = 50;
 		SrbNode,
 		SrbTry,
 		ShortDateTimePipe,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class RuleBuilder {

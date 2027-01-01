@@ -604,12 +604,6 @@
 			},
 			"each": []
 		},
-		"api/transfers": {
-			"several": {
-				"TransfersService.eWayBillChanged": 2
-			},
-			"each": []
-		},
 		"api/worker": {
 			"several": {
 				"composeMediaWorker": 2,

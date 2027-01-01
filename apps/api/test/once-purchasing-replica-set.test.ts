@@ -532,6 +532,31 @@ describe.skipIf(!canRun())('saves of the purchase and stock pages', { timeout: 9
 		});
 	});
 
+	it('sends back no more than came when two forms are sent at the same moment', async () => {
+		const came = await receiveStock(
+			copies[0],
+			await sendStock(copies[0], {
+				from: warehouse,
+				to: shop,
+				lines: [{ variantId: tant.variantId, quantity: 3 }],
+			}),
+		);
+		const answers = await raceAtOnce(2, (at) =>
+			ask(copies[at as 0 | 1], person, {
+				url: `/admin/transfers/${came.id}/back`,
+				body: { lines: [{ lineId: came.lines[0]?.lineId, quantity: 2 }], note: `From form ${at}` },
+				headers: formKey(),
+			}),
+		);
+		const said = answers.map((run) => (run.ok ? (run.value.refusal?.code?.split(':')[0] ?? null) : run.error));
+		expect(said.toSorted()).toEqual(['transfer_back_too_many', null]);
+		const now = await service(copies[0], TransfersService).get(came.id);
+		expect(now.sentBackBy).toHaveLength(1);
+		expect(
+			await getMongoose().connection.collection('stockTransfers').countDocuments({ 'backOf.id': came.id }),
+		).toBe(1);
+	});
+
 	it('is another save for each new opening of the form, with the same contents or not', async () => {
 		const save = {
 			url: '/admin/purchase-orders',

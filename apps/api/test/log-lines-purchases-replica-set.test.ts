@@ -174,7 +174,11 @@ describe.skipIf(!canRun())('a purchases step and its line in the edit log', { ti
 		const other = await suppliers.get(await shop.business({}, null));
 		const { gstin: theirs, pan } = other;
 		vi.spyOn(MongoSupplierRepository.prototype, 'findByGstin').mockResolvedValueOnce(null);
-		const same = SupplierWrite.parse({ ...saved, gstin: theirs, pan });
+		const answer = { kind: 'slip', reason: 'The GSTIN of their other firm' };
+		const same = SupplierWrite.parse({
+			...(await suppliers.get(supplierId)),
+			...{ gstin: theirs, pan, change: answer },
+		});
 		expect(await refusal(suppliers.update(supplierId, same, OWNER_ID))).toBe('gstin_taken');
 		expect((await suppliers.get(supplierId)).gstin).toBe(saved.gstin);
 	});

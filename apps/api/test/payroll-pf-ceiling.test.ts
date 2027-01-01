@@ -333,7 +333,10 @@ describe('a month approved before the software had the ceiling', () => {
 		expect((await desk.getRun(month))?.outOfDate).toBeNull();
 		await step(desk, month, 'approved');
 		const posted = await step(desk, month, 'posted');
-		expect(posted.rows).toEqual([plain]);
+		// Approved, it also keeps what the payslip says of the person; its figures are the ones prepared.
+		const { onPayslip, ...figures } = posted.rows[0] as PayrollRow;
+		expect([posted.rows.length, figures]).toEqual([1, plain]);
+		expect(onPayslip?.ratesPaise['basic']).toBe(plain.monthSalaryPaise);
 	});
 
 	it('names in a draft of September only who earns above ₹15,000, and preparing it again puts it right', async () => {

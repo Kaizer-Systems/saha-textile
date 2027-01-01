@@ -7,11 +7,11 @@ import {
 	EmployeeEdit,
 	EmployeeWrite,
 } from '@saha-textile/contracts';
-import type { AuditLogRepository, EmployeeRepository } from '@saha-textile/core-domain';
+import type { AuditLogRepository } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuditLogsService } from '../src/admin/audit-logs.service';
-import { AUDIT_LOG_REPOSITORY, EMPLOYEE_REPOSITORY } from '../src/infra/tokens';
+import { AUDIT_LOG_REPOSITORY } from '../src/infra/tokens';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { bootOn, canRun, owner, refusal, service, shutDown } from './accuracy/boot';
@@ -121,10 +121,13 @@ describe.skipIf(!canRun())('an employee’s new name', { timeout: 120_000 }, () 
 
 	it('is refused over what somebody else saved in the meantime', async () => {
 		const edit = await typed({ name: NEW, change: change(TODAY) });
-		const store = app.get<EmployeeRepository>(EMPLOYEE_REPOSITORY, { strict: false });
 		const other = await now();
-		meanwhile(store, 'save', 'before', () => staff.save({ ...other, designation: 'Weaver' }, other.version));
+		// Each module makes its own store of the employees, so the save is met in what they share.
+		const saves = meanwhile(MongoEmployeeRepository.prototype, 'save', 'before', () =>
+			staff.save({ ...other, designation: 'Weaver' }, other.version),
+		);
 		expect(await refusal(save(edit))).toBe('employee_changed');
+		expect(saves.calls()).toBe(2);
 		expect(await now()).toMatchObject({ name: OLD, designation: 'Weaver' });
 		expect(await names()).toEqual([OLD, OLD]);
 	});

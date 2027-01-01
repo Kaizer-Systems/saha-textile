@@ -71,6 +71,7 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 			change && DetailChange.parse(change),
 		);
 	/** An invoice as the register of numbers and the invoices hold it. */
+	let count = 0;
 	const issue = async (number: string, locationId: string | null = null) => {
 		const now = new Date().toISOString();
 		const day = now.slice(0, 10);
@@ -82,7 +83,7 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		await connection.collection('issuedNumbers').insertOne({
 			_id: `reg_${number}` as never,
 			...held,
-			series: 'taxInvoice',
+			...{ series: 'taxInvoice', scope: held.gstin, year: '2026-27', count: (count += 1) },
 			day,
 			issuedAt: now,
 			holder: { kind: 'taxInvoice', id: number },
@@ -237,7 +238,9 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 			legalName: NEW,
 			names: [{ legalName: OLD }, { legalName: NEW }],
 		});
-		expect((await lines('company.registration.save'))[0]).toMatchObject({ metadata: change });
+		expect((await lines('company.registration.save'))[0]).toMatchObject({
+			metadata: { change: 'day', on: '2026-12-20' },
+		});
 	});
 
 	it('is kept with the location: its papers print the address of their own day', async () => {

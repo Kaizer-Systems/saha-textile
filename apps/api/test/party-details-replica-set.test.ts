@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AuditLogListQuery,
@@ -42,6 +44,8 @@ describe.skipIf(!canRun())('a party whose details changed', { timeout: 120_000 }
 	let partyId: string;
 
 	beforeAll(async () => {
+		// The browser tests' small country files: without them the API reads the bucket's.
+		process.env.GEO_DATA_DIR = resolve(__dirname, '../../../e2e/fixtures/geo');
 		app = await bootOn(DATABASE);
 		vi.useFakeTimers({ toFake: ['Date'] });
 		shop = new TwoAccounts(app);
@@ -73,7 +77,7 @@ describe.skipIf(!canRun())('a party whose details changed', { timeout: 120_000 }
 		const { legalName, gstin: number } = await shop.businesses.get(partyId);
 		const address = {
 			...{ fullName: legalName, line1: '10 Sample Street', city: 'Kolkata', state: 'West Bengal' },
-			...{ gstStateCode: '19', postalCode: '700016', countryCode: 'IN' },
+			...{ gstStateCode: '19', postalCode: '700016', country: 'India', countryCode: 'IN' },
 		};
 		const id = `ord_${key().slice(0, 8)}`;
 		await shop.orders.create(

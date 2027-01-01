@@ -117,6 +117,7 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 		);
 		const { id } = made.done;
 		const changed = supplierWrite({
+			revision: made.done.revision ?? 0,
 			...{ shortName: 'Tant', contactName: 'Mitali', phone: '9830055555', email: 'loom@example.test' },
 			address: { line: '5 Loom Lane', city: 'Phulia', pin: '741402' },
 		});
@@ -171,12 +172,16 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 		it('is the new one, for a supplier changed, a supplier added, and a business that sells to us', async () => {
 			const { id } = await suppliers().create(supplierWrite({ gstin: null, kind: 'unregistered' }), OWNER_ID);
 			const regular = supplierWrite({ gstin: gstin('19', 'AABFT5002K'), pan: 'AABFT5002K' });
-			await suppliers().update(id, regular, OWNER_ID);
+			const update = async (more: object = {}) =>
+				suppliers().update(
+					id,
+					{ ...regular, revision: (await suppliers().get(id)).revision, ...more },
+					OWNER_ID,
+				);
+			await update();
 			expect((await suppliers().get(id)).taxType).toBe('intra_state');
 
-			await meanwhile(MongoSupplierRepository.prototype, '27', () =>
-				suppliers().update(id, { ...regular, paymentTermsDays: 30 }, OWNER_ID),
-			);
+			await meanwhile(MongoSupplierRepository.prototype, '27', () => update({ paymentTermsDays: 30 }));
 			expect(await suppliers().get(id)).toMatchObject({ taxType: 'inter_state', paymentTermsDays: 30 });
 
 			const added = await meanwhile(MongoSupplierRepository.prototype, '19', () =>

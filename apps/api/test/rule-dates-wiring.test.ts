@@ -23,6 +23,7 @@ import {
 	TEMPLATE_INSTALL_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../src/infra/tokens';
+import { HomeStateSuppliers } from '../src/purchasing/home-state-suppliers';
 import { OpeningStockDays } from '../src/purchasing/opening-stock-days';
 
 /**
@@ -54,6 +55,7 @@ describe('the rule-set and company services as Nest builds them', () => {
 				{ provide: LAW_UPDATES_REPOSITORY, useValue: value('lawUpdates') },
 				{ provide: DateRulesService, useValue: value('dates') },
 				{ provide: DetailChangesService, useValue: value('details') },
+				{ provide: HomeStateSuppliers, useValue: value('suppliers') },
 				{ provide: OpeningStockDays, useValue: value('openingStock') },
 				{ provide: CASH_REPOSITORY, useValue: value('turns') },
 				{ provide: TRANSACTION_MANAGER, useValue: value('transactions') },
@@ -83,6 +85,6 @@ describe('the rule-set and company services as Nest builds them', () => {
 			value('openingStock'),
 		]);
 		expect([company['turns'], company['transactions']]).toEqual([value('turns'), value('transactions')]);
-		expect(company['details']).toEqual(value('details'));
+		expect([company['details'], company['suppliers']]).toEqual([value('details'), value('suppliers')]);
 	});
 });

@@ -95,6 +95,8 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 	});
 
 	beforeAll(async () => {
+		// What a bank account is sealed with; without it none is kept.
+		process.env.PAYROLL_PII_KEY = Buffer.alloc(32, 7).toString('base64');
 		app = await bootOn(DATABASE);
 		vi.useFakeTimers({ toFake: ['Date'] });
 		clock('2027-01-01');

@@ -290,6 +290,7 @@ describe('payslips (S6)', () => {
 
 	it('says what was paid: the account the run kept, and the heads of an older row from the salary of its month', async () => {
 		const meera = row('emp_meera', 'Meera', {
+			paidDays: 31,
 			grossPaise: 3_200_000,
 			onPayslip: {
 				ratesPaise: {},

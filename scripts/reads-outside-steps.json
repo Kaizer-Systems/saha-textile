@@ -6,7 +6,6 @@
 				"MongoAccountsTemplateRepository.list",
 				"MongoBankRepository.list",
 				"MongoBundlePriceMethodRepository.findById",
-				"MongoCashRepository.boxes",
 				"MongoCommissionRepository.findRuleSet",
 				"MongoCompanyRepository.findRegistrationByGstin",
 				"MongoCompanyRepository.getFeatures",

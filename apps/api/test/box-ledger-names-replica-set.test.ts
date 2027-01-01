@@ -1,9 +1,9 @@
 import {
+	AuditLogModel,
 	MongoCashRepository,
 	MongoGeneralLedgerRepository,
 	MongoLocationRepository,
 } from '@saha-textile/adapters-db-mongo';
-import { AuditLogModel } from '@saha-textile/adapters-db-mongo/models';
 import { type CashBoxWrite, CashSettingsWrite, LocationWrite } from '@saha-textile/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

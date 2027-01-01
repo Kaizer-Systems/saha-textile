@@ -915,7 +915,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 	});
 
 	it('handles nobody signed in, missing records, refused writes, take-overs and filings', async () => {
-		const { service, books } = setup({ noProfile: true, counts: {} });
+		const { service, books, audit } = setup({ noProfile: true, counts: {} });
 		expect(await service.isSuperAdmin(undefined)).toBe(false);
 		expect((await service.chart()).groups.some((g) => g.systemKey === 'capital_account')).toBe(true);
 		await expect(

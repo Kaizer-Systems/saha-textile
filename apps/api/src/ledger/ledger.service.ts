@@ -42,7 +42,7 @@ import {
 	type VoucherAttachment,
 	type VoucherDetail,
 	VoucherDraft,
-	type VoucherDraftWrite,
+	VoucherDraftWrite,
 	type VoucherEdit,
 	type VoucherHistory,
 	type VoucherKind,
@@ -309,6 +309,9 @@ type PostedListener = (
 	context: TransactionContext,
 	undone: JournalVoucher | undefined,
 ) => Promise<void>;
+
+/** What a draft says; who made it and when is the record's own. */
+const DraftContent = VoucherDraftWrite.omit({ expectedUpdatedAt: true });
 
 /**
  * The general ledger (accounts brief Q, T, D10; owner-approved 2026-11-23). Every voucher is checked by the core
@@ -1267,7 +1270,7 @@ export class LedgerService {
 		});
 		const keep = async (context: TransactionContext): Promise<VoucherDraft> => {
 			await this.books.saveDraft(draft, current ? expectedUpdatedAt : null, context);
-			const diffs = changedFields(current, draft);
+			const diffs = changedFields(current && DraftContent.parse(current), DraftContent.parse(draft));
 			if (diffs.length)
 				await this.log(
 					draft.updatedBy,

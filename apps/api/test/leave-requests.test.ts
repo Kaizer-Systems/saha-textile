@@ -468,7 +468,7 @@ describe('a leave request (L A)', () => {
 		const asks = (from: number) =>
 			write(
 				'CL',
-				[0, 1, 2, 3].map((n) => [`2026-12-${from + n}`, 'full'] as [string, 'full']),
+				[0, 1, 2, 3].map((n) => [`2026-12-${String(from + n).padStart(2, '0')}`, 'full'] as [string, 'full']),
 			);
 		// Seven days are left: four and four are one too many, and either alone would do.
 		expect(await build().service.askMine(rina, asks(7), NOW)).toHaveLength(4);

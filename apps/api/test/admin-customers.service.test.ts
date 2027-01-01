@@ -1,7 +1,6 @@
 import { DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { ConflictException } from '@nestjs/common';
-import type { Customer } from '@saha-textile/contracts';
-import type { PasswordResetToken } from '@saha-textile/core-domain';
+import type { Customer, PasswordResetToken } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';

@@ -45,6 +45,7 @@ import type {
 import { seal, unseal } from '../common/sealing';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { accountLink, type AccountPage } from './account-links';
+import { messageKeys, messageSecrets } from './message-secrets';
 import { TokenHasher } from './token-hasher';
 import {
 	AUDIT_LOG_REPOSITORY,

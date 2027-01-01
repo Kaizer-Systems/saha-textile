@@ -347,11 +347,12 @@ describe('the card’s messages', () => {
 			email: 'buyer@example.com',
 			mobile: null,
 			self: true,
+			again: 'gift_card:press_1',
 		});
 		expect(send).toHaveBeenCalledWith(
 			expect.objectContaining({
 				templateKey: 'gift_card_to_give',
-				idempotencyKey: 'giftCard:gc_1:email:2026-12-08T00:00:00.000Z',
+				idempotencyKey: 'gift_card:press_1:email',
 				variables: expect.objectContaining({
 					add_url: '/en/gift-cards/add/l',
 					has_message: false,

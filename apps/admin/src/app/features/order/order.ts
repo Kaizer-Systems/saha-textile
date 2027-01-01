@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, type ParamMap, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { attentionTileLine, toOrderTableRow, type OrderTableRow } from '@core/orders/order-format';
 import { injectAdminOrdersQuery, orderTablePage } from '@core/orders/orders.gateway';
@@ -13,7 +14,6 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { Table } from '@shared/ui/table/table';
 
 import type { OrderChannel, OrderListFilter, OrderListQuery, OrderPaymentStatus } from '@saha-textile/contracts';
-import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 /** Split shipments v5 § 7.2 (approved 29 Nov): widths matched to what each column holds; Buyer takes the rest. */
 const LIST_COLUMNS: ITableColumn[] = [

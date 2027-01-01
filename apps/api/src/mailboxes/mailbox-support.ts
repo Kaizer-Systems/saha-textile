@@ -23,6 +23,9 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 
 /** The audit action written for every message sent from the admin. */
 export const MESSAGE_SENT = 'mailbox.message_sent';
+
+/** Gmail answered, and would not do it: trying the same again gives the same answer. */
+export const GMAIL_REFUSED = 'gmail_refused';
 /** Newest sends read back per lookup; older ones simply show no name. */
 const SENT_LOOKUP = 200;
 
@@ -168,7 +171,7 @@ export class MailboxBookkeeping {
 			const status = (error as { status?: unknown }).status;
 			if (status === 429) throw new HttpException(accountsRefusal('gmail_busy'), 429);
 			const refused = typeof status === 'number' && status >= 400 && status < 500;
-			throw new HttpException(accountsRefusal(refused ? 'gmail_refused' : 'gmail_not_answering'), 502);
+			throw new HttpException(accountsRefusal(refused ? GMAIL_REFUSED : 'gmail_not_answering'), 502);
 		}
 	}
 

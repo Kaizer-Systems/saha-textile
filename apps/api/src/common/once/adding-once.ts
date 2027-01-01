@@ -78,6 +78,15 @@ export async function addingOnce<T>(
 	return !save || save.open ? steps.withTransaction(work) : keptOnce(steps, save, work, added);
 }
 
+/**
+ * For what has to be taken back in the request that saved it (the mailbox refused the mail an order says was sent): its
+ * key goes in the same step, so the same form can be sent again. Anywhere else there is no key to take off.
+ */
+export async function forgetOnce(kind: OnceKind, context: TransactionContext): Promise<void> {
+	const save = pendingSave(kind);
+	if (save?.done) await save.keys.forget(save.of, context);
+}
+
 /** One of the several records of a route marked `@AddsEachOnce`, by its own name in what the page sent. */
 export interface OneOfSeveral {
 	/** What stays the same however often the form is sent: the product it is a copy of, the person whose pay it changes. */

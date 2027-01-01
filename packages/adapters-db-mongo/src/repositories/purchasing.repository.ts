@@ -515,8 +515,8 @@ export class MongoPurchaseOrderRepository implements PurchaseOrderRepository {
 		return versionedSave(PurchaseOrderModel, 'purchase_order', order, {}, expectedVersion, context);
 	}
 
-	async remove(id: string): Promise<void> {
-		await PurchaseOrderModel.deleteOne({ _id: id, status: 'draft' }).exec();
+	async remove(id: string, context?: TransactionContext): Promise<void> {
+		await PurchaseOrderModel.deleteOne({ _id: id, status: 'draft' }, { session: sessionFrom(context) }).exec();
 	}
 
 	async openForSupplier(supplierId: string): Promise<PurchaseOrder[]> {

@@ -14,6 +14,7 @@ import {
 	type MailboxTokenStore,
 	type SavedReplyRepository,
 	type StoredSavedReply,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import {
@@ -350,7 +351,7 @@ const toOutbox = (doc: MailboxOutboxDoc): OutboxItem => ({
 
 /** Undo Send rows. Each status change is one `findOneAndUpdate` guarded by the current status. */
 export class MongoMailboxOutboxRepository implements MailboxOutboxRepository {
-	async create(item: OutboxItem): Promise<OutboxItem> {
+	async create(item: OutboxItem, context?: TransactionContext): Promise<OutboxItem> {
 		await MailboxOutboxModel.create(
 			[
 				{
@@ -369,7 +370,7 @@ export class MongoMailboxOutboxRepository implements MailboxOutboxRepository {
 					claimedAt: item.claimedAt ? new Date(item.claimedAt) : null,
 				},
 			],
-			{ session: sessionFrom() },
+			{ session: sessionFrom(context) },
 		);
 		return item;
 	}
@@ -395,26 +396,36 @@ export class MongoMailboxOutboxRepository implements MailboxOutboxRepository {
 		return claimed;
 	}
 
-	async cancel(id: string): Promise<OutboxItem | null> {
+	async cancel(id: string, context?: TransactionContext): Promise<OutboxItem | null> {
 		const doc = await MailboxOutboxModel.findOneAndUpdate(
 			{ _id: id, status: 'queued' },
 			{ $set: { status: 'cancelled' } },
-			{ new: true },
+			{ new: true, session: sessionFrom(context) },
 		)
 			.lean<MailboxOutboxDoc>()
 			.exec();
 		return doc ? toOutbox(doc) : null;
 	}
 
-	async markSent(id: string, sent: { id: string; threadId: string }): Promise<void> {
+	async markSent(id: string, sent: { id: string; threadId: string }, context?: TransactionContext): Promise<void> {
 		await MailboxOutboxModel.updateOne(
 			{ _id: id },
 			{ $set: { status: 'sent', sentMessageId: sent.id, threadId: sent.threadId } },
+			{ session: sessionFrom(context) },
 		).exec();
 	}
 
-	async setStatus(id: string, status: Exclude<OutboxStatus, 'sent'>, attemptsDelta = 0): Promise<void> {
-		await MailboxOutboxModel.updateOne({ _id: id }, { $set: { status }, $inc: { attempts: attemptsDelta } }).exec();
+	async setStatus(
+		id: string,
+		status: Exclude<OutboxStatus, 'sent'>,
+		attemptsDelta = 0,
+		context?: TransactionContext,
+	): Promise<void> {
+		await MailboxOutboxModel.updateOne(
+			{ _id: id },
+			{ $set: { status }, $inc: { attempts: attemptsDelta } },
+			{ session: sessionFrom(context) },
+		).exec();
 	}
 
 	async findActiveForDraft(mailboxId: string, draftId: string): Promise<OutboxItem | null> {

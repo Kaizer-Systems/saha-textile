@@ -57,6 +57,7 @@ type OtherKind =
 	| 'product'
 	| 'productDraft'
 	| 'productQuestion'
+	| 'purchaseOrderMail'
 	| 'purchaseReturnSettlement'
 	| 'recurringEntry'
 	| 'review'

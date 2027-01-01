@@ -115,6 +115,14 @@
 				"PaymentRequestsService.messageSent"
 			],
 			"reason": "The message waits in a row of its own, written in the step that saves what it speaks of, and goes after it. After a stop the round of waiting messages sends it under the same key and closes the row."
+		},
+		{
+			"in": ["InboxService.dispatchDue"],
+			"reason": "Each message that waits is claimed, sent and marked in steps of its own. After a stop the next round asks Gmail what became of it before it sends anything."
+		},
+		{
+			"in": ["PurchaseOrdersService.send"],
+			"reason": "The order says it was sent, and keeps its mail as a row, in one step; the mail goes after it. After a stop the mailbox's round finds the row and sends it, or takes back what the order says."
 		}
 	],
 	"each": [
@@ -435,10 +443,6 @@
 			"several": {
 				"ContactMessagesService.deliver": 3,
 				"ContactMessagesService.submit": 2,
-				"InboxService.cancelSend": 2,
-				"InboxService.deliver": 2,
-				"InboxService.dispatchDue": 4,
-				"InboxService.reconcile": 2,
 				"MailboxSettingsService.saveSignature": 2,
 				"MailboxesAdminService.completeSignIn": 2,
 				"MailboxesAdminService.disconnect": 2,
@@ -520,8 +524,6 @@
 				"PurchaseEntriesService.post": 2,
 				"PurchaseEntriesService.void": 2,
 				"PurchaseItemsService.createDraftProduct": 2,
-				"PurchaseOrdersService.remove": 2,
-				"PurchaseOrdersService.send": 2,
 				"PurchaseReturnUndoService.undo": 2,
 				"PurchaseReturnsService.remove": 2,
 				"PurchaseReturnsService.send": 2,

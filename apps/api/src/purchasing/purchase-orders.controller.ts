@@ -156,6 +156,7 @@ export class PurchaseOrdersController {
 
 	@AtPlace('purchaseOrder', 'act')
 	@Post(':id/send')
+	@AddsOnce<PurchaseOrdersController>('purchaseOrderMail', ({ orders }, { params }) => orders.get(String(params.id)))
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.send')
 	@Returns(PurchaseOrder)

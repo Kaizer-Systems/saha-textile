@@ -27,6 +27,8 @@ import {
 	addDays,
 	daysBetween,
 	type DocumentRendererPort,
+	type MailedOrder,
+	type OutboxItem,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
 	type StockReadRepository,
@@ -45,6 +47,7 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { forgetOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { DocumentFormatsService } from '../documents/document-formats.service';
@@ -84,7 +87,9 @@ export class PurchaseOrdersService {
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 		/** The date rules: the day the goods are wanted by. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
-	) {}
+	) {
+		inbox?.onNotMailed((order, context) => this.notMailed(order, context));
+	}
 
 	private withLate(order: PurchaseOrder, today: string): PurchaseOrder {
 		return { ...order, late: purchaseOrderLate({ status: order.status, expectedBy: order.expectedBy, today }) };
@@ -358,13 +363,13 @@ export class PurchaseOrdersService {
 	async remove(id: string, actor: string | null): Promise<void> {
 		const order = await this.load(id);
 		if (order.status !== 'draft') throw refuse('order_delete_draft_only', 'Only a draft order can be deleted.');
-		await this.orders.remove(id);
-		await this.support.record({
-			actor,
-			action: 'purchase.order.delete',
-			entityType: 'purchase_order',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} deleted draft order ${order.number} for ${order.supplierName}.`,
+		const text = `${await this.support.nameOf(actor)} deleted draft order ${order.number} for ${order.supplierName}.`;
+		await this.support.inTransaction(async (context) => {
+			await this.orders.remove(id, context);
+			await this.support.record(
+				{ actor, action: 'purchase.order.delete', entityType: 'purchase_order', entityId: id, text },
+				context,
+			);
 		});
 	}
 
@@ -538,7 +543,8 @@ export class PurchaseOrdersService {
 
 	/**
 	 * po03: email with the PDF through a connected mailbox (replies land in Inbox), or only mark
-	 * it sent when staff download the PDF and send it another way. Either way it is Sent.
+	 * it sent when staff download the PDF and send it another way. Either way it is Sent. The mail is made ready first,
+	 * kept in the step that saves the order, and goes only after it: once for one press.
 	 */
 	async send(id: string, body: PurchaseOrderSend, actor: string | null): Promise<PurchaseOrder> {
 		const order = await this.load(id);
@@ -567,31 +573,7 @@ export class PurchaseOrdersService {
 			const supplier = await this.suppliers.findById(order.supplierId);
 			if (supplier) order.supplierOnPaper = supplierOnPaper(supplier, 'atIssue');
 		}
-		if (body.via === 'email') {
-			if (!this.inbox) throw refuse('mailbox_unavailable', 'Mailboxes are not set up on this server.');
-			if (!body.mailboxId || !body.from)
-				throw refuse('mailbox_required', 'Pick the mailbox to send from.', 'mailboxId');
-			if (body.to.length === 0) throw refuse('recipient_required', "Add the supplier's email address.", 'to');
-			if (!actor) throw refuse('mail_needs_sign_in', 'Sign in again to send mail.');
-			const file = await this.pdf(id);
-			await this.inbox.send(actor, body.mailboxId, {
-				from: body.from,
-				to: body.to,
-				cc: [],
-				bcc: [],
-				sendAnyway: false,
-				keepDraftAttachments: false,
-				subject: body.subject || `Purchase order ${order.number}`,
-				body: body.message,
-				attachments: [
-					{
-						filename: file.fileName,
-						mimeType: 'application/pdf',
-						data: Buffer.from(file.data).toString('base64'),
-					},
-				],
-			});
-		}
+		const mail = body.via === 'email' ? await this.readyMail(order, body, actor) : null;
 		const now = new Date().toISOString();
 		const next: PurchaseOrder = {
 			...order,
@@ -605,18 +587,98 @@ export class PurchaseOrdersService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		const version = await this.support.guardStale(() => this.orders.save(next, order.version));
-		await this.support.record({
-			actor,
-			action: 'purchase.order.send',
-			entityType: 'purchase_order',
-			entityId: id,
-			text:
-				body.via === 'email'
-					? `${await this.support.nameOf(actor)} emailed ${order.number} to ${order.supplierName} (${body.to.join(', ')}) from ${body.from} with the PDF.`
-					: `${await this.support.nameOf(actor)} marked ${order.number} sent to ${order.supplierName} (PDF downloaded to send another way).`,
+		const text = mail
+			? `${await this.support.nameOf(actor)} emailed ${order.number} to ${order.supplierName} (${body.to.join(', ')}) from ${body.from} with the PDF.`
+			: `${await this.support.nameOf(actor)} marked ${order.number} sent to ${order.supplierName} (PDF downloaded to send another way).`;
+		const { sentAt, sentVia, sentBy } = order;
+		const before = order.status === 'draft' ? null : { sentAt, sentVia, sentBy };
+		const saving = this.support.guardStale(() =>
+			this.support.adding(
+				'purchaseOrderMail',
+				async (context) => {
+					const version = await this.orders.save(next, order.version, context);
+					await this.support.record(
+						{ actor, action: 'purchase.order.send', entityType: 'purchase_order', entityId: id, text },
+						context,
+					);
+					return { version, kept: mail && (await mail.keep({ id, version, before }, context)) };
+				},
+				({ kept }) => ({ id: kept?.id ?? id }),
+			),
+		);
+		const { version, kept } = await saving.catch(async (error: unknown) => {
+			await mail?.drop();
+			throw error;
 		});
+		if (kept) await mail?.send(kept);
 		return { ...next, version };
+	}
+
+	/** The order's email, finished and waiting in the mailbox: what can be wrong with it is said before the order is saved. */
+	private async readyMail(order: PurchaseOrder, body: PurchaseOrderSend, actor: string | null) {
+		const { inbox } = this;
+		if (!inbox) throw refuse('mailbox_unavailable', 'Mailboxes are not set up on this server.');
+		if (!body.mailboxId || !body.from)
+			throw refuse('mailbox_required', 'Pick the mailbox to send from.', 'mailboxId');
+		if (body.to.length === 0) throw refuse('recipient_required', "Add the supplier's email address.", 'to');
+		if (!actor) throw refuse('mail_needs_sign_in', 'Sign in again to send mail.');
+		const file = await this.pdf(order.id);
+		const { item, drop } = await inbox.readyMail(actor, body.mailboxId, {
+			from: body.from,
+			to: body.to,
+			cc: [],
+			bcc: [],
+			sendAnyway: false,
+			keepDraftAttachments: false,
+			subject: body.subject || `Purchase order ${order.number}`,
+			body: body.message,
+			attachments: [
+				{
+					filename: file.fileName,
+					mimeType: 'application/pdf',
+					data: Buffer.from(file.data).toString('base64'),
+				},
+			],
+		});
+		return {
+			drop,
+			keep: (sent: MailedOrder, context: TransactionContext) => inbox.keepMail(item, sent, context),
+			send: (kept: OutboxItem) => inbox.sendKept(kept, drop),
+		};
+	}
+
+	/**
+	 * The mail of an order that says it was sent can't go after all, now or when another copy tried it. The order says again
+	 * what it said before: one sent for the first time is a draft. One changed meanwhile stays as it is. The history says it
+	 * either way.
+	 */
+	private async notMailed({ id, version, before }: MailedOrder, context: TransactionContext): Promise<void> {
+		await forgetOnce('purchaseOrderMail', context);
+		const order = await this.orders.findById(id, context);
+		if (!order) return;
+		const updatedAt = new Date().toISOString();
+		const unsent = {
+			status: 'draft',
+			sentAt: null,
+			sentVia: null,
+			sentBy: null,
+			shopSnapshot: null,
+			supplierOnPaper: null,
+		} as const;
+		const unchanged = order.version === version;
+		if (unchanged) await this.orders.save({ ...order, ...(before ?? unsent), updatedAt }, version, context);
+		const again = unchanged && !before ? ' The order is a draft again.' : '';
+		const text = `The email with ${order.number} for ${order.supplierName} could not be sent.${again}`;
+		await this.support.record(
+			{
+				actor: order.sentBy,
+				action: 'purchase.order.send_refused',
+				entityType: 'purchase_order',
+				entityId: id,
+				text,
+			},
+			context,
+		);
 	}
 
 	async activity(id: string) {

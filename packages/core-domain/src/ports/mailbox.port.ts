@@ -12,7 +12,10 @@ import type {
 	MailboxFilterWrite,
 	MailboxSendAs,
 	MailboxVacation,
+	PurchaseOrder,
 } from '@saha-textile/contracts';
+
+import type { TransactionContext } from './transaction-manager.port';
 
 /** A mailbox the API may act on: its address and a way to get a fresh access token. */
 export interface MailboxCredentials {
@@ -290,6 +293,18 @@ export interface SavedReplyRepository {
 /** Where a message waiting for Undo Send stands (C4). */
 export type OutboxStatus = 'queued' | 'sending' | 'sent' | 'cancelled' | 'uncertain' | 'failed' | 'gone';
 
+/**
+ * The purchase order that says a mail was sent. When the mail can't go after all, the order says again what it said
+ * before; one changed meanwhile (another `version`) is left alone.
+ */
+export interface MailedOrder {
+	id: string;
+	/** The order's version as it was saved with the mail. */
+	version: number;
+	/** When, how and by whom it was sent the last time; null for a draft. */
+	before: Pick<PurchaseOrder, 'sentAt' | 'sentVia' | 'sentBy'> | null;
+}
+
 /** A message waiting in Gmail's drafts until `sendAt`, so Undo can stop it. No message content here. */
 export interface OutboxItem {
 	id: string;
@@ -307,7 +322,7 @@ export interface OutboxItem {
 	sentMessageId: string | null;
 	threadId: string | null;
 	/** For the audit row once sent: counts and the From address, never addresses typed in mail. */
-	meta: { from: string; recipients: number; reply: boolean };
+	meta: { from: string; recipients: number; reply: boolean; order?: MailedOrder };
 }
 
 /**
@@ -315,14 +330,19 @@ export interface OutboxItem {
  * two API instances never send the same message twice and Undo never races a send.
  */
 export interface MailboxOutboxRepository {
-	create(item: OutboxItem): Promise<OutboxItem>;
+	create(item: OutboxItem, context?: TransactionContext): Promise<OutboxItem>;
 	findById(id: string): Promise<OutboxItem | null>;
 	/** Moves up to `limit` due rows from queued to sending, one at a time, and returns them. */
 	claimDue(now: string, limit: number): Promise<OutboxItem[]>;
 	/** queued → cancelled; null when it already left the queue. */
-	cancel(id: string): Promise<OutboxItem | null>;
-	markSent(id: string, sent: { id: string; threadId: string }): Promise<void>;
-	setStatus(id: string, status: Exclude<OutboxStatus, 'sent'>, attemptsDelta?: number): Promise<void>;
+	cancel(id: string, context?: TransactionContext): Promise<OutboxItem | null>;
+	markSent(id: string, sent: { id: string; threadId: string }, context?: TransactionContext): Promise<void>;
+	setStatus(
+		id: string,
+		status: Exclude<OutboxStatus, 'sent'>,
+		attemptsDelta?: number,
+		context?: TransactionContext,
+	): Promise<void>;
 	listByStatus(status: OutboxStatus, limit: number): Promise<OutboxItem[]>;
 	/** A row of this draft still waiting or being sent, so one draft is never queued twice. */
 	findActiveForDraft(mailboxId: string, draftId: string): Promise<OutboxItem | null>;

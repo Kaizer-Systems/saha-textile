@@ -613,7 +613,6 @@
 			"POST /admin/orders/:id/invoices/:invoiceId/send",
 			"POST /admin/orders/:id/requests/:requestId/check",
 			"POST /admin/page-builder/layouts/:id/review-request",
-			"POST /admin/purchase-orders/:id/send",
 			"POST /admin/youtube/refresh",
 			"POST /catalog/search/clicks",
 			"POST /privacy/erase",

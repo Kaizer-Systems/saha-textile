@@ -1,11 +1,12 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { getMongoose } from '@saha-textile/adapters-db-mongo';
+import { getMongoose, MongoStoreLocationRepository } from '@saha-textile/adapters-db-mongo';
 import { LAYOUT_EXPORT_FORMAT, WEEKDAYS } from '@saha-textile/contracts';
-import { afterAll, beforeAll, describe, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { canRun, OWNER_ID, shutDown } from './accuracy/boot';
-import { copiesOn, signIn, type SignedIn } from './accuracy/over-http';
-import { savesOnce } from './accuracy/saves-once';
+import { ask, copiesOn, signIn, type SignedIn } from './accuracy/over-http';
+import { formKey, savesOnce } from './accuracy/saves-once';
 
 /**
  * The shop's pages, its stores and the ways to pay: each save adds one record, however often its form is sent and to
@@ -36,6 +37,20 @@ describe.skipIf(!canRun())('saves of the pages, stores and payment methods', { t
 
 	const body = (save: { body?: unknown }) => save.body as Record<string, unknown>;
 	const letter = { id: 'news', type: 'newsletter', title: { en: 'Join us', bn: 'যোগ দিন' } };
+
+	const store = (name: string) => ({
+		url: '/admin/store-locations',
+		body: {
+			name: { en: name, bn: 'সাহা টেক্সটাইল, বারাসাত' },
+			address: { en: 'No. 29, KB Basu Rd', bn: 'নং 29, কে বি বসু রোড' },
+			landmark: {},
+			pinCode: '700124',
+			mapUrl: 'https://maps.google.com/?cid=7310727910860297646',
+			phone: null,
+			hours: WEEKDAYS.map((day) => ({ day, open: false })),
+			active: true,
+		},
+	});
 
 	savesOnce(
 		() => ({ copies, person }),
@@ -79,19 +94,7 @@ describe.skipIf(!canRun())('saves of the pages, stores and payment methods', { t
 			},
 			{
 				route: 'POST /admin/store-locations',
-				make: () => ({
-					url: '/admin/store-locations',
-					body: {
-						name: { en: `Saha Textile, Barasat ${next()}`, bn: 'সাহা টেক্সটাইল, বারাসাত' },
-						address: { en: 'No. 29, KB Basu Rd', bn: 'নং 29, কে বি বসু রোড' },
-						landmark: {},
-						pinCode: '700124',
-						mapUrl: 'https://maps.google.com/?cid=7310727910860297646',
-						phone: null,
-						hours: WEEKDAYS.map((day) => ({ day, open: false })),
-						active: true,
-					},
-				}),
+				make: () => store(`Saha Textile, Barasat ${next()}`),
 				changed: (save) => ({ ...save, body: { ...body(save), pinCode: '700125' } }),
 				refused: (save) => ({ ...save, body: { ...body(save), photoAssetIds: ['med_unknown'] } }),
 			},
@@ -112,4 +115,37 @@ describe.skipIf(!canRun())('saves of the pages, stores and payment methods', { t
 			},
 		],
 	);
+
+	it('gives two stores added at the same moment each a place of its own, and a changed one keeps its new place', async () => {
+		const stores = new MongoStoreLocationRepository();
+		const answers = await raceAtOnce(2, (at) =>
+			ask(copies[at as 0 | 1], person, { ...store(`Saha Textile, Howrah ${at}`), headers: formKey() }),
+		);
+		const ids = answers.map((run) => (run.ok ? (run.value.body as { id: string }).id : run.error));
+		const places = (await stores.list()).map(({ displayOrder }) => displayOrder);
+		expect(new Set(places).size).toBe(places.length);
+		expect(
+			(await stores.list())
+				.slice(-2)
+				.map(({ id }) => id)
+				.toSorted(),
+		).toEqual(ids.toSorted());
+		// The list is put in another order while one of them is saved again: neither takes the other back.
+		const [first, last] = ids as [string, string];
+		const order = [last, first];
+		await raceAtOnce(2, (at) =>
+			at
+				? ask(copies[1], person, { url: '/admin/store-locations/order', body: { ids: order } })
+				: ask(copies[0], person, {
+						method: 'PUT',
+						url: `/admin/store-locations/${first}`,
+						body: store('Saha Textile, Howrah Maidan').body,
+					}),
+		);
+		expect((await stores.list()).slice(0, 2).map(({ id }) => id)).toEqual(order);
+		expect(await stores.findById(first)).toMatchObject({
+			name: { en: 'Saha Textile, Howrah Maidan' },
+			displayOrder: 1,
+		});
+	});
 });

@@ -1,5 +1,9 @@
 import { StoreLocation, WEEKDAYS } from '@saha-textile/contracts';
-import { type StoreLocationRepository, compareStoreLocations } from '@saha-textile/core-domain';
+import {
+	type StoreLocationRepository,
+	type TransactionContext,
+	compareStoreLocations,
+} from '@saha-textile/core-domain';
 
 import { StoreLocationModel, type StoreLocationDoc } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
@@ -34,38 +38,41 @@ const toStore = (doc: StoreLocationDoc): StoreLocation => ({
 });
 
 export class MongoStoreLocationRepository implements StoreLocationRepository {
-	async list(): Promise<StoreLocation[]> {
-		const docs = await StoreLocationModel.find().lean<StoreLocationDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<StoreLocation[]> {
+		const docs = await StoreLocationModel.find()
+			.session(sessionFrom(context) ?? null)
+			.lean<StoreLocationDoc[]>()
+			.exec();
 		return docs.map(toStore).sort(compareStoreLocations);
 	}
 
-	async findById(id: string): Promise<StoreLocation | null> {
+	async findById(id: string, context?: TransactionContext): Promise<StoreLocation | null> {
 		const doc = await StoreLocationModel.findById(id)
-			.session(sessionFrom() ?? null)
+			.session(sessionFrom(context) ?? null)
 			.lean<StoreLocationDoc>()
 			.exec();
 		return doc ? toStore(doc) : null;
 	}
 
-	async save(store: StoreLocation): Promise<StoreLocation> {
+	async save(store: StoreLocation, context?: TransactionContext): Promise<StoreLocation> {
 		const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = StoreLocation.parse(store);
 		await StoreLocationModel.updateOne(
 			{ _id: id },
 			{ $set: rest },
-			{ upsert: true, session: sessionFrom() },
+			{ upsert: true, session: sessionFrom(context) },
 		).exec();
-		return (await this.findById(id)) as StoreLocation;
+		return (await this.findById(id, context)) as StoreLocation;
 	}
 
-	async remove(id: string): Promise<void> {
-		await StoreLocationModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
+	async remove(id: string, context?: TransactionContext): Promise<void> {
+		await StoreLocationModel.deleteOne({ _id: id }, { session: sessionFrom(context) }).exec();
 	}
 
-	async setOrder(ids: readonly string[]): Promise<void> {
+	async setOrder(ids: readonly string[], context?: TransactionContext): Promise<void> {
 		if (!ids.length) return;
 		await StoreLocationModel.bulkWrite(
 			ids.map((id, index) => ({ updateOne: { filter: { _id: id }, update: { $set: { displayOrder: index } } } })),
-			{ session: sessionFrom() },
+			{ session: sessionFrom(context) },
 		);
 	}
 }

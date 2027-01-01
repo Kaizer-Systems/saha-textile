@@ -4,7 +4,7 @@ wide: true
 description: The shop's physical stores as shoppers see them on Contact Us, with the Stores list and form, what a store needs before it is shown, its opening hours and photos, the routes and the public read.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: stores store location contact us address landmark pincode google maps link phone opening hours photos active drag reorder
 source_of_truth:
     - apps/admin/src/app/features/setting/stores
@@ -100,7 +100,7 @@ A save and the switch both answer `id`, `active` and `gaps`. The shapes are `Sto
 | `400 store_list_changed`       | An id that is not a store any more                           |
 | `404 store_not_found`          | An id that does not exist                                    |
 
-Stores the order request leaves out keep their relative order after the ones it names. Every change writes an audit line: `store_location.create`, `store_location.update`, `store_location.activate`, `store_location.deactivate`, `store_location.reorder` or `store_location.delete`.
+Stores the order request leaves out keep their relative order after the ones it names. A store's place is read in the step that saves it: two stores added at the same moment get a place each, and a store saved while the list is put in another order keeps its new place. Every change writes an audit line: `store_location.create`, `store_location.update`, `store_location.activate`, `store_location.deactivate`, `store_location.reorder` or `store_location.delete`.
 
 Stores live in the `storeLocations` collection. Their photos are made in the `store_photo` sizes by the image worker.
 

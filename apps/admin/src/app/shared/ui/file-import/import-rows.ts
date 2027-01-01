@@ -164,7 +164,7 @@ export class ImportRows {
 	readonly exportSource = async (): Promise<ExportSource | null> => {
 		const say = (key: string, params?: Record<string, string>): string => this.transloco.translate(key, params);
 		const { file, startedAt } = this.file();
-		const [show, chip] = [this.show(), this.chips().find((one) => one.show === this.show())];
+		const show = this.show();
 		const names = new Map<string, string>();
 		const rows = await everyRow(
 			async (page) => {
@@ -180,7 +180,9 @@ export class ImportRows {
 		return {
 			fileName: `${file.name.replace(/\.[^.]*$/, '')}_${startedAt.slice(0, 10)}`,
 			title: `${say(this.kind().title)} · ${file.name}`,
-			filters: chip ? [{ label: say('import_rows_tab'), value: say(chip.word) }] : [],
+			filters: this.chips()
+				.filter((chip) => chip.show === show)
+				.map(({ word }) => ({ label: say('import_rows_tab'), value: say(word) })),
 			header: [
 				'import_col_row',
 				knownBy,

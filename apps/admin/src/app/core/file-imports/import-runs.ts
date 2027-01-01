@@ -23,8 +23,8 @@ import type { FileImportStart, FileImportView } from '@saha-textile/contracts';
 export const LOOK_EVERY_MS = 2_000;
 /** Parts on their way at the same moment. */
 const PARTS_AT_ONCE = 3;
-/** How long is waited before the next try when the line is down; the last one again and again. */
-export const TRY_AGAIN_MS = [5_000, 15_000, 30_000] as const;
+/** How long is waited before the next try when the line is down: longer at first, then the same again and again. */
+export const pauseAfter = (tries: number): number => [5_000, 15_000].at(tries) ?? 30_000;
 /** So often something is tried that is refused each time, rather than out of reach. */
 const REFUSALS = 4;
 const PROGRESS_EVERY_MS = 200;
@@ -114,6 +114,12 @@ export class ImportRuns {
 		const before = this.runs().get(file.id);
 		// An answer that was overtaken on its way says what no longer is.
 		if (before && file.run < before.file.run) return;
+		// One is under way at a place at a time: a later one has taken the place of the one before it.
+		const beside = [...this.runs().values()].filter(
+			({ file: other }) => other.id !== file.id && other.kind === file.kind && other.placeId === file.placeId,
+		);
+		if (beside.some(({ file: other }) => other.startedAt > file.startedAt)) return;
+		for (const { file: other } of beside) this.forget(other.id);
 		if (['removing', 'given_up', 'undone'].includes(file.state)) this.forget(file.id);
 		else {
 			const { sent = null, paused = false, problem = null } = before ?? {};
@@ -147,8 +153,7 @@ export class ImportRuns {
 	}
 
 	private patch(id: string, changes: Partial<Omit<ImportRun, 'file'>>): void {
-		const run = this.runs().get(id);
-		if (run) this.change(id, { ...run, ...changes });
+		for (const run of this.runs().values()) if (run.file.id === id) this.change(id, { ...run, ...changes });
 	}
 
 	/** Asks for each that goes on by itself how it stands, until none does. What can't be asked just now is asked again. */
@@ -265,7 +270,7 @@ export class ImportRuns {
 				if (sending.over) throw new SendingOver();
 				if (!outOfReach(error) && (!(error instanceof PartNotTaken) || ++refusals === REFUSALS)) throw error;
 				this.patch(id, { paused: true });
-				await wait(TRY_AGAIN_MS[Math.min(tries, TRY_AGAIN_MS.length - 1)] ?? 0);
+				await wait(pauseAfter(tries));
 			}
 		}
 	}

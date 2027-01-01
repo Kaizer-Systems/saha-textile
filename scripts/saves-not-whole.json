@@ -10,7 +10,7 @@
 			"reason": "The built-in ways of paying are written at the first reading of the list. After a stop the next reading writes them."
 		},
 		{
-			"in": ["LedgerService.ensureRoleLedger"],
+			"in": ["LedgerService.ensureRoleLedger", "payrollLedger", "commissionLedger"],
 			"reason": "A ledger is opened the first time it is needed. It stays empty after a stop, and the next save finds it."
 		},
 		{
@@ -96,6 +96,14 @@
 		{
 			"in": ["MongoProductRepository.change"],
 			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
+		},
+		{
+			"in": ["FeeInvoicesService.match", "FeeInvoicesService.toBePaid"],
+			"reason": "The bill for charges still to be paid is made and noted on the fee invoice in one save, then posted, then the invoice is matched. After a stop the invoice still says it waits for Match, and Match goes on with the bill it holds: it never makes a second one."
+		},
+		{
+			"in": ["PayrollService.step", "PayrollService.keepAnswered"],
+			"reason": "The month is posted, or paid, in one save. The pay that Publish was told to keep follows person by person, and only then are their names taken off the run. After a stop the names still stand on it, and Mark paid keeps what is left."
 		}
 	],
 	"each": [
@@ -106,6 +114,22 @@
 		{
 			"in": ["MongoMediaFolderRepository.recountWrong"],
 			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
+		},
+		{
+			"in": ["ReconcileService.acceptSure", "ReconcileService.confirmMany"],
+			"reason": "Each line of the statement is matched in one save of its own, and one that somebody matched meanwhile is left as they matched it. After a stop the lines that are left stand on the page for the next press."
+		},
+		{
+			"in": ["CashService.releaseSuspense"],
+			"reason": "Each cash sheet moves its excess to income in one save of its own, under a key of its own. After a stop the next run finds the sheets that are left."
+		},
+		{
+			"in": ["LedgerService.runDueReversals"],
+			"reason": "Each entry that is due is turned round in one save of its own, so that one the books refuse holds up no other. After a stop the next run finds the entries that are left."
+		},
+		{
+			"in": ["PayslipEditsService.keep"],
+			"reason": "Each person's pay is kept in one save of their own, and the answer says for each whether it was. Sent again, those who are done are found by the form's key. What Publish was told to keep stands on the run until all of it is done, and Mark paid does what a stop left."
 		}
 	],
 	"toDo": {
@@ -208,11 +232,8 @@
 			"each": ["ContactChangeNotices.warn", "SessionService.revokeOtherSessions"]
 		},
 		"api/banks": {
-			"several": {
-				"BanksService.add": 2,
-				"ReconcileService.saveRule": 2
-			},
-			"each": ["ReconcileService.acceptSure", "ReconcileService.confirmMany", "SettlementsService.import"]
+			"several": {},
+			"each": ["SettlementsService.import"]
 		},
 		"api/blog": {
 			"several": {
@@ -237,10 +258,9 @@
 		},
 		"api/cash": {
 			"several": {
-				"CashMovesService.decide": 2,
-				"CashService.saveSettings": 2
+				"CashMovesService.decide": 2
 			},
-			"each": ["CashService.releaseSuspense"]
+			"each": []
 		},
 		"api/catalog": {
 			"several": {
@@ -284,13 +304,6 @@
 			},
 			"each": ["clean", "main"]
 		},
-		"api/commission": {
-			"several": {
-				"CommissionEntriesService.changeSalesman": 2,
-				"commissionLedgers": 2
-			},
-			"each": []
-		},
 		"api/consent": {
 			"several": {
 				"NewsletterService.subscribe": 3
@@ -299,7 +312,7 @@
 		},
 		"api/counter": {
 			"several": {
-				"CounterSalesService.make": 3
+				"CounterSalesService.make": 2
 			},
 			"each": []
 		},
@@ -342,13 +355,6 @@
 				"SmsSendWindowSetup.seedHours": 2
 			},
 			"each": ["EventClock.pass", "EventClock.tick", "EventMessageJob.send", "EventMessenger.test"]
-		},
-		"api/expense-bills": {
-			"several": {
-				"FeeInvoicesService.match": 2,
-				"FeeInvoicesService.toBePaid": 3
-			},
-			"each": []
 		},
 		"api/fx": {
 			"several": {
@@ -400,7 +406,7 @@
 				"BooksImportService.bringIn": 2,
 				"YearCloseService.postClosing": 2
 			},
-			"each": ["BooksCatchUpService.releaseReceiptTdsLegs", "LedgerService.runDueReversals"]
+			"each": ["BooksCatchUpService.releaseReceiptTdsLegs"]
 		},
 		"api/legal": {
 			"several": {
@@ -494,15 +500,7 @@
 			"each": []
 		},
 		"api/payroll": {
-			"several": {
-				"PayrollAdvancesService.recordOverpayment": 2,
-				"PayrollAdvancesService.settleOverpayment": 2,
-				"PayrollService.keepAnswered": 2,
-				"PayrollService.payBonus": 3,
-				"PayrollService.step": 18,
-				"PayslipEditsService.keep": 2,
-				"StatutoryPaymentsService.pay": 2
-			},
+			"several": {},
 			"each": ["IncrementsService.accept", "PayrollDraftsService.makeDue", "WorklistService.answer"]
 		},
 		"api/purchasing": {
@@ -553,15 +551,6 @@
 				"prepareSearchIndex": 2
 			},
 			"each": ["nightlySearchCheck"]
-		},
-		"api/self-invoices": {
-			"several": {
-				"SelfInvoicesService.attach": 2,
-				"SelfInvoicesService.create": 2,
-				"SelfInvoicesService.remove": 2,
-				"SelfInvoicesService.save": 2
-			},
-			"each": []
 		},
 		"api/shop-checkout": {
 			"several": {

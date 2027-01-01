@@ -170,7 +170,7 @@
 		},
 		{
 			"file": "media/media.service.ts",
-			"by": "updateRole",
+			"by": "saveRole",
 			"text": "No such media role",
 			"reason": "No page changes these sizes: they are changed by a script."
 		},

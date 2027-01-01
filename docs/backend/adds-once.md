@@ -3,7 +3,7 @@ title: Saves that add something once
 description: How Save pressed twice, or again after a lost answer, adds one record - the form's once-only key, the step that keeps it, and what a new route needs.
 status: implemented
 audience: [backend, frontend]
-last_verified: '2027-01-02'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/once.ts
     - packages/http-transport/src/once-keys.ts

@@ -77,6 +77,7 @@ describe('the details that hold on a day', () => {
 			'March again',
 			'April',
 		]);
+		expect(detailsToCome([march, april], '2026-12-31').map((r) => r.id)).toEqual(['March', 'April']);
 		expect(detailsToCome([april], '2027-04-01')).toEqual([]);
 	});
 });

@@ -437,8 +437,8 @@ describe('payslips as a PDF (PS4)', () => {
 			runOf('2026-08', meera, { status: 'draft', approvedAt: null }),
 			runOf('2026-09', meera, { approvedAt: null, createdAt: '2026-09-30T06:00:00.000Z' }),
 		]);
-		await service.payslipsPdf('2026-08');
-		await service.payslipsPdf('2026-09');
+		await service.payslipsPdf('2026-08', null);
+		await service.payslipsPdf('2026-09', null);
 		expect(formats.sellerOf.mock.calls.map(([ref]) => (ref as { issuedAt: string | null }).issuedAt)).toEqual([
 			null,
 			'2026-09-30T06:00:00.000Z',

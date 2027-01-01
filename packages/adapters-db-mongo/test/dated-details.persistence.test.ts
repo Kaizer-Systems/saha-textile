@@ -63,7 +63,7 @@ describe.skipIf(!hasMongoEnv())('details by the day they hold from (integration,
 
 		const registration = GstRegistration.parse({
 			id: id('reg'),
-			gstin: '19AABCS1234K1Z5',
+			gstin: '19AABCS1234K1ZD',
 			stateCode: '19',
 			legalName: 'Old Name',
 			names: names(daysFromNow(-1)).map(({ pan: _pan, ...rest }) => rest),
@@ -74,7 +74,7 @@ describe.skipIf(!hasMongoEnv())('details by the day they hold from (integration,
 		await company.saveRegistration(registration, null);
 		const read = [
 			await company.getRegistration(id('reg')),
-			await company.findRegistrationByGstin('19AABCS1234K1Z5'),
+			await company.findRegistrationByGstin('19AABCS1234K1ZD'),
 			(await company.listRegistrations()).find((one) => one.id === id('reg')),
 		];
 		expect(read.map((one) => one?.legalName)).toEqual(['New Name', 'New Name', 'New Name']);

@@ -159,6 +159,8 @@ function setup(
 		dates?: Parameters<typeof dateRulesCopy>[0];
 		/** The stock store refusing a move: someone took the pieces between the check and it. */
 		moveRefused?: Error;
+		/** What a location was at a moment; nothing else is known of any when left out. */
+		versionAt?: (id: string, at: string) => Promise<object | null>;
 	} = {},
 ) {
 	const store = new Map<string, StockTransfer>();

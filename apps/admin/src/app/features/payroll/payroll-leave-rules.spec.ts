@@ -166,7 +166,7 @@ const enter = async (redraw: () => Promise<void>, box: Element | null | undefine
 	if (isList(box)) choose(box, value);
 	else {
 		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event('input'));
+		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
 	}
 	await redraw();
 };
@@ -277,7 +277,7 @@ describe('leave in a State’s set (LV1, LV2)', () => {
 		await enter(redraw, modal('#pr_leave_key_FL'), 'pl2');
 		expect(notifier.showError).toHaveBeenCalledWith('payroll_leave_key_taken');
 		expect([leaveKeys(page), page.leaveOpen()]).toEqual([['PL2', 'FL'], 'FL']);
-		await enter(redraw, typeRow('FL').querySelector('select2'), 'half');
+		await enter(redraw, typeRow('FL').querySelector('select'), 'half');
 		const active = typeRow('FL').querySelector('input[type="checkbox"]') as HTMLInputElement;
 		expect(active.checked).toBe(false);
 		await click(redraw, active);

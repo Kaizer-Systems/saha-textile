@@ -52,7 +52,9 @@ describe.skipIf(!canRun())('unexplained cash let go to other income', () => {
 			for (let time = 0; time < 2; time += 1)
 				await cash().count(sheet.id, CashCountWrite.parse(count(inBox + 500)), owner);
 			await cash().submitDifference(sheet.id, owner);
-			await cash().settle(sheet.id, CashSettleWrite.parse({ how: 'excess_suspense', note: 'Unknown' }), owner);
+			const { version } = (await cash().view(sheet.id, owner)).sheet;
+			const write = CashSettleWrite.parse({ how: 'excess_suspense', note: 'Unknown', version });
+			await cash().settle(sheet.id, write, owner);
 			sheetIds.push(sheet.id);
 		}
 		vi.setSystemTime(new Date(`2026-0${month + 1}-15T06:00:00.000Z`));

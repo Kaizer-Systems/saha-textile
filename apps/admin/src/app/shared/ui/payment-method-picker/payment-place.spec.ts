@@ -6,6 +6,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LocationsGateway } from '@core/locations/locations.gateway';
+import { choose, chosenIn, nameOf, optionsOf } from '@shared/ui/select/select.testing';
 
 import { NOT_AT_A_STORE, PAYMENT_PLACE_KEY, PaymentPlaceComponent } from './payment-place';
 
@@ -96,11 +97,11 @@ describe('where a payment was taken', () => {
 			{ id: 'loc_g', name: 'Gariahat store' },
 		]);
 		expect(host.place()).toBeUndefined();
-		const select = element.querySelector<HTMLSelectElement>('#pay_place');
-		expect(select?.options).toHaveLength(4);
+		const list = element.querySelector('#pay_place');
+		expect(optionsOf(list)).toHaveLength(4);
+		expect([chosenIn(list), nameOf(list)]).toEqual(['', 'pm_place_label']);
 		expect(element.querySelector('app-payment-place')?.classList.contains('col-12')).toBe(true);
-		select!.value = 'loc_g';
-		select!.dispatchEvent(new Event('change'));
+		choose(list, 'loc_g');
 		await settle();
 		expect(host.place()).toBe('loc_g');
 		expect(localStorage.getItem(PAYMENT_PLACE_KEY)).toBe('loc_g');

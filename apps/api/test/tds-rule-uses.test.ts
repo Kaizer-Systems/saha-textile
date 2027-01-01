@@ -81,13 +81,28 @@ describe('the deductions a newer version of the TDS sections would meet', () => 
 		);
 		expect(await source.usesOf(SET, { from: '2026-04-01', to: null })).toEqual([
 			{
-				documentType: 'tdsDeduction',
-				documentId: '1',
+				documentType: 'supplierPayment',
+				documentId: 'pay_1',
 				number: 'SP/26-27/1',
 				date: DAY,
 				ref: rule,
 				locked: true,
 			},
+		]);
+	});
+
+	it('names the paper a person opens: the payment voucher of a bill’s or a self-invoice’s payment', async () => {
+		const paidBy = (type: TdsDeduction['source']['type']) =>
+			deduction('1', { source: { type, id: 'pv_1', number: 'PV/26-27/3' } });
+		const { source } = setup(
+			(['expenseBillPayment', 'selfInvoicePayment', 'businessSetOff'] as const).map(paidBy),
+			LIVE,
+		);
+		const uses = await source.usesOf(SET, { from: '2026-04-01', to: null });
+		expect(uses.map((use) => [use.documentType, use.documentId, use.number])).toEqual([
+			['paymentVoucher', 'pv_1', 'PV/26-27/3'],
+			['paymentVoucher', 'pv_1', 'PV/26-27/3'],
+			['businessSetOff', 'pv_1', 'PV/26-27/3'],
 		]);
 	});
 

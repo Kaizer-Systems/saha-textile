@@ -7,7 +7,7 @@ import {
 	CompanyProfile,
 	CompanyProfileWrite,
 	RuleEntryRef,
-	RuleImpact,
+	RuleImpactAnswer,
 	TaxRuleEntry,
 	TaxRuleSetContent,
 	TemplatePublished,
@@ -86,7 +86,7 @@ describe('rule entries (F-01, MC-01)', () => {
 			from: '2024-10-01',
 		});
 		expect(ref.code).toBe('');
-		const impact = RuleImpact.parse({
+		const impact = RuleImpactAnswer.parse({
 			setCode: 'RS-TDS',
 			version: 2,
 			documents: [
@@ -96,10 +96,13 @@ describe('rule entries (F-01, MC-01)', () => {
 					number: null,
 					date: '2024-11-01',
 					used: ref,
+					usedName: 'Commission',
 					wouldUse: null,
+					wouldUseName: null,
 				},
 			],
 			keptLocked: 1,
+			listed: true,
 		});
 		const template = AccountsTemplate.parse({
 			id: 'tpl_rs_tds',

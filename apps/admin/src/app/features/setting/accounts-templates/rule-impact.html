@@ -1,0 +1,50 @@
+@let i = impact(); @if (rows().length) {
+<b class="d-block mt-3 mb-2">{{ 'au_impact_title' | transloco: { n: rows().length } }}</b>
+<div class="table-responsive datatable-wrapper border-table">
+	<table
+		class="all-package theme-table no-footer table"
+		id="au_impact"
+	>
+		<thead>
+			<tr>
+				<th class="holds-label">{{ 'au_impact_document' | transloco }}</th>
+				<th class="holds-number">{{ 'number' | transloco }}</th>
+				<th class="holds-date">{{ 'date' | transloco }}</th>
+				<th class="holds-text">{{ 'au_impact_used' | transloco }}</th>
+				<th class="holds-text">{{ 'au_impact_would_use' | transloco }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			@for (row of rows(); track row.id) {
+			<tr>
+				<td>{{ row.kind }}</td>
+				<td class="text-nowrap">
+					@if (row.link) {
+					<a [routerLink]="row.link">{{ row.number }}</a>
+					} @else { {{ row.number }} }
+				</td>
+				<td class="text-nowrap">{{ row.date }}</td>
+				<td>{{ row.used }}</td>
+				<td>{{ row.wouldUse }}</td>
+			</tr>
+			}
+		</tbody>
+	</table>
+</div>
+} @else {
+<b
+	class="d-block mt-3"
+	id="au_impact_none"
+>
+	{{ (i.listed ? 'au_impact_none' : 'au_impact_not_listed') | transloco }}
+</b>
+} @if (i.keptLocked) {
+<span
+	class="d-block mt-2"
+	id="au_impact_kept"
+>
+	{{ 'au_impact_kept' | plural: i.keptLocked }}
+</span>
+} @if (rows().length) {
+<span class="d-block text-muted">{{ 'au_impact_by_hand' | transloco }}</span>
+}

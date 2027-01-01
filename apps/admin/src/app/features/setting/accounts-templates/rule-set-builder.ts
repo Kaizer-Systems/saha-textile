@@ -31,10 +31,17 @@ import {
 	type RuleColumn,
 	type RuleWords,
 } from './rule-columns';
+import { RuleImpactList } from './rule-impact';
 import { RuleTdsTerms } from './rule-tds-terms';
 import { newKey } from './template-builder';
 
-import type { BusinessKind, TaxRuleEntry, TaxRuleList, TaxRuleSetContent } from '@saha-textile/contracts';
+import type {
+	BusinessKind,
+	RuleImpactAnswer,
+	TaxRuleEntry,
+	TaxRuleList,
+	TaxRuleSetContent,
+} from '@saha-textile/contracts';
 
 const ROLE = /^[a-z][a-z0-9_]{1,59}$/;
 /** What each list calls an entry's name and its code; the lists not named here say Name and Code. */
@@ -75,7 +82,7 @@ const HEADS: Readonly<Record<Exclude<RuleColumn, 'name' | 'code'>, string>> = {
  */
 @Component({
 	selector: 'app-rule-set-builder',
-	imports: [DateBox, RangeBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, RuleTdsTerms],
+	imports: [DateBox, RangeBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, RuleImpactList, RuleTdsTerms],
 	templateUrl: './rule-set-builder.html',
 })
 export class RuleSetBuilderPage {
@@ -122,6 +129,12 @@ export class RuleSetBuilderPage {
 	readonly dirty = signal(false);
 	readonly busy = signal(false);
 	readonly problems = signal<string[]>([]);
+	/** SA-04: what the version just published would change, until the page opens another set or a new draft is saved. */
+	private readonly impact = signal<RuleImpactAnswer | null>(null);
+	readonly impactShown = computed(() => {
+		const impact = this.impact();
+		return impact?.setCode === this.code() ? impact : null;
+	});
 	/** SA-03: the day the version on the page was published; none while it is a draft, or changed since. */
 	readonly publishedOn = computed(() => {
 		const template = this.template.data();
@@ -383,6 +396,7 @@ export class RuleSetBuilderPage {
 				}),
 			);
 			this.problems.set([]);
+			this.impact.set(null);
 			this.dirty.set(false);
 			await this.refresh();
 			this.notifier.showSuccess(this.transloco.translate('tb_saved'));
@@ -398,8 +412,9 @@ export class RuleSetBuilderPage {
 		if (!template || this.dirty()) return;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(this.gateway.publish(template.code, template.updatedAt));
+			const { impact } = await firstValueFrom(this.gateway.publish(template.code, template.updatedAt));
 			this.problems.set([]);
+			this.impact.set(impact);
 			await this.refresh();
 			this.notifier.showSuccess(
 				this.transloco.translate('tb_published', { version: String(this.nextVersion()) }),

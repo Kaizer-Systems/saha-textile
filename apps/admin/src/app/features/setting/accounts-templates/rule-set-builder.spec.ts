@@ -233,7 +233,7 @@ describe('the rule set builder (AT5)', () => {
 	});
 });
 
-describe('the day a version was published (SA-03)', () => {
+describe('the day a version was published, and what it would change (SA-03, SA-04)', () => {
 	const publishedOn = (fixture: { nativeElement: HTMLElement }) =>
 		fixture.nativeElement.querySelector<HTMLInputElement>('#rs_published_on');
 
@@ -251,6 +251,24 @@ describe('the day a version was published (SA-03)', () => {
 		expect(publishedOn(drafted.fixture)?.value).toBe('rs_published_on_waits');
 		const unread = setup({ code: null });
 		expect(unread.page.publishedOn()).toBeNull();
+	});
+
+	it('lists what the version just published would change, until the next draft is saved or another set opens', async () => {
+		const impact = { setCode: 'RS-RCM', version: 2, documents: [], keptLocked: 2, listed: true };
+		const { page, fixture, gateway } = await loaded();
+		expect(page.impactShown()).toBeNull();
+		gateway.publish.mockReturnValue(of({ ...rcm, impact }));
+		await page.publish();
+		fixture.detectChanges();
+		const box = () => (fixture.nativeElement as HTMLElement).querySelector('#rs_impact');
+		expect(box()?.textContent).toContain('au_impact_none');
+		expect(box()?.querySelector('#au_impact_kept')).not.toBeNull();
+		await page.saveDraft();
+		fixture.detectChanges();
+		expect(box()).toBeNull();
+		gateway.publish.mockReturnValue(of({ ...rcm, impact: { ...impact, setCode: 'RS-OTHER' } }));
+		await page.publish();
+		expect(page.impactShown()).toBeNull();
 	});
 });
 

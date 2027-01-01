@@ -41,6 +41,13 @@
 			</div>
 			@for (p of problems(); track $index) {
 			<div class="alert alert-danger py-2">{{ p }}</div>
+			} @if (impactShown(); as impact) {
+			<div
+				class="box mb-3 rounded border p-3"
+				id="rs_impact"
+			>
+				<app-rule-impact [impact]="impact" />
+			</div>
 			} @if (comparing() && changes.data(); as ch) {
 			<div class="box small mb-3 rounded border p-3">
 				<b class="d-block">{{ 'tb_changes' | transloco: { version: latest() } }}</b>

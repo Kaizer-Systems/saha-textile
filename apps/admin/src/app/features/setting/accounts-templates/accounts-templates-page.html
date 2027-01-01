@@ -113,7 +113,8 @@
 					[disabled]="installing()"
 					(click)="install(u)"
 				>
-					{{ 'au_install' | transloco: { date: day(u.validFrom) } }}
+					{{ (u.kind === 'taxRules' ? 'au_install_version' : 'au_install') | transloco: { version: u.version,
+					date: day(u.validFrom) } }}
 				</button>
 				}
 			</span>
@@ -128,6 +129,8 @@
 		<span class="d-block">~ {{ c }}</span>
 		} @for (k of u.kept; track $index) {
 		<span class="d-block">{{ keptWords(k) }}</span>
+		} @if (u.impact; as impact) {
+		<app-rule-impact [impact]="impact" />
 		}
 		<span class="d-block text-muted">{{ 'au_documents_keep' | transloco }}</span>
 	</div>

@@ -83,7 +83,10 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 		(await SearchOutboxModel.find({ doneAt: null }).sort({ _id: 1 }).lean()).map((row) => row._id);
 
 	beforeAll(async () => {
+		// Where the tests run may have a search server (CI's has): this API is told of none.
+		for (const name of ['MEILISEARCH_HOST', 'MEILISEARCH_HOSTS']) vi.stubEnv(name, '');
 		app = await bootOn(DATABASE);
+		vi.unstubAllEnvs();
 		// Settings › Languages writes its first rows when it is first read: before the tests, not inside a refused save.
 		await service(app, LanguageStore).refresh();
 	}, 240_000);

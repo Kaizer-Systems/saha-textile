@@ -3,7 +3,8 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { BellRead, BellReadRequest } from '@saha-textile/contracts';
 import type { BellReadRepository } from '@saha-textile/core-domain';
 
-import { Audience, type AuthenticatedPrincipal, Principal } from '../auth/session.guard';
+import { Principal } from '../auth/ownership';
+import { Audience, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { Returns } from '../common/returns.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { BELL_READ_REPOSITORY } from '../infra/tokens';

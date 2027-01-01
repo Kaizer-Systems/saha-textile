@@ -139,7 +139,7 @@ Two checks keep a statement from silently falling short:
 
 ## Roles
 
-Settings › Accounts templates › **Roles** (`/setting/accounts-templates/roles`) lists every role the engine posts to, by name in words (a role a template adds without words reads from its key), the ledger or group playing it in this company's books, the installed chart template that set it (`CH-COMMON v2`), and a problem when none or two play it. A super admin may point a ledger role at another ledger: the chosen ledger plays it and the others stop, in one step, so that at every moment a ledger plays it. Given to two ledgers by two people at the same moment, the role ends with the one pressed last (a ledger left with no role is stored with `roles: ['none']`, since an empty list falls back to its system key). Each change is in the edit log (`accounts.role.point`).
+Settings › Accounts templates › **Roles** (`/setting/accounts-templates/roles`) lists every role the engine posts to, by name in words (a role a template adds without words reads from its key), the ledger or group playing it in this company's books, the installed chart template that set it (`CH-COMMON v2`), and a problem when none or two play it. A super admin may point a ledger role at another ledger: the chosen ledger plays it and the others stop, in one step, so that at every moment a ledger plays it (a ledger left with no role is stored with `roles: ['none']`, since an empty list falls back to its system key). Given to two ledgers by two people at the same moment, the role ends with the one pressed last. Each change is in the edit log (`accounts.role.point`).
 
 ## Versions
 

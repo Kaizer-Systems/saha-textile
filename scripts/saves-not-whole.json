@@ -237,7 +237,6 @@
 		},
 		"api/cash": {
 			"several": {
-				"CashMovesService.decide": 2,
 				"CashService.saveSettings": 2
 			},
 			"each": ["CashService.releaseSuspense"]

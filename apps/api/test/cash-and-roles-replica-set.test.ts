@@ -5,8 +5,8 @@ import {
 	MongoGeneralLedgerRepository,
 	MongoTransactionManager,
 } from '@saha-textile/adapters-db-mongo';
-import { CashMoveRequest, CashSettingsWrite, type CashBox } from '@saha-textile/contracts';
-import { rolesOf } from '@saha-textile/core-domain';
+import { CashMoveRequest, CashSettingsWrite, type CashBox, type Ledger } from '@saha-textile/contracts';
+import { rolesOf, withoutRole } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -76,6 +76,7 @@ describe.skipIf(!canRun())('two people at the same moment', { timeout: 60_000 },
 					toId: bankId,
 					toName: 'HDFC current account',
 					amountPaise: 60_000,
+					status: 'waiting',
 					makerRank: 0,
 					madeBy: 'adm_cashier',
 					madeByName: 'Cashier',
@@ -113,11 +114,19 @@ describe.skipIf(!canRun())('two people at the same moment', { timeout: 60_000 },
 			(await books.chart()).ledgers
 				.filter((one) => one.active && rolesOf(one).includes(role))
 				.map(({ id }) => id);
-		/** Roles of the engine that no ledger of these books plays yet. */
-		const unplayed = async () =>
-			(await roles().rows())
-				.filter((row) => row.target === 'ledger' && row.problem === 'missing')
-				.map((row) => row.key);
+		/**
+		 * A role of the engine that no ledger plays: a chart gives each one a ledger, so it is taken off the one that has it,
+		 * as in books whose ledger was switched off. A new one at each call.
+		 */
+		let freed = 0;
+		const unplayed = async () => {
+			const rows = (await roles().rows()).filter((row) => row.target === 'ledger' && row.holderId);
+			const { key, holderId } = rows[(freed += 1)] as (typeof rows)[number];
+			const holder = (await books.chart()).ledgers.find(({ id }) => id === holderId) as Ledger;
+			await books.changeLedger({ ...holder, roles: withoutRole(holder, key) }, holder.updatedAt);
+			expect(await players(key)).toEqual([]);
+			return key;
+		};
 		const add = async (name: string) => {
 			const group = (await books.chart()).groups.find((one) => one.systemKey === 'current_assets');
 			const write = { name, groupId: String(group?.id), active: true, expectedUpdatedAt: null };
@@ -126,7 +135,7 @@ describe.skipIf(!canRun())('two people at the same moment', { timeout: 60_000 },
 		const point = (role: string, ledgerId: string) => roles().point(role, { ledgerId }, owner);
 
 		it('given to two ledgers by two people ends with the one pressed last', async () => {
-			const [role] = (await unplayed()) as [string];
+			const role = await unplayed();
 			const chosen = [await add('Chosen by one'), await add('Chosen by the other')];
 			const before = (await lines('accounts.role.point')).length;
 			const runs = await raceAtOnce(2, (index) => point(role, String(chosen[index])));
@@ -149,15 +158,13 @@ describe.skipIf(!canRun())('two people at the same moment', { timeout: 60_000 },
 		});
 
 		it('given to a ledger while an entry makes its own ends with one of the two', async () => {
-			const [role] = (await unplayed()) as [string];
+			const role = await unplayed();
 			const chosen = await add('Chosen for the role');
-			const runs = await raceAtOnce(2, (index) =>
-				index
-					? point(role, chosen)
-					: new MongoTransactionManager().withTransaction(() =>
-							ledgers().ensureRoleLedger(role, 'Made for the role', 'current_assets', OWNER_ID),
-						),
-			);
+			const entry = () =>
+				new MongoTransactionManager().withTransaction(() =>
+					ledgers().ensureRoleLedger(role, 'Made for the role', 'current_assets', OWNER_ID),
+				);
+			const runs = await raceAtOnce<unknown>(2, (index) => (index ? point(role, chosen) : entry()));
 			expect(refusals(runs)).toEqual([]);
 			// Whoever came second found the first one's: the entry posts to the chosen ledger, or the role moved to it.
 			expect(await players(role)).toEqual([chosen]);
@@ -167,7 +174,7 @@ describe.skipIf(!canRun())('two people at the same moment', { timeout: 60_000 },
 		});
 
 		it('stands as it was when the server stops before the line is written', async () => {
-			const [role] = (await unplayed()) as [string];
+			const role = await unplayed();
 			const chosen = await add('Chosen in one step');
 			await oneWithItsLine('accounts.role.point', () => point(role, chosen));
 			expect(await players(role)).toEqual([chosen]);

@@ -45,8 +45,8 @@ import {
 	type CustomerAddressRow,
 } from '@features/customer/form-customer/customer-address-popup';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
-import { askConfirm, askReason } from '@features/purchasing/shared/popups';
 import { OrderSending } from '@features/purchasing/purchase-order/order-sending';
+import { askConfirm, askReason } from '@features/purchasing/shared/popups';
 import { cleanGstin, gstinVerdict } from '@features/purchasing/supplier/supplier-form';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DetailChanges } from '@shared/components/detail-change/detail-changes';
@@ -621,6 +621,7 @@ export class BusinessForm {
 								was: this.partsOf(held),
 								is: this.partsOf(body),
 								stateCode: body.stateCode,
+								registered: !!body.gstin,
 							},
 							(change) =>
 								firstValueFrom(this.gateway.save(id, { ...body, ...(change ? { change } : {}) })),

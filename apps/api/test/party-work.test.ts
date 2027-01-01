@@ -24,6 +24,7 @@ const party = (legalName: string, stateCode: string, line: string): PartyOnRecor
 });
 const WAS = party('Nila Traders', '19', '12 Example Street');
 const IS = party('Nila Traders LLP', '10', '9 Example Lane');
+const REGISTERED: PartyOnRecord = { ...WAS, gstin: '19AAPFN4821K1Z5' };
 
 const place = (id: string, stateCode: string) =>
 	Location.parse({
@@ -116,8 +117,8 @@ describe('the open work the window lists', () => {
 			],
 			places: [place('hat', '19'), place('pat', '10')],
 		});
-		const marked = async (stateCode?: string) => {
-			const { work, sent } = await service.list('biz_1', WAS, stateCode);
+		const marked = async (stateCode?: string, registered?: boolean, was = REGISTERED) => {
+			const { work, sent } = await service.list('biz_1', was, { stateCode, registered });
 			expect(sent).toMatchObject([{ id: 'sent', igst: false }]);
 			return work.filter((one) => one.igst).map((one) => one.id);
 		};
@@ -125,11 +126,15 @@ describe('the open work the window lists', () => {
 		expect(await marked('19')).toEqual([]);
 		expect(shopOrders.findById).not.toHaveBeenCalled();
 		expect(await marked('10')).toEqual(['near']);
+		// Without a GSTIN it is charged by where its goods go, which the move doesn't change; with its first one it is not.
+		expect(await marked('10', false)).toEqual([]);
+		expect(await marked('10', undefined, WAS)).toEqual([]);
+		expect(await marked('10', true, WAS)).toEqual(['near']);
 	});
 
 	it('marks none while no location says from where the goods go', async () => {
 		const found = { work: [row('order', 'near')], orders: [order('near')], places: [] };
-		const { work } = await setup(found).service.list('biz_1', WAS, '10');
+		const { work } = await setup(found).service.list('biz_1', REGISTERED, { stateCode: '10' });
 		expect(work).toMatchObject([{ igst: false }]);
 	});
 });

@@ -19,9 +19,11 @@ beforeEach(() => {
 });
 
 it('asks what a change would do, with the day and the State only where there is one', async () => {
-	const all = firstValueFrom(gateway.view({ kind: 'business', id: 'b 1' }, { on: '2027-01-02', stateCode: '18' }));
+	const all = firstValueFrom(
+		gateway.view({ kind: 'business', id: 'b 1' }, { on: '2027-01-02', stateCode: '18', registered: false }),
+	);
 	const one = http.expectOne((request) => request.url.endsWith('/admin/detail-changes/business/b%201'));
-	expect(one.request.params.toString()).toBe('on=2027-01-02&stateCode=18');
+	expect(one.request.params.toString()).toBe('on=2027-01-02&stateCode=18&registered=false');
 	expect(one.request.context.get(QUIET_ERRORS)).toBe(true);
 	one.flush({ issued: 3 });
 	expect(await all).toEqual({ issued: 3 });

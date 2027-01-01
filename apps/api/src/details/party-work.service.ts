@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { DetailChange, DetailOpenWork, Order, PurchaseOrder } from '@saha-textile/contracts';
+import type { DetailChange, DetailChangeQuery, DetailOpenWork, Order, PurchaseOrder } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
 	billedAddressOf,
@@ -69,15 +69,17 @@ export class PartyWorkService {
 		return work.length > 0;
 	}
 
-	/** The open work as the window lists it; with a new State, which orders' tax becomes IGST. */
+	/** The open work as the window lists it, and which orders' tax becomes IGST by the new State or GSTIN. */
 	async list(
 		partyId: string,
 		was: PartyFields,
-		stateCode: string | undefined,
+		{ stateCode = was.stateCode, registered = !!was.gstin }: Pick<DetailChangeQuery, 'stateCode' | 'registered'>,
 	): Promise<{ work: DetailOpenWork[]; sent: DetailOpenWork[] }> {
 		const { work, sent } = await this.papers.openWork(partyId);
-		const moves = stateCode !== undefined && stateCode !== was.stateCode;
-		const igst = moves ? await this.becomeInterState(work, was, { ...was, stateCode }) : new Set<string>();
+		const moves = stateCode !== was.stateCode || registered !== !!was.gstin;
+		// Only whether the buyer has a GSTIN counts here, not which.
+		const is = { ...was, stateCode, gstin: registered ? (was.gstin ?? stateCode) : null };
+		const igst = moves ? await this.becomeInterState(work, was, is) : new Set<string>();
 		return {
 			work: work.map((row) => ({ ...row, igst: igst.has(row.id) })),
 			sent: sent.map((row) => ({ ...row, igst: false })),

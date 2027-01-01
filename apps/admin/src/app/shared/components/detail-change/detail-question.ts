@@ -22,6 +22,8 @@ export interface DetailQuestion {
 	is: DetailParts;
 	/** A business's new State, which decides its open orders' tax. */
 	stateCode?: string;
+	/** Whether the business then has a GSTIN, which decides it too. */
+	registered?: boolean;
 }
 
 /** What the window's sentences speak of: one thing by its name, or "the details" where several changed. */

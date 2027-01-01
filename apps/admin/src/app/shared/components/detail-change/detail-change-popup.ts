@@ -124,10 +124,11 @@ export class DetailChangePopup {
 	readonly view = injectQuery(() => {
 		const question = this.question();
 		const on = this.kind() === 'day' && this.on() ? this.on() : undefined;
-		const { stateCode } = question ?? {};
+		const { stateCode, registered } = question ?? {};
 		return {
-			queryKey: [...DETAIL_CHANGES_KEY, question?.subject, on ?? '', stateCode ?? ''],
-			queryFn: () => firstValueFrom(this.gateway.view((question as DetailQuestion).subject, { on, stateCode })),
+			queryKey: [...DETAIL_CHANGES_KEY, question?.subject, on ?? '', stateCode ?? '', registered ?? ''],
+			queryFn: () =>
+				firstValueFrom(this.gateway.view((question as DetailQuestion).subject, { on, stateCode, registered })),
 			enabled: !!question,
 			placeholderData: keepPreviousData,
 			gcTime: 0,

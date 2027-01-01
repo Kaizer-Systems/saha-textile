@@ -19,6 +19,8 @@ export const DetailChangeQuery = z.object({
 	on: IsoDate.optional(),
 	/** A business's new State: which of its open orders would then be charged IGST. */
 	stateCode: GstStateCode.optional(),
+	/** Whether it then has a GSTIN: a buyer without one is charged by where the goods go. */
+	registered: z.stringbool().optional(),
 });
 export type DetailChangeQuery = z.infer<typeof DetailChangeQuery>;
 

@@ -242,7 +242,7 @@ export class DetailChangesService {
 	}
 
 	/** What the window shows from the record: its rows, and a business's or a supplier's open work. */
-	private async recordOf({ kind, id }: DetailSubject, stateCode: string | undefined): Promise<OnRecord> {
+	private async recordOf({ kind, id }: DetailSubject, query: DetailChangeQuery): Promise<OnRecord> {
 		if (kind === 'company') return { ...NOTHING, rows: (await this.company.getProfile())?.names ?? [] };
 		if (kind === 'registration') return { ...NOTHING, rows: (await this.company.getRegistration(id))?.names ?? [] };
 		if (kind === 'location') {
@@ -255,7 +255,7 @@ export class DetailChangesService {
 		return {
 			...NOTHING,
 			rows: party.details ?? [],
-			...(await this.work.list(id, businessOnRecord(party), stateCode)),
+			...(await this.work.list(id, businessOnRecord(party), query)),
 		};
 	}
 
@@ -267,7 +267,7 @@ export class DetailChangesService {
 	/** What the window shows before the save: how many papers carry the detail, and what isn't issued yet. */
 	async view(
 		subject: DetailSubject,
-		{ on, stateCode }: DetailChangeQuery,
+		query: DetailChangeQuery,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<DetailChangeView> {
@@ -275,9 +275,9 @@ export class DetailChangesService {
 		const of = await this.papersOf(subject);
 		const today = istDay(now);
 		const [{ issued, since }, open, { rows, ...shown }, administrator] = await Promise.all([
-			this.papers.count(of, on ?? null),
+			this.papers.count(of, query.on ?? null),
 			this.papers.openCount(of),
-			this.recordOf(subject, stateCode),
+			this.recordOf(subject, query),
 			this.access.isAdministrator(principal?.userId),
 		]);
 		return {

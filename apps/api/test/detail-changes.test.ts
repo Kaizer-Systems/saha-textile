@@ -29,6 +29,7 @@ const place = (id: string, gstRegistrationId: string | null, more: object = {}) 
 		shortCode: id.toUpperCase().slice(0, 6),
 		warehouse: true,
 		stateCode: '19',
+		...{ address: '12 Example Street', city: 'Kolkata', pin: '700004' },
 		gstRegistrationId,
 		createdAt: MADE,
 		updatedAt: MADE,
@@ -364,13 +365,14 @@ describe('the window', () => {
 		const details = [{ ...row('2026-06-01'), ...held, address }];
 		const { service, work } = setup({ business: business(details) });
 		const subject = { kind: 'business', id: 'biz_1' } as const;
-		expect(await service.view(subject, { stateCode: '10' }, person('business.edit'), NOW)).toMatchObject({
+		const asked = { stateCode: '10', registered: true };
+		expect(await service.view(subject, asked, person('business.edit'), NOW)).toMatchObject({
 			work: [{ id: 'ord_1', igst: true }],
 			sent: [],
 			heldSince: '2026-06-01',
 			principalPlace: false,
 		});
-		expect(work.list).toHaveBeenCalledWith('biz_1', expect.objectContaining({ legalName: 'Nila Traders' }), '10');
+		expect(work.list).toHaveBeenCalledWith('biz_1', expect.objectContaining({ legalName: 'Nila Traders' }), asked);
 		const first = setup({ business: business() });
 		expect(await first.service.view(subject, {}, person('business.edit'), NOW)).toMatchObject({ heldSince: null });
 		// An employee keeps no rows.

@@ -109,10 +109,10 @@ The pages of the shop under Stores are written for customers and aren't linked t
 
 ## Routes
 
-| Route                                        | Gives                                                                                                              |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `GET /admin/detail-changes/:kind/:id`        | What the window shows. `?on=` counts the papers from a day on; `?stateCode=` marks the orders that would take IGST |
-| `GET /admin/detail-changes/:kind/:id/papers` | The papers that carry the detail, a page at a time                                                                 |
+| Route                                        | Gives                                                                                                                                |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /admin/detail-changes/:kind/:id`        | What the window shows. `?on=` counts the papers from a day on; `?stateCode=` and `?registered=` mark the orders that would take IGST |
+| `GET /admin/detail-changes/:kind/:id/papers` | The papers that carry the detail, a page at a time                                                                                   |
 
 Each asks for the right that saves the record (`detail_not_yours` otherwise). The saves themselves are the records' own routes, which take the answer as `change`.
 

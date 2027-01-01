@@ -222,7 +222,11 @@ describe('the company’s name', () => {
 		expect(text(made.find('.alert-warning'))).toBe(
 			'23 papers from 1 Dec 2026 on already carry the old name. They stay as they are.',
 		);
-		expect(made.gateway.view).toHaveBeenLastCalledWith(COMPANY.subject, { on: '2026-12-01', stateCode: undefined });
+		expect(made.gateway.view).toHaveBeenLastCalledWith(COMPANY.subject, {
+			on: '2026-12-01',
+			stateCode: undefined,
+			registered: undefined,
+		});
 		expect(made.find('#chg_save').disabled).toBe(true);
 		await made.why('   ');
 		expect(made.find('#chg_save').disabled).toBe(true);
@@ -392,6 +396,7 @@ describe('a business', () => {
 	const MOVED = {
 		...about('business', { address: 'Old Road, Kolkata 700001' }, { address: 'New Road, Guwahati 781001' }),
 		stateCode: '18',
+		registered: true,
 	};
 	const WORK = [
 		work('1', { igst: true }),
@@ -402,7 +407,11 @@ describe('a business', () => {
 
 	it('moved on a day: its open orders, none ticked, each with what changes on it', async () => {
 		const made = await opened(MOVED, { view: vi.fn(() => of(view({ issued: 0, open: 4, work: WORK }))) });
-		expect(made.gateway.view).toHaveBeenLastCalledWith(MOVED.subject, { on: TODAY, stateCode: '18' });
+		expect(made.gateway.view).toHaveBeenLastCalledWith(MOVED.subject, {
+			on: TODAY,
+			stateCode: '18',
+			registered: true,
+		});
 		expect(text(made.find('label[for=chg_day] b'))).toBe('It moved on a day');
 		expect(text(made.find('label[for=chg_on]'))).toBe('Moved on');
 		expect(made.rows()[1]).toEqual(['Not issued yet', '4', 'Choose which orders take the new one.']);

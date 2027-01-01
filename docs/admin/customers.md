@@ -4,7 +4,7 @@ wide: true
 description: The customer list and recycle bin, the customer page with its addresses, orders, wallet and activation, the Customer Ledger and the gift cards — how staff look after shop customers.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/customer
     - apps/admin/src/app/features/customer-ledger
@@ -44,7 +44,7 @@ A **Live customers** and **Deleted** filter switches the population. **Deleted**
 Row actions:
 
 - **Edit** (`customer.update`) opens the customer page. A deleted customer has no edit page; restore comes first.
-- **Delete** (`customer.destroy`) moves the customer to **Deleted**. The customer is signed out everywhere, their sign-in links and codes are revoked, and their Google and Facebook links are released. The row is kept with status `deleted`, which frees the email and phone for reuse.
+- **Delete** (`customer.destroy`) moves the customer to **Deleted**. The customer is signed out everywhere, their sign-in links and codes are revoked, and their Google and Facebook links are released. The row is kept with status `deleted`, which frees the email and phone for reuse. A customer with money in their wallet (`customer_wallet_has_money`), or with orders that aren't finished or still have money of theirs held or to go back (`customer_orders_open`, with the order numbers), isn't deleted: settle those first. A business account's orders don't count, whoever placed them.
 - **Restore** (`customer.restore`, with a confirmation) returns a deleted customer to the status they had before. The API refuses when another customer uses the email or phone (`customer_restore_email_taken`, `customer_restore_phone_taken`); the toast says which one, in the admin's language.
 
 A customer has one of five statuses: `active`, `pending`, `disabled`, `locked` or `deleted`. The edit form offers the first four.

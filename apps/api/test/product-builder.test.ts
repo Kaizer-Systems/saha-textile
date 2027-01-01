@@ -446,7 +446,7 @@ describe('TaxonomyService', () => {
 		};
 		const changes = {
 			ask: vi.fn(async () => undefined),
-			first: vi.fn(async (): Promise<unknown> => null),
+			next: vi.fn(async (): Promise<unknown> => null),
 			moveOn: vi.fn(async () => undefined),
 			end: vi.fn(async () => undefined),
 			endAll: vi.fn(async () => undefined),
@@ -829,7 +829,7 @@ describe('TaxonomyService', () => {
 			terms: [{ code: 'red', label: { en: 'Old red' }, hex: '#b00020' }],
 		});
 		const corrections = [{ termCode: 'red', was: { hex: '#b00020' }, becomes: { hex: '#c00020' } }];
-		changes.first.mockResolvedValueOnce({ id: 'atc_1', corrections, after: '' });
+		changes.next.mockResolvedValueOnce({ id: 'atc_1', corrections, after: '' });
 		products.followAttribute.mockResolvedValueOnce(['p1', 'p2']);
 		const body = attribute({
 			label: { en: 'Colour', bn: 'রং' },
@@ -863,7 +863,7 @@ describe('TaxonomyService', () => {
 	it('is saved all the same when its first products cannot follow at once: the worker takes them up', async () => {
 		const { service, changes, catalog } = repositories();
 		const warned = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-		changes.first.mockRejectedValueOnce(new Error('the connection is lost'));
+		changes.next.mockRejectedValueOnce(new Error('the connection is lost'));
 		expect(await service.saveAttribute(attribute(), null)).toMatchObject({ code: 'color' });
 		expect(warned).toHaveBeenCalledExactlyOnceWith(
 			"The products of attribute color follow it with the worker's next pass: Error: the connection is lost",

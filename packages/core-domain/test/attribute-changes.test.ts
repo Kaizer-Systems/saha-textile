@@ -16,7 +16,11 @@ function shop(products: number, ...changes: AttributeChange[]) {
 	const deps = {
 		changes: {
 			waiting: vi.fn(async () => ['colour']),
-			first: vi.fn(async (code: string) => (code === 'colour' ? (rows[0] ?? null) : null)),
+			next: vi.fn(async (code: string) =>
+				code === 'colour' && rows[0]
+					? { ...rows[0], corrections: rows.flatMap((row) => row.corrections) }
+					: null,
+			),
 			moveOn: vi.fn(async (_id: string, after: string) => {
 				rows[0]!.after = after;
 			}),
@@ -66,20 +70,16 @@ describe('the products of a changed attribute', () => {
 		expect(deps.inStep).toHaveBeenCalledTimes(4);
 	});
 
-	it('follow a second change after the first, with nothing of either left out', async () => {
+	it('go to the last of two changes at once, and the second change takes those the first had passed already', async () => {
 		const { deps, as } = shop(3, change('c1', 'p2'), change('c2'));
 		expect(await followAttributeChanges(as, 2)).toEqual({ products: 4, failed: [] });
+		const both = [...change('c1').corrections, ...change('c2').corrections];
 		expect(
-			deps.products.followAttribute.mock.calls.map(
-				([, [correction], part]: [unknown, never[], { after: string }]) => [
-					(correction as { was: { hex: string } }).was.hex,
-					part.after,
-				],
-			),
+			deps.products.followAttribute.mock.calls.map(([, corrections, part]) => [corrections, part.after]),
 		).toEqual([
-			['c1', 'p2'],
-			['c2', ''],
-			['c2', 'p2'],
+			[both, 'p2'],
+			[change('c2').corrections, ''],
+			[change('c2').corrections, 'p2'],
 		]);
 	});
 
@@ -104,7 +104,7 @@ describe('the products of a changed attribute', () => {
 	it('keep their place when they cannot be written, and hold no other attribute back', async () => {
 		const { deps, rows, as } = shop(3, change('c1'));
 		deps.changes.waiting.mockResolvedValue(['size', 'colour']);
-		deps.changes.first.mockImplementationOnce(async () => {
+		deps.changes.next.mockImplementationOnce(async () => {
 			throw new Error('size is not readable');
 		});
 		expect(await followAttributeChanges(as)).toEqual({

@@ -12,7 +12,7 @@ export const ATTRIBUTE_PRODUCTS_AT_ONCE = 500;
 const PASS_MS = 20_000;
 
 export interface AttributeFollowDeps {
-	changes: Pick<AttributeChangeRepository, 'waiting' | 'first' | 'moveOn' | 'end'>;
+	changes: Pick<AttributeChangeRepository, 'waiting' | 'next' | 'moveOn' | 'end'>;
 	attributes: Pick<AttributeDefinitionRepository, 'findByCode'>;
 	products: Pick<ProductRepository, 'followAttribute'>;
 	/** Runs the work as one step: everything it writes is saved together, or nothing. */
@@ -34,9 +34,10 @@ export function followAttributePart(
 	limit = ATTRIBUTE_PRODUCTS_AT_ONCE,
 ): Promise<string[] | null> {
 	return deps.inStep(async (context) => {
-		const change = await deps.changes.first(code, context);
+		const change = await deps.changes.next(code, context);
 		if (!change) return null;
-		// As it is now, also for a change saved before another one: the names are never put back to older ones.
+		// The names as they are now, and what every waiting change corrected: a product never gets a new name beside an
+		// older shade, also when the attribute was saved again meanwhile.
 		const attribute = await deps.attributes.findByCode(code, context);
 		const written = attribute
 			? await deps.products.followAttribute(

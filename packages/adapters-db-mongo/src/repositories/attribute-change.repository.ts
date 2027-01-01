@@ -66,13 +66,34 @@ export class MongoAttributeChangeRepository implements AttributeChangeRepository
 		return rows.map((row) => row._id);
 	}
 
-	async first(code: string, context?: TransactionContext): Promise<AttributeChange | null> {
-		const row = await AttributeChangeModel.findOne({ code })
-			.sort({ order: 1 })
+	async next(code: string, context?: TransactionContext): Promise<AttributeChange | null> {
+		const rows = await this.rows([code], context);
+		const first = rows[0];
+		return first
+			? {
+					id: first._id,
+					corrections: rows.flatMap((row) => row.corrections.map(toCorrection)),
+					after: first.after,
+				}
+			: null;
+	}
+
+	async corrections(
+		codes: readonly string[],
+		context?: TransactionContext,
+	): Promise<{ code: string; correction: ValueCorrection }[]> {
+		return (await this.rows(codes, context)).flatMap(({ code, corrections }) =>
+			corrections.map((correction) => ({ code, correction: toCorrection(correction) })),
+		);
+	}
+
+	/** The changes waiting for these attributes, those of each in the order they were saved. */
+	private rows(codes: readonly string[], context?: TransactionContext): Promise<AttributeChangeDoc[]> {
+		return AttributeChangeModel.find({ code: { $in: [...codes] } })
+			.sort({ code: 1, order: 1 })
 			.session(sessionFrom(context) ?? null)
-			.lean<AttributeChangeDoc>()
+			.lean<AttributeChangeDoc[]>()
 			.exec();
-		return row && { id: row._id, corrections: row.corrections.map(toCorrection), after: row.after };
 	}
 
 	async moveOn(id: string, after: string, context?: TransactionContext): Promise<void> {

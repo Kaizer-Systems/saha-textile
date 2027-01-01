@@ -132,16 +132,19 @@ describe.skipIf(!canRun())('an attribute that many products offer', { timeout: 1
 
 	it('leaves what somebody saves of a product at the same moment, and gives that product its names too', async () => {
 		await save('Ruby', '#9b111e');
-		const last = { _id: LAST };
+		// One of the part that is being written: that part runs again, and finds what was saved.
+		const other = idOf(ATTRIBUTE_PRODUCTS_AT_ONCE + 5);
 		const beside = meanwhile(MongoProductRepository.prototype, 'followAttribute', 'before', () =>
-			ProductModel.updateOne(last, {
-				$set: { basePriceINR: 2_400, 'optionGroups.0.terms.0.hex': '#111111' },
-			}).exec(),
+			ProductModel.updateOne(
+				{ _id: other },
+				{
+					$set: { basePriceINR: 2_400, 'optionGroups.0.terms.0.hex': '#111111' },
+				},
+			).exec(),
 		);
-		// The last part of the pass is the one the product is in.
-		await pass();
-		expect(beside.calls()).toBeGreaterThan(1);
-		const product = await new MongoProductRepository().findById(LAST, 'admin');
+		expect(await pass()).toEqual({ products: ALL - ATTRIBUTE_PRODUCTS_AT_ONCE, failed: [] });
+		expect(beside.calls()).toBe(3);
+		const product = await new MongoProductRepository().findById(other, 'admin');
 		expect(product?.basePriceINR).toBe(2_400);
 		expect(product?.optionGroups[0]?.terms[0]).toMatchObject({ label: { en: 'Ruby' }, hex: '#111111' });
 		expect(await said()).toEqual({ 'Ruby #111111': 1, 'Ruby #9b111e': ALL - 1 });
@@ -151,7 +154,13 @@ describe.skipIf(!canRun())('an attribute that many products offer', { timeout: 1
 		await ProductModel.updateOne({ _id: LAST }, { $set: { 'optionGroups.0.terms.0.hex': '#111111' } });
 		await save('Ruby', '#9b111e');
 		await save('Garnet', '#733635');
-		// The second save took up the first change: its products have the newest name already, and its own shade comes after.
+		// The second save took up the first change, whose next products went to the last name and shade at once.
+		expect(await said()).toEqual({
+			'Garnet #733635': ATTRIBUTE_PRODUCTS_AT_ONCE,
+			'Red #111111': 1,
+			'Red #b00020': ALL - ATTRIBUTE_PRODUCTS_AT_ONCE * 2 - 1,
+			'Ruby #9b111e': ATTRIBUTE_PRODUCTS_AT_ONCE,
+		});
 		expect((await waiting()).map((row) => [row.order, row.after])).toEqual([
 			[1, idOf(ATTRIBUTE_PRODUCTS_AT_ONCE * 2 - 1)],
 			[2, ''],

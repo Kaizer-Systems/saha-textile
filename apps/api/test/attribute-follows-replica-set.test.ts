@@ -1,7 +1,9 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	AttributeChangeModel,
 	AttributeDefinitionModel,
 	AuditLogModel,
+	MongoAttributeChangeRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
 	ProductModel,
@@ -88,7 +90,11 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 		await service(app, LanguageStore).refresh();
 	}, 240_000);
 	beforeEach(async () => {
-		await Promise.all([ProductModel.deleteMany({}), SearchOutboxModel.deleteMany({})]);
+		await Promise.all([
+			ProductModel.deleteMany({}),
+			SearchOutboxModel.deleteMany({}),
+			AttributeChangeModel.deleteMany({}),
+		]);
 		await taxonomy().saveAttribute(colour(red), OWNER_ID);
 	});
 	afterAll(() => shutDown(app));
@@ -212,6 +218,27 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 				['blue', 'Sky', '#87ceeb', undefined],
 			]);
 			expect((await group('p_red'))?.label).toEqual({ en: 'Colour', bn: 'রং' });
+		});
+
+		it('with the corrected shade and second line beside the new name, also before its turn to follow has come', async () => {
+			const form = await opened('p_red');
+			// The change is written down and waits: the product still has the old name and the old shade.
+			vi.spyOn(MongoAttributeChangeRepository.prototype, 'next').mockResolvedValue(null);
+			const garnet = { ...ruby, hex: '#733635', subLabel: { en: 'Deep', bn: 'গাঢ়' } };
+			await taxonomy().saveAttribute(colours(garnet, blue, green), OWNER_ID);
+			expect(await values('p_red')).toEqual([['red', 'Red', '#b00020', undefined]]);
+			await send(form, ([first]) => [{ ...first!, priceDeltaINR: 90 }]);
+			expect(await values('p_red')).toEqual([['red', 'Ruby', '#733635', 90]]);
+
+			await ProductModel.updateOne(
+				{ _id: 'p_red' },
+				{ $set: { 'optionGroups.0.terms.0.hex': '#b00020', 'optionGroups.0.terms.0.label': { en: 'Red' } } },
+			);
+			const { rows } = await service(app, ProductBulkService).duplicate(
+				ProductBulkWrite.parse({ ids: ['p_red'], dryRun: false }),
+				OWNER_ID,
+			);
+			expect(await values(rows[0]!.copyId!)).toEqual([['red', 'Ruby', '#733635', 90]]);
 		});
 
 		it('with the new name of a value that is picked at the same moment', async () => {

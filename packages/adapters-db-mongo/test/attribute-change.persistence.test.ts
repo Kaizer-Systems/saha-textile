@@ -19,18 +19,31 @@ describe.runIf(hasMongoEnv())('the changes of attributes that products have yet 
 		await AttributeChangeModel.deleteMany({});
 	});
 
-	it('are followed one after the other, each from its first product on', async () => {
-		await changes.ask('colour', [], at(1));
-		await changes.ask('colour', [{ termCode: 'red', was: { hex: '#a' }, becomes: { hex: '#b' } }], at(2));
-		const first = (await changes.first('colour'))!;
-		expect(first).toEqual({ id: expect.stringMatching(/^atc_/), corrections: [], after: '' });
+	it('are followed one after the other, each from its first product on, with what the later ones corrected too', async () => {
+		const shade = (was: string, becomes: string) => ({
+			termCode: 'red',
+			was: { hex: was },
+			becomes: { hex: becomes },
+		});
+		await changes.ask('colour', [shade('#a', '#b')], at(2));
+		// Behind the one that waits, whatever the clock of its server says.
+		await changes.ask('colour', [shade('#b', '#c')], at(1));
+		await changes.ask('size', [shade('#x', '#y')], at(3));
+		const first = (await changes.next('colour'))!;
+		expect(first).toEqual({
+			id: expect.stringMatching(/^atc_/),
+			corrections: [shade('#a', '#b'), shade('#b', '#c')],
+			after: '',
+		});
+		expect(await changes.corrections(['size', 'colour', 'weave'])).toEqual([
+			{ code: 'colour', correction: shade('#a', '#b') },
+			{ code: 'colour', correction: shade('#b', '#c') },
+			{ code: 'size', correction: shade('#x', '#y') },
+		]);
 		await changes.moveOn(first.id, 'prd_7');
-		expect(await changes.first('colour')).toEqual({ ...first, after: 'prd_7' });
+		expect(await changes.next('colour')).toEqual({ ...first, after: 'prd_7' });
 		await changes.end(first.id);
-		expect(await changes.first('colour')).toMatchObject({ corrections: [{ termCode: 'red' }], after: '' });
-		// Asked again while one waits: behind it, whatever the clock of the server says.
-		await changes.ask('colour', [], at(0));
-		expect(await changes.first('colour')).toMatchObject({ corrections: [{ termCode: 'red' }] });
+		expect(await changes.next('colour')).toMatchObject({ corrections: [shade('#b', '#c')], after: '' });
 	});
 
 	it('keep a correction word for word, also a second line, and a field that was or is not there', async () => {
@@ -40,7 +53,7 @@ describe.runIf(hasMongoEnv())('the changes of attributes that products have yet 
 		);
 		expect(corrections).toHaveLength(3);
 		await changes.ask('colour', corrections, at(1));
-		const read = (await changes.first('colour'))!.corrections;
+		const read = (await changes.next('colour'))!.corrections;
 		expect(read).toStrictEqual(corrections);
 	});
 
@@ -50,14 +63,14 @@ describe.runIf(hasMongoEnv())('the changes of attributes that products have yet 
 		await changes.ask('colour', [], at(3));
 		expect(await changes.waiting()).toEqual(['colour', 'size']);
 		await changes.endAll('colour');
-		expect([await changes.waiting(), await changes.first('colour')]).toEqual([['size'], null]);
+		expect([await changes.waiting(), await changes.next('colour')]).toEqual([['size'], null]);
 	});
 
 	it('are written in the step that asks for them, or not at all', async () => {
 		await expect(
 			tx.withTransaction(async (context) => {
 				await changes.ask('colour', [], at(1), context);
-				expect(await changes.first('colour', context)).not.toBeNull();
+				expect(await changes.next('colour', context)).not.toBeNull();
 				throw new Error('the step is refused');
 			}),
 		).rejects.toThrow('the step is refused');

@@ -30,6 +30,7 @@ import {
 	ProductDraftWrite,
 	ProductMerchandisingWrite,
 	ProductQuestion,
+	ProductTagWrite,
 	SeoRedirectWrite,
 	StorefrontShareSettings,
 } from '@saha-textile/contracts';
@@ -43,6 +44,7 @@ import { ContentService } from '../src/catalog/content.service';
 import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import { ProductBulkService } from '../src/catalog/product-bulk.service';
 import { ProductDraftsService } from '../src/catalog/product-drafts.service';
+import { ProductTagsService } from '../src/catalog/product-tags.service';
 import { ShareSettingsService } from '../src/catalog/share-settings.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { NOTIFICATION_PORT } from '../src/infra/tokens';
@@ -54,8 +56,8 @@ import { oneStore } from './accuracy/one-store';
 /**
  * What one press saves or deletes in the catalogue, on the whole API and the replica set: a server that stops half way
  * through leaves nothing of it. A product with its own questions and the products it offers; a product deleted with all
- * that is its own; a set with its photos and its questions; a draft, a question and the sharing settings with their line
- * in the edit log; and the pages that lead to a collection that is renamed or deleted.
+ * that is its own; a set with its photos and its questions; a draft, a question, a tag and the sharing settings with their
+ * line in the edit log; and the pages that lead to a collection that is renamed or deleted.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_whole_catalogue_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/whole-catalogue-replica-set.test.ts
  */
@@ -192,6 +194,43 @@ describe.skipIf(!canRun())('one press in the catalogue is one step', { timeout: 
 		await remove('nothing')();
 		expect(await own()).toEqual([0, 0, 0, 0]);
 		expect(await products.findById(id, 'admin')).toBeNull();
+	});
+
+	it('a product that somebody put live after it was looked at is not deleted', async () => {
+		const bulk = at(ProductBulkService);
+		const { rows } = await bulk.duplicate(ProductBulkWrite.parse({ ids: [tant.productId] }), OWNER_ID);
+		const id = rows[0]?.copyId as string;
+		const look = CatalogService.prototype.deletionFacts;
+		const looked = vi.spyOn(CatalogService.prototype, 'deletionFacts').mockImplementationOnce(async function (
+			this: CatalogService,
+			found,
+		) {
+			const facts = await look.call(this, found);
+			await ProductModel.updateOne({ _id: id }, { $set: { status: 'live' } });
+			return facts;
+		});
+		const remove = () => bulk.delete(ProductBulkWrite.parse({ ids: [id] }), OWNER_ID);
+		expect((await remove()).rows).toMatchObject([{ id, outcome: 'refused', reason: 'failed' }]);
+		looked.mockRestore();
+		expect((await product(id)).status).toBe('live');
+		expect(await ProductVariantModel.countDocuments({ productId: id })).toBe(1);
+		expect((await remove()).rows).toMatchObject([{ id, outcome: 'refused', reason: 'was_live' }]);
+	});
+
+	it('a tag added and given another name, with their lines', async () => {
+		const save = (id: string | null, name: string, revision = 0) =>
+			at(ProductTagsService).save(id, ProductTagWrite.parse({ name, revision }), OWNER_ID);
+		const added = await oneWithItsLine('catalog.product_tag.create', () => save(null, 'Puja 2027'));
+		expect(added.line).toMatchObject({ entityId: added.done.id, metadata: { name: 'Puja 2027' } });
+		const { id, revision } = added.done;
+		const renamed = await oneWithItsLine('catalog.product_tag.save', () => save(id, 'Durga Puja 2027', revision));
+		expect(renamed.line).toMatchObject({ metadata: { name: 'Durga Puja 2027', from: 'Puja 2027' } });
+		// A name another tag has, and a form opened before the last save, are refused and change nothing.
+		const taken = { response: { issues: [{ code: 'product_tag_name_taken' }] } };
+		await expect(save(null, 'durga puja2027')).rejects.toMatchObject(taken);
+		const changed = { response: { issues: [{ code: 'product_tag_changed' }] } };
+		await expect(save(id, 'Puja', revision)).rejects.toMatchObject(changed);
+		expect(await at(ProductTagsService).detail(id)).toMatchObject({ name: 'Durga Puja 2027', products: 0 });
 	});
 
 	describe('a set', () => {

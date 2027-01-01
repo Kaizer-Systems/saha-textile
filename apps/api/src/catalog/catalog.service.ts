@@ -293,11 +293,17 @@ export class CatalogService {
 	/**
 	 * Deletes a product that never went live, was never stocked and is on no order, in one step with all that is its
 	 * own: its rows, its set, its questions and the links it offers. They are listed in the step, so that one a save
-	 * adds at the same moment goes with it. The caller has checked that it may.
+	 * adds at the same moment goes with it. The caller has checked that it may, and only the product it checked goes: one
+	 * that somebody put live, or stocked, since it was read stays.
 	 */
 	async removeNeverLive(product: Product, actorUserId: string | null): Promise<void> {
 		const { bundleRepo, faqs, relations } = this;
 		await this.inTransaction(async (context) => {
+			const { updatedAt } = product;
+			if (!(await this.products.change(product, product, { while: { updatedAt }, context })))
+				throw new ConflictException(
+					codedRefusal('stale_revision', 'Someone else changed this product first', 'product'),
+				);
 			await this.variants.deleteForProduct(product.id, context);
 			if (bundleRepo && product.type === 'bundle') {
 				const set = await bundleRepo.findByProductId(product.id, 'admin');

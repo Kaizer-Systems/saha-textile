@@ -816,7 +816,7 @@ describe('month locks and filings', () => {
 		// A ledger of no role has nobody to wait for.
 		await service.addLedger({ ...write, name: 'Third' }, 'adm_ca');
 		// A chart template's ledgers, each by its key until it names its roles.
-		const ledger = { groupKey: BOOK_GROUPS[0]!.systemKey, name: 'x', handPosting: true };
+		const ledger = { groupKey: BOOK_GROUPS[0]!.systemKey, name: 'Freight', handPosting: true };
 		const content = {
 			kind: 'chart',
 			groups: [],

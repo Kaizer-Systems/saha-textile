@@ -1103,7 +1103,28 @@ export class StorefrontAuthController {
 	@HttpCode(HttpStatus.NO_CONTENT)
 	@ApiOperation({ operationId: 'logoutCustomer', summary: 'Revoke the current session and clear cookies' })
 	async logout(@Req() request: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
+		const names = cookieNames(this.config);
+		const signedIn = request.cookies?.[names.refresh] ?? request.cookies?.[names.access];
+		// Only the bag of somebody who leaves: a guest who was never signed in keeps theirs.
+		const guestToken = signedIn ? request.cookies?.[names.guest] : undefined;
+		if (guestToken) await this.joinBeforeLeaving(request, guestToken);
 		await this.sessions.revoke(request, reply, 'logout');
+		if (guestToken) void reply.setCookie(names.guest, '', sessionCookieOptions(this.config, 0));
+	}
+
+	/**
+	 * A guest cart this browser still holds, because it could not join at the sign-in, joins the account before its
+	 * session ends, so that the next person here never finds it, or a gift card's recipient in it. Signing out is never
+	 * held up by that: a cart that cannot join now goes out of reach with its cookie. Known rest: a session ended from
+	 * another device before the cart has joined leaves it in this browser, for whoever signs in next.
+	 */
+	private async joinBeforeLeaving(request: FastifyRequest, guestToken: string): Promise<void> {
+		try {
+			const session = await this.sessions.resolveLiveSessionFromRequest(request);
+			if (session) await this.carts.mergeGuestCartForUser(session.userId, guestToken);
+		} catch (error) {
+			this.logger.warn(`Guest cart merge failed at a sign-out: ${(error as Error).message}`);
+		}
 	}
 
 	@Post('password/forgot')

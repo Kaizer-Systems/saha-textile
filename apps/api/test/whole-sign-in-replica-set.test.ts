@@ -500,18 +500,65 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 			expect(await bagsOf(other.id)).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
 		});
 
-		it('joins the account that signs in next on that browser when the first one signed out before it was joined', async () => {
-			const [first, next] = [await shopper(), await shopper()];
+		/** Somebody signed in on a browser whose bag could not join; `failures` times in all it can't. */
+		async function waiting(failures: number) {
+			const me = await shopper();
 			const here = await guest();
-			vi.spyOn(MongoCartRepository.prototype, 'adoptGuestCart').mockRejectedValueOnce(
+			const join = vi.spyOn(MongoCartRepository.prototype, 'adoptGuestCart');
+			for (let times = 0; times < failures; times += 1)
+				join.mockRejectedValueOnce(new Error('the database did not answer'));
+			await here.signIn(me.email);
+			expect(here.token()).toBe(here.raw);
+			return { me, here };
+		}
+
+		it('joins at the sign-out, and the next person on that browser finds nothing of it', async () => {
+			const { me, here } = await waiting(1);
+			await here.signOut();
+			expect(here.token()).toBeUndefined();
+			expect(await live(me.id)).toHaveLength(2);
+			const next = await shopper();
+			await here.signIn(next.email);
+			expect(await bagsOf(next.id)).toEqual([]);
+			expect(await bagsOf(me.id)).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
+		});
+
+		it('never holds a sign-out up: when it can’t join then either, its cookie goes and nobody gets it', async () => {
+			const { me, here } = await waiting(2);
+			await here.signOut();
+			expect(here.token()).toBeUndefined();
+			expect(await live(me.id)).toHaveLength(2);
+			const next = await shopper();
+			await here.signIn(next.email);
+			expect([await bagsOf(me.id), await bagsOf(next.id)]).toEqual([[], []]);
+			expect(await here.waits()).toBe(true);
+		});
+
+		it('joins once when Sign out is pressed twice, at the same moment or after a session that could not be ended', async () => {
+			const both = await waiting(1);
+			expect((await raceAtOnce(2, () => both.here.signOut())).every((one) => one.ok)).toBe(true);
+			expect(await bagsOf(both.me.id)).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
+			await both.here.signOut();
+			expect(await bagsOf(both.me.id)).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
+
+			const again = await waiting(1);
+			vi.spyOn(MongoAuthSessionRepository.prototype, 'revoke').mockRejectedValueOnce(
 				new Error('the database did not answer'),
 			);
-			await here.signIn(first.email);
+			await expect(again.here.signOut()).rejects.toThrow('the database did not answer');
+			expect(again.here.token()).toBe(again.here.raw);
+			expect(await live(again.me.id)).toHaveLength(3);
+			await again.here.signOut();
+			expect(again.here.token()).toBeUndefined();
+			expect(await live(again.me.id)).toHaveLength(2);
+			expect(await bagsOf(again.me.id)).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
+		});
+
+		it('stays a guest’s who was never signed in: a sign-out has nothing to end', async () => {
+			const here = await guest();
 			await here.signOut();
 			expect(here.token()).toBe(here.raw);
-			await here.signIn(next.email);
-			expect(await bagsOf(first.id)).toEqual([]);
-			expect(await bagsOf(next.id)).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
+			expect(await here.waits()).toBe(true);
 		});
 
 		it('is not asked for again: a cookie nobody knows, or of a bag that was joined, goes at the next renewal', async () => {

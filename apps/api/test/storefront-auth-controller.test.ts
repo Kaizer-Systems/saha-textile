@@ -14,6 +14,19 @@ import { StorefrontAuthController } from '../src/auth/storefront-auth.controller
 import { LanguageStore } from '../src/languages/language-store';
 
 const principal = { userId: 'cus_1', sessionId: 's1' } as never;
+const config = {
+	cookies: {
+		accessName: 'st_access',
+		refreshName: 'st_refresh',
+		csrfName: 'st_csrf',
+		guestName: 'st_guest',
+		signupName: 'st_signup',
+		secure: false,
+	},
+	nodeEnv: 'test',
+	cookieDomain: undefined,
+	sessions: {},
+};
 const session = { audience: 'storefront', expiresAt: 'e', absoluteExpiresAt: 'a', userId: 'cus_1' };
 const activeUser = {
 	id: 'cus_1',
@@ -72,6 +85,7 @@ const harness = () => {
 			return { session };
 		}),
 		refresh: vi.fn(async () => ({ session })),
+		resolveLiveSessionFromRequest: vi.fn(async () => session as unknown),
 		revoke: vi.fn(async () => {}),
 		revokeAllForUser: vi.fn(async () => {}),
 		clearCookies: vi.fn(),
@@ -123,7 +137,6 @@ const harness = () => {
 		listIdentities: vi.fn(async () => [] as unknown[]),
 	};
 	const transactions = { withTransaction: vi.fn(async (work: () => Promise<unknown>) => work()) };
-	const config = { cookies: {}, nodeEnv: 'test', cookieDomain: undefined, sessions: {} };
 	const controller = new StorefrontAuthController(
 		auth as never,
 		sessions as never,
@@ -137,7 +150,7 @@ const harness = () => {
 	return { controller, auth, giveBack, repo, sessions, carts, signup, oauth, transactions, record };
 };
 
-const names = cookieNames({ cookies: {}, nodeEnv: 'test', cookieDomain: undefined, sessions: {} } as never);
+const names = cookieNames(config as never);
 const request = (cookies: Record<string, string> = {}) => ({ cookies, ip: '1.2.3.4' }) as never;
 const reply = () => ({ setCookie: vi.fn(), header: vi.fn() });
 
@@ -778,7 +791,39 @@ describe('session and password routes', () => {
 	it('refreshes and logs out', async () => {
 		expect((await h.controller.refresh(request(), reply() as never)).session.audience).toBe('storefront');
 		await h.controller.logout(request(), reply() as never);
-		expect(h.sessions.revoke).toHaveBeenCalledTimes(1);
+		await h.controller.logout({ ip: '1.2.3.4' } as never, reply() as never);
+		expect(h.sessions.revoke).toHaveBeenCalledTimes(2);
+	});
+
+	it('hands a guest’s bag to the account that signs out, and never keeps a person for it', async () => {
+		const leaving = (cookie: string) => request({ [cookie]: 'theirs', [names.guest]: 'token' });
+		const signOut = async (from: never) => {
+			const response = reply();
+			await h.controller.logout(from, response as never);
+			return response.setCookie.mock.calls;
+		};
+		const gone = [[names.guest, '', expect.anything()]];
+		expect(await signOut(leaving(names.refresh))).toEqual(gone);
+		expect(await signOut(leaving(names.access))).toEqual(gone);
+		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([
+			['cus_1', 'token'],
+			['cus_1', 'token'],
+		]);
+
+		// A session that ended already joins nothing, and neither does a store that is away; the person leaves all the same.
+		h.carts.mergeGuestCartForUser.mockClear();
+		h.sessions.resolveLiveSessionFromRequest.mockResolvedValueOnce(null);
+		expect(await signOut(leaving(names.refresh))).toEqual(gone);
+		expect(h.carts.mergeGuestCartForUser).not.toHaveBeenCalled();
+		h.carts.mergeGuestCartForUser.mockRejectedValueOnce(new Error('cart down'));
+		expect(await signOut(leaving(names.refresh))).toEqual(gone);
+
+		// Nobody was signed in, or the session could not be ended: the bag stays where it is.
+		expect(await signOut(request({ [names.guest]: 'token' }) as never)).toEqual([]);
+		h.sessions.revoke.mockRejectedValueOnce(new Error('the database did not answer'));
+		const response = reply();
+		await expect(h.controller.logout(leaving(names.refresh) as never, response as never)).rejects.toThrow();
+		expect(response.setCookie).not.toHaveBeenCalled();
 	});
 
 	it('starts a reset only within budget, and answers alike', async () => {

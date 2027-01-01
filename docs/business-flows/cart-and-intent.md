@@ -90,7 +90,8 @@ At sign-in, sign-up, the social and OTP flows and each session refresh, the API 
 - With a user cart, lines merge and the guest cart is deleted. Lines are the same when product, variant, add-ons, set picks and free items match; their quantities are summed. A gift card line never merges with another.
 - A merged line that does not fit the stock stays in the cart and reads as `limited`.
 - A guest cart that is missing, already adopted or bound to another user is ignored without saying which, and the cookie is cleared.
-- A failed merge is logged and never fails the sign-in. The browser keeps its `st_guest` cookie, so the next session refresh, or the next sign-in on that browser, merges the cart.
+- A failed merge is logged and never fails the sign-in. The browser keeps its `st_guest` cookie, so the next session refresh merges the cart.
+- Signing out merges a cart that is still waiting before the session ends, and clears the cookie whether or not that worked, so the next person on that browser never gets it. A guest who was not signed in keeps their cart. If the session was ended from another device first, the cart waits for whoever signs in next on that browser.
 
 The cart routes are public, so a guest can shop, and they carry `@BindsToPerson()`: a request whose access cookie has lapsed while the browser still holds a refresh cookie is answered `session_expired`, the browser refreshes the session and sends it again, and the line goes to the account's cart. A browser whose session has really ended is a guest again, and the shop asks once more as that guest. See [Security, sessions, and authorization](/backend/security-and-identity#refresh-rotation).
 

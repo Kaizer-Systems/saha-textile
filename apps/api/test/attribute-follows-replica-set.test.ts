@@ -27,10 +27,11 @@ import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { oneWithItsLine } from './accuracy/line-with-step';
 
 /**
- * What a product copies of an attribute follows it in the step of the attribute's save, on the whole API and the
- * replica set: the names always, a corrected shade, default picture or second line where the product still has what it
- * was given. The search entry is asked for in the same step, and the line of the edit log is written in it. A product's
- * own save takes the names from the attribute too, also from a form that was open while they changed.
+ * What a product copies of an attribute follows it right after the attribute's save, on the whole API and the replica
+ * set: the names always, a corrected shade, default picture or second line where the product still has what it was
+ * given. The search entry is asked for in the products' step, and the line of the edit log is written in the
+ * attribute's. A product's own save takes the names from the attribute too, also from a form that was open while they
+ * changed. More products than one step writes: `attribute-any-size-replica-set.test.ts`.
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/attribute-follows-replica-set.test.ts
  */

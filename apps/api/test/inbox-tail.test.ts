@@ -45,7 +45,7 @@ function setup(outbox: Record<string, unknown> = {}, mailboxIds: string[] = ['ca
 	const audit: Array<{ action: string }> = [];
 	const mailboxes = {
 		findById: async (id: string) => boxes[id] ?? null,
-		save: async (box: Mailbox) => box,
+		change: async (box: Mailbox) => box,
 	};
 	const gmail = {
 		featuresMissing: vi.fn(() => [] as string[]),

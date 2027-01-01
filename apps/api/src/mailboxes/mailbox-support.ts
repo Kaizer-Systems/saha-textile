@@ -161,7 +161,7 @@ export class MailboxBookkeeping {
 			return await call();
 		} catch (error) {
 			if (error instanceof MailboxAccessRevoked) {
-				await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+				await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
 				throw needsReconnect(mailbox.address);
 			}
 			if (error instanceof HttpException) throw error;

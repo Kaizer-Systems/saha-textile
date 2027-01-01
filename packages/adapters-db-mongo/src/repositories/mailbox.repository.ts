@@ -7,6 +7,7 @@ import {
 	type ClaimedContactMessage,
 	type ContactMessageRepository,
 	type MailboxAccessRepository,
+	type MailboxNews,
 	type MailboxOutboxRepository,
 	type MailboxRepository,
 	type OutboxItem,
@@ -87,6 +88,23 @@ export class MongoMailboxRepository implements MailboxRepository {
 			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return (await this.findById(parsed.id)) as Mailbox;
+	}
+
+	async change(read: Mailbox, { status, lastSyncAt, sendAs }: MailboxNews): Promise<Mailbox | null> {
+		const doc = await MailboxModel.findOneAndUpdate(
+			{ _id: read.id, status: read.status, connectedAt: date(read.connectedAt) },
+			{
+				$set: {
+					...(status === undefined ? {} : { status }),
+					...(lastSyncAt === undefined ? {} : { lastSyncAt: date(lastSyncAt) }),
+					...(sendAs === undefined ? {} : { sendAs }),
+				},
+			},
+			{ new: true, session: sessionFrom() },
+		)
+			.lean<MailboxDoc>()
+			.exec();
+		return doc ? toMailbox(doc) : null;
 	}
 }
 
@@ -203,15 +221,19 @@ export class MongoMailboxTokenStore implements MailboxTokenStore {
 	}
 
 	async put(mailboxId: string, refreshToken: string): Promise<void> {
+		const token = this.locked(refreshToken);
+		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token } }, { session: sessionFrom() }).exec();
+	}
+
+	private locked(refreshToken: string) {
 		const iv = randomBytes(12);
 		const cipher = createCipheriv(ALGORITHM, this.key, iv);
 		const data = Buffer.concat([cipher.update(refreshToken, 'utf8'), cipher.final()]);
-		const token = {
+		return {
 			iv: iv.toString('base64'),
 			tag: cipher.getAuthTag().toString('base64'),
 			data: data.toString('base64'),
 		};
-		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token } }, { session: sessionFrom() }).exec();
 	}
 
 	async get(mailboxId: string): Promise<string | null> {
@@ -221,7 +243,13 @@ export class MongoMailboxTokenStore implements MailboxTokenStore {
 		const current = decrypt(this.key, token);
 		if (current !== null || !this.previousKey) return current;
 		const previous = decrypt(this.previousKey, token);
-		if (previous !== null) await this.put(mailboxId, previous);
+		// Only over the one just read: a token forgotten or replaced meanwhile stays so.
+		if (previous !== null)
+			await MailboxModel.updateOne(
+				{ _id: mailboxId, 'token.data': token.data },
+				{ $set: { token: this.locked(previous) } },
+				{ session: sessionFrom() },
+			).exec();
 		return previous;
 	}
 

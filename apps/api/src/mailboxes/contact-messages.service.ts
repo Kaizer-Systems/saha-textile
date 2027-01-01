@@ -195,7 +195,7 @@ export class ContactMessagesService implements OnModuleInit {
 				}));
 		} catch (error) {
 			if (error instanceof MailboxAccessRevoked)
-				await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+				await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
 			const status = (error as { status?: unknown }).status;
 			return settle({
 				status: 'failed',

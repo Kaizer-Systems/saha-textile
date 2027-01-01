@@ -197,12 +197,22 @@ export interface MailboxPort {
 	updateSignature(credentials: MailboxCredentials, address: string, html: string): Promise<void>;
 }
 
+/** What a call to Google can change of a mailbox's record. */
+export type MailboxNews = Partial<Pick<Mailbox, 'status' | 'lastSyncAt' | 'sendAs'>>;
+
 /** Mailboxes (`mailboxes`). The refresh token is not here: see `MailboxTokenStore`. */
 export interface MailboxRepository {
 	list(): Promise<Mailbox[]>;
 	findById(id: string): Promise<Mailbox | null>;
 	findByAddress(address: string): Promise<Mailbox | null>;
+	/** The whole mailbox, when it is connected or switched off. Joins the caller's step. */
 	save(mailbox: Mailbox): Promise<Mailbox>;
+	/**
+	 * Saves what Google said of a mailbox, and nothing else of it, only while it is still connected as `read` says: the
+	 * same sign-in, in the same state. Null when somebody switched it off or connected it again while Google was asked;
+	 * nothing is written then. Joins the caller's step.
+	 */
+	change(read: Mailbox, changes: MailboxNews): Promise<Mailbox | null>;
 }
 
 /** Who may open which mailbox (`mailboxAccess`). */

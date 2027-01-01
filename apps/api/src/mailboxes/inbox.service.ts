@@ -162,7 +162,7 @@ export class InboxService {
 					const now = Date.now();
 					const last = mailbox.lastSyncAt ? Date.parse(mailbox.lastSyncAt) : 0;
 					if (now - last >= SYNC_WRITE_MS) {
-						await this.mailboxes.save({ ...mailbox, lastSyncAt: new Date(now).toISOString() });
+						await this.mailboxes.change(mailbox, { lastSyncAt: new Date(now).toISOString() });
 					}
 					return { ...base, status: 'connected', unread };
 				} catch (error) {
@@ -880,7 +880,7 @@ export class InboxService {
 		if (!(error instanceof HttpException) || error.getStatus() !== 502) return;
 		const sendAs = await this.gmail.listSendAs(credentials).catch(() => null);
 		if (!sendAs || sendAs.some((entry) => entry.address === address)) return;
-		await this.mailboxes.save({ ...mailbox, sendAs });
+		await this.mailboxes.change(mailbox, { sendAs });
 		throw new BadRequestException(accountsRefusal('from_not_allowed'));
 	}
 
@@ -907,7 +907,7 @@ export class InboxService {
 	private async credentials(mailbox: Mailbox): Promise<Opened> {
 		const refreshToken = await this.tokens.get(mailbox.id);
 		if (!refreshToken) {
-			await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+			await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
 			throw needsReconnect(mailbox.address);
 		}
 		return { mailbox, credentials: { address: mailbox.address, refreshToken } };

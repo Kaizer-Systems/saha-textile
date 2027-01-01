@@ -139,7 +139,7 @@ export class MailboxSettingsService {
 		if (HAS_PICTURES.test(main.signature)) throw new ConflictException(accountsRefusal('signature_has_pictures'));
 		await this.books.guard(mailbox, () => this.gmail.updateSignature(credentials, main.address, html));
 		const fresh = await this.books.guard(mailbox, () => this.gmail.listSendAs(credentials));
-		await this.mailboxes.save({ ...mailbox, sendAs: fresh });
+		await this.mailboxes.change(mailbox, { sendAs: fresh });
 		await this.audit(adminUserId, mailboxId, 'signature', { address: main.address });
 		const now = fresh.find((entry) => entry.address === main.address);
 		return { address: main.address, html: now?.signature ?? '', editable: true };
@@ -158,7 +158,7 @@ export class MailboxSettingsService {
 		}
 		const refreshToken = await this.tokens.get(mailbox.id);
 		if (!refreshToken) {
-			await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+			await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
 			throw needsReconnect(mailbox.address);
 		}
 		return { mailbox, credentials: { address: mailbox.address, refreshToken } };

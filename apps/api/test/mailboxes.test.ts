@@ -89,6 +89,12 @@ const world = () => {
 				boxes.set(box.id, box);
 				return box;
 			},
+			change: async (read: Mailbox, news: Partial<Mailbox>) => {
+				const box = boxes.get(read.id);
+				if (box?.status !== read.status || box.connectedAt !== read.connectedAt) return null;
+				boxes.set(read.id, { ...box, ...news });
+				return { ...box, ...news };
+			},
 		},
 		versions,
 		access: {

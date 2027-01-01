@@ -119,7 +119,7 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 ## Limitations
 
 - Only counter sales earn commission.
-- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run. The same holds for a paper leaf of theirs entered after that approval.
+- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run. The same holds for commission that reaches them after that approval: from a paper leaf entered late, a bill whose salesman is changed to them, or a credit note undone.
 - The salesman's sales of the month, which a rule can read, are the sales as they stand when it is read (`standingSalesINR`): pieces that came back are left out from the credit note on, and a bill given to another salesman counts for the one who has it. A sale keeps the figure it was worked out with.
 - They count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
 - A price-adjustment credit note does not change commission.

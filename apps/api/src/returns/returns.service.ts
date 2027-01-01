@@ -1895,15 +1895,18 @@ export class ReturnsService {
 	/** B7-ED5: what a paid refund is made of: its ways, its entries, its wallet share with the PayPal mark-up. */
 	private refundMakeup(refund: CreditNoteRefund) {
 		const parts = refund.parts ?? [];
-		const ways = parts.length
+		const inPaypal = refund.paidInPaypal;
+		const paid = parts.length
 			? parts.map((part) => part.how)
 			: refund.method && refund.method !== 'wallet' && refund.method !== 'gift_card'
 				? [refund.method]
 				: [];
+		// R1-17: the wallet's money was refunded in PayPal afterwards: it went out there, and only the mark-up is left in
+		// the wallet.
+		const ways = inPaypal ? [...paid.filter((way) => way !== 'wallet'), 'paypal'] : paid;
 		// All of it to the wallet (method wallet), or the wallet's own share beside the rest.
-		const walletINR =
-			(refund.method === 'wallet' ? (refund.amount ?? 0) : (refund.wallet?.amountINR ?? 0)) +
-			(refund.markupINR ?? 0);
+		const toWalletINR = refund.method === 'wallet' ? (refund.amount ?? 0) : (refund.wallet?.amountINR ?? 0);
+		const walletINR = (inPaypal ? 0 : toWalletINR) + (refund.markupINR ?? 0);
 		const voucherIds = [
 			...new Set(
 				[
@@ -1911,6 +1914,7 @@ export class ReturnsService {
 					refund.wallet?.voucherId,
 					refund.giftCard?.voucherId,
 					...parts.map((p) => p.voucherId),
+					inPaypal?.voucherId,
 				].filter((id): id is string => !!id),
 			),
 		];
@@ -2268,8 +2272,8 @@ export class ReturnsService {
 							by: actorId,
 							// Kept as on this day on purpose: an undo keeps the name of who did it.
 							byName,
-							method: refund.method,
-							reference: refund.reference,
+							method: refund.paidInPaypal ? 'paypal' : refund.method,
+							reference: refund.paidInPaypal?.transactionId ?? refund.reference,
 							paidAt: refund.paidAt,
 							amountINR: movedINR,
 							ledgerId,
@@ -3576,6 +3580,25 @@ export class ReturnsService {
 			}
 			await this.log(actorId, 'creditNote.refund', 'creditNote', note.id, { how: 'gift_card' }, context);
 			return next;
+		});
+	}
+
+	/**
+	 * A refund that first went to the wallet and was then made inside PayPal (W11): the note says so, in the caller's
+	 * transaction, and counts the money as gone back in PayPal instead of to the wallet (audit R1-17). Saved over the
+	 * note as it was read, so a refund undone at the same moment refuses it, and it refuses that undo.
+	 */
+	async walletPaidInPaypal(
+		note: CreditNote,
+		paid: NonNullable<CreditNoteRefund['paidInPaypal']>,
+		context: TransactionContext,
+	): Promise<CreditNote> {
+		const refund = { ...(note.refund as CreditNoteRefund), paidInPaypal: paid };
+		const back = noteGaveBack(note.refund);
+		// A refund saved before its amount was kept says nothing of it still, and is read by the note's total.
+		if (!back) return this.saveNote(CreditNote.parse({ ...note, refund }), note.version, context);
+		return this.saveRefund(note, refund, [{ way: 'paypal', paise: toPaise(paid.amountINR) }], context, {
+			before: back.filter((one) => one.way !== 'wallet'),
 		});
 	}
 

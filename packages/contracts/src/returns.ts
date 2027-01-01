@@ -273,6 +273,20 @@ export const CreditNoteRefund = z.object({
 		.nullable()
 		.default(null),
 	/**
+	 * Money this refund first gave to the wallet and staff then refunded inside PayPal (W11): it left the wallet again
+	 * and went out in PayPal, so the refund reads as paid there and isn't taken back from the wallet. Copied value: it
+	 * follows its PayPal refund record (`recordId`), which is written once and never changed, in the same transaction.
+	 */
+	paidInPaypal: z
+		.object({
+			recordId: Id,
+			transactionId: z.string().min(1),
+			voucherId: Id,
+			amountINR: z.number().positive(),
+			on: IsoDate,
+		})
+		.optional(),
+	/**
 	 * CA A2.10: the PayPal mark-up given back to the wallet on top of the note (a return that wasn't the customer's
 	 * choice); left out when none.
 	 */

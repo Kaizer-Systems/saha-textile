@@ -93,9 +93,10 @@ because the buyer asked" with **How the buyer asked** and **Their words**.
   it (`CreditNote.refundWays`); Refund now opens with each row on that pick. A row picking the wallet makes the return's
   `refundTo` `wallet` with its `buyerAsked`.
 - **Refund now** sends `{ how: 'each', payments: [{ paymentId, way }] }`. The rest of the note (after the gift card and
-  wallet shares) is shared between its payments as they paid, to the paisa; each share goes back its own way: a gateway
-  refund for that share only (`CN`, then `CN2`, `CN3`… for further gateway shares on the same note, each checked against
-  what earlier notes took from that payment), the card machine against its clearing, UPI from a bank, cash from a cash
+  wallet shares) is shared between its payments as they paid, to the paisa, and no payment is asked for more than earlier
+  refunds left on it: what one has no room for goes to the others (`creditNoteRefundShares`). A refund that was started
+  and not finished keeps the shares it started with (`refund.sending.shares`). Each share goes back its own way: a gateway
+  refund for that share only (`CN`, then `CN2`, `CN3`… for further gateway shares on the same note), the card machine against its clearing, UPI from a bank, cash from a cash
   ledger, or the wallet at the buyer's request. Every share is checked before any gateway is asked; then one transaction
   posts a voucher per share (Debit Sundry debtors, Credit where it went) with the wallet's own share and the gift card
   share, and marks the note paid. `CreditNote.refund.parts` lists each share (payment, how, amount, reference,
@@ -154,7 +155,7 @@ A paid refund can be reversed when the money never went out or the buyer sent it
 The pop-up's checks come from `GET /admin/accounts/credit-notes/:id/refund-undo?on=<day>` (`ReturnsService.refundUndoChecks`). The answer list (`offered`) follows how the money went:
 
 - **It never went out** (today): offered for a refund paid by hand (bank transfer, UPI, cash) that no accepted bank statement line matched and no closed cash sheet of its day holds (`LedgerService.entryHolds`). A wallet share counts only while the wallet's free balance covers it.
-- **The buyer returned the money** (its day, the cash or bank ledger it came into, and its UTR): offered when every part went out as money, by hand or through a gateway, a card machine or PayPal. An accepted gateway refund can't be taken back.
+- **The buyer returned the money** (its day, the cash or bank ledger it came into, and its UTR): offered when every part went out as money, by hand or through a gateway, a card machine or PayPal. An accepted gateway refund can't be taken back. A refund that went to the wallet and was then [made inside PayPal](/business-flows/wallet-and-disputes#refunds-recorded-from-paypal) counts as PayPal money: only its coming back is recorded, and nothing is taken from the wallet again.
 - **A gift card share** only while every new lot it put back on its cards is unspent (`GiftCardsService.refundLotsWhole`); "It never went out" then takes them back in the undo's transaction (`takeBackRefund`: each lot emptied, a `refund_undone` card entry once per key, the draws' `refundedINR` lowered again). A lot partly or fully spent refuses it (`gift_card_spent`).
 - **Not undone here:** a set-off.
 - **Either answer** needs a paid refund, no debit note, and the books open for the day (`LedgerService.dayOpenFor(day, 'creditNoteRefund', registration)`).

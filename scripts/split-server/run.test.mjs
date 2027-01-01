@@ -92,6 +92,7 @@ function machine(overrides = {}) {
 			calls.push({ command, args, options });
 			if (command === 'docker') return docker(args);
 			if (command === 'pnpm') return answer();
+			if (args[0] === 'scripts/docker-room.mjs') return answer();
 			if (command === 'node' && args[0] === 'scripts/assert-no-duplicates.mjs') {
 				return {
 					...answer('assert-no-duplicates: OK (9 checks)\n', settings.duplicates),
@@ -114,6 +115,9 @@ function machine(overrides = {}) {
 }
 
 const docker = (calls) => calls.filter((call) => call.command === 'docker').map((call) => call.args);
+
+/** The image builds that go through the room check. @param {Parameters<typeof docker>[0]} calls */
+const withRoom = (calls) => calls.filter((call) => call.args[0] === 'scripts/docker-room.mjs');
 
 test('the options: run by default, clean and logs, drills by name, keep and skip-build; nothing else', () => {
 	assert.deepEqual(parseArgs([]).action, 'run');
@@ -234,7 +238,9 @@ test('the deploy starts the network, registry and servers, builds and pins the i
 	try {
 		const args = docker(calls);
 		assert.ok(args.some((item) => item[0] === 'network' && item[1] === 'create'));
-		assert.equal(args.filter((item) => item[0] === 'build').length, 6);
+		// The servers' own small image, and the five of the release, each built only with room to spare.
+		assert.equal(args.filter((item) => item[0] === 'build').length, 1);
+		assert.equal(withRoom(calls).length, 5);
 		const run = args.find((item) => item[0] === 'run' && item.includes('saha-textile-split-b'));
 		assert.ok(run?.includes('127.0.0.1:27112:37017'));
 		assert.equal(run?.[run.indexOf('--cpuset-cpus') + 1], '2,3');
@@ -287,6 +293,7 @@ test('the deploy pushes images already built with --skip-build, and stops when a
 	const skipped = await deployed({}, { skipBuild: true });
 	try {
 		assert.equal(docker(skipped.calls).filter((item) => item[0] === 'build').length, 1);
+		assert.equal(withRoom(skipped.calls).length, 0);
 	} finally {
 		rmSync(skipped.work, { recursive: true, force: true });
 	}

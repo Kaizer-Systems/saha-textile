@@ -476,7 +476,16 @@ export async function deployStandIns(io, servers, work, options) {
 		const local = `127.0.0.1:${REGISTRY.hostPort}/saha-textile-${image.name}:split`;
 		if (!options.skipBuild) {
 			io.log(`Building ${image.name}`);
-			docker(io, ['build', '--quiet', ...image.build, '-t', local, '.'], `Building ${image.name}`);
+			must(io, `Building ${image.name}`, 'node', [
+				'scripts/docker-room.mjs',
+				'docker',
+				'build',
+				'--quiet',
+				...image.build,
+				'-t',
+				local,
+				'.',
+			]);
 		}
 		docker(io, ['push', '--quiet', local], `Pushing ${image.name}`);
 		const digest = docker(io, ['inspect', '--format', '{{index .RepoDigests 0}}', local]).trim().split('@')[1];

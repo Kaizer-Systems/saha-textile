@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import {
+	MongoAttributeChangeRepository,
+	MongoAttributeDefinitionRepository,
 	MongoAuditLogRepository,
 	MongoBalanceComparison,
 	MongoCommunicationSwitchRepository,
@@ -27,6 +29,7 @@ import {
 	MongoNotificationTemplateRepository,
 	MongoOrderRepository,
 	MongoProductInsightSetRepository,
+	MongoSearchOutboxRepository,
 	MongoInsightsRepository,
 	MongoProductRelationRepository,
 	MongoProductRepository,
@@ -63,6 +66,7 @@ import {
 	compareBalances,
 	deliverStockAlerts,
 	describeBalances,
+	followAttributeChanges,
 	cutSwatch,
 	dropUnusedCut,
 	processMediaAsset,
@@ -487,6 +491,21 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					`Search queue: ${result.indexed} indexed, ${result.removed} removed, ${result.failed} still waiting`,
 				);
 			}
+			return result;
+		},
+		// An attribute that fails keeps its place for the next pass and fails this run, once the others have followed.
+		'attribute-changes': async () => {
+			const result = await followAttributeChanges({
+				changes: new MongoAttributeChangeRepository(),
+				attributes: new MongoAttributeDefinitionRepository(),
+				products: new MongoProductRepository(),
+				inStep: (work) => new MongoTransactionManager().withTransaction(work),
+				askForSearch: (productIds) => new MongoSearchOutboxRepository().request(productIds, now()),
+				now,
+			});
+			if (result.products) logger.log(`Changed attributes: ${result.products} products follow them`);
+			if (result.failed.length)
+				throw new Error(result.failed.map(({ code, error }) => `attribute ${code}: ${error}`).join('; '));
 			return result;
 		},
 		'search-check': async () => {

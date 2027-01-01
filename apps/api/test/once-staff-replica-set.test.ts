@@ -59,11 +59,13 @@ describe.skipIf(!canRun())('saves of the attendance, payroll and commission page
 			.connection.collection('employees')
 			.updateMany({ _id: { $in: ids as never[] } }, { $set: { leftOn } });
 	/** People paid for all of October who had left by its 20th, and people whose payslip of October was edited. */
-	let [paidOver, edited]: string[][] = [[], []];
+	let paidOver: string[] = [];
+	let edited: string[] = [];
 
 	/** October, paid in full to everybody of those two lists. */
 	const payOctober = async () => {
-		[paidOver, edited] = [await several(8), await several(8)];
+		paidOver = await several(8);
+		edited = await several(8);
 		const attendance = service(copies[0], AttendanceDaysService);
 		for (let n = 1; n <= 31; n += 1)
 			await attendance.markEveryone(owner, storeId, `${PAID}-${String(n).padStart(2, '0')}`, {

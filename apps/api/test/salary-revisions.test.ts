@@ -382,7 +382,7 @@ describe('accepting a revision (SR2)', () => {
 		await service.keepFigures(
 			'emp_priya',
 			{ revision, advancePerMonthINR: 500 },
-			{ userId: 'adm_acc' } as never,
+			{ userId: 'adm_acc', permissions: [] } as never,
 			now,
 		);
 		expect(saved).toHaveLength(1);

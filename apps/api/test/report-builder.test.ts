@@ -581,7 +581,7 @@ describe('saving, changing and deleting a report (V2)', () => {
 	it('saves a report named after its maker: display name, email, username, else their id', async () => {
 		const { service, definitions } = build();
 		const created = await service.create(write(), person('adm_a'), now);
-		expect(definitions.insert).toHaveBeenCalledWith(created);
+		expect(definitions.insert).toHaveBeenCalledWith(created, {});
 		expect(created).toMatchObject({
 			name: 'Margin by buyer',
 			createdBy: 'adm_a',

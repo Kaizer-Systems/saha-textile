@@ -4,7 +4,7 @@ import { AdminApi, ensureBooksFrom, ensureShopMakesTaxInvoices, type Json } from
 import { ensureHomeBanners, withDatabase } from './database';
 import { calendar, dayCell, indianDay, openCalendar, pickRange, shownRange, tamperRange } from './date-box';
 import { HOME_LOCK_WAIT_MS, holdHome } from './home-lock';
-import { ADMIN, ADMIN_STATE, API_URL, pickFrom } from './support';
+import { ADMIN, ADMIN_STATE, API_URL } from './support';
 
 /**
  * One box for a from and an until (date rules, Part 9), on every page that has it, from the page to the API: the two
@@ -497,8 +497,9 @@ const FORMS: RangeForm[] = [
 			const popup = page.locator('.modal-content');
 			await popup.locator('#rec_what').fill(`Range ${run}`);
 			for (const list of ['Ledger', 'Location']) {
-				const named = { has: page.getByRole('combobox', { name: list }) };
-				await pickFrom(popup.locator('tbody tr').first().locator('select2', named), 1);
+				const choice = popup.locator('tbody tr').first().getByRole('combobox', { name: list });
+				await expect(choice.locator('option').nth(1)).toBeAttached();
+				await choice.selectOption({ index: 1 });
 			}
 			return { box: '#rec_days', save: () => popup.locator('#rec_save').click() };
 		},

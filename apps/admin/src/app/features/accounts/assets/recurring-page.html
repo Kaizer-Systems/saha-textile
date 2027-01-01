@@ -292,43 +292,30 @@
 						@for (l of lines(); track $index; let i = $index) {
 						<tr>
 							<td>
-								<select2
-									class="custom-select keep-case"
-									[title]="'accounts_ledger' | transloco"
-									[value]="l.ledgerId"
-									[minCountForSearch]="0"
-									(update)="setLine(i, { ledgerId: $any($event.value) })"
+								<select
+									class="form-select"
+									[attr.aria-label]="'accounts_ledger' | transloco"
+									[ngModel]="l.ledgerId"
+									(ngModelChange)="setLine(i, { ledgerId: $event })"
 								>
-									<ng-option
-										value=""
-										label="—"
-									/>
+									<option value="">—</option>
 									@for (ledger of ledgers(); track ledger.id) {
-									<ng-option
-										[value]="ledger.id"
-										[label]="ledger.name"
-									/>
+									<option [value]="ledger.id">{{ ledger.name }}</option>
 									}
-								</select2>
+								</select>
 							</td>
 							<td>
-								<select2
-									class="custom-select keep-case"
-									[title]="'statement_location' | transloco"
-									[value]="l.locationId"
-									(update)="setLine(i, { locationId: $any($event.value) })"
+								<select
+									class="form-select"
+									[attr.aria-label]="'statement_location' | transloco"
+									[ngModel]="l.locationId"
+									(ngModelChange)="setLine(i, { locationId: $event })"
 								>
-									<ng-option
-										value=""
-										label="—"
-									/>
+									<option value="">—</option>
 									@for (loc of locations.data() ?? []; track loc.id) { @if (!loc.lookOnly) {
-									<ng-option
-										[value]="loc.id"
-										[label]="loc.name"
-									/>
+									<option [value]="loc.id">{{ loc.name }}</option>
 									} }
-								</select2>
+								</select>
 							</td>
 							<td>
 								<input

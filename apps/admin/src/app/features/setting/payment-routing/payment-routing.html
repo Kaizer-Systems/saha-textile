@@ -16,28 +16,24 @@
 			<tr>
 				<td>₹ {{ 'ship_currency_name_INR' | transloco }}</td>
 				<td>
-					<select2
-						class="custom-select keep-case"
+					<select
+						class="form-select"
 						id="pay_inr_gateway"
-						[title]="'pay_inr_gateway' | transloco"
-						[value]="current.activeInrGateway ?? ''"
+						[attr.aria-label]="'pay_inr_gateway' | transloco"
 						[disabled]="!canEdit()"
-						(update)="patch({ activeInrGateway: $any($event.value) || null })"
+						[ngModel]="current.activeInrGateway"
+						(ngModelChange)="patch({ activeInrGateway: $event })"
 					>
-						<ng-option
-							value="ccavenue"
-							[label]="'pay_active_inr' | transloco: { name: 'CCAvenue' }"
-						/>
-						<ng-option
-							value="razorpay"
-							[label]="(data.built.razorpay ? 'pay_active_inr' : 'pay_not_built') | transloco: { name: 'Razorpay' }"
+						<option [ngValue]="'ccavenue'">{{ 'pay_active_inr' | transloco: { name: 'CCAvenue' } }}</option>
+						<option
+							[ngValue]="'razorpay'"
 							[disabled]="!data.built.razorpay"
-						/>
-						<ng-option
-							value=""
-							[label]="'pay_no_inr_gateway' | transloco"
-						/>
-					</select2>
+						>
+							{{ (data.built.razorpay ? 'pay_active_inr' : 'pay_not_built') | transloco: { name:
+							'Razorpay' } }}
+						</option>
+						<option [ngValue]="null">{{ 'pay_no_inr_gateway' | transloco }}</option>
+					</select>
 				</td>
 				<td>
 					<small>

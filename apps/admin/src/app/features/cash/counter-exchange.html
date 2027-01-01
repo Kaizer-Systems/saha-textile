@@ -120,22 +120,16 @@
 									</td>
 									<td class="text-end">{{ rupees(backWorth(row)) }}</td>
 									<td>
-										<select2
-											class="custom-select keep-case"
-											[title]="'counter_goes' | transloco"
-											[value]="back()[row.lineId]?.goes ?? 'stock'"
+										<select
+											class="form-select w-auto"
+											[attr.aria-label]="'counter_goes' | transloco"
 											[disabled]="!row.returnable"
-											(update)="setGoes(row, $any($event.value))"
+											[ngModel]="back()[row.lineId]?.goes ?? 'stock'"
+											(ngModelChange)="setGoes(row, $event)"
 										>
-											<ng-option
-												value="stock"
-												[label]="'ret_outcome_restock' | transloco"
-											/>
-											<ng-option
-												value="damaged"
-												[label]="'ret_outcome_damaged' | transloco"
-											/>
-										</select2>
+											<option value="stock">{{ 'ret_outcome_restock' | transloco }}</option>
+											<option value="damaged">{{ 'ret_outcome_damaged' | transloco }}</option>
+										</select>
 									</td>
 								</tr>
 								}

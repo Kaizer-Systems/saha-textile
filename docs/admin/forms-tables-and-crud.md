@@ -225,6 +225,10 @@ browser's own `<select>`. The same component shows a search box once its list is
     `Select2` and `Select2OptionDirective`. "Nothing chosen" is the empty text `''`, never `null`. A list that only adds
     something (a column, a member) starts again with `$event.component.writeValue('')`.
 
+- **In a table that scrolls, the browser's list.** `.table-responsive` hides what reaches past its edge, at every width,
+  so a theme dropdown's list is cut off under the last rows. A list in such a table is a
+  `<select class="form-select">`, unless the rows below always leave room for it (a penalty rule's steps, the rent
+  city in an employee's tax details).
 - **Its name for a screen reader.** `ariaLabelledby` names the label's `id`. A `<label for>` doesn't reach the
   component. A list without a label on the screen has a translated `[title]`.
 - **Words that follow the language.** `translatedOptions(() => [...])` (`shared/ui/select/translated-options.ts`)

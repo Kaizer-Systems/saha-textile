@@ -112,19 +112,16 @@
 							<td>{{ c.heading || ('bank_column_n' | transloco: { n: c.index + 1 }) }}</td>
 							<td>{{ c.example }}</td>
 							<td>
-								<select2
-									class="custom-select keep-case"
-									[title]="('bank_columns_is' | transloco) + ': ' + (c.heading || c.index + 1)"
-									[value]="c.role"
-									(update)="setRole(c.index, $any($event.value))"
+								<select
+									class="form-select form-select-sm"
+									[attr.aria-label]="('bank_columns_is' | transloco) + ': ' + (c.heading || c.index + 1)"
+									[ngModel]="c.role"
+									(ngModelChange)="setRole(c.index, $event)"
 								>
 									@for (r of roleChoices; track r) {
-									<ng-option
-										[value]="r"
-										[label]="'bank_role_' + r | transloco"
-									/>
+									<option [value]="r">{{ 'bank_role_' + r | transloco }}</option>
 									}
-								</select2>
+								</select>
 							</td>
 						</tr>
 						}

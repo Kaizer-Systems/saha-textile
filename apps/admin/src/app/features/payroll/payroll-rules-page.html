@@ -558,19 +558,16 @@
 								/>
 							</td>
 							<td>
-								<select2
-									class="custom-select keep-case"
-									[title]="'payroll_leave_col_paid' | transloco"
-									[value]="t.paid"
-									(update)="setLeaveType(t.key, { paid: $any($event.value) })"
+								<select
+									class="form-select"
+									[attr.aria-label]="'payroll_leave_col_paid' | transloco"
+									[ngModel]="t.paid"
+									(ngModelChange)="setLeaveType(t.key, { paid: $event })"
 								>
 									@for (p of leavePaid; track p) {
-									<ng-option
-										[value]="p"
-										[label]="'payroll_leave_paid_' + p | transloco"
-									/>
+									<option [value]="p">{{ 'payroll_leave_paid_' + p | transloco }}</option>
 									}
-								</select2>
+								</select>
 							</td>
 							<td>
 								<input
@@ -1100,24 +1097,18 @@
 								/>
 							</td>
 							<td>
-								<select2
-									class="custom-select keep-case"
+								<select
+									class="form-select"
 									[id]="'pr_holiday_store_' + i"
-									[title]="'location' | transloco"
-									[value]="h.locationId ?? ''"
-									(update)="setHoliday(i, { locationId: $any($event.value) || null })"
+									[attr.aria-label]="'location' | transloco"
+									[ngModel]="h.locationId ?? ''"
+									(ngModelChange)="setHoliday(i, { locationId: $event || null })"
 								>
-									<ng-option
-										value=""
-										[label]="'payroll_holiday_every_store' | transloco"
-									/>
+									<option value="">{{ 'payroll_holiday_every_store' | transloco }}</option>
 									@for (l of storesOf(st.stateCode); track l.id) {
-									<ng-option
-										[value]="l.id"
-										[label]="l.name"
-									/>
+									<option [value]="l.id">{{ l.name }}</option>
 									}
-								</select2>
+								</select>
 							</td>
 							<td class="text-end">
 								<button
@@ -1465,20 +1456,17 @@
 													/>
 													<span>{{ 'pn_days' | transloco }}</span>
 													} @if (step.action.kind === 'leave') {
-													<select2
-														class="custom-select keep-case"
+													<select
+														class="form-select"
 														[id]="'pr_pn_leave_' + i + '_' + j"
-														[title]="'pn_leave_type' | transloco"
-														[value]="step.action.leaveKey"
-														(update)="setPenaltyStep(i, j, { leaveKey: $any($event.value) })"
+														[attr.aria-label]="'pn_leave_type' | transloco"
+														[ngModel]="step.action.leaveKey"
+														(ngModelChange)="setPenaltyStep(i, j, { leaveKey: $event })"
 													>
 														@for (t of st.leaveTypes; track t.key) {
-														<ng-option
-															[value]="t.key"
-															[label]="t.name"
-														/>
+														<option [value]="t.key">{{ t.name }}</option>
 														}
-													</select2>
+													</select>
 													<div class="form-check m-0">
 														<input
 															class="form-check-input"
@@ -2009,20 +1997,17 @@
 						@for (sh of f.shifts; track $index; let i = $index) {
 						<tr>
 							<td>
-								<select2
-									class="custom-select keep-case"
+								<select
+									class="form-select"
 									[id]="'pr_shift_store_' + i"
-									[title]="'location' | transloco"
-									[value]="sh.locationId"
-									(update)="setShift(i, { locationId: $any($event.value) })"
+									[attr.aria-label]="'location' | transloco"
+									[ngModel]="sh.locationId"
+									(ngModelChange)="setShift(i, { locationId: $event })"
 								>
 									@for (l of shiftStores(i); track l.id) {
-									<ng-option
-										[value]="l.id"
-										[label]="l.name"
-									/>
+									<option [value]="l.id">{{ l.name }}</option>
 									}
-								</select2>
+								</select>
 							</td>
 							<td>
 								<app-time-box

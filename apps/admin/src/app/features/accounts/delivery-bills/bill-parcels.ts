@@ -6,7 +6,6 @@ import { RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import { DELIVERY_BILL_KEYS, DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
@@ -37,7 +36,7 @@ export const PARCEL_ROW_REASONS: readonly ParcelRowReason[] = [
  */
 @Component({
 	selector: 'app-bill-parcels',
-	imports: [TranslocoModule, FormsModule, RouterLink, Select2, Select2OptionDirective],
+	imports: [TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './bill-parcels.html',
 })
 export class BillParcels {

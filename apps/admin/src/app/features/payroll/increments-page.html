@@ -343,20 +343,17 @@
 					</td>
 					<td>
 						@if (kind() === 'rating') {
-						<select2
-							class="custom-select keep-case"
+						<select
+							class="form-select form-select-sm w-auto"
 							[id]="'inc_rating_' + e.id"
-							[title]="'inc_rating' | transloco"
-							[value]="ratingOf(e)"
-							(update)="setRating(e.id, $any($event.value))"
+							[attr.aria-label]="'inc_rating' | transloco"
+							[ngModel]="ratingOf(e)"
+							(ngModelChange)="setRating(e.id, $event)"
 						>
 							@for (b of bands(); track $index) {
-							<ng-option
-								[value]="b.rating"
-								[label]="b.rating"
-							/>
+							<option [value]="b.rating">{{ b.rating }}</option>
 							}
-						</select2>
+						</select>
 						} @else { — }
 					</td>
 					<td class="text-end">{{ r ? r.ctcYearNowINR.toLocaleString('en-IN') : '…' }}</td>

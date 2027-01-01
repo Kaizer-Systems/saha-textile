@@ -180,7 +180,7 @@ const enter = async (redraw: () => Promise<void>, box: Element | null | undefine
 	if (isList(box)) choose(box, value);
 	else {
 		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event('input'));
+		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
 	}
 	await redraw();
 };

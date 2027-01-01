@@ -26,7 +26,7 @@ import { PluralPipe } from '@shared/pipes/language.pipes';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
-import { OrderSend } from './order-send';
+import { askToSend } from './order-send';
 import { askReason } from '../shared/popups';
 import { unitsText } from '../shared/purchasing-labels';
 
@@ -182,13 +182,7 @@ export class OrderView {
 		} catch {
 			// The supplier's address is typed by hand then.
 		}
-		const popup = this.modals.open(OrderSend, {
-			size: 'lg',
-			windowClass: 'theme-modal modal-lg',
-			ariaLabelledBy: 'order_send_title',
-		});
-		(popup.componentInstance as OrderSend).start(order, email);
-		const sent = (await popup.result.catch(() => null)) as PurchaseOrder | null;
+		const sent = await askToSend(this.modals, order, email);
 		if (!sent) return;
 		this.notifier.showSuccess(this.transloco.translate('po_sent', { number: sent.number }));
 		this.refresh();

@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { closesTooEarly, GST_STATES } from '@saha-textile/core-domain/company';
+import { closesTooEarly, GST_STATES, gstStateName } from '@saha-textile/core-domain/company';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -17,6 +17,7 @@ import { openedByQuery } from '@core/state/opened-record';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
@@ -83,6 +84,7 @@ const blank = (): LocationWrite => ({
 export class LocationFormPage {
 	private readonly gateway = inject(LocationsGateway);
 	private readonly company = inject(CompanyGateway);
+	private readonly changes = inject(DetailChanges);
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -272,9 +274,21 @@ export class LocationFormPage {
 		this.saving.set(true);
 		try {
 			const body = { ...this.form(), pettyCashFloatINR: Math.max(0, Number(this.form().pettyCashFloatINR) || 0) };
-			const saved = this.isNew()
-				? await firstValueFrom(this.gateway.create(body))
-				: await firstValueFrom(this.gateway.save(this.id()!, body));
+			const before = this.current();
+			const done = before
+				? await this.changes.save(
+						{
+							subject: { kind: 'location', id: before.id },
+							was: this.partsOf(before),
+							is: this.partsOf(body),
+						},
+						(change) =>
+							firstValueFrom(this.gateway.save(before.id, { ...body, ...(change ? { change } : {}) })),
+					)
+				: { saved: await firstValueFrom(this.gateway.create(body)) };
+			// The window was left: the form stands as it was typed.
+			if (!done) return;
+			const { saved } = done;
 			// B7: the bank accounts ticked, once the location exists.
 			const ticks = this.bankTicks();
 			if (ticks && this.canLinkBanks()) {
@@ -289,6 +303,19 @@ export class LocationFormPage {
 		} finally {
 			this.saving.set(false);
 		}
+	}
+
+	/** What papers carry of a location: its name, its address and the registration it bills under. */
+	private partsOf(
+		place: Pick<LocationWrite, 'name' | 'address' | 'city' | 'pin' | 'stateCode' | 'gstRegistrationId'>,
+	) {
+		const registration = this.registrations.data()?.find(({ id }) => id === place.gstRegistrationId);
+		return {
+			name: place.name,
+			address: `${place.address}, ${place.city} ${place.pin}`,
+			state: gstStateName(place.stateCode) ?? place.stateCode,
+			registration: registration?.gstin ?? null,
+		};
 	}
 
 	/** A refusal in words (shared with the location's page, K3). */

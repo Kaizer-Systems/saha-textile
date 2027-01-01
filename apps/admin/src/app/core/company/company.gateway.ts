@@ -11,6 +11,7 @@ import type {
 	BooksStartState,
 	CompanyProfile,
 	CompanyProfileWrite,
+	DetailChange,
 	FeatureKey,
 	FeatureRow,
 	FeatureSwitches,
@@ -39,8 +40,14 @@ export class CompanyGateway {
 	profile(): Observable<CompanyProfile> {
 		return this.http.get<CompanyProfile>(this.api(''));
 	}
-	saveProfile(profile: CompanyProfileWrite, expectedUpdatedAt: string | null): Observable<CompanyProfile> {
-		return this.http.put<CompanyProfile>(this.api(''), { profile, expectedUpdatedAt }, QUIET);
+	/** `change`: what kind of change a new name or PAN is, once papers carry the old one. */
+	saveProfile(
+		profile: CompanyProfileWrite,
+		expectedUpdatedAt: string | null,
+		change: DetailChange | null = null,
+	): Observable<CompanyProfile> {
+		const body = { profile, expectedUpdatedAt, ...(change ? { change } : {}) };
+		return this.http.put<CompanyProfile>(this.api(''), body, QUIET);
 	}
 	/** The day the books start: as set, or the one the books themselves give, and whether a person confirmed it. */
 	booksStart(): Observable<BooksStartState> {

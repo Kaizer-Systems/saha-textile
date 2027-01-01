@@ -36,6 +36,7 @@ import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker'
 import { askConfirm, askReason } from '@features/purchasing/shared/popups';
 import { cleanGstin, gstinVerdict } from '@features/purchasing/supplier/supplier-form';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
@@ -115,6 +116,7 @@ export class BusinessForm {
 	private readonly queryClient = inject(QueryClient);
 	private readonly destroyRef = inject(DestroyRef);
 	private readonly modals = inject(NgbModal);
+	private readonly changes = inject(DetailChanges);
 	private readonly auth = inject(AuthStore);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
@@ -574,7 +576,25 @@ export class BusinessForm {
 		this.serverErrors.set({});
 		try {
 			// Pressed again after a later step failed, the business and the addresses that went are found, not added again.
-			let saved = await firstValueFrom(this.gateway.save(this.id(), this.body(), onceStep()));
+			const [id, body, held] = [this.id(), this.body(), this.loaded];
+			const done =
+				id && held
+					? await this.changes.save(
+							{
+								subject: { kind: 'business', id },
+								was: this.partsOf(held),
+								is: this.partsOf(body),
+								stateCode: body.stateCode,
+							},
+							(change) =>
+								firstValueFrom(this.gateway.save(id, { ...body, ...(change ? { change } : {}) })),
+						)
+					: { saved: await firstValueFrom(this.gateway.save(id, body, onceStep())) };
+			// The window was left: the form stands as it was typed.
+			if (!done) return;
+			let { saved } = done;
+			// Should a step below fail, Save pressed again starts from what is saved by now.
+			if (held) this.loaded = { ...held, revision: saved.revision };
 			if (reason) saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
 			if (setOff && this.setOffChanged(setOff)) {
 				saved = await firstValueFrom(this.gateway.setSetOff(saved.id, setOff));
@@ -614,6 +634,20 @@ export class BusinessForm {
 		} finally {
 			this.saving.set(false);
 		}
+	}
+
+	/** What papers carry of a business. */
+	private partsOf(
+		business: Pick<Business | BusinessWrite, 'legalName' | 'gstin' | 'pan' | 'stateCode' | 'registeredAddress'>,
+	) {
+		const { line, city, pin } = business.registeredAddress;
+		return {
+			name: business.legalName,
+			gstin: business.gstin,
+			pan: business.pan,
+			address: `${line}, ${city} ${pin}`,
+			state: this.states().find(({ code }) => code === business.stateCode)?.name ?? business.stateCode,
+		};
 	}
 
 	cancel(): void {

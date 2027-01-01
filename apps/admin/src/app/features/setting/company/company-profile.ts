@@ -23,6 +23,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
@@ -43,6 +44,8 @@ const COMPANY_REFUSALS: readonly string[] = [
 	'company_profile_changed',
 	'company_profile_needed',
 	'company_edit_needed',
+	'detail_has_begun',
+	'detail_row_unknown',
 	'kind_locked_books_exist',
 ];
 
@@ -72,6 +75,7 @@ export class CompanyProfileSettings {
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
 	private readonly templates = inject(AccountsTemplatesGateway);
+	private readonly changes = inject(DetailChanges);
 
 	readonly kinds = BUSINESS_KIND_LIST;
 	readonly canEdit = computed(() => this.auth.permissions().includes('company.edit'));
@@ -362,7 +366,18 @@ export class CompanyProfileSettings {
 			void updatedBy;
 			// A kind without directors doesn't show them, so one still without a day can't be put right there.
 			const write = { ...rest, directors: rest.directors.filter(({ since }) => since) };
-			await firstValueFrom(this.gateway.saveProfile(write, this.query.data()?.updatedAt ?? updatedAt ?? null));
+			const before = this.query.data();
+			const done = await this.changes.save(
+				{
+					subject: { kind: 'company', id: 'company' },
+					was: { name: before?.legalName, tradeName: before?.tradeName, pan: before?.pan },
+					is: { name: write.legalName, tradeName: write.tradeName, pan: write.pan },
+				},
+				(change) =>
+					firstValueFrom(this.gateway.saveProfile(write, before?.updatedAt ?? updatedAt ?? null, change)),
+			);
+			// The window was left: the form stands as it was typed.
+			if (!done) return;
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.profile });
 			// AT1: the first save sets up the books from the templates the kind unlocks.
 			if (!this.booksSetUp() && this.auth.permissions().includes('accounts_template.edit')) {

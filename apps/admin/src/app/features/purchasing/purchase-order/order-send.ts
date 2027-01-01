@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, type NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { injectBrandQuery } from '@core/brand/brand.gateway';
@@ -25,6 +25,21 @@ export function splitAddresses(text: string): string[] {
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Opens the window for one order: the order as it was sent, or null when the window was left. */
+export async function askToSend(
+	modals: NgbModal,
+	order: PurchaseOrder,
+	email: string | null,
+): Promise<PurchaseOrder | null> {
+	const popup = modals.open(OrderSend, {
+		size: 'lg',
+		windowClass: 'theme-modal modal-lg',
+		ariaLabelledBy: 'order_send_title',
+	});
+	(popup.componentInstance as OrderSend).start(order, email);
+	return (await popup.result.catch(() => null)) as PurchaseOrder | null;
+}
 
 /** The send-as addresses of every mailbox this person may send from (Settings › Mailboxes). */
 export interface SendFrom {

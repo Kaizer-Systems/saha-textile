@@ -20,22 +20,28 @@ import { SHIPPING_KEY, ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
+import type { DetailQuestion } from '@shared/components/detail-change/detail-question';
+
 /** The refusals of a save with words of their own. */
 const REGISTRATION_REFUSALS: readonly string[] = [
 	'gst_registration_changed',
 	'gst_registration_not_found',
+	'gst_registration_gstin_on_papers',
 	'gstin_already_registered',
 	'company_edit_needed',
 ];
 
 interface Draft {
 	id: string | null;
+	/** When the copy on the form was saved last, for a registration that exists. */
+	updatedAt?: string;
 	gstin: string;
 	legalName: string;
 	tradeName: string;
@@ -66,6 +72,7 @@ interface Draft {
 })
 export class GstRegistrationsSettings {
 	private readonly gateway = inject(CompanyGateway);
+	private readonly changes = inject(DetailChanges);
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -151,6 +158,7 @@ export class GstRegistrationsSettings {
 		if (!terms) return;
 		this.draft.set({
 			id: registration.id,
+			updatedAt: registration.updatedAt,
 			gstin: registration.gstin,
 			legalName: registration.legalName,
 			tradeName: registration.tradeName,
@@ -196,6 +204,16 @@ export class GstRegistrationsSettings {
 		};
 	}
 
+	/** Its names before and after, for the window that asks what kind of change a new one is. */
+	private question(id: string, { legalName, tradeName }: { legalName: string; tradeName: string }): DetailQuestion {
+		const before = this.query.data()?.find((registration) => registration.id === id);
+		return {
+			subject: { kind: 'registration', id },
+			was: { name: before?.legalName, tradeName: before?.tradeName },
+			is: { name: legalName, tradeName },
+		};
+	}
+
 	async save(): Promise<void> {
 		const draft = this.draft();
 		if (!draft || !this.canEdit() || this.gstinCheck() || this.problems().length || this.lutProblem()) return;
@@ -217,9 +235,19 @@ export class GstRegistrationsSettings {
 				: {}),
 		};
 		try {
-			await firstValueFrom(
-				draft.id ? this.gateway.saveRegistration(draft.id, body) : this.gateway.addRegistration(body),
-			);
+			const done = draft.id
+				? await this.changes.save(this.question(draft.id, body), (change) =>
+						firstValueFrom(
+							this.gateway.saveRegistration(draft.id as string, {
+								...body,
+								...(draft.updatedAt ? { expectedUpdatedAt: draft.updatedAt } : {}),
+								...(change ? { change } : {}),
+							}),
+						),
+					)
+				: await firstValueFrom(this.gateway.addRegistration(body));
+			// The window was left: the form stands as it was typed.
+			if (!done) return;
 			this.draft.set(null);
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.registrations });
 			this.notifier.showSuccess(this.transloco.translate('gst_registration_saved'));

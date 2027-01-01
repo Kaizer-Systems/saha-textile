@@ -15,6 +15,7 @@ import type {
 	BonusUndo,
 	DocumentUndo,
 	BonusYear,
+	DetailChange,
 	EmployeeLoginChoice,
 	LateContribution,
 	OverpaymentRecord,
@@ -105,7 +106,11 @@ export class PayrollGateway {
 		return this.http.post<EmployeeView>(this.api('employees'), write, QUIET);
 	}
 
-	updateEmployee(id: string, write: EmployeeWriteInput & { version: number }): Observable<EmployeeView> {
+	/** `change`: what kind of change a new name is, once payslips carry the old one. */
+	updateEmployee(
+		id: string,
+		write: EmployeeWriteInput & { version: number; change?: DetailChange },
+	): Observable<EmployeeView> {
 		return this.http.put<EmployeeView>(this.api(`employees/${encodeURIComponent(id)}`), write, QUIET);
 	}
 

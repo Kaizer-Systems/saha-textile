@@ -301,6 +301,7 @@ describe('a change that no longer fits when it is decided', () => {
 			} as never,
 			{
 				inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}),
+				adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({}),
 				thumbnails: async () => new Map(),
 				names: async () => new Map(),
 			} as never,

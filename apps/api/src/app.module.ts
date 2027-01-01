@@ -1,5 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
@@ -49,6 +49,7 @@ import { WishlistModule } from './wishlist/wishlist.module';
 import { CartLinesModule } from './cart/cart-lines.module';
 import { CookieAudienceGuard } from './common/cookie-audience.guard';
 import { CsrfGuard } from './common/csrf.guard';
+import { OnceInterceptor } from './common/once/once.interceptor';
 import { RefreshReuseGuard } from './auth/refresh-reuse.guard';
 import { SessionGuard } from './auth/session.guard';
 import { CatalogModule } from './catalog/catalog.module';
@@ -196,6 +197,8 @@ export class AppModule {
 				// After the session: a record under an admin route answers only to users whose stores reach it (V-19;
 				// owner, 2026-12-06). Out of reach reads exactly like a missing record.
 				{ provide: APP_GUARD, useClass: LocationReachGuard },
+				// After every guard, so a save that was done already is answered by the rights the person has now.
+				{ provide: APP_INTERCEPTOR, useClass: OnceInterceptor },
 			],
 		};
 	}

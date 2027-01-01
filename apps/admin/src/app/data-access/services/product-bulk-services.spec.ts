@@ -1,8 +1,10 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, type HttpContext } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 
 import { firstValueFrom, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
+
+import { ONCE_ITEM } from '@core/interceptors/request-flags';
 
 import { ProductDraftService } from './product-draft.service';
 import { ProductService } from './product.service';
@@ -37,12 +39,22 @@ describe('Product bulk and draft calls', () => {
 			dryRun: false,
 			replacementPath: '/collections/sarees',
 		});
-		await firstValueFrom(service.addToSale({ eventId: null, lines: [], dryRun: true }));
-		expect(client.post).toHaveBeenLastCalledWith(expect.stringMatching(/\/admin\/events\/sale-products$/), {
-			eventId: null,
-			lines: [],
-			dryRun: true,
-		});
+		const sale = { eventId: null, lines: [], dryRun: false };
+		await firstValueFrom(service.addToSale(sale));
+		expect(client.post).toHaveBeenLastCalledWith(
+			expect.stringMatching(/\/admin\/events\/sale-products$/),
+			sale,
+			{},
+		);
+		// A look at the prices never ends the key of a sale whose answer got lost.
+		await firstValueFrom(service.addToSale({ ...sale, dryRun: true }));
+		const [, sent, { context }] = client.post.mock.lastCall as unknown as [
+			string,
+			unknown,
+			{ context: HttpContext },
+		];
+		expect(sent).toEqual({ ...sale, dryRun: true });
+		expect(context.get(ONCE_ITEM)).toBe('look');
 	});
 
 	it('lists, reads, saves and discards drafts', async () => {

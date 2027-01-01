@@ -731,7 +731,8 @@ export class EntryForm {
 			const message = purchaseRefusal(error, this.transloco);
 			// Entered already as another purchase entry, posted or a draft: named, with a link to it.
 			const duplicate = apiIssues(error).find((issue) => issue.code.startsWith('duplicate_bill'));
-			if (apiStatus(error) === 409) this.conflict.set(message);
+			// Changed by someone else: the message offers to read theirs. A new entry has nothing to read again.
+			if (apiStatus(error) === 409 && current) this.conflict.set(message);
 			else if (duplicate) this.duplicate.set({ message, id: duplicate.target });
 			else {
 				this.fieldErrors.set(fieldRefusals(error, this.transloco));

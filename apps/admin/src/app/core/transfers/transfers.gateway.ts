@@ -6,6 +6,8 @@ import { firstValueFrom } from 'rxjs';
 import { cashProblemKey } from '@core/cash/cash-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateSaid } from '@core/date-rules/date-refusal';
+import { eachOnce } from '@core/interceptors/once-saves';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { apiIssueParams, apiProblem, refusalValues } from '@core/purchasing/purchasing-format';
 
 import { QUIET } from '../purchasing/purchasing.gateway';
@@ -72,7 +74,14 @@ export class TransfersGateway {
 		Array<{ write: TransferRequestWrite; sent: StockTransfer | null; problem: string | null; error: unknown }>
 	> {
 		const answers = await Promise.allSettled(
-			writes.map((write) => firstValueFrom(this.http.post<StockTransfer>(this.api(), write, QUIET))),
+			eachOnce(
+				writes,
+				(write) => write.fromLocationId,
+				(write, context) =>
+					firstValueFrom(
+						this.http.post<StockTransfer>(this.api(), write, { context: context.set(QUIET_ERRORS, true) }),
+					),
+			),
 		);
 		return answers.map((answer, index) => ({
 			write: writes[index] as TransferRequestWrite,

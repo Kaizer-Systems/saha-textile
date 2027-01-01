@@ -190,7 +190,7 @@
 						(ngModelChange)="party.set($event)"
 					/>
 				</div>
-				<div class="col-md-3">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_kind"
@@ -207,7 +207,7 @@
 						<option value="payment">{{ 'recurring_makes_payment' | transloco }}</option>
 					</select>
 				</div>
-				<div class="col-md-3">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_every"
@@ -225,7 +225,7 @@
 					</select>
 				</div>
 				@if (every() === 'monthDay') {
-				<div class="col-md-2">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_day"
@@ -244,37 +244,20 @@
 					/>
 				</div>
 				}
-				<div class="col-md-2">
-					<label
-						class="form-label-title"
-						for="rec_start"
-					>
-						{{ 'recurring_from' | transloco }}
-					</label>
-					<app-date-box
-						boxId="rec_start"
-						field="recurring.startOn"
-						[required]="true"
+				<div class="col-md-4">
+					<app-range-box
+						boxId="rec_days"
+						fromField="recurring.startOn"
+						toField="recurring.endOn"
+						[label]="'export_period' | transloco"
+						[(from)]="startOn"
+						[(to)]="endOn"
+						[savedFrom]="editing()?.startOn"
+						[savedTo]="editing()?.endOn"
 						[filled]="!editing()"
-						[saved]="editing()?.startOn"
-						[(value)]="startOn"
-						#startDay
-					/>
-				</div>
-				<div class="col-md-2">
-					<label
-						class="form-label-title"
-						for="rec_end"
-					>
-						{{ 'recurring_until' | transloco }}
-					</label>
-					<app-date-box
-						boxId="rec_end"
-						field="recurring.endOn"
-						[start]="startOn()"
-						[saved]="editing()?.endOn"
-						[(value)]="endOn"
-						#endDay
+						[noEnd]="true"
+						[required]="true"
+						#days
 					/>
 				</div>
 			</div>
@@ -408,8 +391,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="rec_save"
-				[disabled]="busy() || !ready() || startDay.invalid() || endDay.invalid()"
-				(click)="startDay.invalid() || endDay.invalid() || save()"
+				[disabled]="busy() || !ready() || days.invalid()"
+				(click)="days.invalid() || save()"
 			>
 				{{ 'save' | transloco }}
 			</button>

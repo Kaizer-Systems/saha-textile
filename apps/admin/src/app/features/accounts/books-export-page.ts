@@ -16,7 +16,7 @@ import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gatew
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import type { BooksExportFormat } from '@saha-textile/contracts';
 
@@ -41,7 +41,7 @@ export function yearToDate(today: string, startMonth = yearStartMonth()): { from
  */
 @Component({
 	selector: 'app-books-export-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [RangeBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './books-export-page.html',
 })
 export class BooksExportPage {

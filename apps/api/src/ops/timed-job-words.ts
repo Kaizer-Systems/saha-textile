@@ -43,6 +43,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Sign-in codes and reset links left over',
 		about: 'Sends the sign-in codes and password reset links whose server stopped between answering and sending; normally there are none',
 	},
+	'waiting-message-round': {
+		title: 'Messages left over after a change',
+		about: 'Sends the order messages, invitations and other messages whose server stopped between saving the change and sending; one that is no longer true is left out. Normally there are none',
+	},
 	'contact-messages': {
 		title: 'Contact Us messages',
 		about: 'Puts messages from the Contact Us form into the mailbox again when the first try did not go through',
@@ -128,6 +132,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Search index check',
 		about: 'Compares the search with the products and repairs what differs',
 	},
+	'worker-balance-check': {
+		title: 'Balances check',
+		about: 'Compares stock, wallets, gift cards, bills and advances with their entries and names what differs',
+	},
 	'worker-media-gc': {
 		title: 'Unused photo files',
 		about: 'Clears the files of photos nothing uses',
@@ -150,7 +158,7 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	},
 	'worker-spaces-check': {
 		title: 'Photo storage check',
-		about: 'Compares the photo storage with the records and lists what is missing or unknown',
+		about: 'Compares the photo storage with the records, lists what is missing or unknown, and counts a Media folder again whose number of files or size is wrong',
 	},
 	'worker-page-builder-nightly': {
 		title: 'Page Builder nightly clean-up',

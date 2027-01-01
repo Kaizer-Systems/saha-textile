@@ -1,0 +1,123 @@
+import type { WaitingMessage } from '@saha-textile/core-domain';
+import { Logger } from '@nestjs/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type JobDefinition, ScheduledJobs } from '../src/infra/cluster';
+import { WaitingMessages, type WaitingMessageOutcome } from '../src/infra/waiting-messages';
+import { waitingMessagesInMemory, wholeRound } from './waiting-messages-copy';
+
+const message = (id: string, over: Partial<WaitingMessage> = {}): WaitingMessage => ({
+	id,
+	kind: 'order',
+	recordId: 'ord_1',
+	about: { template: 'order_confirmed' },
+	...over,
+});
+const step = {} as never;
+
+describe('messages that follow a change', () => {
+	let made: ReturnType<typeof waitingMessagesInMemory>;
+	let told: string[];
+	let outcome: WaitingMessageOutcome | Error | string;
+
+	beforeEach(() => {
+		made = waitingMessagesInMemory();
+		told = [];
+		outcome = 'done';
+		made.service.onSend('order', async ({ id }) => {
+			told.push(id);
+			if (typeof outcome !== 'string' || outcome === 'broken') throw outcome;
+			return outcome as WaitingMessageOutcome;
+		});
+		vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+		vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+	});
+	/** The time the copies hold their messages passes. */
+	const holdsLapse = () => {
+		for (const row of made.rows.values()) row.heldUntil = 0;
+	};
+	const round = () => made.service.round(wholeRound);
+
+	it('sends one right after its step and takes it off', async () => {
+		await made.service.keep(message('m1'), step);
+		expect(made.rows.size).toBe(1);
+		await made.service.send(message('m1'));
+		expect([told, made.rows.size]).toEqual([['m1'], 0]);
+	});
+
+	it('takes off one its own service has sent, and leaves it for the round when the database is away', async () => {
+		await made.service.keep(message('m1'), step);
+		const remove = vi.spyOn(made.repository, 'remove');
+		remove.mockRejectedValueOnce(new Error('away')).mockRejectedValueOnce('away');
+		await made.service.done('m1');
+		await made.service.done('m1');
+		expect(made.rows.size).toBe(1);
+		await made.service.done('m1');
+		expect(made.rows.size).toBe(0);
+	});
+
+	it('sends in its round what a stopped copy left, and says nothing when nothing was left', async () => {
+		expect(await round()).toBeUndefined();
+		await made.service.keep(message('m1'), step);
+		await made.service.keep(message('m2'), step);
+		await made.service.keep(message('other', { kind: 'admin_invite' }), step);
+		// Held by the copy that made the change.
+		expect(await round()).toBeUndefined();
+		holdsLapse();
+		expect(await round()).toBe('finished 2');
+		// A kind nobody in this process sends is left to the copies that do.
+		expect([told, [...made.rows.keys()]]).toEqual([['m1', 'm2'], ['other']]);
+	});
+
+	it('starts no further message once its copy is stopping', async () => {
+		await made.service.keep(message('m1'), step);
+		holdsLapse();
+		expect(await made.service.round({ signal: AbortSignal.abort() })).toBeUndefined();
+		expect(told).toEqual([]);
+	});
+
+	it('looks again later at one that has no answer yet, and leaves one another copy is sending', async () => {
+		await made.service.keep(message('m1'), step);
+		holdsLapse();
+		outcome = 'later';
+		expect(await round()).toBeUndefined();
+		expect((made.rows.get('m1')?.heldUntil ?? 0) - Date.now()).toBeGreaterThan(4 * 60_000);
+		holdsLapse();
+		outcome = 'held';
+		expect(await round()).toBeUndefined();
+		expect(told).toEqual(['m1', 'm1']);
+		expect(made.rows.get('m1')?.stops).toBe(0);
+	});
+
+	it('gives one up after five faults of our own, and counts none while the database is away', async () => {
+		await made.service.keep(message('m1'), step);
+		vi.spyOn(made.repository, 'couldNot').mockRejectedValueOnce(new Error('away'));
+		for (const fault of [new Error('away'), 'broken', ...Array.from({ length: 3 }, () => new Error('wrong'))]) {
+			outcome = fault;
+			holdsLapse();
+			expect(await round()).toBeUndefined();
+		}
+		expect(made.rows.get('m1')?.stops).toBe(4);
+		holdsLapse();
+		expect(await round()).toBe('finished 1');
+		expect([told.length, made.rows.size]).toEqual([6, 0]);
+	});
+
+	it('never lets the change fail when nobody sends its kind', async () => {
+		await expect(made.service.send(message('m1', { kind: 'newsletter_confirm' }))).resolves.toBeUndefined();
+	});
+
+	it('runs its round as one timed job of all copies', async () => {
+		const jobs: JobDefinition[] = [];
+		const service = new WaitingMessages(made.repository, {
+			register: (job: JobDefinition) => void jobs.push(job),
+		} as unknown as ScheduledJobs);
+		service.onModuleInit();
+		expect(jobs.map((job) => [job.name, job.every, job.record])).toEqual([
+			['waiting-message-round', 20_000, 'work-only'],
+		]);
+		await expect(jobs[0]?.run(wholeRound as never)).resolves.toBeUndefined();
+		// Without the schedule (a script), it registers nothing.
+		expect(() => made.service.onModuleInit()).not.toThrow();
+	});
+});

@@ -101,7 +101,7 @@ function build(
 	const repo = {
 		list: async () => [...store.values()],
 		get: async (id: string) => store.get(id) ?? null,
-		count: async () => store.size,
+		count: vi.fn(async (_context?: unknown) => store.size),
 		insert: vi.fn(async (next: FixedAsset, _context?: unknown) => {
 			if (options.insertFails !== undefined) throw options.insertFails;
 			store.set(next.id, next);
@@ -521,7 +521,8 @@ describe('the asset routes and module', () => {
 			['disposalPreview', 'a1', disposal, accountant],
 			['dispose', 'a1', disposal, accountant],
 		]);
-		const perm = (m: keyof AssetsController) => new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[m]);
+		const perm = (m: Exclude<keyof AssetsController, 'recurring'>) =>
+			new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[m]);
 		expect((['list', 'preview', 'post', 'get', 'create', 'update', 'dispose'] as const).map(perm)).toEqual([
 			['accounts.index'],
 			['accounts.index'],
@@ -608,22 +609,27 @@ describe('equipment from an expense bill (brief 26 revision 10, H5)', () => {
 		await expect(service.assetLedgerFor('spaceships', null)).rejects.toThrow('asset_category_unknown');
 	});
 
+	const laptop = {
+		name: 'Laptop for the accounts desk',
+		categoryKey: 'computers',
+		locationId: 'loc_gar',
+		costINR: 62_000,
+		putToUseOn: '2026-11-04',
+		inputGst: 'claimed' as const,
+	};
+	const step = { session: 'the bill’s' };
+
 	it('adds the line to the register, its purchase already in the books, with its kind’s life, rate and residual', async () => {
-		const { service, ledger } = build();
-		const added = await service.fromBill(
-			{
-				name: 'Laptop for the accounts desk',
-				categoryKey: 'computers',
-				locationId: 'loc_gar',
-				costINR: 62_000,
-				putToUseOn: '2026-11-04',
-				inputGst: 'claimed',
-				reference: 'EB/26-27/000042 · Dell',
-			},
-			accountant,
-		);
+		const { service, ledger, repo } = build();
+		// Judged before the bill is posted, saved in the step that posts it, under the bill's number.
+		const judged = await service.forBill(laptop, accountant);
+		expect(repo.insert).not.toHaveBeenCalled();
+		const added = await service.addForBill(judged, 'EB/26-27/000042 · Dell', now, step);
+		expect(repo.count).toHaveBeenCalledExactlyOnceWith(step);
+		expect(repo.insert).toHaveBeenCalledExactlyOnceWith(added, step);
 		expect(added).toMatchObject({
 			name: 'Laptop for the accounts desk',
+			reference: 'EB/26-27/000042 · Dell',
 			categoryKey: 'computers',
 			costINR: 62_000,
 			method: 'slm',
@@ -634,19 +640,20 @@ describe('equipment from an expense bill (brief 26 revision 10, H5)', () => {
 			acquisitionVoucherId: null,
 		});
 		expect(ledger.post).not.toHaveBeenCalled();
-		await expect(
-			service.fromBill(
-				{
-					name: 'x',
-					categoryKey: 'spaceships',
-					locationId: 'loc',
-					costINR: 1,
-					putToUseOn: '2026-11-04',
-					inputGst: 'claimed',
-					reference: '',
-				},
-				accountant,
-			),
-		).rejects.toThrow('asset_category_unknown');
+		await expect(service.forBill({ ...laptop, categoryKey: 'spaceships' }, accountant)).rejects.toThrow(
+			'asset_category_unknown',
+		);
+	});
+
+	it('undoes the bill’s step when the tag was just taken, and passes on any other failure', async () => {
+		const adding = async (insertFails: unknown) => {
+			const { service } = build({ insertFails });
+			return service.addForBill(await service.forBill(laptop, accountant), 'EB/26-27/000042', now, step);
+		};
+		const taken = adding(new Error('fixed_asset_tag_taken'));
+		await expect(taken).rejects.toBeInstanceOf(ConflictException);
+		await expect(taken).rejects.toMatchObject(refusal('fixed_asset_changed'));
+		const down = new Error('disk full');
+		await expect(adding(down)).rejects.toBe(down);
 	});
 });

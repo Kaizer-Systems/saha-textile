@@ -12,8 +12,8 @@ import { injectOpeningRange } from '@core/date-rules/opening-range';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { DateBox } from '@shared/ui/date-box/date-box';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import { yearToDate } from '../books-export-page';
 
@@ -29,7 +29,7 @@ export function caroQty(row: Pick<CaroClassRow, 'soldBy'>, qty: number): string 
 /** CARO 2020 3(ii)(a): stock counts posted in a period, each class's discrepancy against the 10% line. */
 @Component({
 	selector: 'app-caro-stock-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, ExportMenu],
+	imports: [RangeBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, ExportMenu],
 	templateUrl: './caro-stock-page.html',
 })
 export class CaroStockPage {

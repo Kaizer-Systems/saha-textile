@@ -14,6 +14,7 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
 import { PenaltiesService, penaltyDay, yearStartOf } from '../src/payroll/penalties';
 import { WorklistService } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /**
  * Penalty leave and each person's own shift (brief 26 PN1-PN4): what a person's rules give over their working days,
@@ -225,6 +226,7 @@ function build(options: Options = {}) {
 		rules as never,
 		monthStore as never,
 		{ get: async () => null } as never,
+		inSteps,
 		audit as never,
 		options.penalties === false ? null : penalties,
 	);
@@ -550,6 +552,9 @@ describe('correcting a month’s penalties (PN3, PN-D2)', () => {
 			}),
 		]);
 		expect(saved.corrections[0]?.id).toMatch(/^pc_[0-9a-f-]{36}$/);
+		// The second answer to the same correction.
+		expect(await service.penaltyMonth('priya', '2026-11')).toEqual(saved);
+		await expect(service.penaltyMonth('priya', '2026-10')).rejects.toMatchObject({ status: 404 });
 		expect(penaltyStore.save.mock.calls[0]?.[1]).toBeNull();
 		expect(auditOf(audit)).toMatchObject({
 			action: 'attendance.penalty.correct',
@@ -830,6 +835,7 @@ describe('penalty corrections on the worklist (PN3, WL)', () => {
 			{ forMonth: async () => ({ states: [] }) } as never,
 			{ list: vi.fn() } as never,
 			{ append: vi.fn() } as never,
+			inSteps,
 		);
 		return { service, attendance };
 	}

@@ -286,7 +286,8 @@ describe('the shop’s gift card page', () => {
 		expect(page).toMatchObject({
 			onSale: true,
 			validUntil: '2027-10-01',
-			sendUntil: '2027-10-01T18:29:59.999Z',
+			sendUntil: '2026-12-30T18:29:59.999Z',
+			sendWithinDays: 90,
 			buyerRefundDays: 7,
 		});
 		expect(page.occasions.map((o) => [o.name, o.inSeason, o.designs.map((d) => d.name)])).toEqual([
@@ -319,39 +320,60 @@ describe('a gift card in the bag', () => {
 		expect((await service.price(choice({ designId: bare.id }), 'en', NOW)).view.designName).toBe('Plain');
 	});
 
-	it('goes from now to the last day plans go to, in India, and to no other moment', async () => {
+	it('goes from now to 90 days ahead in India, or as far as plans go, and to no other moment', async () => {
 		const { service, dhunuchi, planning } = await setup();
 		const at = async (sendAt: string) =>
 			service.price(choice({ designId: dhunuchi.id, sendAt }), 'en', NOW).then(
 				({ view }) => view.sendAt,
 				(error: { response: { issues: Record<string, unknown>[] } }) => error.response.issues[0],
 			);
-		// 1 October 2026, 10:30 in India, and a planning horizon of 12 months: until 1 October 2027 is over there.
+		// 1 October 2026, 10:30 in India: until 30 December, the ninetieth day, is over there.
 		expect(await at('2026-10-01T05:01:00.000Z')).toBe('2026-10-01T05:01:00.000Z');
-		expect(await at('2027-10-01T18:29:00.000Z')).toBe('2027-10-01T18:29:00.000Z');
-		const beyond = (sent: string, last: string) => ({
-			code: 'date_beyond_horizon',
+		expect(await at('2026-12-30T18:29:00.000Z')).toBe('2026-12-30T18:29:00.000Z');
+		const beyond = (sent: string, last: string, code = 'date_beyond_own_limit') => ({
+			code,
 			path: 'sendAt',
 			params: expect.objectContaining({ field: 'giftCard.sendAt', sent, last }),
 		});
 		// One minute into the next day, and the year typed wrong: 2062 for 2026.
-		for (const sent of ['2027-10-01T18:30:00.000Z', '2062-12-26T02:30:00.000Z'])
-			expect(await at(sent)).toMatchObject(beyond(sent, '2027-10-01T18:29:59.999Z'));
+		for (const sent of ['2026-12-30T18:30:00.000Z', '2062-12-26T02:30:00.000Z'])
+			expect(await at(sent)).toMatchObject(beyond(sent, '2026-12-30T18:29:59.999Z'));
 		expect(await at('2026-10-01T04:59:00.000Z')).toMatchObject({
 			code: 'gift_card_send_time_past',
 			path: 'sendAt',
 			params: expect.objectContaining({ why: 'before_now' }),
 		});
-		// The company's own number, read each time: a shorter horizon counts at once, on the page as in the bag.
-		planning.now = { horizonMonths: 6 };
-		expect(await at('2027-04-02T02:30:00.000Z')).toMatchObject(
-			beyond('2027-04-02T02:30:00.000Z', '2027-04-01T18:29:59.999Z'),
+		// The company's own number, read each time: a horizon shorter than that counts at once, on the page as in the bag.
+		planning.now = { horizonMonths: 2 };
+		expect(await at('2026-12-02T02:30:00.000Z')).toMatchObject(
+			beyond('2026-12-02T02:30:00.000Z', '2026-12-01T18:29:59.999Z', 'date_beyond_horizon'),
 		);
-		expect((await service.shopPage('en', NOW)).sendUntil).toBe('2027-04-01T18:29:59.999Z');
-		// The checkout asks again.
-		await expect(
-			service.orderCard('line_1', choice({ designId: dhunuchi.id, sendAt: '2062-12-26T02:30:00.000Z' })),
-		).rejects.toMatchObject(refusal('date_beyond_horizon'));
+		expect(await service.shopPage('en', NOW)).toMatchObject({
+			sendUntil: '2026-12-01T18:29:59.999Z',
+			sendWithinDays: null,
+		});
+	});
+
+	it('is judged by the day of the order, however long it lay in the bag', async () => {
+		const { service, dhunuchi } = await setup();
+		const order = (sendAt: string) =>
+			service.orderCard('line_1', choice({ designId: dhunuchi.id, sendAt })).then(
+				(card) => card.sendAt,
+				(error: { response: { issues: { code: string }[] } }) => error.response.issues[0]?.code,
+			);
+		vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+		try {
+			// Ninety-one days ahead when it went into the bag of a page kept open, and ninety the next day.
+			const sendAt = '2026-12-31T02:30:00.000Z';
+			expect(await order(sendAt)).toBe('date_beyond_own_limit');
+			vi.setSystemTime('2026-10-01T18:31:00.000Z');
+			expect(await order(sendAt)).toBe(sendAt);
+			// Fine when it was added, and gone by the day it is ordered.
+			vi.setSystemTime('2026-12-31T02:31:00.000Z');
+			expect(await order(sendAt)).toBe('gift_card_send_time_past');
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('refuses a moment gone, cards off sale, a design not on show, and amounts not offered', async () => {

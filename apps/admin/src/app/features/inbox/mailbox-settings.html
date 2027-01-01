@@ -246,40 +246,18 @@
 		[value]="v.message"
 		(input)="editVacation('message', $any($event.target).value)"
 	></textarea>
-	<div class="row g-2">
-		<div class="col-sm-6">
-			<label
-				class="form-label-title"
-				for="inbox_vacation_first"
-			>
-				{{ 'inbox_vacation_first_day' | transloco }}
-			</label>
-			<app-date-box
-				boxId="inbox_vacation_first"
-				field="vacation.startTime"
-				[value]="firstDay(v.startTime)"
-				[saved]="keptDay(v, 'startTime')"
-				[end]="lastDay(v.endTime)"
-				(valueChange)="setDay('startTime', $event)"
-			/>
-		</div>
-		<div class="col-sm-6">
-			<label
-				class="form-label-title"
-				for="inbox_vacation_last"
-			>
-				{{ 'inbox_vacation_last_day' | transloco }}
-			</label>
-			<app-date-box
-				boxId="inbox_vacation_last"
-				field="vacation.endTime"
-				[value]="lastDay(v.endTime)"
-				[saved]="keptDay(v, 'endTime')"
-				[start]="firstDay(v.startTime)"
-				(valueChange)="setDay('endTime', $event)"
-			/>
-		</div>
-	</div>
+	<app-range-box
+		boxId="inbox_vacation_days"
+		fromField="vacation.startTime"
+		toField="vacation.endTime"
+		[label]="'ins_dates' | transloco"
+		[noEnd]="true"
+		[from]="firstDay(v.startTime)"
+		[to]="lastDay(v.endTime)"
+		[savedFrom]="keptDay(v, 'startTime')"
+		[savedTo]="keptDay(v, 'endTime')"
+		(changed)="setDays($event)"
+	/>
 	@for (option of ['contactsOnly', 'domainOnly']; track option) {
 	<div class="custom-control custom-checkbox mt-2">
 		<input

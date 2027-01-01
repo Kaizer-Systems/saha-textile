@@ -10,6 +10,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { BlogAdminService } from './blog-admin.service';
@@ -45,6 +46,7 @@ export class AdminBlogController {
 	}
 
 	@Post('posts')
+	@AddsOnce<AdminBlogController>('blogPost', (blog, { id }) => blog.detail(id))
 	@HttpCode(200)
 	@RequirePermissions('blog.create')
 	@ApiOperation({ operationId: 'createBlogPost', summary: 'Add a post; it starts as a draft' })

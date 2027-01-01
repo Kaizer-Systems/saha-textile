@@ -128,11 +128,10 @@ describe('the salary structures page (S4)', () => {
 		expect(save.disabled).toBe(false);
 		save.click();
 		await settle(fixture);
-		expect(calls.createStructure).toHaveBeenCalledWith({
-			name: 'Counter staff',
-			examplePayINR: 25_000,
-			components: starterComponents(),
-		});
+		expect(calls.createStructure).toHaveBeenCalledWith(
+			{ name: 'Counter staff', examplePayINR: 25_000, components: starterComponents() },
+			expect.any(String),
+		);
 		expect(page.editing()?.id).toBe('t9');
 		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_structure_saved');
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['payroll', 'structures'] });
@@ -208,6 +207,12 @@ describe('the salary structures page (S4)', () => {
 		await page.save();
 		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(page.busy()).toBe(false);
+		// The same form sent again is the same save; a form opened anew is another one.
+		page.pick(null);
+		await page.save();
+		const openings = createStructure.mock.calls.map(([, opening]) => opening as string);
+		expect(openings[1]).toBe(openings[0]);
+		expect(openings[2]).not.toBe(openings[1]);
 		const reader = await structures({}, ['payroll.index']);
 		expect(el(reader.fixture, '#sst_save')).toBeNull();
 	});

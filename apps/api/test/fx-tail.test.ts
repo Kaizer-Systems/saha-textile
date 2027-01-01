@@ -7,6 +7,7 @@ import { FX_RATE_PORT } from '../src/fx/fx-admin.service';
 import { fetchRatesNow } from '../src/fx/fx-fetch';
 import { FxModule } from '../src/fx/fx.module';
 import { PaymentRoutingService, gatewayRoutingOf } from '../src/fx/payment-routing.service';
+import { STEPS_BY_HAND } from '../src/infra/steps-by-hand';
 
 const routing = (over: Record<string, unknown> = {}) => ({
 	activeInrGateway: 'ccavenue',
@@ -42,6 +43,7 @@ describe('rates and payment routing: the last cases', () => {
 			{
 				settings: { get: async () => null, set },
 				currencies: { listAll: async () => [], upsert: async () => undefined },
+				transactions: STEPS_BY_HAND,
 				fx: {
 					getAllRatesFromINR: async () => {
 						throw 'rate limit reached';

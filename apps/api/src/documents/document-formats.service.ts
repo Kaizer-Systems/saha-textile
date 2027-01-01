@@ -33,6 +33,7 @@ import {
 	upgradeSellerLines,
 	type DocumentFormatRepository,
 	type DocumentNumberingRepository,
+	type DocumentPages,
 	type DocumentRenderRequest,
 	type DocumentRendererPort,
 	type ShippingRuleRepository,
@@ -55,6 +56,7 @@ import {
 	deleteRefusal,
 	isStatementDoc,
 	switchOffRefusal,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { ModuleRef } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
@@ -70,6 +72,7 @@ import {
 	NUMBER_ALLOCATOR,
 	SHIPPING_RULE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { homeCountryOf } from '../shipping/home-country';
@@ -81,11 +84,12 @@ import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
 import { DOCUMENT_FONT_FACES } from './document-fonts';
 import type { IssuedReceipt } from './record-prints';
-import { documentHtml, documentHtmlPages, eInvoiceBand, type PrintFormat, type RenderBrand } from './document-html';
+import { documentHtml, eInvoiceBand, type PrintFormat, type RenderBrand } from './document-html';
 import { buildIssuer, issuerSeller } from './document-issuers';
 import { previewDocument } from './document-previews';
 import { DocumentSignaturesService } from './document-signatures.service';
 import { STATEMENT_PRINTER, type StatementPrinter } from './statement-printer';
+import { addingOnce } from '../common/once/adding-once';
 
 /**
  * PD6 (approved 2 Dec 2026): only the signature endpoint (a super admin) stamps a signature, so saving a format keeps
@@ -178,6 +182,8 @@ export class DocumentFormatsService {
 		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
 		/** The edit log; a service made by hand writes none, and the app always wires it. */
 		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** The company's own country (Settings › Shipping): goods delivered outside it are supplied abroad. */
@@ -419,15 +425,22 @@ export class DocumentFormatsService {
 
 	/** Saves a new format. The log names it; its blocks are the format's own, there to be read. */
 	private add(format: DocumentFormat, by: string): Promise<DocumentFormat> {
-		return this.log.step({ ...FORMAT_LINE, action: 'settings.document_format.create', by }, async (context) => {
-			const made = await this.formats.create(format, context);
-			const { doc, name, about, paper, output } = made;
-			return {
-				...loggedFormat(made),
-				result: made,
-				diffs: changedFields(null, { doc, name, about, paper, output }),
-			};
-		});
+		const line = { ...FORMAT_LINE, action: 'settings.document_format.create', by };
+		return addingOnce(
+			this.transactions,
+			'documentFormat',
+			() =>
+				this.log.step(line, async (context) => {
+					const made = await this.formats.create(format, context);
+					const { doc, name, about, paper, output } = made;
+					return {
+						...loggedFormat(made),
+						result: made,
+						diffs: changedFields(null, { doc, name, about, paper, output }),
+					};
+				}),
+			({ id, name }) => ({ id, number: name }),
+		);
 	}
 
 	async duplicate(id: string, by: string): Promise<DocumentFormat> {
@@ -615,41 +628,42 @@ export class DocumentFormatsService {
 
 	private async pdfPages(pages: readonly [PrintPage, ...PrintPage[]]): Promise<Uint8Array> {
 		if (!this.renderer) throw new ServiceUnavailableException(accountsRefusal('documents_unavailable'));
-		const [lead, ...others] = pages;
-		const { data } = lead;
-		// Owner lock (12 Dec 2026): the seller lines the law locks on the document's own date print, whatever the format
-		// was saved with (a document never issued prints by today's rules).
-		const rules = await this.lineRules(istDay(data.issuedAt ?? new Date()));
-		const printed = (page: PrintPage): PrintPage =>
-			rules
-				? {
-						...page,
-						format: { ...page.format, blocks: printedBlocks(page.data.doc, page.format.blocks, rules) },
-					}
-				: page;
-		const head = printed(lead);
-		const { format } = head;
-		const [assets, logo] = await Promise.all([this.paperwork.loadStatic(), this.paperwork.logo()]);
-		const band = eInvoiceBand(format, data);
-		const brand = {
-			logoSrc: logo.asset ? 'logo' : null,
-			themeColor: logo.themeColor,
-			fontFaces: DOCUMENT_FONT_FACES,
-			signatureSrc: await this.signatureOf(
-				format.blocks,
-				data.issuedAt,
-				data.seller.issuer?.signature?.id ?? null,
-			),
+		const [assets, logo, rules] = await Promise.all([
+			this.paperwork.loadStatic(),
+			this.paperwork.logo(),
+			this.lineRules(),
+		]);
+		/** Everything on a paper is its own: the seller lines of its day, its signature, its foot, its size and its count. */
+		const drawn = async ({ format, data }: PrintPage): Promise<DocumentPages> => {
+			// Owner lock (12 Dec 2026): the seller lines the law locks on the document's own date print, whatever the format
+			// was saved with (a document never issued prints by today's rules).
+			const day = istDay(data.issuedAt ?? new Date());
+			const blocks = rules ? printedBlocks(data.doc, format.blocks, { ...rules, day }) : format.blocks;
+			const band = eInvoiceBand({ blocks }, data);
+			const brand = {
+				logoSrc: logo.asset ? 'logo' : null,
+				themeColor: logo.themeColor,
+				fontFaces: DOCUMENT_FONT_FACES,
+				signatureSrc: await this.signatureOf(blocks, data.issuedAt, data.seller.issuer?.signature?.id ?? null),
+			};
+			return {
+				html: documentHtml({ ...format, blocks }, data, brand, { band: !!band }),
+				...(band ? { footerHtml: band } : {}),
+			};
 		};
+		const [lead, ...others] = pages;
+		const first = await drawn(lead);
+		const more: DocumentPages[] = [];
+		// One after another: a signature they share is read for the first of them.
+		for (const page of others) more.push(await drawn(page));
+		const names = [...new Set(pages.map(({ data }) => `${data.title} ${data.number}`))];
 		const request: DocumentRenderRequest = {
-			html: others.length
-				? documentHtmlPages([head, ...others.map(printed)], brand, format.paper, { band: !!band })
-				: documentHtml(format, data, brand, { band: !!band }),
-			...(band ? { footerHtml: band } : {}),
+			...first,
+			...(more.length ? { more } : {}),
 			assets: logo.asset ? [...assets, logo.asset] : assets,
-			kind: data.doc,
-			title: `${data.title} ${data.number}`,
-			author: data.seller.name,
+			kind: lead.data.doc,
+			title: names.length > 1 ? `${names[0]} … ${names.at(-1)}` : (names[0] as string),
+			author: lead.data.seller.name,
 			// The HTML's own @page rule sets the paper (A4, A5 or the 80 mm roll) and its margins.
 			page: { size: 'A4', landscape: false, marginMm: { top: 14, right: 12, bottom: 16, left: 12 } },
 		};
@@ -678,21 +692,26 @@ export class DocumentFormatsService {
 		size?: 'A4' | 'A5';
 		/** Millimetres; a long table takes narrower ones than a letter. */
 		marginMm?: { top: number; right: number; bottom: number; left: number };
+		/** Aborted once whoever asked has gone: what is left of a long one isn't drawn then. */
+		gone?: AbortSignal;
 	}): Promise<Uint8Array> {
 		if (!this.renderer) throw new ServiceUnavailableException(accountsRefusal('documents_unavailable'));
-		return this.renderer.renderPdf({
-			html: page.html(DOCUMENT_FONT_FACES),
-			assets: await this.paperwork.loadStatic(),
-			kind: page.kind,
-			title: page.title,
-			author: page.author,
-			page: {
-				size: page.size ?? 'A4',
-				landscape: page.landscape,
-				marginMm: page.marginMm ?? { top: 16, right: 16, bottom: 18, left: 16 },
+		return this.renderer.renderPdf(
+			{
+				html: page.html(DOCUMENT_FONT_FACES),
+				assets: await this.paperwork.loadStatic(),
+				kind: page.kind,
+				title: page.title,
+				author: page.author,
+				page: {
+					size: page.size ?? 'A4',
+					landscape: page.landscape,
+					marginMm: page.marginMm ?? { top: 16, right: 16, bottom: 18, left: 16 },
+				},
+				footerHtml: page.footerHtml,
 			},
-			footerHtml: page.footerHtml,
-		});
+			...(page.gone ? [{ gone: page.gone }] : []),
+		);
 	}
 
 	private async draftOf(

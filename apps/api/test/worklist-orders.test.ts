@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { WorklistService } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /**
  * Order to Invoice round 4 (approved 23 Dec 2026) on the worklist: money held for a buyer and orders waiting for a
@@ -24,6 +25,7 @@ const build = (withOrders = true) => {
 		{} as never,
 		{ list: async () => ({ items: [] }) } as never,
 		{} as never,
+		inSteps,
 		null,
 		null,
 		null,

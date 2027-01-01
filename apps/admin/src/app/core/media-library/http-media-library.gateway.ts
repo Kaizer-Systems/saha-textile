@@ -4,6 +4,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { onceFor } from '@core/interceptors/once-saves';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import {
@@ -61,7 +62,7 @@ import {
 } from './media-library.gateway';
 
 /** Changes are quiet: the Media page names each refusal in its own words (popups, toasts). */
-const quiet = () => ({ context: new HttpContext().set(QUIET_ERRORS, true) });
+const quiet = (context = new HttpContext()) => ({ context: context.set(QUIET_ERRORS, true) });
 const id = (value: string) => encodeURIComponent(value);
 
 @Injectable({ providedIn: 'root' })
@@ -154,8 +155,8 @@ export class HttpMediaLibraryGateway extends MediaLibraryGateway {
 		return this.http.put<MediaReplaceStatus>(this.url(`/files/${id(fileId)}/focal`), { focal }, quiet());
 	}
 
-	override createFolder(body: MediaFolderCreate): Observable<MediaFolderRow> {
-		return this.http.post<MediaFolderRow>(this.url('/folders'), body, quiet());
+	override createFolder(body: MediaFolderCreate, context?: HttpContext): Observable<MediaFolderRow> {
+		return this.http.post<MediaFolderRow>(this.url('/folders'), body, quiet(context));
 	}
 
 	override renameFolder(folderId: string, name: string): Observable<MediaOperationResult> {
@@ -277,7 +278,8 @@ export class HttpMediaLibraryGateway extends MediaLibraryGateway {
 	}
 
 	override createZip(body: MediaZipRequest): Observable<MediaZip> {
-		return this.http.post<MediaZip>(this.url('/zips'), body);
+		const chosen = [...body.folderIds, ...body.fileIds].join(' ');
+		return this.http.post<MediaZip>(this.url('/zips'), body, { context: onceFor(chosen) });
 	}
 
 	override zips(): Observable<MediaZipList> {

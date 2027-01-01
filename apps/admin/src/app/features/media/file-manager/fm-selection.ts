@@ -75,6 +75,32 @@ export function stepItem(ordered: readonly FmItemRef[], at: FmItemRef | null, st
 
 type TreeRow = MediaFolderTree['folders'][number];
 
+/**
+ * What holds a folder in Trash: itself or the nearest one above it, with the path down to the folder ("Sarees › Tant").
+ * A folder goes to Trash with everything in it and only the one that was picked is marked, so the way up leads over the
+ * tree, which has the others. Null when nothing above is in Trash.
+ */
+export function heldInTrash(
+	folderId: string | null,
+	inTrash: readonly { id: string; name: string; location: string }[],
+	tree: readonly TreeRow[],
+): string | null {
+	const above = new Map(tree.map((row) => [row.id, row]));
+	const names: string[] = [];
+	let id = folderId;
+	while (id) {
+		const held = inTrash.find((row) => row.id === id);
+		if (held) return [held.location, held.name, ...names].filter(Boolean).join(' › ');
+		const row = above.get(id);
+		if (!row) return null;
+		names.unshift(row.name);
+		// Each folder once, so the way up always ends.
+		above.delete(id);
+		id = row.parentId;
+	}
+	return null;
+}
+
 /** Folders the chosen folders may not go into: each of them and everything inside (break-it list). */
 export function blockedTargets(rows: readonly TreeRow[], chosenFolders: Iterable<string>): Set<string> {
 	const blocked = new Set(chosenFolders);

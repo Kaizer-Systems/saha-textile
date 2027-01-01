@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AdminUserModel,
+	AuditLogModel,
 	AuthSessionModel,
 	CustomerModel,
 	MongoAdminUserAuthRepository,
+	MongoAuditLogRepository,
 	MongoAuthIdentityRepository,
 	MongoAuthSessionRepository,
 	MongoCustomerAuthRepository,
@@ -25,6 +27,7 @@ import { ActivationService } from '../src/auth/activation.service';
 import { AdminAuthController } from '../src/auth/admin-auth.controller';
 import { AuthService } from '../src/auth/auth.service';
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
+import { SessionService } from '../src/auth/session.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
 import { MarketingConsentService } from '../src/consent/marketing-consent.service';
 import { StorefrontContactController } from '../src/storefront/storefront-contact.controller';
@@ -302,6 +305,27 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 			expect((await confirm()).email).toBe(wanted);
 			expect(await live(me.id)).toEqual([me.here]);
 		});
+	});
+
+	it('a sign-out in the admin ends the session with its record, or neither', async () => {
+		const id = `adm_${randomUUID()}`;
+		await addStaff(app, id, 'Mitali', [], []);
+		const cookies: Record<string, string> = {};
+		const browser = {
+			...{ header: () => browser, clearCookie: () => browser },
+			setCookie: (name: string, value: string) => ((cookies[name] = value), browser),
+		} as never;
+		const sent = () => request({ cookies, cookieAudience: 'admin', headers: { 'user-agent': 'Chrome' } });
+		const { session } = await service(app, SessionService).establish({
+			user: { id, role: 'staff', tokenVersion: 0, permissionsVersion: 0 },
+			...{ audience: 'admin' as const, reply: browser, request: sent() },
+		});
+		const signOut = () => service(app, AdminAuthController).logout(sent(), reply);
+		await nothingOfItStays([MongoAuditLogRepository.prototype, 'append'], signOut);
+		expect(await live(id)).toEqual([session.id]);
+		await signOut();
+		expect(await live(id)).toEqual([]);
+		expect(await AuditLogModel.countDocuments({ action: 'signin.signout', entityId: id })).toBe(1);
 	});
 
 	describe('staff', () => {

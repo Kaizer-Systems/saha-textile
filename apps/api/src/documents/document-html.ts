@@ -5,6 +5,9 @@ import {
 	SIGNATORY_FIELDS,
 	SIGNATURE_SIZES_MM,
 	computerMadeDefault,
+	cutBetweenRows,
+	pageHeadRule,
+	pageNumberRule,
 } from '@saha-textile/core-domain';
 
 import { escapeHtml } from '../purchasing/purchase-order-document';
@@ -385,7 +388,11 @@ function tableBlock(block: DocumentBlock, data: DocumentData): string {
 			return `<th class="${NUMERIC.has(column) ? 'dz-num' : ''}">${e(label)}</th>`;
 		})
 		.join('');
-	return `<table class="dz-table"><thead><tr>${head}</tr></thead><tbody>${data.rows.map((row) => rowHtml(row, columns, block)).join('')}</tbody></table>`;
+	return cutBetweenRows(
+		`<table class="dz-table"><thead><tr>${head}</tr></thead><tbody>`,
+		data.rows.map((row) => rowHtml(row, columns, block)),
+		'</tbody></table>',
+	);
 }
 
 function hsnBlock(data: DocumentData): string {
@@ -609,7 +616,7 @@ export function documentHtml(
 	format: { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] },
 	data: DocumentData,
 	brand: RenderBrand,
-	options: { band?: boolean; pageNumbers?: boolean; outline?: string } = {},
+	options: { band?: boolean; outline?: string } = {},
 ): string {
 	// With the e-invoice band (AE4) the e-invoice and e-way bill blocks print in the page foot instead (EI8), and the foot carries the page numbers.
 	const visible = format.blocks.filter(
@@ -619,7 +626,7 @@ export function documentHtml(
 	const page = options.band ? { ...base, margin: base.margin.replace(/\s\S+$/, ` ${BAND_MARGIN_MM}mm`) } : base;
 	const footer = visible.find((block) => block.type === 'footer');
 	const pageNumbers =
-		options.pageNumbers !== false && !options.band && footer && has(footer, 'pageNumber')
+		!options.band && footer && has(footer, 'pageNumber')
 			? `@bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:${FONT};font-size:7pt;color:#777}`
 			: '';
 	// Pages after the first repeat a slim header (brief F: "the header repeated"): the document, its number, the shop.
@@ -650,7 +657,7 @@ export function documentHtml(
 	}
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${e(`${data.title} ${data.number}`)}</title>
 <style>${brand.fontFaces}
-@page{size:${page.size};margin:${page.margin};${pageNumbers}${running}}
+@page{size:${page.size};margin:${page.margin};${pageNumberRule(pageNumbers)}${pageHeadRule(running)}}
 @page:first{@top-left{content:none}@top-right{content:none}}
 @media screen{body{padding:${page.margin}}}
 :root{--dz:${e(colour)}}
@@ -716,60 +723,3 @@ body{margin:0;font-family:${FONT};font-size:${page.base};color:#1f2933;line-heig
 
 /** A format as the renderer reads it. */
 export type PrintFormat = { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] };
-
-/**
- * Several copies of one document in one file, each from a new page (accounts brief EI10, "All three, one after
- * another"). A page counter would run across the copies ("Page 2 of 3" on the duplicate), so the copies print
- * without it; the copy label under the title tells them apart.
- */
-export function documentHtmlCopies(
-	format: PrintFormat,
-	copies: readonly DocumentData[],
-	brand: RenderBrand,
-	options: { band?: boolean } = {},
-): string {
-	return documentHtmlPages(
-		copies.map((data) => ({ format, data })),
-		brand,
-		format.paper,
-		options,
-	);
-}
-
-/**
- * Documents in one file, each from a new page on its own format (the copies of one document, or the accounts picks
- * bar's documents, where a supplementary invoice prints on its format beside debit notes on theirs). `paper` is the
- * file's (the first page's); a page on other paper gets a named page of its own size and margins and its own type
- * size, and then every page carries its own paper's class (the roll's narrow rules apply to the roll's pages only).
- */
-export function documentHtmlPages(
-	pages: ReadonlyArray<{ format: PrintFormat; data: DocumentData }>,
-	brand: RenderBrand,
-	paper: DocumentPaper,
-	options: { band?: boolean } = {},
-): string {
-	const rendered = pages.map(({ format, data }) => ({
-		own: format.paper,
-		html: documentHtml(format, data, brand, { ...options, pageNumbers: false }),
-	}));
-	const first = rendered[0]?.html ?? '';
-	const others = [...new Set(rendered.map(({ own }) => own).filter((own) => own !== paper))];
-	const mixed = others.length > 0;
-	const named = others.map((own) => `@page dz-${own}{size:${PAGE[own].size};margin:${PAGE[own].margin}}\n`).join('');
-	const styleEnd = first.indexOf('</style>');
-	const head = mixed
-		? `${first.slice(0, styleEnd)}${named}${first.slice(styleEnd, first.indexOf('<body'))}`
-		: first.slice(0, first.indexOf('<body'));
-	const joined = rendered
-		.map(({ own, html }, index) => {
-			const body = html.slice(html.indexOf('>', html.indexOf('<body')) + 1, html.lastIndexOf('</body>'));
-			const style = [
-				index ? 'break-before:page' : '',
-				own === paper ? '' : `page:dz-${own};font-size:${PAGE[own].base}`,
-			].filter(Boolean);
-			const attrs = `${mixed ? ` class="dz-paper-${own}"` : ''}${style.length ? ` style="${style.join(';')}"` : ''}`;
-			return attrs ? `<div${attrs}>${body}</div>` : body;
-		})
-		.join('\n');
-	return `${head}<body${mixed ? '' : ` class="dz-paper-${paper}"`}>${joined}</body></html>`;
-}

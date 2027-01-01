@@ -99,7 +99,7 @@ function build(options: { draft?: GstReturnDraft; saveFails?: unknown } = {}) {
 		),
 	};
 	const drafts = {
-		save: vi.fn(async (next: GstReturnDraft, expectedVersion: number) => {
+		save: vi.fn(async (next: GstReturnDraft, expectedVersion: number, _context: unknown) => {
 			if (options.saveFails !== undefined) throw options.saveFails;
 			return { ...next, version: expectedVersion + 1 };
 		}),
@@ -278,12 +278,15 @@ describe('posting an ISD’s distribution (GSTR-6)', () => {
 		expect(drafts.save).toHaveBeenCalledWith(
 			expect.objectContaining({ status: 'approved', arn: null, filedOn: null, distributionVoucherId: 'jv_1' }),
 			3,
+			{ session: 'tx' },
 		);
 		expect(saved.version).toBe(4);
 		const unsigned = build({ draft: gstr6() });
 		await unsigned.service.distribute('gsr_1', { version: 3 }, undefined);
 		expect(unsigned.ledger.post).toHaveBeenCalledWith(expect.anything(), { session: 'tx' }, null);
-		expect(unsigned.drafts.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved' }), 3);
+		expect(unsigned.drafts.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved' }), 3, {
+			session: 'tx',
+		});
 	});
 
 	it('refuses what isn’t an approved GSTR-6 with shares, once, at the version read', async () => {

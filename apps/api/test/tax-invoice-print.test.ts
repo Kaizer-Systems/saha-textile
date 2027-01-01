@@ -2,7 +2,7 @@ import { TaxInvoice } from '@saha-textile/contracts';
 import { ourBlocks } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
-import { documentHtml, documentHtmlCopies } from '../src/documents/document-html';
+import { documentHtml } from '../src/documents/document-html';
 import { taxInvoiceData } from '../src/documents/tax-invoice-print';
 
 const party = { name: 'K.R. Marketing', gstin: '19DBYPS6736R1ZZ', address: 'Barasat', stateCode: '19' };
@@ -119,18 +119,19 @@ describe('tax invoice print (accounts brief D1, AE5)', () => {
 		expect(data.qrSvg).toBe('<svg/>');
 	});
 
-	it('prints all three copies one after another, each from a new page, without a page counter across them', () => {
+	it('says on each copy which one it is; each counts its own pages', () => {
 		const seller = { name: 'K.R. Marketing', lines: [] };
 		const format = { name: 'Standard', paper: 'a4' as const, blocks: ourBlocks('taxInvoice') };
 		const brand = { logoSrc: null, themeColor: null, fontFaces: '' };
-		const print = (copy: 'original' | 'duplicate' | 'triplicate') => taxInvoiceData(invoice, seller, copy, null);
-		const copies = [print('original'), print('duplicate'), print('triplicate')] as const;
-		const html = documentHtmlCopies(format, copies, brand);
-		expect(html.match(/break-before:page/g)).toHaveLength(2);
-		for (const label of ['Original for recipient', 'Duplicate for transporter', 'Triplicate for supplier'])
+		for (const [copy, label] of [
+			['original', 'Original for recipient'],
+			['duplicate', 'Duplicate for transporter'],
+			['triplicate', 'Triplicate for supplier'],
+		] as const) {
+			const html = documentHtml(format, taxInvoiceData(invoice, seller, copy, null), brand);
 			expect(html).toContain(label);
-		expect(html).not.toContain('counter(pages)');
-		expect(documentHtml(format, copies[0]!, brand)).toContain('counter(pages)');
+			expect(html).toContain('counter(pages)');
+		}
 	});
 
 	it('prints CGST and SGST at home, metres as metres, delivery, an export and a State it doesn’t know', () => {

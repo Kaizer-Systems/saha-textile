@@ -47,6 +47,8 @@ export const WAYS_BY_KIND: Readonly<Partial<Record<PaymentMethodKind, readonly P
 const NO_CHARGE: GatewayCharge = { percent: 0, flatINR: 0, gstPercent: null };
 
 export interface MethodForm {
+	/** Add only: this opening of the form on the page, which stays open over the next one. */
+	opening: number;
 	id: string | null;
 	version: number;
 	parentId: string | null;
@@ -75,7 +77,8 @@ export interface MethodForm {
 	movesOn: string;
 }
 
-const blank = (parent: PaymentMethodRowView | null): MethodForm => ({
+const blank = (parent: PaymentMethodRowView | null, opening: number): MethodForm => ({
+	opening,
 	id: null,
 	version: 0,
 	parentId: parent?.id ?? null,
@@ -167,6 +170,7 @@ export class PaymentMethodsPage {
 	/** Rows with something inside start open, as drawn; a click closes one. */
 	readonly closed = signal<ReadonlySet<string>>(new Set());
 	readonly form = signal<MethodForm | null>(null);
+	private openings = 0;
 	readonly locale = signal<string>('en');
 	/** Edit only: a new bank chosen for the row, from a day. */
 	readonly newBank = signal<{ bankId: string; from: string } | null>(null);
@@ -379,7 +383,7 @@ export class PaymentMethodsPage {
 		this.fees.set(null);
 		this.newBank.set(null);
 		this.locale.set('en');
-		this.form.set(blank(null));
+		this.form.set(blank(null, (this.openings += 1)));
 		revealOpened(document, 'pm_form_name');
 	}
 
@@ -387,7 +391,7 @@ export class PaymentMethodsPage {
 		this.fees.set(null);
 		this.newBank.set(null);
 		this.locale.set('en');
-		this.form.set(blank(row));
+		this.form.set(blank(row, (this.openings += 1)));
 		revealOpened(document, 'pm_form_name');
 	}
 
@@ -401,6 +405,7 @@ export class PaymentMethodsPage {
 		this.newBank.set(null);
 		this.locale.set('en');
 		this.form.set({
+			opening: 0,
 			id: row.id,
 			version: row.version,
 			parentId: row.parentId,
@@ -492,7 +497,7 @@ export class PaymentMethodsPage {
 				await firstValueFrom(
 					this.gateway.edit(form.id, { ...this.write(form), version: form.version, ...movesOn }),
 				);
-			} else await firstValueFrom(this.gateway.add(this.write(form)));
+			} else await firstValueFrom(this.gateway.add(this.write(form), String(form.opening)));
 			this.form.set(null);
 		});
 	}

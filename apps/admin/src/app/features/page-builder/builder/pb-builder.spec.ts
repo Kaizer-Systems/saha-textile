@@ -1,3 +1,4 @@
+import { HttpContext } from '@angular/common/http';
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
@@ -9,6 +10,7 @@ import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { ONCE_ITEM } from '@core/interceptors/request-flags';
 import { PageBuilderGateway, type PageSection } from '@core/page-builder/page-builder.gateway';
 
 import { HEARTBEAT_MS, PbBuilder, SAVE_DELAY_MS } from './pb-builder';
@@ -321,6 +323,8 @@ describe('the page builder: changing sections (B2–B5)', () => {
 	it('saves a section as a block, and says when it cannot', async () => {
 		const { c, gateway, toastr } = setup();
 		await c.saveAsBlock(section('s1'));
+		const [, named] = gateway.createBlock.mock.calls[0] as unknown as [unknown, HttpContext];
+		expect(named.get(ONCE_ITEM)).toBe('s1');
 		expect(toastr.success).toHaveBeenCalledWith('pb_block_saved');
 		gateway.createBlock.mockReturnValueOnce(
 			throwError(() => ({ error: { code: 'x', message: 'Too many blocks' } })),

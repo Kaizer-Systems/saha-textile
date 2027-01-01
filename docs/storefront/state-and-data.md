@@ -8,6 +8,7 @@ last_verified: '2026-12-31'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/core/config/runtime-config.ts
+    - apps/storefront/src/app/core/interceptors/once-key.interceptor.ts
     - apps/storefront/src/app/core/interceptors/auth.interceptor.ts
     - apps/storefront/src/app/core/interceptors/global-error-handler.interceptor.ts
     - packages/http-transport/src/errors.ts
@@ -118,6 +119,7 @@ On a deployed host the app refuses to start when `apiUrl` or `siteUrl` is missin
 
 ## Session and HTTP behaviour
 
+- `OnceKeyInterceptor` stands before the others and gives every POST the once-only key of its form, so a form sent twice, or again after a lost answer, adds one record ([Saves that add something once](../backend/adds-once.md)).
 - The auth interceptor sends `withCredentials: true`, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from the API's reply and is held in memory.
 - Session state comes from `GET /auth/storefront/me`, resolved by an app initializer before routing. It is never stored in the browser.
 - A pending signup stays on the server. The registration route reads its safe projection after a reload, and discards it when the visitor leaves within the app.

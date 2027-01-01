@@ -391,11 +391,11 @@ export class PurchaseEntriesService {
 	}
 
 	/**
-	 * A draft's save. The entry and its keys in the bill register are written in one transaction, so the same bill
-	 * cannot also stand as an expense bill or a petty cash bill (A-28, A-68): a key another document holds is refused
-	 * in words before the write, and by the unique index when two saves race. A draft holds its keys (as it always
-	 * held its bill number against another entry); a changed number or date moves them. The step's line in the entry's
-	 * activity is written in that transaction too.
+	 * A draft's save (`expected` null: a new one). The entry and its keys in the bill register are written in one
+	 * transaction, so the same bill cannot also stand as an expense bill or a petty cash bill (A-28, A-68): a key
+	 * another document holds is refused in words before the write, and by the unique index when two saves race. A draft
+	 * holds its keys (as it always held its bill number against another entry); a changed number or date moves them. The
+	 * step's line in the entry's activity is written in that transaction too.
 	 */
 	private async saveVersioned(
 		entry: PurchaseEntry,
@@ -405,18 +405,18 @@ export class PurchaseEntriesService {
 		const holder = this.holderOf(entry);
 		const keys = await this.billKeys(entry);
 		await this.register.refuseIfSeen(keys, holder);
+		const save = async (context: TransactionContext): Promise<number> => {
+			const saved = await this.entries.save(entry, expected, context);
+			await this.register.hold(holder, keys, context);
+			await this.support.record({ ...line, entityType: 'purchase_entry', entityId: entry.id }, context);
+			return saved;
+		};
 		try {
 			const version = await this.register.guarded(holder, () =>
 				this.support.guardStale(() =>
-					this.support.inTransaction(async (context) => {
-						const saved = await this.entries.save(entry, expected, context);
-						await this.register.hold(holder, keys, context);
-						await this.support.record(
-							{ ...line, entityType: 'purchase_entry', entityId: entry.id },
-							context,
-						);
-						return saved;
-					}),
+					expected === null
+						? this.support.adding('purchaseEntry', save, () => entry)
+						: this.support.inTransaction(save),
 				),
 			);
 			return { ...entry, version };
@@ -1235,6 +1235,9 @@ export class PurchaseEntriesService {
 					updatedBy: actor,
 				};
 				const version = await this.entries.save(next, entry.version, context);
+				// The goods check's return drafts go with it: nothing was sent.
+				for (const doc of returns.filter((row) => row.status === 'draft'))
+					await this.returns.remove(doc.id, context);
 				// A voided entry frees its bill in the register, in the void's own transaction: the bill can be entered again.
 				await this.register.release({ kind: 'purchaseEntry', id: entry.id }, context);
 				await this.books.purchaseEntryVoided(next, context, actor);
@@ -1271,8 +1274,6 @@ export class PurchaseEntriesService {
 				}
 				throw error;
 			});
-		// The goods check's return drafts go with it: nothing was sent.
-		for (const doc of returns.filter((row) => row.status === 'draft')) await this.returns.remove(doc.id);
 		await this.searchOutbox
 			?.request([...new Set(entry.lines.map((line) => line.productId))], new Date())
 			.catch(() => undefined);
@@ -1353,64 +1354,63 @@ export class PurchaseEntriesService {
 			tdsINR,
 			...(paidFromLedgerId ? { paidFromLedgerId } : {}),
 		};
-		return this.support.guardStale(() =>
-			this.support.inTransaction(async (context) => {
-				// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
-				const cashOverLimit = cashFrom
-					? await this.cash.answerFor(
-							{
-								day: write.paidOn,
-								to: { supplierId: entry.supplierId, name: entry.supplierName },
-								cashINR: write.amountINR,
-								pick: write.cashOverLimit,
-								by: actor,
-								at: now,
-							},
-							context,
-						)
-					: null;
-				const payment: SupplierPayment = cashOverLimit ? { ...recorded, cashOverLimit } : recorded;
-				await this.payments.save(payment, context);
-				// A posted entry always has its number.
-				if (tds)
-					await tds.keep(
-						{ type: 'supplierPayment', id: payment.id, number: String(entry.number) },
-						actor,
+		const pay = async (context: TransactionContext): Promise<PurchaseEntry> => {
+			// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
+			const cashOverLimit = cashFrom
+				? await this.cash.answerFor(
+						{
+							day: write.paidOn,
+							to: { supplierId: entry.supplierId, name: entry.supplierName },
+							cashINR: write.amountINR,
+							pick: write.cashOverLimit,
+							by: actor,
+							at: now,
+						},
 						context,
-					);
-				const booked = await this.books.supplierPaid(payment, entry, context, actor, {
-					mayPostWhenClosed: !!how.mayPostWhenClosed,
-					bookOn: write.bookOn ?? null,
-					stamp,
-				});
-				const paidINR = roundMoney(entry.paidINR + write.amountINR + tdsINR);
-				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
-				next.paymentStatus = entryPaymentStatus(next);
-				const version = await this.entries.save(next, entry.version, context);
-				const modes: Record<SupplierPayment['mode'], string> = {
-					bank_transfer: 'bank transfer',
-					upi: 'UPI',
-					cheque: 'cheque',
-					cash: 'cash',
-				};
-				await this.support.record(
-					{
-						actor,
-						action: 'purchase.payment.record',
-						entityType: 'purchase_entry',
-						entityId: entry.id,
-						text: `${await this.support.nameOf(actor)} recorded ${formatRupees(write.amountINR)} paid to ${entry.supplierName} for ${entry.number} by ${modes[write.mode]}${write.reference ? `, ref ${write.reference}` : ''}.`,
-						facts: stamped(
-							{ paymentId: payment.id, ...overLimitFacts(payment.cashOverLimit) },
-							booked ? null : stamp,
-						),
-					},
+					)
+				: null;
+			const payment: SupplierPayment = cashOverLimit ? { ...recorded, cashOverLimit } : recorded;
+			await this.payments.save(payment, context);
+			// A posted entry always has its number.
+			if (tds)
+				await tds.keep(
+					{ type: 'supplierPayment', id: payment.id, number: String(entry.number) },
+					actor,
 					context,
 				);
-				await withPayment?.(payment, entry, context);
-				return { ...next, version };
-			}),
-		);
+			const booked = await this.books.supplierPaid(payment, entry, context, actor, {
+				mayPostWhenClosed: !!how.mayPostWhenClosed,
+				bookOn: write.bookOn ?? null,
+				stamp,
+			});
+			const paidINR = roundMoney(entry.paidINR + write.amountINR + tdsINR);
+			const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
+			next.paymentStatus = entryPaymentStatus(next);
+			const version = await this.entries.save(next, entry.version, context);
+			const modes: Record<SupplierPayment['mode'], string> = {
+				bank_transfer: 'bank transfer',
+				upi: 'UPI',
+				cheque: 'cheque',
+				cash: 'cash',
+			};
+			await this.support.record(
+				{
+					actor,
+					action: 'purchase.payment.record',
+					entityType: 'purchase_entry',
+					entityId: entry.id,
+					text: `${await this.support.nameOf(actor)} recorded ${formatRupees(write.amountINR)} paid to ${entry.supplierName} for ${entry.number} by ${modes[write.mode]}${write.reference ? `, ref ${write.reference}` : ''}.`,
+					facts: stamped(
+						{ paymentId: payment.id, ...overLimitFacts(payment.cashOverLimit) },
+						booked ? null : stamp,
+					),
+				},
+				context,
+			);
+			await withPayment?.(payment, entry, context);
+			return { ...next, version };
+		};
+		return this.support.guardStale(() => this.support.adding('supplierPayment', pay, () => ({ id: recorded.id })));
 	}
 
 	/** B2: the TDS on a payment, worked out now and kept in the payment's own transaction. */

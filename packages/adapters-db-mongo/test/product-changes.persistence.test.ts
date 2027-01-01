@@ -1,4 +1,5 @@
 import type { Product, ProductOptionGroup } from '@saha-textile/contracts';
+import { valueCorrections } from '@saha-textile/core-domain';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { ProductBundleModel, ProductModel } from '../src/models/index';
@@ -171,15 +172,21 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 				optionGroups: [group('weave', ['jacquard']), group('fabric', ['silk', 'kept', 'cotton'])],
 			});
 			await elsewhere({ optionGroups: [group('weave', ['silk'])] }, suit.id);
-			await products.renameOption({
-				code: 'fabric',
-				label: { en: 'Cloth', bn: 'কাপড়' },
-				terms: [
-					{ code: 'cotton', label: { en: 'Handloom cotton' } },
-					{ code: 'silk', label: { en: 'Pure silk' } },
-					{ code: 'linen', label: { en: 'Linen' } },
-				] as never,
-			});
+			expect(await products.offering('fabric')).toEqual([
+				{ productId: saree.id, valueCodes: ['silk', 'kept', 'cotton'] },
+			]);
+			await products.followAttribute(
+				{
+					code: 'fabric',
+					label: { en: 'Cloth', bn: 'কাপড়' },
+					terms: [
+						{ code: 'cotton', label: { en: 'Handloom cotton' } },
+						{ code: 'silk', label: { en: 'Pure silk' } },
+						{ code: 'linen', label: { en: 'Linen' } },
+					] as never,
+				},
+				[],
+			);
 			expect(await groups(saree.id)).toEqual([
 				group('weave', ['jacquard']),
 				group('fabric', ['silk', 'kept', 'cotton'], {
@@ -194,10 +201,99 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 			expect(await groups(suit.id)).toEqual([group('weave', ['silk'])]);
 		});
 
+		it('and reads the options of one product as they stand in the running step', async () => {
+			const fabric = [group('fabric', ['silk'])];
+			await elsewhere({ optionGroups: fabric });
+			expect(await products.storedOptionGroups(saree.id)).toEqual(fabric);
+			expect(await products.storedOptionGroups('gone')).toBeNull();
+			await tx.withTransaction(async (context) => {
+				await products.followAttribute({ code: 'fabric', label: { en: 'Cloth' }, terms: [] }, [], context);
+				expect((await products.storedOptionGroups(saree.id, context))?.[0]?.label).toEqual({ en: 'Cloth' });
+			});
+		});
+
 		it('when it has no values left', async () => {
 			await elsewhere({ optionGroups: [group('fabric', ['silk'])] });
-			await products.renameOption({ code: 'fabric', label: { en: 'Cloth' }, terms: [] });
+			await products.followAttribute({ code: 'fabric', label: { en: 'Cloth' }, terms: [] }, []);
 			expect(await groups(saree.id)).toEqual([group('fabric', ['silk'], { label: { en: 'Cloth' } })]);
+		});
+
+		describe('and a value of it a corrected shade, picture or second line', () => {
+			const before = {
+				code: 'silk',
+				label: { en: 'silk' },
+				hex: '#b00020',
+				swatchAssetId: 'med_1',
+				swatchVersionId: 'cut_1',
+				subLabel: { en: 'Soft' },
+			};
+			const after = {
+				code: 'silk',
+				label: { en: 'silk' },
+				hex: '#c00020',
+				swatchAssetId: 'med_2',
+				subLabel: { en: 'Soft', bn: 'নরম' },
+			};
+			const saved = async (value: object, id = saree.id) =>
+				elsewhere(
+					{
+						optionGroups: [
+							group('weave', [], { terms: [{ ...before }] as never }),
+							group('fabric', [], { terms: [value, { ...before, code: 'cotton' }] as never }),
+						],
+					},
+					id,
+				);
+			const value = async (id = saree.id) => (await groups(id))[1]?.terms[0];
+			const correct = (was: object, becomes: object) =>
+				products.followAttribute(
+					{ code: 'fabric', label: { en: 'fabric' }, terms: [] },
+					valueCorrections([was as never], [becomes as never]),
+				);
+
+			it('that a product still has as it was picked follows, and nothing beside it', async () => {
+				await saved({ ...before, sortOrder: 3 });
+				await correct(before, after);
+				expect(await value()).toEqual({ ...after, sortOrder: 3 });
+				// The same value of another attribute, and another value of this one, stay.
+				expect((await groups(saree.id))[0]?.terms).toEqual([before]);
+				expect((await groups(saree.id))[1]?.terms[1]).toEqual({ ...before, code: 'cotton' });
+			});
+
+			it('that a product chose itself stays, each by itself', async () => {
+				await saved({ ...before, hex: '#111111' });
+				await saved({ ...before, swatchVersionId: 'cut_own' }, suit.id);
+				await correct(before, after);
+				expect(await value()).toEqual({ ...after, hex: '#111111' });
+				expect(await value(suit.id)).toEqual({
+					...after,
+					swatchAssetId: 'med_1',
+					swatchVersionId: 'cut_own',
+				});
+			});
+
+			it('that the attribute has for the first time goes where the product has none, and one taken away goes', async () => {
+				const bare = { code: 'silk', label: { en: 'silk' } };
+				await saved(bare);
+				await saved({ ...bare, hex: '#111111' }, suit.id);
+				await correct(bare, after);
+				expect(await value()).toEqual(after);
+				expect(await value(suit.id)).toEqual({ ...after, hex: '#111111' });
+				await correct(after, { ...bare, subLabel: { en: 'Soft' } });
+				expect(await value()).toEqual({ ...bare, subLabel: { en: 'Soft' } });
+				expect(await value(suit.id)).toEqual({ ...bare, hex: '#111111', subLabel: { en: 'Soft' } });
+			});
+
+			it('is undone with the step it belongs to', async () => {
+				await saved(before);
+				await expect(
+					tx.withTransaction(async () => {
+						await correct(before, after);
+						throw new Error('the step is refused');
+					}),
+				).rejects.toThrow('the step is refused');
+				expect(await value()).toEqual(before);
+			});
 		});
 	});
 

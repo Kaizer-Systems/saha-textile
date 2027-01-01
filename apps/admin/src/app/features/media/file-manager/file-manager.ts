@@ -74,6 +74,7 @@ import {
 	NO_SELECTION,
 	blockedTargets,
 	commonPlace,
+	heldInTrash,
 	isPicked,
 	pickHow,
 	pickItem,
@@ -1150,7 +1151,9 @@ export class FileManager {
 		viaKey: boolean,
 	): Promise<void> {
 		if (!folders.length && !files.length) return;
-		const body: MediaSelection = { folderIds: folders.map((row) => row.id), fileIds: files.map((row) => row.id) };
+		// Upper folders first: sent in parts, a folder then takes along what lies in it, and all of that comes back with it.
+		const topDown = [...folders].sort((a, b) => a.ancestors.length - b.ancestors.length);
+		const body: MediaSelection = { folderIds: topDown.map((row) => row.id), fileIds: files.map((row) => row.id) };
 		if (folders.length || files.some((row) => row.usedOn > 0)) {
 			const check = await this.change(this.gateway.checkTrash(body));
 			if (!check) return;
@@ -1599,22 +1602,14 @@ export class FileManager {
 
 	// --- Trash (A18, A19) ------------------------------------------------------------------------
 
-	/** Puts an item back. A file whose folder is in Trash too asks where it should go first (A19). */
+	/** Puts an item back. A file whose folder is in Trash too, or inside one that is, asks where it should go first (A19). */
 	async restoreItem(item: TrashItem): Promise<void> {
-		const parent =
-			item.type === 'file' && item.folderId
-				? this.result()?.folders.find((row) => row.id === item.folderId)
+		const folderName =
+			item.type === 'file'
+				? heldInTrash(item.folderId, this.result()?.folders ?? [], this.tree.data()?.folders ?? [])
 				: null;
 		this.restoreChoice.set('restore_folder');
-		if (
-			parent &&
-			!(await this.confirm({
-				kind: 'restore',
-				item,
-				folderName: parent.location === '' ? parent.name : `${parent.location} › ${parent.name}`,
-			}))
-		)
-			return;
+		if (folderName && !(await this.confirm({ kind: 'restore', item, folderName }))) return;
 		await this.run(
 			this.gateway.restore({ ...selection(item), whenFolderGone: this.restoreChoice() }),
 			'fm_restored',

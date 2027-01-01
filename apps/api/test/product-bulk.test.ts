@@ -5,8 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { CatalogService } from '../src/catalog/catalog.service';
 import { ProductBulkService } from '../src/catalog/product-bulk.service';
 import { ProductDraftsService } from '../src/catalog/product-drafts.service';
+import { runWithRequest } from '../src/common/request-context';
 import { EventProductsService } from '../src/events/event-products.service';
 import { changeThrough } from './change-through';
+import { OnceKeysInMemory } from './once-keys-in-memory';
 
 const both = { en: 'Maroon Saree', bn: 'মেরুন শাড়ি' };
 const product = (id: string, over: Record<string, unknown> = {}) =>
@@ -59,6 +61,7 @@ const bulk = (
 		removeNeverLive: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
 		holdCategories: vi.fn(async (ids: readonly string[]) => [...ids]),
+		optionsToCopy: vi.fn(async (row: Product) => row.optionGroups),
 		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		copyExtras: vi.fn(async () => undefined),
@@ -176,6 +179,35 @@ describe('ProductBulkService', () => {
 		expect(own.rows[0]).toMatchObject({ outcome: 'refused', reason: 'replacement_in_batch' });
 		const gone = await service.discontinue({ ids: ['p1'], dryRun: true, replacementPath: '/product/gone' }, null);
 		expect(gone.rows[0]).toMatchObject({ outcome: 'refused', reason: 'failed' });
+	});
+
+	it('finds a copy made by the same press before, and makes only the ones that failed', async () => {
+		const rows = [product('p1'), product('p2')];
+		const { service, products } = bulk(rows);
+		products.save.mockImplementation(async (row: unknown) => {
+			rows.push(row as Product);
+			return row;
+		});
+		const pendingSave = {
+			kind: 'product',
+			of: { person: 'adm', route: 'POST /bulk/duplicate', key: 'one-press' },
+			contents: '',
+			keys: new OnceKeysInMemory(),
+			open: false,
+			done: false,
+		};
+		Reflect.set(service, 'transactions', pendingSave.keys);
+		const press = () =>
+			runWithRequest({ id: 'req_1', pendingSave } as never, () =>
+				service.duplicate({ ids: ['p1', 'p2'], dryRun: false }, 'adm'),
+			);
+		products.save.mockRejectedValueOnce(new Error('the line is refused'));
+		const [failed, copied] = (await press()).rows;
+		expect([failed?.outcome, copied?.outcome]).toEqual(['refused', 'done']);
+		const [made, found] = (await press()).rows;
+		expect(made).toMatchObject({ outcome: 'done', copyId: expect.stringMatching(/^prd_/) });
+		expect(found).toMatchObject({ outcome: 'done', copyId: copied?.copyId, copySku: copied?.copySku });
+		expect(rows).toHaveLength(4);
 	});
 
 	it('copies a product as not live yet, with fresh codes and no stock', async () => {
@@ -397,7 +429,15 @@ describe('ProductDraftsService', () => {
 		expect(first).toMatchObject({ kind: 'new', createdBy: 'adm_1', title: 'Kantha' });
 		const again = await service.save(first.id, write({ title: 'Kantha Silk' }), principal());
 		expect(again).toMatchObject({ id: first.id, title: 'Kantha Silk', createdAt: first.createdAt });
-		expect(catalog.record).toHaveBeenCalledWith('adm_1', 'catalog.product-draft.save', first.id, expect.anything());
+		expect(catalog.record).toHaveBeenCalledWith(
+			'adm_1',
+			'catalog.product-draft.save',
+			first.id,
+			expect.anything(),
+			undefined,
+			// In the draft's own step.
+			{},
+		);
 	});
 
 	it('keeps one draft of changes per product per person, and its start', async () => {

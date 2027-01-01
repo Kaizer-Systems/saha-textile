@@ -38,6 +38,7 @@ import {
 	type LocationUsePort,
 	type PayrollRunRepository,
 	type ProductRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { TemplateInstallsService } from '../accounts-templates/template-installs.service';
@@ -54,6 +55,7 @@ import {
 	LOCATION_USE,
 	PAYROLL_RUN_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
@@ -146,6 +148,7 @@ export class WorklistService {
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(ADJUSTMENT_REQUEST_REPOSITORY) private readonly stock: Pick<AdjustmentRequestRepository, 'list'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		// Brief 26 N2: transfers to approve and expense claims to decide (optional, so older compositions start).
 		@Optional()
 		@Inject(TransfersService)
@@ -834,28 +837,38 @@ export class WorklistService {
 		// Users and Roles round 2: accepting opening leave is preparing payroll.
 		if (!principal?.permissions.includes('payroll.edit'))
 			throw new ForbiddenException(accountsRefusal('forbidden'));
-		const e = await this.employees.get(employeeId);
-		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
-		const accepted = [...new Set([...(e.openingLeaveAccepted ?? []), typeKey])];
-		await this.employees.save({ ...e, openingLeaveAccepted: accepted, updatedAt: now.toISOString() }, e.version);
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: principal.userId,
-			targetUserId: null,
-			audience: 'admin',
-			action: 'payroll.opening_leave.accept',
-			entityType: 'employee',
-			entityId: e.id,
-			severity: 'info',
-			retentionTier: 'financial_security',
-			diffs: [],
-			metadata: { typeKey },
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: now.toISOString(),
+		return this.transactions.withTransaction(async (context) => {
+			// Read in the step: of two types accepted at the same moment the second is added to the first.
+			const e = await this.employees.get(employeeId, context);
+			if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
+			const accepted = [...new Set([...(e.openingLeaveAccepted ?? []), typeKey])];
+			await this.employees.save(
+				{ ...e, openingLeaveAccepted: accepted, updatedAt: now.toISOString() },
+				e.version,
+				context,
+			);
+			await this.audit.append(
+				{
+					id: `aud_${randomUUID()}`,
+					actorUserId: principal.userId,
+					targetUserId: null,
+					audience: 'admin',
+					action: 'payroll.opening_leave.accept',
+					entityType: 'employee',
+					entityId: e.id,
+					severity: 'info',
+					retentionTier: 'financial_security',
+					diffs: [],
+					metadata: { typeKey },
+					requestId: null,
+					ipHash: null,
+					userAgentHash: null,
+					createdAt: now.toISOString(),
+				},
+				context,
+			);
+			return { done: true };
 		});
-		return { done: true };
 	}
 
 	/** The bell's count. */

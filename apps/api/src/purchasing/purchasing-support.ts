@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { type BadRequestException, ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
 import {
+	type AuditFieldDiff,
 	type AuditLog,
 	type InventorySettings,
 	type MediaAsset,
@@ -14,6 +15,7 @@ import {
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
+	type CashRepository,
 	type CompanyRepository,
 	defaultStockLocation,
 	type InventorySettingsRepository,
@@ -35,11 +37,15 @@ import {
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { STAFF_NAMES_TOPIC } from '../common/change-topics';
+import { type Added, addingOnce } from '../common/once/adding-once';
+import type { OnceKind } from '../common/once/once-kinds';
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
+import { TURNS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
+	CASH_REPOSITORY,
 	COMPANY_REPOSITORY,
 	INVENTORY_SETTINGS_REPOSITORY,
 	LOCATION_REPOSITORY,
@@ -114,10 +120,11 @@ export function stockShortHere(of: {
 export async function shopDetailsFrom(
 	shop: Pick<ShopDetailsRepository, 'get'> | null,
 	settings: Pick<InventorySettingsRepository, 'get'>,
+	context?: TransactionContext,
 ): Promise<ShopDetails> {
-	const saved = await shop?.get();
+	const saved = await shop?.get(context);
 	if (saved) return saved;
-	const business = (await settings.get()).business;
+	const business = (await settings.get(context)).business;
 	return ShopDetails.parse({
 		legalName: business.legalName,
 		gstin: business.gstin,
@@ -132,6 +139,24 @@ export function requireHomeStateOf(details: Pick<ShopDetails, 'gstin'>): string 
 		throw refuse(SHOP_GSTIN_NEEDED, "Save the shop's GSTIN in Settings › Shop details before entering purchases.");
 	}
 	return home;
+}
+
+/**
+ * The turn (`CashRepository.takeTurns`) of the home State: taken by the save that moves it (Settings › Shop details) and
+ * by every save that keeps a tax type worked out from it (a supplier, a business that sells to us). Of two at the same
+ * moment, in one copy of the app or two, the second starts again and reads what the first saved.
+ */
+export const HOME_STATE_TURN = 'home-state';
+
+/** The home State for a tax type that is saved: read in the save's own step, which takes the State's turn. */
+export async function homeStateOfStep(
+	turns: Pick<CashRepository, 'takeTurns'>,
+	shop: Pick<ShopDetailsRepository, 'get'> | null,
+	settings: Pick<InventorySettingsRepository, 'get'>,
+	context: TransactionContext,
+): Promise<string> {
+	await turns.takeTurns([HOME_STATE_TURN], null, context);
+	return requireHomeStateOf(await shopDetailsFrom(shop, settings, context));
 }
 
 /** What is wrong with a typed GSTIN: its shape or its State, or the check digit with the one it should end in. */
@@ -189,6 +214,8 @@ export interface AuditInput {
 	text: string;
 	/** Anything a screen links to or filters by (numbers, ids, counts). */
 	facts?: Record<string, unknown>;
+	/** Each field that changed, from what to what, for a record a form saves whole. */
+	diffs?: AuditFieldDiff[];
 }
 
 export { STAFF_NAMES_TOPIC } from '../common/change-topics';
@@ -228,6 +255,8 @@ export class PurchasingSupport {
 		private readonly company: Pick<CompanyRepository, 'getRegistration'> | null = null,
 		@Optional() @Inject(ChangeSignals) signals: ChangeSignals | null = null,
 		@Optional() @Inject(AccessService) private readonly access: Pick<AccessService, 'of'> | null = null,
+		/** The turn of the home State (`HOME_STATE_TURN`). Not optional where the app wires it. */
+		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> = TURNS_BY_HAND,
 	) {
 		const fresh = async () => new Map<string, string>();
 		this.nameCache = signals
@@ -320,8 +349,27 @@ export class PurchasingSupport {
 		return requireHomeStateOf(await this.shopDetails());
 	}
 
+	/** The home State for a supplier's save, in its step (`homeStateOfStep`). */
+	homeStateOfStep(context: TransactionContext): Promise<string> {
+		return homeStateOfStep(this.turns, this.shop, this.settingsRepository, context);
+	}
+
+	/** The save that moves the home State takes its turn before it lists whom that moves. */
+	takeHomeStateTurn(context: TransactionContext): Promise<void> {
+		return this.turns.takeTurns([HOME_STATE_TURN], null, context);
+	}
+
 	inTransaction<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {
 		return this.transactions.withTransaction(work);
+	}
+
+	/** The step that adds a record, once for one opening of the form it came from (`addingOnce`). */
+	adding<T>(
+		kind: OnceKind,
+		work: (context: TransactionContext) => Promise<T>,
+		added: (record: T) => Added | readonly Added[],
+	): Promise<T> {
+		return addingOnce(this.transactions, kind, work, added);
 	}
 
 	/** The names people know each other by; unknown ids read "Someone". */
@@ -403,7 +451,7 @@ export class PurchasingSupport {
 			entityId: input.entityId,
 			severity: 'info',
 			retentionTier: 'financial_security',
-			diffs: [],
+			diffs: input.diffs ?? [],
 			metadata: { text: input.text, ...(input.facts ?? {}) },
 			requestId: null,
 			ipHash: null,

@@ -40,6 +40,7 @@ import { BusinessAddressesService } from './business-addresses.service';
 import { BusinessReceiptsService } from './business-receipts.service';
 import { BusinessReceiptUndoController, OrderPaymentUndoController } from './receipt-undo.controller';
 import { ReceiptUndoService } from './receipt-undo.service';
+import { LateOrderNotices } from './late-order-notices';
 import { OrderNoticesService } from './order-notices.service';
 import { InvoicingModule } from '../invoicing/invoicing.module';
 import { LedgerModule } from '../ledger/ledger.module';
@@ -128,6 +129,8 @@ import { RupeeOrderService } from './rupee-order.service';
 		// Freezes on every line sold whether it can be returned; the shop's checkout and the counter use it too.
 		ReturnableAtSale,
 		OrderNoticesService,
+		// The messages of an order change that a stopped server left behind.
+		LateOrderNotices,
 		{
 			provide: CHECKOUT_GATEWAYS,
 			useFactory: buildCheckoutGateways,

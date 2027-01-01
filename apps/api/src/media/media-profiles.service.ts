@@ -17,13 +17,16 @@ import {
 	profileDeleteRefusal,
 	profileKeyFromName,
 	reconcileBuiltInProfiles,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { domainRefusal } from '../auth/domain-refusal';
-import { AUDIT_LOG_REPOSITORY, MEDIA_PROFILE_REPOSITORY } from '../infra/tokens';
+import { AUDIT_LOG_REPOSITORY, MEDIA_PROFILE_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { PHOTO_LIMIT_WORDS } from './media-refusal';
+import { addingOnce } from '../common/once/adding-once';
 
 /** English fallbacks; Settings › Image profiles names each refusal in its own words. */
 const REFUSALS: Readonly<Record<ProfileRefusal, string>> = {
@@ -49,6 +52,8 @@ export class MediaProfilesService implements OnModuleInit {
 		@Inject(MEDIA_PROFILE_REPOSITORY) private readonly profiles: MediaProfileRepository,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** The built-in profiles are put back at every start in every copy: the same result twice (safeTwice keyed). */
@@ -86,9 +91,17 @@ export class MediaProfilesService implements OnModuleInit {
 		const key = profileKeyFromName(write.name, taken);
 		const made = newProfile(write, key);
 		if ('refusal' in made) throw domainRefusal(made.refusal, REFUSALS[made.refusal]);
-		await this.profiles.save(made.profile);
-		await this.record(actor, 'media.profile.create', key, { name: made.profile.name });
-		return made.profile;
+		const { profile } = made;
+		return addingOnce(
+			this.transactions,
+			'imageProfile',
+			async (context) => {
+				await this.profiles.save(profile);
+				await this.record(actor, 'media.profile.create', key, { name: profile.name }, context);
+				return profile;
+			},
+			() => ({ id: key }),
+		);
 	}
 
 	async update(actor: string, key: string, update: MediaProfileUpdate): Promise<MediaProfile> {
@@ -121,7 +134,13 @@ export class MediaProfilesService implements OnModuleInit {
 		return profile;
 	}
 
-	private async record(actorId: string, action: string, entityId: string, metadata: Record<string, unknown>) {
+	private async record(
+		actorId: string,
+		action: string,
+		entityId: string,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+	) {
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
 			actorUserId: actorId,
@@ -139,6 +158,6 @@ export class MediaProfilesService implements OnModuleInit {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

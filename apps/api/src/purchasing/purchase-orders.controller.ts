@@ -14,6 +14,7 @@ import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
@@ -107,6 +108,7 @@ export class PurchaseOrdersController {
 
 	@PlaceNamed('act', 'body', 'deliverToLocationId')
 	@Post()
+	@AddsOnce<PurchaseOrdersController>('purchaseOrder', (orders, { id }) => orders.get(id))
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.create')
 	@Returns(PurchaseOrder)
@@ -143,6 +145,7 @@ export class PurchaseOrdersController {
 
 	@AtPlace('purchaseOrder', 'act')
 	@Post(':id/copy')
+	@AddsOnce<PurchaseOrdersController>('purchaseOrder', (orders, { id }) => orders.get(id))
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.create')
 	@Returns(PurchaseOrder)

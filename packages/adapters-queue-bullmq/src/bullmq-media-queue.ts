@@ -45,7 +45,9 @@ export type ScheduledMediaJob =
 	/** Business Insights: rewrites the daily summaries of orders changed since the last run (every 2 minutes). */
 	| { type: 'insights-refresh' }
 	/** Business Insights: re-derives the last 35 days' summaries, catching returns and payments (02:30 IST). */
-	| { type: 'insights-nightly' };
+	| { type: 'insights-nightly' }
+	/** Compares kept balances with what they are added up from, and names what differs (05:00 IST). */
+	| { type: 'balance-check' };
 export type MediaQueueJob = MediaJob | ScheduledMediaJob;
 
 /** The time zone of every recurring job's clock time. */
@@ -100,6 +102,9 @@ export const MEDIA_SCHEDULES: readonly MediaSchedule[] = [
 	// Business Insights (owner, 2026-11-29): changed orders every 2 minutes, recent ones again nightly.
 	{ scheduler: 'insights-refresh', type: 'insights-refresh', when: { every: 2 * 60_000 } },
 	{ scheduler: 'insights-nightly', type: 'insights-nightly', when: { pattern: '30 2 * * *' } },
+	// Stock, wallets, gift cards, bills and the like beside their entries: names what differs, corrects nothing (05:00
+	// IST, after the other nightly checks).
+	{ scheduler: 'balance-check', type: 'balance-check', when: { pattern: '0 5 * * *' } },
 ];
 
 /**

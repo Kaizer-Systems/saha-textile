@@ -142,6 +142,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'supplierBillKeys.holderParentId': { dependsOn: 'holderKind' },
 	'supplierPayments.purchaseEntryId': { to: ['purchaseInvoices'] },
 	'tdsDeductions.challanId': { to: ['tdsChallans'] },
+	'waitingMessages.recordId': { dependsOn: 'kind' },
 };
 
 /** What the catalogue shows in a field's "Points at" cell. */

@@ -439,7 +439,8 @@ export class OrderForm {
 			return saved;
 		} catch (error) {
 			const message = purchaseRefusal(error, this.transloco);
-			if (apiStatus(error) === 409) this.conflict.set(message);
+			// Changed by someone else: the message offers to read theirs. A new order has nothing to read again.
+			if (apiStatus(error) === 409 && this.order()) this.conflict.set(message);
 			else this.notifier.showError(message);
 			return null;
 		} finally {

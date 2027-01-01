@@ -10,14 +10,14 @@
 		},
 		{
 			"path": "apps/admin/src/app/features/product/bundles/bundle-builder.ts",
-			"line": 551,
+			"line": 546,
 			"kind": "last",
-			"text": "window[which] = day ? indiaMoment(day, which === 'from' ? '00:00' : '23:59') : null;",
+			"text": "const window = { from: at('from', '00:00'), to: at('to', '23:59') };",
 			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
 		},
 		{
-			"path": "apps/admin/src/app/shared/ui/date-box/date-box.ts",
-			"line": 93,
+			"path": "apps/admin/src/app/shared/ui/date-box/date-limits.ts",
+			"line": 57,
 			"kind": "last",
 			"text": "const LAST_MINUTE = '23:59';",
 			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
@@ -154,41 +154,6 @@
 			"kind": "cut",
 			"text": "date: new Date(midnight).toISOString().slice(0, 10),",
 			"reason": "a day read in the shopper's own zone, written from its UTC midnight"
-		},
-		{
-			"path": "scripts/portal/route-inventory.mjs",
-			"line": 414,
-			"kind": "clock",
-			"text": "[day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-');",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "scripts/validate-developer-portal.mjs",
-			"line": 52,
-			"kind": "clock",
-			"text": "currentDate.getFullYear(),",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "scripts/validate-developer-portal.mjs",
-			"line": 53,
-			"kind": "clock",
-			"text": "String(currentDate.getMonth() + 1).padStart(2, '0'),",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "scripts/validate-developer-portal.mjs",
-			"line": 54,
-			"kind": "clock",
-			"text": "String(currentDate.getDate()).padStart(2, '0'),",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "scripts/validate-developer-portal.mjs",
-			"line": 92,
-			"kind": "cut",
-			"text": "? parsedCommittedTimestamp.toISOString().slice(0, 10)",
-			"reason": "STILL TO MOVE to the shared helpers"
 		}
 	]
 }

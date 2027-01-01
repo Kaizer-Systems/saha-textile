@@ -8,6 +8,8 @@ last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/app.config.ts
     - apps/admin/src/app/core/config/runtime-config.ts
+    - apps/admin/src/app/core/interceptors/once-key.interceptor.ts
+    - apps/admin/src/app/core/interceptors/once-saves.ts
     - apps/admin/src/app/core/interceptors/auth.interceptor.ts
     - apps/admin/src/app/core/state
     - apps/admin/src/app/core/insights
@@ -117,6 +119,7 @@ The admin application loads `public/config.json` at startup, through `provideApp
 
 ## Session and HTTP behaviour
 
+- `OnceKeyInterceptor` stands before the others and gives every POST the once-only key of its form, a page or a popup, so a form sent twice, or again after a lost answer, adds one record. A page that sends several saves from one press names them with `core/interceptors/once-saves.ts` ([Saves that add something once](../backend/adds-once.md#what-a-page-says)).
 - The auth interceptor sends `withCredentials: true`, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from `GET /auth/admin/csrf` and is held in memory by `core/auth/csrf-tokens.ts`.
 - The idle lock's keep-alive refresh uses the same cross-tab lock as the interceptor's 401 rotation (`core/auth/session-refresh-lock.ts`), so two tabs never rotate one token at once.
 - `@saha-textile/http-transport` provides single-flight refresh, cross-tab locks, CSRF recovery, request ids and error mapping.

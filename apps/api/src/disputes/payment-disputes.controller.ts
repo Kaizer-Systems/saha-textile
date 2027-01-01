@@ -14,6 +14,7 @@ import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { orderReceiptData } from '../documents/record-prints';
@@ -148,6 +149,7 @@ export class PaymentDisputesController {
 
 	@AtPlace('paymentDispute', 'act')
 	@Post('disputes/:id/recoveries')
+	@AddsOnce<PaymentDisputesController>('disputeRecovery', ({ disputes }, { id }) => disputes.get(id))
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'recoverDispute', summary: 'Record money a customer paid back after a lost dispute' })

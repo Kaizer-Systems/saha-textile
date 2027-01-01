@@ -18,6 +18,7 @@ import type { FastifyRequest } from 'fastify';
 import { AddressBookService } from '../addresses/address-book.service';
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AdminCustomersService } from './admin-customers.service';
@@ -70,6 +71,7 @@ export class AdminCustomersController {
 	}
 
 	@Post()
+	@AddsOnce<AdminCustomersController>('customer', ({ customers }, { id }) => customers.get(id))
 	@RequirePermissions('customer.create')
 	@ApiOperation({
 		operationId: 'createCustomer',
@@ -109,10 +111,11 @@ export class AdminCustomersController {
 		@Req() request: FastifyRequest,
 	): Promise<Customer> {
 		const { email, phone, ...profile } = body;
+		const actor = actorOf(principal, request);
 		// The sign-in address is its own audited step (`CustomerLifecycleService.changeSignInAddress`); the directory
 		// service never writes it. It goes first, so a refused address leaves the rest of the form unsaved too.
-		await this.lifecycle.changeSignInAddress(customerId, { email, phone }, actorOf(principal, request));
-		return this.customers.update(customerId, profile);
+		await this.lifecycle.changeSignInAddress(customerId, { email, phone }, actor);
+		return this.customers.update(customerId, profile, actor.actorUserId);
 	}
 
 	@Delete(':customerId')
@@ -158,6 +161,9 @@ export class AdminCustomersController {
 	}
 
 	@Post(':customerId/addresses')
+	@AddsOnce<AdminCustomersController>('customerAddress', ({ book }, { id, params }) =>
+		book.withAddress(String(params.customerId), id),
+	)
 	@RequirePermissions('customer.update')
 	@ApiOperation({
 		operationId: 'addCustomerAddress',
@@ -166,9 +172,12 @@ export class AdminCustomersController {
 	async addAddress(
 		@Param('customerId') customerId: string,
 		@Body(new ZodValidationPipe(SavedAddressWrite)) body: SavedAddressWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 	): Promise<Customer> {
+		const { actorUserId } = actorOf(principal, request);
 		await this.customers.get(customerId);
-		return this.book.add(customerId, body);
+		return this.book.add(customerId, body, actorUserId);
 	}
 
 	@Patch(':customerId/addresses/:addressId')
@@ -181,15 +190,22 @@ export class AdminCustomersController {
 		@Param('customerId') customerId: string,
 		@Param('addressId') addressId: string,
 		@Body(new ZodValidationPipe(SavedAddressPatch)) body: SavedAddressPatch,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 	): Promise<Customer> {
-		return this.book.patch(customerId, addressId, body);
+		return this.book.patch(customerId, addressId, body, actorOf(principal, request).actorUserId);
 	}
 
 	@Delete(':customerId/addresses/:addressId')
 	@RequirePermissions('customer.update')
 	@ApiOperation({ operationId: 'deleteCustomerAddress', summary: 'Remove a saved address' })
-	deleteAddress(@Param('customerId') customerId: string, @Param('addressId') addressId: string): Promise<Customer> {
-		return this.customers.deleteAddress(customerId, addressId);
+	deleteAddress(
+		@Param('customerId') customerId: string,
+		@Param('addressId') addressId: string,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
+	): Promise<Customer> {
+		return this.customers.deleteAddress(customerId, addressId, actorOf(principal, request).actorUserId);
 	}
 }
 

@@ -12,6 +12,7 @@ source_of_truth:
     - packages/adapters-db-mongo/catalogue
     - packages/adapters-db-mongo/src/transaction-manager.ts
     - scripts/check-steps-read-inside.mjs
+    - scripts/check-saves-whole.mjs
     - packages/adapters-db-mongo/test/transaction.test.ts
     - packages/adapters-db-mongo/test/order-cart-transaction.test.ts
     - packages/core-domain/src/ports/transaction-manager.port.ts
@@ -64,36 +65,50 @@ sequenceDiagram
 
 Each workflow below opens one unit of work, and every record named commits or rolls back together.
 
-| Workflow                                    | Records that commit together                                                                    |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Signup finalisation                         | Customer, password credential, provider identity                                                |
-| Contact-change confirmation                 | Proof consumption, identifier change, other sessions ended, audit record                        |
-| Password reset                              | Link used up, password, staff PIN held back, every session ended                                |
-| Activation and email links                  | Link used up, status and proven address, terms and offers, the password typed                   |
-| A staff account switched off                | Status, invitations withdrawn, sessions ended, audit record                                     |
-| Customer soft delete and restore            | Status change, provider release, offers, sessions, links and codes ended, audit record          |
-| A customer's sign-in address, by staff      | Address, offers to the old one, sessions, links and codes ended, audit record                   |
-| Admin invite                                | Invite, audit record                                                                            |
-| Product save and discontinuation            | Product, variants, its questions, the products it offers, redirect for a changed address        |
-| Product deletion                            | Product, variants, set, its questions, the products it offers, redirects, drafts, audit record  |
-| A set's Build and Price rules               | The set, the photos its product shows, audit record                                             |
-| FAQ, customer questions, sharing settings   | The entry, the answer or the settings with the Brand Kit's X address, audit record              |
-| Category save or deletion                   | Category, the line of parents of those under it, menu places, HSN of its products, audit record |
-| Draft product from a supplier's bill line   | Product, its variant, the supplier's code for it, audit record                                  |
-| Review moderation and edit                  | Review decision, product rating aggregate                                                       |
-| Shop order placement                        | Order number, stock reservation, the order, the wallet spend and the order's updated totals     |
-| Order creation from a cart (`POST /orders`) | Order save, cart removal                                                                        |
-| Credit notes, returns and refund vouchers   | Document number, stock put back, books voucher, the order's account and the document itself     |
-| Payment disputes                            | The dispute, its books voucher, the wallet hold and the note on the order                       |
-| Posting a voucher by hand                   | The voucher with its lines, and deletion of the draft it was posted from                        |
-| Shutting a month, or marking a return filed | The locks or the filing, the turn of each month they shut, audit record                         |
-| Stock transfers                             | Document number, the transfer, its log entry and the stock and voucher steps of each stage      |
+| Workflow                                                          | Records that commit together                                                                                                           |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Signup finalisation                                               | Customer, password credential, provider identity                                                                                       |
+| Contact-change confirmation                                       | Proof consumption, identifier change, other sessions ended, audit record                                                               |
+| Password reset                                                    | Link used up, password, staff PIN held back, every session ended                                                                       |
+| Sign-in                                                           | The account held as it was checked, the session, a staff sign-in's audit record                                                        |
+| Activation and email links                                        | Link used up, status and proven address, terms and offers, the password typed                                                          |
+| A staff account switched off                                      | Status, invitations withdrawn, sessions ended, audit record                                                                            |
+| Customer soft delete and restore                                  | Status change, provider release, offers, sessions, links and codes ended, audit record                                                 |
+| A customer's sign-in address, by staff                            | Address, offers to the old one, sessions, links and codes ended, audit record                                                          |
+| Admin invite                                                      | Invite, audit record, its email on the waiting list                                                                                    |
+| An order's status, payment or parcel that is told to the customer | The change, and its message on the waiting list                                                                                        |
+| A new sign-in address asked for or set                            | The request or the change, the warning to the old address on the waiting list                                                          |
+| A guest's newsletter request                                      | The consent record, its confirmation email on the waiting list                                                                         |
+| Product save and discontinuation                                  | Product, variants, its questions, the products it offers, redirect for a changed address                                               |
+| Product deletion                                                  | Product, variants, set, its questions, the products it offers, redirects, drafts, audit record                                         |
+| A set's Build and Price rules                                     | The set, the photos its product shows, audit record                                                                                    |
+| FAQ, customer questions, sharing settings                         | The entry, the answer or the settings with the Brand Kit's X address, audit record                                                     |
+| Category save or deletion                                         | Category, the line of parents of those under it, menu places, HSN of its products, audit record                                        |
+| Draft product from a supplier's bill line                         | Product, its variant, the supplier's code for it, audit record                                                                         |
+| A supplier or a business account                                  | The account, its places and copied names, one audit line per field that changed                                                        |
+| Staff's change of a customer                                      | Name, status, offers, addresses, search words of their orders, audit record                                                            |
+| A settings page                                                   | The settings, what follows from them, audit record                                                                                     |
+| The day's exchange rates                                          | Every rate, what the page shows of the fetch, audit record                                                                             |
+| Review moderation and edit                                        | Review decision, product rating aggregate                                                                                              |
+| Shop order placement                                              | Order number, stock reservation, the order, the wallet spend and the order's updated totals                                            |
+| Order creation from a cart (`POST /orders`)                       | Order save, cart removal                                                                                                               |
+| A gateway's payment on a shop order                               | The attempt's answer, the payment, its books voucher, the pieces kept, the order placed, its mark for staff, its pieces out of the bag |
+| A shop order with nothing left to pay                             | The order placed, its coupon uses, its pieces out of the bag                                                                           |
+| A payment held for a person                                       | The reason on the attempt, the mark on its order                                                                                       |
+| An e-invoice or e-way bill number on an order or transfer         | The number, its e-document record, the end of the record it replaces, the activity log's row                                           |
+| A new vehicle, an extension or a cancel of an e-way bill          | The record, the copy on its order or transfer, the by-hand row of the activity log                                                     |
+| Another place an order ships from                                 | The pieces kept there, the order, the transfer requests for the missing ones, audit record                                             |
+| Credit notes, returns and refund vouchers                         | Document number, stock put back, books voucher, the order's account and the document itself                                            |
+| Payment disputes                                                  | The dispute, its books voucher, the wallet hold and the note on the order                                                              |
+| Posting a voucher by hand                                         | The voucher with its lines, and deletion of the draft it was posted from                                                               |
+| Shutting a month, or marking a return filed                       | The locks or the filing, the turn of each month they shut, audit record                                                                |
+| Stock transfers                                                   | Document number, the transfer, its log entry and the stock and voucher steps of each stage                                             |
 
 Admin orders, payments and payment requests, the wallet, PayPal refunds, cash, banks, TDS, GST set-off, year close, self-invoices, expense bills, fixed assets, counter sales, payroll and purchases follow the same shape. Each opens one unit of work around the document, the counters it uses and, where it posts to the books, its voucher.
 
 The repositories for legal pages, document formats, shipping rule sets and page layouts open their own transaction when a change touches several documents, such as making one version active and ending the previous one.
 
-Do not wrap external network calls inside a database transaction. Use durable state, provider idempotency and reconciliation around the local changes.
+Do not wrap external network calls inside a database transaction. Use durable state, provider idempotency and reconciliation around the local changes. A message that follows a change is written on the waiting list inside the transaction and sent after it; see [Messages that follow a change](../backend/notifications.md#messages-that-follow-a-change).
 
 ## Transaction rules
 
@@ -118,7 +133,23 @@ Do not wrap external network calls inside a database transaction. Use durable st
   nothing is lost there. It fails too on a `Promise.all` or `allSettled` anywhere in a step of which two parts, or each
   row of a list, ask with the session, however far below; `readEach` (`apps/api/src/infra/read-each.ts`) reads a list
   one after the other.
+- Save an operation whole. What one request, one turn of a job or one command saves in several places belongs in one
+  transaction: two records, a record and its line in the edit log, a value and its copy elsewhere. Outside one, a server
+  that stops between two saves leaves the first without the second. `pnpm check:saves-whole` follows every way through the
+  API and fails where one saves twice outside a transaction, or once for each row of a list, unless
+  `scripts/saves-not-whole.json` names the function and says why a stop loses nothing there. The places older than
+  the check stand there under `toDo` until they are repaired, and nothing new is added to them. A setting and its line are
+  saved by `SettingsLog.step` (`apps/api/src/infra/settings-log.ts`).
+- What another system does (a mail, a payment, a file, a search index) can't be undone with a transaction. Write a queued
+  job in the transaction, or claim the item first and send its key with the request, so that a second try does nothing
+  twice.
 - Join through the ambient session when a port exposes no transaction context. Pass the opaque context only through ports that declare it. Never leak a Mongoose session into core.
+- Save a change and its line in the edit log in one step: `withTransaction`, with its context given to the store and to
+  the log. A change with no line would stand in the books without who made it.
+- Ask for a step of its own (`withTransaction(work, { apart: true })`) only for what has to stay when the running step is
+  undone. The one use is the ledger made for a role the first time something posts to it (`LedgerService.saveNew`): two
+  first uses at the same moment make one, the refused entry leaves it empty in the chart, and the next one uses it. Its
+  line in the edit log is saved in that same step. The running step began earlier and doesn't see what the other saved.
 - Reserve idempotency and correlation data before unsafe retries.
 - Treat an unknown commit result as a reconciliation problem.
 - Test rollback after every participating write.
@@ -221,7 +252,7 @@ A Mongoose schema edit does not migrate existing documents.
 
 ## Generated catalogue
 
-The portal publishes a source-only database reference, the Schema Observatory, at `/database/catalogue/`. The generator finds every Mongoose model the adapter exports, without opening a connection, and describes each collection: its place on the cluster map, its fields (inside sub-documents too), defaults, enums and select rules, the collections its id fields point at, its indexes in plain words, and the API routes and jobs whose code reaches it. Paths with a `Mixed` shape are marked as having no fixed shape. Credential, PIN, token, code, state, nonce and private-contact fields are named but left out of the example document.
+The portal publishes a source-only database reference, the Schema Observatory, at `/database/catalogue/`. The generator finds every Mongoose model the adapter exports, without opening a connection, and describes each collection: its place on the cluster map, its fields (inside sub-documents too), defaults, enums and select rules, the collections its id fields point at, where a copied value comes from and how it follows its source, its indexes in plain words, and the API routes and jobs whose code reaches it. Paths with a `Mixed` shape are marked as having no fixed shape. Credential, PIN, token, code, state, nonce and private-contact fields are named but left out of the example document.
 
 The build stops and names what is missing when a collection has no description in `scripts/catalogue/collection-notes.ts` or no cluster, or when an id field cannot be placed. [Database catalogue](/tools/database-catalogue) explains each check.
 

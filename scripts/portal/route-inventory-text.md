@@ -180,7 +180,7 @@ path ^/admin/customers
 not file ^(wallet|disputes)/
 -->
 
-A soft delete is one transaction. It sets the status to `deleted`, records the previous status, increases the token version, releases the customer's Google and Facebook links, and writes an audit record kept for seven years. After the commit it ends sessions and cancels outstanding links, codes and contact changes.
+A soft delete is one transaction. It sets the status to `deleted`, records the previous status, increases the token version, releases the customer's Google and Facebook links, stops their offers, ends their sessions, cancels outstanding links, codes and contact changes, and writes an audit record kept for seven years.
 
 A restore returns the customer to the previous status. It does not re-attach provider links, and it is refused with `customer_restore_email_taken` or `customer_restore_phone_taken` if another live customer holds the email or phone. Deleted customers appear only in the `/admin/customers/deleted` list.
 

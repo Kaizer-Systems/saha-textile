@@ -108,14 +108,18 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 				},
 			},
 		);
-		// The first list tells which values are used, the second finds the products the name is copied to.
-		const meanwhile = after(2, () => takenOff(kurta.productId));
-		const real = MongoProductRepository.prototype.list;
-		vi.spyOn(MongoProductRepository.prototype, 'list').mockImplementation(function (
+		// Taken off by somebody else (outside the attribute's step) right after the step has read which products offer it.
+		let hasRead!: () => void;
+		const elsewhere = new Promise<void>((go) => (hasRead = go)).then(() => takenOff(kurta.productId));
+		const real = MongoProductRepository.prototype.offering;
+		vi.spyOn(MongoProductRepository.prototype, 'offering').mockImplementation(async function (
 			this: MongoProductRepository,
-			filter,
+			...args
 		) {
-			return meanwhile(() => real.call(this, filter));
+			const found = await real.apply(this, args);
+			hasRead();
+			await elsewhere;
+			return found;
 		});
 		await service(app, TaxonomyService).saveAttribute(fabric('Handloom cotton'), OWNER_ID);
 

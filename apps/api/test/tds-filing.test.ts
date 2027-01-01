@@ -7,6 +7,7 @@ import type { DayChecks } from '../src/date-rules/check-day';
 import { TdsService } from '../src/ledger/tds.service';
 import { TdsFilingService } from '../src/ledger/tds-filing.service';
 import { dayChecks, dayRefusal } from './day-checks';
+import { inSteps, STEP } from './steps';
 
 /**
  * A quarter's TDS return marked as filed (approved "TDS return filed", 26 December 2026), by its own example: October to
@@ -79,12 +80,12 @@ function build(
 		),
 		challans: vi.fn(async () => papers.challans),
 		filings: vi.fn(async () => structuredClone(kept)),
-		insertFiling: vi.fn(async (filing: TdsFiling) => {
+		insertFiling: vi.fn(async (filing: TdsFiling, _context?: unknown) => {
 			if (kept.some((one) => one.quarter === filing.quarter)) return false;
 			kept.push(filing);
 			return true;
 		}),
-		addCorrection: vi.fn(async (quarter: string, filed: number, correction: TdsFiledReturn) => {
+		addCorrection: vi.fn(async (quarter: string, filed: number, correction: TdsFiledReturn, _context?: unknown) => {
 			const filing = kept.find((one) => one.quarter === quarter);
 			if (filing?.returns.length !== filed) return false;
 			filing.returns.push(correction);
@@ -105,6 +106,7 @@ function build(
 		tds,
 		{ nameOf: async (id) => NAMES[id] as string },
 		log,
+		inSteps,
 		options.dates === undefined ? dayChecks() : options.dates,
 	);
 	return { service, store, log, papers, kept, tds };
@@ -169,7 +171,7 @@ describe('a quarter before its return is filed', () => {
 
 describe('marking a return filed', () => {
 	it('keeps what it held with the receipt, the day and who marked it, and changes nothing else', async () => {
-		const { service, kept, log, papers } = build();
+		const { service, kept, log, papers, store } = build();
 		const before = structuredClone(papers);
 		expect(await service.mark(write(), accountant, JAN_25)).toEqual({
 			mayFile: true,
@@ -215,7 +217,9 @@ describe('marking a return filed', () => {
 			'2026-Q3',
 			[{ field: 'receipt', before: null, after: '123456789012345' }],
 			expect.objectContaining({ filedOn: '2027-01-25', count: 3, amountINR: 8_000 }),
+			STEP,
 		);
+		expect(store.insertFiling.mock.calls[0]?.[1]).toBe(STEP);
 	});
 
 	it('keeps a filing marked by nobody signed in, with no name, and with no date rules at hand', async () => {
@@ -336,7 +340,7 @@ describe('what comes after the filing', () => {
 	});
 
 	it('leaves the list with the correction, and the next late one starts a new list', async () => {
-		const { service, kept, log, papers } = await filedAndLate();
+		const { service, kept, log, papers, store } = await filedAndLate();
 		const corrected = await service.mark(correction(), accountant, FEB_3);
 		expect(corrected.filed).toBe(2);
 		expect(corrected.filing).toMatchObject({
@@ -358,7 +362,9 @@ describe('what comes after the filing', () => {
 			'2026-Q3',
 			[{ field: 'receipt', before: '123456789012345', after: '543210987654321' }],
 			expect.objectContaining({ filedOn: '2027-02-03', count: 4, amountINR: 9_000 }),
+			STEP,
 		);
+		expect(store.addCorrection.mock.calls[0]?.[3]).toBe(STEP);
 		papers.deductions.push({ ...LATE, id: 'later', createdAt: on('2027-02-10').toISOString() });
 		const again = await service.state({ quarter: '2026-Q3' }, on('2027-02-10'));
 		expect(again.filing?.after.map((row) => row.id)).toEqual(['later']);

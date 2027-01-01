@@ -132,6 +132,7 @@ item.
 | `gift-card-round`             | every 5 minutes  | 5 min  | every run                   |
 | `cash-suspense`               | every hour       | 10 min | every run                   |
 | `account-message-round`       | every 20 seconds | 1 min  | only when it sent something |
+| `waiting-message-round`       | every 20 seconds | 2 min  | only when it sent something |
 | `paypal-disputes`             | every hour       | 10 min | every run                   |
 | `payroll-drafts`              | every 15 min     | 10 min | every run                   |
 | `voucher-reversals`           | every hour       | 10 min | only when it did something  |

@@ -9,7 +9,6 @@ import {
 	signal,
 	untracked,
 	viewChild,
-	viewChildren,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -52,8 +51,8 @@ import { FmPhone } from '@features/media/file-manager/fm-phone';
 import { commissionMoney } from '@features/payroll/commission-page';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
@@ -110,7 +109,7 @@ const OWN_ISSUES: ReadonlySet<string> = new Set([
 	// The products and sale events its conditions pick from: one list source for this page's blocks.
 	providers: [PickNames, CommissionPicks],
 	imports: [
-		DateBox,
+		RangeBox,
 		FormFields,
 		FormsModule,
 		ReadFailed,
@@ -240,9 +239,9 @@ export class CommissionRuleBuilder {
 	readonly live = computed(
 		() => this.detail()?.versions.find(({ version }) => version === this.detail()?.ruleSet.activeVersion)?.inForce,
 	);
-	private readonly dateBoxes = viewChildren(DateBox);
+	private readonly inForce = viewChild(RangeBox);
 	/** A day that can't be used says so under its box. A draft may keep it; no version goes live with it. */
-	readonly dayRefused = computed(() => this.dateBoxes().some((box) => box.invalid()));
+	readonly dayRefused = computed(() => !!this.inForce()?.invalid());
 	readonly hasResult = computed(() => hasCommissionResult(this.body()));
 	readonly canUndo = computed(() => this.past().length > 0);
 	readonly canRedo = computed(() => this.future().length > 0);
@@ -394,8 +393,8 @@ export class CommissionRuleBuilder {
 		this.patchBody({ leavesOut: { ...this.body().leavesOut, discountAbovePercent: percent } });
 	}
 
-	setInForce(side: 'from' | 'to', day: string): void {
-		this.patchBody({ inForce: { ...this.body().inForce, [side]: day || null } });
+	setInForce({ from, to }: RangeDays): void {
+		this.patchBody({ inForce: { ...this.body().inForce, from: from || null, to: to || null } });
 	}
 
 	setStep(index: number, change: Partial<CommissionStep>): void {

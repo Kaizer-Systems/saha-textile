@@ -151,7 +151,7 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 	const support = {
 		today: () => '2026-11-24',
 		homeState: async () => home,
-		requireHomeState: async () => {
+		homeStateOfStep: async () => {
 			if (!home) throw refuse('shop_gstin_needed', "Save the shop's GSTIN in Settings › Shop details first.");
 			return home;
 		},
@@ -159,6 +159,7 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 		record: vi.fn(async (r: { action: string; text: string }) => void records.push(r)),
 		inTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => work({ session: 'tx' })),
 		activity: vi.fn(async () => ['rows']),
+		adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({}),
 	};
 	const issued = [
 		// Revision 10, H2: a bill from abroad's self-invoice is a tax document only, never owed again.
@@ -381,9 +382,14 @@ describe('suppliers', () => {
 			'u1',
 		);
 		expect(records.at(-1)?.text).toContain('kind regular → unregistered');
-		await service.update('sup_y', write({ gstin: null, kind: 'regular', legalName: 'Supplier sup_y' }), 'u1');
+		const same = write({ gstin: null, kind: 'regular', legalName: 'Supplier sup_y' });
+		await service.update('sup_y', same, 'u1');
+		expect(records.at(-1)?.text).toContain('address.city Kolkata → Barasat; address.pin 700001 → 700124');
+		// The same form saved again over what is there now names no field.
+		repo.findById.mockResolvedValueOnce(saved.at(-1) as never).mockResolvedValueOnce(saved.at(-1) as never);
+		await service.update('sup_y', same, 'u1');
 		expect(records.at(-1)?.text).toMatch(/changed supplier Supplier sup_y\.$/);
-		expect(saved).toHaveLength(6);
+		expect(saved).toHaveLength(7);
 		const unknownState = await service.create(write({ gstin: gstin('00AAAPB1234C1Z'), stateCode: '00' }), 'u1');
 		expect(unknownState.stateName).toBe('00');
 		expect(records.at(-1)?.text).toContain(', 00)');
@@ -414,7 +420,9 @@ describe('a supplier’s Udyam (MSME) registration', () => {
 			supplier('sup_bose', { gstin: BOSE, msme: null }),
 			supplier('sup_bose', { gstin: BOSE }),
 		];
-		const was = (previous: object) => void repo.findById.mockResolvedValueOnce(previous as never);
+		// Read before the step and again inside it.
+		const was = (previous: object) =>
+			void repo.findById.mockResolvedValueOnce(previous as never).mockResolvedValueOnce(previous as never);
 		// Nobody has asked: the record says nothing, and the activity names no change.
 		was(unasked);
 		expect(await service.update('sup_bose', write(), 'u1')).not.toHaveProperty('msme');

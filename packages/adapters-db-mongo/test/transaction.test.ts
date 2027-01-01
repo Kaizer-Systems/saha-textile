@@ -1,4 +1,5 @@
 import { Category } from '@saha-textile/contracts';
+import type { TransactionContext } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { buildMongoConfig } from '../src/config';
@@ -102,6 +103,51 @@ describe.skipIf(!hasMongoEnv())('MongoTransactionManager (integration, rs0)', ()
 		});
 
 		expect(await ProductModel.countDocuments({ categoryIds: 'cat_tx_fixture' }).exec()).toBe(2);
+		await cleanup();
+	});
+
+	it('stands by itself when asked to, whatever becomes of the outer one', async () => {
+		await cleanup();
+		const add = (id: string, context: TransactionContext) =>
+			ProductModel.create([fixture(id)], { session: sessionFrom(context) });
+		const standing = async () =>
+			(await ProductModel.find({ categoryIds: 'cat_tx_fixture' }).lean().exec()).map(({ _id }) => _id);
+
+		await expect(
+			transactions.withTransaction(async (outer) => {
+				await add('prod_tx_outer', outer);
+				await transactions.withTransaction(
+					async (own) => {
+						expect(sessionFrom(own)).not.toBe(sessionFrom(outer));
+						// Whatever is saved in it without a context is its own too, not the outer one's.
+						expect(sessionFrom()).toBe(sessionFrom(own));
+						await add('prod_tx_apart', own);
+					},
+					{ apart: true },
+				);
+				// Saved already, and the outer one goes on with its own.
+				expect(await standing()).toEqual(['prod_tx_apart']);
+				expect(sessionFrom()).toBe(sessionFrom(outer));
+				throw new Error('the outer one is refused');
+			}),
+		).rejects.toThrow('the outer one is refused');
+		expect(await standing()).toEqual(['prod_tx_apart']);
+
+		// Undone by itself, it takes nothing of the outer one with it; with none running it is one like any other.
+		const refused = (id: string) =>
+			transactions.withTransaction(
+				async (own) => {
+					await add(id, own);
+					throw new Error('refused by itself');
+				},
+				{ apart: true },
+			);
+		await transactions.withTransaction(async (outer) => {
+			await add('prod_tx_outer', outer);
+			await expect(refused('prod_tx_refused')).rejects.toThrow('refused by itself');
+		});
+		await expect(refused('prod_tx_alone')).rejects.toThrow('refused by itself');
+		expect((await standing()).sort()).toEqual(['prod_tx_apart', 'prod_tx_outer']);
 		await cleanup();
 	});
 

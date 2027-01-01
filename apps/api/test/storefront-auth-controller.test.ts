@@ -67,7 +67,10 @@ const harness = () => {
 		issueEmailVerification: vi.fn(async () => {}),
 	};
 	const sessions = {
-		establish: vi.fn(async () => ({ session })),
+		establish: vi.fn(async (input: { alongside?: () => Promise<void> }) => {
+			await input.alongside?.();
+			return { session };
+		}),
 		refresh: vi.fn(async () => ({ session })),
 		revoke: vi.fn(async () => {}),
 		revokeAllForUser: vi.fn(async () => {}),

@@ -13,13 +13,14 @@ import {
 	exportRoom,
 	type ExportColumn,
 } from '@saha-textile/contracts';
-import { csvText, type AdminUserRepository, type AuditLogRepository } from '@saha-textile/core-domain';
+import { csvText, cutBetweenRows, type AdminUserRepository, type AuditLogRepository } from '@saha-textile/core-domain';
 import ExcelJS from 'exceljs';
 import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { whenGone } from '../common/when-gone';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DOCUMENT_FONT } from '../documents/document-fonts';
 import { DocumentFormatsService } from '../documents/document-formats.service';
@@ -179,14 +180,21 @@ export function exportHtml(
 			.map((c) => `<td class="${numeric(c) ? 'n' : ''}">${e(shownCell(r[c.key] ?? null, c))}</td>`)
 			.join('');
 	const filters = request.filters.map((f) => `<span>${e(f.label)}: <b>${e(f.value)}</b></span>`).join(' · ');
+	const table = cutBetweenRows(
+		`<table><thead><tr>${request.columns.map((c) => `<th class="${numeric(c) ? 'n' : ''}">${e(c.label)}</th>`).join('')}</tr></thead>\n<tbody>`,
+		[
+			...[...(request.opening ? [request.opening] : []), ...request.rows].map((r) => `<tr>${cells(r)}</tr>`),
+			...(request.totals ? [`<tr class="t">${cells(request.totals)}</tr>`] : []),
+		],
+		'</tbody></table>',
+	);
 	return `<!doctype html><html><head><meta charset="utf-8"><title>${e(request.title)}</title><style>${fontFaces}
 body{font-family:${DOCUMENT_FONT};font-size:9pt;color:#1b1f22;margin:0}h1{font-size:13pt;margin:0 0 2px}.co{font-weight:700}
 .f{color:#5b6b72;margin:0 0 8px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #d6e0de;padding:3px 5px;text-align:left;vertical-align:top}
 th{font-size:8pt;color:#3d4a4f;background:#eef3f2}.n{text-align:right;white-space:nowrap}tr.t td{font-weight:700;border-top:2px solid #1b1f22}
 .by{color:#5b6b72;font-size:8pt;margin-top:6px}thead{display:table-header-group}</style></head><body>
 <div class="co">${e(company)}</div><h1>${e(request.title)}</h1><p class="f">${filters}</p>${request.part ? `<p class="f"><b>${e(request.part.line)}</b></p>` : ''}
-<table><thead><tr>${request.columns.map((c) => `<th class="${numeric(c) ? 'n' : ''}">${e(c.label)}</th>`).join('')}</tr></thead>
-<tbody>${[...(request.opening ? [request.opening] : []), ...request.rows].map((r) => `<tr>${cells(r)}</tr>`).join('')}${request.totals ? `<tr class="t">${cells(request.totals)}</tr>` : ''}</tbody></table>
+${table}
 <p class="by">Printed by ${e(printedBy)} at ${e(printedAt(at))}</p></body></html>`;
 }
 
@@ -225,6 +233,8 @@ export class ExportsService {
 		request: ExportRequest,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
+		/** Aborted once the person has gone. */
+		gone?: AbortSignal,
 	): Promise<{ fileName: string; contentType: string; data: Uint8Array }> {
 		if (request.format === 'pdf') {
 			const rows = pdfRowsMax(request);
@@ -247,6 +257,7 @@ export class ExportsService {
 				landscape: request.columns.length > 6,
 				marginMm: { top: 12, right: 10, bottom: 14, left: 10 },
 				footerHtml: `<div style="font:8px sans-serif;width:100%;text-align:right;padding-right:10mm">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>`,
+				...(gone ? { gone } : {}),
 			});
 		}
 		if (request.area === 'accounts')
@@ -296,7 +307,7 @@ export class ExportsController {
 		@Res() reply: FastifyReply,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		const file = await this.exports.file(body, principal);
+		const file = await this.exports.file(body, principal, new Date(), whenGone(reply.raw));
 		void reply
 			.header('Content-Type', file.contentType)
 			.header('Content-Disposition', `attachment; filename="${file.fileName}"`)

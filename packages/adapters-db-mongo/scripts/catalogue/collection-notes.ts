@@ -160,6 +160,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	notificationTemplates: 'Versioned transactional and marketing message templates.',
 	oauthStates: 'Current hash-only OAuth state, nonce, and PKCE persistence capability.',
 	oldDaySignOffs: 'One entry saved on a day the date rules refuse, signed off as right, with the reason.',
+	onceKeys: 'One done save that added something, by person, route and form key; removed by itself after seven days.',
 	openingStocks: 'One opening stock entry that loads starting quantities.',
 	orderReturns: 'One return of goods on an order.',
 	orders: 'One order: what was bought, for whom, how it is paid and where it goes.',
@@ -268,6 +269,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 		'Each tick of the terms box at sign-up or activation, with the Terms and Privacy versions agreed to.',
 	voucherDrafts: 'One voucher saved as a draft before posting.',
 	wageNotices: 'One minimum-wage notice of a State, from the day it starts.',
+	waitingMessages:
+		'A message that follows a change (an order placed, somebody invited) and is not sent yet; ids only, removed once sent.',
 	walletEntries: 'One credit or debit on the wallet of a customer, with the payments whose money it is.',
 	wishlistItems: 'Products a signed-in customer saved to their wishlist.',
 	yearCloses: 'One financial year close.',

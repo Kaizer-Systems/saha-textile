@@ -14,9 +14,11 @@ import type {
 	MailboxRepository,
 	MailboxTokenStore,
 	SiteSettingsRepository,
+	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { contactMailId, MailboxAccessRevoked } from '@saha-textile/core-domain';
 
+import { addingOnce } from '../common/once/adding-once';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { CLUSTER_HOLDER, defineJob, Draining, ScheduledJobs } from '../infra/cluster';
 import { LanguageStore } from '../languages/language-store';
@@ -26,6 +28,7 @@ import {
 	MAILBOX_REPOSITORY,
 	MAILBOX_TOKEN_STORE,
 	SITE_SETTINGS_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
 /** A repeat of the same message from the same address within a day is not stored again. */
@@ -42,6 +45,10 @@ export const CONTACT_CLAIM_MS = 2 * 60 * 1000;
 /** The round's lease: one copy runs it at a time; a copy that stops lets it lapse after this. */
 export const CONTACT_ROUND_LEASE_MS = 5 * 60 * 1000;
 const SWEEP_BATCH = 20;
+
+/** Neither the field no person sees is filled, nor was the form sent sooner than a person can write in it. */
+export const fromAPerson = (form: Partial<ContactMessageParsed> | null): boolean =>
+	!form?.website && !(Number(form?.elapsedMs) < CONTACT_MIN_ELAPSED_MS);
 
 /**
  * Contact Us (owner log § stores, Contact Us and Gmail mailboxes). A message is stored first, so
@@ -72,6 +79,8 @@ export class ContactMessagesService implements OnModuleInit {
 		private readonly draining: Draining,
 		/** This copy's name on the messages it holds. */
 		@Inject(CLUSTER_HOLDER) private readonly holder: string,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	onModuleInit(): void {
@@ -93,11 +102,10 @@ export class ContactMessagesService implements OnModuleInit {
 	 * repeat get the same answer as a real message, so neither learns anything from it.
 	 */
 	async submit(body: ContactMessageParsed, ip: string, now = new Date()): Promise<void> {
-		if (body.website || body.elapsedMs < CONTACT_MIN_ELAPSED_MS) return;
+		if (!fromAPerson(body)) return;
 		const contentHash = createHash('sha256').update(`${body.email}\n${body.message}`).digest('hex');
 		const since = new Date(now.getTime() - REPEAT_WINDOW_MS).toISOString();
-		if (await this.messages.findRecentByHash(contentHash, since)) return;
-		const saved = await this.messages.save({
+		const message: ContactMessage = {
 			id: `contact_${randomUUID()}`,
 			name: body.name,
 			email: body.email,
@@ -117,7 +125,15 @@ export class ContactMessagesService implements OnModuleInit {
 			claimUntil: null,
 			createdAt: now.toISOString(),
 			deliveredAt: null,
-		});
+		};
+		const saved = await addingOnce(
+			this.transactions,
+			'contactMessage',
+			async () =>
+				(await this.messages.findRecentByHash(contentHash, since)) ?? (await this.messages.save(message)),
+			({ id }) => ({ id }),
+		);
+		if (saved.id !== message.id) return;
 		// Delivery runs after the answer; the sweep picks it up again if this attempt fails.
 		void this.deliver(saved.id).catch((error: unknown) =>
 			this.logger.warn(`Contact delivery failed: ${String(error)}`),

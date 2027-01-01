@@ -19,6 +19,7 @@ import {
 	type LanguageChange,
 	type LanguageCoverageRepository,
 	type LanguageRepository,
+	type TransactionManagerPort,
 	decideLanguageChange,
 	languageReminderDue,
 	languageTodo,
@@ -27,7 +28,13 @@ import {
 import { domainRefusal } from '../auth/domain-refusal';
 import { BlogPublicService } from '../blog/blog-public.service';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
-import { AUDIT_LOG_REPOSITORY, LANGUAGE_COVERAGE_REPOSITORY, LANGUAGE_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import {
+	AUDIT_LOG_REPOSITORY,
+	LANGUAGE_COVERAGE_REPOSITORY,
+	LANGUAGE_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { LanguageStore } from './language-store';
 import {
 	type LanguageManifest,
@@ -78,6 +85,8 @@ export class LanguagesService {
 		// Named outright: a `| null` type is recorded as Object, which Nest cannot resolve.
 		@Optional() @Inject(CatalogPublicService) private readonly catalog: CatalogPublicService | null = null,
 		@Optional() @Inject(BlogPublicService) private readonly blog: BlogPublicService | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	/** Tests hand in a release's files instead of reading this checkout's. */
@@ -188,8 +197,13 @@ export class LanguagesService {
 		if (decision.changed) {
 			// Erase removes the text before the row says so: a failure part-way leaves it erasable again.
 			if (change.kind === 'erase') erasedItems = await this.coverage.erase(change.code);
-			await this.languages.save(decision.next);
-			await this.audit.append(this.entry(actorUserId, change, current, decision.next, erasedItems, requestId));
+			await this.transactions.withTransaction(async (context) => {
+				await this.languages.save(decision.next);
+				await this.audit.append(
+					this.entry(actorUserId, change, current, decision.next, erasedItems, requestId),
+					context,
+				);
+			});
 			// Every other copy reads the list again too.
 			await this.store.changed();
 		}

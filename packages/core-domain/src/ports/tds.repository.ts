@@ -45,9 +45,14 @@ export interface TdsRepository {
 	/** The quarters marked as filed, the latest first. */
 	filings(): Promise<TdsFiling[]>;
 	/** Keeps a quarter's return as filed, unless the quarter already has one; whether it was kept. */
-	insertFiling(filing: TdsFiling): Promise<boolean>;
+	insertFiling(filing: TdsFiling, context?: TransactionContext): Promise<boolean>;
 	/** Adds a correction, only while the quarter holds `filed` returns (the return and its corrections); whether it was added. */
-	addCorrection(quarter: string, filed: number, correction: TdsFiledReturn): Promise<boolean>;
+	addCorrection(
+		quarter: string,
+		filed: number,
+		correction: TdsFiledReturn,
+		context?: TransactionContext,
+	): Promise<boolean>;
 	/** Revision 10, H7: TDS customers deducted from what they paid us. */
 	insertReceivable(receivable: TdsReceivable, context?: TransactionContext): Promise<void>;
 	/** Dated from–to (inclusive), oldest first. */

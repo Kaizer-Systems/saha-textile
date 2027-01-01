@@ -3,7 +3,7 @@ title: Marketing consent
 description: How the shop collects, keeps and withdraws each person's consent to offers by email and SMS, the stop links in every offer, the newsletter for guests, activation of accounts staff create, and coupons only for people who get offers.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/marketing-consent.ts
     - packages/core-domain/src/consent
@@ -204,7 +204,7 @@ Activation links (one per channel, 48 hours) and "verify your email" links (24 h
 stop working, so a late tap is told `link_expired` rather than `link_invalid`; a spent link is `link_used`. Activating
 claims the link and ends the account's other activation links in one transaction, turns the account active only if it
 was waiting (an account staff blocked stays blocked), marks only the address the link came to as proven, and writes the
-terms row and, when ticked, both offer switches. Staff-created accounts always start waiting for activation.
+terms row, both offer switches when ticked, and the password when one was typed. Staff-created accounts always start waiting for activation.
 
 ## Coupons
 

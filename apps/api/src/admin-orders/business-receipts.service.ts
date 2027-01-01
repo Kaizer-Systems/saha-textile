@@ -13,11 +13,13 @@ import {
 	checkReceiptSplit,
 	roundMoney,
 	type TdsRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { TDS_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
@@ -81,6 +83,11 @@ export class BusinessReceiptsService {
 		return { open, allocations };
 	}
 
+	/** A receipt recorded before, as `record` answered it. */
+	recorded(entryId: string): Promise<LedgerEntry> {
+		return this.businesses.receiptRow(entryId);
+	}
+
 	async record(businessId: string, input: BusinessReceiptWrite, actor: Actor): Promise<LedgerEntry> {
 		// Revision 9 (F4): a method picked from Settings › Payment methods is checked there (a cheque is a transfer's
 		// kind); a card machine's receipt needs one, since the fixed list has no machine.
@@ -117,7 +124,7 @@ export class BusinessReceiptsService {
 						Math.round((input.tdsDeducted?.amountINR ?? 0) * 100),
 					) / 100
 				: 0;
-		const { entry, open, allocations } = await this.transactions.withTransaction(async (context) => {
+		const step = async (context: TransactionContext) => {
 			// In the account's turn, so of two receipts at once the second sees what the first one paid.
 			await this.account.takeTurn(businessId, context);
 			const { open, allocations } = await this.splitOf(businessId, input);
@@ -202,7 +209,13 @@ export class BusinessReceiptsService {
 				);
 			}
 			return { entry, open, allocations };
-		});
+		};
+		const { entry, open, allocations } = await addingOnce(
+			this.transactions,
+			'businessReceipt',
+			step,
+			({ entry: { id, documentNumber } }) => ({ id, number: documentNumber }),
+		);
 		// The receipt email goes once the receipt is saved, never for one that was rolled back.
 		if (this.notices) {
 			const numbers = new Map(open.map((row) => [row.orderId, row.orderNumber]));

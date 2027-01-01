@@ -5,6 +5,7 @@ import { adminLineConfig } from '../src/admin-orders/admin-line-snapshot';
 import { AdminOrdersController } from '../src/admin-orders/admin-orders.controller';
 import { BusinessAddressesService } from '../src/admin-orders/business-addresses.service';
 import { refusalsInWords } from './refusals-in-words';
+import { plainSteps } from './plain-steps';
 
 refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
@@ -28,6 +29,7 @@ describe('admin orders: the last small cases', () => {
 				save: vi.fn(),
 			} as never,
 			{} as never,
+			plainSteps,
 		);
 		await expect(service.remove('biz_1', 'adr_none')).rejects.toBeInstanceOf(NotFoundException);
 	});

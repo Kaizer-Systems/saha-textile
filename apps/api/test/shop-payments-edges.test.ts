@@ -90,6 +90,7 @@ function harness(options: Options = {}) {
 		flags: [] as string[],
 		// What the customer was told: status moves (order_confirmed) and the messages sent directly.
 		told: [] as string[],
+		waiting: [] as Record<string, unknown>[],
 	};
 	const cart = {
 		id: 'cart_1',
@@ -276,7 +277,12 @@ function harness(options: Options = {}) {
 		} as never,
 		{ getSettings: async () => null } as never,
 		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({}) } as never,
-		{ send: async (_order: Order, templates: string[]) => void calls.told.push(...templates) } as never,
+		{
+			// Written down in the step, under its place; sent after it.
+			wait: async (_order: Order, templates: string[], names: object, _context: unknown, place: string) =>
+				void calls.waiting.push(...templates.map((template) => ({ template, place, ...names }))),
+			send: async (_order: Order, templates: string[]) => void calls.told.push(...templates),
+		} as never,
 	);
 	const shopper = { userId: 'cus_1', sessionId: 's', audience: 'storefront', role: null, permissions: [] } as never;
 	return {

@@ -59,6 +59,7 @@ import { API_TAGS } from '../openapi-tags';
 import { AttendanceDaysService, blankDay, changedDay, isLeave } from './attendance-days';
 import { monthsOf } from './attendance-calendars';
 import { AtPlace, NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** The day after the last any leave can be asked for. */
@@ -294,7 +295,7 @@ export class LeaveRequestsService {
 		if (problem) throw refuse(problem);
 		const askedAt = now.toISOString();
 		const reason = write.reason || 'Leave asked for';
-		const out: AttendanceDay[] = [];
+		const next: { day: AttendanceDay; over: number | null }[] = [];
 		for (const p of check.counted) {
 			const before = saved.get(p.day) ?? null;
 			const change: DayChange = {
@@ -306,34 +307,41 @@ export class LeaveRequestsService {
 				halfOf: p.part === 'full' ? null : p.part,
 			};
 			const base = before ?? blankDay(e, p.day);
-			out.push(
-				await this.attendance.saveOrConflict(
-					direct
-						? {
-								...changedDay(base, change, shifts.get(p.day.slice(0, 7)) as Shift, true),
-								changedBy: userId,
-								pending: null,
-							}
-						: { ...base, pending: { ...change, askedBy: userId, askedAt } },
-					before ? before.version : null,
-				),
-			);
+			next.push({
+				day: direct
+					? {
+							...changedDay(base, change, shifts.get(p.day.slice(0, 7)) as Shift, true),
+							changedBy: userId,
+							pending: null,
+						}
+					: { ...base, pending: { ...change, askedBy: userId, askedAt } },
+				over: before ? before.version : null,
+			});
 		}
-		await this.attendance.log(
-			userId,
-			direct ? 'attendance.leave.apply' : 'attendance.leave.ask',
-			{ type: 'employee', id: e.id },
-			[],
-			{
-				leaveKey: write.leaveKey,
-				days: check.counted.map((p) => (p.part === 'full' ? p.day : `${p.day} ${p.part} half`)),
-				skipped: check.skipped,
-				total: check.days,
-				reason: write.reason,
-			},
-			now,
-		);
-		return out;
+		return this.attendance.requestOnce(async (step) => {
+			const done = await this.attendance.saveDays(next, step);
+			await this.attendance.log(
+				userId,
+				direct ? 'attendance.leave.apply' : 'attendance.leave.ask',
+				{ type: 'employee', id: e.id },
+				[],
+				{
+					leaveKey: write.leaveKey,
+					days: check.counted.map((p) => (p.part === 'full' ? p.day : `${p.day} ${p.part} half`)),
+					skipped: check.skipped,
+					total: check.days,
+					reason: write.reason,
+				},
+				now,
+				step,
+			);
+			return done;
+		});
+	}
+
+	/** The days of a request that was saved, as they are now: the second answer to it. */
+	requested(added: readonly { readonly id: string }[]): Promise<AttendanceDay[]> {
+		return this.attendance.requested(added);
 	}
 
 	/** Withdraw my own waiting request (the one holding the day). */
@@ -362,16 +370,23 @@ export class LeaveRequestsService {
 		const list = (await this.days.range(e.id, e.joinedOn, FAR)).filter(
 			(d) => !!d.pending && isLeave(d.pending) && requestKey(d) === key,
 		);
-		for (const d of list) await this.attendance.saveOrConflict({ ...d, pending: null }, d.version);
-		await this.attendance.log(
-			userId,
-			'attendance.leave.withdraw',
-			{ type: 'employee', id: e.id },
-			[],
-			{ leaveKey: held.pending.leaveKey, days: list.map((d) => d.day) },
-			now,
-		);
-		return { withdrawn: list.length };
+		const { leaveKey } = held.pending;
+		return this.attendance.inStep(async (step) => {
+			await this.attendance.saveDays(
+				list.map((d) => ({ day: { ...d, pending: null }, over: d.version })),
+				step,
+			);
+			await this.attendance.log(
+				userId,
+				'attendance.leave.withdraw',
+				{ type: 'employee', id: e.id },
+				[],
+				{ leaveKey, days: list.map((d) => d.day) },
+				now,
+				step,
+			);
+			return { withdrawn: list.length };
+		});
 	}
 }
 
@@ -393,6 +408,7 @@ export class LeaveRequestsController {
 
 	@NotPlaceBound('the reader asks for their own leave')
 	@Post('me/leave/requests')
+	@AddsOnce<LeaveRequestsController>('leaveRequest', ({ leave }, { added }) => leave.requested(added))
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceAskMyLeave', summary: 'Ask for leave, days apart or together (L A)' })
 	askMine(
@@ -424,6 +440,7 @@ export class LeaveRequestsController {
 
 	@AtPlace('employee', 'act', 'employeeId')
 	@Post('leave/:employeeId/requests')
+	@AddsOnce<LeaveRequestsController>('leaveRequest', ({ leave }, { added }) => leave.requested(added))
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendanceLeaveRequestFor', summary: 'Apply leave for someone, or ask for it (L A)' })
 	askFor(

@@ -196,7 +196,7 @@ The admin menu's **Events** group holds **All events** (`/event`), **New launch*
 
 The form's tabs:
 
-- **General:** name, shop title per language through the shared Language switch, start and end picked in the calendar in India time (`app-date-box`), the link picker, the countdown and popup switches, popup pictures and their side, and **Preview** at computer or phone width.
+- **General:** name, shop title per language through the shared Language switch, a sale's start and end picked in one box with their times (`app-range-box`) and a launch's start in the calendar (`app-date-box`), all in India time, the link picker, the countdown and popup switches, popup pictures and their side, and **Preview** at computer or phone width.
 - **Items** (launch): categories, tags, products picked alone and held products, each with its Go Live gaps.
 - **Discounts** (sale): category and tag lines with their exceptions window, and product lines.
 - **Message:** the customer message per language in the rich editor, and **Send me a test**.

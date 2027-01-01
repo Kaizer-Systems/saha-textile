@@ -47,6 +47,7 @@ import {
 	type ShipmentRepository,
 	type SupplierRepository,
 	type TaxInvoiceRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -62,6 +63,7 @@ import {
 	SHIPMENT_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
 const paise = (rupees: number) => Math.round(rupees * 100);
@@ -97,6 +99,7 @@ export class DeliveryBillsService {
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly creditNotes: Pick<CreditNoteRepository, 'listForGstin'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
 		private readonly books: Pick<GeneralLedgerRepository, 'chart' | 'statementLines' | 'getVoucher'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 	) {}
 
 	/** DB3: the bill's supplier delivers our parcels. */
@@ -212,30 +215,32 @@ export class DeliveryBillsService {
 			updatedAt: now.toISOString(),
 			updatedBy: actorId,
 		});
-		await this.links.save(next, version).catch((error: unknown) => {
-			throw (error as Error).message === 'bill_parcels_changed' ? refuse('bill_parcels_changed') : error;
-		});
 		const totals = billParcelTotals(next, bill.taxableINR, (await this.repeatsOf(next)).rows);
-		// Every admin change is in the audit log (owner lock 2026-07-23), with the bill's own document log.
-		await this.audit.append(
-			AuditLog.parse({
-				id: `aud_${randomUUID()}`,
-				actorUserId: actorId,
-				audience: 'admin',
-				action,
-				entityType: 'expenseBill',
-				entityId: bill.id,
-				retentionTier: 'books',
-				metadata: {
-					mode: next.mode,
-					rows: totals.rows,
-					matched: totals.matched,
-					withReason: totals.withReason,
-					repeated: totals.repeated,
-				},
-				createdAt: next.updatedAt,
-			}),
-		);
+		// Every admin change is in the audit log (owner lock 2026-07-23), with the bill's own document log: the links and
+		// their line are saved in one step.
+		const said = AuditLog.parse({
+			id: `aud_${randomUUID()}`,
+			actorUserId: actorId,
+			audience: 'admin',
+			action,
+			entityType: 'expenseBill',
+			entityId: bill.id,
+			retentionTier: 'books',
+			metadata: {
+				mode: next.mode,
+				rows: totals.rows,
+				matched: totals.matched,
+				withReason: totals.withReason,
+				repeated: totals.repeated,
+			},
+			createdAt: next.updatedAt,
+		});
+		await this.transactions.withTransaction(async (context) => {
+			await this.links.save(next, version, context).catch((error: unknown) => {
+				throw (error as Error).message === 'bill_parcels_changed' ? refuse('bill_parcels_changed') : error;
+			});
+			await this.audit.append(said, context);
+		});
 		return this.view(bill.id);
 	}
 

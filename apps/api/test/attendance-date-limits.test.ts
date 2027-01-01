@@ -15,6 +15,7 @@ import { AttendanceCalendarsService } from '../src/payroll/attendance-calendars'
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { LeaveRequestsService } from '../src/payroll/leave-requests';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
+import { inSteps } from './steps';
 
 /**
  * Which days of attendance and leave may be entered, whoever sends them (Settings › Date rules): staff go 7 days back,
@@ -86,6 +87,7 @@ function build(penalties: unknown = null, people = PEOPLE) {
 		rules as never,
 		months as never,
 		runs as never,
+		inSteps,
 		null,
 		penalties as never,
 		marked as never,

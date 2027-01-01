@@ -27,20 +27,21 @@ The backend is a NestJS application on Fastify with a background worker, built a
 
 The pages are in reading order.
 
-| Page                                                                                | What it answers                                                                                                                      |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| [Request lifecycle and boundary tracing](./request-lifecycle)                       | How a request enters the API, crosses the application and domain boundaries, reaches an adapter and returns safely                   |
-| [Contracts, validation, and serialization](./contracts-and-validation)              | Who owns each zod contract, where input is parsed, how stored shapes map to domain shapes, and how a contract may change             |
-| [Core domain, pricing, and ports](./core-domain-and-ports)                          | What lives in the core, which ports it defines, and what makes an edge concern swappable                                             |
-| [Composition root and adapters](./composition-and-adapters)                         | How NestJS modules bind ports to adapters, which injection tokens exist, and what a server checks before it starts                   |
-| [Security, sessions, and authorization](./security-and-identity)                    | How people sign in, how cookie sessions and CSRF work, and where permission and ownership are checked                                |
-| [Queues and the worker](./queues-and-worker)                                        | Which queues exist, how the worker runs its recurring jobs under a lease, and what happens when a copy stops                         |
-| [Many copies of the API](./many-copies)                                             | What keeps the API correct with any number of copies: leased jobs, start-up tasks, change signals and shared limits                  |
-| [Search index](./search-index)                                                      | How the Meilisearch index is versioned, kept in step through the search change queue, rebuilt at release time and checked each night |
-| [Media pipeline](./media-pipeline)                                                  | How a picture travels from a browser to the CDN: sizes, versions, Replace, Trash and the nightly checks                              |
-| [Notifications](./notifications)                                                    | How email and SMS are sent through `NotificationPort`, and what the switches, templates, consent rules and send-once keys decide     |
-| [Readiness, observability, and verification](./readiness-testing-and-observability) | What the health endpoints report, what is logged and measured, and when backend work is done                                         |
-| [Testing and coverage](./testing-and-coverage)                                      | Where each test layer lives, how `pnpm coverage` holds every workspace at 100%, and what CI runs                                     |
+| Page                                                                                | What it answers                                                                                                                          |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [Request lifecycle and boundary tracing](./request-lifecycle)                       | How a request enters the API, crosses the application and domain boundaries, reaches an adapter and returns safely                       |
+| [Contracts, validation, and serialization](./contracts-and-validation)              | Who owns each zod contract, where input is parsed, how stored shapes map to domain shapes, and how a contract may change                 |
+| [Core domain, pricing, and ports](./core-domain-and-ports)                          | What lives in the core, which ports it defines, and what makes an edge concern swappable                                                 |
+| [Composition root and adapters](./composition-and-adapters)                         | How NestJS modules bind ports to adapters, which injection tokens exist, and what a server checks before it starts                       |
+| [Security, sessions, and authorization](./security-and-identity)                    | How people sign in, how cookie sessions and CSRF work, and where permission and ownership are checked                                    |
+| [Queues and the worker](./queues-and-worker)                                        | Which queues exist, how the worker runs its recurring jobs under a lease, and what happens when a copy stops                             |
+| [Many copies of the API](./many-copies)                                             | What keeps the API correct with any number of copies: leased jobs, start-up tasks, change signals and shared limits                      |
+| [Saves that add something once](./adds-once)                                        | Save pressed twice, or again after a lost answer, adds one record: the once-only key, the step that keeps it, and what a new route needs |
+| [Search index](./search-index)                                                      | How the Meilisearch index is versioned, kept in step through the search change queue, rebuilt at release time and checked each night     |
+| [Media pipeline](./media-pipeline)                                                  | How a picture travels from a browser to the CDN: sizes, versions, Replace, Trash and the nightly checks                                  |
+| [Notifications](./notifications)                                                    | How email and SMS are sent through `NotificationPort`, and what the switches, templates, consent rules and send-once keys decide         |
+| [Readiness, observability, and verification](./readiness-testing-and-observability) | What the health endpoints report, what is logged and measured, and when backend work is done                                             |
+| [Testing and coverage](./testing-and-coverage)                                      | Where each test layer lives, how `pnpm coverage` holds every workspace at 100%, and what CI runs                                         |
 
 The routes, the OpenAPI document and the collections are reference material: see the [API overview](../api/overview) and the [Database overview](../database/overview).
 

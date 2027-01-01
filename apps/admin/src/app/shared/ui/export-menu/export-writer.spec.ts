@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { REQUEST_LIMIT_HEADERS } from '@saha-textile/contracts/values';
+import { EXPORT_PDF_CELLS_MAX, REQUEST_LIMIT_HEADERS } from '@saha-textile/contracts/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { shippedWords } from '@core/accounts/shipped-words.testing';
@@ -26,13 +26,14 @@ vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 /** Writes a list as one file, or as several with the pop-up that gives the rest. */
 
 const DAYS = ['2026-04-01', '2026-04-02', '2026-04-03'];
-/** 50 columns: a PDF takes 80 rows, so each of the three days needs a file of its own. */
+/** So many columns that a PDF takes 80 rows: each of the three days needs a file of its own. */
+const COLUMNS = EXPORT_PDF_CELLS_MAX / 80;
 const LONG: ExportSource = {
 	fileName: 'day-book',
 	title: 'Day book',
-	header: Array.from({ length: 50 }, (_, i) => `x${i}`),
+	header: Array.from({ length: COLUMNS }, (_, i) => `x${i}`),
 	days: DAYS.flatMap((day) => Array(50).fill(day)),
-	rows: DAYS.flatMap((day) => Array(50).fill([day, ...Array(49).fill(1)])),
+	rows: DAYS.flatMap((day) => Array(50).fill([day, ...Array(COLUMNS - 1).fill(1)])),
 };
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 /** An answer after which the next file may be asked for at once: the count begins anew in a hundredth of a millisecond. */
@@ -210,19 +211,23 @@ describe('writing an export', () => {
 		expect([second.format(), second.excel(), saved()]).toEqual([
 			'xlsx',
 			0,
-			['stock-rows-1-to-4000-part-1-of-6.pdf', 'stock-rows-1-to-20000-part-1-of-2.xlsx'],
+			['stock-rows-1-to-20000-part-1-of-2.pdf', 'stock-rows-1-to-20000-part-1-of-2.xlsx'],
 		]);
 	});
 
 	it('shows the list as it stood at Export in every part and in the Excel file, whatever is added meanwhile', async () => {
 		const { writer, answer, popup, end } = mount();
-		const live = LONG.rows.map((_, i) => [DAYS[Math.floor(i / 50)] ?? '', `Entry ${i + 1}`, ...Array(48).fill(1)]);
+		const live = LONG.rows.map((_, i) => [
+			DAYS[Math.floor(i / 50)] ?? '',
+			`Entry ${i + 1}`,
+			...Array(COLUMNS - 2).fill(1),
+		]);
 		const atExport = live.map((row) => row[1]);
 		const list = () => ({ ...LONG, rows: [...live], days: live.map((row) => String(row[0])) });
 		void writer.write(list(), 'pdf');
 		const parts = [await answer()];
-		live.unshift(['2026-04-01', 'Added before', ...Array(48).fill(1)]);
-		live.push(['2026-04-03', 'Added after', ...Array(48).fill(1)]);
+		live.unshift(['2026-04-01', 'Added before', ...Array(COLUMNS - 2).fill(1)]);
+		live.push(['2026-04-03', 'Added after', ...Array(COLUMNS - 2).fill(1)]);
 		const all = popup().getAll();
 		parts.push(await answer(), await answer());
 		await all;

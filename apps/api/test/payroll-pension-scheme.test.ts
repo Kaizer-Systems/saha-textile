@@ -8,6 +8,7 @@ import { PayrollRulesService } from '../src/payroll/payroll-rules.service';
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
 import { dateRulesOver } from './date-rules-memory';
 import { countedBooks, memoryStores, NOW, payrollDesk, person, sheetOf, step } from './payroll-desk';
+import { inSteps } from './steps';
 
 /**
  * Who is in the pension scheme (EPS): the employee form's tick, from the record to the run, the payslip edited on the
@@ -35,6 +36,7 @@ function setup(people: Employee[], months = ['2026-09', '2026-10'], law: TaxRule
 		{ list: async () => [] } as never,
 		{ list: async () => [] } as never,
 		{ append: async () => undefined } as never,
+		inSteps,
 		null,
 		null,
 		null,

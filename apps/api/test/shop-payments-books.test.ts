@@ -534,9 +534,9 @@ describe('the remaining paths', () => {
 			.catch(() => undefined);
 	});
 
-	it('flags for staff even when the order can’t be saved, and pays with the attempt id as reference', async () => {
+	it('is asked about again when the order can’t take its flag, and pays with the attempt id as reference', async () => {
 		const h = harness({ status: { state: 'captured', amountMinor: 1 }, updateFails: true });
-		expect((await h.service.settle(await start(h), undefined, NOW)).reviewReason).toBeTruthy();
+		await expect(h.service.settle(await start(h), undefined, NOW)).rejects.toThrow('stale');
 		const noRef = harness({ status: { state: 'captured', gatewayReference: null } as never });
 		await noRef.service.settle(await start(noRef), undefined, NOW);
 		expect(noRef.payments[0]?.reference).toMatch(/^ST2611482190/);

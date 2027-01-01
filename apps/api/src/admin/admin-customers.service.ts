@@ -30,22 +30,27 @@ import {
 	type NotificationPort,
 	type OrderRepository,
 	type PasswordResetTokenRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { customerChanges, customerLine } from '../addresses/address-book.service';
 import { accountLink } from '../auth/account-links';
 import { LINK_ROW_KEPT_MS } from '../auth/auth.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { TokenHasher } from '../auth/token-hasher';
 import { CountryOffer } from '../countries/country-offer';
+import { NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	CUSTOMER_REPOSITORY,
 	NOTIFICATION_PORT,
 	ORDER_REPOSITORY,
 	PASSWORD_RESET_TOKEN_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
 const ACTIVATION_TEMPLATE = 'customer_activation';
@@ -61,6 +66,7 @@ export class AdminCustomersService {
 		@Inject(PASSWORD_RESET_TOKEN_REPOSITORY) private readonly resets: PasswordResetTokenRepository,
 		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
 		@Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** Copy check 9: a renamed customer's orders are found by the new name too. */
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
@@ -69,6 +75,8 @@ export class AdminCustomersService {
 		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
 		/** Settings › Countries we don't offer: a new customer's mobile is never a number of a listed country. */
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	list(query: CustomerListQuery): Promise<CustomerListResponse> {
@@ -118,7 +126,8 @@ export class AdminCustomersService {
 
 	/**
 	 * Creates a storefront customer without a password and mints an activation token
-	 * delivered once per selected channel (`NotificationPort`, console adapter OK).
+	 * delivered once per selected channel (`NotificationPort`, console adapter OK). The messages go out after the step
+	 * that adds the customer: one that did not leave is sent again from the customer's page.
 	 */
 	async create(body: CreateCustomerRequest): Promise<Customer> {
 		const email = this.normalizeEmail(body.email);
@@ -132,24 +141,30 @@ export class AdminCustomersService {
 				codedRefusal('customer_identifier_taken', 'A customer with that email already exists', 'email'),
 			);
 
+		const added: Customer = {
+			id: `cus_${randomUUID()}`,
+			email,
+			emailVerified: false,
+			phone: phone || null,
+			phoneVerified: false,
+			displayName: body.displayName.trim(),
+			// Always waiting for activation (consent brief, 23 Dec 2026): the customer gives the terms and offers answers
+			// when they activate, so an account staff create can never skip the terms box.
+			status: 'pending',
+			identities: [{ provider: 'password', email }],
+			addresses: [],
+			contacts: [],
+			savedSizes: [],
+			measurementProfiles: [],
+			guestCartId: null,
+		};
 		const customer = await this.withIdentifierGuard(() =>
-			this.customers.create({
-				id: `cus_${randomUUID()}`,
-				email,
-				emailVerified: false,
-				phone: phone || null,
-				phoneVerified: false,
-				displayName: body.displayName.trim(),
-				// Always waiting for activation (consent brief, 23 Dec 2026): the customer gives the terms and offers answers
-				// when they activate, so an account staff create can never skip the terms box.
-				status: 'pending',
-				identities: [{ provider: 'password', email }],
-				addresses: [],
-				contacts: [],
-				savedSizes: [],
-				measurementProfiles: [],
-				guestCartId: null,
-			}),
+			addingOnce(
+				this.transactions,
+				'customer',
+				() => this.customers.create(added),
+				() => ({ id: added.id }),
+			),
 		);
 
 		await this.mintAndSendActivation(customer, body.activationChannels);
@@ -177,8 +192,14 @@ export class AdminCustomersService {
 	 * The directory's own fields: the name and the status. The sign-in email and mobile are NOT written here: changing
 	 * one hands the account to whoever holds the new address, so it is its own audited step that ends sessions and
 	 * warns the old details (`CustomerLifecycleService.changeSignInAddress`), and this method's type refuses them.
+	 *
+	 * One step: the customer, their offers, their orders' search words and the line that says what changed.
 	 */
-	async update(customerId: string, body: Omit<UpdateCustomerRequest, 'email' | 'phone'>): Promise<Customer> {
+	async update(
+		customerId: string,
+		body: Omit<UpdateCustomerRequest, 'email' | 'phone'>,
+		staff: string,
+	): Promise<Customer> {
 		const current = await this.get(customerId);
 
 		const patch: { displayName?: string; status?: UpdateCustomerRequest['status'] } = {};
@@ -194,17 +215,20 @@ export class AdminCustomersService {
 			patch.status = body.status;
 		}
 
-		const updated = await this.customers.update(customerId, patch);
-		if (!updated) throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
-		// Offers follow the account: a closed or blocked account stops both, with its own history row.
-		if (this.consents && (patch.status === 'disabled' || patch.status === 'locked'))
-			await this.consents.accountClosed(customerId);
-		// Copy check 9: the customer's orders keep the name they were placed under (as issued) and copy it into their
-		// search words; a name sent here joins those words right after the save. Adding is idempotent, so saving the same
-		// name again repairs a step that failed.
-		if (patch.displayName !== undefined && this.orderSearch)
-			await this.orderSearch.addBuyerSearchName({ customerId }, patch.displayName);
-		return updated;
+		return this.log.step(customerLine('customer.update', customerId, staff), async (context) => {
+			const before = await this.customers.findById(customerId);
+			const updated = await this.customers.update(customerId, patch);
+			if (!updated)
+				throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
+			// Offers follow the account: a closed or blocked account stops both, with its own history row.
+			if (this.consents && (patch.status === 'disabled' || patch.status === 'locked'))
+				await this.consents.accountClosed(customerId);
+			// Copy check 9: the customer's orders keep the name they were placed under (as issued) and copy it into their
+			// search words; a name sent here joins those words in the same step.
+			if (patch.displayName !== undefined && this.orderSearch)
+				await this.orderSearch.addBuyerSearchName({ customerId }, patch.displayName, context);
+			return { result: updated, entityId: customerId, diffs: customerChanges(before, updated) };
+		});
 	}
 
 	async resendActivation(customerId: string, body: ResendCustomerActivationRequest): Promise<Customer> {
@@ -236,14 +260,17 @@ export class AdminCustomersService {
 		return updated;
 	}
 
-	async deleteAddress(customerId: string, addressId: string): Promise<Customer> {
-		const before = await this.get(customerId);
-		if (!before.addresses.some((row) => row.id === addressId)) {
-			throw new NotFoundException(codedRefusal('address_not_found', 'Address not found', 'address'));
-		}
-		const updated = await this.customers.deleteAddress(customerId, addressId);
-		if (!updated) throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
-		return updated;
+	deleteAddress(customerId: string, addressId: string, staff: string): Promise<Customer> {
+		return this.log.step(customerLine('customer.address.delete', customerId, staff), async () => {
+			const before = await this.get(customerId);
+			if (!before.addresses.some((row) => row.id === addressId)) {
+				throw new NotFoundException(codedRefusal('address_not_found', 'Address not found', 'address'));
+			}
+			const updated = await this.customers.deleteAddress(customerId, addressId);
+			if (!updated)
+				throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
+			return { result: updated, entityId: customerId, diffs: customerChanges(before, updated) };
+		});
 	}
 
 	private normalizeEmail(email: string): string {

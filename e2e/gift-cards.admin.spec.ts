@@ -260,15 +260,16 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		const add = page.locator('#gc_add_to_cart');
 		const answer = await page.request.get(`${API_URL}/storefront/gift-cards/page?locale=en`);
 		const last = todayInIndia(new Date(((await answer.json()) as { sendUntil: string }).sendUntil));
-		expect(last > addDays(todayInIndia(), 27)).toBe(true);
+		// Ninety days ahead, by the server's rule (its company plans twelve months ahead).
+		expect(last).toBe(addDays(todayInIndia(), 90));
 		const tomorrow = addDays(todayInIndia(), 1);
 		await expect(day).toHaveValue(shopDay(tomorrow));
 		await expect(time).toContainText('8:00 am');
 
-		// Its limits stand under the calendar: from the first day still to come to the furthest plan, which ends its months.
+		// Its limits stand under the calendar: from the first day still to come to the ninetieth, which ends its months.
 		await day.click();
 		const calendar = shopCalendar(page);
-		await expect(calendar).toContainText(`to ${shopDay(last)}.`);
+		await expect(calendar).toContainText(`to ${shopDay(last)}, up to 90 days ahead.`);
 		const gone = await turnToDay(calendar, addDays(todayInIndia(), -1));
 		if (await gone.count()) await expect(gone).toHaveClass(/disabled/);
 		else await expect(calendar.locator('.ngb-dp-arrow button').first()).toBeDisabled();
@@ -296,8 +297,8 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 
 		// The same request from a script, with a day that can't be: the server refuses it by name.
 		for (const [moment, code] of [
-			[`${addDays(last, 1)}T02:30:00.000Z`, 'date_beyond_horizon'],
-			['2062-12-26T02:30:00.000Z', 'date_beyond_horizon'],
+			[`${addDays(last, 1)}T02:30:00.000Z`, 'date_beyond_own_limit'],
+			['2062-12-26T02:30:00.000Z', 'date_beyond_own_limit'],
 			[`${addDays(todayInIndia(), -1)}T02:30:00.000Z`, 'gift_card_send_time_past'],
 		] as const) {
 			const refused = await page.request.post(`${API_URL}/cart/current/lines`, {

@@ -1,5 +1,5 @@
 import { JournalVoucher, type Ledger, type PeriodLock } from '@saha-textile/contracts';
-import { StaleRevisionError, EVERY_PLACE } from '@saha-textile/core-domain';
+import { StaleRevisionError, EVERY_PLACE, type TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -45,6 +45,8 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		TaxInvoiceModel,
 	];
 	const wipe = () => Promise.all(models.map((m) => m.deleteMany({})));
+	const inStep = <T>(work: (context: TransactionContext) => Promise<T>) =>
+		new MongoTransactionManager().withTransaction(work);
 	const ledger = (id: string, systemKey: string | null): Ledger => ({
 		id,
 		systemKey,
@@ -110,8 +112,10 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		expect((await repo.chart()).groups[0]?.roles).toEqual(['cash_in_hand']);
 		expect((await repo.chart()).ledgers.find((l) => l.id === 'cash')?.roles).toEqual(['cash']);
 		const renamed = { ...ledger('rent', null), name: 'Shop rent', updatedAt: '2026-11-23T11:00:00.000Z' };
-		await repo.saveLedger(renamed, at);
-		await expect(repo.saveLedger({ ...renamed, name: 'Again' }, at)).rejects.toBeInstanceOf(StaleRevisionError);
+		await inStep((context) => repo.changeLedger(renamed, at, context));
+		await expect(
+			inStep((context) => repo.changeLedger({ ...renamed, name: 'Again' }, at, context)),
+		).rejects.toBeInstanceOf(StaleRevisionError);
 	});
 
 	it('adds many ledgers in one go with the step they are made for, or none of them', async () => {
@@ -134,6 +138,49 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		expect(await standing()).toEqual(expect.arrayContaining(many));
 		expect(await standing()).toHaveLength(3);
 		await LedgerModel.deleteMany({ _id: { $in: many.map((l) => l.id) } });
+	});
+
+	it('adds and changes a ledger and adds a group with the step they are part of, or not at all', async () => {
+		const add = (after: () => void) =>
+			inStep(async (context) => {
+				await repo.addLedger(ledger('till', null), context);
+				after();
+			});
+		/** The till's name and the groups as they are saved, whatever step is running. */
+		const names = async () => {
+			const { ledgers, groups } = await repo.chart();
+			return [ledgers.filter((one) => one.id === 'till').map((one) => one.name), groups.map((one) => one.id)];
+		};
+		await expect(
+			add(() => {
+				throw new Error('entry_refused');
+			}),
+		).rejects.toThrow('entry_refused');
+		expect(await names()).toEqual([[], ['g_cash']]);
+		await add(() => undefined);
+		const group = (await repo.chart()).groups[0]!;
+		const step = (work: () => void) =>
+			inStep(async (context) => {
+				await repo.changeLedger({ ...ledger('till', null), name: 'Front till' }, at, context);
+				await repo.saveGroup({ ...group, id: 'g_tills', systemKey: null }, context);
+				// The step reads what it changed; read as saved, nothing is changed yet.
+				expect((await repo.ledgersIn(['g_cash'], context)).map((one) => one.name)).toContain('Front till');
+				expect(await names()).toEqual([['till'], ['g_cash']]);
+				work();
+			});
+		await expect(
+			step(() => {
+				throw new Error('box_refused');
+			}),
+		).rejects.toThrow('box_refused');
+		expect(await names()).toEqual([['till'], ['g_cash']]);
+		await step(() => undefined);
+		expect(await names()).toEqual([['Front till'], ['g_cash', 'g_tills']]);
+		// Somebody else saved it since it was read: refused, and nothing of the step stays.
+		await expect(
+			inStep((context) => repo.changeLedger(ledger('till', null), '2026-04-01', context)),
+		).rejects.toBeInstanceOf(StaleRevisionError);
+		await Promise.all([LedgerModel.deleteOne({ _id: 'till' }), AccountGroupModel.deleteOne({ _id: 'g_tills' })]);
 	});
 
 	it('writes a voucher with its lines in one transaction and refuses a repeated key', async () => {
@@ -462,12 +509,15 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			updatedAt: at,
 		});
 		expect((await repo.chart()).groups.map((g) => g.id)).toContain('g_bank');
-		await repo.saveLedger(ledger('hdfc', null), null);
-		await expect(repo.saveLedger(ledger('hdfc', null), null)).rejects.toBeInstanceOf(StaleRevisionError);
-		await expect(repo.saveLedger(ledger('ghost', null), at)).rejects.toBeInstanceOf(StaleRevisionError);
+		const add = (id: string) => inStep((context) => repo.addLedger(ledger(id, null), context));
+		await add('hdfc');
+		await expect(add('hdfc')).rejects.toBeInstanceOf(StaleRevisionError);
+		await expect(inStep((context) => repo.changeLedger(ledger('ghost', null), at, context))).rejects.toBeInstanceOf(
+			StaleRevisionError,
+		);
 		const boom = new Error('disk_full');
 		vi.spyOn(LedgerModel, 'create').mockRejectedValueOnce(boom as never);
-		await expect(repo.saveLedger(ledger('sbi', null), null)).rejects.toBe(boom);
+		await expect(add('sbi')).rejects.toBe(boom);
 		vi.spyOn(JournalVoucherModel, 'create').mockRejectedValueOnce(boom as never);
 		await expect(repo.insertVoucher(voucher('v7', 'key-seven-0007', '2026-11-07', 10))).rejects.toBe(boom);
 		await AccountGroupModel.deleteMany({});

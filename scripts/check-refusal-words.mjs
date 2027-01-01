@@ -81,6 +81,7 @@ export const SAID = {
  */
 const SHOPPER_TOO = [
 	'addresses/address-book.service.ts',
+	'common/once/once.interceptor.ts',
 	'consent/marketing-consent.service.ts',
 	'media/reviews.service.ts',
 ];
@@ -510,7 +511,7 @@ export const SCREENS = [
 	},
 	{
 		file: 'media/reviews.service.ts',
-		by: ['presignPhoto', 'submit', 'update'],
+		by: ['presignPhoto', 'refuseSecond', 'submit', 'update'],
 		prefix: 'refused_',
 		words: SHOP_WORDS,
 		named: [`${SHOP}/core/media/review-refusal.ts`, 'REVIEW_REFUSALS'],
@@ -534,6 +535,12 @@ export const SCREENS = [
 	},
 	// A save over someone else's (`staleSaveText`), and a saved setting nobody can read, said the same on every screen.
 	{ file: 'common/coded-refusal.ts', prefix: 'ship_err_' },
+	// A form that was saved already, on whatever screen it is.
+	{
+		file: 'common/once/',
+		prefix: 'refused_',
+		named: [`${ADMIN}/data-access/services/error.service.ts`, 'CODED_WORDS'],
+	},
 	{
 		file: 'common/http-exception.filter.ts',
 		prefix: '',

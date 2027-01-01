@@ -30,6 +30,7 @@ import {
 	soldCardExpiry,
 	istDay,
 	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -43,7 +44,8 @@ import {
 	SettingsLog,
 	type SettingsSteps,
 } from '../infra/settings-log';
-import { GEO_DATA_PORT, GIFT_CARD_DESIGN_REPOSITORY } from '../infra/tokens';
+import { GEO_DATA_PORT, GIFT_CARD_DESIGN_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import { addingOnce } from '../common/once/adding-once';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (amount: number): number => roundMoney(amount);
@@ -97,6 +99,8 @@ export class GiftCardCatalogueService {
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange' | 'limits'>,
 		/** The edit log; a service made by hand writes none, and the app always wires it. */
 		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/* ------------------------------------------------------------------ settings */
@@ -131,16 +135,20 @@ export class GiftCardCatalogueService {
 	async addOccasion(write: GiftCardOccasionWrite, by: string | null, now = new Date()): Promise<GiftCardOccasion> {
 		await this.checkSeason(write.season, null, now);
 		const at = now.toISOString();
-		return this.log.step(
-			{ ...OCCASION_LINE, action: 'settings.gift_card_occasion.create', by },
-			async (context) => {
-				const position = (await this.store.listOccasions(context)).length;
-				const made = await this.store.insertOccasion(
-					{ id: `gco_${randomUUID()}`, ...write, position, createdAt: at, updatedAt: at },
-					context,
-				);
-				return logged(null, made);
-			},
+		const line = { ...OCCASION_LINE, action: 'settings.gift_card_occasion.create', by };
+		return addingOnce(
+			this.transactions,
+			'giftCardOccasion',
+			() =>
+				this.log.step(line, async (context) => {
+					const position = (await this.store.listOccasions(context)).length;
+					const made = await this.store.insertOccasion(
+						{ id: `gco_${randomUUID()}`, ...write, position, createdAt: at, updatedAt: at },
+						context,
+					);
+					return logged(null, made);
+				}),
+			({ id, name }) => ({ id, number: named(name, 'en') }),
 		);
 	}
 
@@ -194,22 +202,23 @@ export class GiftCardCatalogueService {
 	async addDesign(write: GiftCardDesignWrite, by: string | null, now = new Date()): Promise<GiftCardDesign> {
 		await this.occasion(write.occasionId);
 		const at = now.toISOString();
-		return this.log.step({ ...DESIGN_LINE, action: 'settings.gift_card_design.create', by }, async (context) => {
-			const position = (await this.store.list(write.occasionId, context)).length;
-			const made = await this.store.insert(
-				{
-					id: `gcd_${randomUUID()}`,
-					...write,
-					position,
-					art: null,
-					history: [],
-					createdAt: at,
-					updatedAt: at,
-				},
-				context,
-			);
-			return logged(null, made);
-		});
+		const line = { ...DESIGN_LINE, action: 'settings.gift_card_design.create', by };
+		return addingOnce(
+			this.transactions,
+			'giftCardDesign',
+			() =>
+				this.log.step(line, async (context) => {
+					const position = (await this.store.list(write.occasionId, context)).length;
+					const id = `gcd_${randomUUID()}`;
+					const made = await this.store.insert(
+						{ id, ...write, position, art: null, history: [], createdAt: at, updatedAt: at },
+						context,
+					);
+					return logged(null, made);
+				}),
+			// A design may have no name of its own.
+			({ id }) => ({ id }),
+		);
 	}
 
 	async updateDesign(
@@ -281,6 +290,8 @@ export class GiftCardCatalogueService {
 			this.store.list(),
 			this.dates.limits('giftCard.sendAt', { person: null, now }),
 		]);
+		// A plan always has a last day (`DATE_MEANING_RULES`).
+		const furthest = sending.last as DateLimit;
 		const groups = shopOccasions(
 			occasions,
 			designs.map((design) => ({ ...design, hasArt: !!design.art })),
@@ -293,8 +304,8 @@ export class GiftCardCatalogueService {
 			maxINR: settings.maxINR,
 			validityMonths: settings.validityMonths,
 			validUntil: soldCardExpiry(today, settings.validityMonths),
-			// A plan always has a last day (`DATE_MEANING_RULES`).
-			sendUntil: (sending.last as DateLimit).on,
+			sendUntil: furthest.on,
+			sendWithinDays: furthest.ahead?.count ?? null,
 			buyerRefundDays: GIFT_CARD_BUYER_REFUND_DAYS,
 			occasions: groups.map(({ occasion, inSeason, designs: own }) => ({
 				id: occasion.id,
@@ -328,7 +339,8 @@ export class GiftCardCatalogueService {
 			);
 		if (choice.delivery === 'send') await this.checkMobile(choice.recipientMobile);
 		const settings = await this.settings();
-		// "On a date": a moment still to come (India time, chosen in the shop), and no further ahead than plans go.
+		// "On a date": a moment still to come (India time, chosen in the shop), and no further ahead than gift cards may be
+		// sent. Judged again at the checkout, so a card kept in the bag goes by the day of the order.
 		if (choice.delivery === 'send' && choice.sendAt)
 			await this.dates.check('giftCard.sendAt', choice.sendAt, { person: null, now, path: 'sendAt' });
 		if (!settings.sellOnWebsite)

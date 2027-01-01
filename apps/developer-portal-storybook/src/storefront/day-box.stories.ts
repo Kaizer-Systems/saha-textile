@@ -19,11 +19,11 @@ const meta = {
 	tags: ['autodocs'],
 	parameters: { application: 'storefront' },
 	decorators: [applicationConfig({ providers: [words] })],
-	args: { boxId: 'send_on', value: '2026-05-10', first: '2026-05-08', last: '2027-05-08' },
+	args: { boxId: 'send_on', value: '2026-05-10', first: '2026-05-08', last: '2027-05-08', ahead: null },
 	render: (args) => ({
 		props: args,
 		template: `<section class="storybookComponentStage"><label class="form-label" [attr.for]="boxId">Day</label>
-			<app-day-box [boxId]="boxId" [first]="first" [last]="last" [(value)]="value" /></section>`,
+			<app-day-box [boxId]="boxId" [first]="first" [last]="last" [ahead]="ahead" [(value)]="value" /></section>`,
 	}),
 } satisfies Meta<DayBox>;
 
@@ -37,6 +37,9 @@ export const NothingChosen: Story = { args: { value: '' } };
 
 /** The calendar, with the limits written under it. */
 export const Open: Story = { play: open };
+
+/** A last day so many days ahead: the line says how many, as on the gift card page. */
+export const DaysAhead: Story = { args: { last: '2026-08-06', ahead: 90 }, play: open };
 
 /** Two days only: the arrows lead to no other month, and every other day is grey. */
 export const FewDays: Story = { args: { value: '2026-05-08', last: '2026-05-09' }, play: open };

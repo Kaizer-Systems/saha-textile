@@ -90,6 +90,8 @@ describe('MediaProfilesService: adding, editing and deleting (F01–F03, step 2c
 		expect(rows.save).toHaveBeenCalledWith(made);
 		expect(log.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'media.profile.create', entityId: 'saree_2x3' }),
+			// In the profile's own step.
+			{},
 		);
 		// A name already taken gets a number.
 		const again = await new MediaProfilesService(repository([...SEEDED_MEDIA_PROFILES, made]), audit()).create(

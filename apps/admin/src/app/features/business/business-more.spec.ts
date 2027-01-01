@@ -1,3 +1,4 @@
+import { type HttpContext } from '@angular/common/http';
 import { type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
@@ -11,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { ONCE_ITEM, ONCE_STEP } from '@core/interceptors/request-flags';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -661,13 +663,45 @@ describe('business form: saving (bz02, bz05, so01)', () => {
 		expect(supplierOnly.gateway.setStanding).not.toHaveBeenCalled();
 		const created = await ready({ id: null });
 		created.c.form.patchValue({ legalName: 'New', line: 'L', pin: '700001', kind: 'unregistered' });
-		created.c.draftAddresses.set([{ label: 'A' } as never, { label: 'B' } as never]);
+		created.c.draftAddresses.set([
+			{ id: 'draft_a', body: { label: 'A' } as never },
+			{ id: 'draft_b', body: { label: 'B' } as never },
+		]);
 		await created.c.save();
 		expect(created.gateway.addAddress).toHaveBeenCalledTimes(2);
 		expect(created.notifier.showSuccess).toHaveBeenCalledWith('biz_created');
 		created.c.form.controls.legalName.setValue('');
 		await created.c.save();
 		expect(created.gateway.save).toHaveBeenCalledTimes(1);
+	});
+
+	it('sends every step under its own name again when an address failed, so that nothing is added twice', async () => {
+		const { c, gateway, notifier } = await ready({ id: null });
+		c.form.patchValue({ legalName: 'New', line: 'L', pin: '700001', kind: 'unregistered' });
+		c.draftAddresses.set([
+			{ id: 'draft_a', body: { label: 'A' } as never },
+			{ id: 'draft_b', body: { label: 'B' } as never },
+		]);
+		const fine = gateway.addAddress.getMockImplementation() as never;
+		gateway.addAddress.mockImplementationOnce(fine).mockReturnValueOnce(throwError(() => new Error('down')));
+		await c.save();
+		expect(notifier.showError).toHaveBeenCalledTimes(1);
+		await c.save();
+		expect(notifier.showSuccess).toHaveBeenCalledWith('biz_created');
+		const said = (call: unknown[]) => {
+			const context = call.at(-1) as HttpContext;
+			return [context.get(ONCE_STEP), context.get(ONCE_ITEM)];
+		};
+		expect(gateway.save.mock.calls.map(said)).toEqual([
+			[true, null],
+			[true, null],
+		]);
+		expect(gateway.addAddress.mock.calls.map(said)).toEqual([
+			[true, 'draft_a'],
+			[true, 'draft_b'],
+			[true, 'draft_a'],
+			[true, 'draft_b'],
+		]);
 	});
 
 	it('puts each refusal beside its field', async () => {

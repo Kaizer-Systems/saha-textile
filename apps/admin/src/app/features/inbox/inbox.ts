@@ -33,7 +33,7 @@ import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-c
 import { Editor, NgxEditorModule, type Toolbar, toHTML } from 'ngx-editor';
 import { type Subscription, firstValueFrom } from 'rxjs';
 
-import { type RefusalWords } from '@core/accounts/books-refusal';
+import { refusalCode, type RefusalWords } from '@core/accounts/books-refusal';
 import { MAILBOXES_PAGES, pageRefusal } from '@core/accounts/page-refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { INBOX_KEY, INBOX_REFRESH_MS, MailboxGateway, injectInboxSummaryQuery } from '@core/mailboxes/mailbox.gateway';
@@ -622,6 +622,8 @@ export class Inbox {
 
 	readonly draft = signal<Draft | null>(null);
 	private readonly draftId = signal<string | null>(null);
+	/** This opening of the compose box: one message, however often Send is pressed; the next one opened is another. */
+	private opening = '';
 	readonly files = signal<File[]>([]);
 	readonly sending = signal(false);
 	readonly sendProblem = signal<RefusalWords | null>(null);
@@ -1563,7 +1565,7 @@ export class Inbox {
 			// The text as it is now, with the Gmail draft the autosave made meanwhile.
 			const latest = this.draft() ?? draft;
 			const queued = await firstValueFrom(
-				this.gateway.send(mailboxId, await sendRequest(latest, this.files(), this.forceSend)),
+				this.gateway.send(mailboxId, await sendRequest(latest, this.files(), this.forceSend), this.opening),
 			);
 			this.offerUndo(mailboxId, queued);
 			this.forceSend = false;
@@ -1596,7 +1598,12 @@ export class Inbox {
 				);
 				return;
 			}
-			this.sendProblem.set(this.refusal(error, SEND_FAILED[status] ?? 'inbox_not_sent'));
+			this.sendProblem.set(
+				// The answer to the first Send got lost, and the text was changed before the second.
+				refusalCode(error) === 'once_saved_already_unnumbered'
+					? { key: 'inbox_sent_first_time', params: {} }
+					: this.refusal(error, SEND_FAILED[status] ?? 'inbox_not_sent'),
+			);
 			if (status === 400 || status === 404) await this.reload();
 		} finally {
 			this.sending.set(false);
@@ -1913,6 +1920,7 @@ export class Inbox {
 		this.collision.set(null);
 		this.sendProblem.set(null);
 		this.forceSend = false;
+		this.opening = crypto.randomUUID();
 		this.draftId.set(id);
 		this.draft.set(draft);
 		keepDraft(id, draft);

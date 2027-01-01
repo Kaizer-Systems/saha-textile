@@ -97,6 +97,12 @@ describe('saved page blocks: the remaining cases', () => {
 		);
 	});
 
+	it('answers a save sent again with the block as it is now, or says that it was removed since', async () => {
+		const { service } = await setup();
+		await expect(service.one('blk_free')).resolves.toMatchObject({ block: { id: 'blk_free' }, linkedUses: 0 });
+		await expect(service.one('blk_none')).rejects.toMatchObject(refused('once_saved_removed'));
+	});
+
 	it('deletes a block nobody links, and refuses one that does not exist or is linked', async () => {
 		const { service, blocks } = await setup();
 		await expect(service.remove('adm_1', 'blk_none')).rejects.toMatchObject(refused('saved_block_not_found'));

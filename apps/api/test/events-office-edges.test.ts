@@ -39,7 +39,9 @@ const harness = (heldTags: readonly string[] | null) => {
 		hold: vi.fn(async (ids: readonly string[]) => (steps.push('held'), ids.filter((id) => heldTags?.includes(id)))),
 	};
 	const transactions = {
+		// A step begun inside another is part of it, as the database's own manager has it.
 		withTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => {
+			if (steps.at(0) === 'begun' && steps.at(-1) !== 'kept') return work(CONTEXT);
 			steps.push('begun');
 			const done = await work(CONTEXT);
 			steps.push('kept');

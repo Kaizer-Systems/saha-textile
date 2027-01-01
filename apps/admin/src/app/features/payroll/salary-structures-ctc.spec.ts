@@ -174,11 +174,10 @@ describe('salary structures built from the yearly CTC (SR1)', () => {
 		const { page, calls } = await structures();
 		page.name.set('Floor staff');
 		await page.save();
-		expect(calls.createStructure).toHaveBeenLastCalledWith({
-			name: 'Floor staff',
-			examplePayINR: 20_000,
-			components: starterComponents(),
-		});
+		expect(calls.createStructure).toHaveBeenLastCalledWith(
+			{ name: 'Floor staff', examplePayINR: 20_000, components: starterComponents() },
+			expect.any(String),
+		);
 		page.pick(template({ basis: 'ctc', exampleCtcYearINR: 420_000 }));
 		await page.save();
 		expect(calls.updateStructure).toHaveBeenLastCalledWith('t1', {

@@ -114,6 +114,7 @@ function build(
 			nameOf: async () => 'Rina',
 			guardStale: async <T>(work: () => Promise<T>) => work(),
 			inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+			adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
 			shopDetails: async () => ({ legalName: 'Saha Textile', gstin: null, address: 'Barasat' }),
 		} as never,
 		purchasePlaces(),

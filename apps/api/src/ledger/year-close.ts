@@ -752,16 +752,14 @@ export class YearCloseService {
 			askedAt: now.toISOString(),
 			lapsesOn: days ? addDays(today, days) : null,
 		};
-		await this.saveRecord({
+		const asking = {
 			...record,
 			reopenRequest: request,
 			history: [...history, asked],
 			updatedAt: now.toISOString(),
-		});
-		await this.log(principal.userId, 'accounts.year.reopen_asked', year, {
-			reason: write.reason,
-			lapsesOn: request.lapsesOn,
-		});
+		};
+		const said = { reason: write.reason, lapsesOn: request.lapsesOn };
+		await this.saveWithLine(asking, principal.userId, 'accounts.year.reopen_asked', said);
 		return this.view(year, now);
 	}
 
@@ -798,7 +796,7 @@ export class YearCloseService {
 			);
 			return this.view(year, now);
 		}
-		await this.saveRecord({
+		const refused = {
 			...record,
 			reopenRequest: null,
 			history: [
@@ -812,8 +810,9 @@ export class YearCloseService {
 				}),
 			],
 			updatedAt: now.toISOString(),
-		});
-		await this.log(by, 'accounts.year.reopen_refused', year, { reason: write.reason, requestId: request.id });
+		};
+		const said = { reason: write.reason, requestId: request.id };
+		await this.saveWithLine(refused, by, 'accounts.year.reopen_refused', said);
 		return this.view(year, now);
 	}
 
@@ -893,7 +892,7 @@ export class YearCloseService {
 		const byName = await this.ledger.nameOf(principal.userId);
 		const at = now.toISOString();
 		const waiting = reopenRequestStands(record.reopenRequest, istDay(now)) ? record.reopenRequest : null;
-		await this.saveRecord({
+		const finalised = {
 			...record,
 			finalised: { ...write, by: principal.userId, byName, at },
 			// A request still waiting is closed by the mark: a finalised year never reopens.
@@ -921,8 +920,8 @@ export class YearCloseService {
 				}),
 			],
 			updatedAt: at,
-		});
-		await this.log(principal.userId, 'accounts.year.finalised', year, { ...write });
+		};
+		await this.saveWithLine(finalised, principal.userId, 'accounts.year.finalised', { ...write });
 		return this.view(year, now);
 	}
 
@@ -1225,6 +1224,19 @@ export class YearCloseService {
 			...(await this.books.vouchersOfSource('yearClose', year)),
 		];
 		return posted.filter((voucher) => !voucher.reversedById && !voucher.reversalOfId);
+	}
+
+	/** The year's record and its line in the edit log, both or neither. */
+	private async saveWithLine(
+		record: YearCloseRecord,
+		by: string,
+		action: string,
+		said: Record<string, unknown>,
+	): Promise<void> {
+		await this.transactions.withTransaction(async (context) => {
+			await this.saveRecord(record, context);
+			await this.log(by, action, record.year, said, context);
+		});
 	}
 
 	/** Saves the year's record as its next revision; a record someone else saved meanwhile is refused (NB-30). */

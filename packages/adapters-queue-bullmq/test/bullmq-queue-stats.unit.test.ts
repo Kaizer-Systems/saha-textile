@@ -33,13 +33,13 @@ describe('BullMqQueueStats', () => {
 		]);
 	});
 
-	it('serves the media and document queues by default', async () => {
+	it('serves the media queue and both document queues by default', async () => {
 		const asked: string[] = [];
 		await new BullMqQueueStats(redis, undefined, async (name) => {
 			asked.push(name);
 			return {};
 		}).counts();
-		expect(asked).toEqual(['saha-textile-media', 'saha-textile-documents']);
+		expect(asked).toEqual(['saha-textile-media', 'saha-textile-documents', 'saha-textile-long-documents']);
 	});
 
 	it.each([undefined, 'test-redis-value'])(

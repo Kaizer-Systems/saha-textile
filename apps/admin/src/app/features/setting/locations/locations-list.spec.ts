@@ -332,7 +332,7 @@ describe('the locations list (K1)', () => {
 	});
 
 	it('opens the first file of a stock too long for one PDF, and the pop-up gives the others to open', async () => {
-		const items = Array.from({ length: 900 }, (_, i) => ({ ...stockPage(1).items[0]!, variantId: `v${i}` }));
+		const items = Array.from({ length: 3_500 }, (_, i) => ({ ...stockPage(1).items[0]!, variantId: `v${i}` }));
 		const read = vi.fn((_: string, { page, pageSize }: { page: number; pageSize: number }) =>
 			of({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length }),
 		);
@@ -346,7 +346,7 @@ describe('the locations list (K1)', () => {
 		const done = page.printStock(page.rows()[0]!);
 		const file = async () => vi.waitFor(() => http.expectOne((r) => r.url.endsWith('/admin/exports')));
 		const first = await file();
-		expect(first.request.body.fileName).toBe('stock-bar-rows-1-to-666-part-1-of-2');
+		expect(first.request.body.fileName).toBe('stock-bar-rows-1-to-3333-part-1-of-2');
 		first.flush(new Blob(['%PDF']));
 		await done;
 		expect(opened).toHaveLength(1);

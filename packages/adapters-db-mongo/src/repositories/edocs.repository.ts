@@ -69,7 +69,11 @@ export class MongoEDocRepository implements EDocRepository {
 	}
 
 	async findActive(kind: 'eInvoice' | 'eWayBill', documentId: string): Promise<EDocument | null> {
-		const doc = await EDocumentModel.findOne({ kind, documentId, status: 'active' }).lean<AggregateDoc>().exec();
+		const doc = await EDocumentModel.findOne({ kind, documentId, status: 'active' }, null, {
+			session: sessionFrom(),
+		})
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? EDocument.parse({ ...strip(doc), id: doc._id }) : null;
 	}
 
@@ -101,7 +105,7 @@ export class MongoEDocRepository implements EDocRepository {
 
 	async insert(doc: EDocument): Promise<void> {
 		const { id, ...rest } = doc;
-		await EDocumentModel.create({ _id: id, ...rest });
+		await EDocumentModel.create([{ _id: id, ...rest }], { session: sessionFrom() });
 	}
 
 	async change(id: string, { partB, ...fields }: EDocumentChange): Promise<EDocument | null> {
@@ -116,6 +120,7 @@ export class MongoEDocRepository implements EDocRepository {
 		const doc = await EDocumentModel.findOneAndUpdate({ _id: id, status: 'active' }, [{ $set: set }], {
 			new: true,
 			updatePipeline: true,
+			session: sessionFrom(),
 		})
 			.lean<AggregateDoc>()
 			.exec();
@@ -160,7 +165,7 @@ export class MongoEDocRepository implements EDocRepository {
 
 	async logCall(call: EDocCall): Promise<void> {
 		const { id, ...rest } = call;
-		await EDocCallModel.create({ _id: id, ...rest });
+		await EDocCallModel.create([{ _id: id, ...rest }], { session: sessionFrom() });
 	}
 
 	async listCalls(

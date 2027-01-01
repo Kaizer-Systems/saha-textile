@@ -86,6 +86,8 @@ import {
 	waitsForImageProfiles,
 	foldersNamedBy,
 	searchWords,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
@@ -104,6 +106,7 @@ import {
 	LANGUAGE_COVERAGE_REPOSITORY,
 	SHARE_LINK_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { LanguageStore } from '../languages/language-store';
 import { missingFilter } from '../languages/missing-filter';
@@ -117,6 +120,7 @@ import {
 	tooManyPixels,
 } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
+import { addingOnce } from '../common/once/adding-once';
 
 /** Clean up (A44): a list's page size, the days a file must sit unused, the largest files shown, groups read. */
 const CLEAN_UP_PAGE = 50;
@@ -205,6 +209,8 @@ export class MediaLibraryService {
 		@Optional() @Inject(LANGUAGE_COVERAGE_REPOSITORY) private readonly coverage?: LanguageCoverageRepository,
 		/** A photo's swatch cuts (brief P11), so the same square is cut once. */
 		@Optional() @Inject(MEDIA_CUT_REPOSITORY) private readonly cuts?: MediaCutRepository,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/**
@@ -401,7 +407,7 @@ export class MediaLibraryService {
 		const parent = body.parentId ? await this.requireFolder(body.parentId) : null;
 		if (parent?.trashedAt) throw refuse('target_in_trash');
 		const siblings = await this.folders.listChildren(parent?.id ?? null, { trashed: false });
-		const folder = await this.folders.save({
+		const added: MediaFolder = {
 			id: `fld_${randomUUID()}`,
 			parentId: parent?.id ?? null,
 			name: freeName(
@@ -414,9 +420,23 @@ export class MediaLibraryService {
 			trashedAt: null,
 			trashedFrom: null,
 			createdBy: actor,
-		});
-		await this.record(actor, 'media.folder.create', { folders: [folder.id] }, folder.id);
+		};
+		const folder = await addingOnce(
+			this.transactions,
+			'mediaFolder',
+			async (context) => {
+				const saved = await this.folders.save(added);
+				await this.record(actor, 'media.folder.create', { folders: [saved.id] }, saved.id, context);
+				return saved;
+			},
+			({ id }) => ({ id }),
+		);
 		return this.folderRow(folder, new Set(), '', new Date());
+	}
+
+	/** A folder just added: the second answer to a save of it. */
+	async folderAdded(id: string): Promise<MediaFolderRow> {
+		return this.folderRow(await this.requireFolder(id), new Set(), '', new Date());
 	}
 
 	async renameFolder(actor: string, id: string, typed: string): Promise<MediaOperationResult> {
@@ -448,34 +468,40 @@ export class MediaLibraryService {
 	}
 
 	async move(actor: string, request: MediaMoveRequest): Promise<MediaOperationResult> {
-		const target = request.toFolderId ? await this.requireFolder(request.toFolderId) : null;
-		const moves: { type: 'file' | 'folder'; id: string; from: string | null }[] = [];
-		for (const id of request.folderIds) {
-			const folder = await this.requireFolder(id);
-			const refusal = folderMoveRefusal(folder, target);
-			if (refusal) throw refuse(refusal);
-			if (folder.parentId === (target?.id ?? null)) continue;
-			await this.folders.move(id, target?.id ?? null, ancestorsUnder(target));
-			moves.push({ type: 'folder', id, from: folder.parentId });
-		}
-		if (target?.trashedAt) throw refuse('target_in_trash');
-		const files = await this.assets.findManyByIds(request.fileIds);
-		const moving = files.filter((asset) => (asset.folderId ?? null) !== (target?.id ?? null) && !asset.trashedAt);
-		// Names stay unique in the folder they arrive in: "(1)", "(2)".
-		const taken = await this.files.namesIn(target?.id ?? null);
-		for (const asset of moving) {
-			const name = freeName(fileName(asset), taken);
-			if (name !== fileName(asset)) await this.files.rename(asset.id, name);
-			taken.push(name);
-			moves.push({ type: 'file', id: asset.id, from: asset.folderId ?? null });
-		}
-		await this.files.moveTo(
-			moving.map((asset) => asset.id),
-			target?.id ?? null,
-		);
-		await this.recount([target?.id ?? null, ...moves.map((move) => move.from)]);
-		const undoId = moves.length ? await this.record(actor, 'media.move', { moves, to: target?.id ?? null }) : null;
-		return { done: moves.length, inUse: [], undoId };
+		return this.step(async (context) => {
+			const target = request.toFolderId ? await this.requireFolder(request.toFolderId) : null;
+			if (target?.trashedAt) throw refuse('target_in_trash');
+			const moves: { type: 'file' | 'folder'; id: string; from: string | null }[] = [];
+			for (const id of request.folderIds) {
+				const folder = await this.requireFolder(id);
+				const refusal = folderMoveRefusal(folder, target);
+				if (refusal) throw refuse(refusal);
+				if (folder.parentId === (target?.id ?? null)) continue;
+				await this.folders.move(id, target?.id ?? null, ancestorsUnder(target));
+				moves.push({ type: 'folder', id, from: folder.parentId });
+			}
+			const files = await this.assets.findManyByIds(request.fileIds);
+			const moving = files.filter(
+				(asset) => (asset.folderId ?? null) !== (target?.id ?? null) && !asset.trashedAt,
+			);
+			// Names stay unique in the folder they arrive in: "(1)", "(2)".
+			const taken = await this.files.namesIn(target?.id ?? null);
+			for (const asset of moving) {
+				const name = freeName(fileName(asset), taken);
+				if (name !== fileName(asset)) await this.files.rename(asset.id, name);
+				taken.push(name);
+				moves.push({ type: 'file', id: asset.id, from: asset.folderId ?? null });
+			}
+			await this.files.moveTo(
+				moving.map((asset) => asset.id),
+				target?.id ?? null,
+			);
+			await this.recount([target?.id ?? null, ...moves.map((move) => move.from)]);
+			const undoId = moves.length
+				? await this.record(actor, 'media.move', { moves, to: target?.id ?? null }, null, context)
+				: null;
+			return { done: moves.length, inUse: [], undoId };
+		});
 	}
 
 	// --- Trash --------------------------------------------------------------------------------------
@@ -487,64 +513,87 @@ export class MediaLibraryService {
 	async trash(actor: string, selection: MediaSelection, now = new Date()): Promise<MediaOperationResult> {
 		const at = now.toISOString();
 		const { inUse, trashFolders, trashFiles, insideTrashed } = await this.trashPlan(selection);
-		await this.folders.setTrashed(
-			trashFolders.map((folder) => folder.id),
-			at,
-			new Map(trashFolders.map((folder) => [folder.id, folder.parentId])),
-		);
 		const fileIds = [...new Set([...trashFiles, ...insideTrashed].map((asset) => asset.id))];
 		const from = new Map([...trashFiles, ...insideTrashed].map((asset) => [asset.id, asset.folderId ?? null]));
-		await this.files.setTrashed(fileIds, at, from);
-		await this.links.stopForAssets(fileIds, at);
-		await this.recount([...from.values(), ...trashFolders.map((folder) => folder.parentId)]);
 		const done = trashFolders.length + trashFiles.length;
-		const undoId = done
-			? await this.record(actor, 'media.trash', {
-					files: trashFiles.map((asset) => asset.id),
-					folders: trashFolders.map((folder) => folder.id),
-					inside: insideTrashed.map((asset) => asset.id),
-				})
-			: null;
+		const undoId = await this.step(async (context) => {
+			await this.folders.setTrashed(
+				trashFolders.map((folder) => folder.id),
+				at,
+				new Map(trashFolders.map((folder) => [folder.id, folder.parentId])),
+			);
+			await this.files.setTrashed(fileIds, at, from);
+			await this.links.stopForAssets(fileIds, at);
+			await this.recount([...from.values(), ...trashFolders.map((folder) => folder.parentId)]);
+			if (!done) return null;
+			const taken = {
+				files: trashFiles.map((asset) => asset.id),
+				folders: trashFolders.map((folder) => folder.id),
+				inside: insideTrashed.map((asset) => asset.id),
+			};
+			return this.record(actor, 'media.trash', taken, null, context);
+		});
 		return { done, inUse, undoId };
 	}
 
 	async restore(actor: string, request: MediaRestoreRequest): Promise<MediaOperationResult> {
-		let done = 0;
-		const restoredFolders = new Set<string>();
-		const bringBack = async (folder: MediaFolder) => {
-			// A folder comes back with its own old parent, or to My files when that is gone too.
-			const parent = folder.trashedFrom ? await this.folders.findById(folder.trashedFrom) : null;
-			const target = restoreTarget(folder.trashedFrom, parent, request.whenFolderGone);
-			if (target.restoreFolder && parent) await bringBack(parent);
-			if (target.folderId !== folder.parentId)
-				await this.folders.move(folder.id, target.folderId, ancestorsUnder(target.folderId ? parent : null));
-			await this.folders.setTrashed([folder.id], null, new Map());
-			const inside = await this.files.listInFolders([folder.id]);
-			await this.files.setTrashed(
-				inside.filter((asset) => asset.trashedAt).map((asset) => asset.id),
-				null,
-				new Map(),
-			);
-			restoredFolders.add(folder.id);
-		};
-		for (const folder of await this.folders.findManyByIds(request.folderIds)) {
-			if (!folder.trashedAt) continue;
-			await bringBack(folder);
-			done += 1;
-		}
-		const files = await this.assets.findManyByIds(request.fileIds);
-		const restoreTo = new Map<string, string | null>();
-		for (const asset of files.filter((row) => row.trashedAt)) {
-			const folder = asset.trashedFrom ? await this.folders.findById(asset.trashedFrom) : null;
-			const target = restoreTarget(asset.trashedFrom ?? null, folder, request.whenFolderGone);
-			if (target.restoreFolder && folder && !restoredFolders.has(folder.id)) await bringBack(folder);
-			restoreTo.set(asset.id, target.folderId);
-		}
-		await this.files.setTrashed([...restoreTo.keys()], null, new Map(), restoreTo);
-		done += restoreTo.size;
-		await this.recount([...restoreTo.values(), ...restoredFolders]);
-		await this.record(actor, 'media.restore', { files: [...restoreTo.keys()], folders: [...restoredFolders] });
-		return { done, inUse: [], undoId: null };
+		return this.step(async (context) => {
+			let done = 0;
+			const restoredFolders = new Set<string>();
+			/** The files that came back with a folder. */
+			const inside = new Set<string>();
+			/** The folders whose figures are counted again: a restored one and every folder in it. */
+			const counted = new Set<string>();
+			const bringBack = async (folder: MediaFolder) => {
+				// A folder comes back with its own old parent, or to My files when that is gone too.
+				const { folder: parent, held } = await this.placeOf(folder.trashedFrom);
+				const target = restoreTarget(folder.trashedFrom, parent, request.whenFolderGone, held);
+				if (target.restoreFolder && held) await bringBack(held);
+				if (target.folderId !== folder.parentId)
+					await this.folders.move(
+						folder.id,
+						target.folderId,
+						ancestorsUnder(target.folderId ? parent : null),
+					);
+				// With it comes everything that went to Trash in the same action, each to its place in the folder. One
+				// action gives all of it one moment; what was in Trash on its own before has another, and stays.
+				const together = (rows: readonly { id: string; trashedAt: string | null }[]) =>
+					rows.filter((row) => row.trashedAt === folder.trashedAt).map((row) => row.id);
+				const subtree = await this.folders.listSubtree(folder.id);
+				const ids = subtree.map((row) => row.id);
+				const foldersBack = together(subtree);
+				const filesBack = together(await this.files.trashedIn(ids));
+				await this.folders.setTrashed(foldersBack, null, new Map());
+				await this.files.setTrashed(filesBack, null, new Map());
+				// A sub-folder whose own folder is gone for good comes back at the top, as it does when restored alone.
+				const there = new Set<string | null>(ids);
+				for (const row of subtree)
+					if (row.id !== folder.id && !there.has(row.parentId)) await this.folders.move(row.id, null, []);
+				for (const id of foldersBack) restoredFolders.add(id);
+				for (const id of filesBack) inside.add(id);
+				for (const id of ids) counted.add(id);
+			};
+			for (const folder of await this.folders.findManyByIds(request.folderIds)) {
+				if (!folder.trashedAt) continue;
+				await bringBack(folder);
+				done += 1;
+			}
+			const files = await this.assets.findManyByIds(request.fileIds);
+			const restoreTo = new Map<string, string | null>();
+			for (const asset of files.filter((row) => row.trashedAt)) {
+				const from = asset.trashedFrom ?? null;
+				const { folder, held } = await this.placeOf(from);
+				const target = restoreTarget(from, folder, request.whenFolderGone, held);
+				if (target.restoreFolder && held) await bringBack(held);
+				restoreTo.set(asset.id, target.folderId);
+			}
+			await this.files.setTrashed([...restoreTo.keys()], null, new Map(), restoreTo);
+			done += restoreTo.size;
+			await this.recount([...restoreTo.values(), ...counted]);
+			const back = { files: [...restoreTo.keys()], folders: [...restoredFolders], inside: [...inside] };
+			await this.record(actor, 'media.restore', back, null, context);
+			return { done, inUse: [], undoId: null };
+		});
 	}
 
 	/**
@@ -850,10 +899,15 @@ export class MediaLibraryService {
 					throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 				await this.storage.completeMultipartUpload({ key: asset.originalStorageKey, uploadId });
 			}
-			await this.assets.change(id, { processing: { state: 'ready', processedAt: now.toISOString() } });
+			const ready = { processing: { state: 'ready' as const, processedAt: now.toISOString() } };
+			await this.step(async (context) => {
+				// A second call at the same moment finds it ready.
+				if (!(await this.assets.change(id, ready, ['awaiting_upload']))) return;
+				await this.recount([asset.folderId]);
+				const file = { name: fileName(asset), bytes: asset.originalByteSize };
+				await this.record(actor, 'media.upload', file, id, context);
+			});
 			await this.storageCheck.release(`res_${id}`);
-			await this.recount([asset.folderId]);
-			await this.record(actor, 'media.upload', { name: fileName(asset), bytes: asset.originalByteSize }, id);
 		}
 		return { assetId: id, state: 'ready' };
 	}
@@ -865,21 +919,20 @@ export class MediaLibraryService {
 				throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 			// A second call at the same moment finds it in line already, or its versions made.
 			const inLine = { processing: { state: 'queued' as const } };
-			if (!(await this.assets.change(asset.id, inLine, ['awaiting_upload'])))
-				return { assetId: asset.id, state: 'ready' };
-			await this.queue.enqueue({ type: 'process', assetId: asset.id });
-			await this.storageCheck.release(`res_${asset.id}`);
-			await this.recount([asset.folderId ?? null]);
-			await this.record(
-				actor,
-				'media.upload',
-				{
+			const taken = await this.step(async (context) => {
+				if (!(await this.assets.change(asset.id, inLine, ['awaiting_upload']))) return false;
+				await this.recount([asset.folderId]);
+				const photo = {
 					name: fileName(asset),
 					bytes: asset.originalByteSize,
 					versions: asset.versions?.map((row) => row.id),
-				},
-				asset.id,
-			);
+				};
+				await this.record(actor, 'media.upload', photo, asset.id, context);
+				return true;
+			});
+			if (!taken) return { assetId: asset.id, state: 'ready' };
+			await this.queue.enqueue({ type: 'process', assetId: asset.id });
+			await this.storageCheck.release(`res_${asset.id}`);
 		}
 		// The upload is done; the versions are being made (the Media page shows each one's state).
 		return { assetId: asset.id, state: 'ready' };
@@ -1192,34 +1245,36 @@ export class MediaLibraryService {
 		const entry = recent.items.find((row) => row.id === undoId && row.actorUserId === actor);
 		if (!entry || recent.items.some((row) => row.metadata?.['undoes'] === undoId)) throw refuse('nothing_to_undo');
 		const meta = (entry.metadata ?? {}) as Record<string, unknown>;
-		if (entry.action === 'media.move') {
-			for (const move of (meta['moves'] as { type: string; id: string; from: string | null }[]) ?? []) {
-				if (move.type === 'file') await this.files.moveTo([move.id], move.from);
-				else {
-					const parent = move.from ? await this.folders.findById(move.from) : null;
-					await this.folders.move(move.id, move.from, ancestorsUnder(parent));
+		await this.step(async (context) => {
+			if (entry.action === 'media.move') {
+				for (const move of (meta['moves'] as { type: string; id: string; from: string | null }[]) ?? []) {
+					if (move.type === 'file') await this.files.moveTo([move.id], move.from);
+					else {
+						const parent = move.from ? await this.folders.findById(move.from) : null;
+						await this.folders.move(move.id, move.from, ancestorsUnder(parent));
+					}
 				}
-			}
-			await this.recount([
-				(meta['to'] as string | null) ?? null,
-				...((meta['moves'] as { from: string | null }[]) ?? []).map((move) => move.from),
-			]);
-		} else if (entry.action === 'media.rename') {
-			for (const rename of (meta['renames'] as { type: string; id: string; from: string }[]) ?? []) {
-				if (rename.type === 'file') await this.files.rename(rename.id, rename.from);
-				else {
-					const folder = await this.requireFolder(rename.id);
-					await this.folders.save({ ...folder, name: rename.from });
+				await this.recount([
+					(meta['to'] as string | null) ?? null,
+					...((meta['moves'] as { from: string | null }[]) ?? []).map((move) => move.from),
+				]);
+			} else if (entry.action === 'media.rename') {
+				for (const rename of (meta['renames'] as { type: string; id: string; from: string }[]) ?? []) {
+					if (rename.type === 'file') await this.files.rename(rename.id, rename.from);
+					else {
+						const folder = await this.requireFolder(rename.id);
+						await this.folders.save({ ...folder, name: rename.from });
+					}
 				}
-			}
-		} else if (entry.action === 'media.trash') {
-			await this.restore(actor, {
-				fileIds: [...((meta['files'] as string[]) ?? []), ...((meta['inside'] as string[]) ?? [])],
-				folderIds: (meta['folders'] as string[]) ?? [],
-				whenFolderGone: 'restore_folder',
-			});
-		} else throw refuse('nothing_to_undo');
-		await this.record(actor, 'media.undo', { undoes: undoId });
+			} else if (entry.action === 'media.trash') {
+				await this.restore(actor, {
+					fileIds: [...((meta['files'] as string[]) ?? []), ...((meta['inside'] as string[]) ?? [])],
+					folderIds: (meta['folders'] as string[]) ?? [],
+					whenFolderGone: 'restore_folder',
+				});
+			} else throw refuse('nothing_to_undo');
+			await this.record(actor, 'media.undo', { undoes: undoId }, null, context);
+		});
 		return { done: 1, inUse: [], undoId: null };
 	}
 
@@ -1287,7 +1342,14 @@ export class MediaLibraryService {
 			const folder = (await this.folders.findById(owner.folderId)) as MediaFolder;
 			for (const id of [folder.id, ...folder.ancestors]) blockedFolders.add(id);
 		}
-		const trashFolders = folders.filter((folder) => !blockedFolders.has(folder.id) && !folder.trashedAt);
+		// A folder that went to Trash with one above it is there already. Marked again it would have a moment of its own,
+		// and would stay in Trash when that one comes back with everything that went with it.
+		const above = await this.folders.findManyByIds([...new Set(folders.flatMap((folder) => folder.ancestors))]);
+		const inTrash = new Set(above.filter((folder) => folder.trashedAt).map((folder) => folder.id));
+		const trashFolders = folders.filter(
+			(folder) =>
+				!blockedFolders.has(folder.id) && !folder.trashedAt && !folder.ancestors.some((id) => inTrash.has(id)),
+		);
 		const blockedIds = new Set(inUse.map((row) => row.id));
 		const trashFiles = chosen.filter((asset) => !blockedIds.has(asset.id) && !asset.trashedAt);
 		// Files found by their folders always sit in one.
@@ -1301,6 +1363,18 @@ export class MediaLibraryService {
 		const cleaned = cleanMediaName(typed);
 		if (!cleaned.ok) throw refuse(cleaned.reason);
 		return cleaned.name;
+	}
+
+	/**
+	 * The folder something was in, and what holds it in Trash: that folder itself, or the nearest one above it. A folder
+	 * goes to Trash with everything in it, and only the one that was picked is marked.
+	 */
+	private async placeOf(id: string | null): Promise<{ folder: MediaFolder | null; held: MediaFolder | null }> {
+		const folder = id ? await this.folders.findById(id) : null;
+		if (!folder) return { folder: null, held: null };
+		const above = await this.folders.findManyByIds(folder.ancestors);
+		const upwards = [folder, ...folder.ancestors.map((up) => above.find((row) => row.id === up)).reverse()];
+		return { folder, held: upwards.find((row) => row?.trashedAt) ?? null };
 	}
 
 	private async requireFolder(id: string): Promise<MediaFolder> {
@@ -1344,6 +1418,14 @@ export class MediaLibraryService {
 		const folder = folders.get(folderId);
 		if (!folder) return '';
 		return [...folder.ancestors.map((id) => folders.get(id)?.name ?? ''), folder.name].filter(Boolean).join(' › ');
+	}
+
+	/**
+	 * One step: what is moved, the figures of the folders it leaves and reaches (`mediaFolders.files`, `.bytes`) and its
+	 * line in the edit log are saved together or not at all. A service made by hand has no steps; the app wires them.
+	 */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
 	}
 
 	private async recount(ids: readonly (string | null | undefined)[]): Promise<void> {
@@ -1563,6 +1645,7 @@ export class MediaLibraryService {
 		action: string,
 		metadata: Record<string, unknown>,
 		entityId: string | null = null,
+		context?: TransactionContext,
 	): Promise<string> {
 		const id = `audit_${randomUUID()}`;
 		const entry: AuditLog = {
@@ -1582,7 +1665,7 @@ export class MediaLibraryService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 		return id;
 	}
 }

@@ -4060,6 +4060,21 @@ type based normal datepickers any where."
 - **The opening stock screen names the stock transfer and the purchase entry** as the ways to bring stock to a place later,
   in place of the words "or a new branch".
 
+## Developer decision (2026-12-31) — a paper too long for one go is printed in parts and joined
+
+"can you assign a max cap on memory limit but not make the operation crash but make it run in batches if needed and then
+append it?" And on the package that joins the parts, after looking it up: "So, okay, fine. You can use it if it solves our
+problem."
+
+- **A long paper comes as one PDF.** It is drawn in parts that each fit in the worker's memory, one after another, and the
+  parts are joined. It looks like a paper drawn in one go: the table's heading on every page, the pages counted over the
+  whole paper, totals and signatures once at the end, and no page left half empty where two parts meet.
+- **A paper is refused only when not even a few pages of it can be drawn**, or when it can't be ready while a person waits.
+- **Short papers go first.** One that is asked for while a long one is drawn waits for the part in hand and no longer.
+- **`@cantoo/pdf-lib` 2.11.1 (MIT)** joins the parts, in the worker only. It replaces nothing: Chromium draws every page.
+
+How it works: `docs/backend/queues-and-worker.md`, "A paper too long for one go".
+
 ## Developer decision (2026-12-31) — a company is never converted to another kind
 
 **Developer (31 Dec):** "Yes, no company conversion in the middle should be allowed. Close that type of company and then open
@@ -4078,3 +4093,41 @@ Convert.
   on every save of another kind is refused, also one that comes at the same moment as the set-up.
 - **The kinds themselves stay** (what each kind sets, its charts, its tax rules), and so do books converted before: their
   opening voucher, locks and edit log are read as they are. No release step deletes anything.
+
+## Developer decision (2026-12-31) — how far ahead a gift card may be sent, and how long a promotional one lasts
+
+**Asked:** gift cards sent at most 90 days ahead, and a promotional card valid for at most 36 months. **Developer (31 Dec):**
+"Yes, if that fits and complies with all rules and regulations, then yes."
+
+- **A bought card is sent today or at most 90 days ahead**, by India's day. It was the company's Planning horizon (12 months);
+  where that is set shorter than 90 days, the shorter one holds. The day is judged when the card goes in the bag, when the bag
+  is read and at the checkout, by the day of the order.
+- **A promotional card's last day is at most 36 months after the day it is given**: the longest validity a sold card can have,
+  read from that list and not kept as a second number.
+- **Nothing saved is changed.** An order placed with a later day is sent on its day, and a promotional card keeps its last day.
+- **No setting and no law data.** Both are rules of the business with their names in one place (core
+  `date-rules/own-limits.ts`).
+- **Checked against the rules:** the RBI's Master Directions on Prepaid Payment Instruments, as updated on 30 Sep 2026.
+  Paragraph 2.1: an instrument that buys only its issuer's own goods and pays out no cash is a closed system, which is not a
+  payment system that needs the RBI's approval. Paragraph 13.1: the kinds that do fall under the Directions are valid for at
+  least one year from the last loading, and longer is allowed. Our sold cards are valid for 12, 24 or 36 months from the sale,
+  so both limits keep to it. A promotional card is given free and not sold.
+
+## Developer decision (2026-12-31) — every save that adds something happens once
+
+**Developer (31 Dec):** "yes. whatever you think is the industry standard way to prevent such a thing, and the next generation
+way of maintaining consistency and avoiding such error scenarios." And on which saves: "fix it everywhere."
+
+- **One way for all.** Every form carries a once-only key (`Idempotency-Key`, IETF draft "The Idempotency-Key HTTP Header
+  Field"). Save pressed twice, or again after the answer got lost, adds one record, and the person sees the usual "saved".
+- **One step.** The key, the record, what it also writes and its line in the edit log are saved together, or none of them.
+- **Something changed in between** is neither a second record nor silently the first one: the page says that it was saved the
+  first time, and under which number.
+- **A save without a key is refused** where the route adds something, from the first day.
+- **The key is kept 7 days**, without names, amounts or a copy of the answer.
+- **What stays without a key has its reason written down** in `scripts/adds-once.json`: it adds nothing, it writes over the
+  record it names, a unique number allows one, or it has a key of its own that is kept for good. A new route with neither
+  fails the build (`pnpm check:adds-once`).
+- **Not part of it:** a second piece put into the cart, which is meant as a second piece, and an email sent again.
+
+How it is built: [Saves that add something once](../backend/adds-once.md).

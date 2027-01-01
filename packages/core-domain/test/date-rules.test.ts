@@ -22,6 +22,7 @@ import {
 	openDays,
 	openNear,
 	opensOn,
+	OWN_LIMITS,
 	rangeProblem,
 	withForm,
 	youngestAgeFor,
@@ -1091,10 +1092,62 @@ describe('payroll’s money', () => {
 });
 
 describe('fields, names and settings', () => {
+	it('a gift card is sent at most 90 days ahead of today in India, or sooner where the company plans less far', () => {
+		const limits = (now: string, horizonMonths = 12) =>
+			dateBounds(DATE_FIELDS['giftCard.sendAt'], facts({ now, settings: { ...settings, horizonMonths } }));
+		const ahead = { count: 90, unit: 'days' };
+		// 23:59 on 31 December 2026 in India, and 00:01 on 1 January: a minute that moves the last day by one.
+		const before = limits('2026-12-31T18:29:00.000Z');
+		const after = limits('2026-12-31T18:31:00.000Z');
+		expect(before.last).toEqual({ on: '2027-03-31T18:29:59.999Z', why: 'beyond_own_limit', ahead });
+		expect(after.last).toEqual({ on: '2027-04-01T18:29:59.999Z', why: 'beyond_own_limit', ahead });
+		const why = (sent: string, bounds = before) => dateProblem(sent, bounds)?.why ?? null;
+		// The day before the last, the last to its last minute, and the first minute of the day after it.
+		expect(why('2027-03-30T06:00:00.000Z')).toBeNull();
+		expect(why('2027-03-31T18:29:00.000Z')).toBeNull();
+		expect(why('2027-03-31T18:30:00.000Z')).toBe('beyond_own_limit');
+		expect(why('2027-03-31T18:30:00.000Z', after)).toBeNull();
+		// Through 29 February 2028, which is one of the days.
+		expect(limits('2028-02-01T06:00:00.000Z').last?.on).toBe('2028-05-01T18:29:59.999Z');
+		// The company's own number where it ends sooner; from four months on it no longer does.
+		expect(limits('2026-12-31T06:00:00.000Z', 2).last).toEqual({
+			on: '2027-02-28T18:29:59.999Z',
+			why: 'beyond_horizon',
+		});
+		expect(limits('2026-12-31T06:00:00.000Z', 4).last?.why).toBe('beyond_own_limit');
+		// The calendar is given the same limit as a day, and still knows how far ahead it is.
+		expect(asDays(before).last).toEqual({ on: '2027-03-31', why: 'beyond_own_limit', ahead });
+	});
+
+	it('a card given away lasts at most as long as the longest a sold one can', () => {
+		expect(OWN_LIMITS.promotionalCard).toEqual({ count: 36, unit: 'months' });
+		const limits = (now: string) => dateBounds(DATE_FIELDS['giftCard.expiresOn'], facts({ now }));
+		const before = limits('2026-12-31T18:29:00.000Z');
+		expect(before.last).toEqual({
+			on: '2029-12-31',
+			why: 'beyond_own_limit',
+			ahead: { count: 36, unit: 'months' },
+		});
+		expect(limits('2026-12-31T18:31:00.000Z').last?.on).toBe('2030-01-01');
+		const why = (sent: string) => dateProblem(sent, before)?.why ?? null;
+		expect(['2029-12-30', '2029-12-31', '2030-01-01'].map(why)).toEqual([null, null, 'beyond_own_limit']);
+		// Given on 29 February: 28 February three years on, as a sold card's last day is.
+		expect(limits('2028-02-29T06:00:00.000Z').last?.on).toBe('2031-02-28');
+		// The company's plans have no say in it, and a saved day further on passes as long as it isn't changed.
+		const far = dateBounds(
+			DATE_FIELDS['giftCard.expiresOn'],
+			facts({ settings: { ...settings, horizonMonths: 1 } }),
+		);
+		expect(far.last?.on).toBe('2029-05-08');
+		expect(dateProblem('2035-01-01', far, '2035-01-01')).toBeNull();
+	});
+
 	it('what happened ends today and what is planned a year ahead; only what is listed here has no last day', () => {
 		const noLast: DateFieldId[] = [];
 		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
-			const { meaning, grain, ceiling = DATE_MEANING_RULES[meaning].ceiling } = dateFieldOf(id);
+			const { meaning, grain, ownLimit, ceiling = DATE_MEANING_RULES[meaning].ceiling } = dateFieldOf(id);
+			// What has a limit of its own is judged above.
+			if (ownLimit) continue;
 			const last = dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4);
 			// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead; a year's
 			// holidays end with the next year.
@@ -1118,7 +1171,6 @@ describe('fields, names and settings', () => {
 			'eWayBill.validUntil',
 			'edocs.eInvoiceEnabledFrom',
 			'employee.taxYear',
-			'giftCard.expiresOn',
 			'gstRegistration.lutValidTill',
 			'partyOpening.dueOn',
 			'payrollRules.from',

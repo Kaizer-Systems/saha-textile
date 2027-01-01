@@ -43,6 +43,7 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'LegalPageRevision.metaDescription': 'an earlier version, kept with no screen (Legal Pages choice 3)',
 	'ContentBlock.link': 'an address',
 	'MailboxOutbox.meta': 'the From address and counts for the audit record once an Inbox message is sent',
+	'WaitingMessage.about': 'ids and names of a message that waits, never its words',
 	'BuilderPage.pending':
 		'Go Lives waiting for pictures (Page Builder E5): schedule entries pointing at revisions, no words of their own',
 	'PageLayoutRevision.sections':

@@ -2,6 +2,7 @@ import type { OpsCertificatePair, OpsCertificateStore, StoredOpsCertificate } fr
 
 import { SharedCertificateModel, type SharedCertificateDoc } from '../models/shared-certificate.model';
 import { open, seal, sealingKeys } from '../sealing';
+import { sessionFrom } from '../transaction-manager';
 
 /**
  * The environment's public certificate (F-CERT-ONCE): the key sealed with OPS_SEAL_KEY (AES-256-GCM, the same sealing
@@ -38,7 +39,7 @@ export class MongoOpsCertificateStore implements OpsCertificateStore {
 		await SharedCertificateModel.updateOne(
 			{ _id: name },
 			{ $set: { pem: certificate.pem, sealedKey: seal(this.key, certificate.key), storedAt } },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 	}
 }

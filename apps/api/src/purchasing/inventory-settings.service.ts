@@ -15,6 +15,7 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { changedFields } from '../infra/settings-log';
 import { INVENTORY_SETTINGS_REPOSITORY, LOCATION_REPOSITORY } from '../infra/tokens';
 import { ClosedUpTo } from '../ledger/closed-up-to';
 import { PurchasingSupport, STEP_PERMISSION, gstinRefusal, notAllowed, refuse } from './purchasing-support';
@@ -169,14 +170,6 @@ export class InventorySettingsService {
 		// The year-end count's distance is changed on Settings › Date rules: unless this save names it, it stays as stored,
 		// so the two pages saved at one moment never undo each other.
 		const { yearEndCount: _kept, ...own } = next;
-		await this.support.guardStale(() =>
-			this.support.inTransaction(async (context) => {
-				await this.settings.save(body.yearEndCount ? next : own, body.expectedUpdatedAt, context);
-				if (booksChanged)
-					await this.closed?.move({ seen: booksClosedSeen, to: booksClosedUpTo }, options.principal, context);
-			}),
-		);
-
 		const name = await this.support.nameOf(actor);
 		const changes: string[] = [];
 		if (booksChanged)
@@ -214,15 +207,25 @@ export class InventorySettingsService {
 			changes.push(`"cycle counts settle the year-end stock" ${countNext?.cycleCounts ? 'on' : 'off'}`);
 		if (JSON.stringify(before.business) !== JSON.stringify(next.business))
 			changes.push("the shop's name, GSTIN or address on documents");
-		if (changes.length) {
-			await this.support.record({
-				actor,
-				action: 'purchase.settings.update',
-				entityType: 'inventory_settings',
-				entityId: 'inventory',
-				text: `${name} changed ${changes.join('; ')}.`,
-			});
-		}
+		await this.support.guardStale(() =>
+			this.support.inTransaction(async (context) => {
+				await this.settings.save(body.yearEndCount ? next : own, body.expectedUpdatedAt, context);
+				if (booksChanged)
+					await this.closed?.move({ seen: booksClosedSeen, to: booksClosedUpTo }, options.principal, context);
+				if (changes.length)
+					await this.support.record(
+						{
+							actor,
+							action: 'purchase.settings.update',
+							entityType: 'inventory_settings',
+							entityId: 'inventory',
+							text: `${name} changed ${changes.join('; ')}.`,
+							diffs: changedFields(before, next),
+						},
+						context,
+					);
+			}),
+		);
 		return next;
 	}
 }

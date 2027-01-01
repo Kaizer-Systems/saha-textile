@@ -196,6 +196,8 @@ export class ShopDetailsService {
 		name: string,
 		context: TransactionContext,
 	): Promise<void> {
+		// A supplier saved in this moment reads this State, or makes this step list again and finds that supplier.
+		await this.support.takeHomeStateTurn(context);
 		const moves = await this.taxMoves(to, context);
 		const now = new Date().toISOString();
 		// Listed in this step: a supplier somebody else saves meanwhile makes the step run again on that save.

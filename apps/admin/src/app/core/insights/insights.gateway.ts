@@ -2,6 +2,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { onceFor } from '@core/interceptors/once-saves';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
 import type {
@@ -56,6 +58,9 @@ import type {
 	SaveInsightSettingsRequest,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
+
+/** A save the page names by what it is about, its refusal said in place. */
+const saidByPage = (name: string) => ({ context: onceFor(name).set(QUIET_ERRORS, true) });
 
 /** What every Insights read sends: the filter bar plus the chart's own choices. Empty values are left out. */
 export type InsightParams = Record<string, string | number | boolean | readonly string[] | null | undefined>;
@@ -153,7 +158,8 @@ export class InsightsGateway {
 	}
 
 	addNote(input: CreateInsightNoteRequest): Observable<InsightNote> {
-		return this.http.post<InsightNote>(this.api('notes'), input, PAGE_EXPLAINS_ERRORS);
+		// A page has a chart on every card, and a note belongs to the day it is typed on.
+		return this.http.post<InsightNote>(this.api('notes'), input, saidByPage(input.day));
 	}
 
 	deleteNote(id: string): Observable<void> {
@@ -183,9 +189,17 @@ export class InsightsGateway {
 	}
 
 	saveBoard(id: string | null, input: SaveInsightBoardRequest): Observable<InsightBoard> {
-		return id
-			? this.http.put<InsightBoard>(this.api(`boards/${encodeURIComponent(id)}`), input, PAGE_EXPLAINS_ERRORS)
-			: this.http.post<InsightBoard>(this.api('boards'), input, PAGE_EXPLAINS_ERRORS);
+		if (id)
+			return this.http.put<InsightBoard>(
+				this.api(`boards/${encodeURIComponent(id)}`),
+				input,
+				PAGE_EXPLAINS_ERRORS,
+			);
+		// A new board is named by the charts put on it. Their ids there are the pages' own, made at each press: a board
+		// sent again would look changed, so on a new one they are counted.
+		const cards = input.cards.map((card, index) => ({ ...card, id: `card-${index + 1}` }));
+		const shows = cards.map((card) => card.widget ?? card.chartId).join(' ');
+		return this.http.post<InsightBoard>(this.api('boards'), { ...input, cards }, saidByPage(shows));
 	}
 
 	deleteBoard(id: string): Observable<void> {

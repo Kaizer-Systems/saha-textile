@@ -27,3 +27,4 @@ export * from './set-price';
 export * from './cart-bundle';
 export * from './returnable';
 export * from './hsn';
+export * from './attribute-values';

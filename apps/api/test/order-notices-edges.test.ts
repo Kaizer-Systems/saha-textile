@@ -3,6 +3,7 @@ import type { NotificationMessage } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { OrderNoticesService, shippingNote } from '../src/admin-orders/order-notices.service';
+import { waitingMessagesInMemory } from './waiting-messages-copy';
 
 const address = (over: Record<string, unknown> = {}) => ({
 	fullName: 'Rina Das',
@@ -45,8 +46,11 @@ const order = (over: Record<string, unknown> = {}) =>
 		...over,
 	});
 
-function harness(options: { outcome?: 'sent' | 'failed' | 'throw' | 'reject'; origin?: string | null } = {}) {
+function harness(
+	options: { outcome?: 'sent' | 'queued' | 'failed' | 'throw' | 'reject'; origin?: string | null } = {},
+) {
 	const sent: NotificationMessage[] = [];
+	const waiting = waitingMessagesInMemory();
 	const svc = new OrderNoticesService(
 		{
 			send: async (message: NotificationMessage) => {
@@ -54,7 +58,7 @@ function harness(options: { outcome?: 'sent' | 'failed' | 'throw' | 'reject'; or
 				if (options.outcome === 'reject') return Promise.reject('not an error');
 				sent.push(message);
 				return {
-					status: options.outcome === 'failed' ? 'failed' : 'sent',
+					status: options.outcome === 'failed' || options.outcome === 'queued' ? options.outcome : 'sent',
 					providerMessageId: 'm1',
 					outboxEntryId: 'o1',
 				};
@@ -62,8 +66,9 @@ function harness(options: { outcome?: 'sent' | 'failed' | 'throw' | 'reject'; or
 			isChannelEnabled: async () => true,
 		},
 		{ media: { shopOrigin: options.origin === undefined ? 'https://shop.example/' : options.origin } } as never,
+		waiting.service,
 	);
-	return { svc, sent };
+	return { svc, sent, waiting };
 }
 
 describe('the shipping reason in order emails: the remaining cases', () => {
@@ -99,6 +104,54 @@ describe('order messages: the remaining cases', () => {
 		await expect(harness({ outcome: 'failed' }).svc.send(order(), ['order_shipped'])).resolves.toBeUndefined();
 		await expect(harness({ outcome: 'throw' }).svc.send(order(), ['order_shipped'])).resolves.toBeUndefined();
 		await expect(harness({ outcome: 'reject' }).svc.send(order(), ['order_shipped'])).resolves.toBeUndefined();
+	});
+
+	it('writes a message down under its place and takes it off once there is nothing left to do', async () => {
+		const keptAfter = async (outcome: 'sent' | 'queued' | 'failed' | 'throw') => {
+			const { svc, waiting } = harness({ outcome });
+			await svc.wait(order(), ['order_shipped'], { shipmentId: 'shp_1' }, {} as never, 'parcel:2');
+			expect([...waiting.rows.values()]).toEqual([
+				expect.objectContaining({
+					id: 'order:ord_1:order_shipped:parcel:2',
+					kind: 'order',
+					recordId: 'ord_1',
+					about: { shipmentId: 'shp_1', template: 'order_shipped', place: 'parcel:2' },
+				}),
+			]);
+			await svc.send(order(), ['order_shipped'], {}, 'parcel:2');
+			return waiting.rows.size;
+		};
+		// MSG91's no is recorded in the message outbox and is final; another copy sending it, or a fault of ours, is not.
+		expect(await keptAfter('sent')).toBe(0);
+		expect(await keptAfter('failed')).toBe(0);
+		expect(await keptAfter('queued')).toBe(1);
+		expect(await keptAfter('throw')).toBe(1);
+	});
+
+	it('writes nothing down for a customer with no address to send to', async () => {
+		const { svc, waiting } = harness();
+		const nobody = order({ addresses: undefined, buyer: undefined });
+		await svc.wait(nobody, ['order_shipped'], {}, {} as never);
+		expect(waiting.rows.size).toBe(0);
+	});
+
+	it('names a status’s message by its place in the order’s life, however far the order has moved since', async () => {
+		const at = '2026-11-20T06:00:00.000Z';
+		const { svc, sent, waiting } = harness();
+		const placed = order({
+			statusTimeline: [
+				{ status: 'awaiting_payment', at },
+				{ status: 'placed', at },
+			],
+		});
+		await svc.wait(placed, ['order_confirmed'], {}, {} as never);
+		expect([...waiting.rows.keys()]).toEqual(['order:ord_1:order_confirmed:2']);
+		const moved = order({ statusTimeline: [...placed.statusTimeline, { status: 'processing', at }] });
+		await svc.send(moved, ['order_confirmed']);
+		expect(sent.map((one) => one.idempotencyKey)).toEqual(
+			expect.arrayContaining(['order:ord_1:order_confirmed:email:2']),
+		);
+		expect(waiting.rows.size).toBe(0);
 	});
 
 	it('dates an order without a saved time today, lists a line with no id or options, and a delivery address without a PIN', async () => {

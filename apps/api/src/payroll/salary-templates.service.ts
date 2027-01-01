@@ -21,12 +21,15 @@ import {
 	type CompanyRepository,
 	type SalaryStructure,
 	type SalaryTemplateRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { COMPANY_REPOSITORY, SALARY_TEMPLATE_REPOSITORY } from '../infra/tokens';
+import { COMPANY_REPOSITORY, SALARY_TEMPLATE_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { PayrollRulesService } from './payroll-rules.service';
 import { switchedOffSchemes } from './switched-off';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 const paise = (inr: number) => Math.round(inr * 100);
 
@@ -44,6 +47,8 @@ export class SalaryTemplatesService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	list(): Promise<SalaryTemplate[]> {
@@ -111,8 +116,20 @@ export class SalaryTemplatesService {
 			updatedAt: now.toISOString(),
 			version: 0,
 		};
-		await this.store.insert(template);
-		return template;
+		return addingOnce(
+			this.transactions,
+			'salaryTemplate',
+			async () => {
+				await this.store.insert(template);
+				return template;
+			},
+			({ id, name }) => ({ id, number: name }),
+		);
+	}
+
+	/** One template as it is now: the second answer to the save that made it. */
+	async one(id: string): Promise<SalaryTemplate> {
+		return stillThere(await this.store.get(id));
 	}
 
 	async update(id: string, edit: SalaryTemplateEdit, now = new Date()): Promise<SalaryTemplate> {

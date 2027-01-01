@@ -3,6 +3,7 @@ import { SavedAddressWrite } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AddressBookService } from '../src/addresses/address-book.service';
+import { plainSteps } from './plain-steps';
 
 const india: GeoCountry = {
 	code: 'IN',
@@ -68,7 +69,11 @@ function service(pins: Record<string, PinLookup> | null = null) {
 		},
 	};
 	const refuseAddress = vi.fn(async () => undefined);
-	return { book: new AddressBookService(geo as never, customers as never, { refuseAddress }), rows, refuseAddress };
+	return {
+		book: new AddressBookService(geo as never, customers as never, { refuseAddress }, plainSteps),
+		rows,
+		refuseAddress,
+	};
 }
 
 const kolkata = SavedAddressWrite.parse({
@@ -142,6 +147,26 @@ describe('saved addresses with the country rules (DEC-ADDRESS)', () => {
 		expect(await codes(book.add('cus_1', { ...kolkata, postalCode: '999999' }))).toEqual(['pin_unknown']);
 		// Without the directory, the PIN checks are skipped and nothing is refused for them.
 		expect(await codes(service().book.add('cus_1', { ...kolkata, postalCode: '999999' }))).toEqual([]);
+	});
+
+	it('answers a repeated save with the customer, and says an address of a deleted customer is gone', async () => {
+		const saved = { id: 'adr_1' };
+		const of = (status: string) =>
+			new AddressBookService(
+				{} as never,
+				{ findById: async () => ({ id: 'cus_1', status, addresses: [saved] }) } as never,
+				{ refuseAddress: async () => undefined },
+				plainSteps,
+			);
+		expect(await of('active').withAddress('cus_1', 'adr_1')).toMatchObject({ id: 'cus_1', addresses: [saved] });
+		for (const [status, id] of [
+			['deleted', 'adr_1'],
+			['active', 'adr_2'],
+		] as const)
+			await expect(of(status).withAddress('cus_1', id)).rejects.toMatchObject({
+				status: 404,
+				response: { issues: [{ code: 'once_saved_removed' }] },
+			});
 	});
 
 	it('replaces an address whole, so an Indian GST code never outlives a move to the UK', async () => {

@@ -5,8 +5,9 @@ import { type QueryClient, injectQuery } from '@tanstack/angular-query-experimen
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { NO_PAGE_COVER } from '@core/interceptors/loader.interceptor';
+import { onceFor } from '@core/interceptors/once-saves';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
 	AdminMailboxRow,
@@ -178,10 +179,13 @@ export class MailboxGateway {
 
 	/**
 	 * Quiet: the compose box says why a send failed, and keeps the text. The message waits ten
-	 * seconds in Gmail's drafts before it goes, so Undo can stop it (C4).
+	 * seconds in Gmail's drafts before it goes, so Undo can stop it (C4). `opening` names the compose box it was
+	 * written in: the Inbox stays open over many messages, and each is sent once.
 	 */
-	send(mailboxId: string, body: InboxSendRequest): Observable<InboxSendQueued> {
-		return this.http.post<InboxSendQueued>(this.inbox(`/${this.id(mailboxId)}/send`), body, { context: quiet() });
+	send(mailboxId: string, body: InboxSendRequest, opening: string): Observable<InboxSendQueued> {
+		return this.http.post<InboxSendQueued>(this.inbox(`/${this.id(mailboxId)}/send`), body, {
+			context: onceFor(opening, quiet()),
+		});
 	}
 
 	/** Quiet: the Inbox says what became of the message itself. */

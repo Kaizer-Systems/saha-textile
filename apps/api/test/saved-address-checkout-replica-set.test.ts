@@ -4,6 +4,7 @@ import {
 	IssuedNumberModel,
 	MongoAdminOrderRepository,
 	MongoCustomerRepository,
+	MongoTransactionManager,
 	OrderModel,
 	SequenceModel,
 	buildMongoConfig,
@@ -97,7 +98,12 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 		pin: async () => null,
 		mobileLengths: async () => [10],
 	};
-	const book = new AddressBookService(geo as never, customers, { refuseAddress: async () => undefined });
+	const book = new AddressBookService(
+		geo as never,
+		customers,
+		{ refuseAddress: async () => undefined },
+		new MongoTransactionManager(),
+	);
 	const shop = new StorefrontAddressesController(customers, book);
 	const staff = new AdminCustomersController(
 		{ get: async (id: string) => customers.findById(id) } as never,
@@ -106,6 +112,8 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 		book,
 	);
 	const me = shopper(CUSTOMER);
+	const clerk = { ...me, userId: 'adm_clerk', audience: 'admin' as const };
+	const asked = { id: 'req_1' } as never;
 
 	const saved = async () => (await customers.findById(CUSTOMER))?.addresses ?? [];
 	/** The rows as MongoDB holds them, before any mapper. */
@@ -161,7 +169,7 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 	const ways: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
 		['added in the shop', () => shop.add(add(false), me)],
 		['added in the shop as the default', () => shop.add(add(true), me)],
-		['added by staff', () => staff.addAddress(CUSTOMER, add(false))],
+		['added by staff', () => staff.addAddress(CUSTOMER, add(false), clerk, asked)],
 		[
 			'changed in the shop',
 			async () => {
@@ -173,7 +181,7 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 			'changed by staff',
 			async () => {
 				await customers.addAddress(CUSTOMER, row('adr_1'));
-				await staff.updateAddress(CUSTOMER, 'adr_1', change);
+				await staff.updateAddress(CUSTOMER, 'adr_1', change, clerk, asked);
 			},
 		],
 		['added by the store', () => customers.addAddress(CUSTOMER, row('adr_1'))],

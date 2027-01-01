@@ -20,6 +20,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
     "@saha-textile/core-domain": "workspace:*",
     "playwright-core": "1.64.1"
   },

@@ -2,6 +2,7 @@ import { LanguageRecord } from '@saha-textile/contracts';
 import type { LanguageRepository } from '@saha-textile/core-domain';
 
 import { LanguageModel, type LanguageDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 const date = (value: string | null): Date | null => (value ? new Date(value) : null);
@@ -43,13 +44,20 @@ export class MongoLanguageRepository implements LanguageRepository {
 	}
 
 	async find(code: string): Promise<LanguageRecord | null> {
-		const doc = await LanguageModel.findById(code).lean<LanguageDoc>().exec();
+		const doc = await LanguageModel.findById(code)
+			.session(sessionFrom() ?? null)
+			.lean<LanguageDoc>()
+			.exec();
 		return doc ? toRecord(doc) : null;
 	}
 
 	async save(record: LanguageRecord): Promise<LanguageRecord> {
 		const parsed = LanguageRecord.parse(record);
-		await LanguageModel.updateOne({ _id: parsed.code }, { $set: toDoc(parsed) }, { upsert: true }).exec();
+		await LanguageModel.updateOne(
+			{ _id: parsed.code },
+			{ $set: toDoc(parsed) },
+			{ upsert: true, session: sessionFrom() },
+		).exec();
 		return (await this.find(parsed.code)) as LanguageRecord;
 	}
 

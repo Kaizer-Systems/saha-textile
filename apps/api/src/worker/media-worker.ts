@@ -4,11 +4,13 @@ import { Logger } from '@nestjs/common';
 import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import {
 	MongoAuditLogRepository,
+	MongoBalanceComparison,
 	MongoCommunicationSwitchRepository,
 	MongoCountryHolidaysRepository,
 	MongoCountryNotOfferedRepository,
 	MongoCountryTimeZonesRepository,
 	MongoCurrencyRepository,
+	MongoTransactionManager,
 	MongoCustomerRepository,
 	MongoLanguageRepository,
 	MongoMarketingConsentRepository,
@@ -48,6 +50,7 @@ import {
 	type MediaJobHandlers,
 	clearOldDocuments,
 	startDocumentWorker,
+	startLongDocumentWorker,
 	startMediaWorker,
 } from '@saha-textile/adapters-queue-bullmq';
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
@@ -57,7 +60,9 @@ import { LibphonenumberPhoneCodes, LibphonenumberPhoneCountry } from '@saha-text
 import {
 	type CdnPurgePort,
 	brandStripLogo,
+	compareBalances,
 	deliverStockAlerts,
+	describeBalances,
 	cutSwatch,
 	dropUnusedCut,
 	processMainPhoto,
@@ -215,6 +220,21 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		cuts: assets,
 		warn: (message: string) => logger.warn(message),
 	};
+	const folders = new MongoMediaFolderRepository();
+	/**
+	 * A photo's made sizes are part of the size its folder shows: once they are made the folder is counted again. The
+	 * photo is ready without it, so a count that fails is left to the nightly storage check.
+	 */
+	const andCount = async <T>(assetId: string, making: Promise<T>): Promise<T> => {
+		const made = await making;
+		try {
+			const folderId = (await assets.findById(assetId))?.folderId;
+			if (folderId) await folders.recount([folderId]);
+		} catch (error) {
+			logger.warn(`The folder of ${assetId} is counted again tonight: ${String(error)}`);
+		}
+		return made;
+	};
 	// The worker reads Settings › Languages too: search documents carry every added language.
 	const languages = new LanguageStore(new MongoLanguageRepository(), config);
 	await languages.refresh().catch((error: unknown) => logger.warn(`Languages from ACTIVE_LOCALES: ${String(error)}`));
@@ -237,7 +257,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	const ledger = new MongoStorageLedgerRepository();
 	const zipDeps = {
 		zips: zipRecords,
-		folders: new MongoMediaFolderRepository(),
+		folders,
 		browse: assets,
 		assets,
 		storage,
@@ -295,6 +315,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				settings,
 				currencies: new MongoCurrencyRepository(),
 				fx: new ExchangeRateApiFxAdapter({ apiKey: config.fx.exchangeRateApiKey ?? null }),
+				transactions: new MongoTransactionManager(),
 			});
 			if (result && !result.ok)
 				logger.warn(`Exchange rates: the daily fetch failed (${result.problem ?? 'no reason'})`);
@@ -308,12 +329,15 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			);
 			return result;
 		},
-		process: (job) => processMediaAsset(processDeps, { assetId: job.assetId, reprocess: false }),
+		process: ({ assetId }) => andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: false })),
 		reprocess: ({ assetId, reason }) =>
-			reason === 'primary'
-				? processMainPhoto(processDeps, { assetId })
-				: processMediaAsset(processDeps, { assetId, reprocess: true }),
-		replace: (job) => replaceMediaAsset(processDeps, { assetId: job.assetId }),
+			andCount(
+				assetId,
+				reason === 'primary'
+					? processMainPhoto(processDeps, { assetId })
+					: processMediaAsset(processDeps, { assetId, reprocess: true }),
+			),
+		replace: ({ assetId }) => andCount(assetId, replaceMediaAsset(processDeps, { assetId })),
 		// A cut replaced on a value (owner, 22 Nov 2026): deleted for good, with its files, once nothing uses it.
 		'drop-cut': async (job) => {
 			const outcome = await dropUnusedCut({ assets, storage, queue }, { assetId: job.assetId });
@@ -363,10 +387,13 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				now(),
 			);
 			await settings.set('media_nightly_check', result);
+			// The files and size each folder shows (`mediaFolders`): whatever a stop or a clean-up left out of them.
+			const recounted = await folders.recountWrong();
+			if (recounted) logger.log(`Media folders: ${recounted} counted again`);
 			logger.log(
 				`Spaces check: ${result.filesInSpaces} files, ${result.missingCount} used photos missing files, ${result.unrecorded.count} files without a record`,
 			);
-			return { missing: result.missingCount, unrecorded: result.unrecorded.count };
+			return { missing: result.missingCount, unrecorded: result.unrecorded.count, recounted };
 		},
 		'kept-files-sweep': async () => {
 			const swept = await sweepKeptFiles({ assets, queue, storage: processDeps.storage }, now());
@@ -476,12 +503,23 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			);
 			return result;
 		},
+		// Names what differs and corrects nothing. A figure that couldn't be read fails the run, so the queue tries again.
+		'balance-check': async () => {
+			const result = await compareBalances({
+				balances: new MongoBalanceComparison(),
+				found: (figure, { name, says }) => logger.warn(`Balances check, ${figure}: ${name}: ${says}`),
+			});
+			const said = describeBalances(result);
+			if (result.figures.some(({ stopped }) => stopped !== null)) throw new Error(said);
+			logger.log(`Balances check: ${said}`);
+			return said;
+		},
 		'trash-purge': async () => {
 			const result = await purgeMediaTrash(
 				{
 					emailPictures,
 					actor: null,
-					folders: new MongoMediaFolderRepository(),
+					folders,
 					files: assets,
 					assets,
 					stars: new MongoMediaFavouriteRepository(),
@@ -647,8 +685,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	logger.log(`Media worker consuming with concurrency ${config.media.workerConcurrency}`);
 
 	// Business documents (owner decision 2026-11-17): one browser, opened on the first PDF and closed after a minute
-	// without work. One document is drawn at a time: two long exports together need more memory than the worker has, and
-	// the largest export is sized to fit beside the worker's own (`EXPORT_PDF_CELLS_MAX`).
+	// without work. One document, or one part of a long one, is drawn at a time: a part is sized to fit beside the
+	// worker's own memory (`DRAWN_IN_ONE_GO`), and two together need more than the worker has.
 	const documents = new ChromiumDocumentRenderer({
 		channel: config.documents.chromiumChannel,
 		executablePath: config.documents.chromiumExecutable,
@@ -661,8 +699,12 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		memory,
 		others: media.others,
 	});
-	const documentWorker = startDocumentWorker(config.redis, documents, 1);
-	documentWorker.on('failed', (job, error) => logger.warn(lostDocument(job, error)));
+	// Papers too long for one go have a queue of their own: they are drawn in parts, and others between two parts.
+	const documentWorkers = [
+		startDocumentWorker(config.redis, documents, 1),
+		startLongDocumentWorker(config.redis, documents),
+	];
+	for (const one of documentWorkers) one.on('failed', (job, error) => logger.warn(lostDocument(job, error)));
 	let consuming = true;
 	scheduled.onApplicationBootstrap();
 
@@ -705,17 +747,17 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		isReady: () => consuming && !draining.isDraining(),
 		/** Taken out of the work by the server's host helper (droplet brief R2-A, Copies › Take out). */
 		isHeld: () => held,
-		/** Takes no new job, from either queue; the running ones finish. */
+		/** Takes no new job, from any queue; the running ones finish. */
 		hold: () => {
 			held = true;
 			void worker.pause();
-			void documentWorker.pause();
+			for (const one of documentWorkers) void one.pause();
 			logger.log('Held: no new jobs until put back');
 		},
 		resume: () => {
 			held = false;
 			worker.resume();
-			documentWorker.resume();
+			for (const one of documentWorkers) one.resume();
 			logger.log('Put back: taking jobs again');
 		},
 		/**
@@ -725,7 +767,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		 */
 		async close(graceMs = WORKER_DRAIN_MS) {
 			consuming = false;
-			const jobsDone = Promise.all([worker.close(), documentWorker.close()]);
+			const jobsDone = Promise.all([worker, ...documentWorkers].map((one) => one.close()));
 			const [finished] = await Promise.all([finishedWithin(jobsDone, graceMs), draining.start('stop')]);
 			if (!finished)
 				logger.warn(`Jobs still running after ${graceMs / 1000} s go back to the queue for another worker`);

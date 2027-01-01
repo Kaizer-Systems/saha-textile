@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { AttendanceDaysService, blankDay } from '../src/payroll/attendance-days';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { countedBooks, HEAD, memoryStores, payrollDesk, person, sheetOf } from './payroll-desk';
+import { inSteps } from './steps';
 
 /**
  * Salaries booked and paid on the last working day of a month that ends on closed days (date rules, version 2, "Salary
@@ -54,6 +55,7 @@ function setup(set: Setting = {}) {
 		{ forMonth: async () => rules } as never,
 		null as never,
 		null as never,
+		inSteps,
 		null,
 		null,
 		{ month: async () => set.marked ?? [] } as never,

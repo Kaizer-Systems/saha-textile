@@ -83,13 +83,16 @@ export class BulkDesignsPopup {
 			try {
 				const reading = await this.reader.read(row.file);
 				const design = await firstValueFrom(
-					this.gateway.addDesign({
-						occasionId: (row.occasion as GiftCardOccasion).id,
-						name: {},
-						textTone: leftSide(reading.pixels, 'light').suggested,
-						wordsSide: 'left',
-						live: true,
-					}),
+					this.gateway.addDesign(
+						{
+							occasionId: (row.occasion as GiftCardOccasion).id,
+							name: {},
+							textTone: leftSide(reading.pixels, 'light').suggested,
+							wordsSide: 'left',
+							live: true,
+						},
+						row.file.name,
+					),
 				);
 				await saveDesignArt(
 					this.gateway,

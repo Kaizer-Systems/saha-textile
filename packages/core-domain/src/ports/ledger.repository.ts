@@ -27,9 +27,14 @@ export interface GeneralLedgerRepository {
 	chart(): Promise<ChartOfAccounts>;
 	/** First run only: writes the starting chart when there is none (a second call changes nothing). */
 	seedChart(chart: ChartOfAccounts): Promise<boolean>;
-	saveGroup(group: AccountGroup): Promise<void>;
-	/** Refused with `StaleRevisionError` when `expectedUpdatedAt` no longer matches. */
-	saveLedger(ledger: Ledger, expectedUpdatedAt: string | null): Promise<void>;
+	saveGroup(group: AccountGroup, context?: TransactionContext): Promise<void>;
+	/** A new ledger, saved with the step of `context`. Refused with `StaleRevisionError` when its id or key is taken. */
+	addLedger(ledger: Ledger, context: TransactionContext): Promise<void>;
+	/**
+	 * A change to a ledger, saved with the step of `context`. Refused with `StaleRevisionError` when `expectedUpdatedAt`
+	 * no longer matches.
+	 */
+	changeLedger(ledger: Ledger, expectedUpdatedAt: string, context: TransactionContext): Promise<void>;
 	/** The ledgers of these groups as the step of `context` sees them: its own, and nobody else's saved since it began. */
 	ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]>;
 	/** New ledgers in one go, saved with the step of `context`; nobody else sees them before that step is saved. */
@@ -128,7 +133,7 @@ export interface GeneralLedgerRepository {
 export interface OldDayRepository {
 	signOffs(): Promise<OldDaySignOff[]>;
 	/** Keeps a sign-off; false, with nothing written, when the entry is signed off already. */
-	sign(signOff: OldDaySignOff): Promise<boolean>;
+	sign(signOff: OldDaySignOff, context?: TransactionContext): Promise<boolean>;
 }
 
 export interface PeriodLockRepository {
@@ -158,11 +163,17 @@ export interface DocumentLockRepository {
 	 */
 	acquire(lock: DocumentLockClaim, staleBefore: string): Promise<DocumentLock>;
 	/** Moves the lock to another person regardless of the holder (a take-over, logged by the caller). */
-	takeOver(lock: DocumentLockClaim): Promise<DocumentLock>;
+	takeOver(lock: DocumentLockClaim, context?: TransactionContext): Promise<DocumentLock>;
 	touch(documentType: string, documentId: string, holderId: string, at: string): Promise<boolean>;
 	release(documentType: string, documentId: string, holderId: string): Promise<void>;
 	/** B7: records that someone asked the holder to let it go; false when nobody holds it. */
-	askRelease(documentType: string, documentId: string, askedBy: string, at: string): Promise<boolean>;
+	askRelease(
+		documentType: string,
+		documentId: string,
+		askedBy: string,
+		at: string,
+		context?: TransactionContext,
+	): Promise<boolean>;
 	/** Brief 26 N2: the documents a person holds, for the worklist row of a release asked of them. */
 	heldBy(holderId: string): Promise<DocumentLock[]>;
 }

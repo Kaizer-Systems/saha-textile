@@ -123,6 +123,12 @@ Access tokens last 15 minutes by default. Without "remember me", cookies have no
 
 The device list (`GET /auth/{audience}/sessions`) shows a label, country and timestamps. It leaves out every token hash and the device hashes.
 
+### A sign-in while the account changes
+
+A new password, a switch-off and a deletion end every session there is. A sign-in whose password, PIN, code or provider was checked a moment earlier must not add one after that, so `SessionService.establish` saves the session in a transaction that begins with `holdForSignIn`: the account must still be active and hold the `tokenVersion` the proof was checked against, and its own row is written. The transaction that changes the account writes that row too, so one of the two runs again and sees the other. The sign-in is then refused as a wrong password is. Several sign-ins to one account at the same moment all succeed; each waits for the one before it.
+
+Refreshing needs no such hold. Rotation and the end of a session write the same session row, so a session that was ended is not rotated.
+
 ### Refresh rotation
 
 Refresh tokens are 256-bit opaque values stored as hashes. Each refresh issues a new token and CSRF value, and stores the previous hash. Presenting a previous token proves a leak, so `RefreshReuseGuard` revokes the whole token family, ahead of the CSRF check. Two concurrent refreshes are safe: one wins, and the loser counts as reuse.
@@ -288,7 +294,7 @@ A restore is refused with `customer_restore_email_taken` or `customer_restore_ph
 ## Admin identity
 
 - Operators sign in with a password or a six-digit PIN, using their email, their staff ID or, on an account that has one, a username. A staff ID with a PIN works only in a browser that has signed in as that person before; in any other browser the password is asked for. The browser shows it with the `st_admin_known` cookie, set at each successful sign-in: the person's id, a random id of this browser for that person, and a keyed hash of the two (`apps/api/src/auth/known-device.ts`). There is no self-registration and no social sign-in.
-- An operator account comes from an invite, valid for seven days, or from the first-administrator command.
+- An operator account comes from an invite, valid for seven days, or from the first-administrator command. The invitation's email and the warning of a new sign-in address go out even when the server stops right after saving; see [Messages that follow a change](./notifications.md#messages-that-follow-a-change).
 - Account Security at `/account` manages the PIN, password and sessions.
 - Five failed PIN attempts lock PIN use for 15 minutes. Password sign-in stays available. Each attempt is counted by one atomic write before the PIN is checked, so guesses sent together are checked five times between them.
 - A browser that has signed in as a person before has counts of its own for that person, by the same numbers: ten passwords in 15 minutes (`admin_known_device`) and five PINs, then a 15-minute lock (`admin_known_device_pin`, `admin_known_device_pin_lock`). Guesses made anywhere else, or by others on the same network, never use them up, so they cannot keep the person out. Every other browser shares the account's own count and PIN lock. In such a browser a right PIN clears the browser's own count and leaves the shared PIN lock; a right password lifts both.

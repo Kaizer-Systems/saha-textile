@@ -113,11 +113,15 @@ export function limitsLine(
 	};
 	const day = (limit: DateLimit) => dateText(dayOf(limit.on));
 	const is = (reason: string) => say('date_line_is', { reason });
-	const horizon = () => say('date_line_horizon', { months: String(view.horizonMonths) });
+	/** How far ahead the last day is: the company's plans, or a limit of the field's own. */
+	const reach = ({ why, ahead }: DateLimit): string | null => {
+		if (ahead) return say(`date_line_ahead_${ahead.unit}`, { count: String(ahead.count) });
+		return why === 'beyond_horizon' ? say('date_line_horizon', { months: String(view.horizonMonths) }) : null;
+	};
 	if (first && last) {
 		const plan = { before_now: 'date_line_from_now', before_start: 'date_line_from_start' } as const;
-		if (last.why === 'beyond_horizon' && first.why in plan)
-			return { strong: say(plan[first.why as keyof typeof plan], { last: day(last) }), rest: horizon() };
+		const rest = first.why in plan ? reach(last) : null;
+		if (rest) return { strong: say(plan[first.why as keyof typeof plan], { last: day(last) }), rest };
 		return {
 			strong: `${spanText(dayOf(first.on), dayOf(last.on))}:`,
 			rest: say('date_line_between', { from: from(first), to: to(last) }),

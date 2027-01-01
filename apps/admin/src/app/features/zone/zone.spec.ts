@@ -11,7 +11,7 @@ import {
 } from '@core/zones/zone-blocks';
 
 import { startValue } from './zone-conditions';
-import { isoToLocalInput, localInputToIso, zoneProblemsOf } from './zone-editor';
+import { isoToLocalInput, zoneProblemsOf } from './zone-editor';
 import { zonePill } from './zone-list';
 
 import type { ZoneRule } from '@saha-textile/contracts';
@@ -113,11 +113,8 @@ describe('zone builder helpers', () => {
 		expect(startValue('line.currentSaleINR', 'isEmpty')).toBeNull();
 	});
 
-	it('reads dates in India time both ways', () => {
+	it('shows dates in India time', () => {
 		expect(isoToLocalInput('2026-11-20T05:00:00.000Z')).toBe('2026-11-20T10:30');
-		expect(localInputToIso('2026-11-20T10:30')).toBe('2026-11-20T05:00:00.000Z');
-		expect(localInputToIso('')).toBeNull();
-		expect(localInputToIso('2026-02-30T10:00')).toBeNull();
 	});
 
 	it('finds the rules the server flagged, wrapped or not', () => {

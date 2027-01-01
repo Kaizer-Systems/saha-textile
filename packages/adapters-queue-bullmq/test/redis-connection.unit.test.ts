@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
 	createRedisClient,
+	MainRedisConnector,
 	reconnectWhenReadOnly,
 	redisConnectionConfigSchema,
 	redisConnectionOptions,
@@ -9,7 +10,8 @@ import {
 } from '../src/redis-connection.js';
 
 const opened = vi.hoisted(() => [] as unknown[]);
-vi.mock('ioredis', () => ({
+vi.mock('ioredis', async (original) => ({
+	...(await original<typeof import('ioredis')>()),
 	Redis: class {
 		constructor(options: unknown) {
 			opened.push(options);
@@ -45,6 +47,7 @@ describe('redisConnectionOptions', () => {
 	it('follows the main Redis the Sentinels name when they are listed', () => {
 		const options = redisConnectionOptions({ ...one, db: 2, sentinels, masterName: 'saha-textile-redis' });
 		expect(options).toEqual({
+			Connector: MainRedisConnector,
 			sentinels,
 			name: 'saha-textile-redis',
 			db: 2,

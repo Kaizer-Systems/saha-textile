@@ -24,6 +24,7 @@ import {
 	type ProductBundleRepository,
 	type ProductRepository,
 	type ProductVariantRepository,
+	type TransactionManagerPort,
 	bundleCategories,
 } from '@saha-textile/core-domain';
 
@@ -41,9 +42,12 @@ import {
 	PRODUCT_BUNDLE_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { HOLDING_NOTHING, PickedCategories, pickedCategoryGone } from './picked-categories';
 import { priceNotAllowed, type ProductRights } from './product-rights';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 export const slugFrom = (title: string): string =>
 	title
@@ -78,6 +82,8 @@ export class ProductBuilderService {
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** A new product starts disabled with one base row. The form finishes it. */
@@ -106,9 +112,23 @@ export class ProductBuilderService {
 			isBaseVariant: true,
 			priceINR: body.basePriceINR,
 		});
-		await this.products.save(product);
-		await this.variants.save(base);
-		await this.catalog.record(actorUserId, 'catalog.product.create', id, { sku: body.sku, type: body.type });
+		const { sku, type } = body;
+		return addingOnce(
+			this.transactions,
+			'product',
+			async (context) => {
+				await this.products.save(product);
+				await this.variants.save(base);
+				await this.catalog.record(actorUserId, 'catalog.product.create', id, { sku, type }, undefined, context);
+				return { id, slug };
+			},
+			() => ({ id, number: sku }),
+		);
+	}
+
+	/** A product just added: the second answer to its save. */
+	async created(productId: string) {
+		const { id, slug } = stillThere(await this.products.findById(productId, 'admin'));
 		return { id, slug };
 	}
 

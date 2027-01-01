@@ -7,6 +7,7 @@ import { firstValueFrom, type Observable } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { ONCE_ITEM, ONCE_STEP } from '@core/interceptors/request-flags';
 
 import {
 	GIFT_CARD_KEYS,
@@ -32,6 +33,19 @@ describe('the gift cards gateway', () => {
 		expect(GIFT_CARD_KEYS.card('g1')).toEqual(['gift-cards', 'card', 'g1']);
 		expect(GIFT_CARD_KEYS.settings).toEqual(['gift-cards', 'settings']);
 		expect(GIFT_CARD_KEYS.designs).toEqual(['gift-cards', 'designs']);
+	});
+
+	it('adds a design as a step before its picture, by its file’s name where several are added', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const http = TestBed.inject(HttpTestingController);
+		for (const file of [undefined, 'saha-textile-gift-card-01-durga-puja-1.png']) {
+			TestBed.inject(GiftCardsGateway)
+				.addDesign({ occasionId: 'o1' } as never, file)
+				.subscribe();
+			const { context } = http.expectOne(`${designs}/designs`).request;
+			expect([context.get(ONCE_STEP), context.get(ONCE_ITEM)]).toEqual([true, file ?? null]);
+		}
 	});
 
 	it('calls each route with its method and body', async () => {

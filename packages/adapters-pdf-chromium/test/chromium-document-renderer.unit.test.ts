@@ -267,6 +267,40 @@ describe('Chromium document renderer', () => {
 		expect(browser.close).toHaveBeenCalledTimes(1);
 	});
 
+	it('draws a certain amount with one browser, and the next document gets a new one', async () => {
+		const old = browserFixture();
+		const renderer = new ChromiumDocumentRenderer({ ...config, idleCloseMs: 60_000 });
+		const large = { ...request, html: '<i></i>'.repeat(15_000) };
+		await renderer.renderPdf(large);
+		await renderer.renderPdf(large);
+		expect(launch).toHaveBeenCalledTimes(1);
+		expect(old.browser.close).not.toHaveBeenCalled();
+		const next = browserFixture();
+		await renderer.renderPdf(request);
+		await renderer.renderPdf(request);
+		expect(old.browser.close).toHaveBeenCalledTimes(1);
+		expect(launch).toHaveBeenCalledTimes(2);
+		expect(next.browser.newContext).toHaveBeenCalledTimes(2);
+		await renderer.close();
+	});
+
+	it('never takes a browser away from a document that is being drawn in it', async () => {
+		const old = browserFixture();
+		const renderer = new ChromiumDocumentRenderer({ ...config, idleCloseMs: 60_000, concurrency: 2 });
+		const printed = deferred<typeof bytes>();
+		old.page.pdf.mockReturnValueOnce(printed.promise);
+		const long = renderer.renderPdf({ ...request, html: '<i></i>'.repeat(30_000) });
+		await renderer.renderPdf(request);
+		expect(old.browser.close).not.toHaveBeenCalled();
+		printed.resolve(bytes);
+		await expect(long).resolves.toEqual(new Uint8Array(bytes));
+		browserFixture();
+		await renderer.renderPdf(request);
+		expect(old.browser.close).toHaveBeenCalledTimes(1);
+		expect(launch).toHaveBeenCalledTimes(2);
+		await renderer.close();
+	});
+
 	it('can close while the browser is starting, even if that launch fails', async () => {
 		const { browser } = browserFixture();
 		const pending = deferred<typeof browser>();

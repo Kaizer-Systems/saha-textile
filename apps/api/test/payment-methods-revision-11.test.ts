@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { EVERYONE_SETS_UP, PaymentMethodsService, shownToStore } from '../src/payment-methods/payment-methods.service';
 import { dayChecks, dayRefusal } from './day-checks';
+import { inSteps, STEP } from './steps';
 
 /** Brief 26 revision 11 (approved 30 Nov): payment methods by location; and revision 10, H9's fee settings. */
 
@@ -120,6 +121,7 @@ function setup(
 			rows = rows.map((r) => (r.id === row.id ? { ...row, version: version + 1 } : r));
 			return row;
 		}),
+		hold: vi.fn(async () => undefined),
 		remove: vi.fn(async (id: string) => {
 			rows = rows.filter((r) => r.id !== id);
 		}),
@@ -136,6 +138,7 @@ function setup(
 		{ list: async () => LOCATIONS } as never,
 		{ get: async () => ({}) } as never,
 		{ ensureRoleLedger: async () => 'led_x', chart: async () => CHART } as never,
+		inSteps,
 		audit as never,
 		(options.noScopes ? null : scopes) as never,
 		(options.noSuppliers ? null : { findById: async (id: string) => SUPPLIERS[id] ?? null }) as never,
@@ -453,6 +456,7 @@ describe('a provider’s fee invoices and charges (H9)', () => {
 		});
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'paymentMethod.fees', entityId: 'pm_p1' }),
+			STEP,
 		);
 		expect(await service.feesOf('pm_p1')).toEqual({ supplierId: 'sup_other', chargesLedgerId: 'led_rent' });
 		expect(await service.feesOf('pm_p2')).toEqual({ supplierId: 'sup_pine', chargesLedgerId: 'led_mdr' });

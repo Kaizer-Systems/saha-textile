@@ -26,6 +26,7 @@ import {
 	MongoPendingSignupRepository,
 	MongoPendingContactChangeRepository,
 	MongoPendingAccountMessageRepository,
+	MongoWaitingMessageRepository,
 	MongoAuthIdentityRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
@@ -134,6 +135,7 @@ import {
 	MongoTransferRepository,
 	MongoStockOutNoteRepository,
 	MongoBankRepository,
+	MongoOnceKeyRepository,
 	MongoPaperBookRepository,
 	MongoPaymentMethodRepository,
 	MongoBankStatementRepository,
@@ -201,7 +203,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { APP_CONFIG, type AppConfig, PDF_WAIT_MS } from '../config/app-config';
+import { APP_CONFIG, type AppConfig, LONG_PDF_WAIT_MS, PDF_WAIT_MS } from '../config/app-config';
 import { BackInStockMovement } from './back-in-stock-movement';
 import { FollowedStockMovement } from './followed-stock-movement';
 import { LocationStockMovement } from './location-stock-movement';
@@ -210,6 +212,7 @@ import { Argon2JwtAuth } from './argon2-jwt.auth';
 import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
 import { buildInrPaymentGateway, payPalConfigOf } from './payment-gateway-factory';
 import { PAYPAL_SIGN_IN, ProviderSignIns } from './provider-sign-ins';
+import { WaitingMessages } from './waiting-messages';
 import { buildMailboxPort, buildMailboxTokenStore } from './mail-adapters-factory';
 import { UnavailableYouTubeAdapter } from './unavailable-youtube.adapter';
 import { UnconfiguredStorageAdapter } from './unconfigured-storage.adapter';
@@ -262,6 +265,7 @@ import {
 	STOCK_OUT_NOTE_REPOSITORY,
 	BANK_REPOSITORY,
 	PAPER_BOOK_REPOSITORY,
+	ONCE_KEY_REPOSITORY,
 	PAYMENT_METHOD_REPOSITORY,
 	BANK_STATEMENT_REPOSITORY,
 	SETTLEMENT_REPOSITORY,
@@ -360,6 +364,7 @@ import {
 	PENDING_SIGNUP_REPOSITORY,
 	PENDING_CONTACT_CHANGE_REPOSITORY,
 	PENDING_ACCOUNT_MESSAGE_REPOSITORY,
+	WAITING_MESSAGE_REPOSITORY,
 	AUTH_IDENTITY_REPOSITORY,
 	MESSAGE_OUTBOX_REPOSITORY,
 	NOTIFICATION_PORT,
@@ -550,6 +555,8 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: PENDING_SIGNUP_REPOSITORY, useClass: MongoPendingSignupRepository },
 		{ provide: PENDING_CONTACT_CHANGE_REPOSITORY, useClass: MongoPendingContactChangeRepository },
 		{ provide: PENDING_ACCOUNT_MESSAGE_REPOSITORY, useClass: MongoPendingAccountMessageRepository },
+		{ provide: WAITING_MESSAGE_REPOSITORY, useClass: MongoWaitingMessageRepository },
+		WaitingMessages,
 		{ provide: AUTH_IDENTITY_REPOSITORY, useClass: MongoAuthIdentityRepository },
 		{ provide: PASSWORD_RESET_TOKEN_REPOSITORY, useClass: MongoPasswordResetTokenRepository },
 		{ provide: EMAIL_VERIFICATION_TOKEN_REPOSITORY, useClass: MongoEmailVerificationTokenRepository },
@@ -759,6 +766,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: STOCK_OUT_NOTE_REPOSITORY, useClass: MongoStockOutNoteRepository },
 		{ provide: BANK_REPOSITORY, useClass: MongoBankRepository },
 		{ provide: PAPER_BOOK_REPOSITORY, useClass: MongoPaperBookRepository },
+		{ provide: ONCE_KEY_REPOSITORY, useClass: MongoOnceKeyRepository },
 		{ provide: PAYMENT_METHOD_REPOSITORY, useClass: MongoPaymentMethodRepository },
 		{ provide: BANK_STATEMENT_REPOSITORY, useClass: MongoBankStatementRepository },
 		{ provide: SETTLEMENT_REPOSITORY, useClass: MongoSettlementRepository },
@@ -846,7 +854,11 @@ import { LanguageStore } from '../languages/language-store';
 			// PDFs are drawn by the worker's Chromium; the API only asks and waits (owner, 2026-11-17).
 			provide: DOCUMENT_RENDERER,
 			useFactory: (config: AppConfig) =>
-				new BullMqDocumentRenderer(config.redis, config.documents.renderTimeoutMs + PDF_WAIT_MS),
+				new BullMqDocumentRenderer(
+					config.redis,
+					config.documents.renderTimeoutMs + PDF_WAIT_MS,
+					LONG_PDF_WAIT_MS,
+				),
 			inject: [APP_CONFIG],
 		},
 		{
@@ -934,6 +946,7 @@ import { LanguageStore } from '../languages/language-store';
 		PENDING_SIGNUP_REPOSITORY,
 		PENDING_CONTACT_CHANGE_REPOSITORY,
 		PENDING_ACCOUNT_MESSAGE_REPOSITORY,
+		WaitingMessages,
 		AUTH_IDENTITY_REPOSITORY,
 		PASSWORD_RESET_TOKEN_REPOSITORY,
 		EMAIL_VERIFICATION_TOKEN_REPOSITORY,
@@ -1051,6 +1064,7 @@ import { LanguageStore } from '../languages/language-store';
 		STOCK_OUT_NOTE_REPOSITORY,
 		BANK_REPOSITORY,
 		PAPER_BOOK_REPOSITORY,
+		ONCE_KEY_REPOSITORY,
 		PAYMENT_METHOD_REPOSITORY,
 		BANK_STATEMENT_REPOSITORY,
 		SETTLEMENT_REPOSITORY,

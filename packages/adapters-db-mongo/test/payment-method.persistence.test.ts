@@ -78,6 +78,26 @@ describe.skipIf(!hasMongoEnv())('payment methods (integration, rs0)', () => {
 		expect(await repo.get('pm_cash')).toBeNull();
 	});
 
+	it('holds a method for a step: of two at the same moment the second runs again on what the first saved', async () => {
+		await repo.insert([row('pm_upi', { kind: 'upi', systemKey: 'upi' })]);
+		let runs = 0;
+		const inside = (id: string) =>
+			tx.withTransaction(async (context) => {
+				runs += 1;
+				await repo.hold('pm_upi', context);
+				const under = (await repo.list(context)).filter((r) => r.parentId === 'pm_upi').length;
+				await repo.insert([row(id, { kind: 'upi', parentId: 'pm_upi', order: under })], context);
+			});
+		await Promise.all([inside('pm_qr1'), inside('pm_qr2')]);
+		const made = (await repo.list()).filter((r) => r.parentId === 'pm_upi');
+		expect(made.map((r) => r.order)).toEqual([0, 1]);
+		expect(runs).toBeGreaterThanOrEqual(2);
+		// Held, nothing of the row itself is different, and one that isn't there is no fault.
+		expect(await repo.get('pm_upi')).toEqual(row('pm_upi', { kind: 'upi', systemKey: 'upi' }));
+		await repo.hold('pm_gone');
+		expect(await repo.get('pm_gone')).toBeNull();
+	});
+
 	it('says the last day some rows took money that stands, wherever it was recorded', async () => {
 		const own = /^taken_/;
 		const wipe = () =>

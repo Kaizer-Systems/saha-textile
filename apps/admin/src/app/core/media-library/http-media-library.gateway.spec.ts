@@ -4,7 +4,8 @@ import { TestBed } from '@angular/core/testing';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { QUIET_ERRORS } from '@core/interceptors/request-flags';
+import { onceFor } from '@core/interceptors/once-saves';
+import { ONCE_ITEM, QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import { HttpMediaLibraryGateway } from './http-media-library.gateway';
 import { MediaLibraryGateway } from './media-library.gateway';
@@ -44,6 +45,20 @@ describe('HttpMediaLibraryGateway', () => {
 		expectCall('GET', /\/admin\/media\/library\/tree$/, undefined, false);
 		gateway.activity(3).subscribe();
 		expectCall('GET', /\/admin\/media\/library\/activity\?page=3$/, undefined, false);
+	});
+
+	it('names a folder of an upload as its page says, and a .zip by what is put into it', () => {
+		const named = (path: RegExp, quiet: boolean) => {
+			const { request } = http.expectOne(({ url }) => path.test(url));
+			expect(request.context.get(QUIET_ERRORS)).toBe(quiet);
+			return request.context.get(ONCE_ITEM);
+		};
+		gateway.createFolder({ name: 'Bridal', parentId: null }).subscribe();
+		expect(named(/\/folders$/, true)).toBeNull();
+		gateway.createFolder({ name: 'Bridal', parentId: null }, onceFor('/Bridal')).subscribe();
+		expect(named(/\/folders$/, true)).toBe('/Bridal');
+		gateway.createZip({ folderIds: ['fld_1'], fileIds: ['med_1', 'med_2'], reservationId: 'res_1' }).subscribe();
+		expect(named(/\/zips$/, false)).toBe('fld_1 med_1 med_2');
 	});
 
 	it('makes folder and file changes on their own routes', () => {

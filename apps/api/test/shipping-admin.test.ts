@@ -278,6 +278,7 @@ describe('rule sets', () => {
 		);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'shipping_rule_set.save', entityType: 'shipping' }),
+			{},
 		);
 	});
 
@@ -528,7 +529,10 @@ describe('exceptions', () => {
 		expect(saved).toMatchObject({ international: { kind: 'cantShip' }, updatedBy: 'admin-1' });
 		await service.saveException(saved.id, { ...write, note: 'Too heavy abroad' }, 'admin-1');
 		expect((await service.listExceptions())[0]?.note).toBe('Too heavy abroad');
+		// The second answer to the save that made it.
+		expect(await service.exception(saved.id)).toMatchObject({ id: saved.id, note: 'Too heavy abroad' });
 		await service.removeException(saved.id, 'admin-1');
+		await expect(service.exception(saved.id)).rejects.toBeInstanceOf(NotFoundException);
 		expect(await service.listExceptions()).toEqual([]);
 		expect(audit.append.mock.calls.map(([entry]) => entry.action)).toEqual(
 			expect.arrayContaining([

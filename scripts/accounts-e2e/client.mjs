@@ -2,6 +2,8 @@
  * A signed-in admin for the accounts run: a cookie jar, the double-submit CSRF token, and calls that must succeed
  * (`ok`) or may be refused (`try`), with the refusal's code read the way the admin reads it.
  */
+import { randomUUID } from 'node:crypto';
+
 import { API_URL } from './stack.mjs';
 
 export class Admin {
@@ -48,6 +50,8 @@ export class Admin {
 		if (method !== 'GET') {
 			headers['x-csrf-token'] = this.token || (await this.csrf());
 			headers['content-type'] = 'application/json';
+			// Each call is a form of its own: a save that adds something is refused without a once-only key.
+			headers['idempotency-key'] = `"${randomUUID()}"`;
 		}
 		const response = await fetch(url, {
 			method,

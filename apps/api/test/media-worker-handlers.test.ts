@@ -3,8 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 /** Every adapter and use case the worker composes is a stand-in: nothing reaches a database, queue or bucket. */
 const h = vi.hoisted(() => ({
 	started: [] as Array<{ handlers: Record<string, (job: never) => Promise<unknown>> }>,
-	pause: { media: vi.fn(async () => undefined), documents: vi.fn(async () => undefined) },
-	resume: { media: vi.fn(), documents: vi.fn() },
+	pause: {
+		media: vi.fn(async () => undefined),
+		documents: vi.fn(async () => undefined),
+		longDocuments: vi.fn(async () => undefined),
+	},
+	resume: { media: vi.fn(), documents: vi.fn(), longDocuments: vi.fn() },
 	documentFailed: [] as Array<(job: unknown, error: Error) => void>,
 	settings: {
 		get: vi.fn(async (): Promise<unknown> => ({ themeColor: '#417394' })),
@@ -22,10 +26,13 @@ const h = vi.hoisted(() => ({
 		findManyByIds: vi.fn(async () => []),
 		whereUsed: vi.fn(async () => new Map()),
 		listStaleForRole: vi.fn(async () => []),
+		findById: vi.fn(async (): Promise<unknown> => null),
 	},
+	folders: { recount: vi.fn(async (_ids: string[]) => undefined), recountWrong: vi.fn(async () => 0) },
 	languagesList: vi.fn(async (): Promise<unknown[]> => []),
 	locales: null as null | (() => string[]),
 	jobs: { waiting: vi.fn(async () => 0), nightly: vi.fn(async () => ({ withProblems: 0, pruned: 0, warms: 0 })) },
+	balances: vi.fn(async (_figure: string): Promise<unknown> => ({ checked: 1, differences: [], next: null })),
 	fetchRatesIfDue: vi.fn(async (): Promise<unknown> => null),
 	runInsightsRefresh: vi.fn(async (): Promise<{ orders: number; rows: number } | null> => ({ orders: 0, rows: 0 })),
 	warmPage: vi.fn(async (): Promise<unknown> => ({ skipped: null, statuses: [200, 200] })),
@@ -99,6 +106,12 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 		pause: h.pause.documents,
 		resume: h.resume.documents,
 	}),
+	startLongDocumentWorker: () => ({
+		close: vi.fn(async () => undefined),
+		on: (_event: string, listener: (job: unknown, error: Error) => void) => void h.documentFailed.push(listener),
+		pause: h.pause.longDocuments,
+		resume: h.resume.longDocuments,
+	}),
 }));
 vi.mock('@saha-textile/adapters-pdf-chromium', () => ({
 	containerMemory: () => null,
@@ -160,6 +173,9 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoAuditLogRepository: class {
 			append = h.audit.append;
 		},
+		MongoBalanceComparison: class {
+			page = h.balances;
+		},
 		MongoCommunicationSwitchRepository: plain,
 		MongoCurrencyRepository: plain,
 		MongoInsightsRepository: plain,
@@ -174,9 +190,13 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			findManyByIds = h.assets.findManyByIds;
 			whereUsed = h.assets.whereUsed;
 			listStaleForRole = h.assets.listStaleForRole;
+			findById = h.assets.findById;
 		},
 		MongoMediaFavouriteRepository: plain,
-		MongoMediaFolderRepository: plain,
+		MongoMediaFolderRepository: class {
+			recount = h.folders.recount;
+			recountWrong = h.folders.recountWrong;
+		},
 		MongoMediaProfileRepository: plain,
 		MongoEmailPictureRepository: plain,
 		MongoMediaRoleRepository: class {
@@ -323,6 +343,19 @@ describe('the media worker’s jobs', () => {
 		expect(await run(all, 'word-spots', { assetId: 'med_1', versionId: 'ver_1' })).toEqual({ outcome: 'measured' });
 	});
 
+	it('counts a photo’s folder again once its sizes are made, and is done without it when that fails', async () => {
+		const all = await handlers();
+		await run(all, 'process', { assetId: 'med_gone' });
+		h.assets.findById.mockResolvedValueOnce({ folderId: null });
+		await run(all, 'reprocess', { assetId: 'med_loose' });
+		expect(h.folders.recount).not.toHaveBeenCalled();
+		h.assets.findById.mockResolvedValue({ folderId: 'fld_1' });
+		await run(all, 'replace', { assetId: 'med_1' });
+		expect(h.folders.recount).toHaveBeenCalledExactlyOnceWith(['fld_1']);
+		h.folders.recount.mockRejectedValueOnce(new Error('database down'));
+		expect(await run(all, 'process', { assetId: 'med_1' })).toBe('#417394');
+	});
+
 	it('settles waiting Go Lives, quietly when none went, and runs the nightly page check', async () => {
 		const all = await handlers();
 		expect(await run(all, 'page-go-live-waiting')).toEqual({ went: 0 });
@@ -456,24 +489,55 @@ describe('the media worker’s jobs', () => {
 
 	it('checks Spaces against the records and keeps the answer for the Media page', async () => {
 		const all = await handlers();
-		expect(await run(all, 'spaces-check')).toEqual({ missing: 1, unrecorded: 2 });
+		expect(await run(all, 'spaces-check')).toEqual({ missing: 1, unrecorded: 2, recounted: 0 });
+		h.folders.recountWrong.mockResolvedValueOnce(3);
+		expect(await run(all, 'spaces-check')).toMatchObject({ recounted: 3 });
 		expect(h.settings.set).toHaveBeenCalledWith(
 			'media_nightly_check',
 			expect.objectContaining({ missingCount: 1 }),
 		);
 	});
 
+	it('says which balances aren’t what their entries add up to, and fails when one couldn’t be read', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const all = await handlers();
+		expect(await run(all, 'balance-check')).toMatch(
+			/^Every balance is what its entries add up to\. Looked at: stock 1, /,
+		);
+		expect(warn).not.toHaveBeenCalled();
+		h.balances.mockImplementation(async (figure) =>
+			figure === 'wallet'
+				? {
+						checked: 1,
+						differences: [{ name: 'Wallet of cus_1', says: 'keeps ₹5, its entries say ₹4' }],
+						next: null,
+					}
+				: { checked: 0, differences: [], next: null },
+		);
+		expect(await run(all, 'balance-check')).toMatch(/^1 to look at, nothing changed: Wallet of cus_1: keeps ₹5, /);
+		expect(warn.mock.calls).toEqual([['Balances check, wallet: Wallet of cus_1: keeps ₹5, its entries say ₹4']]);
+		h.balances.mockRejectedValueOnce(new Error('connection lost'));
+		await expect(run(all, 'balance-check')).rejects.toThrow(
+			'Not compared to the end: stock (connection lost). 1 to look at, nothing changed: Wallet of cus_1',
+		);
+		warn.mockRestore();
+	});
+
 	it('logs a business document that failed, with or without its job', async () => {
 		h.documentFailed.length = 0;
 		await handlers();
-		const [failed] = h.documentFailed;
-		expect(() => failed?.(undefined, new Error('chromium crashed'))).not.toThrow();
-		expect(() => failed?.({ id: 'doc_1', data: { kind: 'labels', html: '' } }, new Error('timeout'))).not.toThrow();
+		expect(h.documentFailed).toHaveLength(2);
+		for (const failed of h.documentFailed) {
+			expect(() => failed(undefined, new Error('chromium crashed'))).not.toThrow();
+			expect(() =>
+				failed({ id: 'doc_1', data: { kind: 'labels', html: '' } }, new Error('timeout')),
+			).not.toThrow();
+		}
 	});
 });
 
 describe('a held worker', () => {
-	it('takes no new job from either queue until put back, and stays ready', async () => {
+	it('takes no new job from any queue until put back, and stays ready', async () => {
 		const worker = await composeMediaWorker(config());
 		expect(worker.isHeld()).toBe(false);
 		worker.hold();
@@ -481,10 +545,12 @@ describe('a held worker', () => {
 		expect(worker.isReady()).toBe(true);
 		expect(h.pause.media).toHaveBeenCalledTimes(1);
 		expect(h.pause.documents).toHaveBeenCalledTimes(1);
+		expect(h.pause.longDocuments).toHaveBeenCalledTimes(1);
 		worker.resume();
 		expect(worker.isHeld()).toBe(false);
 		expect(h.resume.media).toHaveBeenCalledTimes(1);
 		expect(h.resume.documents).toHaveBeenCalledTimes(1);
+		expect(h.resume.longDocuments).toHaveBeenCalledTimes(1);
 		await worker.close(5);
 	});
 });

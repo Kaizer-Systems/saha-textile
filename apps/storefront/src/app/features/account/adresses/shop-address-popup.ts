@@ -10,6 +10,7 @@ import { splitPhone } from '@data-access/adapters/customer-to-account-user';
 import { ICustomerAddress } from '@data-access/interfaces/customer.interface';
 import { ShopAddressForm, type PostalAddressDraft } from '@shared/ui/shop-address-form/shop-address-form';
 import { refusedCountry } from '@shared/util/country-rows';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 
 import type { PostalAddressInput } from '@saha-textile/contracts';
 
@@ -135,7 +136,7 @@ export class ShopAddressPopup {
 	readonly isDefault = signal(false);
 	readonly address = signal<PostalAddressInput | null>(null);
 	readonly busy = signal(false);
-	/** Why the address was not saved: the country we don't offer, by its name, else only that it was not saved. */
+	/** Why the address was not saved: the country we don't offer, by its name; saved already; else only that it was not. */
 	readonly refusal = signal<{ key: string; country?: string } | null>(null);
 	readonly ready = computed(() => !!this.address() && !!this.label().trim());
 
@@ -166,7 +167,8 @@ export class ShopAddressPopup {
 			this.modal.close(true);
 		} catch (error) {
 			const named = refusedCountry(error, this.transloco.getActiveLang());
-			this.refusal.set({ key: named.country ? 'country_not_offered' : 'adr_not_saved', ...named });
+			const failed = saidRefusalKey(error) ?? 'adr_not_saved';
+			this.refusal.set({ key: named.country ? 'country_not_offered' : failed, ...named });
 		} finally {
 			this.busy.set(false);
 		}

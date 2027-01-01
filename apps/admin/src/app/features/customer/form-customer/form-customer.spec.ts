@@ -1,14 +1,16 @@
+import { HttpContext } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { firstValueFrom, of } from 'rxjs';
+import { firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
+import { ONCE_ITEM, ONCE_STEP } from '@core/interceptors/request-flags';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CustomerAddressPopup } from './customer-address-popup';
@@ -53,7 +55,10 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 		const options = build();
 		return {
 			mutate: (vars: unknown) =>
-				void options.mutationFn(vars).then((result) => options.onSuccess?.(result as never)),
+				void options.mutationFn(vars).then(
+					(result) => options.onSuccess?.(result as never),
+					() => undefined,
+				),
 		};
 	},
 }));
@@ -350,9 +355,36 @@ describe('FormCustomer.submit', () => {
 				status: 'active',
 				activationChannels: ['email', 'sms', 'whatsapp'],
 			}),
+			expect.any(HttpContext),
 		);
 		expect(gateway.addAddress).toHaveBeenCalledOnce();
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/customer/edit/c9');
+	});
+
+	it('sends every step under its own name again when an address failed, so that nothing is added twice', async () => {
+		const { page, gateway, router } = setup();
+		page.form.patchValue(profile);
+		for (const label of ['Home', 'Shop']) {
+			page.addressForm.patchValue({ ...addressValue, label });
+			page.submitAddress();
+		}
+		const [home, shop] = page.addresses().map(({ id }) => [true, id]);
+		gateway.addAddress.mockReturnValueOnce(of({})).mockReturnValueOnce(throwError(() => new Error('down')));
+		page.submit();
+		await settle();
+		expect(router.navigateByUrl).not.toHaveBeenCalled();
+		page.submit();
+		await settle();
+		expect(router.navigateByUrl).toHaveBeenCalledWith('/customer/edit/c9');
+		const said = (call: unknown[]) => {
+			const context = call.at(-1) as HttpContext;
+			return [context.get(ONCE_STEP), context.get(ONCE_ITEM)];
+		};
+		expect(gateway.create.mock.calls.map(said)).toEqual([
+			[true, null],
+			[true, null],
+		]);
+		expect(gateway.addAddress.mock.calls.map(said)).toEqual([home, shop, home, shop]);
 	});
 
 	it('updates an existing customer, and needs an id', async () => {
@@ -514,7 +546,12 @@ describe('FormCustomer address popup (ad04–ad05)', () => {
 		page.form.patchValue(profile);
 		page.submit();
 		await settle();
-		expect(addressBook.save).toHaveBeenCalledWith('c9', null, { ...checkedAddress, isDefault: true });
+		expect(addressBook.save).toHaveBeenCalledWith(
+			'c9',
+			null,
+			{ ...checkedAddress, isDefault: true },
+			expect.any(HttpContext),
+		);
 		expect(gateway.addAddress).not.toHaveBeenCalled();
 	});
 

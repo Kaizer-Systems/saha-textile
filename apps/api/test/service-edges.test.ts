@@ -20,6 +20,8 @@ import { AddressBookService } from '../src/addresses/address-book.service';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
 import { invitations, office } from './office-memory';
+import { plainSteps } from './plain-steps';
+import { contactNoticesInMemory } from './waiting-messages-copy';
 
 const secrets = { JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32) };
 
@@ -269,14 +271,19 @@ describe('ContactChangeService edges', () => {
 			consume: vi.fn(async () => null as unknown),
 			deleteByCustomerId: vi.fn(async () => true),
 		};
-		const notifications = { send: vi.fn(async () => ({})) };
+		const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
 		const issueOtp = vi.fn(async () => 'sent');
 		const giveBack = vi.fn(async () => {});
+		const customers = {
+			findById: async () => ({ id: 'c1', status: 'active', email: 'old@example.test', phone: null }),
+			findByEmail: async () => null,
+			findByPhone: async () => null,
+		};
 		const service = new ContactChangeService(
 			pending as never,
-			{ findByEmail: async () => null, findByPhone: async () => null } as never,
+			customers as never,
 			{} as never,
-			notifications as never,
+			contactNoticesInMemory({ notifications, customers, pending }).notices,
 			{ append: async () => ({}) } as never,
 			{ withTransaction: async (work: () => Promise<unknown>) => work() } as never,
 			{
@@ -291,9 +298,6 @@ describe('ContactChangeService edges', () => {
 		);
 		return { service, pending, notifications, issueOtp, giveBack };
 	};
-	const notify = (service: ContactChangeService) =>
-		(service as unknown as { notifyPrevious: (...args: unknown[]) => Promise<void> }).notifyPrevious.bind(service);
-
 	it('reports the change in flight, with its resend time', async () => {
 		const { service } = build();
 		const state = await service.pendingFor('c1');
@@ -332,39 +336,6 @@ describe('ContactChangeService edges', () => {
 			response: { issues: [{ code: 'contact_change_expired' }] },
 		});
 	});
-
-	it('warns the old value, never failing the change', async () => {
-		const { service, notifications } = build();
-		notifications.send.mockRejectedValueOnce(new Error('bounced'));
-		await expect(
-			notify(service)({ id: 'c1', email: 'old@example.test', phone: null }, 'email', 'new@example.test'),
-		).resolves.toBeUndefined();
-		expect(notifications.send).toHaveBeenCalledOnce();
-	});
-
-	it('warns nobody when there was no old value', async () => {
-		const { service, notifications } = build();
-		await notify(service)({ id: 'c1', email: null, phone: null }, 'phone', '+919000000000');
-		await notify(service)({ id: 'c1', email: null, phone: '+919000000001' }, 'email', 'new@example.test');
-		expect(notifications.send).not.toHaveBeenCalled();
-	});
-
-	it('warns by the channels the account has when its mobile changes, never failing the change', async () => {
-		const { service, notifications } = build();
-		const sentTo = () =>
-			(notifications.send.mock.calls as unknown as Array<[{ channel: string; destination: string }]>).map(
-				([message]) => `${message.channel}:${message.destination}`,
-			);
-		await notify(service)({ id: 'c1', email: null, phone: '+919000000001' }, 'phone', '+919000004417');
-		expect(sentTo()).toEqual(['sms:+919000000001']);
-
-		notifications.send.mockClear();
-		notifications.send.mockRejectedValue(new Error('bounced'));
-		await expect(
-			notify(service)({ id: 'c1', email: 'old@example.test', phone: null }, 'phone', '+919000004417'),
-		).resolves.toBeUndefined();
-		expect(sentTo()).toEqual(['email:old@example.test']);
-	});
 });
 
 describe('storefront controllers', () => {
@@ -382,7 +353,12 @@ describe('storefront controllers', () => {
 		};
 		const controller = new StorefrontAddressesController(
 			customers as never,
-			new AddressBookService(geo as never, customers as never, { refuseAddress: async () => undefined }),
+			new AddressBookService(
+				geo as never,
+				customers as never,
+				{ refuseAddress: async () => undefined },
+				plainSteps,
+			),
 		);
 		const address = {
 			label: 'Home',
@@ -432,7 +408,7 @@ describe('small rules', () => {
 
 	it('peppers tokens with the refresh secret when there is no CSRF secret', () => {
 		const config = { cookies: {}, jwt: { refreshSecret: 'refresh' } } as never;
-		const sessions = new SessionService(config, {} as never, {} as never, {} as never, {} as never);
+		const sessions = new SessionService(config, {} as never, {} as never, {} as never, {} as never, {} as never);
 		expect(sessions.hashOpaqueToken('t')).toHaveLength(64);
 		expect(new CartService({} as never, config).hashGuestToken('t')).toHaveLength(64);
 	});

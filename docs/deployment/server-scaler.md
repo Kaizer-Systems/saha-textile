@@ -3,7 +3,7 @@ title: Server scaler
 description: The on-server scaler's two halves, its health checks, its scaling decisions, the servers' health watchers and Cloudflare rotation, the files it reads and writes, and how it is installed and tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/server-scaler/src/scaler.ts
     - apps/server-scaler/src/rules.ts
@@ -73,7 +73,7 @@ The watchers share what they see through the API's operations address, with the 
 | `POST /ops/watch/<server>/claim`   | one watcher claims a server's change for 2 minutes; another watcher's claim answers 409        |
 | `POST /ops/watch/<server>/rotated` | the claimant records the change it made and gives the claim back                               |
 
-The reports and rotations are in the `serverWatches` collection, and every claim and change is in the audit trail as a system action. A watcher's view counts only while its report is under 30 seconds old on the database's clock.
+The reports and rotations are in the `serverWatches` collection, and every claim and change is in the audit trail as a system action; a change of the rotation is saved in one step with its row. A watcher's view counts only while its report is under 30 seconds old on the database's clock.
 
 A server that freezes or dies reports nothing more. Its last report stays readable for a day (`OPS_WATCH_KEPT_MS` in `packages/contracts/src/ops.ts`), because it tells the other watchers where to look: they check a silent server until it is well again or a day has passed. A server removed from the layout is therefore still checked, and listed, for a day. While the operations address does not answer (an election after the database's main copy was lost), each watcher goes on checking the servers it already knows, so its first report afterwards says since when a server has been unwell.
 

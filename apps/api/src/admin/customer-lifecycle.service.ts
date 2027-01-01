@@ -10,26 +10,25 @@ import {
 	type CustomerRepository,
 	DuplicateIdentifierError,
 	type EmailVerificationTokenRepository,
-	type NotificationPort,
 	type OtpChallengeRepository,
 	type PasswordResetTokenRepository,
 	type PendingContactChangeRepository,
 	type SignInAddressChange,
 	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
+import { ContactChangeNotices } from '../auth/contact-change-notices';
 import { domainRefusal } from '../auth/domain-refusal';
 import { codedRefusal } from '../common/coded-refusal';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { CountryOffer } from '../countries/country-offer';
-import { contactChangeWarnings } from '../storefront/contact-change-warnings';
 import {
 	AUDIT_LOG_REPOSITORY,
 	AUTH_IDENTITY_REPOSITORY,
 	AUTH_SESSION_REPOSITORY,
 	CUSTOMER_REPOSITORY,
 	EMAIL_VERIFICATION_TOKEN_REPOSITORY,
-	NOTIFICATION_PORT,
 	OTP_CHALLENGE_REPOSITORY,
 	PASSWORD_RESET_TOKEN_REPOSITORY,
 	PENDING_CONTACT_CHANGE_REPOSITORY,
@@ -86,7 +85,7 @@ export class CustomerLifecycleService {
 		 * Warns the details an account held before staff changed its sign-in address. Without it the change is
 		 * refused (`changeSignInAddress`): an address is never moved with nobody told.
 		 */
-		@Optional() @Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort | null = null,
+		@Optional() @Inject(ContactChangeNotices) private readonly notices: ContactChangeNotices | null = null,
 		/** Settings › Countries we don't offer: a new mobile is refused, unless the account already has one of that country. */
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
@@ -99,8 +98,8 @@ export class CustomerLifecycleService {
 	 * ## What commits together, and what follows it
 	 *
 	 * ONE transaction: the guarded write (the new value, its "proved" flag cleared because nobody has proved the new
-	 * address, the token version raised so every access token is dead on its next request) and the audit row naming
-	 * the staff member, the old value and the new. An address never moves without its record, and a record is never
+	 * address, the token version raised so every access token is dead on its next request), the audit row naming
+	 * the staff member, the old value and the new, and the warning that waits to be sent. An address never moves without its record, and a record is never
 	 * written for a move that did not happen. The write is made only while the account still holds the value read
 	 * here, so two saves at once, or on two API copies, change it once, write one row and send one warning.
 	 *
@@ -109,7 +108,7 @@ export class CustomerLifecycleService {
 	 * in flight is dropped; and offers to the changed channel stop (its yes named the old address). Access is ended once
 	 * more after the commit (each step is idempotent), for what was started while the transaction ran. After it the old
 	 * details are warned by the same message a customer's own change sends, which shows only a recognisable part of the
-	 * new value.
+	 * new value; when this server stops first, another copy sends it.
 	 *
 	 * Refused when the warning cannot be sent from this process at all (no notifier wired): never a silent change.
 	 */
@@ -131,7 +130,8 @@ export class CustomerLifecycleService {
 				: {}),
 		};
 		if (!change.email && !change.phone) return before;
-		if (!this.notifications) {
+		const notices = this.notices;
+		if (!notices) {
 			throw domainRefusal('customer_contact_change_unavailable', 'The sign-in address cannot be changed here');
 		}
 
@@ -150,27 +150,23 @@ export class CustomerLifecycleService {
 		// Access ends in the step of the write. Unlike a delete, the account stays usable after this change, and a
 		// session's refresh mints a new access token from the raised token version: a session or a code of the old
 		// details that outlived the write would live on.
-		let after: { customer: Customer; ended: EndedAccess } | null;
+		let after: { customer: Customer; ended: EndedAccess; warning: WaitingMessage } | null;
 		try {
 			after = await this.transactions.withTransaction(async (context) => {
 				const row = await this.customers.changeSignInAddress(customerId, change);
 				// Another save moved it in the same moment: that save wrote the row and sends the warning.
 				if (!row) return null;
-				await this.audit.append(
-					this.entry(actor, customerId, 'customer.contact.change', 'warn', at, [
-						...(change.email
-							? [{ field: 'email', before: change.email.from, after: change.email.to }]
-							: []),
-						...(change.phone
-							? [{ field: 'phone', before: change.phone.from, after: change.phone.to }]
-							: []),
-					]),
-					context,
-				);
+				const line = this.entry(actor, customerId, 'customer.contact.change', 'warn', at, [
+					...(change.email ? [{ field: 'email', before: change.email.from, after: change.email.to }] : []),
+					...(change.phone ? [{ field: 'phone', before: change.phone.from, after: change.phone.to }] : []),
+				]);
+				await this.audit.append(line, context);
+				const warning = ContactChangeNotices.made(customerId, line.id);
+				await notices.keep(warning, context);
 				const ended = await this.revokeAccess(before, at);
 				if (change.email) await this.consents?.contactChanged(customerId, 'email', change.email.to);
 				if (change.phone) await this.consents?.contactChanged(customerId, 'sms', change.phone.to);
-				return { customer: row, ended };
+				return { customer: row, ended, warning };
 			});
 		} catch (error) {
 			if (error instanceof DuplicateIdentifierError) {
@@ -193,18 +189,13 @@ export class CustomerLifecycleService {
 			links: ended.links + again.links,
 			codes: ended.codes + again.codes,
 		};
-		// Best-effort, like the customer's own change: a bounced warning must not undo a change already made and
-		// recorded. Each send is kept in the outbox, so a failed delivery is visible there.
-		const warnings = [
-			...(change.email ? contactChangeWarnings(before, 'email', change.email.to) : []),
-			...(change.phone ? contactChangeWarnings(before, 'phone', change.phone.to) : []),
-		];
-		const notifier = this.notifications;
-		await Promise.all(warnings.map((message) => notifier.send(message).catch(() => undefined)));
+		// Like the customer's own change: a bounced warning does not undo a change already made and recorded. Each send is
+		// kept in the outbox, so a failed delivery is visible there.
+		await notices.send(after.warning);
 		this.logger.log(
 			`Customer ${customerId} sign-in ${[change.email && 'email', change.phone && 'mobile'].filter(Boolean).join(' and ')} ` +
 				`changed by ${actor.actorUserId}: ${revoked.sessions} session(s), ${revoked.links} link(s), ` +
-				`${revoked.codes} code(s) ended, ${warnings.length} warning(s) sent`,
+				`${revoked.codes} code(s) ended`,
 		);
 		return customer;
 	}
@@ -256,6 +247,9 @@ export class CustomerLifecycleService {
 	 * Google or Facebook from their account page. Email, phone and password do come back — they
 	 * never left the row — unless another live customer has taken the email or phone since, in
 	 * which case the restore is refused and says which.
+	 *
+	 * Offers by email and SMS stay off on purpose, though the address in their record is the account's own again: deleting
+	 * the account ended the customer's yes (`accountClosed`), and only the customer can give a new one.
 	 */
 	async restore(customerId: string, actor: LifecycleActor): Promise<Customer> {
 		const before = await this.customers.findById(customerId);

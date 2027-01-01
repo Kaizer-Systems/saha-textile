@@ -24,10 +24,12 @@ import {
 	type LedgerRepository,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal, namesInWords } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
 import { adminLineConfig } from './admin-line-snapshot';
 import {
 	BUSINESS_REPOSITORY,
@@ -187,7 +189,7 @@ export class OpenOrdersService {
 			return [...setLine(own, tree), ...children];
 		});
 		const added = (await this.returnable?.onLines(sold)) ?? sold;
-		await this.transactions.withTransaction(async (context) => {
+		const joined = async (context: TransactionContext) => {
 			// Read again here, so its lines, and the totals worked out from them, are the order as it stands now.
 			const current = await this.openOrder(id);
 			// Part 7 (§8, 8.3): kept where the order ships from, only while that location holds them free.
@@ -204,7 +206,8 @@ export class OpenOrdersService {
 					items: linesSummary(added),
 				},
 			});
-		});
+		};
+		await addingOnce(this.transactions, 'openOrderLines', joined, () => ({ id }));
 		return this.orders.detail(id, now);
 	}
 

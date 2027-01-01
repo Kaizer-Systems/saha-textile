@@ -174,7 +174,7 @@ function setupEntries(o: Options = {}) {
 	const saved: Row[] = [];
 	const orderSaves: Row[] = [];
 	const returnSaves: Row[] = [];
-	const removedReturns: string[] = [];
+	const removedReturns: unknown[] = [];
 	const moves: Row[] = [];
 	const layers: Row[] = [];
 	const remembered: unknown[] = [];
@@ -239,7 +239,7 @@ function setupEntries(o: Options = {}) {
 			{
 				forEntry: async () => o.returns ?? [],
 				save: async (doc: Row) => void returnSaves.push(doc),
-				remove: async (id: string) => void removedReturns.push(id),
+				remove: async (id: string, context: object) => void removedReturns.push([id, context]),
 			} as never,
 			{
 				forEntry: async () => payments,
@@ -306,6 +306,7 @@ function setupEntries(o: Options = {}) {
 					}
 				},
 				inTransaction: <T>(work: (context: object) => Promise<T>) => work({}),
+				adding: <T>(_kind: string, work: (context: object) => Promise<T>) => work({}),
 				today: () => TODAY,
 				activity: async (type: string, ids: string[]) => [{ type, ids }],
 			} as never,
@@ -1252,7 +1253,8 @@ describe('voiding', () => {
 			receivedOn: [{ entryId: 'pe_0' }],
 		});
 		expect((orderSaves[0]?.['lines'] as Row[])[1]).toMatchObject({ receivedQuantity: 0, receivedOn: [] });
-		expect(removedReturns).toEqual(['pr_d']);
+		// In the void's own step.
+		expect(removedReturns).toEqual([['pr_d', {}]]);
 		expect(books.purchaseEntryVoided).toHaveBeenCalledWith(
 			expect.objectContaining({ status: 'void' }),
 			{},

@@ -13,6 +13,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { IS_TEXT, MediaAssetModel, type MediaAssetDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 import { MEDIA_OWNER_REGISTRY } from './media-owner-registry';
 
 const iso = (value?: Date): string | undefined => (value ? new Date(value).toISOString() : undefined);
@@ -109,12 +110,16 @@ export class MongoMediaAssetRepository
 	}
 
 	async findById(assetId: string): Promise<MediaAsset | null> {
-		const doc = await MediaAssetModel.findById(assetId).lean<MediaAssetDoc>().exec();
+		const doc = await MediaAssetModel.findById(assetId)
+			.session(sessionFrom() ?? null)
+			.lean<MediaAssetDoc>()
+			.exec();
 		return doc ? toAsset(doc) : null;
 	}
 
 	async findManyByIds(assetIds: readonly string[]): Promise<MediaAsset[]> {
 		const docs = await MediaAssetModel.find({ _id: { $in: [...assetIds] } })
+			.session(sessionFrom() ?? null)
 			.lean<MediaAssetDoc[]>()
 			.exec();
 		return docs.map(toAsset);
@@ -181,7 +186,7 @@ export class MongoMediaAssetRepository
 					...named(text, 'text.'),
 				]),
 			},
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -591,6 +596,7 @@ export class MongoMediaAssetRepository
 	async namesIn(folderId: string | null): Promise<string[]> {
 		const docs = await MediaAssetModel.find({ folderId, deletedAt: null, trashedAt: null })
 			.select({ displayName: 1, slug: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<Pick<MediaAssetDoc, 'displayName' | 'slug'>[]>()
 			.exec();
 		return docs.map((doc) => doc.displayName ?? doc.slug);
@@ -613,11 +619,19 @@ export class MongoMediaAssetRepository
 	}
 
 	async moveTo(ids: readonly string[], folderId: string | null): Promise<void> {
-		await MediaAssetModel.updateMany({ _id: { $in: [...ids] } }, { $set: { folderId } }).exec();
+		await MediaAssetModel.updateMany(
+			{ _id: { $in: [...ids] } },
+			{ $set: { folderId } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async rename(id: string, name: string): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: id }, { $set: { displayName: name } }).exec();
+		await MediaAssetModel.updateOne(
+			{ _id: id },
+			{ $set: { displayName: name } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async setTrashed(
@@ -626,15 +640,22 @@ export class MongoMediaAssetRepository
 		from: ReadonlyMap<string, string | null>,
 		restoreTo?: ReadonlyMap<string, string | null>,
 	): Promise<void> {
+		// One write for all the files of one place, so a folder with thousands of them takes as many writes as it has
+		// folders in it. `undefined`: the file comes back where it lies.
+		const places = new Map<string | null | undefined, string[]>();
 		for (const id of ids) {
-			const set = at
-				? { trashedAt: new Date(at), trashedFrom: from.get(id) ?? null }
-				: {
-						trashedAt: null,
-						trashedFrom: null,
-						...(restoreTo?.has(id) ? { folderId: restoreTo.get(id) ?? null } : {}),
-					};
-			await MediaAssetModel.updateOne({ _id: id }, { $set: set }).exec();
+			const place = at ? (from.get(id) ?? null) : restoreTo?.get(id);
+			const files = places.get(place);
+			if (files) files.push(id);
+			else places.set(place, [id]);
+		}
+		for (const [place, files] of places) {
+			const back = { trashedAt: null, trashedFrom: null, ...(place === undefined ? {} : { folderId: place }) };
+			await MediaAssetModel.updateMany(
+				{ _id: { $in: files } },
+				{ $set: at ? { trashedAt: new Date(at), trashedFrom: place } : back },
+				{ session: sessionFrom() },
+			).exec();
 		}
 	}
 
@@ -755,6 +776,7 @@ export class MongoMediaAssetRepository
 			{ folderId: { $in: [...folderIds] }, trashedAt: { $ne: null }, deletedAt: null },
 			{ trashedAt: 1 },
 		)
+			.session(sessionFrom() ?? null)
 			.lean<Array<{ _id: string; trashedAt: Date }>>()
 			.exec();
 		return docs.map((doc) => ({ id: doc._id, trashedAt: doc.trashedAt.toISOString() }));
@@ -762,6 +784,7 @@ export class MongoMediaAssetRepository
 
 	async listInFolders(folderIds: readonly string[]): Promise<MediaAsset[]> {
 		const docs = await MediaAssetModel.find({ folderId: { $in: [...folderIds] }, deletedAt: null })
+			.session(sessionFrom() ?? null)
 			.lean<MediaAssetDoc[]>()
 			.exec();
 		return docs.map(toAsset);

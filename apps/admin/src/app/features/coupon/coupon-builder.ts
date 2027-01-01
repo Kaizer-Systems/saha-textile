@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal, viewChildren } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -15,6 +15,7 @@ import {
 	injectSwitchedOnCouponsQuery,
 	injectWelcomeCouponQuery,
 } from '@core/coupons/coupons.gateway';
+import { istInputKept } from '@core/i18n/ist-time';
 import { PickNames } from '@core/picks/pick-names';
 import { rupees } from '@core/purchasing/purchasing-format';
 import { OpenedRecord } from '@core/state/opened-record';
@@ -24,9 +25,9 @@ import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.q
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { TagBox } from '@features/tag/tag-box/tag-box';
-import { isoToLocalInput, localInputToIso } from '@features/zone/zone-editor';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { isoToLocalInput } from '@features/zone/zone-editor';
 import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
@@ -177,9 +178,9 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 	selector: 'app-coupon-builder',
 	templateUrl: './coupon-builder.html',
 	imports: [
-		DateBox,
 		NgbNavModule,
 		PickBox,
+		RangeBox,
 		ReadFailed,
 		RecordMissing,
 		RouterModule,
@@ -263,8 +264,12 @@ export class CouponBuilder {
 	readonly trying = signal(false);
 
 	readonly toLocal = isoToLocalInput;
-	readonly fromLocal = localInputToIso;
-	private readonly dateBoxes = viewChildren(DateBox);
+	private readonly window = viewChild(RangeBox);
+
+	setWindow({ from, to }: RangeDays): void {
+		const { validFrom, validUntil } = this.draft();
+		this.patch({ validFrom: istInputKept(from, validFrom), validUntil: istInputKept(to, validUntil) });
+	}
 
 	constructor() {
 		this.productSearch
@@ -441,7 +446,7 @@ export class CouponBuilder {
 			/^[A-Z0-9][A-Z0-9-]{2,23}$/.test(d.code) &&
 			!!d.title.trim() &&
 			(d.channels.shop || d.channels.admin) &&
-			!this.dateBoxes().some((box) => box.invalid())
+			!this.window()?.invalid()
 		);
 	}
 

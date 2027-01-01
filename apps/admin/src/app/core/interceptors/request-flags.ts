@@ -18,6 +18,16 @@ export const QUIET_ERRORS = new HttpContextToken<boolean>(() => false);
  */
 export const CSRF_REPLAY = new HttpContextToken<boolean>(() => false);
 
+/**
+ * The name of one of several saves a page sends to one address, for a once-only key of its own. Set in `once-saves.ts`
+ * alone (`eachOnce`, `onceFor`), which sees to it that no two items of a list have the same one; `OnceKeyInterceptor`
+ * reads it.
+ */
+export const ONCE_ITEM = new HttpContextToken<string | null>(() => null);
+
+/** Whether the form's save goes on after this request. Set by `onceStep` (`once-saves.ts`) alone. */
+export const ONCE_STEP = new HttpContextToken<boolean>(() => false);
+
 let callerWaits = false;
 
 /**

@@ -444,18 +444,23 @@ describe('a purchase order’s form (po02): the last cases', () => {
 		});
 
 		it('another admin saving first is shown on the form; other refusals as a message', async () => {
+			const conflict = { status: 409, error: { issues: [{ code: 'x', message: 'Saved by Asha' }] } };
 			const saveOrder = vi
 				.fn()
-				.mockReturnValueOnce(
-					throwError(() => ({ status: 409, error: { issues: [{ code: 'x', message: 'Saved by Asha' }] } })),
-				)
+				.mockReturnValueOnce(throwError(() => conflict))
+				.mockReturnValueOnce(throwError(() => conflict))
 				.mockReturnValueOnce(throwError(() => new Error('down')));
 			const { page, notifier } = form({ gateway: { saveOrder } });
 			ready(page);
+			// A new order has nothing to read again, so its message offers no such link.
+			expect(await page.save()).toBeNull();
+			expect(page.conflict()).toBeNull();
+			expect(notifier.showError).toHaveBeenLastCalledWith('Saved by Asha');
+			page.order.set(order({ id: 'po_9' }) as never);
 			expect(await page.save()).toBeNull();
 			expect(page.conflict()).toBe('Saved by Asha');
 			await page.save();
-			expect(notifier.showError).toHaveBeenCalledWith('purchasing_action_failed');
+			expect(notifier.showError).toHaveBeenLastCalledWith('purchasing_action_failed');
 			expect(page.saving()).toBe(false);
 		});
 

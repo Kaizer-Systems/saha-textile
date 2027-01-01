@@ -50,7 +50,7 @@ Schema Nebula is an interactive map of the MongoDB collections in the platform d
 | Amber relationship | Another collection references the selected collection. |
 | Decision badge     | An open decision affects the collection's final shape. |
 
-The map has 241 stars: 225 solid and 16 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll.
+The map has 242 stars: 226 solid and 16 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll.
 
 Some collections sit with the area they serve, beside their nearest neighbour:
 
@@ -72,7 +72,7 @@ Some collections sit with the area they serve, beside their nearest neighbour:
 | `previewCodes`, `criticalCssAnswers`                                                                                 | With the page and content collections                                                                                                                               | One-minute preview codes; the critical CSS answers that every shop copy shares                                                                                                |
 | `edocSessions`                                                                                                       | With the e-invoice and e-way bill collections                                                                                                                       | The sign-ins to the e-invoice and e-way bill services that every API copy shares                                                                                              |
 
-Runtime collections that exist to keep other records safe are not stars: `authRateLimits`, `pendingSignups`, `pendingContactChanges`, `pendingAccountMessages`, `releaseMigrations`, `releaseMarkers`, `searchChecks`, `searchRequestLists`, `insightOrderChanges`, `cashTurns`, `storageReservations`, `giftCardWrongCodes`, `mailboxOutbox`, `supplierBillKeys` and `supplierReturnNotes`. `searchOutbox` is the exception: it has a model and stays on the map as a planned star.
+Runtime collections that exist to keep other records safe are not stars: `authRateLimits`, `pendingSignups`, `pendingContactChanges`, `pendingAccountMessages`, `waitingMessages`, `releaseMigrations`, `releaseMarkers`, `searchChecks`, `searchRequestLists`, `insightOrderChanges`, `cashTurns`, `storageReservations`, `giftCardWrongCodes`, `mailboxOutbox`, `supplierBillKeys` and `supplierReturnNotes`. `searchOutbox` is the exception: it has a model and stays on the map as a planned star.
 
 ## Controls
 

@@ -168,6 +168,14 @@ describe('StoreLocationsAdminService', () => {
 		expect(quiet).toEqual({ id: quiet.id, active: false, gaps: [] });
 	});
 
+	it('answers a save sent again with the store as it is now, what it still lacks included', async () => {
+		const { id, gaps } = await h.admin.create(body({ hours: closed }), 'admin_1');
+		await expect(h.admin.added(id, true)).resolves.toEqual({ id, active: false, gaps });
+		await expect(h.admin.added(id, false)).resolves.toEqual({ id, active: false, gaps: [] });
+		await h.admin.remove(id, 'admin_1');
+		await expect(h.admin.added(id, true)).rejects.toMatchObject({ status: 404 });
+	});
+
 	it('refuses a missing English name or address and photos outside the library', async () => {
 		await expect(h.admin.create(body({ name: { bn: 'নাম' } }), null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'english_name_needed' }] },

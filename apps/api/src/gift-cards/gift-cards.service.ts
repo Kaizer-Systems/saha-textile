@@ -105,6 +105,7 @@ import { GiftCardCatalogueService } from './gift-card-catalogue.service';
 import { GIFT_CARD_CODES, GIFT_CARD_SEND_QUEUE } from './gift-card-tokens';
 import type { GiftCardCodes } from './gift-card-codes';
 import { GiftCardNotices } from './gift-card-notices';
+import { addingOnce } from '../common/once/adding-once';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
@@ -163,7 +164,7 @@ export class GiftCardsService {
 		private readonly log: EditLogService,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: AdminOrderRepository,
 		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: OrderPaymentRepository,
-		@Inject(CUSTOMER_REPOSITORY) private readonly customers: Pick<CustomerRepository, 'findById'>,
+		@Inject(CUSTOMER_REPOSITORY) private readonly customers: Pick<CustomerRepository, 'findById' | 'findManyByIds'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly journal: Pick<GeneralLedgerRepository, 'balancesAt'>,
 		@Optional() @Inject(GiftCardNotices) private readonly notices: GiftCardNotices | null = null,
 		/** Cards set for a moment go by a delayed job (owner, 7 Dec 2026); the round catches any it missed. */
@@ -595,6 +596,7 @@ export class GiftCardsService {
 			await this.cards.saveCard(
 				{
 					...current,
+					// The name of the day, on purpose: the admin's list and page read the account's name of now (`holdersNow`).
 					heldBy: { customerId, name: customer?.displayName ?? '' },
 					addedAt: at,
 					updatedAt: at,
@@ -1367,6 +1369,7 @@ export class GiftCardsService {
 			this.ledgerBalance(today),
 		]);
 		const outstandingCards = counts.not_added + counts.active;
+		const heldBy = await this.holdersNow(page.items);
 		return {
 			tiles: {
 				outstandingINR: rupees(outstandingPaise),
@@ -1390,7 +1393,7 @@ export class GiftCardsService {
 				expiresOn: card.expiresOn,
 				nextExpiresOn: card.nextExpiresOn,
 				boughtBy: card.boughtBy,
-				heldBy: card.heldBy,
+				heldBy: heldBy(card),
 				promo: card.promo,
 				orderNumber: card.orderNumber,
 				expiringSoon: card.status === 'active' && !!card.nextExpiresOn && card.nextExpiresOn <= soonUntil,
@@ -1399,6 +1402,16 @@ export class GiftCardsService {
 			page: query.page,
 			pageSize: query.pageSize,
 		};
+	}
+
+	/** Who holds these cards, by the name their account has now; a deleted account's card keeps the name it was added under. */
+	private async holdersNow(cards: readonly GiftCard[]): Promise<(card: GiftCard) => GiftCard['heldBy']> {
+		const ids = [...new Set(cards.flatMap((card) => card.heldBy?.customerId ?? []))];
+		const accounts = ids.length ? await this.customers.findManyByIds(ids) : [];
+		const names = new Map<string | null, string | undefined>(
+			accounts.map(({ id, displayName }) => [id, displayName]),
+		);
+		return ({ heldBy }) => heldBy && { ...heldBy, name: names.get(heldBy.customerId) ?? heldBy.name };
 	}
 
 	/** The Gift cards outstanding ledger's balance today (credit as positive); null before the books have one. */
@@ -1422,8 +1435,9 @@ export class GiftCardsService {
 		const design = designs.find((candidate) => candidate.id === card.designId);
 		const art = [design?.art, ...(design?.history ?? [])].find((a) => a?.version === card.designVersion);
 		const own = lots.find((lot) => lot.kind !== 'refund');
+		const heldBy = await this.holdersNow([card]);
 		return {
-			card,
+			card: { ...card, heldBy: heldBy(card) },
 			lots,
 			entries: [...entries].reverse(),
 			sizes: art?.sizes ?? [],
@@ -1646,7 +1660,7 @@ export class GiftCardsService {
 			createdAt: at,
 			updatedAt: at,
 		};
-		const saved = await this.tx.withTransaction(async (context) => {
+		const issue = async (context: TransactionContext) => {
 			await this.cards.insertCard(
 				card,
 				{ codeHash: this.codes.hash(code), codeSealed: this.codes.seal(code) },
@@ -1708,8 +1722,20 @@ export class GiftCardsService {
 				context,
 			);
 			return this.refresh(id, today, context);
-		});
+		};
+		const saved = await addingOnce(this.tx, 'giftCard', issue, ({ last4 }) => ({ id, number: last4 }));
 		return { card: saved, code };
+	}
+
+	/**
+	 * A promotional card that was issued, as it is now: the second answer to the save that issued it. Its code goes with
+	 * it, as the first answer, which had it, may never have arrived; only whoever issued the card can ask with that
+	 * save's own key.
+	 */
+	async promotional(id: string): Promise<PromotionalGiftCardIssued> {
+		const card = await this.card(id);
+		const sealed = await this.cards.sealedCode(id);
+		return { card, code: (sealed && this.codes.unseal(sealed)) || '' };
 	}
 
 	/* ------------------------------------------------------------------ the daily round */

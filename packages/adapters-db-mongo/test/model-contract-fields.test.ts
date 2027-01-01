@@ -169,6 +169,10 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'SupplierItemCode',
 	// What is used of a supplier's credit note, in whole paise: a core-domain record.
 	'SupplierReturnNote',
+	// A message still to be sent after a change: ids and names, read by hand into the core-domain record.
+	'WaitingMessage',
+	// The key of a save that added something: who, where and what it added, read by hand into the core-domain row.
+	'OnceKey',
 	'YearClose',
 ]);
 

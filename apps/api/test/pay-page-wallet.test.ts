@@ -154,6 +154,7 @@ const setup = ({
 	};
 	const noticeService = {
 		plan: vi.fn((_o: unknown, templates: readonly string[]) => templates.map((template) => ({ template }))),
+		wait: vi.fn(async (...args: unknown[]) => void calls.push(['wait', ...args])),
 		send: vi.fn(async (...args: unknown[]) => void calls.push(['send', ...args])),
 	};
 	const service = new PayPageWalletService(
@@ -243,7 +244,7 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 		const { service, calls, asking, claims, orders } = setup();
 		expect(await service.pay('tok', expected(150, 150), NOW)).toEqual({ state: 'paid' });
 		expect(asking.ask).not.toHaveBeenCalled();
-		expect(kinds(calls)).toEqual(['end', 'spend', 'settle', 'stop', 'tell', 'send']);
+		expect(kinds(calls)).toEqual(['end', 'spend', 'settle', 'wait', 'stop', 'tell', 'send']);
 		// The link ends first: a second press that got this far takes nothing.
 		expect(calls[0]).toEqual(['end', 'req_1', { status: 'paid' }]);
 		expect(calls[1]).toEqual(['spend', { takesINR: 150, takes: 150 }, 'ctx']);
@@ -254,8 +255,10 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 			messages: [{ template: 'payment_receipt' }],
 			detail: { method: 'wallet', amountINR: 150, request: 'ST-2611-482190/Q1' },
 		});
-		expect(calls[3]).toEqual(['stop', 'cc_1']);
-		expect(calls[5]?.slice(2)).toEqual([
+		// The receipt is written down in the payment's own step, so a stop after it loses no receipt.
+		expect(calls[3]?.slice(2)).toEqual([['payment_receipt'], { paymentId: 'pay_9' }, 'ctx', 'pay_9']);
+		expect(calls[4]).toEqual(['stop', 'cc_1']);
+		expect(calls[6]?.slice(2)).toEqual([
 			['payment_receipt'],
 			{ payment: { id: 'pay_9', receiptNumber: 'RC-1' } },
 			'pay_9',
@@ -269,11 +272,11 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 			state: 'redirect',
 			url: 'https://ccavenue.example/inv/2',
 		});
-		expect(kinds(calls)).toEqual(['ask', 'end', 'spend', 'keep', 'settle', 'stop', 'tell', 'send']);
+		expect(kinds(calls)).toEqual(['ask', 'end', 'spend', 'keep', 'settle', 'wait', 'stop', 'tell', 'send']);
 		expect(calls[1]).toEqual(['end', 'req_1', { status: 'replaced', replacedBy: 'req_2' }]);
 		// The order as the new request left it is what the payment settles; the old link stops at the gateway.
 		expect(calls[4]?.[1]).toBe(8);
-		expect(calls[5]).toEqual(['stop', 'cc_1']);
+		expect(calls[6]).toEqual(['stop', 'cc_1']);
 		expect(calls[0]?.slice(1)).toEqual([
 			'ord_1',
 			{ amountINR: 50 },

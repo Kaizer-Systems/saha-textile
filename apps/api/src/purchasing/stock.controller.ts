@@ -40,6 +40,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
@@ -293,6 +294,7 @@ export class StockCountsController {
 
 	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Post()
+	@AddsOnce<StockCountsController>('stockCount', (counts, { id, principal }) => counts.get(id, principal))
 	@HttpCode(200)
 	@RequirePermissions('stock_count.create')
 	@Returns(StockCount)
@@ -453,6 +455,9 @@ export class StockReportsController {
 
 	@EveryPlaceOnly('act')
 	@Post('reorder/orders')
+	@AddsOnce<StockReportsController>('purchaseOrder', ({ reports }, { added }) =>
+		reports.reordered(added.map(({ id }) => id)),
+	)
 	@HttpCode(200)
 	@RequirePermissions('stock_report.index', 'purchase_order.create')
 	@ApiOperation({ operationId: 'reorderToOrders', summary: 'Ticked lines become one draft order per supplier' })

@@ -16,3 +16,8 @@ export function istInputToUtc(local: string): string | null {
 export function utcToIstInput(iso: string): string {
 	return `${istDay(iso)}T${indiaClockOf(iso)}`;
 }
+
+/** What a box says as its moment: the one it was given, to the second, while it still says that one; null for none. */
+export function istInputKept(local: string, given: string | null | undefined): string | null {
+	return given && utcToIstInput(given) === local ? given : istInputToUtc(local);
+}

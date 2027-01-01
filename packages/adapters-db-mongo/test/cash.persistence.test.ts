@@ -342,6 +342,8 @@ describe.skipIf(!hasMongoEnv())('cash boxes, sheets, petty expenses and claims (
 		);
 		await repo.insertPetty(petty('000414', { boxId: 'box_till', date: '2026-11-24' }));
 		await expect(repo.insertPetty(petty('000412'))).rejects.toThrow('duplicate_petty_expense');
+		const { id } = petty('000412');
+		expect([(await repo.petty(id))?.id, await repo.petty('pc_none')]).toEqual([id, null]);
 		expect(await repo.pettyPaidOn('2026-11-23', 'Bike Courier Rider')).toBe(20_000);
 		expect(await repo.pettyPaidOn('2026-11-23', 'Somebody')).toBe(0);
 		const since = await repo.pettySinceRefill('box_petty');

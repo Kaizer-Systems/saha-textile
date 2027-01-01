@@ -304,6 +304,16 @@ describe('the catalogue build', () => {
 		);
 		expect(payload.models.map((model) => model.collection).sort()).toEqual([...collections].sort());
 		expect(Object.keys(COLLECTION_NOTES).sort()).toEqual([...collections].sort());
+
+		// A copied value says beside its field how it follows its source, and a paper made of copies says it once.
+		const wallet = payload.models.find((model) => model.collection === 'customerWallets');
+		expect(wallet?.fields.find((field) => field.path === 'balancePaise')).toMatchObject({
+			copied: ['copied from walletEntries, saved with its source'],
+		});
+		expect(wallet?.purpose).toBe(COLLECTION_NOTES.customerWallets);
+		expect(payload.models.find((model) => model.collection === 'eDocuments')?.purpose).toBe(
+			`${COLLECTION_NOTES.eDocuments} Copied from taxInvoices, gstRegistrations, kept as it was that day.`,
+		);
 	});
 });
 

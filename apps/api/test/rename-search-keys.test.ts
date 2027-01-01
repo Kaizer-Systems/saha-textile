@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { BusinessesService } from '../src/orders-setup/businesses.service';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
+import { plainSteps } from './plain-steps';
 
 /**
  * Copy check 9 (brief "Refunds, fees and draft entries" §5, owner C1, 19 Dec 2026): an order keeps its buyer's name as
@@ -133,6 +134,7 @@ describe('renaming a customer (copy check 9)', () => {
 			{} as never,
 			{} as never,
 			{} as never,
+			plainSteps,
 			withOrders ? (orders as never) : null,
 		);
 		return { service, orders };
@@ -140,16 +142,16 @@ describe('renaming a customer (copy check 9)', () => {
 
 	it('adds the new name to the customer’s orders when staff rename them', async () => {
 		const h = admin();
-		await h.service.update('cus_1', { displayName: '  Ananya Das ' } as never);
-		expect(h.orders.addBuyerSearchName).toHaveBeenCalledWith({ customerId: 'cus_1' }, 'Ananya Das');
+		await h.service.update('cus_1', { displayName: '  Ananya Das ' } as never, 'adm_1');
+		expect(h.orders.addBuyerSearchName).toHaveBeenCalledWith({ customerId: 'cus_1' }, 'Ananya Das', undefined);
 	});
 
 	it('leaves the orders alone for a change that keeps the name, or without the orders', async () => {
 		const h = admin();
-		await h.service.update('cus_1', { status: 'active' } as never);
+		await h.service.update('cus_1', { status: 'active' } as never, 'adm_1');
 		expect(h.orders.addBuyerSearchName).not.toHaveBeenCalled();
 		await expect(
-			admin(false).service.update('cus_1', { displayName: 'Ananya Das' } as never),
+			admin(false).service.update('cus_1', { displayName: 'Ananya Das' } as never, 'adm_1'),
 		).resolves.toMatchObject({
 			displayName: 'Ananya Das',
 		});
@@ -160,7 +162,7 @@ describe('renaming a customer (copy check 9)', () => {
 		const orders = { addBuyerSearchName: vi.fn(async () => undefined) };
 		const profile = new StorefrontProfileController(customers as never, orders as never);
 		await profile.update({ displayName: ' Ananya Das ' }, { userId: 'cus_1' } as never);
-		expect(orders.addBuyerSearchName).toHaveBeenCalledWith({ customerId: 'cus_1' }, 'Ananya Das');
+		expect(orders.addBuyerSearchName).toHaveBeenCalledWith({ customerId: 'cus_1' }, 'Ananya Das', {});
 		const bare = new StorefrontProfileController(customers as never);
 		await expect(bare.update({ displayName: 'Ananya' }, { userId: 'cus_1' } as never)).resolves.toMatchObject({
 			displayName: 'Ananya',

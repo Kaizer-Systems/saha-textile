@@ -7,7 +7,7 @@ import { pendingMessagesInMemory } from './pending-messages-copy';
 /** What a step hands to the saves made in it. */
 const STEP = { step: 'one' };
 
-const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) => {
+const harness = (overrides: { csrfSecret?: string; csrfSecretPrevious?: string; fixedCode?: string } = {}) => {
 	const authPort = {
 		verifyPassword: vi.fn(async () => true),
 		hashPassword: vi.fn(async () => 'hashed'),
@@ -59,7 +59,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 	const service = new AuthService(
 		{
 			jwt: { refreshSecret: 'refresh-pepper' },
-			cookies: { csrfSecret: overrides.csrfSecret },
+			cookies: { csrfSecret: overrides.csrfSecret, csrfSecretPrevious: overrides.csrfSecretPrevious },
 			otp: { ttlSeconds: 600, maxAttempts: 2, localFixedCode: overrides.fixedCode },
 			auth: {},
 			media: { shopOrigin: 'https://shop.test/', adminOrigin: 'https://admin.test' },
@@ -629,5 +629,17 @@ describe('step-up', () => {
 		}
 		expect(h.authPort.verifyPassword).not.toHaveBeenCalled();
 		expect(h.audit.append).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('the secret a message carries', () => {
+	it('is the same on every copy, and is found again after a planned key change', () => {
+		const before = harness({ csrfSecret: 'old key' }).service.messageSecrets('inv_1');
+		expect(before).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
+		expect(harness({ csrfSecret: 'old key' }).service.messageSecrets('inv_1')).toEqual(before);
+		expect(harness({ csrfSecret: 'old key' }).service.messageSecrets('inv_2')).not.toEqual(before);
+		const after = harness({ csrfSecret: 'new key', csrfSecretPrevious: 'old key' }).service.messageSecrets('inv_1');
+		expect([after.length, after[1]]).toEqual([2, before[0]]);
+		expect(after[0]).not.toBe(before[0]);
 	});
 });

@@ -35,6 +35,7 @@ import {
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience, Public } from '../auth/session.guard';
 import { CatalogLocaleInterceptor } from '../catalog/catalog-locale';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { BrandService } from './brand.service';
@@ -163,6 +164,7 @@ export class StorefrontReviewsController {
 	}
 
 	@Post()
+	@AddsOnce<StorefrontReviewsController>('review', ({ reviews }, { id }) => reviews.submitted(id))
 	@ApiOperation({
 		operationId: 'submitReview',
 		summary: 'Submit a review with up to five photos; held for moderation',

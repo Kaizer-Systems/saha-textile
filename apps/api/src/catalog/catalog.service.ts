@@ -21,6 +21,7 @@ import {
 	type MediaAsset,
 	type Product,
 	type ProductMerchandisingWrite,
+	type ProductOptionGroup,
 	type ProductTagChange,
 	type ProductVariant,
 	mainCategoryId,
@@ -28,7 +29,9 @@ import {
 	type SeoRedirectWrite,
 } from '@saha-textile/contracts';
 import {
+	attributesPickedAnew,
 	isShownOnShop,
+	optionGroupsAsSaved,
 	quoteBundle,
 	type ProductBundleRepository,
 	swatchesLeftBehind,
@@ -487,6 +490,8 @@ export class CatalogService {
 			...product,
 			status: 'discontinued',
 			lifecycle: { ...product.lifecycle, discontinuedAt: new Date().toISOString() },
+			// Copied value, kept as it was chosen on purpose: what a visitor follows is the row for the old address below,
+			// and that one is pointed at the replacement's new address in the step that gives it one (`followAddresses`).
 			replacementTarget: replacement,
 		};
 		const statusCode = replacement ? 301 : 410;
@@ -509,7 +514,9 @@ export class CatalogService {
 				},
 				context,
 			);
-			// Auto-pause: other products stop offering this one as related, upsell or cross-sell.
+			// Auto-pause: other products stop offering this one as related, upsell or cross-sell. Copied value (the link's
+			// status), for good on purpose: a discontinued product never comes back. One taken off the shop keeps its links,
+			// which the shop leaves out until it is live again.
 			await this.relations?.disableForTarget(product.id);
 			// In the same transaction, so a committed change is never missing from the queue, for its sets as well.
 			await this.searchOutbox?.requestStockMoved([product.id], new Date());
@@ -782,6 +789,51 @@ export class CatalogService {
 	}
 
 	/**
+	 * Option groups with the names the attributes have now, in the running step (`optionGroupsAsSaved`). The attributes in
+	 * `held` are held: a new name given to one at the same moment reaches this product too, or this step runs again.
+	 */
+	private async optionsNamedNow(
+		product: Product,
+		asked: ProductOptionGroup[],
+		held: (stored: ProductOptionGroup[]) => string[],
+		context?: TransactionContext,
+	): Promise<ReturnType<typeof optionGroupsAsSaved>> {
+		if (!this.attributes) return { groups: asked, gone: null };
+		const stored = (await this.products.storedOptionGroups?.(product.id, context)) ?? product.optionGroups;
+		await this.attributes.hold(held(stored), context);
+		const codes = asked.map((group) => group.attributeCode);
+		return optionGroupsAsSaved(asked, stored, await this.attributes.listByCodes(codes, context));
+	}
+
+	/**
+	 * The option groups of a save of the product form, in its step. A form that left them alone writes none; one that
+	 * changed them still holds the names of the moment it was opened, so those come from the attributes. A value deleted
+	 * from its attribute is refused where the save picks it or changes it.
+	 */
+	private async optionsToSave(
+		before: Product,
+		asked: ProductOptionGroup[],
+		context?: TransactionContext,
+	): Promise<ProductOptionGroup[]> {
+		if (JSON.stringify(asked) === JSON.stringify(before.optionGroups)) return asked;
+		const pickedAnew = (stored: ProductOptionGroup[]) => attributesPickedAnew(asked, stored);
+		const { groups, gone } = await this.optionsNamedNow(before, asked, pickedAnew, context);
+		if (gone)
+			throw new BadRequestException(
+				codedRefusal('product_value_missing', 'This value was deleted from its attribute', 'optionGroups', {
+					...gone,
+				}),
+			);
+		return groups;
+	}
+
+	/** A product's options for a copy of it, in the copy's step: every attribute is new on the copy, so all are held. */
+	async optionsToCopy(product: Product, context?: TransactionContext): Promise<ProductOptionGroup[]> {
+		const every = () => product.optionGroups.map((group) => group.attributeCode);
+		return (await this.optionsNamedNow(product, product.optionGroups, every, context)).groups;
+	}
+
+	/**
 	 * Saves the admin product form. Status is live or disabled; discontinuing is its own
 	 * action. A published product keeps its SKUs, and every variant row is written.
 	 */
@@ -1004,11 +1056,16 @@ export class CatalogService {
 			const filedUnder = await this.holdNewCategories(product, next, context);
 			// What the form leaves as it was is not written: a purchase entry, an attribute or the weekly badges may have
 			// changed it since it was read.
-			const saved = await this.products.change(product, next, {
-				// A new address leaves its old one a row: the one it has now, not one somebody else changed meanwhile.
-				while: { status: product.status, ...(renamed ? { slug: product.slug } : {}) },
-				context,
-			});
+			const optionGroups = await this.optionsToSave(product, next.optionGroups, context);
+			const saved = await this.products.change(
+				product,
+				{ ...next, optionGroups },
+				{
+					// A new address leaves its old one a row: the one it has now, not one somebody else changed meanwhile.
+					while: { status: product.status, ...(renamed ? { slug: product.slug } : {}) },
+					context,
+				},
+			);
 			if (!saved) return null;
 			if (body.tagChange) await this.changeTags(product.id, body.tagChange);
 			for (const row of nextRows) await this.variants.save(row);

@@ -302,6 +302,9 @@ vi.mock('../src/migrations/set-offs-outside-the-books', () => ({
 vi.mock('../src/migrations/closed-day-to-month-locks', () => ({
 	closedDayToMonthLocks: step('closedDayToMonthLocks'),
 }));
+vi.mock('../src/migrations/counter-sales-say-paid', () => ({
+	counterSalesSayPaid: step('counterSalesSayPaid'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -417,6 +420,7 @@ describe('the release data migrations list', () => {
 			'reportChallansInNoReturn',
 			'putCategoryPlacesRight',
 			'closedDayToMonthLocks',
+			'counterSalesSayPaid',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

@@ -9,7 +9,7 @@ import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
 import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
-import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
+import { istInputKept, utcToIstInput } from '@core/i18n/ist-time';
 import { PickNames } from '@core/picks/pick-names';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -30,8 +30,8 @@ import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
-import { DateBox } from '@shared/ui/date-box/date-box';
 import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { revealOpened } from '@shared/utils/reveal-opened';
@@ -64,11 +64,6 @@ export function isoToLocalInput(iso: string | null): string {
 	return iso ? utcToIstInput(iso) : '';
 }
 
-/** The ISO time for a datetime-local value typed in India time. */
-export function localInputToIso(value: string): string | null {
-	return istInputToUtc(value);
-}
-
 /**
  * Customers › Zones › a zone (DEC-B2B-ZONES; owner, 2026-11-20): the zone's price list as rules in
  * three fixed tiers (product exceptions, then category rules, then all products). Within a tier the
@@ -86,7 +81,7 @@ export function localInputToIso(value: string): string | null {
 		CdkDrag,
 		CdkDragHandle,
 		CdkDropList,
-		DateBox,
+		RangeBox,
 		PickBox,
 		ReadFailed,
 		RecordMissing,
@@ -288,13 +283,19 @@ export class ZoneEditor {
 	}
 
 	readonly toLocal = isoToLocalInput;
-	readonly fromLocal = localInputToIso;
-	private readonly dateBoxes = viewChildren(DateBox);
+	private readonly windows = viewChildren(RangeBox);
 	private readonly savedRules = computed(() => new Map(this.zone()?.rules.map((rule) => [rule.id, rule])));
 
 	/** A rule's start or end as it was saved, which it may keep; none for a rule that is new here. */
 	savedAt(rule: ZoneRule, end: 'validFrom' | 'validUntil'): string {
 		return isoToLocalInput(this.savedRules().get(rule.id)?.[end] ?? null);
+	}
+
+	setWindow(rule: ZoneRule, { from, to }: RangeDays): void {
+		this.update(rule, {
+			validFrom: istInputKept(from, rule.validFrom),
+			validUntil: istInputKept(to, rule.validUntil),
+		});
 	}
 
 	/* ------------------------------------------------------------------ Try it */
@@ -382,7 +383,7 @@ export class ZoneEditor {
 			!this.readOnly() &&
 			!!this.name().trim() &&
 			/^[A-Z][A-Z0-9-]{1,23}$/.test(this.code()) &&
-			!this.dateBoxes().some((box) => box.invalid())
+			!this.windows().some((box) => box.invalid())
 		);
 	}
 

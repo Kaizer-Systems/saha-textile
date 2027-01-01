@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
 import { penaltyDay } from '../src/payroll/penalties';
+import { inSteps } from './steps';
 
 /**
  * Brief 26 AT1-AT3: marking one's own day at the server's time, asking for leave, a store's month for those in charge
@@ -145,6 +146,7 @@ function build(
 		rules as never,
 		monthStore as never,
 		{ get: async () => options.run ?? null } as never,
+		inSteps,
 		...(options.audited ? [audit as never] : []),
 		...(options.closed
 			? [
@@ -223,6 +225,13 @@ describe('marking one’s own day (AT1)', () => {
 			reason: 'Doctor',
 		});
 		expect(half[0]).toMatchObject({ version: 1, pending: { status: 'half', leaveKey: 'SL', reason: 'Doctor' } });
+		// The second answer: the request's days as they are now.
+		const days = await service.requested(asked);
+		expect(days.map((d) => [d.day, d.pending?.leaveKey])).toEqual([
+			['2026-12-03', 'SL'],
+			['2026-12-04', 'CL'],
+		]);
+		await expect(service.requested([{ id: 'priya_2026-12-30' }])).rejects.toMatchObject({ status: 404 });
 	});
 });
 

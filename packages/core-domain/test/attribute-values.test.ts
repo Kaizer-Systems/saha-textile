@@ -1,0 +1,164 @@
+import type { ProductOptionGroup, ProductOptionTerm } from '@saha-textile/contracts';
+import { describe, expect, it } from 'vitest';
+
+import { attributesPickedAnew, optionGroupsAsSaved, valueCorrections } from '../src/catalog/attribute-values';
+
+describe('what a save of an attribute corrects in the products that offer its values', () => {
+	const red = { code: 'red', hex: '#b00020', swatchAssetId: 'med_1', swatchVersionId: 'cut_1' };
+
+	it('is nothing when a value stands as it did, is new, or was taken off', () => {
+		expect(valueCorrections([red, { code: 'blue' }], [{ ...red }, { code: 'green', hex: '#00aa00' }])).toEqual([]);
+	});
+
+	it('is the shade that changed, came or went', () => {
+		expect(valueCorrections([red], [{ ...red, hex: '#c00020' }])).toEqual([
+			{ termCode: 'red', was: { hex: '#b00020' }, becomes: { hex: '#c00020' } },
+		]);
+		expect(valueCorrections([{ code: 'red' }], [{ code: 'red', hex: '#c00020' }])).toEqual([
+			{ termCode: 'red', was: { hex: undefined }, becomes: { hex: '#c00020' } },
+		]);
+		expect(valueCorrections([{ code: 'red', hex: '#c00020' }], [{ code: 'red' }])).toEqual([
+			{ termCode: 'red', was: { hex: '#c00020' }, becomes: { hex: undefined } },
+		]);
+	});
+
+	it('is the picture and its cut together, whichever of the two changed', () => {
+		const was = { swatchAssetId: 'med_1', swatchVersionId: 'cut_1' };
+		expect(valueCorrections([red], [{ ...red, swatchVersionId: 'cut_2' }])).toEqual([
+			{ termCode: 'red', was, becomes: { swatchAssetId: 'med_1', swatchVersionId: 'cut_2' } },
+		]);
+		expect(valueCorrections([red], [{ code: 'red', hex: red.hex, swatchAssetId: 'med_2' }])).toEqual([
+			{ termCode: 'red', was, becomes: { swatchAssetId: 'med_2', swatchVersionId: undefined } },
+		]);
+	});
+
+	it('is the second line of each language by itself', () => {
+		const before = { code: 'm', subLabel: { en: 'Medium', bn: 'মাঝারি' } };
+		expect(valueCorrections([before], [{ code: 'm', subLabel: { en: 'Medium, 38 in', bn: 'মাঝারি' } }])).toEqual([
+			{ termCode: 'm', was: { 'subLabel.en': 'Medium' }, becomes: { 'subLabel.en': 'Medium, 38 in' } },
+		]);
+		expect(valueCorrections([{ code: 'm', subLabel: { en: 'Medium' } }], [before])).toEqual([
+			{ termCode: 'm', was: { 'subLabel.bn': undefined }, becomes: { 'subLabel.bn': 'মাঝারি' } },
+		]);
+		expect(valueCorrections([before], [{ code: 'm' }])).toEqual([
+			{ termCode: 'm', was: { 'subLabel.en': 'Medium' }, becomes: { 'subLabel.en': undefined } },
+			{ termCode: 'm', was: { 'subLabel.bn': 'মাঝারি' }, becomes: { 'subLabel.bn': undefined } },
+		]);
+	});
+});
+
+describe('the option groups a save of the product form writes', () => {
+	const value = (code: string, over: Partial<ProductOptionTerm> = {}): ProductOptionTerm => ({
+		code,
+		label: { en: code },
+		isBase: false,
+		addonTemplateIds: [],
+		requiresMeasurements: false,
+		sortOrder: 0,
+		...over,
+	});
+	const options = (attributeCode: string, terms: ProductOptionTerm[], en = attributeCode): ProductOptionGroup => ({
+		attributeCode,
+		label: { en },
+		semanticRole: 'named_add_on',
+		displayStyle: 'rectangle',
+		requiredSelection: false,
+		defaultTermCode: null,
+		terms,
+	});
+	const attribute = (code: string, en: string, terms: object[]) => ({ code, label: { en }, terms: terms as never });
+	const colour = attribute('colour', 'Shade', [
+		{ code: 'red', label: { en: 'Ruby', bn: 'চুনি' }, hex: '#9b111e', subLabel: { en: 'Deep' } },
+		{ code: 'blue', label: { en: 'Sky' } },
+	]);
+
+	it('take every name from the attribute, whatever the open form still says', () => {
+		const asked = [options('colour', [value('red', { priceDeltaINR: 50 }), value('blue', { sortOrder: 1 })])];
+		const { groups, gone } = optionGroupsAsSaved(asked, asked, [colour]);
+		expect(gone).toBeNull();
+		expect(groups).toEqual([
+			options(
+				'colour',
+				[
+					value('red', { label: { en: 'Ruby', bn: 'চুনি' }, priceDeltaINR: 50 }),
+					value('blue', { label: { en: 'Sky' }, sortOrder: 1 }),
+				],
+				'Shade',
+			),
+		]);
+	});
+
+	it('keep the shade and second line a value has on the product, and take those of a value picked now from the attribute', () => {
+		const own = value('red', { hex: '#111111', subLabel: { en: 'Own' } });
+		const old = value('red', { hex: '#b00020', subLabel: { en: 'Old' } });
+		const colours = (asked: ProductOptionTerm, stored: ProductOptionTerm[]) =>
+			optionGroupsAsSaved([options('colour', [asked])], [options('colour', stored)], [colour]).groups[0]?.terms;
+		expect(colours(old, [own])).toMatchObject([{ hex: '#111111', subLabel: { en: 'Own' } }]);
+		expect(colours(old, [])).toMatchObject([{ hex: '#9b111e', subLabel: { en: 'Deep' } }]);
+		// One that has neither gets neither back from an older form.
+		expect(colours(old, [value('red')])).toEqual([value('red', { label: { en: 'Ruby', bn: 'চুনি' } })]);
+	});
+
+	it('come in the order of fields a product is stored with, so that nothing looks changed that is not', () => {
+		const full = value('red', { label: { en: 'Ruby', bn: 'চুনি' }, hex: '#9b111e', swatchAssetId: 'med_1' });
+		const { code, label, isBase, hex, ...rest } = full;
+		const stored = [options('colour', [{ code, label, subLabel: { en: 'Deep' }, isBase, hex, ...rest }], 'Shade')];
+		expect(JSON.stringify(optionGroupsAsSaved(stored, stored, [colour]).groups)).toBe(JSON.stringify(stored));
+	});
+
+	describe('with a value its attribute no longer has', () => {
+		const green = value('green', { label: { en: 'Sea green' }, hex: '#00aa00' });
+		const save = (asked: ProductOptionTerm[], stored: Partial<ProductOptionTerm>[], attributes = [colour]) =>
+			optionGroupsAsSaved(
+				[options('colour', asked, 'Old name')],
+				[options('colour', stored as ProductOptionTerm[])],
+				attributes,
+			);
+
+		it('name it when the save picks it', () => {
+			expect(save([value('blue'), green], [value('blue')]).gone).toEqual({
+				attribute: 'Shade',
+				value: 'Sea green',
+			});
+			// The whole attribute was deleted, and nothing of it has an English name.
+			const nameless = options('weave', [value('plain', { label: { en: '' } })], '');
+			expect(optionGroupsAsSaved([nameless], [], [colour]).gone).toEqual({ attribute: 'weave', value: 'plain' });
+		});
+
+		it('name it when the save changes its picture, its price, its measurements or makes it the base', () => {
+			for (const change of [
+				{ swatchAssetId: 'med_2' },
+				{ swatchVersionId: 'cut_2' },
+				{ priceDeltaINR: 100 },
+				{ requiresMeasurements: true },
+				{ addonTemplateIds: ['tpl_1'] },
+				{ isBase: true },
+			])
+				expect(save([{ ...green, ...change }], [green]).gone).toMatchObject({ value: 'Sea green' });
+		});
+
+		it('leave it as stored when the form left it alone, wherever it stands in the list', () => {
+			const asked = { ...green, label: { en: 'As the form says' }, hex: '#ffffff', sortOrder: 4 };
+			const saved = save([asked], [{ ...green, isBase: true }]);
+			expect(saved).toEqual({
+				gone: null,
+				groups: [options('colour', [{ ...green, sortOrder: 4 }], 'Shade')],
+			});
+			// A product stored before a field was added says the same as the empty one the form sends back.
+			expect(save([green], [{ code: 'green', label: { en: 'Sea green' } }]).gone).toBeNull();
+			// Its attribute deleted too, long ago.
+			expect(save([green], [green], []).gone).toBeNull();
+		});
+	});
+
+	it('pick an attribute anew when the product did not offer it, or not this value of it', () => {
+		const stored = [options('colour', [value('red')]), options('weave', [value('plain')])];
+		const asked = [
+			options('colour', [value('red'), value('blue')]),
+			options('weave', [value('plain')]),
+			options('size', [value('m')]),
+		];
+		expect(attributesPickedAnew(asked, stored)).toEqual(['colour', 'size']);
+		expect(attributesPickedAnew(stored, asked)).toEqual([]);
+	});
+});

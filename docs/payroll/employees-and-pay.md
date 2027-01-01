@@ -191,6 +191,8 @@ A yearly CTC typed earlier is dropped when the heads are typed over without a ne
 
 A save of the form that changes a head or the yearly CTC writes `payroll.employee.pay` to the audit trail in the same transaction, with each one before and after; a save that leaves the pay as it was writes none.
 
+Every other field the save changes is written the same way as `payroll.employee.details`: the name, PAN, UAN, ESI number, IFSC, birth date, designation, location, joining and leaving day and the rest of the form, each with its value before and after. The bank account and the Aadhaar number are named as the form masks them (`••••` and the last four digits), never whole, so a number whose last four digits are the same still shows as changed. The login and the pay from before the books have lines of their own.
+
 ## Revising pay
 
 **Revise pay** on an employee's row changes the salary from a day and keeps the salary before it as a dated version.
@@ -255,6 +257,8 @@ The minimum wage is the newest of the State's figures starting on or before the 
 5. Writes `payroll.salary.revise` to the audit trail with the day, the reason, the change in percent and the CTC before and after.
 6. Keeps the revision letter as issued.
 
+The salary, the line in the edit log and the letter are saved together, or none of them. Accept pressed twice, or again after a lost answer, saves one revision ([Saves that add something once](../backend/adds-once.md)).
+
 ### Which salary a month is paid on
 
 A run pays a month on the salary in force on the month's **last day**: the latest version dated on or before it. A rise dated inside a month therefore applies to the whole of that month; a cut starts only on the 1st ([the checks](#the-breakup-and-its-checks)).
@@ -292,7 +296,7 @@ Payroll › Increments revises many people from one day for one reason.
 3. Read each row: the CTC a year now and new, the change a month and its checks. A row with a blocking check stays unselected, as does a person whose last revision is on or after the cycle's day. The page totals the cycle's cost a year for the rows selected.
 4. Press **Accept** for the rows selected.
 
-Each row is saved exactly as a single revision would be, with the CTC kept fixed and no agreement ticked, so a decrease is refused on its row. A refused row keeps its refusal and the others go on. A cycle takes one extra-day arrears choice for all its rows. A cycle holds at most 500 rows. A row may start on a day of its own (`from` on the row) instead of the cycle's.
+Each row is saved exactly as a single revision would be, with the CTC kept fixed and no agreement ticked, so a decrease is refused on its row. A refused row keeps its refusal and the others go on. The same cycle sent again finds the rows it had saved and saves the others; a row changed in between is told that it was saved the first time. A cycle takes one extra-day arrears choice for all its rows. A cycle holds at most 500 rows. A row may start on a day of its own (`from` on the row) instead of the cycle's.
 
 A **plan** saves the way of raising under a name: its kind (`rating`, `percent` or `amount`), the rating bands, the percentage or the amount. A plan's id is made from its name, so saving the same name again replaces it.
 

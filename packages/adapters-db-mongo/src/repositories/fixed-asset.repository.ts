@@ -43,8 +43,10 @@ export class MongoFixedAssetRepository implements FixedAssetRepository {
 		return docs.map(assetOf);
 	}
 
-	count(): Promise<number> {
-		return FixedAssetModel.countDocuments({}).exec();
+	count(context?: TransactionContext): Promise<number> {
+		return FixedAssetModel.countDocuments({})
+			.session(sessionFrom(context) ?? null)
+			.exec();
 	}
 
 	async insert(asset: FixedAsset, context?: TransactionContext): Promise<void> {
@@ -86,9 +88,9 @@ export class MongoRecurringEntryRepository implements RecurringEntryRepository {
 		return doc ? entryOf(doc) : null;
 	}
 
-	async insert(entry: RecurringEntry): Promise<void> {
+	async insert(entry: RecurringEntry, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = entry;
-		await RecurringEntryModel.create({ _id: id, ...rest });
+		await RecurringEntryModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 	}
 
 	async save(entry: RecurringEntry, expectedVersion: number, context?: TransactionContext): Promise<RecurringEntry> {

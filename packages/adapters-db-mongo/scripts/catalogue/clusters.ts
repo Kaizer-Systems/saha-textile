@@ -8,6 +8,7 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	pendingSignups: 'identity-access',
 	pendingContactChanges: 'identity-access',
 	pendingAccountMessages: 'identity-access',
+	waitingMessages: 'governance-messaging',
 	releaseMigrations: 'platform-sequencing',
 	releaseMarkers: 'platform-sequencing',
 	searchChecks: 'search-discovery',
@@ -17,6 +18,7 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	giftCardWrongCodes: 'commerce-fulfilment',
 	insightOrderChanges: 'analytics-reporting',
 	cashTurns: 'banking-cash',
+	onceKeys: 'platform-sequencing',
 	supplierBillKeys: 'inventory-procurement',
 	supplierReturnNotes: 'inventory-procurement',
 };

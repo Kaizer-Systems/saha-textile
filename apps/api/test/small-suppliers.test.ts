@@ -6,6 +6,7 @@ import { WorklistService } from '../src/payroll/worklist';
 import { SmallSuppliersService } from '../src/purchasing/small-suppliers.service';
 import { SuppliersController } from '../src/purchasing/suppliers.controller';
 import { SmallSupplierDuesController, SmallSupplierDuesService } from '../src/reports/small-supplier-dues';
+import { inSteps } from './steps';
 
 /**
  * The time the law gives to pay a micro or small supplier, on its bills, on the worklist and in the year-end report
@@ -148,6 +149,7 @@ describe('on the worklist', () => {
 			{} as never,
 			{ list: async () => ({ items: [] }) } as never,
 			{} as never,
+			inSteps,
 			...(Array.from({ length: 11 }, () => null) as never[] as []),
 			scope as never,
 			null,

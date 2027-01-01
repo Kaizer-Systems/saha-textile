@@ -39,7 +39,8 @@ import type { TranslocoService } from '@jsverse/transloco';
  * - `opening_year_closed` → opening balances, however they are entered, once the first year of the books is closed: the
  *   words of a business's opening balances;
  * - `documents_unavailable`, `document_format_missing` → a document that could not be drawn, whatever it is: the words of
- *   Settings › Document formats.
+ *   Settings › Document formats;
+ * - `once_…` → a form that was saved already (with the number it was given), is still being saved, or sent no once-only key.
  */
 export function booksRefusalKey(
 	message: string,
@@ -103,6 +104,13 @@ export function booksRefusalKey(
 	if (message === 'opening_year_closed') return { key: 'po_problem_opening_year_closed', params: {} };
 	if (/^(documents_unavailable|document_format_missing)$/.test(message))
 		return { key: `docf_problem_${message}`, params: {} };
+	if (/^once_[a-z_]+$/.test(message)) {
+		const { number } = values;
+		// A caller that hands on the code alone has no number to name.
+		if (message === 'once_saved_already' && number === undefined)
+			return { key: 'refused_once_saved_already_unnumbered', params: {} };
+		return { key: `refused_${message}`, params: number === undefined ? {} : { number: String(number) } };
+	}
 	return null;
 }
 

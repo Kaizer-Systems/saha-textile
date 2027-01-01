@@ -1,4 +1,17 @@
-import { Component, type OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
+import {
+	afterNextRender,
+	Component,
+	computed,
+	effect,
+	type ElementRef,
+	inject,
+	Injector,
+	input,
+	type OnInit,
+	output,
+	signal,
+	viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -33,6 +46,25 @@ export interface PeriodChoice {
 	period: PeriodPreset;
 	from?: string;
 	to?: string;
+}
+
+/**
+ * A range whose two ends each have a rule of their own (`RangeBox`): what may be its first day, and its last after a
+ * first. It takes the place of `limits`, which are one field's.
+ */
+export interface RangeEnds {
+	/** The limits are on their way: no day can be taken yet. */
+	reading: boolean;
+	/** Why a day can't be the first, or can't be the last of a range that starts on `from`; null for one that can. */
+	first: (day: string) => string | null;
+	last: (from: string) => (day: string) => string | null;
+	/** What stands over the calendar while the first day is to be picked, and while the last is. */
+	line: (from: string | null) => LimitsLine | null;
+	/** The saved first day can't be picked again: it stays, and the next click is the end. */
+	stays: boolean;
+	/** The days the calendar turns between, and the one it opens on. */
+	reach: { from: NgbDateStruct; to: NgbDateStruct };
+	opens: NgbDateStruct;
 }
 
 const PRESETS: readonly DashboardPreset[] = [
@@ -86,6 +118,9 @@ export const CUSTOM_RANGE_MAX_MONTHS = 24;
 export class PeriodPicker implements OnInit {
 	readonly formatter = inject(NgbDateParserFormatter);
 	private readonly transloco = inject(TranslocoService);
+	private readonly injector = inject(Injector);
+	private readonly anchor = viewChild.required<ElementRef<HTMLElement>>('anchor');
+	private readonly calendar = viewChild(NgbDatepicker);
 
 	/** The choices offered (the dashboard's six unless a page passes its own) and the one picked at first. */
 	readonly choices = input<readonly PeriodPreset[]>(PRESETS);
@@ -104,6 +139,15 @@ export class PeriodPicker implements OnInit {
 	 * The menu says them in one line and the days outside are grey with their reason. Without them, up to today.
 	 */
 	readonly limits = input<DateBoundsView | null>(null);
+	/**
+	 * One box for a from and an until of a form (r3-range): each end has its own rule. The menu then lies on the page
+	 * itself, so that no table or pop-up cuts it, and a first day picked without a last is forgotten when it shuts.
+	 */
+	readonly ends = input<RangeEnds | null>(null);
+	readonly disabled = input(false);
+	/** The box's own id, and what it is, for a screen reader ("Valid: 8 Jan – 14 Jan 2027"). */
+	readonly boxId = input('');
+	readonly name = input('');
 	/**
 	 * Date rules (Part 9): the range may stay open, for a rule, an offer or a banner that runs until somebody ends it. A
 	 * row under the box picks it once the first day is there; the choice then has no `to`, and `range` says it with an
@@ -139,6 +183,8 @@ export class PeriodPicker implements OnInit {
 	readonly changed = output<DashboardPeriodQuery>();
 	/** Every complete choice, whatever the list of choices. */
 	readonly picked = output<PeriodChoice>();
+	/** The menu opened (true) or shut. */
+	readonly turned = output<boolean>();
 
 	readonly selected = signal<PeriodPreset>(DEFAULT_PRESET);
 	readonly fromDate = signal<NgbDate | null>(null);
@@ -159,7 +205,9 @@ export class PeriodPicker implements OnInit {
 	};
 
 	/** A list or a report covers so many months at a time; what a rule or an offer runs for has no such length. */
-	private readonly toLookAt = computed(() => !this.noEnd() && (this.limits()?.meaning ?? 'view') === 'view');
+	private readonly toLookAt = computed(
+		() => !this.ends() && !this.noEnd() && (this.limits()?.meaning ?? 'view') === 'view',
+	);
 	/** The last day the range may reach from its start, while its end is still to be picked: the API's own limit. */
 	private readonly farthest = computed(() => {
 		const from = this.fromDate();
@@ -170,16 +218,32 @@ export class PeriodPicker implements OnInit {
 	 * click is the end. A list's first day never stays so, since a list can always be asked for other days.
 	 */
 	private readonly startStays = computed(() => {
-		const [limits, from] = [this.limits(), this.fromDate()];
-		if (!limits || !from || this.toLookAt() || this.range()?.from !== dayValue(from)) return false;
-		return dateProblem(dayValue(from), limits) !== null;
+		const [limits, from, ends] = [this.limits(), this.fromDate(), this.ends()];
+		if (!from || this.range()?.from !== dayValue(from)) return false;
+		if (ends) return ends.stays;
+		return !!limits && !this.toLookAt() && dateProblem(dayValue(from), limits) !== null;
+	});
+	/** The first day of the range whose end the next click is; null while that click is a first day. */
+	private readonly ending = computed((): string | null => {
+		const from = this.fromDate();
+		const isEnding = this.startStays() || (!this.toDate() && !this.endless());
+		return from && isEnding ? dayValue(from) : null;
+	});
+	/** With a rule for each end: why a day can't be picked now. One before the first day is a first day itself. */
+	private readonly endsReason = computed(() => {
+		const [ends, from, stays] = [this.ends(), this.ending(), this.startStays()];
+		if (!ends) return null;
+		const last = from ? ends.last(from) : null;
+		return (day: string) => (last && (stays || day >= (from as string)) ? last(day) : ends.first(day));
 	});
 
 	/** Whether a day can't be picked: outside the limits, else after today; or too far from the start. */
 	protected readonly shut = computed(() => {
 		const [limits, farthest, today, future] = [this.limits(), this.farthest(), this.todayIs(), this.future()];
+		const [reason, reading] = [this.endsReason(), this.ends()?.reading];
 		return (date: NgbDateStruct): boolean => {
 			const day = dayValue(date);
+			if (reason) return reading || reason(day) !== null;
 			if (limits ? dateProblem(day, limits) : !future && day > today) return true;
 			return farthest !== null && day > farthest;
 		};
@@ -187,6 +251,8 @@ export class PeriodPicker implements OnInit {
 	readonly isDateDisabled = (date: NgbDateStruct): boolean => this.shut()(date);
 	/** Why a day can't be picked, on hover and read out; none where the page gave no limits. */
 	readonly why = (day: string): string | null => {
+		const reason = this.endsReason();
+		if (reason) return reason(day);
 		const limits = this.limits();
 		if (!limits) return null;
 		const problem = dateProblem(day, limits);
@@ -197,15 +263,23 @@ export class PeriodPicker implements OnInit {
 		return farthest && day > farthest ? reasonText({ why: 'too_long', on: farthest, about: day }, this.say) : null;
 	};
 	protected readonly dayOf = dayValue;
+	/** A shut day that was tapped: its reason, where a phone has no hover. */
+	protected readonly told = signal<string | null>(null);
 
 	/** "31 Mar 2025 – 8 May 2026: from the books start's eve to today. Up to 24 months at a time." */
 	protected readonly line = computed((): LimitsLine | null => {
+		const [told, ends] = [this.told(), this.ends()];
+		if (told) return { strong: '', rest: told };
+		if (ends) return ends.line(this.ending());
 		const limits = this.limits();
 		const line = limits && limitsLine(limits, limits, this.say);
 		if (!line || this.single() || !this.toLookAt()) return line;
 		const most = this.say('date_line_at_a_time', { months: String(CUSTOM_RANGE_MAX_MONTHS) });
 		return { ...line, rest: `${line.rest} ${most}` };
 	});
+
+	/** The days the calendar turns between, where each end has its rule; else none, which its type has no word for. */
+	protected readonly reach = computed(() => this.ends()?.reach ?? ({} as RangeEnds['reach']));
 
 	/** The page's own range, as text: what it follows is the days, not a new object of the same days. */
 	private readonly held = computed(() => {
@@ -215,12 +289,15 @@ export class PeriodPicker implements OnInit {
 
 	constructor() {
 		inject(DateBoxI18n).reason = (day) => this.why(day);
-		effect(() => {
-			const [from = '', to = ''] = this.held().split(' ');
-			this.fromDate.set(this.dateOf(from));
-			this.toDate.set(this.dateOf(to));
-			this.endless.set(this.noEnd() && !!from && !to);
-		});
+		effect(() => this.takeHeld());
+	}
+
+	/** The days of the page's own range, in place of what was picked here. */
+	private takeHeld(): void {
+		const [from = '', to = ''] = this.held().split(' ');
+		this.fromDate.set(this.dateOf(from));
+		this.toDate.set(this.dateOf(to));
+		this.endless.set(this.noEnd() && !!from && !to);
 	}
 
 	ngOnInit(): void {
@@ -253,6 +330,8 @@ export class PeriodPicker implements OnInit {
 		const [a, b] = range ? [range.from, range.to] : [this.formatter.format(from), this.formatter.format(to)];
 		if (a && !b && this.noEnd() && (range || this.endless()))
 			return this.say('date_range_no_end', { day: dateText(a) });
+		if (this.ends() && b && !a) return this.say('date_range_no_start', { day: dateText(b) });
+		if (this.ends() && a && !b) return `${dateText(a)} → …`;
 		if (!a || !b) return '';
 		const display = this.display();
 		if (display) return display(a, b);
@@ -271,9 +350,34 @@ export class PeriodPicker implements OnInit {
 
 	/** A menu that opens shades nothing the pointer left behind on its last visit, and asks what day it is. */
 	opened(open: boolean): void {
+		this.told.set(null);
+		this.turned.emit(open);
+		if (this.ends()) this.takeHeld();
 		if (!open) return;
 		this.hoveredDate.set(null);
 		this.todayRead.set(istDay(new Date()));
+	}
+
+	/** Opens or shuts it; from the keyboard it goes into the calendar, where the menu lies elsewhere on the page. */
+	protected toggle(dropdown: NgbDropdown, byKey = false): void {
+		if (this.disabled()) return;
+		dropdown.toggle();
+		if (!byKey || !this.ends() || !dropdown.isOpen()) return;
+		afterNextRender(() => this.calendar()?.focus(), { injector: this.injector });
+	}
+
+	/** In a pop-up or a menu, a press or an Esc in this menu is this menu's alone. */
+	protected own(event: Event): void {
+		if (this.ends()) event.stopPropagation();
+	}
+	protected escape(event: Event, dropdown: NgbDropdown): void {
+		if (!this.ends() || !dropdown.isOpen()) return;
+		event.stopPropagation();
+		this.shutIt(dropdown);
+	}
+	private shutIt(dropdown: NgbDropdown): void {
+		dropdown.close();
+		if (this.ends()) this.anchor().nativeElement.focus();
 	}
 
 	choose(preset: PeriodPreset, dropdown: NgbDropdown): void {
@@ -298,7 +402,7 @@ export class PeriodPicker implements OnInit {
 		this.toDate.set(null);
 		this.endless.set(true);
 		this.picked.emit({ period: 'custom', from: dayValue(from) });
-		dropdown.close();
+		this.shutIt(dropdown);
 	}
 
 	onDateSelection(date: NgbDate, dropdown: NgbDropdown): void {
@@ -311,9 +415,9 @@ export class PeriodPicker implements OnInit {
 			dropdown.close();
 			return;
 		}
+		this.told.set(null);
 		const from = this.fromDate();
-		const ending = this.startStays() || (!this.toDate() && !this.endless());
-		if (from && ending && !date.before(from)) {
+		if (from && this.ending() && !date.before(from)) {
 			this.toDate.set(date);
 			this.endless.set(false);
 			this.emit({
@@ -321,7 +425,7 @@ export class PeriodPicker implements OnInit {
 				from: this.formatter.format(from),
 				to: this.formatter.format(date),
 			});
-			dropdown.close();
+			this.shutIt(dropdown);
 			return;
 		}
 		this.fromDate.set(date);

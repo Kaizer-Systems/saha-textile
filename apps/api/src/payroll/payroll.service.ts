@@ -12,9 +12,11 @@ import {
 import {
 	AuditLog,
 	PayrollRun as PayrollRunShape,
+	SealedNumber,
 	type Attendance,
 	type AttendanceLeaveDifference,
 	type AttendanceWrite,
+	type AuditFieldDiff,
 	type Employee,
 	type EmployeeEdit,
 	type EmployeeView,
@@ -200,6 +202,27 @@ const paiseOf = (s: Employee['structure']): SalaryStructure => ({
 	other: paise(s.other),
 });
 const mask = (value: string) => (value ? `••••${value.slice(-4)}` : '');
+
+/**
+ * What of an employee the edit log names beside their login and their pay, never what the server keeps for itself; the two
+ * sealed numbers as the form masks them.
+ */
+function detailsChanged(before: Employee, after: Employee): AuditFieldDiff[] {
+	const details = ({
+		userId: _login,
+		structure: _heads,
+		ctcYearINR: _ctc,
+		salaryHistory: _earlier,
+		openingPay: _brought,
+		repayInCashINR: _ownPart,
+		unreadable: _sealed,
+		...rest
+	}: Employee) => rest;
+	return changedFields(details(before), details(after)).map((diff) => {
+		const sealed = SealedNumber.options.find((name) => name === diff.field);
+		return sealed ? { field: sealed, before: mask(before[sealed]), after: mask(after[sealed]) } : diff;
+	});
+}
 
 const pay = PAYROLL_EXPENSE_ROLES;
 
@@ -596,8 +619,11 @@ export class PayrollService {
 		);
 	}
 
-	/** Pay changed in the employee's form (one agreed in Revise pay has its own line): each head from what to what. */
-	private async logPay(
+	/**
+	 * What a save of the employee's form changed, each field from what to what: the pay on one line (one agreed in Revise
+	 * pay has its own), everything else on another. The login and the pay from before the books have lines of their own.
+	 */
+	private async logForm(
 		before: Employee,
 		after: Employee,
 		principal: AuthenticatedPrincipal | undefined,
@@ -605,23 +631,28 @@ export class PayrollService {
 		context: TransactionContext,
 	): Promise<void> {
 		const pay = ({ structure, ctcYearINR }: Employee) => ({ structure, ctcYearINR });
-		const diffs = changedFields(pay(before), pay(after));
-		if (!diffs.length) return;
-		await this.audit.append(
-			AuditLog.parse({
-				id: `aud_${randomUUID()}`,
-				actorUserId: principal?.userId ?? null,
-				audience: 'admin',
-				action: 'payroll.employee.pay',
-				entityType: 'employee',
-				entityId: after.id,
-				retentionTier: 'financial_security',
-				diffs,
-				metadata: { name: after.name },
-				createdAt: now.toISOString(),
-			}),
-			context,
-		);
+		const lines = [
+			['payroll.employee.pay', changedFields(pay(before), pay(after))],
+			['payroll.employee.details', detailsChanged(before, after)],
+		] as const;
+		for (const [action, diffs] of lines) {
+			if (!diffs.length) continue;
+			await this.audit.append(
+				AuditLog.parse({
+					id: `aud_${randomUUID()}`,
+					actorUserId: principal?.userId ?? null,
+					audience: 'admin',
+					action,
+					entityType: 'employee',
+					entityId: after.id,
+					retentionTier: 'financial_security',
+					diffs,
+					metadata: { name: after.name },
+					createdAt: now.toISOString(),
+				}),
+				context,
+			);
+		}
 	}
 
 	async createEmployee(
@@ -641,10 +672,14 @@ export class PayrollService {
 		};
 		await this.personDays?.check(null, employee, datePersonOf(principal), now);
 		if (birthDateNeeded(employee)) throw refuse('employee_birth_date_needed');
-		await this.keyed(() => this.employees.insert(employee));
-		await this.openingPay?.log(null, employee, principal, now);
-		await this.logLogin(null, employee, principal, now);
-		return employee;
+		return this.keyed(() =>
+			this.transactions.withTransaction(async (context) => {
+				await this.employees.insert(employee, context);
+				await this.openingPay?.log(null, employee, principal, now, context);
+				await this.logLogin(null, employee, principal, now, context);
+				return employee;
+			}),
+		);
 	}
 
 	/** A masked number sent back unchanged keeps the stored one. */
@@ -683,7 +718,7 @@ export class PayrollService {
 				const saved = await this.employees.save(next, version, context);
 				await this.openingPay?.log(current, saved, principal, now, context);
 				await this.logLogin(current, saved, principal, now, context);
-				await this.logPay(current, saved, principal, now, context);
+				await this.logForm(current, saved, principal, now, context);
 				return saved;
 			}),
 		);

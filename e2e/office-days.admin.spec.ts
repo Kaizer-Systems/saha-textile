@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { addDays, addMonths } from '../packages/core-domain/src/days/days';
+
 import { AdminApi, ensureShopDetails, gstinFor, type Json } from './business-setup';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper, turnTo } from './date-box';
 import { ADMIN, ADMIN_STATE } from './support';
@@ -25,7 +27,9 @@ const issueOf = ({ body }: { body: unknown }) => (body as Refusal).error.issues[
 test.use({ storageState: ADMIN_STATE });
 
 test.describe('The days of cards, seasons and payroll rules', () => {
-	test('a promotional card works from today on, on the day picked and no other', async ({ page }) => {
+	test('a promotional card works from today on, for at most 36 months, on the day picked and no other', async ({
+		page,
+	}) => {
 		const api = new AdminApi(page.request);
 		await page.goto(`${ADMIN}/gift-cards`);
 		await page.locator('#gc_issue_promo').click();
@@ -42,6 +46,13 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 		await openCalendar(page, lastDay);
 		// Nothing lies before today: the calendar turns no further back than this month.
 		await expect(calendar(page).locator('.ngb-dp-arrow button').first()).toBeDisabled();
+		// Nor after the longest a sold card can last; the line under the days says both.
+		const furthest = addMonths(indianDay(), 36);
+		const line = calendar(page).locator('p[aria-live="polite"]');
+		await expect(line).toContainText(`to ${dayInWords(furthest).slice(5)}`);
+		await expect(line).toContainText('(up to 36 months ahead).');
+		await turnTo(page, furthest);
+		await expect(calendar(page).locator('.ngb-dp-arrow button').last()).toBeDisabled();
 		await page.keyboard.press('Escape');
 		const picked = indianDay(30);
 		await pickDay(page, lastDay, picked);
@@ -59,6 +70,15 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 		expect([script.status, issueOf(script)]).toMatchObject([
 			400,
 			{ code: 'gift_card_expiry_past', path: ['expiresOn'], params: { first: indianDay() } },
+		]);
+		const beyond = await api.try('POST', '/admin/gift-cards/promotional', {
+			amountINR: 100,
+			reason: 'A day too far',
+			expiresOn: addDays(furthest, 1),
+		});
+		expect([beyond.status, issueOf(beyond)]).toMatchObject([
+			400,
+			{ code: 'date_beyond_own_limit', path: ['expiresOn'], params: { last: furthest } },
 		]);
 	});
 

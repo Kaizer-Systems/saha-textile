@@ -1296,6 +1296,23 @@ describe('the admin', () => {
 		).toBeNull();
 	});
 
+	it('names a holder as their account is named now; a deleted account keeps the name of the day', async () => {
+		const { made, card } = await holding();
+		const names = async () => {
+			const rows = (await made.service.list({ filter: 'all', search: '', page: 1, pageSize: 25 }, NOW)).rows;
+			return [
+				rows.find((row) => row.id === card.id)?.heldBy?.name,
+				(await made.service.detail(card.id, NOW)).card.heldBy?.name,
+			];
+		};
+		expect(await names()).toEqual(['Priya Sharma', 'Priya Sharma']);
+		made.customers.set('cus_1', { ...made.customers.get('cus_1'), displayName: 'Priya Sen' });
+		expect(await names()).toEqual(['Priya Sen', 'Priya Sen']);
+		expect((await made.store.getCard(card.id))?.heldBy?.name).toBe('Priya Sharma');
+		made.customers.delete('cus_1');
+		expect(await names()).toEqual(['Priya Sharma', 'Priya Sharma']);
+	});
+
 	it('shows one card with its lots, statement, art at its version, reminder days and what may be done', async () => {
 		const { made, card, promo } = await holding();
 		const detail = await made.service.detail(card.id, NOW);
@@ -1427,7 +1444,7 @@ describe('the admin', () => {
 		expect(bare.orders.get('ord_1')?.giftCards).toEqual([]);
 	});
 
-	it('ends a promotional card today or later, by India’s day, and never on a day gone by', async () => {
+	it('ends a promotional card today or later, by India’s day, and at most 36 months on', async () => {
 		const { service, store } = giftCardHarness();
 		const issue = (expiresOn: string, now: string) =>
 			refusedDay(
@@ -1444,10 +1461,19 @@ describe('the admin', () => {
 			field: 'giftCard.expiresOn',
 			sent: '2026-12-01',
 			first: '2026-12-02',
-			last: undefined,
+			last: '2029-12-02',
 		});
+		// The day after the last one; at 23:59 the evening before, the last one itself was still a day too far.
+		const late = { code: 'date_beyond_own_limit', path: 'expiresOn', field: 'giftCard.expiresOn' };
+		expect(await issue('2029-12-03', '2026-12-01T19:00:00.000Z')).toMatchObject({
+			...late,
+			sent: '2029-12-03',
+			last: '2029-12-02',
+		});
+		expect(await issue('2029-12-02', '2026-12-01T18:29:00.000Z')).toMatchObject({ ...late, last: '2029-12-01' });
 		expect(store.cards.size).toBe(0);
 		expect(await issue('2026-12-02', '2026-12-01T19:00:00.000Z')).toBe('taken');
+		expect(await issue('2029-12-02', '2026-12-01T18:31:00.000Z')).toBe('taken');
 	});
 
 	it('issues a promotional card with its reason, to an account or as a code to hand out', async () => {
@@ -1497,6 +1523,11 @@ describe('the admin', () => {
 			NOW,
 		);
 		expect(handOut.code).toHaveLength(16);
+		// The save that issued it, sent again after its answer got lost: the same card, and its code with it.
+		expect(await made.service.promotional(handOut.card.id)).toEqual(handOut);
+		await expect(made.service.promotional('gc_9')).rejects.toMatchObject(refusal('gift_card_not_found'));
+		vi.spyOn(made.store, 'sealedCode').mockResolvedValueOnce(null);
+		expect((await made.service.promotional(handOut.card.id)).code).toBe('');
 		expect(handOut.card).toMatchObject({
 			status: 'not_added',
 			recipientName: 'Winner',

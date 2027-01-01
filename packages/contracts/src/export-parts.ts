@@ -5,8 +5,8 @@ export const EXPORT_ROWS_MAX = 20_000;
 export const EXPORT_BODY_MAX_BYTES = 12 * 1024 * 1024;
 
 /** What one PDF takes; `exports.ts` says where the figures come from. */
-export const EXPORT_PDF_CELLS_MAX = 4_000;
-export const EXPORT_PDF_ROWS_MAX_BYTES = 512 * 1024;
+export const EXPORT_PDF_CELLS_MAX = 20_000;
+export const EXPORT_PDF_ROWS_MAX_BYTES = 768 * 1024;
 
 /** Kept free in a request for all that isn't a row: the title, the filters and forty columns with their headings. */
 const HEAD_BYTES = 256 * 1024;

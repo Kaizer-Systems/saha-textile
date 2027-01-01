@@ -28,6 +28,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { addingOnce } from '../common/once/adding-once';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -106,7 +107,7 @@ export class TransferClaimsService {
 		const amountINR = roundMoney(write.amountINR);
 		if (amountINR <= 0) throw refuse('transfer_claim_amount');
 		const { cash } = await this.landing(write.ledgerId);
-		return this.tx.withTransaction(async (context) => {
+		const pay = async (context: TransactionContext): Promise<StockTransfer> => {
 			const transfer = await this.claimed(id, write.version, principal, context);
 			const problem = carrierClaimProblem(carrierClaimOf(transfer), amountINR);
 			if (problem) throw refuse(problem);
@@ -173,7 +174,8 @@ export class TransferClaimsService {
 				},
 				context,
 			);
-		});
+		};
+		return addingOnce(this.tx, 'transferClaimPayment', pay, (transfer) => ({ id: transfer.id }));
 	}
 
 	/** "Write off the rest": what is still open leaves the claim for Transit loss, today. */

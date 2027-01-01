@@ -308,7 +308,7 @@ The worker registers these with the queue at every start (`MEDIA_SCHEDULES`); cl
 | `upload-sweep`         | 03:50            | Removes uploads never finished                                                                      |
 | `cut-sweep`            | 03:52            | Deletes swatch cuts nothing uses                                                                    |
 | `kept-files-sweep`     | 03:55            | Deletes files kept after a Replace whose 7 days are over                                            |
-| `spaces-check`         | 04:15            | The nightly Spaces check                                                                            |
+| `spaces-check`         | 04:15            | The nightly Spaces check, and a new count of the Media folders whose files or size are wrong        |
 | `product-videos-check` | Mondays 04:30    | Marks product videos that YouTube stopped playing                                                   |
 
 The same queue also carries jobs of other areas (search, stock alerts, Insights, exchange rates, Page Builder), listed in [Queues and the worker](./queues-and-worker.md).

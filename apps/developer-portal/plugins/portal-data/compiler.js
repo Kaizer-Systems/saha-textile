@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 241;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 225;
+const SCHEMA_NEBULA_NODE_COUNT = 242;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 226;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -233,6 +233,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['jobLeases', 'cluster.model.ts'],
 	['jobRuns', 'cluster.model.ts'],
 	['changeSignals', 'cluster.model.ts'],
+	['onceKeys', 'once-key.model.ts'],
 	['stockOutNotes', 'stock-out-note.model.ts'],
 	['paperBooks', 'paper-book.model.ts'],
 	['paperLeaves', 'paper-book.model.ts'],
@@ -252,6 +253,7 @@ const SCHEMA_NEBULA_NON_TARGET_MODEL_FILES = new Set([
 	'pending-signup.model.ts',
 	'pending-contact-change.model.ts',
 	'pending-account-message.model.ts',
+	'waiting-message.model.ts',
 	// The release-steps runner's record of which data migrations ran: machinery, not shop data.
 	'release-migration.model.ts',
 	// The search change queue and the nightly search check's runs.

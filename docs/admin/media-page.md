@@ -85,12 +85,13 @@ Move to Trash comes from the menu, the bulk bar or the Delete key.
 
 - An image the website uses cannot go to Trash (a product draft's photos count as used). Whenever a folder or a used image is picked, the page asks `POST /trash/check` first. If anything is used, a popup lists each image with where it is used and offers to move the others; a folder holding a used image stays with everything in it. When nothing else could go, the popup only closes.
 - Otherwise a folder, or the Delete key, asks first ("Move this folder to Trash?", with its files and size). Files picked from a menu or the bulk bar go at once, and Undo brings them back.
-- Items stay in Trash for 30 days. Trash lists folders and files with where they were and the days left, and each row restores or deletes for good. A file deleted for good is gone from Trash at once, and the worker then deletes what is stored of it; one that another admin restores in that moment stays whole. Restoring a file whose folder is also in Trash asks whether to restore the folder too or use My files.
+- Items stay in Trash for 30 days. Trash lists folders and files with where they were and the days left, and each row restores or deletes for good. A file deleted for good is gone from Trash at once, and the worker then deletes what is stored of it; one that another admin restores in that moment stays whole. Restoring a file whose folder is also in Trash, or lies inside one that is, asks whether to restore the folder too or use My files.
+- A folder comes back with everything that went to Trash in the same action: its files, its sub-folders and theirs, each in its place, in one step with the folders' figures and the edit log's line. What was in Trash on its own before stays there and is restored by itself. A sub-folder whose own folder was deleted for good meanwhile comes back at the top level, with its files in it. One action is known by its moment (`trashedAt`), which is why a folder already in Trash with the one above it is not marked again.
 - **Empty Trash** counts and deletes everything the view holds, also what isn't loaded yet; with a search in Trash, everything the search finds. When the list can't be read to its end, nothing is deleted.
 
 ## Bulk changes
 
-Moves, Trash, Empty Trash and Undo of a big change run in parts of 50, folders first. A change still running after 0.3 s gets a row in the tray that counts as each part is answered (“31 of 48”) and then reads Done; a quicker one shows no bar.
+Moves, Trash, Empty Trash and Undo of a big change run in parts of 50, folders first and upper folders before the folders in them. A change still running after 0.3 s gets a row in the tray that counts as each part is answered (“31 of 48”) and then reads Done; a quicker one shows no bar.
 
 ## Undo
 
@@ -288,7 +289,15 @@ From 85% of the storage plan the Media page shows the theme's warning banner wit
 
 When a Media picture fails to load on the shop or in the admin (a deleted or missing file), it becomes the bundled placeholder: a grey box with the image icon, in the shape nearest the picture's box (3:4, 4:5, 9:16, 1:1, 4:3, 16:9, 1.91:1, 2:1 or 21:9), light or dark with the page. The box keeps its size, so nothing moves; each picture is swapped once, and pictures that failed before the app started are swapped too. Only Media pictures (`…/media/med_…/…`) are swapped. The shape choice is `@saha-textile/core-domain/media-placeholder`; each app installs `installPictureFallback` at start-up, and the files are in `public/assets/images/placeholder/`. The swap happens in the browser only. Nothing at the edge replaces a missing file: email pictures are never deleted, and search engines and link previews get a true "not found".
 
-Every night at 04:15 IST the worker runs the Spaces check: it lists what Spaces holds under `media/` (`StoragePort.listKeys`) and keeps one result in the `media_nightly_check` setting. It names the photos the website uses whose files are gone, with where they are used, and counts the files Spaces holds that no record knows (made by other tools, or left behind). It changes nothing. The Media page shows the missing pictures in a warning banner, the bell counts them for people who use Media, and Storage details lists the files without a record (`GET /nightly-check`).
+Every night at 04:15 IST the worker runs the Spaces check: it lists what Spaces holds under `media/` (`StoragePort.listKeys`) and keeps one result in the `media_nightly_check` setting. It names the photos the website uses whose files are gone, with where they are used, and counts the files Spaces holds that no record knows (made by other tools, or left behind). It changes nothing in Spaces. The Media page shows the missing pictures in a warning banner, the bell counts them for people who use Media, and Storage details lists the files without a record (`GET /nightly-check`).
+
+## What a folder says it holds
+
+The number of files and the size on a folder card, in the picker and in the sidebar are kept on the folder (`mediaFolders.files`, `.bytes`): its own files and those of every folder in it, without what is in Trash. They follow the files:
+
+- **A move, Move to Trash, a restore, Undo and a finished upload** count the folders they touch, and the folders above those, in the database step that moves the files and writes the line in Activity. All of it is saved or none, and of two moves at one moment the later one counts what the first saved.
+- **A photo's made sizes** count once the worker has made them.
+- **The nightly Spaces check** works every folder's figures out from its files and counts again the folders that are wrong (`recountWrong`), for whatever a stop or a clean-up left out.
 
 ## On a phone
 

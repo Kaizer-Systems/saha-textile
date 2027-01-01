@@ -44,6 +44,7 @@ import { CatalogLocaleInterceptor } from './core/interceptors/catalog-locale.int
 import { ClientBuildInterceptor } from './core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from './core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from './core/interceptors/loader.interceptor';
+import { OnceKeyInterceptor } from './core/interceptors/once-key.interceptor';
 import { provideAppUpdate } from './core/pwa/app-update';
 import { QUERY_CLIENT, isPublicRequest } from './core/query/query-client';
 import { provideInstallApp } from './shared/ui/modal/install-help-modal/install-app';
@@ -76,6 +77,12 @@ export const appConfig: ApplicationConfig = {
 				scrollPositionRestoration: 'disabled',
 			}),
 		),
+		// First, so that whatever an interceptor below sends again carries the same once-only key.
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: OnceKeyInterceptor,
+			multi: true,
+		},
 		{
 			provide: HTTP_INTERCEPTORS,
 			useClass: AuthInterceptor,

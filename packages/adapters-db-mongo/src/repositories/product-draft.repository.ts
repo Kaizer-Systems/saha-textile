@@ -69,7 +69,11 @@ export class MongoProductDraftRepository implements ProductDraftRepository {
 			createdAt: new Date(draft.createdAt),
 			updatedAt: new Date(draft.updatedAt),
 		};
-		const saved = await ProductDraftModel.findOneAndUpdate({ _id: id }, { $set: doc }, { upsert: true, new: true })
+		const saved = await ProductDraftModel.findOneAndUpdate(
+			{ _id: id },
+			{ $set: doc },
+			{ upsert: true, new: true, session: sessionFrom() },
+		)
 			.lean<ProductDraftDoc>()
 			.exec();
 		return toDraft(saved as ProductDraftDoc);

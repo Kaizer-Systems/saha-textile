@@ -1,9 +1,10 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import type { AdminInvite } from '@saha-textile/contracts';
 import { AccountAlreadyExistsError } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { invitations, INVITED_PASSWORD, roleOf } from './office-memory';
+import { wholeRound } from './waiting-messages-copy';
 
 /**
  * Admin invites are the ENTIRE privilege-granting surface — there is no admin self-registration — so these assert the
@@ -370,6 +371,62 @@ describe('AdminInviteService.accept', () => {
 				['order.index', 'boss'],
 			]);
 		});
+	});
+});
+
+describe('an invitation whose email a stopped server did not send', () => {
+	/** Saved, and then the server stops; `round` is another copy looking for what was left. */
+	const left = async () => {
+		const h = invitations();
+		vi.spyOn(h.waiting.service, 'send').mockRejectedValueOnce(new Error('the server stopped'));
+		await expect(h.create()).rejects.toThrow('the server stopped');
+		const [invite] = h.invites as [AdminInvite];
+		expect([h.sent, [...h.waiting.rows.keys()]]).toEqual([[], [`admin_invite:${invite.id}`]]);
+		const round = () => {
+			h.waiting.rows.forEach((row) => (row.heldUntil = 0));
+			return h.waiting.service.round(wholeRound);
+		};
+		return { ...h, invite, round };
+	};
+
+	it('is emailed by another copy, with a link that opens it', async () => {
+		const h = await left();
+		expect(JSON.stringify([...h.waiting.rows.values()])).not.toMatch(/secret|example\.test/);
+		expect(await h.round()).toBe('finished 1');
+		expect(h.sent).toMatchObject([
+			{ destination: 'new.person@example.test', idempotencyKey: `admin_invite:${h.invite.id}` },
+		]);
+		expect(await h.accept()).toMatchObject({ email: 'new.person@example.test' });
+	});
+
+	it('has the link it was made with, when the server’s key changed in between', async () => {
+		const h = await left();
+		h.auth.messageSecrets.mockImplementationOnce((id: string) => ['made with the new key', `secret-of-${id}`]);
+		await h.round();
+		expect(h.sent[0]?.variables.token).toBe(`secret-of-${h.invite.id}`);
+	});
+
+	it('is left to the copy that is sending it', async () => {
+		const h = await left();
+		h.notifications.send.mockResolvedValueOnce({ status: 'queued' } as never);
+		expect(await h.round()).toBeUndefined();
+		expect(h.waiting.rows.size).toBe(1);
+	});
+
+	it('is not emailed any more when its link would open nothing', async () => {
+		for (const over of [
+			(invite: AdminInvite) => (invite.acceptedAt = invite.createdAt),
+			(invite: AdminInvite) => (invite.revokedAt = invite.createdAt),
+			(invite: AdminInvite) => (invite.expiresAt = invite.createdAt),
+			(invite: AdminInvite) => (invite.id = 'another'),
+			(invite: AdminInvite) => (invite.roleId = 'gone'),
+			(invite: AdminInvite) => (invite.tokenHash = 'made with a key that is gone'),
+		]) {
+			const h = await left();
+			over(h.invite);
+			expect(await h.round()).toBe('finished 1');
+			expect([h.sent, h.waiting.rows.size]).toEqual([[], 0]);
+		}
 	});
 });
 

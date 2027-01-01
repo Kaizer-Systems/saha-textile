@@ -67,10 +67,17 @@ export interface CategoryFacetConfigRepository {
 
 /** Reusable attribute definitions (`attributeDefinitions`) — the option-group master. */
 export interface AttributeDefinitionRepository {
-	findByCode(code: string): Promise<AttributeDefinition | null>;
+	findByCode(code: string, context?: TransactionContext): Promise<AttributeDefinition | null>;
 	listAll(): Promise<AttributeDefinition[]>;
-	save(definition: AttributeDefinition): Promise<AttributeDefinition>;
-	deleteByCode(code: string): Promise<void>;
+	save(definition: AttributeDefinition, context?: TransactionContext): Promise<AttributeDefinition>;
+	deleteByCode(code: string, context?: TransactionContext): Promise<void>;
+	/** Those of these attributes that exist, as stored in the running step. */
+	listByCodes(codes: readonly string[], context?: TransactionContext): Promise<AttributeDefinition[]>;
+	/**
+	 * Holds attributes for a product that comes to offer them or a value of them, in its step: a save or a delete of one
+	 * of them at the same moment waits or runs again, so it finds the product, or the product finds what it left.
+	 */
+	hold(codes: readonly string[], context?: TransactionContext): Promise<void>;
 }
 
 export interface VariantFilter extends PageQuery {

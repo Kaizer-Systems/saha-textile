@@ -35,6 +35,7 @@ import { defineJob, ScheduledJobs } from '../infra/cluster';
 import { RECURRING_ENTRY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { addingOnce } from '../common/once/adding-once';
 
 /** How often the job looks for entries due (it makes each one once). */
 export const RECURRING_SWEEP_MS = 60 * 60_000;
@@ -124,11 +125,18 @@ export class RecurringService implements OnModuleInit {
 			updatedAt: now.toISOString(),
 			version: 0,
 		};
-		await this.entries.insert(entry);
-		return entry;
+		return addingOnce(
+			this.tx,
+			'recurringEntry',
+			async (context) => {
+				await this.entries.insert(entry, context);
+				return entry;
+			},
+			({ id, what }) => ({ id, number: what }),
+		);
 	}
 
-	private async get(id: string): Promise<RecurringEntry> {
+	async get(id: string): Promise<RecurringEntry> {
 		const entry = await this.entries.get(id);
 		if (!entry) throw new NotFoundException(accountsRefusal('recurring_entry_not_found'));
 		return entry;

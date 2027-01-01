@@ -123,7 +123,7 @@ The card stays read-only once the order is Shipped, Out for delivery, Delivered,
 | **Ship from one location after a transfer of the missing piece** | `locationId` with `afterTransfer: true` | The place with the most pieces keeps the order, and one transfer request per sending place asks for the rest, named for the order ("Order ST-2612-482190"). The order then goes as one parcel with one invoice. |
 | **Not assigned (hand back to a manager)**                        | `locationId: null`                      | The order waits again.                                                                                                                                                                                          |
 
-In one transaction the kept pieces are released where they were kept and kept again where each line goes, the order is saved over the revision the screen read, a **History** entry records who assigned it and from where to where, and the audit log gets an `order.ships_from` row. The transfer requests of "after a transfer" are made once the order has moved. A choice that changes nothing saves nothing.
+In one transaction the kept pieces are released where they were kept and kept again where each line goes, the order is saved over the revision the screen read, a **History** entry records who assigned it and from where to where, and the audit log gets an `order.ships_from` row. The transfer requests of "after a transfer" are made in the same transaction: when one is refused, the order stays where it was. A choice that changes nothing saves nothing.
 
 ### Who may assign
 

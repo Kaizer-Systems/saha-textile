@@ -333,6 +333,8 @@ describe('the Media page', () => {
 		expect([photos.name, again.name]).toEqual(['Product photos', 'product photos (1)']);
 		const banarasi = await h.service.createFolder('adm_1', { name: 'Banarasi', parentId: photos.id });
 		expect(banarasi.ancestors).toEqual([photos.id]);
+		// The second answer to a save of it: the folder as it is.
+		expect(await h.service.folderAdded(banarasi.id)).toEqual(banarasi);
 		expect(await refusalCode(h.service.createFolder('adm_1', { name: 'a/b', parentId: null }))).toBe(
 			'bad_character',
 		);
@@ -439,6 +441,51 @@ describe('the Media page', () => {
 		h.used.set('med_in', ['banner · Home hero']);
 		const blocked = await h.service.trash('adm_1', { fileIds: [], folderIds: [box.id] });
 		expect(blocked.done).toBe(0);
+		expect(h.folders.get(box.id)?.trashedAt).toBeNull();
+	});
+
+	it('brings a folder back with everything that went with it, and leaves what was in Trash before', async () => {
+		const h = harness();
+		const box = await h.service.createFolder('adm_1', { name: 'Box', parentId: null });
+		const inner = await h.service.createFolder('adm_1', { name: 'Inner', parentId: box.id });
+		const deep = await h.service.createFolder('adm_1', { name: 'Deep', parentId: inner.id });
+		h.file('med_before', { folderId: inner.id });
+		h.file('med_inner', { folderId: inner.id });
+		h.file('med_deep', { folderId: deep.id });
+		const at = (second: number) => new Date(Date.UTC(2026, 11, 31, 10, 0, second));
+		await h.service.trash('adm_1', { fileIds: ['med_before'], folderIds: [] }, at(0));
+		await h.service.trash('adm_1', { fileIds: [], folderIds: [box.id] }, at(1));
+		// The second part of the same change names what went with the first: nothing is marked twice.
+		expect((await h.service.trash('adm_1', { fileIds: [], folderIds: [deep.id] }, at(2))).done).toBe(0);
+		// Its middle folder is deleted for good meanwhile.
+		h.folders.delete(inner.id);
+		await h.service.restore('adm_1', { fileIds: [], folderIds: [box.id], whenFolderGone: 'restore_folder' });
+		expect(h.folders.get(box.id)?.trashedAt).toBeNull();
+		expect(h.folders.get(deep.id)).toMatchObject({ trashedAt: null, parentId: null, ancestors: [] });
+		expect(h.files.get('med_deep')).toMatchObject({ trashedAt: null, folderId: deep.id });
+		expect(h.files.get('med_before')?.trashedAt).toBeTruthy();
+		expect(h.audit[0]).toMatchObject({
+			action: 'media.restore',
+			metadata: { files: [], folders: [box.id], inside: ['med_deep'] },
+		});
+	});
+
+	it('asks for a folder above the old one too: with it, or to My files', async () => {
+		const h = harness();
+		const top = await h.service.createFolder('adm_1', { name: 'Top', parentId: null });
+		const box = await h.service.createFolder('adm_1', { name: 'Box', parentId: top.id });
+		const inner = await h.service.createFolder('adm_1', { name: 'Inner', parentId: box.id });
+		h.file('med_inner', { folderId: inner.id });
+		const one = { fileIds: ['med_inner'], folderIds: [] };
+		await h.service.trash('adm_1', one);
+		await h.service.trash('adm_1', { fileIds: [], folderIds: [box.id] });
+		await h.service.restore('adm_1', { ...one, whenFolderGone: 'my_files' });
+		expect(h.files.get('med_inner')).toMatchObject({ trashedAt: null, folderId: null });
+		expect(h.folders.get(box.id)?.trashedAt).toBeTruthy();
+		h.files.set('med_inner', { ...(h.files.get('med_inner') as MediaAsset), folderId: inner.id });
+		await h.service.trash('adm_1', one);
+		await h.service.restore('adm_1', { ...one, whenFolderGone: 'restore_folder' });
+		expect(h.files.get('med_inner')).toMatchObject({ trashedAt: null, folderId: inner.id });
 		expect(h.folders.get(box.id)?.trashedAt).toBeNull();
 	});
 

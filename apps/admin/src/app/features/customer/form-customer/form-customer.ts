@@ -35,11 +35,13 @@ import { Observable, lastValueFrom } from 'rxjs';
 
 import {
 	AdminCustomersGateway,
+	type CreateCustomerAddressInput,
 	type CustomerAddress,
 	type NotificationChannel,
 } from '@core/admin-customers/admin-customers.gateway';
 import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
 import { injectCountryList } from '@core/geo/geo.gateway';
+import { eachOnce, onceStep } from '@core/interceptors/once-saves';
 import { ORDER_STATUS_PILL, orderMoment } from '@core/orders/order-format';
 import { escapeHtml, pill, rupees } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
@@ -233,35 +235,33 @@ export class FormCustomer {
 			status: 'pending' | 'active' | 'disabled' | 'locked';
 			activationChannels: NotificationChannel[];
 			draftAddresses: Array<{
-				label?: string;
-				fullName: string;
-				line1: string;
-				line2?: string;
-				city: string;
-				state: string;
-				postalCode: string;
-				country: string;
-				phone: string;
-				isDefault: boolean;
+				id: string;
+				typed: CreateCustomerAddressInput;
 				checked: SavedAddressWrite | null;
 			}>;
 		}) => {
 			const customer = await lastValueFrom(
-				this.gateway.create({
-					displayName: vars.displayName,
-					email: vars.email,
-					phone: vars.phone,
-					status: vars.status,
-					activationChannels: vars.activationChannels,
-				}),
+				this.gateway.create(
+					{
+						displayName: vars.displayName,
+						email: vars.email,
+						phone: vars.phone,
+						status: vars.status,
+						activationChannels: vars.activationChannels,
+					},
+					// Pressed again after an address failed, the customer and the addresses that went are found, not added.
+					onceStep(),
+				),
 			);
-			for (const { checked, ...address } of vars.draftAddresses) {
-				await lastValueFrom(
+			const additions = eachOnce<(typeof vars.draftAddresses)[number], Observable<unknown>>(
+				vars.draftAddresses,
+				(address) => address.id,
+				({ typed, checked }, context) =>
 					checked
-						? this.addressBook.save(customer.id, null, checked)
-						: this.gateway.addAddress(customer.id, address),
-				);
-			}
+						? this.addressBook.save(customer.id, null, checked, onceStep(context))
+						: this.gateway.addAddress(customer.id, typed, onceStep(context)),
+			);
+			for (const addition of additions) await lastValueFrom(addition);
 			return customer;
 		},
 		onSuccess: (customer) => {
@@ -578,16 +578,19 @@ export class FormCustomer {
 				status,
 				activationChannels: this.selectedChannels(this.form),
 				draftAddresses: this.draftAddresses().map((address) => ({
-					label: address.label,
-					fullName: address.fullName,
-					line1: address.line1,
-					line2: address.line2,
-					city: address.city,
-					state: address.state,
-					postalCode: address.postalCode,
-					country: address.country,
-					phone: address.phone,
-					isDefault: address.isDefault,
+					id: address.id,
+					typed: {
+						label: address.label,
+						fullName: address.fullName,
+						line1: address.line1,
+						line2: address.line2,
+						city: address.city,
+						state: address.state,
+						postalCode: address.postalCode,
+						country: address.country,
+						phone: address.phone,
+						isDefault: address.isDefault,
+					},
 					checked: this.draftWrites.get(address.id) ?? null,
 				})),
 			});

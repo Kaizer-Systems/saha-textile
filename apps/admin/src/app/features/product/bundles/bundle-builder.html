@@ -467,36 +467,18 @@ left and the shop's own set block on the right. -->
 					</app-form-fields>
 					<!-- A sale window (suggestion S9): the set sells only between these days; empty means always. -->
 					<div class="row g-3 mb-3">
-						<div class="col-md-4">
-							<label
-								class="form-label-title"
-								for="bundle_sale_from"
-							>
-								{{ 'bundle_sale_from' | transloco }}
-							</label>
-							<app-date-box
-								boxId="bundle_sale_from"
-								field="bundle.sellsFrom"
-								[value]="windowDay('from')"
-								[saved]="savedDay('from')"
-								[end]="windowDay('to')"
-								(valueChange)="setWindow('from', $event)"
-							/>
-						</div>
-						<div class="col-md-4">
-							<label
-								class="form-label-title"
-								for="bundle_sale_to"
-							>
-								{{ 'bundle_sale_to' | transloco }}
-							</label>
-							<app-date-box
-								boxId="bundle_sale_to"
-								field="bundle.sellsUntil"
-								[value]="windowDay('to')"
-								[saved]="savedDay('to')"
-								[start]="windowDay('from')"
-								(valueChange)="setWindow('to', $event)"
+						<div class="col-md-8 col-xl-6">
+							<app-range-box
+								boxId="bundle_window"
+								fromField="bundle.sellsFrom"
+								toField="bundle.sellsUntil"
+								[label]="'bundle_sale_window' | transloco"
+								[noEnd]="true"
+								[from]="windowDay('from')"
+								[to]="windowDay('to')"
+								[savedFrom]="savedDay('from')"
+								[savedTo]="savedDay('to')"
+								(changed)="setWindow($event)"
 							/>
 						</div>
 						<p class="help-text mb-0">{{ 'bundle_sale_window_help' | transloco }}</p>

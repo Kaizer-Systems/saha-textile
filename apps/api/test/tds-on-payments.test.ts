@@ -157,6 +157,7 @@ describe('a purchase entry’s payment with TDS (B2)', () => {
 			stepRoleProblem: async () => null,
 			guardStale: async <T>(work: () => Promise<T>) => work(),
 			inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+			adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
 			record: vi.fn(async () => undefined),
 			nameOf: async () => 'Rina',
 		};

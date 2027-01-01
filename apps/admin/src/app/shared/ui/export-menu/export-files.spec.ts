@@ -1,4 +1,4 @@
-import { EXPORT_ROWS_MAX, exportParts, exportRoom } from '@saha-textile/contracts/values';
+import { EXPORT_PDF_CELLS_MAX, EXPORT_ROWS_MAX, exportParts, exportRoom } from '@saha-textile/contracts/values';
 import { addDays } from '@saha-textile/core-domain/days';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -19,8 +19,9 @@ const words = (lang: 'en' | 'bn'): Translate => {
 };
 const t = words('en');
 
-/** 40 columns, so that a PDF takes 100 rows of it. */
-const HEADER = ['Date', 'What', 'Amount', 'Balance', ...Array.from({ length: 36 }, (_, i) => `x${i}`)];
+/** So many columns beside the first four that a PDF takes 100 rows. */
+const OTHERS = EXPORT_PDF_CELLS_MAX / 100 - 4;
+const HEADER = ['Date', 'What', 'Amount', 'Balance', ...Array.from({ length: OTHERS }, (_, i) => `x${i}`)];
 const PDF_ROWS = 100;
 
 /** A statement with so many entries on each day, the balance after each; the oldest day first. */
@@ -29,7 +30,7 @@ function statement(perDay: Record<string, number>, more: Partial<ExportSource> =
 	const days = Object.keys(perDay)
 		.sort()
 		.flatMap((day) => Array.from({ length: perDay[day] as number }, () => day));
-	const rows = days.map((day, i) => [day, `Entry ${i + 1}`, i % 7, (balance += i % 7), ...Array(36).fill(null)]);
+	const rows = days.map((day, i) => [day, `Entry ${i + 1}`, i % 7, (balance += i % 7), ...Array(OTHERS).fill(null)]);
 	return { fileName: 'statement', title: 'Statement', header: HEADER, rows, days, ...more };
 }
 const newestFirst = (source: ExportSource): ExportSource => ({
@@ -286,7 +287,13 @@ describe('a list without days', () => {
 		fileName: 'stock-kol',
 		title: 'Stock',
 		header: HEADER,
-		rows: Array.from({ length: rows }, (_, i) => [`Item ${i + 1}`, null, i + 0.25, 1.1, ...Array(36).fill(null)]),
+		rows: Array.from({ length: rows }, (_, i) => [
+			`Item ${i + 1}`,
+			null,
+			i + 0.25,
+			1.1,
+			...Array(OTHERS).fill(null),
+		]),
 		...more,
 	});
 
@@ -326,7 +333,7 @@ describe('a list without days', () => {
 		const total = { sums: [2, 3] };
 		const withTotal = (rows: number, sums = total) => {
 			const list = plain(rows);
-			return { ...list, rows: [...list.rows, ['Total', null, 1, 2, ...Array(36).fill(null)]], total: sums };
+			return { ...list, rows: [...list.rows, ['Total', null, 1, 2, ...Array(OTHERS).fill(null)]], total: sums };
 		};
 		const one = exportFiles(withTotal(PDF_ROWS), 'pdf', t).files;
 		expect([one.length, one[0]?.request.rows.length, one[0]?.request.totals]).toMatchObject([
@@ -422,7 +429,7 @@ describe('all files of a list in one zip', () => {
 	});
 
 	it('of a list without days, or without a period, counts its rows', () => {
-		const rows = Array.from({ length: 250 }, (_, i) => [`Item ${i + 1}`, ...Array(39).fill(null)]);
+		const rows = Array.from({ length: 250 }, (_, i) => [`Item ${i + 1}`, ...Array(OTHERS + 3).fill(null)]);
 		expect(zipOf({ fileName: 'stock-kol', title: 'Stock', header: HEADER, rows })).toEqual({
 			zipped: 'The 3 PDFs together hold all 250 rows.',
 			now: [

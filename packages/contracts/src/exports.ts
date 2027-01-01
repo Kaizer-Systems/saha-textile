@@ -28,10 +28,12 @@ const Cell = z.union([z.string().max(2000), z.number(), z.null()]);
  *   alone, and the edge's own location for it allows the same (`client_max_body_size 12m` in
  *   `docker/production/nginx/edge.conf.template` and `docker/stack/nginx/edge.conf`;
  *   `scripts/deploy/edge-config.test.mjs` keeps the three in step);
- * - a PDF is drawn by a browser in the worker that lays out every row at once, and that takes memory by the cell and by
- *   the length of its text. It takes 4,000 cells (`EXPORT_PDF_CELLS_MAX`: 333 rows of twelve columns, 1,000 of four) and
- *   512 KB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`), which a worker of 1 GB prints; less memory has not been shown to be
- *   enough. The API refuses more by the same rule.
+ * - a PDF takes 20,000 cells (`EXPORT_PDF_CELLS_MAX`: 1,666 rows of twelve columns, 5,000 of four). A browser in the worker
+ *   draws it in parts that are joined into one file, so its length is a matter of time: this much is ready while the person
+ *   waits, and the edge gives an answer up after 60 seconds;
+ * - its rows come to at most 768 KB (`EXPORT_PDF_ROWS_MAX_BYTES`), which with all else in the request stays within the 1 MB of
+ *   an ordinary one. Only a larger one waits for the turn of large requests, and keeps it until its file is made: a PDF
+ *   under way keeps nobody else's export or import waiting. The API refuses more by the same rule.
  */
 export const ExportRequest = z.object({
 	format: ExportFormat,

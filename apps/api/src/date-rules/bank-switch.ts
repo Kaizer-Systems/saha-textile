@@ -6,6 +6,7 @@ import {
 	type PaymentMethodRepository,
 	rowsTaking,
 	type SettlementRepository,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 /**
@@ -60,11 +61,15 @@ export async function methodBankFacts(
 	rows: readonly PaymentMethodNode[],
 	id: string,
 	today: string,
+	context?: TransactionContext,
 ): Promise<DateRecordFacts> {
 	const holder = bankHolder(rows, id);
 	const last = holder?.paysInto.at(-1);
 	if (!holder || !last) return {};
-	const on = await methods.lastTaken(rowsTaking(rows, id, (row) => row.paysInto.length > 0));
+	const on = await methods.lastTaken(
+		rowsTaking(rows, id, (row) => row.paysInto.length > 0),
+		context,
+	);
 	return takesOver(
 		on && on >= last.from ? on : null,
 		holder.id === id ? { event: 'after_bank_changed', on: dayAfter(last.from) } : null,
@@ -77,8 +82,12 @@ export async function methodPlaceFacts(
 	methods: Pick<PaymentMethodRepository, 'lastTaken'>,
 	rows: readonly PaymentMethodNode[],
 	row: Pick<PaymentMethodNode, 'id' | 'placesBefore'>,
+	context?: TransactionContext,
 ): Promise<DateRecordFacts> {
-	const on = await methods.lastTaken(rowsTaking(rows, row.id, ({ usedAt }) => usedAt !== null));
+	const on = await methods.lastTaken(
+		rowsTaking(rows, row.id, ({ usedAt }) => usedAt !== null),
+		context,
+	);
 	return {
 		follows: [
 			{ event: 'after_payment', on: on && dayAfter(on) },

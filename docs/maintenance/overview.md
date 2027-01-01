@@ -13,6 +13,7 @@ source_of_truth:
     - scripts/check-single-copy.mjs
     - scripts/check-query-fields.mjs
     - scripts/check-steps-read-inside.mjs
+    - scripts/check-saves-whole.mjs
     - scripts/check-permission-registry.mjs
     - apps/api/src/locations/place.decorator.ts
 ---
@@ -107,9 +108,9 @@ A step (`withTransaction`) is saved whole or not at all, and it runs again when 
 
     ```json
     {
-    	"store": "MongoGeneralLedgerRepository.saveLedger",
-    	"in": ["LedgerService.ensureRoleLedger"],
-    	"reason": "A refused entry leaves the ledger made for its role in the chart, empty; the next one finds and uses it."
+    	"store": "MongoGeneralLedgerRepository.seedChart",
+    	"in": ["LedgerService.ensureChart"],
+    	"reason": "First use: the starting chart is put in once; it is right whether the step stays or not."
     }
     ```
 
@@ -117,6 +118,30 @@ A step (`withTransaction`) is saved whole or not at all, and it runs again when 
 4. Run the check again. The person who reviews the change reads the reason.
 
 `everywhere` holds the store methods that no step decides by against somebody else (who is asking, a setting), and names no function. `together` holds the functions whose `Promise.all` looks as if it asked twice at once and doesn't, with no store method. An entry that nothing matches any more fails too, and is deleted with the change that ended it. `node scripts/check-steps-read-inside.mjs --all` prints every place found, listed or not, as JSON. [Transaction rules](/database/transactions-and-generation#transaction-rules) gives the rule in full.
+
+## What is saved in one step
+
+An operation is saved whole or not at all. `pnpm check:saves-whole` (part of `pnpm lint` and CI) works out for every function of the API how often one way through it saves. A transaction counts as one save however much is saved in it, and so does one query outside a transaction. It follows the calls through services, ports and the functions handed on; of an `if` and its `else` the longer one counts. It fails in two cases:
+
+| Kind      | What was found                                             |
+| --------- | ---------------------------------------------------------- |
+| `several` | Two saves or more, one after the other, each by itself     |
+| `each`    | One save made again for each row of a list, each by itself |
+
+The finding names the two places and the way that leads to them: a route, a timed job, a command or a release step. When it fails, put one `withTransaction` round all of it and hand the context on to every store method. For a setting and its line in the edit log, use `SettingsLog.step`. A mail, a payment, a file or a search index can't be undone: write a queued job in the transaction, or claim the item first and send its key.
+
+Where a stop between two saves loses nothing, name the function in `scripts/saves-not-whole.json`, under `several` or `each`, with the reason:
+
+```json
+{
+	"in": ["FxFetch.fetchRatesNow"],
+	"reason": "Each currency's rate stands by itself; the next fetch brings those a stop left out."
+}
+```
+
+The places older than the check stand under `toDo`, by the part of the code they belong to, each with how often it saves. That list only gets shorter. A new place is refused, and so is an older one that saves more often than its number says. After a repair, `node scripts/check-saves-whole.mjs --tidy` takes the places off; it never adds one.
+
+Say in the reason what a server that stops between the two saves leaves behind, and what puts it right. An entry that nothing matches any more fails too, and is deleted with the change that ended it. `node scripts/check-saves-whole.mjs --all` prints every place found, listed or not, as JSON.
 
 ## Security
 

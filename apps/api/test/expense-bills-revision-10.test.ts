@@ -93,7 +93,7 @@ function build(
 					: options.stored
 				: ((options.others ?? []).find((b) => b.id === id) ?? null),
 		),
-		save: vi.fn(async (next: ExpenseBill, _expected: number | null) => next),
+		save: vi.fn(async (next: ExpenseBill, _expected: number | null, _context?: unknown) => next),
 	};
 	const ledger = {
 		post: vi.fn(async (_request: { lines: unknown[] }) => ({ id: 'jv_9' })),
@@ -106,9 +106,18 @@ function build(
 		),
 	};
 	const log = { append: vi.fn(async () => undefined) };
+	let tags = 6;
 	const assets = {
 		assetLedgerFor: vi.fn(async (kind: string) => `led_fa_${kind}`),
-		fromBill: vi.fn(async (input: { name: string }) => ({ id: `fa_${input.name}`, tag: 'FA-0007' })),
+		forBill: vi.fn(async (input: { name: string; categoryKey: string }) => {
+			if (input.categoryKey === 'spaceships') throw new BadRequestException('asset_category_unknown');
+			return input;
+		}),
+		// The register counts in the step: each asset's tag is the next.
+		addForBill: vi.fn(async (asset: { name: string }, _reference: string, _now: Date, _context: unknown) => {
+			tags += 1;
+			return { id: `fa_${asset.name}`, tag: `FA-000${tags}` };
+		}),
 		// The register's own answer for an asset with a month's depreciation on it.
 		cancelWithBill: vi.fn(async (_ids: readonly string[]) => {
 			throw new BadRequestException('expense_bill_asset_depreciated');
@@ -353,7 +362,7 @@ describe('H5: equipment on a bill', () => {
 			}),
 		);
 		const posted = await service.post('eb_1', ca, NOW);
-		expect(assets.fromBill.mock.calls.map((c) => c[0])).toEqual([
+		expect(assets.forBill.mock.calls.map((c) => c[0])).toEqual([
 			{
 				name: 'Laptop for the accounts desk',
 				categoryKey: 'computers',
@@ -361,19 +370,42 @@ describe('H5: equipment on a bill', () => {
 				costINR: 62_000,
 				putToUseOn: '2026-11-04',
 				inputGst: 'claimed',
-				reference: 'EB/26-27/000042 · MSG91',
 			},
 			expect.objectContaining({ locationId: 'loc_g', costINR: 73_160, inputGst: 'blocked' }),
 		]);
+		// In the step that posts the bill, under its number, one after the other; the bill is saved once, with both.
+		expect(assets.addForBill.mock.calls.map(([, ...rest]) => rest)).toEqual([
+			['EB/26-27/000042 · MSG91', NOW, { session: 'tx' }],
+			['EB/26-27/000042 · MSG91', NOW, { session: 'tx' }],
+		]);
 		expect(posted.assets).toEqual([
 			{ id: 'fa_Laptop for the accounts desk', tag: 'FA-0007', line: 0 },
-			{ id: 'fa_Laptop for the accounts desk', tag: 'FA-0007', line: 1 },
+			{ id: 'fa_Laptop for the accounts desk', tag: 'FA-0008', line: 1 },
 		]);
+		expect(bills.save).toHaveBeenCalledTimes(2);
+		expect(bills.save).toHaveBeenLastCalledWith(posted, 2, { session: 'tx' });
 		// A bill with no asset line posts as before, the register untouched.
 		const plain = build();
 		plain.bills.get.mockResolvedValueOnce(bill({ status: 'draft', number: null }));
 		expect((await plain.service.post('eb_1', ca, NOW)).assets).toBeUndefined();
-		expect(plain.assets.fromBill).not.toHaveBeenCalled();
+		expect(plain.assets.forBill).not.toHaveBeenCalled();
+	});
+
+	it('leaves the bill a draft when the register refuses a line, before anything is posted', async () => {
+		const refused = async (over: Partial<typeof laptop>, code: string) => {
+			const { service, bills, ledger } = build();
+			bills.get.mockResolvedValueOnce(
+				bill({ status: 'draft', number: null, lines: [{ ...laptop, expenseLedgerId: 'led_x', ...over }] }),
+			);
+			await expect(service.post('eb_1', ca, NOW)).rejects.toThrow(code);
+			expect(ledger.post).not.toHaveBeenCalled();
+			expect(bills.save).not.toHaveBeenCalled();
+		};
+		await refused({ taxableINR: 0 }, 'expense_bill_asset_no_cost');
+		await refused(
+			{ asset: { categoryKey: 'spaceships', putToUseOn: '2026-11-04', locationId: null } },
+			'asset_category_unknown',
+		);
 	});
 
 	it('refuses an asset line where Fixed assets aren’t part of the build, and adds none after posting there', async () => {
@@ -396,10 +428,17 @@ describe('H6: the bill’s files', () => {
 		const { service, bills, log } = build({ stored: bill({ attachments: files }) });
 		const saved = await service.attach('eb_1', { attachments: files, version: 2 }, ca);
 		expect(saved.attachments).toEqual(files);
-		expect(bills.save.mock.calls[0]?.[1]).toBe(2);
-		expect(log.append).toHaveBeenCalledWith('adm_ca', 'expenseBill.attachments', 'expenseBill', 'eb_1', [], {
-			files: ['INV-2026-11-88214.pdf'],
-		});
+		// The bill and its line in the edit log are one step.
+		expect(bills.save).toHaveBeenCalledExactlyOnceWith(expect.anything(), 2, { session: 'tx' });
+		expect(log.append).toHaveBeenCalledExactlyOnceWith(
+			'adm_ca',
+			'expenseBill.attachments',
+			'expenseBill',
+			'eb_1',
+			[],
+			{ files: ['INV-2026-11-88214.pdf'] },
+			{ session: 'tx' },
+		);
 		expect(await service.attachmentLinks('eb_1')).toEqual([{ ...files[0], url: 'https://cdn/ma_1' }]);
 		expect(await build().service.attachmentLinks('eb_1')).toEqual([]);
 		await build().service.attach('eb_1', { attachments: [], version: 2 }, undefined);

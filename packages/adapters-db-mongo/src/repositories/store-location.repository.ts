@@ -2,6 +2,7 @@ import { StoreLocation, WEEKDAYS } from '@saha-textile/contracts';
 import { type StoreLocationRepository, compareStoreLocations } from '@saha-textile/core-domain';
 
 import { StoreLocationModel, type StoreLocationDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | undefined => (value ? new Date(value).toISOString() : undefined);
 
@@ -39,24 +40,32 @@ export class MongoStoreLocationRepository implements StoreLocationRepository {
 	}
 
 	async findById(id: string): Promise<StoreLocation | null> {
-		const doc = await StoreLocationModel.findById(id).lean<StoreLocationDoc>().exec();
+		const doc = await StoreLocationModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<StoreLocationDoc>()
+			.exec();
 		return doc ? toStore(doc) : null;
 	}
 
 	async save(store: StoreLocation): Promise<StoreLocation> {
 		const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = StoreLocation.parse(store);
-		await StoreLocationModel.updateOne({ _id: id }, { $set: rest }, { upsert: true }).exec();
+		await StoreLocationModel.updateOne(
+			{ _id: id },
+			{ $set: rest },
+			{ upsert: true, session: sessionFrom() },
+		).exec();
 		return (await this.findById(id)) as StoreLocation;
 	}
 
 	async remove(id: string): Promise<void> {
-		await StoreLocationModel.deleteOne({ _id: id }).exec();
+		await StoreLocationModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 
 	async setOrder(ids: readonly string[]): Promise<void> {
 		if (!ids.length) return;
 		await StoreLocationModel.bulkWrite(
 			ids.map((id, index) => ({ updateOne: { filter: { _id: id }, update: { $set: { displayOrder: index } } } })),
+			{ session: sessionFrom() },
 		);
 	}
 }

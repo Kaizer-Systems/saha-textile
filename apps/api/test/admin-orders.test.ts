@@ -18,6 +18,7 @@ import { AdminOrdersService, attentionTimesOf, paymentDetailOf } from '../src/ad
 import { OrderNoticesService } from '../src/admin-orders/order-notices.service';
 import { accountHoldOn } from './account-hold-memory';
 import { refusalsInWords } from './refusals-in-words';
+import { waitingMessagesInMemory } from './waiting-messages-copy';
 
 refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
@@ -675,6 +676,7 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 		});
 	const notices = (fail = false) => {
 		const sent: NotificationMessage[] = [];
+		const waiting = waitingMessagesInMemory();
 		const svc = new OrderNoticesService(
 			{
 				send: async (message: NotificationMessage) => {
@@ -685,8 +687,9 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 				isChannelEnabled: async () => true,
 			},
 			{ media: { shopOrigin: 'https://shop.example' } } as never,
+			waiting.service,
 		);
-		return { svc, sent };
+		return { svc, sent, waiting };
 	};
 	const upi = (amountINR: number, revision: number) => ({
 		method: 'upi' as const,
@@ -714,6 +717,7 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 			{ channel: 'email', template: 'order_shipped' },
 			{ channel: 'sms', template: 'order_shipped' },
 		]);
+		expect(told.waiting.rows.size).toBe(0);
 	});
 
 	it('tells nothing for a quiet step, and a message that fails never undoes the change', async () => {
@@ -728,6 +732,15 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 			order: { status: 'shipped' },
 		});
 		expect(current().status).toBe('shipped');
+		// Written down with the change, so the round sends it.
+		const place = String(current().statusTimeline.length);
+		expect([...broken.waiting.rows.values()]).toEqual([
+			expect.objectContaining({
+				id: `order:ord_1:order_shipped:${place}`,
+				recordId: 'ord_1',
+				about: { template: 'order_shipped', place, shipmentId: expect.any(String) },
+			}),
+		]);
 	});
 
 	it('sends Order confirmed when a payment places the order, without a second receipt email', async () => {

@@ -6,6 +6,7 @@ import {
 	SavedAddressWrite,
 	type Address,
 	type AddressProblem,
+	type AuditFieldDiff,
 	type Customer,
 	type PostalAddressInput,
 	type SavedAddressPatch,
@@ -15,11 +16,21 @@ import {
 	type AddressCountries,
 	type CustomerRepository,
 	type GeoDataPort,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 import { CountryOffer } from '../countries/country-offer';
-import { CUSTOMER_REPOSITORY, GEO_DATA_PORT } from '../infra/tokens';
+import {
+	changedFields,
+	NO_SETTINGS_LOG,
+	type SettingsLine,
+	SettingsLog,
+	type SettingsSteps,
+} from '../infra/settings-log';
+import { CUSTOMER_REPOSITORY, GEO_DATA_PORT, TRANSACTION_MANAGER } from '../infra/tokens';
 
 /** An address after the checks, as saved addresses and orders keep it. */
 export type CheckedPostalAddress = Omit<Address, 'id' | 'label' | 'isDefault'>;
@@ -48,6 +59,9 @@ export class AddressBookService {
 		@Inject(GEO_DATA_PORT) private readonly geo: GeoDataPort,
 		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
 		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseAddress'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	/** Refuses an address saved in a country no longer offered, or with a number of one, where it is picked for an order. */
@@ -91,16 +105,52 @@ export class AddressBookService {
 		};
 	}
 
-	async add(customerId: string, input: SavedAddressWrite): Promise<Customer> {
+	/** `staff`: who adds it for the customer; null for the customer's own save. */
+	async add(customerId: string, input: SavedAddressWrite, staff: string | null = null): Promise<Customer> {
 		const checked = await this.check(input);
-		const updated = await this.customers.addAddress(customerId, {
-			...checked,
-			id: `adr_${randomUUID()}`,
-			label: input.label,
-			isDefault: input.isDefault,
+		const id = `adr_${randomUUID()}`;
+		const save = async () => {
+			const updated = await this.customers.addAddress(customerId, {
+				...checked,
+				id,
+				label: input.label,
+				isDefault: input.isDefault,
+			});
+			if (!updated)
+				throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
+			return updated;
+		};
+		return addingOnce(
+			this.transactions,
+			'customerAddress',
+			() => this.saved(customerId, 'customer.address.add', staff, save),
+			() => ({ id }),
+		);
+	}
+
+	/** The customer whose saved address this is, as they are now: the second answer to a save of it. */
+	async withAddress(customerId: string, addressId: string): Promise<Customer> {
+		const customer = await this.customers.findById(customerId);
+		const live = customer?.status === 'deleted' ? null : customer;
+		return stillThere(live?.addresses.some(({ id }) => id === addressId) ? live : null);
+	}
+
+	/**
+	 * What staff change in a customer's address book leaves a line in the edit log, in the save's own step: each field,
+	 * from what to what. A customer's own change leaves none, as before.
+	 */
+	private saved(
+		customerId: string,
+		action: string,
+		staff: string | null,
+		save: () => Promise<Customer>,
+	): Promise<Customer> {
+		if (!staff) return save();
+		return this.log.step(customerLine(action, customerId, staff), async () => {
+			const before = await this.customers.findById(customerId);
+			const result = await save();
+			return { result, entityId: customerId, diffs: customerChanges(before, result) };
 		});
-		if (!updated) throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
-		return updated;
 	}
 
 	/**
@@ -109,7 +159,12 @@ export class AddressBookService {
 	 * code, no mobile, no name) is refused with the fields it lacks, so it is corrected through the address form and
 	 * never carried forward unchecked.
 	 */
-	async patch(customerId: string, addressId: string, patch: SavedAddressPatch): Promise<Customer> {
+	async patch(
+		customerId: string,
+		addressId: string,
+		patch: SavedAddressPatch,
+		staff: string | null = null,
+	): Promise<Customer> {
 		const customer = await this.customers.findById(customerId);
 		const row =
 			customer?.status === 'deleted' ? undefined : customer?.addresses.find((one) => one.id === addressId);
@@ -122,23 +177,42 @@ export class AddressBookService {
 				issues: whole.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
 			});
 		}
-		return this.replace(customerId, addressId, whole.data);
+		return this.replace(customerId, addressId, whole.data, staff);
 	}
 
 	/** Replaces every field of one saved address (an emptied field is cleared, not kept). */
-	async replace(customerId: string, addressId: string, input: SavedAddressWrite): Promise<Customer> {
+	async replace(
+		customerId: string,
+		addressId: string,
+		input: SavedAddressWrite,
+		staff: string | null = null,
+	): Promise<Customer> {
 		const checked = await this.check(input);
-		const updated = await this.customers.replaceAddress(customerId, {
-			...checked,
-			id: addressId,
-			label: input.label,
-			isDefault: input.isDefault,
+		return this.saved(customerId, 'customer.address.update', staff, async () => {
+			const updated = await this.customers.replaceAddress(customerId, {
+				...checked,
+				id: addressId,
+				label: input.label,
+				isDefault: input.isDefault,
+			});
+			if (!updated || !updated.addresses.some((row) => row.id === addressId)) {
+				throw new NotFoundException(codedRefusal('address_not_found', 'Address not found', 'address'));
+			}
+			return updated;
 		});
-		if (!updated || !updated.addresses.some((row) => row.id === addressId)) {
-			throw new NotFoundException(codedRefusal('address_not_found', 'Address not found', 'address'));
-		}
-		return updated;
 	}
+}
+
+/** A change staff made to a customer, as the audit trail names it. */
+export function customerLine(action: string, customerId: string, staff: string): SettingsLine {
+	return { action, entityType: 'customer', by: staff, about: customerId, retentionTier: 'financial_security' };
+}
+
+/** What the customer's page saves: the name, the standing and the addresses. The sign-in address has a line of its own. */
+export function customerChanges(before: Customer | null, after: Customer): AuditFieldDiff[] {
+	const shown = (customer: Customer | null) =>
+		customer && { displayName: customer.displayName, status: customer.status, addresses: customer.addresses };
+	return changedFields(shown(before), shown(after));
 }
 
 /**

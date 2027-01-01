@@ -62,7 +62,7 @@ function build(options: Options = {}) {
 		),
 	};
 	const drafts = {
-		save: vi.fn(async (next: GstReturnDraft, expected: number) => {
+		save: vi.fn(async (next: GstReturnDraft, expected: number, _context: unknown) => {
 			if (options.saveFails !== undefined) throw options.saveFails;
 			current = { ...next, version: expected + 1 };
 			return current;
@@ -100,7 +100,8 @@ describe('undoing what a return posted (NB-01)', () => {
 			'adm_ca',
 			true,
 		);
-		expect(drafts.save.mock.calls[0]?.[1]).toBe(4);
+		// The draft is saved in the step that turns the entries round.
+		expect(drafts.save.mock.calls[0]?.slice(1)).toEqual([4, { session: 'tx' }]);
 		expect(saved).toMatchObject({
 			setOffVoucherId: null,
 			challanVoucherId: null,

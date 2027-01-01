@@ -929,8 +929,8 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 		return versionedSave(PurchaseReturnModel, 'purchase_return', doc, {}, expectedVersion, context);
 	}
 
-	async remove(id: string): Promise<void> {
-		await PurchaseReturnModel.deleteOne({ _id: id, status: 'draft' }).exec();
+	async remove(id: string, context?: TransactionContext): Promise<void> {
+		await PurchaseReturnModel.deleteOne({ _id: id, status: 'draft' }, { session: sessionFrom(context) }).exec();
 	}
 
 	async forEntry(entryId: string): Promise<PurchaseReturn[]> {
@@ -1444,7 +1444,11 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 		const id = counterId(opening);
 		const { series, scope, year } = opening;
 		// A series the register already holds a number of has started: its first number can no longer be chosen.
-		if (await IssuedNumberModel.exists({ series, scope, year }).exec()) return { outcome: 'already_issued' };
+		const session = sessionFrom();
+		const issued = await IssuedNumberModel.exists({ series, scope, year })
+			.session(session ?? null)
+			.exec();
+		if (issued) return { outcome: 'already_issued' };
 		if (replaces !== null) {
 			// A correction, up or down (lead's decision, 23 Dec 2026): only over the opening number its editor read, and
 			// only while the counter still stands on it. The first number issued moves the counter past it, inside its own
@@ -1452,19 +1456,23 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 			const corrected = await SequenceModel.updateOne(
 				{ _id: id, seq: replaces, 'opening.lastNumber': replaces },
 				{ $set: { seq: opening.lastNumber, opening } },
+				{ session },
 			).exec();
 			if (corrected.matchedCount === 1) return { outcome: 'set', opening };
 		}
 		if (replaces === null) {
-			try {
-				// Insert-only: two people, two copies or a double click set it once; a counter that exists is never moved.
-				await SequenceModel.create({ _id: id, seq: opening.lastNumber, opening });
-				return { outcome: 'set', opening };
-			} catch (error) {
-				if (!isDuplicateKey(error)) throw error;
-			}
+			// Insert-only: two people, two copies or a double click set it once; a counter that exists is never moved.
+			const added = await SequenceModel.updateOne(
+				{ _id: id },
+				{ $setOnInsert: { seq: opening.lastNumber, opening } },
+				{ upsert: true, session },
+			).exec();
+			if (added.upsertedCount === 1) return { outcome: 'set', opening };
 		}
-		const current = await SequenceModel.findById(id).lean().exec();
+		const current = await SequenceModel.findById(id)
+			.session(session ?? null)
+			.lean()
+			.exec();
 		return current?.opening && current.seq === current.opening.lastNumber
 			? { outcome: 'already_set', opening: OpeningNumber.parse(current.opening) }
 			: { outcome: 'already_issued' };
@@ -1609,19 +1617,14 @@ async function savedOverRead(
 	expectedUpdatedAt: string | null,
 	context?: TransactionContext,
 ): Promise<boolean> {
-	try {
-		const result = await model
-			.updateOne(
-				{ _id: id, updatedAt: expectedUpdatedAt },
-				{ $set: next },
-				{ upsert: expectedUpdatedAt === null, session: sessionFrom(context) },
-			)
-			.exec();
-		return result.matchedCount === 1 || result.upsertedCount === 1;
-	} catch (error) {
-		if ((error as { code?: number }).code !== 11000) throw error;
-		return false;
-	}
+	const session = sessionFrom(context);
+	const result = await model.updateOne({ _id: id, updatedAt: expectedUpdatedAt }, { $set: next }, { session }).exec();
+	if (result.matchedCount === 1) return true;
+	if (expectedUpdatedAt !== null) return false;
+	// Saved for the first time. A row somebody else added since is left as it is, never met as a duplicate key: that
+	// would end the step, and who saved it could not be read any more.
+	const added = await model.updateOne({ _id: id }, { $setOnInsert: next }, { upsert: true, session }).exec();
+	return added.upsertedCount === 1;
 }
 
 /** The refusal of a save over a record someone changed since: who saved the newer copy, and when. */
@@ -1637,8 +1640,11 @@ const changedSince = (
 	});
 
 export class MongoInventorySettingsRepository implements InventorySettingsRepository {
-	async get(): Promise<InventorySettings> {
-		const doc = await InventorySettingsModel.findById('inventory').lean<AggregateDoc>().exec();
+	async get(context?: TransactionContext): Promise<InventorySettings> {
+		const doc = await InventorySettingsModel.findById('inventory')
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		const { _id, ...rest } = doc ?? { _id: 'inventory' };
 		void _id;
 		return InventorySettings.parse(rest);
@@ -1650,7 +1656,7 @@ export class MongoInventorySettingsRepository implements InventorySettingsReposi
 		context?: TransactionContext,
 	): Promise<void> {
 		if (await savedOverRead(InventorySettingsModel, 'inventory', settings, expectedUpdatedAt, context)) return;
-		throw changedSince('inventory_settings', 'inventory', await this.get());
+		throw changedSince('inventory_settings', 'inventory', await this.get(context));
 	}
 
 	async setCountRollDays(days: number | null, context?: TransactionContext): Promise<void> {
@@ -1664,8 +1670,11 @@ export class MongoInventorySettingsRepository implements InventorySettingsReposi
 }
 
 export class MongoShopDetailsRepository implements ShopDetailsRepository {
-	async get(): Promise<ShopDetails | null> {
-		const doc = await ShopDetailsModel.findById('shop').lean<AggregateDoc>().exec();
+	async get(context?: TransactionContext): Promise<ShopDetails | null> {
+		const doc = await ShopDetailsModel.findById('shop')
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		if (!doc) return null;
 		const { _id, ...rest } = doc;
 		void _id;
@@ -1674,7 +1683,7 @@ export class MongoShopDetailsRepository implements ShopDetailsRepository {
 
 	async save(details: ShopDetails, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void> {
 		if (await savedOverRead(ShopDetailsModel, 'shop', details, expectedUpdatedAt, context)) return;
-		throw changedSince('shop_details', 'shop', await this.get());
+		throw changedSince('shop_details', 'shop', await this.get(context));
 	}
 }
 

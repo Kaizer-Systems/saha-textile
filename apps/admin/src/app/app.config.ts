@@ -34,6 +34,7 @@ import { CashSheetReasonInterceptor } from '@core/interceptors/cash-sheet-reason
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
+import { OnceKeyInterceptor } from '@core/interceptors/once-key.interceptor';
 import { RefusalBodyInterceptor } from '@core/interceptors/refusal-body.interceptor';
 import { HttpMediaLibraryGateway } from '@core/media-library/http-media-library.gateway';
 import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
@@ -81,6 +82,12 @@ export const appConfig: ApplicationConfig = {
 				scrollPositionRestoration: 'enabled',
 			}),
 		),
+		// First, so whatever an interceptor below sends again (a renewed session, a reason given) carries the same key.
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: OnceKeyInterceptor,
+			multi: true,
+		},
 		{
 			provide: HTTP_INTERCEPTORS,
 			useClass: AuthInterceptor,

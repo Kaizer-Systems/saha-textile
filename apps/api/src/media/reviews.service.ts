@@ -40,6 +40,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 import { mediaRefusal } from './media-refusal';
 import { localized } from '../catalog/catalog-locale';
 import { LanguageStore } from '../languages/language-store';
@@ -210,9 +212,7 @@ export class ReviewsService {
 	}
 
 	async submit(customerId: string, request: ReviewSubmitRequest): Promise<Review> {
-		if (await this.reviews.findByUserAndProduct({ userId: customerId, productId: request.productId })) {
-			throw mediaRefusal(HttpStatus.CONFLICT, 'already_reviewed', 'You have already reviewed this product.');
-		}
+		await this.refuseSecond(customerId, request.productId);
 		const order = await this.orders.findById(request.orderId);
 		const bought =
 			order &&
@@ -243,8 +243,6 @@ export class ReviewsService {
 				return [locale, `${name} — ${label}`.replace(/^ — /, '')];
 			}),
 		);
-		for (const asset of photos.assets) await this.assets.change(asset.id, { text: { alt } });
-
 		const review: Review = {
 			id: `rev_${randomUUID()}`,
 			productId: request.productId,
@@ -260,7 +258,26 @@ export class ReviewsService {
 			moderationNote: null,
 			createdAt: new Date().toISOString(),
 		};
-		return this.reviews.create(review);
+		return addingOnce(
+			this.transactions,
+			'review',
+			async () => {
+				await this.refuseSecond(customerId, request.productId);
+				for (const asset of photos.assets) await this.assets.change(asset.id, { text: { alt } });
+				return this.reviews.create(review);
+			},
+			({ id }) => ({ id }),
+		);
+	}
+
+	private async refuseSecond(userId: string, productId: string): Promise<void> {
+		if (await this.reviews.findByUserAndProduct({ userId, productId }))
+			throw mediaRefusal(HttpStatus.CONFLICT, 'already_reviewed', 'You have already reviewed this product.');
+	}
+
+	/** A review just sent in: the second answer to its save. */
+	async submitted(reviewId: string): Promise<Review> {
+		return stillThere(await this.reviews.findById(reviewId));
 	}
 
 	async adminList(query: AdminReviewListQuery): Promise<AdminReviewListResponse> {

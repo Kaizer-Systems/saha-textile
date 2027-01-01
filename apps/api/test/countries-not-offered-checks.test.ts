@@ -16,6 +16,7 @@ import { SandboxNotificationOutbox } from '../src/sandbox/sandbox-outbox.adapter
 import { ContactChangeService } from '../src/storefront/contact-change.service';
 import { NOW, checkoutCopy, request, shopper } from './checkout-copy';
 import { refusalsInWords } from './refusals-in-words';
+import { plainSteps } from './plain-steps';
 
 refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
@@ -84,6 +85,7 @@ const book = (addresses: object[] = []) => {
 			replaceAddress: async (_id: string, row: { id: string }) => (written(row), { addresses: [row] }),
 		} as never,
 		offer,
+		plainSteps,
 	);
 	return { service, written };
 };
@@ -120,7 +122,11 @@ describe('addresses', () => {
 		const saved = { ...typed('SM'), id: 'adr_1', country: 'SM' };
 		const business = { id: 'biz_1', revision: 1, addresses: [saved] };
 		const save = vi.fn(async (next: object) => next);
-		const service = new BusinessAddressesService({ findById: async () => business, save } as never, book().service);
+		const service = new BusinessAddressesService(
+			{ findById: async () => business, save } as never,
+			book().service,
+			plainSteps,
+		);
 		await expect(service.add('biz_1', typed('SM') as never)).rejects.toMatchObject(refused('countryCode'));
 		await expect(
 			service.replace('biz_1', 'adr_1', { ...typed('SM'), line1: '2 Via Piana' } as never),
@@ -223,7 +229,7 @@ describe('sign-up', () => {
 
 describe('customers and businesses', () => {
 	it('refuses Add customer with a mobile there', async () => {
-		const service = new AdminCustomersService(none, none, none, none, none, null, null, offer);
+		const service = new AdminCustomersService(none, none, none, none, none, none, null, null, offer);
 		const add = (phone: string) =>
 			service.create({
 				email: 'maria@example.test',
@@ -314,7 +320,7 @@ describe('customers and businesses', () => {
 				none,
 				none,
 				none,
-				{ requireHomeState: reached('past the check') } as never,
+				{ nameOf: reached('past the check') } as never,
 				none,
 				none,
 				none,

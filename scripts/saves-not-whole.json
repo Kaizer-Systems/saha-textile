@@ -1,0 +1,789 @@
+{
+	"about": "What `pnpm check:saves-whole` finds and why it may stay. `byItself`: a save that stands for itself, so it counts for nobody who calls it. `several` and `each`: places where a stop between two saves loses nothing, each with its reason. `toDo`: the places older than the check, by the part of the code whose work they are, with how often each saves. That list only gets shorter: nothing new is added to it.",
+	"byItself": [
+		{
+			"in": ["AccountsTemplatesService.recordInstall"],
+			"reason": "A rule set that is read for the first time is marked as installed. After a stop the next reading marks it."
+		},
+		{
+			"in": ["PaymentMethodsService.rows"],
+			"reason": "The built-in ways of paying are written at the first reading of the list. After a stop the next reading writes them."
+		},
+		{
+			"in": ["LedgerService.ensureRoleLedger"],
+			"reason": "A ledger is opened the first time it is needed. It stays empty after a stop, and the next save finds it."
+		},
+		{
+			"in": ["MongoStockMovement.placeUnlocatedStock"],
+			"reason": "Stock saved before there were places gets its place, one upsert per piece. Run again, it only fills what is missing."
+		},
+		{
+			"in": ["MongoDocumentIssuerRepository.keep"],
+			"reason": "Kept under a key made of its own contents and never changed. One nobody points at is found by the next paper with the same details."
+		},
+		{
+			"in": ["MailboxBookkeeping.guard", "MongoMailboxTokenStore.get"],
+			"reason": "Google has withdrawn the mailbox's access, and the mailbox says so whatever becomes of the request."
+		},
+		{
+			"in": [
+				"MongoAuthRateLimitRepository.take",
+				"MongoAuthRateLimitRepository.reset",
+				"MongoAuthRateLimitRepository.giveBack",
+				"MongoAuthRateLimitRepository.hit"
+			],
+			"reason": "A try is counted whatever becomes of the request, so that a refused one counts too."
+		},
+		{
+			"in": [
+				"MongoJobLeaseRepository.acquire",
+				"MongoJobLeaseRepository.release",
+				"MongoJobRunRepository.record",
+				"MongoJobRunRepository.cutShort"
+			],
+			"reason": "The turn of a timed job between the copies of a server. It runs out by itself after a stop."
+		},
+		{
+			"in": ["MongoChangeSignalRepository.bump"],
+			"reason": "Tells the other copies to read again. After a stop their caches run out by themselves."
+		},
+		{
+			"in": ["MongoSandboxStore.recordOutbox"],
+			"reason": "The practice shop keeps what it would have sent. No real message and no real record depends on it."
+		},
+		{
+			"in": ["MongoEDocRepository.logCall", "MongoEDocSessionStore.put"],
+			"reason": "What was asked of the e-invoice portal, and the session it gave, are kept whatever becomes of the save."
+		},
+		{
+			"in": ["MongoSearchAnalyticsRepository.recordQuery", "MongoSearchAnalyticsRepository.recordResultClick"],
+			"reason": "Counts of what was searched for. One count less after a stop changes no record."
+		},
+		{
+			"in": [
+				"MongoNotificationSettingsRepository.addMissingSettings",
+				"MongoNotificationSettingsRepository.incrementUsage",
+				"MongoNotificationSettingsRepository.releaseUsage"
+			],
+			"reason": "The month's count of messages stands by itself: a message that went out counts whatever is saved after it."
+		},
+		{
+			"in": ["DocumentFormatsService.ensureFormats"],
+			"reason": "The ready-made format of a paper is written at its first use. After a stop the next use writes what is missing."
+		},
+		{
+			"in": ["MongoEDocKeyStore.get"],
+			"reason": "A key opened with the older secret is sealed again under today's. After a stop the next reading does it."
+		},
+		{
+			"in": ["MongoOtpChallengeRepository.incrementAttempts", "MongoAdminUserAuthRepository.reservePinAttempt"],
+			"reason": "A wrong code or PIN is counted before it is compared, whatever becomes of the request."
+		},
+		{
+			"in": ["MongoAuthSessionRepository.updateDeviceLabel"],
+			"reason": "The name a session shows for its device. Without it the list shows the session under its older name."
+		},
+		{
+			"in": ["MongoLanguageRepository.seedIfEmpty"],
+			"reason": "The languages of a new shop, one upsert each. A second run writes only what is missing."
+		}
+	],
+	"several": [
+		{
+			"in": ["AdminAuthController.open"],
+			"reason": "Both are handed to `SessionService.establish` as `alongside`, which runs them inside the step that saves the session."
+		},
+		{
+			"in": ["MongoProductRepository.change"],
+			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
+		}
+	],
+	"each": [
+		{
+			"in": ["counterSalesSayPaid"],
+			"reason": "Each order is put right by itself, in one save that holds only while it still says that nothing was paid. After a stop the next run finds the orders that are left."
+		},
+		{
+			"in": ["MongoMediaFolderRepository.recountWrong"],
+			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
+		}
+	],
+	"toDo": {
+		"adapters-notifications-msg91": {
+			"several": {
+				"Msg91NotificationAdapter.send": 3
+			},
+			"each": []
+		},
+		"api/access": {
+			"several": {
+				"StaffIdService.reserve": 2
+			},
+			"each": []
+		},
+		"api/accounts-templates": {
+			"several": {
+				"AccountsTemplatesService.ensureLibrary": 2
+			},
+			"each": ["TemplateInstallsService.applyRelease"]
+		},
+		"api/admin": {
+			"several": {
+				"AdminCustomersController.update": 2,
+				"AdminCustomersService.create": 2,
+				"AdminCustomersService.mintAndSendActivation": 3,
+				"AdminUsersService.giveStaffId": 2,
+				"AdminUsersService.setName": 2,
+				"CustomerLifecycleService.changeSignInAddress": 3,
+				"CustomerLifecycleService.revokeAccess": 5
+			},
+			"each": ["NotificationPlanRound.run"]
+		},
+		"api/admin-orders": {
+			"several": {
+				"AdminOrderCreateService.create": 3,
+				"AdminOrdersService.addParcel": 2,
+				"AdminOrdersService.cancelWaiting": 2,
+				"AdminOrdersService.changeStatus": 2,
+				"AdminOrdersService.markReceived": 3,
+				"AdminOrdersService.moveParcel": 2,
+				"AdminOrdersService.raise": 2,
+				"AdminOrdersService.recordPayment": 3,
+				"BusinessReceiptsService.record": 2,
+				"CreditReminderRound.sweep": 4,
+				"CreditRemindersService.sendClaimed": 4,
+				"OpenOrdersService.close": 2,
+				"OrderNoticesService.send": 2,
+				"PaymentRequestSweep.sweep": 3,
+				"PaymentRequestsService.apply": 5,
+				"PaymentRequestsService.ask": 2,
+				"PaymentRequestsService.askAgain": 2,
+				"PaymentRequestsService.cancel": 3,
+				"PaymentRequestsService.create": 2,
+				"PaymentRequestsService.finish": 2,
+				"PaymentRequestsService.sendMessage": 3,
+				"PaymentRequestsService.sendRefund": 2,
+				"PaymentRequestsService.settleMaking": 2,
+				"PaymentRequestsService.stopAtGateway": 2,
+				"RupeeOrderService.switch": 3
+			},
+			"each": ["AdminOrderCreateService.saveNewAddresses", "OrderNoticesService.deliver"]
+		},
+		"api/assets": {
+			"several": {},
+			"each": ["RecurringService.makeDue"]
+		},
+		"api/auth": {
+			"several": {
+				"AdminAuthController.pinLogin": 2,
+				"AdminAuthController.resume": 4,
+				"AdminInviteService.create": 3,
+				"AdminInviteService.resend": 2,
+				"AuthService.activateCustomer": 3,
+				"AuthService.assertStepUp": 2,
+				"AuthService.issueEmailVerification": 2,
+				"AuthService.issueOtp": 2,
+				"AuthService.issueResetToken": 2,
+				"AuthService.sendPending": 2,
+				"AuthService.sendPendingMessages": 2,
+				"AuthService.sendSignInCode": 3,
+				"AuthService.stepUpCodeFits": 2,
+				"SessionService.refresh": 3,
+				"SignupService.requestOtp": 3,
+				"SignupService.start": 2,
+				"SignupService.verifyOtp": 2,
+				"StorefrontAuthController.activate": 2,
+				"StorefrontAuthController.completeOAuth": 4,
+				"StorefrontAuthController.connectIdentity": 3,
+				"StorefrontAuthController.disconnectIdentity": 2,
+				"StorefrontAuthController.finaliseSignup": 4,
+				"StorefrontAuthController.login": 2,
+				"StorefrontAuthController.refresh": 2,
+				"StorefrontAuthController.setPassword": 2,
+				"StorefrontAuthController.signInFromSignup": 3,
+				"StorefrontAuthController.verifyEmail": 2,
+				"StorefrontAuthController.verifyOtp": 3,
+				"TokenHasher.find": 2
+			},
+			"each": ["ContactChangeNotices.warn", "SessionService.revokeOtherSessions"]
+		},
+		"api/banks": {
+			"several": {
+				"BanksService.add": 2,
+				"ReconcileService.saveRule": 2
+			},
+			"each": ["ReconcileService.acceptSure", "ReconcileService.confirmMany", "SettlementsService.import"]
+		},
+		"api/blog": {
+			"several": {
+				"BlogAdminService.goLive": 2,
+				"BlogAdminService.remove": 2,
+				"BlogAdminService.removeTerm": 3,
+				"BlogAdminService.saveTerm": 2,
+				"BlogAdminService.takeDown": 2,
+				"BlogAdminService.update": 3
+			},
+			"each": []
+		},
+		"api/cart": {
+			"several": {
+				"CartLinesService.add": 2,
+				"CartLinesService.addGiftCard": 2,
+				"CartLinesService.remove": 2,
+				"CartLinesService.update": 2,
+				"CartService.mergeGuestCartForUser": 2
+			},
+			"each": []
+		},
+		"api/cash": {
+			"several": {
+				"CashMovesService.decide": 2,
+				"CashService.saveSettings": 2
+			},
+			"each": ["CashService.releaseSuspense"]
+		},
+		"api/catalog": {
+			"several": {
+				"AdminBundleBuilderController.build": 2,
+				"BundleAdminService.saveDetails": 3,
+				"BundleStockService.refreshBundle": 2,
+				"CatalogService.discontinue": 2,
+				"CatalogService.removeNeverLive": 2,
+				"CatalogService.replaceManualRelations": 2,
+				"CatalogService.syncProductFaq": 2,
+				"CatalogService.takeOff": 2,
+				"CatalogService.updateMerchandising": 7,
+				"ContentService.answer": 3,
+				"ContentService.reject": 2,
+				"ContentService.removeFaq": 2,
+				"ContentService.removeQuestion": 2,
+				"ContentService.saveFaq": 2,
+				"ProductBuilderService.goLive": 2,
+				"ProductBulkService.delete": 2,
+				"ProductDraftsService.remove": 2,
+				"ProductTagsService.change": 2,
+				"ProductTagsService.save": 2,
+				"ShareSettingsService.save": 3,
+				"TaxonomyService.saveAttribute": 2,
+				"TaxonomyService.saveCategory": 2
+			},
+			"each": [
+				"ProductBulkService.delete",
+				"ProductBulkService.discontinue",
+				"ProductBulkService.duplicate",
+				"ProductBulkService.each",
+				"ProductBulkService.goLive",
+				"ProductBulkService.takeOff",
+				"SearchTermsService.setStatus"
+			]
+		},
+		"api/commands": {
+			"several": {
+				"main": 7,
+				"upload": 2
+			},
+			"each": ["clean", "main"]
+		},
+		"api/commission": {
+			"several": {
+				"CommissionEntriesService.changeSalesman": 2,
+				"commissionLedgers": 2
+			},
+			"each": []
+		},
+		"api/consent": {
+			"several": {
+				"NewsletterService.subscribe": 3
+			},
+			"each": []
+		},
+		"api/counter": {
+			"several": {
+				"CounterSalesService.make": 3
+			},
+			"each": []
+		},
+		"api/delivery-bills": {
+			"several": {
+				"DeliveryBillsService.upload": 2
+			},
+			"each": []
+		},
+		"api/delivery-reports": {
+			"several": {},
+			"each": ["DeliveryReportsService.receive"]
+		},
+		"api/disputes": {
+			"several": {},
+			"each": ["DisputeCheck.check", "RefundReask.sweep"]
+		},
+		"api/documents": {
+			"several": {},
+			"each": ["DocumentFormatsService.ensureFormats"]
+		},
+		"api/events": {
+			"several": {
+				"EventClock.end": 2,
+				"EventClock.goOn": 2,
+				"EventClock.reindexSale": 2,
+				"EventClock.start": 2,
+				"EventClock.startLaunch": 2,
+				"EventMessageJob.sendOne": 3,
+				"EventMessenger.announce": 2,
+				"EventMessenger.batchSms": 2,
+				"EventsAdminService.cancel": 2,
+				"EventsAdminService.endNow": 2,
+				"EventsAdminService.publish": 2,
+				"EventsAdminService.unpublish": 2,
+				"EventsAdminService.update": 3,
+				"HeldOfferSmsJob.release": 2,
+				"HeldOfferSmsJob.releaseOne": 3,
+				"SmsSendWindowSetup.loadZones": 2,
+				"SmsSendWindowSetup.seedHours": 2
+			},
+			"each": ["EventClock.pass", "EventClock.tick", "EventMessageJob.send", "EventMessenger.test"]
+		},
+		"api/expense-bills": {
+			"several": {
+				"FeeInvoicesService.match": 2,
+				"FeeInvoicesService.toBePaid": 3
+			},
+			"each": []
+		},
+		"api/fx": {
+			"several": {
+				"PaymentRoutingService.save": 2
+			},
+			"each": []
+		},
+		"api/gift-cards": {
+			"several": {
+				"GiftCardNotices.sendCard": 2,
+				"GiftCardsService.issueClaimed": 4,
+				"GiftCardsService.issueForOrder": 3,
+				"GiftCardsService.remindOne": 2,
+				"GiftCardsService.resend": 2,
+				"GiftCardsService.send": 4,
+				"GiftCardsService.sweep": 6
+			},
+			"each": [
+				"GiftCardNotices.deliver",
+				"GiftCardsService.closeOrders",
+				"GiftCardsService.lapse",
+				"GiftCardsService.remind"
+			]
+		},
+		"api/infra": {
+			"several": {
+				"WaitingMessages.finish": 2,
+				"WaitingMessages.givenUp": 2,
+				"WaitingMessages.round": 2,
+				"savedUnlessMoved": 2
+			},
+			"each": []
+		},
+		"api/insights": {
+			"several": {
+				"InsightsStoreService.saveSettings": 2,
+				"loadPostalPlaces": 2
+			},
+			"each": []
+		},
+		"api/languages": {
+			"several": {
+				"LanguagesService.change": 2
+			},
+			"each": []
+		},
+		"api/ledger": {
+			"several": {
+				"BooksImportService.bringIn": 2,
+				"YearCloseService.postClosing": 2
+			},
+			"each": ["BooksCatchUpService.releaseReceiptTdsLegs", "LedgerService.runDueReversals"]
+		},
+		"api/legal": {
+			"several": {
+				"LegalPagesService.save": 2
+			},
+			"each": []
+		},
+		"api/locations": {
+			"several": {
+				"LocationsService.keep": 2
+			},
+			"each": ["LocationsService.ensureSeeded"]
+		},
+		"api/mailboxes": {
+			"several": {
+				"ContactMessagesService.deliver": 3,
+				"ContactMessagesService.submit": 2,
+				"InboxService.cancelSend": 2,
+				"InboxService.deliver": 2,
+				"InboxService.dispatchDue": 4,
+				"InboxService.reconcile": 2,
+				"MailboxSettingsService.saveSignature": 2,
+				"MailboxesAdminService.completeSignIn": 2,
+				"MailboxesAdminService.disconnect": 2,
+				"MailboxesAdminService.setContactTarget": 2,
+				"SavedRepliesService.remove": 2,
+				"SavedRepliesService.update": 2
+			},
+			"each": ["ContactMessagesService.sweep", "InboxService.summary"]
+		},
+		"api/media": {
+			"several": {
+				"BrandService.save": 2,
+				"EmailPicturesService.remove": 2,
+				"MediaLibraryService.addVersions": 3,
+				"MediaLibraryService.cancelUpload": 2,
+				"MediaLibraryService.finalizeFile": 2,
+				"MediaLibraryService.finalizePhoto": 2,
+				"MediaLibraryService.makeCut": 2,
+				"MediaLibraryService.presignFile": 2,
+				"MediaLibraryService.presignPhoto": 2,
+				"MediaLibraryService.removeVersion": 2,
+				"MediaLibraryService.renameFile": 2,
+				"MediaLibraryService.renameFolder": 2,
+				"MediaLibraryService.setFileVisibility": 2,
+				"MediaLibraryService.writeVersions": 2,
+				"MediaProfilesService.remove": 2,
+				"MediaProfilesService.update": 2,
+				"MediaReplaceService.cancel": 2,
+				"MediaReplaceService.eachOlder": 2,
+				"MediaReplaceService.finish": 3,
+				"MediaReplaceService.refresh": 4,
+				"MediaReplaceService.rename": 4,
+				"MediaReplaceService.setFocal": 5,
+				"MediaReplaceService.start": 3,
+				"MediaService.finalize": 2,
+				"MediaService.presign": 2,
+				"MediaService.remove": 2,
+				"MediaService.updateRole": 2,
+				"MediaService.updateText": 3,
+				"MediaSharingService.create": 2,
+				"MediaSharingService.update": 2,
+				"MediaStorageService.check": 3,
+				"MediaStorageService.saveSettings": 2,
+				"MediaZipsService.cancel": 2,
+				"MediaZipsService.create": 2,
+				"ReviewsService.moderate": 2,
+				"ReviewsService.update": 2
+			},
+			"each": []
+		},
+		"api/page-builder": {
+			"several": {
+				"PageBlocksService.remove": 2,
+				"PageBlocksService.update": 2,
+				"PageBuilderService.rename": 2,
+				"PageBuilderService.saveDraft": 2,
+				"PageBuilderService.saveSettings": 2,
+				"PageGoLiveService.askReview": 2,
+				"PageGoLiveService.bringBack": 2,
+				"PageGoLiveService.cancelSwitch": 2,
+				"PageGoLiveService.cancelWaiting": 2,
+				"PageGoLiveService.closeReview": 2,
+				"PageGoLiveService.goLive": 4,
+				"PageGoLiveService.putBack": 2,
+				"PageGoLiveService.safeMode": 2,
+				"PageGoLiveService.settleWaiting": 6,
+				"PagePreviewService.exchange": 3,
+				"composePageBuilderJobs": 2
+			},
+			"each": []
+		},
+		"api/payroll": {
+			"several": {
+				"PayrollAdvancesService.recordOverpayment": 2,
+				"PayrollAdvancesService.settleOverpayment": 2,
+				"PayrollService.keepAnswered": 2,
+				"PayrollService.payBonus": 3,
+				"PayrollService.step": 18,
+				"PayslipEditsService.keep": 2,
+				"StatutoryPaymentsService.pay": 2
+			},
+			"each": ["IncrementsService.accept", "PayrollDraftsService.makeDue", "WorklistService.answer"]
+		},
+		"api/purchasing": {
+			"several": {
+				"PurchaseEntriesService.afterStockIn": 2,
+				"PurchaseEntriesService.post": 2,
+				"PurchaseEntriesService.void": 2,
+				"PurchaseItemsService.createDraftProduct": 2,
+				"PurchaseOrdersService.remove": 2,
+				"PurchaseOrdersService.send": 2,
+				"PurchaseReturnUndoService.undo": 2,
+				"PurchaseReturnsService.remove": 2,
+				"PurchaseReturnsService.send": 2,
+				"StockService.adjust": 2
+			},
+			"each": []
+		},
+		"api/returns": {
+			"several": {
+				"GiftCardBuyerRefundService.refund": 2,
+				"RefundVouchersService.cancelAndRefund": 2,
+				"RefundVouchersService.cancelWaitingPieces": 3,
+				"RefundVouchersService.giveBackLeft": 2,
+				"RefundVouchersService.sendAll": 2,
+				"ReturnsService.cancel": 2,
+				"ReturnsService.deleteDraft": 3,
+				"ReturnsService.refund": 2,
+				"ReturnsService.refundEach": 2,
+				"ReturnsService.saveDraft": 2,
+				"ReturnsService.saveReturn": 2,
+				"ReturnsService.withdraw": 2
+			},
+			"each": []
+		},
+		"api/sandbox": {
+			"several": {
+				"SandboxService.nightly": 2,
+				"SandboxService.resetNow": 2,
+				"SandboxService.signInAs": 3,
+				"SandboxService.staff": 4
+			},
+			"each": ["SandboxService.signOutEverywhere"]
+		},
+		"api/search": {
+			"several": {
+				"catchUpSearch": 2,
+				"drainSearchQueue": 3,
+				"prepareSearchIndex": 2
+			},
+			"each": ["nightlySearchCheck"]
+		},
+		"api/self-invoices": {
+			"several": {
+				"SelfInvoicesService.attach": 2,
+				"SelfInvoicesService.create": 2,
+				"SelfInvoicesService.remove": 2,
+				"SelfInvoicesService.save": 2
+			},
+			"each": []
+		},
+		"api/shop-checkout": {
+			"several": {
+				"PayPageWalletService.pay": 3,
+				"PayPageWalletService.payOnce": 5,
+				"ShopCheckoutService.create": 4,
+				"ShopCheckoutService.firstFree": 2,
+				"ShopCheckoutService.place": 4,
+				"ShopCheckoutService.reuse": 2,
+				"ShopCheckoutService.takingOver": 6,
+				"ShopPaymentsService.afterPlaced": 2,
+				"ShopPaymentsService.cancelUnpaid": 3,
+				"ShopPaymentsService.decide": 2,
+				"ShopPaymentsService.leftForAnotherCurrency": 2,
+				"ShopPaymentsService.placeWhenNothingDue": 2,
+				"ShopPaymentsService.record": 2,
+				"ShopPaymentsService.refund": 7,
+				"ShopPaymentsService.start": 2,
+				"ShopPaymentsService.sweep": 5,
+				"ShopPaymentsService.unpaid": 4,
+				"lookAgain": 2
+			},
+			"each": ["ShopPaymentsService.judge"]
+		},
+		"api/stock-out-notes": {
+			"several": {
+				"StockOutNotesService.check": 2,
+				"StockOutNotesService.print": 2,
+				"StockOutNotesService.sync": 2
+			},
+			"each": []
+		},
+		"api/storefront": {
+			"several": {
+				"ContactChangeService.confirm": 2,
+				"ContactChangeService.send": 3,
+				"ContactChangeService.start": 3
+			},
+			"each": []
+		},
+		"api/transfers": {
+			"several": {
+				"TransfersService.eWayBillChanged": 2
+			},
+			"each": []
+		},
+		"api/worker": {
+			"several": {
+				"composeMediaWorker": 2,
+				"composeWebsiteStockSync": 2
+			},
+			"each": []
+		},
+		"core-domain": {
+			"several": {
+				"buildZip": 3,
+				"checkProductVideos": 2,
+				"checkSearchIndex": 3,
+				"deleteMediaForever": 3,
+				"deliverOne": 2,
+				"deliverStockAlerts": 3,
+				"drainSearchOutbox": 2,
+				"flushSearchChanges": 2,
+				"processMediaAsset": 2,
+				"purgeAsset": 2,
+				"reconcileMediaJobs": 4,
+				"reconcileSeededRoles": 2,
+				"refreshYouTubeFeed": 2,
+				"removeRecords": 4,
+				"replaceMediaAsset": 3,
+				"requestSearchSync": 2,
+				"runMediaGarbageCollection": 4,
+				"runWeeklyInsight": 3
+			},
+			"each": [
+				"buildZip",
+				"discardReviewPhotos",
+				"drainStockMoved",
+				"publishReviewPhotos",
+				"refreshBrandStrips",
+				"sweepKeptFiles",
+				"sweepUnfinishedUploads",
+				"sweepUnusedCuts",
+				"sweepZips"
+			]
+		},
+		"store/migrations": {
+			"several": {
+				"bringAccountsToTheirOrdersMoney": 2,
+				"bringOpenedOrdersToTheirOwnFigures": 2,
+				"carryPermissionSplits": 2,
+				"chargeOnAccountOrdersFromInvoices": 3,
+				"countVouchersPerRegistration": 3,
+				"fillIssuedNumbers": 2,
+				"fillMsg91SmsTemplateIds": 2,
+				"followFirstSendForPaymentReminders": 2,
+				"givePurchaseReturnsTheirOwnSeries": 3,
+				"giveSeeWithExtras": 3,
+				"giveStaffIdsToAccounts": 2,
+				"holdOrdersOfOpenDisputes": 2,
+				"keepLastPricesPaid": 2,
+				"keepOnlyWaitingStockAlerts": 2,
+				"keepPurchaseNumberSeries": 2,
+				"keepStoreStockOffTheWebsite": 2,
+				"markParcelsThatCameBackOrWereLost": 2,
+				"moveOwnPermissionListsToExtras": 2,
+				"moveStatementsIntoFormats": 2,
+				"placePurchasesAtDefaultLocation": 4,
+				"prepareOrdersBusinessesAndZones": 3,
+				"preparePeopleForUsersAndRoles": 4,
+				"prepareRolesForUsersAndRoles": 3,
+				"printDocumentsAtTheirLocation": 2,
+				"refundVouchersPerEvent": 4,
+				"seedProfilesAndNameVersions": 3,
+				"seedTodaysHomePage": 3,
+				"settleOfferSmsHours": 3,
+				"splitMessageTemplatesByChannel": 4,
+				"stampLinesWithTheirRegistration": 2,
+				"updateWalletRefundPolicy": 2,
+				"withdrawInvitesWithoutRole": 2
+			},
+			"each": [
+				"addProfileSizes",
+				"addReceiptTdsRows",
+				"addReceiptTdsRowsLeftOut",
+				"addSalesmanToStarterTaxInvoices",
+				"approveEmailsMsg91Approved",
+				"cancelVouchersOfReversedPayments",
+				"convertBundlesToLevels",
+				"couponUsesFollowTheirOrders",
+				"fillCinKeys",
+				"fillCounterBillLineCategories",
+				"fillInvoiceCreditDueDays",
+				"fillSearchWordNameKeys",
+				"fillSupplierBillRegister",
+				"fitStarterTemplateSources",
+				"giveFixedAssetLedgersTheirRoles",
+				"givePayoutsTheirReferences",
+				"givePayrollExpenseRoles",
+				"insertStartingRoles",
+				"keepBonusesPaidInOneEntry",
+				"keepPayPalFeeAndExchangeApart",
+				"keepSuppliersOnPapers",
+				"keepWhatCreditNoteRefundsGaveBack",
+				"keepWhatReturnsClaimed",
+				"keyPurchaseBillsByYear",
+				"linkTransferredPieces",
+				"listCountriesNotOnMsg91",
+				"listSetOffsOutsideBooks",
+				"makeSuppliersBusinesses",
+				"moveStuckRecurringEntriesOn",
+				"readCounterPhonesAsNumbers",
+				"replaceResubmittedSmsTemplateIds",
+				"reportChallansInNoReturn",
+				"seedBundlePriceMethods",
+				"seedDocumentFormatsStep",
+				"seedLegalPages",
+				"seedPremadeCommissionRuleSets",
+				"seedPremadeShippingRuleSets",
+				"seedRegistrationCounters",
+				"takeBackChargesOfOrdersNotOnAccount",
+				"takeLevelsFromRoles",
+				"takePayPalShareOutOfPolicies",
+				"tieTdsDeductions",
+				"upgradeDocumentFormatsForSignatures",
+				"writeLaunchCurrencySymbols"
+			]
+		},
+		"store/release": {
+			"several": {
+				"couponCountsStep": 2,
+				"dataMigrationsStep": 4,
+				"recordPostalPlacesLoaded": 2
+			},
+			"each": ["logTwice", "openingStockDayStep", "refundMoneyCheckStep"]
+		},
+		"store/repositories": {
+			"several": {
+				"MongoAdminUserAuthRepository.recordSuccessfulLogin": 2,
+				"MongoAdminUserAuthRepository.setPasswordHash": 2,
+				"MongoCommissionRepository.createPremadeIfMissing": 2,
+				"MongoCountryTimeZonesRepository.refreshFromTz": 2,
+				"MongoCriticalCssStore.addSample": 2,
+				"MongoCustomerAuthRepository.setPasswordHash": 2,
+				"MongoGeneralLedgerRepository.seedChart": 2,
+				"MongoInsightsRepository.listOrders": 2,
+				"MongoInsightsRepository.refresh": 6,
+				"MongoInventoryRepository.applyDelta": 2,
+				"MongoLanguageCoverageRepository.erase": 3,
+				"MongoPageLayoutRepository.lock": 2,
+				"MongoPendingSignupRepository.open": 2,
+				"MongoPostalPlaceRepository.replaceCountry": 2,
+				"MongoProductRelationRepository.replaceFromInsightSet": 2,
+				"MongoProductRepository.setInsightBadges": 2,
+				"MongoSandboxStore.restore": 2,
+				"MongoSearchAnalyticsRepository.recordQuery": 2,
+				"MongoSearchAnalyticsRepository.recordResultClick": 2,
+				"MongoSearchOutboxRepository.markCopyRebuilt": 2,
+				"MongoSearchOutboxRepository.markDone": 2,
+				"MongoSearchOutboxRepository.markFailed": 2,
+				"MongoSearchOutboxRepository.writeLists": 2,
+				"MongoShippingRuleRepository.createPremadeIfMissing": 2,
+				"MongoStockAlertRepository.markSent": 2,
+				"MongoStockMovement.placeUnlocatedStock": 3,
+				"MongoSupplierBillRegister.hold": 3,
+				"withOrderListed": 2
+			},
+			"each": [
+				"MongoCountryNotOfferedRepository.refreshCopies",
+				"MongoInsightsRepository.rewriteListed",
+				"MongoLanguageRepository.seedIfEmpty",
+				"MongoMailboxOutboxRepository.claimDue",
+				"MongoPageLayoutRepository.prune"
+			]
+		},
+		"store/seed": {
+			"several": {
+				"seedDatabase": 4,
+				"seedFirstRun": 3,
+				"writeCatalogue": 3
+			},
+			"each": ["ensureSystemRoles"]
+		}
+	}
+}

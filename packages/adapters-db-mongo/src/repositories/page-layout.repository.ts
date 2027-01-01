@@ -34,6 +34,7 @@ import {
 	type PreviewCodeDoc,
 	type SavedBlockDoc,
 } from '../models/index';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 import { MongoCategoryRepository } from './category.repository';
 import { rowIds } from './layouts-naming';
 
@@ -58,7 +59,7 @@ export function sectionAssetIds(sections: readonly PageSection[]): string[] {
  * saves them: a category deleted at the same moment meets the hold, so its delete finds the row and is refused. One
  * already gone holds nothing up: the builder says so beside the row.
  */
-async function holdRowCategories(sections: readonly PageSection[], session: ClientSession): Promise<void> {
+async function holdRowCategories(sections: readonly PageSection[], session?: ClientSession): Promise<void> {
 	const blocks = await SavedBlockModel.find({ _id: { $in: linkedBlockIds(sections) } }, { section: 1 }, { session })
 		.lean<Array<Pick<SavedBlockDoc, '_id' | 'section'>>>()
 		.exec();
@@ -171,7 +172,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 	}
 
 	async createLayout(layout: PageLayout): Promise<void> {
-		await PageLayoutModel.create({
+		const doc = {
 			_id: layout.id,
 			pageType: layout.pageType,
 			target: layout.target,
@@ -183,7 +184,8 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 			createdAt: new Date(layout.createdAt),
 			updatedAt: new Date(layout.updatedAt),
 			updatedBy: layout.updatedBy,
-		});
+		};
+		await PageLayoutModel.create([doc], { session: sessionFrom() });
 	}
 
 	async renameLayout(
@@ -206,42 +208,36 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 		by: string | null;
 		at: string;
 	}): Promise<LayoutRevision | null> {
-		const session = await PageLayoutModel.db.startSession();
-		try {
-			let written: LayoutRevisionDoc | null = null;
-			await session.withTransaction(async () => {
-				written = null;
-				const id = `rev_${randomUUID()}`;
-				// Only over the draft the editor started from: a save over a newer revision is refused.
-				const layout = await PageLayoutModel.findOneAndUpdate(
-					{ _id: input.layoutId, draftRevisionId: input.expectedDraftId },
-					{
-						$inc: { revisionCount: 1 },
-						$set: { draftRevisionId: id, updatedBy: input.by, updatedAt: new Date(input.at) },
-					},
-					{ new: true, session },
-				)
-					.lean<PageLayoutDoc>()
-					.exec();
-				if (!layout) return;
-				const doc: LayoutRevisionDoc = {
-					_id: id,
-					layoutId: input.layoutId,
-					number: layout.revisionCount,
-					sections: input.sections,
-					assetIds: sectionAssetIds(input.sections),
-					createdAt: new Date(input.at),
-					createdBy: input.by,
-					wentLiveAt: null,
-				};
-				await holdRowCategories(input.sections, session);
-				await PageLayoutRevisionModel.create([doc], { session });
-				written = doc;
-			});
-			return written ? toRevision(written) : null;
-		} finally {
-			await session.endSession();
-		}
+		// Part of the step that adds the layout where there is one, else a step of its own.
+		return new MongoTransactionManager().withTransaction(async (context) => {
+			const session = sessionFrom(context);
+			const id = `rev_${randomUUID()}`;
+			// Only over the draft the editor started from: a save over a newer revision is refused.
+			const layout = await PageLayoutModel.findOneAndUpdate(
+				{ _id: input.layoutId, draftRevisionId: input.expectedDraftId },
+				{
+					$inc: { revisionCount: 1 },
+					$set: { draftRevisionId: id, updatedBy: input.by, updatedAt: new Date(input.at) },
+				},
+				{ new: true, session },
+			)
+				.lean<PageLayoutDoc>()
+				.exec();
+			if (!layout) return null;
+			const doc: LayoutRevisionDoc = {
+				_id: id,
+				layoutId: input.layoutId,
+				number: layout.revisionCount,
+				sections: input.sections,
+				assetIds: sectionAssetIds(input.sections),
+				createdAt: new Date(input.at),
+				createdBy: input.by,
+				wentLiveAt: null,
+			};
+			await holdRowCategories(input.sections, session);
+			await PageLayoutRevisionModel.create([doc], { session });
+			return toRevision(doc);
+		});
 	}
 
 	async goLive(input: {
@@ -563,28 +559,25 @@ export class MongoSavedBlockRepository implements SavedBlockRepository {
 	}
 
 	async save(block: SavedBlock): Promise<void> {
-		const session = await SavedBlockModel.db.startSession();
-		try {
-			await session.withTransaction(async () => {
-				await holdRowCategories([block.section], session);
-				await SavedBlockModel.updateOne(
-					{ _id: block.id },
-					{
-						$set: {
-							name: block.name,
-							section: block.section,
-							assetIds: sectionAssetIds([block.section]),
-							updatedAt: new Date(block.updatedAt),
-							updatedBy: block.updatedBy,
-						},
-						$setOnInsert: { createdAt: new Date(block.createdAt) },
+		// Part of the step that adds the block where there is one, else a step of its own.
+		await new MongoTransactionManager().withTransaction(async (context) => {
+			const session = sessionFrom(context);
+			await holdRowCategories([block.section], session);
+			await SavedBlockModel.updateOne(
+				{ _id: block.id },
+				{
+					$set: {
+						name: block.name,
+						section: block.section,
+						assetIds: sectionAssetIds([block.section]),
+						updatedAt: new Date(block.updatedAt),
+						updatedBy: block.updatedBy,
 					},
-					{ upsert: true, session },
-				).exec();
-			});
-		} finally {
-			await session.endSession();
-		}
+					$setOnInsert: { createdAt: new Date(block.createdAt) },
+				},
+				{ upsert: true, session },
+			).exec();
+		});
 	}
 
 	async remove(id: string): Promise<void> {

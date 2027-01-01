@@ -7,6 +7,7 @@ import { AUDIENCE_KEY } from '../src/auth/session.guard';
 import { AddressBookService } from '../src/addresses/address-book.service';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
+import { plainSteps } from './plain-steps';
 
 /**
  * The customer's own account routes.
@@ -153,7 +154,7 @@ function harness(): Harness {
 	};
 	result.addresses = new StorefrontAddressesController(
 		customers as never,
-		new AddressBookService(geo as never, customers as never, { refuseAddress: async () => undefined }),
+		new AddressBookService(geo as never, customers as never, { refuseAddress: async () => undefined }, plainSteps),
 	);
 	result.profile = new StorefrontProfileController(customers as never);
 	return result as Harness;

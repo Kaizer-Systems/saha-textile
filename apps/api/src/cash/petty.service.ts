@@ -28,12 +28,15 @@ import {
 	type CashRepository,
 	type CompanyRepository,
 	type LocationRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { gstLaw } from '../gst/gst-law-entries';
@@ -139,6 +142,13 @@ export class PettyService {
 		};
 	}
 
+	/** One petty expense, for someone who sees its box. */
+	async one(id: string, principal: AuthenticatedPrincipal | undefined): Promise<PettyExpense> {
+		const expense = stillThere(await this.repo.petty(id));
+		await this.cash.boxIn(expense.boxId, await this.cash.access(principal));
+		return expense;
+	}
+
 	/** O4 "Pay from the till": numbered, posted to its head (with input GST on a GST bill), from the box's open sheet. */
 	async pay(
 		write: PettyExpenseWrite,
@@ -177,7 +187,7 @@ export class PettyService {
 			...photoKeys,
 		];
 		await this.register.refuseIfSeen(billKeys, null);
-		const paying = this.tx.withTransaction(async (context) => {
+		const paid = async (context: TransactionContext) => {
 			// Closed since the checks: nothing is paid from a closed till.
 			const sheet = await this.repo.openSheet(box.id, context);
 			if (!sheet) throw new ConflictException(accountsRefusal('cash_sheet_not_open'));
@@ -267,8 +277,8 @@ export class PettyService {
 				context,
 			);
 			return row;
-		});
-		return paying.catch(this.register.rethrow(null));
+		};
+		return addingOnce(this.tx, 'pettyExpense', paid, (added) => added).catch(this.register.rethrow(null));
 	}
 
 	/**
@@ -351,7 +361,7 @@ export class PettyService {
 		if (box.kind !== 'fixed_float') throw refuse('not_a_fixed_float');
 		if (!isBank(await this.ledger.chart(), write.fromLedgerId)) throw refuse('cash_move_needs_bank');
 		const refillId = `rfl_${randomUUID()}`;
-		await this.tx.withTransaction(async (context) => {
+		const refilled = async (context: TransactionContext) => {
 			const spent = await this.repo.pettySinceRefill(box.id, context);
 			await this.cash.post(
 				{
@@ -385,7 +395,8 @@ export class PettyService {
 				{ amountPaise: write.amountPaise },
 				context,
 			);
-		});
+		};
+		await addingOnce(this.tx, 'pettyRefill', refilled, () => ({ id: refillId }));
 		return this.refillPreview(boxId, principal);
 	}
 }

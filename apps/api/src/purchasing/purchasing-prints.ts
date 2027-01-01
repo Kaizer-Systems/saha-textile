@@ -26,6 +26,7 @@ import {
 	labelSlots,
 	partyOnPaper,
 	type PartyOnPaper,
+	onItsOwnPage,
 	sheetsNeeded,
 } from '@saha-textile/core-domain';
 
@@ -322,7 +323,7 @@ export class PurchasingPrints {
 				`<div class="label" style="top:${sized(slot.yMm)};left:${sized(slot.xMm)};width:${sized(geometry.widthMm)};height:${sized(geometry.heightMm)}">${show.has('name') ? `<div class="name">${escapeHtml(label.name)}</div>` : ''}${bars}<div class="foot">${show.has('sku') ? `<span>${escapeHtml(label.sku)}</span>` : '<span></span>'}<span>${price}${mrp}</span></div></div>`,
 			);
 		});
-		const sheets = bySheet.map((own) => `<section class="sheet">${own.join('')}</section>`).join('');
+		const sheets = bySheet.map((own) => onItsOwnPage(`<section class="sheet">${own.join('')}</section>`)).join('');
 		return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Barcode labels</title><style>
 ${DOCUMENT_FONT_FACES}
 @page{size:A4;margin:0}

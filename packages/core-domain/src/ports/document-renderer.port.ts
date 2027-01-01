@@ -11,13 +11,31 @@ export interface DocumentAsset {
 	data: Uint8Array;
 }
 
-export interface DocumentRenderRequest {
-	/** A whole HTML document. Nothing outside `assets` is fetched: the network stays closed. */
+/** A paper as it is drawn. */
+export interface DocumentPages {
+	/**
+	 * A whole HTML document. Nothing outside `assets` is fetched: the network stays closed. A long one says where it may be cut
+	 * (`cutBetweenRows`, `onItsOwnPage`): it is drawn in parts then, and comes as one PDF all the same.
+	 */
 	html: string;
+	/**
+	 * A band repeated at the foot of every page (accounts brief addendum 2, AE4: the e-invoice's signed QR, IRN and
+	 * acknowledgement). Self-contained HTML with inline styles; `pageNumber` / `totalPages` spans are filled in.
+	 * The document's own bottom margin must leave room for it.
+	 */
+	footerHtml?: string;
+}
+
+export interface DocumentRenderRequest extends DocumentPages {
+	/**
+	 * Further papers in the same file, each from a new page. A paper's name above its pages, its foot, its page count, the size of
+	 * its paper and its signature belong to that paper alone, so each is drawn by itself.
+	 */
+	more?: readonly DocumentPages[];
 	assets: readonly DocumentAsset[];
 	/** Which paper it is, for the log of one that couldn't be drawn (`taxInvoice`, `labels`, `export`): never a name. */
 	kind: string;
-	/** Shown by PDF readers and kept in the file's details. */
+	/** Shown by PDF readers and kept in the file's details: of several papers in one file it names them all. */
 	title: string;
 	author: string;
 	page: {
@@ -26,12 +44,6 @@ export interface DocumentRenderRequest {
 		/** Millimetres; the HTML's own `@page` rules win when it sets them. */
 		marginMm: { top: number; right: number; bottom: number; left: number };
 	};
-	/**
-	 * A band repeated at the foot of every page (accounts brief addendum 2, AE4: the e-invoice's signed QR, IRN and
-	 * acknowledgement). Self-contained HTML with inline styles; `pageNumber` / `totalPages` spans are filled in.
-	 * The document's own bottom margin must leave room for it.
-	 */
-	footerHtml?: string;
 }
 
 /**
@@ -52,7 +64,18 @@ export class DocumentRenderError extends Error {
 	}
 }
 
+/** Whoever waits for a document. */
+export interface DocumentAsker {
+	/** Aborted once nobody waits any more: what is left of a long document isn't drawn then. An `AbortSignal` is one. */
+	gone?: {
+		readonly aborted: boolean;
+		addEventListener(name: 'abort', left: () => void, options: { once: boolean }): void;
+	};
+	/** How long they wait, in milliseconds; a long document that can't be ready by then is refused at once. */
+	waitsMs?: number;
+}
+
 export interface DocumentRendererPort {
 	/** Throws `DocumentRenderError` when the document is more than the server can draw. */
-	renderPdf(request: DocumentRenderRequest): Promise<Uint8Array>;
+	renderPdf(request: DocumentRenderRequest, asker?: DocumentAsker): Promise<Uint8Array>;
 }

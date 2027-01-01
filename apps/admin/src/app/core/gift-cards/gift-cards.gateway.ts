@@ -5,6 +5,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { onceFor, onceStep } from '@core/interceptors/once-saves';
 import { queryParams } from '@core/purchasing/purchasing.gateway';
 
 import type {
@@ -95,8 +96,10 @@ export class GiftCardsGateway {
 		return this.http.put<void>(this.designs('/occasions/order'), { ids });
 	}
 
-	addDesign(write: GiftCardDesignWrite): Observable<GiftCardDesign> {
-		return this.http.post<GiftCardDesign>(this.designs('/designs'), write);
+	/** A step: its picture is saved after it. `file` names one of several added from their files. */
+	addDesign(write: GiftCardDesignWrite, file?: string): Observable<GiftCardDesign> {
+		const context = onceStep(file ? onceFor(file) : undefined);
+		return this.http.post<GiftCardDesign>(this.designs('/designs'), write, { context });
 	}
 
 	saveDesign(id: string, write: GiftCardDesignWrite): Observable<GiftCardDesign> {

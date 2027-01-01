@@ -130,6 +130,7 @@ function build(
 	const soldOn: Array<string | undefined> = [];
 	const notices = {
 		plan: vi.fn(() => []),
+		wait: vi.fn(async () => undefined),
 		send: vi.fn(async () => undefined),
 	};
 	const service = new AdminOrdersService(
@@ -940,6 +941,28 @@ describe('cancelling pieces still waiting once a parcel has left (OD11 Q2)', () 
 			expect.anything(),
 			'order:ord_1:delivered',
 		);
+	});
+
+	it('tells nothing when the last waiting pieces go and every parcel came back', async () => {
+		const made = build();
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 2 }] });
+		(made.shipments[0] as Shipment).status = 'returned';
+		vi.clearAllMocks();
+		const saved = await made.service.cancelWaiting(
+			'ord_1',
+			cancelWrite(
+				[
+					{ lineId: 'b', quantity: 1 },
+					{ lineId: 'c', quantity: 2 },
+				],
+				made.stored().revision,
+			),
+			STAFF,
+			NOW,
+		);
+		expect(saved.status).toBe('not_delivered');
+		expect(made.notices.wait).not.toHaveBeenCalled();
+		expect(made.notices.send).not.toHaveBeenCalled();
 	});
 
 	it('drops a split’s unbilled extra charge when no piece is left to send, and keeps it while one is (SC6)', async () => {

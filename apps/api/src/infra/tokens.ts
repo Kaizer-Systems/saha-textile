@@ -40,6 +40,7 @@ export const CUSTOMER_AUTH_REPOSITORY = Symbol('CustomerAuthRepository');
 export const PENDING_SIGNUP_REPOSITORY = Symbol('PendingSignupRepository');
 export const PENDING_CONTACT_CHANGE_REPOSITORY = Symbol('PendingContactChangeRepository');
 export const PENDING_ACCOUNT_MESSAGE_REPOSITORY = Symbol('PendingAccountMessageRepository');
+export const WAITING_MESSAGE_REPOSITORY = Symbol('WaitingMessageRepository');
 export const AUTH_IDENTITY_REPOSITORY = Symbol('AuthIdentityRepository');
 export const ADMIN_USER_AUTH_REPOSITORY = Symbol('AdminUserAuthRepository');
 export const OTP_CHALLENGE_REPOSITORY = Symbol('OtpChallengeRepository');
@@ -208,6 +209,7 @@ export const BANK_REPOSITORY = Symbol('BankRepository');
 export const PAYMENT_METHOD_REPOSITORY = Symbol('PaymentMethodRepository');
 /** The paper invoice books and their leaves (date rules, version 2, 26 Dec 2026). */
 export const PAPER_BOOK_REPOSITORY = Symbol('PaperBookRepository');
+export const ONCE_KEY_REPOSITORY = Symbol('OnceKeyRepository');
 export const BANK_STATEMENT_REPOSITORY = Symbol('BankStatementRepository');
 export const SETTLEMENT_REPOSITORY = Symbol('SettlementRepository');
 export const GST_RETURN_DRAFT_REPOSITORY = Symbol('GstReturnDraftRepository');

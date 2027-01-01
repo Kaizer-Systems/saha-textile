@@ -95,6 +95,7 @@ import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { readCounterPhonesAsNumbers } from '../migrations/counter-phones-as-numbers';
+import { counterSalesSayPaid } from '../migrations/counter-sales-say-paid';
 import { putCategoryPlacesRight } from '../migrations/category-places';
 import { reportChallansInNoReturn } from '../migrations/challans-in-no-return';
 import { listAdvancesOffTheirEntries } from '../migrations/staff-advances-off-their-entries';
@@ -897,5 +898,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Books closed up to (26 Dec 2026): the day in Settings › Purchases and stock was a lock of its own beside Accounts › Periods and locks, and refused what the month locks let onto the first open day. The box now sets and reads the ordinary month locks of purchases and stock. This step turns the day already saved into those locks: every month from the start of the books up to it, that isn’t locked yet, with a row in Governance › Audit. A day inside a month closes the months before it, and the days left open are named here. The saved day stays for a rollback; no entry, bill, stock or amount changes. Safe to run twice: a lock that stands is left alone',
 		half: 'expand',
 		up: () => closedDayToMonthLocks(),
+	},
+	{
+		id: '0151-counter-sales-say-paid',
+		description:
+			'Counter sales (31 Dec 2026): the order of a sale at the till said "paid 0" and its whole total as due, beside its status "Paid", because its summary was worked out without its payments. The till works it out with them now. This step puts the orders already stored right: paid is the total and nothing is due, wherever the payments that came in come to the total. A sale with a return or a refund had its summary worked out again from the payments and is left alone. One whose payments don’t come to its total is named for a person. No payment, invoice, voucher, stock or day changes. Safe to run twice: an order that says it is paid is left alone',
+		half: 'expand',
+		up: () => counterSalesSayPaid(),
 	},
 ];

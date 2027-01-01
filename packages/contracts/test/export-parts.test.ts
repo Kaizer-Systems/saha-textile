@@ -31,20 +31,27 @@ const said = (parts: readonly ExportPart[]) =>
 	);
 
 describe('the room in one file', () => {
-	it('is 4,000 cells and 512 KB for a PDF, and 20,000 rows of a 12 MB request for CSV and Excel', () => {
-		expect(exportRoom('pdf', 12)).toEqual({ rows: 333, bytes: EXPORT_PDF_ROWS_MAX_BYTES });
-		expect(exportRoom('pdf', 4)).toEqual({ rows: EXPORT_PDF_CELLS_MAX / 4, bytes: 512 * 1024 });
+	/** The rest of a request beside its rows, as long as it can be: a title, twenty filters and forty headings. */
+	const rest = Buffer.byteLength(
+		JSON.stringify({
+			title: 'ব'.repeat(120),
+			filters: Array(20).fill('ব'.repeat(280)),
+			columns: Array(40).fill('ব'.repeat(180)),
+		}),
+	);
+
+	it('is 20,000 cells and 768 KB for a PDF, and 20,000 rows of a 12 MB request for CSV and Excel', () => {
+		expect(exportRoom('pdf', 12)).toEqual({ rows: 1_666, bytes: EXPORT_PDF_ROWS_MAX_BYTES });
+		expect(exportRoom('pdf', 4)).toEqual({ rows: EXPORT_PDF_CELLS_MAX / 4, bytes: 768 * 1024 });
 		for (const format of ['csv', 'xlsx'] as const) {
 			const room = exportRoom(format, 40);
 			expect(room.rows).toBe(EXPORT_ROWS_MAX);
-			// The rest of the request has room beside the rows: a title, twenty filters and forty headings.
-			const rest = {
-				title: 'ব'.repeat(120),
-				filters: Array(20).fill('ব'.repeat(280)),
-				columns: Array(40).fill('ব'.repeat(180)),
-			};
-			expect(room.bytes + Buffer.byteLength(JSON.stringify(rest))).toBeLessThan(EXPORT_BODY_MAX_BYTES);
+			expect(room.bytes + rest).toBeLessThan(EXPORT_BODY_MAX_BYTES);
 		}
+	});
+
+	it('keeps the request for a PDF within the 1 MB of an ordinary one, so it never takes the turn of a large request', () => {
+		expect(exportRoom('pdf', 1).bytes + rest).toBeLessThan(1024 * 1024);
 	});
 });
 

@@ -30,8 +30,10 @@ test('a zone rule carries its % off to stitching and add-ons only when switched 
 
 	// Try it on a real product: the line says what its stitching and add-ons pay.
 	await page.locator('.select2-selection').last().click();
-	await typeInPicker(page, 'Katan');
-	await page.locator('.select2-results__option').first().click();
+	// The rule's own days have a time picker each, with a search box and a list of its own.
+	const opened = page.locator('.select2-container--open');
+	await typeInPicker(page, 'Katan', opened.locator('.select2-search__field'));
+	await opened.locator('.select2-results__option').first().click();
 	await page.keyboard.press('Escape');
 	await page.locator('button:has(.ri-play-line)').click();
 	await expect(page.locator('.srb-result').first()).toContainText(

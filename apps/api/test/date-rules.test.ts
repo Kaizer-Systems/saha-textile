@@ -566,12 +566,12 @@ describe('the read a calendar makes when it opens', () => {
 		await expect(ask({ field: 'payroll.paidOn', record: '2026-04' })).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
-	it('gives a gift card’s moment to whoever may read the cards: still ahead, up to the furthest plan', async () => {
+	it('gives a gift card’s moment to whoever may read the cards: still ahead, up to its own 90 days', async () => {
 		const moment = { field: 'giftCard.sendAt' } as const;
 		const reader = await ask(moment, everywhere, person('customer.index'));
 		// Never a moment that was "now" a while ago: a card to go at once has no moment at all.
 		expect(reader.first).toEqual({ on: NOW.toISOString(), why: 'before_now' });
-		expect(reader.last?.why).toBe('beyond_horizon');
+		expect(reader.last).toMatchObject({ why: 'beyond_own_limit', ahead: { count: 90, unit: 'days' } });
 		await expect(ask(moment)).rejects.toBeInstanceOf(ForbiddenException);
 	});
 

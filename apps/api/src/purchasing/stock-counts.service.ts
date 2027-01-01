@@ -244,7 +244,7 @@ export class StockCountsService {
 		const by = await this.support.nameOf(actor);
 		// The number is taken in the same transaction as the count's save (numbering review, 23 Dec 2026): a count that
 		// fails to save uses none. It is numbered in the year of the day it is started.
-		return this.support.inTransaction(async (context) => {
+		const save = async (context: TransactionContext): Promise<StockCount> => {
 			const made = started(
 				await this.numbers.issue(
 					'stockCount',
@@ -264,7 +264,8 @@ export class StockCountsService {
 				context,
 			);
 			return made;
-		});
+		};
+		return this.support.adding('stockCount', save, (count) => count);
 	}
 
 	/**

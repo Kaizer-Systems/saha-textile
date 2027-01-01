@@ -42,28 +42,30 @@
 						<tr>
 							<td>{{ row.label | transloco }}</td>
 							<td>
-								<select
-									class="form-select"
+								<select2
+									class="custom-select keep-case"
 									[id]="'step_role_' + row.step"
-									[attr.aria-label]="(row.label | transloco) + ' · ' + ('who_may_do_it' | transloco)"
+									[title]="(row.label | transloco) + ' · ' + ('who_may_do_it' | transloco)"
+									[value]="roleOf(row.step)"
 									[disabled]="!canChangeSteps()"
-									[ngModel]="roleOf(row.step)"
-									(ngModelChange)="setRole(row.step, $event)"
+									(update)="setRole(row.step, $any($event.value))"
 								>
-									<option value="">
-										{{ 'anyone_with_permission' | transloco: { permission: (row.permissionLabel |
-										transloco) } }}
-									</option>
+									<ng-option
+										value=""
+										[label]="'anyone_with_permission' | transloco: { permission: (row.permissionLabel | transloco) }"
+									/>
 									@for (role of optionsFor(row.permission); track role.id) {
-									<option [value]="role.id">
-										{{ 'only_role' | transloco: { role: role.label } }}
-									</option>
+									<ng-option
+										[value]="role.id"
+										[label]="'only_role' | transloco: { role: role.label }"
+									/>
 									} @if (roleOf(row.step) && !listed(row.permission, roleOf(row.step))) {
-									<option [value]="roleOf(row.step)">
-										{{ 'only_role' | transloco: { role: roleLabel(roleOf(row.step)) } }}
-									</option>
+									<ng-option
+										[value]="roleOf(row.step)"
+										[label]="'only_role' | transloco: { role: roleLabel(roleOf(row.step)) }"
+									/>
 									}
-								</select>
+								</select2>
 							</td>
 							<td>
 								@if (row.differentKey; as key) {
@@ -235,17 +237,21 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="set_deliver_to"
+				[title]="'default_deliver_to' | transloco"
+				[value]="deliverToId()"
 				[disabled]="!canEdit()"
-				[ngModel]="deliverToId()"
-				(ngModelChange)="setDeliverTo($event)"
+				(update)="setDeliverTo($any($event.value))"
 			>
 				@for (place of places.list(); track place.id) {
-				<option [value]="place.id">{{ place.name }}</option>
+				<ng-option
+					[value]="place.id"
+					[label]="place.name"
+				/>
 				}
-			</select>
+			</select2>
 			<p class="help-text">{{ 'default_deliver_to_help' | transloco }}</p>
 		</app-form-fields>
 	</div>

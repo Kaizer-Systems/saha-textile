@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -32,7 +33,16 @@ const ROLE = /^[a-z][a-z0-9_]{1,59}$/;
  */
 @Component({
 	selector: 'app-rule-set-builder',
-	imports: [DateBox, RangeBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [
+		DateBox,
+		RangeBox,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './rule-set-builder.html',
 })
 export class RuleSetBuilderPage {

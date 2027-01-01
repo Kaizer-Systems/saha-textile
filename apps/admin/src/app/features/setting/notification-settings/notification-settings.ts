@@ -35,6 +35,7 @@ import {
 } from './notification-messages';
 
 type TemplateStatus = NotificationTemplate['status'];
+const STATUSES: readonly TemplateStatus[] = ['draft', 'pending_approval', 'approved', 'disabled'];
 
 /** One row of the templates table: a message and its row on each channel (templates brief question f). */
 export interface NotificationMessageRow {
@@ -139,6 +140,13 @@ export class NotificationSettings {
 	/** The message being edited; null while the form adds a new one. */
 	readonly editing = signal<NotificationMessageRow | null>(null);
 
+	readonly categoryOptions = [
+		{ value: 'transactional', label: 'transactional' },
+		{ value: 'marketing', label: 'marketing' },
+	];
+	readonly smsStatusOptions = this.statusOptions(() => !!this.editing()?.sms);
+	readonly emailStatusOptions = this.statusOptions(() => !!this.editing()?.email);
+
 	readonly templateForm = this.formBuilder.nonNullable.group({
 		key: ['', Validators.required],
 		name: ['', Validators.required],
@@ -230,6 +238,14 @@ export class NotificationSettings {
 		const target = event.target;
 		if (!(target instanceof HTMLInputElement)) return;
 		this.toggleEnabled(row, target.checked);
+	}
+
+	/** A channel's statuses. A message's stored row is stopped with "disabled", never removed here: "Not used" is off. */
+	private statusOptions(stored: () => boolean) {
+		return translatedOptions(() => [
+			{ value: '', key: 'ntpl_not_used', disabled: stored() },
+			...STATUSES.map((value) => ({ value, key: `ntpl_status_${value}` })),
+		]);
 	}
 
 	editMessage(row: NotificationMessageRow): void {

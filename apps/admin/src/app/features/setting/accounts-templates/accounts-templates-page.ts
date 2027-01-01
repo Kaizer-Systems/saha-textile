@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { BUSINESS_KIND_LIST } from '@saha-textile/core-domain/company';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -64,7 +65,7 @@ const blank = (): TemplateNew => ({
  */
 @Component({
 	selector: 'app-accounts-templates-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, Select2, Select2OptionDirective],
 	templateUrl: './accounts-templates-page.html',
 })
 export class AccountsTemplatesPage {

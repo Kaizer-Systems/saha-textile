@@ -32,23 +32,26 @@
 					<td class="text-start">{{ usedBy(row) }}</td>
 					<td class="text-start">
 						@if (canEdit() && row.target === 'ledger') {
-						<select
-							class="form-select form-select-sm"
+						<select2
+							class="custom-select keep-case"
 							[id]="'ar_' + row.key"
-							[disabled]="busy()"
+							[title]="roleName(row.key)"
 							[value]="row.holderId ?? ''"
-							(change)="point(row, $any($event.target).value)"
+							[disabled]="busy()"
+							[minCountForSearch]="0"
+							(update)="point(row, $any($event.value))"
 						>
-							<option value="">{{ 'ar_choose' | transloco }}</option>
+							<ng-option
+								value=""
+								[label]="'ar_choose' | transloco"
+							/>
 							@for (l of choices(); track l.id) {
-							<option
+							<ng-option
 								[value]="l.id"
-								[selected]="l.id === row.holderId"
-							>
-								{{ l.name }}
-							</option>
+								[label]="l.name"
+							/>
 							}
-						</select>
+						</select2>
 						} @else { {{ row.holderName ?? '—' }} } @if (row.problem) {
 						<span class="badge bg-danger ms-1">{{ 'ar_problem_' + row.problem | transloco }}</span>
 						}

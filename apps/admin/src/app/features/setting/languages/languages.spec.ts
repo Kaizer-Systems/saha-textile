@@ -177,7 +177,7 @@ describe('LanguagesSettings', () => {
 		const { view, gateway, modal, modalRef, cache, languages, notifier } = setup();
 		view.openAdd();
 		expect(modal.open).toHaveBeenCalledOnce();
-		expect(view.addControl.value).toBe('gu');
+		expect(view.adding()).toBe('gu');
 		view.confirm();
 		await flush();
 		expect(gateway.add).toHaveBeenCalledWith('gu');

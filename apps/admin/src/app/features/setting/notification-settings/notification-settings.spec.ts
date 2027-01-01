@@ -94,3 +94,19 @@ describe('the day a limit starts again', () => {
 		expect(page.day('2026-12-01T10:00:00.000Z')).toMatch(/^0?1 Dec/);
 	});
 });
+
+describe('a message’s statuses', () => {
+	it('offer "Not used" only while the message has no row on that channel', async () => {
+		const { page } = await open(() => of({}));
+		expect(page.smsStatusOptions().map((row) => [row.value, !!row.disabled])).toEqual([
+			['', false],
+			['draft', false],
+			['pending_approval', false],
+			['approved', false],
+			['disabled', false],
+		]);
+		page.editing.set({ sms: { status: 'approved' } } as never);
+		expect(page.smsStatusOptions()[0]).toEqual({ value: '', label: 'ntpl_not_used', disabled: true });
+		expect(page.emailStatusOptions()[0]).toEqual({ value: '', label: 'ntpl_not_used' });
+	});
+});

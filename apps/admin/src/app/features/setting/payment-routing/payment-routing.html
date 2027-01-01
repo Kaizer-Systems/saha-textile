@@ -16,24 +16,28 @@
 			<tr>
 				<td>₹ {{ 'ship_currency_name_INR' | transloco }}</td>
 				<td>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="pay_inr_gateway"
-						[attr.aria-label]="'pay_inr_gateway' | transloco"
+						[title]="'pay_inr_gateway' | transloco"
+						[value]="current.activeInrGateway ?? ''"
 						[disabled]="!canEdit()"
-						[ngModel]="current.activeInrGateway"
-						(ngModelChange)="patch({ activeInrGateway: $event })"
+						(update)="patch({ activeInrGateway: $any($event.value) || null })"
 					>
-						<option [ngValue]="'ccavenue'">{{ 'pay_active_inr' | transloco: { name: 'CCAvenue' } }}</option>
-						<option
-							[ngValue]="'razorpay'"
+						<ng-option
+							value="ccavenue"
+							[label]="'pay_active_inr' | transloco: { name: 'CCAvenue' }"
+						/>
+						<ng-option
+							value="razorpay"
+							[label]="(data.built.razorpay ? 'pay_active_inr' : 'pay_not_built') | transloco: { name: 'Razorpay' }"
 							[disabled]="!data.built.razorpay"
-						>
-							{{ (data.built.razorpay ? 'pay_active_inr' : 'pay_not_built') | transloco: { name:
-							'Razorpay' } }}
-						</option>
-						<option [ngValue]="null">{{ 'pay_no_inr_gateway' | transloco }}</option>
-					</select>
+						/>
+						<ng-option
+							value=""
+							[label]="'pay_no_inr_gateway' | transloco"
+						/>
+					</select2>
 				</td>
 				<td>
 					<small>
@@ -167,18 +171,25 @@
 						[gridClass]="'col-sm-9'"
 					>
 						<div class="d-flex align-items-center flex-wrap gap-2">
-							<select
-								class="form-select w-auto"
+							<select2
+								class="custom-select min-w-cls keep-case"
 								[id]="'pay_bank_' + id"
+								[title]="'pay_pays_into' | transloco"
+								[value]="bankOf(id)"
 								[disabled]="!canEdit()"
-								[ngModel]="bankOf(id)"
-								(ngModelChange)="setBank(id, $event)"
+								(update)="setBank(id, $any($event.value))"
 							>
-								<option value="">{{ 'pay_pays_into_none' | transloco }}</option>
+								<ng-option
+									value=""
+									[label]="'pay_pays_into_none' | transloco"
+								/>
 								@for (a of accounts.data()?.items ?? []; track a.id) {
-								<option [value]="a.id">{{ a.shortName }}</option>
+								<ng-option
+									[value]="a.id"
+									[label]="a.shortName"
+								/>
 								}
-							</select>
+							</select2>
 							@if (changingBank(id)) {
 							<label
 								class="small text-muted"

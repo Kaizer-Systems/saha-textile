@@ -64,7 +64,7 @@ const setup = (key: string | null, loaded: unknown = null, answer: unknown = 'ye
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: Router, useValue: router },
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: new Map([['key', key]]) } } },
-			{ provide: TranslocoService, useValue: { translate: (k: string) => k } },
+			{ provide: TranslocoService, useValue: { translate: (k: string) => k, selectTranslation: () => of({}) } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: MediaUploads, useValue: uploads },
 		],
@@ -87,6 +87,8 @@ describe('ImageProfileForm (F02)', () => {
 		expect(form.familyKey('thumb')).toBe('profile_family_thumb');
 		expect(form.ratio()).toBe('3 / 4');
 		expect(form.fillOptions()).toEqual(['white', 'blur', 'colour', 'crop']);
+		expect(form.edgeOptions().map((row) => row.value)).toEqual(['width', 'short']);
+		expect(form.modeOptions().map((row) => row.value)).toEqual(['warn', 'refuse']);
 	});
 
 	it('adds and removes sizes, refusing a bad or repeated one, never the last', () => {

@@ -5,6 +5,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -48,7 +49,16 @@ export function nextBanks(saved: readonly GatewayBank[], bankAccountId: string, 
 @Component({
 	selector: 'app-payment-routing',
 	templateUrl: './payment-routing.html',
-	imports: [DateBox, FormFields, FormsModule, NgbNavModule, ReadFailed, TranslocoModule],
+	imports: [
+		DateBox,
+		FormFields,
+		FormsModule,
+		NgbNavModule,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+		TranslocoModule,
+	],
 })
 export class PaymentRouting {
 	private readonly gateway = inject(FxGateway);

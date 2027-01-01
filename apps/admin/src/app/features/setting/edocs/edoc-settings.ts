@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { dateRefusal } from '@core/date-rules/date-refusal';
@@ -60,7 +61,7 @@ const SANDBOX_URL: Partial<Record<EDocProvider, string>> = {
  */
 @Component({
 	selector: 'app-edoc-settings',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, Select2, Select2OptionDirective],
 	templateUrl: './edoc-settings.html',
 })
 export class EDocSettingsPage {

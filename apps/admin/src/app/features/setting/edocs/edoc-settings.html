@@ -234,36 +234,49 @@
 								<label
 									class="form-label-title"
 									for="edoc_provider"
+									id="edoc_provider_label"
 								>
 									{{ 'edoc_provider' | transloco }}
 								</label>
-								<select
-									class="form-select"
+								<select2
+									class="custom-select keep-case"
 									id="edoc_provider"
-									[ngModel]="provider()"
-									(ngModelChange)="provider.set($event)"
+									ariaLabelledby="edoc_provider_label"
+									[value]="provider()"
+									(update)="provider.set($any($event.value))"
 								>
 									@for (p of providersOf(path); track p) {
-									<option [value]="p">{{ 'edoc_provider_' + p | transloco }}</option>
+									<ng-option
+										[value]="p"
+										[label]="'edoc_provider_' + p | transloco"
+									/>
 									}
-								</select>
+								</select2>
 							</div>
 							<div class="col-md-4">
 								<label
 									class="form-label-title"
 									for="edoc_environment"
+									id="edoc_environment_label"
 								>
 									{{ 'edoc_environment' | transloco }}
 								</label>
-								<select
-									class="form-select"
+								<select2
+									class="custom-select keep-case"
 									id="edoc_environment"
-									[ngModel]="environment()"
-									(ngModelChange)="environment.set($event)"
+									ariaLabelledby="edoc_environment_label"
+									[value]="environment()"
+									(update)="environment.set($any($event.value))"
 								>
-									<option value="sandbox">{{ 'edoc_env_sandbox' | transloco }}</option>
-									<option value="production">{{ 'edoc_env_production' | transloco }}</option>
-								</select>
+									<ng-option
+										value="sandbox"
+										[label]="'edoc_env_sandbox' | transloco"
+									/>
+									<ng-option
+										value="production"
+										[label]="'edoc_env_production' | transloco"
+									/>
+								</select2>
 							</div>
 							<div class="col-md-4">
 								<label

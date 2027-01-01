@@ -229,14 +229,13 @@
 				[label]="'category'"
 				[for]="'ntpl_category'"
 			>
-				<select
+				<select2
+					class="custom-select keep-case"
 					id="ntpl_category"
-					class="form-select"
+					[title]="'category' | transloco"
+					[data]="categoryOptions"
 					formControlName="category"
-				>
-					<option value="transactional">transactional</option>
-					<option value="marketing">marketing</option>
-				</select>
+				/>
 			</app-form-fields>
 			<div class="row g-3 mb-2">
 				<div class="col-lg-6">
@@ -249,25 +248,13 @@
 							[label]="'status'"
 							[for]="'ntpl_sms_status'"
 						>
-							<select
+							<select2
+								class="custom-select keep-case"
 								id="ntpl_sms_status"
-								class="form-select"
+								[title]="'status' | transloco"
+								[data]="smsStatusOptions()"
 								formControlName="smsStatus"
-							>
-								<!-- A message's stored row is stopped with "disabled", never removed here. -->
-								<option
-									value=""
-									[disabled]="!!editing()?.sms"
-								>
-									{{ 'ntpl_not_used' | transloco }}
-								</option>
-								<option value="draft">{{ 'ntpl_status_draft' | transloco }}</option>
-								<option value="pending_approval">
-									{{ 'ntpl_status_pending_approval' | transloco }}
-								</option>
-								<option value="approved">{{ 'ntpl_status_approved' | transloco }}</option>
-								<option value="disabled">{{ 'ntpl_status_disabled' | transloco }}</option>
-							</select>
+							/>
 						</app-form-fields>
 						<app-form-fields
 							[class]="'mb-3'"
@@ -323,24 +310,13 @@
 							[label]="'status'"
 							[for]="'ntpl_email_status'"
 						>
-							<select
+							<select2
+								class="custom-select keep-case"
 								id="ntpl_email_status"
-								class="form-select"
+								[title]="'status' | transloco"
+								[data]="emailStatusOptions()"
 								formControlName="emailStatus"
-							>
-								<option
-									value=""
-									[disabled]="!!editing()?.email"
-								>
-									{{ 'ntpl_not_used' | transloco }}
-								</option>
-								<option value="draft">{{ 'ntpl_status_draft' | transloco }}</option>
-								<option value="pending_approval">
-									{{ 'ntpl_status_pending_approval' | transloco }}
-								</option>
-								<option value="approved">{{ 'ntpl_status_approved' | transloco }}</option>
-								<option value="disabled">{{ 'ntpl_status_disabled' | transloco }}</option>
-							</select>
+							/>
 						</app-form-fields>
 						<app-form-fields
 							[class]="'mb-3'"

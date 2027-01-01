@@ -15,6 +15,7 @@ import { pickDay } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { chosenIn } from '@shared/ui/select/select.testing';
 
 import { RuleSetBuilderPage } from './rule-set-builder';
 
@@ -207,8 +208,8 @@ describe('adding and changing a due-date rule', () => {
 		page.selected.set(1);
 		await drawn(fixture);
 		const current = () => page.entry()?.due as Due;
-		expect(field<HTMLSelectElement>(fixture, 'rs_due_return').value).toBe('GSTR-3B');
-		expect(field<HTMLSelectElement>(fixture, 'rs_due_scheme').value).toBe('qrmp');
+		expect(chosenIn(field(fixture, 'rs_due_return'))).toBe('GSTR-3B');
+		expect(chosenIn(field(fixture, 'rs_due_scheme'))).toBe('qrmp');
 		expect(field<HTMLInputElement>(fixture, 'rs_due_states').value).toBe('19, 27');
 		expect(field<HTMLInputElement>(fixture, 'rs_due_period').value).toBe('');
 

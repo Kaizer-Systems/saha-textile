@@ -13,6 +13,7 @@ import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { EDocsGateway, type EDocSettingsView } from '@core/edocs/edocs.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { EDOC_PATH_ROWS, EDocSettingsPage } from './edoc-settings';
 
@@ -141,8 +142,11 @@ const enter = async (
 	box: Element | null,
 	value: string,
 ) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	if (isList(box)) choose(box, value);
+	else {
+		(box as HTMLInputElement).value = value;
+		box?.dispatchEvent(new Event('input'));
+	}
 	await settle(fixture);
 };
 
@@ -202,9 +206,7 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 			'https://api.example.test',
 			'k-r-marketing',
 		]);
-		expect([...(el<HTMLSelectElement>(fixture, '#edoc_provider')?.options ?? [])].map((o) => o.value)).toEqual([
-			'mastersIndia',
-		]);
+		expect(optionsOf(el(fixture, '#edoc_provider')).map((o) => o.value)).toEqual(['mastersIndia']);
 		expect(el(fixture, '#edoc_public_key')).toBeNull();
 		page.openKeys('ewbDirect');
 		await settle(fixture);

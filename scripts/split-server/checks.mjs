@@ -119,3 +119,20 @@ export function takesOutOnly(matrix, server) {
 	const unwell = rows.filter((row) => row.verdict === 'unwell' || row.verdict === 'kept');
 	return unwell.length === 1 && unwell[0].server === server && unwell[0].verdict === 'unwell';
 }
+
+/**
+ * What one watcher decided, for a check that failed: each server with its verdict, and beside one that is not well what
+ * the watchers heard from it ("api answered 503", "shop did not answer"), each answer once.
+ * @param {string} watcher
+ * @param {{ servers: Array<{ server: string, verdict: string, views?: Record<string, { ok: boolean, detail: string }> }> } | null} matrix
+ */
+export function watcherSays(watcher, matrix) {
+	if (!matrix) return `${watcher} says nothing`;
+	const rows = matrix.servers.map(({ server, verdict, views = {} }) => {
+		const heard = new Set(Object.values(views).flatMap((view) => (view.ok ? [] : [view.detail])));
+		return verdict === 'well' || heard.size === 0
+			? `${server} ${verdict}`
+			: `${server} ${verdict} (${[...heard].join(', ')})`;
+	});
+	return `${watcher} says ${rows.join(', ')}`;
+}

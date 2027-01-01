@@ -22,8 +22,11 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		return docs.map((doc) => BankLayout.parse(withId(doc)));
 	}
 
-	async saveLayout(layout: BankLayout): Promise<void> {
-		await BankLayoutModel.replaceOne({ _id: layout.id }, docOf(layout), { upsert: true }).exec();
+	async saveLayout(layout: BankLayout, context?: TransactionContext): Promise<void> {
+		await BankLayoutModel.replaceOne({ _id: layout.id }, docOf(layout), {
+			upsert: true,
+			session: sessionFrom(context),
+		}).exec();
 	}
 
 	async insertLines(lines: readonly BankLine[], context?: TransactionContext): Promise<void> {
@@ -67,13 +70,21 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		return Object.fromEntries(rows.map((r) => [r._id, { lastDate: r.lastDate, toMatch: r.toMatch }]));
 	}
 
-	async rules(): Promise<MatchRule[]> {
-		const docs = await BankMatchRuleModel.find({}).sort({ order: 1 }).lean<AggregateDoc[]>().exec();
+	async rules(context?: TransactionContext): Promise<MatchRule[]> {
+		// Two added at the same moment may have one place: the id says which is tried first, the same way every time.
+		const docs = await BankMatchRuleModel.find({})
+			.sort({ order: 1, _id: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => MatchRule.parse(withId(doc)));
 	}
 
-	async saveRule(rule: MatchRule): Promise<void> {
-		await BankMatchRuleModel.replaceOne({ _id: rule.id }, docOf(rule), { upsert: true }).exec();
+	async saveRule(rule: MatchRule, context?: TransactionContext): Promise<void> {
+		await BankMatchRuleModel.replaceOne({ _id: rule.id }, docOf(rule), {
+			upsert: true,
+			session: sessionFrom(context),
+		}).exec();
 	}
 
 	async line(id: string, context?: TransactionContext): Promise<BankLine | null> {

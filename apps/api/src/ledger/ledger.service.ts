@@ -593,11 +593,23 @@ export class LedgerService {
 			createdAt: now,
 			updatedAt: now,
 		});
-		await this.tx.withTransaction(async (context) => {
-			await this.books.saveGroup(group, context);
-			const named = [{ field: 'name', after: group.name }];
-			await this.log(by, 'accounts.group.create', 'accountGroup', group.id, named, {}, context);
-		});
+		return addingOnce(
+			this.tx,
+			'accountGroup',
+			async (context) => {
+				await this.books.saveGroup(group, context);
+				const named = [{ field: 'name', after: group.name }];
+				await this.log(by, 'accounts.group.create', 'accountGroup', group.id, named, {}, context);
+				return group;
+			},
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** One group as the chart holds it: the second answer to a group that is saved. */
+	async group(id: string): Promise<AccountGroup> {
+		const group = (await this.chart()).groups.find((one) => one.id === id);
+		if (!group) throw new NotFoundException(accountsRefusal('group_unknown'));
 		return group;
 	}
 
@@ -611,22 +623,37 @@ export class LedgerService {
 		roles: readonly string[] = [],
 		onceId: string | null = null,
 	): Promise<Ledger> {
-		const chart = await this.chart();
-		const group = chart.groups.find((g) => g.id === write.groupId);
+		const group = (await this.chart()).groups.find((g) => g.id === write.groupId);
 		if (!group) throw new BadRequestException(accountsRefusal('group_unknown'));
-		const now = new Date().toISOString();
-		const ledger = Ledger.parse({
-			id: onceId ?? `led_${randomUUID()}`,
-			name: write.name,
-			groupId: group.id,
-			nature: group.nature,
-			roles: [...roles],
-			active: write.active,
-			createdAt: now,
-			updatedAt: now,
-			updatedBy: by,
-		});
-		return onceId ? this.saveOnce(ledger, by) : this.saveNew(ledger, by);
+		const { name, active } = write;
+		if (onceId) return this.saveOnce(this.newLedger(onceId, roles, name, group, by, active), by);
+		return addingOnce(
+			this.tx,
+			'ledger',
+			(context) =>
+				this.keepNew(this.newLedger(`led_${randomUUID()}`, roles, name, group, by, active), by, context),
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** One ledger as the chart holds it: the second answer to a ledger that is saved. */
+	async one(id: string): Promise<Ledger> {
+		const ledger = (await this.chart()).ledgers.find((one) => one.id === id);
+		if (!ledger) throw new NotFoundException(accountsRefusal('ledger_not_found'));
+		return ledger;
+	}
+
+	/**
+	 * A new ledger saved with the step of what it is made for (a bank account, a cash box), so a save that is refused
+	 * leaves no ledger behind. The chart shows it only once the step is saved (`post`'s `made`).
+	 */
+	async addLedgerIn(
+		context: TransactionContext,
+		write: { name: string; group: Pick<AccountGroup, 'id' | 'nature'>; active: boolean },
+		by: string | null,
+	): Promise<Ledger> {
+		const ledger = this.newLedger(`led_${randomUUID()}`, [], write.name, write.group, by, write.active);
+		return this.keepNew(ledger, by, context);
 	}
 
 	/**
@@ -711,25 +738,26 @@ export class LedgerService {
 	 * a ledger made for a role stays when the entry it was made for is refused or begins again, and is used the next time,
 	 * so the line that says who made it has to stay with it.
 	 */
-	private async saveNew(ledger: Ledger, by: string | null): Promise<Ledger> {
-		await this.tx.withTransaction(
-			async (context) => {
-				await this.books.addLedger(ledger, context);
-				const named = [{ field: 'name', after: ledger.name }];
-				await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, named, {}, context);
-			},
-			{ apart: true },
-		);
+	private saveNew(ledger: Ledger, by: string | null): Promise<Ledger> {
+		return this.tx.withTransaction((context) => this.keepNew(ledger, by, context), { apart: true });
+	}
+
+	/** A new ledger and its line in the edit log, in one step. */
+	private async keepNew(ledger: Ledger, by: string | null, context: TransactionContext): Promise<Ledger> {
+		await this.books.addLedger(ledger, context);
+		const named = [{ field: 'name', after: ledger.name }];
+		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, named, {}, context);
 		return ledger;
 	}
 
-	/** A new active ledger playing its roles, if any (the first is the one it is found by), in the given group. */
+	/** A new ledger playing its roles, if any (the first is the one it is found by), in the given group. */
 	private newLedger(
 		id: string,
 		roles: readonly string[],
 		name: string,
 		group: Pick<AccountGroup, 'id' | 'nature'>,
 		by: string | null,
+		active = true,
 	): Ledger {
 		const now = new Date().toISOString();
 		return Ledger.parse({
@@ -738,7 +766,7 @@ export class LedgerService {
 			groupId: group.id,
 			nature: group.nature,
 			roles: [...roles],
-			active: true,
+			active,
 			createdAt: now,
 			updatedAt: now,
 			updatedBy: by,

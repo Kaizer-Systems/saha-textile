@@ -316,7 +316,7 @@ describe('blog admin: the remaining cases', () => {
 			h.admin.saveTerm(
 				'tag',
 				'btag_none',
-				{ name: { en: 'Silk' }, description: {}, slug: 'silk-2', status: 'draft' },
+				{ name: { en: 'Silk' }, description: {}, slug: 'silk-2', status: 'draft', expectedUpdatedAt: null },
 				null,
 			),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'blog_tag_not_found' }] } });

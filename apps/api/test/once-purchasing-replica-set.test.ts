@@ -549,7 +549,7 @@ describe.skipIf(!canRun())('saves of the purchase and stock pages', { timeout: 9
 			}),
 		);
 		const said = answers.map((run) => (run.ok ? (run.value.refusal?.code?.split(':')[0] ?? null) : run.error));
-		expect(said.toSorted()).toEqual(['transfer_back_too_many', null]);
+		expect(said.toSorted()).toEqual([null, 'transfer_back_too_many']);
 		const now = await service(copies[0], TransfersService).get(came.id);
 		expect(now.sentBackBy).toHaveLength(1);
 		expect(

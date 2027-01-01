@@ -133,15 +133,15 @@ describe.skipIf(!canRun())('saves of the pages, stores and payment methods', { t
 		// The list is put in another order while one of them is saved again: neither takes the other back.
 		const [first, last] = ids as [string, string];
 		const order = [last, first];
-		await raceAtOnce(2, (at) =>
+		const both = await raceAtOnce(2, (at) =>
 			at
 				? ask(copies[1], person, { url: '/admin/store-locations/order', body: { ids: order } })
 				: ask(copies[0], person, {
-						method: 'PUT',
 						url: `/admin/store-locations/${first}`,
 						body: store('Saha Textile, Howrah Maidan').body,
 					}),
 		);
+		expect(both.map((run) => (run.ok ? run.value.refusal : run.error))).toEqual([null, null]);
 		expect((await stores.list()).slice(0, 2).map(({ id }) => id)).toEqual(order);
 		expect(await stores.findById(first)).toMatchObject({
 			name: { en: 'Saha Textile, Howrah Maidan' },

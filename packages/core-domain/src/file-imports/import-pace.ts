@@ -8,8 +8,11 @@
 const AIM_MS = 250;
 export const FEWEST_ROWS = 20;
 export const MOST_ROWS = 1_000;
-/** A batch holds no more of the file than this, whatever its rows. */
-export const BATCH_BYTES = 8 * 1024 * 1024;
+/**
+ * A batch holds no more of the file than this and one row, whatever its rows. While the file is checked its rows are there
+ * several times over (read again, waiting, written, and each of them as text), so this is far less than the worker has.
+ */
+export const BATCH_BYTES = 2 * 1024 * 1024;
 /** One look at the import's own record takes longer than this only when the database is busy. */
 const QUICK_LOOK_MS = 50;
 /** So does a batch that takes so many times its usual time for each row. */

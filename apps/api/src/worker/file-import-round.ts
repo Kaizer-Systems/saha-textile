@@ -2,7 +2,7 @@ import { FileImportEngine, type ImportEngineParts } from '@saha-textile/core-dom
 
 import type { Beside } from './room-for-photos';
 
-/** What a round holds in the memory at most: a batch of 8 MB, the piece of the file it came from, and its rows as records. */
+/** What a round holds in the memory: a batch of 2 MB at most, several times over while it is checked, and a piece of the file. */
 export const IMPORT_BYTES = 30 * 1024 * 1024;
 /** A round ends after this, so a photo or a paper that needs the whole room never waits longer for it. */
 export const ROUND_MS = 20_000;

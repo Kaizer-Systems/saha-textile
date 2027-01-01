@@ -60,7 +60,7 @@ Any difference stops the import, and nothing of it counts. There is no way round
 
 ## Nobody else waits for it
 
-- A batch is to take about a quarter of a second (`import-pace.ts`). It grows from 20 rows up to 1,000 while it is quicker, shrinks at once when it is slower, and never holds more than 8 MB of the file.
+- A batch is to take about a quarter of a second (`import-pace.ts`). It grows from 20 rows up to 1,000 while it is quicker, shrinks at once when it is slower, and never holds more than 2 MB of the file and one row.
 - When the database is busy the import rests as long as its last batch took, then twice as long each time, up to 5 seconds. It always goes on afterwards.
 - A round of work lasts 20 seconds at most and takes its 30 MB beside the photos, so a photo that needs the worker's whole room gets its turn.
 - Several imports take turns, batch by batch.

@@ -49,6 +49,14 @@ marked filed for a time before the GSTIN was registered (`gst_period_before_regi
 | Composition               | —                                                           | CMP-08          | GSTR-4               |
 | Input service distributor | GSTR-6                                                      | —               | —                    |
 
+The registration's form shows what last year's turnover sets: e-invoices, GSTR-9 and GSTR-9C, whether quarterly returns
+and composition are allowed, and the HSN digits. `GET /admin/company/registration-checks?turnover=&state=&day=` works each
+out with the limits set (`RS-LIMITS`) the company has installed, as in force on the terms' first day, and answers the
+limit it used; a State with a lower composition limit has that one. The form names the set's version and the day, and
+says when that version lacks some of the limits: those are read from the newest version the app came with. Save asks
+again for the figures as they stand, so the terms keep what the installed limits give, and the API refuses quarterly
+returns or composition above their limits.
+
 Due dates come from the installed due-date rule set `RS-DUE` (version 2 adds IFF on the 13th, PMT-06 on the 25th,
 CMP-08 on the 18th, GSTR-6 on the 13th and GSTR-4 on 30 April; in version 3 GSTR-4 is due on 30 June from the year
 2024-25). A State-specific rule beats the general one, and a one-off extension for a period beats both. The calendar

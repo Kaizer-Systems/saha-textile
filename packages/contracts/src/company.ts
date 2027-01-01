@@ -325,6 +325,45 @@ export const GstRegistrationTerms = z.object({
 });
 export type GstRegistrationTerms = z.infer<typeof GstRegistrationTerms>;
 
+/** SA-18: what a registration's form asks the checks for: the turnover typed, the GSTIN's State and the terms' first day. */
+export const RegistrationChecksQuery = z.object({
+	turnover: z.coerce.number().nonnegative(),
+	/** The GSTIN's first two digits; left out until they are typed. */
+	state: z
+		.string()
+		.regex(/^\d{2}$/)
+		.optional(),
+	day: IsoDate,
+});
+export type RegistrationChecksQuery = z.infer<typeof RegistrationChecksQuery>;
+
+const RegistrationCheck = z.object({
+	/** The limit's key in the limits rule set. */
+	key: z.string(),
+	holds: z.boolean(),
+	/** The limit it was worked out with; null when none is in force on the day, and then it doesn't hold. */
+	limitINR: Money.nullable(),
+	name: z.string().nullable(),
+});
+
+/** SA-18: what last year's turnover sets for a registration, by the limits the company has installed. */
+export const RegistrationChecks = z.object({
+	day: IsoDate,
+	/** The installed limits rule set; null when the company has none, and the limits are those the app came with. */
+	set: z.object({ code: z.string(), version: z.number().int().positive() }).nullable(),
+	/** Some of the limits below are not in the installed version at all yet, so they are the newest the app came with. */
+	someNewer: z.boolean(),
+	eInvoice: RegistrationCheck,
+	eInvoiceThirtyDays: RegistrationCheck,
+	annualReturn: RegistrationCheck,
+	reconciliationStatement: RegistrationCheck,
+	quarterly: RegistrationCheck,
+	/** `lowerINR`: the limit of the States with a lower one, when the State asked about isn't one of them. */
+	composition: RegistrationCheck.extend({ lowerINR: Money.nullable() }),
+	hsnDigits: z.union([z.literal(4), z.literal(6)]),
+});
+export type RegistrationChecks = z.infer<typeof RegistrationChecks>;
+
 /**
  * A letter of undertaking for exports (decision 7, locations and money brief §6): its ARN and the last day it covers,
  * furnished once a financial year per GSTIN. While one is in force an export invoice goes out under it, without IGST.

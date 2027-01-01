@@ -197,7 +197,7 @@
 							type="number"
 							min="0"
 							[ngModel]="current.lastYearTurnoverINR"
-							(ngModelChange)="patch({ lastYearTurnoverINR: +$event || 0 })"
+							(ngModelChange)="patch({ lastYearTurnoverINR: turnoverTyped($event) })"
 						/>
 					</div>
 				</div>
@@ -266,38 +266,40 @@
 				</div>
 				}
 			</div>
-			@if (checks(); as c) {
+			@if (checksQuery.isError()) {
+			<app-read-failed (again)="checksQuery.refetch()" />
+			} @if (checks(); as c) {
 			<ul
 				class="list-unstyled small mt-3 mb-0"
 				id="gst_checks"
 			>
+				@for (line of checkLines(); track line.label) {
 				<li>
-					{{ 'gst_check_einvoice' | transloco }}:
-					<b>{{ (c.eInvoice ? 'yes' : 'no') | transloco }}</b>
+					{{ line.label | transloco }}:
+					<b>{{ line.answer }}</b>
+					@if (line.limit) {
+					<span
+						class="text-muted"
+						[title]="line.title"
+					>
+						{{ line.limit }}
+					</span>
+					}
 				</li>
-				<li>
-					{{ 'gst_check_hsn' | transloco }}:
-					<b>{{ c.hsnDigits }}</b>
-				</li>
-				<li>
-					{{ 'gst_check_gstr9' | transloco }}:
-					<b>{{ (c.annualReturn ? 'yes' : 'no') | transloco }}</b>
-				</li>
-				<li>
-					{{ 'gst_check_gstr9c' | transloco }}:
-					<b>{{ (c.reconciliationStatement ? 'yes' : 'no') | transloco }}</b>
-				</li>
-				<li>
-					{{ 'gst_check_qrmp' | transloco }}:
-					<b>{{ (c.qrmpAllowed ? 'yes' : 'no') | transloco }}</b>
-				</li>
-				<li>
-					{{ 'gst_check_composition' | transloco }}:
-					<b>{{ (c.compositionAllowed ? 'yes' : 'no') | transloco }}</b>
-				</li>
+				}
 			</ul>
-			} @for (problem of problems(); track problem) {
-			<div class="alert alert-danger mt-3 mb-0 py-2">{{ 'gst_problem_' + problem | transloco }}</div>
+			@if (c.set; as set) {
+			<small
+				class="help-text d-block mt-1"
+				id="gst_checks_set"
+			>
+				{{ 'gst_checks_set' | transloco: { set: set.code, version: set.version, day: day(c.day) } }} @if
+				(c.someNewer) { {{ 'gst_checks_some_newer' | transloco }} }
+			</small>
+			} } @for (problem of problems(); track problem.code) {
+			<div class="alert alert-danger mt-3 mb-0 py-2">
+				{{ 'gst_problem_' + problem.code | transloco: { limit: problem.limit } }}
+			</div>
 			}
 			<div class="d-flex justify-content-end mt-3 gap-2">
 				<button

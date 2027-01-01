@@ -14,7 +14,13 @@ import {
 	yearStartOf,
 } from '../src/company/books-start';
 import { kindEffects } from '../src/company/company-rules';
-import { REGISTRATION_LIMITS, registrationLimitsFrom, turnoverChecks } from '../src/company/registration-limits';
+import {
+	REGISTRATION_LIMITS,
+	registrationChecks,
+	registrationLimitsFrom,
+	termsProblemsBy,
+	turnoverChecks,
+} from '../src/company/registration-limits';
 
 /** DT-03 books start and MC-01's yearly turnover record (owner-approved 12 Dec 2026). */
 
@@ -168,6 +174,58 @@ describe('registration limits from an older installed set', () => {
 		expect(merged.filter((e) => e.key === 'einvoice_turnover').map((e) => e.limitINR)).toEqual([1]);
 		expect(merged.some((e) => e.key === 'qrmp_turnover')).toBe(true);
 		expect(turnoverChecks(2, '19', '2026-01-01', merged).eInvoice).toBe(true);
+	});
+});
+
+describe('what a turnover sets for a registration, with its limits (SA-18)', () => {
+	const on = (turnoverINR: number, state: string, day = '2026-05-08') =>
+		registrationChecks(turnoverINR, state, day, REGISTRATION_LIMITS);
+
+	it('gives each check the limit it was worked out with, and what the entry calls it', () => {
+		const checks = on(6_240_000, '19');
+		expect(checks.eInvoice).toMatchObject({ key: 'einvoice_turnover', holds: false });
+		expect(checks.eInvoice.limitINR).toBeGreaterThan(6_240_000);
+		expect(checks.eInvoice.name).toContain('E-invoice');
+		expect(checks.quarterly).toMatchObject({ key: 'qrmp_turnover', holds: true });
+	});
+
+	it('uses a State’s lower composition limit alone, and tells the others of it', () => {
+		const bengal = on(10_000_000, '19').composition;
+		const sikkim = on(10_000_000, '11').composition;
+		expect([bengal.key, bengal.holds, sikkim.key, sikkim.holds]).toEqual([
+			'composition_turnover',
+			true,
+			'composition_turnover_lower',
+			false,
+		]);
+		expect(bengal.lowerINR).toBe(sikkim.limitINR);
+		expect(sikkim.lowerINR).toBeNull();
+		// Nothing typed of the GSTIN yet.
+		expect(on(10_000_000, '').composition).toEqual(bengal);
+	});
+
+	it('holds nothing on a day with no limit in force', () => {
+		const before = on(1, '11', '2017-07-01');
+		expect(before.composition).toEqual({
+			key: 'composition_turnover',
+			holds: false,
+			limitINR: null,
+			name: null,
+			lowerINR: null,
+		});
+		expect(turnoverChecks(1, '11', '2017-07-01')).toMatchObject({ qrmpAllowed: false, compositionAllowed: false });
+	});
+
+	it('says what the terms may not have by what the turnover allows', () => {
+		const terms = { kind: 'composition', scheme: 'qrmp', compositionRatePercent: null } as const;
+		expect(termsProblemsBy(terms, { qrmpAllowed: false, compositionAllowed: false })).toEqual([
+			'qrmp_over_limit',
+			'composition_over_limit',
+			'composition_rate_needed',
+		]);
+		expect(termsProblemsBy(terms, { qrmpAllowed: true, compositionAllowed: true })).toEqual([
+			'composition_rate_needed',
+		]);
 	});
 });
 

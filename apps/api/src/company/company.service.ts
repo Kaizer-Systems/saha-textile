@@ -26,6 +26,8 @@ import {
 	type GstRegistration,
 	type GstRegistrationWrite,
 	type ShopDetails,
+	type RegistrationChecks,
+	type RegistrationChecksQuery,
 	type TurnoverStatus,
 	type YearTurnover,
 	type YearTurnoverWrite,
@@ -60,6 +62,7 @@ import {
 	companyProblems,
 	precedingFinancialYear,
 	proposeBooksStart,
+	registrationChecks,
 	registrationLimitsFrom,
 	switchRefusals,
 	termsProblems,
@@ -118,7 +121,10 @@ export class CompanyService implements OnModuleInit {
 		@Inject(COMPANY_REPOSITORY) private readonly repository: CompanyRepository,
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: ShopDetailsRepository,
 		@Inject(AccountsTemplatesService)
-		private readonly templates: Pick<AccountsTemplatesService, 'booksSetUp' | 'ruleSetEntries'>,
+		private readonly templates: Pick<
+			AccountsTemplatesService,
+			'booksSetUp' | 'ruleSetEntries' | 'installedRuleSet'
+		>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		/** DT-03: where the books start (the earliest posted document, the opening balances' day). */
 		@Optional()
@@ -525,6 +531,24 @@ export class CompanyService implements OnModuleInit {
 
 	registrations(): Promise<GstRegistration[]> {
 		return this.repository.listRegistrations();
+	}
+
+	/**
+	 * SA-18: what a turnover sets for a GSTIN of a State on a day, by the limits the company has installed, each with its
+	 * limit: what the registration form shows and saves. The save checks it again with the same limits.
+	 */
+	async registrationChecks({ turnover, state = '', day }: RegistrationChecksQuery): Promise<RegistrationChecks> {
+		const set = await this.templates.installedRuleSet('RS-LIMITS');
+		const installed = set?.entries ?? [];
+		const { hsnDigits, ...limits } = registrationChecks(turnover, state, day, registrationLimitsFrom(installed));
+		const keys = new Set(installed.map((entry) => entry.key));
+		return {
+			day,
+			set: set && { code: set.code, version: set.version },
+			someNewer: !!set && Object.values(limits).some((check) => check.limitINR !== null && !keys.has(check.key)),
+			...limits,
+			hsnDigits,
+		};
 	}
 
 	async saveRegistration(

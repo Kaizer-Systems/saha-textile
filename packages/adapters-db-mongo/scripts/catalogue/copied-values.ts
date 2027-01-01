@@ -34,16 +34,10 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'adminUsers.permissionsVersion': sameStep('roles.permissions', `${STORE}/auth.repository.ts`),
 	'authSessions.roleAtLogin': asIssued('adminUsers.role', `${API}/auth/session.service.ts`),
 	'customers.identities': sameStep('authIdentities', `${STORE}/customer.repository.ts`),
-	'marketingConsents.email': open(
-		'customers.email',
-		`${API}/consent/marketing-consent.service.ts`,
-		'The customer’s own change is one step; a change by staff comes after it.',
-	),
-	'marketingConsents.sms': open(
-		'customers.phone',
-		`${API}/consent/marketing-consent.service.ts`,
-		'The customer’s own change is one step; a change by staff comes after it.',
-	),
+	// A yes names the address it was given for, so a new email or mobile turns that switch off (`contactChanged`), in the
+	// step of the customer's own change and of one by staff.
+	'marketingConsents.email': sameStep('customers.email', `${API}/consent/marketing-consent.service.ts`),
+	'marketingConsents.sms': sameStep('customers.phone', `${API}/consent/marketing-consent.service.ts`),
 	'marketingConsentEvents.destinations': asIssued('customers.email', `${STORE}/marketing-consent.repository.ts`),
 	'marketingConsentEvents.admin': asIssued('adminUsers.displayName', `${API}/consent/marketing-consent.service.ts`),
 	'documentLocks.holderName': asIssued('adminUsers.displayName', `${API}/ledger/ledger.service.ts`),

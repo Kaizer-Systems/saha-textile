@@ -4,7 +4,6 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { countriesFor } from '@saha-textile/core-domain/countries';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap, tap } from 'rxjs';
@@ -27,7 +26,7 @@ import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { countryName } from '@shared/util/country-names';
 
-import { askToSend } from '../purchase-order/order-send';
+import { OrderSending } from '../purchase-order/order-sending';
 
 import type { Supplier, SupplierGstinCheck, SupplierKind, SupplierMsme, SupplierWrite } from '@saha-textile/contracts';
 
@@ -118,7 +117,7 @@ export class SupplierForm {
 	private readonly queryClient = inject(QueryClient);
 	private readonly destroyRef = inject(DestroyRef);
 	private readonly auth = inject(AuthStore);
-	private readonly modals = inject(NgbModal);
+	private readonly sending = inject(OrderSending);
 	private readonly changes = inject(DetailChanges);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
@@ -469,7 +468,7 @@ export class SupplierForm {
 			const { saved, change } = done;
 			void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 			this.notifier.showSuccess(this.transloco.translate(this.id() ? 'supplier_updated' : 'supplier_created'));
-			await this.sendAgain(change?.sendAgain ?? [], saved.email);
+			await this.sending.again(change?.sendAgain ?? []);
 			void this.router.navigate(['/suppliers', saved.id]);
 		} catch (error) {
 			const errors: Record<string, string> = {};
@@ -482,19 +481,6 @@ export class SupplierForm {
 		} finally {
 			this.saving.set(false);
 		}
-	}
-
-	/** Orders ticked to go out again with the new details: each in the window every order is sent from, one after the other. */
-	private async sendAgain(ids: readonly string[], email: string | null): Promise<void> {
-		for (const id of ids) {
-			const order = await firstValueFrom(this.gateway.order(id)).catch((error: unknown) => {
-				// The supplier is saved all the same, and the order can be sent from its own page.
-				this.notifier.showError(purchaseRefusal(error, this.transloco));
-				return null;
-			});
-			if (order) await askToSend(this.modals, order, email);
-		}
-		if (ids.length) void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.orders });
 	}
 
 	/** What papers carry of a supplier. */

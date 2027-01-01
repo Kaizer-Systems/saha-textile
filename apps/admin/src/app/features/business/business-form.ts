@@ -34,6 +34,7 @@ import {
 } from '@features/customer/form-customer/customer-address-popup';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { askConfirm, askReason } from '@features/purchasing/shared/popups';
+import { OrderSending } from '@features/purchasing/purchase-order/order-sending';
 import { cleanGstin, gstinVerdict } from '@features/purchasing/supplier/supplier-form';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DetailChanges } from '@shared/components/detail-change/detail-changes';
@@ -117,6 +118,7 @@ export class BusinessForm {
 	private readonly destroyRef = inject(DestroyRef);
 	private readonly modals = inject(NgbModal);
 	private readonly changes = inject(DetailChanges);
+	private readonly sending = inject(OrderSending);
 	private readonly auth = inject(AuthStore);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
@@ -589,10 +591,11 @@ export class BusinessForm {
 							(change) =>
 								firstValueFrom(this.gateway.save(id, { ...body, ...(change ? { change } : {}) })),
 						)
-					: { saved: await firstValueFrom(this.gateway.save(id, body, onceStep())) };
+					: { saved: await firstValueFrom(this.gateway.save(id, body, onceStep())), change: null };
 			// The window was left: the form stands as it was typed.
 			if (!done) return;
 			let { saved } = done;
+			const { change } = done;
 			// Should a step below fail, Save pressed again starts from what is saved by now.
 			if (held) this.loaded = { ...held, revision: saved.revision };
 			if (reason) saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
@@ -612,6 +615,7 @@ export class BusinessForm {
 			void this.queryClient.invalidateQueries({ queryKey: [...BUSINESSES_KEY] });
 			void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 			this.notifier.showSuccess(this.transloco.translate(this.id() ? 'biz_updated' : 'biz_created'));
+			await this.sending.again(change?.sendAgain ?? []);
 			if (this.inPopup()) this.saved.emit(saved);
 			else void this.router.navigate(['/businesses', saved.id]);
 		} catch (error) {

@@ -21,8 +21,10 @@ import { askedAbout, type DetailAsked, type DetailQuestion } from './detail-ques
 import type {
 	DateFieldId,
 	DetailChange,
+	DetailChangeView,
 	DetailOpenWork,
 	DetailPaper,
+	DetailSubject,
 	DetailSubjectKind,
 } from '@saha-textile/contracts';
 
@@ -66,6 +68,18 @@ export const ANSWER_REFUSALS: readonly string[] = [
 ];
 
 const NOTHING_ASKED: DetailAsked = { lines: [], words: 'name', title: 'name' };
+/** Until the API has answered: nothing is known of any paper, nor of today. */
+const NOTHING_READ: DetailChangeView = {
+	issued: 0,
+	since: 0,
+	open: 0,
+	work: [],
+	sent: [],
+	heldSince: null,
+	principalPlace: false,
+	administrator: false,
+	today: '',
+};
 
 /**
  * The one window of a changed name, GSTIN or address that papers carry ("When a detail changes", approved 31 Dec 2026):
@@ -119,17 +133,15 @@ export class DetailChangePopup {
 			gcTime: 0,
 		};
 	});
-	private readonly facts = computed(() => this.view.data());
+	private readonly facts = computed(() => this.view.data() ?? NOTHING_READ);
 
-	readonly pastDay = computed(() => this.kind() === 'day' && !!this.on() && this.on() < (this.facts()?.today ?? ''));
-	readonly laterDay = computed(() => this.kind() === 'day' && this.on() > (this.facts()?.today ?? this.on()));
+	readonly pastDay = computed(() => this.kind() === 'day' && !!this.on() && this.on() < this.facts().today);
+	readonly laterDay = computed(() => this.kind() === 'day' && !!this.facts().today && this.on() > this.facts().today);
 	/** Papers from that day on already carry the old one: how many, in the amber box. */
-	readonly since = computed(() => (this.pastDay() ? (this.facts()?.since ?? 0) : 0));
+	readonly since = computed(() => (this.pastDay() ? this.facts().since : 0));
 	/** Issued papers say the wrong thing, or a day before some of them: an Administrator only, and with a reason. */
-	readonly reachesIssued = computed(() =>
-		this.kind() === 'slip' ? (this.facts()?.issued ?? 0) > 0 : this.since() > 0,
-	);
-	readonly stopped = computed(() => this.reachesIssued() && !this.facts()?.administrator);
+	readonly reachesIssued = computed(() => (this.kind() === 'slip' ? this.facts().issued > 0 : this.since() > 0));
+	readonly stopped = computed(() => this.reachesIssued() && !this.facts().administrator);
 
 	/* ------------------------------------------------------------------ the sentences */
 
@@ -170,8 +182,8 @@ export class DetailChangePopup {
 
 	/** A business's and a supplier's open work changes only where it is ticked; for ours the paper's own day decides. */
 	readonly parties = computed(() => this.who() === 'business' || this.who() === 'supplier');
-	readonly work = computed(() => this.facts()?.work ?? []);
-	readonly sent = computed(() => this.facts()?.sent ?? []);
+	readonly work = computed(() => this.facts().work);
+	readonly sent = computed(() => this.facts().sent);
 	/** Ticked by hand; until then a typing mistake is put right everywhere, and a change on a day nowhere. */
 	private readonly picked = signal<ReadonlySet<string> | null>(null);
 	readonly ticked = computed(
@@ -208,10 +220,14 @@ export class DetailChangePopup {
 		return {
 			queryKey: [...DETAIL_CHANGES_KEY, subject, 'papers', pages],
 			queryFn: async () => {
-				const read = [];
-				for (let page = 1; page <= pages; page += 1)
-					read.push(await firstValueFrom(this.gateway.papers(subject as DetailQuestion['subject'], page)));
-				return { items: read.flatMap(({ items }) => items), more: read[read.length - 1]?.more ?? false };
+				const items: DetailPaper[] = [];
+				let more = false;
+				for (let page = 1; page <= pages; page += 1) {
+					const read = await firstValueFrom(this.gateway.papers(subject as DetailSubject, page));
+					items.push(...read.items);
+					({ more } = read);
+				}
+				return { items, more };
 			},
 			enabled: !!subject && this.listed(),
 			placeholderData: keepPreviousData,
@@ -220,14 +236,15 @@ export class DetailChangePopup {
 	});
 	/** Papers nobody has yet take the right text unless their tick is taken off; only once the list was looked at. */
 	private readonly left = signal<ReadonlySet<string>>(new Set());
+	private readonly listedPapers = computed(() => this.papers.data()?.items ?? []);
 	more(): void {
 		this.pages.update((pages) => pages + 1);
 	}
-	putsRight({ key }: DetailPaper): boolean {
-		return !!key && !this.left().has(key);
+	putsRight({ key, can }: DetailPaper): boolean {
+		return can === 'put_right' && !this.left().has(String(key));
 	}
 	putRight({ key }: DetailPaper, on: boolean): void {
-		if (key) this.left.set(withOne(this.left(), key, !on));
+		this.left.set(withOne(this.left(), String(key), !on));
 	}
 	kindWords({ paper, can }: DetailPaper): string {
 		const name = this.transloco.translate(`docf_doc_${paper}`);
@@ -243,7 +260,7 @@ export class DetailChangePopup {
 	/* ------------------------------------------------------------------ Save */
 
 	readonly ready = computed(() => {
-		if (this.busy() || !this.facts() || this.view.isPlaceholderData() || this.stopped()) return false;
+		if (this.busy() || !this.view.isSuccess() || this.view.isPlaceholderData() || this.stopped()) return false;
 		if (this.kind() === 'day' && (!this.on() || this.dayBox()?.invalid())) return false;
 		return !this.reachesIssued() || !!this.reason().trim();
 	});
@@ -258,9 +275,7 @@ export class DetailChangePopup {
 			reason: this.reachesIssued() ? this.reason().trim() : '',
 			take: work.filter(({ id }) => ticked.has(id)).map(({ id }) => id),
 			leave: work.filter(({ id, kind }) => kind !== 'order' && !ticked.has(id)).map(({ id }) => id),
-			putRight: slip
-				? (this.papers.data()?.items ?? []).flatMap((one) => (this.putsRight(one) ? [one.key as string] : []))
-				: [],
+			putRight: slip ? this.listedPapers().flatMap((one) => (this.putsRight(one) ? [String(one.key)] : [])) : [],
 			sendAgain: this.sent().flatMap(({ id }) => (this.again().has(id) ? [id] : [])),
 		};
 	}
@@ -288,7 +303,7 @@ export class DetailChangePopup {
 	private refused(error: unknown): string | null {
 		const { since, field } = apiIssueParams(error);
 		if (field === this.dayField())
-			return dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
+			return dateRefusal(error, (key, params) => this.transloco.translate(key, params));
 		const code = refusalCode(error);
 		if (!ANSWER_REFUSALS.includes(code)) return null;
 		if (code === 'detail_paper_handed_out') void this.papers.refetch();

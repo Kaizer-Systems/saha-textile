@@ -26,7 +26,7 @@ import { PluralPipe } from '@shared/pipes/language.pipes';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
-import { askToSend } from './order-send';
+import { OrderSending } from './order-sending';
 import { askReason } from '../shared/popups';
 import { unitsText } from '../shared/purchasing-labels';
 
@@ -78,6 +78,7 @@ export class OrderView {
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);
 	private readonly modals = inject(NgbModal);
+	private readonly sending = inject(OrderSending);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = inject(QueryClient);
@@ -176,13 +177,7 @@ export class OrderView {
 	async send(): Promise<void> {
 		const order = this.order();
 		if (!order) return;
-		let email: string | null = null;
-		try {
-			email = (await firstValueFrom(this.gateway.supplier(order.supplierId))).email;
-		} catch {
-			// The supplier's address is typed by hand then.
-		}
-		const sent = await askToSend(this.modals, order, email);
+		const sent = await this.sending.send(order);
 		if (!sent) return;
 		this.notifier.showSuccess(this.transloco.translate('po_sent', { number: sent.number }));
 		this.refresh();

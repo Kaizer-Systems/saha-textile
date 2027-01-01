@@ -286,7 +286,9 @@
 						} } @else { {{ paperWords(one) }} }
 					</td>
 					} @else {
-					<td class="text-start">{{ one.kind === 'order' ? ('order' | transloco) : paperWords(one) }}</td>
+					<td class="text-start">
+						{{ one.kind === 'order' ? ('ord_col_order' | transloco) : paperWords(one) }}
+					</td>
 					}
 				</tr>
 				}

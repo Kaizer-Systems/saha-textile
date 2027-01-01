@@ -35,8 +35,13 @@ import {
 const REPEAT_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** How often waiting messages are tried again. */
 export const CONTACT_SWEEP_MS = 5 * 60 * 1000;
-/** Messages older than this stop being retried and stay `failed` for staff to see. */
+/** How long a message that did not arrive is tried again, from the moment it came. */
 export const CONTACT_RETRY_FOR_MS = 72 * 60 * 60 * 1000;
+/**
+ * The rule of which waiting messages the round still tries: those that came at this moment or later. The round hands it
+ * to the store's query, and nothing else decides it. An older one stays as it is, and never stands before a newer one.
+ */
+export const contactTriedSince = (now: Date): string => new Date(now.getTime() - CONTACT_RETRY_FOR_MS).toISOString();
 /**
  * How long one API copy holds a message for an attempt (database time). Far longer than a Gmail
  * call; a copy that stops mid-attempt lets go when it runs out, and the next round takes over.
@@ -140,13 +145,12 @@ export class ContactMessagesService implements OnModuleInit {
 		);
 	}
 
-	/** Tries every waiting message that is still within its retry window, until the round is told to stop. */
+	/** Tries the waiting messages that are still within their time, oldest first, until the round is told to stop. */
 	async sweep(now = new Date(), signal?: AbortSignal): Promise<number> {
-		const pending = await this.messages.listPending(SWEEP_BATCH);
+		const pending = await this.messages.listPending(contactTriedSince(now), SWEEP_BATCH);
 		let delivered = 0;
 		for (const message of pending) {
 			if (signal?.aborted) break;
-			if (now.getTime() - new Date(message.createdAt).getTime() > CONTACT_RETRY_FOR_MS) continue;
 			if ((await this.deliver(message.id))?.status === 'delivered') delivered += 1;
 		}
 		return delivered;

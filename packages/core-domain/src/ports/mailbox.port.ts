@@ -255,8 +255,11 @@ export interface ContactMessageRepository {
 	findById(id: string): Promise<ContactMessage | null>;
 	/** A message with the same content hash since `since`, to skip a repeat. */
 	findRecentByHash(contentHash: string, since: string): Promise<ContactMessage | null>;
-	/** Queued or failed messages, and held ones whose time ran out, due another attempt, oldest first. */
-	listPending(limit: number): Promise<ContactMessage[]>;
+	/**
+	 * Queued or failed messages, and held ones whose time ran out, due another attempt, oldest first. Only those that
+	 * arrived at `arrivedSince` or later: one that is no longer tried never takes the place of one that is.
+	 */
+	listPending(arrivedSince: string, limit: number): Promise<ContactMessage[]>;
 	/**
 	 * Takes the message for one delivery attempt, `queued`/`failed` (or `sending` past its
 	 * `claimUntil`) → `sending`, held by `holder` for `forMs` of database time. One conditional

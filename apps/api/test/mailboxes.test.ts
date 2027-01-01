@@ -194,8 +194,10 @@ const world = () => {
 			findRecentByHash: async (hash: string, since: string) =>
 				[...contacts.values()].find((message) => message.contentHash === hash && message.createdAt >= since) ??
 				null,
-			listPending: async (limit: number) =>
-				[...contacts.values()].filter((message) => contactDue(message, Date.now())).slice(0, limit),
+			listPending: async (arrivedSince: string, limit: number) =>
+				[...contacts.values()]
+					.filter((message) => message.createdAt >= arrivedSince && contactDue(message, Date.now()))
+					.slice(0, limit),
 			// One step with no await inside, so two callers at once cannot both pass the check.
 			claim: async (id: string, holder: string, forMs: number) => {
 				const message = contacts.get(id);

@@ -3,7 +3,7 @@ title: Locations
 description: Warehouses, stores and offices as the software keeps them, the Settings › Locations screens, the default stock location, Works here and Can only look, the header pill, the place mark every admin route carries with its guard and test, and how the admin greys what a person can only look at.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: location warehouse store office short code ships online courier pickup stores page GST registration default stock location works here can only look header pill place mark place guard AtPlace PlaceNamed WithinReach EveryPlaceOnly NotPlaceBound location_out_of_scope location_needed appActsAt appRecordAt look only reach
 source_of_truth:
     - packages/contracts/src/locations.ts
@@ -171,7 +171,7 @@ The marks are set on the **Locations** card of Add User and Edit User. Setting t
 
 ## The header pill
 
-The pill in the admin's header shows the location the person is looking at. It lists **All my locations** first (**All locations** for someone who has every one), then the locations the person works at with their Home marked, then the ones they can only look at, each with an eye. Every other active location is listed greyed with a lock and cannot be picked. Below desktop width the pill is a pin with the location's short code.
+The pill in the admin's header shows the location the person is looking at. It lists **All my locations** first (**All locations** for someone who has every one), then the locations the person works at with their Home marked, then the ones they can only look at, each with an eye. Every other active location is listed greyed with a lock and cannot be picked. Past ten locations the menu has a search box, which looks through names and short codes; "All" stays above what it finds. The list shows about eight locations at a time and scrolls, with a line under it that says how many there are. Below desktop width the pill is a pin with the location's short code.
 
 The pill narrows what the screens show and gives a form its starting location. It never decides what the server allows: a record is judged by its own locations. Picking a look-only location puts the eye on the pill, and its hover says nothing can be changed there.
 

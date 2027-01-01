@@ -4,7 +4,7 @@ wide: true
 description: Conventions for operator forms, data tables, validation and actions.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
@@ -200,9 +200,37 @@ browser's own `<select>`. The same component shows a search box once its list is
 - **A value has to be in the list first.** The dropdown empties a form control when it is given a value its list doesn't
   hold. A saved value that joins the list together with the record (a customer's own phone code) is set again in
   `afterNextRender`, once the list is drawn with it.
+- **Options in the template.** A list that reads and writes a field of the page or of a row, without a form control,
+  keeps its options beside it, as a browser's list does. `[value]` shows the choice and `(update)` takes the new one:
+
+    ```html
+    <label id="bank_kind_label">{{ 'bank_kind' | transloco }}</label>
+    <select2
+    	class="custom-select keep-case"
+    	id="bank_kind"
+    	ariaLabelledby="bank_kind_label"
+    	[value]="kind()"
+    	(update)="setKind($any($event.value))"
+    >
+    	@for (kind of kinds; track kind) {
+    	<ng-option
+    		[value]="kind"
+    		[label]="'bank_kind_' + kind | transloco"
+    	/>
+    	}
+    </select2>
+    ```
+
+    The words follow the language, and a value whose options arrive later shows once they are there. The component imports
+    `Select2` and `Select2OptionDirective`. "Nothing chosen" is the empty text `''`, never `null`. A list that only adds
+    something (a column, a member) starts again with `$event.component.writeValue('')`.
+
+- **Its name for a screen reader.** `ariaLabelledby` names the label's `id`. A `<label for>` doesn't reach the
+  component. A list without a label on the screen has a translated `[title]`.
 - **Words that follow the language.** `translatedOptions(() => [...])` (`shared/ui/select/translated-options.ts`)
   builds a list's options from translation keys (`{ value, key, params?, suffix? }`), or from words the screen
-  holds (`{ value, label }`, such as a name staff typed). It rebuilds when the admin's language changes. Add
+  holds (`{ value, label }`, such as a name staff typed). It rebuilds when the admin's language changes. It is the way for
+  a form control and for a list with several choices (`[data]`). Add
   `keep-case` to the class so the words keep their own capitals; without it the theme capitalises every word.
 - **Under the cursor and chosen.** The option under the cursor, or reached with the arrow keys, is a filled
   theme-colour bar with white text. The chosen option is theme-colour text on white. The menus built on

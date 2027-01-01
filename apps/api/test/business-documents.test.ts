@@ -83,11 +83,13 @@ describe('a business account’s documents as PDF', () => {
 		const payer = async (recorded: string | null, documentType = 'receipt') => {
 			const { service, printed } = documents([entry({ documentType })], true, { recorded, details });
 			await service.pdf('biz_1', 'doc_1');
-			return Object.values(printed[0]?.parties ?? {})[0]?.lines[0];
+			return documentType === 'journal'
+				? printed[0]?.rows?.[0]?.cells['account']
+				: printed[0]?.parties['payer']?.lines[0];
 		};
 		// Made on the day it says, before anybody had typed the new name.
 		expect(await payer('2026-11-20T06:00:00.000Z')).toBe('Boutique & Co');
-		expect(await payer(null, 'journal')).toBe('Boutique & Co');
+		expect(await payer(null, 'journal')).toBe('Receivable from Boutique & Co');
 		// Typed later for that day, when the new name was known to hold from the 15th.
 		expect(await payer('2026-12-01T06:00:00.000Z')).toBe('Boutique Ltd');
 	});

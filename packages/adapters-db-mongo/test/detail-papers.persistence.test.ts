@@ -295,9 +295,14 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 		expect(bought.work.map((row) => row.id.replace(P, '')).sort()).toEqual(['again', 'open']);
 		const supplied = await papers.openWork(MAKER);
 		expect(supplied.work).toEqual([
-			{ id: id('prn0'), kind: 'purchaseReturn', number: null, day: DAY, amountINR: 900 },
 			{ id: id('po0'), kind: 'purchaseOrder', number: id('po0'), day: DAY, amountINR: 1200 },
+			{ id: id('prn0'), kind: 'purchaseReturn', number: null, day: DAY, amountINR: 900 },
 		]);
+		// The step that saves the change reads the very same list.
+		await new MongoTransactionManager().withTransaction(async (context) => {
+			expect(await papers.openWork(MAKER, context)).toEqual(supplied);
+			expect(await papers.openWork(BUYER, context)).toEqual(bought);
+		});
 		expect(supplied.sent).toMatchObject([{ id: id('po'), amountINR: 84_000 }]);
 	});
 
@@ -318,6 +323,13 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 			papers.notHandedOut(places, 2, { keys, context }),
 		);
 		expect(numbers(inStep)).toEqual(['pv']);
+		// Of several collections the newest few, in the order they have outside a step.
+		const some = ['ch1', 'rv', 'si'].map(id);
+		const asked = (await papers.notHandedOut(places, 100)).filter(({ number }) => some.includes(number));
+		const two = await new MongoTransactionManager().withTransaction((context) =>
+			papers.notHandedOut(places, 2, { keys: asked.map(({ key }) => key as string), context }),
+		);
+		expect(two).toEqual(asked.slice(0, 2));
 	});
 
 	it('finds the e-invoices acknowledged since a moment that still stand without an e-way bill', async () => {

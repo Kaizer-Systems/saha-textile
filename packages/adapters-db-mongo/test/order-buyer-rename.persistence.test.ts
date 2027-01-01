@@ -92,6 +92,7 @@ describe.runIf(hasMongoEnv())('a renamed buyer’s orders in the orders list (rs
 			city: 'Kolkata',
 			state: 'West Bengal',
 			postalCode: '700004',
+			country: 'India',
 		};
 		const at = (mobile: object | null) => ({ billing: { ...place, mobile }, delivery: place });
 		const mine = (key: string, more: object, status = 'placed') => ({

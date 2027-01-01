@@ -371,7 +371,9 @@ export class PurchaseReturnsService {
 			purchaseEntryId: entry.id,
 			purchaseEntryNumber: entry.number,
 			supplierId: entry.supplierId,
-			supplierName: entry.supplierName,
+			// A change of their details may have left the draft their new name, or the details from before it.
+			supplierName: existing?.supplierName ?? entry.supplierName,
+			...(existing?.supplierOnPaper ? { supplierOnPaper: existing.supplierOnPaper } : {}),
 			locationId: place.id,
 			taxType: entry.taxType,
 			reason: write.kind === 'short_supply' ? 'short_supplied' : write.reason,

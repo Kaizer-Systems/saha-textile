@@ -178,7 +178,7 @@ describe('the company’s name', () => {
 	it('changed on a day: today at first, old and new above, and the three rows of what happens', async () => {
 		const made = await opened(COMPANY);
 		expect(text(made.find('#chg_title'))).toBe("You changed the company's legal name");
-		expect(made.says()).toContain('K.R. Marketing K.R. Marketing Private Limited');
+		expect(made.says()).toContain('K.R. MarketingK.R. Marketing Private Limited');
 		expect([made.find('#chg_day').checked, made.find('#chg_slip').checked]).toEqual([true, false]);
 		expect(made.days.asked[0]?.field).toBe('company.detailsFrom');
 		expect(made.rows()).toEqual([
@@ -395,7 +395,7 @@ describe('a business', () => {
 		const made = await opened(MOVED, { view: vi.fn(() => of(view({ issued: 0, open: 4, work: WORK }))) });
 		expect(made.gateway.view).toHaveBeenLastCalledWith(MOVED.subject, { on: TODAY, stateCode: '18' });
 		expect(text(made.find('label[for=chg_day] b'))).toBe('It moved on a day');
-		expect(made.find('label[for=chg_on]').textContent).toBe('Moved on');
+		expect(text(made.find('label[for=chg_on]'))).toBe('Moved on');
 		expect(made.rows()[1]).toEqual(['Not issued yet', '4', 'Choose which orders take the new one.']);
 		expect(made.all('#chg_work tbody tr').map((row) => [...row.querySelectorAll('td')].slice(1).map(text))).toEqual(
 			[
@@ -472,7 +472,7 @@ describe('a supplier', () => {
 			'Order',
 		]);
 		expect(text(made.find('label[for=chg_again_5]'))).toBe(
-			'PO/5 · 30 Dec 2026The supplier has the older paper: send it again?',
+			'PO/5 · 30 Dec 2026 The supplier has the older paper: send it again?',
 		);
 		await made.press('#chg_again_5');
 		await made.press('#chg_again_6');

@@ -240,7 +240,7 @@ export class GstRegistrationsSettings {
 						firstValueFrom(
 							this.gateway.saveRegistration(draft.id as string, {
 								...body,
-								...(draft.updatedAt ? { expectedUpdatedAt: draft.updatedAt } : {}),
+								expectedUpdatedAt: draft.updatedAt,
 								...(change ? { change } : {}),
 							}),
 						),

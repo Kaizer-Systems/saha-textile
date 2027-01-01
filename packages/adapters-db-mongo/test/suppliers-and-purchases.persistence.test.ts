@@ -155,7 +155,10 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 				{ _id: 's3', deletedAt: null, pan: 'DBYPS6736R', roles: { supplier: true } },
 				{ _id: 's4', deletedAt: null, legalName: 'Buys only', roles: { supplier: false } },
 			);
-			expect(await transactions.withTransaction((context) => suppliers.findById('s1', context))).toEqual(whole);
+			expect(await transactions.withTransaction((context) => suppliers.findById('s1', context))).toEqual({
+				...whole,
+				revision: 0,
+			});
 			expect(await suppliers.findById('gone')).toBeNull();
 			const refused = (await suppliers
 				.findById('s2')

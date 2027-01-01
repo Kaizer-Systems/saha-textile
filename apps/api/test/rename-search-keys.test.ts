@@ -144,7 +144,9 @@ describe('renaming a business (copy check 9)', () => {
 		);
 		const line = h.append.mock.calls.at(-1)?.[0];
 		expect(line?.metadata).toMatchObject({ change: 'day', took: ['ORD-1'] });
-		expect(line?.diffs.map(({ field }) => field)).toEqual(['legalName']);
+		// The contacts sent without an id get new ones, as on every save.
+		expect(line?.diffs.map(({ field }) => field.split('.')[0])).toContain('legalName');
+		expect(line?.diffs.map(({ field }) => field)).not.toContain('details');
 	});
 
 	it('asks nothing about papers when somebody saved it since the form was opened', async () => {

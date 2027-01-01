@@ -1,4 +1,4 @@
-import { Business, Order, type OrderAddress, type Supplier } from '@saha-textile/contracts';
+import type { Business, Order, OrderAddress, Supplier } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -19,7 +19,7 @@ import {
 const MADE = '2026-04-01T05:00:00.000Z';
 const OLD_AT = { line: '12 Example Street', city: 'Kolkata', pin: '700004' };
 const business = (more: object = {}) =>
-	Business.parse({
+	({
 		id: 'biz_1',
 		legalName: 'Nila Traders',
 		kind: 'regular',
@@ -44,7 +44,7 @@ const business = (more: object = {}) =>
 		createdAt: MADE,
 		updatedAt: MADE,
 		...more,
-	});
+	}) as unknown as Business;
 
 describe('what papers print of a business or a supplier', () => {
 	it('is the record with the contact its messages go to', () => {
@@ -118,19 +118,19 @@ describe('an open order whose business changed its details', () => {
 	const held = (more: Partial<OrderAddress> = {}) => ({
 		fullName: 'Nila Traders',
 		line1: ' 12 example  Street',
-		line2: null,
 		landmark: 'Opposite the park',
 		city: 'Kolkata',
 		state: 'West Bengal',
 		gstStateCode: '19',
 		subdivisionCode: 'IN-WB',
 		postalCode: '700004',
+		country: 'India',
 		countryCode: 'IN',
 		savedAddressId: 'adr_1',
 		...more,
 	});
 	const order = (addresses: object | null, buyer: object | null = { businessId: 'biz_1' }) =>
-		Order.parse({
+		({
 			id: 'ord_1',
 			orderNumber: 'ORD-1',
 			currency: 'INR',
@@ -142,8 +142,16 @@ describe('an open order whose business changed its details', () => {
 			channel: 'admin',
 			status: 'placed',
 			...(buyer ? { buyer: { kind: 'business', name: 'Nila Traders', gstin: was.gstin, ...buyer } } : {}),
-			...(addresses ? { addresses } : {}),
-		});
+			...(addresses
+				? {
+						addresses: {
+							billingSameAsDelivery: false,
+							invoice: { source: 'billing', address: null },
+							...addresses,
+						},
+					}
+				: {}),
+		}) as unknown as Order;
 	const elsewhere = held({ line1: '4 Example Road', city: 'Howrah', postalCode: '711101' });
 
 	it('takes the new name and GSTIN, and the new address where it was billed to the old one', () => {

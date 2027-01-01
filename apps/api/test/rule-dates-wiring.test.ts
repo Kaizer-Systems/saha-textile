@@ -6,6 +6,7 @@ import { RuleUseRegistry } from '../src/accounts-templates/rule-use-registry';
 import { TemplateInstallsService } from '../src/accounts-templates/template-installs.service';
 import { CompanyService } from '../src/company/company.service';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
+import { DetailChangesService } from '../src/details/detail-changes.service';
 import {
 	ACCOUNTS_TEMPLATE_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -52,6 +53,7 @@ describe('the rule-set and company services as Nest builds them', () => {
 				{ provide: ADMIN_USER_REPOSITORY, useValue: value('admins') },
 				{ provide: LAW_UPDATES_REPOSITORY, useValue: value('lawUpdates') },
 				{ provide: DateRulesService, useValue: value('dates') },
+				{ provide: DetailChangesService, useValue: value('details') },
 				{ provide: OpeningStockDays, useValue: value('openingStock') },
 				{ provide: CASH_REPOSITORY, useValue: value('turns') },
 				{ provide: TRANSACTION_MANAGER, useValue: value('transactions') },
@@ -81,5 +83,6 @@ describe('the rule-set and company services as Nest builds them', () => {
 			value('openingStock'),
 		]);
 		expect([company['turns'], company['transactions']]).toEqual([value('turns'), value('transactions')]);
+		expect(company['details']).toEqual(value('details'));
 	});
 });

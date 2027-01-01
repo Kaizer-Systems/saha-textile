@@ -20,7 +20,7 @@ import { CompanyService } from '../src/company/company.service';
 import { DocumentFormatsService } from '../src/documents/document-formats.service';
 import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, DETAIL_PAPERS, LOCATION_REPOSITORY } from '../src/infra/tokens';
 import { LocationsService } from '../src/locations/locations.service';
-import { bootOn, canRun, gstin, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, gstin, OWNER_ID, refusal, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
 
 /**

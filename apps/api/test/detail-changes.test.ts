@@ -27,6 +27,7 @@ const place = (id: string, gstRegistrationId: string | null, more: object = {}) 
 		name: id,
 		shortCode: id.toUpperCase().slice(0, 6),
 		warehouse: true,
+		stateCode: '19',
 		gstRegistrationId,
 		createdAt: MADE,
 		updatedAt: MADE,
@@ -100,7 +101,9 @@ function setup({
 	const work = {
 		any: vi.fn(async () => openWork),
 		list: vi.fn(async () => ({
-			work: [{ kind: 'order' as const, id: 'ord_1', number: 'ORD-1', day: '2026-12-20', amountINR: 1, igst: true }],
+			work: [
+				{ kind: 'order' as const, id: 'ord_1', number: 'ORD-1', day: '2026-12-20', amountINR: 1, igst: true },
+			],
 			sent: [],
 		})),
 		settle: vi.fn(async () => ({ took: ['ORD-1'] })),

@@ -306,22 +306,54 @@ function sourcesOf(of: DetailPapersOf): Source[] {
 
 const from = (day: string | null): Stages => (day ? [{ $match: { day: { $gte: day } } }] : []);
 
-/** All of them as one list: the first collection's with every other's added to it. */
-function together([first, ...others]: Source[], tail: Stages, context?: TransactionContext): Promise<unknown[]> {
-	const { model, stages } = first as Source;
-	return model
-		.aggregate([
-			...stages,
-			...others.map((other) => ({
-				$unionWith: { coll: other.model.collection.name, pipeline: other.stages as never },
-			})),
-			...tail,
-		])
-		.session((context ? sessionFrom(context) : undefined) ?? null)
-		.exec();
+/** A row of any list here: a paper names its record, open work its own id. */
+interface Row {
+	day: string;
+	number: string | null;
+	id?: string;
+	record?: string;
 }
+/** What is asked of every row, and which of them are given: the newest so many, or all. */
+interface Asked {
+	each?: Stages;
+	skip?: number;
+	limit?: number;
+}
+const ALL = 2 ** 31 - 1;
 
-const NEWEST_FIRST: Stages = [{ $sort: { day: -1, number: -1 } }];
+/** The newest day first, and of one day the highest number; its id or record keeps rows of one number in one order. */
+const NEWEST_FIRST: Stages = [{ $sort: { day: -1, number: -1, id: 1, record: 1 } }];
+const byText = (one = '', other = ''): number => (one === other ? 0 : one < other ? -1 : 1);
+/** The same order for rows read one collection after the other. */
+const newestFirst = (one: Row, other: Row): number =>
+	byText(other.day, one.day) ||
+	byText(other.number ?? '', one.number ?? '') ||
+	byText(one.id, other.id) ||
+	byText(one.record, other.record);
+
+/** The rows of every collection as one list, the newest first. */
+async function newest(
+	sources: Source[],
+	{ each = [], skip = 0, limit = ALL }: Asked,
+	context?: TransactionContext,
+): Promise<Row[]> {
+	if (!context) {
+		const [{ model, stages }, ...others] = sources as [Source, ...Source[]];
+		const added = others.map((other) => ({
+			$unionWith: { coll: other.model.collection.name, pipeline: other.stages as never },
+		}));
+		return model
+			.aggregate<Row>([...stages, ...added, ...each, ...NEWEST_FIRST, { $skip: skip }, { $limit: limit }])
+			.exec();
+	}
+	// A step can't add one collection to another, and its session takes one read at a time.
+	const rows: Row[] = [];
+	for (const { model, stages } of sources) {
+		const read = model.aggregate<Row>([...stages, ...each, ...NEWEST_FIRST, { $limit: skip + limit }]);
+		rows.push(...(await read.session(sessionFrom(context) ?? null).exec()));
+	}
+	return rows.sort(newestFirst).slice(skip, skip + limit);
+}
 
 /** An order still to be packed or sent, and its tax invoice not made yet. */
 const OPEN_ORDER = { status: { $in: ['placed', 'processing', 'packed'] } };
@@ -416,13 +448,17 @@ const MOST_OPEN = 5000;
 export class MongoDetailPapers implements DetailPapersPort {
 	async carried(of: DetailPapersOf, day: string | null, context?: TransactionContext): Promise<boolean> {
 		for (const source of sourcesOf(of))
-			if ((await together([source], [...from(day), { $limit: 1 }], context)).length) return true;
+			if ((await newest([source], { each: from(day), limit: 1 }, context)).length) return true;
 		return false;
 	}
 
-	private async countOf(sources: Source[], tail: Stages = []): Promise<number> {
-		const counts = await Promise.all(sources.map((source) => together([source], [...tail, { $count: 'n' }])));
-		return counts.reduce((sum: number, [row]) => sum + ((row as { n: number } | undefined)?.n ?? 0), 0);
+	private async countOf(sources: Source[], each: Stages = []): Promise<number> {
+		const counts = await Promise.all(
+			sources.map(({ model, stages }) =>
+				model.aggregate<{ n: number }>([...stages, ...each, { $count: 'n' }]).exec(),
+			),
+		);
+		return counts.reduce((sum, [row]) => sum + (row?.n ?? 0), 0);
 	}
 
 	async count(of: DetailPapersOf, day: string | null): Promise<{ issued: number; since: number }> {
@@ -439,27 +475,18 @@ export class MongoDetailPapers implements DetailPapersPort {
 
 	async openWork(partyId: string, context?: TransactionContext): Promise<{ work: OpenWork[]; sent: OpenWork[] }> {
 		// One after the other: a step's session takes one read at a time.
-		const work = await together(
-			openOf({ kind: 'party', id: partyId }),
-			[...NEWEST_FIRST, { $limit: MOST_OPEN }],
-			context,
-		);
-		const sent = await together(
-			// Once goods have arrived an order can't be sent again.
-			[purchaseOrders({ supplierId: partyId, status: 'sent' })],
-			NEWEST_FIRST,
-			context,
-		);
-		return { work: work as OpenWork[], sent: sent as OpenWork[] };
+		const work = await newest(openOf({ kind: 'party', id: partyId }), { limit: MOST_OPEN }, context);
+		// Once goods have arrived an order can't be sent again.
+		const sent = await newest([purchaseOrders({ supplierId: partyId, status: 'sent' })], {}, context);
+		return { work: work as unknown as OpenWork[], sent: sent as unknown as OpenWork[] };
 	}
 
 	async list(
 		of: DetailPapersOf,
 		{ skip, limit, without }: { skip: number; limit: number; without: readonly string[] },
 	): Promise<CarryingPaper[]> {
-		const others: Stages = without.length ? [{ $match: { record: { $nin: [...without] } } }] : [];
-		const rows = await together(sourcesOf(of), [...others, ...NEWEST_FIRST, { $skip: skip }, { $limit: limit }]);
-		return rows as CarryingPaper[];
+		const each: Stages = without.length ? [{ $match: { record: { $nin: [...without] } } }] : [];
+		return (await newest(sourcesOf(of), { each, skip, limit })) as unknown as CarryingPaper[];
 	}
 
 	async notHandedOut(
@@ -467,39 +494,33 @@ export class MongoDetailPapers implements DetailPapersPort {
 		limit: number,
 		only?: { keys: readonly string[]; context?: TransactionContext },
 	): Promise<CarryingPaper[]> {
-		const rows = await together(
-			sourcesOf(of),
-			[
-				{ $match: { key: only ? { $in: [...only.keys] } : { $ne: null } } },
-				{
-					$lookup: {
-						from: COLLECTION_NAMES.DocumentIssuer,
-						localField: 'key',
-						foreignField: '_id',
-						pipeline: [{ $project: { _id: 1 } }],
-						as: 'printed',
-					},
+		const each: Stages = [
+			{ $match: { key: only ? { $in: [...only.keys] } : { $ne: null } } },
+			{
+				$lookup: {
+					from: COLLECTION_NAMES.DocumentIssuer,
+					localField: 'key',
+					foreignField: '_id',
+					pipeline: [{ $project: { _id: 1 } }],
+					as: 'printed',
 				},
-				{
-					$lookup: {
-						from: EDocumentModel.collection.name,
-						localField: 'record',
-						foreignField: 'documentId',
-						pipeline: [
-							{ $match: { kind: { $in: EDocKind.options }, status: 'active' } },
-							{ $project: { _id: 1 } },
-						],
-						as: 'registered',
-					},
+			},
+			{
+				$lookup: {
+					from: EDocumentModel.collection.name,
+					localField: 'record',
+					foreignField: 'documentId',
+					pipeline: [
+						{ $match: { kind: { $in: EDocKind.options }, status: 'active' } },
+						{ $project: { _id: 1 } },
+					],
+					as: 'registered',
 				},
-				{ $match: { printed: { $size: 0 }, registered: { $size: 0 } } },
-				{ $unset: ['printed', 'registered'] },
-				...NEWEST_FIRST,
-				{ $limit: limit },
-			],
-			only?.context,
-		);
-		return rows as CarryingPaper[];
+			},
+			{ $match: { printed: { $size: 0 }, registered: { $size: 0 } } },
+			{ $unset: ['printed', 'registered'] },
+		];
+		return (await newest(sourcesOf(of), { each, limit }, only?.context)) as unknown as CarryingPaper[];
 	}
 
 	async freshEInvoices(of: DetailPapersOf, after: string): Promise<(CarryingPaper & { ackDate: string })[]> {
@@ -515,10 +536,8 @@ export class MongoDetailPapers implements DetailPapersPort {
 		}).exec();
 		const ackDates = new Map(fresh.map((row) => [row.documentId, row.ackDate]));
 		for (const id of withWayBill) ackDates.delete(id as string);
-		const rows = (await together(sourcesOf(of), [
-			{ $match: { record: { $in: [...ackDates.keys()] } } },
-			...NEWEST_FIRST,
-		])) as CarryingPaper[];
+		const each: Stages = [{ $match: { record: { $in: [...ackDates.keys()] } } }];
+		const rows = (await newest(sourcesOf(of), { each })) as unknown as CarryingPaper[];
 		return rows.map((row) => ({ ...row, ackDate: ackDates.get(row.record as string) as string }));
 	}
 }

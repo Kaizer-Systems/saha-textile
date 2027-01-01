@@ -313,7 +313,7 @@ export class LocationFormPage {
 		return {
 			name: place.name,
 			address: `${place.address}, ${place.city} ${place.pin}`,
-			state: gstStateName(place.stateCode) ?? place.stateCode,
+			state: gstStateName(place.stateCode),
 			registration: registration?.gstin ?? null,
 		};
 	}

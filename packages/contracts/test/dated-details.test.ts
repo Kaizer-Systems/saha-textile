@@ -9,6 +9,7 @@ describe('what the person answers when a detail has changed', () => {
 			on: '2026-12-01',
 			reason: '',
 			take: [],
+			leave: [],
 			putRight: [],
 			sendAgain: [],
 		});

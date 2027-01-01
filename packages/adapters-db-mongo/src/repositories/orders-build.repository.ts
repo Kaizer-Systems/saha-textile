@@ -314,43 +314,46 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	): Promise<void> {
 		const session = sessionFrom(context);
 		const unfinished = { 'buyer.businessId': businessId, status: { $nin: FINISHED_ORDERS } };
-		const phone = (field: string, held: BuyerContact['mobile']) =>
-			held
-				? {
-						[`${field}.countryCallingCode`]: held.countryCallingCode,
-						[`${field}.number`]: held.number,
-					}
-				: { [field]: null };
 		// The new ones join the search words, as a new name does.
 		const words = [is.email, is.email?.split('@')[0]].filter((word) => word !== undefined && word !== null);
 		const found = [
 			...new Set([...words.map((word) => normalizeForSearch(word)), ...buyerPhoneKeys({ mobile: is.mobile })]),
 		].filter((word) => word.length >= 2);
-		const moves = [
-			...(was.email === is.email ? [] : [{ at: { 'buyer.email': was.email }, to: { 'buyer.email': is.email } }]),
-			...(samePhone(was.mobile, is.mobile)
-				? []
-				: [
-						{ at: phone('buyer.mobile', was.mobile), to: { 'buyer.mobile': is.mobile } },
-						// The billing address's own phone goes first for a message: it moves only where it was the same one.
-						...(was.mobile && is.mobile
-							? [
-									{
-										at: phone('addresses.billing.mobile', was.mobile),
-										to: { 'addresses.billing.mobile': is.mobile },
-									},
-								]
-							: []),
-					]),
-		];
-		for (const { at, to } of moves)
+		const moved = {
+			$inc: { revision: 1 },
+			$addToSet: { searchExtras: { $each: found }, searchKeys: { $each: found } },
+		};
+		if (was.email !== is.email)
 			await OrderModel.updateMany(
-				{ ...unfinished, ...at },
+				{ ...unfinished, 'buyer.email': was.email },
+				{ $set: { 'buyer.email': is.email }, ...moved },
+				{ session },
+			).exec();
+		if (samePhone(was.mobile, is.mobile)) return;
+		const toPhone = { $set: { 'buyer.mobile': is.mobile }, ...moved };
+		if (!was.mobile) {
+			await OrderModel.updateMany({ ...unfinished, 'buyer.mobile': null }, toPhone, { session }).exec();
+			return;
+		}
+		const { countryCallingCode, number } = was.mobile;
+		await OrderModel.updateMany(
+			{
+				...unfinished,
+				'buyer.mobile.countryCallingCode': countryCallingCode,
+				'buyer.mobile.number': number,
+			},
+			toPhone,
+			{ session },
+		).exec();
+		// The billing address's own phone goes first for a message: it moves only where it was the same one.
+		if (is.mobile)
+			await OrderModel.updateMany(
 				{
-					$set: to,
-					$inc: { revision: 1 },
-					$addToSet: { searchExtras: { $each: found }, searchKeys: { $each: found } },
+					...unfinished,
+					'addresses.billing.mobile.countryCallingCode': countryCallingCode,
+					'addresses.billing.mobile.number': number,
 				},
+				{ $set: { 'addresses.billing.mobile': is.mobile }, ...moved },
 				{ session },
 			).exec();
 	}

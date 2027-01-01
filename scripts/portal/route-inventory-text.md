@@ -375,10 +375,10 @@ Edit locks on a document, so two people do not change one document at once.
 <!-- routes
 file ^ledger/(ledger|accounts-lists|accounts-overview|books-catch-up|books-import|convert|keyed-late|money-landing|old-days|report-preview|roles|template-updates|year-close)
 or
-file ^(accounts-templates|company)/
+file ^(accounts-templates|company|details)/
 -->
 
-The books: accounts, journals, periods, imports, year close, account templates and the company page.
+The books: accounts, journals, periods, imports, year close, account templates and the company page, with the papers that carry a detail somebody is about to change.
 
 ## Admin accounts: banks, cash and transfers routes
 

@@ -37,7 +37,7 @@ const place = (id: string, stateCode: string) =>
 	});
 const address = (line1: string, gstStateCode: string | null = '19') => ({
 	...{ fullName: 'Nila Traders', line1, city: 'Kolkata', state: 'West Bengal', gstStateCode },
-	...{ postalCode: '700004', countryCode: 'IN' },
+	...{ postalCode: '700004', country: 'India', countryCode: 'IN' },
 });
 const order = (id: string, more: object = {}) =>
 	Order.parse({

@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -40,6 +40,7 @@ source_of_truth:
     - apps/api/src/date-rules
     - apps/api/src/delivery-bills
     - apps/api/src/delivery-reports
+    - apps/api/src/details
     - apps/api/src/disputes
     - apps/api/src/documents
     - apps/api/src/edocs
@@ -89,7 +90,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1396 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1399 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1195,7 +1196,7 @@ Edit locks on a document, so two people do not change one document at once.
 
 ## Admin accounts: books, journals and settings routes
 
-The books: accounts, journals, periods, imports, year close, account templates and the company page.
+The books: accounts, journals, periods, imports, year close, account templates and the company page, with the papers that carry a detail somebody is about to change.
 
 | Method   | Route                                                           | Access                                                                                                   | Purpose                                                                                            |
 | -------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -1214,6 +1215,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/accounts/templates/:code/publish`                       | `accounts_template.edit`                                                                                 | Publish the draft as the next version                                                              |
 | `GET`    | `/admin/company`                                                | `setting.index` or `accounts.index` or `accounts_template.edit`                                          | The kind of business, its numbers and its owners                                                   |
 | `PUT`    | `/admin/company`                                                | `setting.index`                                                                                          | Save the company profile over the copy read                                                        |
+| `POST`   | `/admin/company/names/:rowId/undo`                              | `setting.index`                                                                                          | Take back names whose day hasn’t come                                                              |
 | `GET`    | `/admin/company/books-start`                                    | `setting.index`                                                                                          | The books start day, or the one proposed from the books                                            |
 | `PUT`    | `/admin/company/books-start`                                    | `setting.index`                                                                                          | Confirm or change the books start day; earlier needs the super admin                               |
 | `GET`    | `/admin/company/turnover`                                       | `setting.index`                                                                                          | The preceding year's confirmed turnover a day's TDS duty reads, and every year confirmed           |
@@ -1224,6 +1226,8 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `PUT`    | `/admin/company/registrations/:id`                              | `setting.index`                                                                                          | Add dated terms or change names; earlier terms stay                                                |
 | `GET`    | `/admin/company/features`                                       | `setting.index`                                                                                          | Each feature switch with what uses it                                                              |
 | `PUT`    | `/admin/company/features`                                       | `setting.index`                                                                                          | Switch features on or off                                                                          |
+| `GET`    | `/admin/detail-changes/:kind/:id`                               |                                                                                                          | The papers that carry a name, an address or a number                                               |
+| `GET`    | `/admin/detail-changes/:kind/:id/papers`                        |                                                                                                          | Those papers, the ones that can be put right first                                                 |
 | `GET`    | `/admin/accounts/lists/:tab`                                    | `accounts.index`                                                                                         | One tab of Accounts › Vouchers: a page of documents, the count behind each chip, the period totals |
 | `GET`    | `/admin/accounts/day-book`                                      | `accounts.index`                                                                                         | The Day book: every voucher made in a period, by date                                              |
 | `POST`   | `/admin/accounts/lists/:tab/pdf`                                | `accounts.index`                                                                                         | The picked documents of one tab as one PDF                                                         |

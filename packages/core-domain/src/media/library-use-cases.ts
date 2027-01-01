@@ -1,4 +1,4 @@
-import type { MediaAsset } from '@saha-textile/contracts';
+import type { MediaAsset, MediaFolder } from '@saha-textile/contracts';
 
 import type { CdnPurgePort } from '../ports/cdn-purge.port';
 import type { DeletedMedia, MediaJob, MediaJobQueuePort } from '../ports/media-job-queue.port';
@@ -124,7 +124,7 @@ export async function deleteMediaForever(
 		}
 	}
 	const chosen = new Set(asked.keys());
-	const folderIds = await foldersInTrash(deps, selection.folderIds);
+	const folderIds = await withThoseInside(deps, folders);
 	// Only what is itself in Trash: a file the website uses never goes there, so it never goes here.
 	const inside = folderIds.length ? await deps.files.trashedIn(folderIds) : [];
 	for (const file of inside) asked.set(file.id, file.trashedAt);
@@ -147,7 +147,17 @@ export async function deleteMediaForever(
 		if (photos.length) await deps.queue.enqueue({ type: 'delete-media', photos, action, by });
 		const done = await inOneStep(deps, async () => {
 			const { gone, removed } = await removeRecords(deps, photos);
-			const left = at === groups.length - 1 ? await foldersInTrash(deps, selection.folderIds) : [];
+			const left: string[] = [];
+			if (folderIds.length && at === groups.length - 1) {
+				// Read again: a folder somebody put back meanwhile stays.
+				const still = await deps.folders.findManyByIds(selection.folderIds);
+				left.push(
+					...(await withThoseInside(
+						deps,
+						still.filter((folder) => folder.trashedAt),
+					)),
+				);
+			}
 			if (left.length) {
 				await deps.folders.hardDelete(left);
 				await deps.stars.removeTargets('folder', left);
@@ -161,11 +171,13 @@ export async function deleteMediaForever(
 	return { ok: true, done: folders.length + result.files.filter((id) => chosen.has(id)).length, ...result };
 }
 
-/** These folders as far as they are in Trash, with every folder inside them. */
-async function foldersInTrash(deps: Pick<DeleteForeverDeps, 'folders'>, ids: readonly string[]): Promise<string[]> {
+/** The ids of these folders and of every folder inside them. */
+async function withThoseInside(
+	deps: Pick<DeleteForeverDeps, 'folders'>,
+	folders: readonly MediaFolder[],
+): Promise<string[]> {
 	const found = new Set<string>();
-	for (const folder of await deps.folders.findManyByIds(ids))
-		if (folder.trashedAt) for (const row of await deps.folders.listSubtree(folder.id)) found.add(row.id);
+	for (const folder of folders) for (const row of await deps.folders.listSubtree(folder.id)) found.add(row.id);
 	return [...found];
 }
 

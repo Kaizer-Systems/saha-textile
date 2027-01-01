@@ -439,6 +439,17 @@ const runAgain = async (deps: ProcessMediaAssetDeps, asset: MediaAsset, stored: 
 	if (reason) await deps.queue.enqueue({ type: 'reprocess', assetId: asset.id, reason });
 };
 
+/**
+ * Asks for the files that the photo's record lists as no longer needed. The photo is done without it: with the queue away
+ * they stay on that list, where the daily sweep finds them.
+ */
+const deleteListed = (deps: ProcessMediaAssetDeps, asset: MediaAsset, now: Date): Promise<void> =>
+	deleteKeptDue(deps, asset, now).catch((error: unknown) =>
+		deps.warn?.(
+			`Photo ${asset.id}: files it no longer needs wait for the daily sweep (${withoutAddresses(error)})`,
+		),
+	);
+
 /** Records a successful run and retires every object the new derivative set dropped. */
 const settle = async (
 	deps: ProcessMediaAssetDeps,
@@ -461,7 +472,7 @@ const settle = async (
 		...(gone ? { keptFiles: [...(asset.keptFiles ?? []), gone] } : {}),
 		processing: { state: 'ready', error: null, processedAt: now.toISOString() },
 	});
-	if (gone && stored) await deleteKeptDue(deps, stored, now);
+	if (gone && stored) await deleteListed(deps, stored, now);
 	await runAgain(deps, asset, stored);
 	return outcome;
 };
@@ -494,6 +505,6 @@ const reject = async (
 		const what = asked.map((version) => version.id).join(', ') || 'its pictures again';
 		deps.warn?.(`Photo ${asset.id} stays as it was: ${what} can't be made (${reason})`);
 		await runAgain(deps, asset, stored);
-	} else if (stored) await deleteKeptDue(deps, stored, now);
+	} else if (stored) await deleteListed(deps, stored, now);
 	return { status: 'rejected', reason };
 };

@@ -341,6 +341,22 @@ describe('the daily kept-files sweep: the remaining cases', () => {
 			urls: [],
 		});
 	});
+
+	it('forgets a list whose files the photo shows again, and deletes none of them', async () => {
+		const queue = { enqueue: vi.fn() };
+		const dropKept = vi.fn();
+		const shown = photo();
+		const keys = shown.derivatives.map((row) => row.storageKey);
+		const keptFiles = [{ keys, bytes: 1, deleteAfter: '2026-11-01T00:00:00.000Z', reason: 'replace' as const }];
+		const deps = {
+			assets: { listKeptDue: async () => [{ ...shown, keptFiles }], dropKept },
+			queue,
+			storage: { getUrl: (key: string) => key },
+		};
+		expect(await sweepKeptFiles(deps, NOW)).toBe(1);
+		expect(queue.enqueue).not.toHaveBeenCalled();
+		expect(dropKept).toHaveBeenCalledExactlyOnceWith(shown.id, NOW.toISOString());
+	});
 });
 
 describe('the worker’s Replace: a photo with no versions list, and a private photo that fails', () => {

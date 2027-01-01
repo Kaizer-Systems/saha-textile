@@ -36,10 +36,13 @@ const filesOf = (id: string) => [`media/${id}/original.jpg`, `media/${id}/card.w
 
 /** The process ended here: nothing after this step ran, and nobody catches anything. */
 class Killed extends Error {}
+/** Somebody else saved a record this step is about: the database gives the step up, and it runs again from its start. */
+class SavedMeanwhile extends Error {}
 
 /**
  * The database, the storage and the queue as they are to a request and to the worker. Every step they take is counted, and
- * the process can be ended before any one of them (`endAt`).
+ * the process can be ended before any one of them (`endAt`), or somebody else can save something there (`before`).
+ * What is saved in one transaction is there whole or not at all.
  */
 function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 	const records = new Map(photos.map((row) => [row.id, row]));
@@ -49,19 +52,57 @@ function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 	const stars = new Set(photos.map((row) => row.id));
 	const links = new Set(photos.map((row) => row.id));
 	const noted = new Set<string>();
-	const audit: Array<{ action: string; files: string[]; folders: string[] }> = [];
+	const audit: Array<{ action: string; by?: string | null; files: string[]; folders: string[] }> = [];
 	const deletedTwice: string[] = [];
 	const purged: string[] = [];
 	const readAtOnce: number[] = [];
 	const run = { steps: 0, endAt: Number.POSITIVE_INFINITY, before: new Map<number, () => void>() };
+	const inside = { now: false, turn: Promise.resolve() as Promise<unknown>, saved: null as (() => void) | null };
 	const step = async <T>(act: () => T): Promise<T> => {
 		await Promise.resolve();
 		run.steps += 1;
 		if (run.steps >= run.endAt) throw new Killed();
-		run.before.get(run.steps)?.();
+		const other = run.before.get(run.steps);
+		if (other && inside.now) {
+			inside.saved = other;
+			throw new SavedMeanwhile();
+		}
+		other?.();
 		return act();
 	};
+	/** One after another: of two at the same moment the database lets one finish first. */
+	const transaction = async <T>(save: () => Promise<T>): Promise<T> => {
+		const maps = [records, dirs] as Array<Map<string, unknown>>;
+		const sets = [stars, links, noted];
+		const was = { maps: maps.map((map) => [...map]), sets: sets.map((set) => [...set]), lines: audit.length };
+		inside.now = true;
+		try {
+			return await save();
+		} catch (error) {
+			maps.forEach((map, at) => {
+				map.clear();
+				for (const [id, row] of was.maps[at] ?? []) map.set(id, row);
+			});
+			sets.forEach((set, at) => {
+				set.clear();
+				for (const id of was.sets[at] ?? []) set.add(id);
+			});
+			audit.length = was.lines;
+			if (!(error instanceof SavedMeanwhile)) throw error;
+		} finally {
+			inside.now = false;
+		}
+		inside.saved?.();
+		return transaction(save);
+	};
 	const deps = {
+		transactions: {
+			withTransaction: <T>(save: () => Promise<T>): Promise<T> => {
+				const mine = inside.turn.then(() => transaction(save));
+				inside.turn = mine.catch(() => undefined);
+				return mine;
+			},
+		},
 		folders: {
 			findManyByIds: (ids: readonly string[]) => step(() => ids.flatMap((id) => dirs.get(id) ?? [])),
 			listSubtree: (id: string) =>
@@ -108,8 +149,8 @@ function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 				}),
 		},
 		publicUrl: (key: string) => `https://cdn.example/${key}`,
-		record: (action: string, metadata: Record<string, unknown>) =>
-			step(() => audit.push({ action, ...(metadata as { files: string[]; folders: string[] }) })),
+		record: (action: string, metadata: Record<string, unknown>, by?: string | null) =>
+			step(() => audit.push({ action, by, ...(metadata as { files: string[]; folders: string[] }) })),
 		actor: 'adm_1',
 		storage: {
 			deleteMany: (keys: readonly string[]) =>
@@ -170,8 +211,8 @@ describe('deleting for good, a hundred photos at a time', () => {
 			250,
 			[],
 		]);
-		expect(world.audit).toHaveLength(1);
-		expect(world.audit[0]?.files).toHaveLength(250);
+		// Each hundred has its line, saved with it; the worker found nothing left to remove and wrote none.
+		expect(world.audit.map((line) => line.files.length)).toEqual([100, 100, 50]);
 	});
 
 	it('pressed twice at the same moment, or again before the worker came, deletes each file once', async () => {
@@ -182,6 +223,7 @@ describe('deleting for good, a hundred photos at a time', () => {
 		expect([...world.queue.values()].map((job) => job.photos.length)).toEqual([100, 100, 30]);
 		await world.work();
 		expect([world.records.size, world.stored.size, world.deletedTwice]).toEqual([0, 0, []]);
+		expect(world.audit.flatMap((line) => line.files).sort()).toEqual(ids);
 	});
 
 	it('stopped before any one of its steps, loses no file: a photo is whole in Trash, or goes with all it has', async () => {
@@ -202,10 +244,19 @@ describe('deleting for good, a hundred photos at a time', () => {
 			expect([...world.links].sort()).toEqual([...world.records.keys()].sort());
 			// What went has its email pictures noted for Clean up, and nothing else has.
 			expect(world.noted.size).toBe(150 - world.records.size);
+			// And it has its line: every photo that went is named once, and the folder when it went.
+			const named = () => world.audit.flatMap((line) => line.files).sort();
+			expect(named()).toEqual(
+				all()
+					.map((row) => row.id)
+					.filter((id) => !world.records.has(id)),
+			);
+			expect(world.audit.flatMap((line) => line.folders)).toEqual(world.dirs.size ? [] : ['fld_a']);
 			// Pressed again, the rest goes too.
 			if (world.dirs.size) await world.press([], ['fld_a']);
 			await world.work();
 			expect([world.records.size, world.stored.size, world.dirs.size, world.deletedTwice]).toEqual([0, 0, 0, []]);
+			expect(named()).toEqual(all().map((row) => row.id));
 		}
 	});
 
@@ -231,7 +282,37 @@ describe('deleting for good, a hundred photos at a time', () => {
 			expect([world.records.size, world.stored.size, world.stars.size, world.links.size]).toEqual([0, 0, 0, 0]);
 			expect(world.purged.length).toBeGreaterThan(0);
 			expect(world.noted.size).toBe(3);
+			// The line the request could not write names who pressed, whatever the worker stopped at.
+			expect(world.audit).toEqual([
+				{
+					action: 'media.delete_forever',
+					by: 'adm_1',
+					files: ['med_0000', 'med_0001', 'med_0002'],
+					folders: [],
+				},
+			]);
 		}
+	});
+
+	it('keeps a folder that is put back while its files go', async () => {
+		const folder = { id: 'fld_a', ancestors: [], trashedAt: TRASHED } as unknown as MediaFolder;
+		const world = shop(some(3, { folderId: 'fld_a' }), [folder]);
+		const removeRecords = world.deps.assets.hardDeleteTrashed;
+		world.deps.assets.hardDeleteTrashed = async (rows) => {
+			await removeRecords(rows);
+			world.dirs.set('fld_a', { ...folder, trashedAt: null });
+		};
+		expect(await world.press([], ['fld_a'])).toMatchObject({ ok: true, folders: [] });
+		expect([...world.dirs.keys()]).toEqual(['fld_a']);
+		expect(world.audit.map((line) => line.folders)).toEqual([[]]);
+	});
+
+	it('a job from before it said who asked has its line too, as the worker’s own', async () => {
+		const world = shop(some(1));
+		const keys = filesOf('med_0000');
+		const old = { id: 'med_0000', trashedAt: TRASHED, keys, urls: [], emailPictures: [] };
+		await finishDeletion(world.deps, { type: 'delete-media', photos: [old] });
+		expect(world.audit).toEqual([{ action: 'media.delete_forever', by: null, files: ['med_0000'], folders: [] }]);
 	});
 
 	it('leaves a photo that is put back in that moment whole, in the request and in the worker', async () => {

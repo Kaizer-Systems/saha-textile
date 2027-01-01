@@ -15,8 +15,10 @@ export interface AttributeFollowDeps {
 	changes: Pick<AttributeChangeRepository, 'waiting' | 'next' | 'moveOn' | 'end'>;
 	attributes: Pick<AttributeDefinitionRepository, 'findByCode'>;
 	products: Pick<ProductRepository, 'followAttribute'>;
-	/** Runs the work as one step: everything it writes is saved together, or nothing. */
-	inStep<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T>;
+	/** Each part is one step: everything it writes is saved together, or nothing. */
+	transactions: {
+		withTransaction<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T>;
+	};
 	/** Asks, in the running step, for these products' search entries to be written again. */
 	askForSearch(productIds: readonly string[]): Promise<void>;
 }
@@ -33,7 +35,7 @@ export function followAttributePart(
 	code: string,
 	limit = ATTRIBUTE_PRODUCTS_AT_ONCE,
 ): Promise<string[] | null> {
-	return deps.inStep(async (context) => {
+	return deps.transactions.withTransaction(async (context) => {
 		const change = await deps.changes.next(code, context);
 		if (!change) return null;
 		// The names as they are now, and what every waiting change corrected: a product never gets a new name beside an

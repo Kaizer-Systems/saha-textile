@@ -37,7 +37,7 @@ function shop(products: number, ...changes: AttributeChange[]) {
 					ids.slice(ids.indexOf(part.after) + 1).slice(0, part.limit),
 			),
 		},
-		inStep: vi.fn((work: (context: unknown) => Promise<unknown>) => work(TX)),
+		transactions: { withTransaction: vi.fn((work: (context: unknown) => Promise<unknown>) => work(TX)) },
 		askForSearch: vi.fn(async (_ids: readonly string[]) => undefined),
 		now: vi.fn(() => new Date('2027-01-02T04:30:00.000Z')),
 	};
@@ -67,7 +67,7 @@ describe('the products of a changed attribute', () => {
 		expect(deps.changes.end).toHaveBeenCalledExactlyOnceWith('c1', TX);
 		expect(rows).toEqual([]);
 		expect(await followAttributePart(as, 'colour', 2)).toBeNull();
-		expect(deps.inStep).toHaveBeenCalledTimes(4);
+		expect(deps.transactions.withTransaction).toHaveBeenCalledTimes(4);
 	});
 
 	it('go to the last of two changes at once, and the second change takes those the first had passed already', async () => {

@@ -96,6 +96,10 @@
 		{
 			"in": ["MongoProductRepository.change"],
 			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
+		},
+		{
+			"in": ["TaxonomyService.saveAttribute", "TaxonomyService.followNow"],
+			"reason": "The attribute, its line in the edit log and what its products have to follow are one step. What comes after it only hurries that on: the first part of the products is a step of its own with the request for their search entries, and the worker does all that is left after a stop."
 		}
 	],
 	"each": [
@@ -106,6 +110,10 @@
 		{
 			"in": ["MongoMediaFolderRepository.recountWrong"],
 			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
+		},
+		{
+			"in": ["followAttributeChanges"],
+			"reason": "Each part of an attribute's products is a step of its own, which also notes how far the change has come, so that a product somebody saves never waits for thousands of others. After a stop the next run goes on from there."
 		}
 	],
 	"toDo": {
@@ -264,7 +272,6 @@
 				"ProductTagsService.change": 2,
 				"ProductTagsService.save": 2,
 				"ShareSettingsService.save": 3,
-				"TaxonomyService.saveAttribute": 2,
 				"TaxonomyService.saveCategory": 2
 			},
 			"each": [

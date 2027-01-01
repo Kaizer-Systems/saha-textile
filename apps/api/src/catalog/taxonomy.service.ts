@@ -562,7 +562,7 @@ export class TaxonomyService {
 					changes: this.attributeChanges,
 					attributes: this.attributes,
 					products: this.products,
-					inStep: (work) => this.catalog.inTransaction(work),
+					transactions: { withTransaction: (work) => this.catalog.inTransaction(work) },
 					askForSearch: (productIds) => this.catalog.askForSearch(productIds),
 				},
 				code,

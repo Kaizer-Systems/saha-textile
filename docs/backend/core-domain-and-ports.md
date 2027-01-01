@@ -4,7 +4,7 @@ wide: true
 description: Dependency direction, business logic, ports and swappability.
 status: implemented
 audience: [beginner, backend]
-last_verified: '2027-01-02'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/core-domain/src
     - packages/core-domain/src/ports/index.ts
@@ -72,6 +72,9 @@ Imports point inward. Runtime calls flow outward only through a port that compos
 | `invoicing/`           | Tax invoices, credit notes and delivery bills                                                                                                                                                                                                        |
 | `gst/`                 | GST returns, schedules, annual and monthly figures, the filing calendar                                                                                                                                                                              |
 | `cash/`, `bank/`       | Cash handling and moves; bank rules, links and reconciliation                                                                                                                                                                                        |
+| `days/`                | Days and times: the day in India at a moment, and exact arithmetic on it; imports nothing, so the browser apps take it too                                                                                                                           |
+| `date-rules/`          | Which days each date field may hold, and which entries count as keyed late                                                                                                                                                                           |
+| `balances/`            | Comparing kept balances with the entries they are made of                                                                                                                                                                                            |
 | `assets/`              | Fixed asset depreciation, disposals and corrections, their ledgers, and recurring entries                                                                                                                                                            |
 | `gov-corrections/`     | Corrections asked by a government office: their entries, payments and decision                                                                                                                                                                       |
 | `date-rules/`, `days/` | Which days a field may hold, entries keyed late, and the arithmetic of days and months                                                                                                                                                               |

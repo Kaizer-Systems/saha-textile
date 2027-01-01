@@ -262,7 +262,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 						unreadable ? { leaveOut: true } : { name: 'Gopal' },
 						null,
 					);
-				} else if (file.state === 'placing') await desk.bringIn(file.id, file.choices);
+				} else if (file.state === 'placing') await desk.bringIn(file.id, file.choices, null);
 				else if (file.state === 'last_step') await desk.lastStep(file);
 				else return file;
 			}

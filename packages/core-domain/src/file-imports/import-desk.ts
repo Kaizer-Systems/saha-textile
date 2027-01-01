@@ -160,6 +160,7 @@ export class FileImportDesk {
 			waiting: null,
 			trouble: null,
 			startedBy: by,
+			broughtInBy: null,
 			startedAt: now,
 			movedAt: now,
 			endedAt: null,
@@ -312,11 +313,11 @@ export class FileImportDesk {
 	}
 
 	/** "Bring in", for the choices the person looked at; also "Try again" after a refused last step. */
-	async bringIn(id: string, choices: number): Promise<FileImport> {
+	async bringIn(id: string, choices: number, by: string | null): Promise<FileImport> {
 		return this.press(id, 'bring_in', (file) => {
 			if (file.open) throw new ImportRefusedError('import_rows_open', file);
 			if (file.choices !== choices) throw new ImportRefusedError('import_changed', file);
-			return { trouble: null };
+			return { trouble: null, broughtInBy: by };
 		});
 	}
 

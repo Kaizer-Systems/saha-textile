@@ -37,6 +37,7 @@ const FILE: FileImport = {
 	waiting: null,
 	trouble: null,
 	startedBy: 'adm_1',
+	broughtInBy: null,
 	startedAt: NOW.toISOString(),
 	movedAt: NOW.toISOString(),
 	endedAt: null,

@@ -199,6 +199,8 @@ export const FileImport = z.object({
 	waiting: FileImportWaiting.nullable(),
 	trouble: FileImportTrouble.nullable(),
 	startedBy: Id.nullable(),
+	/** Who pressed "Bring in": the edit log's line about its last step names them. */
+	broughtInBy: Id.nullable(),
 	startedAt: IsoDateTime,
 	/** When it last moved: of several, the one that waited longest goes next. */
 	movedAt: IsoDateTime,

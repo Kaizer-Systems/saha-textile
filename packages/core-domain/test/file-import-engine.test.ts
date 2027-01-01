@@ -84,7 +84,7 @@ function made(over: { asksForColumns?: boolean; most?: number; mostBytes?: numbe
 				const row = database.rowsOf(id).find(({ needs, answer }) => needs && !answer);
 				const unreadable = row?.values.amount === null;
 				await desk.answer(id, row?.row ?? 0, unreadable ? { leaveOut: true } : { name: 'Gopal' }, null);
-			} else if (file.state === 'placing') await desk.bringIn(id, file.choices);
+			} else if (file.state === 'placing') await desk.bringIn(id, file.choices, null);
 			else if (file.state === 'last_step') {
 				for (const one of await hands.imports.atLastStep(database.now.toISOString())) await desk.lastStep(one);
 			} else return file;
@@ -711,7 +711,7 @@ describe('what people do with an import', () => {
 
 		await world.goOn(id, one, 'placing');
 		const needing = world.database.rowsOf(id).filter(({ needs }) => needs);
-		expect(await code(one.desk.bringIn(id, world.find(id).choices))).toBe('import_rows_open');
+		expect(await code(one.desk.bringIn(id, world.find(id).choices, null))).toBe('import_rows_open');
 		expect(needing.length).toBeGreaterThan(1);
 		const [row] = needing;
 		// The same row answered twice at once is answered once more, and counted once.
@@ -722,12 +722,20 @@ describe('what people do with an import', () => {
 		expect(world.find(id)).toMatchObject({ open: needing.length - 1, choices: 2 });
 		for (const more of needing.slice(1)) await one.desk.answer(id, more.row, { leaveOut: true }, null);
 		const { choices } = world.find(id);
-		expect(await code(one.desk.bringIn(id, choices - 1))).toBe('import_changed');
-		const brought = await Promise.all([one.desk.bringIn(id, choices), other.desk.bringIn(id, choices)]);
+		expect(await code(one.desk.bringIn(id, choices - 1, null))).toBe('import_changed');
+		const brought = await Promise.all([
+			one.desk.bringIn(id, choices, 'adm_1'),
+			other.desk.bringIn(id, choices, 'adm_2'),
+		]);
 		expect(brought.map(({ state, run }) => [state, run])).toEqual([
 			['bringing', world.find(id).run],
 			['bringing', world.find(id).run],
 		]);
+		// Whoever pressed first is the one the edit log names, and the second press doesn't change that.
+		const { broughtInBy } = world.find(id);
+		expect(['adm_1', 'adm_2']).toContain(broughtInBy);
+		await one.desk.bringIn(id, choices, 'adm_3');
+		expect(world.find(id)).toMatchObject({ startedBy: null, broughtInBy });
 		await world.goOn(id, one, 'last_step');
 		const at = world.find(id);
 		const steps = await Promise.all([one.desk.lastStep(at), other.desk.lastStep(at)]);
@@ -834,7 +842,7 @@ describe('what people do with an import', () => {
 			expect(await code(press)).toBe('import_not_found');
 		const id = await world.brought(good(92, 12), worker);
 		expect(await code(desk.undo(id, null))).toBe('import_not_now');
-		expect(await code(desk.bringIn(id, 0))).toBe('import_not_now');
+		expect(await code(desk.bringIn(id, 0, null))).toBe('import_not_now');
 		expect(await code(desk.answer(id, 1, {}, null))).toBe('import_not_now');
 		expect(await code(desk.uploadParts(id, [1]))).toBe('import_not_now');
 		await world.goOn(id, worker, 'placing');
@@ -891,7 +899,7 @@ describe('what people do with an import', () => {
 		const refused = await world.goOn(id, worker);
 		expect(refused).toMatchObject({ state: 'needs_you', trouble: { code: 'period_locked' } });
 		expect(seen(world.database)).toEqual([]);
-		expect((await worker.desk.bringIn(id, refused.choices)).state).toBe('last_step');
+		expect((await worker.desk.bringIn(id, refused.choices, null)).state).toBe('last_step');
 		expect(await world.goOn(id, worker)).toMatchObject({ state: 'needs_you', trouble: { code: 'period_locked' } });
 		expect(await worker.desk.chooseAgain(id)).toMatchObject({ state: 'matching', written: true, trouble: null });
 		const placing = await world.goOn(id, worker, 'placing');
@@ -916,7 +924,7 @@ describe('what people do with an import', () => {
 		expect(await world.goOn(id, worker)).toMatchObject({ state: 'needs_you', trouble: { code: 'names_changed' } });
 		expect(seen(world.database)).toEqual([]);
 		// Pressing "Try again" doesn't help, choosing again does.
-		await worker.desk.bringIn(id, world.find(id).choices);
+		await worker.desk.bringIn(id, world.find(id).choices, null);
 		expect((await world.goOn(id, worker)).trouble?.code).toBe('names_changed');
 		await worker.desk.chooseAgain(id);
 		expect(await world.goOn(id, worker)).toMatchObject({ state: 'brought_in', basis: 'of tomorrow' });

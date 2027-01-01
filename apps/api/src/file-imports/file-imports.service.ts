@@ -130,7 +130,7 @@ export class FileImportsService {
 	}
 
 	bringIn(id: string, choices: number, principal: AuthenticatedPrincipal): Promise<FileImportView> {
-		return this.pressed(id, principal, () => this.desk.bringIn(id, choices));
+		return this.pressed(id, principal, () => this.desk.bringIn(id, choices, principal.userId));
 	}
 
 	chooseAgain(id: string, principal: AuthenticatedPrincipal): Promise<FileImportView> {

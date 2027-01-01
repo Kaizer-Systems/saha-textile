@@ -18,10 +18,7 @@ const TAX_INVOICES =
  * shop and the admin follows: they run in their own project (`admin-money-screens`), after those that sell.
  */
 const MONEY_SCREENS =
-	/[\\/](books-dates|business-set-off|date-settings|eway-times|money-screens|opening-stock|party-money|tds-payments)\.admin\.spec\.ts$/;
-
-/** The one that empties the details papers print, and the one that gives the company another name (`admin-shop-details`). */
-const SHOP_DETAILS = /[\\/](shop-details|detail-changes)\.admin\.spec\.ts$/;
+	/[\\/](books-dates|business-set-off|date-settings|detail-changes|eway-times|money-screens|opening-stock|party-money|tds-payments)\.admin\.spec\.ts$/;
 
 /**
  * Pays at the test gateway in every case, so it is listed only when the gateway simulator runs: in the gateway round of
@@ -72,7 +69,13 @@ export default defineConfig({
 		{
 			name: 'admin',
 			testMatch: /admin\.spec\.ts/,
-			testIgnore: [/dark-mode\.admin\.spec\.ts/, SHOP_DETAILS, MONEY_SCREENS, TAX_INVOICES, ...NEEDS_GATEWAY],
+			testIgnore: [
+				/dark-mode\.admin\.spec\.ts/,
+				/shop-details\.admin\.spec\.ts/,
+				MONEY_SCREENS,
+				TAX_INVOICES,
+				...NEEDS_GATEWAY,
+			],
 			dependencies: ['admin-setup'],
 			use: {
 				...devices['Desktop Chrome'],
@@ -80,11 +83,11 @@ export default defineConfig({
 				storageState: 'node_modules/.cache/playwright/admin-state.json',
 			},
 		},
-		// Shop details empties the phone and the email papers print, and detail-changes renames the company for a moment: they
-		// run after every other admin spec rather than beside the business flows that buy stock.
+		// Shop details empties the phone and the email papers print, so it runs after every other admin spec rather than
+		// beside the business flows that buy stock.
 		{
 			name: 'admin-shop-details',
-			testMatch: SHOP_DETAILS,
+			testMatch: /shop-details\.admin\.spec\.ts/,
 			dependencies: ['admin'],
 			use: {
 				...devices['Desktop Chrome'],
@@ -111,7 +114,7 @@ export default defineConfig({
 		},
 		// The set-off spec and the screens of the books, stock and payroll date the books from last month, and those
 		// screens switch payroll on, which every other spec sells without: they run once those are done. So do the
-		// payments with TDS, which date the books and give the company its TAN.
+		// payments with TDS, which date the books and give the company its TAN, and the one that renames the company.
 		{
 			name: 'admin-money-screens',
 			testMatch: MONEY_SCREENS,

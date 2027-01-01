@@ -42,8 +42,16 @@ test.describe('A detail that papers carry changes', () => {
 		const api = new AdminApi(context.request);
 		await ensureShopDetails(api);
 		await ensureBooksFrom(api, `${indianDay(-31).slice(0, 7)}-01`);
-		company = (await api.ok<{ legalName: string }>('GET', '/admin/company')).legalName;
-		expect(company, 'the company has a legal name').not.toBe('');
+		// A fresh database has a company without a name. Papers of the specs before may have gone out without one: that is
+		// put right, as the window would.
+		const profile = await api.ok<Json & { legalName: string; updatedAt: string | null }>('GET', '/admin/company');
+		company = profile.legalName || 'Saha Textile';
+		if (!profile.legalName)
+			await api.ok('PUT', '/admin/company', {
+				profile: { ...profile, legalName: company },
+				expectedUpdatedAt: profile.updatedAt,
+				change: { kind: 'slip', reason: 'The name was not typed yet' },
+			});
 
 		const made = await api.ok('POST', '/admin/suppliers', {
 			legalName: supplier.was,

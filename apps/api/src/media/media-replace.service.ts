@@ -363,7 +363,10 @@ export class MediaReplaceService {
 		return { phase: next.phase, made: next.made, total: next.total, error: next.error, places };
 	}
 
-	/** Stops a Replace still uploading, or clears one that failed; the new photo's bytes go. */
+	/**
+	 * Stops a Replace still uploading, or clears one that failed; the new photo's bytes go. A focal point, a new name and
+	 * a refresh run on the photo's own original, which stays.
+	 */
 	async cancel(id: string): Promise<void> {
 		const asset = await this.assets.findById(id);
 		if (!asset || asset.deletedAt)
@@ -374,7 +377,7 @@ export class MediaReplaceService {
 			if (!asset.replacing) return;
 			throw refuse('not_cancellable');
 		}
-		if (key) await this.storage.delete(key).catch(() => undefined);
+		if (key && key !== cleared.originalStorageKey) await this.storage.delete(key).catch(() => undefined);
 		await this.storageCheck.release(holdId(id));
 	}
 

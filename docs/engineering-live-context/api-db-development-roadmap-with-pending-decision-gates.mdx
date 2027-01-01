@@ -568,6 +568,10 @@ The full design and build order are in `production-deployment-plan.mdx`.
   `www.sahatextile.com/Handloom_Cotton?page=2` from an older site, which now answers 404. Use
   Search Console's indexed list and clicks to decide each address. Nothing here takes effect before
   launch. The 33 unresolved addresses and the first proposal are in the 2026-11-07 notes.
+  Old product addresses have the same shape as ours (`/product/<slug>/`), so since 88e973ac2 they
+  answer 404 instead of 410 and each needs a 410 row: 10 are prepared and wait for approval, the 8
+  test entries in the old shop's product sitemap on 2027-01-02 and 2 product pages read on
+  2026-06-28, when that sitemap listed 23 (the other names were not kept).
 
 #### Open items carried into this chunk (2026-11-03)
 

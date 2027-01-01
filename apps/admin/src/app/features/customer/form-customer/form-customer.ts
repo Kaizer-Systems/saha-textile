@@ -60,6 +60,7 @@ import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
+import { MadeFrom } from '@shared/util/made-from';
 import { numberedCountries } from '@shared/util/numbered-countries';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
 
@@ -208,6 +209,8 @@ export class FormCustomer {
 	private syncSignature = '';
 
 	readonly customer = computed(() => this.customerQuery.data() ?? null);
+	/** Details is filled again only while nothing was typed there: an address saved in its tab reads the customer anew. */
+	private readonly madeFrom = new MadeFrom<Record<string, unknown>>();
 	readonly addresses = computed<CustomerAddress[]>(() => {
 		if (this.type() === 'create') return this.draftAddresses();
 		return this.customer()?.addresses ?? [];
@@ -278,16 +281,19 @@ export class FormCustomer {
 			email: string;
 			phone: string;
 			status: 'pending' | 'active' | 'disabled' | 'locked';
+			shown: Record<string, unknown>;
 		}) =>
 			lastValueFrom(
 				this.gateway.update(vars.customerId, {
+					expectedUpdatedAt: this.madeFrom.expectedUpdatedAt,
 					displayName: vars.displayName,
 					email: vars.email,
 					phone: vars.phone,
 					status: vars.status,
 				}),
 			),
-		onSuccess: () => {
+		onSuccess: ({ updatedAt }, { customerId, shown }) => {
+			this.madeFrom.saved({ id: customerId, updatedAt }, shown);
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
 		},
@@ -404,13 +410,15 @@ export class FormCustomer {
 
 			const parsed = this.splitPhone(customer.phone ?? '');
 			this.savedCode.set(parsed.countryCode);
-			this.form.patchValue({
+			const details = {
 				displayName: customer.displayName ?? '',
 				email: customer.email ?? '',
 				country_code: parsed.countryCode,
 				phone: parsed.localPhone,
 				status: customer.status === 'deleted' ? 'disabled' : customer.status,
-			});
+			};
+			if (!this.madeFrom.fillsWith(customer, details, this.details())) return;
+			this.form.patchValue(details);
 			// A dropdown empties a value its list doesn't hold: the code goes in again once its list is drawn with it.
 			afterNextRender(() => this.form.get('country_code')?.setValue(parsed.countryCode), {
 				injector: this.injector,
@@ -556,6 +564,12 @@ export class FormCustomer {
 		};
 	}
 
+	/** What Details shows now, in the order it is filled in. */
+	private details(): Record<string, unknown> {
+		const { displayName, email, country_code, phone, status } = this.form.getRawValue();
+		return { displayName, email, country_code, phone, status };
+	}
+
 	submit() {
 		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
@@ -605,6 +619,7 @@ export class FormCustomer {
 			email,
 			phone,
 			status,
+			shown: this.details(),
 		});
 	}
 

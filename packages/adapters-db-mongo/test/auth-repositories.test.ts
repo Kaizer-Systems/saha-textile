@@ -648,8 +648,12 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 
 		it('sets a status and records a login', async () => {
 			await repo.setStatus(id, 'locked');
+			const changed = (await CustomerModel.findById(id).lean().exec())?.updatedAt;
 			await repo.recordSuccessfulLogin(id, at);
 			expect((await repo.findAuthStateById(id))?.status).toBe('locked');
+			// Signing in is no change of the record: a form staff have open is not an older copy by it.
+			const row = await CustomerModel.findById(id).lean().exec();
+			expect([row?.lastLoginAt, row?.updatedAt]).toEqual([new Date(at), changed]);
 		});
 	});
 

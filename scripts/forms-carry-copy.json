@@ -112,7 +112,6 @@
 	},
 	"toDo": {
 		"people, money and settings": [
-			"PATCH /admin/customers/:customerId",
 			"PUT /admin/customers/:customerId/address-book/:addressId",
 			"PATCH /admin/customers/:customerId/addresses/:addressId",
 			"PUT /admin/locations/users/:userId",

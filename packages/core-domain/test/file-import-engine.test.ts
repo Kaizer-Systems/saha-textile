@@ -1,5 +1,5 @@
 import type { FileImport } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { FileImportDesk, FileImportEngine, hasWork, importPartBytes, type ImportRefusedError } from '../src/index';
 import { madeFile, readLetters, type MadeFile } from './file-import-made-files';
@@ -8,7 +8,7 @@ import { EndedHere, Hands, MadeDatabase, madeKind, MadeStorage } from './file-im
 type Moment = ConstructorParameters<typeof Hands>[1];
 
 /** A database, a storage and the people and workers on them. */
-function made(over: { asksForColumns?: boolean; most?: number; mostBytes?: number; pieceBytes?: number } = {}) {
+function made(over: { asksForColumns?: boolean; most?: number | null; mostBytes?: number; pieceBytes?: number } = {}) {
 	const storage = new MadeStorage();
 	storage.pieceBytes = over.pieceBytes ?? 16;
 	const database = new MadeDatabase(storage);
@@ -17,7 +17,7 @@ function made(over: { asksForColumns?: boolean; most?: number; mostBytes?: numbe
 	let ids = 0;
 
 	/** One worker, or one request: each has hands of its own. */
-	const worker = (moment?: Moment, kindOver: Parameters<typeof madeKind>[1] = {}, most = over.most ?? 3) => {
+	const worker = (moment?: Moment, kindOver: Parameters<typeof madeKind>[1] = {}, most = over.most) => {
 		const hands = new Hands(database, moment);
 		const kind = madeKind(hands, { asksForColumns: over.asksForColumns ?? false, ...kindOver });
 		const now = () => database.now;
@@ -34,7 +34,8 @@ function made(over: { asksForColumns?: boolean; most?: number; mostBytes?: numbe
 				database.now = new Date(database.now.getTime() + ms);
 			},
 			onFault: (error) => faults.push(error),
-			most,
+			// Null: as many as it takes by itself.
+			...(most === null ? {} : { most: most ?? 3 }),
 			...(over.mostBytes ? { mostBytes: over.mostBytes } : {}),
 		});
 		const desk = new FileImportDesk({
@@ -143,6 +144,20 @@ describe('bringing in a file', () => {
 			expect(new Set(ends.map((end) => JSON.stringify(end))).size).toBe(1);
 		}
 	}, 60_000);
+
+	it('brings a file in and takes it back with the batches it chooses by itself', async () => {
+		const world = made({ most: null, pieceBytes: 1_000 });
+		const worker = world.worker();
+		const file = good(79, 900);
+		const id = await world.brought(file, worker);
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'brought_in', rows: shown(file).length });
+		expect(seen(world.database)).toEqual(shown(file));
+		await worker.desk.undo(id, null);
+		await world.goOn(id, worker);
+		expect(seen(world.database)).toEqual([]);
+		expect(world.database.writtenOf(id)).toEqual([]);
+		expect(world.database.broken).toEqual([]);
+	});
 
 	it('holds no more of the waiting rows at once than of the file, however large they are', async () => {
 		const file = good(71, 40);
@@ -447,6 +462,44 @@ describe('bringing in a file', () => {
 		expect(world.database.broken).toEqual([]);
 	});
 
+	it('waits with an import of a kind it doesn’t know, as an older worker beside a newer API does', async () => {
+		const world = made();
+		const worker = world.worker();
+		const id = await world.brought(good(80, 9), worker);
+		const known = await world.goOn(id, worker, 'last_step');
+		world.database.tamper(`import|${id}`, { ...known, kind: 'of tomorrow' });
+		await expect(worker.desk.lastStep(world.find(id))).rejects.toThrow('of tomorrow counts here');
+		world.database.tamper(`import|${id}`, { ...known, kind: 'of tomorrow', state: 'placing' });
+		await expect(worker.desk.bringIn(id, known.choices, null)).rejects.toThrow('of tomorrow is known here');
+		world.database.tamper(`import|${id}`, { ...known, kind: 'of tomorrow', state: 'bringing' });
+		await worker.engine.round(() => false);
+		expect(String(world.faults[0])).toContain('of tomorrow is known here');
+		expect(world.find(id)).toMatchObject({ state: 'bringing', waiting: { for: 'again', times: 1 } });
+		// The worker that knows it goes on where it stands.
+		world.database.tamper(`import|${id}`, { ...world.find(id), kind: 'parcels', state: 'removing' });
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'given_up', tidied: true });
+	});
+
+	it('ends its round when the database fails just as it stops a file, and stops it in the next', async () => {
+		const world = made();
+		const worker = world.worker();
+		const id = await world.brought(good(83, 9), worker);
+		await world.goOn(id, worker, 'matching');
+		world.database.tamper(`import|${id}`, { ...world.find(id), rows: null });
+		const { change } = worker.hands.imports;
+		let away = true;
+		vi.spyOn(worker.hands.imports, 'change').mockImplementation(async (at, from, to, context) => {
+			if (to.state === 'stopped' && away) throw new Error('the database was away');
+			return change(at, from, to, context);
+		});
+		await expect(worker.engine.round(() => false)).rejects.toThrow('the database was away');
+		expect(world.find(id).state).toBe('matching');
+		away = false;
+		// Its record doesn't say how many rows there are: as with rows that are missing, nothing is written.
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'stopped', trouble: { code: 'rows_missing' } });
+		expect(world.storage.open).toBe(0);
+	});
+
 	it('takes turns with the other imports, batch by batch', async () => {
 		const world = made({ most: 2 });
 		const worker = world.worker();
@@ -662,6 +715,19 @@ describe('a file that can’t be brought in as it is', () => {
 		expect(bad.world.database.broken).toEqual([]);
 	});
 
+	it('stops when its record names no file, before its heading is read and after', async () => {
+		for (const headed of [false, true]) {
+			const world = made();
+			const worker = world.worker();
+			const id = await world.brought(good(84, 9), worker);
+			if (headed) await worker.engine.round(() => world.find(id).at.row > 3);
+			const stands = world.find(id);
+			expect([stands.state, stands.head !== null]).toEqual(['reading', headed]);
+			world.database.tamper(`import|${id}`, { ...stands, file: { ...stands.file, key: null } });
+			expect(await world.goOn(id, worker)).toMatchObject({ state: 'stopped', trouble: { code: 'file_changed' } });
+		}
+	});
+
 	it('stops when the file is another one than it began with, or is gone', async () => {
 		for (const gone of [true, false])
 			for (const until of ['reading', 'checking'] as const) {
@@ -744,6 +810,44 @@ describe('the check before anything counts', () => {
 			'sums',
 		);
 		expect(await what(tampered(record(({ head }) => ({ head: { ...head, line: 5 } }))))).toBe('lines');
+	});
+
+	it('finds written rows that the database adds up to something else, though each reads as it should', async () => {
+		const world = made();
+		const worker = world.worker();
+		const id = await world.brought(good(81, 16), worker);
+		const { writtenTotals } = worker.kind;
+		const answers: ((stand: Awaited<ReturnType<typeof writtenTotals>>) => object)[] = [
+			({ rows }) => ({ rows: rows + 1 }),
+			({ sums }) => ({ sums: { amount: String(BigInt(sums.amount ?? 0) + 1n) } }),
+		];
+		for (const answer of answers) {
+			const at = await world.goOn(id, worker, 'checking');
+			worker.kind.writtenTotals = async (...asked) => {
+				const stand = await writtenTotals(...asked);
+				return { ...stand, ...answer(stand) };
+			};
+			expect(await world.goOn(id, worker)).toMatchObject({
+				state: 'stopped',
+				trouble: {
+					code: 'check_differs',
+					details: { what: 'written' },
+					number: world.database.rowsOf(id)[0]?.number,
+				},
+			});
+			expect(seen(world.database)).toEqual([]);
+			world.database.tamper(`import|${id}`, at);
+		}
+	});
+
+	it('names no row where the one it fails at is missing', async () => {
+		const world = made();
+		const worker = world.worker();
+		const id = await world.brought(good(85, 9), worker);
+		const stands = await world.goOn(id, worker, 'matching');
+		world.database.tamper(key('row', id, 1), undefined);
+		world.database.tamper(`import|${id}`, { ...stands, begun: 99 });
+		expect((await world.goOn(id, worker)).trouble).toEqual({ code: 'row_fails', number: null, details: {} });
 	});
 
 	it('stops before anything is written where waiting rows are missing, as after an older backup was put back', async () => {
@@ -938,6 +1042,57 @@ describe('what people do with an import', () => {
 		expect(again.id).not.toBe(id);
 		expect(await code(desk.giveUp(again.id))).toBe('done');
 		expect(await code(desk.giveUp(again.id))).toBe('done');
+	});
+
+	it('is answered by what somebody else did at the same moment: the same file, or the stopped one given up', async () => {
+		const world = made();
+		const [one, other] = [world.worker(), world.worker()];
+		const file = good(86, 9);
+		const asked = { kind: 'parcels' as const, placeId: 'shop', name: 'list.csv', by: null };
+		const own = { ...asked, sameness: 'same', bytes: file.bytes.byteLength };
+		const { underWay } = one.hands.imports;
+		/** After the first look, and before anything is written, the other one does this. */
+		const meanwhile = (act: () => Promise<unknown>) =>
+			vi.spyOn(one.hands.imports, 'underWay').mockImplementationOnce(async (kind, placeId) => {
+				const standing = await underWay(kind, placeId);
+				await act();
+				return standing;
+			});
+		meanwhile(() => other.desk.start(own));
+		const { id, file: begun } = await one.desk.start(own);
+		expect(world.database.imports().map((found) => found.id)).toEqual([id]);
+		expect([...world.storage.uploads.keys()]).toEqual([begun.uploadId]);
+		world.database.truth.set(id, file);
+		await one.desk.giveUp(id);
+		meanwhile(() => other.desk.start({ ...own, sameness: 'another' }));
+		expect(await code(one.desk.start(own))).toBe('import_under_way');
+		const [stopped] = world.database.imports().filter(({ state }) => state === 'arriving');
+		world.database.tamper(`import|${stopped?.id}`, { ...stopped, state: 'stopped' });
+		meanwhile(() => other.desk.giveUp(String(stopped?.id)));
+		expect(await code(one.desk.start(own))).toBe('import_changed');
+		expect((await one.desk.start(own)).state).toBe('arriving');
+	});
+
+	it('begins the upload later when the storage was away at first, and gives it up after a day without one', async () => {
+		const world = made();
+		const { desk } = world.worker();
+		const file = good(87, 9);
+		const asked = { kind: 'parcels' as const, placeId: 'shop', name: 'list.csv', by: null, sameness: 'same' };
+		const own = { ...asked, bytes: file.bytes.byteLength };
+		world.storage.away = () => true;
+		await expect(desk.start(own)).rejects.toThrow('the storage does not answer');
+		const [begun] = world.database.imports();
+		const id = String(begun?.id);
+		expect(begun).toMatchObject({ state: 'arriving', file: { uploadId: null } });
+		expect(await code(desk.fileFinished(id))).toBe('import_file_incomplete');
+		world.later(24 * 3_600_000 - 1);
+		expect(await desk.giveUpForgotten(world.find(id))).toBe(false);
+		world.later(1);
+		expect(await desk.giveUpForgotten(world.find(id))).toBe(true);
+		world.storage.away = () => false;
+		const next = await desk.start(own);
+		expect(next.id).not.toBe(id);
+		expect(next.file.uploadId).not.toBeNull();
 	});
 
 	it('takes another file in the place of one that stopped', async () => {

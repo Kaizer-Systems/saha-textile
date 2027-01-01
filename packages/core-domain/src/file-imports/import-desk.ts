@@ -101,10 +101,9 @@ export class FileImportDesk {
 	async start(asked: ImportAsked): Promise<FileImport> {
 		const { kind, placeId, sameness } = asked;
 		const standing = await this.parts.imports.underWay(kind, placeId);
-		if (standing && standing.file.sameness === sameness && standing.file.bytes === asked.bytes) {
-			const same = afterEvent(standing.state, 'same_file');
-			if (same === 'same' || same === 'stays') return this.withUpload(standing);
-		}
+		// By the table it goes on, or says how it stands, in every state that is under way.
+		if (standing?.file.sameness === sameness && standing.file.bytes === asked.bytes)
+			return this.withUpload(standing);
 		if (standing && afterEvent(standing.state, 'another_file') === 'no')
 			throw new ImportRefusedError('import_under_way', standing);
 		const made = this.made(asked);

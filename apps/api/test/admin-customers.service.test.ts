@@ -1,10 +1,12 @@
 import { DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { ConflictException } from '@nestjs/common';
 import type { Customer } from '@saha-textile/contracts';
+import type { PasswordResetToken } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { plainSteps } from './plain-steps';
+import { waitingMessagesInMemory, wholeRound } from './waiting-messages-copy';
 
 const customerFixture = (overrides: Partial<Customer> = {}): Customer => ({
 	id: 'cus_test_1',
@@ -42,7 +44,15 @@ describe('AdminCustomersService', () => {
 		updateAddress: vi.fn(),
 		deleteAddress: vi.fn(),
 	};
-	const resets = { create: vi.fn(async (token: unknown) => token), endActivations: vi.fn(async () => 0) };
+	let links: PasswordResetToken[] = [];
+	const resets = {
+		create: vi.fn(async (token: PasswordResetToken) => void links.push(token)),
+		endActivations: vi.fn(async (_userId: string, at: string) => {
+			for (const link of links) link.usableUntil = at;
+			return links.length;
+		}),
+		findByHash: vi.fn(async (hash: string) => links.find((link) => link.tokenHash === hash) ?? null),
+	};
 	const notifications = {
 		send: vi.fn(async () => ({ status: 'sent', providerMessageId: null, outboxEntryId: 'o1' })),
 	};
@@ -62,7 +72,11 @@ describe('AdminCustomersService', () => {
 		vi.clearAllMocks();
 		customers.findByEmail.mockResolvedValue(null);
 		customers.findById.mockResolvedValue(customerFixture());
-		customers.create.mockImplementation(async (row: Customer) => row);
+		customers.create.mockImplementation(async (row: Customer) => {
+			customers.findById.mockResolvedValue(row);
+			return row;
+		});
+		links = [];
 		customers.list.mockResolvedValue({
 			items: [],
 			meta: { page: 1, pageSize: 24, total: 0, totalPages: 0, hasNext: false, hasPrev: false },
@@ -216,6 +230,105 @@ describe('AdminCustomersService', () => {
 				}),
 			).rejects.toMatchObject({ response: { issues: [{ code: 'activation_phone_needed' }] } });
 			expect(customers.create).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('the activation links of one press', () => {
+		let waiting: ReturnType<typeof waitingMessagesInMemory>;
+		const copy = (keys: object = config.cookies) =>
+			new AdminCustomersService(
+				{ ...config, cookies: keys } as never,
+				customers as never,
+				resets as never,
+				notifications as never,
+				orders as never,
+				plainSteps,
+				null,
+				null,
+				undefined,
+				undefined,
+				waiting.service,
+			);
+		const sent = () =>
+			(
+				notifications.send.mock.calls as unknown as [
+					{ channel: string; destination: string; idempotencyKey: string; variables: { token: string } },
+				][]
+			).map(([message]) => message);
+		const resend = (by = copy()) => by.resendActivation('cus_test_1', { activationChannels: ['email', 'sms'] });
+		/** The server stops right after the step; a minute later another copy's round looks. */
+		const stopped = async () => {
+			vi.spyOn(waiting.service, 'send').mockResolvedValueOnce(undefined);
+			await resend();
+			for (const row of waiting.rows.values()) row.heldUntil = 0;
+		};
+		const round = (by: () => unknown = copy) => {
+			by();
+			return waiting.service.round(wholeRound);
+		};
+
+		beforeEach(() => {
+			waiting = waitingMessagesInMemory();
+		});
+
+		it('end the older ones, go to the address each was made for, and wait for nothing once sent', async () => {
+			await resend();
+			const first = sent();
+			expect(first.map(({ channel, destination }) => [channel, destination])).toEqual([
+				['email', 'shopper@example.test'],
+				['sms', '+919876543210'],
+			]);
+			expect(waiting.rows.size).toBe(0);
+			await resend();
+			expect(new Set(sent().map(({ idempotencyKey }) => idempotencyKey)).size).toBe(4);
+			expect(links.map(({ usableUntil }) => Date.parse(String(usableUntil)) > Date.now())).toEqual([
+				false,
+				false,
+				true,
+				true,
+			]);
+		});
+
+		it('go from another copy when the server stopped after saving them, and say so in no row', async () => {
+			await stopped();
+			expect(sent()).toEqual([]);
+			expect([...waiting.rows.values()]).toMatchObject([
+				{ kind: 'customer_activation', recordId: 'cus_test_1', about: { channels: 'email,sms' } },
+			]);
+			expect(await round()).toBe('finished 1');
+			const [email] = sent();
+			// The token is made from the message's id each time it is needed, and kept nowhere.
+			expect(JSON.stringify([...links, ...waiting.rows.values()])).not.toContain(email?.variables.token);
+			expect([sent().length, waiting.rows.size]).toEqual([2, 0]);
+		});
+
+		it('are made again with the key before a planned key change', async () => {
+			await stopped();
+			await round(() => copy({ csrfSecret: 'a-new-secret', csrfSecretPrevious: config.cookies.csrfSecret }));
+			expect(sent().map(({ channel }) => channel)).toEqual(['email', 'sms']);
+		});
+
+		it('send nothing late for a link that was used, ended or ran out, or whose customer is gone', async () => {
+			await stopped();
+			const [email, sms] = links as [PasswordResetToken, PasswordResetToken];
+			email.consumedAt = new Date().toISOString();
+			sms.usableUntil = new Date().toISOString();
+			await round();
+			expect([sent(), waiting.rows.size]).toEqual([[], 0]);
+			await stopped();
+			customers.findById.mockResolvedValue(null);
+			await round();
+			expect([sent(), waiting.rows.size]).toEqual([[], 0]);
+		});
+
+		it('wait for the next round while another copy is sending them', async () => {
+			notifications.send.mockResolvedValueOnce({
+				status: 'queued',
+				providerMessageId: null,
+				outboxEntryId: 'o1',
+			});
+			await resend();
+			expect(waiting.rows.size).toBe(1);
 		});
 	});
 

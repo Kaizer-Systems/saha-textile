@@ -409,11 +409,11 @@ export class AdminCustomersService {
 
 	/** The link a message carries, made again as it was made then, while it still opens the page. */
 	private async usableLink(key: string): Promise<{ token: string; sentTo: string } | null> {
+		const hasher = new TokenHasher(this.config);
 		for (const token of messageSecrets(this.config, key)) {
-			const row = await new TokenHasher(this.config).find(token, (hash) => this.resets.findByHash(hash));
-			const { consumedAt, usableUntil, sentTo } = row?.found ?? {};
-			if (!row || consumedAt || !sentTo || Date.parse(String(usableUntil)) <= Date.now()) continue;
-			return { token, sentTo };
+			const link = (await hasher.find(token, (hash) => this.resets.findByHash(hash)))?.found;
+			if (link && !link.consumedAt && Date.parse(String(link.usableUntil)) > Date.now())
+				return { token, sentTo: String(link.sentTo) };
 		}
 		return null;
 	}

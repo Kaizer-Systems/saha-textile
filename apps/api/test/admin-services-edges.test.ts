@@ -38,7 +38,12 @@ const customersHarness = (config: Record<string, unknown> = { csrfSecret: 'peppe
 		updateAddress: vi.fn(async () => customer() as unknown),
 		deleteAddress: vi.fn(async () => customer() as unknown),
 	};
-	const resets = { create: vi.fn(async () => {}), endActivations: vi.fn(async () => 0) };
+	const links: { tokenHash: string }[] = [];
+	const resets = {
+		create: vi.fn(async (link: { tokenHash: string }) => void links.push(link)),
+		endActivations: vi.fn(async () => 0),
+		findByHash: vi.fn(async (hash: string) => links.find(({ tokenHash }) => tokenHash === hash) ?? null),
+	};
 	const notifications = { send: vi.fn(async () => ({})) };
 	const orders = { listByUser: vi.fn(async () => ({ items: [order()] as unknown[], total: 1 })) };
 	const service = new AdminCustomersService(
@@ -155,6 +160,7 @@ describe('AdminCustomersService', () => {
 
 		it('sends a blank name when there is none', async () => {
 			h.customers.create.mockResolvedValue(customer({ displayName: undefined }));
+			h.customers.findById.mockResolvedValue(customer({ displayName: undefined }));
 			await h.service.create(body({ activationChannels: ['email'] }));
 			expect(
 				(h.notifications.send.mock.calls[0] as unknown as [{ variables: { name: string } }])[0].variables.name,

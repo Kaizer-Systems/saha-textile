@@ -148,6 +148,9 @@ export class AdminCustomersController {
 	}
 
 	@Post(':customerId/activation/resend')
+	@AddsOnce<AdminCustomersController>('customerActivation', ({ customers }, { params }) =>
+		customers.get(String(params.customerId)),
+	)
 	@RequirePermissions('customer.update')
 	@ApiOperation({
 		operationId: 'resendCustomerActivation',

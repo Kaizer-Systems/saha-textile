@@ -30,12 +30,15 @@ import {
 	type NotificationPort,
 	type OrderRepository,
 	type PasswordResetTokenRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
 import { customerChanges, customerLine } from '../addresses/address-book.service';
 import { accountLink } from '../auth/account-links';
 import { LINK_ROW_KEPT_MS } from '../auth/auth.service';
+import { messageSecrets } from '../auth/message-secrets';
 import { codedRefusal } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
@@ -52,6 +55,12 @@ import {
 	PASSWORD_RESET_TOKEN_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import {
+	type WaitingList,
+	type WaitingMessageOutcome,
+	WaitingMessages,
+	withoutWaiting,
+} from '../infra/waiting-messages';
 
 const ACTIVATION_TEMPLATE = 'customer_activation';
 const ACTIVATION_TTL_MS = 48 * 60 * 60 * 1000;
@@ -77,7 +86,10 @@ export class AdminCustomersService {
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 		/** The edit log; a service made by hand writes none, and the app always wires it. */
 		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
-	) {}
+		@Inject(WaitingMessages) private readonly waiting: WaitingList = withoutWaiting(),
+	) {
+		waiting.onSend('customer_activation', (message) => this.sendActivation(message));
+	}
 
 	list(query: CustomerListQuery): Promise<CustomerListResponse> {
 		return this.customers.list(query);
@@ -125,9 +137,8 @@ export class AdminCustomersService {
 	}
 
 	/**
-	 * Creates a storefront customer without a password and mints an activation token
-	 * delivered once per selected channel (`NotificationPort`, console adapter OK). The messages go out after the step
-	 * that adds the customer: one that did not leave is sent again from the customer's page.
+	 * Creates a storefront customer without a password, with an activation link for each channel picked. The links and
+	 * the note that they are still to send are saved with the customer; the messages go right after.
 	 */
 	async create(body: CreateCustomerRequest): Promise<Customer> {
 		const email = this.normalizeEmail(body.email);
@@ -158,16 +169,18 @@ export class AdminCustomersService {
 			measurementProfiles: [],
 			guestCartId: null,
 		};
-		const customer = await this.withIdentifierGuard(() =>
+		const { customer, links } = await this.withIdentifierGuard(() =>
 			addingOnce(
 				this.transactions,
 				'customer',
-				() => this.customers.create(added),
+				async (context) => {
+					const customer = await this.customers.create(added);
+					return { customer, links: await this.activationLinks(customer, body.activationChannels, context) };
+				},
 				() => ({ id: added.id }),
 			),
 		);
-
-		await this.mintAndSendActivation(customer, body.activationChannels);
+		await this.waiting.send(links);
 		return customer;
 	}
 
@@ -231,15 +244,24 @@ export class AdminCustomersService {
 		});
 	}
 
+	/** New activation links, sent once for one press: the older links end in the same step. */
 	async resendActivation(customerId: string, body: ResendCustomerActivationRequest): Promise<Customer> {
-		const customer = await this.get(customerId);
-		if (customer.status === 'active') {
-			throw new BadRequestException(
-				codedRefusal('customer_already_active', 'Customer is already active', 'customer'),
-			);
-		}
-		this.assertActivationDestinations(body.activationChannels, customer.email, customer.phone);
-		await this.mintAndSendActivation(customer, body.activationChannels);
+		const { customer, links } = await addingOnce(
+			this.transactions,
+			'customerActivation',
+			async (context) => {
+				const customer = await this.get(customerId);
+				if (customer.status === 'active') {
+					throw new BadRequestException(
+						codedRefusal('customer_already_active', 'Customer is already active', 'customer'),
+					);
+				}
+				this.assertActivationDestinations(body.activationChannels, customer.email, customer.phone);
+				return { customer, links: await this.activationLinks(customer, body.activationChannels, context) };
+			},
+			({ links }) => links,
+		);
+		await this.waiting.send(links);
 		return customer;
 	}
 
@@ -308,17 +330,20 @@ export class AdminCustomersService {
 	/**
 	 * One activation link per channel (consent brief, 23 Dec 2026), in the `passwordResetTokens` store as `activation`
 	 * rows (hash only, single use), so the link used proves only its own address. A new send ends the older links (they
-	 * read "expired"). The SMS goes to the customer's mobile in any country (owner, 24 Dec 2026: "Activation SMS again to
-	 * both to Indian as well as international numbers", ending the 23 Dec "for now indian only").
+	 * read "expired"). Saved in the caller's step with the message that carries them; each link's token is worked out
+	 * from that message's id and its channel, and stored nowhere.
 	 */
-	private async mintAndSendActivation(customer: Customer, channels: NotificationChannel[]): Promise<void> {
+	private async activationLinks(
+		customer: Customer,
+		channels: NotificationChannel[],
+		context: TransactionContext,
+	): Promise<WaitingMessage> {
 		const nowMs = Date.now();
 		const usableUntil = nowMs + ACTIVATION_TTL_MS;
 		await this.resets.endActivations(customer.id, new Date(nowMs).toISOString(), 'expired');
-
+		const id = `customer_activation:${randomUUID()}`;
 		for (const channel of channels) {
-			const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
-			const destination = channel === 'email' ? (customer.email as string) : (customer.phone as string);
+			const [token] = messageSecrets(this.config, `${id}:${channel}`);
 			await this.resets.create({
 				id: `prt_${randomUUID()}`,
 				userId: customer.id,
@@ -331,27 +356,65 @@ export class AdminCustomersService {
 				consumedAt: null,
 				purpose: 'activation',
 				channel: channel === 'email' ? 'email' : 'sms',
-				sentTo: destination,
+				sentTo: channel === 'email' ? customer.email : customer.phone,
 				usableUntil: new Date(usableUntil).toISOString(),
 			});
+		}
+		const message: WaitingMessage = {
+			id,
+			kind: 'customer_activation',
+			recordId: customer.id,
+			about: { channels: channels.join(',') },
+		};
+		await this.waiting.keep(message, context);
+		return message;
+	}
+
+	/**
+	 * The links of one press, right after its step or by the round of another copy: each channel's own message, once
+	 * under its key. Nothing goes for a link that was used, ended by a newer one or ran out. The SMS goes to the
+	 * customer's mobile in any country (owner, 24 Dec 2026: "Activation SMS again to both to Indian as well as
+	 * international numbers", ending the 23 Dec "for now indian only").
+	 */
+	private async sendActivation({ id, recordId, about }: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const customer = await this.customers.findById(recordId);
+		if (!customer) return 'done';
+		let outcome: WaitingMessageOutcome = 'done';
+		for (const channel of String(about['channels']).split(',') as NotificationChannel[]) {
+			const key = `${id}:${channel}`;
+			const link = await this.usableLink(key);
+			if (!link) continue;
 			// The shop's activation page on this deployment, with this channel's own token. `token` alone is for the MSG91
 			// version that built the link itself, until the one with `activate_url` is approved. `name` is what the email's
 			// "Welcome, {{name}}" reads: the first name. Copied value, kept as issued on purpose: a sent message keeps the
 			// name of its day.
-			await this.notifications.send({
+			const { status } = await this.notifications.send({
 				channel,
 				category: 'transactional',
 				templateKey: ACTIVATION_TEMPLATE,
-				destination,
+				destination: link.sentTo,
 				userId: customer.id,
 				variables: {
-					activate_url: accountLink(this.config, 'storefront', '/auth/activate', token),
-					token,
+					activate_url: accountLink(this.config, 'storefront', '/auth/activate', link.token),
+					token: link.token,
 					name: greetingName(customer.displayName),
 				},
+				idempotencyKey: key,
 			});
+			if (status === 'queued') outcome = 'held';
+			this.logger.log(`Activation link for ${customer.id} by ${channel}: ${status}`);
 		}
+		return outcome;
+	}
 
-		this.logger.log(`Activation links minted for ${customer.id} on ${channels.join(',')}`);
+	/** The link a message carries, made again as it was made then, while it still opens the page. */
+	private async usableLink(key: string): Promise<{ token: string; sentTo: string } | null> {
+		for (const token of messageSecrets(this.config, key)) {
+			const row = await new TokenHasher(this.config).find(token, (hash) => this.resets.findByHash(hash));
+			const { consumedAt, usableUntil, sentTo } = row?.found ?? {};
+			if (!row || consumedAt || !sentTo || Date.parse(String(usableUntil)) <= Date.now()) continue;
+			return { token, sentTo };
+		}
+		return null;
 	}
 }

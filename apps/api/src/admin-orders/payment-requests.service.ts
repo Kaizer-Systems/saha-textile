@@ -59,6 +59,7 @@ import {
 	smsDestination,
 	type TransactionContext,
 	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -79,6 +80,13 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { AdminOrdersService, type Actor } from './admin-orders.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { PaymentRoutingService } from '../fx/payment-routing.service';
+import { addingOnce } from '../common/once/adding-once';
+import {
+	type WaitingList,
+	type WaitingMessageOutcome,
+	WaitingMessages,
+	withoutWaiting,
+} from '../infra/waiting-messages';
 import { noticeItems, noticeMoney, OrderNoticesService } from './order-notices.service';
 import { hashPayToken, payLinkToSend, PayLinks } from './pay-links';
 import { paymentLinkRows } from './payment-link-email';
@@ -125,6 +133,18 @@ const noLongerDue = (dueINR: number) =>
 /** Money that came after the order was cancelled is told once it has gone back. */
 const REFUNDED = ['refund_processed'];
 const refundPlace = (payment: Pick<OrderPayment, 'id'>): string => `refund:${payment.id}`;
+
+/** Our own message about a request: the same template by SMS and by email. */
+const REQUEST_TEMPLATE = 'order_payment_link';
+const sendsBy = ({ sends }: PaymentRequest, channel: 'sms' | 'email'): number =>
+	sends.filter((send) => send.channel === channel).length;
+/** The `nth` message of a request on its channel, the same from every server copy. */
+const requestMessage = (requestId: string, channel: 'sms' | 'email', nth: number): WaitingMessage => ({
+	id: `payment_request:${requestId}:${channel}:${nth}`,
+	kind: 'payment_request',
+	recordId: requestId,
+	about: { channel },
+});
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'unknown');
 
@@ -210,7 +230,10 @@ export class PaymentRequestsService {
 		/** A split order's parcels, for the email's Extra delivery row. Always wired: a missing provider stops the start. */
 		@Inject(SHIPMENT_REPOSITORY)
 		private readonly shipments: Pick<ShipmentRepository, 'listByOrder'> | null = null,
-	) {}
+		@Inject(WaitingMessages) private readonly waiting: WaitingList = withoutWaiting(),
+	) {
+		waiting.onSend('payment_request', (message) => this.sendLate(message));
+	}
 
 	/**
 	 * Our links, worked out from each request's id (see `PayLinks`). Made from the configuration each time it is
@@ -1063,7 +1086,11 @@ export class PaymentRequestsService {
 		return { channel, to, unavailable, text };
 	}
 
-	/** Sends our own message about a request, only because staff pressed the button (never automatic). */
+	/**
+	 * Sends our own message about a request, only because staff pressed the button (never automatic). That it was sent is
+	 * saved first, on the request and in the order's history, with the message still to go; then it goes, once for the
+	 * press. Two people who send it at the same moment send one message.
+	 */
 	async sendMessage(
 		orderId: string,
 		requestId: string,
@@ -1071,12 +1098,7 @@ export class PaymentRequestsService {
 		actor: Actor,
 		now = new Date(),
 	): Promise<{ request: PaymentRequest; status: NotificationResult['status'] }> {
-		const found = await this.requestOf(orderId, requestId);
-		const ended = () =>
-			new ConflictException(
-				codedRefusal('request_not_active', 'This request has ended; request payment again first', 'requestId'),
-			);
-		if (!isRequestActive(found, now)) throw ended();
+		const found = await this.activeRequest(orderId, requestId, now);
 		const preview = await this.messagePreview(orderId, requestId, channel);
 		if (preview.unavailable) {
 			throw new ConflictException(
@@ -1085,26 +1107,82 @@ export class PaymentRequestsService {
 				}),
 			);
 		}
-		// messagePreview names a reason whenever there is nowhere to send to, so `to` is set from here.
-		const destination = String(preview.to);
 		// The link the message carries. A request whose link cannot be built again is given its new token here, before
 		// anything is sent, and is read again as stored, so what is saved below never brings the old hash back.
-		const links = this.links;
-		const { request, link } = await payLinkToSend(links, this.requests, found);
-		if (!isRequestActive(request, now)) throw ended();
-		const order = await this.orders.get(orderId);
-		const result = await this.notifications.send({
+		await payLinkToSend(this.links, this.requests, found);
+		const at = now.toISOString();
+		// messagePreview names a reason whenever there is nowhere to send to, so `to` is set from here.
+		const send = { channel, to: String(preview.to), at, by: actor.id ?? 'unknown' };
+		const { id } = await addingOnce(
+			this.transactions,
+			'paymentRequestMessage',
+			async (context) => {
+				const request = await this.activeRequest(orderId, requestId, now);
+				const sent = sendsBy(request, channel);
+				// Somebody else sent it since this request was read: theirs is the message.
+				if (sent > sendsBy(found, channel)) return requestMessage(requestId, channel, sent);
+				const message = requestMessage(requestId, channel, sent + 1);
+				await this.requests.addSend(requestId, send, context);
+				const order = await this.orders.get(orderId);
+				await this.orders.settle(order, order.revision, actor, at, context, {
+					kind: 'message',
+					messages: [{ channel, template: REQUEST_TEMPLATE }],
+					detail: { number: request.number },
+				});
+				await this.waiting.keep(message, context);
+				return message;
+			},
+			(message) => message,
+		);
+		return this.messageSent(orderId, requestId, channel, id, now);
+	}
+
+	/**
+	 * Sends a request's message that is saved, and says what became of it. The same press again comes here too: its key in
+	 * the message outbox sends it once and gives the first one's answer.
+	 */
+	async messageSent(
+		orderId: string,
+		requestId: string,
+		channel: 'sms' | 'email',
+		messageId: string,
+		now = new Date(),
+	): Promise<{ request: PaymentRequest; status: NotificationResult['status'] }> {
+		const request = await this.activeRequest(orderId, requestId, now);
+		const status = await this.deliver(request, channel, messageId).catch((error: unknown) => {
+			this.logger.warn(`${messageId} waits for the next round: ${reasonOf(error)}`);
+			return 'queued' as const;
+		});
+		if (status !== 'queued') await this.waiting.done(messageId);
+		return { request: this.links.withLink(request), status };
+	}
+
+	/** A message a stopped server left behind: nothing goes once its request has ended. */
+	private async sendLate({ id, recordId, about }: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const request = await this.requests.findById(recordId);
+		if (!request || !isRequestActive(request, new Date())) return 'done';
+		const status = await this.deliver(request, about['channel'] as 'sms' | 'email', id);
+		return status === 'queued' ? 'held' : 'done';
+	}
+
+	private async deliver(
+		request: PaymentRequest,
+		channel: 'sms' | 'email',
+		idempotencyKey: string,
+	): Promise<NotificationResult['status']> {
+		const order = await this.orders.get(request.orderId);
+		const { status } = await this.notifications.send({
 			channel,
 			category: 'transactional',
-			templateKey: 'order_payment_link',
-			destination,
+			templateKey: REQUEST_TEMPLATE,
+			destination: String(channel === 'sms' ? request.sentTo.mobile : request.sentTo.email),
 			variables: {
 				// "Hello Ananya": the first name, as the template's note asks.
 				name: greetingName(order.buyer?.name),
 				order_number: channel === 'sms' ? messageForm(order.orderNumber) : order.orderNumber,
 				// What the link asks, in its own currency, and its end in India time, named (as the pay page writes it).
 				total: noticeMoney(request.amount, request.currency),
-				pay_url: link ?? '',
+				pay_url: this.links.linkOf(request) ?? '',
 				valid_until: `${indiaDateTime(request.expiresAt)} India time`,
 				// The email also lists the order (template order_payment_link): its items and money rows as the order
 				// holds them, in the order's currency, and how the link's gateway takes the money. The SMS has no room
@@ -1112,26 +1190,24 @@ export class PaymentRequestsService {
 				...(channel === 'email'
 					? {
 							items: noticeItems(order),
-							...paymentLinkRows(order, request, (await this.shipments?.listByOrder(orderId)) ?? []),
+							...paymentLinkRows(order, request, (await this.shipments?.listByOrder(order.id)) ?? []),
 							pays_by: PAYS_BY[request.gateway],
 						}
 					: {}),
 			},
 			...(order.userId ? { userId: order.userId } : {}),
-			idempotencyKey: `${request.id}:${channel}:${request.sends.length + 1}`,
+			idempotencyKey,
 		});
-		const at = now.toISOString();
-		const send = { channel, to: destination, at, by: actor.id ?? 'unknown' };
-		await this.transactions.withTransaction(async (context) => {
-			await this.requests.addSend(request.id, send, context);
-			const fresh = await this.orders.get(orderId);
-			await this.orders.settle(fresh, fresh.revision, actor, at, context, {
-				kind: 'message',
-				messages: [{ channel, template: 'order_payment_link' }],
-				detail: { number: request.number, status: result.status },
-			});
-		});
-		return { request: links.withLink(await this.requestOf(orderId, requestId)), status: result.status };
+		return status;
+	}
+
+	private async activeRequest(orderId: string, requestId: string, now: Date): Promise<PaymentRequest> {
+		const request = await this.requestOf(orderId, requestId);
+		if (!isRequestActive(request, now))
+			throw new ConflictException(
+				codedRefusal('request_not_active', 'This request has ended; request payment again first', 'requestId'),
+			);
+		return request;
 	}
 
 	private async requestOf(orderId: string, requestId: string): Promise<PaymentRequest> {

@@ -79,6 +79,7 @@ import {
 	type OrderPaymentRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	type WaitingMessage,
 	addDays,
 	daysBetween,
 } from '@saha-textile/core-domain';
@@ -106,6 +107,12 @@ import { GIFT_CARD_CODES, GIFT_CARD_SEND_QUEUE } from './gift-card-tokens';
 import type { GiftCardCodes } from './gift-card-codes';
 import { GiftCardNotices } from './gift-card-notices';
 import { addingOnce } from '../common/once/adding-once';
+import {
+	type WaitingList,
+	type WaitingMessageOutcome,
+	WaitingMessages,
+	withoutWaiting,
+} from '../infra/waiting-messages';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
@@ -121,6 +128,9 @@ const giftCardLines = (order: Pick<Order, 'giftCards'>): OrderGiftCard[] => orde
  * is taken over by the next round.
  */
 const ISSUE_CLAIM_MS = 2 * 60_000;
+
+/** A card somebody bought that still holds good: stopped, paid back or given away by us, it isn't sent again. */
+const mayResend = ({ blocked, refundedAt, kind }: GiftCard): boolean => !blocked && !refundedAt && kind === 'sold';
 
 /** Lots read at a time when the round looks for reminders to send. */
 const REMIND_PAGE = 200;
@@ -175,7 +185,10 @@ export class GiftCardsService {
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 		/** Which day a promotional card may end on. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
-	) {}
+		@Inject(WaitingMessages) private readonly waiting: WaitingList = withoutWaiting(),
+	) {
+		waiting.onSend('gift_card', (message) => this.sendLate(message));
+	}
 
 	/* ------------------------------------------------------------------ the ledger */
 
@@ -521,7 +534,12 @@ export class GiftCardsService {
 	}
 
 	/** Sends the card and records it; a failure leaves it for the next round. */
-	private async send(card: GiftCard, now: Date, to: 'recipient' | 'holder' = 'recipient'): Promise<boolean> {
+	private async send(
+		card: GiftCard,
+		now: Date,
+		to: 'recipient' | 'holder' = 'recipient',
+		again?: string,
+	): Promise<boolean> {
 		const sealed = await this.cards.sealedCode(card.id);
 		const code = sealed ? this.codes.unseal(sealed) : null;
 		if (!code || !this.notices) return false;
@@ -539,6 +557,7 @@ export class GiftCardsService {
 			email: to === 'holder' ? holderEmail : card.delivery === 'self' ? buyerEmail : card.recipientEmail,
 			mobile: to === 'holder' || card.delivery === 'self' ? null : card.recipientMobile,
 			self: card.delivery === 'self' && to === 'recipient',
+			again,
 		});
 		if (!sent) return false;
 		// The email takes time: only the moment it went is written, so a claim, a spend or a stop made meanwhile stays.
@@ -1443,7 +1462,7 @@ export class GiftCardsService {
 			sizes: art?.sizes ?? [],
 			remindOn: own ? reminderDays(own.expiresOn) : [],
 			can: {
-				resend: !card.blocked && !card.refundedAt && card.kind === 'sold',
+				resend: mayResend(card),
 				block: !card.blocked && !card.refundedAt && lots.some((lot) => spendable(lot, today)),
 				refundToBuyer: buyerRefundAllowed(card, now),
 			},
@@ -1461,15 +1480,49 @@ export class GiftCardsService {
 		return card;
 	}
 
-	/** Resend to holder: the recipient again while nobody has added it, else the holder by email. */
+	/**
+	 * Resend to holder: the recipient again while nobody has added it, else the holder by email. Who asked for it is saved
+	 * first, with the message still to go; then it goes, once for the press.
+	 */
 	async resend(id: string, actor: Actor, now = new Date()): Promise<GiftCard> {
-		const card = await this.card(id);
-		if (card.blocked || card.refundedAt || card.kind !== 'sold')
-			throw new ConflictException(codedRefusal('gift_card_cannot_resend', 'This card can’t be sent', 'id'));
-		const sent = await this.send(card, now, card.heldBy ? 'holder' : 'recipient');
+		const messageId = `gift_card:${randomUUID()}`;
+		await addingOnce(
+			this.tx,
+			'giftCardMessage',
+			async (context) => {
+				const { last4 } = await this.cardToResend(id, context);
+				await this.log.append(actor.id, 'giftCard.resend', 'giftCard', id, [], { last4 }, context);
+				await this.waiting.keep({ id: messageId, kind: 'gift_card', recordId: id, about: { last4 } }, context);
+			},
+			() => ({ id: messageId }),
+		);
+		return this.resent(id, messageId, now);
+	}
+
+	/**
+	 * Sends a card that was asked for again. The same press again comes here too: its key in the message outbox sends it
+	 * once.
+	 */
+	async resent(id: string, messageId: string, now = new Date()): Promise<GiftCard> {
+		const card = await this.cardToResend(id);
+		const sent = await this.send(card, now, card.heldBy ? 'holder' : 'recipient', messageId);
+		await this.waiting.done(messageId);
 		if (!sent) throw new ConflictException(codedRefusal('gift_card_not_sent', 'The card could not be sent', 'id'));
-		await this.log.append(actor.id, 'giftCard.resend', 'giftCard', id, [], { last4: card.last4 });
 		return this.card(id);
+	}
+
+	/** A card a stopped server left behind: nothing goes once it was stopped or paid back. */
+	private async sendLate({ id, recordId }: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const card = await this.cards.getCard(recordId);
+		if (card && mayResend(card)) await this.send(card, new Date(), card.heldBy ? 'holder' : 'recipient', id);
+		return 'done';
+	}
+
+	private async cardToResend(id: string, context?: TransactionContext): Promise<GiftCard> {
+		const card = await this.card(id, context);
+		if (!mayResend(card))
+			throw new ConflictException(codedRefusal('gift_card_cannot_resend', 'This card can’t be sent', 'id'));
+		return card;
 	}
 
 	/**

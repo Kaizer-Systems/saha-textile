@@ -1,4 +1,4 @@
-import { createHmac, randomInt, randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import type {
@@ -42,7 +42,7 @@ import type {
 	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { purposeKeys, seal, unseal } from '../common/sealing';
+import { seal, unseal } from '../common/sealing';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { accountLink, type AccountPage } from './account-links';
 import { TokenHasher } from './token-hasher';
@@ -554,11 +554,6 @@ export class AuthService {
 		return this.queue('admin_password_reset', identifier);
 	}
 
-	/** The keys of the messages still to send: one seals the address, the other makes the code or link. */
-	private messageKeys(use: 'address sealing' | 'codes and links'): readonly Buffer[] {
-		return purposeKeys(this.config, 'saha-textile-account-message', use);
-	}
-
 	/**
 	 * Writes down that a message was asked for, the same write for every address, and sends it once the request has been
 	 * answered. The row is what makes it safe to answer first: a copy that stops now leaves it for another
@@ -570,7 +565,7 @@ export class AuthService {
 			{
 				id: `pam_${randomUUID()}`,
 				kind,
-				sealedIdentifier: seal(this.messageKeys('address sealing'), identifier),
+				sealedIdentifier: seal(messageKeys(this.config, 'address sealing'), identifier),
 			},
 			{ sendWithinMs: lifeMs / 2, holdMs: ACCOUNT_MESSAGE_HOLD_MS },
 		);
@@ -598,7 +593,7 @@ export class AuthService {
 	 */
 	private async sendPending(message: PendingAccountMessage): Promise<boolean> {
 		try {
-			const identifier = unseal(this.messageKeys('address sealing'), message.sealedIdentifier);
+			const identifier = unseal(messageKeys(this.config, 'address sealing'), message.sealedIdentifier);
 			const result = identifier === null ? null : await this.sendAsked(message, identifier);
 			if (result?.status === 'queued') return false;
 			if (result?.status === 'failed') this.logger.warn(`A message (${message.kind}) could not be sent`);
@@ -654,16 +649,9 @@ export class AuthService {
 		return this.sendCode(input, code, message.id);
 	}
 
-	/**
-	 * What a message carries, made from its id with a key only the server holds: the same whenever and wherever it is
-	 * made, so a copy that takes a message over sends the very code or link the first one wrote down, and neither is
-	 * stored anywhere. Today's secret first; then, for the 30 days after a planned key change, the one made with the key
-	 * before it, for a link that was sent with that one.
-	 */
+	/** The code's or link's secret of a message, worked out from its id (`messageSecrets`). */
 	messageSecrets(messageId: string): readonly [string, ...string[]] {
-		return this.messageKeys('codes and links').map((key) =>
-			createHmac('sha256', key).update(messageId).digest('hex'),
-		) as [string, ...string[]];
+		return messageSecrets(this.config, messageId);
 	}
 
 	/**

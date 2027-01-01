@@ -218,4 +218,4 @@ Cash follows the person's locations through [the place guard](../backend/securit
 
 ## Collections
 
-`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per box, person's day (paid or paying) and order, so two cash payments at once are judged in turn; a day's rows remove themselves a week later).
+`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per [turn](../maintenance/any-number-of-copies.md#turns): a box, a person's day (paid or paying) and an order here, so two cash payments at once are judged one after the other, and what other parts of the admin take turns on; a day's rows remove themselves a week later).

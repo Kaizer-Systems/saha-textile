@@ -722,6 +722,15 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		return doc ? invoiceOf(doc) : null;
 	}
 
+	async findByShipments(shipmentIds: readonly string[]): Promise<TaxInvoice[]> {
+		if (!shipmentIds.length) return [];
+		// The index holds the invoices of a parcel alone, and is used only where the query says that it asks for no others.
+		const docs = await TaxInvoiceModel.find({ shipmentId: { $in: [...shipmentIds], $type: 'string' } })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(invoiceOf);
+	}
+
 	async linkShipment(id: string, shipmentId: string, context?: TransactionContext): Promise<void> {
 		const result = await TaxInvoiceModel.updateOne(
 			{ _id: id, shipmentId: null },

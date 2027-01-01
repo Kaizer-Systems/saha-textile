@@ -1,7 +1,7 @@
-import type { Shipment, TaxInvoice } from '@saha-textile/contracts';
+import type { KeptParcelRow, Shipment, TaxInvoice } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
-import type { KeptParcelRow, ParcelCharge, ParcelSums } from '../ports/index';
+import type { ParcelCharge, ParcelSums } from '../ports/index';
 
 import {
 	billNet,

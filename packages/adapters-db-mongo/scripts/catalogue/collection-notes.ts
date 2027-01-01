@@ -31,7 +31,10 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	bankLayouts: 'The statement layout of one bank, matched once.',
 	bankLines: 'One line of a bank statement, with its match status.',
 	bankMatchRules: 'One rule used to match statement lines to entries.',
-	billParcels: 'The parcels listed on one expense bill for a month.',
+	billParcels:
+		'The parcels a delivery partner charged for on one expense bill: which list counts, and for which month.',
+	billParcelRows:
+		'One row of a delivery partner’s list, or one parcel picked by hand, with the parcel it was matched to.',
 	blogCategories: 'Blog categories, per language, with their own live or draft status.',
 	blogPosts: 'Blog posts per language, with cover, categories, tags, publish date and Go Live state.',
 	blogTags: 'Blog tags, per language, with their own live or draft status.',

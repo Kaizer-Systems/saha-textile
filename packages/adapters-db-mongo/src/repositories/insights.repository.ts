@@ -105,7 +105,7 @@ import {
 	TaxInvoiceModel,
 	WishlistItemModel,
 } from '../models/index';
-import { BillParcelsModel } from '../models/bill-parcels.model';
+import { BillParcelRowModel, BillParcelsModel } from '../models/bill-parcels.model';
 import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 import { MongoCompanyRepository } from './company.repository';
 import { MongoAccountsTemplateRepository, MongoTemplateInstallRepository } from './ledger.repository';
@@ -247,6 +247,8 @@ const PAID_PAYMENT_STATES = ['received', 'partRefunded', 'refunded'];
 const DAY_MS = 86_400_000;
 /** The most cost layers and purchase entries one builder read walks. */
 const STOCK_FACT_LIMIT = 200_000;
+/** So many orders are asked about in one query, whatever number the slice has. */
+const ORDERS_AT_ONCE = 1_000;
 const PURCHASE_FACT_LIMIT = 50_000;
 /** What stock and purchases read of a variant and its product. */
 const GOODS_VARIANT_FIELDS = { productId: 1, optionSelections: 1, priceINR: 1, salePriceINR: 1 };
@@ -2023,33 +2025,50 @@ export class MongoInsightsRepository implements InsightsRepository {
 	}
 
 	async courierBilled(slice: InsightSlice): Promise<{ orders: number; amount: number }> {
-		// A parcel is billed in its order's month or a later one.
-		const links = await BillParcelsModel.find(
-			{ month: { $gte: slice.range.from.slice(0, 7) } },
-			{ expenseBillId: 1, 'rows.orderId': 1, 'rows.amountINR': 1 },
-		)
-			.lean<Array<{ expenseBillId: string; rows?: Array<{ orderId?: string | null; amountINR: number }> }>>()
-			.exec();
-		const posted = new Set(
-			(
-				await ExpenseBillModel.distinct('_id', {
-					_id: { $in: links.map((link) => link.expenseBillId) },
-					status: 'posted',
-				}).exec()
-			).map(String),
-		);
-		const billed = new Map<string, number>();
-		for (const link of links)
-			if (posted.has(link.expenseBillId))
-				for (const row of link.rows ?? [])
-					if (row.orderId) billed.set(row.orderId, (billed.get(row.orderId) ?? 0) + row.amountINR);
-		if (!billed.size) return { orders: 0, amount: 0 };
 		const inSlice = await AnalyticsDailyAggregateModel.aggregate<{ _id: string }>([
 			{ $match: sliceMatch('sales', slice) },
 			{ $group: { _id: '$dims.orderId' } },
 		]).exec();
-		const amounts = inSlice.flatMap((row) => billed.get(row._id) ?? []);
-		return { orders: amounts.length, amount: amounts.reduce((total, amount) => total + amount, 0) };
+		const billed = new Map<string, number>();
+		for (let at = 0; at < inSlice.length; at += ORDERS_AT_ONCE) {
+			const some = inSlice.slice(at, at + ORDERS_AT_ONCE).map((order) => order._id);
+			const charged = await BillParcelRowModel.aggregate<{
+				_id: { orderId: string; expenseBillId: string; listId: string | null };
+				paise: number;
+			}>([
+				{ $match: { orderId: { $in: some } } },
+				{
+					$group: {
+						_id: { orderId: '$orderId', expenseBillId: '$expenseBillId', listId: '$listId' },
+						paise: { $sum: '$amountPaise' },
+					},
+				},
+			]).exec();
+			const bills = [...new Set(charged.map((each) => each._id.expenseBillId))];
+			// A parcel is billed in its order's month or a later one.
+			const links = await BillParcelsModel.find(
+				{ expenseBillId: { $in: bills }, mode: 'itemised', month: { $gte: slice.range.from.slice(0, 7) } },
+				{ expenseBillId: 1, listId: 1 },
+			)
+				.lean<Array<{ expenseBillId: string; listId: string | null }>>()
+				.exec();
+			const posted = new Set<unknown>(
+				await ExpenseBillModel.distinct('_id', { _id: { $in: bills }, status: 'posted' }).exec(),
+			);
+			// Of a bill's rows only those of the list that counts stand, and the parcels picked by hand.
+			const listOf = new Map(
+				links.flatMap((link) =>
+					posted.has(link.expenseBillId) ? [[link.expenseBillId, link.listId] as const] : [],
+				),
+			);
+			for (const { _id: by, paise } of charged) {
+				const list = listOf.get(by.expenseBillId);
+				if (list === undefined || (by.listId !== null && by.listId !== list)) continue;
+				billed.set(by.orderId, (billed.get(by.orderId) ?? 0) + paise);
+			}
+		}
+		const paise = [...billed.values()].reduce((total, amount) => total + amount, 0);
+		return { orders: billed.size, amount: paise / 100 };
 	}
 
 	async stockFacts(roles: InsightSettings['attributeRoles']): Promise<InsightFact[]> {

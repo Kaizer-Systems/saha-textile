@@ -1,4 +1,4 @@
-import type { FileImport, Shipment, TaxInvoice } from '@saha-textile/contracts';
+import type { FileImport, KeptParcelRow, Shipment, TaxInvoice } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -9,7 +9,6 @@ import {
 	parcelsBasis,
 	ParcelListWork,
 	type GivenReasons,
-	type KeptParcelRow,
 	type RawRow,
 } from '../src/index';
 import { chance, readLetters } from './file-import-made-files';

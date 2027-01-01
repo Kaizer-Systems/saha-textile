@@ -1,4 +1,10 @@
-import type { FileImport, FileImportMark, FileImportRow, ParcelRowReason } from '@saha-textile/contracts';
+import type {
+	FileImport,
+	FileImportMark,
+	FileImportRow,
+	KeptParcelRow,
+	ParcelRowReason,
+} from '@saha-textile/contracts';
 
 import { amountText, readAmount } from '../file-imports/amount-cell';
 import { inOneOrder } from '../file-imports/import-sums';
@@ -7,7 +13,6 @@ import type { RawRow } from '../file-imports/raw-rows';
 import type {
 	BillParcelRowRepository,
 	BillParcelsRepository,
-	KeptParcelRow,
 	ShipmentRepository,
 	TaxInvoiceRepository,
 	TransactionContext,

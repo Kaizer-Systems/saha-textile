@@ -50,6 +50,22 @@ export const BillParcelRow = z.object({
 });
 export type BillParcelRow = z.infer<typeof BillParcelRow>;
 
+/** One row as it is kept: what the card shows of it, and what it is found by. */
+export const KeptParcelRow = BillParcelRow.omit({ amountINR: true, chargedINR: true }).extend({
+	expenseBillId: Id,
+	/** The list it came with, which is the id of its import; null for a parcel picked by hand. */
+	listId: Id.nullable(),
+	/** Its row in the list. A parcel picked by hand has the moment it was picked: it stands after them all. */
+	place: z.number().int().positive(),
+	/** Its tracking number as numbers are compared; null where the list has none. */
+	key: z.string().min(1).nullable(),
+	/** Whether it is the first, the second … row of that number in its list: a reason given to the second stays there. */
+	time: z.number().int().positive(),
+	amountPaise: z.number().int().nullable(),
+	chargedPaise: z.number().int().nullable(),
+});
+export type KeptParcelRow = z.infer<typeof KeptParcelRow>;
+
 /** A bill's link to its parcels: itemised (DB1) or kept as one sum (DB2). One per expense bill. */
 export const BillParcels = z.object({
 	id: Id,

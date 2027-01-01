@@ -3,6 +3,7 @@ import type {
 	BillParcels,
 	DeliveryListColumns,
 	ExactSum,
+	KeptParcelRow,
 	ParcelRowReason,
 } from '@saha-textile/contracts';
 
@@ -24,21 +25,6 @@ export interface BillParcelsRepository {
 
 /** Which rows stand for a bill: those of the list that counts, and the parcels picked by hand, which have no list. */
 export type StandingParcels = Pick<BillParcels, 'expenseBillId' | 'listId'>;
-
-/** One row as it is kept: what the card shows of it, and what it is found by. */
-export interface KeptParcelRow extends Omit<BillParcelRow, 'amountINR' | 'chargedINR'> {
-	expenseBillId: string;
-	/** The list it came with, which is the id of its import; null for a parcel picked by hand. */
-	listId: string | null;
-	/** Its row in the list. A parcel picked by hand has the moment it was picked: it stands after them all. */
-	place: number;
-	/** Its tracking number as numbers are compared; null where the list has none. */
-	key: string | null;
-	/** Whether it is the first, the second … row of that number in its list: a reason given to the second stays there. */
-	time: number;
-	amountPaise: number | null;
-	chargedPaise: number | null;
-}
 
 /** What one bill charged for one of our parcels, over all the rows that stand for it. */
 export interface ParcelCharge {
@@ -68,8 +54,10 @@ export interface GivenReasons {
 	again: readonly Pick<KeptParcelRow, 'time' | 'shipmentId' | 'reason' | 'note'>[];
 }
 
-/** A place in the order of a bill's matched rows: by parcel, and by id within one. */
-export type PlainPlace = { shipmentId: string; id: string };
+/** A matched row nobody has given a reason: it stands as the charge for its parcel. */
+export interface PlainParcelRow extends Pick<KeptParcelRow, 'id' | 'place'> {
+	shipmentId: string;
+}
 
 /** The rows of the bills' links, each a record of its own. Nobody sees those of a list that doesn't count. */
 export interface BillParcelRowRepository {
@@ -83,9 +71,13 @@ export interface BillParcelRowRepository {
 
 	page(of: StandingParcels, query: { page: number; pageSize: number }): Promise<KeptParcelRow[]>;
 	sums(of: StandingParcels): Promise<ParcelSums>;
-	/** The next matched rows without a reason, by parcel, after a place in that order: all of them, one stretch at a time. */
-	plainAfter(of: StandingParcels, after: PlainPlace | null, limit: number): Promise<PlainPlace[]>;
-	/** What every bill charged for these parcels, whether the bill is posted or not. */
+	/** The next matched rows without a reason, in the order of the page, after the one given: a stretch at a time. */
+	plainAfter(
+		of: StandingParcels,
+		after: Pick<KeptParcelRow, 'id' | 'place'> | null,
+		limit: number,
+	): Promise<PlainParcelRow[]>;
+	/** What the rows that stand charge for these parcels, each bill for itself, whether it is posted or not. */
 	charges(shipmentIds: readonly string[], context?: TransactionContext): Promise<ParcelCharge[]>;
 	given(of: StandingParcels, keys: readonly string[]): Promise<GivenReasons[]>;
 	find(of: StandingParcels, id: string, context: TransactionContext): Promise<KeptParcelRow | null>;

@@ -54,6 +54,7 @@ import {
 	seedProfilesAndNameVersions,
 	widenProfileTypes,
 } from '../migrations/media-versions';
+import { giveParcelRowsRecords } from '../migrations/parcel-rows-of-their-own';
 import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
 import { fillSupplierBillRegister } from '../migrations/supplier-bill-keys';
 import { listSuppliersToComplete } from '../migrations/suppliers-to-complete';
@@ -905,5 +906,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Counter sales (31 Dec 2026): the order of a sale at the till said "paid 0" and its whole total as due, beside its status "Paid", because its summary was worked out without its payments. The till works it out with them now. This step puts the orders already stored right: paid is the total and nothing is due, wherever the payments that came in come to the total. A sale with a return or a refund had its summary worked out again from the payments and is left alone. One whose payments don’t come to its total is named for a person. No payment, invoice, voucher, stock or day changes. Safe to run twice: an order that says it is paid is left alone',
 		half: 'expand',
 		up: () => counterSalesSayPaid(),
+	},
+	{
+		id: '0152-parcel-rows-of-their-own',
+		description:
+			'Couriers’ bills (2 Jan 2027): the rows of a delivery partner’s list stood inside the bill’s link, 5,000 at most. Each is a record of its own now, so a bill takes a list of any length. This step writes the rows of every bill already matched as records, in their order and with their parcel, amount, reason and note, and names on the link the list that counts. The rows inside the link stay for a rollback; nothing reads them. No bill, voucher, parcel, order or amount changes. Safe to run twice: a link that names its list is left alone',
+		half: 'expand',
+		up: () => giveParcelRowsRecords(),
 	},
 ];

@@ -165,6 +165,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['recurringEntries', 'bank.model.ts'],
 	['expenseBills', 'bank.model.ts'],
 	['billParcels', 'bill-parcels.model.ts'],
+	['billParcelRows', 'bill-parcels.model.ts'],
 	['deliveryListColumns', 'bill-parcels.model.ts'],
 	['selfInvoices', 'self-invoices.model.ts'],
 	['paymentVouchers', 'self-invoices.model.ts'],

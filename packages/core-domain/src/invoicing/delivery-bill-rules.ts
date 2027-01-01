@@ -3,12 +3,13 @@ import type {
 	BillParcelsView,
 	CreditNoteLine,
 	ExpenseBill,
+	KeptParcelRow,
 	Shipment,
 	TaxInvoice,
 } from '@saha-textile/contracts';
 
 import { monthEnd } from '../days/days';
-import type { KeptParcelRow, ParcelCharge, ParcelSums, PlainPlace } from '../ports/index';
+import type { ParcelCharge, ParcelSums, PlainParcelRow } from '../ports/index';
 
 import { splitTax } from './tax-invoice-rules';
 
@@ -128,8 +129,8 @@ export interface RepeatedRow {
  * what the bills that stand charged for their parcels, in the order they are to be named in.
  */
 export function repeatedRows(
-	rows: readonly PlainPlace[],
-	charges: readonly ParcelCharge[],
+	rows: readonly Omit<PlainParcelRow, 'place'>[],
+	charges: readonly Omit<ParcelCharge, 'supplierId' | 'paise'>[],
 	expenseBillId: string,
 ): RepeatedRow[] {
 	const here = new Set<string>();

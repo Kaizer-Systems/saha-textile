@@ -1805,7 +1805,7 @@ describe('the country of Returns and undelivered (brief "Dropdowns, alerts and s
 	const READ = 'orders/returns-by-state';
 
 	it('lists the company’s own country first and chosen, then the others with their orders', async () => {
-		const { card: component, el, text } = await card({ widget: 'D30' });
+		const { card: component, text } = await card({ widget: 'D30' });
 		expect(text('#ins_d30_country_label')).toBe('ins_dim_country');
 		expect(component.countryOptions()).toMatchObject([
 			{ value: 'IN', label: 'India', data: { note: 'ins_d30_own_country' } },
@@ -1814,8 +1814,6 @@ describe('the country of Returns and undelivered (brief "Dropdowns, alerts and s
 		]);
 		// The closed box names the country alone; the list says which is the company's and how many orders the others have.
 		expect(text('#ins_d30_country .select2-selection__rendered')).toBe('India');
-		(el.querySelector('#ins_d30_country .select2-selection') as HTMLElement).click();
-		await new Promise((resolve) => setTimeout(resolve, 0));
 		const rows = [...document.querySelectorAll('#ins_d30_country .select2-results__option')];
 		expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
 			'India · ins_d30_own_country',

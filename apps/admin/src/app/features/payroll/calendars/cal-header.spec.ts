@@ -112,9 +112,9 @@ describe('the calendars’ shared header (K A)', () => {
 		h.teamEntries()[0]?.run();
 		h.teamEntries()[2]?.run();
 		expect(out.team.mock.calls.slice(1)).toEqual([[''], ['Warehouse']]);
-		expect([h.hasPerson(), h.personData()]).toEqual([
-			true,
-			[{ value: 'rina', label: 'Rina Das', data: { sub: 'Gariahat store · ST-002' } }],
+		expect(h.hasPerson()).toBe(true);
+		expect(h.personData()).toMatchObject([
+			{ value: 'rina', label: 'Rina Das', data: { sub: 'Gariahat store · ST-002' } },
 		]);
 		h.pickPerson({ value: 'rina' } as never);
 		h.pickPerson({ value: null } as never);

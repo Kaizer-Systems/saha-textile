@@ -33,7 +33,10 @@ export type MediaJob =
 	 * all.
 	 */
 	| { type: 'delete-media'; photos: DeletedMedia[] }
-	/** Delete storage objects, then purge their public URLs from the CDN. */
+	/**
+	 * Delete storage objects as far as no record names them, then purge their public URLs from the CDN (`deleteFiles`).
+	 * Queued before the record goes, it waits `FILES_WAIT_MS`: a record still there then keeps its files.
+	 */
 	| { type: 'delete-objects'; keys: string[]; urls: string[] }
 	| { type: 'purge'; urls: string[] }
 	/** Admin's "Refresh now": the daily YouTube refresh, run at once. */

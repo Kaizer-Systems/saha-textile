@@ -100,6 +100,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Search changes',
 		about: 'Works out the stock of sets whose pieces sold, and sends product changes that wait to the search',
 	},
+	'worker-attribute-changes': {
+		title: 'Products of a changed attribute',
+		about: 'Gives the products that offer a changed attribute its new names, colours and pictures',
+	},
 	'worker-page-go-live-waiting': {
 		title: 'Page Builder pages waiting to go live',
 		about: 'Puts a page live as soon as the pictures it waits for are ready',

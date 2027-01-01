@@ -10,7 +10,7 @@
 			"reason": "The built-in ways of paying are written at the first reading of the list. After a stop the next reading writes them."
 		},
 		{
-			"in": ["LedgerService.ensureRoleLedger"],
+			"in": ["LedgerService.ensureRoleLedger", "payrollLedger", "commissionLedger"],
 			"reason": "A ledger is opened the first time it is needed. It stays empty after a stop, and the next save finds it."
 		},
 		{
@@ -86,6 +86,22 @@
 		{
 			"in": ["MongoLanguageRepository.seedIfEmpty"],
 			"reason": "The languages of a new shop, one upsert each. A second run writes only what is missing."
+		},
+		{
+			"in": ["CatalogService.sendToSearch"],
+			"reason": "Search is asked at once, right after the step that put these products in the search queue. After a stop, or when search refuses, the worker finds them there."
+		},
+		{
+			"in": ["MongoMediaAssetRepository.holdFiles", "MongoMediaAssetRepository.releaseFiles"],
+			"reason": "While a worker deletes files of a photo, no run makes pictures that could need them. The hold runs out by itself after two minutes."
+		},
+		{
+			"in": ["MongoMediaAssetRepository.dropKept"],
+			"reason": "Forgets the files whose deletion was asked for. After a stop they stay on the photo's list, and the daily sweep asks for them again."
+		},
+		{
+			"in": ["MongoStorageLedgerRepository.reserve", "MongoStorageLedgerRepository.release"],
+			"reason": "Room held for a file on its way into storage. It runs out by itself: after an hour for an upload, with its file for a .zip download."
 		}
 	],
 	"several": [
@@ -96,6 +112,30 @@
 		{
 			"in": ["MongoProductRepository.change"],
 			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
+		},
+		{
+			"in": ["TaxonomyService.saveAttribute"],
+			"reason": "The attribute, its line in the edit log and what its products have to follow are one step. What comes after it only hurries that on: the first part of the products is a step of its own with the request for their search entries, and the worker does all that is left after a stop."
+		},
+		{
+			"in": ["BundleStockService.refreshBundle"],
+			"reason": "One try, and another only when the first saved nothing because the set or a piece moved meanwhile. A stop leaves the set's request in the queue."
+		},
+		{
+			"in": ["processMainPhoto"],
+			"reason": "The mark alone changes nothing on the shop. After a stop the queue runs the same job again, which marks the photo again and makes the sizes."
+		},
+		{
+			"in": ["copyYouTubePosters"],
+			"reason": "The posters' old files are listed in the same save that shows the new ones. Once they are deleted the list is emptied; after a stop the next refresh finds it."
+		},
+		{
+			"in": ["FeeInvoicesService.match", "FeeInvoicesService.toBePaid"],
+			"reason": "The bill for charges still to be paid is made and noted on the fee invoice in one save, then posted, then the invoice is matched. After a stop the invoice still says it waits for Match, and Match goes on with the bill it holds: it never makes a second one."
+		},
+		{
+			"in": ["PayrollService.step", "PayrollService.keepAnswered"],
+			"reason": "The month is posted, or paid, in one save. The pay that Publish was told to keep follows person by person, and only then are their names taken off the run. After a stop the names still stand on it, and Mark paid keeps what is left."
 		}
 	],
 	"each": [
@@ -108,8 +148,39 @@
 			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
 		},
 		{
+			"in": ["followAttributeChanges"],
+			"reason": "Each part of an attribute's products is a step of its own, which also notes how far the change has come, so that a product somebody saves never waits for thousands of others. After a stop the next run goes on from there."
+		},
+		{
+			"in": [
+				"ProductBulkService.each",
+				"ProductBulkService.goLive",
+				"ProductBulkService.takeOff",
+				"ProductBulkService.discontinue",
+				"ProductBulkService.duplicate",
+				"ProductBulkService.delete"
+			],
+			"reason": "Each product is changed in a step of its own, with its line in the edit log, and the answer says what became of each. After a stop the products done show it: pressing again skips them, and a copy is made once under its key."
+		},
+		{
+			"in": ["SearchTermsService.setStatus"],
+			"reason": "Each word is switched in a step of its own, with its line in the edit log and its products in the search queue. After a stop the words done show it, and pressing again leaves them alone."
+		},
+		{
+			"in": ["ReconcileService.acceptSure", "ReconcileService.confirmMany"],
+			"reason": "Each line of the statement is matched in one save of its own, and one that somebody matched meanwhile is left as they matched it. After a stop the lines that are left stand on the page for the next press."
+		},
+		{
 			"in": ["CashService.releaseSuspense"],
-			"reason": "Each sheet's excess goes to other income in a step of its own, so that one that can't go holds up no other. After a stop the next hour finds the sheets that are left, and each entry has its own key."
+			"reason": "Each cash sheet moves its excess to other income in a step of its own, under a key of its own, so that one that can't go holds up no other. After a stop the next run finds the sheets that are left."
+		},
+		{
+			"in": ["LedgerService.runDueReversals"],
+			"reason": "Each entry that is due is turned round in one save of its own, so that one the books refuse holds up no other. After a stop the next run finds the entries that are left."
+		},
+		{
+			"in": ["PayslipEditsService.keep"],
+			"reason": "Each person's pay is kept in one save of their own, and the answer says for each whether it was. Sent again, those who are done are found by the form's key. What Publish was told to keep stands on the run until all of it is done, and Mark paid does what a stop left."
 		}
 	],
 	"toDo": {
@@ -212,11 +283,8 @@
 			"each": ["ContactChangeNotices.warn", "SessionService.revokeOtherSessions"]
 		},
 		"api/banks": {
-			"several": {
-				"BanksService.add": 2,
-				"ReconcileService.saveRule": 2
-			},
-			"each": ["ReconcileService.acceptSure", "ReconcileService.confirmMany", "SettlementsService.import"]
+			"several": {},
+			"each": ["SettlementsService.import"]
 		},
 		"api/blog": {
 			"several": {
@@ -239,47 +307,11 @@
 			},
 			"each": []
 		},
-		"api/cash": {
-			"several": {
-				"CashMovesService.decide": 2,
-				"CashService.saveSettings": 2
-			},
-			"each": []
-		},
 		"api/catalog": {
 			"several": {
-				"AdminBundleBuilderController.build": 2,
-				"BundleAdminService.saveDetails": 3,
-				"BundleStockService.refreshBundle": 2,
-				"CatalogService.discontinue": 2,
-				"CatalogService.removeNeverLive": 2,
-				"CatalogService.replaceManualRelations": 2,
-				"CatalogService.syncProductFaq": 2,
-				"CatalogService.takeOff": 2,
-				"CatalogService.updateMerchandising": 7,
-				"ContentService.answer": 3,
-				"ContentService.reject": 2,
-				"ContentService.removeFaq": 2,
-				"ContentService.removeQuestion": 2,
-				"ContentService.saveFaq": 2,
-				"ProductBuilderService.goLive": 2,
-				"ProductBulkService.delete": 2,
-				"ProductDraftsService.remove": 2,
-				"ProductTagsService.change": 2,
-				"ProductTagsService.save": 2,
-				"ShareSettingsService.save": 3,
-				"TaxonomyService.saveAttribute": 2,
-				"TaxonomyService.saveCategory": 2
+				"ContentService.answer": 2
 			},
-			"each": [
-				"ProductBulkService.delete",
-				"ProductBulkService.discontinue",
-				"ProductBulkService.duplicate",
-				"ProductBulkService.each",
-				"ProductBulkService.goLive",
-				"ProductBulkService.takeOff",
-				"SearchTermsService.setStatus"
-			]
+			"each": []
 		},
 		"api/commands": {
 			"several": {
@@ -287,13 +319,6 @@
 				"upload": 2
 			},
 			"each": ["clean", "main"]
-		},
-		"api/commission": {
-			"several": {
-				"CommissionEntriesService.changeSalesman": 2,
-				"commissionLedgers": 2
-			},
-			"each": []
 		},
 		"api/consent": {
 			"several": {
@@ -303,7 +328,7 @@
 		},
 		"api/counter": {
 			"several": {
-				"CounterSalesService.make": 3
+				"CounterSalesService.make": 2
 			},
 			"each": []
 		},
@@ -327,9 +352,7 @@
 		},
 		"api/events": {
 			"several": {
-				"EventClock.end": 2,
 				"EventClock.goOn": 2,
-				"EventClock.reindexSale": 2,
 				"EventClock.start": 2,
 				"EventClock.startLaunch": 2,
 				"EventMessageJob.sendOne": 3,
@@ -346,13 +369,6 @@
 				"SmsSendWindowSetup.seedHours": 2
 			},
 			"each": ["EventClock.pass", "EventClock.tick", "EventMessageJob.send", "EventMessenger.test"]
-		},
-		"api/expense-bills": {
-			"several": {
-				"FeeInvoicesService.match": 2,
-				"FeeInvoicesService.toBePaid": 3
-			},
-			"each": []
 		},
 		"api/fx": {
 			"several": {
@@ -404,7 +420,7 @@
 				"BooksImportService.bringIn": 2,
 				"YearCloseService.postClosing": 2
 			},
-			"each": ["BooksCatchUpService.releaseReceiptTdsLegs", "LedgerService.runDueReversals"]
+			"each": ["BooksCatchUpService.releaseReceiptTdsLegs"]
 		},
 		"api/legal": {
 			"several": {
@@ -439,13 +455,8 @@
 			"several": {
 				"BrandService.save": 2,
 				"EmailPicturesService.remove": 2,
-				"MediaLibraryService.addVersions": 3,
-				"MediaLibraryService.cancelUpload": 2,
-				"MediaLibraryService.finalizeFile": 2,
-				"MediaLibraryService.finalizePhoto": 2,
+				"MediaLibraryService.addVersions": 2,
 				"MediaLibraryService.makeCut": 2,
-				"MediaLibraryService.presignFile": 2,
-				"MediaLibraryService.presignPhoto": 2,
 				"MediaLibraryService.removeVersion": 2,
 				"MediaLibraryService.renameFile": 2,
 				"MediaLibraryService.renameFolder": 2,
@@ -453,24 +464,19 @@
 				"MediaLibraryService.writeVersions": 2,
 				"MediaProfilesService.remove": 2,
 				"MediaProfilesService.update": 2,
-				"MediaReplaceService.cancel": 2,
 				"MediaReplaceService.eachOlder": 2,
-				"MediaReplaceService.finish": 3,
-				"MediaReplaceService.refresh": 4,
-				"MediaReplaceService.rename": 4,
-				"MediaReplaceService.setFocal": 5,
-				"MediaReplaceService.start": 3,
-				"MediaService.finalize": 2,
-				"MediaService.presign": 2,
+				"MediaReplaceService.finish": 2,
+				"MediaReplaceService.refresh": 2,
+				"MediaReplaceService.rename": 2,
+				"MediaReplaceService.setFocal": 3,
 				"MediaService.remove": 2,
 				"MediaService.updateRole": 2,
 				"MediaService.updateText": 3,
 				"MediaSharingService.create": 2,
 				"MediaSharingService.update": 2,
-				"MediaStorageService.check": 3,
+				"MediaStorageService.check": 2,
 				"MediaStorageService.saveSettings": 2,
 				"MediaZipsService.cancel": 2,
-				"MediaZipsService.create": 2,
 				"ReviewsService.moderate": 2,
 				"ReviewsService.update": 2
 			},
@@ -498,15 +504,7 @@
 			"each": []
 		},
 		"api/payroll": {
-			"several": {
-				"PayrollAdvancesService.recordOverpayment": 2,
-				"PayrollAdvancesService.settleOverpayment": 2,
-				"PayrollService.keepAnswered": 2,
-				"PayrollService.payBonus": 3,
-				"PayrollService.step": 18,
-				"PayslipEditsService.keep": 2,
-				"StatutoryPaymentsService.pay": 2
-			},
+			"several": {},
 			"each": ["IncrementsService.accept", "PayrollDraftsService.makeDue", "WorklistService.answer"]
 		},
 		"api/purchasing": {
@@ -557,15 +555,6 @@
 				"prepareSearchIndex": 2
 			},
 			"each": ["nightlySearchCheck"]
-		},
-		"api/self-invoices": {
-			"several": {
-				"SelfInvoicesService.attach": 2,
-				"SelfInvoicesService.create": 2,
-				"SelfInvoicesService.remove": 2,
-				"SelfInvoicesService.save": 2
-			},
-			"each": []
 		},
 		"api/shop-checkout": {
 			"several": {
@@ -646,7 +635,6 @@
 				"drainStockMoved",
 				"publishReviewPhotos",
 				"refreshBrandStrips",
-				"sweepKeptFiles",
 				"sweepUnfinishedUploads",
 				"sweepUnusedCuts",
 				"sweepZips"

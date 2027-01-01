@@ -86,6 +86,9 @@ describe('statement layouts (BA5)', () => {
 		await missing({ deposit: null });
 		await missing({ amount: null }, 'signed_drcr');
 		expect((await s.service.layouts()).length).toBe(4);
+		// The second answer to a layout that was added.
+		expect(await s.service.layout(fresh.id)).toEqual(fresh);
+		await expect(s.service.layout('lay_gone')).rejects.toMatchObject({ status: 404 });
 	});
 });
 

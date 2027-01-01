@@ -3,7 +3,7 @@ title: Date rules
 description: Settings › Date rules, what each of its numbers decides, which rows the law and the books fix, and how every date box and every route that saves a day take their limits from the same rules.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: date rules calendar picker limits keyed late planning horizon months ahead staff claim days back role limit attendance fix youngest age stock count year end law rows locked today India time no end
 source_of_truth:
     - packages/contracts/src/date-rules.ts
@@ -23,20 +23,20 @@ A date in the admin is picked in a calendar, never typed. The calendar offers on
 
 ## What the page holds
 
-| Row                                                     | Starts at | What it decides                                                                                                                                     |
-| ------------------------------------------------------- | --------: | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Shipped and delivered**                               |    2 days | How many days after the day itself an entry of this kind may be keyed before it counts as keyed late                                                |
-| **Money in and out**                                    |    7 days | The same                                                                                                                                            |
-| **Stock received, moved or counted**                    |    7 days | The same                                                                                                                                            |
-| **Supplier bills**                                      |   30 days | The same                                                                                                                                            |
-| **Journals**                                            |    7 days | The same                                                                                                                                            |
-| **Planning horizon**                                    | 12 months | The furthest day a plan may have. It is counted from today at the moment the plan goes live or is changed                                           |
-| **Staff claims may be for a day up to**                 |   90 days | How old a spend a person may still claim. An older one is entered for them by a manager, with why it is late                                        |
-| **Staff may date entries back**                         |    7 days | How far back somebody without **Post journals and vouchers** (`accounts.post`) may date an entry. With it, a person goes back to the first open day |
-| **Staff may ask to fix attendance back**                |    7 days | How far back a person may ask for their own attendance to be put right                                                                              |
-| **Managers may fix attendance back**                    |   30 days | How far back a manager may put attendance right                                                                                                     |
-| **Youngest age on the joining day**                     | The law's | The youngest a new employee may be. Never below the law's age, which is read from RS-LABOUR on the day                                              |
-| **A full stock count may be worked back or forward by** | The law's | How many days from the year's end a full count may lie. It is the one field the year's close reads (`InventorySettings.yearEndCount.rollDays`)      |
+| Row                                                     | Starts at | What it decides                                                                                                                                |
+| ------------------------------------------------------- | --------: | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Shipped and delivered**                               |    2 days | How many days after the day itself an entry of this kind may be keyed before it counts as keyed late                                           |
+| **Money in and out**                                    |    7 days | The same                                                                                                                                       |
+| **Stock received, moved or counted**                    |    7 days | The same                                                                                                                                       |
+| **Supplier bills**                                      |   30 days | The same                                                                                                                                       |
+| **Journals**                                            |    7 days | The same                                                                                                                                       |
+| **Planning horizon**                                    | 12 months | The furthest day a plan may have. It is counted from today at the moment the plan goes live or is changed                                      |
+| **Staff claims may be for a day up to**                 |   90 days | How old a spend a person may still claim. An older one is entered for them by a manager, with why it is late                                   |
+| **Staff may date entries back**                         |    7 days | How far back somebody without **Post vouchers** (`accounts.post`) may date an entry. With it, a person goes back to the first open day         |
+| **Staff may ask to fix attendance back**                |    7 days | How far back a person may ask for their own attendance to be put right                                                                         |
+| **Managers may fix attendance back**                    |   30 days | How far back a manager may put attendance right                                                                                                |
+| **Youngest age on the joining day**                     | The law's | The youngest a new employee may be. Never below the law's age, which is read from RS-LABOUR on the day                                         |
+| **A full stock count may be worked back or forward by** | The law's | How many days from the year's end a full count may lie. It is the one field the year's close reads (`InventorySettings.yearEndCount.rollDays`) |
 
 - A day that is keyed late is never refused for it. The record shows the day that was picked; the day it was keyed is in the audit trail. Later than its level, it is listed on [Accounts › Keyed late](../accounts/keyed-late.md) until the accountant has looked at it.
 - An emptied **Youngest age** or stock count box, or one that holds the law's own number, keeps nothing of the company's, so a change of the law is followed by itself.
@@ -93,7 +93,7 @@ A shut month acts by what the day does (`shut` in `DATE_FIELDS`):
 - **Books closed up to** takes only a month's last day (`monthEnds`), since what is closed is closed a whole month at a time. The other days of each month are shut with that reason.
 - **An order's own day** posts nothing, so a locked or filed month takes it. Only a closed or finalised year is shut for it, and its payment and its invoice follow their own days.
 
-1. A calendar asks `GET /admin/date-rules/bounds` when it opens. The answer holds the first and the last day with one reason each, the days between that can't be chosen, and where the books take a day whose month is shut. "Today" is India's day on the server, never the computer's.
+1. A calendar asks `GET /admin/date-rules/bounds` when it opens. The answer holds the first and the last day with one reason each, the days between that can't be chosen, and where the books take a day whose month is shut. "Today" is India's day on the server, never the computer's. The calendar's own today is India's as well (`IndiaCalendar`, set once in `app.config.ts`): a calendar that holds no day yet opens on India's month, on a computer whose zone is still on the day before too.
 2. The box is its own validator: a day outside the limits keeps the form from being sent. When the limits can't be read, the calendar still works and the API alone judges.
 3. The route that saves the day calls `DateRulesService.check`, or `checkRange` for a start and an end, with the same facts. A refusal carries the field, the day sent, the day it crossed and the days that work, and the admin says it in the reader's language (`apps/admin/src/app/core/date-rules/date-refusal.ts`).
 

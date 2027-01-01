@@ -284,35 +284,41 @@ export const replaceMediaAsset = async (
 	return { status: 'ready', rendered: rendered.added.length, skipped: rendered.skipped };
 };
 
+export interface KeptFilesDeps {
+	assets: Pick<MediaAssetRepository, 'dropKept'>;
+	queue: ProcessMediaAssetDeps['queue'];
+	storage: Pick<ProcessMediaAssetDeps['storage'], 'getUrl'>;
+}
+
+/** One photo's kept files whose day has come are sent for deletion, then forgotten. */
+export const deleteKeptDue = async (deps: KeptFilesDeps, asset: MediaAsset, now: Date): Promise<void> => {
+	const before = now.toISOString();
+	const rows = (asset.keptFiles ?? []).filter((row) => row.deleteAfter <= before);
+	if (!rows.length) return;
+	// A file the photo shows again (same bytes, same address) stays, whatever the list says.
+	const live = liveKeys(asset);
+	const keys = rows.flatMap((row) => row.keys).filter((key) => !live.has(key) && !isEmailPictureKey(key));
+	if (keys.length) {
+		const pictures = keys.filter((key) => !/\/original[.-]/.test(key));
+		await deps.queue.enqueue({
+			type: 'delete-objects',
+			keys,
+			urls: asset.visibility === 'public' ? pictures.map((key) => deps.storage.getUrl(key)) : [],
+		});
+	}
+	await deps.assets.dropKept(asset.id, before);
+};
+
 /**
  * The daily sweep (decision 11): files kept after a Replace whose 7 days are over are sent for deletion, then
  * forgotten. Answers how many photos it cleared.
  */
 export const sweepKeptFiles = async (
-	deps: {
-		assets: Pick<MediaAssetRepository, 'listKeptDue' | 'dropKept'>;
-		queue: ProcessMediaAssetDeps['queue'];
-		storage: Pick<ProcessMediaAssetDeps['storage'], 'getUrl'>;
-	},
+	deps: KeptFilesDeps & { assets: Pick<MediaAssetRepository, 'listKeptDue'> },
 	now: Date,
 	limit = 200,
 ): Promise<number> => {
-	const before = now.toISOString();
-	const due = await deps.assets.listKeptDue(before, limit);
-	for (const asset of due) {
-		const rows = (asset.keptFiles ?? []).filter((row) => row.deleteAfter <= before);
-		// A file the photo shows again (same bytes, same address) stays, whatever the list says.
-		const live = liveKeys(asset);
-		const keys = rows.flatMap((row) => row.keys).filter((key) => !live.has(key) && !isEmailPictureKey(key));
-		if (keys.length) {
-			const pictures = keys.filter((key) => !/\/original[.-]/.test(key));
-			await deps.queue.enqueue({
-				type: 'delete-objects',
-				keys,
-				urls: asset.visibility === 'public' ? pictures.map((key) => deps.storage.getUrl(key)) : [],
-			});
-		}
-		await deps.assets.dropKept(asset.id, before);
-	}
+	const due = await deps.assets.listKeptDue(now.toISOString(), limit);
+	for (const asset of due) await deleteKeptDue(deps, asset, now);
 	return due.length;
 };

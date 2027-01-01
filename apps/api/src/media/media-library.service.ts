@@ -38,6 +38,7 @@ import type {
 } from '@saha-textile/contracts';
 import { MediaCategory } from '@saha-textile/contracts';
 import {
+	FILES_WAIT_MS,
 	SWATCH_CUT_PROFILE,
 	checkCut,
 	planCut,
@@ -835,6 +836,9 @@ export class MediaLibraryService {
 	/**
 	 * An upload this admin started and will not finish (cancelled, or failed for good): the record,
 	 * anything that reached Spaces, and its storage hold go. Only an unfinished upload of one's own.
+	 *
+	 * The file's deletion is queued first and waits until the record has gone, so a stop leaves no file behind. An upload that
+	 * finishes in the same second keeps its record, and the record its file.
 	 */
 	async cancelUpload(actor: string, id: string, uploadId?: string): Promise<void> {
 		const asset = await this.requireUnfinished(actor, id);
@@ -844,8 +848,9 @@ export class MediaLibraryService {
 			// Parts already stored would otherwise stay billed until Spaces drops them.
 			await this.storage.abortMultipartUpload({ key, uploadId }).catch(() => undefined);
 		}
-		await this.storage.delete(key);
-		await this.assets.hardDelete(id);
+		await this.queue.enqueue({ type: 'delete-objects', keys: [key], urls: [] }, { delayMs: FILES_WAIT_MS });
+		if (!(await this.assets.hardDelete(id, ['awaiting_upload'])))
+			throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 		await this.storageCheck.release(`res_${id}`);
 	}
 

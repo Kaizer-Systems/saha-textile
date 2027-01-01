@@ -15,6 +15,7 @@ import {
 	type Product,
 	type ProductVariant,
 	type ResolvedImage,
+	type SeoRoute,
 } from '@saha-textile/contracts';
 import {
 	retiredCollectionRow,
@@ -79,6 +80,17 @@ export type ProductRowAsk = Pick<
 	Extract<PageSection, { type: 'product_row' }>,
 	'source' | 'sourceIds' | 'cards' | 'leaveOutSoldOut'
 >;
+
+/** A text in the language asked for, else in English. */
+type Localise = (map?: Record<string, string>) => string;
+
+/** What a product or a category says about its own page; `home` is its address without a language. */
+interface PageHead {
+	id: string;
+	title: string;
+	description: string;
+	home: string;
+}
 
 /** A category image is any library image, so take the size that suits it best. */
 /** A parent counts its children's products and borrows a child's photo. Rows run parents first. */
@@ -849,36 +861,61 @@ export class CatalogPublicService {
 		return retired.filter((path) => !liveSet.has(path)).map((path) => retiredCollectionRow(path, liveSet));
 	}
 
-	/** The head data for one public address. Null when the address has no row. */
-	async seoRoute(path: string, locale: string) {
-		const route = (await this.seoRoutes?.find(path, locale)) ?? null;
-		return route && { ...route, description: plainText(route.description) };
+	/**
+	 * The head data of one public address. A product's and a category's is read from the product or the category itself, as
+	 * the shop serves it now: null when it is not on the shop, whatever was stored about the address. The stored row adds
+	 * only what search engines may do with it. Any other address has what is stored, or nothing.
+	 */
+	async seoRoute(path: string, locale: string): Promise<SeoRoute | null> {
+		const stored = (await this.seoRoutes?.find(path, locale)) ?? null;
+		const [, kind, ...slugs] = path.split('/');
+		if (!slugs.length || (kind !== 'product' && kind !== 'collections')) {
+			return stored && { ...stored, description: plainText(stored.description) };
+		}
+		const text = (map?: Record<string, string>) => map?.[locale] || map?.['en'] || '';
+		const head =
+			kind === 'product' ? await this.productHead(slugs.join('/'), text) : await this.categoryHead(slugs, text);
+		return (
+			head && {
+				id: `seo_${locale}${path.replaceAll('/', '_')}`,
+				path,
+				locale,
+				title: head.title,
+				description: plainText(head.description),
+				canonicalPath: `/${locale}${head.home}`,
+				robots: stored?.robots ?? 'index,follow',
+				indexable: stored?.indexable ?? true,
+				entityType: kind === 'product' ? 'product' : 'category',
+				entityId: head.id,
+			}
+		);
 	}
 
-	/** Every address the sitemap may list: indexable, and still a live page. */
-	async sitemapPaths(): Promise<string[]> {
-		const [routes, { products, collections }] = await Promise.all([
-			this.seoRoutes?.listIndexable() ?? Promise.resolve([]),
-			this.livePaths(),
-		]);
-		const live = new Set([
-			...products.map((slug) => `/product/${slug}`),
-			...collections.map((path) => `/collections/${path}`),
-		]);
-		const shown = new Set(this.locales);
-		const prefix = (path: string) => /^\/([a-z]{2,3}(?:-[A-Z]{2})?)(?=\/|$)/.exec(path)?.[1] ?? null;
-		const listed = routes.filter(
-			(route) => (route.entityType === 'page' || live.has(route.path)) && shown.has(route.locale),
+	private async productHead(slug: string, text: Localise): Promise<PageHead | null> {
+		const product = await this.products.findBySlug(slug, 'public');
+		return (
+			product && {
+				id: product.id,
+				title: text(product.seo?.title) || text(product.title),
+				description: text(product.seo?.description) || text(product.description),
+				home: `/product/${slug}`,
+			}
 		);
-		const paths = new Set(listed.map((route) => route.canonicalPath));
-		// A language switched on after the rows were written has its pages too: every live item has
-		// its text by then (Settings › Languages), so its address follows the English one.
-		for (const route of listed.filter((row) => row.locale === 'en' && prefix(row.canonicalPath) === 'en')) {
-			const rest = route.canonicalPath.slice('/en'.length);
-			for (const locale of this.locales) if (locale !== 'en') paths.add(`/${locale}${rest}`);
-		}
-		const own = (path: string) => (prefix(path) && path === `/${prefix(path)}` ? `${path}/` : path);
-		return [...new Set([...paths].map(own))].sort();
+	}
+
+	/** A category that stands in several places has one home address; the other places name it as theirs. */
+	private async categoryHead(slugs: readonly string[], text: Localise): Promise<PageHead | null> {
+		if (!this.placements || !this.categories) return null;
+		const placement = await this.placements.findByPath(slugs, 'public');
+		if (!placement) return null;
+		const category = await this.categories.findById(placement.categoryId);
+		const home = placement.isCanonical ? placement : await this.placements.findCanonical(placement.categoryId);
+		return {
+			id: placement.id,
+			title: text(category?.seo?.title) || text(category?.name) || placement.pathLabel,
+			description: text(category?.seo?.description),
+			home: `/collections/${(home ?? placement).pathSlugs.join('/')}`,
+		};
 	}
 
 	private async requireLive(slug: string): Promise<Product> {

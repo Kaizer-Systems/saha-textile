@@ -102,11 +102,15 @@ test('a table too wide for a phone shows its rows as cards, and is a table again
 	expect(await start.evaluate((cell) => getComputedStyle(cell, '::before').content)).toBe('none');
 });
 
-/** Nothing of these stands past the edge of the screen, where a frame that doesn't scroll would leave it. */
+/**
+ * Nothing of these stands past the edge of the screen, where a frame that doesn't scroll would leave it. A row can end
+ * between two pixels and the page scrolls by whole ones, so less than half a pixel is not past it.
+ */
 async function expectReached(pieces: Locator): Promise<void> {
 	for (const piece of await pieces.all()) {
 		await piece.scrollIntoViewIfNeeded();
-		await expect(piece).toBeInViewport({ ratio: 1 });
+		const { width, height } = (await piece.boundingBox()) as { width: number; height: number };
+		await expect(piece).toBeInViewport({ ratio: 1 - 0.5 / Math.min(width, height) });
 	}
 }
 

@@ -154,8 +154,9 @@ export class SpacesStorageAdapter implements StoragePort {
 	}
 
 	/** Batched delete; deleting a key that is already gone is not an error (idempotent jobs). */
-	async deleteMany(keys: readonly string[]): Promise<void> {
+	async deleteMany(keys: readonly string[], { withinMs }: { withinMs?: number } = {}): Promise<void> {
 		keys.forEach(assertWritableStorageKey);
+		const limit = withinMs === undefined ? {} : { abortSignal: AbortSignal.timeout(withinMs) };
 		for (let start = 0; start < keys.length; start += DELETE_BATCH) {
 			const batch = keys.slice(start, start + DELETE_BATCH);
 			try {
@@ -164,6 +165,7 @@ export class SpacesStorageAdapter implements StoragePort {
 						Bucket: this.bucket,
 						Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
 					}),
+					limit,
 				);
 				const failed = (result.Errors ?? []).filter((error) => error.Code !== 'NoSuchKey');
 				if (failed.length > 0) throw new Error(failed.map((error) => `${error.Key}: ${error.Code}`).join(', '));

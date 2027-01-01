@@ -45,7 +45,10 @@ const toFaq = (doc: FaqEntryDoc): FaqEntry =>
 
 export class MongoFaqRepository implements FaqRepository {
 	async findById(faqId: string): Promise<FaqEntry | null> {
-		const doc = await FaqEntryModel.findById(faqId).lean<FaqEntryDoc>().exec();
+		const doc = await FaqEntryModel.findById(faqId)
+			.session(sessionFrom() ?? null)
+			.lean<FaqEntryDoc>()
+			.exec();
 		return doc ? toFaq(doc) : null;
 	}
 
@@ -117,7 +120,7 @@ export class MongoFaqRepository implements FaqRepository {
 	}
 
 	async deleteById(faqId: string): Promise<void> {
-		await FaqEntryModel.deleteOne({ _id: faqId }).exec();
+		await FaqEntryModel.deleteOne({ _id: faqId }, { session: sessionFrom() }).exec();
 	}
 }
 
@@ -142,6 +145,7 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 	async findById(questionId: string): Promise<ProductQuestion | null> {
 		const doc = await ProductQuestionModel.findById(questionId)
 			.select('+askerEmail')
+			.session(sessionFrom() ?? null)
 			.lean<ProductQuestionDoc>()
 			.exec();
 		return doc ? toQuestion(doc) : null;
@@ -245,7 +249,7 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 					status: 'answered',
 				},
 			},
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.select('+askerEmail')
 			.lean<ProductQuestionDoc>()
@@ -254,11 +258,15 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 	}
 
 	async updateStatus(questionId: string, status: ProductQuestion['status']): Promise<void> {
-		await ProductQuestionModel.updateOne({ _id: questionId }, { $set: { status } }).exec();
+		await ProductQuestionModel.updateOne(
+			{ _id: questionId },
+			{ $set: { status } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async deleteById(questionId: string): Promise<void> {
-		await ProductQuestionModel.deleteOne({ _id: questionId }).exec();
+		await ProductQuestionModel.deleteOne({ _id: questionId }, { session: sessionFrom() }).exec();
 	}
 }
 

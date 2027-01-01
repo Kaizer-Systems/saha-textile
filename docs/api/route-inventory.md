@@ -1782,7 +1782,7 @@ The server enforces public visibility, not the caller. Public repository calls d
 | `GET`  | `/catalog/cards`                           | Public             | Live cards for a personal slug list                                            |
 | `GET`  | `/catalog/recent-purchases`                | Public             | Real sales from the last day, without buyer data                               |
 | `GET`  | `/catalog/seo-route`                       | Public             | Head data for one public address                                               |
-| `GET`  | `/catalog/sitemap`                         | Public             | Indexable addresses for the sitemap                                            |
+| `GET`  | `/catalog/sitemap`                         | Public             | One part of the addresses for the sitemap                                      |
 | `GET`  | `/catalog/share-settings`                  | Public             | The share menu's shop-wide choices                                             |
 | `GET`  | `/catalog/code/:code`                      | Public             | The product slug behind a short `/p/:code` address                             |
 | `GET`  | `/catalog/live-paths`                      | Public             | Live product slugs and category paths                                          |
@@ -1873,7 +1873,7 @@ Checkout holds the order's pieces for 15 minutes and hands the browser to the pa
 
 ## Order routes
 
-The signed-in shopper's own orders. They take only a storefront session and read by its customer's id, so an order of somebody else answers 404. Orders are made by the checkout (`POST /storefront/checkout/place`), and staff read and move them through `/admin/orders`.
+The signed-in shopper's own orders. They take only a storefront session and read by that shopper's own id, so another person's order number answers 404. An order is made by the checkout (`POST /storefront/checkout/place`) or in the admin, and the admin reads and moves orders through `/admin/orders`.
 
 | Method | Route                       | Access             | Purpose                                                    |
 | ------ | --------------------------- | ------------------ | ---------------------------------------------------------- |
@@ -1917,7 +1917,7 @@ The stop page and the newsletter. These routes are public: a personal link, sign
 - One error shape, `ApiErrorResponse`, for every failure.
 - Response compression with Brotli or gzip above 1 KB.
 
-Four global guards run in this order on every route: the cookie audience guard, the refresh-reuse guard, the CSRF guard and the session guard.
+Five global guards run in this order on every route: the cookie audience guard, the refresh-reuse guard, the CSRF guard, the session guard and the location reach guard. After them a route marked `@AddsOnce` or `@AddsEachOnce` answers a save that is done already with its record. See [Request path](/backend/request-lifecycle#request-path).
 
 ## Limitations
 

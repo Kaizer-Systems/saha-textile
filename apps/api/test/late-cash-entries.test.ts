@@ -89,7 +89,11 @@ function world(options: { holders?: string[]; late?: boolean } = {}) {
 		{ withTransaction: <T>(work: (context: TransactionContext) => Promise<T>) => work({} as TransactionContext) },
 		admins as never,
 		{ list: async () => [{ id: 'loc_gar', name: 'Gariahat store', active: true }] } as never,
-		{ balanceBefore: async (id: string) => ledger.balance(id), ledgerInUse: async () => false },
+		{
+			balanceBefore: async (id: string) => ledger.balance(id),
+			ledgersIn: (groupIds: readonly string[]) => ledger.ledgersIn(groupIds),
+			ledgerInUse: async () => false,
+		},
 		ledger as never,
 		{ scope: async () => ({ all: true, ids: [] }) } as never,
 		log as never,

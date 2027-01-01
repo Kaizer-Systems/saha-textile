@@ -234,6 +234,13 @@ describe('employees (S3): personal numbers shown masked unless the person may lo
 		expect(plain.audit.append).not.toHaveBeenCalled();
 	});
 
+	it('answers a second press with the employee who was added, their numbers hidden as in the list', async () => {
+		const { service } = build({ employees: [S5[0] as Employee] });
+		const [listed] = await service.listEmployees(undefined);
+		expect(await service.added('emp_meera', undefined)).toEqual(listed);
+		await expect(service.added('emp_gone', undefined)).rejects.toMatchObject({ status: 404 });
+	});
+
 	it('adds an employee, refusing personal numbers when the sealing key isn’t set', async () => {
 		const { service, employees } = build({ employees: [] });
 		const { id: _id, createdAt: _c, updatedAt: _u, version: _v, ...write } = S5[0] as Employee;

@@ -61,6 +61,9 @@ export class CashController {
 
 	@EveryPlaceOnly('act')
 	@Put('settings')
+	@AddsOnce<CashController>('cashBox', ({ cash }) => cash.settingsView(), {
+		when: (body) => !!(body as Partial<CashSettingsWrite> | null)?.boxes?.some((box) => !box.id),
+	})
 	@RequirePermissions('cash.settings')
 	@ApiOperation({ operationId: 'saveCashSettings', summary: 'Save the cash boxes, notes and coins, and rules' })
 	saveSettings(

@@ -128,15 +128,13 @@ export class BlogPublicService {
 			.filter((term) => term.count > 0);
 	}
 
-	/** Every live post's address, for the sitemap: one per language. */
+	/** Every live post's address, without a language: the sitemap lists each in all the shop's languages. */
 	async sitemapPaths(): Promise<string[]> {
 		const paths: string[] = [];
 		const now = new Date().toISOString();
 		for (let page = 1; ; page += 1) {
 			const batch = await this.posts.list({ visibleAt: now, page, pageSize: 100 });
-			for (const post of batch.items) {
-				for (const locale of this.languages.shop()) paths.push(`/${locale}/blog/${post.slug}`);
-			}
+			for (const post of batch.items) paths.push(`/blog/${post.slug}`);
 			if (page * batch.pageSize >= batch.total) break;
 		}
 		return paths;

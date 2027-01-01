@@ -112,6 +112,7 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 ## Right with any number of copies
 
 - Each entry carries a key that a unique index holds to one row (`once-per.ts`: one commission entry per sale line and step, salesman change, or credit note issued or undone and entry), so the same bill, change or credit note never writes twice.
+- A new rule set and a new exception carry a one-time key, so **Save** pressed twice, or sent again after a lost answer, adds one ([Saves that add something once](../backend/adds-once.md)). Each save of the settings, a rule set or an exception is one step with its line in the audit log.
 - Every change to an entry names the version it read. A payroll approval and a return on the same entry never both win: one is refused and nothing is half done.
 - A bill's salesman change saves the order over its revision, so two changes at once make one.
 - A credit note issued or undone on a bill with commission saves the order in the same transaction too, so it and a salesman change at the same moment never both go by the bill as it was: the change is made before it or after it, or is refused (`order_changed`) and can be made again.

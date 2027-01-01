@@ -74,7 +74,7 @@ const TEST = `savesOnce(on, [{ route: 'POST /admin/suppliers' }, { route: 'POST 
 const REASONS = {
 	reasons: { over: 'It writes over the record its address names.' },
 	routes: { over: ['PUT /admin/suppliers/:id'] },
-	toDo: { purchasing: ['POST /admin/suppliers/import'] },
+	own: { 'POST /admin/suppliers/import': 'One supplier per row of the file.' },
 };
 
 /** A small repo: its controller, service, tests, pages and register, each replaced or added to by `files`. */
@@ -148,7 +148,13 @@ describe('what is wrong', () => {
 	test('nothing, when every route is marked or has its reason', () => {
 		assert.deepEqual(problemsIn(register, writing, kinds, tested), []);
 		assert.deepEqual(problemsIn({ own: { 'POST /b': 'Its own.' } }, writing, kinds, tested), []);
-		assert.deepEqual(problemsIn({ toDo: { stock: ['POST /b'] } }, writing, kinds, tested), []);
+	});
+
+	test('a route set aside for later', () => {
+		assert.deepEqual(problemsIn({ ...register, toDo: { stock: ['POST /b'] } }, writing, kinds, tested), [
+			"POST /b: it can't wait on a list. Mark it @AddsOnce and add in addingOnce(…), or write its reason",
+		]);
+		assert.deepEqual(problemsIn({ ...register, toDo: {} }, writing, kinds, tested), []);
 	});
 
 	test('a new route with neither a mark nor a reason', () => {
@@ -187,19 +193,17 @@ describe('what is wrong', () => {
 });
 
 describe('the command', () => {
-	test('says how many routes add once, and what is left', () => {
+	test('says how many routes add once, and how many have a reason', () => {
 		assert.deepEqual(said(repo()), {
 			code: 0,
-			text: 'check-adds-once: OK (4 routes write: 2 add once, 2 with their reason; still to do: 1 purchasing)',
+			text: 'check-adds-once: OK (4 routes write: 2 add once, 2 with their reason)',
 		});
-		const done = { ...REASONS, toDo: undefined, own: { 'POST /admin/suppliers/import': 'One per file.' } };
-		assert.match(said(repo({ [REGISTER]: JSON.stringify(done) })).text, /2 with their reason\)$/);
 	});
 
 	test('fails with each problem on a line of its own', () => {
 		const { code, text } = said(
 			repo({
-				[REGISTER]: JSON.stringify({ ...REASONS, toDo: undefined }),
+				[REGISTER]: JSON.stringify({ ...REASONS, own: {} }),
 				'apps/admin/src/app/page.ts': 'context.set(ONCE_ITEM, name);',
 			}),
 		);
@@ -210,7 +214,7 @@ describe('the command', () => {
 
 	test('lists every route that writes, with its mark or its reason', () => {
 		assert.equal(
-			said(repo({ [REGISTER]: JSON.stringify({ ...REASONS, toDo: undefined }) }), ['--list']).text,
+			said(repo({ [REGISTER]: JSON.stringify({ ...REASONS, own: {} }) }), ['--list']).text,
 			[
 				'POST /admin/suppliers\n    adds once: supplier',
 				'POST /admin/suppliers/copies\n    adds once: supplierCopy',

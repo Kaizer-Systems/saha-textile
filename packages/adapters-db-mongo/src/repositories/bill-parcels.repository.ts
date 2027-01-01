@@ -136,7 +136,7 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 		return docs.map(rowOf);
 	}
 
-	async sums(of: StandingParcels, context?: TransactionContext): Promise<ParcelSums> {
+	async sums(of: StandingParcels): Promise<ParcelSums> {
 		const groups = await BillParcelRowModel.aggregate<{
 			_id: { reason: unknown; matched: boolean };
 			rows: number;
@@ -150,9 +150,7 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 					paise: PAISE_ADDED,
 				},
 			},
-		])
-			.session(sessionFrom(context) ?? null)
-			.exec();
+		]).exec();
 		const all = { rows: 0, plain: 0, paise: 0n };
 		const reasons = new Map<ParcelRowReason, { rows: number; paise: bigint }>();
 		for (const { _id: by, rows, paise } of groups) {
@@ -179,7 +177,6 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 		of: StandingParcels,
 		after: Pick<KeptParcelRow, 'id' | 'place'> | undefined,
 		limit: number,
-		context?: TransactionContext,
 	): Promise<PlainParcelRow[]> {
 		// The place bounds the search in the index; two picked at the same moment are told apart by their ids.
 		const next = after && {
@@ -189,7 +186,6 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 		const docs = await BillParcelRowModel.find({ ...standing(of), ...PLAIN, ...next }, { place: 1, shipmentId: 1 })
 			.sort(IN_ORDER)
 			.limit(limit)
-			.session(sessionFrom(context) ?? null)
 			.lean<{ _id: string; place: number; shipmentId: string }[]>()
 			.exec();
 		return docs.map(({ _id: id, place, shipmentId }) => ({ id, place, shipmentId }));
@@ -294,13 +290,14 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 		which: { id: string } | { key: string },
 		{ reason, note }: Pick<KeptParcelRow, 'reason' | 'note'>,
 		context: TransactionContext,
-	): Promise<void> {
+	): Promise<number> {
 		const rows = 'id' in which ? { _id: which.id } : { key: which.key, shipmentId: null };
-		await BillParcelRowModel.updateMany(
+		const { matchedCount } = await BillParcelRowModel.updateMany(
 			{ ...standing(of), ...rows },
 			{ $set: { reason, note } },
 			{ session: sessionFrom(context) },
 		).exec();
+		return matchedCount;
 	}
 
 	async dropPicked(expenseBillId: string, onList: string | null, context: TransactionContext): Promise<void> {

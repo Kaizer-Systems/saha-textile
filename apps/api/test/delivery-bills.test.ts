@@ -313,7 +313,13 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 				entityId: 'eb_1',
 				retentionTier: 'books',
 				actorUserId: 'adm_1',
-				metadata: { mode: 'itemised', rows: 3, matchedOrRepeated: 2, withReason: 0, importId: 'imp_1' },
+				metadata: {
+					mode: 'itemised',
+					fileName: 'delhivery-nov.csv',
+					rows: 3,
+					importId: 'imp_1',
+					listBefore: null,
+				},
 			},
 		]);
 		// The link and its line in the edit log are one step.
@@ -390,7 +396,18 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 		expect(last.totals).toMatchObject({ rows: 5, matched: 1, withReason: 1, open: 3 });
 		expect(made.audit.at(-1)).toMatchObject({
 			action: 'expenseBill.parcels.reason',
-			metadata: { mode: 'itemised', rows: 5, matched: 1, withReason: 1, repeated: 0 },
+			metadata: {
+				mode: 'itemised',
+				trackingNumber: 'rto9',
+				// Both rows of that number, which match no parcel.
+				rows: 2,
+				reasonBefore: 'return_to_us',
+				reason: null,
+				note: null,
+			},
+		});
+		expect(made.audit.at(-2)).toMatchObject({
+			metadata: { rows: 1, reasonBefore: null, reason: 'other', note: 'a fine' },
 		});
 		// A row it doesn't know, a parcel's only charge, and what somebody else changed meanwhile.
 		await expect(give('imp_9:1', 3, 'return_to_us', null)).rejects.toThrow('bill_parcels_row_unknown');
@@ -563,14 +580,16 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 		expect((await made.service.view('eb_1')).rows.map((row) => row.shipmentId)).toEqual(['shp_2']);
 		const back = await made.service.mode('eb_1', { mode: 'itemised', version: 5 }, null, NOW);
 		expect(back).toMatchObject({ match: { mode: 'itemised' }, rows: [] });
-		expect(made.audit.map((row) => row.action)).toEqual([
-			'expenseBill.parcels.upload',
-			'expenseBill.parcels.pick',
-			'expenseBill.parcels.oneSum',
-			'expenseBill.parcels.pick',
-			'expenseBill.parcels.oneSum',
-			'expenseBill.parcels.upload',
-			'expenseBill.parcels.itemise',
+		// Each line says what was changed: the parcels picked and what they were charged, the list that took another's place.
+		const listBefore = 'delhivery-nov.csv';
+		expect(made.audit.map(({ action, metadata }) => [action, metadata])).toMatchObject([
+			['expenseBill.parcels.upload', { mode: 'itemised', rows: 1, listBefore: null }],
+			['expenseBill.parcels.pick', { mode: 'itemised', parcels: 1, amountINR: 1 }],
+			['expenseBill.parcels.oneSum', { mode: 'one_sum', listBefore }],
+			['expenseBill.parcels.pick', { mode: 'itemised', parcels: 1, amountINR: 168 }],
+			['expenseBill.parcels.oneSum', { mode: 'one_sum', listBefore: null }],
+			['expenseBill.parcels.upload', { mode: 'itemised', rows: 1, listBefore: null }],
+			['expenseBill.parcels.itemise', { mode: 'itemised', listBefore }],
 		]);
 	});
 

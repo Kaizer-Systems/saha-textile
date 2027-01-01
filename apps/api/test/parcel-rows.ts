@@ -104,9 +104,11 @@ export class ParcelRows implements BillParcelRowRepository {
 		which: { id: string } | { key: string },
 		given: Pick<BillParcelRow, 'reason' | 'note'>,
 	) {
-		for (const row of this.standing(of))
-			if ('id' in which ? row.id === which.id : row.key === which.key && !row.shipmentId)
-				Object.assign(row, given);
+		const rows = this.standing(of).filter((row) =>
+			'id' in which ? row.id === which.id : row.key === which.key && !row.shipmentId,
+		);
+		for (const row of rows) Object.assign(row, given);
+		return rows.length;
 	}
 	async dropPicked(expenseBillId: string, onList: string | null) {
 		const listed = this.rows.flatMap((row) => (row.listId === onList && row.shipmentId ? [row.shipmentId] : []));

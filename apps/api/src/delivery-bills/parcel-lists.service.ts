@@ -37,7 +37,7 @@ export class ParcelListsService implements OnModuleInit {
 		private readonly courierBills: CourierBills,
 		@Inject(BILL_PARCELS_REPOSITORY) private readonly links: BillParcelsRepository,
 		@Inject(BILL_PARCEL_ROW_REPOSITORY)
-		private readonly rows: Pick<BillParcelRowRepository, 'dropPicked' | 'takeAway' | 'sums'>,
+		private readonly rows: Pick<BillParcelRowRepository, 'dropPicked' | 'takeAway'>,
 		@Inject(FILE_IMPORT_REPOSITORY) private readonly imports: Pick<FileImportRepository, 'find' | 'change'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 	) {}
@@ -78,10 +78,13 @@ export class ParcelListsService implements OnModuleInit {
 		await this.rows.dropPicked(link.expenseBillId, file.id, context);
 		await this.takeAway(before, now, context);
 		await this.remember(file, link.supplierId, now, context);
-		// Which of them are charged for again isn't looked for here: over a list of any length that would be no small step.
-		const { rows, plain, reasons } = await this.rows.sums(link, context);
-		const withReason = reasons.reduce((sum, reason) => sum + reason.rows, 0);
-		const said = { rows, matchedOrRepeated: plain, withReason, importId: file.id };
+		// What the rows come to is on the card: nothing is counted here, where a list of any length has to be one small step.
+		const said = {
+			fileName: source.fileName,
+			rows: source.rowCount,
+			importId: file.id,
+			listBefore: before?.source?.fileName ?? null,
+		};
 		await this.audit.append(linkLine('expenseBill.parcels.upload', link, said), context);
 		return null;
 	}

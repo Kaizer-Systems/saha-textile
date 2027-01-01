@@ -187,7 +187,7 @@ describe.skipIf(!hasMongoEnv())('delivery partners’ bills and parcels (integra
 					});
 				}
 			};
-			/** The same change on both. */
+			/** The same change on both, which say the same of it. */
 			const both = async (
 				when: string,
 				change: (
@@ -195,8 +195,8 @@ describe.skipIf(!hasMongoEnv())('delivery partners’ bills and parcels (integra
 					context: TransactionContext,
 				) => Promise<unknown>,
 			) => {
-				await change(plain, {} as TransactionContext);
-				await inStep((context) => change(rows, context));
+				const said = await change(plain, {} as TransactionContext);
+				expect(await inStep((context) => change(rows, context)), `${at}, ${when}`).toEqual(said);
 				await same(when);
 			};
 			await same('as written');

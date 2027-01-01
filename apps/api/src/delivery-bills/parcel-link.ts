@@ -27,11 +27,14 @@ export function linkAfter(
 	});
 }
 
+/** What a line says beside the bill and how it is matched. */
+export type LineDetails = Readonly<Record<string, string | number | null>>;
+
 /**
  * Every admin change is in the audit log (owner lock 2026-07-23), with the bill's own document log: the link, its rows and
  * their line are saved in one step.
  */
-export function linkLine(action: string, link: BillParcels, metadata: Record<string, string | number>): AuditLog {
+export function linkLine(action: string, link: BillParcels, metadata: LineDetails): AuditLog {
 	return AuditLog.parse({
 		id: `aud_${randomUUID()}`,
 		actorUserId: link.updatedBy,

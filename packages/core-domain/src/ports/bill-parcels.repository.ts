@@ -68,13 +68,12 @@ export interface BillParcelRowRepository {
 	takeAway(listId: string, atMost: number, context: TransactionContext): Promise<number>;
 
 	page(of: StandingParcels, query: { page: number; pageSize: number }): Promise<KeptParcelRow[]>;
-	sums(of: StandingParcels, context?: TransactionContext): Promise<ParcelSums>;
+	sums(of: StandingParcels): Promise<ParcelSums>;
 	/** The next matched rows without a reason, in the order of the page: the first ones, or those after the one given. */
 	plainAfter(
 		of: StandingParcels,
 		after: Pick<KeptParcelRow, 'id' | 'place'> | undefined,
 		limit: number,
-		context?: TransactionContext,
 	): Promise<PlainParcelRow[]>;
 	/** What the rows that stand charge for these parcels, each bill for itself, whether it is posted or not. */
 	charges(shipmentIds: readonly string[], context?: TransactionContext): Promise<ParcelCharge[]>;
@@ -84,13 +83,13 @@ export interface BillParcelRowRepository {
 	firstOf(of: StandingParcels, shipmentIds: readonly string[], context: TransactionContext): Promise<KeptParcelRow[]>;
 	/** Puts these in the place of the ones with the same ids. */
 	replace(rows: readonly KeptParcelRow[], context: TransactionContext): Promise<void>;
-	/** Gives a reason, or takes it off: to the row of this id, or to all of this number that match no parcel. */
+	/** Gives a reason, or takes it off: to the row of this id, or to all of this number that match no parcel. Says to how many. */
 	giveReason(
 		of: StandingParcels,
 		which: { id: string } | { key: string },
 		given: Pick<BillParcelRow, 'reason' | 'note'>,
 		context: TransactionContext,
-	): Promise<void>;
+	): Promise<number>;
 	/** Takes away the parcels picked by hand: all of them, or those a list has a row for. */
 	dropPicked(expenseBillId: string, onList: string | null, context: TransactionContext): Promise<void>;
 }

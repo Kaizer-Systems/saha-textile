@@ -40,7 +40,7 @@ One link per expense bill (`billParcels`), itemised or kept as one sum:
 
 Each row is a record of its own (`billParcelRows`), and the card shows 50 at a time: the list's in their own order, then the parcels picked by hand. What the card adds up is always all of them.
 
-Every change is versioned (`bill_parcels_changed` when someone saved first) and saved in one step with its line in the audit log, under the bill.
+Every change is versioned (`bill_parcels_changed` when someone saved first) and saved in one step with its line in the audit log, under the bill. The line says what was changed: how many parcels were picked and what they were charged, or the tracking number, the reason before and the new one with the number of rows that got it. It never counts all rows of the bill, so the step is as short on a long list as on a short one.
 
 ## A partner's list
 
@@ -58,7 +58,7 @@ What happens to what the bill had before:
 
 When somebody changed the bill's parcels between the match and the last step, that step is refused (`bill_parcels_changed`), so a reason given meanwhile isn't lost. **Choose again** then matches the rows anew and keeps the amounts typed.
 
-A list that counts can't be undone (`bill_parcels_bring_another`): another list, or **Keep as one sum**, takes its place. Its line in the audit log carries the number of its rows, how many matched or were charged twice, how many have a reason, and the import's id.
+A list that counts can't be undone (`bill_parcels_bring_another`): another list, or **Keep as one sum**, takes its place. Its line in the audit log carries the file's name, the number of its rows, the import's id and the name of the list before it.
 
 ## Month-end shipping
 

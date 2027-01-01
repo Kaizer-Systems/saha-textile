@@ -65,13 +65,18 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { CourierBills, PARCELS_AT_ONCE } from './courier-bills';
-import { linkAfter, linkLine, refuse } from './parcel-link';
+import { linkAfter, linkLine, refuse, type LineDetails } from './parcel-link';
 import { ParcelListsService } from './parcel-lists.service';
 
 const paise = (rupees: number) => Math.round(rupees * 100);
 const rupees = (amount: number) => amount / 100;
 /** How many invoices one page of the month's read takes. */
 const INVOICE_PAGE = 500;
+/** What a change leaves a bill's link as, and what its line in the log says of it: only what was changed, never a count of all rows. */
+interface ParcelsChanged {
+	to: Pick<BillParcels, 'mode' | 'listId' | 'source'>;
+	said: LineDetails;
+}
 /** What was charged for delivery counts every note, the commercial ones too, which no GST return reads (QG). */
 const EVERY_NOTE = { commercial: true } as const;
 
@@ -170,25 +175,21 @@ export class DeliveryBillsService {
 	private async change(
 		id: string,
 		{ version, action, by, now }: { version: number | null; action: string; by: string | null; now: Date },
-		work: (
-			link: BillParcels | null,
-			bill: ExpenseBill,
-			context: TransactionContext,
-		) => Promise<Pick<BillParcels, 'mode' | 'listId' | 'source'>>,
+		work: (link: BillParcels | null, bill: ExpenseBill, context: TransactionContext) => Promise<ParcelsChanged>,
 	): Promise<BillParcelsView> {
 		const bill = await this.linkable(id);
 		await this.transactions.withTransaction(async (context) => {
 			const before = await this.links.forBill(bill.id, context);
 			if ((before?.version ?? null) !== version) throw refuse('bill_parcels_changed');
-			const link = linkAfter(bill, before, await work(before, bill, context), by, now);
+			const { to, said } = await work(before, bill, context);
+			const link = linkAfter(bill, before, to, by, now);
 			await this.links.save(link, version, context).catch((error: unknown) => {
 				// The release before saved it meanwhile: a release step moves its rows first.
 				throw error instanceof Error && error.message === 'bill_parcels_changed'
 					? refuse(error.message)
 					: error;
 			});
-			const { rows, matched, withReason, repeated } = await this.courierBills.totals(link, bill, context);
-			await this.audit.append(linkLine(action, link, { rows, matched, withReason, repeated }), context);
+			await this.audit.append(linkLine(action, link, said), context);
 		});
 		return this.view(bill.id);
 	}
@@ -209,7 +210,11 @@ export class DeliveryBillsService {
 			const { changed, added } = pickedRows(bill.id, standing, picked, now);
 			await this.rows.replace(changed, context);
 			await this.rows.add(added, context);
-			return { mode: 'itemised', listId: of.listId, source: link?.source ?? null };
+			const charged = [...changed, ...added].reduce((sum, { amountPaise }) => sum + Number(amountPaise), 0);
+			return {
+				to: { mode: 'itemised', listId: of.listId, source: link?.source ?? null },
+				said: { parcels: changed.length + added.length, amountINR: rupees(charged) },
+			};
 		});
 	}
 
@@ -229,8 +234,9 @@ export class DeliveryBillsService {
 				if (!again.length) throw refuse('bill_parcels_row_unknown');
 			}
 			const which = shipmentId || key === null ? { id: row.id } : { key };
-			await this.rows.giveReason(link, which, given, context);
-			return link;
+			const rows = await this.rows.giveReason(link, which, given, context);
+			const { trackingNumber, reason: reasonBefore } = row;
+			return { to: link, said: { trackingNumber, rows, reasonBefore, ...given } };
 		});
 	}
 
@@ -241,7 +247,8 @@ export class DeliveryBillsService {
 		return this.change(id, change, async (link, bill, context) => {
 			await this.rows.dropPicked(bill.id, null, context);
 			await this.lists.takeAway(link, now, context);
-			return { mode: write.mode, listId: null, source: null };
+			const said = { listBefore: link?.source?.fileName ?? null };
+			return { to: { mode: write.mode, listId: null, source: null }, said };
 		});
 	}
 

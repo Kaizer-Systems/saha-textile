@@ -108,15 +108,14 @@ export class CourierBills {
 	async totals(
 		link: BillParcels | null,
 		{ taxableINR }: Pick<ExpenseBill, 'taxableINR'>,
-		context?: TransactionContext,
 	): Promise<BillParcelsView['totals']> {
 		if (link?.mode !== 'itemised') return billParcelTotals(null, taxableINR, 0);
-		const sums = await this.rows.sums(link, context);
+		const sums = await this.rows.sums(link);
 		let repeated = 0;
 		let rows: PlainParcelRow[] = [];
 		do {
-			rows = await this.rows.plainAfter(link, rows.at(-1), PARCELS_AT_ONCE, context);
-			repeated += (await this.repeats(rows, link.expenseBillId, context)).length;
+			rows = await this.rows.plainAfter(link, rows.at(-1), PARCELS_AT_ONCE);
+			repeated += (await this.repeats(rows, link.expenseBillId)).length;
 		} while (rows.length === PARCELS_AT_ONCE);
 		return billParcelTotals(sums, taxableINR, repeated);
 	}

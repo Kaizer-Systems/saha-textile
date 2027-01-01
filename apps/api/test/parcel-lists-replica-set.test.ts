@@ -23,7 +23,7 @@ import {
 	SupplierModel,
 	TaxInvoiceModel,
 } from '@saha-textile/adapters-db-mongo';
-import { ExpenseBill, type FileImport, type KeptParcelRow } from '@saha-textile/contracts';
+import { AuditLog, ExpenseBill, type FileImport, type KeptParcelRow } from '@saha-textile/contracts';
 import { ParcelListWork, shownParcelRow } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -280,10 +280,11 @@ describe.skipIf(!hasMongoEnv())('a courier’s list on its bill (integration, rs
 		expect(shown.totals).toEqual(totalsOf(kept));
 		return shown;
 	};
-	const actions = async () =>
+	const logged = async () =>
 		(await AuditLogModel.find({ entityId: BILL.id }).sort({ $natural: 1 }).lean().exec()).map((line) =>
-			String((line as unknown as { action: string }).action).replace('expenseBill.parcels.', ''),
+			AuditLog.pick({ action: true, metadata: true }).parse(line),
 		);
+	const actions = async () => (await logged()).map(({ action }) => action.replace('expenseBill.parcels.', ''));
 	/** Everything a step of this bill writes, as it stands. */
 	const everything = async () => {
 		const all = [];
@@ -385,6 +386,11 @@ describe.skipIf(!hasMongoEnv())('a courier’s list on its bill (integration, rs
 		expect(await find(before)).toMatchObject({ state: 'undone', tidied: false });
 		await work();
 		await say();
+		const [, , given, picked, took] = (await logged()).map(({ metadata }) => metadata);
+		expect(given).toMatchObject({ trackingNumber: 'RTO7', rows: 2, reasonBefore: null, reason: 'return_to_us' });
+		// ₹70 and ₹12.
+		expect(picked).toMatchObject({ parcels: 2, amountINR: 82 });
+		expect(took).toMatchObject({ rows: SECOND.length, importId: id, listBefore: (await find(before)).file.name });
 		expect(await find(before)).toMatchObject({ state: 'undone', tidied: true });
 		expect(await BillParcelRowModel.countDocuments({ listId: before })).toBe(0);
 		expect(await BillParcelRowModel.countDocuments({})).toBe(6);

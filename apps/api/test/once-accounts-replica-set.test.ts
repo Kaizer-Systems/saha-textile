@@ -41,7 +41,10 @@ describe.skipIf(!canRun())('saves of the accounts', { timeout: 90_000 }, () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		shop = new TwoAccounts(copies[0]);
 		await shop.setUp(START, TODAY);
-		[supplierId, landlordId] = [await shop.business(), await shop.business({ kind: 'unregistered', gstin: null })];
+		[supplierId, landlordId] = [
+			await shop.business({}, null),
+			await shop.business({ kind: 'unregistered', gstin: null }, null),
+		];
 		const { groups, ledgers } = await at(LedgerService).chart();
 		rentId = ledgers.find(({ name }) => name === 'Rent')?.id as string;
 		costsId = groups.find(({ systemKey }) => systemKey === 'indirect_expenses')?.id as string;

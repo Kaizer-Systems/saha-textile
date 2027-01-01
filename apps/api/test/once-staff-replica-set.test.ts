@@ -152,7 +152,7 @@ describe.skipIf(!canRun())('saves of the attendance, payroll and commission page
 				route: 'POST /admin/payroll/employees',
 				make: () => ({ url: '/admin/payroll/employees', body: form() }),
 				changed: typed({ designation: 'Tailor' }),
-				refused: typed({ locationId: 'loc_gone' }),
+				refused: typed({ pan: 'ABCDE' }),
 			},
 			{
 				route: 'POST /admin/payroll/advances/:employeeId',

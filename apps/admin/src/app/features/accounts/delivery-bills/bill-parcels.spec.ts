@@ -256,7 +256,7 @@ describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 		});
 		expect(cells).toEqual([
 			['—', '—'],
-			['X', '-₹96.50'],
+			['X', '−₹96.50'],
 		]);
 		made.card.page.set(3);
 		made.fixture.detectChanges();

@@ -12,7 +12,7 @@ import { FILE_IMPORT_KEYS, FileImportsGateway } from '@core/file-imports/file-im
 import { importKind } from '@core/file-imports/import-kinds';
 import { ImportRuns } from '@core/file-imports/import-runs';
 import { everyRow } from '@core/lists/every-row';
-import { rupees, shortDateTime } from '@core/purchasing/purchasing-format';
+import { shortDateTime, signedRupees } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
@@ -107,7 +107,7 @@ export class ImportRows {
 
 	money(row: FileImportRow): string {
 		const amount = this.kind().amount(row);
-		return amount === null ? '—' : rupees(amount);
+		return amount === null ? '—' : signedRupees(amount);
 	}
 
 	/** Whether the row has its box: it waits for an answer, or its pencil was pressed. */

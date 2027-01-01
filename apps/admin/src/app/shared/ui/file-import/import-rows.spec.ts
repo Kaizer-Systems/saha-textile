@@ -122,16 +122,21 @@ describe('the rows of a file that somebody should look at', () => {
 		expect(made.text(made.page.querySelector('.fm-warn'))).toBe(
 			'One row still has to be answered before the import can go on.',
 		);
-		const cells = (at: number) => [...made.row(at).querySelectorAll('td')].map(made.text);
+		// Each mark stands on a line of its own.
+		const cells = (at: number) =>
+			[...made.row(at).querySelectorAll('td')].map((cell) => {
+				const lines = [...cell.querySelectorAll(':scope > div:not(.d-flex)')];
+				return lines.length ? lines.map(made.text).join(' | ') : made.text(cell);
+			});
 		expect(cells(7).slice(0, 4)).toEqual(['8', 'T7', 'n/a', "The amount can't be read"]);
 		expect(made.box(7)).not.toBeNull();
 		expect(cells(9).slice(0, 4)).toEqual([
 			'1,234',
 			'—',
-			'— 12 50',
-			"No tracking number in the file The amount can't be read",
+			'— | 12 50',
+			"No tracking number in the file | The amount can't be read",
 		]);
-		expect(cells(9)[4]).toMatch(/^-₹96\.50 Head Office typed it, 2 Jan 2027, 9:30.am$/);
+		expect(cells(9)[4]).toMatch(/^−₹96\.50 Head Office typed it, 2 Jan 2027, 9:30.am$/);
 		expect(cells(11).slice(2)).toEqual(['24.999', 'More than two decimals: rounded', '₹25']);
 		expect([made.box(9), made.box(11)]).toEqual([null, null]);
 	});

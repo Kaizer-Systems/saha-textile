@@ -12,7 +12,7 @@ import { firstValueFrom, type Observable } from 'rxjs';
 
 import { DELIVERY_BILL_KEYS, DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
 import { OPEN_IMPORT } from '@core/file-imports/import-kinds';
-import { apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { apiProblem, rupees, signedRupees } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { Pagination } from '@shared/ui/pagination/pagination';
@@ -55,7 +55,8 @@ export class BillParcels {
 
 	readonly billId = input.required<string>();
 	readonly reasons = PARCEL_ROW_REASONS;
-	readonly money = rupees;
+	/** A parcel's amount can be below nil: the partner gives some of it back. */
+	readonly money = signedRupees;
 	readonly day = dayMonth;
 	readonly busy = signal(false);
 	/** A note typed for "Other", kept until it is saved. */
@@ -147,7 +148,7 @@ export class BillParcels {
 							total: rupees(bill.totalINR),
 						})
 					: this.t(totals.differenceINR > 0 ? 'bp_add_up_more' : 'bp_add_up_less', {
-							rows: rupees(totals.rowsINR),
+							rows: signedRupees(totals.rowsINR),
 							diff: rupees(diff),
 							taxable: rupees(bill.taxableINR),
 						}),

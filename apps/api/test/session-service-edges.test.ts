@@ -349,7 +349,7 @@ describe('own sessions', () => {
 	it('keeps the current session when revoking the rest', async () => {
 		expect(await h.service.revokeOtherSessions(principal)).toBe(1);
 		expect(h.sessions.revokeOthers).toHaveBeenCalledExactlyOnceWith(
-			{ id: principal.sessionId, userId: principal.userId, audience: principal.audience },
+			{ id: 's1', userId: 'cus_1', audience: 'storefront' },
 			'logout_all',
 			expect.any(String),
 		);

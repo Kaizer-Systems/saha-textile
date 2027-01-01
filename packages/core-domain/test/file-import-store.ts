@@ -12,6 +12,7 @@ import {
 	type ImportStand,
 	type ImportWork,
 	type RawRow,
+	type ReadRow,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '../src/index';
@@ -139,6 +140,8 @@ export class MadeStorage {
 	pieceBytes = 16;
 	/** It doesn't answer to these calls, counted from 1. */
 	away: (call: number) => boolean = () => false;
+	/** The line breaks off after so many bytes of a stream, without a word. */
+	cutAfter: number | null = null;
 	inStep: () => boolean = () => false;
 	private made = 0;
 
@@ -193,6 +196,7 @@ export class MadeStorage {
 				const file = this.files.get(key);
 				if (file?.etag !== etag) throw new StoredFileChangedError(key);
 				if (at >= file.bytes.byteLength) return;
+				if (this.cutAfter !== null && at - from >= this.cutAfter) return;
 				if (at > from) this.reach('piece');
 				const piece = file.bytes.slice(at, at + this.pieceBytes);
 				this.given.set(key, at + piece.byteLength);
@@ -349,14 +353,19 @@ export class Hands implements TransactionManagerPort {
 			await this.write(() => this.database.put(key, { ...stands, answer }, this.stepOf(context)));
 			return { first: stands.answer === null };
 		},
-		marked: async (id, { page, pageSize }) => {
+		listed: async (id, { page, pageSize }) => {
 			const all = this.database.rowsOf(id).filter((row) => row.needs || row.marks.length || row.found.length);
 			const sorted = [...all.filter(({ needs }) => needs), ...all.filter(({ needs }) => !needs)];
-			return { rows: sorted.slice((page - 1) * pageSize, page * pageSize), total: all.length };
+			return sorted.slice((page - 1) * pageSize, page * pageSize);
 		},
-		totals: async (id, sums) => {
+		ends: async (id) => {
 			this.alive();
 			const rows = this.database.rowsOf(id);
+			return { first: rows[0]?.row ?? null, last: rows.at(-1)?.row ?? null };
+		},
+		totals: async (id, sums, from, to) => {
+			this.alive();
+			const rows = this.database.rowsOf(id).filter(({ row }) => row >= from && row <= to);
 			const count = (marks: readonly { code: string }[]) => {
 				const counts: Record<string, number> = {};
 				for (const { code } of marks) counts[code] = (counts[code] ?? 0) + 1;
@@ -364,8 +373,6 @@ export class Hands implements TransactionManagerPort {
 			};
 			return {
 				rows: rows.length,
-				first: rows[0]?.row ?? null,
-				last: rows.at(-1)?.row ?? null,
 				sums: Object.fromEntries(
 					sums.map((key) => [key, String(rows.reduce((sum, row) => sum + BigInt(row.sums[key] ?? 0), 0n))]),
 				),
@@ -452,7 +459,7 @@ export function madeKind(
 		columnsFit: (columns, heading) =>
 			Object.keys(columns).sort().join() === 'amount,name' &&
 			Object.values(columns).every((column) => column >= 0 && column < heading.length),
-		read(raw: RawRow, file) {
+		read(raw: RawRow, file): ReadRow {
 			failsAt([file.at.row], 'read');
 			const { name = 0, amount = 1 } = file.columns ?? {};
 			if (raw.fault)
@@ -506,8 +513,13 @@ export function madeKind(
 				.filter(({ row }) => row >= from && row <= to)
 				.map((thing) => ({ row: thing.row, text: textOf(thing) }));
 		},
-		async writtenTotals(file) {
-			const things = (await hands.written.of(file.id)).map(([, thing]) => thing);
+		async writtenEnds(file) {
+			const rows = (await hands.written.of(file.id)).map(([, { row }]) => row).sort((one, other) => one - other);
+			return { first: rows[0] ?? null, last: rows.at(-1) ?? null };
+		},
+		async writtenTotals(file, from, to) {
+			const all = (await hands.written.of(file.id)).map(([, thing]) => thing);
+			const things = all.filter(({ row }) => row >= from && row <= to);
 			const amount = things.reduce((sum, thing) => sum + BigInt(thing.amount), 0n);
 			return { rows: things.length, sums: { amount: String(amount) } };
 		},

@@ -96,6 +96,10 @@ export function brokenRules(
 				(kept[row - 1]?.cells?.paise === null || kept[row - 1]?.cells?.name.startsWith('Ask')),
 		).length;
 		rule('R15 open', file.open === open, `${file.open} for ${open}`);
+		const listed = looked.filter(
+			({ cells }) => cells?.paise === null || /^(New|Ask)/.test(cells?.name ?? ''),
+		).length;
+		rule('R15 listed', file.listed === listed, `${file.listed} for ${listed}`);
 	}
 	if (WRITES.includes(state)) rule('R15 none open', file.open === 0);
 

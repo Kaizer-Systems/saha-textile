@@ -8,7 +8,7 @@ export const PRINT = 'print';
 export type ExactSums = Readonly<Record<string, ExactSum>>;
 
 /** Two lots of sums added up, whole numbers of any length. */
-export function addSums(one: ExactSums, other: Readonly<Record<string, bigint | ExactSum>>): Record<string, ExactSum> {
+export function sumsWith(one: ExactSums, other: Readonly<Record<string, bigint | ExactSum>>): Record<string, ExactSum> {
 	const sums: Record<string, ExactSum> = { ...one };
 	for (const [key, more] of Object.entries(other)) sums[key] = String(BigInt(sums[key] ?? 0) + BigInt(more));
 	return sums;

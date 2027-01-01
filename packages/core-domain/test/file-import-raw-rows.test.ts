@@ -76,7 +76,8 @@ function secondReading(text: string, separator: string, width: number | null, lo
 		let found: { lines: number; fault: string | null; cells: string[] } | null = null;
 		for (let to = at + 1; !found; to += 1) {
 			const given = { lines: 1, cells: [], fault: 'quote_open' };
-			const before = size(at, to - 1) + size(to - 1, to);
+			// The line end that closes a row isn't counted to its length.
+			const before = size(at, to - 1) + new TextEncoder().encode(bare(lines[to - 1] as string)).byteLength;
 			const cells = asOneRow(lines.slice(at, to - 1).join('') + bare(lines[to - 1] as string));
 			if (cells !== 'open' && cells !== 'stray') {
 				const long = before > longest;

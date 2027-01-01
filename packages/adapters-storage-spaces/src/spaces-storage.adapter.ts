@@ -5,6 +5,7 @@ import {
 	DeleteObjectCommand,
 	DeleteObjectsCommand,
 	GetObjectCommand,
+	HeadObjectCommand,
 	ListObjectsV2Command,
 	ListPartsCommand,
 	PutObjectAclCommand,
@@ -13,7 +14,13 @@ import {
 	UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import type { ObjectVisibility, SignedUpload, StoragePort, StoredObject } from '@saha-textile/core-domain';
+import {
+	StoredFileChangedError,
+	type ObjectVisibility,
+	type SignedUpload,
+	type StoragePort,
+	type StoredObject,
+} from '@saha-textile/core-domain';
 
 import { assertValidStorageKey, assertWritableStorageKey, encodeStorageKeyForUrl } from './storage-key.js';
 import { SpacesStorageError, type SpacesObjectAcl, type SpacesStorageConfig } from './types.js';
@@ -27,6 +34,20 @@ const STREAM_PART_BYTES = 16 * 1024 * 1024;
 const aclFor = (visibility: ObjectVisibility): SpacesObjectAcl => (visibility === 'public' ? 'public-read' : 'private');
 /** Spaces rejects presigned lifetimes beyond seven days; fail here rather than at upload. */
 const MAX_UPLOAD_EXPIRY_SECONDS = 604_800;
+
+/** What S3 answers with: the name of its refusal, and the HTTP status where a HEAD brings no name. */
+const refusalOf = (err: unknown) => {
+	const { name, $metadata } = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+	return { name, status: $metadata?.httpStatusCode };
+};
+
+/** The bytes of an answer's body as they arrive. */
+async function* piecesOf(body: unknown, key: string): AsyncIterable<Uint8Array> {
+	if (!body || typeof (body as AsyncIterable<unknown>)[Symbol.asyncIterator] !== 'function')
+		throw new SpacesStorageError(`Object "${key}" has no readable body`);
+	for await (const chunk of body as AsyncIterable<Uint8Array | string>)
+		yield typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk;
+}
 
 /** A stream's bytes in one buffer; refused when it is not as long as it was said to be. */
 async function wholeOf(pieces: AsyncIterable<Uint8Array>, length: number): Promise<Uint8Array> {
@@ -320,11 +341,49 @@ export class SpacesStorageAdapter implements StoragePort {
 		} catch (err) {
 			throw new SpacesStorageError(`Failed to read object "${key}"`, err);
 		}
-		if (!body || typeof (body as AsyncIterable<unknown>)[Symbol.asyncIterator] !== 'function') {
-			throw new SpacesStorageError(`Object "${key}" has no readable body`);
+		yield* piecesOf(body, key);
+	}
+
+	/** An object's size and ETag, without its bytes; null when there is none. */
+	async look(key: string): Promise<{ bytes: number; etag: string } | null> {
+		assertValidStorageKey(key);
+		try {
+			const head = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+			if (!head.ETag) throw new Error('no ETag');
+			return { bytes: head.ContentLength ?? 0, etag: head.ETag };
+		} catch (err) {
+			if (refusalOf(err).status === 404) return null;
+			throw new SpacesStorageError(`Failed to look at object "${key}"`, err);
 		}
-		for await (const chunk of body as AsyncIterable<Uint8Array | string>) {
-			yield typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk;
+	}
+
+	/**
+	 * An object's bytes from one on, while it is still the one with this ETag (`If-Match`). The answer's own ETag and its range
+	 * are looked at as well: a store that passes over either header never gives the bytes of another file, or from elsewhere.
+	 */
+	async *readFrom({ key, from, etag }: { key: string; from: number; etag: string }): AsyncIterable<Uint8Array> {
+		assertValidStorageKey(key);
+		const range = from > 0 ? { Range: `bytes=${from}-` } : {};
+		let answer;
+		try {
+			answer = await this.client.send(
+				new GetObjectCommand({ Bucket: this.bucket, Key: key, IfMatch: etag, ...range }),
+			);
+		} catch (err) {
+			const { status } = refusalOf(err);
+			if (status === 412 || status === 404) throw new StoredFileChangedError(key);
+			// Nothing stands from that byte on: the file ends there.
+			if (status === 416) return;
+			throw new SpacesStorageError(`Failed to read object "${key}"`, err);
+		}
+		if (answer.ETag !== etag) throw new StoredFileChangedError(key);
+		const begins = Number(/^bytes (\d+)-/.exec(answer.ContentRange ?? '')?.[1] ?? 0);
+		if (begins > from) throw new SpacesStorageError(`Object "${key}" came from byte ${begins}, not ${from}`);
+		let passOver = from - begins;
+		for await (const piece of piecesOf(answer.Body, key)) {
+			const rest = piece.subarray(Math.min(passOver, piece.byteLength));
+			passOver -= piece.byteLength - rest.byteLength;
+			if (rest.byteLength) yield rest;
 		}
 	}
 
@@ -465,6 +524,7 @@ export class SpacesStorageAdapter implements StoragePort {
 		}
 	}
 
+	/** Stops an upload, its parts included; one that is gone already, or was put together, is as good as stopped. */
 	async abortMultipartUpload(input: { key: string; uploadId: string }): Promise<void> {
 		assertWritableStorageKey(input.key);
 		try {
@@ -472,6 +532,7 @@ export class SpacesStorageAdapter implements StoragePort {
 				new AbortMultipartUploadCommand({ Bucket: this.bucket, Key: input.key, UploadId: input.uploadId }),
 			);
 		} catch (err) {
+			if (refusalOf(err).name === 'NoSuchUpload') return;
 			throw new SpacesStorageError(`Failed to stop the multipart upload of "${input.key}"`, err);
 		}
 	}

@@ -45,11 +45,9 @@ export interface FileImportRepository {
 	quietUploads(before: string): Promise<FileImport[]>;
 }
 
-/** What the database itself adds up over the waiting rows of an import. */
+/** What the database itself adds up over some of the waiting rows of an import. */
 export interface ImportRowTotals {
 	readonly rows: number;
-	readonly first: number | null;
-	readonly last: number | null;
 	readonly sums: Readonly<Record<string, ExactSum>>;
 	readonly marks: Readonly<Record<string, number>>;
 	readonly found: Readonly<Record<string, number>>;
@@ -76,12 +74,12 @@ export interface FileImportRowRepository {
 		answer: NonNullable<FileImportRow['answer']>,
 		context: TransactionContext,
 	): Promise<{ first: boolean } | null>;
-	/** The rows with a mark or a need, those that need an answer first, from a place in that list on. */
-	marked(
-		importId: string,
-		query: { page: number; pageSize: number },
-	): Promise<{ rows: FileImportRow[]; total: number }>;
-	totals(importId: string, sums: readonly string[]): Promise<ImportRowTotals>;
+	/** The rows a person is shown (`isListed`), those that need an answer first; the record says how many there are. */
+	listed(importId: string, query: { page: number; pageSize: number }): Promise<FileImportRow[]>;
+	/** Over the rows from one number to another, both included. */
+	totals(importId: string, sums: readonly string[], from: number, to: number): Promise<ImportRowTotals>;
+	/** The first and the last of them. */
+	ends(importId: string): Promise<{ first: number | null; last: number | null }>;
 	/** How much of the disk they take. */
 	roomBytes(importId: string): Promise<number>;
 	/** All of them at once; nothing happens when there are none. */

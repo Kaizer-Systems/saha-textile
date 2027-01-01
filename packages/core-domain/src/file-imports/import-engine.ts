@@ -1,4 +1,4 @@
-import type { FileImport, FileImportRow, FileImportState, FileImportTrouble } from '@saha-textile/contracts';
+import type { ExactSum, FileImport, FileImportRow, FileImportState, FileImportTrouble } from '@saha-textile/contracts';
 
 import {
 	StoredFileChangedError,
@@ -12,7 +12,7 @@ import {
 
 import { HEAD_BYTES, readHead } from './file-head';
 import { afterBatch, BATCH_BYTES, FIRST_PACE, MOST_ROWS, nextTryMs, roomMissing, type ImportPace } from './import-pace';
-import { addMarks, addSums, BLANK, inOneOrder, LINES, PRINT, printOf, sameSums, type ExactSums } from './import-sums';
+import { addMarks, sumsWith, BLANK, inOneOrder, LINES, PRINT, printOf, sameSums, type ExactSums } from './import-sums';
 import { afterEvent, type FileImportEvent } from './import-table';
 import type { ImportWork, ReadRow } from './import-work';
 import { RowReader, type RawRow, type ReadLetters } from './raw-rows';
@@ -55,6 +55,8 @@ class OpenFile {
 		/** The byte its next row begins at. */
 		public byte: number,
 		reader: RowReader,
+		/** How many bytes are still to come. */
+		private left: number,
 	) {
 		this.pieces = pieces[Symbol.asyncIterator]();
 		this.reader = reader;
@@ -76,7 +78,10 @@ class OpenFile {
 			const piece = await this.pieces.next().catch((error: unknown) => {
 				throw error instanceof StoredFileChangedError ? error : new StorageAway(String(error));
 			});
+			// A line that broke off is no end of the file: the rows after it would be missing.
+			if (piece.done && this.left > 0) throw new StorageAway(`cut short by ${this.left} bytes`);
 			this.ended = piece.done === true;
+			this.left -= piece.done ? 0 : piece.value.byteLength;
 			this.waiting = piece.done ? this.reader.end() : this.reader.push(piece.value);
 		}
 		return { rows, last: this.ended && !this.waiting.length };
@@ -93,14 +98,21 @@ const trouble = (code: string, details: FileImportTrouble['details'] = {}, numbe
 	number,
 	details,
 });
-/** The sums of what was to be written stand in the second reading's sums under this. */
-const WRITTEN = 'written.';
+/** How often each mark came up stands among the second reading's sums, under these. */
+const MARK = 'mark:';
+const FOUND = 'found:';
+const prefixed = (prefix: string, counts: Readonly<Record<string, number>>): Record<string, ExactSum> =>
+	Object.fromEntries(Object.entries(counts).map(([code, count]) => [`${prefix}${code}`, String(count)]));
+type Differs = Omit<FileImportTrouble, 'code'>;
 /** A row as the file says it now, and as it waited: what was found in it, and where it stands in the file. */
 function sameRow(now: FileImportRow, waited: FileImportRow): boolean {
 	const asRead = ({ match: _match, found: _found, needs: _needs, answer: _answer, ...row }: FileImportRow) =>
 		inOneOrder(row);
 	return asRead(now) === asRead(waited);
 }
+/** Whether a person is shown a row in the list: something was marked in it, or it needs an answer. */
+export const isListed = ({ marks, found, needs }: Pick<FileImportRow, 'marks' | 'found' | 'needs'>): boolean =>
+	needs || marks.length > 0 || found.length > 0;
 /** Where the rows begin, for a state that goes through them from the first one on. */
 const firstPlace = ({ head }: Pick<FileImport, 'head'>): FileImport['at'] => ({
 	byte: head?.byte ?? 0,
@@ -119,7 +131,7 @@ export function enterState(file: FileImport, state: FileImportState, now: Date):
 		singlyTo: 0,
 		waiting: null,
 		movedAt: now.toISOString(),
-		...(state === 'matching' ? { found: {}, open: 0 } : {}),
+		...(state === 'matching' ? { found: {}, open: 0, listed: 0 } : {}),
 		...(state === 'checking' ? { check: {} } : {}),
 		...(['brought_in', 'given_up', 'undone'].includes(state) ? { endedAt: now.toISOString() } : {}),
 	};
@@ -313,14 +325,15 @@ class Round {
 	/** The next rows of the file, from where the import stands. */
 	private async rowsOf(file: FileImport, most: number): Promise<{ rows: RawRow[]; last: boolean }> {
 		const { head, at } = file;
-		const { key, etag } = file.file;
+		const { key, etag, bytes } = file.file;
 		if (!head || !key || !etag) throw new StoredFileChangedError(String(key));
 		let open = this.open.get(file.id);
 		if (open?.byte !== at.byte) {
 			await this.close(file.id);
 			const shape = { letters: head.letters, separator: head.separator, width: head.heading.length };
 			const reader = new RowReader(shape, this.parts.read, at);
-			open = new OpenFile(this.parts.files.readFrom({ key, from: at.byte, etag }), at.byte, reader);
+			const pieces = this.parts.files.readFrom({ key, from: at.byte, etag });
+			open = new OpenFile(pieces, at.byte, reader, bytes - at.byte);
 			this.open.set(file.id, open);
 		}
 		return open.take(most);
@@ -342,6 +355,7 @@ class Round {
 		} catch (error) {
 			throw error instanceof StoredFileChangedError ? error : new StorageAway(String(error));
 		}
+		if (filled < start.byteLength) throw new StorageAway('cut short');
 		const head = readHead(start, bytes <= HEAD_BYTES, this.parts.read);
 		if (typeof head === 'string') await this.stopIt(file, trouble(head));
 		else await this.move(file, { head, at: firstPlace({ head }), begun: 0 });
@@ -354,7 +368,7 @@ class Round {
 		const { line, lines, number, from, to } = raw;
 		const place = { row, line, lines, number, from, to, values: { ...values }, marks: [...marks] };
 		const needs = marks.some(({ stops }) => stops);
-		const own = addSums({}, { ...sums, [LINES]: BigInt(lines), [PRINT]: printOf(place) });
+		const own = sumsWith({}, { ...sums, [LINES]: BigInt(lines), [PRINT]: printOf(place) });
 		return { ...place, sums: own, match: null, found: [], needs, answer: null };
 	}
 
@@ -365,11 +379,11 @@ class Round {
 		let at = file.at;
 		let sums: ExactSums = {};
 		for (const one of raw) {
-			if (isBlank(one)) sums = addSums(sums, { [BLANK]: BigInt(one.lines) });
+			if (isBlank(one)) sums = sumsWith(sums, { [BLANK]: BigInt(one.lines) });
 			else {
 				const row = this.kept(one, at.row, file, work);
 				rows.push(row);
-				sums = addSums(sums, row.sums);
+				sums = sumsWith(sums, row.sums);
 			}
 			const row = at.row + (isBlank(one) ? 0 : 1);
 			at = { byte: one.to, line: one.line + one.lines, number: one.number + 1, row };
@@ -382,9 +396,10 @@ class Round {
 		const { rows, at, sums, last, through } = await this.readBatch(file, work, this.size(file));
 		const marks = rows.flatMap((row) => row.marks);
 		const read: Partial<FileImport> = {
-			sums: addSums(file.sums, sums),
+			sums: sumsWith(file.sums, sums),
 			marks: addMarks(file.marks, marks),
 			open: file.open + rows.filter(({ needs }) => needs).length,
+			listed: file.listed + rows.filter(isListed).length,
 		};
 		let to: Partial<FileImport> = { ...read, at, begun: 0 };
 		if (last) {
@@ -429,6 +444,9 @@ class Round {
 				matches.flatMap((match) => match.found),
 			),
 			open: file.open + matches.filter(({ needs }, at) => needs && !rows[at]?.answer).length,
+			listed:
+				file.listed +
+				matches.filter((match, at) => isListed({ ...(rows[at] as FileImportRow), ...match })).length,
 		};
 		const to = last ? this.entering(file, 'ended_right', found) : { ...this.pastThem(file, rows), ...found };
 		await this.parts.transactions.withTransaction(async (context) => {
@@ -450,57 +468,71 @@ class Round {
 
 	/**
 	 * The file is read a second time, its batches cut at other places, and each row is held against the row that waited and
-	 * against what was written. At the end the database itself adds up. Any difference stops the import; nothing of it counts.
+	 * against what was written. The database itself adds both up, batch by batch. Any difference stops the import; nothing of
+	 * it counts.
 	 */
 	private async checking(file: FileImport, work: ImportWork): Promise<number> {
 		const size = this.size(file);
 		const most = file.at.row === 1 && size > 1 ? Math.ceil(size / 2) : size;
-		const { rows, at, sums, last, through } = await this.readBatch(file, work, most);
-		const [first, until] = [file.at.row, at.row - 1];
-		const [waiting, written] = rows.length
-			? [await this.parts.rows.range(file.id, first, until), await work.written(file, first, until)]
-			: [[], []];
-		const check = { ...addSums(file.check, sums) };
-		let why: FileImportTrouble | null = null;
-		for (const [place, row] of rows.entries()) {
-			const waited = waiting[place];
-			const due = waited && work.expected(waited, file);
-			const stand = written.filter((one) => one.row === row.row);
-			if (!due || !sameRow(row, waited) || stand.length !== 1 || stand[0]?.text !== due.text) {
-				why = trouble('check_differs', { what: 'row' }, row.number);
-				break;
-			}
-			for (const [key, more] of Object.entries(addSums({}, due.sums)))
-				Object.assign(check, addSums(check, { [`${WRITTEN}${key}`]: more }));
-		}
-		if (!why && last) {
-			const what = await this.differsInAll({ ...file, at, check }, work);
-			if (what) why = trouble('check_differs', { what });
-		}
-		if (why) await this.stopIt(file, why);
-		else await this.move(file, last ? this.entering(file, 'ended_right', { check }) : { at, check, begun: 0 });
-		return through;
+		const batch = await this.readBatch(file, work, most);
+		const check: Record<string, ExactSum> = sumsWith(file.check, batch.sums);
+		const found = batch.rows.length ? await this.differsInBatch(file, work, batch, check) : null;
+		const at = batch.at;
+		const what = found ?? (batch.last ? await this.differsInAll({ ...file, at, check }, work) : null);
+		if (what) await this.stopIt(file, { ...what, code: 'check_differs' });
+		else
+			await this.move(file, batch.last ? this.entering(file, 'ended_right', { check }) : { at, check, begun: 0 });
+		return batch.through;
 	}
 
-	/** What doesn't agree over the whole file: our sums against the second reading, and against the database's own. */
-	private async differsInAll(file: FileImport, work: ImportWork): Promise<string | null> {
+	/** What is wrong with the rows of a batch of the second reading; its marks are counted into `check`. */
+	private async differsInBatch(
+		file: FileImport,
+		work: ImportWork,
+		{ rows, sums }: { rows: readonly FileImportRow[]; sums: ExactSums },
+		check: Record<string, ExactSum>,
+	): Promise<Differs | null> {
+		const [from, to] = [file.at.row, file.at.row + rows.length - 1];
+		const waiting = await this.parts.rows.range(file.id, from, to);
+		const written = await work.written(file, from, to);
+		let due: ExactSums = {};
+		for (const [place, row] of rows.entries()) {
+			const waited = waiting[place];
+			const expected = waited && work.expected(waited, file);
+			const stand = written.filter((one) => one.row === row.row);
+			if (!expected || !sameRow(row, waited) || stand.length !== 1 || stand[0]?.text !== expected.text)
+				return { number: row.number, details: { what: 'row' } };
+			due = sumsWith(due, expected.sums);
+		}
+		const { [BLANK]: _blank, ...ofRows } = sums;
+		const kept = await this.parts.rows.totals(file.id, Object.keys(ofRows), from, to);
+		const number = rows[0]?.number ?? null;
+		if (kept.rows !== rows.length || kept.open || !sameSums(kept.sums, ofRows))
+			return { number, details: { what: 'kept' } };
+		const stands = await work.writtenTotals(file, from, to);
+		if (stands.rows !== rows.length || !sameSums(stands.sums, due)) return { number, details: { what: 'written' } };
+		const counts = [
+			...Object.entries(kept.marks).map(([code, count]) => [`${MARK}${code}`, BigInt(count)] as const),
+			...Object.entries(kept.found).map(([code, count]) => [`${FOUND}${code}`, BigInt(count)] as const),
+		];
+		Object.assign(check, sumsWith(check, Object.fromEntries(counts)));
+		return null;
+	}
+
+	/** What doesn't agree over the whole file, once all of it was read again. */
+	private async differsInAll(file: FileImport, work: ImportWork): Promise<Differs | null> {
 		const { rows, sums, check, at, head, marks, found } = file;
-		if (at.row - 1 !== rows || at.byte !== file.file.bytes) return 'rows';
-		const ofFile = Object.fromEntries(Object.entries(check).filter(([key]) => !key.startsWith(WRITTEN)));
-		if (!sameSums(sums, ofFile)) return 'sums';
+		const differs = (what: string): Differs => ({ number: null, details: { what } });
+		if (at.row - 1 !== rows || at.byte !== file.file.bytes) return differs('rows');
+		const counted = { ...prefixed(MARK, marks), ...prefixed(FOUND, found) };
+		if (!sameSums(check, { ...sums, ...counted })) return differs('sums');
 		// Every line of the file is a heading's, a blank one or a row's.
 		const lines = BigInt(sums[LINES] ?? 0) + BigInt(sums[BLANK] ?? 0) + BigInt((head?.line ?? 1) - 1);
-		if (lines !== BigInt(at.line - 1)) return 'lines';
-		const { [BLANK]: _blank, ...ofRows } = sums;
-		const stand = await this.parts.rows.totals(file.id, Object.keys(ofRows));
-		if (stand.rows !== rows || stand.first !== 1 || stand.last !== rows || stand.open) return 'rows';
-		if (!sameSums(stand.sums, ofRows)) return 'sums';
-		if (inOneOrder([stand.marks, stand.found]) !== inOneOrder([marks, found])) return 'marks';
-		const due = Object.entries(check).flatMap(([key, sum]) =>
-			key.startsWith(WRITTEN) ? [[key.slice(WRITTEN.length), sum] as const] : [],
-		);
-		const written = await work.writtenTotals(file);
-		if (written.rows !== rows || !sameSums(written.sums, Object.fromEntries(due))) return 'written';
+		if (lines !== BigInt(at.line - 1)) return differs('lines');
+		// Each row from the first to the last was looked at; so there is none too many when these are the ends.
+		const ends = inOneOrder({ first: 1, last: rows });
+		if (inOneOrder(await this.parts.rows.ends(file.id)) !== ends) return differs('kept');
+		if (inOneOrder(await work.writtenEnds(file)) !== ends) return differs('written');
 		return null;
 	}
 

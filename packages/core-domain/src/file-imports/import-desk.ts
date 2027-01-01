@@ -148,6 +148,7 @@ export class FileImportDesk {
 			marks: {},
 			found: {},
 			open: 0,
+			listed: 0,
 			check: {},
 			choices: 0,
 			begun: 0,

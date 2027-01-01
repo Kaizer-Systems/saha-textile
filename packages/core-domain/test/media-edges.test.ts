@@ -184,6 +184,10 @@ const storage = (bytes = new Uint8Array([1, 2, 3])) => {
 		readStream: async function* () {
 			yield bytes;
 		},
+		look: async () => ({ bytes: bytes.byteLength, etag: 'etag_1' }),
+		readFrom: async function* () {
+			yield bytes;
+		},
 		uploadStream: async () => ({ bytes: 0 }),
 		upload: async (input) => {
 			uploads.push(input);

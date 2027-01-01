@@ -165,8 +165,9 @@ export const FileImport = z.object({
 	/** How often each mark came up in the file, and when its rows were looked up. */
 	marks: z.record(z.string(), z.number().int().positive()),
 	found: z.record(z.string(), z.number().int().positive()),
-	/** How many rows still need an answer. */
+	/** How many rows still need an answer, and how many a person is shown: those with a mark or a need. */
 	open: z.number().int().nonnegative(),
+	listed: z.number().int().nonnegative(),
 	/** The same sums again, from the second reading. */
 	check: z.record(z.string(), ExactSum),
 	/** Grows with every answer and choice, so "Bring in" is for what the person looked at. */

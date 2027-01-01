@@ -91,6 +91,14 @@ export class UnconfiguredStorageAdapter implements StoragePort {
 		throw new StorageNotConfiguredError();
 	}
 
+	look(): Promise<{ bytes: number; etag: string } | null> {
+		return Promise.reject(new StorageNotConfiguredError());
+	}
+
+	readFrom(): AsyncIterable<Uint8Array> {
+		throw new StorageNotConfiguredError();
+	}
+
 	uploadStream(): Promise<{ bytes: number }> {
 		return Promise.reject(new StorageNotConfiguredError());
 	}

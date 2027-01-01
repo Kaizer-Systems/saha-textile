@@ -53,8 +53,14 @@ export interface ImportWork extends ImportKind {
 	expected(row: FileImportRow, file: FileImport): { text: string; sums: Readonly<Record<string, bigint>> };
 	/** What stands there for the rows from one number to another, both included. */
 	written(file: FileImport, from: number, to: number): Promise<readonly WrittenRow[]>;
-	/** How many rows the import wrote, and their sums, as the database itself adds them up. */
-	writtenTotals(file: FileImport): Promise<{ rows: number; sums: Readonly<Record<string, ExactSum>> }>;
+	/** How many those are, and their sums, as the database itself adds them up. */
+	writtenTotals(
+		file: FileImport,
+		from: number,
+		to: number,
+	): Promise<{ rows: number; sums: Readonly<Record<string, ExactSum>> }>;
+	/** The first and the last row it wrote. */
+	writtenEnds(file: FileImport): Promise<{ first: number | null; last: number | null }>;
 	/** Takes away up to so many of what it wrote, and says how many those were: fewer than that when it is the last of it. */
 	takeAway(importId: string, atMost: number, context: TransactionContext): Promise<number>;
 }

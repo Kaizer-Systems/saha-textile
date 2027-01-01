@@ -40,10 +40,9 @@ describe('the pace of an import', () => {
 		expect(afterBatch({ rows: 100, usualMs: 1, restMs: 0 }, { rows: 100, tookMs: 301, lookMs: 1 }).restMs).toBe(
 			301,
 		);
-		expect(afterBatch({ rows: 100, usualMs: 1, restMs: 0 }, { rows: 100, tookMs: 300, lookMs: 1 })).toMatchObject({
-			restMs: 0,
-			usualMs: 1.2,
-		});
+		const quick = afterBatch({ rows: 100, usualMs: 1, restMs: 0 }, { rows: 100, tookMs: 300, lookMs: 1 });
+		expect(quick.restMs).toBe(0);
+		expect(quick.usualMs).toBeCloseTo(1.2);
 	});
 
 	it('stays within its bounds whatever happens', () => {

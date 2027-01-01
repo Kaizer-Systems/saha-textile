@@ -271,6 +271,34 @@ describe('bringing in a file', () => {
 		}
 	}, 60_000);
 
+	it('never takes a line that broke off for the end of the file', async () => {
+		const file = good(42, 12);
+		for (const asksForColumns of [false, true])
+			for (let cut = 0; cut < file.bytes.byteLength; cut += 16) {
+				const world = made({ asksForColumns });
+				const worker = world.worker();
+				const id = await world.brought(file, worker);
+				world.storage.cutAfter = cut;
+				await worker.engine.round(() => false);
+				expect(world.find(id), `cut at ${cut}`).toMatchObject({ head: null, waiting: { for: 'storage' } });
+				// The same once the heading is known, among the rows: each time it gets a little further, or not at all.
+				world.storage.cutAfter = null;
+				world.later(61_000);
+				let looks = 0;
+				await worker.engine.round(() => (looks += 1) > 1);
+				if (asksForColumns) await worker.desk.pickColumns(id, { name: 0, amount: 1 });
+				world.storage.cutAfter = cut;
+				for (let round = 0; round < 5; round += 1) {
+					await worker.engine.round(() => false);
+					world.later(61_000);
+				}
+				world.storage.cutAfter = null;
+				await world.goOn(id, worker);
+				expect(seen(world.database), `cut at ${cut}`).toEqual(shown(file));
+				expect(world.database.broken, `cut at ${cut}`).toEqual([]);
+			}
+	});
+
 	it('says since when it waits for the storage, and looks again at longer and longer intervals', async () => {
 		const world = made();
 		const worker = world.worker();
@@ -500,7 +528,7 @@ describe('the check before anything counts', () => {
 				world.database.tamper(key('written', id, 1), { ...thing, amount: '1' });
 			}),
 		).toMatchObject({ details: { what: 'row' } });
-		// A row nobody asked for stands behind the last one: only the count of all shows it.
+		// A row nobody asked for stands behind the last one: only the ends show it.
 		expect(
 			await tampered((world, id) =>
 				world.database.tamper(key('written', id, 99), { importId: id, row: 99, name: '', amount: '0' }),
@@ -522,14 +550,18 @@ describe('the check before anything counts', () => {
 		const what = async (found: ReturnType<typeof tampered>) => (await found)?.details.what;
 		expect(await what(tampered((world, id) => world.database.tamper(key('row', id, 4), undefined)))).toBe('row');
 		expect(await what(tampered(change(4, { values: { name: 'Else', amount: '1' } })))).toBe('row');
-		expect(await what(tampered(change(4, { needs: true, answer: null })))).toBe('rows');
+		expect(await what(tampered(change(4, { needs: true, answer: null })))).toBe('kept');
+		expect(await what(tampered((world, id) => world.database.tamper(key('row', id, 99), { row: 99 })))).toBe(
+			'kept',
+		);
+		expect(await what(tampered(change(3, { sums: { amount: '1', lines: '1', print: '1' } })))).toBe('row');
 		expect(await what(tampered(record(({ rows }) => ({ rows: Number(rows) + 1 }))))).toBe('rows');
 		expect(await what(tampered(record(({ sums }) => ({ sums: { ...sums, amount: '5' } }))))).toBe('sums');
 		expect(await what(tampered(record(({ sums }) => ({ sums: { ...sums, more: '5' } }))))).toBe('sums');
-		expect(await what(tampered(record(({ marks }) => ({ marks: { ...marks, more: 1 } }))))).toBe('marks');
-		expect(await what(tampered(record(({ found }) => ({ found: { ...found, more: 1 } }))))).toBe('marks');
+		expect(await what(tampered(record(({ marks }) => ({ marks: { ...marks, more: 1 } }))))).toBe('sums');
+		expect(await what(tampered(record(({ found }) => ({ found: { ...found, more: 1 } }))))).toBe('sums');
 		expect(await what(tampered(change(2, { found: [{ code: 'x', said: '', made: null, stops: false }] })))).toBe(
-			'marks',
+			'sums',
 		);
 		expect(await what(tampered(record(({ head }) => ({ head: { ...head, line: 5 } }))))).toBe('row');
 	});

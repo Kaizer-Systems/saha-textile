@@ -12,9 +12,12 @@ import type {
 	DetailRow,
 	DetailSubject,
 	DetailSubjectKind,
+	PartyDetails,
 	PermissionCode,
 } from '@saha-textile/contracts';
 import {
+	type BusinessRepository,
+	businessOnRecord,
 	type CarryingPaper,
 	type CompanyRepository,
 	defaultStockLocation,
@@ -28,6 +31,7 @@ import {
 	irnCancelOpenUntil,
 	istDay,
 	type LocationRepository,
+	partyFields,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
@@ -37,7 +41,8 @@ import { codedRefusal } from '../common/coded-refusal';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { changedFields } from '../infra/settings-log';
-import { COMPANY_REPOSITORY, DETAIL_PAPERS, LOCATION_REPOSITORY } from '../infra/tokens';
+import { BUSINESS_REPOSITORY, COMPANY_REPOSITORY, DETAIL_PAPERS, LOCATION_REPOSITORY } from '../infra/tokens';
+import { type PartyChange, PartyWorkService } from './party-work.service';
 
 /** The right that saves each detail: the same one asks what the change would do. */
 const RIGHT: Readonly<Record<DetailSubjectKind, PermissionCode>> = {
@@ -80,6 +85,13 @@ export interface DetailSave<Row extends DetailRow> {
 	now: Date;
 }
 
+/** A save of a business or of a supplier: one record, whichever form saves it. */
+export interface PartySave extends Pick<DetailSave<PartyDetails>, 'rows' | 'madeAt' | 'change' | 'by' | 'now'> {
+	subject: { kind: 'business' | 'supplier'; id: string };
+	was: PartyChange['was'];
+	is: PartyChange['is'];
+}
+
 /** What the record is saved with, and what its line in the edit log says of it. */
 export interface DetailsKept<Row extends DetailRow> {
 	rows: Row[] | undefined;
@@ -90,6 +102,15 @@ export interface DetailsKept<Row extends DetailRow> {
 	/** Which kind of change it is, from which day, and why; empty for a save nobody had to answer for. */
 	said: Record<string, unknown>;
 }
+
+/** What the window shows of the record itself. */
+interface OnRecord {
+	rows: readonly DetailRow[];
+	principalPlace: boolean;
+	work: DetailChangeView['work'];
+	sent: DetailChangeView['sent'];
+}
+const NOTHING: OnRecord = { rows: [], principalPlace: false, work: [], sent: [] };
 
 const refuse = (code: string, message: string, path: string, params?: Record<string, string | number>) =>
 	new BadRequestException(codedRefusal(code, message, path, params));
@@ -110,6 +131,8 @@ export class DetailChangesService {
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile' | 'getRegistration'>,
 		@Inject(AccessService) private readonly access: Pick<AccessService, 'isAdministrator'>,
 		@Inject(DateRulesService) private readonly dates: DayChecks,
+		@Inject(BUSINESS_REPOSITORY) private readonly businesses: Pick<BusinessRepository, 'findById'>,
+		@Inject(PartyWorkService) private readonly work: Pick<PartyWorkService, 'any' | 'list' | 'settle'>,
 	) {}
 
 	/** The papers that carry the subject's details: a registration's are those of the locations that bill under it. */
@@ -148,8 +171,8 @@ export class DetailChangesService {
 		const issued = await this.papers.carried(of, null, context);
 		const change = save.change ?? null;
 		if (change) await this.check(of, issued, { ...save, change }, context);
-		else if (issued)
-			throw refuse('detail_change_needed', 'Issued papers carry it: say what kind of change it is', 'change');
+		else if (issued || (of.kind === 'party' && (await this.work.any(of.id, context))))
+			throw refuse('detail_change_needed', 'Papers carry it: say what kind of change it is', 'change');
 		const made = detailsSaved(rows, { present, next, madeAt }, change, {
 			by,
 			now,
@@ -169,6 +192,18 @@ export class DetailChangesService {
 					}
 				: {},
 		};
+	}
+
+	/**
+	 * The same for a business or a supplier, whose open work takes the new details where it was ticked, in the same step.
+	 * Its record shows the new ones at once: their day is never one to come.
+	 */
+	async keepParty(save: PartySave, context: TransactionContext): Promise<DetailsKept<PartyDetails>> {
+		const { was, is, change, by, now, subject } = save;
+		const kept = await this.keep({ ...save, present: partyFields(was), next: partyFields(is) }, context);
+		if (!change || !kept.diffs.length) return kept;
+		const settled = await this.work.settle(subject.id, { was, is, change, by, at: now.toISOString() }, context);
+		return { ...kept, said: { ...kept.said, ...settled } };
 	}
 
 	/** What the answer itself must meet: its day, who gives it, and the papers it still reaches. */
@@ -198,17 +233,21 @@ export class DetailChangesService {
 			);
 	}
 
-	/** Since when the present details hold, and whether the location is the principal place of business. */
-	private async recordOf({ kind, id }: DetailSubject): Promise<{ rows: readonly DetailRow[]; principal: boolean }> {
-		const record =
-			kind === 'company'
-				? await this.company.getProfile()
-				: kind === 'registration'
-					? await this.company.getRegistration(id)
-					: null;
-		if (record) return { rows: record.names ?? [], principal: false };
-		const place = kind === 'location' ? (await this.locations.list()).find((one) => one.id === id) : undefined;
-		return { rows: place?.places ?? [], principal: place?.principalPlace === true };
+	/** What the window shows from the record: its rows, and a business's or a supplier's open work. */
+	private async recordOf({ kind, id }: DetailSubject, stateCode: string | undefined): Promise<OnRecord> {
+		if (kind === 'company') return { ...NOTHING, rows: (await this.company.getProfile())?.names ?? [] };
+		if (kind === 'registration') return { ...NOTHING, rows: (await this.company.getRegistration(id))?.names ?? [] };
+		if (kind === 'location') {
+			const place = (await this.locations.list()).find((one) => one.id === id);
+			return { ...NOTHING, rows: place?.places ?? [], principalPlace: place?.principalPlace === true };
+		}
+		const party = kind === 'employee' ? null : await this.businesses.findById(id);
+		if (!party) return NOTHING;
+		return {
+			...NOTHING,
+			rows: party.details ?? [],
+			...(await this.work.list(id, businessOnRecord(party), stateCode)),
+		};
 	}
 
 	private allow(kind: DetailSubjectKind, principal: AuthenticatedPrincipal | undefined): void {
@@ -219,27 +258,25 @@ export class DetailChangesService {
 	/** What the window shows before the save: how many papers carry the detail, and what isn't issued yet. */
 	async view(
 		subject: DetailSubject,
-		{ on }: DetailChangeQuery,
+		{ on, stateCode }: DetailChangeQuery,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<DetailChangeView> {
 		this.allow(subject.kind, principal);
 		const of = await this.papersOf(subject);
 		const today = istDay(now);
-		const [{ issued, since }, open, { rows, principal: principalPlace }, administrator] = await Promise.all([
+		const [{ issued, since }, open, { rows, ...shown }, administrator] = await Promise.all([
 			this.papers.count(of, on ?? null),
 			this.papers.openCount(of),
-			this.recordOf(subject),
+			this.recordOf(subject, stateCode),
 			this.access.isAdministrator(principal?.userId),
 		]);
 		return {
 			issued,
 			since,
 			open,
-			work: [],
-			sent: [],
+			...shown,
 			heldSince: detailOn(rows, { day: today, known: now.toISOString() })?.from ?? null,
-			principalPlace,
 			administrator,
 			today,
 		};

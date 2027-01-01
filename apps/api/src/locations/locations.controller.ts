@@ -17,6 +17,7 @@ import {
 	LocationActiveWrite,
 	LocationChipWrite,
 	LocationStockHereQuery,
+	LocationAdd,
 	LocationWrite,
 	LocationPage,
 	LocationStockHere,
@@ -98,7 +99,7 @@ export class LocationsController {
 	@Returns(Location, 201)
 	@ApiOperation({ operationId: 'createLocation', summary: 'Add a warehouse, store or office' })
 	create(
-		@Body(new ZodValidationPipe(LocationWrite)) body: LocationWrite,
+		@Body(new ZodValidationPipe(LocationAdd)) body: LocationWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.locations.create(body, by(principal));

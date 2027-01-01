@@ -133,7 +133,8 @@ export interface SupplierRepository {
 	hasDocuments(id: string): Promise<boolean>;
 	/** Raises `GstinTakenError` when another party holds the GSTIN (the index decides between two saves at once). */
 	/** Never writes `prepaidUses`: a form open since before a use would put the old list back (`addPrepaidUse`). */
-	save(supplier: Supplier, context?: TransactionContext): Promise<void>;
+	/** With `expectedRevision`, raises `StaleRevisionError` when either form saved the party since that copy was read. */
+	save(supplier: Supplier, context?: TransactionContext, expectedRevision?: number): Promise<void>;
 	/**
 	 * Takes the supplier's money paid ahead (advances, prepaid recharges) for this transaction: a write on the one record
 	 * every use of it shares. A second transaction doing the same waits, starts again and reads what the first one left,

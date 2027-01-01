@@ -13,6 +13,7 @@ import type {
 	LedgerEntry,
 	LedgerSide,
 	Order,
+	OrderBuyer,
 	OrderListQuery,
 	OrderPayment,
 	OrderSettings,
@@ -33,6 +34,9 @@ import type { TransactionContext } from './transaction-manager.port';
  * the records; the e-invoice and e-way bill ports have no adapter yet, so the admin falls back to
  * typing the details by hand; `InvoiceDocumentPolicy` is a seam with no implementation chosen (D8.6).
  */
+
+/** Where the messages about an order go. */
+export type BuyerContact = Pick<OrderBuyer, 'email' | 'mobile'>;
 
 /** Refused because another save changed the record first (revision check). */
 export class StaleRevisionError extends Error {
@@ -194,6 +198,16 @@ export interface AdminOrderRepository {
 	addBuyerSearchName(
 		buyer: { customerId: string } | { businessId: string },
 		name: string,
+		context?: TransactionContext,
+	): Promise<void>;
+	/**
+	 * A business's new email and phone on its orders that aren't finished, where the order still had the old ones: the
+	 * messages about them go there from now on. Joins the step that saves the business.
+	 */
+	moveBuyerContact(
+		businessId: string,
+		was: BuyerContact,
+		is: BuyerContact,
 		context?: TransactionContext,
 	): Promise<void>;
 }

@@ -38,6 +38,7 @@ import {
 	firstMomentAfter,
 	firstMomentOf,
 	type AdminOrderRepository,
+	type BuyerContact,
 	type BusinessRepository,
 	type CouponRepository,
 	type DocumentNumberingRepository,
@@ -271,6 +272,11 @@ function withinReach(
  */
 const joined = () => sessionFrom() ?? null;
 
+/** An order no more messages are sent about. */
+const FINISHED_ORDERS = ['delivered', 'cancelled'];
+const samePhone = (a: BuyerContact['mobile'], b: BuyerContact['mobile']): boolean =>
+	a?.countryCallingCode === b?.countryCallingCode && a?.number === b?.number;
+
 export class MongoAdminOrderRepository implements AdminOrderRepository {
 	/**
 	 * Copy check 9: the new name and each of its words join the buyer's orders' search words (`searchExtras`, which every
@@ -295,6 +301,46 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			},
 			{ session: sessionFrom(context) },
 		).exec();
+	}
+
+	async moveBuyerContact(
+		businessId: string,
+		was: BuyerContact,
+		is: BuyerContact,
+		context?: TransactionContext,
+	): Promise<void> {
+		const session = sessionFrom(context);
+		const unfinished = { 'buyer.businessId': businessId, status: { $nin: FINISHED_ORDERS } };
+		const phone = (field: string, held: BuyerContact['mobile']) =>
+			held
+				? {
+						[`${field}.countryCallingCode`]: held.countryCallingCode,
+						[`${field}.number`]: held.number,
+					}
+				: { [field]: null };
+		const moves = [
+			...(was.email === is.email ? [] : [{ at: { 'buyer.email': was.email }, to: { 'buyer.email': is.email } }]),
+			...(samePhone(was.mobile, is.mobile)
+				? []
+				: [
+						{ at: phone('buyer.mobile', was.mobile), to: { 'buyer.mobile': is.mobile } },
+						// The billing address's own phone goes first for a message: it moves only where it was the same one.
+						...(was.mobile && is.mobile
+							? [
+									{
+										at: phone('addresses.billing.mobile', was.mobile),
+										to: { 'addresses.billing.mobile': is.mobile },
+									},
+								]
+							: []),
+					]),
+		];
+		for (const { at, to } of moves)
+			await OrderModel.updateMany(
+				{ ...unfinished, ...at },
+				{ $set: to, $inc: { revision: 1 } },
+				{ session },
+			).exec();
 	}
 
 	async findById(id: string): Promise<Order | null> {
@@ -1239,6 +1285,7 @@ export function toBusiness(doc: OrdersBuildDoc): Business {
 		setOff: row.setOff ?? { mode: 'never' },
 		active: row.active ?? true,
 		notes: row.notes ?? null,
+		...(row.details ? { details: row.details } : {}),
 		revision: row.businessRevision ?? 0,
 		createdAt: row.createdAt ?? new Date(0).toISOString(),
 		updatedAt: row.updatedAt ?? new Date(0).toISOString(),
@@ -1366,6 +1413,7 @@ export class MongoBusinessRepository implements BusinessRepository {
 			setOff: parsed.setOff,
 			active: parsed.active,
 			notes: parsed.notes,
+			...(parsed.details ? { details: parsed.details } : {}),
 			businessRevision: (expectedRevision ?? -1) + 1,
 			updatedAt: parsed.updatedAt,
 			deletedAt: null,

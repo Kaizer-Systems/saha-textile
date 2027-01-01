@@ -159,6 +159,8 @@ export const LocationWrite = Location.omit({
 	change: DetailChange.nullable().optional(),
 });
 export type LocationWrite = z.infer<typeof LocationWrite>;
+/** A new one, which no paper carries yet. */
+export const LocationAdd = LocationWrite.omit({ change: true });
 
 export const LocationActiveWrite = z.object({ active: z.boolean() });
 export type LocationActiveWrite = z.infer<typeof LocationActiveWrite>;

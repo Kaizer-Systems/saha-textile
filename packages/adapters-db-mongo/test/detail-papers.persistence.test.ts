@@ -84,7 +84,6 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 				status: 'placed',
 				shipsFromLocationId: HERE,
 				buyer: { businessId: BUYER },
-				addresses: { billing: { stateCode: '19' } },
 			}),
 			order('again', { status: 'packed', shipsFromLocationId: AWAY, buyer: { businessId: BUYER } }),
 			order('billed', { status: 'packed', shipsFromLocationId: AWAY, buyer: { businessId: BUYER } }),
@@ -293,17 +292,11 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 
 		const bought = await papers.openWork(BUYER);
 		expect(bought.sent).toEqual([]);
-		expect(bought.work.map((row) => [row.id.replace(P, ''), row.billedState])).toEqual(
-			expect.arrayContaining([
-				['open', '19'],
-				['again', null],
-			]),
-		);
-		expect(bought.work).toHaveLength(2);
+		expect(bought.work.map((row) => row.id.replace(P, '')).sort()).toEqual(['again', 'open']);
 		const supplied = await papers.openWork(MAKER);
 		expect(supplied.work).toEqual([
-			{ id: id('prn0'), kind: 'purchaseReturn', number: null, day: DAY, amountINR: 900, billedState: null },
-			{ id: id('po0'), kind: 'purchaseOrder', number: id('po0'), day: DAY, amountINR: 1200, billedState: null },
+			{ id: id('prn0'), kind: 'purchaseReturn', number: null, day: DAY, amountINR: 900 },
+			{ id: id('po0'), kind: 'purchaseOrder', number: id('po0'), day: DAY, amountINR: 1200 },
 		]);
 		expect(supplied.sent).toMatchObject([{ id: id('po'), amountINR: 84_000 }]);
 	});

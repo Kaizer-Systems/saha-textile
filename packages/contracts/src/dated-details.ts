@@ -34,11 +34,13 @@ export const DetailChange = z
 		/** The day it changed on; none for a typing mistake, which was wrong from the start. */
 		on: IsoDate.nullable().default(null),
 		reason: z.string().trim().max(500).default(''),
-		/** The open orders, drafts and orders not sent that were ticked: they take the new details in the same step. */
+		/** The open orders and drafts that were ticked: they take the new details in the same step. */
 		take: z.array(Id).max(5000).default([]),
+		/** The drafts that were shown and not ticked: they go out with the details from before. An order keeps its own. */
+		leave: z.array(Id).max(5000).default([]),
 		/** Issued papers nobody has received yet that were ticked, by the list's keys: they take the right text. A typing mistake only. */
 		putRight: z.array(Id).max(5000).default([]),
-		/** Papers already sent that were ticked: they go out once more, with the new details. */
+		/** Orders the supplier already has that were ticked: the next sending carries the new details. */
 		sendAgain: z.array(Id).max(500).default([]),
 	})
 	.refine((change) => (change.kind === 'day') === (change.on !== null), {

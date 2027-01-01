@@ -342,7 +342,7 @@ const open = (
 	kind: OpenWork['kind'],
 	model: unknown,
 	match: Filter,
-	read: { number: unknown; at: unknown; amountINR: unknown; billedState?: unknown },
+	read: { number: unknown; at: unknown; amountINR: unknown },
 	more: Stages = [],
 ): Source => ({
 	model: model as Source['model'],
@@ -357,7 +357,6 @@ const open = (
 				number: { $ifNull: [read.number, null] },
 				day: dayOf(read.at),
 				amountINR: { $ifNull: [read.amountINR, 0] },
-				billedState: read.billedState ?? { $literal: null },
 			},
 		},
 	],
@@ -371,14 +370,6 @@ const openOrders = (match: Filter) =>
 			number: '$orderNumber',
 			at: '$createdAt',
 			amountINR: '$totalINR',
-			billedState: {
-				$ifNull: [
-					'$addresses.invoice.address.stateCode',
-					'$addresses.billing.stateCode',
-					'$addresses.delivery.stateCode',
-					null,
-				],
-			},
 		},
 		WITHOUT_INVOICE,
 	);
@@ -446,14 +437,18 @@ export class MongoDetailPapers implements DetailPapersPort {
 		return this.countOf(openOf(of));
 	}
 
-	async openWork(partyId: string): Promise<{ work: OpenWork[]; sent: OpenWork[] }> {
-		const [work, sent] = await Promise.all([
-			together(openOf({ kind: 'party', id: partyId }), [...NEWEST_FIRST, { $limit: MOST_OPEN }]),
-			together(
-				[purchaseOrders({ supplierId: partyId, status: { $in: ['sent', 'part_received'] } })],
-				NEWEST_FIRST,
-			),
-		]);
+	async openWork(partyId: string, context?: TransactionContext): Promise<{ work: OpenWork[]; sent: OpenWork[] }> {
+		// One after the other: a step's session takes one read at a time.
+		const work = await together(
+			openOf({ kind: 'party', id: partyId }),
+			[...NEWEST_FIRST, { $limit: MOST_OPEN }],
+			context,
+		);
+		const sent = await together(
+			[purchaseOrders({ supplierId: partyId, status: { $in: ['sent', 'part_received'] } })],
+			NEWEST_FIRST,
+			context,
+		);
 		return { work: work as OpenWork[], sent: sent as OpenWork[] };
 	}
 

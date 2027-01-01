@@ -2,10 +2,12 @@ import { z } from 'zod';
 
 import { PhoneNumber, PhoneNumberInput, SavedAddressRow, SavedAddressWrite } from './address-book';
 import { EnteredINR, FormKey, Id, IsoDateTime, ListIds, PriceINR } from './common';
+import { DetailChange } from './dated-details';
 import { Gstin, Pan } from './gst';
 import { PaymentPlaceWrite } from './payment-methods';
 import {
 	IsoDate,
+	PartyDetails,
 	PurchaseTaxType,
 	Supplier,
 	SupplierKind,
@@ -138,6 +140,8 @@ export const Business = z.object({
 	setOff: SetOffSetting.default({ mode: 'never' }),
 	active: z.boolean(),
 	notes: z.string().nullable(),
+	/** Every earlier name, GSTIN and address with the day it held from; absent before the first change. */
+	details: z.array(PartyDetails).optional(),
 	revision: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
@@ -178,6 +182,8 @@ export const BusinessWrite = z
 		notes: z.string().trim().max(1000).nullable().default(null),
 		active: z.boolean().default(true),
 		revision: z.number().int().nonnegative().optional(),
+		/** What kind of change a new name, GSTIN or address is; asked when papers carry the old one. */
+		change: DetailChange.nullable().optional(),
 	})
 	.superRefine((value, ctx) => {
 		if (value.kind !== 'unregistered' && !value.gstin) {

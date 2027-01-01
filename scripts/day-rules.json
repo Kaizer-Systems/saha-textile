@@ -346,7 +346,8 @@
 			"biometricColumns.day": "free: column"
 		},
 		"PUT /admin/locations/:id": {
-			"biometricColumns.day": "free: column"
+			"biometricColumns.day": "free: column",
+			"change.on": "location.detailsFrom"
 		},
 		"PUT /ops/watch/:watcher": {
 			"views[].since": "free: reported"
@@ -756,7 +757,8 @@
 			"profile.deedFrom": "company.deedFrom",
 			"profile.earlierDeeds[].from": "refused: deed_dates_out_of_order",
 			"profile.earlierDeeds[].to": "refused: deed_dates_out_of_order",
-			"profile.directors[].since": "company.directorSince"
+			"profile.directors[].since": "company.directorSince",
+			"change.on": "company.detailsFrom"
 		},
 		"PUT /admin/company/books-start": {
 			"booksStartOn": "company.booksStartOn"
@@ -901,7 +903,8 @@
 		},
 		"PUT /admin/company/registrations/:id": {
 			"terms.from": "gstRegistration.from",
-			"lut.validTill": "gstRegistration.lutValidTill"
+			"lut.validTill": "gstRegistration.lutValidTill",
+			"change.on": "company.detailsFrom"
 		},
 		"POST /admin/payments/routing": {
 			"paysInto.ccavenue[].from": "gatewayBank.from",

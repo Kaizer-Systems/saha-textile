@@ -22,8 +22,8 @@ export interface CarryingPaper {
 	orderId: string | null;
 }
 
-/** What isn't issued yet, with the State an order is billed to. */
-export type OpenWork = Omit<DetailOpenWork, 'igst'> & { billedState: string | null };
+/** What isn't issued yet, and the orders a supplier already has. */
+export type OpenWork = Omit<DetailOpenWork, 'igst'>;
 
 /**
  * The papers that carry a detail, for the window asked when it changes ("When a detail changes", approved 31 Dec 2026):
@@ -38,7 +38,7 @@ export interface DetailPapersPort {
 	/** How much isn't issued yet. */
 	openCount(of: DetailPapersOf): Promise<number>;
 	/** A business's open orders and a supplier's papers that aren't sent, and the orders the supplier already has. */
-	openWork(partyId: string): Promise<{ work: OpenWork[]; sent: OpenWork[] }>;
+	openWork(partyId: string, context?: TransactionContext): Promise<{ work: OpenWork[]; sent: OpenWork[] }>;
 	/** Issued papers, the newest day first, without those of the records named. */
 	list(
 		of: DetailPapersOf,

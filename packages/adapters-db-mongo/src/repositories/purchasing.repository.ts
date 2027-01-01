@@ -41,6 +41,7 @@ import {
 	CreditNoteUsedMeanwhileError,
 	type ReturnCreditNote,
 	SHOP_LOW_STOCK_THRESHOLD,
+	StaleRevisionError,
 	StaleVersionError,
 	StockMovementRefusedError,
 	type StockCountRepository,
@@ -258,7 +259,7 @@ function toSupplier(doc: AggregateDoc): Supplier {
 	const { _id, __v, ...rest } = doc as AggregateDoc & { __v?: unknown };
 	void __v;
 	// The contract asks for every supplier-side field, so a party that lacks one never parses.
-	const parsed = Supplier.safeParse({ id: _id, ...rest });
+	const parsed = Supplier.safeParse({ id: _id, ...rest, revision: rest.businessRevision ?? 0 });
 	if (parsed.success) return parsed.data;
 	const wrong = parsed.error.issues.map((issue) => issue.path.join('.'));
 	const missing = [...new Set([...supplierSideMissing(rest), ...wrong])];
@@ -373,14 +374,25 @@ export class MongoSupplierRepository implements SupplierRepository {
 		return Boolean(entries || orders || expenseBills || selfInvoices);
 	}
 
-	async save(supplier: Supplier, context?: TransactionContext): Promise<void> {
-		const { _id, prepaidUses: _uses, ...rest } = toDoc(supplier) as AggregateDoc & { prepaidUses?: unknown };
+	async save(supplier: Supplier, context?: TransactionContext, expectedRevision?: number): Promise<void> {
+		const { _id, prepaidUses: _uses, revision: _revision, ...rest } = toDoc(supplier) as AggregateDoc;
+		const session = sessionFrom(context);
 		try {
-			await SupplierModel.updateOne(
-				{ _id },
-				{ $set: { ...rest, deletedAt: null } },
-				{ upsert: true, session: sessionFrom(context) },
+			if (expectedRevision === undefined) {
+				await SupplierModel.updateOne(
+					{ _id },
+					{ $set: { ...rest, deletedAt: null } },
+					{ upsert: true, session },
+				).exec();
+				return;
+			}
+			// The party's one counter: the Businesses form raises and checks the same.
+			const saved = await SupplierModel.updateOne(
+				{ _id, businessRevision: expectedRevision || { $in: [0, null] } },
+				{ $set: { ...rest, deletedAt: null, businessRevision: expectedRevision + 1 } },
+				{ session },
 			).exec();
+			if (!saved.matchedCount) throw new StaleRevisionError('supplier', supplier.id);
 		} catch (error) {
 			// Two saves of one GSTIN at once: the index lets one through and the other is told so in words.
 			if (isGstinClash(error)) throw new GstinTakenError(supplier.gstin);

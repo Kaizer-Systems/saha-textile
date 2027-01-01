@@ -576,6 +576,12 @@ export const SCREENS = [
 		prefix: 'bp_problem_',
 		named: [`${ADMIN}/features/accounts/delivery-bills/delivery-words.ts`, 'DELIVERY_NAMED'],
 	},
+	// The window that asks what kind of change a new name, GSTIN or address is.
+	{
+		file: 'details/',
+		prefix: 'chg_problem_',
+		listed: [`${ADMIN}/shared/components/detail-change/detail-change-popup.ts`, 'ANSWER_REFUSALS'],
+	},
 	// Settings › E-invoice and e-way bills says a code by itself; the actions of an e-way bill say why one is closed by
 	// its reason, and anything else by its code.
 	{

@@ -1,0 +1,395 @@
+@let facts = view.data(); @let words = asked().words;
+<div class="modal-header">
+	<h5
+		class="modal-title"
+		id="chg_title"
+	>
+		{{ 'chg_title_' + who() | transloco: { what: ('chg_what_' + asked().title | transloco) } }}
+	</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		[disabled]="busy()"
+		(click)="active.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	@for (line of asked().lines; track $index) {
+	<p [class]="$last ? 'mb-4' : 'mb-1'">
+		<span class="text-muted">{{ line.was }}</span>
+		<i class="ri-arrow-right-line mx-1"></i>
+		<b>{{ line.is }}</b>
+	</p>
+	}
+	<h6 class="mb-2">{{ 'chg_kind_question' | transloco }}</h6>
+	<div class="row g-3">
+		<div class="col-md-6">
+			<div class="h-100 rounded border p-3">
+				<label
+					class="d-block"
+					for="chg_day"
+				>
+					<span class="d-flex align-items-center mb-1 gap-2">
+						<input
+							class="form-check-input mt-0"
+							type="radio"
+							name="chg_kind"
+							id="chg_day"
+							[checked]="kind() === 'day'"
+							[disabled]="busy()"
+							(change)="kind.set('day')"
+						/>
+						<b>{{ (moved() ? 'chg_moved_on_a_day' : 'chg_on_a_day') | transloco }}</b>
+					</span>
+					<small class="text-muted d-block">{{ 'chg_on_a_day_' + words | transloco }}</small>
+				</label>
+				@if (kind() === 'day') {
+				<div class="mt-3">
+					<label
+						class="form-label-title"
+						for="chg_on"
+					>
+						{{ (moved() ? 'chg_moved_on' : 'chg_changed_on') | transloco }}
+					</label>
+					<app-date-box
+						boxId="chg_on"
+						[field]="dayField()"
+						[value]="on()"
+						(valueChange)="on.set($event)"
+						[required]="true"
+						[filled]="true"
+						[disabled]="busy()"
+						#dayBox
+					/>
+					@if (laterDay()) {
+					<small class="help-text d-block mt-1">{{ 'chg_later_day_' + words | transloco }}</small>
+					} @if (facts?.principalPlace && words !== 'name') {
+					<small class="help-text d-block mt-1">{{ 'chg_gst_day_help' | transloco }}</small>
+					}
+				</div>
+				} @if (since()) {
+				<div
+					class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
+					role="note"
+				>
+					<i class="ri-error-warning-line"></i>
+					<span>{{ pastWords().key | transloco: pastWords().params }}</span>
+				</div>
+				}
+			</div>
+		</div>
+		<div class="col-md-6">
+			<div class="h-100 rounded border p-3">
+				<label
+					class="d-block"
+					for="chg_slip"
+				>
+					<span class="d-flex align-items-center mb-1 gap-2">
+						<input
+							class="form-check-input mt-0"
+							type="radio"
+							name="chg_kind"
+							id="chg_slip"
+							[checked]="kind() === 'slip'"
+							[disabled]="busy()"
+							(change)="kind.set('slip')"
+						/>
+						<b>{{ 'chg_typed_wrong' | transloco }}</b>
+					</span>
+					<small class="text-muted d-block">{{ 'chg_typed_wrong_' + words | transloco }}</small>
+				</label>
+			</div>
+		</div>
+	</div>
+
+	<h6 class="mt-4 mb-2">{{ 'chg_what_happens' | transloco }}</h6>
+	@if (view.isError()) {
+	<app-read-failed (again)="view.refetch()" />
+	} @else if (facts) {
+	<div class="table-responsive datatable-wrapper border-table">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th class="holds-name text-start">{{ 'chg_col_papers' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'chg_col_many' | transloco }}</th>
+					<th class="holds-text text-start">{{ 'chg_col_' + words | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td class="text-start">{{ 'chg_issued' | transloco }}</td>
+					<td class="text-end">{{ number(facts.issued) }}</td>
+					<td class="text-start">
+						{{ 'chg_stay' | transloco }} @if (facts.issued) {
+						<a
+							href="javascript:void(0)"
+							id="chg_see"
+							[attr.aria-expanded]="listed()"
+							(click)="listed.set(!listed())"
+						>
+							{{ (listed() ? 'chg_hide' : 'chg_see') | transloco }}
+						</a>
+						}
+					</td>
+				</tr>
+				<tr>
+					<td class="text-start">{{ 'chg_open' | transloco }}</td>
+					<td class="text-end">{{ number(facts.open) }}</td>
+					<td class="text-start">
+						@if (openWords(); as said) { {{ said | transloco: { day: day(on()) } }} }
+					</td>
+				</tr>
+				<tr>
+					<td class="text-start">{{ liveRow() | transloco }}</td>
+					<td class="text-end"></td>
+					<td class="text-start">{{ liveWords() | transloco: { day: day(on()) } }}</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	@if (listed()) { @if (papers.isError()) {
+	<app-read-failed (again)="papers.refetch()" />
+	} @else if (papers.data(); as list) { @if (kind() === 'slip') {
+	<p class="small text-muted mt-3 mb-2">
+		{{ (facts.issued === 1 ? 'chg_list_intro_one' : 'chg_list_intro') | transloco: { n: number(facts.issued) } }}
+	</p>
+	}
+	<div
+		class="table-responsive datatable-wrapper border-table"
+		[class.mt-3]="kind() === 'day'"
+		style="max-height: 420px; overflow-y: auto"
+	>
+		<table
+			class="all-package theme-table no-footer table"
+			id="chg_papers"
+		>
+			<thead>
+				<tr>
+					@if (kind() === 'slip') {
+					<th class="holds-pick"></th>
+					}
+					<th class="holds-number text-start">{{ 'chg_list_number' | transloco }}</th>
+					<th class="holds-date text-start">{{ 'date' | transloco }}</th>
+					<th class="holds-choice text-start">{{ 'chg_list_kind' | transloco }}</th>
+					@if (kind() === 'slip') {
+					<th class="holds-text text-start">{{ 'chg_list_can' | transloco }}</th>
+					<th class="holds-date text-start">{{ 'chg_list_till' | transloco }}</th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				@for (paper of list.items; track $index) {
+				<tr>
+					@if (kind() === 'slip') {
+					<td>
+						@if (paper.can === 'put_right') {
+						<input
+							class="form-check-input"
+							type="checkbox"
+							[title]="paper.number"
+							[checked]="putsRight(paper)"
+							[disabled]="busy()"
+							(change)="putRight(paper, $any($event.target).checked)"
+						/>
+						}
+					</td>
+					}
+					<td class="text-start text-nowrap">
+						@if (paper.orderId) {
+						<a
+							[routerLink]="['/order/details', paper.orderId]"
+							target="_blank"
+						>
+							{{ paper.number }}
+						</a>
+						} @else { {{ paper.number }} }
+					</td>
+					<td class="text-start text-nowrap">{{ day(paper.day) }}</td>
+					<td class="text-start">{{ kindWords(paper) }}</td>
+					@if (kind() === 'slip') {
+					<td class="text-start">
+						<span [class.text-muted]="paper.can === 'stays'">{{ canWords(paper) | transloco }}</span>
+					</td>
+					<td class="text-start text-nowrap">@if (paper.till; as last) { {{ till(last) }} }</td>
+					}
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	@if (list.more) {
+	<button
+		type="button"
+		class="btn btn-outline btn-sm mt-2"
+		id="chg_more"
+		(click)="more()"
+	>
+		{{ 'fm_email_more' | transloco }}
+	</button>
+	} } } @if (parties() && work().length) {
+	<div class="table-responsive datatable-wrapper border-table mt-2">
+		<table
+			class="all-package theme-table no-footer table"
+			id="chg_work"
+		>
+			<thead>
+				<tr>
+					<th class="holds-pick">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="chg_all"
+							[title]="'chg_all' | transloco"
+							[checked]="allTicked()"
+							[indeterminate]="someTicked()"
+							[disabled]="busy()"
+							(change)="tickAll($any($event.target).checked)"
+						/>
+					</th>
+					@if (who() === 'business') {
+					<th class="holds-number text-start">{{ 'order_number' | transloco }}</th>
+					<th class="holds-date text-start">{{ 'date' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'ord_col_amount' | transloco }}</th>
+					<th class="holds-text text-start">{{ 'chg_changes' | transloco }}</th>
+					} @else {
+					<th class="holds-number text-start">{{ 'chg_list_number' | transloco }}</th>
+					<th class="holds-date text-start">{{ 'date' | transloco }}</th>
+					<th class="holds-choice text-start">{{ 'chg_list_kind' | transloco }}</th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				@for (one of work(); track one.id) {
+				<tr>
+					<td>
+						<input
+							class="form-check-input"
+							type="checkbox"
+							[title]="one.number ?? paperWords(one)"
+							[checked]="ticked().has(one.id)"
+							[disabled]="busy()"
+							(change)="tick(one.id, $any($event.target).checked)"
+						/>
+					</td>
+					<td class="text-start text-nowrap">
+						@if (one.number) { {{ one.number }} } @else {
+						<span class="text-muted">{{ 'inbox_draft_label' | transloco }}</span>
+						}
+					</td>
+					<td class="text-start text-nowrap">{{ day(one.day) }}</td>
+					@if (who() === 'business') {
+					<td class="text-end text-nowrap">₹{{ number(one.amountINR) }}</td>
+					<td class="text-start">
+						@if (one.kind === 'order') { {{ 'chg_changes_' + words | transloco }} @if (one.igst) {
+						<small class="text-muted d-block">{{ 'chg_becomes_igst' | transloco }}</small>
+						} } @else { {{ paperWords(one) }} }
+					</td>
+					} @else {
+					<td class="text-start">{{ one.kind === 'order' ? ('order' | transloco) : paperWords(one) }}</td>
+					}
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	@if (who() === 'business') {
+	<p class="small text-muted mt-2 mb-0">{{ 'chg_messages' | transloco }}</p>
+	} } @for (one of sent(); track one.id) {
+	<div class="form-check d-flex mt-3 gap-2 ps-0">
+		<input
+			class="form-check-input ms-0 flex-shrink-0"
+			type="checkbox"
+			[id]="'chg_again_' + one.id"
+			[checked]="again().has(one.id)"
+			[disabled]="busy()"
+			(change)="sendAgain(one.id, $any($event.target).checked)"
+		/>
+		<label
+			class="form-check-label"
+			[for]="'chg_again_' + one.id"
+		>
+			{{ one.number }} · {{ day(one.day) }}
+			<small class="text-muted d-block">{{ 'chg_supplier_has_older' | transloco }}</small>
+		</label>
+	</div>
+	} } @else {
+	<p class="text-muted mb-0">{{ 'please_wait' | transloco }}</p>
+	} @if (legalPages() || portal() || reminders().length) {
+	<h6 class="mt-4 mb-2">{{ 'chg_elsewhere' | transloco }}</h6>
+	<ul class="list-unstyled mb-0">
+		@if (legalPages()) {
+		<li class="d-flex mb-1 gap-2">
+			<i class="ri-file-text-line text-muted"></i>
+			<a
+				routerLink="/page"
+				target="_blank"
+			>
+				{{ 'chg_legal_pages' | transloco }}
+			</a>
+		</li>
+		} @if (portal(); as address) {
+		<li class="d-flex mb-1 gap-2">
+			<i class="ri-external-link-line text-muted"></i>
+			<a
+				[href]="address"
+				target="_blank"
+				rel="noopener"
+			>
+				{{ 'chg_gst_portal' | transloco }}
+			</a>
+		</li>
+		} @for (one of reminders(); track one) {
+		<li class="mb-1">{{ one | transloco }}</li>
+		}
+	</ul>
+	} @if (reachesIssued() && !stopped()) {
+	<div class="mt-4">
+		<label
+			class="form-label-title"
+			for="chg_reason"
+		>
+			{{ 'reason' | transloco }}
+			<span class="theme-color required-dot ms-2">*</span>
+		</label>
+		<input
+			class="form-control"
+			id="chg_reason"
+			maxlength="500"
+			[disabled]="busy()"
+			[ngModel]="reason()"
+			(ngModelChange)="reason.set($event)"
+		/>
+		<small class="help-text d-block">{{ 'chg_reason_help' | transloco }}</small>
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		id="chg_cancel"
+		[disabled]="busy()"
+		(click)="active.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	@if (stopped()) {
+	<span
+		class="text-muted"
+		id="chg_only_admin"
+	>
+		{{ 'chg_only_admin' | transloco }}
+	</span>
+	} @else {
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="chg_save"
+		[disabled]="!ready()"
+		(click)="save()"
+	>
+		{{ 'save' | transloco }}
+	</button>
+	}
+</div>

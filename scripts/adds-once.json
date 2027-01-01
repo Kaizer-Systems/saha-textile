@@ -277,6 +277,7 @@
 		],
 		"copy": [
 			"POST /admin/accounts/credit-notes/:id/refund",
+			"POST /admin/company/names/:rowId/undo",
 			"POST /admin/orders/:id/cancel-waiting-pieces",
 			"POST /admin/orders/:id/requests"
 		],

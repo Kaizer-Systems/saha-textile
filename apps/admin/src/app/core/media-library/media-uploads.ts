@@ -103,7 +103,8 @@ export interface MediaOperation {
 	total: number;
 	/** How far it is, in words of its own ("7,46,000 of 12,40,318 rows"); "3 of 8" when absent. */
 	count?: string;
-	state: 'running' | 'done' | 'failed';
+	/** `waits`: it goes on once the person has done something; its `note` or `error` says what. */
+	state: 'running' | 'done' | 'failed' | 'waits';
 	error: string | null;
 	/** The icon tile's colour class (a .zip's is `k-zip`); `k-other` when absent. */
 	kind?: string;

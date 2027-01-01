@@ -78,9 +78,7 @@
 	id="fm_tray"
 >
 	<div class="fm-tray-head">
-		<i
-			[class]="busy() ? 'ri-loader-4-line' : uploads.failedCount() ? 'ri-error-warning-line' : 'ri-checkbox-circle-line'"
-		></i>
+		<i [class]="headIcon()"></i>
 		{{ head() }}
 		<span>
 			<i
@@ -112,9 +110,9 @@
 			</div>
 			<div class="fm-tray-name">
 				<div>{{ op.label }}</div>
-				@if (op.state === 'failed') {
+				@if (op.error !== null) {
 				<small class="text-danger">{{ op.error }}</small>
-				} @else {
+				} @else if (op.state !== 'waits') {
 				<div class="fm-phase">
 					<div>
 						<span>

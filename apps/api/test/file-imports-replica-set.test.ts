@@ -102,6 +102,7 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 			imports,
 			parts.rows,
 			{ namesOf: async () => new Map() },
+			{ isAdministrator: async () => false },
 			files as never,
 			steps,
 		);

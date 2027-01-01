@@ -24,6 +24,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -36,6 +37,10 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 
 /** What the API knows of a kind of file: which columns and answers fit, its last step, and who may bring one in. */
 export type ImportKindHere = ImportKind & ImportCounting & { readonly permission: PermissionCode };
+
+/** The bell tells of an import that has ended for a day, and of so many at once. */
+const TOLD_FOR_MS = 24 * 3_600_000;
+const TOLD_AT_MOST = 20;
 
 /** A refusal of an import as an answer the admin has words for (`file_import_problem_…`). */
 function refused(error: unknown): never {
@@ -57,6 +62,7 @@ export class FileImportsService {
 		@Inject(FILE_IMPORT_REPOSITORY) private readonly imports: FileImportRepository,
 		@Inject(FILE_IMPORT_ROW_REPOSITORY) private readonly rows: FileImportRowRepository,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly people: Pick<AdminUserRepository, 'namesOf'>,
+		@Inject(AccessService) private readonly access: Pick<AccessService, 'isAdministrator'>,
 		@Inject(STORAGE_PORT) files: StoragePort,
 		@Inject(TRANSACTION_MANAGER) transactions: TransactionManagerPort,
 	) {
@@ -84,6 +90,23 @@ export class FileImportsService {
 		return FileImportView.parse(await this.desk.start(asked).catch(refused));
 	}
 
+	/**
+	 * What the bell tells somebody: the files they began that wait for them, have stopped or ended within the last day.
+	 * Administrators also hear of every one that waits for room on the database's disk, since somebody has to make it.
+	 */
+	async toTell({ userId, permissions }: AuthenticatedPrincipal, now = new Date()): Promise<FileImportView[]> {
+		const since = new Date(now.getTime() - TOLD_FOR_MS).toISOString();
+		const room = await this.access.isAdministrator(userId);
+		const files = await this.imports.toTell({ by: userId, since, room, most: TOLD_AT_MOST });
+		return files.filter((file) => this.may(file, permissions)).map((file) => FileImportView.parse(file));
+	}
+
+	/** Whether somebody with these permissions may bring in files of its kind. */
+	private may(file: FileImport, permissions: readonly PermissionCode[]): boolean {
+		const needed = this.kinds.find(({ kind }) => kind === file.kind)?.permission;
+		return !!needed && permissions.includes(needed);
+	}
+
 	/** The import, for somebody who may bring in files of its kind. */
 	async view(id: string, principal: AuthenticatedPrincipal): Promise<FileImportView> {
 		return FileImportView.parse(await this.mine(id, principal));
@@ -92,8 +115,7 @@ export class FileImportsService {
 	private async mine(id: string, { permissions }: AuthenticatedPrincipal): Promise<FileImport> {
 		const file = await this.imports.find(id);
 		if (!file) throw new NotFoundException(accountsRefusal('import_not_found'));
-		const needed = this.kinds.find(({ kind }) => kind === file.kind)?.permission;
-		if (!needed || !permissions.includes(needed)) throw new ForbiddenException('Insufficient permissions');
+		if (!this.may(file, permissions)) throw new ForbiddenException('Insufficient permissions');
 		return file;
 	}
 

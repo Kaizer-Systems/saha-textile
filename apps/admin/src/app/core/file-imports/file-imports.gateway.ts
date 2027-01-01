@@ -1,7 +1,11 @@
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { injectQuery } from '@tanstack/angular-query-experimental';
+import { firstValueFrom } from 'rxjs';
+
 import { runtimeConfig } from '@core/config/runtime-config';
+import { NO_PAGE_COVER } from '@core/interceptors/loader.interceptor';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
@@ -16,9 +20,11 @@ import type { Observable } from 'rxjs';
 
 /** The bars, the list of marked rows and the pop-up say what went wrong, in their own words. */
 const quiet = () => ({ context: new HttpContext().set(QUIET_ERRORS, true) });
+/** What goes on behind the page, again and again: it never covers the page with "Loading" nor turns its buttons' spinners. */
+const behind = () => ({ context: new HttpContext().set(QUIET_ERRORS, true).set(NO_PAGE_COVER, true) });
 
 export const FILE_IMPORT_KEYS = {
-	mine: ['file-imports', 'mine'] as const,
+	toTell: ['file-imports', 'to-tell'] as const,
 	rows: (id: string) => ['file-imports', id, 'rows'] as const,
 };
 
@@ -29,22 +35,22 @@ export class FileImportsGateway {
 	private readonly all = `${runtimeConfig.apiUrl}/admin/file-imports`;
 	private readonly one = (id: string, rest = '') => `${this.all}/${encodeURIComponent(id)}${rest}`;
 
-	/** Those the signed-in person began that aren't over, and what ended a short while ago. */
-	mine(): Observable<FileImportView[]> {
-		return this.http.get<FileImportView[]>(this.all, quiet());
+	/** What the bell tells: the files the signed-in person began that wait, have stopped or ended within the last day. */
+	toTell(): Observable<FileImportView[]> {
+		return this.http.get<FileImportView[]>(this.all, behind());
 	}
 	view(id: string): Observable<FileImportView> {
-		return this.http.get<FileImportView>(this.one(id), quiet());
+		return this.http.get<FileImportView>(this.one(id), behind());
 	}
 	rows(id: string, page: number, show: FileImportRowsShown): Observable<FileImportRows> {
-		return this.http.get<FileImportRows>(this.one(id, '/rows'), { params: { page, show }, ...quiet() });
+		return this.http.get<FileImportRows>(this.one(id, '/rows'), { params: { page, show }, ...behind() });
 	}
 	/** The parts that have arrived, and a signed address for each of these. */
 	parts(id: string, numbers: readonly number[]): Observable<FileImportParts> {
-		return this.http.post<FileImportParts>(this.one(id, '/parts'), { numbers }, quiet());
+		return this.http.post<FileImportParts>(this.one(id, '/parts'), { numbers }, behind());
 	}
 	fileFinished(id: string): Observable<FileImportView> {
-		return this.http.post<FileImportView>(this.one(id, '/file-finished'), {}, quiet());
+		return this.http.post<FileImportView>(this.one(id, '/file-finished'), {}, behind());
 	}
 	pickColumns(id: string, columns: FileImportColumns['columns']): Observable<FileImportView> {
 		return this.http.post<FileImportView>(this.one(id, '/columns'), { columns }, quiet());
@@ -62,4 +68,15 @@ export class FileImportsGateway {
 	giveUp(id: string): Observable<FileImportView> {
 		return this.http.post<FileImportView>(this.one(id, '/give-up'), {}, quiet());
 	}
+}
+
+/** What the bell tells of files that are brought in; read about once a minute, like the stock alerts. */
+export function injectImportsToTellQuery(enabled: () => boolean) {
+	const gateway = inject(FileImportsGateway);
+	return injectQuery(() => ({
+		queryKey: FILE_IMPORT_KEYS.toTell,
+		queryFn: () => firstValueFrom(gateway.toTell()),
+		enabled: enabled(),
+		refetchInterval: 60_000,
+	}));
 }

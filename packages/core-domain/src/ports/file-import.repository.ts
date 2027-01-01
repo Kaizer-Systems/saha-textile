@@ -50,6 +50,17 @@ export interface FileImportRepository {
 	atLastStep(now: string): Promise<FileImport[]>;
 	/** Uploads nobody has gone on with since then. */
 	quietUploads(before: string): Promise<FileImport[]>;
+	/**
+	 * What the bell tells somebody: the imports they began that wait for them or have stopped, and those that came in, or
+	 * were given up because nothing arrived, since then; with `room` also everybody's that wait for room on the database's
+	 * disk. The one that moved last comes first.
+	 */
+	toTell(asked: {
+		readonly by: string;
+		readonly since: string;
+		readonly room: boolean;
+		readonly most: number;
+	}): Promise<FileImport[]>;
 }
 
 /** What the database itself adds up over some of the waiting rows of an import. */

@@ -343,6 +343,8 @@ export class Hands implements TransactionManagerPort {
 			this.alive();
 			return this.oldest((file) => file.state === 'arriving' && file.movedAt < before);
 		},
+		// The bell is the API's and the database's: nothing in core asks for it.
+		toTell: async () => [],
 	};
 
 	/** The rows a person is shown: where they wait, or where they stay. */

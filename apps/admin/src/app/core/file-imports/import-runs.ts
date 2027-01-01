@@ -12,8 +12,9 @@ import { MediaUploads, type MediaOperation } from '@core/media-library/media-upl
 
 import { fileMark } from './file-mark';
 import { FILE_IMPORT_KEYS, FileImportsGateway } from './file-imports.gateway';
-import { type BarWords, barAtHand, goesOn, importBars } from './import-bars';
+import { type BarWords, type ImportBar, barAtHand, goesOn, importBars, waitsForPerson } from './import-bars';
 import { importKind, OPEN_IMPORT } from './import-kinds';
+import { importTells } from './import-tells';
 import { importTrouble } from './import-trouble';
 
 import type { FileImportStart, FileImportView } from '@saha-textile/contracts';
@@ -119,7 +120,7 @@ export class ImportRuns {
 			this.change(file.id, { file, sent, paused, problem: file.state === 'arriving' ? problem : null });
 		}
 		if (before && file.state !== before.file.state) {
-			void this.queries.invalidateQueries({ queryKey: FILE_IMPORT_KEYS.mine });
+			void this.queries.invalidateQueries({ queryKey: FILE_IMPORT_KEYS.toTell });
 			if (file.state === 'brought_in')
 				void this.queries.invalidateQueries({ queryKey: importKind(file).shows(file.placeId) });
 		}
@@ -140,8 +141,9 @@ export class ImportRuns {
 	}
 
 	private change(id: string, run: ImportRun): void {
+		const before = this.runs().get(id);
 		this.runs.update((all) => new Map(all).set(id, run));
-		this.show(run);
+		this.show(run, before?.file.run !== run.file.run);
 	}
 
 	private patch(id: string, changes: Partial<Omit<ImportRun, 'file'>>): void {
@@ -218,8 +220,11 @@ export class ImportRuns {
 		const waiting = Array.from({ length: Math.ceil(file.size / partBytes) }, (_, at) => at + 1).filter(
 			(part) => !there.has(part),
 		);
-		const showAll = () =>
+		const showAll = () => {
+			// A part that was called back says so after the sending has ended.
+			if (sending.over) return;
 			this.patch(id, { sent: [...there.values()].reduce((sum, bytes) => sum + bytes, 0), paused: false });
+		};
 		const show = (part: number, sent: number) => {
 			there.set(part, sent);
 			showAll();
@@ -316,8 +321,11 @@ export class ImportRuns {
 		count: (rows) => formatCount(rows, this.transloco.getActiveLang()),
 	};
 
-	/** The bar at hand as a row of the tray. Where it waits for a person there is no row: the bell says so. */
-	private show({ file, sent, paused, problem }: ImportRun): void {
+	/**
+	 * The bar at hand as a row of the tray, or what it waits for, why it stopped and that it is in. A row that says such a
+	 * thing can be closed: it comes back once the import has `moved`, not with every look at it.
+	 */
+	private show({ file, sent, paused, problem }: ImportRun, moved: boolean): void {
 		const id = trayId(file.id);
 		const { title, page } = importKind(file);
 		const kept: MediaOperation = {
@@ -330,20 +338,24 @@ export class ImportRuns {
 			error: null,
 			action: { label: 'open', run: () => void this.open(file) },
 		};
-		const why = problem ?? (file.state === 'stopped' ? importTrouble(file, this.words) : null);
-		if (why !== null) return this.tray.putOperation({ ...kept, state: 'failed', error: why });
+		const stays = (row: Partial<MediaOperation>) => {
+			if (moved || this.tray.operations().some((op) => op.id === id)) this.tray.putOperation({ ...kept, ...row });
+		};
 		const bars = importBars(file, sent, this.words);
-		if (file.state === 'brought_in') {
-			const count = bars.at(-1)?.says ?? '';
-			return this.tray.putOperation({ ...kept, state: 'done', done: 100, count });
-		}
 		const bar = bars[barAtHand(file)];
-		if (!bar || (sent === null && !goesOn(file))) return this.tray.dismissOperation(id);
-		const note =
-			sent === null ? {} : { note: this.transloco.translate(paused ? 'import_paused' : 'import_tray_tab') };
-		this.tray.putOperation({ ...kept, phase: bar.word, done: bar.share, count: bar.says, ...note });
+		const note = this.transloco.translate(paused ? 'import_paused' : 'import_tray_tab');
+		if (problem !== null) stays({ state: 'failed', error: problem });
+		else if (file.state === 'stopped') stays({ state: 'failed', error: importTrouble(file, this.words) });
+		else if (file.state === 'needs_you') stays({ state: 'waits', error: importTells(file, this.words) });
+		else if (waitsForPerson(file)) stays({ state: 'waits', note: importTells(file, this.words) });
+		else if (!bar) stays({ state: 'done', done: 100, count: importTells(file, this.words) });
+		else if (sent !== null) this.tray.putOperation({ ...kept, ...barRow(bar), note });
+		else if (goesOn(file)) this.tray.putOperation({ ...kept, ...barRow(bar) });
+		// Another browser sends it.
+		else this.tray.dismissOperation(id);
 	}
 }
 
 const trayId = (id: string) => `import_${id}`;
+const barRow = ({ word, share, says }: ImportBar) => ({ phase: word, done: share, count: says });
 const wait = (ms: number) => new Promise((settle) => setTimeout(settle, ms));

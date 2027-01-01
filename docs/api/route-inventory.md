@@ -90,7 +90,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1406 routes in 58 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1407 routes in 58 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1458,18 +1458,19 @@ The books: accounts, journals, periods, imports, year close, account templates a
 
 [Files of any size](/backend/file-imports): the record a file is for begins its import on a route of its own, and these routes serve every kind from then on.
 
-| Method | Route                                      | Access                | Purpose                                               |
-| ------ | ------------------------------------------ | --------------------- | ----------------------------------------------------- |
-| `GET`  | `/admin/file-imports/:id`                  | `expense_bill.create` | How a file that is brought in stands                  |
-| `GET`  | `/admin/file-imports/:id/rows`             | `expense_bill.create` | Its rows with a mark, those that need an answer first |
-| `POST` | `/admin/file-imports/:id/parts`            | `expense_bill.create` | Signed addresses for the next parts of the file       |
-| `POST` | `/admin/file-imports/:id/file-finished`    | `expense_bill.create` | All of the file has arrived: read it                  |
-| `POST` | `/admin/file-imports/:id/columns`          | `expense_bill.create` | Which heading holds what                              |
-| `POST` | `/admin/file-imports/:id/rows/:row/answer` | `expense_bill.create` | What a row that needs an answer is to be              |
-| `POST` | `/admin/file-imports/:id/bring-in`         | `expense_bill.create` | Bring its rows in, or try the last step again         |
-| `POST` | `/admin/file-imports/:id/choose-again`     | `expense_bill.create` | Back to the choices after a refused last step         |
-| `POST` | `/admin/file-imports/:id/give-up`          | `expense_bill.create` | Give it up: everything it wrote is taken away         |
-| `POST` | `/admin/file-imports/:id/undo`             | `expense_bill.create` | Take back a file that was brought in                  |
+| Method | Route                                      | Access                | Purpose                                                                 |
+| ------ | ------------------------------------------ | --------------------- | ----------------------------------------------------------------------- |
+| `GET`  | `/admin/file-imports`                      | `expense_bill.create` | Your files that wait for you, have stopped or ended within the last day |
+| `GET`  | `/admin/file-imports/:id`                  | `expense_bill.create` | How a file that is brought in stands                                    |
+| `GET`  | `/admin/file-imports/:id/rows`             | `expense_bill.create` | Its rows with a mark, those that need an answer first                   |
+| `POST` | `/admin/file-imports/:id/parts`            | `expense_bill.create` | Signed addresses for the next parts of the file                         |
+| `POST` | `/admin/file-imports/:id/file-finished`    | `expense_bill.create` | All of the file has arrived: read it                                    |
+| `POST` | `/admin/file-imports/:id/columns`          | `expense_bill.create` | Which heading holds what                                                |
+| `POST` | `/admin/file-imports/:id/rows/:row/answer` | `expense_bill.create` | What a row that needs an answer is to be                                |
+| `POST` | `/admin/file-imports/:id/bring-in`         | `expense_bill.create` | Bring its rows in, or try the last step again                           |
+| `POST` | `/admin/file-imports/:id/choose-again`     | `expense_bill.create` | Back to the choices after a refused last step                           |
+| `POST` | `/admin/file-imports/:id/give-up`          | `expense_bill.create` | Give it up: everything it wrote is taken away                           |
+| `POST` | `/admin/file-imports/:id/undo`             | `expense_bill.create` | Take back a file that was brought in                                    |
 
 ## Admin accounts: GST and TDS routes
 

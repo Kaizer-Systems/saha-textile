@@ -52,7 +52,8 @@ const answers = (over: Partial<FileImport> = {}) =>
 	vi.fn(async (..._given: unknown[]): Promise<FileImport> => ({ ...FILE, ...over }));
 
 function bench(found: FileImport | null = FILE) {
-	const imports = { find: vi.fn(async () => found) };
+	const toTell = vi.fn(async (_asked: unknown): Promise<FileImport[]> => []);
+	const imports = { find: vi.fn(async () => found), toTell };
 	const rows = { listed: vi.fn(async (): Promise<{ answer: unknown }[]> => []), needed: vi.fn(async () => 2) };
 	const names = new Map([
 		['adm_1', 'Accounts Office'],
@@ -61,9 +62,17 @@ function bench(found: FileImport | null = FILE) {
 	const people = {
 		namesOf: vi.fn(async (ids: string[]) => new Map([...names].filter(([id]) => ids.includes(id)))),
 	};
-	const service = new FileImportsService(imports as never, rows as never, people as never, {} as never, {} as never);
+	const access = { isAdministrator: vi.fn(async () => false) };
+	const service = new FileImportsService(
+		imports as never,
+		rows as never,
+		people as never,
+		access,
+		{} as never,
+		{} as never,
+	);
 	service.onLastStep({ kind: 'parcels', permission: 'expense_bill.create' } as unknown as ImportKindHere);
-	return { service, rows, people, controller: new FileImportsController(service) };
+	return { service, imports, rows, people, access, controller: new FileImportsController(service) };
 }
 const refusal = (error: unknown) => {
 	const { status, response } = error as {
@@ -93,6 +102,23 @@ describe('the routes of a file that is brought in', () => {
 		rows.listed.mockResolvedValueOnce(answered);
 		expect(await asked('all')).toMatchObject({ rows: answered, names: { adm_2: 'Head Office' } });
 		expect(people.namesOf).toHaveBeenLastCalledWith(['adm_2']);
+	});
+
+	it('tells the bell of a person’s own files of the last day, and an Administrator of those that wait for room', async () => {
+		const { service, controller, imports, access } = bench();
+		const strange = { ...FILE, id: 'imp_2', kind: 'others' as never };
+		imports.toTell.mockResolvedValue([FILE, strange]);
+		// A kind nobody knows here stays out of it; so does where the file lies.
+		const told = await service.toTell(MAY, new Date('2027-01-02T10:00:00.000Z'));
+		expect(told).toEqual([FileImportView.parse(FILE)]);
+		const since = '2027-01-01T10:00:00.000Z';
+		expect(imports.toTell).toHaveBeenLastCalledWith({ by: 'adm_1', since, room: false, most: 20 });
+		access.isAdministrator.mockResolvedValueOnce(true);
+		expect(await controller.toTell(MAY)).toHaveLength(1);
+		expect(access.isAdministrator).toHaveBeenLastCalledWith('adm_1');
+		expect(imports.toTell).toHaveBeenLastCalledWith(expect.objectContaining({ room: true }));
+		// Whoever may no longer bring in files of a kind isn't told of them either.
+		expect(await controller.toTell(MAY_NOT)).toEqual([]);
 	});
 
 	it('hands each press on, for whoever may bring in files of its kind', async () => {
@@ -206,6 +232,7 @@ describe('the routes of a file that is brought in', () => {
 		const files = { startMultipartUpload: start };
 		const service = new FileImportsService(
 			imports as never,
+			{} as never,
 			{} as never,
 			{} as never,
 			files as never,

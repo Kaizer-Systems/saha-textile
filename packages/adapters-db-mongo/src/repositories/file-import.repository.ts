@@ -9,6 +9,7 @@ import {
 	ImportUnderWayError,
 	isListed,
 	isUnderWay,
+	NOTHING_ARRIVED,
 	TO_TIDY,
 	WORKER_STATES,
 	type DatabaseRoomPort,
@@ -113,6 +114,32 @@ export class MongoFileImportRepository implements FileImportRepository {
 
 	async quietUploads(before: string): Promise<FileImport[]> {
 		return this.oldest({ tidied: false, state: 'arriving', movedAt: { $lt: before } });
+	}
+
+	async toTell({
+		by,
+		since,
+		room,
+		most,
+	}: {
+		by: string;
+		since: string;
+		room: boolean;
+		most: number;
+	}): Promise<FileImport[]> {
+		const own = [
+			{ state: { $in: ['placing', 'needs_you', 'stopped'] } },
+			{ state: 'columns', head: { $ne: null } },
+			{ state: 'brought_in', endedAt: { $gte: since } },
+			{ 'trouble.code': NOTHING_ARRIVED, movedAt: { $gte: since } },
+		];
+		const which = [{ startedBy: by, $or: own }, ...(room ? [{ tidied: false, 'waiting.for': 'room' }] : [])];
+		const docs = await FileImportModel.find({ $or: which })
+			.sort({ movedAt: -1, _id: -1 })
+			.limit(most)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(fromDoc);
 	}
 
 	private async oldest(which: Record<string, unknown>): Promise<FileImport[]> {

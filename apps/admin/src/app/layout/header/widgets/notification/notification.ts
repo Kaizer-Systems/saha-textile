@@ -7,6 +7,10 @@ import { languageName } from '@saha-textile/core-domain/languages';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { injectImportsToTellQuery } from '@core/file-imports/file-imports.gateway';
+import { IMPORT_PERMISSIONS, importKind } from '@core/file-imports/import-kinds';
+import { ImportRuns } from '@core/file-imports/import-runs';
+import { importTells } from '@core/file-imports/import-tells';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import {
 	STOCK_ALERT_PERMISSIONS,
@@ -26,6 +30,7 @@ import { PluralPipe, pluralKey } from '@shared/pipes/language.pipes';
 import { SummaryPipe } from '@shared/pipes/summary.pipe';
 
 import type { StockAlerts } from '@core/purchasing/stock.gateway';
+import type { FileImportView } from '@saha-textile/contracts';
 
 /** One stock line in the bell: what it says, where it opens, and what to mark seen. */
 export interface StockBellLine {
@@ -158,6 +163,15 @@ export class Notification {
 		STOCK_ALERT_PERMISSIONS.some((code) => this.authStore.permissions().includes(code)),
 	);
 	readonly stock = computed(() => stockBellLines(this.stockQuery.data()));
+	/**
+	 * Files the person brought in that wait for them, have stopped or ended within the last day; for Administrators also
+	 * every one that waits for room on the database's disk.
+	 */
+	private readonly importRuns = inject(ImportRuns);
+	private readonly importsQuery = injectImportsToTellQuery(() =>
+		IMPORT_PERMISSIONS.some((code) => this.authStore.permissions().includes(code)),
+	);
+	readonly imports = computed(() => this.importsQuery.data() ?? []);
 	/** Page Builder (SG-12, SG-18): drafts waiting for review (for those who may go live) and the nightly check. */
 	private readonly pageBuilderQuery = injectPageBuilderAlertsQuery(() =>
 		this.authStore.permissions().includes('theme_option.index'),
@@ -176,6 +190,7 @@ export class Notification {
 			(this.storageAlert() ? 1 : 0) +
 			(this.missingPictures() ? 1 : 0) +
 			this.stock().length +
+			this.imports().length +
 			this.notifications().filter((item) => !item.read_at).length,
 	);
 
@@ -196,6 +211,15 @@ export class Notification {
 					...params,
 					count: line.count,
 				});
+	}
+
+	/** The sentence for a file that is brought in: what it is, and what it waits for or how it ended. */
+	importText(file: FileImportView): string {
+		return `${this.transloco.translate(importKind(file).title)}: ${importTells(file, this.importRuns.words)}`;
+	}
+
+	openImport(file: FileImportView): void {
+		void this.importRuns.open(file);
 	}
 
 	/** Opening a decision marks it seen, so the bell stops counting it. */

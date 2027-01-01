@@ -5,6 +5,7 @@ import {
 	hasWork,
 	ImportUnderWayError,
 	isUnderWay,
+	NOTHING_ARRIVED,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -505,6 +506,61 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect((await imports.nextForWork(at(2)))?.id).toBe(file.id);
 			await imports.change(file.id, { state: 'given_up', run: file.run }, { tidied: true });
 			expect((await imports.nextForWork(at(2)))?.id).not.toBe(file.id);
+		});
+
+		it('tells a person of their own that wait, stopped or ended, and of every one that waits for room', async () => {
+			const by = `adm_bell_${Date.now()}`;
+			const since = '2027-01-01T10:00:00.000Z';
+			const before = '2027-01-01T09:59:59.999Z';
+			const head = {
+				letters: 'utf-8' as const,
+				separator: ',' as const,
+				heading: ['a'],
+				byte: 2,
+				line: 2,
+				number: 2,
+			};
+			const room = { for: 'room' as const, since, missingBytes: 6, again: since, times: 1 };
+			const left = { code: NOTHING_ARRIVED, number: null, details: {} };
+			/** What it is, whether its starter is told of it, and whether an Administrator is when another began it. */
+			const cases: [string, Partial<FileImport>, boolean, boolean][] = [
+				['placing', { state: 'placing' }, true, false],
+				['needs_you', { state: 'needs_you' }, true, false],
+				['stopped', { state: 'stopped' }, true, false],
+				['columns to pick', { state: 'columns', head }, true, false],
+				['columns to read', { state: 'columns', head: null }, false, false],
+				['arriving', { state: 'arriving' }, false, false],
+				['bringing', { state: 'bringing' }, false, false],
+				['room', { state: 'bringing', waiting: room }, false, true],
+				['storage', { state: 'bringing', waiting: { ...room, for: 'storage' } }, false, false],
+				['in today', { state: 'brought_in', endedAt: since }, true, false],
+				['in before', { state: 'brought_in', endedAt: before }, false, false],
+				['left', { state: 'given_up', endedAt: since, trouble: left }, true, false],
+				['left before', { state: 'given_up', endedAt: before, movedAt: before, trouble: left }, false, false],
+				['given up', { state: 'given_up', endedAt: since }, false, false],
+				['undone', { state: 'undone', endedAt: since }, false, false],
+			];
+			const ids = new Map<string, string>();
+			for (const [at, [what, over]] of cases.entries()) {
+				const file = await record();
+				const movedAt = new Date(Date.parse(since) + at * 1000).toISOString();
+				await imports.change(file.id, file, { startedBy: by, movedAt, ...over });
+				ids.set(what, file.id);
+			}
+			const named = (files: FileImport[]) => {
+				const names = new Map([...ids].map(([what, id]) => [id, what]));
+				return files.flatMap(({ id }) => names.get(id) ?? []);
+			};
+			const ask = (over: Partial<{ by: string; room: boolean; most: number }> = {}) =>
+				imports.toTell({ by, since, room: false, most: 100, ...over });
+			const own = cases.filter(([, , told]) => told).map(([what]) => what);
+			// The one that moved last comes first.
+			expect(named(await ask())).toEqual(own.toReversed());
+			expect(named(await ask({ most: 2 }))).toEqual(own.toReversed().slice(0, 2));
+			expect(await ask({ by: `${by}_other` })).toEqual([]);
+			const waiting = cases.filter(([, , , told]) => told).map(([what]) => what);
+			expect(named(await ask({ by: `${by}_other`, room: true }))).toEqual(waiting);
+			expect(new Set(named(await ask({ room: true })))).toEqual(new Set([...own, ...waiting]));
 		});
 	});
 

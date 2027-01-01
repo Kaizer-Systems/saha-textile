@@ -172,7 +172,10 @@ export const FileImport = z.object({
 	/** How often each mark came up in the file, and when its rows were looked up. */
 	marks: z.record(z.string(), z.number().int().positive()),
 	found: z.record(z.string(), z.number().int().positive()),
-	/** How many rows still need an answer, and how many a person is shown: those with a mark or a need. */
+	/**
+	 * How many rows still need an answer, and how many a person is shown: those with a mark or a need. They stay with an import
+	 * that counts, and go when it is given up or undone.
+	 */
 	open: z.number().int().nonnegative(),
 	listed: z.number().int().nonnegative(),
 	/**

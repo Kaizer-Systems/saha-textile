@@ -39,7 +39,7 @@ export interface WrittenThings {
 	count(importId: string, counts: boolean, context: TransactionContext): Promise<void>;
 }
 
-const keyOf = (kind: 'import' | 'row' | 'written' | 'counts' | 'place', id: string, row?: number) =>
+const keyOf = (kind: 'import' | 'row' | 'kept' | 'written' | 'counts' | 'place', id: string, row?: number) =>
 	`${kind}|${id}${row === undefined ? '' : `|${String(row).padStart(9, '0')}`}`;
 const copyOf = <T>(value: T): T => structuredClone(value);
 
@@ -121,6 +121,10 @@ export class MadeDatabase {
 	}
 	rowsOf(id: string): FileImportRow[] {
 		return this.all<FileImportRow>(`${keyOf('row', id)}|`).map(([, row]) => row);
+	}
+	/** The rows that stay with an import that counts. */
+	keptOf(id: string): FileImportRow[] {
+		return this.all<FileImportRow>(`${keyOf('kept', id)}|`).map(([, row]) => row);
 	}
 	writtenOf(id: string): WrittenThing[] {
 		return this.all<WrittenThing>(`${keyOf('written', id)}|`).map(([, thing]) => thing);
@@ -377,7 +381,8 @@ export class Hands implements TransactionManagerPort {
 			return { first: stands.answer === null };
 		},
 		listed: async (id, { page, pageSize }) => {
-			const all = this.database.rowsOf(id).filter((row) => row.needs || row.marks.length || row.found.length);
+			const waiting = this.database.rowsOf(id).filter(isShown);
+			const all = waiting.length ? waiting : this.database.keptOf(id);
 			const sorted = [...all.filter(({ needs }) => needs), ...all.filter(({ needs }) => !needs)];
 			return sorted.slice((page - 1) * pageSize, page * pageSize);
 		},
@@ -403,6 +408,28 @@ export class Hands implements TransactionManagerPort {
 				found: count(rows.flatMap(({ found }) => found)),
 				open: rows.filter(({ needs, answer }) => needs && !answer).length,
 			};
+		},
+		keep: async (id, from, most, context) => {
+			const shown = this.database.rowsOf(id).filter((row) => isShown(row) && row.row >= from);
+			let bytes = 0;
+			const enough = shown.findIndex((row) => (bytes += row.to - row.from) >= most.bytes);
+			const kept = shown.slice(0, Math.min(most.rows, enough < 0 ? shown.length : enough + 1));
+			await this.write(() => {
+				for (const row of kept) {
+					const key = keyOf('kept', id, row.row);
+					if (this.database.read(key, this.stepOf(context))) throw new Error(`kept ${row.row} is there`);
+					this.database.put(key, row, this.stepOf(context));
+				}
+			});
+			return kept.map(({ row }) => row);
+		},
+		forget: async (id, atMost, context) => {
+			const step = this.stepOf(context);
+			const keys = this.database.all(`${keyOf('kept', id)}|`, step).map(([key]) => key);
+			await this.write(() => {
+				for (const key of keys.slice(0, atMost)) this.database.put(key, undefined, step);
+			});
+			return Math.min(atMost, keys.length);
 		},
 		roomBytes: async (id) => {
 			this.alive();
@@ -439,6 +466,9 @@ export class Hands implements TransactionManagerPort {
 			}),
 	};
 }
+
+/** Something was marked in it, or it needs an answer. */
+const isShown = (row: FileImportRow) => row.needs || row.marks.length > 0 || row.found.length > 0;
 
 function standsAt(file: FileImport, from: ImportStand): boolean {
 	return (

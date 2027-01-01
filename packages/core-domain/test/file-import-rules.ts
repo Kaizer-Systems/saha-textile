@@ -1,6 +1,6 @@
 import type { FileImport, FileImportRow } from '@saha-textile/contracts';
 
-import { afterEvent, type FileImportEvent } from '../src/index';
+import { afterEvent, inOneOrder, type FileImportEvent } from '../src/index';
 import type { MadeFile } from './file-import-made-files';
 import type { MadeStorage, WrittenThing } from './file-import-store';
 
@@ -9,6 +9,7 @@ export interface Standing {
 	readonly truth: ReadonlyMap<string, MadeFile>;
 	readonly asksForColumns: boolean;
 	rowsOf(id: string): FileImportRow[];
+	keptOf(id: string): FileImportRow[];
 	writtenOf(id: string): WrittenThing[];
 	/** What a reader of the books sees. */
 	seen(): WrittenThing[];
@@ -52,6 +53,11 @@ export function brokenRules(
 	const rows = database.rowsOf(file.id);
 	const written = database.writtenOf(file.id);
 	const kept = made.rows.filter((row) => row.cells);
+	/** The numbers of the rows a person is shown. */
+	const shown = kept.flatMap(({ cells }, place) => {
+		const marked = cells?.paise === null || /^(New|Ask)/.test(cells?.name ?? '');
+		return marked || (made.open && place === kept.length - 1) ? [place + 1] : [];
+	});
 	// Once it is over, its waiting rows go at once.
 	const dropped = ['brought_in', 'given_up', 'undone'].includes(state) && !rows.length;
 	const sum = (amounts: readonly (bigint | null)[]) =>
@@ -109,14 +115,21 @@ export function brokenRules(
 				(kept[row - 1]?.cells?.paise === null || kept[row - 1]?.cells?.name.startsWith('Ask')),
 		).length;
 		rule('R15 open', file.open === open, `${file.open} for ${open}`);
-		const listed = looked.filter(
-			({ cells }, place) =>
-				cells?.paise === null ||
-				/^(New|Ask)/.test(cells?.name ?? '') ||
-				(made.open && place === kept.length - 1),
-		).length;
+		const listed = shown.filter((row) => row <= looked.length).length;
 		rule('R15 listed', file.listed === listed, `${file.listed} for ${listed}`);
 	}
+	// R15: whoever looks at an import that counts sees its marked rows as they were, and no others.
+	if (state === 'brought_in') {
+		const stay = database.keptOf(file.id);
+		const due = shown.filter((row) => row < at.row || file.tidied);
+		rule('R15 kept', stay.map(({ row }) => row).join() === due.join(), due.join());
+		rule(
+			'R15 kept as it was',
+			stay.every(
+				(row) => (dropped || inOneOrder(row) === inOneOrder(rows[row.row - 1])) && (!row.needs || row.answer),
+			),
+		);
+	} else if (state !== 'undone') rule('R15 none kept', !database.keptOf(file.id).length);
 	if (WRITES.includes(state)) rule('R15 none open', file.open === 0);
 
 	// R4: written is what was placed, each row once, with what was answered. After an undo it goes, batch by batch.
@@ -175,6 +188,8 @@ function leftOver(database: Standing, storage: MadeStorage, file: FileImport): s
 	const broken: string[] = [];
 	if (database.rowsOf(file.id).length) broken.push('R10: waiting rows are left');
 	if (file.state !== 'brought_in' && database.writtenOf(file.id).length) broken.push('R10: written rows are left');
+	if (file.state !== 'brought_in' && (database.keptOf(file.id).length || file.listed))
+		broken.push('R10: marked rows are left');
 	if ([...storage.files.keys()].some((key) => key.includes(file.id))) broken.push('R10: its file is left');
 	if ([...storage.uploads.values()].some(({ key }) => key.includes(file.id))) broken.push('R10: an upload is left');
 	return broken;

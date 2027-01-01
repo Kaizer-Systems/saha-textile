@@ -77,15 +77,30 @@ export interface FileImportRowRepository {
 		answer: NonNullable<FileImportRow['answer']>,
 		context: TransactionContext,
 	): Promise<{ first: boolean } | null>;
-	/** The rows a person is shown (`isListed`), those that need an answer first; the record says how many there are. */
+	/**
+	 * The rows a person is shown (`isListed`), those that need an answer first; the record says how many there are. They come
+	 * from where they wait, and from where they stay (`keep`) once the import counts and no row waits any more.
+	 */
 	listed(importId: string, query: { page: number; pageSize: number }): Promise<FileImportRow[]>;
 	/** Over the rows from one number to another, both included. */
 	totals(importId: string, sums: readonly string[], from: number, to: number): Promise<ImportRowTotals>;
 	/** The first and the last of them. */
 	ends(importId: string): Promise<{ first: number | null; last: number | null }>;
+	/**
+	 * Copies those a person is shown to where they stay, from one number on, up to so many and so many bytes of the file, and
+	 * says their numbers: none when there is no more. They stay as they were when the import came to count, on purpose.
+	 */
+	keep(
+		importId: string,
+		from: number,
+		most: { readonly rows: number; readonly bytes: number },
+		context: TransactionContext,
+	): Promise<number[]>;
+	/** Takes away up to so many of those that stayed, and says how many it took. */
+	forget(importId: string, atMost: number, context: TransactionContext): Promise<number>;
 	/** How much of the disk they take. */
 	roomBytes(importId: string): Promise<number>;
-	/** All of them at once; nothing happens when there are none. */
+	/** All that wait, at once; nothing happens when there are none. */
 	drop(importId: string): Promise<void>;
 }
 

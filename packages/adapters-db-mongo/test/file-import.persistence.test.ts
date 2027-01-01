@@ -1,4 +1,4 @@
-import type { FileImport, FileImportRow } from '@saha-textile/contracts';
+import { type FileImport, FileImportRow } from '@saha-textile/contracts';
 import {
 	FileImportDesk,
 	FileImportEngine,
@@ -21,7 +21,7 @@ import {
 	type WrittenThings,
 } from '../../core-domain/test/file-import-store';
 import { connectMongo, disconnectMongo } from '../src/connection';
-import { FileImportModel, IMPORT_ROWS_PREFIX } from '../src/models/file-import.model';
+import { FileImportModel, FileImportRowModel, IMPORT_ROWS_PREFIX } from '../src/models/file-import.model';
 import {
 	MongoDatabaseRoom,
 	MongoFileImportRepository,
@@ -49,6 +49,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 	beforeAll(async () => {
 		await connectMongo({ autoIndex: false });
 		await FileImportModel.syncIndexes();
+		await FileImportRowModel.syncIndexes();
 		await things().createIndex({ importId: 1, row: 1 });
 		await counting().insertOne({ _id: 'none' });
 	});
@@ -58,6 +59,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			.exec();
 		for (const { _id } of ours) await rows.drop(String(_id));
 		await FileImportModel.deleteMany({ _id: { $regex: `^imp_${run}` } });
+		await FileImportRowModel.deleteMany({ importId: { $regex: `^imp_${run}` } });
 		await things().drop();
 		await counting().drop();
 		await disconnectMongo();
@@ -120,7 +122,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 		readonly rows = new Proxy(rows, {
 			get: (target, name: keyof MongoFileImportRowRepository) => {
 				const method = target[name].bind(target) as (...given: unknown[]) => Promise<unknown>;
-				const place = { insert: 2, match: 2, answer: 3, open: 9, drop: 9 }[name as string];
+				const place = { insert: 2, match: 2, answer: 3, keep: 3, forget: 2, open: 9, drop: 9 }[name as string];
 				if (!place) return method;
 				return (...given: unknown[]) => this.write(() => method(...given), given[place] as TransactionContext);
 			},
@@ -176,10 +178,16 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			const all = await things().find({ importId: file.id }).sort({ row: 1 }).toArray();
 			const own = all.map(({ _id, ...thing }) => thing);
 			const counts = await counting().findOne({ _id: file.id });
+			const marked = await FileImportRowModel.find({ importId: file.id })
+				.sort({ row: 1 })
+				.lean<Record<string, unknown>[]>()
+				.exec();
+			const stay = marked.map((row) => FileImportRow.parse(row));
 			const standing: Standing = {
 				truth: this.truth,
 				asksForColumns: false,
 				rowsOf: () => kept,
+				keptOf: () => stay,
 				writtenOf: () => own,
 				seen: () => (counts ? own : []),
 			};
@@ -545,6 +553,22 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect(await answer(2)).toEqual({ first: false });
 			expect(await rows.totals(id, [], 2, 2)).toMatchObject({ open: 0 });
 			expect(await rows.roomBytes(id)).toBeGreaterThan(500);
+
+			// What stays with an import that counts: the marked ones, in the order of the file, up to so many rows or bytes.
+			const shown = await rows.listed(id, { page: 1, pageSize: 9 });
+			expect(shown.map((one) => one.row)).toEqual([2, 1]);
+			const keep = (from: number, most: { rows: number; bytes: number }) =>
+				step((context) => rows.keep(id, from, most, context));
+			expect(await keep(1, { rows: 9, bytes: 5 })).toEqual([1]);
+			expect(await keep(2, { rows: 1, bytes: 999 })).toEqual([2]);
+			expect(await keep(3, { rows: 9, bytes: 999 })).toEqual([]);
+			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual(shown);
+			await rows.drop(id);
+			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual(shown);
+			expect(await rows.listed(id, { page: 2, pageSize: 1 })).toEqual(shown.slice(1));
+			const forget = (atMost: number) => step((context) => rows.forget(id, atMost, context));
+			expect([await forget(1), await forget(5), await forget(5)]).toEqual([1, 1, 0]);
+			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual([]);
 			await rows.drop(id);
 			await rows.drop(id);
 			expect(await rows.roomBytes(id)).toBe(0);

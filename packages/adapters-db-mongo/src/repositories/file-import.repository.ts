@@ -14,7 +14,7 @@ import {
 } from '@saha-textile/core-domain';
 import mongoose from 'mongoose';
 
-import { FileImportModel, IMPORT_ROWS_PREFIX } from '../models/file-import.model';
+import { FileImportModel, FileImportRowModel, IMPORT_ROWS_PREFIX } from '../models/file-import.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
 
@@ -119,6 +119,8 @@ export class MongoFileImportRepository implements FileImportRepository {
 type RowDoc = Omit<FileImportRow, 'row'> & { _id: number; list?: 0 | 1 };
 const LIST = { needs: 0, marked: 1 } as const;
 const toRow = ({ _id, list: _list, ...rest }: RowDoc): FileImportRow => FileImportRow.parse({ ...rest, row: _id });
+const toKeptRow = ({ _id, importId: _importId, list: _list, ...row }: AggregateDoc): FileImportRow =>
+	FileImportRow.parse(row);
 const placeInList = (row: Pick<FileImportRow, 'marks' | 'found' | 'needs'>) =>
 	isListed(row) ? { list: row.needs ? LIST.needs : LIST.marked } : {};
 
@@ -200,7 +202,49 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 			.skip((page - 1) * pageSize)
 			.limit(pageSize)
 			.toArray();
-		return docs.map(toRow);
+		if (docs.length) return docs.map(toRow);
+		const kept = await FileImportRowModel.find({ importId })
+			.sort({ list: 1, row: 1 })
+			.skip((page - 1) * pageSize)
+			.limit(pageSize)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return kept.map(toKeptRow);
+	}
+
+	async keep(
+		importId: string,
+		from: number,
+		most: { readonly rows: number; readonly bytes: number },
+		context: TransactionContext,
+	): Promise<number[]> {
+		// Only the marked ones are looked through, by their own index, in the order of the file.
+		const marked = this.of(importId)
+			.find({ list: { $in: [LIST.needs, LIST.marked] }, _id: { $gte: from } })
+			.sort({ _id: 1 })
+			.hint({ list: 1, _id: 1 })
+			.limit(most.rows);
+		const docs: AggregateDoc[] = [];
+		const numbers: number[] = [];
+		let bytes = 0;
+		for await (const { _id: row, ...rest } of marked) {
+			docs.push({ _id: `${importId}:${row}`, importId, row, ...rest });
+			numbers.push(row);
+			bytes += rest.to - rest.from;
+			if (bytes >= most.bytes) break;
+		}
+		if (docs.length) await FileImportRowModel.insertMany(docs, { session: sessionFrom(context) });
+		return numbers;
+	}
+
+	async forget(importId: string, atMost: number, context: TransactionContext): Promise<number> {
+		const session = sessionFrom(context);
+		const some = await FileImportRowModel.find({ importId }, { _id: 1 }, { session })
+			.limit(atMost)
+			.lean<{ _id: string }[]>()
+			.exec();
+		if (some.length) await FileImportRowModel.deleteMany({ _id: { $in: some.map(({ _id }) => _id) } }, { session });
+		return some.length;
 	}
 
 	async totals(importId: string, sums: readonly string[], from: number, to: number): Promise<ImportRowTotals> {

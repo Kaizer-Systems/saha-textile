@@ -43,3 +43,28 @@ FileImportSchema.index({ tidied: 1, movedAt: 1 });
 
 export const FileImportModel: Model<AggregateDoc> =
 	(models.FileImport as Model<AggregateDoc>) ?? model<AggregateDoc>('FileImport', FileImportSchema);
+
+/**
+ * A row with something marked in it, of a file that counts (`fileImportRows`): as it was at that moment, on purpose, with the
+ * answer somebody gave it. `list` is its place among those a person is shown, as in the import's own collection before.
+ */
+const FileImportRowSchema = new Schema<AggregateDoc>(
+	{
+		_id: { type: String, required: true },
+		importId: { type: String, required: true },
+		list: { type: Number, required: true },
+		row: { type: Number, required: true },
+	},
+	{
+		strict: false,
+		strictQuery: false,
+		versionKey: false,
+		timestamps: false,
+		minimize: false,
+		collection: COLLECTION_NAMES.FileImportRow,
+	},
+);
+FileImportRowSchema.index({ importId: 1, list: 1, row: 1 });
+
+export const FileImportRowModel: Model<AggregateDoc> =
+	(models.FileImportRow as Model<AggregateDoc>) ?? model<AggregateDoc>('FileImportRow', FileImportRowSchema);

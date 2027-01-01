@@ -106,6 +106,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'products.tags': sameStep('productTags', `${API}/catalog/product-tags.service.ts`),
 	countriesNotOffered: asIssued('the daily list of countries', `${API}/countries/countries-not-offered.service.ts`),
 	legalPageRevisions: asIssued('legalPages', `${STORE}/legal-page.repository.ts`),
+	// The rows with a mark, as they were when their file came to count; the rows they come from go then.
+	fileImportRows: asIssued('the waiting rows of the import', `${STORE}/file-import.repository.ts`),
 	// What the person is told a save was given the first time; the record keeps its number for good.
 	'onceKeys.added.number': asIssued('the record that was added', `${STORE}/once-key.repository.ts`),
 

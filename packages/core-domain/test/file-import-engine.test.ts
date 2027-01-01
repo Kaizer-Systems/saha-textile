@@ -426,6 +426,25 @@ describe('bringing in a file', () => {
 		expect(other.faults).toHaveLength(6);
 	});
 
+	it('shows its marked rows also once it counts, as they were, and none of them after an undo', async () => {
+		const world = made({ most: 2 });
+		const worker = world.worker();
+		const file = good(73, 40);
+		const id = await world.brought(file, worker);
+		const page = { page: 1, pageSize: 50 };
+		const { listed } = await world.goOn(id, worker, 'last_step');
+		const before = await worker.hands.rows.listed(id, page);
+		expect(before).toHaveLength(listed);
+		expect(before.length).toBeGreaterThan(6);
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'brought_in', tidied: true, listed });
+		expect(world.database.rowsOf(id)).toEqual([]);
+		expect(await worker.hands.rows.listed(id, page)).toEqual(before);
+		await worker.desk.undo(id, null);
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'undone', tidied: true, listed: 0 });
+		expect(await worker.hands.rows.listed(id, page)).toEqual([]);
+		expect(world.database.broken).toEqual([]);
+	});
+
 	it('takes turns with the other imports, batch by batch', async () => {
 		const world = made({ most: 2 });
 		const worker = world.worker();
@@ -892,6 +911,7 @@ describe('what people do with an import', () => {
 		const worker = world.worker();
 		const id = await world.brought(good(99, 13), worker);
 		expect(await world.goOn(id, worker)).toMatchObject({ state: 'brought_in', tidied: true });
+		expect(world.database.keptOf(id).length).toBeGreaterThan(0);
 		expect(await worker.desk.undo(id, null)).toMatchObject({ state: 'undone', tidied: false });
 		expect(await world.goOn(id, worker)).toMatchObject({ state: 'undone', tidied: true });
 		expect(world.database.writtenOf(id)).toEqual([]);

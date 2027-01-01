@@ -33,7 +33,7 @@ The whole file counts at one moment, or not at all. Until then nobody sees any o
 | `bringing`   | The rows are written where they will count, unseen                                              | the worker  |
 | `checking`   | The file is read a second time and held against both                                            | the worker  |
 | `last_step`  | The import counts, in one step                                                                  | the API     |
-| `brought_in` | It counts. The file and the waiting rows are removed                                            | the worker  |
+| `brought_in` | It counts. Its marked rows are kept, the file and the waiting rows are removed                  | the worker  |
 
 Besides these there are `needs_you` (the last step was refused and says why), `stopped` (the file can't be brought in, or the check found a difference), `removing` and `given_up`, and `undone`.
 
@@ -75,6 +75,7 @@ A database whose disk is full ends itself ([When the disk is full](../deployment
 ## Giving up and taking back
 
 - **Give up** is possible at any point before the import counts. What was written is taken away in batches, then the file and the waiting rows.
+- **The marked rows** stay with an import that counts (`fileImportRows`), as they were then and with the answers given, so the same list can be opened later. They go with an undo.
 - **Undo** takes back an import that counts. The kind's own `uncount` and the change of state are one step: every list and report answers as before it from that moment on. The rows it had written, which nobody sees any more, are taken away afterwards.
 - A second press on either does nothing.
 

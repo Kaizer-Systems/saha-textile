@@ -343,6 +343,8 @@ class Round {
 		if (file.state === 'bringing') return this.bringing(file, work);
 		if (file.state === 'checking') return this.checking(file, work);
 		if (file.state === 'removing' || (file.state === 'undone' && file.written)) return this.takingAway(file, work);
+		if (file.state === 'brought_in' && file.listed && file.rows && file.at.row <= file.rows)
+			return this.keeping(file, file.rows);
 		return this.tidying(file);
 	}
 
@@ -576,11 +578,28 @@ class Round {
 		return null;
 	}
 
-	/** Takes away what it wrote, before its rows are looked up again or because it was given up or undone. */
+	/** The rows with something marked in them stay with an import that counts, so they can be looked at later as well. */
+	private async keeping(file: FileImport, last: number): Promise<number> {
+		const most = { rows: this.size(file), bytes: this.mostBytes };
+		return this.parts.transactions.withTransaction(async (context) => {
+			const kept = await this.parts.rows.keep(file.id, file.at.row, most, context);
+			// Past the last row of the file when there is none left to keep.
+			const row = (kept.at(-1) ?? last) + 1;
+			await this.move(file, { at: { ...file.at, row }, begun: 0 }, context);
+			return kept.length;
+		});
+	}
+
+	/**
+	 * Takes away what it wrote, before its rows are looked up again or because it was given up or undone; then the marked rows
+	 * that stayed with it while it counted.
+	 */
 	private async takingAway(file: FileImport, work: ImportWork): Promise<number> {
 		const most = Math.min(this.paceOf(file.id).rows, this.parts.most ?? MOST_ROWS);
 		return this.parts.transactions.withTransaction(async (context) => {
-			const gone = await work.takeAway(file, most, context);
+			const written = await work.takeAway(file, most, context);
+			const marked = written < most ? await this.parts.rows.forget(file.id, most - written, context) : 0;
+			const gone = written + marked;
 			const all = gone < most;
 			const over = all && file.state === 'removing';
 			const to = over ? this.entering(file, 'ended_right') : { begun: 0 };
@@ -602,7 +621,8 @@ class Round {
 			throw new StorageAway(String(error));
 		}
 		await this.parts.rows.drop(file.id);
-		await this.move(file, { tidied: true, file: { ...file.file, key: null, uploadId: null } });
+		const listed = file.state === 'brought_in' ? file.listed : 0;
+		await this.move(file, { tidied: true, listed, file: { ...file.file, key: null, uploadId: null } });
 		return 0;
 	}
 }

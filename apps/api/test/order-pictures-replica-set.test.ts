@@ -59,7 +59,7 @@ const files = (name: string) =>
 		width: 400,
 		height: 533,
 		byteSize: 10,
-		format: 'webp' as const,
+		format: 'image/webp' as const,
 		roleVersion: 1,
 	}));
 const TANT = { productId: CATALOGUE.tant.productId, variationId: CATALOGUE.tant.variantId, quantity: 1 };

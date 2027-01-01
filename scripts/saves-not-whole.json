@@ -171,6 +171,14 @@
 		{
 			"in": ["TokenHasher.find"],
 			"reason": "It saves nothing itself: what it is given is looked up, or spent, under the key of today, and under the one before it only when nothing was found."
+		},
+		{
+			"in": ["AdminCustomersService.resendActivation"],
+			"reason": "The links and their messages are one step. Sending them comes after it, each under its own key; a server that stops before or between them leaves them on the list, and the round sends them."
+		},
+		{
+			"in": ["ContentService.emailNow"],
+			"reason": "The answer and the request for its email are one step. The email goes after it under its own key (question-answer and the question's id) and is then taken off the list; a server that stops between the two leaves it on the list, and the round finds it sent and takes it off."
 		}
 	],
 	"each": [
@@ -200,6 +208,10 @@
 		{
 			"in": ["ContactChangeNotices.warn"],
 			"reason": "Each warning goes out under its own key, and the row stays until all of them have gone. After a stop another server sends those that are left."
+		},
+		{
+			"in": ["ActivationLinks.send"],
+			"reason": "Each activation link's message is its own row, written with the link in one step and sent under its own key. A server that stops between two of them leaves the rest on the list, and the round sends each of those once."
 		}
 	],
 	"toDo": {

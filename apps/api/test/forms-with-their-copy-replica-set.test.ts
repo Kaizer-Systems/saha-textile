@@ -42,6 +42,7 @@ import { ShippingAdminService } from '../src/shipping/shipping-admin.service';
 import { bootOn, canRun, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
 import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
+import { oneWithItsLine } from './accuracy/line-with-step';
 import { eachKeepsTheFirstSave, type Form, form } from './accuracy/one-form';
 import { oneStore, supplierOf } from './accuracy/one-store';
 
@@ -125,6 +126,7 @@ describe.skipIf(!canRun())('a form two people have open', { timeout: 120_000 }, 
 					columns: { ...columns, amount: null, drcr: null },
 					expectedUpdatedAt: null,
 				}),
+				owner,
 			)
 		).id;
 		made.commission = (
@@ -229,11 +231,12 @@ describe.skipIf(!canRun())('a form two people have open', { timeout: 120_000 }, 
 			save: ({ updatedAt, ...layout }, n) =>
 				statements().saveLayout(
 					BankLayoutWrite.parse({ ...layout, skipRows: n, expectedUpdatedAt: updatedAt }),
+					owner,
 				),
 			now: async () => (await statements().layout(made.layout)).skipRows,
 			value: (n) => n,
 			older: 'stale_revision',
-			line: null,
+			line: 'bank.layout.save',
 		}),
 		'a commission exception': form<CommissionException>({
 			open: () => commission().exception(made.commission),
@@ -368,8 +371,17 @@ describe.skipIf(!canRun())('a form two people have open', { timeout: 120_000 }, 
 			expect(ticks.map(({ ok }) => ok)).toEqual([true, true]);
 			expect(await used()).toEqual(both);
 		}
-		// Ticked twice at the same moment, it is used there once.
+		// Ticked twice at the same moment, it is used there once, with one line in the edit log.
+		await banks().linkLocation(storeId, { ticked: [], unticked: [bank.id] }, owner);
+		const action = 'bank.account.locations';
+		const had = await AuditLogModel.countDocuments({ action });
 		await raceAtOnce(2, () => banks().linkLocation(storeId, { ticked: [bank.id], unticked: [] }, owner));
-		expect(await used()).toEqual(both);
+		expect([await used(), await AuditLogModel.countDocuments({ action })]).toEqual([both, had + 1]);
+		// Taken off again, the account and its line are saved together or not at all.
+		const { line } = await oneWithItsLine(action, () =>
+			banks().linkLocation(storeId, { ticked: [], unticked: [bank.id] }, owner),
+		);
+		expect(await used()).toEqual([second.id]);
+		expect([line.entityId, line.metadata]).toEqual([bank.id, { name: bank.shortName, locationId: storeId }]);
 	});
 });

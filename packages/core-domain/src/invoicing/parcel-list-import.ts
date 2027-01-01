@@ -111,11 +111,9 @@ export class ParcelListWork implements ImportWork {
 		private readonly invoices: Pick<TaxInvoiceRepository, 'findByShipments'>,
 	) {}
 
-	read({ cells, fault, said }: RawRow, { columns }: Pick<FileImport, 'columns'>): ReadRow {
-		if (fault) {
-			const marks = [{ code: fault, said, made: null, stops: true }];
-			return { key: null, values: { tracking: '', paise: null }, marks, sums: {} };
-		}
+	read({ cells, fault }: RawRow, { columns }: Pick<FileImport, 'columns'>): ReadRow {
+		// The common part says what is wrong with it, and it waits for its amount.
+		if (fault) return { key: null, values: { tracking: '', paise: null }, marks: [], sums: {} };
 		// A row with fewer cells than the heading has nothing in the last ones.
 		const cell = (name: string) => cells[Number(columns?.[name])] ?? '';
 		const marks: FileImportMark[] = [];

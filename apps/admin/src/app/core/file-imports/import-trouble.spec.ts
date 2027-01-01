@@ -6,19 +6,33 @@ import { importRefusal, importTrouble, isForDeveloper } from './import-trouble';
 import { madeHead, madeImport, madeRow, shippedBarWords } from './made-import.testing';
 
 import type { FileImportView } from '@saha-textile/contracts';
+import type { HeadRefusal, RawRow } from '@saha-textile/core-domain';
 
 const english = shippedBarWords();
 const bengali = shippedBarWords('bn');
 const stopped = (code: string, number: number | null = null) =>
 	madeImport({ state: 'stopped', trouble: { code, number, details: {} } });
+/** What the head of a file is refused for: one that is added in core doesn't compile until it stands here. */
+const HEADS: Readonly<Record<HeadRefusal, true>> = {
+	file_empty: true,
+	file_is_excel: true,
+	file_is_old_excel: true,
+	file_is_pdf: true,
+	file_not_text: true,
+	file_without_heading: true,
+	file_rows_too_wide: true,
+};
+/** What the common part marks in a row of any file, in the same way; `last_row_open` and `letters_damaged` are its own. */
+const MARKS: Readonly<Record<NonNullable<RawRow['fault'] | RawRow['doubt']>, true>> = {
+	quote_open: true,
+	too_long: true,
+	cells_differ: true,
+	perhaps_several: true,
+	stray_quote: true,
+};
 /** Every reason an import stops for: the head of the file, its rows, and the second reading. */
 const STOPS = [
-	'file_empty',
-	'file_is_excel',
-	'file_is_old_excel',
-	'file_is_pdf',
-	'file_not_text',
-	'file_without_heading',
+	...Object.keys(HEADS),
 	'file_changed',
 	'rows_missing',
 	'row_fails',
@@ -40,6 +54,15 @@ describe('why an import stands still', () => {
 		expect(importTrouble(stopped('check_differs'), english)).toBe(
 			'Checking found a difference between the totals. Nothing has come into the books.',
 		);
+	});
+
+	it('has words of its own in both languages for everything that can be odd in a row of any file', () => {
+		const marks = [...Object.keys(MARKS), 'last_row_open', 'letters_damaged'];
+		for (const { say } of [english, bengali]) {
+			const said = marks.map((code) => say(`import_mark_${code}`, {}));
+			expect(new Set(said).size).toBe(marks.length);
+			for (const sentence of said) expect(sentence).not.toMatch(/import_|{{/);
+		}
 	});
 
 	it('says that it stopped for a reason it doesn’t know, never the code', () => {

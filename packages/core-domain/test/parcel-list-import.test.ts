@@ -201,6 +201,32 @@ describe('a delivery partner’s list, brought in as a file', () => {
 	});
 });
 
+describe('a partner’s list with a row whose cells can’t be told apart', () => {
+	it('waits for its amount, and never takes the part before the comma for it', async () => {
+		const kept = new Kept();
+		const { database, desk, faults, brought, counted } = world(kept, null, 7);
+		const text = 'Order,AWB,Zone,Charge\n1,DL10002,N,1,250.00\n2,DL10001,"N",5.00\n3,DL99,N,7.00\n';
+		const file = await brought(new TextEncoder().encode(text));
+		expect(file).toMatchObject({ state: 'placing', rows: 3, open: 1, sums: { amount: '1200' } });
+		expect(database.rowsOf(file.id)[0]).toMatchObject({
+			needs: true,
+			key: null,
+			values: { tracking: '', paise: null },
+			marks: [{ code: 'cells_differ', said: '1,DL10002,N,1,250.00', made: null, stops: true }],
+		});
+		await expect(desk.bringIn(file.id, file.choices, 'adm_1')).rejects.toMatchObject({ code: 'import_rows_open' });
+		await desk.answer(file.id, 1, { amountINR: 1_250 }, 'adm_2');
+		expect(await counted(file.id)).toMatchObject({ state: 'brought_in' });
+		// It stands as a charge nobody can match yet: on the card it takes a reason or a parcel picked by hand.
+		expect(kept.rows.map(({ trackingNumber, amountPaise }) => [trackingNumber, amountPaise])).toEqual([
+			['', 125_000],
+			['DL10001', 500],
+			['DL99', 700],
+		]);
+		expect(faults).toEqual([]);
+	});
+});
+
 describe('what a partner’s list is read by', () => {
 	const { work } = world(new Kept(), null, 1);
 	const columns = { columns: { tracking: 1, amount: 0 } };
@@ -213,7 +239,7 @@ describe('what a partner’s list is read by', () => {
 		cells,
 		fault: null,
 		said: '',
-		perhapsSeveral: false,
+		doubt: null,
 		cutOff: false,
 		...over,
 	});
@@ -249,7 +275,7 @@ describe('what a partner’s list is read by', () => {
 			expect(PARCEL_LIST.answerFits(says), JSON.stringify(says)).toBe(false);
 	});
 
-	it('marks what it can’t read or had to round, and stops at a row whose cells it can’t tell apart', () => {
+	it('marks what it can’t read or had to round, and takes nothing from a row that couldn’t be taken apart', () => {
 		const read = (cells: string[], over: Partial<RawRow> = {}) => work.read(raw(cells, over), columns);
 		expect(read(['1,250.455', " 'DL 1 "])).toEqual({
 			key: 'DL1',
@@ -274,7 +300,7 @@ describe('what a partner’s list is read by', () => {
 		expect(read(['5', 'DL1'], { fault: 'too_long', said: '5,DL1' })).toEqual({
 			key: null,
 			values: { tracking: '', paise: null },
-			marks: [{ code: 'too_long', said: '5,DL1', made: null, stops: true }],
+			marks: [],
 			sums: {},
 		});
 		expect(work.wrong()).toBeNull();

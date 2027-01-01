@@ -2,11 +2,11 @@ import { Component, input, model } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { BUYER_ASKED_HOWS } from '@core/accounts/refund-choice';
 
 import type { BuyerAskedHow } from '@saha-textile/contracts';
-import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 /**
  * Owner, 7 Dec 2026 (brief §4, picture "new-refund-choice"): under "To the buyer’s shop wallet, because the buyer asked",

@@ -121,7 +121,7 @@
 						id="report_add_column"
 						[title]="'report_add_column' | transloco"
 						[value]="''"
-						(update)="addColumn($any($event.value))"
+						(update)="addColumn($any($event.value)); $event.component.writeValue('')"
 					>
 						<ng-option
 							value=""

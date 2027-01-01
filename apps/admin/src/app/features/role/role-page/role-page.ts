@@ -177,7 +177,9 @@ export class RolePage {
 	/** An Admin-level role can be made only by someone of that level (or an Administrator). */
 	readonly mayMakeAdmin = computed(() => this.giver().administrator || isWithinTier('admin', this.giver().level));
 
-	private readonly before = computed(() => new Set<string>(this.saved()?.permissions ?? []));
+	/** The role as the boxes were filled from it: what a save compares with, and names as its copy. */
+	private readonly filledFrom = signal<RoleWithPermissions | null>(null);
+	private readonly before = computed(() => new Set<string>(this.filledFrom()?.permissions ?? []));
 	private readonly set = computed(() => new Set(this.ticked()));
 
 	/** Every module with its ticks, narrowed by the search box and "Only ticked". */
@@ -266,11 +268,15 @@ export class RolePage {
 	});
 
 	constructor() {
-		// Edit role: the boxes follow the saved role once it is read.
+		// Edit role: the boxes follow the saved role while nobody has changed one. After that what was typed stays, also
+		// when somebody else's save arrives, and this one is refused.
 		effect(() => {
 			const role = this.saved();
 			if (!role) return;
 			untracked(() => {
+				const from = this.filledFrom();
+				if (from?.id === role.id && this.changedSince(from)) return;
+				this.filledFrom.set(role);
 				this.name.set(role.label);
 				this.description.set(role.description ?? '');
 				this.level.set(role.baseRole);
@@ -287,6 +293,16 @@ export class RolePage {
 				if (!this.startFrom()) this.copyFrom(from);
 			});
 		});
+	}
+
+	/** Whether anything on the page differs from the role its boxes were filled from. */
+	private changedSince(from: RoleWithPermissions): boolean {
+		const { added, removed } = this.changes();
+		return (
+			added.length + removed.length > 0 ||
+			this.name() !== from.label ||
+			this.description() !== (from.description ?? '')
+		);
 	}
 
 	pickStart(event: Select2UpdateEvent): void {
@@ -434,9 +450,15 @@ export class RolePage {
 		try {
 			const label = this.name().trim();
 			const description = this.description().trim() || null;
-			if (this.mode() === 'edit') {
+			const from = this.filledFrom();
+			if (from) {
 				await firstValueFrom(
-					this.gateway.update(this.roleId(), { label, description, permissions: this.ticked() }),
+					this.gateway.update(from.id, {
+						label,
+						description,
+						permissions: this.ticked(),
+						expectedUpdatedAt: from.updatedAt,
+					}),
 				);
 			} else {
 				await this.create(label, description);

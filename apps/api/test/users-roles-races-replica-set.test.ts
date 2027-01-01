@@ -198,6 +198,9 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 		return id;
 	}
 
+	/** The copy a form of this role is filled from, as the admin reads it. */
+	const copyOf = async (roleId: string): Promise<string> => (await copy().roles.get(roleId)).updatedAt;
+
 	const administrator = () => person('admin', SYSTEM_ROLE_IDS.administrator);
 	const liveRoles = (userId: string) => AdminUserRoleAssignmentModel.find({ userId, revokedAt: null }).lean().exec();
 	const audits = (action: string, filter: Record<string, unknown>) =>
@@ -325,6 +328,62 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 		expect((await copy().access.of(target))?.permissions).toEqual(['stock.approve', 'stock.index']);
 	});
 
+	describe('a role two people have open', () => {
+		const BEFORE: PermissionCode[] = ['order.index', 'order.edit', 'product.index'];
+		const standing = async (roleId: string) => (await RoleModel.findById(roleId).lean().exec())?.permissions;
+
+		it('keeps away a permission the first one took away, when the second one saves a form filled before', async () => {
+			const first = await administrator();
+			const second = await administrator();
+			const edited = await role('staff', BEFORE);
+			const holder = await person('staff', edited);
+			const expectedUpdatedAt = await copyOf(edited);
+
+			await copy().roles.update(first, edited, { expectedUpdatedAt, permissions: ['order.index'] }, null);
+			await expect(
+				copy().roles.update(
+					second,
+					edited,
+					{ expectedUpdatedAt, permissions: [...BEFORE, 'coupon.index'] },
+					null,
+				),
+			).rejects.toMatchObject({ response: { issues: [{ code: 'stale_revision' }] } });
+
+			expect(await standing(edited)).toEqual(['order.index']);
+			expect((await copy().access.of(holder))?.permissions).toEqual(['order.index']);
+			expect(await audits('admin.role.update', { entityId: edited })).toBe(1);
+			// Opened again, the second one's change goes through on what the first one left.
+			await copy().roles.update(
+				second,
+				edited,
+				{ expectedUpdatedAt: await copyOf(edited), permissions: ['order.index', 'coupon.index'] },
+				null,
+			);
+			expect(await standing(edited)).toEqual(['order.index', 'coupon.index']);
+		});
+
+		it('saves one of two forms sent at the same moment, and refuses the other', async () => {
+			const owner = await administrator();
+			for (let round = 0; round < 5; round += 1) {
+				const edited = await role('staff', BEFORE);
+				const expectedUpdatedAt = await copyOf(edited);
+				const wanted: PermissionCode[][] = [['order.index'], ['product.index']];
+
+				const results = await raceAtOnce(2, (index) =>
+					copy().roles.update(owner, edited, { expectedUpdatedAt, permissions: wanted[index] }, null),
+				);
+
+				const won = results.filter((result) => result.ok);
+				expect(won).toHaveLength(1);
+				expect(results.find((result) => !result.ok)?.error).toMatchObject({
+					response: { issues: [{ code: 'stale_revision' }] },
+				});
+				expect(await standing(edited)).toEqual(wanted[won[0]?.index ?? -1]);
+				expect(await audits('admin.role.update', { entityId: edited })).toBe(1);
+			}
+		});
+	});
+
 	describe('a role saved without a See its holders’ extras need', () => {
 		const liveExtras = async (userId: string) =>
 			(
@@ -378,10 +437,20 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 			await AdminUserExtraPermissionModel.create([extra(above, 'product.edit')]);
 
 			expect(await copy().roles.seeKept(edited, ['product.index'])).toEqual({ people: keepers.length });
-			const results = await raceAtOnce(2, () => copy().roles.update(owner, edited, withoutSee, null));
-			await copy().roles.update(owner, adminRole, withoutSee, null);
+			const saved = { ...withoutSee, expectedUpdatedAt: await copyOf(edited) };
+			const results = await raceAtOnce(2, () => copy().roles.update(owner, edited, saved, null));
+			await copy().roles.update(
+				owner,
+				adminRole,
+				{ ...withoutSee, expectedUpdatedAt: await copyOf(adminRole) },
+				null,
+			);
 
-			expect(results.filter((result) => !result.ok)).toEqual([]);
+			// The second press finds the role saved already; what it asked for stands.
+			expect(results.filter((result) => result.ok)).toHaveLength(1);
+			expect(results.find((result) => !result.ok)?.error).toMatchObject({
+				response: { issues: [{ code: 'stale_revision' }] },
+			});
 			const sees = await AdminUserExtraPermissionModel.find({
 				userId: { $in: holders },
 				code: 'product.index',
@@ -419,8 +488,9 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 					extra(stripped, 'product.index'),
 				]);
 
+				const saved = { ...withoutSee, expectedUpdatedAt: await copyOf(edited) };
 				const results = await raceAtOnce(5, async (index) => {
-					if (index === 0) await copy().roles.update(owner, edited, withoutSee, null);
+					if (index === 0) await copy().roles.update(owner, edited, saved, null);
 					else if (index === 1) await copy().users.giveExtras(owner, given, ['product.edit'], null);
 					else if (index === 2) await copy().users.setRole(owner, moved, other, null);
 					else if (index === 3) await copy().users.setRole(owner, joins, edited, null);

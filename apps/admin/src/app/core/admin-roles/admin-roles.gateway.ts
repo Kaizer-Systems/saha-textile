@@ -28,6 +28,8 @@ export interface AdminRoleCreateInput {
 }
 
 export interface AdminRoleUpdateInput {
+	/** `updatedAt` of the role the form was filled from: a save over somebody else's newer one is refused. */
+	expectedUpdatedAt: string;
 	label?: string;
 	description?: string | null;
 	permissions?: string[];

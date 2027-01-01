@@ -62,10 +62,10 @@
 						[disabled]="busy()"
 						#dayBox
 					/>
-					@if (laterDay()) {
-					<small class="help-text d-block mt-1">{{ 'chg_later_day_' + words | transloco }}</small>
-					} @if (facts?.principalPlace && words !== 'name') {
+					@if (facts?.principalPlace && words !== 'name') {
 					<small class="help-text d-block mt-1">{{ 'chg_gst_day_help' | transloco }}</small>
+					} @else if (laterDay()) {
+					<small class="help-text d-block mt-1">{{ 'chg_later_day_' + words | transloco }}</small>
 					}
 				</div>
 				} @if (since()) {

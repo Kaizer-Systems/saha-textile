@@ -502,6 +502,11 @@ describe('the other records', () => {
 		expect(made.says()).toContain('Use the day on the amended GST certificate.');
 		expect(made.find('a[rel=noopener]')).not.toBeNull();
 		expect(made.days.asked[0]?.field).toBe('location.detailsFrom');
+		// That line stands alone under the day, also for a day to come.
+		made.popup.on.set('2027-04-01');
+		made.fixture.detectChanges();
+		expect(made.says()).toContain('Use the day on the amended GST certificate.');
+		expect(made.says()).not.toContain('Until then nothing changes');
 
 		// Its name alone is no matter of its certificate; a place without a registration has none to report.
 		const named = await opened(

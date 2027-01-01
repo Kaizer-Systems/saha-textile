@@ -118,7 +118,10 @@ function setup(options: { counter?: boolean; render?: boolean; total?: number; a
 			// The Add customer pop-up (not opened here) is part of the card.
 			{ provide: AdminCustomersGateway, useValue: {} },
 			// The Add customer pop-up reads the countries we offer as soon as the card is drawn.
-			{ provide: GeoGateway, useValue: { countries: () => of({ version: 'v1', countries: [], notOffered: [] }) } },
+			{
+				provide: GeoGateway,
+				useValue: { countries: () => of({ version: 'v1', countries: [], notOffered: [] }) },
+			},
 			{ provide: OrdersGateway, useValue: orders },
 			paperBooks().provider,
 			{ provide: NgbModal, useValue: modals },

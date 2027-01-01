@@ -184,7 +184,10 @@ function setup(
 			{ provide: PaymentMethodsGateway, useValue: { choices: () => of({ methods: [] }) } },
 			{ provide: AdminCustomersGateway, useValue: {} },
 			// The Add customer pop-up reads the countries we offer as soon as the card is drawn.
-			{ provide: GeoGateway, useValue: { countries: () => of({ version: 'v1', countries: [], notOffered: [] }) } },
+			{
+				provide: GeoGateway,
+				useValue: { countries: () => of({ version: 'v1', countries: [], notOffered: [] }) },
+			},
 			{
 				provide: OrdersGateway,
 				useValue: {

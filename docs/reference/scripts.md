@@ -69,6 +69,7 @@ Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#reposit
 | `scripts/speed-floor.mjs`              | The floor itself: Performance 97, Accessibility, Best Practices and SEO 100, layout shift 0                      | Imported by both speed checks                       |
 | `scripts/psi-check.mjs`                | Google's PageSpeed Insights on real addresses, with the same floor                                               | The PageSpeed Insights workflow; directly with Node |
 | `scripts/local-auth-proof.sh`          | Proves the "logins required" layers of the local MongoDB and Redis on throwaway copies                           | `pnpm local-auth:proof`                             |
+| `scripts/docker-room.mjs`              | Runs an image build only while Docker has memory to spare                                                        | `node scripts/docker-room.mjs docker build …`       |
 | `scripts/production-proof.sh`          | The production stack end to end on one machine                                                                   | `pnpm production:proof`                             |
 
 [Any number of copies](../maintenance/any-number-of-copies.md) explains the race tests, the two-copies run and the split-server run.

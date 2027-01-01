@@ -312,7 +312,11 @@ describe('customers and businesses', () => {
 
 	it('refuses a new supplier there, and keeps one saved there earlier', async () => {
 		const supplier = (countryCode?: string) =>
-			({ legalName: 'Tessuti', ...(countryCode ? { abroad: { countryCode } } : {}) }) as SupplierWrite;
+			({
+				legalName: 'Tessuti',
+				revision: 0,
+				...(countryCode ? { abroad: { countryCode } } : {}),
+			}) as SupplierWrite;
 		const service = (saved: object | null) =>
 			new SuppliersService(
 				{ findById: async () => saved } as never,

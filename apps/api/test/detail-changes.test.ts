@@ -1,11 +1,12 @@
 import {
+	Business,
 	CompanyProfile,
 	DetailChange,
 	type DetailSubject,
 	Location,
 	type PermissionCode,
 } from '@saha-textile/contracts';
-import type { CarryingPaper, DetailPapersOf, DetailPapersPort } from '@saha-textile/core-domain';
+import type { CarryingPaper, DetailPapersOf, DetailPapersPort, PartyOnRecord } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DetailChangesController } from '../src/details/detail-changes.controller';
@@ -58,6 +59,9 @@ interface Found {
 	administrator?: boolean;
 	profile?: CompanyProfile | null;
 	locations?: Location[];
+	business?: Business | null;
+	/** What an open order or a draft of the party takes: whether there is some, and what the save answers. */
+	openWork?: boolean;
 }
 
 function setup({
@@ -68,6 +72,8 @@ function setup({
 	administrator = true,
 	profile = null,
 	locations = [],
+	business = null,
+	openWork = false,
 }: Found = {}) {
 	const asked: DetailPapersOf[] = [];
 	const papers = {
@@ -91,8 +97,24 @@ function setup({
 		getProfile: async () => profile,
 		getRegistration: async (id: string) => (id === 'gst_1' ? ({ names: [row('2026-06-01')] } as never) : null),
 	};
-	const service = new DetailChangesService(papers, { list: async () => locations }, company, access, dayChecks());
-	return { service, papers, access, asked };
+	const work = {
+		any: vi.fn(async () => openWork),
+		list: vi.fn(async () => ({
+			work: [{ kind: 'order' as const, id: 'ord_1', number: 'ORD-1', day: '2026-12-20', amountINR: 1, igst: true }],
+			sent: [],
+		})),
+		settle: vi.fn(async () => ({ took: ['ORD-1'] })),
+	};
+	const service = new DetailChangesService(
+		papers,
+		{ list: async () => locations },
+		company,
+		access,
+		dayChecks(),
+		{ findById: async () => business },
+		work,
+	);
+	return { service, papers, access, asked, work };
 }
 
 const company: DetailSubject = { kind: 'company', id: 'company' };
@@ -197,6 +219,63 @@ describe('what a save must answer once papers carry the old detail', () => {
 	});
 });
 
+describe('a business or a supplier whose open work carries the old details', () => {
+	const party = (legalName: string): PartyOnRecord => ({
+		...{ legalName, gstin: null, pan: null, stateCode: '19', stateName: 'West Bengal', phone: null, email: null },
+		address: { line: '12 Example Street', city: 'Kolkata', pin: '700004' },
+	});
+	const STEP = { session: 'tx' } as never;
+	const saveOf = (change: object | null, is = party('Nila Traders LLP')) => ({
+		subject: { kind: 'business' as const, id: 'biz_1' },
+		rows: undefined,
+		was: party('Nila Traders'),
+		is,
+		madeAt: MADE,
+		change: change && DetailChange.parse(change),
+		by: 'usr_owner',
+		now: NOW,
+	});
+
+	it('is asked about its open orders and drafts too, though no paper is issued yet', async () => {
+		const { service } = setup({ newest: null, openWork: true });
+		await expect(service.keepParty(saveOf(null), STEP)).rejects.toMatchObject(refused('detail_change_needed'));
+		const nothing = setup({ newest: null });
+		expect(await nothing.service.keepParty(saveOf(null), STEP)).toMatchObject({ rows: undefined, said: {} });
+		expect(nothing.work.settle).not.toHaveBeenCalled();
+	});
+
+	it('gives the ticked ones the new details in the same step, and says which in the edit log', async () => {
+		const { service, work } = setup({ newest: null, openWork: true });
+		const change = { kind: 'day', on: TODAY, take: ['ord_1'] };
+		const kept = await service.keepParty(saveOf(change), STEP);
+		expect(kept.rows).toMatchObject([
+			{ legalName: 'Nila Traders' },
+			{ legalName: 'Nila Traders LLP', from: TODAY },
+		]);
+		expect(kept.rows?.[0]).not.toHaveProperty('phone');
+		expect(kept.said).toEqual({ change: 'day', on: TODAY, reason: null, took: ['ORD-1'] });
+		expect(work.settle).toHaveBeenCalledWith(
+			'biz_1',
+			{
+				was: party('Nila Traders'),
+				is: party('Nila Traders LLP'),
+				change: expect.objectContaining({ take: ['ord_1'] }),
+				by: 'usr_owner',
+				at: NOW.toISOString(),
+			},
+			STEP,
+		);
+	});
+
+	it('touches nothing when only its phone or email changed', async () => {
+		const { service, work, papers } = setup({ openWork: true });
+		const is = { ...party('Nila Traders'), phone: '+91 9830012345' };
+		expect(await service.keepParty(saveOf({ kind: 'day', on: TODAY }, is), STEP)).toMatchObject({ said: {} });
+		expect(papers.carried).not.toHaveBeenCalled();
+		expect(work.settle).not.toHaveBeenCalled();
+	});
+});
+
 describe('whose papers carry a detail', () => {
 	it('reads them by the company, the locations, the business and the employee', async () => {
 		const locations = [
@@ -260,10 +339,41 @@ describe('the window', () => {
 		expect(await view('location', 'hat')).toMatchObject({ heldSince: null, principalPlace: true });
 		expect(await view('location', 'sil')).toMatchObject({ principalPlace: false });
 		expect(await view('location', 'gone')).toMatchObject({ heldSince: null, principalPlace: false });
-		expect(await view('supplier', 'biz_1')).toMatchObject({ heldSince: null });
+		expect(await view('supplier', 'biz_1')).toMatchObject({ heldSince: null, work: [] });
 		// The company nobody has saved yet.
 		const bare = new DetailChangesController(setup().service);
 		expect(await bare.view(company, {}, edits)).toMatchObject({ heldSince: null });
+	});
+
+	it('lists the open work of a business, and which orders’ tax a new State changes', async () => {
+		const held = { legalName: 'Nila Traders', gstin: null, pan: null, stateCode: '19' };
+		const address = { line: '12 Example Street', city: 'Kolkata', pin: '700004' };
+		const business = (details?: object[]) =>
+			Business.parse({
+				...held,
+				...{ id: 'biz_1', stateName: 'West Bengal', registeredAddress: address, active: true, notes: null },
+				contacts: [{ id: 'c', name: 'Nila', mobile: null, email: null }],
+				roles: { supplier: true, customer: null },
+				...{ createdAt: MADE, updatedAt: MADE, ...(details ? { details } : {}) },
+			});
+		const details = [{ ...row('2026-06-01'), ...held, address }];
+		const { service, work } = setup({ business: business(details) });
+		const subject = { kind: 'business', id: 'biz_1' } as const;
+		expect(await service.view(subject, { stateCode: '10' }, person('business.edit'), NOW)).toMatchObject({
+			work: [{ id: 'ord_1', igst: true }],
+			sent: [],
+			heldSince: '2026-06-01',
+			principalPlace: false,
+		});
+		expect(work.list).toHaveBeenCalledWith('biz_1', expect.objectContaining({ legalName: 'Nila Traders' }), '10');
+		const first = setup({ business: business() });
+		expect(await first.service.view(subject, {}, person('business.edit'), NOW)).toMatchObject({ heldSince: null });
+		// An employee keeps no rows.
+		const employee = { kind: 'employee', id: 'emp_1' } as const;
+		expect(await service.view(employee, {}, person('payroll.edit'), NOW)).toMatchObject({
+			work: [],
+			heldSince: null,
+		});
 	});
 
 	it('is shown to whoever may save that detail', async () => {

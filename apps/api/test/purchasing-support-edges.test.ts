@@ -267,6 +267,27 @@ describe('purchasing support: pictures and files', () => {
 });
 
 describe('purchasing support: activity and stale saves', () => {
+	it('says who saved a record last, under any of its names in the edit log', async () => {
+		const line = (createdAt: string, actorUserId: string | null) => ({ id: createdAt, createdAt, actorUserId });
+		const { support } = build({ admins: { adm_1: { displayName: 'Rina' }, adm_2: { displayName: 'Asha' } } });
+		const list = vi.fn(async ({ entityType }: { entityType: string }) => ({
+			items:
+				entityType === 'supplier'
+					? [line('2026-11-24T05:00:00.000Z', 'adm_1')]
+					: entityType === 'business'
+						? [line('2026-11-24T06:00:00.000Z', 'adm_2')]
+						: [],
+		}));
+		Object.assign(support, { auditLog: { list } });
+		expect(await support.lastSave(['supplier', 'business'], 'sup_1')).toEqual({
+			by: 'adm_2',
+			byName: 'Asha',
+			at: '2026-11-24T06:00:00.000Z',
+		});
+		expect(list).toHaveBeenCalledWith({ entityType: 'supplier', entityId: 'sup_1', page: 1, pageSize: 1 });
+		expect(await support.lastSave(['order'], 'sup_1')).toEqual({ by: null, byName: null, at: null });
+	});
+
 	it('reads a document’s activity oldest first, naming people and the system', async () => {
 		const { support } = build({
 			admins: { adm_1: { displayName: 'Rina' } },

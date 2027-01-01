@@ -3,6 +3,7 @@ import { StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
+import { NO_PAPERS_BY_HAND } from '../src/infra/steps-by-hand';
 import { BusinessesService } from '../src/orders-setup/businesses.service';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
 import { plainSteps } from './plain-steps';
@@ -35,7 +36,10 @@ async function businesses(options: { orders?: boolean; stale?: boolean } = {}) {
 		addBuyerSearchName: vi.fn(async (_buyer: unknown, _name: string, context?: unknown) => {
 			steps.push(`orders ${context ? 'in transaction' : 'alone'}`);
 		}),
+		moveBuyerContact: vi.fn(async () => undefined),
 	};
+	const append = vi.fn(async (_line: { action: string; diffs: { field: string }[]; metadata: object }) => undefined);
+	const details = { keepParty: vi.fn(NO_PAPERS_BY_HAND.keepParty) };
 	const service = new BusinessesService(
 		{
 			save: async (business: Record<string, unknown>, revision: number | null, context?: unknown) => {
@@ -52,13 +56,21 @@ async function businesses(options: { orders?: boolean; stale?: boolean } = {}) {
 		{ findById: async () => ({ id: 'zone_w', code: 'W', name: 'Wholesale', status: 'live' }) } as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({ tx: 1 }) } as never,
 		{} as never,
-		null,
+		{ append } as never,
 		null,
 		options.orders === false ? null : (orders as never),
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		undefined,
+		details,
 	);
 	const created = await service.create(write as never, 'adm', true, true);
 	steps.length = 0;
-	return { service, created, orders, steps };
+	return { service, created, orders, steps, append, details };
 }
 
 describe('renaming a business (copy check 9)', () => {
@@ -92,6 +104,56 @@ describe('renaming a business (copy check 9)', () => {
 		expect(h.orders.addBuyerSearchName).not.toHaveBeenCalled();
 		// Its own save and its line in the edit log are one transaction all the same.
 		expect(h.steps).toEqual(['business in transaction']);
+	});
+
+	it('sends the messages about its orders under way to the contact it has now', async () => {
+		const h = await businesses();
+		const mobile = { countryCallingCode: '91', number: '9830012345' };
+		const contacts = [{ name: 'Rina', email: 'rina@example.com', mobile, isAccounts: true }];
+		await h.service.update(h.created.id, { ...write, contacts, revision: 0 } as never, 'adm', true, true);
+		expect(h.orders.moveBuyerContact).toHaveBeenCalledWith(
+			h.created.id,
+			expect.objectContaining({ email: null, mobile: null }),
+			expect.objectContaining({ email: 'rina@example.com', mobile }),
+			{ tx: 1 },
+		);
+	});
+
+	it('keeps the details its papers carry, and says in the edit log which kind of change it was', async () => {
+		const h = await businesses();
+		const { registeredAddress: address } = write;
+		const row = {
+			...{ id: 'dtl_1', from: null, recordedAt: '2026-04-01T05:00:00.000Z', recordedBy: null },
+			...{ kind: 'first' as const, reason: null, legalName: write.legalName, gstin: null, pan: null },
+			...{ stateCode: '19', address },
+		};
+		h.details.keepParty.mockResolvedValueOnce({ rows: [row], said: { change: 'day', took: ['ORD-1'] } } as never);
+		const change = { kind: 'day', on: '2026-12-01', take: ['ord_1'] };
+		const typed = { ...write, legalName: 'Basak Silk House Pvt Ltd', change, revision: 0 };
+		expect((await h.service.update(h.created.id, typed as never, 'adm', true, true)).details).toEqual([row]);
+		expect(h.details.keepParty).toHaveBeenCalledWith(
+			expect.objectContaining({
+				subject: { kind: 'business', id: h.created.id },
+				was: expect.objectContaining({ legalName: 'Basak Textiles Pvt Ltd' }),
+				is: expect.objectContaining({ legalName: 'Basak Silk House Pvt Ltd' }),
+				madeAt: h.created.updatedAt,
+				change,
+				by: 'adm',
+			}),
+			{ tx: 1 },
+		);
+		const line = h.append.mock.calls.at(-1)?.[0];
+		expect(line?.metadata).toMatchObject({ change: 'day', took: ['ORD-1'] });
+		expect(line?.diffs.map(({ field }) => field)).toEqual(['legalName']);
+	});
+
+	it('asks nothing about papers when somebody saved it since the form was opened', async () => {
+		const h = await businesses();
+		const typed = { ...write, legalName: 'X Pvt Ltd', revision: 3 };
+		await expect(h.service.update(h.created.id, typed as never, 'adm', true, true)).rejects.toBeInstanceOf(
+			ConflictException,
+		);
+		expect(h.details.keepParty).not.toHaveBeenCalled();
 	});
 
 	it('still says someone saved first, and renames without the orders where none are wired', async () => {

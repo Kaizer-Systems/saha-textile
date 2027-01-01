@@ -143,7 +143,10 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 		);
 
 	beforeAll(async () => {
+		// Where the tests run may have a search server (CI's has): this API is told of none.
+		for (const name of ['MEILISEARCH_HOST', 'MEILISEARCH_HOSTS']) vi.stubEnv(name, '');
 		app = await bootOn(DATABASE);
+		vi.unstubAllEnvs();
 		// Settings › Languages writes its first rows when it is first read: before the tests, not inside a refused save.
 		await service(app, LanguageStore).refresh();
 		for (const [id, priceINR] of [

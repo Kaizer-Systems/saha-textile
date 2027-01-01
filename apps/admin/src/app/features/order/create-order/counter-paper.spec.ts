@@ -13,6 +13,7 @@ import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { CounterGateway } from '@core/counter/counter.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { GeoGateway } from '@core/geo/geo.gateway';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
@@ -182,6 +183,11 @@ function setup(
 			dayRules('2026-12-14').provider,
 			{ provide: PaymentMethodsGateway, useValue: { choices: () => of({ methods: [] }) } },
 			{ provide: AdminCustomersGateway, useValue: {} },
+			// The Add customer pop-up reads the countries we offer as soon as the card is drawn.
+			{
+				provide: GeoGateway,
+				useValue: { countries: () => of({ version: 'v1', countries: [], notOffered: [] }) },
+			},
 			{
 				provide: OrdersGateway,
 				useValue: {

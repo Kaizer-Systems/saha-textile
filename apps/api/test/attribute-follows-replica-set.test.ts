@@ -35,7 +35,7 @@ import { oneWithItsLine } from './accuracy/line-with-step';
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/attribute-follows-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_attribute_follows_test';
+const DATABASE = 'saha_textile_attribute_follows_test';
 
 describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
@@ -86,7 +86,10 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 		(await SearchOutboxModel.find({ doneAt: null }).sort({ _id: 1 }).lean()).map((row) => row._id);
 
 	beforeAll(async () => {
+		// Where the tests run may have a search server (CI's has): this API is told of none.
+		for (const name of ['MEILISEARCH_HOST', 'MEILISEARCH_HOSTS']) vi.stubEnv(name, '');
 		app = await bootOn(DATABASE);
+		vi.unstubAllEnvs();
 		// Settings › Languages writes its first rows when it is first read: before the tests, not inside a refused save.
 		await service(app, LanguageStore).refresh();
 	}, 240_000);

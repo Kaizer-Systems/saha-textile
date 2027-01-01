@@ -8,7 +8,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { PURCHASE_REFUSALS } from '@core/purchasing/purchase-refusals.testing';
@@ -168,8 +168,13 @@ const checks = (o: Record<string, unknown> = {}) => ({
 	...o,
 });
 
+/** The clock of the picture, or another day's: what the books date the undo is the day it is done. */
+const today = (moment = '2026-12-22T06:30:00.000Z') => vi.useFakeTimers({ now: new Date(moment), toFake: ['Date'] });
+afterEach(() => vi.useRealTimers());
+
 describe('Cancel this return (B7-ED5)', () => {
 	it('checks it for the day, says what it changes as drawn, and cancels with the reason', async () => {
+		today();
 		const gateway = {
 			returnUndoChecks: vi.fn(() => of(checks())),
 			undoReturn: vi.fn(() => of(doc({ status: 'cancelled' }))),
@@ -204,7 +209,7 @@ describe('Cancel this return (B7-ED5)', () => {
 		]);
 		expect(page.bookLines()).toBe('Stock in hand Dr ₹1,800.00 · Input IGST Dr ₹90.00 · Suppliers Cr ₹1,890.00');
 		expect(page.taxBack()).toBe('₹90 IGST');
-		expect(page.monthShown()).toMatch(/2026$/);
+		expect(page.monthShown()).toBe('December 2026');
 		const confirm = () => fixture.nativeElement.querySelector('#pr_undo_confirm') as HTMLButtonElement;
 		expect(confirm().disabled).toBe(true);
 		page.reason.set('The pickup never came; both pieces are still on our shelf.');
@@ -220,6 +225,19 @@ describe('Cancel this return (B7-ED5)', () => {
 			version: 4,
 		});
 		expect(active.close).toHaveBeenCalledWith(expect.objectContaining({ status: 'cancelled' }));
+	});
+
+	it('goes into the year India is in, also while a computer elsewhere is still in the old one', async () => {
+		const gateway = { returnUndoChecks: vi.fn(() => of(checks())), undoReturn: vi.fn() };
+		for (const [moment, on, month] of [
+			['2026-12-31T18:29:59.000Z', '2026-12-31', 'December 2026'],
+			['2026-12-31T18:30:00.000Z', '2027-01-01', 'January 2027'],
+		] as const) {
+			today(moment);
+			const { page } = mount(ReturnUndoPopup, gateway);
+			await page.start(doc() as never);
+			expect([page.day(), page.monthShown()]).toEqual([on, month]);
+		}
 	});
 
 	it('"Goods sent back by the supplier" asks the day on the theme’s picker, where and how they came', async () => {

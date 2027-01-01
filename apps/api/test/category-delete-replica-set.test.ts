@@ -37,7 +37,7 @@ import { bootOn, canRun, OWNER_ID, refusal, service, shutDown } from './accuracy
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_category_delete_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/category-delete-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_category_delete_test';
+const DATABASE = 'saha_textile_category_delete_test';
 
 /** Lets one step stand still until the other is done. */
 function gate() {

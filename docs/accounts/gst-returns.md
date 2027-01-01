@@ -377,6 +377,22 @@ beside the books of its three months.
 A note on a table (`POST /admin/accounts/gst/annual/notes`) is saved for a year that has begun and that the GSTIN and the
 books both know: `gst_period_not_begun`, `gst_period_before_registration` and `gst_period_before_books` refuse the rest.
 
+### GSTR-9 marked filed
+
+**Mark filed** on the GSTR-9 page (`accounts.lock`) records the return once it is filed on the portal. It opens the pop-up
+the monthly returns use, for the ARN, the day and the acknowledgement, and says what filing this return changes:
+
+- Its day ends the claim of the year's purchase credit, when it comes before the day section 16(4) gives.
+- No month locks. The year's sales and purchases are locked by its monthly returns.
+
+The filing is kept under the year's last month for the GSTIN, once. The page offers the button from the day after the
+year ends, for a GSTIN that was a regular one in some month of it: one that was composition all year files GSTR-4. Once
+marked, the page shows the ARN and the day, and the list of returns shows the row as **Filed**.
+
+An Administrator takes back a filing marked by mistake with **Take back the filing** on the same page. It comes before
+the year's GSTR-1s and GSTR-3Bs: they can't be taken back while the GSTR-9 worked out from them is marked filed.
+`GET /admin/accounts/gst/annual` answers all of it in `filing` (`month`, `arn`, `filedOn`, `canMark`, `canTakeBack`).
+
 ## The first GSTR-3B
 
 A GSTIN whose GSTR-3Bs were filed outside the app until some month has a balance in its electronic credit ledger that only
@@ -424,8 +440,8 @@ saved line already holds; saving a purchase line with a rate not in force that d
 (`gst_rate_not_in_force`, naming the rates that would work; core `rateNotInForce`).
 
 With no entry in force the return says so instead of guessing (`b2cl_limit_missing`, `iff_limit_missing`,
-`pmt06_share_missing`), and a time limit with no entry is not applied. The annual GSTR-9 can be marked filed (under its
-year's last month); its filing day ends the year's credit when it comes before 30 November.
+`pmt06_share_missing`), and a time limit with no entry is not applied. The annual GSTR-9 can be marked filed ([on its
+page](#gstr-9-marked-filed)); its filing day ends the year's credit when it comes before the time limit's day.
 
 The GST financial year (April to March under the entry in force) is the RS-YEARS rule set's
 `gst_financial_year_start`: s.16(4) and s.34(2) count from its end, GSTR-9 and GSTR-4 are prepared for its last month,

@@ -765,6 +765,17 @@ export const GstAnnual = z.object({
 	year: FinancialYear,
 	rows: z.array(GstAnnualRow),
 	months: z.array(GstMonthCheck),
+	/**
+	 * SB-16, read each time: whether the return itself is marked filed for the GSTIN, under the year's last month. `null`
+	 * ARN and day while it isn't; `canMark` once the year is over, for a GSTIN that was a regular one in it.
+	 */
+	filing: z.object({
+		month: YearMonth,
+		arn: z.string().nullable(),
+		filedOn: IsoDate.nullable(),
+		canMark: z.boolean(),
+		canTakeBack: z.boolean(),
+	}),
 	version: z.number().int().nonnegative(),
 });
 export type GstAnnual = z.infer<typeof GstAnnual>;

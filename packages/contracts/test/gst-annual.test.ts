@@ -69,11 +69,13 @@ describe('GSTR-9 against the books', () => {
 			year: '2025-26',
 			rows: [annualRow],
 			months: [monthCheck],
+			filing: { month: '2026-03', arn: null, filedOn: null, canMark: true, canTakeBack: false },
 			version: 2,
 		};
 		expect(GstAnnual.parse(annual)).toEqual(annual);
 		refused(GstAnnual.safeParse({ ...annual, year: '2025' }).success);
 		refused(GstAnnual.safeParse({ ...annual, version: -1 }).success);
+		refused(GstAnnual.safeParse({ ...annual, filing: null }).success);
 	});
 
 	it('keeps a note on why a table differs, trimmed, up to 300 letters, or none', () => {

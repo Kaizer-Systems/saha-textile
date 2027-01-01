@@ -467,15 +467,18 @@ describe('a file that can’t be brought in as it is', () => {
 
 	/** A file as it is when its sending or its making ended after so many of its bytes. */
 	const cutAt = (file: MadeFile, bytes: number): MadeFile => ({ ...file, bytes: file.bytes.slice(0, bytes) });
-	/** The cells of its last row, when they make a whole row: told without the reader of the import. */
-	const lastCells = (file: MadeFile, from: number) =>
-		new TextDecoder().decode(file.bytes.slice(from)).match(/^(?:"(?:[^"]|"")*"|[^",\n]*),[^,\n]*$/)?.[0];
+	/** What stands behind its last whole row: has it all its cells, or does it end with the line of a cell over two lines? */
+	const restOf = (file: MadeFile, from: number) => {
+		const rest = new TextDecoder().decode(file.bytes.slice(from));
+		if (/^(?:"(?:[^"]|"")*"|[^",\n]*),[^,\n]*$/.test(rest)) return 'every cell';
+		return rest.endsWith('\n') ? 'a line within quotes' : 'a part';
+	};
 
 	it('never takes the rest of a broken off file for a whole row', async () => {
-		const ends = { whole: 0, marked: 0, refused: 0 };
-		for (const start of [1, 2, 3, 4, 5, 6])
-			for (let bytes = good(start, 7).heading; bytes <= good(start, 7).bytes.byteLength; bytes += 1) {
-				const file = good(start, 7);
+		const ends = { whole: 0, marked: 0, asked: 0, refused: 0 };
+		for (const start of [1, 2, 3, 4, 5, 6]) {
+			const file = good(start, 7);
+			for (let bytes = file.heading; bytes <= file.bytes.byteLength; bytes += 1) {
 				const world = made();
 				const worker = world.worker();
 				const id = await world.brought(cutAt(file, bytes), worker);
@@ -495,18 +498,29 @@ describe('a file that can’t be brought in as it is', () => {
 					ends.whole += 1;
 					expect(end.marks.last_row_open, place).toBeUndefined();
 					expect(end.rows ?? 0, place).toBe(whole);
-				} else if (last || lastCells(cutAt(file, bytes), from)) {
+				} else if (last || restOf(cutAt(file, bytes), from) === 'every cell') {
 					ends.marked += 1;
 					expect(end.marks.last_row_open, place).toBe(1);
 					expect(end.rows, place).toBe(whole + (last ? 0 : 1));
 					expect(world.database.rowsOf(id).at(-1)?.marks.at(-1), place).toMatchObject({ stops: false });
+				} else if (restOf(cutAt(file, bytes), from) === 'a line within quotes') {
+					// As a stray quote in the last line looks as well: the row waits for a person's answer.
+					ends.asked += 1;
+					expect(end.rows, place).toBe(whole + 1);
+					expect(world.database.rowsOf(id).at(-1), place).toMatchObject({
+						needs: true,
+						marks: [{ code: 'quote_open', stops: true }],
+					});
 				} else {
 					ends.refused += 1;
 					expect(end, place).toMatchObject({ state: 'stopped', trouble: { code: 'file_breaks_off' } });
 					expect(seen(world.database)).toEqual([]);
 				}
 			}
-		for (const often of Object.values(ends)) expect(often).toBeGreaterThan(20);
+		}
+		const { asked, ...others } = ends;
+		expect(asked).toBeGreaterThan(1);
+		for (const often of Object.values(others)) expect(often).toBeGreaterThan(20);
 	}, 60_000);
 
 	it('takes blank cells without a line end for a row somebody has to look at, and spaces alone for none', async () => {

@@ -5,6 +5,8 @@ import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import {
 	MongoAuditLogRepository,
 	MongoBalanceComparison,
+	MongoBillParcelRowRepository,
+	MongoBillParcelsRepository,
 	MongoCommunicationSwitchRepository,
 	MongoCountryHolidaysRepository,
 	MongoCountryNotOfferedRepository,
@@ -25,6 +27,7 @@ import {
 	MongoEmailPictureRepository,
 	MongoMediaRoleRepository,
 	MongoShareLinkRepository,
+	MongoShipmentRepository,
 	MongoMessageOutboxRepository,
 	MongoNotificationSettingsRepository,
 	MongoNotificationTemplateRepository,
@@ -38,6 +41,7 @@ import {
 	MongoSiteSettingsRepository,
 	MongoStockAlertRepository,
 	MongoStorageLedgerRepository,
+	MongoTaxInvoiceRepository,
 	MongoMediaZipRepository,
 	MongoChangeSignalRepository,
 	MongoJobLeaseRepository,
@@ -91,6 +95,7 @@ import {
 	reconcileMediaJobs,
 	settleFailedPhoto,
 	canBeMadeAgain,
+	ParcelListWork,
 	SmsSendWindow,
 } from '@saha-textile/core-domain';
 
@@ -701,7 +706,14 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			transactions: new MongoTransactionManager(),
 			database: new MongoDatabaseRoom(),
 			// Each kind of file brings how its rows are read, matched and written.
-			works: [],
+			works: [
+				new ParcelListWork(
+					new MongoBillParcelsRepository(),
+					new MongoBillParcelRowRepository(),
+					new MongoShipmentRepository(),
+					new MongoTaxInvoiceRepository(),
+				),
+			],
 			onFault: (error, file) => logger.warn(`File ${file.id}, at row ${file.at.row}: ${String(error)}`),
 		},
 		media.beside,

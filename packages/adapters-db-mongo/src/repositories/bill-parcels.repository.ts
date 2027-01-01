@@ -52,14 +52,6 @@ export class MongoBillParcelsRepository implements BillParcelsRepository {
 		return parsed;
 	}
 
-	async listForMonths(months: readonly string[]): Promise<BillParcels[]> {
-		if (!months.length) return [];
-		const docs = await BillParcelsModel.find({ month: { $in: [...months] } })
-			.lean<AggregateDoc[]>()
-			.exec();
-		return docs.map(linkOf);
-	}
-
 	async columnsFor(supplierId: string): Promise<DeliveryListColumns | null> {
 		const doc = await DeliveryListColumnsModel.findById(supplierId).lean<AggregateDoc>().exec();
 		if (!doc) return null;
@@ -142,7 +134,7 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 		return docs.map(rowOf);
 	}
 
-	async sums(of: StandingParcels): Promise<ParcelSums> {
+	async sums(of: StandingParcels, context?: TransactionContext): Promise<ParcelSums> {
 		const groups = await BillParcelRowModel.aggregate<{
 			_id: { reason: unknown; matched: boolean };
 			rows: number;
@@ -156,7 +148,9 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 					paise: PAISE_ADDED,
 				},
 			},
-		]).exec();
+		])
+			.session(sessionFrom(context) ?? null)
+			.exec();
 		const all = { rows: 0, plain: 0, paise: 0n };
 		const reasons = new Map<ParcelRowReason, { rows: number; paise: bigint }>();
 		for (const { _id: by, rows, paise } of groups) {
@@ -181,8 +175,9 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 
 	async plainAfter(
 		of: StandingParcels,
-		after: Pick<KeptParcelRow, 'id' | 'place'> | null,
+		after: Pick<KeptParcelRow, 'id' | 'place'> | undefined,
 		limit: number,
+		context?: TransactionContext,
 	): Promise<PlainParcelRow[]> {
 		// The place bounds the search in the index; two picked at the same moment are told apart by their ids.
 		const next = after && {
@@ -192,6 +187,7 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 		const docs = await BillParcelRowModel.find({ ...standing(of), ...PLAIN, ...next }, { place: 1, shipmentId: 1 })
 			.sort(IN_ORDER)
 			.limit(limit)
+			.session(sessionFrom(context) ?? null)
 			.lean<{ _id: string; place: number; shipmentId: string }[]>()
 			.exec();
 		return docs.map(({ _id: id, place, shipmentId }) => ({ id, place, shipmentId }));

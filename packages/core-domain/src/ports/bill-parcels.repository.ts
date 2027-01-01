@@ -17,8 +17,6 @@ export interface BillParcelsRepository {
 	forBill(expenseBillId: string, context?: TransactionContext): Promise<BillParcels | null>;
 	/** Refused with `bill_parcels_changed` when the stored version isn't `expectedVersion` (null: none saved yet). */
 	save(link: BillParcels, expectedVersion: number | null, context: TransactionContext): Promise<BillParcels>;
-	/** Every bill's link for those months (`2026-11`). */
-	listForMonths(months: readonly string[]): Promise<BillParcels[]>;
 	columnsFor(supplierId: string): Promise<DeliveryListColumns | null>;
 	saveColumns(columns: DeliveryListColumns, context: TransactionContext): Promise<void>;
 }
@@ -70,12 +68,13 @@ export interface BillParcelRowRepository {
 	takeAway(listId: string, atMost: number, context: TransactionContext): Promise<number>;
 
 	page(of: StandingParcels, query: { page: number; pageSize: number }): Promise<KeptParcelRow[]>;
-	sums(of: StandingParcels): Promise<ParcelSums>;
-	/** The next matched rows without a reason, in the order of the page, after the one given: a stretch at a time. */
+	sums(of: StandingParcels, context?: TransactionContext): Promise<ParcelSums>;
+	/** The next matched rows without a reason, in the order of the page: the first ones, or those after the one given. */
 	plainAfter(
 		of: StandingParcels,
-		after: Pick<KeptParcelRow, 'id' | 'place'> | null,
+		after: Pick<KeptParcelRow, 'id' | 'place'> | undefined,
 		limit: number,
+		context?: TransactionContext,
 	): Promise<PlainParcelRow[]>;
 	/** What the rows that stand charge for these parcels, each bill for itself, whether it is posted or not. */
 	charges(shipmentIds: readonly string[], context?: TransactionContext): Promise<ParcelCharge[]>;

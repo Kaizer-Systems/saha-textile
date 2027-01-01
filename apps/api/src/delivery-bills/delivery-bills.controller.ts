@@ -1,10 +1,11 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	BillParcelsImport,
 	BillParcelsMode,
 	BillParcelsPick,
+	BillParcelsQuery,
 	BillParcelsReason,
-	BillParcelsUpload,
 	ShippingMonthQuery,
 } from '@saha-textile/contracts';
 
@@ -13,6 +14,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { DeliveryBillsService } from './delivery-bills.service';
+import { ParcelListsService } from './parcel-lists.service';
 import { AtPlace, EveryPlaceOnly } from '../locations/place.decorator';
 
 /**
@@ -23,7 +25,10 @@ import { AtPlace, EveryPlaceOnly } from '../locations/place.decorator';
 @Audience('admin')
 @Controller('admin')
 export class DeliveryBillsController {
-	constructor(private readonly delivery: DeliveryBillsService) {}
+	constructor(
+		private readonly delivery: DeliveryBillsService,
+		private readonly lists: ParcelListsService,
+	) {}
 
 	@AtPlace('expenseBill', 'see')
 	@Get('expense-bills/:id/parcels')
@@ -32,10 +37,10 @@ export class DeliveryBillsController {
 	@RequirePermissions(['accounts.index', 'expense_bill.create'])
 	@ApiOperation({
 		operationId: 'getBillParcels',
-		summary: 'A delivery partner’s bill and the parcels it is linked to',
+		summary: 'A delivery partner’s bill and a page of the parcels it is linked to',
 	})
-	view(@Param('id') id: string) {
-		return this.delivery.view(id);
+	view(@Param('id') id: string, @Query(new ZodValidationPipe(BillParcelsQuery)) { page }: BillParcelsQuery) {
+		return this.delivery.view(id, page);
 	}
 
 	@AtPlace('expenseBill', 'see')
@@ -48,19 +53,19 @@ export class DeliveryBillsController {
 	}
 
 	@AtPlace('expenseBill', 'act')
-	@Post('expense-bills/:id/parcels/upload')
+	@Post('expense-bills/:id/parcels/import')
 	@HttpCode(200)
 	@RequirePermissions('expense_bill.create')
 	@ApiOperation({
-		operationId: 'uploadBillParcels',
-		summary: 'Match the partner’s list to parcels by tracking number',
+		operationId: 'startBillParcelsImport',
+		summary: 'Begin with a partner’s list of any length, to be matched to parcels by tracking number',
 	})
-	upload(
+	import(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(BillParcelsUpload)) body: BillParcelsUpload,
+		@Body(new ZodValidationPipe(BillParcelsImport)) body: BillParcelsImport,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.delivery.upload(id, body, principal?.userId ?? null);
+		return this.lists.start(id, body, principal?.userId ?? null);
 	}
 
 	@AtPlace('expenseBill', 'act')

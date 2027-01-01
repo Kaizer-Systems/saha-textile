@@ -285,7 +285,7 @@ export interface ExpenseBillRepository {
 		from?: string;
 		to?: string;
 	}): Promise<ExpenseBill[]>;
-	get(id: string): Promise<ExpenseBill | null>;
+	get(id: string, context?: TransactionContext): Promise<ExpenseBill | null>;
 	/** Every day a posted bill is dated, as saved, once each. */
 	postedDays(): Promise<string[]>;
 	/** The posted bills dated on these days. */

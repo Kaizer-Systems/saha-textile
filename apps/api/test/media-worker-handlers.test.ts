@@ -174,6 +174,10 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoDatabaseRoom: plain,
 		MongoFileImportRepository: plain,
 		MongoFileImportRowRepository: plain,
+		MongoBillParcelsRepository: plain,
+		MongoBillParcelRowRepository: plain,
+		MongoShipmentRepository: plain,
+		MongoTaxInvoiceRepository: plain,
 		MongoAuditLogRepository: class {
 			append = h.audit.append;
 		},

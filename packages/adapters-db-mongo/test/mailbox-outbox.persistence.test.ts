@@ -1,3 +1,4 @@
+import type { TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -9,6 +10,7 @@ import {
 	MongoMailboxTokenStore,
 	MongoSavedReplyRepository,
 } from '../src/repositories/mailbox.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv, insertRaw, runPrefix } from './mongo-test-env';
 
 /**
@@ -86,6 +88,43 @@ describe.runIf(hasMongoEnv())('mailbox outbox, saved replies and tokens (rs0)', 
 		await outbox.setStatus(`${P}later`, 'queued', 1);
 		expect((await outbox.findById(`${P}later`))?.attempts).toBe(1);
 		expect((await outbox.listByStatus('failed', 1000)).map((row) => row.id)).toContain(`${P}bare`);
+	});
+
+	it('keeps, marks and stops a row in the step it is given, or not at all', async () => {
+		const order = { id: 'po_1', version: 4, before: null };
+		const meta = { from: 'care@shop.test', recipients: 1, reply: false, order };
+		const row = (key: string) =>
+			({
+				id: `${P}${key}`,
+				mailboxId: `${P}box`,
+				draftId: `${P}draft_${key}`,
+				adminUserId: `${P}staff`,
+				messageId: `<${key}@shop.test>`,
+				sendAt: at,
+				status: 'queued',
+				attempts: 0,
+				createdAt: at,
+				claimedAt: null,
+				sentMessageId: null,
+				threadId: null,
+				meta,
+			}) as never;
+		const steps = new MongoTransactionManager();
+		const undone = async (work: (context: TransactionContext) => Promise<unknown>) =>
+			expect(
+				steps.withTransaction(async (context) => {
+					await work(context);
+					throw new Error('the rest failed');
+				}),
+			).rejects.toThrow('the rest failed');
+		await undone((context) => outbox.create(row('step'), context));
+		expect(await outbox.findById(`${P}step`)).toBeNull();
+		await steps.withTransaction((context) => outbox.create(row('step'), context));
+		expect((await outbox.findById(`${P}step`))?.meta).toEqual(meta);
+		await undone((context) => outbox.cancel(`${P}step`, context));
+		await undone((context) => outbox.markSent(`${P}step`, { id: 'gm_2', threadId: 'th_2' }, context));
+		await undone((context) => outbox.setStatus(`${P}step`, 'failed', 1, context));
+		expect(await outbox.findById(`${P}step`)).toMatchObject({ status: 'queued', attempts: 0, sentMessageId: null });
 	});
 
 	it('creates, lists, updates and deletes shared and personal saved replies', async () => {

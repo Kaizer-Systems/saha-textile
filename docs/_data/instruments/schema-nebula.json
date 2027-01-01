@@ -34,8 +34,8 @@
 		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
 	},
 	"inventory": {
-		"nodeCount": 242,
-		"existingModelCount": 226,
+		"nodeCount": 243,
+		"existingModelCount": 227,
 		"targetOnlyCount": 16,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, waitingMessages, releaseMigrations, releaseMarkers, searchChecks, searchRequestLists, attributeChanges, insightOrderChanges, cashTurns, storageReservations, mailboxOutbox, giftCardWrongCodes, supplierBillKeys and supplierReturnNotes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -2304,6 +2304,19 @@
 			"source": "decisions § accounts, orders and wallet",
 			"currentModel": "packages/adapters-db-mongo/src/models/bank.model.ts",
 			"references": ["journalVouchers", "adminUsers"]
+		},
+		{
+			"id": "fileImports",
+			"label": "fileImports",
+			"cluster": "accounts-books",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "One file brought in: its state, the place up to which it is read, the exact sums of its rows, its marks and what it waits for. A worker goes on from this record alone. Its rows wait in a collection of their own, importRows_<id>, which goes when the import is over.",
+			"source": "decisions § imports of any size (developer, 31 Dec 2026 and 1 Jan 2027)",
+			"currentModel": "packages/adapters-db-mongo/src/models/file-import.model.ts",
+			"references": []
 		},
 		{
 			"id": "booksImports",

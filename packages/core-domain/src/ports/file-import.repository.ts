@@ -61,10 +61,10 @@ export interface FileImportRowRepository {
 	insert(importId: string, rows: readonly FileImportRow[], context: TransactionContext): Promise<void>;
 	/** Those from one number to another, both included, in their order. */
 	range(importId: string, from: number, to: number): Promise<FileImportRow[]>;
-	/** What each was matched to, and whether it needs an answer. An answer already given stays. */
+	/** What each was matched to, and whether it needs an answer; its marks are only told. An answer already given stays. */
 	match(
 		importId: string,
-		rows: readonly Pick<FileImportRow, 'row' | 'match' | 'found' | 'needs'>[],
+		rows: readonly Pick<FileImportRow, 'row' | 'marks' | 'match' | 'found' | 'needs'>[],
 		context: TransactionContext,
 	): Promise<void>;
 	/** Answers one row, and says whether it is its first answer; null when there is no such row, or it needs none. */

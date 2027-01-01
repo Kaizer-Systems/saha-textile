@@ -1,7 +1,18 @@
-import type { FileImport } from '@saha-textile/contracts';
+import type { FileImport, FileImportRow } from '@saha-textile/contracts';
 
 import { afterEvent, type FileImportEvent } from '../src/index';
-import type { MadeDatabase, MadeStorage } from './file-import-store';
+import type { MadeFile } from './file-import-made-files';
+import type { MadeStorage, WrittenThing } from './file-import-store';
+
+/** What the rules are told from: everything that stands at one moment. */
+export interface Standing {
+	readonly truth: ReadonlyMap<string, MadeFile>;
+	readonly asksForColumns: boolean;
+	rowsOf(id: string): FileImportRow[];
+	writtenOf(id: string): WrittenThing[];
+	/** What a reader of the books sees. */
+	seen(): WrittenThing[];
+}
 
 const WRITES: readonly string[] = ['bringing', 'checking', 'last_step', 'needs_you', 'brought_in', 'undone'];
 const EVENTS: readonly FileImportEvent[] = [
@@ -25,7 +36,7 @@ const EVENTS: readonly FileImportEvent[] = [
  * of it. `was` is the record before the change, and `keys` what the change wrote.
  */
 export function brokenRules(
-	database: MadeDatabase,
+	database: Standing,
 	storage: MadeStorage,
 	file: FileImport,
 	was: FileImport | null,
@@ -155,7 +166,7 @@ export function brokenRules(
 }
 
 /** R10: once it is over, its record is all that is left of a file that was given up. */
-function leftOver(database: MadeDatabase, storage: MadeStorage, file: FileImport): string[] {
+function leftOver(database: Standing, storage: MadeStorage, file: FileImport): string[] {
 	const broken: string[] = [];
 	if (database.rowsOf(file.id).length) broken.push('R10: waiting rows are left');
 	if (file.state === 'given_up' && database.writtenOf(file.id).length) broken.push('R10: written rows are left');

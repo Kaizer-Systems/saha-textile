@@ -36,6 +36,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	blogPosts: 'Blog posts per language, with cover, categories, tags, publish date and Go Live state.',
 	blogTags: 'Blog tags, per language, with their own live or draft status.',
 	booksImports: 'One import of books from another accounts program.',
+	fileImports:
+		'One file brought in, and how far that is. Its rows wait in a collection of their own until it is over.',
 	builderPages: 'One page the builder controls, with its schedule, settings and pending change.',
 	bundlePriceMethods: 'One way of pricing a bundle, with its inputs, rules and version.',
 	carts: 'Current guest or user cart and line scaffold.',

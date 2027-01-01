@@ -436,7 +436,7 @@ class Round {
 		const matches = rows.map(({ row, marks }, at) => {
 			const { match, found, needs } = looked[at] as (typeof looked)[number];
 			// A mark that stops needs its answer, whatever the row was matched to.
-			return { row, match, found, needs: needs || [...marks, ...found].some(({ stops }) => stops) };
+			return { row, marks, match, found, needs: needs || [...marks, ...found].some(({ stops }) => stops) };
 		});
 		const found: Partial<FileImport> = {
 			found: addMarks(

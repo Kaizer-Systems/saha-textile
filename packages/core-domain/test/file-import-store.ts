@@ -30,6 +30,15 @@ export interface WrittenThing {
 	readonly amount: ExactSum;
 }
 
+/** Where the made kind writes: a row each, which nobody sees before its import counts. */
+export interface WrittenThings {
+	put(things: readonly WrittenThing[], context: TransactionContext): Promise<void>;
+	/** Each with its key. */
+	of(importId: string, context?: TransactionContext): Promise<[string, WrittenThing][]>;
+	takeAway(keys: readonly string[], context: TransactionContext): Promise<void>;
+	count(importId: string, counts: boolean, context: TransactionContext): Promise<void>;
+}
+
 const keyOf = (kind: 'import' | 'row' | 'written' | 'counts' | 'place', id: string, row?: number) =>
 	`${kind}|${id}${row === undefined ? '' : `|${String(row).padStart(9, '0')}`}`;
 const copyOf = <T>(value: T): T => structuredClone(value);
@@ -393,9 +402,8 @@ export class Hands implements TransactionManagerPort {
 		},
 	};
 
-	/** Where the made kind writes: a row each, seen by nobody before its import counts. */
-	readonly written = {
-		put: async (things: readonly WrittenThing[], context: TransactionContext) =>
+	readonly written: WrittenThings = {
+		put: async (things, context) =>
 			this.write(() => {
 				for (const thing of things) {
 					const key = keyOf('written', thing.importId, thing.row);
@@ -403,15 +411,15 @@ export class Hands implements TransactionManagerPort {
 					this.database.put(key, thing, this.stepOf(context));
 				}
 			}),
-		of: async (id: string, context?: TransactionContext) => {
+		of: async (id, context) => {
 			this.alive();
 			return this.database.all<WrittenThing>(`${keyOf('written', id)}|`, this.stepOf(context));
 		},
-		takeAway: async (keys: readonly string[], context: TransactionContext) =>
+		takeAway: async (keys, context) =>
 			this.write(() => {
 				for (const key of keys) this.database.put(key, undefined, this.stepOf(context));
 			}),
-		count: async (id: string, counts: boolean, context: TransactionContext) =>
+		count: async (id, counts, context) =>
 			this.write(() => {
 				this.database.put(keyOf('counts', id), counts ? { id } : undefined, this.stepOf(context));
 			}),
@@ -442,7 +450,7 @@ const paiseOf = (text: string): bigint | null => {
  * out: it is written with nothing in it.
  */
 export function madeKind(
-	hands: Hands,
+	hands: { readonly written: WrittenThings },
 	over: { asksForColumns?: boolean; failsAt?: (rows: readonly number[], what: string) => void } = {},
 ): ImportWork & ImportCounting & { refuse: FileImportTrouble | null } {
 	const { failsAt = () => undefined } = over;

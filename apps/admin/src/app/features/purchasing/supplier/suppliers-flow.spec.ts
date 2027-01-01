@@ -11,9 +11,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 
 import { SupplierForm, gstinVerdict } from './supplier-form';
 import { SupplierList, toSupplierRow, type SupplierTableRow } from './supplier-list';
+
+import { OrderSending } from '../purchase-order/order-sending';
 
 import type { SupplierGstinCheck, SupplierListRow } from '@saha-textile/contracts';
 
@@ -414,6 +417,8 @@ describe('SupplierForm', () => {
 		expect(page.form.controls.paymentTermsDays.value).toBe(0);
 		await page.save();
 		expect(toasts.showSuccess).toHaveBeenCalledWith('supplier_updated');
+		// The copy it was read from goes along; one saved before copies were counted is the first.
+		expect(saveSupplier).toHaveBeenLastCalledWith('sup_1', expect.objectContaining({ revision: 0 }));
 		page.cancel();
 		expect(router.navigate).toHaveBeenLastCalledWith(['/suppliers', 'sup_1']);
 		const withGstin = render(
@@ -427,6 +432,50 @@ describe('SupplierForm', () => {
 		await vi.advanceTimersByTimeAsync(400);
 		expect(withGstin.page.form.controls.shortName.value).toBe('Tant Ghar');
 		expect(withGstin.page.verdict().kind).toBe('ok');
+	});
+
+	it('asks what kind of change a new GSTIN is, then sends the ticked orders again', async () => {
+		const supplier = {
+			id: 'sup_1',
+			gstin: null,
+			kind: 'unregistered',
+			legalName: 'Shantipur Tant Ghar',
+			shortName: 'Tant Ghar',
+			address: { line: '12 Station Road', city: 'Shantipur', pin: '741404' },
+			stateCode: '19',
+			pan: 'AAHFS7782K',
+			revision: 6,
+			paymentTermsDays: 0,
+			active: true,
+		};
+		const saveSupplier = vi.fn(() => of({ id: 'sup_1' }));
+		const { page, router, toasts } = render(SupplierForm, { supplier: () => of(supplier), saveSupplier }, 'sup_1');
+		await settle();
+		const ask = vi.spyOn(DetailChanges.prototype, 'save').mockResolvedValueOnce(null);
+		const again = vi.spyOn(OrderSending.prototype, 'again').mockResolvedValue(undefined);
+		page.form.patchValue({ legalName: 'Shantipur Tant Ghar LLP', stateCode: '77' });
+		await page.save();
+		expect([toasts.showSuccess.mock.calls.length, page.form.value.legalName, page.saving()]).toEqual([
+			0,
+			'Shantipur Tant Ghar LLP',
+			false,
+		]);
+		const change = { kind: 'day', on: '2026-12-26', sendAgain: ['po_1'] } as never;
+		ask.mockImplementationOnce(async (_question, save) => ({ saved: await save(change), change }));
+		await page.save();
+		const address = '12 Station Road, Shantipur 741404';
+		expect(ask.mock.lastCall?.[0]).toEqual({
+			subject: { kind: 'supplier', id: 'sup_1' },
+			was: { name: 'Shantipur Tant Ghar', gstin: null, pan: 'AAHFS7782K', address, state: 'West Bengal' },
+			// A State the list doesn't know stands as its code.
+			is: { name: 'Shantipur Tant Ghar LLP', gstin: null, pan: 'AAHFS7782K', address, state: '77' },
+			stateCode: '77',
+		});
+		expect(saveSupplier).toHaveBeenLastCalledWith('sup_1', expect.objectContaining({ revision: 6, change }));
+		expect(again).toHaveBeenLastCalledWith(['po_1']);
+		expect(router.navigate).toHaveBeenLastCalledWith(['/suppliers', 'sup_1']);
+		ask.mockRestore();
+		again.mockRestore();
 	});
 
 	it('cancels to the list for a new supplier, or one that could not be read', async () => {

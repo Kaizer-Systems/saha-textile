@@ -13,6 +13,7 @@ import { pickDay } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 
 import { GstRegistrationsSettings } from './gst-registrations';
 
@@ -187,11 +188,38 @@ describe('adding and editing a registration (G1, G2)', () => {
 		await settle(fixture);
 		expect(calls.saveRegistration).toHaveBeenCalledWith(
 			'reg_1',
-			expect.objectContaining({ gstin: BENGAL, tradeName: 'Saha Textile Barasat', active: true }),
+			expect.objectContaining({
+				gstin: BENGAL,
+				tradeName: 'Saha Textile Barasat',
+				active: true,
+				// The copy it was read from: somebody else's save in between is never written over.
+				expectedUpdatedAt: '2025-04-01T00:00:00.000Z',
+			}),
 		);
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: expect.arrayContaining(['company']) });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('gst_registration_saved');
 		expect(page.draft()).toBeNull();
+	});
+
+	it('asks what kind of change a new name is, and keeps the form when that window is left', async () => {
+		const ask = vi.spyOn(DetailChanges.prototype, 'save').mockResolvedValueOnce(null);
+		const { fixture, page, calls, notifier } = await opened();
+		(rows(fixture)[0]?.querySelector('a[title="edit"]') as HTMLElement).click();
+		await settle(fixture);
+		await enter(fixture, el(fixture, '#gst_trade'), 'Saha Textile House');
+		await page.save();
+		expect([page.draft()?.tradeName, notifier.showSuccess.mock.calls.length]).toEqual(['Saha Textile House', 0]);
+		const change = { kind: 'slip', on: null } as never;
+		ask.mockImplementationOnce(async (_question, save) => ({ saved: await save(change), change }));
+		await page.save();
+		expect(ask.mock.lastCall?.[0]).toEqual({
+			subject: { kind: 'registration', id: 'reg_1' },
+			was: { name: 'K.R. Marketing', tradeName: 'Saha Textile' },
+			is: { name: 'K.R. Marketing', tradeName: 'Saha Textile House' },
+		});
+		expect(calls.saveRegistration).toHaveBeenCalledWith('reg_1', expect.objectContaining({ change }));
+		expect(page.draft()).toBeNull();
+		ask.mockRestore();
 	});
 
 	it('keeps a first day when another registration is opened in place of the one on screen', async () => {

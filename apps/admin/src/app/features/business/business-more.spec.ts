@@ -16,6 +16,8 @@ import { ONCE_ITEM, ONCE_STEP } from '@core/interceptors/request-flags';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { OrderSending } from '@features/purchasing/purchase-order/order-sending';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 
 import { BusinessForm } from './business-form';
 import { BusinessList } from './business-list';
@@ -619,6 +621,51 @@ describe('business form: saving (bz02, bz05, so01)', () => {
 		expect(router.navigate).toHaveBeenCalledWith(['/businesses', 'biz_1']);
 		c.cancel();
 		expect(router.navigate).toHaveBeenLastCalledWith(['/businesses', 'biz_1']);
+	});
+
+	it('asks what kind of change a new name or address is, then sends the ticked orders again', async () => {
+		const { c, gateway, router, notifier } = await ready();
+		const ask = vi.spyOn(DetailChanges.prototype, 'save').mockResolvedValueOnce(null);
+		const again = vi.spyOn(OrderSending.prototype, 'again').mockResolvedValue(undefined);
+		const before = business();
+		c.onGstinInput('');
+		c.form.patchValue({ legalName: 'Roy and Sons LLP', stateCode: '77', line: '9 Park Street' });
+		c.form.patchValue({ kind: 'unregistered' });
+		await c.save();
+		expect([gateway.save.mock.calls.length, notifier.showSuccess.mock.calls.length, c.saving()]).toEqual([
+			0,
+			0,
+			false,
+		]);
+		const change = { kind: 'day', on: '2026-12-26', sendAgain: ['po_1'] } as never;
+		ask.mockImplementationOnce(async (_question, save) => ({ saved: await save(change), change }));
+		await c.save();
+		const asked = ask.mock.lastCall?.[0];
+		expect(asked).toMatchObject({
+			subject: { kind: 'business', id: before.id },
+			was: { name: before.legalName, gstin: before.gstin },
+			is: { name: 'Roy and Sons LLP', gstin: null, state: '77' },
+			stateCode: '77',
+		});
+		expect(asked?.is.address).toContain('9 Park Street, ');
+		expect(gateway.save).toHaveBeenLastCalledWith(before.id, expect.objectContaining({ change, revision: 4 }));
+		expect(again).toHaveBeenLastCalledWith(['po_1']);
+		expect(router.navigate).toHaveBeenLastCalledWith(['/businesses', 'biz_9']);
+		ask.mockRestore();
+		again.mockRestore();
+	});
+
+	it('starts from what is saved by now when a step after the business failed', async () => {
+		const { c, gateway, notifier } = await ready();
+		gateway.save.mockReturnValueOnce(of(business({ revision: 5 })));
+		gateway.setStanding.mockReturnValueOnce(throwError(() => new Error('down')));
+		h.reason = 'Paid late twice';
+		c.form.controls.standing.setValue('blocked');
+		await c.save();
+		expect(notifier.showError).toHaveBeenCalledTimes(1);
+		await c.save();
+		expect(gateway.save.mock.calls.map(([, body]) => (body as { revision: number }).revision)).toEqual([4, 5]);
+		expect(notifier.showSuccess).toHaveBeenCalledWith('biz_updated');
 	});
 
 	it('says in words why the agreement was not saved, the switch having been turned off meanwhile', async () => {

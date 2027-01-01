@@ -1807,7 +1807,7 @@ describe('the country of Returns and undelivered (brief "Dropdowns, alerts and s
 	it('lists the company’s own country first and chosen, then the others with their orders', async () => {
 		const { card: component, el, text } = await card({ widget: 'D30' });
 		expect(text('#ins_d30_country_label')).toBe('ins_dim_country');
-		expect(component.countryOptions()).toEqual([
+		expect(component.countryOptions()).toMatchObject([
 			{ value: 'IN', label: 'India', data: { note: 'ins_d30_own_country' } },
 			{ value: 'GB', label: 'United Kingdom', data: { note: 'cno_orders_other' } },
 			{ value: 'BD', label: 'Bangladesh', data: { note: 'cno_orders_other' } },

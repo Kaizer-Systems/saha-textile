@@ -161,9 +161,10 @@ export class InsCard {
 
 	readonly words: Words = (key, params) => this.transloco.translate(key, params);
 
-	/** D30's country, picked on the card; the filter bar naming another country takes its place. */
+	private readonly countryAsked = computed(() => this.params()['country']);
+	/** D30's country, picked on the card: other dates keep it, and the filter bar naming another country takes its place. */
 	readonly countryPicked = linkedSignal<unknown, string | null>({
-		source: () => this.params()['country'],
+		source: this.countryAsked,
 		computation: () => null,
 	});
 

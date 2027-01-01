@@ -111,7 +111,6 @@ export class RuleSetBuilderPage {
 	}));
 
 	readonly content = signal<TaxRuleSetContent | null>(null);
-	readonly validFrom = signal(todayInIndia());
 	readonly source = signal('');
 	readonly notes = signal('');
 	/**
@@ -123,6 +122,12 @@ export class RuleSetBuilderPage {
 	readonly dirty = signal(false);
 	readonly busy = signal(false);
 	readonly problems = signal<string[]>([]);
+	/** SA-03: the day the version on the page was published; none while it is a draft, or changed since. */
+	readonly publishedOn = computed(() => {
+		const template = this.template.data();
+		const newest = template?.versions.at(-1);
+		return !newest || template?.draft || this.dirty() ? null : shortDate(newest.validFrom);
+	});
 
 	/** The newest version (Compare with it) and the one Publish makes. */
 	readonly latest = computed(() => this.template.data()?.versions.length ?? 0);
@@ -173,7 +178,6 @@ export class RuleSetBuilderPage {
 				this.content.set(start?.kind === 'taxRules' ? start : null);
 				// A save made elsewhere may have moved the rows: the form stays open only on the entry it was on.
 				if (this.place() !== open) this.selected.set(null);
-				this.validFrom.set(template.draft?.validFrom ?? todayInIndia());
 				this.source.set(template.draft?.source ?? '');
 				this.notes.set(template.draft?.notes ?? '');
 				this.dirty.set(false);
@@ -275,7 +279,7 @@ export class RuleSetBuilderPage {
 				ratePercent: 0,
 				expenseRole: null,
 				kinds: null,
-				from: this.validFrom(),
+				from: todayInIndia(),
 				to: null,
 				source: '',
 				caReview: 'pending',
@@ -371,7 +375,8 @@ export class RuleSetBuilderPage {
 			await firstValueFrom(
 				this.gateway.saveDraft(template.code, {
 					content,
-					validFrom: this.validFrom(),
+					// A rule set's version is dated the day it is published (SA-03); the server sets it then.
+					validFrom: todayInIndia(),
 					source: this.source(),
 					notes: this.notes(),
 					expectedUpdatedAt: template.updatedAt,

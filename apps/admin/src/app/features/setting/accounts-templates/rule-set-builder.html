@@ -447,18 +447,17 @@
 				<div class="col-md-4">
 					<label
 						class="form-label-title"
-						for="rs_valid_from"
+						for="rs_published_on"
 					>
-						{{ 'tb_valid_from' | transloco }}
+						{{ 'rs_published_on' | transloco }}
 					</label>
-					<app-date-box
-						boxId="rs_valid_from"
-						field="ruleData.validFrom"
-						[required]="true"
-						[disabled]="!canEdit()"
-						[value]="validFrom()"
-						(valueChange)="validFrom.set($event); dirty.set(true)"
+					<input
+						class="form-control"
+						id="rs_published_on"
+						readonly
+						[value]="publishedOn() ?? ('rs_published_on_waits' | transloco)"
 					/>
+					<small class="help-text d-block">{{ 'rs_published_on_note' | transloco }}</small>
 				</div>
 				<div class="col-md-8">
 					<label

@@ -98,6 +98,8 @@ function setup(options: { permissions?: string[]; fail?: unknown; updateFails?: 
 						au_kept_name: 'Kept: {{ours}} instead of {{theirs}}',
 						au_kept_role: 'Kept: {{label}} to {{ours}} instead of {{theirs}}',
 						au_installed: '{{code}} v{{version}} installed',
+						at_version_from: 'v{{version}} · from {{date}}',
+						at_version_published: 'v{{version}} · published on {{date}}',
 					},
 				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -275,6 +277,18 @@ describe('Update available (AT7)', () => {
 		expect(notifier.showSuccess).toHaveBeenCalledWith('CH-COMMON v2 installed');
 		expect([page.updating(), page.installing()]).toEqual([null, false]);
 		expect(page.updateProblem()).toBeNull();
+	});
+
+	it('dates a rule set’s version by its publishing, and a chart’s by the day it applies from', async () => {
+		const { fixture, page } = setup();
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.rows()).toHaveLength(5));
+		fixture.detectChanges();
+		const versions = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')].map((tr) =>
+			(tr.querySelectorAll('td')[4]?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+		);
+		expect(versions[0]).toMatch(/^v2 · from 1 Apr 2026/);
+		expect(versions[3]).toMatch(/^v2 · published on 1 Apr 2026/);
 	});
 
 	it('says why an update could not be read or installed', async () => {

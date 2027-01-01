@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { istDay } from '@saha-textile/core-domain/days';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -133,11 +133,7 @@ describe('the rule set builder (AT5)', () => {
 		};
 		const drafted = await loaded({ template: { ...rcm, draft } });
 		expect(drafted.page.content()?.entries).toEqual([]);
-		expect([drafted.page.validFrom(), drafted.page.source(), drafted.page.notes()]).toEqual([
-			'2027-04-01',
-			'Notif.',
-			'n',
-		]);
+		expect([drafted.page.source(), drafted.page.notes()]).toEqual(['Notif.', 'n']);
 		const chart = await loaded({
 			template: { ...rcm, versions: [{ version: 1, content: { kind: 'chart', groups: [], ledgers: [] } }] },
 		});
@@ -198,11 +194,11 @@ describe('the rule set builder (AT5)', () => {
 
 	it('saves the draft, publishes the next version, and lists every problem in words', async () => {
 		const { page, gateway, notifier } = await loaded();
-		page.validFrom.set('2027-04-01');
 		await page.saveDraft();
 		expect(gateway.saveDraft).toHaveBeenCalledWith('RS-RCM', {
 			content: rules,
-			validFrom: '2027-04-01',
+			// The server dates a rule set's version the day it is published.
+			validFrom: todayInIndia(),
 			source: '',
 			notes: '',
 			expectedUpdatedAt: 'u1',
@@ -234,6 +230,27 @@ describe('the rule set builder (AT5)', () => {
 		expect(lost.page.busy()).toBe(false);
 		const readOnly = await loaded({ permissions: [] });
 		expect(readOnly.page.canEdit()).toBe(false);
+	});
+});
+
+describe('the day a version was published (SA-03)', () => {
+	const publishedOn = (fixture: { nativeElement: HTMLElement }) =>
+		fixture.nativeElement.querySelector<HTMLInputElement>('#rs_published_on');
+
+	it('shows the day the version on the page was published, and that a draft gets its own when it is published', async () => {
+		const { page, fixture } = await loaded();
+		expect(publishedOn(fixture)?.readOnly).toBe(true);
+		expect(publishedOn(fixture)?.value).toBe('1 Jul 2017');
+		page.addEntry();
+		fixture.detectChanges();
+		expect(publishedOn(fixture)?.value).toBe('rs_published_on_waits');
+		// A new entry starts today until its own law date is typed.
+		expect(page.entry()?.from).toBe(todayInIndia());
+		const draft = { content: rules, validFrom: '2026-12-01', source: '', notes: '' };
+		const drafted = await loaded({ template: { ...rcm, draft } });
+		expect(publishedOn(drafted.fixture)?.value).toBe('rs_published_on_waits');
+		const unread = setup({ code: null });
+		expect(unread.page.publishedOn()).toBeNull();
 	});
 });
 

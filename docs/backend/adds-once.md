@@ -96,6 +96,9 @@ return addingOnce(
   ([Transactions](../database/transactions-and-generation.md)).
 - Nothing outside the database is called in it. A message, an upload or a payment keeps its own claim and comes before or
   after the step. The second answer sends nothing again.
+- A button that only sends a message adds the message: its row on the waiting list, with what the record keeps of it
+  ([Messages that follow a change](./notifications.md#messages-that-follow-a-change)). Its second answer finishes the
+  sending under the same send key, so a press whose first try stopped halfway still sends its one message.
 - One request has one `addingOnce` of its kind. Two separate ones fail with an error that says to put both in one.
 
 **3. Say more only where the route needs it:**

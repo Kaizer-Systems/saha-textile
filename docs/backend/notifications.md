@@ -4,7 +4,7 @@ wide: true
 description: How the system sends email and SMS through NotificationPort - the MSG91 adapter and its stand-ins, what a send checks in order, the switches by channel and by message, one template row per message and channel, consent and hours for offers, the outbox and send-once keys, delivery reports, short links and held offer SMS.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: notifications NotificationPort MSG91 email SMS WhatsApp template DLT sender SAHAT outbox messageOutbox idempotency key send once claim kill switch plan limit communications switch group consent marketing offer promotional hours held SMS short link attachment console provider sandbox delivery report webhook undelivered MSG91_RECEIPT_TOKEN waiting message waitingMessages waiting-message-round lost message server stopped late
 source_of_truth:
     - packages/core-domain/src/ports/notification.port.ts
@@ -24,6 +24,7 @@ source_of_truth:
     - apps/api/src/infra/waiting-messages.ts
     - apps/api/src/admin-orders/late-order-notices.ts
     - apps/api/src/auth/contact-change-notices.ts
+    - apps/api/src/auth/message-secrets.ts
     - apps/api/src/infra/console-notification.adapter.ts
     - apps/api/src/infra/unavailable-notification.adapter.ts
     - apps/api/src/sandbox/sandbox-outbox.adapters.ts
@@ -236,25 +237,30 @@ The row's id is made from the change, and the send key is the same whichever cop
 
 The round looks at the record first and sends only what is still true:
 
-| Message                          | Kind                 | Not sent when                                                                                                     |
-| -------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Order confirmed                  | `order`              | The order was cancelled, or waits for its payment again                                                           |
-| Shipped, delivered               | `order`              | The parcel isn't on its way any more, or doesn't stand as delivered                                               |
-| Cancelled                        | `order`              | The order isn't cancelled any more                                                                                |
-| Payment received                 | `order`              | The payment doesn't stand any more                                                                                |
-| Refund processed, sold out       | `order`              | The refund was refused or paid by hand. While the gateway has not answered, the row waits five more minutes       |
-| Payment not completed            | `order`              | The order is paid or cancelled, or the shopper has started another payment                                        |
-| Admin invitation                 | `admin_invite`       | The invitation was accepted, withdrawn or has run out, or its role is gone                                        |
-| Warning of a new sign-in address | `contact_change`     | The change was cancelled, started again (which has a warning of its own) or has run out, or the account is closed |
-| Newsletter confirmation          | `newsletter_confirm` | The guest confirmed, turned offers off or opened an account, or the request was removed                           |
+| Message                          | Kind                  | Not sent when                                                                                                     |
+| -------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Order confirmed                  | `order`               | The order was cancelled, or waits for its payment again                                                           |
+| Shipped, delivered               | `order`               | The parcel isn't on its way any more, or doesn't stand as delivered                                               |
+| Cancelled                        | `order`               | The order isn't cancelled any more                                                                                |
+| Payment received                 | `order`               | The payment doesn't stand any more                                                                                |
+| Refund processed, sold out       | `order`               | The refund was refused or paid by hand. While the gateway has not answered, the row waits five more minutes       |
+| Payment not completed            | `order`               | The order is paid or cancelled, or the shopper has started another payment                                        |
+| Admin invitation                 | `admin_invite`        | The invitation was accepted, withdrawn or has run out, or its role is gone                                        |
+| Warning of a new sign-in address | `contact_change`      | The change was cancelled, started again (which has a warning of its own) or has run out, or the account is closed |
+| Newsletter confirmation          | `newsletter_confirm`  | The guest confirmed, turned offers off or opened an account, or the request was removed                           |
+| Our message about a payment link | `payment_request`     | The payment request was paid, cancelled, replaced or has run out                                                  |
+| A customer's activation link     | `customer_activation` | The link was used, has run out or was ended by a newer one, or the customer was removed                           |
+| A gift card sent again           | `gift_card`           | The card was blocked or refunded                                                                                  |
 
 A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened.
 
-An invitation's link is worked out from its id with the server's key (`AuthService.messageSecrets`) and only its hash is stored, so another copy sends the same link.
+An invitation's link and a customer's activation links are worked out from the message's id with the server's key (`messageSecrets` in `apps/api/src/auth/message-secrets.ts`) and only their hash is stored, so another copy sends the same link.
+
+**A message a button sends again** (Send as SMS, Send as email, Resend to holder, a customer's activation) goes once for each press. The press keeps its once-only key with the row, and the row's id is the send key. The same press sent again finds that id, so it finishes the sending and never starts another ([Saves that add something once](./adds-once.md)).
 
 To add such a message: call `keep` inside the transaction, `send` after it, and register how the kind is sent with `onSend`. The sender reads the record, answers `done` when there is nothing left to say, and gives every send a key. `apps/api/test/whole-messages-replica-set.test.ts` stops the server before and after each change.
 
-These messages are not on the list yet: the shipped email of a new parcel, the receipt of a payment recorded by hand and of a business's account, a customer's activation link, and the answer to a product question.
+These messages are not on the list yet: the shipped email of a new parcel, the receipt of a payment recorded by hand and of a business's account, and the answer to a product question.
 
 ### Delivery reports
 

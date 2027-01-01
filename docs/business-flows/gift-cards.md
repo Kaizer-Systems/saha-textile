@@ -3,7 +3,7 @@ title: Gift cards
 description: How gift cards are bought, sent, added and spent, how their dated lots expire and come back on a refund, what the books post, and how the gift card product's occasions and designs are kept.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/gift-cards.ts
     - packages/core-domain/src/gift-cards/gift-card-basics.ts
@@ -107,10 +107,10 @@ The SMS follow their DLT templates word for word (Service Implicit, header SAHAT
 - **The sender's name** (`smsName`) is the first word of the card's From name in English letters and digits only, up to 30 characters (DLT's letters-and-digits variable takes no spaces, and a Bengali name would make the SMS Unicode). With none left it is the buyer's name done the same way; with none left again no SMS goes, and the email still does.
 - **Amounts** are whole rupees (DLT's numeric variable). **The day** is written without spaces, `10Jan2027` (`smsDay`); the email keeps `10 Jan 2027`.
 - **The link** is the whole address; MSG91 shortens it (`short_url`).
-- **The email decides.** A card counts as sent when its email went; the SMS goes beside it and a failed SMS changes nothing. A reminder counts when either went. Each SMS has its own key (`giftCard:<id>:sms:<sent>`, `giftCardLot:<id>:remind:<days>:sms`), so it is never sent twice.
+- **The email decides.** A card counts as sent when its email went; the SMS goes beside it and a failed SMS changes nothing. A reminder counts when either went. Each message has its own key (`giftCard:<id>:sms:first`, `giftCardLot:<id>:remind:<days>:sms`), so it is never sent twice. **Resend** has a key for each press: the card goes again every time staff ask for it, and once for one press.
 - **Switching the SMS on.** Migration 0031 creates both SMS rows in Settings › Notifications with their DLT IDs and no MSG91 ID. A send from a row without an MSG91 ID fails as "Provider template id missing", so every gift card goes by email only until each template is added to MSG91 and its MSG91 ID is entered on its row.
 
-A card with no email address to go to is not sent. The round leaves it out of the cards due (`dueToSend`), so it never takes another card's place, and Resend says it could not be sent. No status marks such a card.
+A card with no email address to go to is not sent. The round leaves it out of the cards due (`dueToSend`), so it never takes another card's place, and Resend says it could not be sent, and writes nothing in the edit log. No status marks such a card.
 
 ### The card face
 

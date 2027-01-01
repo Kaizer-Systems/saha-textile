@@ -4,7 +4,7 @@ wide: true
 description: The customer list and recycle bin, the customer page with its addresses, orders, wallet and activation, the Customer Ledger and the gift cards — how staff look after shop customers.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/customer
     - apps/admin/src/app/features/customer-ledger
@@ -77,7 +77,7 @@ Orders keep the customer's name as it was when they were placed. Renaming the cu
 
 Staff with `customer.update` see **Stop at the customer's request** on a channel that is on. The dialog ticks which offers to stop (one that is off can't be ticked), asks how the customer asked (**Phone call**, **Email**, **In a store**, **Letter**) and takes an optional note. **Stop offers** saves one history row with the staff member's name (`POST /admin/customers/:customerId/offers/stop`). Staff never turn offers on: only the customer can. The rules are in [Marketing consent](/business-flows/marketing-consent).
 
-**Login and security** lets staff send the activation again, choosing the channels. It calls `POST /admin/customers/:customerId/activation/resend`, which mints a fresh token. The form does not carry over the channels of an earlier send, so it asks each time.
+**Login and security** lets staff send the activation again, choosing the channels. It calls `POST /admin/customers/:customerId/activation/resend`, which makes a fresh link for each channel and ends the older ones. One press sends one message on each channel, and a server that stops in between leaves it for another to send. The form does not carry over the channels of an earlier send, so it asks each time.
 
 Under the customer's page, two cards show the wallet and what the customer still owes after a lost PayPal dispute. Both are read only. Their rules are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 

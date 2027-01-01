@@ -31,7 +31,8 @@ export class DetailChanges {
 		} catch (error) {
 			if (refusalCode(error) !== 'detail_change_needed') throw error;
 		}
-		instead?.update({ windowClass: 'd-none' });
+		// Its backdrop too: two of them would darken the page twice.
+		instead?.update({ windowClass: 'd-none', backdropClass: 'd-none' });
 		const popup = this.modals.open(DetailChangePopup, {
 			centered: true,
 			size: 'lg',
@@ -41,7 +42,7 @@ export class DetailChanges {
 		(popup.componentInstance as DetailChangePopup).start(question, save);
 		const done = (await popup.result.catch(() => null)) as DetailAnswered<Saved> | null;
 		if (done?.saved) return { saved: done.saved, change: done.change };
-		instead?.update({ windowClass: '' });
+		instead?.update({ windowClass: '', backdropClass: '' });
 		if (done) throw done.error;
 		return null;
 	}

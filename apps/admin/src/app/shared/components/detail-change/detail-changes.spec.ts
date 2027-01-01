@@ -70,18 +70,24 @@ describe('a save that papers may have to hear about', () => {
 			);
 		closesWith(Promise.reject('left'));
 		await save();
-		expect(form.update.mock.calls).toEqual([[{ windowClass: 'd-none' }], [{ windowClass: '' }]]);
+		expect(form.update.mock.calls).toEqual([
+			[{ windowClass: 'd-none', backdropClass: 'd-none' }],
+			[{ windowClass: '', backdropClass: '' }],
+		]);
 
 		// Refused for another reason while the window was open: the form stands again and says it.
 		form.update.mockClear();
 		const error = refused('payroll_employee_changed');
 		closesWith(Promise.resolve({ error }));
 		await expect(save()).rejects.toBe(error);
-		expect(form.update.mock.calls).toEqual([[{ windowClass: 'd-none' }], [{ windowClass: '' }]]);
+		expect(form.update.mock.calls).toEqual([
+			[{ windowClass: 'd-none', backdropClass: 'd-none' }],
+			[{ windowClass: '', backdropClass: '' }],
+		]);
 
 		form.update.mockClear();
 		closesWith(Promise.resolve({ saved: 'saved', change: CHANGE }));
 		await save();
-		expect(form.update.mock.calls).toEqual([[{ windowClass: 'd-none' }]]);
+		expect(form.update.mock.calls).toEqual([[{ windowClass: 'd-none', backdropClass: 'd-none' }]]);
 	});
 });

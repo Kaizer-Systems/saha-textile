@@ -61,7 +61,7 @@ describe('what was read in the bell', () => {
 		expect(sent.request.body).toEqual({ lines: [line] });
 		sent.flush({ lines: [line] });
 		await marking;
-		expect(reads.isRead(line)).toBe(true);
+		await vi.waitFor(() => expect(reads.isRead(line)).toBe(true));
 
 		const other = { line: 'worklist', count: 2 };
 		const refused = reads.mark([other]);

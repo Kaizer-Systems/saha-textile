@@ -1216,17 +1216,16 @@ describe('catalogue controllers', () => {
 			placement: vi.fn(async () => 'placement'),
 			cardsForSlugs: vi.fn(async () => 'cards'),
 			seoRoute: vi.fn(async () => 'route'),
-			sitemapPaths: vi.fn(async () => ['/en/']),
 			livePaths: vi.fn(async () => 'paths'),
 			slugForCode: vi.fn(async (code: string) => (code === 'KATA-1001' ? 'red-saree' : null)),
 		};
 		const recent = { list: vi.fn(async () => 'recent') };
-		const blog = { sitemapPaths: vi.fn(async () => ['/en/blog/real-banarasi']) };
+		const addresses = { part: vi.fn(async (part: number) => ({ paths: ['/en/'], parts: part })) };
 		const share = { get: vi.fn(async () => 'share settings') };
 		const controller = new StorefrontCatalogController(
 			catalog as never,
 			recent as never,
-			blog as never,
+			addresses as never,
 			share as never,
 			new LegacyAddressesService({} as never, catalog as never),
 		);
@@ -1240,7 +1239,7 @@ describe('catalogue controllers', () => {
 		expect(catalog.cardsForSlugs).toHaveBeenLastCalledWith([]);
 		expect(await controller.recent()).toBe('recent');
 		expect(await controller.seoRoute({ path: '/x', locale: 'en' } as never)).toEqual({ route: 'route' });
-		expect(await controller.sitemap()).toEqual({ paths: ['/en/', '/en/blog/real-banarasi'] });
+		expect(await controller.sitemap({ part: 2 })).toEqual({ paths: ['/en/'], parts: 2 });
 		expect(await controller.livePaths()).toBe('paths');
 		expect(await controller.byCode('KATA-1001')).toEqual({ slug: 'red-saree' });
 		expect(await controller.shareSettings()).toBe('share settings');

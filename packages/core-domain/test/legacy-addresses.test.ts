@@ -54,6 +54,10 @@ describe('resolving an address', () => {
 
 	it('keeps the one sitemap and retires the rest', () => {
 		expect(resolve(SITEMAP_PATH)).toBeNull();
+		// Its own files, once it is too long for one.
+		expect(resolve('/sitemap-part-12.xml')).toBeNull();
+		expect(resolve('/sitemap-part-.xml')).toEqual({ status: 410 });
+		expect(resolve('/sitemap-1.xml')).toEqual({ status: 410 });
 		expect(resolve('/wp-sitemap.xml')).toEqual({ status: 410 });
 		expect(resolve('/page-sitemap.xml')).toEqual({ status: 410 });
 	});

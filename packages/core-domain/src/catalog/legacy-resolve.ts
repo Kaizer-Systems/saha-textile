@@ -147,7 +147,7 @@ function wordpressPattern(
 		path.startsWith('/wp-json') ||
 		path === '/xmlrpc.php' ||
 		path.endsWith('/feed') ||
-		(path.includes('sitemap') && path !== SITEMAP_PATH)
+		(path.includes('sitemap') && !SITEMAP_FILE.test(path))
 	) {
 		return { status: 410 };
 	}
@@ -186,8 +186,10 @@ function wordpressPattern(
 	return null;
 }
 
-/** The one sitemap this site serves. Every other sitemap address is a WordPress leftover. */
+/** The one sitemap this site names, and the parts it lists once it is too long for one file. */
 export const SITEMAP_PATH = '/sitemap.xml';
+/** The sitemap files this site serves. Every other sitemap address is a WordPress leftover. */
+const SITEMAP_FILE = /^\/sitemap(?:-part-\d+)?\.xml$/;
 
 /**
  * Resolve an old or current address.

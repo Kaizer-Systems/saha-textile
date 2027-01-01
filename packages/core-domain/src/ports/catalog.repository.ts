@@ -116,8 +116,13 @@ export interface ProductRepository {
 	/** Whether any product, of any status, is filed in the category. A step passes its context and reads inside itself. */
 	anyInCategory(categoryId: string, context?: TransactionContext): Promise<boolean>;
 	deleteById(id: string): Promise<void>;
-	/** Live product slugs for the storefront redirect allow-list. */
-	listPublicSlugs(): Promise<string[]>;
+	/**
+	 * The slugs of the products the shop serves, in slug order: all of them for the storefront's redirect allow-list, or
+	 * one range of them for a part of the sitemap.
+	 */
+	listPublicSlugs(range?: { skip: number; limit: number }): Promise<string[]>;
+	/** How many products `listPublicSlugs` lists. */
+	countPublicSlugs(): Promise<number>;
 	/** The live product with this product code, for the short `/p/<code>` address. */
 	findPublicSlugBySku(sku: string): Promise<string | null>;
 	/** Live products per category, with the first product's lead photo. */

@@ -4,7 +4,7 @@ wide: true
 description: What the shop tells search engines and link previews on each page, the titles, descriptions, canonical and language alternates, robots rules, the sitemap, structured data per page type, short addresses and old-address redirects.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: seo title meta description canonical hreflang x-default alternate robots noindex sitemap robots.txt structured data json-ld schema.org product productgroup offer breadcrumb faqpage itemlist blogposting videoobject store organization open graph og twitter card share preview short address redirect 301 410 gone soft 404 staging x-robots-tag
 source_of_truth:
     - apps/storefront/src/app/core/i18n/locale-seo.ts
@@ -33,6 +33,7 @@ source_of_truth:
     - apps/storefront/src/server/search-visibility.ts
     - apps/storefront/index.html
     - apps/api/src/catalog/storefront-catalog.controller.ts
+    - apps/api/src/catalog/shop-addresses.service.ts
     - apps/api/src/catalog/admin-redirects.controller.ts
     - packages/core-domain/src/catalog/legacy-resolve.ts
 ---
@@ -68,20 +69,20 @@ Fixed pages take a shortcut: `translatedBreadcrumb(key, head)` (`shared/util/bre
 
 ## Titles and descriptions
 
-| Page                                   | Title                                                                  | Description                                                           |
-| -------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Home                                   | The Page Builder's page title, else `home_page_title`                  | The Page Builder's description, else `home_page_description`          |
-| Category (`/collections/…`)            | "Category name \| Saha Textile"                                        | The stored description, else a generated sentence naming the category |
-| Product                                | The product's SEO title                                                | The product's SEO description                                         |
-| Blog list                              | "Blogs \| Saha Textile", led by the category or tag when one is chosen | A fixed sentence from the language files                              |
-| Blog post                              | The post's SEO title, else "Title \| Saha Textile"                     | The post's SEO description                                            |
-| Legal pages                            | The page's meta title, else its title                                  | The page's meta description, else the start of its text               |
-| FAQ, Videos, Contact Us, Gift cards    | "Label \| Saha Textile"                                                | A fixed sentence from the language files                              |
-| Account, cart, checkout, sign-in pages | "Label \| Saha Textile" (the tab only)                                 | None                                                                  |
+| Page                                   | Title                                                                  | Description                                                          |
+| -------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Home                                   | The Page Builder's page title, else `home_page_title`                  | The Page Builder's description, else `home_page_description`         |
+| Category (`/collections/…`)            | "Category name \| Saha Textile"                                        | The category's meta description, else a generated sentence naming it |
+| Product                                | The product's SEO title                                                | The product's SEO description                                        |
+| Blog list                              | "Blogs \| Saha Textile", led by the category or tag when one is chosen | A fixed sentence from the language files                             |
+| Blog post                              | The post's SEO title, else "Title \| Saha Textile"                     | The post's SEO description                                           |
+| Legal pages                            | The page's meta title, else its title                                  | The page's meta description, else the start of its text              |
+| FAQ, Videos, Contact Us, Gift cards    | "Label \| Saha Textile"                                                | A fixed sentence from the language files                             |
+| Account, cart, checkout, sign-in pages | "Label \| Saha Textile" (the tab only)                                 | None                                                                 |
 
 Titles and descriptions are in the page's language. The words come from the language files or from content that staff wrote in that language.
 
-**Stored head data.** After its defaults, every public page asks `GET /catalog/seo-route?path=&locale=` for the head data stored for its address. A stored description fills an empty or generated one, and a stored robots value applies when the page set none. The page's own values always win, and a failed request changes nothing.
+**Head data by address.** After its defaults, every public page asks `GET /catalog/seo-route?path=&locale=` for the head data of its address. For a product or a category it is read from the product or the category itself: the SEO title and description written in the admin, else the name (and a product's description). An address that is no longer a product or category of the shop has none. A description fills an empty or generated one, so a category's own meta description takes the place of the generated sentence. A row stored for the address in `seoRoutes` adds only its robots value, which applies when the page set none; any other address has what is stored for it, or nothing. The page's own values always win, and a failed request changes nothing.
 
 **A hidden tab.** While the tab is in the background its title alternates two short lines ("⚡ Come Back !!" and an offers line, or the running event's countdown) and returns to the page's title when the shopper comes back. Search engines read the server's HTML, which carries the page's own title.
 
@@ -150,11 +151,22 @@ On a server whose `DEPLOY_ENV` is `staging` or `development`, every answer carri
 
 **`/sitemap.xml`** lists every indexable address in every language:
 
-1. `GET /catalog/sitemap` gives the product, category, page and blog post addresses that are indexable and still live (a stored address whose product or category left the shop is left out). A language switched on later has its addresses too, following the English ones.
+1. `GET /catalog/sitemap` gives Home, every live category at its home address, every live blog post, and every product that is live and shown on the shop, each in all the shop's languages. The API's `ShopAddresses` works them out from those records at the moment of asking; no list of addresses is stored. So a product or category that is added, renamed, hidden or discontinued is right in the next answer, and a language switched on or off as well. Only an address whose stored robots value asks search engines not to list it is left out.
 2. The shop adds its own fixed pages in each language: `/blogs`, `/collections`, `/contact-us`, `/privacy-policy`, `/refund-returns`, `/shipping-policy`, `/terms-conditions` and `/videos`, and `/faq` once the FAQ has questions.
 3. Each `<url>` names its other-language versions as `xhtml:link` alternates, the same pairs as the page heads, with `x-default` on the English one.
 
-When the API does not answer, the sitemap answers `503` with `Retry-After: 60` and `no-store`, never an empty list. `/sitemap.xml` is the one sitemap address; every other sitemap address from the previous website answers `410`.
+The counts of addresses in Settings › Languages come from the same place, so they always agree with the sitemap.
+
+**A long catalogue is listed in several files.** A sitemap file may hold at most 50,000 addresses and 50 MB. The shop's addresses come in parts of up to 10,000 (`SITEMAP_PART_ADDRESSES`): each address also names its versions in the other languages, so a file reaches the size limit long before the count. `GET /catalog/sitemap?part=n` answers `{ paths, parts }` and reads only the products of that part.
+
+| The addresses fit in | `/sitemap.xml` is                                    | The addresses are in                                   |
+| -------------------- | ---------------------------------------------------- | ------------------------------------------------------ |
+| One part             | The list itself                                      | `/sitemap.xml`                                         |
+| More                 | A sitemap index that names one file for each of them | `/sitemap-part-1.xml`, `/sitemap-part-2.xml` and so on |
+
+An item's languages are always in the same file. The first part has Home and the shop's fixed pages. A part that is no longer there, because the list became shorter, answers `404` with `no-store`. Search engines are given `/sitemap.xml` only, and follow the index from there.
+
+When the API does not answer, the sitemap answers `503` with `Retry-After: 60` and `no-store`, never an empty list. Every other sitemap address, such as those of the previous website, answers `410`.
 
 **`/robots.txt`** allows everything and names the sitemap:
 
@@ -238,7 +250,7 @@ The middleware keeps two lists in memory, refreshed from the API every 15 second
 2. Set the head once the data is there: `applyDocument()` for a data page, or `translatedBreadcrumb(key, { description })` for a fixed page, with the words in both language files.
 3. Add structured data only for what the page shows, under its own script id, and remove it in the page's destroy hook.
 4. Call `setCanonicalPath()` when the same content answers at more than one address.
-5. Add a fixed page to `STATIC_PAGES` in `seo-files.ts` so the sitemap lists it. Data pages reach the sitemap through the API.
+5. Add a fixed page to `STATIC_PAGES` in `seo-files.ts` so the sitemap lists it. A new kind of data page joins `ShopAddresses` in the API.
 6. Add a top-level page to `LIVE_EXACT` in `core/i18n/legacy-address.ts`. Without it the page's address typed without a language answers `410`.
 7. Check the page's source on a direct request, not only after a navigation inside the shop: view the source and read the head.
 
@@ -247,5 +259,5 @@ The middleware keeps two lists in memory, refreshed from the API every 15 second
 - The page a gift card link opens, `/gift-cards/add/<link>`, sets `noindex,nofollow` itself and is not among the private prefixes, so it still carries a canonical and language alternates.
 - A gift card link typed without a language, `/gift-cards/add/<link>`, is not redirected to a language: the link ends in a dot and a signature, which the address rules read as a file name. Every link the shop and its messages write carries the language.
 - About Us and Offers stay `noindex` while they hold the theme's stand-in content, and are left out of the sitemap.
-- The sitemap is one file with no `lastmod` dates and no index of several files.
+- The sitemap has no `lastmod` dates.
 - There is no video sitemap: search engines read a video from the `VideoObject` on its page.

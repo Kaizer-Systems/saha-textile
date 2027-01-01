@@ -4,7 +4,7 @@ wide: true
 description: How AnalogJS file routes, route metadata, dynamic SSR, and browser-only code fit together.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/app.config.server.ts
@@ -165,7 +165,7 @@ Until each list has loaded once, every request starts a load, or joins the one i
 
 Analog loads `src/server/middleware/*.ts` **without compiling TypeScript** in development, so a type annotation or `import type` there crashes the server. Middleware files hold valid JavaScript only.
 
-`src/server/middleware/seo-files.ts` serves `/sitemap.xml` and `/robots.txt`. The sitemap reads `GET /catalog/sitemap`. On staging and a development server, `search-visibility.ts` adds `X-Robots-Tag: noindex, nofollow` to every answer, and `robots.txt` asks crawlers to stay out.
+`src/server/middleware/seo-files.ts` serves `/sitemap.xml`, its parts `/sitemap-part-<n>.xml` and `/robots.txt`. The sitemap reads `GET /catalog/sitemap` ([The sitemap and robots.txt](./seo-and-structured-data.md#the-sitemap-and-robotstxt)). On staging and a development server, `search-visibility.ts` adds `X-Robots-Tag: noindex, nofollow` to every answer, and `robots.txt` asks crawlers to stay out.
 
 ## Rendering mode
 

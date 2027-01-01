@@ -397,7 +397,7 @@ describe('the shop’s blog: the remaining cases', () => {
 		for (let index = 0; index < 100; index += 1) {
 			h.posts.set(`post_${index}`, { ...first, id: `post_${index}`, slug: `post-${index}` });
 		}
-		expect(await h.shop.sitemapPaths()).toHaveLength(101 * 2);
+		expect(await h.shop.sitemapPaths()).toHaveLength(101);
 	});
 
 	it('lists posts without pictures without reading the library', async () => {

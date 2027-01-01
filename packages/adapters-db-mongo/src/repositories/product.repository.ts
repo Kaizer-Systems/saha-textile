@@ -402,12 +402,16 @@ export class MongoProductRepository implements ProductRepository {
 		}
 	}
 
-	async listPublicSlugs(): Promise<string[]> {
-		const docs = await ProductModel.find({ status: 'live', showOnShop: { $ne: false } })
-			.select('slug')
+	async listPublicSlugs(range?: { skip: number; limit: number }): Promise<string[]> {
+		const found = ProductModel.find(shopClause('public')).select('slug').sort({ slug: 1 });
+		const docs = await (range ? found.skip(range.skip).limit(range.limit) : found)
 			.lean<Array<{ slug: string }>>()
 			.exec();
 		return docs.map((doc) => doc.slug);
+	}
+
+	countPublicSlugs(): Promise<number> {
+		return ProductModel.countDocuments(shopClause('public')).exec();
 	}
 
 	async findPublicSlugBySku(sku: string): Promise<string | null> {

@@ -3,7 +3,7 @@ title: Blog
 description: How blog posts, categories and tags are written in the admin, checked for every language, published and read by the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/blog.ts
     - packages/core-domain/src/blog
@@ -54,7 +54,7 @@ Public reads, in the language named by `?locale=`:
 
 Admin writes under `/admin/blog` use the `blog.*` permissions for posts and `category.*` and `tag.*` for blog categories and tags, the same codes the admin screens check. Every write leaves an audit record with entity type `blog`.
 
-Live posts join `GET /catalog/sitemap` once per language, so the sitemap pairs each English address with its Bengali one.
+Live posts join `GET /catalog/sitemap` in every language of the shop, so the sitemap pairs each English address with its Bengali one.
 
 ## Admin
 

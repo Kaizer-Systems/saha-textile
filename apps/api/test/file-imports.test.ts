@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { type FileImport, FileImportView } from '@saha-textile/contracts';
 import { ImportRefusedError, type ImportAsked } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -303,5 +305,47 @@ describe('the worker’s round for files that are brought in', () => {
 		await round(stop.signal);
 		until.mockRestore();
 		expect(taken).toHaveLength(2);
+	});
+
+	it('reads a file in its own letters, and rests after a batch while the database answers slowly', async () => {
+		const text = '\uFEFFAWB,Amount ₹\nT1,5.00\n';
+		const bytes = new TextEncoder().encode(text);
+		const own = { ...removing.file, bytes: bytes.byteLength };
+		let file: FileImport = { ...removing, state: 'reading', head: null, file: own };
+		const looks: number[] = [];
+		const parts = {
+			imports: {
+				nextForWork: async () => {
+					looks.push(rested.mock.calls.length);
+					if (looks.length > 1) return null;
+					// A look this long says that the database has much to do.
+					await sleep(80);
+					return file;
+				},
+				change: async (_id: string, _from: unknown, to: Partial<FileImport>) => (file = { ...file, ...to }),
+			},
+			transactions: { withTransaction: async (work: (context: unknown) => unknown) => work({}) },
+			database: { room: async () => null },
+			files: {
+				async *readFrom() {
+					// A letter of three bytes stands in two pieces.
+					yield bytes.slice(0, 15);
+					yield bytes.slice(15);
+				},
+			},
+			works: [{ kind: 'parcels', takeAway: async (_file: FileImport, most: number) => most }],
+			onFault: (error: unknown) => {
+				throw error;
+			},
+		};
+		const rested = vi.spyOn(globalThis, 'setTimeout');
+		await fileImportRound(parts as never, (_bytes, work) => work())(new AbortController().signal);
+		expect(file.head?.heading).toEqual(['AWB', 'Amount ₹']);
+		expect(looks).toEqual([0, 0]);
+		looks.length = 0;
+		file = { ...file, state: 'removing' };
+		await fileImportRound(parts as never, (_bytes, work) => work())(new AbortController().signal);
+		expect(looks).toEqual([0, 1]);
+		rested.mockRestore();
 	});
 });

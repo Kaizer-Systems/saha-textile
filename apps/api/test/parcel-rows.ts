@@ -91,10 +91,12 @@ export class ParcelRows implements BillParcelRowRepository {
 			});
 	}
 	async find(of: StandingParcels, id: string) {
-		return this.standing(of).find((row) => row.id === id) ?? null;
+		// A copy, as from a database: what was read before a change doesn't follow it.
+		return structuredClone(this.standing(of).find((row) => row.id === id) ?? null);
 	}
 	async firstOf(of: StandingParcels, shipmentIds: readonly string[]) {
-		return shipmentIds.flatMap((id) => this.standing(of).find((row) => row.shipmentId === id) ?? []);
+		const rows = shipmentIds.flatMap((id) => this.standing(of).find((row) => row.shipmentId === id) ?? []);
+		return structuredClone(rows);
 	}
 	async replace(rows: readonly KeptParcelRow[]) {
 		this.rows = this.rows.map((row) => structuredClone(rows.find(({ id }) => id === row.id)) ?? row);

@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -145,8 +145,10 @@ Do not wrap external network calls inside a database transaction. Use durable st
   the log. A change with no line would stand in the books without who made it.
 - Ask for a step of its own (`withTransaction(work, { apart: true })`) only for what has to stay when the running step is
   undone. The one use is the ledger made for a role the first time something posts to it (`LedgerService.saveNew`): two
-  first uses at the same moment make one, the refused entry leaves it empty in the chart, and the next one uses it. Its
-  line in the edit log is saved in that same step. The running step began earlier and doesn't see what the other saved.
+  first uses at the same moment make one, the refused entry leaves it empty in the chart, and the next one uses it. That
+  step takes the role's turn (`ledgerRoleTurn`) and looks again who plays the role, so a ledger given the role at that
+  moment is used and none is made. Its line in the edit log is saved in that same step. The running step began earlier and
+  doesn't see what the other saved.
 - Reserve idempotency and correlation data before unsafe retries.
 - Treat an unknown commit result as a reconciliation problem.
 - Test rollback after every participating write.

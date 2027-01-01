@@ -14,6 +14,7 @@ import {
 	splitArrived,
 	transferDispatchPosting,
 	transferEWayBillProblem,
+	transferLeftAt,
 	transferLeftOn,
 	transferReceivePosting,
 	transferRegistrationProblem,
@@ -493,13 +494,18 @@ describe('the day a transfer left', () => {
 			[[packed, left, received], received.at],
 			// A claim on the carrier is recorded: no step, but the transfer changes.
 			[[packed, left, received], '2027-04-20T06:00:00.000Z'],
-		] as const)
+		] as const) {
 			expect(transferLeftOn({ timeline, updatedAt } as never)).toBe('2027-04-01');
+			expect(transferLeftAt({ timeline, updatedAt } as never)).toBe(left.at);
+		}
 	});
 
 	it('is the day of its last change when it has no such step', () => {
 		expect(transferLeftOn({ timeline: [packed], updatedAt: '2027-03-31T20:30:00.000Z' } as never)).toBe(
 			'2027-04-01',
+		);
+		expect(transferLeftAt({ timeline: [packed], updatedAt: '2027-03-31T20:30:00.000Z' } as never)).toBe(
+			'2027-03-31T20:30:00.000Z',
 		);
 	});
 });

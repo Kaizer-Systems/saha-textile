@@ -45,8 +45,12 @@ export const TRANSFER_LEDGERS: ChartTemplateLedger[] = [
  * transfer that has no such step.
  */
 export function transferLeftOn(transfer: Pick<StockTransfer, 'timeline' | 'updatedAt'>): string {
-	const step = transfer.timeline.find((s) => s.status === 'in_transit');
-	return istDay(step?.at ?? transfer.updatedAt);
+	return istDay(transferLeftAt(transfer));
+}
+
+/** The moment the goods left: both places' details on the transfer's papers are those of this moment. */
+export function transferLeftAt(transfer: Pick<StockTransfer, 'timeline' | 'updatedAt'>): string {
+	return transfer.timeline.find((step) => step.status === 'in_transit')?.at ?? transfer.updatedAt;
 }
 
 /** A posting row for one end of the transfer: the sending location or the receiving one. */

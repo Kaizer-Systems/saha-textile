@@ -262,7 +262,7 @@ function setup(
 			list: vi.fn(async () => ({ items: [FACTS['v_kan'], FACTS['v_mul'], FACTS['v_odd']], total: 3 })),
 		} as never,
 		{ save: async (hold: Record<string, unknown>) => void holds.push(hold) } as never,
-		{ list: async () => LOCATIONS } as never,
+		{ list: async () => LOCATIONS, versionAt: options.versionAt ?? (async () => null) } as never,
 		{
 			getRegistration: async (id: string) => REGISTRATIONS.find((r) => r.id === id) ?? null,
 			findRegistrationByGstin: async (gstin: string) => REGISTRATIONS.find((r) => r.gstin === gstin) ?? null,
@@ -1165,13 +1165,39 @@ describe('the transfer’s print (N7, N8)', () => {
 				doc: 'deliveryChallan',
 				id: sent.id,
 				locationId: 'loc_bar',
-				issuedAt: sent.createdAt,
+				issuedAt: NOW.toISOString(),
 			}),
 		]);
 		expect(cross.sellers).toEqual([expect.objectContaining({ doc: 'taxInvoice', locationId: 'loc_bar' })]);
 		const far = setup({ scope: { all: false, ids: ['loc_nogst'] } });
 		far.store.set('t', gone);
 		await expect(far.service.print('t', far.principal)).rejects.toThrow('location_out_of_scope');
+	});
+
+	it('prints both shops as they were when the goods left, however often either has moved since', async () => {
+		const versionAt = vi.fn(async (id: string, at: string) => ({
+			...LOCATIONS.find((l) => l.id === id),
+			name: `${id} of ${at.slice(0, 10)}`,
+			address: `${id} old road`,
+			city: 'Kolkata',
+			pin: '700001',
+		}));
+		const s = setup({ versionAt });
+		const asked = await packing(s);
+		const sent = await s.service.pack(asked.id, pack(asked), s.principal, new Date('2026-11-25T06:30:00.000Z'));
+		s.store.set(sent.id, { ...sent, createdAt: '2026-11-20T06:30:00.000Z' });
+		await s.service.print(sent.id, s.principal);
+		const left = '2026-11-25T06:30:00.000Z';
+		expect(versionAt.mock.calls).toEqual([
+			['loc_bar', left],
+			['loc_sl', left],
+		]);
+		expect(s.printed[0]![1]).toMatchObject({
+			values: { purpose: expect.stringContaining('from loc_bar of 2026-11-25 to our own loc_sl of 2026-11-25') },
+			parties: { consignee: { lines: ['loc_sl of 2026-11-25', 'loc_sl old road, Kolkata, 700001'] } },
+		});
+		// The sender's own details are those of that moment too, not of the day the transfer was asked for.
+		expect(s.sellers).toEqual([expect.objectContaining({ locationId: 'loc_bar', issuedAt: left })]);
 	});
 });
 

@@ -2,7 +2,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { getMongoose } from '@saha-textile/adapters-db-mongo';
 import {
 	BankLineLink,
-	DayChange,
+	DayChangeWrite,
 	EmployeeWrite,
 	JournalVoucherWrite,
 	LocationUpdate,
@@ -78,7 +78,12 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 				});
 	};
 	const sunday31 = (change: object) =>
-		attendance().change(owner, ids.bina, '2027-01-31', DayChange.parse({ reason: 'Asked for it', ...change }));
+		attendance().change(
+			owner,
+			ids.bina,
+			'2027-01-31',
+			DayChangeWrite.parse({ reason: 'Asked for it', version: null, ...change }),
+		);
 	const vouchers = () => getMongoose().connection.collection('journalVouchers').countDocuments();
 	/** The books after so many months of salaries, `owed` of them not paid yet. */
 	const after = (months: number, owed = 0) => ({
@@ -189,7 +194,7 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 	});
 
 	it('is booked and paid that Saturday once the Sunday is a day off for both', async () => {
-		await sunday31({ status: 'weekly_off' });
+		await sunday31({ status: 'weekly_off', version: 0 });
 		await payroll().prepare('2027-01');
 		expect((await run('2027-01')).postHold).toBeNull();
 		await publish('2027-01');

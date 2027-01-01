@@ -15,7 +15,7 @@ import {
 import {
 	BiometricUploadWrite,
 	type CalendarDayWrite,
-	DayChange,
+	DayChangeWrite,
 	EmployeeWrite,
 	LeaveAsk,
 	LeaveRequestWrite,
@@ -62,8 +62,9 @@ const PENALTIES = {
 		},
 	],
 };
+/** Said of a day that was marked once. */
 const said = (status: 'present' | 'absent', reason: string) =>
-	DayChange.parse({ status, leaveKey: null, inAt: null, outAt: null, reason });
+	DayChangeWrite.parse({ status, leaveKey: null, inAt: null, outAt: null, reason, version: 0 });
 
 describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;

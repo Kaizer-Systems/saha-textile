@@ -513,6 +513,10 @@ export const DayChange = z.object({
 });
 export type DayChange = z.infer<typeof DayChange>;
 
+/** AT3: a day's change as the grid sends it, over the day it showed: null for a day not kept yet. An older one is refused. */
+export const DayChangeWrite = DayChange.extend({ version: z.number().int().nonnegative().nullable() });
+export type DayChangeWrite = z.infer<typeof DayChangeWrite>;
+
 /**
  * AT1-AT3: one person's day. Marked by the person (in and out, the server's time) or set by someone with the right
  * to; a manager's change waits as `pending` until someone with "Approve attendance changes" approves it.

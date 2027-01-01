@@ -1,5 +1,7 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	type AttendanceDay,
+	DayChangeWrite,
 	EmployeeWrite,
 	type IncrementPlan,
 	IncrementPlanWrite,
@@ -22,7 +24,7 @@ import { oneStore } from './accuracy/one-store';
 
 /**
  * Two people have one form of pay or of the accounts open: where money lands, an increment plan, a payslip
- * of a draft. A save goes through only over the copy its
+ * of a draft, or a day of attendance. A save goes through only over the copy its
  * form was filled from, on the whole API and the replica set.
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/pay-and-accounts-forms-replica-set.test.ts
@@ -36,6 +38,7 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 	let ledgers: [bank: string, cash: string];
 
 	let asha = '';
+	let storeId = '';
 
 	/** What a form opens with, a minute after whatever was saved last: each save has a time of its own. */
 	const opened =
@@ -47,12 +50,19 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 	const landing = () => service(app, MoneyLandingService);
 	const increments = () => service(app, IncrementsService);
 	const plan = async () => (await increments().plansList()).find(({ name }) => name === 'Shop staff');
+	const attendance = () => service(app, AttendanceDaysService);
+	/** Asha's first of February in the location's month; undefined until somebody has saved it. */
+	const day = async () => {
+		const { people } = await attendance().grid(owner, '2027-02', storeId);
+		return people.find(({ employeeId }) => employeeId === asha)?.days.find((one) => one.day === '2027-02-01');
+	};
 	const run = async () => (await service(app, PayrollService).getRun(MONTH, owner)) as PayrollRun;
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
 		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-02-01T12:30:00+05:30') });
 		const shop = await oneStore(app, '2026-04-01');
+		storeId = shop.storeId;
 		ledgers = [shop.bankId, shop.books.ledgerId('Cash')];
 		// January's payroll, a draft.
 		await service(app, CompanyService).saveFeatures({ payroll: true }, OWNER_ID, true, null);
@@ -66,11 +76,10 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 			structure: { basic: 20_000 },
 		});
 		asha = (await service(app, PayrollService).createEmployee(hired)).id;
-		const attendance = service(app, AttendanceDaysService);
 		const mark = { status: 'present' as const, reason: 'Full attendance' };
 		for (let day = 1; day <= 31; day += 1)
-			await attendance.markEveryone(owner, shop.storeId, `${MONTH}-${String(day).padStart(2, '0')}`, mark);
-		await attendance.lock(owner, MONTH);
+			await attendance().markEveryone(owner, shop.storeId, `${MONTH}-${String(day).padStart(2, '0')}`, mark);
+		await attendance().lock(owner, MONTH);
 		await service(app, PayrollService).prepare(MONTH);
 	}, 240_000);
 	afterAll(async () => {
@@ -129,6 +138,25 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 			value: rs,
 			older: 'payroll_run_changed',
 			line: 'payroll.payslip.edit',
+		}),
+		// The first save is of a day nobody has kept yet.
+		'a day of attendance': form<AttendanceDay | undefined>({
+			open: opened(day),
+			save: (found, n) =>
+				attendance().change(
+					owner,
+					asha,
+					'2027-02-01',
+					DayChangeWrite.parse({
+						status: 'absent',
+						reason: `Did not come ${n}`,
+						version: found?.version ?? null,
+					}),
+				),
+			now: async () => (await day())?.reason,
+			value: (n) => `Did not come ${n}`,
+			older: 'attendance_day_changed',
+			line: 'attendance.day.change',
 		}),
 	});
 });

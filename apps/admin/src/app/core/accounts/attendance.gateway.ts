@@ -14,6 +14,7 @@ import type {
 	CalendarDay,
 	CalendarDayWrite,
 	DayChange,
+	DayChangeWrite,
 	LeaveAsk,
 	LeaveFormView,
 	LeaveRequestWrite,
@@ -91,7 +92,7 @@ export class AttendanceGateway {
 		return this.http.get<AttendanceMonthGrid>(this.api('grid'), { params: { month, locationId } });
 	}
 
-	change(employeeId: string, day: string, change: DayChange): Observable<AttendanceDay> {
+	change(employeeId: string, day: string, change: DayChangeWrite): Observable<AttendanceDay> {
 		return this.http.put<AttendanceDay>(this.api(this.dayPath(employeeId, day)), change, QUIET);
 	}
 

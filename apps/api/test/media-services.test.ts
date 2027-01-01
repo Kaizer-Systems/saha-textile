@@ -380,11 +380,18 @@ describe('MediaService', () => {
 				deps.storageCheck as never,
 				renamer as never,
 			);
-		const renamer = { renames: vi.fn(() => true), rename: vi.fn(async () => ({ phase: 'queued' })) };
+		const renamer = {
+			renames: vi.fn(() => true),
+			rename: vi.fn(async (_by: string, _id: string, _slug: string, alongside: () => Promise<void>) => {
+				await alongside();
+				return { phase: 'queued' };
+			}),
+		};
 		await withRenamer(renamer).updateText('a1', 'med_1', { slug: 'new', alt: { en: 'A' } } as never);
-		// The text is saved now; the name changes with the new files.
-		expect(deps.assets.change).toHaveBeenCalledWith('med_1', { text: { alt: { en: 'A' } } }, undefined);
-		expect(renamer.rename).toHaveBeenCalledWith('a1', 'med_1', 'new');
+		// The words are saved in the step that starts the run; the name changes with the new files.
+		expect(renamer.rename).toHaveBeenCalledWith('a1', 'med_1', 'new', expect.any(Function));
+		expect(deps.assets.change).toHaveBeenCalledExactlyOnceWith('med_1', { text: { alt: { en: 'A' } } }, undefined);
+		expect(deps.audit.append).toHaveBeenCalledOnce();
 		expect(deps.queue.enqueue).not.toHaveBeenCalled();
 		deps.assets.change.mockClear();
 		const busy = {

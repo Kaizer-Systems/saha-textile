@@ -133,11 +133,14 @@ describe('Replace a photo: the remaining cases', () => {
 
 	it('refuses a new web name for a file, a photo of no known size, or one that started meanwhile', async () => {
 		const file = setup({ files: [photo('med_file', { kind: 'file', originalFormat: 'application/pdf' })] });
-		expect(await refusalCode(file.service.rename('adm_1', 'med_file', 'new-name'))).toBe('not_a_photo');
+		const words = async () => undefined;
+		expect(await refusalCode(file.service.rename('adm_1', 'med_file', 'new-name', words))).toBe('not_a_photo');
 		const unsized = setup({ files: [photo('med_unsized', { width: null })] });
-		expect(await refusalCode(unsized.service.rename('adm_1', 'med_unsized', 'new-name'))).toBe('not_a_photo');
+		expect(await refusalCode(unsized.service.rename('adm_1', 'med_unsized', 'new-name', words))).toBe(
+			'not_a_photo',
+		);
 		const raced = setup({ files: [photo('med_raced')], started: false });
-		expect(await refusalCode(raced.service.rename('adm_1', 'med_raced', 'new-name'))).toBe('rename_waits');
+		expect(await refusalCode(raced.service.rename('adm_1', 'med_raced', 'new-name', words))).toBe('rename_waits');
 	});
 
 	it('brings a profile up to date page by page, skipping photos with nothing older or no original, as the system', async () => {
@@ -190,7 +193,7 @@ describe('Replace a photo: the remaining cases', () => {
 		expect(keyless.queue.enqueue).not.toHaveBeenCalled();
 		const failing = photo('med_fail', {
 			replacing: {
-				key: 'media/med_fail/new.jpg',
+				key: 'media/med_fail/original-20261116000000.jpg',
 				contentType: 'image/jpeg',
 				byteSize: 1,
 				width: 1,
@@ -199,13 +202,15 @@ describe('Replace a photo: the remaining cases', () => {
 				phase: 'uploading',
 			},
 		});
-		const left = [{ keys: ['media/med_fail/new.jpg'], bytes: 0, deleteAfter: '2026-11-16T00:00:00.000Z' }];
+		const left = [
+			{ keys: ['media/med_fail/original-20261116000000.jpg'], bytes: 0, deleteAfter: '2026-11-16T00:00:00.000Z' },
+		];
 		const moved = { ...failing, replacing: null, keptFiles: left } as MediaAsset;
 		const broken = setup({ files: [failing], moved, queueAway: true });
 		await expect(broken.service.cancel('med_fail')).resolves.toBeUndefined();
 		expect(broken.queue.enqueue).toHaveBeenCalledWith({
 			type: 'delete-objects',
-			keys: ['media/med_fail/new.jpg'],
+			keys: ['media/med_fail/original-20261116000000.jpg'],
 			urls: [],
 		});
 		// It stays among the kept files, where the daily sweep finds it.

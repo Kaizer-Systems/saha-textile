@@ -96,6 +96,14 @@
 		{
 			"in": ["MongoProductRepository.change"],
 			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
+		},
+		{
+			"in": ["MongoPageLayoutRepository.lock"],
+			"reason": "Each try is made only when the one before it found nothing to change, so one of the two writes."
+		},
+		{
+			"in": ["composePageBuilderJobs"],
+			"reason": "The night's checks, the old versions and the jobs that warm a page don't depend on each other. After a stop the next night does them again."
 		}
 	],
 	"each": [
@@ -106,6 +114,18 @@
 		{
 			"in": ["MongoMediaFolderRepository.recountWrong"],
 			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
+		},
+		{
+			"in": ["MongoPageLayoutRepository.prune"],
+			"reason": "Each layout's old versions go by themselves, in one delete. After a stop the next night removes the rest."
+		},
+		{
+			"in": ["seedLegalPages"],
+			"reason": "Each page is written once, and only where it is missing. After a stop the next release writes the rest."
+		},
+		{
+			"in": ["PageGoLiveService.settleWaiting"],
+			"reason": "Each waiting Go Live leaves the list in a step of its own, with what becomes of it. After a stop the next minute takes the rest."
 		}
 	],
 	"toDo": {
@@ -213,17 +233,6 @@
 				"ReconcileService.saveRule": 2
 			},
 			"each": ["ReconcileService.acceptSure", "ReconcileService.confirmMany", "SettlementsService.import"]
-		},
-		"api/blog": {
-			"several": {
-				"BlogAdminService.goLive": 2,
-				"BlogAdminService.remove": 2,
-				"BlogAdminService.removeTerm": 3,
-				"BlogAdminService.saveTerm": 2,
-				"BlogAdminService.takeDown": 2,
-				"BlogAdminService.update": 3
-			},
-			"each": []
 		},
 		"api/cart": {
 			"several": {
@@ -402,12 +411,6 @@
 			},
 			"each": ["BooksCatchUpService.releaseReceiptTdsLegs", "LedgerService.runDueReversals"]
 		},
-		"api/legal": {
-			"several": {
-				"LegalPagesService.save": 2
-			},
-			"each": []
-		},
 		"api/locations": {
 			"several": {
 				"LocationsService.keep": 2
@@ -474,20 +477,6 @@
 		},
 		"api/page-builder": {
 			"several": {
-				"PageBlocksService.remove": 2,
-				"PageBlocksService.update": 2,
-				"PageBuilderService.rename": 2,
-				"PageBuilderService.saveDraft": 2,
-				"PageBuilderService.saveSettings": 2,
-				"PageGoLiveService.askReview": 2,
-				"PageGoLiveService.bringBack": 2,
-				"PageGoLiveService.cancelSwitch": 2,
-				"PageGoLiveService.cancelWaiting": 2,
-				"PageGoLiveService.closeReview": 2,
-				"PageGoLiveService.goLive": 4,
-				"PageGoLiveService.putBack": 2,
-				"PageGoLiveService.safeMode": 2,
-				"PageGoLiveService.settleWaiting": 6,
 				"PagePreviewService.exchange": 3,
 				"composePageBuilderJobs": 2
 			},
@@ -676,7 +665,6 @@
 				"printDocumentsAtTheirLocation": 2,
 				"refundVouchersPerEvent": 4,
 				"seedProfilesAndNameVersions": 3,
-				"seedTodaysHomePage": 3,
 				"settleOfferSmsHours": 3,
 				"splitMessageTemplatesByChannel": 4,
 				"stampLinesWithTheirRegistration": 2,

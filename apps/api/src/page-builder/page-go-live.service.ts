@@ -474,7 +474,8 @@ export class PageGoLiveService {
 				if (!held && problems.length) continue;
 				const from = Date.parse(row.entry.from) < now.getTime() ? now.toISOString() : row.entry.from;
 				const ended = !held && !!row.entry.until && endMoment(row.entry.until) <= new Date(from);
-				const settled = await this.takeOffWaiting(pageType, row, now, async (context) => {
+				const settled = await this.builder.inOneStep(async (context) => {
+					if (!(await this.takeOffWaiting(pageType, row, now))) return false;
 					if (held || ended)
 						await this.builder.record(
 							null,
@@ -492,6 +493,7 @@ export class PageGoLiveService {
 							{ byItself: true },
 							context,
 						);
+					return true;
 				});
 				if (!settled || held || ended) continue;
 				await this.builder.warmSwitches(pageType, now, Date.parse(from) <= now.getTime());
@@ -502,28 +504,24 @@ export class PageGoLiveService {
 	}
 
 	/**
-	 * One waiting Go Live leaves the page's list in one step with what becomes of it. The list is read in the step: one
-	 * asked for meanwhile stays on it, and one cancelled or settled meanwhile is left alone (false).
+	 * One waiting Go Live leaves the page's list, in the step that also saves what becomes of it. The list is read in that
+	 * step: one asked for meanwhile stays on it, and one cancelled or settled meanwhile is left alone (false).
 	 */
-	private takeOffWaiting(
+	private async takeOffWaiting(
 		pageType: PageTypeKey,
 		{ entry, requestedAt }: PendingGoLive,
 		now: Date,
-		settle: (context?: TransactionContext) => Promise<void>,
 	): Promise<boolean> {
-		return this.builder.inOneStep(async (context) => {
-			const pending = await this.waitingOn(pageType);
-			const keep = pending.filter(
-				(row) =>
-					row.requestedAt !== requestedAt ||
-					row.entry.revisionId !== entry.revisionId ||
-					row.entry.from !== entry.from,
-			);
-			if (keep.length === pending.length) return false;
-			await this.layouts.setPending(pageType, WHOLE_PAGE, keep, now.toISOString());
-			await settle(context);
-			return true;
-		});
+		const pending = await this.waitingOn(pageType);
+		const keep = pending.filter(
+			(row) =>
+				row.requestedAt !== requestedAt ||
+				row.entry.revisionId !== entry.revisionId ||
+				row.entry.from !== entry.from,
+		);
+		if (keep.length === pending.length) return false;
+		await this.layouts.setPending(pageType, WHOLE_PAGE, keep, now.toISOString());
+		return true;
 	}
 
 	/** Takes a waiting Go Live off (E5 "Wait" after all). */

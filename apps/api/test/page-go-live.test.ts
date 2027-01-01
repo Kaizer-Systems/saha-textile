@@ -1,4 +1,10 @@
-import { type MediaAsset, PageSection, SECTION_DEFINITIONS, type SavedBlock } from '@saha-textile/contracts';
+import {
+	type GoLiveRequest,
+	type MediaAsset,
+	PageSection,
+	SECTION_DEFINITIONS,
+	type SavedBlock,
+} from '@saha-textile/contracts';
 import { SECTION_BUDGETS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -56,7 +62,7 @@ function harness(options: { superAdmin?: boolean; blocks?: SavedBlock[] } = {}) 
 	const store = memoryLayouts();
 	const photos = new Map<string, MediaAsset>([['med_ready', photo('med_ready', 'ready')]]);
 	const settings = new Map<string, unknown>();
-	const audit = { append: vi.fn(async () => undefined) };
+	const audit = { append: vi.fn(async (_line: unknown) => undefined) };
 	const queue = { enqueue: vi.fn(async () => undefined) };
 	const settingsRepo = {
 		get: vi.fn(async (key: string) =>
@@ -255,7 +261,7 @@ describe('Go Live (E2, Q10 A)', () => {
 		expect(h.settings.get('storefront.pageBuilder')).toBeUndefined();
 		expect((await h.store.repo.revision(draft))?.wentLiveAt).toBe(T0.toISOString());
 		expect((await h.goLive.alerts(OWNER)).reviews).toEqual([]);
-		expect(h.audit.append).toHaveBeenCalledWith(
+		expect(h.audit.append.mock.calls.map(([line]) => line)).toContainEqual(
 			expect.objectContaining({ action: 'page_layout.go_live', entityId: id }),
 		);
 		// The shop draws it.
@@ -441,7 +447,7 @@ describe('the same Go Live pressed again', () => {
 			from: later(60).toISOString(),
 			until: later(120).toISOString(),
 		};
-		const press = async (id: string, request: typeof planned | typeof now, minute: number) =>
+		const press = async (id: string, request: GoLiveRequest, minute: number) =>
 			(await h.goLive.goLive('adm_1', id, request, OWNER, later(minute))).page.schedule;
 		const first = await press(puja.id, planned, 2);
 		expect(first).toHaveLength(2);

@@ -1778,7 +1778,8 @@ export const scenarios = [
 			check(by.depreciation.state === 'attention', 'Depreciation to March still due on the computer');
 			check(by.closing.state === 'attention', 'No closing entries yet');
 			check(!view.canClose, 'The year cannot be closed yet');
-			await admin.ok('POST', '/admin/accounts/year-close/2026-27/confirm', { accruals: true });
+			const { revision } = view;
+			await admin.ok('POST', '/admin/accounts/year-close/2026-27/confirm', { accruals: true, revision });
 			const plBefore = await admin.ok('GET', '/admin/accounts/reports/statements/profitLoss', undefined, {
 				asAt: '2027-03-31',
 			});

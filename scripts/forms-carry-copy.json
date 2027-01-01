@@ -153,7 +153,6 @@
 			"PUT /admin/catalog/products/:idOrSlug/bundle/details",
 			"PUT /admin/catalog/bundle-price-methods/:id",
 			"POST /admin/catalog/product-drafts/:id"
-		],
-		"pay, attendance and the year's end": ["POST /admin/accounts/year-close/:year/confirm"]
+		]
 	}
 }

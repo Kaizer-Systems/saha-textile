@@ -11,12 +11,14 @@ import {
 	MoneyLandingWrite,
 	type PayrollRun,
 	PayslipEditsWrite,
+	type YearCloseView,
 } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, vi } from 'vitest';
 
 import { CompanyService } from '../src/company/company.service';
 import { GstOpeningService } from '../src/gst/gst-opening.service';
 import { MoneyLandingService } from '../src/ledger/money-landing';
+import { YearCloseService } from '../src/ledger/year-close';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { IncrementsService } from '../src/payroll/increments';
 import { PayrollService } from '../src/payroll/payroll.service';
@@ -33,6 +35,9 @@ import { oneStore } from './accuracy/one-store';
  */
 const DATABASE = 'saha_textile_pay_and_accounts_forms_test';
 const MONTH = '2027-01';
+const YEAR = '2026-27';
+/** A day the year is over on. */
+const AFTER = new Date('2027-04-20T12:00:00+05:30');
 
 describe.skipIf(!canRun())('a form of pay or the accounts two people have open', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
@@ -61,6 +66,7 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 		const { people } = await attendance().grid(owner, '2027-02', storeId);
 		return people.find(({ employeeId }) => employeeId === asha)?.days.find((one) => one.day === '2027-02-01');
 	};
+	const years = () => service(app, YearCloseService);
 	const run = async () => (await service(app, PayrollService).getRun(MONTH, owner)) as PayrollRun;
 
 	beforeAll(async () => {
@@ -183,6 +189,21 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 			value: rs,
 			older: 'gst_opening_changed',
 			line: 'gst.opening.record',
+		}),
+		// The first save is of a year nobody has worked on yet.
+		'what a year is closed with': form<YearCloseView>({
+			open: () => years().view(YEAR),
+			save: ({ revision }, n) =>
+				years().confirm(
+					YEAR,
+					{ accruals: true, suspenseNote: `Looked into ${n}`, profitChoice: null, revision },
+					owner,
+					AFTER,
+				),
+			now: async () => (await years().view(YEAR)).suspenseNote,
+			value: (n) => `Looked into ${n}`,
+			older: 'year_close_changed',
+			line: null,
 		}),
 	});
 });

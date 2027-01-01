@@ -72,6 +72,7 @@ const plan = (over: Record<string, unknown> = {}) => ({
 });
 const year = (over: Record<string, unknown> = {}) => ({
 	year: '2025-26',
+	revision: 3,
 	from: '2025-04-01',
 	to: '2026-03-31',
 	kind: 'partnership',
@@ -132,6 +133,12 @@ const COMPANY = year({
 	profitPlan: plan({ option: 'to_general_reserve', profitPaise: 5_00_000_00, reservePaise: 50_000_00 }),
 });
 
+const CHANGED = 'Someone else changed this year just now. The page has been read again; check it and press again.';
+const REFUSALS = {
+	year_close_problem_year_close_closed: 'This year is already closed.',
+	year_close_problem_year_close_changed: CHANGED,
+};
+
 function mount(view: unknown, gateway: Record<string, unknown> = {}, permissions = ALL) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -146,7 +153,7 @@ function mount(view: unknown, gateway: Record<string, unknown> = {}, permissions
 		imports: [
 			YearClosePage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: { year_close_problem_year_close_closed: 'This year is already closed.' } },
+				langs: { en: REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -386,6 +393,7 @@ describe('a company’s general reserve, and picking and saving a choice (YC1)',
 		await settle(fixture);
 		expect(calls.confirm).toHaveBeenCalledWith('2025-26', {
 			profitChoice: choice('to_general_reserve', { reserveBasis: 'amount', reserveValue: 25_000 }),
+			revision: 3,
 		});
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('year_close_saved');
 		expect(page.picked()).toBeNull();
@@ -459,5 +467,73 @@ describe('a loss year and a refused choice at year close (YC1)', () => {
 		expect(notifier.showError).toHaveBeenCalledWith('This year is already closed.');
 		expect(page.picked()).toEqual(choice('to_general_reserve', { reserveBasis: 'amount', reserveValue: 30_000 }));
 		expect(page.dirty()).toBe(true);
+	});
+});
+
+describe('a choice picked while the year moves on', () => {
+	const KEPT = choice('keep', { reserveValue: 10 });
+	/** The page over a year that stands as `stands` says each time it is read or a step answers. */
+	const moving = async (gateway: Record<string, unknown> = {}) => {
+		let stands: Record<string, unknown> = COMPANY;
+		const answer = () => of(stands);
+		const harness = await opened(COMPANY, {
+			view: vi.fn(answer),
+			confirm: vi.fn(answer),
+			postClosing: vi.fn(answer),
+			...gateway,
+		});
+		const move = (over: Record<string, unknown>) => {
+			stands = { ...stands, ...over };
+		};
+		const read = async (over: Record<string, unknown>) => {
+			move(over);
+			await harness.page.view.refetch();
+			await settle(harness.fixture);
+		};
+		return { ...harness, read, move };
+	};
+
+	it('is saved over the year it was picked on; refused, it stays and the next press goes over what was read', async () => {
+		const confirm = vi
+			.fn()
+			.mockReturnValueOnce(
+				throwError(() => ({
+					error: { error: { issues: [{ code: 'year_close_changed', message: 'year_close_changed' }] } },
+				})),
+			)
+			.mockReturnValue(of(COMPANY));
+		const { page, notifier, read } = await moving({ confirm });
+		page.pickChoice('keep');
+		// Somebody else saves another choice, and the page reads the year by itself.
+		await read({ revision: 4, profitChoice: choice('to_general_reserve', { reserveValue: 25 }) });
+		await page.saveChoice();
+		expect(confirm).toHaveBeenLastCalledWith('2025-26', { profitChoice: KEPT, revision: 3 });
+		expect(notifier.showError).toHaveBeenCalledWith(CHANGED);
+		expect(page.picked()).toEqual(KEPT);
+		await page.saveChoice();
+		expect(confirm).toHaveBeenLastCalledWith('2025-26', { profitChoice: KEPT, revision: 4 });
+		expect(page.picked()).toBeNull();
+	});
+
+	it('goes over the person’s own steps, and over nobody else’s choice', async () => {
+		const { page, calls, move } = await moving();
+		page.pickChoice('keep');
+		move({ revision: 4, accrualsConfirmedAt: '2026-05-10T06:00:00.000Z' });
+		await page.confirmAccruals();
+		expect(calls.confirm).toHaveBeenLastCalledWith('2025-26', { accruals: true, revision: 3 });
+		await page.saveChoice();
+		expect(calls.confirm).toHaveBeenLastCalledWith('2025-26', { profitChoice: KEPT, revision: 4 });
+		page.pickChoice('keep');
+		move({ revision: 6, profitChoice: choice('to_general_reserve', { reserveValue: 25 }) });
+		await page.postClosing();
+		await page.saveChoice();
+		expect(calls.confirm).toHaveBeenLastCalledWith('2025-26', { profitChoice: KEPT, revision: 4 });
+	});
+
+	it('stays with its year when another year is opened', async () => {
+		const { page } = await opened(COMPANY);
+		page.pickChoice('keep');
+		page.pick('2024-25');
+		expect([page.picked(), page.dirty()]).toEqual([null, false]);
 	});
 });

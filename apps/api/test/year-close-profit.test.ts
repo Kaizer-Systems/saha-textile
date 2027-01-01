@@ -696,7 +696,7 @@ describe('choosing where the profit goes', () => {
 		const toCapital = { option: 'to_capital_keep_drawings', reserveBasis: 'percent', reserveValue: 0 } as const;
 		const view = await service.confirm(
 			YEAR,
-			{ accruals: false, suspenseNote: null, profitChoice: toCapital },
+			{ accruals: false, suspenseNote: null, profitChoice: toCapital, revision: 0 },
 			ca,
 			now,
 		);
@@ -704,12 +704,17 @@ describe('choosing where the profit goes', () => {
 		expect(store.save.mock.calls.map(([saved]) => saved.profitChoice)).toEqual([toCapital]);
 		const deed = { option: 'deed', reserveBasis: 'percent', reserveValue: 0 } as const;
 		await expect(
-			service.confirm(YEAR, { accruals: false, suspenseNote: null, profitChoice: deed }, ca, now),
+			service.confirm(YEAR, { accruals: false, suspenseNote: null, profitChoice: deed, revision: 1 }, ca, now),
 		).rejects.toMatchObject(refusal('profit_choice_not_offered'));
 		// No profile yet: a company's choices.
 		const company = build({ profile: null });
 		await expect(
-			company.service.confirm(YEAR, { accruals: false, suspenseNote: null, profitChoice: toCapital }, ca, now),
+			company.service.confirm(
+				YEAR,
+				{ accruals: false, suspenseNote: null, profitChoice: toCapital, revision: 0 },
+				ca,
+				now,
+			),
 		).rejects.toMatchObject(refusal('profit_choice_not_offered'));
 		expect(company.store.save).not.toHaveBeenCalled();
 	});

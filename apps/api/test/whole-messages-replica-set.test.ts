@@ -74,7 +74,10 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 		vi.setSystemTime(NOW);
 		at(LateOrderNotices).onModuleInit();
 		const { bankId } = await oneStore(app, '2026-04-01');
-		await at(MoneyLandingService).save(MoneyLandingWrite.parse({ receivedByBank: bankId }), OWNER_ID);
+		await at(MoneyLandingService).save(
+			MoneyLandingWrite.parse({ receivedByBank: bankId, expectedUpdatedAt: null }),
+			OWNER_ID,
+		);
 		await addCatalogue();
 	}, 240_000);
 	beforeEach(() => {

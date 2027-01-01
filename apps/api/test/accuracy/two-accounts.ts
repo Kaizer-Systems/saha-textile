@@ -70,7 +70,11 @@ export class TwoAccounts {
 		this.bankId = made.bankId;
 		await this.switches({ tax_invoices: true, business_accounts: true });
 		await service(this.app, MoneyLandingService).save(
-			MoneyLandingWrite.parse({ receivedByBank: made.bankId, paidByBank: made.bankId }),
+			MoneyLandingWrite.parse({
+				receivedByBank: made.bankId,
+				paidByBank: made.bankId,
+				expectedUpdatedAt: null,
+			}),
 			OWNER_ID,
 		);
 		// Delivery is not under test: every parcel goes free.

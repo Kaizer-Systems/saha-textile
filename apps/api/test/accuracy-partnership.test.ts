@@ -341,6 +341,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				receivedByBank: books.ledgerId('HDFC current account'),
 				paidByBank: books.ledgerId('HDFC current account'),
 				paidInCash: books.ledgerId('Cash'),
+				expectedUpdatedAt: null,
 			}),
 			OWNER_ID,
 		);

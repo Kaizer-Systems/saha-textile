@@ -39,10 +39,10 @@ import { LocationsService } from '../src/locations/locations.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 import { PurchaseReturnsService } from '../src/purchasing/purchase-returns.service';
 import { ShippingAdminService } from '../src/shipping/shipping-admin.service';
-import { bootOn, canRun, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
 import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
-import { oneWithItsLine } from './accuracy/line-with-step';
+import { eachKeepsTheFirstSave, type Form, form } from './accuracy/one-form';
 import { oneStore, supplierOf } from './accuracy/one-store';
 
 /**
@@ -54,21 +54,6 @@ import { oneStore, supplierOf } from './accuracy/one-store';
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/forms-with-their-copy-replica-set.test.ts
  */
 const DATABASE = 'saha_textile_forms_with_their_copy_test';
-
-/** One form: what it opens with, its save with the `n`th value typed, the value as it is stored, and what refuses it. */
-interface Form<Opened> {
-	open: () => Promise<Opened>;
-	save: (opened: Opened, n: number) => Promise<unknown>;
-	now: () => Promise<unknown>;
-	value: (n: number) => unknown;
-	/** What an older form is refused with. */
-	older: string;
-	/** What the second of two saves of the same moment is refused with, where that isn't the same. */
-	atOnce?: string;
-	/** Its line in the edit log; null where the save is one record with none. */
-	line: string | null;
-}
-const form = <Opened>(one: Form<Opened>) => one as Form<unknown>;
 
 describe.skipIf(!canRun())('a form two people have open', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
@@ -333,41 +318,7 @@ describe.skipIf(!canRun())('a form two people have open', { timeout: 120_000 }, 
 		}),
 	};
 
-	describe.each(Object.entries(FORMS))('%s', (_name, { open, save, now, value, older, atOnce, line }) => {
-		const lines = () => (line ? AuditLogModel.countDocuments({ action: line }) : Promise.resolve(0));
-		const added = line ? 1 : 0;
-
-		it('keeps what the first one saved, when the second one saves the form opened before', async () => {
-			await save(await open(), 1);
-			const [first, second] = [await open(), await open()];
-			const had = await lines();
-			await save(first, 2);
-			expect(await refusal(save(second, 3))).toBe(older);
-			expect([await now(), await lines()]).toEqual([value(2), had + added]);
-			// Opened again, the second one's goes in.
-			await save(await open(), 3);
-			expect(await now()).toEqual(value(3));
-		});
-
-		it('takes one of two saves of the same moment', async () => {
-			for (let round = 0; round < 5; round += 1) {
-				const opened = await open();
-				const typed = [10 + 2 * round, 11 + 2 * round];
-				const had = await lines();
-				const saves = await raceAtOnce(2, (index) => save(opened, typed[index] as number));
-				const won = saves.filter(({ ok }) => ok);
-				expect(won).toHaveLength(1);
-				expect([older, atOnce]).toContain(await refusal(Promise.reject(saves.find(({ ok }) => !ok)?.error)));
-				expect([await now(), await lines()]).toEqual([value(typed[won[0]?.index ?? 0] as number), had + added]);
-			}
-		});
-
-		it.skipIf(!line)('is saved whole with its line, or not at all', async () => {
-			const opened = await open();
-			await oneWithItsLine(line as string, () => save(opened, 4));
-			expect(await now()).toEqual(value(4));
-		});
-	});
+	eachKeepsTheFirstSave(FORMS);
 
 	it('says no key of a path and no GSTIN, in a refusal or in the edit log', async () => {
 		const { gstin } = await found(company().registrations(), registrationId);

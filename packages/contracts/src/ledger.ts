@@ -733,7 +733,10 @@ export const MoneyLanding = z.object({
 });
 export type MoneyLanding = z.infer<typeof MoneyLanding>;
 
-export const MoneyLandingWrite = MoneyLanding.omit({ updatedAt: true, updatedBy: true });
+export const MoneyLandingWrite = MoneyLanding.omit({ updatedAt: true, updatedBy: true }).extend({
+	/** The setting's `updatedAt` as the card was filled, null before the first save; an older one is refused. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type MoneyLandingWrite = z.infer<typeof MoneyLandingWrite>;
 
 /** "Post them" on Accounts › Periods and locks (Postings and Convert brief AP3, AP-D3): documents saved before the books took them. */

@@ -2137,8 +2137,7 @@ export type SalaryRevisionPreview = z.infer<typeof SalaryRevisionPreview>;
 
 const IncrementPct = z.number().min(-90).max(500);
 
-/** SR3: a plan for an increment cycle, saved by name and reused: by rating band, the same %, or the same amount. */
-export const IncrementPlanWrite = z.object({
+const IncrementPlanFields = z.object({
 	name: z.string().trim().min(2).max(80),
 	kind: z.enum(['rating', 'percent', 'amount']),
 	bands: z
@@ -2149,10 +2148,16 @@ export const IncrementPlanWrite = z.object({
 	pct: IncrementPct.default(0),
 	amountMonthINR: z.number().min(-10_000_000).max(10_000_000).default(0),
 });
+
+/** SR3: a plan for an increment cycle, saved by name and reused: by rating band, the same %, or the same amount. */
+export const IncrementPlanWrite = IncrementPlanFields.extend({
+	/** The `updatedAt` of the plan of this name as the page has it, null for a new name; an older one is refused. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type IncrementPlanWrite = z.infer<typeof IncrementPlanWrite>;
 export type IncrementPlanWriteInput = z.input<typeof IncrementPlanWrite>;
 
-export const IncrementPlan = IncrementPlanWrite.extend({ id: Id, updatedAt: IsoDateTime });
+export const IncrementPlan = IncrementPlanFields.extend({ id: Id, updatedAt: IsoDateTime });
 export type IncrementPlan = z.infer<typeof IncrementPlan>;
 
 /** SR3: the rows of a cycle, each a revision the same as SR2's, from one day and for one reason. */

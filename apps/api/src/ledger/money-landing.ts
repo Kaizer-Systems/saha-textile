@@ -13,8 +13,10 @@ import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
+type Choice = Exclude<keyof MoneyLandingWrite, 'expectedUpdatedAt'>;
+
 /** Which kind of ledger each choice must be: a bank account, cash, or any active ledger. */
-const NEEDS: Record<keyof MoneyLandingWrite, 'bank' | 'cash' | 'any'> = {
+const NEEDS: Record<Choice, 'bank' | 'cash' | 'any'> = {
 	receivedByGateway: 'any',
 	receivedByUpi: 'any',
 	receivedByBank: 'bank',
@@ -38,9 +40,14 @@ export class MoneyLandingService {
 		return this.store.get();
 	}
 
-	async save(write: MoneyLandingWrite, by: string | null, now = new Date()): Promise<MoneyLanding> {
-		const [before, chart] = await Promise.all([this.store.get(), this.ledger.chart()]);
-		for (const [field, needs] of Object.entries(NEEDS) as [keyof MoneyLandingWrite, 'bank' | 'cash' | 'any'][]) {
+	/** Saved only over the setting the card was filled from: the store takes it while that one still stands. */
+	async save(
+		{ expectedUpdatedAt, ...write }: MoneyLandingWrite,
+		by: string | null,
+		now = new Date(),
+	): Promise<MoneyLanding> {
+		const chart = await this.ledger.chart();
+		for (const [field, needs] of Object.entries(NEEDS) as [Choice, 'bank' | 'cash' | 'any'][]) {
 			const id = write[field];
 			if (!id) continue;
 			const ledger = chart.ledgers.find((l) => l.id === id && l.active);
@@ -48,7 +55,7 @@ export class MoneyLandingService {
 				throw new BadRequestException(accountsRefusal(`money_landing_wrong_ledger:${field}`));
 		}
 		const next = MoneyLanding.parse({ ...write, updatedAt: now.toISOString(), updatedBy: by });
-		await this.store.save(next, before.updatedAt).catch((error: Error) => {
+		await this.store.save(next, expectedUpdatedAt).catch((error: Error) => {
 			throw new ConflictException(accountsRefusal(error.message));
 		});
 		return next;

@@ -810,6 +810,7 @@ export const scenarios = [
 				cashOnDelivery: null,
 				paidByBank: bank.ledgerId,
 				paidInCash: null,
+				expectedUpdatedAt: (await admin.ok('GET', '/admin/accounts/money-landing')).updatedAt,
 			});
 			ctx.chart = await admin.ok('GET', '/admin/accounts/chart');
 			const bankLedger = ctx.chart.ledgers.find((l) => l.id === bank.ledgerId);

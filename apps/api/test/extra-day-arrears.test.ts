@@ -261,7 +261,7 @@ describe('an increment cycle dated back (XA-D2)', () => {
 			})),
 			acceptRow: vi.fn(async () => undefined),
 		};
-		const service = new IncrementsService({} as never, stub as never);
+		const service = new IncrementsService({} as never, stub as never, {} as never);
 		const input = {
 			from: '2026-10-01',
 			reason: 'Annual increment',

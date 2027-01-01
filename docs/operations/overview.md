@@ -50,7 +50,7 @@ This section is for the people who keep the platform running: it covers the sett
 
 ## Background jobs
 
-The worker runs from the API image (`node dist/worker.js`; `pnpm --filter @saha-textile/api worker:dev` locally), as any number of copies. It works two queues on Redis: photo processing together with the scheduled jobs, and the PDFs of business documents. Each scheduled run takes its own lease in MongoDB first, so two copies never run the same job at the same time.
+The worker runs from the API image (`node dist/worker.js`; `pnpm --filter @saha-textile/api worker:dev` locally), as any number of copies. It works three queues on Redis: photo processing together with the scheduled jobs, the PDFs of business documents, and the long ones of these. Files that are brought in need no queue: what is left of them to do stands in MongoDB. Each scheduled run takes its own lease in MongoDB first, so two copies never run the same job at the same time.
 
 | To find                                                                              | Read                                                                                                         |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
@@ -67,16 +67,17 @@ Secrets reach only the containers that need them, and Angular applications recei
 
 ## Runbooks
 
-| Procedure                      | Where                                                              |
-| ------------------------------ | ------------------------------------------------------------------ |
-| Deployment and rollback        | [Deploy and recovery](/deployment/deploy-and-recovery)             |
-| Backup and restore             | [Backups and restore](/operations/backups-and-restore)             |
-| Settings, secrets and rotation | [Secrets and configuration](/operations/secrets-and-configuration) |
-| Every setting by name          | [Environment variables](/operations/environment-variables)         |
-| Every command by task          | [Commands](/reference/commands)                                    |
-| Hosting and access             | [Hosting topology](/deployment/production-topology)                |
-| Reading a server and its logs  | [Release Console](/tooling/release-console)                        |
-| Symptoms and fixes             | [Troubleshooting overview](/troubleshooting/overview)              |
+| Procedure                      | Where                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------- |
+| Deployment and rollback        | [Deploy and recovery](/deployment/deploy-and-recovery)                       |
+| Backup and restore             | [Backups and restore](/operations/backups-and-restore)                       |
+| Settings, secrets and rotation | [Secrets and configuration](/operations/secrets-and-configuration)           |
+| Every setting by name          | [Environment variables](/operations/environment-variables)                   |
+| Every command by task          | [Commands](/reference/commands)                                              |
+| A full disk                    | [Deploy and recovery](/deployment/deploy-and-recovery#when-the-disk-is-full) |
+| Hosting and access             | [Hosting topology](/deployment/production-topology)                          |
+| Reading a server and its logs  | [Release Console](/tooling/release-console)                                  |
+| Symptoms and fixes             | [Troubleshooting overview](/troubleshooting/overview)                        |
 
 Monitoring uses DigitalOcean's metrics agent with emailed alert policies, one DigitalOcean Uptime check on the storefront, and the Release Console's server screens. On a server the Release Console has linked, every deploy also starts the console's server agent, which sends that server's and its containers' figures to the console; a problem with the agent is a warning in the deploy log and never stops the deploy.
 

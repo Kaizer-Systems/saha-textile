@@ -66,11 +66,11 @@ Any difference stops the import, and nothing of it counts. There is no way round
 - Several imports take turns, batch by batch.
 - A batch takes no turn of the books and no number. Only the last step does what other saves do.
 
-The worker's timed job is `worker-file-imports`, every 2 seconds. The API has two: `file-import-last-steps` every 3 seconds, and `file-import-forgotten` every hour, which gives up an upload nobody went on with for a day.
+The worker's timed job is `worker-file-imports`, every 2 seconds. The API has two: `file-import-last-steps` every 3 seconds, and `file-import-forgotten` every hour, which gives up an upload nobody went on with for a day, and after a second day also one the storage gives no answer about.
 
 ## The disk
 
-A database whose disk is full ends itself. So before its first batch in each round an import works out how much room the rest of it needs, half as much again to be safe, and waits while a sixth of the disk (5 GB at least) would not stay free. It waits with the reason `room` and the bytes it is short of, and goes on by itself when there is room. Make room on the server, or give the import up: everything it wrote is then taken away.
+A database whose disk is full ends itself ([When the disk is full](../deployment/deploy-and-recovery.md#when-the-disk-is-full)). So before its first batch in each round an import works out how much room the rest of it needs, half as much again to be safe, and waits while a sixth of the disk (5 GB at least) would not stay free. It waits with the reason `room` and the bytes it is short of, and goes on by itself when there is room. Make room on the server, or give the import up: everything it wrote is then taken away.
 
 ## Giving up and taking back
 
@@ -103,6 +103,7 @@ The rules every import must keep are written as one function, `brokenRules` (`pa
 - The worker's list of kinds is empty, so no screen brings in a file this way.
 - It reads CSV text in UTF-8 and UTF-16. An Excel or PDF file is refused by name.
 - One row may be 1 MB long. A longer one is kept as a marked row without its cells.
+- After an older backup is put back, no record knows the files of imports that began after it was made. They stay in the storage under `imports/` until somebody deletes them there.
 
 ## Related pages
 

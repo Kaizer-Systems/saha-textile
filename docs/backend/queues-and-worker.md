@@ -29,6 +29,7 @@ source_of_truth:
     - apps/api/src/worker/worker-health.ts
     - docker/images/worker-health.sh
     - apps/api/src/worker/timed-jobs.ts
+    - apps/api/src/worker/file-import-round.ts
     - apps/api/src/insights/insights-refresh.ts
     - apps/api/src/insights/insights-context.ts
 ---
@@ -80,6 +81,7 @@ Photos and documents take turns where both don't fit (`Room` in `room-for-photos
 - A short document and ordinary photos are made side by side. No document waits for a photo that leaves room for a short one.
 - A photo that takes more than 344 MB on a worker of 1 GB leaves none. A document waits until it is made, and its own time begins when it starts to be drawn. While a document waits or is drawn, no such photo begins; between two documents one may.
 - A long document that lacked room beside ordinary photos is drawn again without them: those in hand are finished, and no other begins until it is done.
+- A round of bringing in files counts as an ordinary photo of 30 MB and ends after 20 seconds at most ([Files brought in](#files-brought-in)).
 
 What a photo is counted with, and how photos share the room among themselves, is on [Media pipeline](./media-pipeline.md#how-many-photos-at-once). After each photo node clears away what is done with, so its file doesn't take the room of the next document. A document that comes to the mark with nothing beside it is `document_too_large`, if its browser was a new one.
 
@@ -223,6 +225,10 @@ Work the safety net does not need to cover:
 - **Search changes.** They wait in the `searchOutbox` collection, those of a very large ask in `searchRequestLists` until the drain turns them into rows; the drain is a recurring job, which step 1 brings back.
 - **PDFs.** The API waits for each one; a lost job ends that request, and the person presses again ([PDFs in the worker](#pdfs-in-the-worker)).
 - **Page warms, purges and file deletes.** A lost warm leaves a page cold for its first visitor; a lost delete leaves files the nightly Spaces check reports. A delete is tried for nearly two days before it is given up.
+
+## Files brought in
+
+The worker's timed job `worker-file-imports` goes on with every file somebody is bringing in ([Files of any size](./file-imports.md)). It runs under a lease of 30 seconds in one worker at a time and looks for work every 2 seconds. It uses no queue: each import's record in MongoDB says what is done and what is next, so nothing of it is lost with Redis, and after a worker stops, another goes on with it. `fileImportRound` (`file-import-round.ts`) lets each round in beside the photos.
 
 ## Start-up tasks
 

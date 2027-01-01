@@ -53,6 +53,7 @@ type KeptStock = { tracked?: boolean; quantity?: number; held?: number; reserved
 interface KeptLocation {
 	_id: string;
 	name: string;
+	shortCode: string;
 	places?: LocationPlace[];
 	active: boolean;
 	warehouse: boolean;
@@ -182,7 +183,7 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 			.session(session)
 			.exec();
 		const locations = await LocationModel.find({})
-			.select('name places active warehouse shipsOnline websiteRecount')
+			.select('name shortCode places active warehouse shipsOnline websiteRecount')
 			.session(session)
 			.lean<KeptLocation[]>()
 			.exec();

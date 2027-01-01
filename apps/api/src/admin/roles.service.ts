@@ -23,7 +23,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { AccessService, onceMoreIfGiven, refuseGrant } from '../access/access.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import {
@@ -142,6 +142,8 @@ export class RolesService {
 				const giver = await this.giver(actorUserId, context);
 				const before = await this.roles.findById(roleId, context);
 				if (!before) throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
+				// Before what it may give: an older form still holds what was taken away, which nobody is adding.
+				refuseOlderCopy(request.expectedUpdatedAt, before.updatedAt);
 				const refusal = mayWriteRole(
 					giver,
 					before,

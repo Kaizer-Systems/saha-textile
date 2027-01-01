@@ -418,7 +418,7 @@ describe('AdminNotificationsService', () => {
 		expect(await harness().service.listTemplates()).toEqual(['template']);
 	});
 
-	const body = { key: 'k', channel: 'email', category: 'transactional', name: 'N' };
+	const body = { key: 'k', channel: 'email', category: 'transactional', name: 'N', expectedUpdatedAt: null };
 
 	it('creates a template with defaults', async () => {
 		const saved = await harness().service.upsertTemplate('a1', body as never, null);
@@ -494,6 +494,18 @@ describe('AdminNotificationsService', () => {
 		expect(templates.findByKey).toHaveBeenCalledWith('k', 'sms', context);
 	});
 
+	it('refuses a row made from an older copy, and takes the one it was saved last with', async () => {
+		const { service, templates, audit } = harness();
+		const updatedAt = '2026-12-01T00:00:00.000Z';
+		templates.findByKey.mockResolvedValue({ id: 'ntpl_1', updatedAt });
+		const older = { status: 409, response: { issues: [{ code: 'stale_revision' }] } };
+		await expect(service.upsertTemplate('a1', body as never, null)).rejects.toMatchObject(older);
+		expect(templates.saveChanges).not.toHaveBeenCalled();
+		expect(audit.append).not.toHaveBeenCalled();
+		await service.upsertTemplate('a1', { ...body, expectedUpdatedAt: updatedAt } as never, null);
+		expect(templates.saveChanges).toHaveBeenCalledTimes(1);
+	});
+
 	describe('saving one message (Settings › Notifications edit form)', () => {
 		const message = (overrides: Record<string, unknown> = {}) =>
 			({
@@ -508,6 +520,7 @@ describe('AdminNotificationsService', () => {
 				},
 				email: { status: 'approved', emailTemplateId: 'saha_textile_email_order_shipped' },
 				whatsappTemplateId: '',
+				expectedUpdatedAt: null,
 				...overrides,
 			}) as never;
 
@@ -610,6 +623,27 @@ describe('AdminNotificationsService', () => {
 				);
 			// The WhatsApp field emptied: its row stays, without an ID.
 			expect(saved[2]).toMatchObject({ id: 'tpl_w', status: 'draft', whatsappTemplateId: null });
+		});
+
+		it('refuses a form made before any of its rows was saved again, and takes the newest copy', async () => {
+			const { service, templates, audit } = harness();
+			const [first, last] = ['2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'];
+			const rows: Record<string, unknown> = {
+				email: { id: 'e', updatedAt: last },
+				sms: { id: 's', updatedAt: first },
+			};
+			templates.findByKey.mockImplementation(
+				async (_key: unknown, channel: unknown) => rows[String(channel)] ?? null,
+			);
+			for (const expectedUpdatedAt of [null, first])
+				await expect(service.upsertMessage('a1', message({ expectedUpdatedAt }), null)).rejects.toMatchObject({
+					status: 409,
+					response: { issues: [{ code: 'stale_revision' }] },
+				});
+			expect(templates.saveChanges).not.toHaveBeenCalled();
+			expect(audit.append).not.toHaveBeenCalled();
+			await service.upsertMessage('a1', message({ expectedUpdatedAt: last }), null);
+			expect(templates.saveChanges).toHaveBeenCalledTimes(2);
 		});
 
 		it('adds a WhatsApp row, as a draft, only when an ID is given', async () => {

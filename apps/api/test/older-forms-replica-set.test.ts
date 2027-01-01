@@ -3,6 +3,9 @@ import {
 	MongoAddonTemplateRepository,
 	MongoLegalPageRepository,
 	MongoMediaAssetRepository,
+	MongoMediaProfileRepository,
+	MongoMediaRoleRepository,
+	MongoNotificationTemplateRepository,
 	MongoSeoRedirectRepository,
 } from '@saha-textile/adapters-db-mongo';
 import {
@@ -20,14 +23,24 @@ import {
 	GiftCardDesignUpdate,
 	GiftCardOccasionUpdate,
 	LegalPageUpdate,
+	MediaAsset,
+	MediaAssetTextUpdate,
+	MediaProfileUpdate,
+	MediaProfileWrite,
+	MediaRoleUpdate,
+	messageSavedAt,
+	NotificationMessageUpsertRequest,
+	NotificationTemplateUpsertRequest,
 	PageSettingsUpdate,
 	SeoRedirectWrite,
 	StoreLocationUpdate,
 	UpdateBlockRequest,
 } from '@saha-textile/contracts';
+import { SEEDED_MEDIA_ROLES } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { AdminNotificationsService } from '../src/admin/admin-notifications.service';
 import { BlogAdminService } from '../src/blog/blog-admin.service';
 import { CatalogService } from '../src/catalog/catalog.service';
 import { ContentService } from '../src/catalog/content.service';
@@ -36,6 +49,8 @@ import { GiftCardCatalogueService } from '../src/gift-cards/gift-card-catalogue.
 import { LanguagesService } from '../src/languages/languages.service';
 import { LegalPagesService } from '../src/legal/legal-pages.service';
 import { ContentBlocksService } from '../src/media/content-blocks.service';
+import { MediaProfilesService } from '../src/media/media-profiles.service';
+import { MediaService } from '../src/media/media.service';
 import { PageBlocksService } from '../src/page-builder/page-blocks.service';
 import { PageBuilderService } from '../src/page-builder/page-builder.service';
 import { PageGoLiveService } from '../src/page-builder/page-go-live.service';
@@ -45,16 +60,16 @@ import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 /**
  * Two people open one record, on the whole API and the replica set: the first one's save is kept, and the second one's,
  * made from the copy before it, is refused. Of the blog, the legal pages, the Page Builder, Home's banners, the gift
- * card designs, the Stores page and the catalogue's categories, questions, add-on templates and old addresses; an order of
- * several is a form too.
+ * card designs, the Stores page, the catalogue's categories, questions, add-on templates and old addresses, a photo's words
+ * and web name, the image profiles and the messages; an order of several is a form too.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_older_forms_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/older-forms-replica-set.test.ts
  */
 const DATABASE = 'saha_textile_older_forms_test';
 const LONG_AGO = '2026-11-15T00:00:00.000Z';
 
-/** What a form was filled from: when its record was saved, or the order its rows stood in. */
-type Copy = string | null | string[];
+/** What a form was filled from: when its record was saved, the order its rows stood in, or the words themselves. */
+type Copy = string | null | string[] | Record<string, string>;
 interface Form {
 	copy: () => Promise<Copy>;
 	save: (words: string, copy: never) => Promise<unknown>;
@@ -126,6 +141,37 @@ describe.skipIf(!canRun())('a form filled before somebody else saved', { timeout
 	};
 
 	let made = 0;
+	/** A photo whose sizes are not made yet, so nothing is asked of the image worker. */
+	const addPhoto = async () => {
+		const id = `med_form_${(made += 1)}`;
+		await new MongoMediaAssetRepository().create(
+			MediaAsset.parse({
+				...{ id, kind: 'image', purpose: 'product', slug: 'red-saree', displayName: 'Red saree.jpg' },
+				...{ originalStorageKey: `originals/${id}.jpg`, originalFormat: 'image/jpeg', originalByteSize: 5 },
+				...{ width: 3000, height: 4000, processing: { state: 'queued' }, status: 'live' },
+				uploadedBy: { type: 'admin', id: OWNER_ID },
+			}),
+		);
+		return id;
+	};
+	const photo = async (id: string) => (await new MongoMediaAssetRepository().findById(id)) as MediaAsset;
+	const addProfile = async (name: string) =>
+		(
+			await at(MediaProfilesService).create(
+				OWNER_ID,
+				MediaProfileWrite.parse({
+					...{ name, shape: { width: 2, height: 3 }, widths: { any: [400, 800] }, quality: null },
+					...{
+						fills: ['white'],
+						minSize: null,
+						maxBytes: 20 * 1024 * 1024,
+						accepts: ['image/jpeg'],
+						enabled: true,
+					},
+				}),
+			)
+		).key;
+
 	const FORMS: [what: string, form: () => Promise<Form>][] = [
 		[
 			'a blog post',
@@ -383,6 +429,106 @@ describe.skipIf(!canRun())('a form filled before somebody else saved', { timeout
 				};
 			},
 		],
+		...(['alt', 'title', 'caption'] as const).map((field): [string, () => Promise<Form>] => [
+			`the ${field} of a photo`,
+			async () => {
+				const id = await addPhoto();
+				return {
+					copy: async () => (await photo(id)).text[field],
+					save: (words, read) => {
+						const write = { [field]: { en: words }, asRead: { [field]: read } };
+						return at(MediaService).updateText(OWNER_ID, id, MediaAssetTextUpdate.parse(write));
+					},
+					now: async () => (await photo(id)).text[field]['en'],
+				};
+			},
+		]),
+		[
+			'the web file name of a photo',
+			async () => {
+				const id = await addPhoto();
+				return {
+					copy: async () => (await photo(id)).slug,
+					save: (words, slug) => {
+						const write = { slug: words.toLowerCase(), asRead: { slug } };
+						return at(MediaService).updateText(OWNER_ID, id, MediaAssetTextUpdate.parse(write));
+					},
+					now: async () => ({ mine: 'Mine', theirs: 'Theirs' })[(await photo(id)).slug ?? ''],
+				};
+			},
+		],
+		[
+			'an image profile',
+			async () => {
+				const key = await addProfile(`Saree ${(made += 1)}`);
+				const row = () => new MongoMediaProfileRepository().findByKey(key);
+				return {
+					copy: async () => (await row())?.updatedAt ?? null,
+					save: (name, expectedUpdatedAt) => {
+						const write = MediaProfileUpdate.parse({ name, enabled: true, expectedUpdatedAt });
+						return at(MediaProfilesService).update(OWNER_ID, key, write);
+					},
+					now: async () => (await row())?.name,
+				};
+			},
+		],
+		[
+			'the sizes of a role',
+			async () => {
+				const roles = new MongoMediaRoleRepository();
+				const role = { ...SEEDED_MEDIA_ROLES[0], key: `role_${(made += 1)}` } as never;
+				const { key } = await roles.save(role);
+				return {
+					copy: async () => (await roles.findByKey(key))?.updatedAt ?? null,
+					save: (label, expectedUpdatedAt) =>
+						at(MediaService).updateRole(OWNER_ID, key, MediaRoleUpdate.parse({ label, expectedUpdatedAt })),
+					now: async () => (await roles.findByKey(key))?.label,
+				};
+			},
+		],
+		[
+			'a message with its channels',
+			async () => {
+				const key = `order_form_${(made += 1)}`;
+				const rows = () =>
+					Promise.all(
+						(['sms', 'email', 'whatsapp'] as const).map((channel) =>
+							new MongoNotificationTemplateRepository().findByKey(key, channel),
+						),
+					);
+				const sms = { status: 'draft', dltHeaderId: null, dltTemplateId: null, msg91SmsTemplateId: null };
+				const email = { status: 'draft', emailTemplateId: null };
+				const save = (name: string, expectedUpdatedAt: string | null) => {
+					const message = { key, name, category: 'transactional', sms, email, whatsappTemplateId: null };
+					const form = NotificationMessageUpsertRequest.parse({ ...message, expectedUpdatedAt });
+					return at(AdminNotificationsService).upsertMessage(OWNER_ID, form, null);
+				};
+				await save('Order packed', null);
+				return {
+					copy: async () => messageSavedAt(await rows()),
+					save,
+					now: async () => (await rows())[0]?.name,
+				};
+			},
+		],
+		[
+			'the text of a message in one channel',
+			async () => {
+				const key = `order_row_${(made += 1)}`;
+				const row = () => new MongoNotificationTemplateRepository().findByKey(key, 'email');
+				const save = (name: string, expectedUpdatedAt: string | null) => {
+					const write = { key, channel: 'email', category: 'transactional', name, expectedUpdatedAt };
+					const form = NotificationTemplateUpsertRequest.parse(write);
+					return at(AdminNotificationsService).upsertTemplate(OWNER_ID, form, null);
+				};
+				await save('Order packed', null);
+				return {
+					copy: async () => (await row())?.updatedAt ?? null,
+					save,
+					now: async () => (await row())?.name,
+				};
+			},
+		],
 	];
 
 	const older = {
@@ -446,6 +592,47 @@ describe.skipIf(!canRun())('a form filled before somebody else saved', { timeout
 			const ended = await raceAtOnce(2, add);
 			expect(ended.filter(({ ok }) => !ok)).toMatchObject([{ error: older }]);
 		}
+	});
+
+	it('a photo’s words are saved after its sizes were made and it got another name: neither is on their form', async () => {
+		const id = await addPhoto();
+		const assets = new MongoMediaAssetRepository();
+		await assets.rename(id, 'Front.jpg');
+		const write = MediaAssetTextUpdate.parse({ alt: { en: 'A red saree' }, asRead: { alt: {} } });
+		await at(MediaService).updateText(OWNER_ID, id, write);
+		expect(await photo(id)).toMatchObject({ displayName: 'Front.jpg', text: { alt: { en: 'A red saree' } } });
+	});
+
+	it('the Status switch of an image profile is taken after somebody saved its form, whose change stays', async () => {
+		const key = await addProfile('Saree of two');
+		const profiles = at(MediaProfilesService);
+		const expectedUpdatedAt = (await profiles.get(key)).profile.updatedAt ?? null;
+		const change = (write: object) =>
+			profiles.update(OWNER_ID, key, MediaProfileUpdate.parse({ ...write, expectedUpdatedAt }));
+		await change({ quality: 78 });
+		expect(await change({ enabled: false })).toMatchObject({ quality: 78, enabled: false });
+	});
+
+	it('a new message never takes the place of one that is there', async () => {
+		const notifications = at(AdminNotificationsService);
+		const message = {
+			key: 'order_of_two',
+			name: 'First',
+			category: 'transactional',
+			sms: null,
+			whatsappTemplateId: null,
+		};
+		const add = () =>
+			notifications.upsertMessage(
+				OWNER_ID,
+				NotificationMessageUpsertRequest.parse({
+					...{ ...message, email: { status: 'draft', emailTemplateId: null } },
+					expectedUpdatedAt: null,
+				}),
+				null,
+			);
+		const ended = await raceAtOnce(2, add);
+		expect(ended.filter(({ ok }) => !ok)).toMatchObject([{ error: older }]);
 	});
 
 	it('an add-on template is saved after a product came to name it: that is not on its form', async () => {

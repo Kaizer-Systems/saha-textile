@@ -45,12 +45,14 @@ export class MongoMediaProfileRepository implements MediaProfileRepository {
 	}
 
 	async save(profile: MediaProfile): Promise<MediaProfile> {
-		await MediaProfileModel.updateOne(
+		const saved = await MediaProfileModel.findOneAndUpdate(
 			{ _id: profile.key },
 			{ $set: toDoc(profile) },
-			{ upsert: true, session: sessionFrom() },
-		).exec();
-		return profile;
+			{ upsert: true, returnDocument: 'after', session: sessionFrom() },
+		)
+			.lean<MediaProfileDoc>()
+			.exec();
+		return toProfile(saved as MediaProfileDoc);
 	}
 
 	async delete(key: string): Promise<void> {

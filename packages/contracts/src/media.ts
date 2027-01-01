@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { CatalogStatus } from './catalog';
-import { Id, IsoDateTime, LocalizedText } from './common';
+import { filledFrom, Id, IsoDateTime, LocalizedText } from './common';
 
 /**
  * The largest photo an admin may upload with image profiles (owner, 2 Dec 2026): 100 MB, so a camera's full-size JPEG
@@ -199,6 +199,7 @@ export const MediaRoleUpdate = z.object({
 	label: z.string().min(1).max(80).optional(),
 	widths: z.array(z.number().int().positive().max(8000)).min(1).optional(),
 	quality: z.number().int().min(40).max(100).optional(),
+	...filledFrom,
 });
 export type MediaRoleUpdate = z.infer<typeof MediaRoleUpdate>;
 
@@ -313,8 +314,8 @@ export const MediaProfileWrite = z.object({
 });
 export type MediaProfileWrite = z.infer<typeof MediaProfileWrite>;
 
-/** `PUT /admin/media/profiles/:key`: any part of a profile; the list's Status switch sends `enabled` alone. */
-export const MediaProfileUpdate = MediaProfileWrite.partial();
+/** `PUT /admin/media/profiles/:key`: any part of a profile; the list's Status switch sends `enabled` with its copy alone. */
+export const MediaProfileUpdate = MediaProfileWrite.partial().extend(filledFrom);
 export type MediaProfileUpdate = z.infer<typeof MediaProfileUpdate>;
 
 /** `GET /admin/media/profiles`: each profile with how many photos hold a version of it (F01's Images column). */
@@ -788,7 +789,11 @@ export const MediaPresignResponse = z.object({
 });
 export type MediaPresignResponse = z.infer<typeof MediaPresignResponse>;
 
-/** `PATCH /admin/media/:id` — SEO identity of an asset. A slug change triggers a reprocess. */
+/**
+ * `PATCH /admin/media/:id` — SEO identity of an asset. A slug change triggers a reprocess. `asRead` holds the fields sent as
+ * the form read them: a photo's `updatedAt` also moves while the worker makes its sizes, so its own words say whether
+ * somebody else changed them meanwhile.
+ */
 export const MediaAssetTextUpdate = z.object({
 	slug: z
 		.string()
@@ -798,6 +803,9 @@ export const MediaAssetTextUpdate = z.object({
 	alt: LocalizedText.optional(),
 	title: LocalizedText.optional(),
 	caption: LocalizedText.optional(),
+	asRead: z
+		.object({ slug: z.string().nullable(), alt: LocalizedText, title: LocalizedText, caption: LocalizedText })
+		.partial(),
 });
 export type MediaAssetTextUpdate = z.infer<typeof MediaAssetTextUpdate>;
 

@@ -86,6 +86,23 @@ export function refuseOlderCopy(expected: string | null, stored: string | null):
 export const refuseOlderOrder = (expected: readonly string[], stored: readonly string[]): void =>
 	refuseOlderCopy(expected.join(), stored.join());
 
+/** A text in several languages as one value: a language without words is the same as one left out. */
+const wordsOf = (text: Readonly<Record<string, string>> = {}): string =>
+	JSON.stringify(
+		Object.entries(text)
+			.filter(([, words]) => words)
+			.sort(),
+	);
+
+/**
+ * The same for a text on a record whose `updatedAt` also moves when nobody changed the text: `read` is the text as the form
+ * read it, `stored` the text now.
+ */
+export const refuseOlderText = (
+	read: Readonly<Record<string, string>> | undefined,
+	stored: Readonly<Record<string, string>>,
+): void => refuseOlderCopy(wordsOf(read), wordsOf(stored));
+
 /** The code of a refusal kept on one row of several, whose words the screen finds by it; `failed` for anything else. */
 export const refusalCodeOf = (error: unknown): string =>
 	(error as { response?: { issues?: CodedRefusalIssue[] } }).response?.issues?.[0]?.code ?? 'failed';

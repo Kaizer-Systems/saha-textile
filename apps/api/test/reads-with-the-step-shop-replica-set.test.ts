@@ -44,29 +44,45 @@ describe.skipIf(!canRun())('a step of the shop reads what it judges by with itse
 	describe('a message’s texts, saved by two people at once', () => {
 		const templates = new MongoNotificationTemplateRepository();
 		const message = { key: 'order_packed', category: 'transactional', name: 'Order packed' } as const;
-		const upsert = (over: object) =>
-			at(AdminNotificationsService).upsertTemplate(OWNER_ID, { ...message, channel: 'sms', ...over }, null);
+		/** A save of one row, made from the copy it names. */
+		const upsert = (over: object, { updatedAt = null }: { updatedAt?: string | null } = {}) =>
+			at(AdminNotificationsService).upsertTemplate(
+				OWNER_ID,
+				{ ...message, channel: 'sms', ...over, expectedUpdatedAt: updatedAt },
+				null,
+			);
 
 		it('keeps the ID the other person typed on the same row', async () => {
-			await upsert({ dltHeaderId: 'SAHAT' });
+			const read = await upsert({ dltHeaderId: 'SAHAT' });
 			meanwhile(MongoNotificationTemplateRepository.prototype, 'findByKey', 'after', () =>
-				upsert({ msg91SmsTemplateId: 'msg_1' }),
+				upsert({ msg91SmsTemplateId: 'msg_1' }, read),
 			);
-			const saved = await upsert({ dltTemplateId: 'dlt_1' });
+			expect(await refusal(upsert({ dltTemplateId: 'dlt_1' }, read))).toBe('stale_revision');
+			const theirs = await templates.findByKey(message.key, 'sms');
+			expect(theirs).toMatchObject({ dltHeaderId: 'SAHAT', msg91SmsTemplateId: 'msg_1', dltTemplateId: null });
+			const saved = await upsert({ dltTemplateId: 'dlt_1' }, theirs ?? {});
 			expect(saved).toMatchObject({ dltHeaderId: 'SAHAT', msg91SmsTemplateId: 'msg_1', dltTemplateId: 'dlt_1' });
 			expect(await templates.findByKey(message.key, 'sms')).toEqual(saved);
 		});
 
 		it('keeps the texts of a message whose name is changed in the form of all its boxes', async () => {
-			await upsert({ channel: 'email', emailTemplateId: 'mail_1' });
-			meanwhile(MongoNotificationTemplateRepository.prototype, 'findByKey', 'after', () =>
-				upsert({ channel: 'email', emailSubject: { en: 'Your order is packed' } }),
-			);
-			await at(AdminNotificationsService).upsertMessage(
-				OWNER_ID,
-				{ ...message, name: 'Packed', sms: null, email: null, whatsappTemplateId: null },
-				null,
-			);
+			const read = await upsert({ channel: 'email', emailTemplateId: 'mail_1' });
+			const rename = ({ updatedAt = null }: { updatedAt?: string | null }) =>
+				at(AdminNotificationsService).upsertMessage(
+					OWNER_ID,
+					{
+						...{ ...message, name: 'Packed', sms: null, email: null, whatsappTemplateId: null },
+						expectedUpdatedAt: updatedAt,
+					},
+					null,
+				);
+			let theirs = read;
+			meanwhile(MongoNotificationTemplateRepository.prototype, 'findByKey', 'after', async () => {
+				theirs = await upsert({ channel: 'email', emailSubject: { en: 'Your order is packed' } }, read);
+			});
+			expect(await refusal(rename(read))).toBe('stale_revision');
+			expect(await templates.findByKey(message.key, 'email')).toEqual(theirs);
+			await rename(theirs);
 			expect(await templates.findByKey(message.key, 'email')).toMatchObject({
 				name: 'Packed',
 				emailTemplateId: 'mail_1',

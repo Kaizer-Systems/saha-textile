@@ -42,6 +42,7 @@ const COPY = new Set([
 	'expectedVersion',
 	'expectedUpdatedAt',
 	'expectedIds',
+	'asRead',
 ]);
 /** What makes a field one that may be left out. */
 const LEFT_OUT = new Set(['optional', 'nullish', 'default', 'prefault', 'catch']);

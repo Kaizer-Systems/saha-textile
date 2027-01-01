@@ -234,12 +234,36 @@ describe('FmDetails', () => {
 		popup.setText('alt', '  লাল বেনারসি  ');
 		popup.setText('caption', '   ');
 		await popup.saveText();
-		expect(gateway.saveText).toHaveBeenCalledWith('med_1', {
-			alt: { en: 'Red Banarasi silk saree, front', fr: 'Sari rouge', bn: 'লাল বেনারসি' },
-			caption: {},
-		});
+		const first = { alt: { en: 'Red Banarasi silk saree, front', fr: 'Sari rouge' }, caption: {} };
+		const saved = { alt: { ...first.alt, bn: 'লাল বেনারসি' }, caption: {} };
+		expect(gateway.saveText).toHaveBeenCalledWith('med_1', saved, first);
 		expect(notifications.success).toHaveBeenCalledWith('fm_text_saved');
 		expect(popup.saving()).toBe(false);
+		// Saved again on the same popup, it is made from what was saved.
+		popup.setText('caption', 'উৎসবের শাড়ি');
+		await popup.saveText();
+		expect(gateway.saveText).toHaveBeenLastCalledWith(
+			'med_1',
+			{ ...saved, caption: { bn: 'উৎসবের শাড়ি' } },
+			saved,
+		);
+	});
+
+	it('names no words for a photo that came without any, and keeps what was typed when somebody saved first', async () => {
+		const issues = [{ path: ['expectedUpdatedAt'], code: 'stale_revision' }];
+		const older = { error: { error: { message: 'Someone else saved this first', issues } } };
+		const { text: _text, ...wordless } = file();
+		const { popup, gateway, notifications } = setup(wordless, false, true, () => throwError(() => older));
+		await popup.start('med_1');
+		popup.setText('alt', 'Red saree');
+		await popup.saveText();
+		expect(gateway.saveText).toHaveBeenCalledWith(
+			'med_1',
+			{ alt: { en: 'Red saree' }, caption: {} },
+			{ alt: {}, caption: {} },
+		);
+		expect(notifications.error).toHaveBeenCalledWith('ship_err_stale_revision');
+		expect(popup.alt()).toEqual({ en: 'Red saree' });
 	});
 
 	it('A49: the bar shows only after 0.3 s, the fields wait, and a refusal is said in a toast', async () => {

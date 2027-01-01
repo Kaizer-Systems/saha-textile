@@ -153,7 +153,7 @@ The provider's id is always read from the row (`templateProviderId` in core) and
 
 Before a page promises a code or a link, the sender's `canGo` (`NotificationReadiness`) says whether that message can leave at all. The result of a send carries `providerAsked` with `failed` when MSG91 was asked, so a caller can tell a refusal that may have cost something from a message that never left.
 
-Settings › Notifications edits one message with all its channels in one transaction (`PUT /admin/notifications/messages`): the name and category go on every row of the message, a box left "Not used" adds nothing, a save writes only the ids and texts it was sent and leaves the rest of the row as it stands, and a row is stopped by setting it to `disabled`, never deleted. Every save writes an audit line per row (`notification.template.upsert`).
+Settings › Notifications edits one message with all its channels in one transaction (`PUT /admin/notifications/messages`): the name and category go on every row of the message, a box left "Not used" adds nothing, a save writes only the ids and texts it was sent and leaves the rest of the row as it stands, and a row is stopped by setting it to `disabled`, never deleted. The save names the copy its form was filled from: `expectedUpdatedAt`, the newest `updatedAt` of the message's rows (`messageSavedAt`), `null` for a new message. When somebody else saved the message since, or added one under the same key, it is refused with `409 stale_revision`. Every save writes an audit line per row (`notification.template.upsert`).
 
 ## Email
 

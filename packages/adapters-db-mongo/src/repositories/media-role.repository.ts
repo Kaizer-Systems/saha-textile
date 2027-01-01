@@ -47,12 +47,14 @@ export class MongoMediaRoleRepository implements MediaRoleRepository {
 	}
 
 	async save(role: MediaRoleDefinition): Promise<MediaRoleDefinition> {
-		await MediaRoleModel.updateOne(
+		const saved = await MediaRoleModel.findOneAndUpdate(
 			{ _id: role.key },
 			{ $set: toDoc(role) },
-			{ upsert: true, session: sessionFrom() },
-		).exec();
-		return role;
+			{ upsert: true, returnDocument: 'after', session: sessionFrom() },
+		)
+			.lean<MediaRoleDoc>()
+			.exec();
+		return toRole(saved as MediaRoleDoc);
 	}
 
 	/** `$setOnInsert` only: an operator's edited widths survive every boot. */

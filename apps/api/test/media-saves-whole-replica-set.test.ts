@@ -242,6 +242,12 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 	const lines = async (action: string) =>
 		(await audit.list({ page: 1, pageSize: 200 })).items.filter((entry) => entry.action === action);
 	const record = async (id: string) => (await assets.findById(id)) as MediaAsset;
+	/** What a form opened now names as its copy. */
+	const copyOf = async (rows: { findByKey(key: string): Promise<{ updatedAt?: string } | null> }, key: string) => ({
+		expectedUpdatedAt: (await rows.findByKey(key))?.updatedAt ?? null,
+	});
+	/** A new web file name typed for `med_1`. */
+	const banarasi = { slug: 'banarasi', asRead: { slug: 'med-1' } };
 
 	const file = async (id: string, over: Record<string, unknown> = {}) => {
 		await assets.create(
@@ -354,13 +360,13 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			'a new web file name with the words typed beside it',
 			'media.asset.text.update',
 			() => file('med_1'),
-			() => media.updateText(ACTOR, 'med_1', { slug: 'banarasi', alt: { en: 'A red saree' } }),
+			() => media.updateText(ACTOR, 'med_1', { ...banarasi, alt: { en: 'A red saree' } }),
 		],
 		[
 			'a photo’s words',
 			'media.asset.text.update',
 			() => file('med_1'),
-			() => media.updateText(ACTOR, 'med_1', { alt: { en: 'A red saree' } }),
+			() => media.updateText(ACTOR, 'med_1', { alt: { en: 'A red saree' }, asRead: {} }),
 		],
 		[
 			'a photo deleted in the library',
@@ -372,13 +378,14 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			'a role’s widths',
 			'media.role.update',
 			async () => undefined,
-			() => media.updateRole(ACTOR, 'card', { widths: [200, 400] }),
+			async () => media.updateRole(ACTOR, 'card', { widths: [200, 400], ...(await copyOf(roles, 'card')) }),
 		],
 		[
 			'an image profile',
 			'media.profile.update',
 			async () => undefined,
-			() => profileRules.update(ACTOR, 'product_3x4', { enabled: false }),
+			async () =>
+				profileRules.update(ACTOR, 'product_3x4', { quality: 78, ...(await copyOf(profiles, 'product_3x4')) }),
 		],
 		[
 			'a share link',
@@ -447,7 +454,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 
 	it('the run of a new web file name carries the name, and the words are saved with it', async () => {
 		await file('med_1');
-		await media.updateText(ACTOR, 'med_1', { slug: 'banarasi', alt: { en: 'A red saree' } });
+		await media.updateText(ACTOR, 'med_1', { ...banarasi, alt: { en: 'A red saree' } });
 		expect(await record('med_1')).toMatchObject({
 			slug: 'med-1',
 			text: { alt: { en: 'A red saree' } },
@@ -456,7 +463,10 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		expect(await lines('media.rename')).toHaveLength(1);
 		// A second one is refused before anything of it is saved.
 		const was = await saved();
-		await expect(media.updateText(ACTOR, 'med_1', { slug: 'silk', alt: { en: 'Silk' } })).rejects.toThrow();
+		const second = { slug: 'silk', alt: { en: 'Silk' }, asRead: { slug: 'med-1', alt: { en: 'A red saree' } } };
+		await expect(media.updateText(ACTOR, 'med_1', second)).rejects.toMatchObject({
+			response: { issues: [{ code: 'rename_waits' }] },
+		});
 		expect(await saved()).toBe(was);
 	});
 
@@ -509,18 +519,14 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			expect(await lines('media.zip.cancel')).toHaveLength(1);
 		});
 
-		it('change two things of one profile, or of one role, and both stay', async () => {
-			await both((index) =>
-				profileRules.update(ACTOR, 'hero_21x9', index ? { enabled: false } : { name: 'Saree photo' }),
-			);
-			expect(await profiles.findByKey('hero_21x9')).toMatchObject({ enabled: false, name: 'Saree photo' });
-			await both((index) => media.updateRole(ACTOR, 'card', index ? { quality: 70 } : { widths: [200, 400] }));
-			const card = SEEDED_MEDIA_ROLES.find((role) => role.key === 'card');
-			expect(await roles.findByKey('card')).toMatchObject({
-				quality: 70,
-				widths: [200, 400],
-				version: (card?.version ?? 0) + 2,
-			});
+		it('switch a profile off in the list while its form is saved: it is off, and a refused form wrote nothing', async () => {
+			const copy = await copyOf(profiles, 'hero_21x9');
+			const [form] = await Promise.allSettled([
+				profileRules.update(ACTOR, 'hero_21x9', { name: 'Saree photo', ...copy }),
+				profileRules.update(ACTOR, 'hero_21x9', { enabled: false, ...copy }),
+			]);
+			const name = form.status === 'fulfilled' ? 'Saree photo' : 'Hero 21:9';
+			expect(await profiles.findByKey('hero_21x9')).toMatchObject({ enabled: false, name });
 		});
 
 		it('stop a share link once, and a new end never brings it back', async () => {

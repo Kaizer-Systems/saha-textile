@@ -38,7 +38,7 @@ import {
 	staleRolesOf,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy, refuseOlderText } from '../common/coded-refusal';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { type RefusalValues, mediaRefusal, megabytes, photoTypeNames } from './media-refusal';
 import { MediaReplaceService, renameWaits } from './media-replace.service';
@@ -54,6 +54,9 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+
+/** A photo's own words, each in every language. */
+const PHOTO_TEXTS = ['alt', 'title', 'caption'] as const;
 
 /** Who is uploading: an operator in admin, or a customer attaching review photos. */
 export type MediaUploader = { type: 'admin'; id: string } | { type: 'customer'; id: string };
@@ -305,15 +308,19 @@ export class MediaService implements OnModuleInit {
 		const renames = slugChanged && !!this.renamer?.renames(asset);
 		// Without versions the name changes here: only while the photo stands as it was read and isn't being made.
 		const renamed = slugChanged && !renames;
-		const asRead = asset.processing.state === 'processing' ? [] : [asset.processing.state];
+		const standing = asset.processing.state === 'processing' ? [] : [asset.processing.state];
 		const save = async (context?: TransactionContext) => {
+			// Read again in the step: of two saves at the same moment, the second reads what the first one wrote.
+			const now = await this.requireAsset(assetId);
+			if (update.slug !== undefined) refuseOlderCopy(update.asRead.slug ?? null, now.slug ?? null);
+			for (const field of PHOTO_TEXTS) if (update[field]) refuseOlderText(update.asRead[field], now.text[field]);
 			const saved = await this.assets.change(
 				assetId,
 				{
 					slug: renamed ? update.slug : undefined,
 					text: { alt: update.alt, title: update.title, caption: update.caption },
 				},
-				renamed ? asRead : undefined,
+				renamed ? standing : undefined,
 			);
 			if (renamed && !saved) throw renameWaits();
 			await this.record(actorId, 'media.asset.text.update', assetId, { slugChanged }, context);
@@ -378,6 +385,7 @@ export class MediaService implements OnModuleInit {
 	): Promise<MediaRoleDefinition> {
 		const role = await this.roles.findByKey(key);
 		if (!role) throw new NotFoundException('No such media role');
+		refuseOlderCopy(update.expectedUpdatedAt, role.updatedAt ?? null);
 		const sameWidths =
 			!update.widths ||
 			[...update.widths].sort((a, b) => a - b).join() === [...role.widths].sort((a, b) => a - b).join();
@@ -389,10 +397,10 @@ export class MediaService implements OnModuleInit {
 			quality: update.quality ?? role.quality,
 			version: sameWidths && sameQuality ? role.version : role.version + 1,
 		};
-		await this.roles.save(next);
+		const saved = await this.roles.save(next);
 		const widths = { from: role.widths, to: next.widths, version: next.version };
 		await this.record(actorId, 'media.role.update', key, widths, context);
-		return next;
+		return saved;
 	}
 
 	private async libraryItem(asset: MediaAsset, versions: ReadonlyMap<string, number>): Promise<MediaLibraryItem> {

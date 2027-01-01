@@ -1012,7 +1012,12 @@ describe('NotificationSettings', () => {
 
 	it('saves the message with both boxes, then resets the form', async () => {
 		const { page, gateway } = setup();
-		page.editMessage(shipped as never);
+		const [first, last] = ['2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'];
+		page.editMessage({
+			...shipped,
+			sms: { ...shipped.sms, updatedAt: last },
+			email: { ...shipped.email, updatedAt: first },
+		} as never);
 		page.templateForm.patchValue({ msg91SmsTemplateId: 'm1', whatsappTemplateId: 'wa_1' });
 		page.submitTemplate();
 		await settle();
@@ -1028,6 +1033,8 @@ describe('NotificationSettings', () => {
 			},
 			email: { status: 'approved', emailTemplateId: 'saha_textile_email_order_shipped' },
 			whatsappTemplateId: 'wa_1',
+			// The message's newest row.
+			expectedUpdatedAt: last,
 		});
 		expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['admin-notifications', 'templates'] });
 		expect(page.editing()).toBeNull();
@@ -1046,6 +1053,7 @@ describe('NotificationSettings', () => {
 			sms: { status: 'draft', dltHeaderId: null, dltTemplateId: null, msg91SmsTemplateId: null },
 			email: null,
 			whatsappTemplateId: null,
+			expectedUpdatedAt: null,
 		});
 		page.templateForm.patchValue({ key: 'staff_note', name: 'Note', smsStatus: '', emailStatus: 'draft' });
 		page.submitTemplate();

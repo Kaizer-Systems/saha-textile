@@ -291,6 +291,40 @@
 		{
 			"in": ["CartLinesService.update"],
 			"reason": "The change is one step. It begins again only when somebody changed the line's choices while it was being priced, and then nothing had been saved."
+		},
+		{
+			"in": ["EventClock.start"],
+			"reason": "The start, its line and the request for search are one step. What follows saves nothing of the event: every copy reads the sale prices again, by itself within a minute, and the indexer does what the step asked for."
+		},
+		{
+			"in": ["EventClock.startLaunch"],
+			"reason": "The start and its list of items are one step. The list is gone through after it, and a stop leaves it to the clock's next run."
+		},
+		{
+			"in": ["EventClock.goOn"],
+			"reason": "A launch's products, each in the step that notes it on the launch, then the report. A stop leaves the rest of the list to the clock's next run."
+		},
+		{
+			"in": ["EventMessageJob.sendOne", "EventMessenger.announce", "EventMessenger.batchSms"],
+			"reason": "Each message goes under the event's and the person's key. A run that stops leaves the event waiting, the next one goes through the whole list again and nobody gets a message twice. The list being done is noted with its line in one step."
+		},
+		{
+			"in": [
+				"EventsAdminService.cancel",
+				"EventsAdminService.endNow",
+				"EventsAdminService.publish",
+				"EventsAdminService.unpublish",
+				"EventsAdminService.update"
+			],
+			"reason": "The step and its line are one. The clock is told after it; after a stop its run within a minute acts on the same event, and every copy reads the sale prices again by itself."
+		},
+		{
+			"in": ["HeldOfferSmsJob.release", "HeldOfferSmsJob.releaseOne"],
+			"reason": "Each held SMS is taken by one run, sent under its own key and then marked. After a stop the next run takes it over once its time is up, and the outbox knows by the key whether it went."
+		},
+		{
+			"in": ["SmsSendWindowSetup.loadZones", "SmsSendWindowSetup.seedHours"],
+			"reason": "Written at every start, only the countries, hours and holidays that are missing or of older data. The next start writes what a stopped one left."
 		}
 	],
 	"each": [
@@ -384,6 +418,18 @@
 		{
 			"in": ["InboxService.summary"],
 			"reason": "Each mailbox keeps by itself when its mail was last counted. After a stop the next count writes it."
+		},
+		{
+			"in": ["EventClock.pass", "EventClock.tick"],
+			"reason": "Each event that is due starts, goes on or ends in a step of its own. A stop leaves the rest to the next run."
+		},
+		{
+			"in": ["EventMessageJob.send"],
+			"reason": "One event's message after another. One that fails waits for the next run, and the others still go."
+		},
+		{
+			"in": ["EventMessenger.test"],
+			"reason": "A test email to the person who asked for it, in each language. It saves nothing of the event."
 		}
 	],
 	"toDo": {
@@ -489,26 +535,6 @@
 		"api/documents": {
 			"several": {},
 			"each": ["DocumentFormatsService.ensureFormats"]
-		},
-		"api/events": {
-			"several": {
-				"EventClock.goOn": 2,
-				"EventClock.start": 2,
-				"EventClock.startLaunch": 2,
-				"EventMessageJob.sendOne": 3,
-				"EventMessenger.announce": 2,
-				"EventMessenger.batchSms": 2,
-				"EventsAdminService.cancel": 2,
-				"EventsAdminService.endNow": 2,
-				"EventsAdminService.publish": 2,
-				"EventsAdminService.unpublish": 2,
-				"EventsAdminService.update": 3,
-				"HeldOfferSmsJob.release": 2,
-				"HeldOfferSmsJob.releaseOne": 3,
-				"SmsSendWindowSetup.loadZones": 2,
-				"SmsSendWindowSetup.seedHours": 2
-			},
-			"each": ["EventClock.pass", "EventClock.tick", "EventMessageJob.send", "EventMessenger.test"]
 		},
 		"api/fx": {
 			"several": {

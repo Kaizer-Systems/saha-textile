@@ -143,6 +143,7 @@ export class MongoShopEventRepository implements ShopEventRepository {
 		await ShopEventModel.updateOne(
 			{ _id: id, messageSentAt: null },
 			{ $set: { messageSentAt: new Date(at) } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 

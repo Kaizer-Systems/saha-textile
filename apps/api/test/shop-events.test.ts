@@ -822,6 +822,7 @@ describe('an event changed while something long runs on it', () => {
 		]);
 		expect(log.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'event.sale.message', metadata: { messages: 7, finished: true } }),
+			expect.anything(),
 		);
 	});
 });

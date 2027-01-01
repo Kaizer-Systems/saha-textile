@@ -3,7 +3,7 @@ title: Monorepo map
 description: Workspace package ownership and responsibilities.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - pnpm-workspace.yaml
     - turbo.json

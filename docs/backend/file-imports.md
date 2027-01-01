@@ -13,6 +13,7 @@ source_of_truth:
     - packages/adapters-storage-spaces/src/spaces-storage.adapter.ts
     - apps/api/src/file-imports
     - apps/api/src/worker/file-import-round.ts
+    - apps/admin/src/app/core/file-imports
 ---
 
 # Files of any size
@@ -38,6 +39,15 @@ The whole file counts at one moment, or not at all. Until then nobody sees any o
 Besides these there are `needs_you` (the last step was refused and says why), `stopped` (the file can't be brought in, or the check found a difference), `removing` and `given_up`, and `undone`.
 
 What may follow from what stands in one table, `IMPORT_TABLE` (`import-table.ts`): every state with every event. The services ask it, and nothing else decides.
+
+## What people see
+
+- **The sending** goes on while the admin is open, also on other pages, and the tab asks before it closes. Three parts are on their way at a time. When the line is down the admin tries again after 5, then 15, then every 30 seconds.
+- **An upload that was cut off** goes on when the same file is chosen again for the same record. The admin makes a mark from every byte of the file (`sameness`), so a file with one letter changed is another file. Another file is refused while one is under way, and takes the place of one that stopped.
+- **The marked rows** come 50 at a time, those that need an answer first (`GET …/rows?page=N&show=all|open|answered|marked`), with the name of whoever answered one. A row takes an answer only in the state `placing`.
+- **The tray** shows each file under way in this browser. **The bell** asks `GET /admin/file-imports` once a minute: the files the person began that wait for an answer, were refused or stopped, and those that came in, or were given up because nothing arrived for a day, within the last 24 hours. An Administrator also hears of every file that waits for room on the disk. At most 20 are told of at once.
+
+Everything shown comes from the import's own record. No page counts rows.
 
 ## Why it can stop anywhere
 

@@ -15,6 +15,7 @@
 			"PUT /admin/users/:userId/role",
 			"PATCH /admin/users/:userId/status",
 			"PATCH /admin/users/:userId/name",
+			"PATCH /admin/customers/:customerId/addresses/:addressId",
 			"POST /admin/blog/posts/:id/status",
 			"PATCH /admin/orders/:orderId/salesman",
 			"PUT /admin/communications",
@@ -111,9 +112,6 @@
 	},
 	"toDo": {
 		"people, money and settings": [
-			"PATCH /admin/customers/:customerId",
-			"PUT /admin/customers/:customerId/address-book/:addressId",
-			"PATCH /admin/customers/:customerId/addresses/:addressId",
 			"PUT /admin/locations/users/:userId",
 			"PUT /admin/cash/settings",
 			"PUT /admin/company/registrations/:id",

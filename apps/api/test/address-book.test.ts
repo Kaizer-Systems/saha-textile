@@ -197,4 +197,19 @@ describe('saved addresses with the country rules (DEC-ADDRESS)', () => {
 			response: { issues: [{ code: 'address_not_found' }] },
 		});
 	});
+
+	it('refuses staff’s form made from an older copy of the customer, with the saved address untouched', async () => {
+		const { book, rows } = service();
+		await book.add('cus_1', kolkata);
+		const id = rows[0]?.id as string;
+		const staff = (expectedUpdatedAt: string | null) => ({ id: 'adm_1', expectedUpdatedAt });
+		const moved = { ...kolkata, line1: '14 Lake Road' };
+		expect(await codes(book.replace('cus_1', id, moved, staff('2026-12-31T10:00:00.000Z')))).toEqual([
+			'stale_revision',
+		]);
+		expect(rows[0]?.line1).toBe('12 Lake Road');
+		// The customer of this test has no time of its own, and the form says so.
+		await book.replace('cus_1', id, moved, staff(null));
+		expect(rows[0]?.line1).toBe('14 Lake Road');
+	});
 });

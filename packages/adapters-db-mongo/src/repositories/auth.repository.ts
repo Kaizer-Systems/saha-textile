@@ -1119,11 +1119,12 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		return doc?.tokenVersion ?? 0;
 	}
 
+	/** Signing in changes nothing of what staff edit, so `updatedAt` stays: their open form is not an older copy by it. */
 	async recordSuccessfulLogin(customerId: string, at: string): Promise<void> {
 		await CustomerModel.updateOne(
 			{ _id: customerId },
 			{ $set: { lastLoginAt: new Date(at), failedLoginAttempts: 0 } },
-			{ session: sessionFrom() },
+			{ session: sessionFrom(), timestamps: false },
 		).exec();
 	}
 }

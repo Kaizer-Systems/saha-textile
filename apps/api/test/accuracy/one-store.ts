@@ -23,11 +23,13 @@ export const ONE_STORE_GSTIN = gstin('19', ONE_STORE_PAN);
 /**
  * A company with one store and one bank account, its books set up and started on a day: what a money test needs before
  * its own documents. `kind`: a partnership deducts TDS whatever its turnover, a proprietorship only past a limit.
+ * `registeredFrom`: the GST registration's first day, when the books began before it.
  */
 export async function oneStore(
 	app: NestFastifyApplication,
 	startsOn: string,
 	kind: 'proprietorship' | 'partnership' = 'proprietorship',
+	registeredFrom = startsOn,
 ): Promise<{ books: Books; storeId: string; bankId: string; registrationId: string }> {
 	const owners =
 		kind === 'partnership'
@@ -64,7 +66,7 @@ export async function oneStore(
 		GstRegistrationWrite.parse({
 			gstin: ONE_STORE_GSTIN,
 			legalName: name,
-			terms: { from: startsOn, kind: 'regular', scheme: 'monthly' },
+			terms: { from: registeredFrom, kind: 'regular', scheme: 'monthly' },
 		}),
 		true,
 		() => 'gst_one',

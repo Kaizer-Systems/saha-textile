@@ -180,12 +180,15 @@ interface Options {
 	balances?: Record<string, Record<string, number>>;
 	/** RS-TDS's entries in force (s.194T's partner payments by default). */
 	tdsRules?: unknown[];
+	/** The TDS service left out, as a service built by hand may have it. */
+	noTds?: true;
 }
 
 /** RS-TDS `partner_payments` (s.194T) as K's data gives it from 1 April 2025: 10% above ₹20,000 a year, firms only. */
 const TDS_194T = {
 	key: 'partner_payments',
 	code: '194T',
+	name: 'Salary, interest and commission to partners',
 	ratePercent: 10,
 	limitINR: 20_000,
 	limitPer: 'year',
@@ -273,6 +276,7 @@ function build(options: Options = {}) {
 			return id;
 		}),
 	};
+	const tds = { keepForPartners: vi.fn(async (..._args: unknown[]) => undefined) };
 	const service = new YearCloseService(
 		store as never,
 		books as never,
@@ -303,8 +307,12 @@ function build(options: Options = {}) {
 				code === PARTNER_PAY_SET ? PARTNER_PAY.entries : (options.tdsRules ?? [TDS_194T]),
 			),
 		} as never,
+		null,
+		null,
+		null,
+		...(options.noTds ? [] : [tds as never]),
 	);
-	return { service, store, books, ledger, vouchers, records, chart };
+	return { service, store, books, ledger, vouchers, records, chart, tds };
 }
 const closingState = async (service: YearCloseService) =>
 	(await service.view(YEAR)).checks.find((c) => c.key === 'closing')?.state;
@@ -560,6 +568,69 @@ describe('a firm’s sharing (YC3)', () => {
 		expect(view.profitVoucherId).toBe('jv_1');
 		expect(view.profitPlan?.rows).toEqual(before.profitPlan?.rows);
 		expect(view.checks.find((c) => c.key === 'closing')?.state).toBe('ok');
+	});
+
+	it('keeps the TDS it took from each partner as a deduction, in the step that posts the sharing (R2-14)', async () => {
+		const { service, tds, ledger } = build({
+			profile: {
+				...FIRM,
+				partners: FIRM.partners.map((partner) => ({ ...partner, pan: `PAN ${partner.id}` })),
+			},
+			ledgers: FIRM_LEDGERS,
+		});
+		const rina = (await service.view(YEAR)).profitPlan?.rows[0];
+		await service.postClosing(YEAR, ca, now);
+		// Amit took a share of the profit only, which carries no TDS.
+		expect(tds.keepForPartners.mock.calls).toEqual([
+			[
+				{
+					year: YEAR,
+					run: 1,
+					day: '2027-03-31',
+					section: TDS_194T,
+					partners: [
+						{
+							id: 'p1',
+							name: 'Rina Das',
+							pan: 'PAN p1',
+							baseINR: ((rina?.interestPaise as number) + (rina?.remunerationPaise as number)) / 100,
+							amountINR: (rina?.tdsPaise as number) / 100,
+						},
+					],
+				},
+				{ reason: 'The year changed after its closing entries; posted again', at, by: 'adm_ca' },
+				{ session: 'tx' },
+			],
+		]);
+		expect(ledger.post).toHaveBeenCalledTimes(2);
+	});
+
+	it('names no PAN for a partner an earlier deed alone knows, and none to keep for who has no partners', async () => {
+		// Rina left in September: her pay until then is in the earlier deed, which holds no PAN.
+		const left = {
+			...FIRM,
+			deedFrom: '2026-10-01',
+			partners: [{ ...term('p2', 'Amit Sen', { profitSharePercent: 100 }), pan: 'PAN p2' }],
+			earlierDeeds: [
+				{
+					from: null,
+					to: '2026-09-30',
+					interestBasis: 'daily',
+					lossYearCharges: false,
+					partners: FIRM.partners,
+				},
+			],
+		};
+		const firm = build({ profile: left, ledgers: FIRM_LEDGERS });
+		await firm.service.postClosing(YEAR, ca, now);
+		expect(firm.tds.keepForPartners.mock.calls[0]?.[0]).toMatchObject({ partners: [{ id: 'p1', pan: '' }] });
+		for (const profile of [PROPRIETOR, COMPANY, null]) {
+			const other = build({ profile });
+			await other.service.postClosing(YEAR, ca, now);
+			expect(other.tds.keepForPartners.mock.calls[0]?.[0]).toMatchObject({ section: null, partners: [] });
+		}
+		const byHand = build({ noTds: true });
+		expect((await byHand.service.postClosing(YEAR, ca, now)).closingVoucherId).toBe('jv_2');
 	});
 
 	it('cannot share without every partner’s capital ledger, a retired one’s included', async () => {

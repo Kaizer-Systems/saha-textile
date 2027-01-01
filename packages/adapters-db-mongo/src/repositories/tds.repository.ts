@@ -27,9 +27,10 @@ export class MongoTdsRepository implements TdsRepository {
 		await TdsDeductionModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 	}
 
-	async deductions(from: string, to: string): Promise<TdsDeduction[]> {
+	async deductions(from: string, to: string, context?: TransactionContext): Promise<TdsDeduction[]> {
 		const docs = await TdsDeductionModel.find({ date: { $gte: from, $lte: to } })
 			.sort({ date: 1, createdAt: 1 })
+			.session(sessionFrom(context) ?? null)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map(deductionOf);

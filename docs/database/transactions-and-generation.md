@@ -17,7 +17,6 @@ source_of_truth:
     - packages/adapters-db-mongo/test/order-cart-transaction.test.ts
     - packages/core-domain/src/ports/transaction-manager.port.ts
     - apps/api/src/infra/persistence.module.ts
-    - apps/api/src/orders/orders.service.ts
     - docker/mongo/docker-compose.yml
     - scripts/mongo-up.sh
     - apps/api/src/orders-setup/document-numbers.service.ts
@@ -88,7 +87,6 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | The day's exchange rates                                          | Every rate, what the page shows of the fetch, audit record                                                                             |
 | Review moderation and edit                                        | Review decision, product rating aggregate                                                                                              |
 | Shop order placement                                              | Order number, stock reservation, the order, the wallet spend and the order's updated totals                                            |
-| Order creation from a cart (`POST /orders`)                       | Order save, cart removal                                                                                                               |
 | A gateway's payment on a shop order                               | The attempt's answer, the payment, its books voucher, the pieces kept, the order placed, its mark for staff, its pieces out of the bag |
 | A shop order with nothing left to pay                             | The order placed, its coupon uses, its pieces out of the bag                                                                           |
 | A payment held for a person                                       | The reason on the attempt, the mark on its order                                                                                       |

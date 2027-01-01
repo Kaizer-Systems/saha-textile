@@ -130,6 +130,9 @@ export function orderSearchKeys(order: Order, extra: readonly string[] = []): st
 		for (const word of buyerPhoneKeys(buyer)) add(word);
 		add(buyer.gstin);
 	}
+	// The name and GSTIN it was placed under still find it.
+	for (const { name, gstin } of order.buyerBefore ?? [])
+		for (const word of [name, ...name.split(/\s+/), gstin]) add(word);
 	for (const text of extra) add(text);
 	return [...keys];
 }
@@ -318,6 +321,11 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 						[`${field}.number`]: held.number,
 					}
 				: { [field]: null };
+		// The new ones join the search words, as a new name does.
+		const words = [is.email, is.email?.split('@')[0]].filter((word) => word !== undefined && word !== null);
+		const found = [
+			...new Set([...words.map((word) => normalizeForSearch(word)), ...buyerPhoneKeys({ mobile: is.mobile })]),
+		].filter((word) => word.length >= 2);
 		const moves = [
 			...(was.email === is.email ? [] : [{ at: { 'buyer.email': was.email }, to: { 'buyer.email': is.email } }]),
 			...(samePhone(was.mobile, is.mobile)
@@ -338,7 +346,11 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		for (const { at, to } of moves)
 			await OrderModel.updateMany(
 				{ ...unfinished, ...at },
-				{ $set: to, $inc: { revision: 1 } },
+				{
+					$set: to,
+					$inc: { revision: 1 },
+					$addToSet: { searchExtras: { $each: found }, searchKeys: { $each: found } },
+				},
 				{ session },
 			).exec();
 	}

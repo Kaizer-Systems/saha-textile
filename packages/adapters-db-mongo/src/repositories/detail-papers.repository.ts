@@ -445,7 +445,8 @@ export class MongoDetailPapers implements DetailPapersPort {
 			context,
 		);
 		const sent = await together(
-			[purchaseOrders({ supplierId: partyId, status: { $in: ['sent', 'part_received'] } })],
+			// Once goods have arrived an order can't be sent again.
+			[purchaseOrders({ supplierId: partyId, status: 'sent' })],
 			NEWEST_FIRST,
 			context,
 		);

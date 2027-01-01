@@ -24,6 +24,7 @@ import { PurchaseEntryBuilder } from './purchase-entry-builder';
 import { PurchaseItemsService } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchaseTwoPlacesReader } from './purchase-two-places';
+import { DetailChangesModule } from '../details/detail-changes.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { GstModule } from '../gst/gst.module';
 import { LedgerModule } from '../ledger/ledger.module';
@@ -78,6 +79,8 @@ import { SuppliersService } from './suppliers.service';
 		LedgerModule,
 		LocationsModule,
 		OrdersSetupModule,
+		// What a supplier's new name, GSTIN or address does to the papers that carry it.
+		DetailChangesModule,
 		// The one register of supplier papers, shared with expense bills, petty cash and claims.
 		BillRegisterModule,
 		// The cash a payment leaves, and the limit on cash to one person in a day.

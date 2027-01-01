@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { DetailChange, DetailOpenWork, Order } from '@saha-textile/contracts';
+import type { DetailChange, DetailOpenWork, Order, PurchaseOrder } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
 	billedAddressOf,
@@ -33,6 +33,12 @@ export interface PartyChange {
 	change: Pick<DetailChange, 'take' | 'leave' | 'sendAgain'>;
 	by: string | null;
 	at: string;
+}
+
+/** The papers to a supplier that aren't sent. */
+interface PaperStore<Paper> {
+	findById(id: string, context: TransactionContext): Promise<Paper | null>;
+	save(paper: Paper, version: number, context: TransactionContext): Promise<number>;
 }
 
 /** What took the new details, by number; empty lists are left out of the edit log. */
@@ -107,40 +113,53 @@ export class PartyWorkService {
 	 */
 	async settle(partyId: string, moved: PartyChange, context: TransactionContext): Promise<Settled> {
 		const { was, is, change, by, at } = moved;
-		const [take, leave, again] = [change.take, change.leave, change.sendAgain].map((ids) => new Set(ids));
+		const [take, leave, again] = [new Set(change.take), new Set(change.leave), new Set(change.sendAgain)];
 		const { work, sent } = await this.papers.openWork(partyId, context);
 		const done = { took: [] as string[], kept: [] as string[], toSendAgain: [] as string[] };
 		const before = supplierOnPaper(was, 'beforeChange');
 		const stamp = { updatedAt: at, updatedBy: by };
 		for (const { id, kind, number } of work) {
 			if (kind === 'order') {
-				const order = take?.has(id) ? await this.orders.findById(id) : null;
-				if (!order) continue;
-				const next = { ...orderForBuyer(order, was, is, at), updatedAt: at };
-				await this.orders.update(next, order.revision ?? 0, context);
-				done.took.push(order.orderNumber);
+				const order = take.has(id) ? await this.orders.findById(id) : null;
+				if (order) {
+					const next = { ...orderForBuyer(order, was, is, at), updatedAt: at };
+					await this.orders.update(next, order.revision ?? 0, context);
+					done.took.push(order.orderNumber);
+				}
 				continue;
 			}
-			const store = kind === 'purchaseOrder' ? this.purchaseOrders : this.purchaseReturns;
-			const draft = await store.findById(id, context);
-			if (!draft) continue;
-			const stays = leave?.has(id) === true;
-			const next = stays
-				? { ...draft, ...stamp, supplierOnPaper: draft.supplierOnPaper ?? before }
-				: { ...draft, ...stamp, supplierOnPaper: null, supplierName: is.legalName };
-			await (store as { save: (doc: object, version: number, step: TransactionContext) => Promise<number> }).save(
-				next,
-				draft.version,
-				context,
-			);
+			const stays = leave.has(id);
+			const taken = <Draft extends Pick<PurchaseOrder, 'supplierOnPaper'>>(draft: Draft): Draft => ({
+				...draft,
+				...stamp,
+				...(stays
+					? { supplierOnPaper: draft.supplierOnPaper ?? before }
+					: { supplierOnPaper: null, supplierName: is.legalName }),
+			});
+			if (kind === 'purchaseOrder') await this.change(this.purchaseOrders, id, taken, context);
+			else await this.change(this.purchaseReturns, id, taken, context);
 			done[stays ? 'kept' : 'took'].push(number ?? id);
 		}
-		for (const { id, number } of sent) {
-			const order = again?.has(id) ? await this.purchaseOrders.findById(id, context) : null;
-			if (!order) continue;
-			await this.purchaseOrders.save({ ...order, ...stamp, sendNewDetails: true }, order.version, context);
+		for (const { id, number } of sent.filter((one) => again.has(one.id))) {
+			await this.change(
+				this.purchaseOrders,
+				id,
+				(order) => ({ ...order, ...stamp, sendNewDetails: true }),
+				context,
+			);
 			done.toSendAgain.push(number ?? id);
 		}
 		return Object.fromEntries(Object.entries(done).filter(([, numbers]) => numbers.length));
+	}
+
+	/** One paper of the supplier's changed over the copy this step read. */
+	private async change<Paper extends { version: number }>(
+		store: PaperStore<Paper>,
+		id: string,
+		to: (paper: Paper) => Paper,
+		context: TransactionContext,
+	): Promise<void> {
+		const paper = await store.findById(id, context);
+		if (paper) await store.save(to(paper), paper.version, context);
 	}
 }

@@ -29,6 +29,8 @@ import {
 	type SupplierItemCodeRepository,
 	type SupplierPaymentRepository,
 	type SupplierRepository,
+	StaleRevisionError,
+	supplierOnRecord,
 	type TransactionContext,
 	GstinTakenError,
 	daysBetween,
@@ -40,8 +42,11 @@ import {
 } from '@saha-textile/core-domain';
 
 import { yearStartMonthOf } from '../common/company-year';
+import { staleSaveRefusal } from '../common/coded-refusal';
 import { CountryOffer } from '../countries/country-offer';
+import { DetailChangesService } from '../details/detail-changes.service';
 import { changedFields } from '../infra/settings-log';
+import { NO_PAPERS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
@@ -109,6 +114,9 @@ export class SuppliersService {
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 		/** Settings › Countries we don't offer: a supplier in one listed later keeps it. */
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
+		/** What a changed name, GSTIN or address does to the papers that carry it. Not optional where the app wires it. */
+		@Inject(DetailChangesService)
+		private readonly details: Pick<DetailChangesService, 'keepParty'> = NO_PAPERS_BY_HAND,
 	) {}
 
 	async list(query: SupplierListQuery): Promise<SupplierListResponse> {
@@ -334,23 +342,43 @@ export class SuppliersService {
 
 	async update(id: string, body: SupplierWrite, actor: string | null): Promise<Supplier> {
 		const { abroad } = await this.get(id);
+		const { revision } = body;
+		if (revision === undefined) throw refuse('revision_required', 'Send the revision you edited', 'revision');
 		await this.refuseDuplicateGstin(body, id);
 		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode', abroad?.countryCode);
 		const by = await this.support.nameOf(actor);
 		// Bills already posted keep the tax they were entered with; only new bills change.
-		return this.gstinInWords(body, () =>
+		const save = () =>
 			this.support.inTransaction(async (context) => {
 				const home = await this.support.homeStateOfStep(context);
 				const previous = await this.get(id, context);
-				const next = this.build(id, body, previous, home);
-				const diffs = changedFields(previous, next);
+				// Before anything is asked about papers: what was edited is no longer what is there.
+				if ((previous.revision ?? 0) !== revision) throw new StaleRevisionError('supplier', id);
+				const typed = this.build(id, body, previous, home);
+				const { rows, said } = await this.details.keepParty(
+					{
+						subject: { kind: 'supplier', id },
+						rows: previous.details,
+						was: supplierOnRecord(previous),
+						is: supplierOnRecord(typed),
+						madeAt: previous.updatedAt,
+						change: body.change,
+						by: actor,
+						now: new Date(),
+					},
+					context,
+				);
+				const next: Supplier = { ...typed, ...(rows ? { details: rows } : {}), revision: revision + 1 };
+				// The rows repeat the fields beside them.
+				const plain = { details: undefined, revision: undefined };
+				const diffs = changedFields({ ...previous, ...plain }, { ...next, ...plain });
 				const changed = diffs.filter(saidByItself).map(fieldWords);
 				// It moves the last day the law gives to pay each of their bills.
 				if (next.msme !== undefined && registrationWords(previous.msme) !== registrationWords(next.msme))
 					changed.push(
 						`Udyam registration ${registrationWords(previous.msme)} → ${registrationWords(next.msme)}`,
 					);
-				await this.suppliers.save(next, context);
+				await this.suppliers.save(next, context, revision);
 				await this.support.record(
 					{
 						actor,
@@ -359,12 +387,20 @@ export class SuppliersService {
 						entityId: id,
 						text: `${by} changed supplier ${next.legalName}${changed.length ? `: ${changed.join('; ')}` : '.'}`,
 						diffs,
+						facts: said,
 					},
 					context,
 				);
 				return next;
-			}),
-		);
+			});
+		try {
+			return await this.gstinInWords(body, save);
+		} catch (error) {
+			if (!(error instanceof StaleRevisionError)) throw error;
+			// One party, two forms: whoever saved it last from either one.
+			const last = await this.support.lastSave(['supplier', 'business'], id);
+			throw staleSaveRefusal('Someone else saved this supplier first', last, actor);
+		}
 	}
 
 	/** Soft delete, refused while any purchase entry or order names the supplier (s01). */

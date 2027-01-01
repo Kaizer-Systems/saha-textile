@@ -55,6 +55,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import type { LastSave } from '../common/coded-refusal';
 import { everyPage } from '../common/every-page';
 import { type RefusalValues, refusalBody, refusalIssue, refuse } from './purchasing-refusals';
 
@@ -459,6 +460,16 @@ export class PurchasingSupport {
 			createdAt: new Date().toISOString(),
 		};
 		await this.auditLog.append(entry, context);
+	}
+
+	/** Who saved a record last, under any of the names the edit log has for it: the newest of their lines. */
+	async lastSave(entityTypes: readonly string[], entityId: string): Promise<LastSave> {
+		const newest = await Promise.all(
+			entityTypes.map((entityType) => this.auditLog.list({ entityType, entityId, page: 1, pageSize: 1 })),
+		);
+		const [last] = newest.flatMap(({ items }) => items).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+		if (!last) return { by: null, byName: null, at: null };
+		return { by: last.actorUserId, byName: await this.nameOf(last.actorUserId), at: last.createdAt };
 	}
 
 	/** A document's Activity tab: its audit sentences, oldest first, with who wrote them. */

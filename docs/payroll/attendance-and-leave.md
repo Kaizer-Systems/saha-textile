@@ -366,7 +366,9 @@ When it is taken, the lock writes, for each person on the roll:
 | `note`           | The leave by type, for example `CL 1 · SL 0.5 · EL 1 penalty`                                    |
 | `extraDays`      | A line per extra working day worked and money rule: the day, the reason, the pay rule, the share |
 
-It keeps the month in `payrollAttendance` with who locked it and when, keeps each person's penalty record and compensatory days off, and writes `attendance.month.lock` to the audit trail.
+The days are read, counted and locked in one transaction. Of the lock and a mark, a change or a request on one of the month's days at the same moment, one runs after the other ([turns](../maintenance/any-number-of-copies.md#turns)): the day is in the rows, or it finds the month locked.
+
+The lock keeps the month in `payrollAttendance` with who locked it and when, keeps each person's penalty record and compensatory days off, and writes `attendance.month.lock` to the audit trail.
 
 ### After the lock
 

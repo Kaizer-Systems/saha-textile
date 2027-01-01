@@ -36,6 +36,7 @@ import { WorklistService } from '../src/payroll/worklist';
 import { addStaff, bootOn, canRun, OWNER_ID, owner, principal, refusal, service, shutDown } from './accuracy/boot';
 import { oneWithItsLine } from './accuracy/line-with-step';
 import { oneStore } from './accuracy/one-store';
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 
 /**
  * Attendance, leave, the payroll rules, a minimum-wage notice, a new employee and opening leave accepted: each save and
@@ -380,5 +381,47 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 				: { changedBy: null, pending: { status: 'absent' }, version: 1 },
 		);
 		expect(await lines()).toBe(answered ? 1 : 2);
+	});
+
+	it('a month locked while its days change: each day is in what was locked, or finds the month locked', async () => {
+		const october = Array.from({ length: 31 }, (_, i) => `2026-10-${String(i + 1).padStart(2, '0')}`);
+		for (const day of october)
+			await attendance().markEveryone(owner, storeId, day, { status: 'present', reason: 'All here' });
+		// Changed and asked for after the lock has read the days, and before it has saved the month.
+		let begun = () => {};
+		const reading = new Promise<void>((resolve) => (begun = resolve));
+		const asks = principal('adm_asks', ['attendance.index', 'accounts.post']);
+		await addStaff(app, 'adm_asks', 'Asha Dey', ['attendance.index', 'accounts.post'], [storeId]);
+		const beside = [
+			reading.then(() => attendance().change(owner, ids.amit, '2026-10-12', said('absent', 'Did not come'))),
+			reading.then(() => attendance().change(asks, ids.rina, '2026-10-13', said('absent', 'Did not come'))),
+		];
+		const read = MongoAttendanceDayRepository.prototype.month;
+		vi.spyOn(MongoAttendanceDayRepository.prototype, 'month').mockImplementationOnce(async function (
+			this: MongoAttendanceDayRepository,
+			...asked
+		) {
+			const found = await read.apply(this, asked);
+			begun();
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			return found;
+		});
+		const [locked, changed, askedFor] = await Promise.allSettled([attendance().lock(owner, '2026-10'), ...beside]);
+		expect([locked.status, changed?.status]).toEqual(['fulfilled', 'fulfilled']);
+		expect(askedFor).toMatchObject({ status: 'rejected', reason: { response: { message: 'attendance_locked' } } });
+		expect((await days.get(ids.rina, '2026-10-13'))?.pending).toBeNull();
+		const row = async (employeeId: string) =>
+			(await new MongoAttendanceRepository().get('2026-10'))?.rows.find((r) => r.employeeId === employeeId);
+		// Amit: the day he was absent, and the day's pay it costs him.
+		expect([(await row(ids.amit))?.paidDays, (await row(ids.rina))?.paidDays]).toEqual([29, 31]);
+
+		// Locked twice at the same moment: one lock and one line.
+		const september = Array.from({ length: 30 }, (_, i) => `2026-09-${String(i + 1).padStart(2, '0')}`);
+		for (const day of september)
+			await attendance().markEveryone(owner, storeId, day, { status: 'present', reason: 'All here' });
+		const twice = await raceAtOnce(2, () => attendance().lock(owner, '2026-09'));
+		expect(twice.filter((one) => one.ok)).toHaveLength(1);
+		const entry = { action: 'attendance.month.lock', entityId: '2026-09' };
+		expect(await AuditLogModel.countDocuments(entry)).toBe(1);
 	});
 });

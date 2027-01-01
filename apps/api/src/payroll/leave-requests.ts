@@ -323,6 +323,7 @@ export class LeaveRequestsService {
 			});
 		}
 		return this.attendance.requestOnce(async (step) => {
+			await this.attendance.stillOpen([...new Set(next.map(({ day }) => day.day.slice(0, 7)))], step);
 			const done = await this.attendance.saveDays(next, step);
 			await this.attendance.log(
 				userId,

@@ -7,7 +7,7 @@ import {
 	LEGAL_PAGE_SLUGS,
 	type LegalPage,
 	type LegalPageSlug,
-	type LegalPageWrite,
+	type LegalPageUpdate,
 	type PublicLegalPage,
 } from '@saha-textile/contracts';
 import {
@@ -24,6 +24,7 @@ import {
 	resolveImage,
 } from '@saha-textile/core-domain';
 
+import { refuseOlderCopy } from '../common/coded-refusal';
 import { LanguageStore } from '../languages/language-store';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -65,7 +66,8 @@ export class LegalPagesService {
 		return this.view(await this.require(slug));
 	}
 
-	async save(actor: string | null, slug: string, write: LegalPageWrite, now = new Date()): Promise<AdminLegalPage> {
+	/** Saves the form, over the copy it was filled from: an older one is refused. */
+	async save(actor: string | null, slug: string, write: LegalPageUpdate, now = new Date()): Promise<AdminLegalPage> {
 		await this.require(slug);
 		const gaps = legalPageGaps(write, this.languages.shop());
 		const missing = Object.entries(gaps).flatMap(([locale, fields]) => fields.map((field) => ({ locale, field })));
@@ -81,8 +83,9 @@ export class LegalPagesService {
 			});
 		}
 		const page = await this.inOneStep(async (context) => {
-			// Read in the step: a version somebody else saved a moment ago is kept as the one this save replaces.
+			// Read in the step: a version somebody else saved a moment ago is the one this form would write over.
 			const current = await this.require(slug);
+			refuseOlderCopy(write.expectedUpdatedAt, current.updatedAt);
 			const next = legalPageToSave({ slug: current.slug, write, current, actor, now });
 			await this.pages.save(next, current);
 			await this.record(actor, next, context);

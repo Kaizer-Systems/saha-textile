@@ -79,6 +79,13 @@ export function refuseOlderCopy(expected: string | null, stored: string | null):
 		);
 }
 
+/**
+ * The same for a list put in another order: `expected` is how its rows stood on the page before one was moved, `stored` how
+ * the same rows stand now.
+ */
+export const refuseOlderOrder = (expected: readonly string[], stored: readonly string[]): void =>
+	refuseOlderCopy(expected.join(), stored.join());
+
 /** The code of a refusal kept on one row of several, whose words the screen finds by it; `failed` for anything else. */
 export const refusalCodeOf = (error: unknown): string =>
 	(error as { response?: { issues?: CodedRefusalIssue[] } }).response?.issues?.[0]?.code ?? 'failed';

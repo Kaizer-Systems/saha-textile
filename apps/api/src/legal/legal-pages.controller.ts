@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, Param, Patch, Query } from '@nestjs/comm
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	type AdminLegalPage,
-	LegalPageWrite,
+	LegalPageUpdate,
 	type PublicLegalPage,
 	PublicLegalPageQuery,
 } from '@saha-textile/contracts';
@@ -50,7 +50,7 @@ export class AdminLegalPagesController {
 	})
 	save(
 		@Param('slug') slug: string,
-		@Body(new ZodValidationPipe(LegalPageWrite)) body: LegalPageWrite,
+		@Body(new ZodValidationPipe(LegalPageUpdate)) body: LegalPageUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<AdminLegalPage> {
 		return this.pages.save(principal?.userId ?? null, slug, body);

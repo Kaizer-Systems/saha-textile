@@ -24,6 +24,7 @@ import type {
 	PageLayout,
 	PageSection,
 	PageSettings,
+	PageSettingsUpdate,
 	PageTypeKey,
 	RenameLayoutRequest,
 	SaveLayoutDraft,
@@ -75,7 +76,7 @@ import {
 
 import { withCatalogLocale } from '../catalog/catalog-locale';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -215,6 +216,7 @@ export class PageBuilderService {
 			nextSwitchAt: next ? next.toISOString() : null,
 			layouts: await Promise.all(layouts.map((layout) => this.row(layout, schedule, now))),
 			settings,
+			settingsUpdatedAt: page?.settingsUpdatedAt ?? null,
 			settingsGaps: pageSettingsGaps(settings, this.languages.shop()),
 			shareImageUrl: await this.shareImageUrl(settings),
 			builderOn: drawsBuilder(switches?.[pageType], live, page?.safeMode ?? null),
@@ -244,7 +246,7 @@ export class PageBuilderService {
 	async saveSettings(
 		actor: string | null,
 		type: string,
-		write: PageSettings,
+		write: PageSettingsUpdate,
 		now = new Date(),
 	): Promise<AdminBuilderPage> {
 		const pageType = this.requireType(type);
@@ -264,6 +266,8 @@ export class PageBuilderService {
 			});
 		}
 		await this.inOneStep(async (context) => {
+			const stored = await this.layouts.page(pageType, WHOLE_PAGE);
+			refuseOlderCopy(write.expectedUpdatedAt, stored?.settingsUpdatedAt ?? null);
 			await this.layouts.saveSettings(pageType, WHOLE_PAGE, settings, now.toISOString());
 			await this.record(
 				actor,

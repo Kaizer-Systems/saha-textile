@@ -93,6 +93,7 @@ const toPage = (doc: BuilderPageDoc): BuilderPage => ({
 	target: doc.target,
 	schedule: (doc.schedule ?? []).map(toEntry),
 	settings: PageSettings.parse(doc.settings ?? EMPTY_PAGE_SETTINGS),
+	settingsUpdatedAt: doc.settingsUpdatedAt ? new Date(doc.settingsUpdatedAt).toISOString() : null,
 	safeMode: doc.safeMode ? { by: doc.safeMode.by ?? null, at: new Date(doc.safeMode.at).toISOString() } : null,
 	// Stored as the contract validated them; a row that no longer parses is dropped rather than breaking the page.
 	pending: (doc.pending ?? []).flatMap((row) => {
@@ -438,7 +439,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 			{ _id: pageId(pageType, target) },
 			{
 				$setOnInsert: { pageType, target, schedule: [] },
-				$set: { settings, updatedAt: new Date(at) },
+				$set: { settings, settingsUpdatedAt: new Date(at), updatedAt: new Date(at) },
 			},
 			{ upsert: true, session: sessionFrom() },
 		).exec();

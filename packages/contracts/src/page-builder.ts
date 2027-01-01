@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { CatalogCard } from './catalog-read';
-import { Id, IsoDateTime, LocalizedText } from './common';
+import { filledFrom, Id, IsoDateTime, LocalizedText } from './common';
 import { BannerImageSet, ContentBlockLink, HomeHeroLayout, ResolvedBanner } from './content-block';
 
 /**
@@ -425,6 +425,10 @@ export const PageSettings = z.object({
 });
 export type PageSettings = z.infer<typeof PageSettings>;
 
+/** `PUT /admin/page-builder/pages/:type/settings`: the form, over the settings it was filled from. */
+export const PageSettingsUpdate = PageSettings.extend(filledFrom);
+export type PageSettingsUpdate = z.infer<typeof PageSettingsUpdate>;
+
 export const EMPTY_PAGE_SETTINGS: PageSettings = {
 	title: {},
 	description: {},
@@ -447,6 +451,8 @@ export const BuilderPage = z.object({
 	target: PageTarget,
 	schedule: z.array(ScheduleEntry).default([]),
 	settings: PageSettings.default(EMPTY_PAGE_SETTINGS),
+	/** When the settings were last saved: `updatedAt` also moves with the schedule. Null until somebody has saved them. */
+	settingsUpdatedAt: IsoDateTime.nullable().default(null),
 	/** SG-15: a super admin put the page back on the shop's fixed code; Go Live does not undo it. */
 	safeMode: z.object({ by: Id.nullable(), at: IsoDateTime }).nullable().default(null),
 	/** E5: Go Lives waiting for pictures still being made; each joins the schedule the moment they are ready. */
@@ -575,6 +581,7 @@ export const AdminBuilderPage = z.object({
 	layouts: z.array(AdminLayoutRow),
 	/** The page's own settings (P3), what each shop language still lacks, and the share picture's address. */
 	settings: PageSettings,
+	settingsUpdatedAt: IsoDateTime.nullable(),
 	settingsGaps: z.record(z.string(), z.array(z.enum(PAGE_SETTINGS_FIELDS))),
 	shareImageUrl: z.string().nullable(),
 	/** Drawn by the builder at all: switched on at the first Go Live, off in safe mode (SG-15). */
@@ -948,6 +955,10 @@ export const SaveBlockRequest = z.object({
 	section: PageSection,
 });
 export type SaveBlockRequest = z.infer<typeof SaveBlockRequest>;
+
+/** `PUT /admin/page-builder/blocks/:id`: the block, over the copy it was changed from. */
+export const UpdateBlockRequest = SaveBlockRequest.extend(filledFrom);
+export type UpdateBlockRequest = z.infer<typeof UpdateBlockRequest>;
 
 /** `PATCH /admin/page-builder/layouts/:id` — rename (the name is seen by admins only). */
 export const RenameLayoutRequest = z.object({ name: z.string().trim().min(1).max(80) });

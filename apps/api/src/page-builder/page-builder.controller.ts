@@ -25,8 +25,9 @@ import {
 	PreviewExchangeRequest,
 	PreviewLayoutQuery,
 	SaveBlockRequest,
+	UpdateBlockRequest,
 	CreateLayoutRequest,
-	PageSettings,
+	PageSettingsUpdate,
 	RenameLayoutRequest,
 	SaveLayoutDraft,
 	type StorefrontPageLayout,
@@ -89,7 +90,7 @@ export class AdminPageBuilderController {
 	})
 	async saveSettings(
 		@Param('type') type: string,
-		@Body(new ZodValidationPipe(PageSettings)) body: PageSettings,
+		@Body(new ZodValidationPipe(PageSettingsUpdate)) body: PageSettingsUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<AdminBuilderPage> {
 		await this.builder.assertMayDraft(principal?.permissions ?? [], { pageType: type });
@@ -424,7 +425,7 @@ export class AdminPageBlocksController {
 	})
 	update(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(SaveBlockRequest)) body: SaveBlockRequest,
+		@Body(new ZodValidationPipe(UpdateBlockRequest)) body: UpdateBlockRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<AdminSavedBlockRow> {
 		return this.blocks.update(principal?.userId ?? null, id, body);

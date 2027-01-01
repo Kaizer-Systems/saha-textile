@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
-import type { AdminSavedBlockRow, AuditLog, PageTypeKey, SaveBlockRequest, SavedBlock } from '@saha-textile/contracts';
+import type {
+	AdminSavedBlockRow,
+	AuditLog,
+	PageTypeKey,
+	SaveBlockRequest,
+	SavedBlock,
+	UpdateBlockRequest,
+} from '@saha-textile/contracts';
 import {
 	type AdminUserRepository,
 	type AuditLogRepository,
@@ -14,7 +21,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -87,16 +94,17 @@ export class PageBlocksService {
 		return { block, linkedUses, updatedByName: await this.adminName(block.updatedBy) };
 	}
 
-	/** A change to a block: linked layouts take it at their next Go Live. */
+	/** A change to a block, over the copy it was made from: linked layouts take it at their next Go Live. */
 	async update(
 		actor: string | null,
 		id: string,
-		request: SaveBlockRequest,
+		request: UpdateBlockRequest,
 		now = new Date(),
 	): Promise<AdminSavedBlockRow> {
 		const { block, linkedUses } = await this.inOneStep(async (context) => {
 			const current = await this.blocks.find(id);
 			if (!current) throw gone('saved_block_not_found');
+			refuseOlderCopy(request.expectedUpdatedAt, current.updatedAt);
 			const changed: SavedBlock = {
 				...current,
 				name: request.name,

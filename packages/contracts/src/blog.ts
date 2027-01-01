@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, LocaleCode, LocalizedText, Slug } from './common';
+import { filledFrom, Id, IsoDateTime, LocaleCode, LocalizedText, Slug } from './common';
 import { ResolvedImage } from './media';
 
 /**
@@ -96,9 +96,6 @@ export const BlogTagWrite = z.object({
 	status: BlogStatus.default('draft'),
 });
 export type BlogTagWrite = z.infer<typeof BlogTagWrite>;
-
-/** `updatedAt` of the copy a form was filled from: a save over somebody else's newer one is refused. */
-const filledFrom = { expectedUpdatedAt: IsoDateTime.nullable() };
 
 /** `POST /admin/blog/categories/:id` and `POST /admin/blog/tags/:id`: the same words, over the copy they were made from. */
 export const BlogCategoryUpdate = BlogCategoryWrite.extend(filledFrom);

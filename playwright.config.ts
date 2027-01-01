@@ -83,8 +83,8 @@ export default defineConfig({
 				storageState: 'node_modules/.cache/playwright/admin-state.json',
 			},
 		},
-		// Shop details empties its record to test a first fill; purchases wait for the shop's GSTIN (audit MC-05), so it
-		// runs after every other admin spec rather than beside the business flows that buy stock.
+		// Shop details empties the phone and the email papers print, so it runs after every other admin spec rather than
+		// beside the business flows that buy stock.
 		{
 			name: 'admin-shop-details',
 			testMatch: /shop-details\.admin\.spec\.ts/,

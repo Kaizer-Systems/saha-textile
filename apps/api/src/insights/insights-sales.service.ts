@@ -901,8 +901,11 @@ export class InsightsSalesService {
 		// One country's States (brief "Dropdowns, alerts and screen polish", ins-d30): the one the filter bar names,
 		// else the company's own; never a fixed country.
 		const home = ((await this.shipping.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS).homeCountry;
-		const slice = { ...asked, filters: { ...asked.filters, country: asked.filters.country ?? home } };
-		const [sold, returned, lost] = await Promise.all([
+		const country = asked.filters.country ?? home;
+		const slice = { ...asked, filters: { ...asked.filters, country } };
+		const everywhere = { ...asked, filters: { ...asked.filters, country: undefined } };
+		const [everyCountry, sold, returned, lost] = await Promise.all([
+			this.repo.grouped(everywhere, 'country', null),
 			this.repo.grouped(slice, 'state', null),
 			this.repo.returnsGrouped(slice, 'state'),
 			this.repo.undeliveredByState(slice),
@@ -916,10 +919,22 @@ export class InsightsSalesService {
 			states.map((row) => String(row.key)),
 		);
 		const returnedOf = new Map(returned.map((row) => [row.key, row.pieces]));
+		const ordersOf = new Map(
+			everyCountry.flatMap((row) => (row.key === null ? [] : [[String(row.key), row.sums.orders] as const])),
+		);
+		const others = [...ordersOf.keys()].filter((code) => code !== home && ordersOf.get(code));
+		others.sort((a, b) => (ordersOf.get(b) as number) - (ordersOf.get(a) as number) || a.localeCompare(b));
 		return {
 			range,
 			compareRange,
 			refreshedAt,
+			country,
+			homeCountry: home,
+			// The country asked for stays in the list with no orders too, so the card can show what it is about.
+			countries: [...new Set([home, ...others, country])].map((code) => ({
+				country: code,
+				orders: ordersOf.get(code) ?? 0,
+			})),
 			rows: states.map((row) => {
 				const state = String(row.key);
 				return {

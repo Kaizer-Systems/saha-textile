@@ -955,6 +955,11 @@ export const InsightDeliveryResponse = InsightFrame.extend({
 export type InsightDeliveryResponse = z.infer<typeof InsightDeliveryResponse>;
 
 export const InsightReturnsByStateResponse = InsightFrame.extend({
+	/** The country whose States the rows are: the one asked for, else the company's own (Settings › Shipping). */
+	country: z.string(),
+	homeCountry: z.string(),
+	/** The company's own country first, then every other country with orders in these dates, most orders first. */
+	countries: z.array(z.object({ country: z.string(), orders: z.number() })),
 	/** Orders and pieces sold per State; returned pieces; orders that came back undelivered. */
 	rows: z.array(
 		z.object({

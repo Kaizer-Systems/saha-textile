@@ -4,7 +4,7 @@ wide: true
 description: How Admin › Insights summarises sales into daily rows, how every chart reads them, who may see which figures, and how the chart frame, boards, builder and pivot are put together.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/insights.ts
     - packages/contracts/src/insights-customer-map.ts
@@ -157,7 +157,7 @@ Cost, margin and profit also need `stock.cost`; running costs and profit also ne
 - **Notes on Sales over time**: after **Add a note** the button reads "Pinning a note: click a day" and a hint bar says what to do and who will see the note, with Cancel. A click inside the plot picks the day (the frame converts the click's x position on the time axis; a click outside the plot, on the legend or the zoom bar, picks nothing) and the words box takes the cursor. The API takes a note from the books' first day to today in India (`insightNote.day`, [Date rules](./date-rules.md)).
 - **Menu and addresses**: each of the eight tabs has its own address (`/insights/overview`, `/insights/sales`, …; `/insights` opens the Overview) and its own entry under Insights in the side menu. The menu keeps the group holding the page open by matching the whole path (the longest entry path the address starts with, `menuTrail` in `layout/sidebar/sidebar.ts`) and marks the entry with the query and fragment ignored, so Insights' dates in the address do not unmark it. Accounts, Cash and Payroll groups stay open the same way.
 - **Delivery days** (D29): from the day a parcel left to the day it was delivered, by zone. A parcel kept as delivered before it left counts with its days below zero, so a day written wrong is seen and put right.
-- **Returns and undelivered parcels by State** (D30): the States of one country, the one the filter bar names, else the company's own country from Settings › Shipping (never a fixed country). With sales but no return and no parcel back in the dates it says "No returns or undelivered parcels in these dates." instead of drawing empty bars.
+- **Returns and undelivered parcels by State** (D30): the States of one country. The **Country** list on the card lists the company's own country from Settings › Shipping first (never a fixed country), then every other country with orders in the dates chosen, most orders first, each with its number of orders. The card starts at the country the filter bar names, else the company's own; a country picked on the card holds for that card until the filter bar's country changes. With sales but no return and no parcel back in the dates it says "No returns or undelivered parcels in these dates." instead of drawing empty bars.
 - **Dropdowns**: the board's Dates, "Did the sale pay off?"'s sale event, the chart builder's Split by colour and Second number, and the ＋ Filter conditions (Keep rows that match, field, test) are the theme dropdown (select2); its search box follows the admin-wide rule.
 - **Plain-words strip** (`say.ts`): one good thing, one thing to watch and one thing to do today, written from the numbers with fixed sentences in English and বাংলা.
 

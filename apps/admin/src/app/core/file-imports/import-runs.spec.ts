@@ -161,7 +161,7 @@ describe('the files that are being brought in', () => {
 		await settle();
 		expect(made.gateway.fileFinished).toHaveBeenCalledExactlyOnceWith('imp_1');
 		expect(made.run()).toMatchObject({ file: { state: 'columns' }, sent: null, paused: false, problem: null });
-		expect(made.row()).toMatchObject({ phase: 'import_bar_reading', note: undefined });
+		expect([made.row()?.phase, made.row()?.note]).toEqual(['import_bar_reading', undefined]);
 		expect(asksBeforeLeaving()).toBe(false);
 	});
 

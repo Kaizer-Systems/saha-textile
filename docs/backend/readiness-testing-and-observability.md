@@ -76,7 +76,7 @@ The operations address has two keys, so that the key kept on the operator's comp
 
 | Route                      | Answer                                                                                                                                                                                                    |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue and the document queue                                                                                                          |
+| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue and both document queues                                                                                                        |
 | `GET /ops/messages`        | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox; a message reported `undelivered` counts as failed                                               |
 | `GET /ops/timed-jobs`      | Every timed job of the API and the worker: how its last run ended, when, for how long, on which copy, what it said (masked), and when it is next due; running and late are judged on the database's clock |
 | `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                                                 |

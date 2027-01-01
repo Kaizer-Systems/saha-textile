@@ -99,6 +99,7 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | Payment disputes                                                  | The dispute, its books voucher, the wallet hold and the note on the order                                                              |
 | Posting a voucher by hand                                         | The voucher with its lines, and deletion of the draft it was posted from                                                               |
 | Shutting a month, or marking a return filed                       | The locks or the filing, the turn of each month they shut, audit record                                                                |
+| Locking a month's attendance                                      | Every person's row of the month, the penalties counted, the turn of the month, audit record                                            |
 | Stock transfers                                                   | Document number, the transfer, its log entry and the stock and voucher steps of each stage                                             |
 
 Admin orders, payments and payment requests, the wallet, PayPal refunds, cash, banks, TDS, GST set-off, year close, self-invoices, expense bills, fixed assets, counter sales, payroll and purchases follow the same shape. Each opens one unit of work around the document, the counters it uses and, where it posts to the books, its voucher.

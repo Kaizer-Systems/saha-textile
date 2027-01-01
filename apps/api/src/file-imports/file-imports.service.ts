@@ -6,11 +6,13 @@ import {
 	type FileImportAnswered,
 	type FileImportParts,
 	type FileImportRows,
+	type FileImportRowsQuery,
 	FILE_IMPORT_PAGE,
 	FileImportView,
 	type PermissionCode,
 } from '@saha-textile/contracts';
 import {
+	type AdminUserRepository,
 	FileImportDesk,
 	type FileImportRepository,
 	type FileImportRowRepository,
@@ -23,7 +25,13 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { FILE_IMPORT_REPOSITORY, FILE_IMPORT_ROW_REPOSITORY, STORAGE_PORT, TRANSACTION_MANAGER } from '../infra/tokens';
+import {
+	ADMIN_USER_REPOSITORY,
+	FILE_IMPORT_REPOSITORY,
+	FILE_IMPORT_ROW_REPOSITORY,
+	STORAGE_PORT,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
 /** What the API knows of a kind of file: which columns and answers fit, its last step, and who may bring one in. */
@@ -48,6 +56,7 @@ export class FileImportsService {
 	constructor(
 		@Inject(FILE_IMPORT_REPOSITORY) private readonly imports: FileImportRepository,
 		@Inject(FILE_IMPORT_ROW_REPOSITORY) private readonly rows: FileImportRowRepository,
+		@Inject(ADMIN_USER_REPOSITORY) private readonly people: Pick<AdminUserRepository, 'namesOf'>,
 		@Inject(STORAGE_PORT) files: StoragePort,
 		@Inject(TRANSACTION_MANAGER) transactions: TransactionManagerPort,
 	) {
@@ -98,9 +107,18 @@ export class FileImportsService {
 		return FileImportView.parse(await press().catch(refused));
 	}
 
-	async listed(id: string, page: number, principal: AuthenticatedPrincipal): Promise<FileImportRows> {
+	/** Its marked rows, 50 a page, with the name of whoever answered one. */
+	async listed(
+		id: string,
+		{ page, show }: FileImportRowsQuery,
+		principal: AuthenticatedPrincipal,
+	): Promise<FileImportRows> {
 		const { listed } = await this.mine(id, principal);
-		return { rows: await this.rows.listed(id, { page, pageSize: FILE_IMPORT_PAGE }), total: listed };
+		const rows = await this.rows.listed(id, { page, pageSize: FILE_IMPORT_PAGE, show });
+		const needed = await this.rows.needed(id);
+		const total = { all: listed, needed, marked: listed - needed }[show];
+		const by = new Set(rows.flatMap(({ answer }) => answer?.by ?? []));
+		return { rows, total, listed, needed, names: Object.fromEntries(await this.people.namesOf([...by])) };
 	}
 
 	async parts(id: string, numbers: readonly number[], principal: AuthenticatedPrincipal): Promise<FileImportParts> {

@@ -43,10 +43,10 @@ export class FileImportsController {
 	})
 	rows(
 		@Param('id') id: string,
-		@Query(new ZodValidationPipe(FileImportRowsQuery)) { page }: FileImportRowsQuery,
+		@Query(new ZodValidationPipe(FileImportRowsQuery)) query: FileImportRowsQuery,
 		@Principal() principal: AuthenticatedPrincipal,
 	) {
-		return this.files.listed(id, page, principal);
+		return this.files.listed(id, query, principal);
 	}
 
 	@AtPlace('fileImport', 'act')

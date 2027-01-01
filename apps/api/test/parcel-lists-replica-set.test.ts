@@ -164,7 +164,13 @@ describe.skipIf(!hasMongoEnv())('a courier’s list on its bill (integration, rs
 			rows: ending(rows, ['add', 'replace', 'giveReason', 'dropPicked', 'takeAway'], after),
 			log: ending(log, ['append'], after),
 		};
-		const brought = new FileImportsService(own.imports, waiting, storage as never, transactions);
+		const brought = new FileImportsService(
+			own.imports,
+			waiting,
+			{ namesOf: async () => new Map() },
+			storage as never,
+			transactions,
+		);
 		const courierBills = new CourierBills(bills, suppliers, own.links, own.rows);
 		const lists = new ParcelListsService(brought, courierBills, own.links, own.rows, own.imports, own.log);
 		lists.onModuleInit();

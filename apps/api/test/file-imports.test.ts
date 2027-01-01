@@ -53,10 +53,17 @@ const answers = (over: Partial<FileImport> = {}) =>
 
 function bench(found: FileImport | null = FILE) {
 	const imports = { find: vi.fn(async () => found) };
-	const rows = { listed: vi.fn(async () => []) };
-	const service = new FileImportsService(imports as never, rows as never, {} as never, {} as never);
+	const rows = { listed: vi.fn(async (): Promise<{ answer: unknown }[]> => []), needed: vi.fn(async () => 2) };
+	const names = new Map([
+		['adm_1', 'Accounts Office'],
+		['adm_2', 'Head Office'],
+	]);
+	const people = {
+		namesOf: vi.fn(async (ids: string[]) => new Map([...names].filter(([id]) => ids.includes(id)))),
+	};
+	const service = new FileImportsService(imports as never, rows as never, people as never, {} as never, {} as never);
 	service.onLastStep({ kind: 'parcels', permission: 'expense_bill.create' } as unknown as ImportKindHere);
-	return { service, rows, controller: new FileImportsController(service) };
+	return { service, rows, people, controller: new FileImportsController(service) };
 }
 const refusal = (error: unknown) => {
 	const { status, response } = error as {
@@ -68,12 +75,22 @@ const refusal = (error: unknown) => {
 
 describe('the routes of a file that is brought in', () => {
 	it('shows it without where its file lies, and its marked rows 50 a page', async () => {
-		const { controller, rows } = bench();
+		const { controller, rows, people } = bench();
 		const view = await controller.view('imp_1', MAY);
 		expect(view).toEqual(FileImportView.parse(FILE));
 		expect(JSON.stringify(view)).not.toMatch(/imports\/|etag|basis/);
-		expect(await controller.rows('imp_1', { page: 3 }, MAY)).toEqual({ rows: [], total: 7 });
-		expect(rows.listed).toHaveBeenCalledWith('imp_1', { page: 3, pageSize: 50 });
+		const counts = { listed: 7, needed: 2 };
+		const asked = (show: 'all' | 'needed' | 'marked', page = 1) => controller.rows('imp_1', { page, show }, MAY);
+		expect(await asked('all', 3)).toEqual({ rows: [], total: 7, ...counts, names: {} });
+		expect(rows.listed).toHaveBeenCalledWith('imp_1', { page: 3, pageSize: 50, show: 'all' });
+		expect(await asked('needed')).toMatchObject({ total: 2, ...counts });
+		expect(await asked('marked')).toMatchObject({ total: 5, ...counts });
+		// Who answered them, each asked for once.
+		const answer = (by: string | null) => ({ answer: { says: {}, by, at: NOW.toISOString() } });
+		const answered = [answer('adm_2'), { answer: null }, answer('adm_2'), answer(null)];
+		rows.listed.mockResolvedValueOnce(answered);
+		expect(await asked('all')).toMatchObject({ rows: answered, names: { adm_2: 'Head Office' } });
+		expect(people.namesOf).toHaveBeenLastCalledWith(['adm_2']);
 	});
 
 	it('hands each press on, for whoever may bring in files of its kind', async () => {
@@ -116,7 +133,7 @@ describe('the routes of a file that is brought in', () => {
 		const pressed = vi.spyOn(service.desk, 'giveUp');
 		for (const press of [
 			controller.view('imp_1', MAY_NOT),
-			controller.rows('imp_1', { page: 1 }, MAY_NOT),
+			controller.rows('imp_1', { page: 1, show: 'all' }, MAY_NOT),
 			controller.parts('imp_1', { numbers: [] }, MAY_NOT),
 			controller.giveUp('imp_1', MAY_NOT),
 		])
@@ -185,7 +202,13 @@ describe('the routes of a file that is brought in', () => {
 		};
 		const transactions = { withTransaction: async (work: (context: unknown) => unknown) => work({}) };
 		const files = { startMultipartUpload: start };
-		const service = new FileImportsService(imports as never, {} as never, files as never, transactions as never);
+		const service = new FileImportsService(
+			imports as never,
+			{} as never,
+			{} as never,
+			files as never,
+			transactions as never,
+		);
 		service.onLastStep({ kind: 'parcels', permission: 'expense_bill.create' } as unknown as ImportKindHere);
 		const asked = { kind: 'parcels' as const, placeId: 'eb_1', name: 'a.csv', bytes: 9, sameness: 's', by: null };
 		await service.start(asked);

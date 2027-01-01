@@ -581,6 +581,12 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect((await rows.listed(id, { page: 1, pageSize: 1 })).map((one) => one.row)).toEqual([2]);
 			expect((await rows.listed(id, { page: 2, pageSize: 1 })).map((one) => one.row)).toEqual([1]);
 			expect(await rows.listed(id, { page: 3, pageSize: 1 })).toEqual([]);
+			const byKind = async () => ({
+				needed: (await rows.listed(id, { page: 1, pageSize: 9, show: 'needed' })).map((one) => one.row),
+				marked: (await rows.listed(id, { page: 1, pageSize: 9, show: 'marked' })).map((one) => one.row),
+				count: await rows.needed(id),
+			});
+			expect(await byKind()).toEqual({ needed: [2], marked: [1], count: 1 });
 			expect((await rows.totals(id, [], 1, 5)).found).toEqual({ new: 1 });
 			const given = { says: { leaveOut: true }, by: null, at: '2027-01-02T04:00:00.000Z' };
 			const answer = (number: number) => step((context) => rows.answer(id, number, given, context));
@@ -605,6 +611,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			await rows.drop(id);
 			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual(shown);
 			expect(await rows.listed(id, { page: 2, pageSize: 1 })).toEqual(shown.slice(1));
+			expect(await byKind()).toEqual({ needed: [2], marked: [1], count: 1 });
 			const forget = (atMost: number) => step((context) => rows.forget(id, atMost, context));
 			expect([await forget(1), await forget(5), await forget(5)]).toEqual([1, 1, 0]);
 			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual([]);

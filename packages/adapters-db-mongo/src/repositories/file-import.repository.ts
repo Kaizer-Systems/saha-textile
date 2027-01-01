@@ -1,4 +1,10 @@
-import { ExactSum, FileImport, FileImportRow, type FileImportMark } from '@saha-textile/contracts';
+import {
+	ExactSum,
+	FileImport,
+	FileImportRow,
+	type FileImportMark,
+	type FileImportRowsShown,
+} from '@saha-textile/contracts';
 import {
 	ImportUnderWayError,
 	isListed,
@@ -121,6 +127,11 @@ export class MongoFileImportRepository implements FileImportRepository {
  */
 type RowDoc = Omit<FileImportRow, 'row' | 'key'> & { _id: number; key?: string; list?: 0 | 1 };
 const LIST = { needs: 0, marked: 1 } as const;
+const SHOWN = {
+	all: { $exists: true },
+	needed: LIST.needs,
+	marked: LIST.marked,
+} as const satisfies Record<FileImportRowsShown, unknown>;
 const toRow = ({ _id, list: _list, ...rest }: RowDoc): FileImportRow =>
 	FileImportRow.parse({ key: null, ...rest, row: _id });
 const toKeptRow = ({ _id, importId: _importId, list: _list, ...row }: AggregateDoc): FileImportRow =>
@@ -220,21 +231,31 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 		return before ? toRow(before) : null;
 	}
 
-	async listed(importId: string, { page, pageSize }: { page: number; pageSize: number }): Promise<FileImportRow[]> {
+	async listed(
+		importId: string,
+		{ page, pageSize, show = 'all' }: { page: number; pageSize: number; show?: FileImportRowsShown },
+	): Promise<FileImportRow[]> {
+		const list = SHOWN[show];
 		const docs = await this.of(importId)
-			.find({ list: { $exists: true } })
+			.find({ list })
 			.sort({ list: 1, _id: 1 })
 			.skip((page - 1) * pageSize)
 			.limit(pageSize)
 			.toArray();
 		if (docs.length) return docs.map(toRow);
-		const kept = await FileImportRowModel.find({ importId })
+		const kept = await FileImportRowModel.find({ importId, list })
 			.sort({ list: 1, row: 1 })
 			.skip((page - 1) * pageSize)
 			.limit(pageSize)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return kept.map(toKeptRow);
+	}
+
+	async needed(importId: string): Promise<number> {
+		const list = LIST.needs;
+		const waiting = await this.of(importId).countDocuments({ list });
+		return waiting || FileImportRowModel.countDocuments({ importId, list }).exec();
 	}
 
 	async keep(

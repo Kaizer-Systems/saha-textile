@@ -1,6 +1,8 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	type AttendanceDay,
+	type Business,
+	BusinessWrite,
 	DayChangeWrite,
 	EmployeeWrite,
 	type GstOpeningView,
@@ -19,6 +21,7 @@ import { CompanyService } from '../src/company/company.service';
 import { GstOpeningService } from '../src/gst/gst-opening.service';
 import { MoneyLandingService } from '../src/ledger/money-landing';
 import { YearCloseService } from '../src/ledger/year-close';
+import { BusinessesService } from '../src/orders-setup/businesses.service';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { IncrementsService } from '../src/payroll/increments';
 import { PayrollService } from '../src/payroll/payroll.service';
@@ -47,6 +50,7 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 	let asha = '';
 	let storeId = '';
 	let registrationId = '';
+	let businessId = '';
 
 	/** What a form opens with, a minute after whatever was saved last: each save has a time of its own. */
 	const opened =
@@ -66,6 +70,7 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 		const { people } = await attendance().grid(owner, '2027-02', storeId);
 		return people.find(({ employeeId }) => employeeId === asha)?.days.find((one) => one.day === '2027-02-01');
 	};
+	const businesses = () => service(app, BusinessesService);
 	const years = () => service(app, YearCloseService);
 	const run = async () => (await service(app, PayrollService).getRun(MONTH, owner)) as PayrollRun;
 
@@ -75,8 +80,24 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 		const shop = await oneStore(app, '2026-04-01');
 		({ storeId, registrationId } = shop);
 		ledgers = [shop.bankId, shop.books.ledgerId('Cash')];
+		await service(app, CompanyService).saveFeatures(
+			{ payroll: true, business_set_off: true },
+			OWNER_ID,
+			true,
+			null,
+		);
+		const both = BusinessWrite.parse({
+			legalName: 'Nila Traders',
+			businessType: 'other',
+			kind: 'unregistered',
+			stateCode: '19',
+			registeredAddress: { line: '10 Sample Street', city: 'Kolkata', pin: '700016' },
+			sellsToUs: true,
+			supplier: { paymentTermsDays: 15, usesItemCodes: false },
+			customer: { zoneId: 'zone_retail', creditLimitINR: 0, creditDays: 30 },
+		});
+		businessId = (await businesses().create(both, OWNER_ID, true, true)).id;
 		// January's payroll, a draft.
-		await service(app, CompanyService).saveFeatures({ payroll: true }, OWNER_ID, true, null);
 		const hired = EmployeeWrite.parse({
 			name: 'Asha Das',
 			locationId: shop.storeId,
@@ -204,6 +225,30 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 			value: (n) => `Looked into ${n}`,
 			older: 'year_close_changed',
 			line: null,
+		}),
+		'the agreement a business is set off under': form<Business>({
+			open: () => businesses().get(businessId),
+			save: ({ revision }, n) =>
+				businesses().setSetOff(
+					businessId,
+					{
+						mode: 'agreement',
+						reference: `Letter ${n}`,
+						signedOn: '2026-04-01',
+						validUntil: null,
+						mediaId: 'med_1',
+						revision,
+					},
+					OWNER_ID,
+					owner,
+				),
+			now: async () => {
+				const { setOff } = await businesses().get(businessId);
+				return setOff.mode === 'agreement' ? setOff.reference : setOff.mode;
+			},
+			value: (n) => `Letter ${n}`,
+			older: 'stale_revision',
+			line: 'business.setoff_setting',
 		}),
 	});
 });

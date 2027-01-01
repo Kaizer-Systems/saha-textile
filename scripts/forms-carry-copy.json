@@ -119,8 +119,7 @@
 		],
 		"suppliers and business accounts": [
 			"PUT /admin/suppliers/:id",
-			"PUT /admin/businesses/:id/addresses/:addressId",
-			"POST /admin/businesses/:id/set-off-setting"
+			"PUT /admin/businesses/:id/addresses/:addressId"
 		],
 		"pages, blog, messages and media": [
 			"POST /admin/catalog/categories/:id",

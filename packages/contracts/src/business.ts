@@ -220,11 +220,14 @@ export type BusinessZoneWrite = z.infer<typeof BusinessZoneWrite>;
 const REFERENCE_NEEDED = { message: 'setoff_reference_required' };
 const SIGNED_ON_NEEDED = { message: 'setoff_signed_on_required' };
 const COPY_NEEDED = { message: 'setoff_copy_required' };
+/** The business's `revision` as it was read; the setting goes over that one, and an older one is refused. */
+const OverRevision = { revision: z.number().int().nonnegative() };
 /** What a save sends: an agreement comes whole, and is refused by name for each part that is missing. */
 export const SetOffSettingWrite = z.discriminatedUnion('mode', [
-	z.object({ mode: z.literal('never') }),
+	z.object({ mode: z.literal('never'), ...OverRevision }),
 	z.object({
 		mode: z.literal('agreement'),
+		...OverRevision,
 		reference: z.string(REFERENCE_NEEDED).trim().min(1, REFERENCE_NEEDED).max(80),
 		signedOn: z.string(SIGNED_ON_NEEDED).min(1, SIGNED_ON_NEEDED).pipe(IsoDate),
 		validUntil: IsoDate.nullable().default(null),

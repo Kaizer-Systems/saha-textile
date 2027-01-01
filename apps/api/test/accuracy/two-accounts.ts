@@ -14,6 +14,7 @@ import {
 	MoneyLandingWrite,
 	OpenOrderClose,
 	Order,
+	type SetOffSetting,
 	SetOffWrite,
 } from '@saha-textile/contracts';
 import { rolesOf } from '@saha-textile/core-domain';
@@ -139,6 +140,7 @@ export class TwoAccounts {
 				made.id,
 				{
 					mode: 'agreement',
+					revision: made.revision,
 					reference: 'Letter 1',
 					validUntil: null,
 					mediaId: 'med_1',
@@ -148,6 +150,12 @@ export class TwoAccounts {
 				OWNER_ID,
 			);
 		return made.id;
+	}
+
+	/** The business's set-off setting, over the business as it stands. */
+	async setOffWith(id: string, setting: SetOffSetting) {
+		const { revision } = await this.businesses.get(id);
+		return this.businesses.setSetOff(id, { ...setting, revision }, OWNER_ID);
 	}
 
 	/** Their expense bill: `taxable` before GST of 18%, posted on its day. */

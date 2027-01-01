@@ -94,6 +94,7 @@ export * from './expense-bill.repository';
 export * from './supplier-bill-register.repository';
 export * from './books-import.repository';
 export * from './location-use.repository';
+export * from './detail-papers.repository';
 export * from './feature-use.repository';
 export * from './cash-move.repository';
 export * from './tds.repository';

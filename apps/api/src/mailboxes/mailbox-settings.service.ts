@@ -14,6 +14,7 @@ import {
 	type MailboxPort,
 	type MailboxRepository,
 	type MailboxTokenStore,
+	type TransactionContext,
 	mailboxRights,
 } from '@saha-textile/core-domain';
 import { istDay, lastDayOf } from '@saha-textile/core-domain/days';
@@ -130,7 +131,10 @@ export class MailboxSettingsService {
 		return saved;
 	}
 
-	/** The main address's signature; the compose box shows the new one straight away. */
+	/**
+	 * The main address's signature. Gmail keeps it; the mailbox's own list of addresses is read from Gmail again after it,
+	 * so the compose box shows the new one straight away. After a stop in between, saving the signature again brings both.
+	 */
 	async saveSignature(adminUserId: string, mailboxId: string, html: string): Promise<MailboxSignature> {
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId);
 		const sendAs = await this.books.guard(mailbox, () => this.gmail.listSendAs(credentials));
@@ -139,8 +143,10 @@ export class MailboxSettingsService {
 		if (HAS_PICTURES.test(main.signature)) throw new ConflictException(accountsRefusal('signature_has_pictures'));
 		await this.books.guard(mailbox, () => this.gmail.updateSignature(credentials, main.address, html));
 		const fresh = await this.books.guard(mailbox, () => this.gmail.listSendAs(credentials));
-		await this.mailboxes.save({ ...mailbox, sendAs: fresh });
-		await this.audit(adminUserId, mailboxId, 'signature', { address: main.address });
+		await this.books.inOneStep(async (context) => {
+			await this.mailboxes.change(mailbox, { sendAs: fresh });
+			await this.audit(adminUserId, mailboxId, 'signature', { address: main.address }, context);
+		});
 		const now = fresh.find((entry) => entry.address === main.address);
 		return { address: main.address, html: now?.signature ?? '', editable: true };
 	}
@@ -158,13 +164,19 @@ export class MailboxSettingsService {
 		}
 		const refreshToken = await this.tokens.get(mailbox.id);
 		if (!refreshToken) {
-			await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+			await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
 			throw needsReconnect(mailbox.address);
 		}
 		return { mailbox, credentials: { address: mailbox.address, refreshToken } };
 	}
 
-	private audit(adminUserId: string, mailboxId: string, what: string, details: Record<string, unknown>) {
-		return this.books.record(adminUserId, SETTINGS_CHANGED, mailboxId, { what, ...details });
+	private audit(
+		adminUserId: string,
+		mailboxId: string,
+		what: string,
+		details: Record<string, unknown>,
+		context?: TransactionContext,
+	) {
+		return this.books.record(adminUserId, SETTINGS_CHANGED, mailboxId, { what, ...details }, context);
 	}
 }

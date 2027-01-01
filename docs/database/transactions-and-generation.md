@@ -93,6 +93,8 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | A legal page                                                      | The page, the version it replaces, audit record                                                                                        |
 | A blog post                                                       | The post, the redirect from its old address, its cover's words, its hold on its categories and tags, audit record                      |
 | A blog category or tag deleted                                    | The term, its place on every post, audit record                                                                                        |
+| A mailbox's sign-in, its people, its signature or a saved reply   | The record, for a sign-in its encrypted key too, audit record                                                                          |
+| An Inbox message taken back, or sent by Gmail                     | Its row in the outbox, audit record                                                                                                    |
 | A settings page                                                   | The settings, what follows from them, audit record                                                                                     |
 | The day's exchange rates                                          | Every rate, what the page shows of the fetch, audit record                                                                             |
 | Review moderation and edit                                        | Review decision, its photos, product rating aggregate, audit record                                                                    |

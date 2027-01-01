@@ -89,6 +89,12 @@ const world = () => {
 				boxes.set(box.id, box);
 				return box;
 			},
+			change: async (read: Mailbox, news: Partial<Mailbox>) => {
+				const box = boxes.get(read.id);
+				if (box?.status !== read.status || box.connectedAt !== read.connectedAt) return null;
+				boxes.set(read.id, { ...box, ...news });
+				return { ...box, ...news };
+			},
 		},
 		versions,
 		access: {
@@ -126,10 +132,14 @@ const world = () => {
 				return { ...row };
 			},
 			markSent: async (id: string, sent: { id: string; threadId: string }) => {
-				Object.assign(outboxRows.get(id)!, { status: 'sent', sentMessageId: sent.id, threadId: sent.threadId });
-			},
-			setStatus: async (id: string, status: OutboxItem['status'], attemptsDelta = 0) => {
 				const row = outboxRows.get(id)!;
+				if (row.status === 'sent') return false;
+				Object.assign(row, { status: 'sent', sentMessageId: sent.id, threadId: sent.threadId });
+				return true;
+			},
+			setStatus: async (from: OutboxItem, status: OutboxItem['status'], attemptsDelta = 0) => {
+				const row = outboxRows.get(from.id)!;
+				if (row.status !== from.status || row.claimedAt !== from.claimedAt) return;
 				row.status = status;
 				row.attempts += attemptsDelta;
 			},

@@ -155,7 +155,7 @@ export class ContactMessagesService implements OnModuleInit {
 	/**
 	 * One attempt, under a claim. Null when another copy holds the message, took it over while this
 	 * attempt ran past its hold, or this copy is stopping. Without a chosen, connected mailbox the
-	 * message keeps waiting.
+	 * message keeps waiting. What Gmail answered is saved after it, as one step.
 	 */
 	async deliver(id: string): Promise<ContactMessage | null> {
 		// A stopping copy leaves the message queued for another copy's round.
@@ -194,17 +194,16 @@ export class ContactMessagesService implements OnModuleInit {
 					messageId,
 				}));
 		} catch (error) {
-			if (error instanceof MailboxAccessRevoked)
-				await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
-			const status = (error as { status?: unknown }).status;
-			return settle({
-				status: 'failed',
-				mailboxId: mailbox.id,
-				attempts: message.attempts + 1,
-				lastError:
-					error instanceof MailboxAccessRevoked
-						? 'Mailbox needs reconnecting.'
-						: `Gmail ${String(status ?? 'error')}`,
+			const revoked = error instanceof MailboxAccessRevoked;
+			const { status } = error as { status?: unknown };
+			return this.inOneStep(async () => {
+				if (revoked) await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
+				return settle({
+					status: 'failed',
+					mailboxId: mailbox.id,
+					attempts: message.attempts + 1,
+					lastError: revoked ? 'Mailbox needs reconnecting.' : `Gmail ${String(status ?? 'error')}`,
+				});
 			});
 		}
 		return settle({
@@ -215,6 +214,10 @@ export class ContactMessagesService implements OnModuleInit {
 			lastError: null,
 			deliveredAt: new Date().toISOString(),
 		});
+	}
+
+	private inOneStep<T>(work: () => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
 	}
 
 	/** What staff read: the customer's details, the language to reply in, then the message. */

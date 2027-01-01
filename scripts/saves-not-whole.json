@@ -176,6 +176,26 @@
 		{
 			"in": ["processMainPhoto"],
 			"reason": "The mark alone changes nothing on the shop. After a stop the queue runs the same job again, which marks the photo again and makes the sizes."
+		},
+		{
+			"in": ["ContactMessagesService.submit"],
+			"reason": "The message is saved first, whole. Its delivery begins after the answer, and the next round takes up what a stop leaves."
+		},
+		{
+			"in": ["ContactMessagesService.deliver"],
+			"reason": "The message is claimed, Gmail is asked, and its answer is saved in one step. After a stop the hold runs out, and the next try looks for the message in the mailbox first."
+		},
+		{
+			"in": ["InboxService.dispatchDue"],
+			"reason": "Each message is claimed, sent or looked up, and marked by itself. After a stop it reads as being sent, and the next rounds look it up in Sent before anything goes again."
+		},
+		{
+			"in": ["MailboxesAdminService.completeSignIn"],
+			"reason": "A sign-in at Google is used up by itself, whatever follows, so that it works once. The mailbox, its key and the line are one step. After a stop the person signs in again."
+		},
+		{
+			"in": ["MailboxesAdminService.disconnect"],
+			"reason": "The mailbox is switched off in one step, then Google is asked, then its answer is saved in another. Until then the withdrawal reads as failed and can be tried again."
 		}
 	],
 	"each": [
@@ -233,6 +253,14 @@
 		{
 			"in": ["SearchTermsService.setStatus"],
 			"reason": "Each word is switched in a step of its own, with its line in the edit log and its products in the search queue. After a stop the words done show it, and pressing again leaves them alone."
+		},
+		{
+			"in": ["ContactMessagesService.sweep"],
+			"reason": "Each message is delivered by itself, under its own hold. After a stop the next round takes the rest."
+		},
+		{
+			"in": ["InboxService.summary"],
+			"reason": "Each mailbox keeps by itself when its mail was last counted. After a stop the next count writes it."
 		}
 	],
 	"toDo": {
@@ -495,18 +523,11 @@
 		},
 		"api/mailboxes": {
 			"several": {
-				"ContactMessagesService.deliver": 3,
+				"ContactMessagesService.deliver": 2,
 				"ContactMessagesService.submit": 2,
-				"InboxService.cancelSend": 2,
-				"InboxService.deliver": 2,
 				"InboxService.dispatchDue": 4,
-				"InboxService.reconcile": 2,
-				"MailboxSettingsService.saveSignature": 2,
 				"MailboxesAdminService.completeSignIn": 2,
-				"MailboxesAdminService.disconnect": 2,
-				"MailboxesAdminService.setContactTarget": 2,
-				"SavedRepliesService.remove": 2,
-				"SavedRepliesService.update": 2
+				"MailboxesAdminService.disconnect": 2
 			},
 			"each": ["ContactMessagesService.sweep", "InboxService.summary"]
 		},

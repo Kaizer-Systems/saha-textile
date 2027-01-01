@@ -376,9 +376,9 @@ export class Hands implements TransactionManagerPort {
 		answer: async (id, row, answer, context) => {
 			const key = keyOf('row', id, row);
 			const stands = this.database.read<FileImportRow>(key, this.stepOf(context));
-			if (!stands?.needs) return null;
+			if (!stands || !isShown(stands)) return null;
 			await this.write(() => this.database.put(key, { ...stands, answer }, this.stepOf(context)));
-			return { first: stands.answer === null };
+			return { first: stands.needs && stands.answer === null };
 		},
 		listed: async (id, { page, pageSize }) => {
 			const waiting = this.database.rowsOf(id).filter(isShown);

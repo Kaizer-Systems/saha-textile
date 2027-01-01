@@ -13473,7 +13473,7 @@
 	"file_import_problem_import_not_found": "এই ইমপোর্ট আর এখানে নেই।",
 	"file_import_problem_import_not_now": "ইমপোর্টের এই ধাপে এটা করা যাবে না। কোথায় আছে দেখতে পাতাটা রিলোড করুন।",
 	"file_import_problem_import_changed": "অন্য কেউ আগে এই ইমপোর্ট বদলেছেন। আবার দেখে নিয়ে আর একবার চাপুন।",
-	"file_import_problem_import_row_not_asked": "এই সারির কোনও উত্তর লাগবে না।",
+	"file_import_problem_import_row_not_asked": "এই সারিতে কিছু চিহ্নিত নেই।",
 	"file_import_problem_import_answer_unfit": "এই উত্তর সারির সঙ্গে মেলে না। দেখে নিয়ে আবার সেভ করুন।",
 	"file_import_problem_import_rows_open": "কয়েকটা সারির উত্তর এখনও বাকি।",
 	"file_import_problem_import_file_incomplete": "পুরো ফাইল এসে পৌঁছয়নি। একই ফাইল আবার বাছুন, যেখানে থেমেছিল সেখান থেকে চলবে।",

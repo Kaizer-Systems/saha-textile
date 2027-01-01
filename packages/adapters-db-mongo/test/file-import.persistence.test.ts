@@ -547,8 +547,9 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect((await rows.totals(id, [], 1, 5)).found).toEqual({ new: 1 });
 			const given = { says: { leaveOut: true }, by: null, at: '2027-01-02T04:00:00.000Z' };
 			const answer = (number: number) => step((context) => rows.answer(id, number, given, context));
-			expect(await answer(1)).toBeNull();
-			expect(await answer(9)).toBeNull();
+			// Nothing is marked in the third, there is no ninth, and the first is only marked.
+			expect([await answer(3), await answer(9)]).toEqual([null, null]);
+			expect(await answer(1)).toEqual({ first: false });
 			expect(await answer(2)).toEqual({ first: true });
 			expect(await answer(2)).toEqual({ first: false });
 			expect(await rows.totals(id, [], 2, 2)).toMatchObject({ open: 0 });

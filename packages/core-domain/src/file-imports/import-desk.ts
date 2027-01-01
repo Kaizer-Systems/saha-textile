@@ -288,7 +288,7 @@ export class FileImportDesk {
 		});
 	}
 
-	/** What a person says to a row that needs it. Everybody's other answers stay. */
+	/** What a person says to a marked row, whether it needs an answer or not. Everybody's other answers stay. */
 	async answer(id: string, row: number, says: FileImportAnswered['says'], by: string | null): Promise<FileImport> {
 		return this.parts.transactions.withTransaction(async (context) => {
 			const file = await this.parts.imports.find(id, context);

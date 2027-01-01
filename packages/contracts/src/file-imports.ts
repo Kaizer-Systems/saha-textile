@@ -83,7 +83,7 @@ export const FileImportMark = z.object({
 });
 export type FileImportMark = z.infer<typeof FileImportMark>;
 
-/** What a person said to a row that needed it, who it was and when. */
+/** What a person said to a marked row, who it was and when. */
 export const FileImportAnswered = z.object({
 	says: z.record(z.string(), z.unknown()),
 	by: Id.nullable(),

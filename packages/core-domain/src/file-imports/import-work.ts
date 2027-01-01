@@ -33,7 +33,7 @@ export interface ImportKind {
 	readonly asksForColumns: boolean;
 	/** Whether these columns will do for this heading: each name one of the kind's, and none missing it can't do without. */
 	columnsFit(columns: Readonly<Record<string, number>>, heading: readonly string[]): boolean;
-	/** Whether this is an answer to a row that needs one. */
+	/** Whether this is an answer to a marked row. */
 	answerFits(says: FileImportAnswered['says']): boolean;
 }
 

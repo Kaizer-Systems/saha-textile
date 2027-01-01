@@ -13473,7 +13473,7 @@
 	"file_import_problem_import_not_found": "This import isn’t here any more.",
 	"file_import_problem_import_not_now": "That can’t be done at this step of the import. Reload the page to see where it stands.",
 	"file_import_problem_import_changed": "Somebody changed this import first. Look at it again, then press once more.",
-	"file_import_problem_import_row_not_asked": "This row needs no answer.",
+	"file_import_problem_import_row_not_asked": "Nothing is marked in this row.",
 	"file_import_problem_import_answer_unfit": "This answer doesn’t fit the row. Check it and save again.",
 	"file_import_problem_import_rows_open": "Some rows still need an answer.",
 	"file_import_problem_import_file_incomplete": "Not all of the file has arrived. Choose the same file again, and it goes on where it stopped.",

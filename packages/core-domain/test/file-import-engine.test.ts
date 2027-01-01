@@ -805,6 +805,22 @@ describe('what people do with an import', () => {
 		expect([...world.storage.uploads.keys()]).toEqual(['up_other']);
 	});
 
+	it('takes a correction of a row that is only marked, and brings in what was typed', async () => {
+		const world = made();
+		const worker = world.worker();
+		const { desk } = worker;
+		const id = await world.brought(good(94, 40), worker);
+		await world.goOn(id, worker, 'placing');
+		const { open, choices } = world.find(id);
+		const marked = world.database.rowsOf(id).find(({ needs, found }) => !needs && found.length);
+		const row = marked?.row ?? 0;
+		// It needed none, so as many as before still do; but what "Bring in" is pressed for has changed.
+		expect(await desk.answer(id, row, { name: 'Rani' }, 'adm_1')).toMatchObject({ open, choices: choices + 1 });
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'brought_in' });
+		expect(seen(world.database).filter(({ name }) => name === 'Rani')).toHaveLength(1);
+		expect(world.database.broken).toEqual([]);
+	});
+
 	it('refuses what can’t be done now, and a row or an import there isn’t', async () => {
 		const world = made();
 		const worker = world.worker();
@@ -822,7 +838,9 @@ describe('what people do with an import', () => {
 		expect(await code(desk.answer(id, 1, {}, null))).toBe('import_not_now');
 		expect(await code(desk.uploadParts(id, [1]))).toBe('import_not_now');
 		await world.goOn(id, worker, 'placing');
-		const fine = world.database.rowsOf(id).find(({ needs }) => !needs);
+		const fine = world.database
+			.rowsOf(id)
+			.find(({ needs, marks, found }) => !needs && !marks.length && !found.length);
 		expect(await code(desk.answer(id, fine?.row ?? 0, {}, null))).toBe('import_answer_unfit');
 		expect(await code(desk.answer(id, fine?.row ?? 0, { leaveOut: true }, null))).toBe('import_row_not_asked');
 		expect(await code(desk.answer(id, 999, { leaveOut: true }, null))).toBe('import_row_not_asked');

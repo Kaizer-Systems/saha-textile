@@ -93,7 +93,7 @@ The kind's own route begins an import with `FileImportsService.start`, after it 
 A file that breaks off inside a row is refused (`file_breaks_off`), and a last row without a line end is marked
 (`last_row_open`), since nobody can tell whether its last cell is whole. The common part does both.
 
-Mark what is odd in a row instead of refusing the file. A mark tells the person; a mark that `stops` needs an answer before **Bring in**. Give every refusal and every mark words in both languages.
+Mark what is odd in a row instead of refusing the file. A mark tells the person; a mark that `stops` needs an answer before **Bring in**. A row that is only marked may be corrected in the same way. Give every refusal and every mark words in both languages.
 
 ## How it is proved
 

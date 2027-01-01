@@ -70,7 +70,10 @@ export interface FileImportRowRepository {
 		rows: readonly Pick<FileImportRow, 'row' | 'marks' | 'match' | 'found' | 'needs'>[],
 		context: TransactionContext,
 	): Promise<void>;
-	/** Answers one row, and says whether it is its first answer; null when there is no such row, or it needs none. */
+	/**
+	 * Answers a row a person is shown (`isListed`), and says whether that was the first answer to one that needs it; null when
+	 * there is no such row, or nothing is marked in it.
+	 */
 	answer(
 		importId: string,
 		row: number,

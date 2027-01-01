@@ -188,11 +188,11 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 		context: TransactionContext,
 	): Promise<{ first: boolean } | null> {
 		const before = await this.of(importId).findOneAndUpdate(
-			{ _id: row, needs: true },
+			{ _id: row, list: { $exists: true } },
 			{ $set: { answer } },
 			{ returnDocument: 'before', session: sessionFrom(context) },
 		);
-		return before ? { first: before.answer === null } : null;
+		return before ? { first: before.needs && before.answer === null } : null;
 	}
 
 	async listed(importId: string, { page, pageSize }: { page: number; pageSize: number }): Promise<FileImportRow[]> {

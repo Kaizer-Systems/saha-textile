@@ -190,7 +190,7 @@ describe('Replace a photo: the remaining cases', () => {
 		expect(keyless.queue.enqueue).not.toHaveBeenCalled();
 		const failing = photo('med_fail', {
 			replacing: {
-				key: 'media/med_fail/new.jpg',
+				key: 'media/med_fail/original-20261116000000.jpg',
 				contentType: 'image/jpeg',
 				byteSize: 1,
 				width: 1,
@@ -199,13 +199,15 @@ describe('Replace a photo: the remaining cases', () => {
 				phase: 'uploading',
 			},
 		});
-		const left = [{ keys: ['media/med_fail/new.jpg'], bytes: 0, deleteAfter: '2026-11-16T00:00:00.000Z' }];
+		const left = [
+			{ keys: ['media/med_fail/original-20261116000000.jpg'], bytes: 0, deleteAfter: '2026-11-16T00:00:00.000Z' },
+		];
 		const moved = { ...failing, replacing: null, keptFiles: left } as MediaAsset;
 		const broken = setup({ files: [failing], moved, queueAway: true });
 		await expect(broken.service.cancel('med_fail')).resolves.toBeUndefined();
 		expect(broken.queue.enqueue).toHaveBeenCalledWith({
 			type: 'delete-objects',
-			keys: ['media/med_fail/new.jpg'],
+			keys: ['media/med_fail/original-20261116000000.jpg'],
 			urls: [],
 		});
 		// It stays among the kept files, where the daily sweep finds it.

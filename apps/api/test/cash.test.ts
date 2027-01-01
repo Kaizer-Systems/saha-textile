@@ -2142,6 +2142,30 @@ describe('expense claims (O12)', () => {
 		expect(await s.claims.create(claim({ spentOn: limit }), cashier, DAY)).not.toHaveProperty('lateReason');
 	});
 
+	it('leaves a claim entered for somebody else to another person than the one who entered it', async () => {
+		const s = setup();
+		await withBoxes(s);
+		const one = await s.claims.create(claim({ staffUserId: 'adm_rahul' }), manager, DAY);
+		const saved = s.repo.claimMap.get(one.id);
+		for (const write of [decide({ payBack: 'salary' }), { decision: 'reject', reason: 'No bill', version: 0 }])
+			await expect(s.claims.decide(one.id, write as never, manager, DAY)).rejects.toMatchObject({
+				status: 403,
+				response: { message: 'claim_filed_approval' },
+			});
+		expect(s.repo.claimMap.get(one.id)).toEqual(saved);
+		const banked = await s.claims.decide(
+			one.id,
+			decide({ payBack: 'bank', bankLedgerId: 'led_hdfc' }),
+			{ ...(manager as object), userId: 'adm_rahima' } as never,
+			DAY,
+		);
+		expect(banked).toMatchObject({ status: 'paid', decidedBy: 'adm_rahima', createdBy: 'adm_meera' });
+		// An Administrator has nobody above them to ask.
+		const two = await s.claims.create(claim({ staffUserId: 'adm_rahul' }), owner, DAY);
+		const reject = { decision: 'reject', reason: 'No bill', version: 0 } as const;
+		expect(await s.claims.decide(two.id, reject, owner, DAY)).toMatchObject({ status: 'rejected' });
+	});
+
 	it('approves with the salary, from petty cash or by bank, and rejects with a reason', async () => {
 		const s = setup();
 		const { petty } = await withBoxes(s);

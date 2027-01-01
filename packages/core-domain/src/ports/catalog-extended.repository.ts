@@ -330,10 +330,14 @@ export interface ProductInsightSetRepository {
 	save(set: ProductInsightSet): Promise<ProductInsightSet>;
 }
 
-/** One public address per language. Filtered, private and gone URLs are not rows. */
+/**
+ * What is stored about one public address in one language. Not the list of the shop's addresses: that is read from the
+ * live products, categories and posts themselves, so an address needs no row here to be served or listed.
+ */
 export interface SeoRouteRepository {
 	find(path: string, locale: string): Promise<SeoRoute | null>;
-	listIndexable(): Promise<SeoRoute[]>;
+	/** The addresses search engines are asked not to list. */
+	listNotIndexable(): Promise<SeoRoute[]>;
 	save(route: SeoRoute): Promise<SeoRoute>;
 }
 

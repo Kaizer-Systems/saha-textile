@@ -427,11 +427,8 @@ describe('blog public service', () => {
 		expect(await h.shop.terms('tag', 'en')).toEqual([{ slug: 'banarasi', name: 'Banarasi', count: 1 }]);
 	});
 
-	it('lists every live post in both languages for the sitemap', async () => {
-		expect(await h.shop.sitemapPaths()).toEqual([
-			'/en/blog/how-to-spot-a-real-banarasi',
-			'/bn/blog/how-to-spot-a-real-banarasi',
-		]);
+	it('names every live post for the sitemap', async () => {
+		expect(await h.shop.sitemapPaths()).toEqual(['/blog/how-to-spot-a-real-banarasi']);
 	});
 });
 

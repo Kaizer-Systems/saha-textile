@@ -74,7 +74,7 @@ Staff never switch a customer's offers on: only the customer can. When a custome
 Under the tabs, three cards appear when they have something to show:
 
 - **Customer wallet**: the balance, what can be spent now, and every amount that came in or went out with its order and document. It is read only. Money reaches a wallet through a refund and leaves it when the customer pays with it.
-- **Held: ₹…**: money left on an order from pieces that could not go. For someone who holds Edit orders and Give money back, each row offers **Add to their wallet**, **Bank transfer**, **Refund the way they paid** or **Use it for another item** (which also needs Create order), the same choices as the Held card on the order's page ([Give back money held on an order](./returns-refunds-and-credit-notes.md#give-back-money-held-on-an-order)).
+- **Held: ₹…**: money left on an order from pieces that could not go. For someone who holds See orders and Give money back, each row offers **Add to their wallet**, **Bank transfer**, **Refund the way they paid** or **Use it for another item** (which also needs Create order), the same choices as the Held card on the order's page ([Give back money held on an order](./returns-refunds-and-credit-notes.md#give-back-money-held-on-an-order)).
 - **Owed by the customer**: what the customer still owes after a lost PayPal dispute, with what was paid back and what is left.
 
 ### Delete and restore

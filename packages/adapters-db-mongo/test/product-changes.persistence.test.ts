@@ -166,16 +166,16 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 				...over,
 			}) as ProductOptionGroup;
 		const groups = async (id: string) => (await read(id)).optionGroups;
+		const all = { after: '', limit: 10 };
 
 		it('on every product that offers it, and the names alone', async () => {
 			await elsewhere({
 				optionGroups: [group('weave', ['jacquard']), group('fabric', ['silk', 'kept', 'cotton'])],
 			});
 			await elsewhere({ optionGroups: [group('weave', ['silk'])] }, suit.id);
-			expect(await products.offering('fabric')).toEqual([
-				{ productId: saree.id, valueCodes: ['silk', 'kept', 'cotton'] },
-			]);
-			await products.followAttribute(
+			expect(await products.valuesOffered('fabric')).toEqual(['cotton', 'kept', 'silk']);
+			expect([await products.anyOffering('fabric'), await products.anyOffering('lining')]).toEqual([true, false]);
+			const written = await products.followAttribute(
 				{
 					code: 'fabric',
 					label: { en: 'Cloth', bn: 'কাপড়' },
@@ -186,7 +186,9 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 					] as never,
 				},
 				[],
+				all,
 			);
+			expect(written).toEqual([saree.id]);
 			expect(await groups(saree.id)).toEqual([
 				group('weave', ['jacquard']),
 				group('fabric', ['silk', 'kept', 'cotton'], {
@@ -207,15 +209,27 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 			expect(await products.storedOptionGroups(saree.id)).toEqual(fabric);
 			expect(await products.storedOptionGroups('gone')).toBeNull();
 			await tx.withTransaction(async (context) => {
-				await products.followAttribute({ code: 'fabric', label: { en: 'Cloth' }, terms: [] }, [], context);
+				await products.followAttribute({ code: 'fabric', label: { en: 'Cloth' }, terms: [] }, [], all, context);
 				expect((await products.storedOptionGroups(saree.id, context))?.[0]?.label).toEqual({ en: 'Cloth' });
 			});
 		});
 
 		it('when it has no values left', async () => {
 			await elsewhere({ optionGroups: [group('fabric', ['silk'])] });
-			await products.followAttribute({ code: 'fabric', label: { en: 'Cloth' }, terms: [] }, []);
+			await products.followAttribute({ code: 'fabric', label: { en: 'Cloth' }, terms: [] }, [], all);
 			expect(await groups(saree.id)).toEqual([group('fabric', ['silk'], { label: { en: 'Cloth' } })]);
+		});
+
+		it('so many at a time, in id order after the last ones, until none is left', async () => {
+			const [first, second] = [saree.id, suit.id].sort() as [string, string];
+			for (const id of [first, second]) await elsewhere({ optionGroups: [group('fabric', ['silk'])] }, id);
+			const cloth = { code: 'fabric', label: { en: 'Cloth' }, terms: [] };
+			const names = async () => [(await groups(first))[0]?.label.en, (await groups(second))[0]?.label.en];
+			expect(await products.followAttribute(cloth, [], { after: '', limit: 1 })).toEqual([first]);
+			expect(await names()).toEqual(['Cloth', 'fabric']);
+			expect(await products.followAttribute(cloth, [], { after: first, limit: 1 })).toEqual([second]);
+			expect(await names()).toEqual(['Cloth', 'Cloth']);
+			expect(await products.followAttribute(cloth, [], { after: second, limit: 1 })).toEqual([]);
 		});
 
 		describe('and a value of it a corrected shade, picture or second line', () => {
@@ -249,6 +263,7 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 				products.followAttribute(
 					{ code: 'fabric', label: { en: 'fabric' }, terms: [] },
 					valueCorrections([was as never], [becomes as never]),
+					all,
 				);
 
 			it('that a product still has as it was picked follows, and nothing beside it', async () => {

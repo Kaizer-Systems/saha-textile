@@ -630,30 +630,5 @@
 		"POST /admin/media/library/files/:id/cuts": "The same square of the same photo is found again, not cut twice.",
 		"POST /admin/media/library/files/:id/links": "A link shows its address once, in this answer. After a lost answer only a new link helps; the list shows both, and either can be stopped.",
 		"POST /privacy/consent": "A list of choices where the last one counts; the same choice again changes nothing."
-	},
-	"toDo": {
-		"accounts": [
-			"POST /admin/accounts/banks",
-			"PUT /admin/accounts/banks/layouts",
-			"PUT /admin/accounts/banks/matching-rules",
-			"POST /admin/accounts/chart/groups",
-			"POST /admin/accounts/chart/ledgers",
-			"POST /admin/accounts/fee-invoices",
-			"POST /admin/accounts/gov-corrections",
-			"POST /admin/accounts/gov-corrections/:id/payments",
-			"POST /admin/accounts/reports/saved",
-			"POST /admin/accounts/self-invoices",
-			"PUT /admin/cash/settings",
-			"POST /admin/expense-bills",
-			"POST /admin/expense-bills/:id/credit-notes",
-			"POST /admin/expense-bills/:id/set-off"
-		],
-		"staff and pay": [
-			"POST /admin/payroll/advances/:employeeId",
-			"POST /admin/payroll/employees",
-			"POST /admin/payroll/overpayments/:month/:employeeId",
-			"POST /admin/payroll/overpayments/settle/:employeeId",
-			"POST /admin/payroll/runs/:month/keep-figures"
-		]
 	}
 }

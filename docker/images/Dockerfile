@@ -12,7 +12,7 @@
 #  images staging and production pull. Nothing secret is baked in: env files and
 #  certificates are runtime inputs (see docker/stack/README.md).
 #
-#    docker build -f docker/images/Dockerfile --target api -t saha-textile-api .
+#    node scripts/docker-room.mjs docker build -f docker/images/Dockerfile --target api -t saha-textile-api .
 # =============================================================================
 ARG NODE_IMAGE=node:24.22.3-alpine
 ARG NGINX_IMAGE=nginx:1.30.7-alpine

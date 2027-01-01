@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 
-import { BlogModule } from '../blog/blog.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { AdminLanguagesController, LanguagesController } from './languages.controller';
 import { LanguagesService } from './languages.service';
@@ -10,7 +9,7 @@ import { LanguagesService } from './languages.service';
  * (`LanguageStore`) lives with the persistence bindings, so every module reads it.
  */
 @Module({
-	imports: [CatalogModule, BlogModule],
+	imports: [CatalogModule],
 	controllers: [LanguagesController, AdminLanguagesController],
 	providers: [LanguagesService],
 	exports: [LanguagesService],

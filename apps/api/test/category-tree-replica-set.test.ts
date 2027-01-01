@@ -36,7 +36,7 @@ import { saveCategoryForm } from './category-form';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_category_tree_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/category-tree-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_category_tree_test';
+const DATABASE = 'saha_textile_category_tree_test';
 const DAY_MS = 86_400_000;
 
 describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000 }, () => {

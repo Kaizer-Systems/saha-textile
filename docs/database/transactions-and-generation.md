@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -103,7 +103,6 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | A Replace put in place                                            | The photo's new files, the list of old ones, the email pictures it leaves, its cuts waiting to be cut again                            |
 | Files deleted for good                                            | A hundred records, their stars and share links, the email pictures they leave, audit record                                            |
 | Shop order placement                                              | Order number, stock reservation, the order, the wallet spend and the order's updated totals                                            |
-| Order creation from a cart (`POST /orders`)                       | Order save, cart removal                                                                                                               |
 | A gateway's payment on a shop order                               | The attempt's answer, the payment, its books voucher, the pieces kept, the order placed, its mark for staff, its pieces out of the bag |
 | A shop order with nothing left to pay                             | The order placed, its coupon uses, its pieces out of the bag                                                                           |
 | A payment held for a person                                       | The reason on the attempt, the mark on its order                                                                                       |
@@ -113,6 +112,8 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | Credit notes, returns and refund vouchers                         | Document number, stock put back, books voucher, the order's account and the document itself                                            |
 | Payment disputes                                                  | The dispute, its books voucher, the wallet hold and the note on the order                                                              |
 | Posting a voucher by hand                                         | The voucher with its lines, and deletion of the draft it was posted from                                                               |
+| The books set up from the templates                               | The chart's groups and ledgers, the installed templates, the turn of the company's kind                                                |
+| A ledger or a group added, changed or switched off                | The record, audit record                                                                                                               |
 | Shutting a month, or marking a return filed                       | The locks or the filing, the turn of each month they shut, audit record                                                                |
 | Stock transfers                                                   | Document number, the transfer, its log entry and the stock and voucher steps of each stage                                             |
 
@@ -156,6 +157,8 @@ Do not wrap external network calls inside a database transaction. Use durable st
   job in the transaction, or claim the item first and send its key with the request, so that a second try does nothing
   twice.
 - Join through the ambient session when a port exposes no transaction context. Pass the opaque context only through ports that declare it. Never leak a Mongoose session into core.
+- Add a record inside `addingOnce`, which writes the form's once-only key in the same step, so a save sent twice adds one
+  record. See [Saves that add something once](../backend/adds-once.md).
 - Save a change and its line in the edit log in one step: `withTransaction`, with its context given to the store and to
   the log. A change with no line would stand in the books without who made it.
 - A use case in core-domain that saves more than one record takes the transaction manager among its dependencies
@@ -163,8 +166,10 @@ Do not wrap external network calls inside a database transaction. Use durable st
   the saves run one by one.
 - Ask for a step of its own (`withTransaction(work, { apart: true })`) only for what has to stay when the running step is
   undone. The one use is the ledger made for a role the first time something posts to it (`LedgerService.saveNew`): two
-  first uses at the same moment make one, the refused entry leaves it empty in the chart, and the next one uses it. Its
-  line in the edit log is saved in that same step. The running step began earlier and doesn't see what the other saved.
+  first uses at the same moment make one, the refused entry leaves it empty in the chart, and the next one uses it. That
+  step takes the role's turn (`ledgerRoleTurn`) and looks again who plays the role, so a ledger given the role at that
+  moment is used and none is made. Its line in the edit log is saved in that same step. The running step began earlier and
+  doesn't see what the other saved.
 - Reserve idempotency and correlation data before unsafe retries.
 - Treat an unknown commit result as a reconciliation problem.
 - Test rollback after every participating write.

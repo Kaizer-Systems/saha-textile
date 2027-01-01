@@ -109,6 +109,7 @@ function build(options: { products?: number; outbox?: boolean } = {}) {
 		{} as never,
 		products as never,
 		{} as never,
+		{} as never,
 		{ invalidate: () => steps.push('words') } as never,
 		options.outbox === false ? null : (outbox as never),
 	);

@@ -28,6 +28,7 @@ import {
 	type CashSheet,
 	type CashSheetList,
 	type CashSheetListQuery,
+	type ChartOfAccounts,
 	type CashSheetView,
 	type DateStamp,
 	type CashCountWrite,
@@ -155,7 +156,7 @@ export class CashService implements OnModuleInit {
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById' | 'list'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locationRepo: Pick<LocationRepository, 'list'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
-		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgerInUse'>,
+		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgersIn' | 'ledgerInUse'>,
 		private readonly ledger: LedgerService,
 		private readonly locations: LocationsService,
 		private readonly log: EditLogService,
@@ -385,12 +386,26 @@ export class CashService implements OnModuleInit {
 	async saveSettings(write: CashSettingsWrite, by: string | null, now = new Date()): Promise<CashSettingsView> {
 		if (!write.denominations.some((d) => d.on)) throw refuse('cash_no_denomination_on');
 		const at = now.toISOString();
-		const [chart, existing, places] = await Promise.all([
-			this.ledger.chart(),
-			this.repo.boxes(),
-			this.locationRepo.list(),
-		]);
+		const [chart, places] = await Promise.all([this.ledger.chart(), this.locationRepo.list()]);
 		const placeName = new Map(places.map((p) => [p.id, p.name]));
+		await addingOnce(
+			this.tx,
+			'cashBox',
+			(context) => this.keepSettings(write, { chart, placeName }, by, at, context),
+			(added) => added.map(({ id }) => ({ id })),
+		);
+		return this.settingsView();
+	}
+
+	/** The save's one step; the boxes it added. */
+	private async keepSettings(
+		write: CashSettingsWrite,
+		{ chart, placeName }: { chart: ChartOfAccounts; placeName: ReadonlyMap<string, string> },
+		by: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<CashBox[]> {
+		const existing = await this.repo.boxes(context);
 		const rows = write.boxes.map((row) => {
 			const place = placeName.get(row.locationId);
 			if (!place) throw refuse('location_unknown');
@@ -398,57 +413,58 @@ export class CashService implements OnModuleInit {
 			if (row.id && !before) throw new NotFoundException(accountsRefusal('cash_box_not_found'));
 			return { row, before, ledgerName: `${row.name} · ${place}` };
 		});
-		const groupId = cashGroup(chart)?.id;
+		const group = cashGroup(chart);
 		const taken = new Set(existing.map((b) => b.ledgerId));
-		const boxes: { box: CashBox; before?: CashBox; ledgerName: string }[] = [];
+		const added: CashBox[] = [];
 		for (const { row, before, ledgerName } of rows) {
-			if (before) {
-				boxes.push({ box: CashBox.parse({ ...before, ...row, updatedAt: at }), before, ledgerName });
+			if (!before) {
+				if (!group) throw refuse('voucher_problem:role_not_mapped:cash_in_hand');
+				const own = { name: ledgerName, group, active: true };
+				const { id: ledgerId } = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by, context);
+				taken.add(ledgerId);
+				const box = CashBox.parse({
+					...row,
+					id: `box_${randomUUID()}`,
+					ledgerId,
+					createdAt: at,
+					updatedAt: at,
+				});
+				await this.repo.saveBox(box, context);
+				added.push(box);
 				continue;
 			}
-			if (!groupId) throw refuse('voucher_problem:role_not_mapped:cash_in_hand');
-			const own = { name: ledgerName, groupId, active: true };
-			const ledgerId = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by);
-			taken.add(ledgerId);
-			const id = `box_${randomUUID()}`;
-			boxes.push({ box: CashBox.parse({ ...row, id, ledgerId, createdAt: at, updatedAt: at }), ledgerName });
-		}
-		await this.tx.withTransaction(async (context) => {
-			for (const { box, before } of boxes) {
-				if (before && before.locationId !== box.locationId) {
-					// Of a move and a sheet being opened at that moment, the second sees what the first saved.
-					await this.takeBox(box, context);
-					if (await this.repo.openSheet(box.id, context)) throw conflict('cash_box_has_open_sheet');
-				}
-				await this.repo.saveBox(box, context);
+			const box = CashBox.parse({ ...before, ...row, updatedAt: at });
+			if (before.locationId !== box.locationId) {
+				// Of a move and a sheet being opened at that moment, the second sees what the first saved.
+				await this.takeBox(box, context);
+				if (await this.repo.openSheet(box.id, context)) throw conflict('cash_box_has_open_sheet');
 			}
-			const { rules } = await this.settings(context);
-			await this.repo.saveSettings(
-				{ denominations: write.denominations, rules: write.rules, updatedAt: at },
-				context,
-			);
-			await this.log.append(
-				by,
-				'cash.settings.save',
-				'cashSettings',
-				'cash',
-				[{ field: 'rules', before: JSON.stringify(rules), after: JSON.stringify(write.rules) }],
-				{},
-				context,
-			);
+			await this.repo.saveBox(box, context);
 			// Copied value: a box's ledger takes its name and whether it is active in the box's own step.
-			for (const { box, before, ledgerName } of boxes) {
-				const ledger = before && chart.ledgers.find((l) => l.id === box.ledgerId);
-				if (ledger && (ledger.name !== ledgerName || ledger.active !== box.active))
-					await this.ledger.saveLedger(
-						ledger.id,
-						{ name: ledgerName, groupId: ledger.groupId, active: box.active, expectedUpdatedAt: null },
-						by,
-						context,
-					);
-			}
-		});
-		return this.settingsView();
+			const ledger = chart.ledgers.find((l) => l.id === box.ledgerId);
+			if (ledger && (ledger.name !== ledgerName || ledger.active !== box.active))
+				await this.ledger.saveLedger(
+					ledger.id,
+					{ name: ledgerName, groupId: ledger.groupId, active: box.active, expectedUpdatedAt: null },
+					by,
+					context,
+				);
+		}
+		const { rules } = await this.settings(context);
+		await this.repo.saveSettings(
+			{ denominations: write.denominations, rules: write.rules, updatedAt: at },
+			context,
+		);
+		await this.log.append(
+			by,
+			'cash.settings.save',
+			'cashSettings',
+			'cash',
+			[{ field: 'rules', before: JSON.stringify(rules), after: JSON.stringify(write.rules) }],
+			{},
+			context,
+		);
+		return added;
 	}
 
 	/* ------------------------------------------------------------------ today's sheet (O2, O3, O9, O14) */

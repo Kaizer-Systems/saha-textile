@@ -111,6 +111,12 @@
 			"reason": "Only an old link or an address typed by hand leads here, and the page says that nothing is there."
 		},
 		{
+			"file": "catalog/shop-addresses.service.ts",
+			"by": "part",
+			"text": "There are {} parts",
+			"reason": "Only the shop's server asks for a part of the sitemap, for a search engine: nobody reads it on a screen."
+		},
+		{
 			"file": "geo/geo.controller.ts",
 			"by": "country",
 			"text": "Unknown country",
@@ -170,7 +176,7 @@
 		},
 		{
 			"file": "media/media.service.ts",
-			"by": "updateRole",
+			"by": "saveRole",
 			"text": "No such media role",
 			"reason": "No page changes these sizes: they are changed by a script."
 		},

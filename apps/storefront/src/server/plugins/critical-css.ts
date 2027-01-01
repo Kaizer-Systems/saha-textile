@@ -18,6 +18,7 @@ import {
 	samplesDocument,
 	stylesheetLinks,
 	warmPaths,
+	warmSitemapFiles,
 } from '../critical-css';
 import { SharedAnswers } from '../critical-css-shared';
 import { COPY_HOLDER, CriticalCssStoreClient, criticalCssStoreSettings } from '../critical-css-store';
@@ -358,7 +359,10 @@ export default function criticalCss(nitroApp: NitroAppLike): void {
 			if (tries) await pause(WARM_RETRY_MS);
 			sitemap = await open('/sitemap.xml');
 		}
-		const { homes, rest } = warmPaths(sitemap);
+		// A long catalogue's sitemap names its files; the pages are in those.
+		let listed = sitemap;
+		for (const file of warmSitemapFiles(sitemap)) listed += await open(file);
+		const { homes, rest } = warmPaths(listed);
 		if (homes.length + rest.length === 0) {
 			console.warn(
 				'critical CSS: no sitemap after two minutes; pages are worked out on their first visits instead',

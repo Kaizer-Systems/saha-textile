@@ -18,7 +18,7 @@ import { saveCategoryForm } from './category-form';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_category_move_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/category-move-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_category_move_test';
+const DATABASE = 'saha_textile_category_move_test';
 
 describe.skipIf(!canRun())('a category moved and given a new address in one save', () => {
 	let app: NestFastifyApplication;

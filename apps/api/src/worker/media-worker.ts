@@ -116,6 +116,7 @@ import { fetchRatesIfDue } from '../fx/fx-fetch';
 import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
+import { composeAttributeFollow } from './attribute-follow';
 import { composeBundleStockSync } from './bundle-stock-sync';
 import { leaseScheduledHandlers } from './leased-schedules';
 import { lostDocument } from './lost-document';
@@ -274,6 +275,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 
 	const syncWebsiteStock = composeWebsiteStockSync();
 	const syncBundleStock = composeBundleStockSync();
+	const followAttributes = composeAttributeFollow(now);
 
 	// Folder downloads as .zip (media step 5).
 	const zipRecords = new MongoMediaZipRepository();
@@ -531,6 +533,14 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					`Search queue: ${result.indexed} indexed, ${result.removed} removed, ${result.failed} still waiting`,
 				);
 			}
+			return result;
+		},
+		// An attribute that fails keeps its place for the next pass and fails this run, once the others have followed.
+		'attribute-changes': async () => {
+			const result = await followAttributes();
+			if (result.products) logger.log(`Changed attributes: ${result.products} products follow them`);
+			if (result.failed.length)
+				throw new Error(result.failed.map(({ code, error }) => `attribute ${code}: ${error}`).join('; '));
 			return result;
 		},
 		'search-check': async () => {

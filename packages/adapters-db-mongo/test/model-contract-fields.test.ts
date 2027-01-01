@@ -117,6 +117,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'GiftCardWrongCode',
 	'GstAnnualNote',
 	'InsightChart',
+	// A change of an attribute until its products have followed it, read by hand into the core-domain record.
+	'AttributeChange',
 	// The orders whose Business Insights rows are out of date: a queue only the insights repository reads.
 	'InsightOrderChange',
 	'InventoryLedger',

@@ -1,8 +1,9 @@
 import { ReportDefinition } from '@saha-textile/contracts';
-import type { ReportDefinitionRepository } from '@saha-textile/core-domain';
+import type { ReportDefinitionRepository, TransactionContext } from '@saha-textile/core-domain';
 
 import { ReportDefinitionModel } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { sessionFrom } from '../transaction-manager';
 
 const definitionOf = (doc: AggregateDoc): ReportDefinition => {
 	const { _id, ...rest } = doc;
@@ -21,9 +22,9 @@ export class MongoReportDefinitionRepository implements ReportDefinitionReposito
 		return doc ? definitionOf(doc) : null;
 	}
 
-	async insert(definition: ReportDefinition): Promise<void> {
+	async insert(definition: ReportDefinition, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = definition;
-		await ReportDefinitionModel.create({ _id: id, ...rest });
+		await ReportDefinitionModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 	}
 
 	async save(definition: ReportDefinition, expectedVersion: number): Promise<ReportDefinition> {

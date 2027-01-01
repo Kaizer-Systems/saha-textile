@@ -256,7 +256,7 @@ const stages = {
 			report.step('images', `Building ${target} from the commit`);
 			const name = `${REGISTRY}/saha-textile-${target}`;
 			sh(
-				`git archive --format=tar ${commit} | docker build --quiet -f docker/images/Dockerfile --target ${target} --build-arg BUILD_ID=${tree.slice(0, BUILD_ID_LENGTH)} -t ${name}:sha-${commit} -t ${name}:tree-${tree} - >/dev/null`,
+				`git archive --format=tar ${commit} | node scripts/docker-room.mjs docker build --quiet -f docker/images/Dockerfile --target ${target} --build-arg BUILD_ID=${tree.slice(0, BUILD_ID_LENGTH)} -t ${name}:sha-${commit} -t ${name}:tree-${tree} - >/dev/null`,
 				{ json },
 			);
 			sh(

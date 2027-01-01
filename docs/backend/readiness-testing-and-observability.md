@@ -4,7 +4,7 @@ wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/health
     - apps/api/src/ops
@@ -76,7 +76,7 @@ The operations address has two keys, so that the key kept on the operator's comp
 
 | Route                      | Answer                                                                                                                                                                                                    |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue and the document queue                                                                                                          |
+| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue, the document queue and the queue of long documents                                                                             |
 | `GET /ops/messages`        | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox; a message reported `undelivered` counts as failed                                               |
 | `GET /ops/timed-jobs`      | Every timed job of the API and the worker: how its last run ended, when, for how long, on which copy, what it said (masked), and when it is next due; running and late are judged on the database's clock |
 | `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                                                 |
@@ -154,13 +154,14 @@ flowchart TD
     Contract --> Unit["Many pure domain/application unit tests"]
 ```
 
-| Layer              | Location                                  | Covers                                                                                                                              |
-| ------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Unit               | `*.test.ts` and `*.spec.ts` beside source | Pure rules, services, stores, components, contracts                                                                                 |
-| Integration        | `packages/adapters-db-mongo/test`         | Repositories, indexes and transactions against a replica set                                                                        |
-| API end-to-end     | `apps/api/e2e`                            | Session rotation, media pipeline, banners, review photos, catalogue                                                                 |
-| Browser end-to-end | `e2e`                                     | Playwright on desktop and phone: listings, product pages, sign-in, addresses, stock alerts, SEO; admin journeys including the Inbox |
-| Portal             | `scripts/validate-developer-portal.mjs`   | Metadata, sources, links and interactive component data                                                                             |
+| Layer                | Location                                                                                      | Covers                                                                                                                              |
+| -------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Unit                 | `test` in the API and in each package, a few beside the source; beside the source in the apps | Pure rules, services, stores, components, contracts                                                                                 |
+| Integration          | `packages/adapters-db-mongo/test`                                                             | Repositories, indexes and transactions against a replica set                                                                        |
+| API on a replica set | `apps/api/test/*-replica-set.test.ts`                                                         | A save sent twice at once, stopped between its writes, and changed beside it                                                        |
+| API end-to-end       | `apps/api/e2e`                                                                                | Session rotation, media pipeline and sharing, banners, review photos, catalogue, the sandbox                                        |
+| Browser end-to-end   | `e2e`                                                                                         | Playwright on desktop and phone: listings, product pages, sign-in, addresses, stock alerts, SEO; admin journeys including the Inbox |
+| Portal               | `scripts/validate-developer-portal.mjs`                                                       | Metadata, sources, links and interactive component data                                                                             |
 
 Run them with:
 
@@ -175,7 +176,7 @@ Playwright uses the installed Chrome. Set `E2E_BASE_URL` to test a production bu
 
 The MongoDB integration tests share one replica set, so `packages/adapters-db-mongo/vitest.config.mts` runs the test files one at a time when `RUN_DB_IT=1` (up to four at once without it) and gives setup hooks 30 seconds. A file that needs a database of its own connects with `connectMongo({ dbName, autoIndex: false })` and builds only the indexes it uses with `Model.syncIndexes()`. Building every model's indexes on a fresh database queues about 180 index builds, MongoDB runs three at a time, and the other files then time out in their setup hooks. A query that reads a whole collection belongs in such a file, or filters to its own records, because other files write to the shared test database at the same time.
 
-The Playwright projects are `desktop` and `phone` for the shop, and `admin` for files matching `admin.spec.ts`. The `admin` project signs in once through `admin-setup` and reuses that session, which `e2e/admin-session.ts` renews on a run longer than its token. Some admin files run after the rest in projects of their own: `admin-shop-details` (it empties the shop's details to test a first fill), `admin-tax-invoices` (the order specs that take an order to Packed on the screens, by its stock-out note's tax invoice; they give the pieces they sell a cost as test data, which the business flows' own cost check must not meet, so they run after them), `admin-money-screens` (it dates the books from last month and switches payroll and the locations on) and `admin-visual` (the light and dark comparison, once nothing else is changing data). With `E2E_API_COPIES` set, a `races` project sends its requests to both API copies. `pnpm e2e:stack` builds the apps, seeds `saha_textile_e2e`, creates a throwaway administrator, runs the suite and stops everything. Pass `--keep` to leave the stack running, or a spec path and `--project` to run one file.
+The Playwright projects are `desktop` and `phone` for the shop, and `admin` for files matching `admin.spec.ts`. The `admin` project signs in once through `admin-setup` and reuses that session, which `e2e/admin-session.ts` renews on a run longer than its token. Some admin files run after the rest in projects of their own: `admin-shop-details` (it empties the shop's details to test a first fill), `admin-many-products` (an attribute on more products than follow it in one step, which fill the first pages of the product list while it runs), `admin-tax-invoices` (the order specs that take an order to Packed on the screens, by its stock-out note's tax invoice; they give the pieces they sell a cost as test data, which the business flows' own cost check must not meet, so they run after them), `admin-money-screens` (it dates the books from last month and switches payroll and the locations on) and `admin-visual` (the light and dark comparison, once nothing else is changing data). With `E2E_API_COPIES` set, a `races` project sends its requests to both API copies. `pnpm e2e:stack` builds the apps, seeds `saha_textile_e2e`, creates a throwaway administrator, runs the suite and stops everything. Pass `--keep` to leave the stack running, or a spec path and `--project` to run one file.
 
 The stack's default addresses are the API on `https://localhost:4000`, the shop on `https://localhost:4200` and the admin on `https://localhost:4300`. Each is a setting of `pnpm e2e:stack`, so a whole run in any mode can stand beside local servers:
 

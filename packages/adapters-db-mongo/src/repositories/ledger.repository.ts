@@ -381,8 +381,10 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return docs.map(voucherOf);
 	}
 
-	async ledgerInUse(ledgerId: string): Promise<boolean> {
-		return !!(await JournalLineModel.exists({ ledgerId }).exec());
+	async ledgerInUse(ledgerId: string, context?: TransactionContext): Promise<boolean> {
+		return !!(await JournalLineModel.exists({ ledgerId })
+			.session(sessionFrom(context) ?? null)
+			.exec());
 	}
 
 	async listDrafts(): Promise<VoucherDraft[]> {

@@ -113,6 +113,7 @@ describe.skipIf(!canRun())('the two places of a bill entered late', { timeout: 6
 				lastPeriod: null,
 				credit: { igst: 0, cgst: 0, sgst: 0 },
 				toReclaim: { igst: 0, cgst: 0, sgst: 0 },
+				expectedUpdatedAt: null,
 			}),
 			owner,
 		);

@@ -556,6 +556,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				lastPeriod: null,
 				credit: none,
 				toReclaim: none,
+				expectedUpdatedAt: null,
 			}),
 			owner,
 		);

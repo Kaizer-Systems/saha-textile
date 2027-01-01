@@ -1132,6 +1132,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				lastPeriod: null,
 				credit: none,
 				toReclaim: none,
+				expectedUpdatedAt: null,
 			}),
 			owner,
 		);

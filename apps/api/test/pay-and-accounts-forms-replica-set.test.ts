@@ -3,6 +3,8 @@ import {
 	type AttendanceDay,
 	DayChangeWrite,
 	EmployeeWrite,
+	type GstOpeningView,
+	GstOpeningWrite,
 	type IncrementPlan,
 	IncrementPlanWrite,
 	type MoneyLanding,
@@ -13,6 +15,7 @@ import {
 import { afterAll, beforeAll, describe, vi } from 'vitest';
 
 import { CompanyService } from '../src/company/company.service';
+import { GstOpeningService } from '../src/gst/gst-opening.service';
 import { MoneyLandingService } from '../src/ledger/money-landing';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { IncrementsService } from '../src/payroll/increments';
@@ -23,9 +26,8 @@ import { eachKeepsTheFirstSave, form } from './accuracy/one-form';
 import { oneStore } from './accuracy/one-store';
 
 /**
- * Two people have one form of pay or of the accounts open: where money lands, an increment plan, a payslip
- * of a draft, or a day of attendance. A save goes through only over the copy its
- * form was filled from, on the whole API and the replica set.
+ * Two people have one form of pay, of the accounts or of a business open. A save goes through only over the copy its form
+ * was filled from, on the whole API and the replica set.
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/pay-and-accounts-forms-replica-set.test.ts
  */
@@ -39,6 +41,7 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 
 	let asha = '';
 	let storeId = '';
+	let registrationId = '';
 
 	/** What a form opens with, a minute after whatever was saved last: each save has a time of its own. */
 	const opened =
@@ -50,6 +53,8 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 	const landing = () => service(app, MoneyLandingService);
 	const increments = () => service(app, IncrementsService);
 	const plan = async () => (await increments().plansList()).find(({ name }) => name === 'Shop staff');
+	const credit = () => service(app, GstOpeningService);
+	const starts = () => credit().view({ gstRegistrationId: registrationId, month: '2026-04' });
 	const attendance = () => service(app, AttendanceDaysService);
 	/** Asha's first of February in the location's month; undefined until somebody has saved it. */
 	const day = async () => {
@@ -62,7 +67,7 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 		app = await bootOn(DATABASE);
 		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-02-01T12:30:00+05:30') });
 		const shop = await oneStore(app, '2026-04-01');
-		storeId = shop.storeId;
+		({ storeId, registrationId } = shop);
 		ledgers = [shop.bankId, shop.books.ledgerId('Cash')];
 		// January's payroll, a draft.
 		await service(app, CompanyService).saveFeatures({ payroll: true }, OWNER_ID, true, null);
@@ -157,6 +162,27 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 			value: (n) => `Did not come ${n}`,
 			older: 'attendance_day_changed',
 			line: 'attendance.day.change',
+		}),
+		// The first save is of a GSTIN with none recorded.
+		'the credit a GSTIN starts from': form<GstOpeningView>({
+			open: opened(starts),
+			save: ({ record }, n) =>
+				credit().record(
+					GstOpeningWrite.parse({
+						gstRegistrationId: registrationId,
+						month: '2026-04',
+						basis: 'last_return',
+						lastPeriod: '2026-03',
+						credit: { igst: 0, cgst: rs(n), sgst: rs(n) },
+						toReclaim: { igst: 0, cgst: 0, sgst: 0 },
+						expectedUpdatedAt: record?.at ?? null,
+					}),
+					owner,
+				),
+			now: async () => (await starts()).record?.credit.cgst,
+			value: rs,
+			older: 'gst_opening_changed',
+			line: 'gst.opening.record',
 		}),
 	});
 });

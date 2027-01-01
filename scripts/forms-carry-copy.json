@@ -154,9 +154,6 @@
 			"PUT /admin/catalog/bundle-price-methods/:id",
 			"POST /admin/catalog/product-drafts/:id"
 		],
-		"pay, attendance and the year's end": [
-			"POST /admin/accounts/gst/opening",
-			"POST /admin/accounts/year-close/:year/confirm"
-		]
+		"pay, attendance and the year's end": ["POST /admin/accounts/year-close/:year/confirm"]
 	}
 }

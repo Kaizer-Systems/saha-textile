@@ -386,7 +386,8 @@ the portal knows. The first GSTR-3B worked out here starts from it, so a person 
 - the credit taken back in 4(B)(2) of earlier returns and still to be claimed again, by head.
 
 It is kept with the GST registration (`openingCredit`) as typed, with who recorded it and when, and does not follow the
-portal afterwards. Until it is recorded the return is worked out with the balances of the Input ledgers on the eve of the
+portal afterwards. A change to it names the record it was made from (`expectedUpdatedAt`, null while there is none) and is
+refused when somebody else has recorded it since (`gst_opening_changed`). Until it is recorded the return is worked out with the balances of the Input ledgers on the eve of the
 books and can't be approved (`opening_credit_unanswered`): those balances still hold the last outside month's credit when
 the opening trial balance was taken before that month's set-off, and the page shows them beside the figure to record. A
 return for a month recorded as filed elsewhere can't be approved either (`opening_filed_elsewhere`): the last month filed

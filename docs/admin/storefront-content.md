@@ -129,7 +129,7 @@ Each banner form holds:
 | `GET /admin/settings/home-hero`        | `theme_option.index` |
 | `PUT /admin/settings/home-hero`        | `theme_option.edit`  |
 
-A banner is saved by its position and slot, so saving a slot replaces what was there. The home page's banners have owner type `home` (positions `hero` and `promo_wide`); the popup has owner type `global` (position `newsletter_popup`). Banners live in `contentBlocks` and the hero layout in `siteSettings`. The slots of every position, and the widest size each needs, are in `packages/contracts/src/content-block.ts` (`BANNER_POSITION_SLOTS`, `BANNER_MAX_DISPLAY_WIDTH`). When Settings › Languages links here with a missing language, only the banners lacking that language are shown.
+A banner is saved by its position and slot, so saving a slot replaces what was there. A form filled before somebody else saved that slot is refused (`409 stale_revision`): the page says "Someone else saved this first. Reload to see their changes." and keeps what was typed. The home page's banners have owner type `home` (positions `hero` and `promo_wide`); the popup has owner type `global` (position `newsletter_popup`). Banners live in `contentBlocks` and the hero layout in `siteSettings`. The slots of every position, and the widest size each needs, are in `packages/contracts/src/content-block.ts` (`BANNER_POSITION_SLOTS`, `BANNER_MAX_DISPLAY_WIDTH`). When Settings › Languages links here with a missing language, only the banners lacking that language are shown.
 
 ## Limitations
 

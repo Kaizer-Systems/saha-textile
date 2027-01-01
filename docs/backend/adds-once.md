@@ -164,8 +164,9 @@ it was made from, and the API refuses an older one:
 
 1. **The contract asks for the copy**: `expectedUpdatedAt`, the record's `updatedAt` as the form read it, or null when
    nobody has saved one yet. It can't be left out. A record that counts its saves sends its `revision` or `version` instead.
+   A list put in another order sends `expectedIds`: its rows as they stood before one was moved.
 2. **The service compares it in its step**, with the record as that step reads it:
-   `refuseOlderCopy(write.expectedUpdatedAt, stored.updatedAt)`. Of two saves at the same moment, the second reads what the
+   `refuseOlderCopy(write.expectedUpdatedAt, stored.updatedAt)`, or `refuseOlderOrder` for a list's order. Of two saves at the same moment, the second reads what the
    first one wrote. It answers 409 `stale_revision` and says nothing of what the record holds.
 3. **The form remembers what it was filled from.** A newer copy that arrives fills it again only while nothing was changed.
    After that what was typed stays, and the save is refused with "Someone else saved this first. Reload to see their

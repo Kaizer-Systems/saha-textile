@@ -169,7 +169,7 @@ describe('FAQ', () => {
 	});
 
 	it('loses a category that was deleted before the save, unless it is newly picked or the only one', async () => {
-		const named = (...categoryIds: string[]) => faqWrite({ scope: 'category', categoryIds });
+		const named = (...categoryIds: string[]) => faqWrite({ scope: 'category', categoryIds, status: 'live' });
 		const stored = { ...named('silk', 'gone'), id: 'f1', displayOrder: 0 };
 		const faqs = {
 			findById: vi.fn(async (): Promise<unknown> => stored),

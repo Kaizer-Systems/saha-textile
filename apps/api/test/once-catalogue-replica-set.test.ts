@@ -150,9 +150,16 @@ describe.skipIf(!canRun())('saves of the catalogue, blog, media, insight and inb
 					body: { question: { en: `Do you ship abroad ${next()}?` }, answer: { en: 'Yes.' } },
 				}),
 				changed: (save) => ({ ...save, body: { ...body(save), answer: { en: 'No.' } } }),
+				// A live entry, as only that shows on its categories' pages: a draft may name any.
 				refused: (save) => ({
 					...save,
-					body: { ...body(save), scope: 'category', categoryIds: ['cat_unknown'] },
+					body: {
+						...{
+							question: { en: 'Do you ship?', bn: 'আপনারা কি পাঠান?' },
+							answer: { en: 'Yes.', bn: 'হ্যাঁ।' },
+						},
+						...{ status: 'live', scope: 'category', categoryIds: ['cat_unknown'] },
+					},
 				}),
 			},
 			{

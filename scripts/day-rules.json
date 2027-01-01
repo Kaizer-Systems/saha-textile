@@ -343,7 +343,8 @@
 			"bookOn": "free: offered"
 		},
 		"POST /admin/locations": {
-			"biometricColumns.day": "free: column"
+			"biometricColumns.day": "free: column",
+			"change.on": "free: unused"
 		},
 		"PUT /admin/locations/:id": {
 			"biometricColumns.day": "free: column",
@@ -899,7 +900,20 @@
 		},
 		"POST /admin/company/registrations": {
 			"terms.from": "gstRegistration.from",
-			"lut.validTill": "gstRegistration.lutValidTill"
+			"lut.validTill": "gstRegistration.lutValidTill",
+			"change.on": "free: unused"
+		},
+		"POST /admin/businesses": {
+			"change.on": "free: unused"
+		},
+		"POST /admin/suppliers": {
+			"change.on": "free: unused"
+		},
+		"PUT /admin/businesses/:id": {
+			"change.on": "business.detailsFrom"
+		},
+		"PUT /admin/suppliers/:id": {
+			"change.on": "business.detailsFrom"
 		},
 		"PUT /admin/company/registrations/:id": {
 			"terms.from": "gstRegistration.from",

@@ -8,7 +8,6 @@ import {
 	CompanyNamesUndo,
 	CompanyProfileSave,
 	FeatureSwitchesSave,
-	GstRegistrationAdd,
 	GstRegistrationWrite,
 	TurnoverQuery,
 	YearTurnoverWrite,
@@ -168,7 +167,7 @@ export class CompanyController {
 	@RequirePermissions('setting.index')
 	@ApiOperation({ operationId: 'addGstRegistration', summary: 'Add a GSTIN' })
 	addRegistration(
-		@Body(new ZodValidationPipe(GstRegistrationAdd)) body: GstRegistrationWrite,
+		@Body(new ZodValidationPipe(GstRegistrationWrite)) body: GstRegistrationWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.company.saveRegistration(null, body, canEdit(principal), newGstId, actor(principal));

@@ -414,8 +414,6 @@ export const GstRegistrationWrite = z.object({
 	change: DetailChange.nullable().optional(),
 });
 export type GstRegistrationWrite = z.infer<typeof GstRegistrationWrite>;
-/** A new one: no paper carries it, and nobody else has saved it. */
-export const GstRegistrationAdd = GstRegistrationWrite.omit({ expectedUpdatedAt: true, change: true });
 
 /** Feature switches (section J3). Off: screens, menus and report columns hide, and nothing posts. */
 export const FeatureKey = z.enum([

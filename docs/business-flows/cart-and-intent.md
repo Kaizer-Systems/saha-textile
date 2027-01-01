@@ -37,6 +37,8 @@ Every answer from `/cart/current` is the whole priced cart, and it replaces the 
 
 The cart is found from the session or the httpOnly `st_guest` cookie, never from an id the browser sends, so one shopper cannot name another's cart. Writes are rate-limited (`cart_write`, by IP). Guest add-to-cart needs no account.
 
+Every change reads the cart in the transaction that saves it. Two changes at the same moment, from two tabs or two devices, both stay, and lines a placed order took out don't come back. An account opens one cart, whichever device adds the first line.
+
 ## Time and ownership model
 
 | Record                 | Owner                                  | Lifetime                                            | Purpose                                     |

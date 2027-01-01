@@ -283,6 +283,14 @@
 		{
 			"in": ["MailboxesAdminService.disconnect"],
 			"reason": "The mailbox is switched off in one step, then Google is asked, then its answer is saved in another. Until then the withdrawal reads as failed and can be tried again."
+		},
+		{
+			"in": ["CartService.mergeGuestCartForUser"],
+			"reason": "A guest's bag that was found under the older key is kept under today's in one step, then joins the account's in another. After a stop the next sign-in or renewal finds it under today's key and joins it, once."
+		},
+		{
+			"in": ["CartLinesService.update"],
+			"reason": "The change is one step. It begins again only when somebody changed the line's choices while it was being priced, and then nothing had been saved."
 		}
 	],
 	"each": [
@@ -438,16 +446,6 @@
 		"api/banks": {
 			"several": {},
 			"each": ["SettlementsService.import"]
-		},
-		"api/cart": {
-			"several": {
-				"CartLinesService.add": 2,
-				"CartLinesService.addGiftCard": 2,
-				"CartLinesService.remove": 2,
-				"CartLinesService.update": 2,
-				"CartService.mergeGuestCartForUser": 2
-			},
-			"each": []
 		},
 		"api/catalog": {
 			"several": {

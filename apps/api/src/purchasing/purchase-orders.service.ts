@@ -47,7 +47,6 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { forgetOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { DocumentFormatsService } from '../documents/document-formats.service';
@@ -87,9 +86,7 @@ export class PurchaseOrdersService {
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 		/** The date rules: the day the goods are wanted by. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
-	) {
-		inbox?.onNotMailed((order, context) => this.notMailed(order, context));
-	}
+	) {}
 
 	private withLate(order: PurchaseOrder, today: string): PurchaseOrder {
 		return { ...order, late: purchaseOrderLate({ status: order.status, expectedBy: order.expectedBy, today }) };
@@ -645,40 +642,6 @@ export class PurchaseOrdersService {
 			keep: (sent: MailedOrder, context: TransactionContext) => inbox.keepMail(item, sent, context),
 			send: (kept: OutboxItem) => inbox.sendKept(kept, drop),
 		};
-	}
-
-	/**
-	 * The mail of an order that says it was sent can't go after all, now or when another copy tried it. The order says again
-	 * what it said before: one sent for the first time is a draft. One changed meanwhile stays as it is. The history says it
-	 * either way.
-	 */
-	private async notMailed({ id, version, before }: MailedOrder, context: TransactionContext): Promise<void> {
-		await forgetOnce('purchaseOrderMail', context);
-		const order = await this.orders.findById(id, context);
-		if (!order) return;
-		const updatedAt = new Date().toISOString();
-		const unsent = {
-			status: 'draft',
-			sentAt: null,
-			sentVia: null,
-			sentBy: null,
-			shopSnapshot: null,
-			supplierOnPaper: null,
-		} as const;
-		const unchanged = order.version === version;
-		if (unchanged) await this.orders.save({ ...order, ...(before ?? unsent), updatedAt }, version, context);
-		const again = unchanged && !before ? ' The order is a draft again.' : '';
-		const text = `The email with ${order.number} for ${order.supplierName} could not be sent.${again}`;
-		await this.support.record(
-			{
-				actor: order.sentBy,
-				action: 'purchase.order.send_refused',
-				entityType: 'purchase_order',
-				entityId: id,
-				text,
-			},
-			context,
-		);
 	}
 
 	async activity(id: string) {

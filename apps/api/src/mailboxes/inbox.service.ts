@@ -71,6 +71,7 @@ import {
 } from '../infra/tokens';
 import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { UnsentOrders } from '../purchasing/unsent-orders';
 import {
 	GMAIL_REFUSED,
 	MESSAGE_SENT,
@@ -129,9 +130,6 @@ export interface ReadyMail {
 	drop: () => Promise<void>;
 }
 
-/** Takes back, in the step that gives the mail up, what its purchase order says of it. */
-type NotMailed = (order: MailedOrder, context: TransactionContext) => Promise<void>;
-
 /**
  * The admin Inbox (`mailbox.use`). Every call first checks this admin user's own access to that
  * mailbox (object-level authorisation): the super admin manages mailboxes but reads one only when
@@ -148,14 +146,9 @@ export class InboxService {
 		@Inject(MAILBOX_OUTBOX_REPOSITORY) private readonly outbox: MailboxOutboxRepository,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** What a purchase order says when its mail can't go after all. Not optional where the app wires it. */
+		@Inject(UnsentOrders) private readonly unsentOrders: Pick<UnsentOrders, 'takeBack'> | null = null,
 	) {}
-
-	private notMailed: NotMailed | null = null;
-
-	/** Called by the purchase orders when they start: what to do with an order whose mail can't go after all. */
-	onNotMailed(tell: NotMailed): void {
-		this.notMailed = tell;
-	}
 
 	/**
 	 * The mailboxes this admin user may open, with unread counts read live. The Inbox asks again
@@ -586,7 +579,7 @@ export class InboxService {
 
 	/** A mail that won't go: its purchase order no longer says it did. */
 	private async takeBack({ meta: { order } }: OutboxItem, context: TransactionContext): Promise<void> {
-		if (order) await this.notMailed?.(order, context);
+		if (order) await this.unsentOrders?.takeBack(order, context);
 	}
 
 	/** Writes how a message stands; one that won't go is taken back from its purchase order in the same step. */

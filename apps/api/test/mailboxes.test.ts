@@ -1407,7 +1407,7 @@ describe('Drafts and Undo Send (C2, C4)', () => {
 		const notMailed = vi.fn(async () => undefined);
 		beforeEach(() => {
 			notMailed.mockClear();
-			inbox.onNotMailed(notMailed);
+			Reflect.set(inbox, 'unsentOrders', { takeBack: notMailed });
 		});
 
 		it('goes at once, without the ten seconds of Undo, and its line in the log offers none', async () => {

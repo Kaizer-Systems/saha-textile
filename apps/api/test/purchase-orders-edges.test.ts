@@ -181,7 +181,6 @@ function mailbox() {
 	return {
 		drop,
 		item,
-		onNotMailed: vi.fn((_tell: (order: unknown, context: unknown) => Promise<void>) => undefined),
 		readyMail: vi.fn(async () => ({ item, drop })),
 		keepMail: vi.fn(async () => item),
 		sendKept: vi.fn(async () => undefined),
@@ -651,80 +650,6 @@ describe('purchase orders: sending', () => {
 		inbox.sendKept.mockRejectedValue(why);
 		const { service } = build({ inbox, renderer });
 		await expect(service.send('po_1', email() as never, 'adm_1')).rejects.toBe(why);
-	});
-
-	describe('a mail that can’t go after the order was saved', () => {
-		const sentNow = {
-			status: 'sent',
-			sentAt: '2026-11-24T05:00:00.000Z',
-			sentVia: 'email',
-			sentBy: 'adm_1',
-			shopSnapshot: { legalName: 'Saha Textile' },
-			supplierOnPaper: { name: 'Bishnupur Weavers' },
-			version: 4,
-		};
-		/** What the order does when its mailbox gives the mail up. */
-		const givenUp = async (found: unknown, before: unknown = null) => {
-			const inbox = mailbox();
-			const { orders, support } = build({ inbox, found });
-			const [tell] = inbox.onNotMailed.mock.calls[0] ?? [];
-			await tell?.({ id: 'po_1', version: 4, before }, STEP);
-			return { orders, support };
-		};
-
-		it('makes an order sent for the first time a draft again', async () => {
-			const { orders, support } = await givenUp(order(sentNow));
-			expect(orders.save).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({
-					status: 'draft',
-					sentAt: null,
-					sentVia: null,
-					sentBy: null,
-					shopSnapshot: null,
-					supplierOnPaper: null,
-				}),
-				4,
-				STEP,
-			);
-			expect(support.record).toHaveBeenCalledExactlyOnceWith(
-				{
-					actor: 'adm_1',
-					action: 'purchase.order.send_refused',
-					entityType: 'purchase_order',
-					entityId: 'po_1',
-					text: 'The email with PO/26-27/000001 for Bishnupur Weavers could not be sent. The order is a draft again.',
-				},
-				STEP,
-			);
-		});
-
-		it('gives an order sent before its last sending back', async () => {
-			const before = { sentAt: '2026-11-21T05:00:00.000Z', sentVia: 'pdf', sentBy: 'adm_2' };
-			const { orders, support } = await givenUp(order(sentNow), before);
-			expect(orders.save).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ ...sentNow, ...before, updatedAt: expect.any(String) }),
-				4,
-				STEP,
-			);
-			expect(support.record).toHaveBeenCalledWith(
-				expect.objectContaining({
-					text: 'The email with PO/26-27/000001 for Bishnupur Weavers could not be sent.',
-				}),
-				STEP,
-			);
-		});
-
-		it('leaves an order changed meanwhile as it is, and says it in the history', async () => {
-			const { orders, support } = await givenUp(order({ ...sentNow, status: 'part_received', version: 5 }));
-			expect(orders.save).not.toHaveBeenCalled();
-			expect(support.record).toHaveBeenCalledTimes(1);
-		});
-
-		it('has nothing to say of an order that is gone', async () => {
-			const { orders, support } = await givenUp(null);
-			expect(orders.save).not.toHaveBeenCalled();
-			expect(support.record).not.toHaveBeenCalled();
-		});
 	});
 });
 

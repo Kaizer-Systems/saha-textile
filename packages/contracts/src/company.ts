@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { Id, IsoDate, IsoDateTime } from './common';
+import { DetailChange, DetailRow } from './dated-details';
 import { Gstin, GstStateCode, Pan, UdyamNumber } from './gst';
-import { IsoDate } from './purchasing';
 
 /**
  * Company setup (accounts brief sections J and CT, addendum AD4–AD6; owner-approved 2026-11-23).
@@ -176,11 +176,24 @@ export const AssetFirstMonthWrite = AssetFirstMonthChoice.pick({ from: true, bas
 });
 export type AssetFirstMonthWrite = z.infer<typeof AssetFirstMonthWrite>;
 
+/** The company's names and PAN as they hold from a day. */
+export const CompanyNames = DetailRow.extend({
+	legalName: z.string(),
+	tradeName: z.string(),
+	pan: Pan.nullable(),
+});
+export type CompanyNames = z.infer<typeof CompanyNames>;
+
 export const CompanyProfile = z.object({
 	kind: BusinessKind.default('private_limited'),
 	legalName: z.string().trim().max(200).default(''),
 	tradeName: z.string().trim().max(200).default(''),
 	pan: Pan.nullable().default(null),
+	/**
+	 * The names and the PAN by the day they hold from, in the order they were written down; absent until the first change
+	 * of a name that papers carry. The three fields above are always today's.
+	 */
+	names: z.array(CompanyNames).optional(),
 	tan: Tan.nullable().default(null),
 	cin: Cin.nullable().default(null),
 	llpin: Llpin.nullable().default(null),
@@ -227,10 +240,11 @@ export const CompanyProfile = z.object({
 	updatedBy: Id.nullable().default(null),
 });
 export type CompanyProfile = z.infer<typeof CompanyProfile>;
-/** What Settings › Company saves; who confirmed the books start and the yearly turnovers are kept by their own steps. */
+/** What Settings › Company saves; the names over time, who confirmed the books start and the yearly turnovers have steps of their own. */
 export const CompanyProfileWrite = CompanyProfile.omit({
 	updatedAt: true,
 	updatedBy: true,
+	names: true,
 	booksStartConfirmedAt: true,
 	booksStartConfirmedBy: true,
 	yearTurnovers: true,
@@ -238,7 +252,12 @@ export const CompanyProfileWrite = CompanyProfile.omit({
 });
 export type CompanyProfileWrite = z.infer<typeof CompanyProfileWrite>;
 
-export const CompanyProfileSave = z.object({ profile: CompanyProfileWrite, expectedUpdatedAt: z.string().nullable() });
+export const CompanyProfileSave = z.object({
+	profile: CompanyProfileWrite,
+	expectedUpdatedAt: z.string().nullable(),
+	/** What kind of change a new name or PAN is; asked when papers carry the old one. */
+	change: DetailChange.nullable().optional(),
+});
 export type CompanyProfileSave = z.infer<typeof CompanyProfileSave>;
 
 /**
@@ -353,12 +372,18 @@ export const GstOpeningCredit = z.object({
 });
 export type GstOpeningCredit = z.infer<typeof GstOpeningCredit>;
 
+/** The names on a registration as they hold from a day. */
+export const RegistrationNames = DetailRow.extend({ legalName: z.string(), tradeName: z.string() });
+export type RegistrationNames = z.infer<typeof RegistrationNames>;
+
 export const GstRegistration = z.object({
 	id: Id,
 	gstin: Gstin,
 	stateCode: GstStateCode,
 	legalName: z.string().trim().max(200).default(''),
 	tradeName: z.string().trim().max(200).default(''),
+	/** The two names by the day they hold from; absent until the first change of a name that papers carry. */
+	names: z.array(RegistrationNames).optional(),
 	/** Newest first; never edited once a period under them is filed (a change adds a version). */
 	terms: z.array(GstRegistrationTerms).min(1),
 	active: z.boolean().default(true),
@@ -379,6 +404,8 @@ export const GstRegistrationWrite = z.object({
 	active: z.boolean().default(true),
 	/** Sent only while export is on: a LUT, or null to clear it; left out, the registration keeps the one it has. */
 	lut: GstLut.nullable().optional(),
+	/** What kind of change a new name is; asked when papers carry the old one. */
+	change: DetailChange.nullable().optional(),
 });
 export type GstRegistrationWrite = z.infer<typeof GstRegistrationWrite>;
 

@@ -58,6 +58,7 @@ import {
 	isStatementDoc,
 	switchOffRefusal,
 	type TransactionManagerPort,
+	withDetailsOn,
 } from '@saha-textile/core-domain';
 import { ModuleRef } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
@@ -130,6 +131,9 @@ const detailsAt = ({ issuedAt, day }: DocumentRef): string => {
 	const dayEnds = day ? lastMomentOf(day) : issuedAt;
 	return dayEnds < issuedAt ? dayEnds : issuedAt;
 };
+
+/** What the kept copy of a paper's details, and a detail put right on it, name it by. */
+export const paperKey = (doc: DocumentKind, id: string): string => `${doc}:${id}`;
 
 /** When a numbered paper was issued: null while it has no number, so a draft's print is never taken for the paper. */
 export const issuedMoment = (paper: {
@@ -251,7 +255,7 @@ export class DocumentFormatsService {
 	async detailsOf(ref: DocumentRef): Promise<{ issuer: DocumentIssuer; whole: boolean }> {
 		const { id, issuedAt } = ref;
 		if (!id || !issuedAt || !this.kept) return this.issuerOf(ref);
-		const key = `${ref.doc}:${id}`;
+		const key = paperKey(ref.doc, id);
 		const kept = await this.kept.find(key).catch(() => null);
 		// A copy from before the issue came from a draft's print: it is not the paper's, and is replaced below.
 		if (kept && kept.keptAt >= issuedAt) return { issuer: kept.issuer, whole: true };
@@ -264,6 +268,11 @@ export class DocumentFormatsService {
 	/** A document's details from what can be read now; not `whole` when one of the records could not be. */
 	private async issuerOf(ref: DocumentRef): Promise<{ issuer: DocumentIssuer; whole: boolean }> {
 		const at = detailsAt(ref);
+		const when = {
+			day: istDay(at),
+			known: ref.issuedAt ?? at,
+			...(ref.id ? { paper: paperKey(ref.doc, ref.id) } : {}),
+		};
 		let whole = true;
 		const read = async <T>(record: Promise<T> | null | undefined, without: T): Promise<T> => {
 			try {
@@ -282,7 +291,7 @@ export class DocumentFormatsService {
 		// A document that records no location prints the default stock location's, as before §9b.
 		const id = ref.companyWide ? null : (ref.locationId ?? defaultStockLocation(all));
 		const live = all.find((row) => row.id === id) ?? null;
-		const location = live ? await read<Location | null>(this.places?.versionAt?.(live.id, at), live) : null;
+		const location = live ? await read<Location | null>(this.places?.versionAt?.(live.id, at, when), live) : null;
 		const registrationId = ref.registrationId ?? location?.gstRegistrationId ?? null;
 		let registration = registrationId ? await read(this.company?.getRegistration(registrationId), null) : null;
 		if (!registration && (!location || !location.gstRegistrationId) && shop?.gstin)
@@ -290,9 +299,9 @@ export class DocumentFormatsService {
 		const signed = location?.signatureId ? await read(this.signatures?.findById(location.signatureId), null) : null;
 		const issuer = buildIssuer({
 			location,
-			registration,
+			registration: registration && withDetailsOn(registration, registration.names, when),
 			shop,
-			profile,
+			profile: profile && withDetailsOn(profile, profile.names, when),
 			brandName: brand.shopName,
 			signature: signed ? { id: signed.id, name: signed.name, title: signed.title } : null,
 			asOf: at,

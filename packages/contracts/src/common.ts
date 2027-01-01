@@ -211,6 +211,13 @@ export const IsoDateTime = z
 	.describe('ISO 8601 datetime string');
 export type IsoDateTime = z.infer<typeof IsoDateTime>;
 
+/** A calendar date with no time, `YYYY-MM-DD` (bill dates, due dates, books-closed date). */
+export const IsoDate = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' })
+	.refine(isCalendarDate, { message: 'date_shape' });
+export type IsoDate = z.infer<typeof IsoDate>;
+
 /** SEO metadata block (localized title/description, optional). */
 export const SeoMeta = z.object({
 	title: LocalizedText.optional(),

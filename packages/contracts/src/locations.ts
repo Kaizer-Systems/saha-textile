@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { DetailChange, DetailRow } from './dated-details';
 import { GstStateCode } from './gst';
 
 /**
@@ -52,6 +53,17 @@ export const LocationShift = z
 	.refine((s) => s.start !== s.end, { message: 'shift_ends_before_start' });
 export type LocationShift = z.infer<typeof LocationShift>;
 
+/** Where a location stands as it holds from a day: its name, its address and the GST registration it bills under. */
+export const LocationPlace = DetailRow.extend({
+	name: z.string(),
+	address: z.string(),
+	city: z.string(),
+	pin: z.string(),
+	stateCode: GstStateCode,
+	gstRegistrationId: Id.nullable(),
+});
+export type LocationPlace = z.infer<typeof LocationPlace>;
+
 export const Location = z.object({
 	id: Id,
 	name: z.string().trim().min(2).max(80),
@@ -75,6 +87,16 @@ export const Location = z.object({
 		.default(''),
 	city: z.string().trim().max(100).default(''),
 	stateCode: GstStateCode,
+	/**
+	 * Its name, address, State and registration by the day they hold from; absent until the first change of one that
+	 * papers carry. The fields themselves are always today's.
+	 */
+	places: z.array(LocationPlace).optional(),
+	/**
+	 * The company's principal place of business, as its GST certificate says: one location at most. Its registration and
+	 * its address are the company's own.
+	 */
+	principalPlace: z.boolean().optional(),
 	phone: z.string().trim().max(30).default(''),
 	openingHours: z.string().trim().max(120).default(''),
 	/** Brief 26 N4: the days it is open and its hours (closed days are its weekly offs); none set reads as before. */
@@ -125,8 +147,16 @@ export const Location = z.object({
 });
 export type Location = z.infer<typeof Location>;
 
-export const LocationWrite = Location.omit({ id: true, createdAt: true, updatedAt: true, updatedBy: true }).extend({
+export const LocationWrite = Location.omit({
+	id: true,
+	createdAt: true,
+	updatedAt: true,
+	updatedBy: true,
+	places: true,
+}).extend({
 	expectedUpdatedAt: IsoDateTime.nullable().default(null),
+	/** What kind of change a new name or address is; asked when papers carry the old one. */
+	change: DetailChange.nullable().optional(),
 });
 export type LocationWrite = z.infer<typeof LocationWrite>;
 

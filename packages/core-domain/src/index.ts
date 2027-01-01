@@ -1,4 +1,5 @@
 export * from './days/days';
+export * from './details/dated-details';
 export * from './auth/index';
 export * from './ports/index';
 export * from './pricing/index';

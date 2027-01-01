@@ -89,6 +89,8 @@ interface Options {
 	shop?: unknown;
 	shopFails?: boolean;
 	company?: 'none' | 'fails';
+	/** What the company's record says, where a test needs more than the usual one. */
+	profile?: Record<string, unknown>;
 	kept?: 'none' | 'findFails' | 'keepFails' | 'keepEmpty';
 	signatures?: 'none' | 'fails' | 'missing';
 	brandFails?: boolean;
@@ -168,7 +170,12 @@ function setup(options: Options = {}) {
 			: {
 					getProfile: async () => {
 						if (options.company === 'fails') throw new Error('down');
-						return { legalName: 'Ananya Sen', tradeName: 'K.R. Marketing', pan: 'DBYPS6736R' };
+						return {
+							legalName: 'Ananya Sen',
+							tradeName: 'K.R. Marketing',
+							pan: 'DBYPS6736R',
+							...options.profile,
+						};
 					},
 					getRegistration: vi.fn(async (id: string) => {
 						if (options.company === 'fails') throw new Error('down');
@@ -294,17 +301,70 @@ describe('a document’s seller details from its own location (§9b)', () => {
 		// A leaf of 20 November typed in on the 25th; the shop moved on the 22nd.
 		const typed = { doc: 'taxInvoice', locationId: 'loc_bar', issuedAt: '2026-11-25T05:00:00.000Z' } as const;
 		const leaf = await made.service.sellerOf({ ...typed, id: 'ti_leaf', day: '2026-11-20' });
-		expect(versionAt).toHaveBeenLastCalledWith('loc_bar', '2026-11-20T18:29:59.999Z');
+		// What was written down by the day it was typed counts, for the leaf's own day.
+		expect(versionAt).toHaveBeenLastCalledWith('loc_bar', '2026-11-20T18:29:59.999Z', {
+			day: '2026-11-20',
+			known: typed.issuedAt,
+			paper: 'taxInvoice:ti_leaf',
+		});
 		expect(issuerOf(leaf)).toMatchObject({ city: 'Old Barasat', asOf: '2026-11-20T18:29:59.999Z' });
 		// Dated the day it is issued: the moment of issue itself, so what changes later that day is not on it.
 		const same = await made.service.sellerOf({ ...typed, id: 'ti_same', day: '2026-11-25' });
-		expect(versionAt).toHaveBeenLastCalledWith('loc_bar', '2026-11-25T05:00:00.000Z');
+		expect(versionAt).toHaveBeenLastCalledWith('loc_bar', typed.issuedAt, {
+			day: '2026-11-25',
+			known: typed.issuedAt,
+			paper: 'taxInvoice:ti_same',
+		});
 		expect(issuerOf(same).city).toBe('New Barasat');
 		// The copy is kept under the issue, so the leaf's next print finds it.
 		expect(issuerOf(await made.service.sellerOf({ ...typed, id: 'ti_leaf', day: '2026-11-20' })).city).toBe(
 			'Old Barasat',
 		);
 		expect(made.kept?.keep).toHaveBeenCalledTimes(2);
+	});
+
+	it('names the company, and its registration, as on the paper’s own day, however late it is first printed', async () => {
+		const row = (legalName: string, over: Record<string, unknown> = {}) => ({
+			id: legalName,
+			from: null,
+			recordedAt: '2026-04-01T05:00:00.000Z',
+			recordedBy: null,
+			kind: 'first',
+			reason: null,
+			legalName,
+			tradeName: 'K.R. Marketing',
+			...over,
+		});
+		// Renamed from 1 December; written down on the 10th.
+		const renamed = { from: '2026-12-01', recordedAt: '2026-12-10T05:00:00.000Z', kind: 'day' };
+		const names = [
+			row('Ananya Sen', { pan: 'DBYPS6736R' }),
+			row('Ananya Sen and Sons', { pan: 'DBYPS6736R', ...renamed }),
+		];
+		const made = setup({ profile: { legalName: 'Ananya Sen and Sons', names } });
+		made.company?.getRegistration.mockResolvedValue({
+			...(REGISTRATIONS['reg_wb'] as object),
+			legalName: 'Ananya Sen and Sons',
+			names: [row('Ananya Sen'), row('Ananya Sen and Sons', renamed)],
+		});
+		const on = async (issuedAt: string | null, day?: string) => {
+			const ref = { doc: 'taxInvoice', id: issuedAt && `ti_${issuedAt}${day}`, locationId: 'loc_bar' } as const;
+			const { legalName, registeredName } = issuerOf(await made.service.sellerOf({ ...ref, issuedAt, day }));
+			return [legalName, registeredName];
+		};
+		const [old, now] = [
+			['Ananya Sen', 'Ananya Sen'],
+			['Ananya Sen and Sons', 'Ananya Sen and Sons'],
+		];
+		expect(await on('2026-11-30T05:00:00.000Z')).toEqual(old);
+		// Issued after the day of the change, before anybody had written it down: as it was issued.
+		expect(await on('2026-12-05T05:00:00.000Z')).toEqual(old);
+		expect(await on('2026-12-11T05:00:00.000Z')).toEqual(now);
+		// Leaves typed in on the 12th, of a day before the change and of one after it.
+		expect(await on('2026-12-12T05:00:00.000Z', '2026-11-28')).toEqual(old);
+		expect(await on('2026-12-12T05:00:00.000Z', '2026-12-05')).toEqual(now);
+		// A working paper is of today.
+		expect(await on(null)).toEqual(now);
 	});
 
 	it('tells an issued paper from a draft by its number', () => {
@@ -326,7 +386,11 @@ describe('a document’s seller details from its own location (§9b)', () => {
 			registrationId: 'reg_wb',
 			issuedAt: '2026-06-01T00:00:00.000Z',
 		});
-		expect(versionAt).toHaveBeenCalledWith('loc_mad', '2026-06-01T00:00:00.000Z');
+		expect(versionAt).toHaveBeenCalledWith('loc_mad', '2026-06-01T00:00:00.000Z', {
+			day: '2026-06-01',
+			known: '2026-06-01T00:00:00.000Z',
+			paper: 'creditNote:cn_1',
+		});
 		expect(issuerOf(seller)).toMatchObject({ city: 'Old Madhyamgram', gstin: '19DBYPS6736R1ZZ' });
 		// A location saved before versions were kept, or one whose history can't be read: as it is now.
 		const now = await setup({ versionAt: 'fails' }).service.sellerOf({

@@ -5,8 +5,8 @@ import {
 	EnteredINR,
 	hasAtMostTwoDecimals,
 	Id,
+	IsoDate,
 	IsoDateTime,
-	isCalendarDate,
 	LINE_UNITS_MAX,
 	PriceINR,
 	UNIT_PRICE_INR_MAX,
@@ -23,12 +23,7 @@ import { ShopOnDocument } from './shop-details';
  * sold by the metre (P11). Money is rupees with two decimals; the server works it out.
  */
 
-/** A calendar date with no time, `YYYY-MM-DD` (bill dates, due dates, books-closed date). */
-export const IsoDate = z
-	.string()
-	.regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' })
-	.refine(isCalendarDate, { message: 'date_shape' });
-export type IsoDate = z.infer<typeof IsoDate>;
+export { IsoDate };
 
 /**
  * A day as a saved record holds it. A day is judged when it is written (`IsoDate`, the date rules), never when it is

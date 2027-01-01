@@ -1,4 +1,4 @@
-import type { BusinessSetOffShare, OrderPayment, PaymentVoucherAgainst } from '@saha-textile/contracts';
+import type { BusinessSetOffShare, LocationPlace, OrderPayment, PaymentVoucherAgainst } from '@saha-textile/contracts';
 import {
 	type BalanceComparisonPort,
 	type BalanceDifference,
@@ -31,6 +31,7 @@ import { CustomerWalletModel, WalletEntryModel } from '../models/wallet.model';
 import { couponCountDrift } from '../release/coupon-counts';
 import { REFUND_FAULT_WORDS, type RefundMoneyRow, refundMoneyFaults } from '../release/refund-money-check';
 import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
+import { nameOfLocation } from './location.repository';
 
 type Look = (after: string | null, limit: number, session: ClientSession) => Promise<BalancePage>;
 
@@ -52,6 +53,7 @@ type KeptStock = { tracked?: boolean; quantity?: number; held?: number; reserved
 interface KeptLocation {
 	_id: string;
 	name: string;
+	places?: LocationPlace[];
 	active: boolean;
 	warehouse: boolean;
 	shipsOnline: boolean;
@@ -180,7 +182,7 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 			.session(session)
 			.exec();
 		const locations = await LocationModel.find({})
-			.select('name active warehouse shipsOnline websiteRecount')
+			.select('name places active warehouse shipsOnline websiteRecount')
 			.session(session)
 			.lean<KeptLocation[]>()
 			.exec();
@@ -198,7 +200,7 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 			const at = placesOf(_id.variantId);
 			at.set(_id.at, { there: at.get(_id.at)?.there ?? NONE, moved: { onHand, held, reserved } });
 		}
-		const names = new Map(locations.map((location) => [location._id, location.name]));
+		const names = new Map(locations.map((location) => [location._id, nameOfLocation(location)]));
 		const off = new Set(offWebsiteLocations(locations.map((location) => ({ id: location._id, ...location }))));
 		// A place that began or stopped selling on the website a moment ago: its pieces are being counted again.
 		const recounting = locations.some((location) => location.websiteRecount);

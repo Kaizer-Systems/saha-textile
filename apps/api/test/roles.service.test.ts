@@ -1,7 +1,7 @@
 import { ExtraAlreadyGivenError } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
-import { office, roleOf } from './office-memory';
+import { AT, office, roleOf } from './office-memory';
 
 /**
  * Role definitions (Users and Roles, 23 Dec 2026): making or changing a role is a grant like any other, so it needs what
@@ -74,21 +74,23 @@ describe('RolesService', () => {
 	describe('update', () => {
 		it('refuses a system role with a reason rather than a silent miss', async () => {
 			const o = office();
-			expect(await o.refused(o.rolesService.update('boss', 'r_admin', { label: 'Hijacked' }, null))).toBe(
-				'system_role_closed',
-			);
+			expect(
+				await o.refused(
+					o.rolesService.update('boss', 'r_admin', { expectedUpdatedAt: AT, label: 'Hijacked' }, null),
+				),
+			).toBe('system_role_closed');
 			expect(o.rolesRepo.update).not.toHaveBeenCalled();
 		});
 
 		it('answers 404 for a role that does not exist, or went while it was being changed', async () => {
 			const o = office();
-			expect(await o.refused(o.rolesService.update('boss', 'missing', { label: 'X' }, null))).toBe(
-				'role_not_found',
-			);
+			expect(
+				await o.refused(o.rolesService.update('boss', 'missing', { expectedUpdatedAt: AT, label: 'X' }, null)),
+			).toBe('role_not_found');
 			o.rolesRepo.update.mockResolvedValueOnce(null);
-			expect(await o.refused(o.rolesService.update('boss', 'r_packer', { label: 'X' }, null))).toBe(
-				'role_not_found',
-			);
+			expect(
+				await o.refused(o.rolesService.update('boss', 'r_packer', { expectedUpdatedAt: AT, label: 'X' }, null)),
+			).toBe('role_not_found');
 		});
 
 		/** Otherwise the holders' screens would keep showing what they could do a moment ago. */
@@ -99,7 +101,7 @@ describe('RolesService', () => {
 			const result = await o.rolesService.update(
 				'boss',
 				'r_packer',
-				{ permissions: ['product.index', 'order.index'] },
+				{ expectedUpdatedAt: AT, permissions: ['product.index', 'order.index'] },
 				null,
 			);
 			expect([result.invalidatedSessions, result.role.permissions]).toEqual([
@@ -118,7 +120,7 @@ describe('RolesService', () => {
 			const result = await o.rolesService.update(
 				'boss',
 				'r_packer',
-				{ label: 'Renamed', description: 'Packs' } as never,
+				{ expectedUpdatedAt: AT, label: 'Renamed', description: 'Packs' } as never,
 				null,
 			);
 			expect([result.invalidatedSessions, o.people.get('packer')?.permissionsVersion]).toEqual([0, 1]);
@@ -135,19 +137,41 @@ describe('RolesService', () => {
 			const result = await o.rolesService.update(
 				'boss',
 				'r_store',
-				{ permissions: [...permissions].reverse() } as never,
+				{ expectedUpdatedAt: AT, permissions: [...permissions].reverse() } as never,
 				null,
 			);
 			expect(result.invalidatedSessions).toBe(0);
+		});
+
+		/** All the form's ticks are sent, so an older form would give back what somebody took away meanwhile. */
+		it('refuses a form filled from an older copy, before it asks what may be given, and writes nothing', async () => {
+			const o = office();
+			const copy = AT;
+			o.roles.set('r_packer', roleOf({ id: 'r_packer', permissions: [], updatedAt: '2026-01-02T00:00:00.000Z' }));
+			for (const permissions of [['order.index'], ['settings.edit']])
+				expect(
+					await o.refused(
+						o.rolesService.update(
+							'keeper',
+							'r_packer',
+							{ expectedUpdatedAt: copy, permissions } as never,
+							null,
+						),
+					),
+				).toBe('stale_revision');
+			expect(o.roles.get('r_packer')?.permissions).toEqual([]);
+			expect([o.rolesRepo.update.mock.calls, o.rows]).toEqual([[], []]);
 		});
 
 		/** One transaction: a holder that can't be written fails the whole change, so nobody is left half reached. */
 		it('fails as a whole when a holder cannot be written, with no audit row', async () => {
 			const o = office();
 			o.usersRepo.bumpPermissionsVersions.mockRejectedValueOnce(new Error('write conflict'));
-			expect(await o.refused(o.rolesService.update('boss', 'r_packer', { permissions: [] }, null))).toBe(
-				'write conflict',
-			);
+			expect(
+				await o.refused(
+					o.rolesService.update('boss', 'r_packer', { expectedUpdatedAt: AT, permissions: [] }, null),
+				),
+			).toBe('write conflict');
 			expect(o.rows).toEqual([]);
 		});
 
@@ -162,7 +186,12 @@ describe('RolesService', () => {
 			o.hire('third', 'r_packer');
 			o.extra('third', 'product.edit');
 			expect(await o.rolesService.seeKept('r_packer', ['order.index'])).toEqual({ people: 1 });
-			const result = await o.rolesService.update('boss', 'r_packer', { permissions: [] }, 'req_1');
+			const result = await o.rolesService.update(
+				'boss',
+				'r_packer',
+				{ expectedUpdatedAt: AT, permissions: [] },
+				'req_1',
+			);
 			expect(result.invalidatedSessions).toBe(3);
 			expect(await o.holds('packer')).toEqual(expect.arrayContaining(['order.edit', 'order.index']));
 			expect(o.rows).toMatchObject([
@@ -179,7 +208,7 @@ describe('RolesService', () => {
 			const o = office();
 			o.extra('packer', 'order.edit');
 			o.extrasRepo.give.mockRejectedValueOnce(new ExtraAlreadyGivenError('packer', 'order.index'));
-			await o.rolesService.update('boss', 'r_packer', { permissions: [] }, null);
+			await o.rolesService.update('boss', 'r_packer', { expectedUpdatedAt: AT, permissions: [] }, null);
 			expect(o.rolesRepo.update).toHaveBeenCalledTimes(2);
 			o.usersRepo.findStanding.mockResolvedValue(null);
 			o.roles.set('r_packer', { ...o.roles.get('r_packer'), permissions: ['order.index'] } as never);

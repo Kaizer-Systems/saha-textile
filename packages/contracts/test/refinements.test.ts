@@ -381,8 +381,11 @@ describe('roles', () => {
 	});
 
 	it('needs at least one field in a role edit', () => {
-		expect(RoleUpdateRequest.safeParse({ label: 'Editor' }).success).toBe(true);
-		expect(messages(RoleUpdateRequest.safeParse({}))).toContain('at least one field must be provided');
+		const copy = { expectedUpdatedAt: '2026-12-31T10:00:00.000Z' };
+		expect(RoleUpdateRequest.safeParse({ ...copy, label: 'Editor' }).success).toBe(true);
+		expect(messages(RoleUpdateRequest.safeParse(copy))).toContain('at least one field must be provided');
+		// Without the copy it was made from, a save could give back a permission that was taken away.
+		expect(RoleUpdateRequest.safeParse({ label: 'Editor' }).success).toBe(false);
 	});
 });
 

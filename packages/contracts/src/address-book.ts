@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EnglishDeliveryText, EnglishName, Id, LatinDigits, cleanText } from './common';
+import { EnglishDeliveryText, EnglishName, Id, IsoDateTime, LatinDigits, cleanText } from './common';
 
 /**
  * Saved addresses with country rules (owner decision `DEC-ADDRESS`, 2026-11-20; orders brief
@@ -104,6 +104,13 @@ export const SavedAddressWrite = PostalAddressInput.extend({
 	isDefault: z.boolean().default(false),
 });
 export type SavedAddressWrite = z.infer<typeof SavedAddressWrite>;
+
+/**
+ * A customer's saved address as staff write it over the one they opened. `expectedUpdatedAt` is the customer's
+ * `updatedAt` at that moment, null for one that has none: the address is refused when somebody saved that customer since.
+ */
+export const CustomerAddressReplace = SavedAddressWrite.extend({ expectedUpdatedAt: IsoDateTime.nullable() });
+export type CustomerAddressReplace = z.infer<typeof CustomerAddressReplace>;
 
 /**
  * Some fields of a saved address (`PATCH`): each one sent replaces the saved value, the rest stay. The server lays

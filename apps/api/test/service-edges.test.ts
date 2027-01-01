@@ -19,7 +19,7 @@ import { ContactChangeService } from '../src/storefront/contact-change.service';
 import { AddressBookService } from '../src/addresses/address-book.service';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
-import { invitations, office } from './office-memory';
+import { AT, invitations, office } from './office-memory';
 import { plainSteps } from './plain-steps';
 import { contactNoticesInMemory } from './waiting-messages-copy';
 
@@ -111,10 +111,10 @@ describe('RolesService edges', () => {
 
 	it('sends a changed description, and notices a role that vanished mid-edit', async () => {
 		const o = office();
-		await o.rolesService.update('boss', 'r_packer', { description: 'New' } as never, null);
+		await o.rolesService.update('boss', 'r_packer', { expectedUpdatedAt: AT, description: 'New' } as never, null);
 		expect(o.rolesRepo.update).toHaveBeenCalledWith('r_packer', { description: 'New' }, expect.anything());
 		o.rolesRepo.update.mockResolvedValueOnce(null);
-		await expect(o.rolesService.update('boss', 'r_packer', {} as never, null)).rejects.toBeInstanceOf(
+		await expect(o.rolesService.update('boss', 'r_packer', { expectedUpdatedAt: AT }, null)).rejects.toBeInstanceOf(
 			NotFoundException,
 		);
 	});
@@ -131,7 +131,7 @@ describe('RolesService edges', () => {
 		const o = office();
 		o.assignmentsRepo.pageActiveForRole.mockRejectedValueOnce(new Error('down'));
 		await expect(
-			o.rolesService.update('boss', 'r_packer', { permissions: ['product.index'] }, null),
+			o.rolesService.update('boss', 'r_packer', { expectedUpdatedAt: AT, permissions: ['product.index'] }, null),
 		).rejects.toThrow('down');
 		expect(o.rows).toEqual([]);
 	});

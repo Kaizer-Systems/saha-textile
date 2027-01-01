@@ -111,13 +111,15 @@ This is separate from the set-off between a business's customer and supplier acc
 
 A buyer can dispute a payment with PayPal, or their bank can reverse it. The gateway takes the money from its balance at once, often before any investigation. The record, `PaymentDispute` in the `paymentDisputes` collection, has one document per gateway and case (unique on `gateway + caseId`; indexes `orderId + createdAt` and `status + createdAt`). The gateway is neutral in the model; PayPal is the one connected.
 
+**One case to decide for each payment.** A payment has one draft or open case at a time, because each case opened takes its money out of the gateway's in the books (the unique key `open_dispute_per_payment`, built by [release step](/deployment/release-steps) `0156-open-dispute-key`). Another one recorded by hand is refused with the number of the first (`payment_dispute_payment_open`). Once a case is decided, a later one can be about what lost cases have left of the payment, never more (`payment_dispute_over_payment`). One bank chargeback reaches the shop as a dispute and as a reversed payment, each with its own number: the second number is kept on the first case (`otherCases`) and makes no second draft. A case of another amount is about another part of the payment: it waits there too, the payment's money in the wallet is held for both, and when the first case closes it becomes the payment's next draft, for no more than the payment has left.
+
 **How a record starts.** Three sources set `source`:
 
-| Source      | How                                                                                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `staff`     | `POST /admin/orders/:id/disputes` with the case id, PayPal's rupee figure and its fee. The dispute opens at once.                                                        |
-| `webhook`   | PayPal's `CUSTOMER.DISPUTE.*` notices and `PAYMENT.CAPTURE.REVERSED` reach the shop's PayPal webhook and make a draft; the payment itself is never changed there.        |
-| `scheduled` | `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. If PayPal refuses the list, it logs once and tries again. |
+| Source      | How                                                                                                                                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `staff`     | `POST /admin/orders/:id/disputes` with the case id, the gateway's rupee figure and its fee. The dispute opens at once. `paymentId` names the online payment, whichever gateway took it; without it, the order's PayPal payment. |
+| `webhook`   | PayPal's `CUSTOMER.DISPUTE.*` notices and `PAYMENT.CAPTURE.REVERSED` reach the shop's PayPal webhook and make a draft; the payment itself is never changed there.                                                               |
+| `scheduled` | `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. If PayPal refuses the list, it logs once and tries again.                                                        |
 
 A draft belongs to the order whose payment the case names. A later notice of the same case changes nothing on it, also when it names another amount. A draft appears in the worklist under Accounts for whoever holds `accounts.post`: the 100 oldest drafts, oldest first, however many disputes are already open. `POST /admin/disputes/:id/confirm` takes PayPal's rupee figure, fee and the money's source and opens it.
 

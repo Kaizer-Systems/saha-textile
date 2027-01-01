@@ -363,6 +363,217 @@ describe('stage 1: the gateway took the money', () => {
 		expect((await empty.service.draft({ ...notice, caseId: 'PP-D-11' }))?.walletHeldINR).toBe(0);
 	});
 
+	const notice = (caseId: string, patch: Record<string, unknown> = {}) => ({
+		gateway: 'paypal',
+		caseId,
+		paymentReference: 'CAP-1',
+		amount: 100,
+		currency: 'GBP',
+		reason: '',
+		kind: 'dispute' as const,
+		source: 'webhook' as const,
+		openedOn: '2026-11-30',
+		...patch,
+	});
+	/** What a person confirms a draft with: the gateway's figures, never its case or its amount. */
+	const figures = {
+		heldINR: 10_300,
+		feeINR: 0,
+		feeGstINR: 0,
+		gstInvoice: false,
+		moneyFrom: 'gateway_balance' as const,
+		bankLedgerId: null,
+		note: '',
+	};
+	const lost = { outcome: 'lost' as const, on: '2026-11-30', creditNoteId: null, note: '' };
+	const won = {
+		outcome: 'won' as const,
+		on: '2026-11-30',
+		backINR: 10_300,
+		feeBackINR: 0,
+		feeGstBackINR: 0,
+		note: '',
+	};
+
+	it('has one case to decide for each payment: another by hand is refused, and posts nothing (A-44)', async () => {
+		const made = setup();
+		const first = await made.service.open('ord_1', { ...open, amount: 40, heldINR: 4_000 }, 'adm_1', NOW);
+		const second = { ...open, caseId: 'PP-D-2', amount: 60, heldINR: 6_000 };
+		const refused = await made.service.open('ord_1', second, 'adm_1', NOW).catch((error: unknown) => error);
+		expect(refused).toMatchObject({
+			message: 'payment_dispute_payment_open',
+			response: { issues: [{ params: { caseId: 'PP-D-12345' } }] },
+		});
+		expect([made.posted.length, made.records.size]).toEqual([1, 1]);
+		// Lost: what it took is gone for good, and a later case is about the rest, no more.
+		await made.service.close(first.id, { ...lost, version: 0 }, 'adm_1', NOW);
+		const posted = made.posted.length;
+		expect(await code(made.service.open('ord_1', { ...second, amount: 60.01 }, 'adm_1', NOW))).toBe(
+			'payment_dispute_over_payment',
+		);
+		expect(made.posted).toHaveLength(posted);
+		expect(await made.service.open('ord_1', second, 'adm_1', NOW)).toMatchObject({ status: 'open', amount: 60 });
+	});
+
+	it('keeps the other case number of one chargeback on its case, and makes no second draft (A-44)', async () => {
+		const made = setup();
+		const draft = (await made.service.draft(notice('PP-D-1'), NOW)) as PaymentDispute;
+		const reversed = notice('8AB-REV', { kind: 'chargeback' as const });
+		const same = await made.service.draft(reversed, NOW);
+		const other = {
+			caseId: '8AB-REV',
+			kind: 'chargeback',
+			source: 'webhook',
+			openedOn: '2026-11-30',
+			gatewayReason: '',
+		};
+		expect(same).toMatchObject({ id: draft.id, otherCases: [{ ...other, currency: 'GBP', amount: 100 }] });
+		expect(made.records.size).toBe(1);
+		expect(made.logged.at(-1)?.slice(1)).toEqual([
+			'paymentDispute.otherCase',
+			'order',
+			'ord_1',
+			[],
+			{ caseId: 'PP-D-1', otherCaseId: '8AB-REV' },
+			{ tx: 1 },
+		]);
+		// Told again, as the hourly check does: nothing changes. A third number joins the second.
+		const lines_ = made.logged.length;
+		expect(await made.service.draft(reversed, NOW)).toBe(same);
+		expect(made.logged).toHaveLength(lines_);
+		const third = await made.service.draft(notice('PP-D-3'), NOW);
+		expect(third?.otherCases?.map(({ caseId }) => caseId)).toEqual(['8AB-REV', 'PP-D-3']);
+		// Confirmed and lost whole, the payment has nothing left for a case that comes after it.
+		const confirmed = await made.service.confirm(draft.id, { version: 2, ...open }, 'adm_1', NOW);
+		await made.service.close(draft.id, { ...lost, version: confirmed.version }, 'adm_1', NOW);
+		const late = await made.service.draft(notice('PP-D-4'), NOW);
+		expect(late).toMatchObject({ id: draft.id, status: 'lost' });
+		expect(made.records.size).toBe(1);
+	});
+
+	it('drafts a new case for the rest of a payment whose earlier case was decided', async () => {
+		const made = setup();
+		const first = await made.service.open('ord_1', { ...open, amount: 40, heldINR: 4_000 }, 'adm_1', NOW);
+		await made.service.close(first.id, { ...lost, version: 0 }, 'adm_1', NOW);
+		const next = await made.service.draft(notice('PP-D-5', { amount: 60 }), NOW);
+		expect(next).toMatchObject({ status: 'draft', amount: 60, caseId: 'PP-D-5' });
+		expect(made.records.size).toBe(2);
+	});
+
+	it('gives a case about another part its turn when the one before it is won, with those that wait on', async () => {
+		const made = setup({ walletLeft: 500 });
+		const first = (await made.service.draft(notice('PP-D-1', { amount: 3 }), NOW)) as PaymentDispute;
+		await made.service.draft(notice('8AB-REV', { amount: 3 }), NOW);
+		await made.service.draft(notice('PP-D-2', { amount: 60, reason: 'NOT_RECEIVED' }), NOW);
+		const named = await made.service.draft(notice('PP-D-3', { amount: 30 }), NOW);
+		// The wallet's hold is worked out again with each case the payment's money waits for.
+		expect(made.held.at(-1)?.[1]).toMatchObject({ id: first.id, otherCases: [{}, { amount: 60 }, { amount: 30 }] });
+		const confirmed = await made.service.confirm(
+			first.id,
+			{ ...figures, version: named?.version as number },
+			'adm_1',
+			NOW,
+		);
+		const version = confirmed.version;
+		await made.service.close(first.id, { ...won, version }, 'adm_1', NOW);
+		const next = [...made.records.values()].at(-1) as PaymentDispute;
+		expect(made.records.size).toBe(2);
+		expect(next).toMatchObject({
+			status: 'draft',
+			caseId: 'PP-D-2',
+			paymentId: 'pay_pp',
+			gateway: 'paypal',
+			amount: 60,
+			gatewayReason: 'NOT_RECEIVED',
+			walletHeldINR: 500,
+			otherCases: [{ caseId: 'PP-D-3', amount: 30 }],
+		});
+		expect(made.logged.at(-1)?.slice(1)).toEqual([
+			'paymentDispute.draft',
+			'order',
+			'ord_1',
+			[],
+			{ caseId: 'PP-D-2' },
+			{ tx: 1 },
+		]);
+		expect(made.holds()).toEqual([[next.id, 'open']]);
+		// Told again by the hourly check: each is known, and nothing changes.
+		const before = made.logged.length;
+		for (const caseId of ['PP-D-1', '8AB-REV', 'PP-D-2', 'PP-D-3']) await made.service.draft(notice(caseId), NOW);
+		expect([made.logged.length, made.records.size]).toEqual([before, 2]);
+	});
+
+	it('makes a waiting case’s draft for no more than lost cases left, and none when they took it all', async () => {
+		const made = setup();
+		const first = (await made.service.draft(notice('PP-D-1', { amount: 40 }), NOW)) as PaymentDispute;
+		await made.service.draft(notice('PP-D-2'), NOW);
+		await made.service.confirm(first.id, { ...figures, version: 1 }, 'adm_1', NOW);
+		await made.service.close(first.id, { ...lost, version: 2 }, 'adm_1', NOW);
+		const next = [...made.records.values()].at(-1) as PaymentDispute;
+		expect(next).toMatchObject({ status: 'draft', caseId: 'PP-D-2', amount: 60 });
+		await made.service.draft(notice('PP-D-3', { amount: 5 }), NOW);
+		await made.service.confirm(next.id, { ...figures, version: 1 }, 'adm_1', NOW);
+		await made.service.close(next.id, { ...lost, version: 2 }, 'adm_1', NOW);
+		expect([...made.records.values()].map(({ status }) => status)).toEqual(['lost', 'lost']);
+	});
+
+	it('makes no draft of a waiting case that is on record by itself already', async () => {
+		const made = setup();
+		const first = (await made.service.draft(notice('PP-D-1', { amount: 40 }), NOW)) as PaymentDispute;
+		await made.service.draft(notice('PP-D-2', { amount: 60 }), NOW);
+		const elsewhere = { ...first, id: 'pdp_other', paymentId: 'pay_2', caseId: 'PP-D-2', status: 'won' as const };
+		made.records.set('pdp_other', elsewhere);
+		await made.service.confirm(first.id, { ...figures, version: 1 }, 'adm_1', NOW);
+		await made.service.close(first.id, { ...won, version: 2 }, 'adm_1', NOW);
+		expect(made.records.size).toBe(2);
+	});
+
+	it('confirms a draft of a payment that is not with its order any more, as before', async () => {
+		const made = setup();
+		const draft = (await made.service.draft(notice('PP-D-1'), NOW)) as PaymentDispute;
+		const gone = setup({ payments: [] });
+		gone.records.set(draft.id, draft);
+		const confirmed = await gone.service.confirm(draft.id, { ...figures, version: 0 }, 'adm_1', NOW);
+		expect(confirmed).toMatchObject({ status: 'open', amount: 100 });
+	});
+
+	it('confirms one of two drafts made before the rule, and refuses the other while that one is open', async () => {
+		const made = setup();
+		const one = (await made.service.draft(notice('PP-D-1'), NOW)) as PaymentDispute;
+		made.records.set('pdp_old', { ...one, id: 'pdp_old', caseId: 'PP-D-2' });
+		await made.service.confirm(one.id, { version: 0, ...open }, 'adm_1', NOW);
+		expect(await code(made.service.confirm('pdp_old', { version: 0, ...open }, 'adm_1', NOW))).toBe(
+			'payment_dispute_payment_open',
+		);
+		expect(made.posted).toHaveLength(1);
+	});
+
+	it('records by hand a dispute of a rupee gateway’s payment, out of that gateway’s own clearing (NA-33)', async () => {
+		const rupees = {
+			id: 'pay_cc',
+			amountINR: 4_500,
+			amount: 4_500,
+			currency: 'INR',
+			gateway: { id: 'ccavenue', reference: '110000001027' },
+		};
+		const payments = [paypal(), paypal(rupees), paypal({ id: 'pay_cash', method: 'cash', gateway: null })];
+		const made = setup({ payments, clearing: { id: 'led_clearing_ccavenue' } });
+		const write = { ...open, paymentId: 'pay_cc', caseId: 'CB-1027', amount: 4_500, heldINR: 4_500 };
+		const record = await made.service.open('ord_1', { ...write, kind: 'chargeback' }, 'adm_1', NOW);
+		expect(record).toMatchObject({ paymentId: 'pay_cc', gateway: 'ccavenue', currency: 'INR', source: 'staff' });
+		expect(made.asked).toEqual([['ccavenue', 'adm_1']]);
+		expect(lines(made.posted, 0)).toEqual([
+			[{ role: 'gateway_dispute_held' }, 450_000, 0],
+			[{ id: 'led_clearing_ccavenue' }, 0, 450_000],
+		]);
+		// The other payment of the order can have a case of its own at the same time.
+		expect(await made.service.open('ord_1', open, 'adm_1', NOW)).toMatchObject({ paymentId: 'pay_pp' });
+		for (const paymentId of ['pay_cash', 'pay_gone'])
+			expect(await code(made.service.open('ord_1', { ...write, paymentId, caseId: 'CB-2' }, 'adm_1', NOW))).toBe(
+				'payment_dispute_no_gateway_payment',
+			);
+	});
+
 	it('refuses to confirm a draft that changed since the form was opened, and posts nothing', async () => {
 		const made = setup();
 		const draft = (await made.service.draft(
@@ -842,8 +1053,9 @@ describe('after a lost dispute: what the customer owes', () => {
 
 	it('puts drafts to confirm and write-offs waiting in the worklist’s Accounts rows (wallet brief W20)', async () => {
 		const { made, lost } = await lostOne({ superAdmin: true });
-		const draft = await made.service.open('ord_1', { ...open, caseId: 'PP-D-DRAFT' }, null, NOW);
-		made.records.set(draft.id, { ...draft, status: 'draft' });
+		// A draft made before a payment had one case at a time.
+		const draft: PaymentDispute = { ...lost, id: 'pdp_draft', caseId: 'PP-D-DRAFT', status: 'draft', close: null };
+		made.records.set(draft.id, draft);
 		made.records.set(lost.id, { ...lost, writeOff: asking });
 		const poster = { userId: 'adm_1', permissions: ['accounts.post'] } as never;
 		const order = { path: ['/order/details', 'ord_1'], query: {} };

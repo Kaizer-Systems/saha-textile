@@ -147,6 +147,8 @@ ShipmentSchema.index({ shippedOn: 1 });
 ShipmentSchema.index({ deliveredOn: 1 });
 ShipmentSchema.index({ trackingKey: 1 });
 ShipmentSchema.index({ courierName: 1 });
+// A delivery challan's order, from the register of issued numbers.
+ShipmentSchema.index({ 'challans.id': 1 });
 
 export const ShipmentModel: Model<OrdersBuildDoc> =
 	(models.Shipment as Model<OrdersBuildDoc>) ?? model<OrdersBuildDoc>('Shipment', ShipmentSchema);

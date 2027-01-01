@@ -65,7 +65,7 @@ const papers: DetailPapersPage = {
 			day: '2026-12-31',
 			can: 'cancel',
 			till: '2027-01-01T08:50:00.000Z',
-			orderId: 'o1',
+			opens: { page: 'taxInvoice', id: 'i1' },
 		},
 		{
 			key: 'deliveryChallan:2',
@@ -74,7 +74,7 @@ const papers: DetailPapersPage = {
 			day: '2026-12-30',
 			can: 'put_right',
 			till: null,
-			orderId: null,
+			opens: { page: 'order', id: 'o2' },
 		},
 		{
 			key: 'taxInvoice:3',
@@ -83,7 +83,7 @@ const papers: DetailPapersPage = {
 			day: '2026-12-30',
 			can: 'stays',
 			till: null,
-			orderId: 'o2',
+			opens: { page: 'taxInvoice', id: 'i3' },
 		},
 	],
 	more: false,

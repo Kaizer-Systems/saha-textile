@@ -55,7 +55,7 @@ const paper = (number: string, over: Partial<DetailPaper> = {}): DetailPaper => 
 	day: '2026-12-30',
 	can: 'stays',
 	till: null,
-	orderId: null,
+	opens: null,
 	...over,
 });
 const COMPANY: DetailQuestion = {
@@ -297,8 +297,13 @@ describe('the company’s name', () => {
 
 describe('"See the papers"', () => {
 	const PAPERS = [
-		paper('412', { can: 'cancel', till: '2027-01-01T08:50:00.000Z', orderId: 'o1' }),
-		paper('31', { key: 'deliveryChallan:31', paper: 'deliveryChallan', can: 'put_right' }),
+		paper('412', { can: 'cancel', till: '2027-01-01T08:50:00.000Z', opens: { page: 'taxInvoice', id: 'i1' } }),
+		paper('31', {
+			key: 'deliveryChallan:31',
+			paper: 'deliveryChallan',
+			can: 'put_right',
+			opens: { page: 'order', id: 'o1' },
+		}),
 		paper('32', { key: 'deliveryChallan:32', paper: 'deliveryChallan', can: 'put_right' }),
 		paper('1', { key: null }),
 	];
@@ -322,7 +327,11 @@ describe('"See the papers"', () => {
 			['32', '30 Dec 2026', 'Delivery challan', 'Not handed out yet: takes the right name', ''],
 			['1', '30 Dec 2026', 'Tax invoice', 'Stays as issued', ''],
 		]);
-		expect(made.find<HTMLAnchorElement>('#chg_papers a').getAttribute('href')).toBe('/order/details/o1');
+		// Each number opens its page in a new tab; one from before records were kept has none.
+		expect(made.all('#chg_papers a').map((a) => ['href', 'target'].map((name) => a.getAttribute(name)))).toEqual([
+			['/accounts/invoices/i1', '_blank'],
+			['/order/details/o1', '_blank'],
+		]);
 		const ticks = made.all('#chg_papers input');
 		expect(ticks.map(({ checked }) => checked)).toEqual([true, true]);
 		ticks[0]!.click();

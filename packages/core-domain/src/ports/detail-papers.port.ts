@@ -1,4 +1,4 @@
-import type { DetailOpenWork, DocumentKind } from '@saha-textile/contracts';
+import type { DetailOpenWork, DetailPaper, DocumentKind } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
 
@@ -19,7 +19,8 @@ export interface CarryingPaper {
 	/** The India day it is dated. */
 	day: string;
 	record: string | null;
-	orderId: string | null;
+	/** The page its number opens; not looked up inside a step, which only asks which papers they are. */
+	opens: DetailPaper['opens'];
 }
 
 /** What isn't issued yet, and the orders a supplier already has. */

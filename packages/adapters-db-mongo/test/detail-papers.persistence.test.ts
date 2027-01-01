@@ -205,6 +205,15 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 			// From before records were kept: no holder, and no day but the moment it was issued.
 			register('old', 'taxInvoice', null, 'old', { day: null, issuedAt: '2099-03-09T20:00:00.000Z' }),
 			register('tr', 'stockTransfer', 'stockTransfer'),
+			// Records without a page of their own, each found by what the register names.
+			register('dn', 'debitNote', 'debitNote'),
+			register('rc', 'receipt', 'payment', 'pay'),
+			register('ch1', 'deliveryChallan', 'parcelChallan'),
+			register('ar', 'moneyReceipt', 'businessReceipt', 'acc'),
+			register('dc', 'deliveryChallan', 'transfer', 'st'),
+			// Its payment is gone, and a kind nobody has a page for.
+			register('lost', 'receipt', 'payment'),
+			register('odd', 'debitNote', 'disputeRecovery'),
 			insertRaw(DocumentIssuerModel, { _id: `creditNote:${id('ccn')}` }),
 			insertRaw(DocumentIssuerModel, { _id: `taxInvoice:${id('i2')}` }),
 			put(EDocumentModel, 'e1', { kind: 'eInvoice', status: 'active', documentId: id('i1'), ackDate: AT }),
@@ -230,13 +239,49 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 			paper.number.startsWith(P),
 		);
 		// A transfer's own number is on no paper but its challan; a draft order is no paper yet.
-		expect(numbers(mine).sort()).toEqual(['ccn', 'i1', 'old', 'po', 'prn', 'ps1', 'ps2', 'sale']);
+		expect(numbers(mine).sort()).toEqual(
+			[
+				'ar',
+				'ccn',
+				'ch1',
+				'dc',
+				'dn',
+				'i1',
+				'lost',
+				'odd',
+				'old',
+				'po',
+				'prn',
+				'ps1',
+				'ps2',
+				'rc',
+				'sale',
+			].sort(),
+		);
 		const named = Object.fromEntries(mine.map((paper) => [paper.number.replace(P, ''), paper]));
 		expect(named['i1']).toMatchObject({
 			key: `taxInvoice:${id('i1')}`,
 			paper: 'taxInvoice',
 			day: DAY,
-			orderId: null,
+		});
+		// The page each number opens: its own, its order's, or the business's account.
+		const pages = Object.entries(named).map(([name, { opens }]) => [name, opens && [opens.page, opens.id]]);
+		expect(Object.fromEntries(pages)).toEqual({
+			i1: ['taxInvoice', id('i1')],
+			ccn: ['creditNote', id('ccn')],
+			prn: ['purchaseReturn', id('prn')],
+			sale: ['fixedAsset', id('sale')],
+			dn: ['order', id('ord')],
+			rc: ['order', id('ord')],
+			ch1: ['order', id('ord')],
+			ar: ['business', BUYER],
+			dc: ['stockTransfer', id('st')],
+			po: ['purchaseOrder', id('po')],
+			ps1: ['payslip', `2099-02:${id('emp')}`],
+			ps2: ['payslip', `2099-02:${id('emp2')}`],
+			lost: null,
+			odd: null,
+			old: null,
 		});
 		// Kept under the credit note's name, listed as what it is.
 		expect(named['ccn']).toMatchObject({ key: `creditNote:${id('ccn')}`, paper: 'commercialNote' });
@@ -248,8 +293,8 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 		expect(await papers.carried(company, '2099-03-10')).toBe(true);
 		expect(await papers.carried(company, '2099-03-11')).toBe(false);
 		const { issued, since } = await papers.count(company, '2099-01-01');
-		expect(since).toBe(8);
-		expect(issued).toBeGreaterThanOrEqual(8);
+		expect(since).toBe(15);
+		expect(issued).toBeGreaterThanOrEqual(15);
 		expect(await papers.openCount(company)).toBeGreaterThanOrEqual(6);
 	});
 
@@ -259,12 +304,16 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 		expect(numbers(found).sort()).toEqual([...here].sort());
 		const named = Object.fromEntries(found.map((paper) => [paper.number.replace(P, ''), paper]));
 		// The challan is dated when the goods left; both of a transfer's papers go out with them.
-		expect(named['dc']).toMatchObject({ key: null, paper: 'deliveryChallan', day: DAY });
-		expect(named['bi']).toMatchObject({ key: null, paper: 'taxInvoice', day: DAY });
-		expect(named['ch1']).toMatchObject({ key: `deliveryChallan:${id('ch1')}`, orderId: id('ord') });
-		expect(named['rc']).toMatchObject({ key: `receipt:${id('pay')}`, orderId: id('ord') });
-		expect(named['cn']).toMatchObject({ paper: 'creditNote', orderId: id('ord') });
-		expect(named['dn']).toMatchObject({ paper: 'debitNote', key: `debitNote:${id('dn')}` });
+		const transfer = (name: string) => ({ page: 'stockTransfer', id: id(name) });
+		expect(named['dc']).toMatchObject({ key: null, paper: 'deliveryChallan', day: DAY, opens: transfer('st') });
+		expect(named['bi']).toMatchObject({ key: null, paper: 'taxInvoice', day: DAY, opens: transfer('bt') });
+		const order = { page: 'order', id: id('ord') };
+		expect(named['ch1']).toMatchObject({ key: `deliveryChallan:${id('ch1')}`, opens: order });
+		expect(named['rc']).toMatchObject({ key: `receipt:${id('pay')}`, opens: order });
+		expect(named['cn']).toMatchObject({ paper: 'creditNote', opens: { page: 'creditNote', id: id('cn') } });
+		expect(named['dn']).toMatchObject({ paper: 'debitNote', key: `debitNote:${id('dn')}`, opens: order });
+		for (const [name, page] of Object.entries({ rv: 'refundVoucher', si: 'selfInvoice', pv: 'paymentVoucher' }))
+			expect(named[name]?.opens).toEqual({ page, id: id(name) });
 		expect(named['ccn']).toMatchObject({ paper: 'commercialNote', key: `creditNote:${id('ccn')}` });
 		expect(numbers(await all({ ...places, unplaced: true }, [id('cn')]))).toEqual(
 			expect.arrayContaining(['i3', 'i1']),
@@ -282,10 +331,12 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 		expect(numbers(found).sort()).toEqual(
 			['ar', 'ccn', 'ch1', 'ch2', 'cn', 'dn', 'i1', 'i2', 'i3', 'rc', 'rv'].sort(),
 		);
-		expect(found.find((paper) => paper.number === id('i2'))).toMatchObject({ orderId: id('billed') });
+		expect(found.find((paper) => paper.number === id('i2'))).toMatchObject({
+			opens: { page: 'taxInvoice', id: id('i2') },
+		});
 		expect(found.find((paper) => paper.number === id('ar'))).toMatchObject({
 			key: `receipt:${id('acc')}`,
-			orderId: null,
+			opens: { page: 'business', id: BUYER },
 		});
 		expect(numbers(await all(party(MAKER))).sort()).toEqual(['po', 'prn', 'pv', 'si']);
 		expect(await papers.carried(party(id('nobody')), null)).toBe(false);
@@ -329,7 +380,8 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 		const two = await new MongoTransactionManager().withTransaction((context) =>
 			papers.notHandedOut(places, 2, { keys: asked.map(({ key }) => key as string), context }),
 		);
-		expect(two).toEqual(asked.slice(0, 2));
+		// A step only asks which papers they are, not what opens them.
+		expect(two).toEqual(asked.slice(0, 2).map((paper) => ({ ...paper, opens: null })));
 	});
 
 	it('finds the e-invoices acknowledged since a moment that still stand without an e-way bill', async () => {

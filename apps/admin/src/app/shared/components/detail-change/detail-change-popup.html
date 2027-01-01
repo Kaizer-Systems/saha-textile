@@ -196,9 +196,9 @@
 					</td>
 					}
 					<td class="text-start text-nowrap">
-						@if (paper.orderId) {
+						@if (linkOf(paper); as link) {
 						<a
-							[routerLink]="['/order/details', paper.orderId]"
+							[routerLink]="link"
 							target="_blank"
 						>
 							{{ paper.number }}

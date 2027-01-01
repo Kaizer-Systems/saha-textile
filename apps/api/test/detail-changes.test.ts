@@ -48,7 +48,7 @@ const paper = (number: string, day = '2026-12-20', more: Partial<CarryingPaper> 
 	number,
 	day,
 	record: number,
-	orderId: 'ord_1',
+	opens: { page: 'taxInvoice', id: number },
 	...more,
 });
 
@@ -404,7 +404,7 @@ describe('the window', () => {
 				day: '2027-01-02',
 				can: 'cancel',
 				till: '2027-01-03T04:00:00.000Z',
-				orderId: 'ord_1',
+				opens: { page: 'taxInvoice', id: 'B7' },
 			},
 			expect.objectContaining({ key: 'taxInvoice:A9', number: 'A9', can: 'put_right', till: null }),
 			expect.objectContaining({ key: null, number: 'A8', can: 'stays', till: null }),

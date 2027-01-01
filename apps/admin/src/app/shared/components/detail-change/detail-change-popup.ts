@@ -16,7 +16,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
-import { askedAbout, type DetailAsked, type DetailQuestion } from './detail-question';
+import { askedAbout, type DetailAsked, type DetailQuestion, paperLink } from './detail-question';
 
 import type {
 	DateFieldId,
@@ -246,6 +246,7 @@ export class DetailChangePopup {
 	putRight({ key }: DetailPaper, on: boolean): void {
 		this.left.set(withOne(this.left(), String(key), !on));
 	}
+	readonly linkOf = paperLink;
 	kindWords({ paper, can }: DetailPaper): string {
 		const name = this.transloco.translate(`docf_doc_${paper}`);
 		return can === 'cancel' ? this.transloco.translate('chg_paper_einvoice', { paper: name }) : name;

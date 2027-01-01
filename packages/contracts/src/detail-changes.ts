@@ -56,6 +56,24 @@ export const DetailChangeView = z.object({
 });
 export type DetailChangeView = z.infer<typeof DetailChangeView>;
 
+/** The page a paper's number opens: its own, or that of the order, business or month of pay it belongs to. */
+export const DetailPaperPage = z.enum([
+	'taxInvoice',
+	'creditNote',
+	'refundVoucher',
+	'selfInvoice',
+	'paymentVoucher',
+	'purchaseReturn',
+	'purchaseOrder',
+	'stockTransfer',
+	'fixedAsset',
+	'order',
+	'business',
+	/** Its id is `<month>:<employee>`. */
+	'payslip',
+]);
+export type DetailPaperPage = z.infer<typeof DetailPaperPage>;
+
 /** An issued paper that carries the mistake, and what can still be done about it. */
 export const DetailPaper = z.object({
 	/** `<paper>:<record>`, as `DetailChange.putRight` names it; null for a number from before records were kept. */
@@ -66,8 +84,8 @@ export const DetailPaper = z.object({
 	/** `cancel`: its e-invoice can be cancelled until `till`. `put_right`: nobody has it yet. `stays`: as issued. */
 	can: z.enum(['cancel', 'put_right', 'stays']),
 	till: IsoDateTime.nullable(),
-	/** The order it belongs to, where its page is the order's. */
-	orderId: Id.nullable(),
+	/** Null for a number from before records were kept: nothing says whose it is. */
+	opens: z.object({ page: DetailPaperPage, id: z.string().min(1) }).nullable(),
 });
 export type DetailPaper = z.infer<typeof DetailPaper>;
 

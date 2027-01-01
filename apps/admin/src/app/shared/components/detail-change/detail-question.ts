@@ -1,4 +1,6 @@
-import type { DetailSubject } from '@saha-textile/contracts';
+import { documentLink } from '@core/accounts/document-pages';
+
+import type { DetailPaper, DetailSubject } from '@saha-textile/contracts';
 
 /** The details papers carry, as the form shows them: an address on one line, a State by its name. */
 export interface DetailParts {
@@ -63,4 +65,24 @@ function nameTitle(kind: DetailSubject['kind'], changed: readonly string[]): str
 	if (kind === 'location' || kind === 'employee') return 'name';
 	if (changed.length > 1) return 'names';
 	return changed[0] === 'tradeName' ? 'trade_name' : 'legal_name';
+}
+
+/** Where a paper's number leads in "See the papers"; null for a number nothing says the record of. */
+export function paperLink({ opens }: Pick<DetailPaper, 'opens'>): string[] | null {
+	if (!opens) return null;
+	const { page, id } = opens;
+	switch (page) {
+		case 'order':
+			return ['/order/details', id];
+		case 'business':
+			return ['/businesses', id];
+		case 'purchaseOrder':
+			return ['/purchase-orders', id];
+		case 'payslip': {
+			const [month = '', employee = ''] = id.split(':');
+			return ['/payroll/runs', month, 'payslips', employee];
+		}
+		default:
+			return documentLink({ type: page, id });
+	}
 }

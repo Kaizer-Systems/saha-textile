@@ -1,4 +1,4 @@
-import { type DocumentKind, EDocKind, type NumberedDocumentType } from '@saha-textile/contracts';
+import { DetailPaperPage, type DocumentKind, EDocKind, type NumberedDocumentType } from '@saha-textile/contracts';
 import type {
 	DetailPapersOf,
 	DetailPapersPort,
@@ -48,7 +48,10 @@ interface Shape {
 	day?: unknown;
 	record?: unknown;
 	key?: unknown;
-	orderId?: unknown;
+	/** The page its number opens, or the kind of record the register names (`SHOWN_ON` says where that one shows). */
+	page: DetailPaperPage | object;
+	/** That page's id, where it isn't the record's own. */
+	pageId?: unknown;
 }
 
 const papers = (model: unknown, match: Filter, shape: Shape, before: Stages = []): Source => ({
@@ -64,7 +67,8 @@ const papers = (model: unknown, match: Filter, shape: Shape, before: Stages = []
 				number: shape.number ?? '$number',
 				day: shape.day ?? '$date',
 				record: shape.record ?? '$_id',
-				orderId: { $ifNull: [shape.orderId ?? '$orderId', null] },
+				page: typeof shape.page === 'string' ? { $literal: shape.page } : shape.page,
+				pageId: { $ifNull: [shape.pageId ?? '$_id', null] },
 			},
 		},
 	],
@@ -102,7 +106,7 @@ const sentOrders = (match: Filter): Source =>
 	papers(
 		PurchaseOrderModel,
 		{ ...SENT_ORDER, ...match },
-		{ paper: 'purchaseOrder', doc: null, day: dayOf('$sentAt') },
+		{ paper: 'purchaseOrder', doc: null, day: dayOf('$sentAt'), page: 'purchaseOrder' },
 	);
 
 const payslips = (match: Filter): Source =>
@@ -115,6 +119,8 @@ const payslips = (match: Filter): Source =>
 			day: '$paidOn',
 			record: { $concat: ['$_id', ':', '$rows.employeeId'] },
 			key: { $concat: ['payslip:', '$month', ':', '$rows.employeeId'] },
+			page: 'payslip',
+			pageId: { $concat: ['$month', ':', '$rows.employeeId'] },
 		},
 		[
 			{ $unwind: '$rows' },
@@ -142,7 +148,8 @@ const ofCompany = (): Source[] => [
 			},
 			day: { $ifNull: ['$day', dayOf('$issuedAt')] },
 			record: { $ifNull: ['$holder.id', null] },
-			orderId: null,
+			page: { $ifNull: ['$holder.kind', null] },
+			pageId: '$holder.id',
 		},
 	),
 	sentOrders({}),
@@ -157,7 +164,7 @@ const byOrder = (
 	shape: Shape,
 	more: Stages = [],
 ) =>
-	papers(OrderModel, orders, { orderId: '$order', ...shape }, [
+	papers(OrderModel, orders, shape, [
 		{ $project: { _id: 1 } },
 		{
 			$lookup: {
@@ -169,10 +176,12 @@ const byOrder = (
 			},
 		},
 		{ $unwind: '$paper' },
-		{ $replaceRoot: { newRoot: { $mergeObjects: ['$paper', { order: '$_id' }] } } },
+		{ $replaceRoot: { newRoot: '$paper' } },
 		...more,
 	]);
 
+/** A paper without a page of its own stands on its order's. */
+const ON_ORDER = { page: 'order', pageId: '$orderId' } as const;
 const receiptsOf = (orders: Filter): Source =>
 	byOrder(
 		orders,
@@ -182,6 +191,7 @@ const receiptsOf = (orders: Filter): Source =>
 			paper: 'receipt',
 			number: '$receiptNumber',
 			day: dayOf('$recordedAt'),
+			...ON_ORDER,
 		},
 	);
 
@@ -191,11 +201,20 @@ const CHALLAN: Shape = {
 	day: '$challans.date',
 	record: '$challans.id',
 	key: named('deliveryChallan', '$challans.id'),
+	...ON_ORDER,
 };
 
 const noteOf = (kind: 'creditNote' | 'debitNote') => ({
 	$cond: ['$commercial', 'commercialNote', { $literal: kind }],
 });
+const CREDIT_NOTE: Shape = { paper: noteOf('creditNote'), key: named('creditNote'), page: 'creditNote' };
+const DEBIT_NOTE: Shape = { paper: noteOf('debitNote'), key: named('debitNote'), ...ON_ORDER };
+const RETURN_NOTE: Shape = {
+	paper: 'purchaseReturnNote',
+	doc: null,
+	day: dayOf('$sentAt'),
+	page: 'purchaseReturn',
+};
 
 /** When a transfer's goods left (core `transferLeftAt`). */
 const LEFT_AT = {
@@ -213,21 +232,13 @@ const LEFT_AT = {
 function ofPlaces(ids: readonly string[], unplaced: boolean): Source[] {
 	const here = { $in: unplaced ? [...ids, null] : [...ids] };
 	return [
-		papers(TaxInvoiceModel, { locationId: here }, { paper: 'taxInvoice' }),
-		papers(
-			CreditNoteModel,
-			{ locationId: here, number: IS_TEXT },
-			{ paper: noteOf('creditNote'), key: named('creditNote') },
-		),
-		papers(DebitNoteModel, { locationId: here }, { paper: noteOf('debitNote'), key: named('debitNote') }),
-		papers(RefundVoucherModel, { locationId: here }, { paper: 'refundVoucher' }),
-		papers(SelfInvoiceModel, { locationId: here, number: IS_TEXT }, { paper: 'selfInvoice' }),
-		papers(PaymentVoucherModel, { locationId: here }, { paper: 'paymentVoucher' }),
-		papers(
-			PurchaseReturnModel,
-			{ locationId: here, number: IS_TEXT },
-			{ paper: 'purchaseReturnNote', doc: null, day: dayOf('$sentAt') },
-		),
+		papers(TaxInvoiceModel, { locationId: here }, { paper: 'taxInvoice', page: 'taxInvoice' }),
+		papers(CreditNoteModel, { locationId: here, number: IS_TEXT }, CREDIT_NOTE),
+		papers(DebitNoteModel, { locationId: here }, DEBIT_NOTE),
+		papers(RefundVoucherModel, { locationId: here }, { paper: 'refundVoucher', page: 'refundVoucher' }),
+		papers(SelfInvoiceModel, { locationId: here, number: IS_TEXT }, { paper: 'selfInvoice', page: 'selfInvoice' }),
+		papers(PaymentVoucherModel, { locationId: here }, { paper: 'paymentVoucher', page: 'paymentVoucher' }),
+		papers(PurchaseReturnModel, { locationId: here, number: IS_TEXT }, RETURN_NOTE),
 		// A transfer's paper names both places: the goods came with it.
 		papers(
 			StockTransferModel,
@@ -242,6 +253,7 @@ function ofPlaces(ids: readonly string[], unplaced: boolean): Source[] {
 				doc: null,
 				number: { $ifNull: ['$branchInvoice.number', '$challanNumber'] },
 				day: dayOf({ $ifNull: [LEFT_AT, '$updatedAt'] }),
+				page: 'stockTransfer',
 			},
 		),
 		papers(ShipmentModel, { 'challans.locationId': here }, CHALLAN, [
@@ -258,15 +270,10 @@ function ofPlaces(ids: readonly string[], unplaced: boolean): Source[] {
 function ofParty(id: string): Source[] {
 	const orders = { 'buyer.businessId': id };
 	return [
-		byOrder(orders, TaxInvoiceModel, {}, { paper: 'taxInvoice' }),
-		byOrder(
-			orders,
-			CreditNoteModel,
-			{ number: IS_TEXT },
-			{ paper: noteOf('creditNote'), key: named('creditNote') },
-		),
-		byOrder(orders, DebitNoteModel, {}, { paper: noteOf('debitNote'), key: named('debitNote') }),
-		byOrder(orders, RefundVoucherModel, {}, { paper: 'refundVoucher' }),
+		byOrder(orders, TaxInvoiceModel, {}, { paper: 'taxInvoice', page: 'taxInvoice' }),
+		byOrder(orders, CreditNoteModel, { number: IS_TEXT }, CREDIT_NOTE),
+		byOrder(orders, DebitNoteModel, {}, DEBIT_NOTE),
+		byOrder(orders, RefundVoucherModel, {}, { paper: 'refundVoucher', page: 'refundVoucher' }),
 		byOrder(orders, ShipmentModel, {}, CHALLAN, [{ $unwind: '$challans' }]),
 		receiptsOf(orders),
 		papers(
@@ -278,16 +285,14 @@ function ofParty(id: string): Source[] {
 				day: dayOf('$at'),
 				record: '$documentId',
 				key: named('receipt', '$documentId'),
+				page: 'business',
+				pageId: '$businessId',
 			},
 		),
 		sentOrders({ supplierId: id }),
-		papers(
-			PurchaseReturnModel,
-			{ supplierId: id, number: IS_TEXT },
-			{ paper: 'purchaseReturnNote', doc: null, day: dayOf('$sentAt') },
-		),
-		papers(SelfInvoiceModel, { supplierId: id, number: IS_TEXT }, { paper: 'selfInvoice' }),
-		papers(PaymentVoucherModel, { supplierId: id }, { paper: 'paymentVoucher' }),
+		papers(PurchaseReturnModel, { supplierId: id, number: IS_TEXT }, RETURN_NOTE),
+		papers(SelfInvoiceModel, { supplierId: id, number: IS_TEXT }, { paper: 'selfInvoice', page: 'selfInvoice' }),
+		papers(PaymentVoucherModel, { supplierId: id }, { paper: 'paymentVoucher', page: 'paymentVoucher' }),
 	];
 }
 
@@ -312,6 +317,9 @@ interface Row {
 	number: string | null;
 	id?: string;
 	record?: string;
+	/** A paper's only (`Shape`). */
+	page?: string | null;
+	pageId?: string | null;
 }
 /** What is asked of every row, and which of them are given: the newest so many, or all. */
 interface Asked {
@@ -353,6 +361,40 @@ async function newest(
 		rows.push(...(await read.session(sessionFrom(context) ?? null).exec()));
 	}
 	return rows.sort(newestFirst).slice(skip, skip + limit);
+}
+
+/** What the register calls a record, where its page goes by another name. */
+const PAGE_NAMES: Readonly<Record<string, DetailPaperPage>> = { transfer: 'stockTransfer' };
+/** The register's records that have no page of their own: the field that names them, and whose page shows them. */
+const SHOWN_ON: Readonly<Record<string, { model: unknown; by: string; page: DetailPaperPage; id: string }>> = {
+	debitNote: { model: DebitNoteModel, by: '_id', page: 'order', id: '$orderId' },
+	payment: { model: PaymentModel, by: '_id', page: 'order', id: '$orderId' },
+	parcelChallan: { model: ShipmentModel, by: 'challans.id', page: 'order', id: '$orderId' },
+	businessReceipt: { model: LedgerEntryModel, by: 'documentId', page: 'business', id: '$businessId' },
+};
+
+/** The rows with the page each number opens. */
+async function withPages(rows: Row[]): Promise<CarryingPaper[]> {
+	const shown = new Map<string, string>();
+	await Promise.all(
+		Object.entries(SHOWN_ON).map(async ([kind, { model, by, id }]) => {
+			const ids = rows.filter((row) => row.page === kind).map((row) => row.pageId);
+			if (!ids.length) return;
+			const found = await (model as Source['model'])
+				.aggregate<{
+					names: string | string[];
+					id: string | null;
+				}>([{ $match: { [by]: { $in: ids } } }, { $project: { _id: 0, names: `$${by}`, id } }])
+				.exec();
+			for (const row of found) for (const name of [row.names].flat()) shown.set(`${kind}:${name}`, row.id ?? '');
+		}),
+	);
+	return rows.map(({ page, pageId, ...paper }) => {
+		const on = SHOWN_ON[page ?? ''];
+		const known = DetailPaperPage.safeParse(on?.page ?? PAGE_NAMES[page ?? ''] ?? page);
+		const id = on ? shown.get(`${page}:${pageId}`) : pageId;
+		return { ...paper, opens: known.success && id ? { page: known.data, id } : null } as unknown as CarryingPaper;
+	});
 }
 
 /** An order still to be packed or sent, and its tax invoice not made yet. */
@@ -486,7 +528,7 @@ export class MongoDetailPapers implements DetailPapersPort {
 		{ skip, limit, without }: { skip: number; limit: number; without: readonly string[] },
 	): Promise<CarryingPaper[]> {
 		const each: Stages = without.length ? [{ $match: { record: { $nin: [...without] } } }] : [];
-		return (await newest(sourcesOf(of), { each, skip, limit })) as unknown as CarryingPaper[];
+		return withPages(await newest(sourcesOf(of), { each, skip, limit }));
 	}
 
 	async notHandedOut(
@@ -520,7 +562,10 @@ export class MongoDetailPapers implements DetailPapersPort {
 			{ $match: { printed: { $size: 0 }, registered: { $size: 0 } } },
 			{ $unset: ['printed', 'registered'] },
 		];
-		return (await newest(sourcesOf(of), { each, limit }, only?.context)) as unknown as CarryingPaper[];
+		const rows = await newest(sourcesOf(of), { each, limit }, only?.context);
+		return only
+			? rows.map(({ page: _page, pageId: _pageId, ...paper }) => ({ ...(paper as CarryingPaper), opens: null }))
+			: withPages(rows);
 	}
 
 	async freshEInvoices(of: DetailPapersOf, after: string): Promise<(CarryingPaper & { ackDate: string })[]> {
@@ -537,7 +582,7 @@ export class MongoDetailPapers implements DetailPapersPort {
 		const ackDates = new Map(fresh.map((row) => [row.documentId, row.ackDate]));
 		for (const id of withWayBill) ackDates.delete(id as string);
 		const each: Stages = [{ $match: { record: { $in: [...ackDates.keys()] } } }];
-		const rows = (await newest(sourcesOf(of), { each })) as unknown as CarryingPaper[];
+		const rows = await withPages(await newest(sourcesOf(of), { each }));
 		return rows.map((row) => ({ ...row, ackDate: ackDates.get(row.record as string) as string }));
 	}
 }

@@ -3,7 +3,7 @@ title: Settlements
 description: 'Payouts from payment gateways and card machines and cash-on-delivery remittances from couriers: importing a payout file, matching its rows to payments, what each payout posts, charges and their GST, money kept back, refunds taken out of a payout, the clearing ledgers and monthly fee invoices.'
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: settlements payout gateway payout card machine payout courier COD remittance UTR import payout file CSV match order payment clearing ledger gateway clearing UPI and card clearing cash on delivery with couriers charges TDR MDR GST on charges kept back refund taken expected difference unsettled fee invoice match terminal ID card type
 source_of_truth:
     - packages/contracts/src/settlements.ts
@@ -12,6 +12,7 @@ source_of_truth:
     - packages/core-domain/src/ledger/gateway-clearing.ts
     - apps/api/src/banks/settlements.controller.ts
     - apps/api/src/banks/settlements.service.ts
+    - apps/api/src/banks/payout-row-match.ts
     - apps/api/src/expense-bills/fee-invoices.ts
     - apps/admin/src/app/features/accounts/settlements
 ---
@@ -212,12 +213,14 @@ The provider's name is only what the screens show: "CCAvenue", "ccavenue" and "C
 | Charges                             | The provider's fee |                                        |
 | Input GST                           | GST on the fee     |                                        |
 | The clearing ledger of each payment |                    | Gross less kept back and refunds taken |
+| Payouts not matched (Suspense)      |                    | The same, for rows with no payment     |
 
 `settlementRows` builds the lines:
 
 - **Charges** go to the ledger set on the provider's row in Settings › Payment methods. Without one: Payment gateway charges for a gateway, Courier charges for a courier, Bank charges for a card machine.
 - **GST on charges** follows the State of the supplier who sends the provider's fee invoice: IGST when it differs from the booking location's State, CGST and SGST when it is the same (the odd paisa goes to CGST). With no supplier named: IGST for a gateway or courier, CGST and SGST for a card machine.
 - **Clearing.** A gateway payout clears each row from the ledger its payment's receipt landed in; a row with no receipt clears from the gateway's own clearing, else from where gateway money lands. A provider's card machine payout clears each machine's own clearing, else UPI and card clearing. A courier's payout clears the courier's clearing, else Cash on delivery with couriers.
+- **A row with no payment** clears nothing, as nobody knows whose money it is. It goes to [Payouts not matched](#a-row-that-matches-no-payment).
 - **Where.** The voucher is booked at the store picked, else the bank account's location, else the default stock location.
 
 ### Worked example
@@ -233,6 +236,20 @@ A gateway payout of 4 June, UTR `HDFC0604A1`, pays two orders:
 It posts Bank Dr ₹6,346.60, Payment gateway charges Dr ₹130.00, Input IGST Dr ₹23.40, the gateway's clearing Cr ₹6,500.00. The bank statement's line of ₹6,346.60 carries the same UTR, so reconciling matches it by reference.
 
 ## Special rows
+
+### A row that matches no payment
+
+A gateway's or courier's row whose payment is not found still reached the bank, so its payout is booked whole. The row's money, less what was kept back, waits in the ledger **Payouts not matched** under Suspense, made the first time one is booked (`PAYOUTS_NOT_MATCHED`). The row keeps the amount as `waiting`, and the payout keeps the sum of what still waits as `waitingPaise`, written in the same step. The year's check on suspense counts the ledger.
+
+The hourly timed job `payout-row-match` (`payout-row-match.ts`) looks for the payment again in the same way as the import. Once it is recorded, one step (`SettlementsService.matchWaiting`):
+
+1. posts a journal dated that day: Payouts not matched Dr, the clearing ledger the payment waits in Cr. Its key is `settlement:<id>:row<n>`, so a row is cleared once;
+2. saves the row with its order, its payment and the entry, and the payout's matched count, expected charges and `waitingPaise`, only over the copy that was read;
+3. writes `settlement.rowMatched` to the audit log.
+
+The payout's own entry never changes. Undoing the payout turns these entries round with it.
+
+A row goes on waiting when its payment landed straight in a bank or cash ledger, or when payouts have already paid that payment in full. Nothing is cleared while the ledger holds less than its rows say still waits: a person has then moved some of the money out with an entry of their own, and clearing a row could move it twice. The job's run row says so.
 
 ### Money a gateway keeps back
 
@@ -379,5 +396,6 @@ The body of preview and import is `SettlementImportWrite`: `kind`, `provider`, `
 
 - The file is CSV only; a spreadsheet is saved as CSV first.
 - A card machine's payout names no payment, only a day's card sales, so a batch paid out twice under two references is not noticed.
-- A gateway or courier row that matches no payment still posts with its payout and clears the provider's default clearing.
+- A row that matches no payment is cleared only when its payment is recorded. No screen lists the rows that wait, or lets a person choose the payment of one.
+- Payouts imported before 2 January 2027 credited such a row to the provider's clearing, and they stay as booked.
 - A saved fee invoice cannot be edited or deleted from the screen.

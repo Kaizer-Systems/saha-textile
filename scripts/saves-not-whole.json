@@ -96,6 +96,10 @@
 		{
 			"in": ["MongoProductRepository.change"],
 			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
+		},
+		{
+			"in": ["SettlementsService.matchWaiting"],
+			"reason": "Each payout row that waits in Suspense is cleared in a whole step of its own, with its entry and its line in the edit log. After a stop the next hour finds the rows that still wait."
 		}
 	],
 	"each": [

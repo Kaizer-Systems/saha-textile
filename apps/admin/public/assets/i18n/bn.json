@@ -12348,6 +12348,7 @@
 	"ar_role_gateway_charges": "পেমেন্ট গেটওয়ের চার্জ",
 	"ar_role_exchange_difference": "বিনিময়ে লাভ বা ক্ষতি",
 	"ar_role_gateway_dispute_held": "বিরোধে গেটওয়ের কাছে আটকে থাকা টাকা",
+	"ar_role_payouts_not_matched": "না মেলা পেআউট",
 	"ar_role_chargeback_receivable": "গ্রাহকদের কাছে পাওনা চার্জব্যাক",
 	"ar_role_bad_debts": "বাদ দেওয়া অনাদায়ী পাওনা",
 	"ar_role_upi_card_clearing": "UPI ও কার্ড ক্লিয়ারিং",

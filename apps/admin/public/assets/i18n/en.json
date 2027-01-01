@@ -12348,6 +12348,7 @@
 	"ar_role_gateway_charges": "Payment gateway charges",
 	"ar_role_exchange_difference": "Exchange gain or loss",
 	"ar_role_gateway_dispute_held": "Held by gateways in disputes",
+	"ar_role_payouts_not_matched": "Payouts not matched",
 	"ar_role_chargeback_receivable": "Chargebacks due from customers",
 	"ar_role_bad_debts": "Bad debts written off",
 	"ar_role_upi_card_clearing": "UPI and card clearing",

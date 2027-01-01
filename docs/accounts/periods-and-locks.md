@@ -308,6 +308,8 @@ The rules are `lockChangeRefusal` in the core:
 
 The filing is saved with who marked it and the ARN (`accounts.gst.filed` in the edit log). GSTR-1 and the other returns are marked filed on their own pages ([GST returns](./gst-returns.md#locks)).
 
+An ARN is checked where it is typed. A filing that was kept with one in another shape than the portal's is read as it stands and shuts its months all the same; Accounts › GST returns names it above the calendar, to be taken back and marked again.
+
 ## Taking back a filing marked by mistake
 
 1. As an Administrator, click **Take back the filing** under **Filed** in the **GSTR-3B** column, or on the return's own page.

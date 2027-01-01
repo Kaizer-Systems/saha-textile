@@ -202,6 +202,7 @@ describe('the worker’s timed jobs', () => {
 		expect(WORKER_TIMED_JOBS).toHaveLength(22);
 		expect(WORKER_TIMED_JOBS.filter((job) => job.quiet).map((job) => job.job)).toEqual([
 			'worker-search-outbox',
+			'worker-attribute-changes',
 			'worker-page-go-live-waiting',
 			'worker-insights-refresh',
 			SAFETY_NET,

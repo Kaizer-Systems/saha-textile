@@ -270,7 +270,10 @@ Infisical folders it reads are written by the run), and runs the waves of `waves
 | `cut-off`       | One server cut off the private network, then joined again at its address                                                |
 
 Redis runs a main and a standby (split-a, split-b) with three Sentinels, one per server. A layout whose Redis has no
-standby marks `redis-main` as waiting, and its drills that take a whole server away never pick Redis's server. After
+standby marks `redis-main` as waiting, and its drills that take a whole server away never pick Redis's server. A move
+takes 5 to 9 s. When it takes longer than 15 s or fails, the drill prints what each Sentinel wrote about it. `+tilt`
+there means that the Sentinel stood still for more than 2 s and decides nothing for 30 s: here all three share one
+machine and can stand still together, while on three servers the other two decide in the usual time. After
 each drill the run checks the shop's pages and search through the other servers' edges (each edge only for the
 public parts it answers for) while it holds, every edge again after it is put right, and, for a server taken away,
 the watchers' votes in `serverWatches` (at least two see it unwell, at the latest a minute after the drill's hold, then

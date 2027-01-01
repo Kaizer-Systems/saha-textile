@@ -128,6 +128,39 @@ export async function newPrimary(ctx, not, withinMs = 60_000, everyMs = 2_000) {
 /** How long the Sentinels have to promote a standby (5 s down, then the failover), and to settle afterwards. */
 export const PROMOTE_MS = 45_000;
 export const SETTLE_MS = 60_000;
+/** A move that takes longer than this has its Sentinels' own words printed; one takes 5 to 9 s. */
+export const SLOW_MOVE_MS = 15_000;
+
+/** A Sentinel's line about a move: its time, and one of the events below with what it names. Nothing else is taken over. */
+const MOVE_LINE =
+	/^\d+:X .*?(\d{2}:\d{2}:\d{2}\.\d{3}) \S ([+-](?:sdown|odown|tilt)|\+try-failover|-failover-abort\S*|\+switch-master)\b(.*)$/;
+
+/**
+ * What each Sentinel wrote about a move since it began, for a move that failed or was slow. Only the lines of the move
+ * itself are taken, so nothing else of a Sentinel's log is ever printed.
+ * @param {DrillContext} ctx
+ * @param {string} since  the moment before the main was stopped, as an ISO time
+ * @returns {string[]}
+ */
+export function sentinelWords(ctx, since) {
+	return ctx.redis.sentinels.flatMap(({ server: name }) => {
+		try {
+			const server = serverNamed(ctx, name);
+			const [container] = containersOf(ctx, server, 'redis-sentinel', true);
+			if (!container) return [`${name}: has no Sentinel`];
+			const lines = ctx
+				.docker(inServer(server, ['docker', 'logs', '--since', since, container]))
+				.split('\n')
+				.flatMap((line) => {
+					const [, at, event, about] = MOVE_LINE.exec(line.trim()) ?? [];
+					return at ? [`${name}: ${at} ${event}${about}`] : [];
+				});
+			return lines.length ? lines : [`${name}: nothing about the move`];
+		} catch {
+			return [`${name}: its log could not be read`];
+		}
+	});
+}
 
 /**
  * The main one Sentinel names (`<server>.redis.<environment>.internal`), or '' when it does not answer.
@@ -303,6 +336,11 @@ export const DRILLS = [
 			const server = main ? serverOfMember(main, ctx.servers) : null;
 			if (!server) throw new Error('No Sentinel names a Redis main on a stand-in server.');
 			const [redis] = containersOf(ctx, server, 'redis');
+			const since = new Date().toISOString();
+			const tellSentinels = () => {
+				ctx.log('What the Sentinels wrote about the move (UTC):');
+				for (const line of sentinelWords(ctx, since)) ctx.log(`  ${line}`);
+			};
 			ctx.docker(inServer(server, ['docker', 'stop', redis]));
 			let promoted = '';
 			let waited = 0;
@@ -312,12 +350,14 @@ export const DRILLS = [
 				await ctx.sleep(1_000);
 			}
 			if (!promoted || promoted === main) {
+				tellSentinels();
 				throw new Error(
 					`No standby became Redis's main within ${PROMOTE_MS / 1000} s of stopping ${server.name}'s.`,
 				);
 			}
 			const now = promoted.split('.')[0];
 			ctx.log(`Redis's main moved to ${now} in about ${waited / 1000} s`);
+			if (waited > SLOW_MOVE_MS) tellSentinels();
 			return {
 				target: '',
 				words: `Redis's main on ${server.name} stopped; ${now}'s became the main in about ${waited / 1000} s`,
@@ -331,6 +371,7 @@ export const DRILLS = [
 						if (role === 'slave' && named.every((host) => host === promoted)) return;
 						await ctx.sleep(2_000);
 					}
+					tellSentinels();
 					throw new Error(
 						`${server.name}'s Redis did not settle as a standby of ${now} within ${SETTLE_MS / 1000} s.`,
 					);

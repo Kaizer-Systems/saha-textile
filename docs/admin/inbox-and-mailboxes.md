@@ -171,6 +171,7 @@ Saved replies are short answers written once, such as delivery times or return s
 - **Personal** replies belong to one admin user, who can use them in any mailbox they may send from. Nobody else sees them.
 - The Send right in the mailbox named is needed for every call. Another person's reply, or another mailbox's shared reply, answers 404.
 - Each mailbox and each person can keep up to 100 (`MAX_SAVED_REPLIES`). They are plain text, in the `savedReplies` collection. Every change writes a `mailbox.saved_reply_changed` audit record with the reply's id and scope, never its text, in one transaction with the change.
+- A reply somebody else has changed since the form was opened is not written over: the save answers 409 `stale_revision`, and what was typed stays on the form.
 
 ### Mailbox settings
 
@@ -180,6 +181,7 @@ People with a mailbox's Settings right see **Mailbox settings** in the Inbox sid
 - **Forwarding filters.** Filters that forward mail are shown with where they forward to, and are never made, changed or deleted here. Automatic forwarding stays in Gmail and Workspace.
 - **Vacation reply.** The automatic reply's subject, message, first and last day (India time), and whether it answers only contacts or only the mailbox's own domain. The two days are picked in one box. While the reply is switched on, neither may have passed, the last can't come before the first, and both lie within the planning horizon; the days a reply is already on with may stay. A reply that is off keeps any days, so it can always be switched off.
 - **Signature.** Only the main address's signature can be changed by an app; alias signatures are changed in Gmail. The signature is edited with the compose box's editor and cleaned like composed mail. A signature with pictures is shown as it is and changed in Gmail, because the cleaning would drop the pictures.
+- **Changed by somebody else meanwhile.** The vacation reply and the signature can also be changed in Gmail, which doesn't say when. So a save names the text its form read, and the API compares it with Gmail's own before it changes anything: when they differ, it answers 409 `stale_revision`, Gmail stays as it is and so does what was typed. Gmail takes no condition with a change, so of two saves in the same second the later one stands.
 - Every change writes a `mailbox.settings_changed` audit record naming what changed, never its text.
 
 Every send writes a `mailbox.message_sent` audit record with Gmail's message and thread ids. Gmail records only that the mailbox sent a message; the Inbox reads these records to show which operator sent each reply from the admin.

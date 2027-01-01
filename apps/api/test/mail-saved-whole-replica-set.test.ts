@@ -17,6 +17,7 @@ import { ContactMessage, Mailbox } from '@saha-textile/contracts';
 import { MailboxAccessRevoked, type OutboxItem } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { LanguageStore } from '../src/languages/language-store';
 import { ContactMessagesService } from '../src/mailboxes/contact-messages.service';
 import { InboxService, OUTBOX_STALE_MS } from '../src/mailboxes/inbox.service';
@@ -176,7 +177,8 @@ describe.skipIf(!canRun())('a save of the mailboxes is whole, and there once', {
 			'a saved reply',
 			'mailbox.saved_reply_changed',
 			addReply,
-			({ id }: { id: string }) => savedReplies.update(ACTOR, CARE, id, { ...reply, title: 'Many thanks' }),
+			({ id, updatedAt }: { id: string; updatedAt: string }) =>
+				savedReplies.update(ACTOR, CARE, id, { ...reply, title: 'Many thanks', expectedUpdatedAt: updatedAt }),
 		],
 		[
 			'a saved reply deleted',
@@ -188,7 +190,7 @@ describe.skipIf(!canRun())('a save of the mailboxes is whole, and there once', {
 			'a signature, with the addresses read from Gmail after it',
 			'mailbox.settings_changed',
 			async () => undefined,
-			() => gmailSettings.saveSignature(ACTOR, CARE, '<p>New</p>'),
+			() => gmailSettings.saveSignature(ACTOR, CARE, { html: '<p>New</p>', asRead: '<p>New</p>' }),
 		],
 		[
 			'the mailbox that Contact Us messages go to',
@@ -236,6 +238,25 @@ describe.skipIf(!canRun())('a save of the mailboxes is whole, and there once', {
 			expect(await both(() => inbox.cancelSend(ACTOR, CARE, 'obx_1'))).toEqual(['fulfilled', 'rejected']);
 			expect(await lines('mailbox.send_undone')).toHaveLength(1);
 		});
+	});
+
+	it('a saved reply filled from an older copy is refused, one after the other and at the same moment', async () => {
+		const opened = await addReply();
+		const save = (title: string, expectedUpdatedAt: string) =>
+			savedReplies.update(ACTOR, CARE, opened.id, { ...reply, title, expectedUpdatedAt });
+		const title = async () => (await replies.findById(opened.id))?.title;
+		const older = {
+			status: 409,
+			response: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] },
+		};
+		const mine = await save('Mine', opened.updatedAt);
+		await expect(save('Theirs', opened.updatedAt)).rejects.toMatchObject(older);
+		expect(await title()).toBe('Mine');
+		const titles = ['One', 'Two'];
+		const ended = await raceAtOnce(2, (index) => save(titles[index] as string, mine.updatedAt));
+		expect(ended.filter(({ ok }) => !ok)).toMatchObject([{ error: older }]);
+		expect(await title()).toBe(titles[ended.find(({ ok }) => ok)?.index ?? -1]);
+		expect(await lines('mailbox.saved_reply_changed')).toHaveLength(3);
 	});
 
 	describe('a message that Gmail has sent', () => {

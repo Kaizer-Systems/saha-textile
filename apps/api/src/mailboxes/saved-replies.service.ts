@@ -7,7 +7,7 @@ import {
 	type SavedReply,
 	type SavedReplyCreate,
 	type SavedReplyList,
-	type SavedReplyWrite,
+	type SavedReplyUpdate,
 } from '@saha-textile/contracts';
 import {
 	type MailboxAccessRepository,
@@ -18,6 +18,7 @@ import {
 	mailboxRights,
 } from '@saha-textile/core-domain';
 
+import { refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { stillThere } from '../common/once/still-there';
 import { MAILBOX_ACCESS_REPOSITORY, SAVED_REPLY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
@@ -99,9 +100,11 @@ export class SavedRepliesService {
 		return this.view(stillThere(await this.replies.findById(id)), true);
 	}
 
-	async update(adminUserId: string, mailboxId: string, id: string, write: SavedReplyWrite): Promise<SavedReply> {
+	async update(adminUserId: string, mailboxId: string, id: string, write: SavedReplyUpdate): Promise<SavedReply> {
 		const reply = await this.editable(adminUserId, mailboxId, id);
 		const saved = await this.books.inOneStep(async (context) => {
+			const now = await this.replies.findById(reply.id);
+			if (now) refuseOlderCopy(write.expectedUpdatedAt, now.updatedAt);
 			const updated = await this.replies.update(reply.id, {
 				title: write.title,
 				body: write.body,

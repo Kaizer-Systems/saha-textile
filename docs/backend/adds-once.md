@@ -166,6 +166,7 @@ it was made from, and the API refuses an older one:
    nobody has saved one yet. It can't be left out. A record that counts its saves sends its `revision` or `version` instead.
    A list put in another order sends `expectedIds`: its rows as they stood before one was moved. A photo's words and web
    file name send `asRead`, the words as the form read them: the photo's `updatedAt` also moves while its sizes are made.
+   So do a mailbox's vacation reply and signature: Gmail keeps them and doesn't say when they were changed.
 2. **The service compares it in its step**, with the record as that step reads it:
    `refuseOlderCopy(write.expectedUpdatedAt, stored.updatedAt)`, or `refuseOlderOrder` for a list's order and
    `refuseOlderText` for words. Of two saves at the same moment, the second reads what the

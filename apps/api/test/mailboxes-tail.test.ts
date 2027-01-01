@@ -67,7 +67,7 @@ describe('mailbox settings and saved replies: the last cases', () => {
 
 	it('shows an empty signature when Gmail no longer lists the address just saved', async () => {
 		const svc = settings([[alias('care@shop.test', '', true)], [alias('other@shop.test', '<p>x</p>', true)]]);
-		expect(await svc.saveSignature('boss', 'care', '<p>Thanks</p>')).toEqual({
+		expect(await svc.saveSignature('boss', 'care', { html: '<p>Thanks</p>', asRead: '' })).toEqual({
 			address: 'care@shop.test',
 			html: '',
 			editable: true,

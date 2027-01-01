@@ -204,7 +204,9 @@ describe('the days of a mailbox’s automatic reply', () => {
 			),
 			dateRulesOver(),
 		);
-		return { gmail, save: (write: MailboxVacation) => refusedDay(service.saveVacation('boss', 'care', write)) };
+		const save = (write: MailboxVacation) =>
+			refusedDay(service.saveVacation('boss', 'care', { ...write, asRead: current }));
+		return { gmail, save };
 	};
 	/** Whole days in India: from the first moment of one, to the moment the other is over. */
 	const days = (from: string | null, until: string | null) => ({

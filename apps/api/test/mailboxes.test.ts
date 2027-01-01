@@ -1552,11 +1552,23 @@ describe('Saved replies (C3)', () => {
 		await expect(service.create('riya', 'care', { ...write, scope: 'shared' })).rejects.toMatchObject({
 			status: 403,
 		});
-		await expect(service.update('riya', 'care', shared.id, write)).rejects.toMatchObject({ status: 403 });
+		const change = { ...write, title: 'Delivery time', expectedUpdatedAt: shared.updatedAt };
+		await expect(service.update('riya', 'care', shared.id, change)).rejects.toMatchObject({ status: 403 });
 		await expect(service.remove('riya', 'care', shared.id)).rejects.toMatchObject({ status: 403 });
-		expect(await service.update('boss', 'care', shared.id, { ...write, title: 'Delivery time' })).toMatchObject({
-			title: 'Delivery time',
+		expect(await service.update('boss', 'care', shared.id, change)).toMatchObject({ title: 'Delivery time' });
+	});
+
+	it('refuses a reply changed from an older copy, and keeps what somebody else saved', async () => {
+		const { id, updatedAt } = await service.create('boss', 'care', { ...write, scope: 'shared' });
+		const row = replies.rows.get(id) as StoredSavedReply;
+		Object.assign(row, { title: 'Theirs', updatedAt: '2026-12-01T10:00:00.000Z' });
+		const older = service.update('boss', 'care', id, { ...write, title: 'Mine', expectedUpdatedAt: updatedAt });
+		await expect(older).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] },
 		});
+		expect(row.title).toBe('Theirs');
+		expect(w.audit.filter((entry) => entry.action === SAVED_REPLY_CHANGED)).toHaveLength(1);
 	});
 
 	it('answers a second save of a new reply with it, by the rights its maker has now', async () => {
@@ -1569,7 +1581,8 @@ describe('Saved replies (C3)', () => {
 	it('keeps shared replies to their own mailbox', async () => {
 		const shared = await service.create('boss', 'care', { ...write, scope: 'shared' });
 		expect((await service.list('boss', 'orders')).shared).toEqual([]);
-		await expect(service.update('boss', 'orders', shared.id, write)).rejects.toMatchObject({ status: 404 });
+		const change = { ...write, expectedUpdatedAt: shared.updatedAt };
+		await expect(service.update('boss', 'orders', shared.id, change)).rejects.toMatchObject({ status: 404 });
 	});
 
 	it('gives each person their own personal replies, in any mailbox they send from', async () => {
@@ -1578,7 +1591,8 @@ describe('Saved replies (C3)', () => {
 			expect.objectContaining({ id: own.id, editable: true }),
 		]);
 		expect((await service.list('boss', 'care')).personal).toEqual([]);
-		await expect(service.update('boss', 'care', own.id, write)).rejects.toMatchObject({ status: 404 });
+		const change = { ...write, expectedUpdatedAt: own.updatedAt };
+		await expect(service.update('boss', 'care', own.id, change)).rejects.toMatchObject({ status: 404 });
 		await expect(service.remove('boss', 'care', own.id)).rejects.toMatchObject({ status: 404 });
 		await service.remove('riya', 'care', own.id);
 		expect(replies.rows.size).toBe(0);
@@ -1601,9 +1615,16 @@ describe('Saved replies (C3)', () => {
 		const entry = w.audit.find((row) => row.action === SAVED_REPLY_CHANGED);
 		expect(entry).toMatchObject({ actorUserId: 'riya', entityId: 'care' });
 		expect(JSON.stringify(entry)).not.toContain('ships in 3 days');
-		replies.update = async () => null;
-		const first = [...replies.rows.values()][0];
-		await expect(service.update('riya', 'care', first?.id ?? '', write)).rejects.toMatchObject({ status: 404 });
+		// Deleted by somebody else between the two readings of one save.
+		const [first] = [...replies.rows.values()] as [StoredSavedReply];
+		const find = replies.findById;
+		replies.findById = async (id) => {
+			const row = await find(id);
+			replies.rows.delete(id);
+			return row;
+		};
+		const change = { ...write, expectedUpdatedAt: first.updatedAt };
+		await expect(service.update('riya', 'care', first.id, change)).rejects.toMatchObject({ status: 404 });
 	});
 
 	it('serves the routes as the signed-in admin', async () => {
@@ -1617,7 +1638,7 @@ describe('Saved replies (C3)', () => {
 		const principal = { userId: 'riya' } as never;
 		await controller.listSavedReplies('care', principal);
 		await controller.createSavedReply('care', { ...write, scope: 'personal' }, principal);
-		await controller.updateSavedReply('care', 'srp_1', write, principal);
+		await controller.updateSavedReply('care', 'srp_1', { ...write, expectedUpdatedAt: null }, principal);
 		await controller.deleteSavedReply('care', 'srp_1', principal);
 		expect(saved.list).toHaveBeenCalledWith('riya', 'care');
 		expect(saved.remove).toHaveBeenCalledWith('riya', 'care', 'srp_1');
@@ -1792,8 +1813,11 @@ describe('Mailbox settings (G1)', () => {
 	});
 
 	it('saves the vacation reply and the signature, auditing neither text', async () => {
-		expect(await service.saveVacation('boss', 'care', vacation)).toEqual(vacation);
-		const signature = await service.saveSignature('boss', 'care', '<p>Saha Textile care</p>');
+		const asRead = { ...vacation, enabled: false };
+		expect(await service.saveVacation('boss', 'care', { ...vacation, asRead })).toEqual(vacation);
+		expect(gmail.updateVacation).toHaveBeenCalledWith(expect.anything(), vacation);
+		const write = { html: '<p>Saha Textile care</p>', asRead: '<b>Team</b>' };
+		const signature = await service.saveSignature('boss', 'care', write);
 		expect(gmail.updateSignature).toHaveBeenCalledWith(
 			expect.anything(),
 			'care@shop.test',
@@ -1807,9 +1831,32 @@ describe('Mailbox settings (G1)', () => {
 		gmail.listSendAs.mockResolvedValueOnce([
 			{ address: 'care@shop.test', displayName: '', signature: '<img src="logo.png">', isPrimary: true },
 		]);
-		await expect(service.saveSignature('boss', 'care', 'x')).rejects.toMatchObject({ status: 409 });
+		await expect(service.saveSignature('boss', 'care', write)).rejects.toMatchObject({ status: 409 });
 		gmail.listSendAs.mockResolvedValueOnce([]);
-		await expect(service.saveSignature('boss', 'care', 'x')).rejects.toMatchObject({ status: 404 });
+		await expect(service.saveSignature('boss', 'care', write)).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('refuses a reply or a signature that has changed in Gmail since the form read it, and leaves Gmail as it is', async () => {
+		const older = {
+			status: 409,
+			response: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] },
+		};
+		const now = { ...vacation, enabled: false };
+		for (const asRead of [
+			{ ...now, enabled: true },
+			{ ...now, subject: 'Away' },
+			{ ...now, message: 'We reply on Monday.' },
+			{ ...now, contactsOnly: true },
+			{ ...now, domainOnly: true },
+			{ ...now, startTime: null },
+			{ ...now, endTime: null },
+		])
+			await expect(service.saveVacation('boss', 'care', { ...now, asRead })).rejects.toMatchObject(older);
+		expect(gmail.updateVacation).not.toHaveBeenCalled();
+		const write = { html: '<p>Mine</p>', asRead: '<b>Our team</b>' };
+		await expect(service.saveSignature('boss', 'care', write)).rejects.toMatchObject(older);
+		expect(gmail.updateSignature).not.toHaveBeenCalled();
+		expect(w.audit.filter((row) => row.action === SETTINGS_CHANGED)).toEqual([]);
 	});
 
 	it('serves the settings routes as the signed-in admin', async () => {
@@ -1829,8 +1876,9 @@ describe('Mailbox settings (G1)', () => {
 			principal,
 		);
 		await controller.deleteFilter('care', 'f1', principal);
-		await controller.saveVacation('care', vacation, principal);
-		await controller.saveSignature('care', { html: '<p>x</p>' }, principal);
-		expect(settings.saveSignature).toHaveBeenCalledWith('boss', 'care', '<p>x</p>');
+		await controller.saveVacation('care', { ...vacation, asRead: vacation }, principal);
+		const signature = { html: '<p>x</p>', asRead: '' };
+		await controller.saveSignature('care', signature, principal);
+		expect(settings.saveSignature).toHaveBeenCalledWith('boss', 'care', signature);
 	});
 });

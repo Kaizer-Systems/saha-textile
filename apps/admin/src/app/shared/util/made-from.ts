@@ -16,6 +16,14 @@ export class MadeFrom<Values> {
 	}
 
 	/**
+	 * The values the form was last filled with. A record that says nothing of when it was saved (Gmail's settings) has no
+	 * `updatedAt`: its save names these, as the form read them.
+	 */
+	get asRead(): Values | null {
+		return this.copy?.values ?? null;
+	}
+
+	/**
 	 * A copy of the record has arrived. `values` is what the form would show for it, `shown` what it shows now. True when
 	 * the form is to be filled with it: it is another record, or nothing was changed since the form was last filled.
 	 *

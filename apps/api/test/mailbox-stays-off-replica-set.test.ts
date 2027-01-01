@@ -222,7 +222,7 @@ describe.skipIf(!canRun())('a mailbox that changes while Google is asked', { tim
 			'a signature being saved',
 			async () => {
 				google.updateSignature.mockImplementationOnce(async () => void (await disconnect()));
-				await gmailSettings.saveSignature(ACTOR, CARE, '<p>New</p>');
+				await gmailSettings.saveSignature(ACTOR, CARE, { html: '<p>New</p>', asRead: '<p>New</p>' });
 			},
 		],
 		[

@@ -230,7 +230,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	sentStockAlerts:
 		'Back-in-stock requests whose email went: product, variant and when asked, not who, for the Insights demand score.',
 	seoRedirects: 'Old addresses that redirect to their new pages.',
-	seoRoutes: 'Shop addresses and the page each one serves.',
+	seoRoutes: 'What is stored about one shop address in one language, such as whether search engines may list it.',
 	sequences: 'One running counter used to number documents, for one series, scope and year.',
 	serverWatches:
 		'The servers’ health watchers: each watcher’s latest report of every server, and each server’s address in or out of Cloudflare’s rotation (R3-E d).',

@@ -61,8 +61,6 @@ export const DetailPaper = z.object({
 	/** `<paper>:<record>`, as `DetailChange.putRight` names it; null for a number from before records were kept. */
 	key: z.string().nullable(),
 	paper: DocumentKind,
-	/** Registered with the government as an e-invoice. */
-	eInvoice: z.boolean(),
 	number: z.string(),
 	day: IsoDate,
 	/** `cancel`: its e-invoice can be cancelled until `till`. `put_right`: nobody has it yet. `stays`: as issued. */

@@ -11,9 +11,11 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
+	type DetailChange,
 	Location,
 	type LocationChip,
 	type LocationPage,
+	type LocationPlace,
 	type LocationStockHere,
 	type LocationStockHereQuery,
 	type LocationWrite,
@@ -48,6 +50,7 @@ import {
 	type RoleRepository,
 	type ShopDetailsRepository,
 	type StockReadRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -69,6 +72,7 @@ import {
 	STOCK_READ_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { type DetailsKept, DetailChangesService } from '../details/detail-changes.service';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
 import {
@@ -85,6 +89,16 @@ import { stillThere } from '../common/once/still-there';
 
 /** A location's saves, as the edit log names them. */
 const LOCATION_LINE = { entityType: 'location', retentionTier: 'books' } as const;
+
+/** What papers print of a location, and keep as of their day. */
+const placeOf = ({ name, address, city, pin, stateCode, gstRegistrationId }: Location) => ({
+	name,
+	address,
+	city,
+	pin,
+	stateCode,
+	gstRegistrationId,
+});
 
 /** A location that isn't there, or that the person may not see: the same answer for both. */
 const notHere = () => new NotFoundException(codedRefusal('location_not_found', 'That location is not here'));
@@ -175,20 +189,31 @@ export class LocationsService {
 		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** What a changed name or address must answer once papers carry the old one. Not optional where the app wires it. */
+		@Inject(DetailChangesService) private readonly details: Pick<DetailChangesService, 'keep'> | null = null,
 	) {}
 
-	/** What the edit log keeps of a location's save. */
-	private logged(before: Location | null, after: Location): SavedSetting<void> {
+	/**
+	 * What the edit log keeps of a location's save. A name or an address that holds from a day is said as it was typed, with
+	 * which kind of change it is, its day and its reason.
+	 */
+	private logged(
+		before: Location | null,
+		after: Location,
+		place: DetailsKept<LocationPlace> | null = null,
+	): SavedSetting<Location> {
+		const ofPlace = new Set(['places', ...Object.keys(place?.shown ?? {})]);
+		const others = changedFields(before, after).filter(({ field }) => !ofPlace.has(field.split('.')[0] as string));
 		return {
-			result: undefined,
+			result: after,
 			entityId: after.id,
-			metadata: { name: after.name, shortCode: after.shortCode },
-			diffs: changedFields(before, after),
+			metadata: { name: after.name, shortCode: after.shortCode, ...place?.said },
+			diffs: [...others, ...(place?.diffs ?? [])],
 		};
 	}
 
 	/** Saves a new location. */
-	private add(location: Location, by: string | null): Promise<void> {
+	private add(location: Location, by: string | null): Promise<Location> {
 		return this.log.step({ ...LOCATION_LINE, action: 'settings.location.create', by }, async (context) => {
 			await this.repo.save(location, null, {}, context);
 			return this.logged(null, location);
@@ -208,17 +233,27 @@ export class LocationsService {
 	 * makes the shop right at once; if it fails, the worker's stands. Moves made meanwhile count the new way (the
 	 * locations are read on every move), and one that was under way is caught by the worker's count, which comes later.
 	 */
-	private async keep(before: Location, after: Location, expectedUpdatedAt: string, by: string | null): Promise<void> {
+	private async keep(
+		before: Location,
+		after: Location,
+		expectedUpdatedAt: string,
+		by: string | null,
+		change?: DetailChange | null,
+	): Promise<Location> {
 		const recount = stockShowsOnWebsite(before) !== stockShowsOnWebsite(after);
-		await this.log
+		const saved = await this.log
 			.step({ ...LOCATION_LINE, action: 'settings.location.update', by }, async (context) => {
+				const place = await this.placeKept(before, after, change, by, context);
+				const next = place
+					? { ...after, ...place.shown, ...(place.rows ? { places: place.rows } : {}) }
+					: after;
 				// Refused when somebody saved it since `before` was read, so what changed is what is said here.
-				await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount }, context);
-				return this.logged(before, after);
+				await this.repo.save(next, expectedUpdatedAt, { recountWebsiteStock: recount }, context);
+				return this.logged(before, next, place);
 			})
 			.catch(lostTheRace);
 		await this.saved();
-		if (!recount || !this.stockSplit) return;
+		if (!recount || !this.stockSplit) return saved;
 		try {
 			await this.stockSplit.recountOffWebsite(offWebsiteLocations(await this.repo.list()));
 		} catch (error) {
@@ -226,6 +261,32 @@ export class LocationsService {
 				`Website stock after ${after.id} waits for the worker: ${error instanceof Error ? error.message : String(error)}`,
 			);
 		}
+		return saved;
+	}
+
+	/** A changed name or address, as the day it holds from: papers issued before keep the earlier one. */
+	private async placeKept(
+		before: Location,
+		after: Location,
+		change: DetailChange | null | undefined,
+		by: string | null,
+		context?: TransactionContext,
+	): Promise<DetailsKept<LocationPlace> | null> {
+		if (!this.details) return null;
+		return this.details.keep(
+			{
+				subject: { kind: 'location', id: before.id },
+				rows: before.places,
+				present: placeOf(before),
+				next: placeOf(after),
+				// What it said before its last save stands in its earlier versions.
+				madeAt: before.updatedAt,
+				change,
+				by,
+				now: new Date(after.updatedAt),
+			},
+			context,
+		);
 	}
 
 	/**
@@ -513,8 +574,8 @@ export class LocationsService {
 
 	async create(write: LocationWrite, by: string | null): Promise<Location> {
 		await this.ensureSeeded();
-		const { expectedUpdatedAt, ...rest } = await this.check(write, null);
-		void expectedUpdatedAt;
+		const { expectedUpdatedAt, change, ...rest } = await this.check(write, null);
+		void [expectedUpdatedAt, change];
 		const now = new Date().toISOString();
 		const location = Location.parse({
 			...rest,
@@ -541,12 +602,11 @@ export class LocationsService {
 	async update(id: string, write: LocationWrite, by: string | null): Promise<Location> {
 		const current = await this.repo.get(id);
 		if (!current) throw notHere();
-		const { expectedUpdatedAt, ...rest } = await this.check(write, id);
+		const { expectedUpdatedAt, change, ...rest } = await this.check(write, id);
 		if (current.active && !rest.active) await this.mayStop(id);
 		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
-		await this.keep(current, next, expectedUpdatedAt ?? current.updatedAt, by);
-		return next;
+		return this.keep(current, next, expectedUpdatedAt ?? current.updatedAt, by, change);
 	}
 
 	/** Never deleted once used: switched off or on (K2 rules); off only once nothing is open or held there (B8). */
@@ -555,8 +615,7 @@ export class LocationsService {
 		if (!current) throw notHere();
 		if (current.active && !active) await this.mayStop(id);
 		const next = { ...current, active, updatedAt: new Date().toISOString(), updatedBy: by };
-		await this.keep(current, next, current.updatedAt, by);
-		return next;
+		return this.keep(current, next, current.updatedAt, by);
 	}
 
 	/**

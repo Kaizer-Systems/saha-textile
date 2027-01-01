@@ -128,6 +128,9 @@ const HOUR = 3_600_000;
 /** An IRN can be cancelled within 24 hours of its acknowledgement (and only with no active e-way bill). */
 export const irnCancelOpenUntil = (ackDateIso: string): string =>
 	new Date(new Date(ackDateIso).getTime() + 24 * HOUR).toISOString();
+/** An IRN acknowledged after this moment can still be cancelled now. */
+export const irnCancelOpenSince = (nowIso: string): string =>
+	new Date(new Date(nowIso).getTime() - 24 * HOUR).toISOString();
 /** An e-way bill can be cancelled by its generator within 24 hours. */
 export const eWayBillCancelOpenUntil = (generatedAtIso: string): string =>
 	new Date(new Date(generatedAtIso).getTime() + 24 * HOUR).toISOString();

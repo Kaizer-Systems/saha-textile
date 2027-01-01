@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { Body, Controller, Get, Header, Inject, Optional, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, Optional, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AssetFirstMonthWrite,
 	BooksStartConfirm,
+	CompanyNamesUndo,
 	CompanyProfileSave,
 	FeatureSwitchesSave,
 	GstRegistrationWrite,
@@ -64,7 +65,25 @@ export class CompanyController {
 		@Body(new ZodValidationPipe(CompanyProfileSave)) body: CompanyProfileSave,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveProfile(body.profile, actor(principal), canEdit(principal), body.expectedUpdatedAt);
+		return this.company.saveProfile(
+			body.profile,
+			actor(principal),
+			canEdit(principal),
+			body.expectedUpdatedAt,
+			body.change,
+		);
+	}
+
+	@Post('names/:rowId/undo')
+	@HttpCode(200)
+	@RequirePermissions('setting.index')
+	@ApiOperation({ operationId: 'undoCompanyNames', summary: 'Take back names whose day hasn’t come' })
+	undoNames(
+		@Param('rowId') rowId: string,
+		@Body(new ZodValidationPipe(CompanyNamesUndo)) body: CompanyNamesUndo,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.company.undoNames(rowId, actor(principal), canEdit(principal), body.expectedUpdatedAt);
 	}
 
 	@Get('books-start')

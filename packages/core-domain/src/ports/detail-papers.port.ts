@@ -39,8 +39,11 @@ export interface DetailPapersPort {
 	openCount(of: DetailPapersOf): Promise<number>;
 	/** A business's open orders and a supplier's papers that aren't sent, and the orders the supplier already has. */
 	openWork(partyId: string): Promise<{ work: OpenWork[]; sent: OpenWork[] }>;
-	/** Issued papers, the newest day first, without the ones named. */
-	list(of: DetailPapersOf, page: { skip: number; limit: number; without: readonly string[] }): Promise<CarryingPaper[]>;
+	/** Issued papers, the newest day first, without those of the records named. */
+	list(
+		of: DetailPapersOf,
+		page: { skip: number; limit: number; without: readonly string[] },
+	): Promise<CarryingPaper[]>;
 	/**
 	 * The ones nobody has received: never printed or sent, and with no e-invoice or e-way bill. With `keys`, which of
 	 * those papers that still holds for, read in the saving step.

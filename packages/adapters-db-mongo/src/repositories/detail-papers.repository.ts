@@ -461,7 +461,7 @@ export class MongoDetailPapers implements DetailPapersPort {
 		of: DetailPapersOf,
 		{ skip, limit, without }: { skip: number; limit: number; without: readonly string[] },
 	): Promise<CarryingPaper[]> {
-		const others: Stages = without.length ? [{ $match: { key: { $nin: [...without] } } }] : [];
+		const others: Stages = without.length ? [{ $match: { record: { $nin: [...without] } } }] : [];
 		const rows = await together(sourcesOf(of), [...others, ...NEWEST_FIRST, { $skip: skip }, { $limit: limit }]);
 		return rows as CarryingPaper[];
 	}

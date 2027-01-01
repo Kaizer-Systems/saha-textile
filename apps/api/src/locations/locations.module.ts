@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongoEDocRepository } from '@saha-textile/adapters-db-mongo';
 
 import { APP_CONFIG } from '../config/app-config';
+import { DetailChangesModule } from '../details/detail-changes.module';
 import { EDOC_REPOSITORY, EMPLOYEE_REPOSITORY } from '../infra/tokens';
 import { employeeStoreFor } from '../payroll/employee-store';
 import { LocationsController, MyLocationController } from './locations.controller';
@@ -14,6 +15,7 @@ import { PlaceResolvers } from './place-resolvers';
  * employees), so they are bound here the same way those modules bind them.
  */
 @Module({
+	imports: [DetailChangesModule],
 	controllers: [LocationsController, MyLocationController],
 	providers: [
 		LocationsService,

@@ -260,6 +260,10 @@ export const CompanyProfileSave = z.object({
 });
 export type CompanyProfileSave = z.infer<typeof CompanyProfileSave>;
 
+/** Takes back names whose day hasn't come, over the profile that was read. */
+export const CompanyNamesUndo = z.object({ expectedUpdatedAt: z.string().nullable() });
+export type CompanyNamesUndo = z.infer<typeof CompanyNamesUndo>;
+
 /**
  * DT-03: the books start day as it stands, and for a company with no day yet the one proposed from its books: the day
  * after the opening balances, or else the first day of the earliest financial year with entries.

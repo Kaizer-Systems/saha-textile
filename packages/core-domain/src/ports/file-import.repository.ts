@@ -64,6 +64,12 @@ export interface FileImportRowRepository {
 	 * reaches so many bytes of the file, and the ones after it aren't loaded.
 	 */
 	range(importId: string, from: number, to: number, mostBytes?: number): Promise<FileImportRow[]>;
+	/** Of each of these keys the last row before that one which has it, with what it was matched to. */
+	lastWith(
+		importId: string,
+		keys: readonly string[],
+		before: number,
+	): Promise<Pick<FileImportRow, 'row' | 'key' | 'match'>[]>;
 	/** What each was matched to, and whether it needs an answer; its marks are only told. An answer already given stays. */
 	match(
 		importId: string,

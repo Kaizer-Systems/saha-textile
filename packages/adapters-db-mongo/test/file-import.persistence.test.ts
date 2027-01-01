@@ -481,6 +481,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			number: number + 1,
 			from: number * 10,
 			to: number * 10 + 10,
+			key: null,
 			values: { name: `Row ${number}` },
 			marks: [],
 			sums: { amount: String(number), lines: '1' },
@@ -573,6 +574,25 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			await rows.drop(id);
 			await rows.drop(id);
 			expect(await rows.roomBytes(id)).toBe(0);
+		});
+
+		it('finds the last row before another with the same key, and looks at one row of each', async () => {
+			const id = `imp_${run}keys`;
+			await rows.open(id);
+			const all = Array.from({ length: 900 }, (_, at) =>
+				row(at + 1, { key: at % 3 ? `k${at % 3}` : null, match: { time: Math.ceil(at / 3) } }),
+			);
+			await step((context) => rows.insert(id, all, context));
+			expect(await rows.range(id, 1, 2)).toEqual(all.slice(0, 2));
+			const of = async (keys: readonly string[], before: number) =>
+				(await rows.lastWith(id, keys, before)).sort((one, other) => one.row - other.row);
+			expect(await of(['k1', 'k2', 'k9'], 9)).toEqual([
+				{ row: 6, key: 'k2', match: { time: 2 } },
+				{ row: 8, key: 'k1', match: { time: 3 } },
+			]);
+			expect(await of(['k1'], 2)).toEqual([]);
+			expect(await of([], 9)).toEqual([]);
+			await rows.drop(id);
 		});
 
 		it('says how full the database’s disk is', async () => {

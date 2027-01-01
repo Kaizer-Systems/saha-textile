@@ -365,6 +365,11 @@ export class Hands implements TransactionManagerPort {
 			const enough = rows.findIndex((row) => (bytes += row.to - row.from) >= mostBytes);
 			return enough < 0 ? rows : rows.slice(0, enough + 1);
 		},
+		lastWith: async (id, keys, before) => {
+			this.alive();
+			const rows = this.database.rowsOf(id).filter(({ row }) => row < before);
+			return keys.flatMap((key) => rows.filter((row) => row.key === key).slice(-1));
+		},
 		match: async (id, rows, context) =>
 			this.write(() => {
 				for (const { row, match, found, needs } of rows) {
@@ -493,8 +498,8 @@ export type MadeKind = ImportWork & ImportCounting & { refuse: FileImportTrouble
 
 /**
  * The made kind: a name and an amount in each row. An amount that isn't one has to be answered, and so has a name that
- * begins with "Ask"; a name that begins with "New" comes up when the rows are looked up. `{ leaveOut: true }` leaves a row
- * out: it is written with nothing in it.
+ * begins with "Ask"; a name that begins with "New" comes up when the rows are looked up, and of a name that comes more than
+ * once each row knows which time it is. `{ leaveOut: true }` leaves a row out: it is written with nothing in it.
  */
 export function madeKind(
 	hands: { readonly written: WrittenThings },
@@ -521,6 +526,7 @@ export function madeKind(
 			const { name = 0, amount = 1 } = file.columns ?? {};
 			if (raw.fault)
 				return {
+					key: null,
 					values: { name: '', amount: null },
 					marks: [{ code: raw.fault, said: raw.said, made: null, stops: true }],
 					sums: {},
@@ -528,6 +534,7 @@ export function madeKind(
 			const said = raw.cells[amount] ?? '';
 			const paise = paiseOf(said);
 			return {
+				key: raw.cells[name] || null,
 				values: { name: raw.cells[name] ?? '', amount: paise === null ? null : String(paise) },
 				marks: paise === null ? [{ code: 'amount_unreadable', said, made: null, stops: true }] : [],
 				sums: { amount: paise ?? 0n },
@@ -536,16 +543,20 @@ export function madeKind(
 		wrong: ({ marks, rows }) =>
 			marks.amount_unreadable === rows ? { code: 'no_amounts', number: null, details: {} } : null,
 		basis: async () => kind.names,
-		async lookUp(rows) {
+		async lookUp(rows, _file, earlier) {
 			failsAt(
 				rows.map(({ row }) => row),
 				'look up',
 			);
-			return rows.map(({ values }) => {
+			const keys = new Set(rows.flatMap(({ key }) => key ?? []));
+			const times = new Map((await earlier([...keys])).map(({ key, match }) => [key, Number(match?.time)]));
+			return rows.map(({ key, values }) => {
 				const name = String(values.name);
 				const isNew = name.startsWith('New');
+				const time = (times.get(key) ?? 0) + 1;
+				if (key !== null) times.set(key, time);
 				return {
-					match: isNew ? null : { name },
+					match: { name: isNew ? null : name, time },
 					found: isNew ? [{ code: 'new_name', said: name, made: null, stops: false }] : [],
 					needs: name.startsWith('Ask'),
 				};

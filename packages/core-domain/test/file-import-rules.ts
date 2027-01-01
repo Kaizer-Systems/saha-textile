@@ -115,6 +115,15 @@ export function brokenRules(
 				(kept[row - 1]?.cells?.paise === null || kept[row - 1]?.cells?.name.startsWith('Ask')),
 		).length;
 		rule('R15 open', file.open === open, `${file.open} for ${open}`);
+		const times = looked.map(({ cells }, place) => {
+			const before = looked.slice(0, place).filter((one) => one.cells?.name === cells?.name);
+			return before.length + 1;
+		});
+		rule(
+			'C16',
+			rows.slice(0, looked.length).every(({ match }, place) => match?.time === times[place]),
+			times.join(),
+		);
 		const listed = shown.filter((row) => row <= looked.length).length;
 		rule('R15 listed', file.listed === listed, `${file.listed} for ${listed}`);
 	}

@@ -14,11 +14,19 @@ import type { RawRow } from './raw-rows';
 
 /** What a kind reads from one row: the same row always gives the same, since the file is read a second time to check. */
 export interface ReadRow {
+	/** What the row is known by in its file (a number, a name), null where it has none: the same again further down is found by it. */
+	readonly key: string | null;
 	readonly values: FileImportRow['values'];
 	readonly marks: readonly FileImportMark[];
 	/** The row's share of the sums its kind keeps, in paise. */
 	readonly sums: Readonly<Record<string, bigint>>;
 }
+
+/**
+ * Of each of these keys the last row of the file before a batch which has it, with what it was matched to. So a kind knows a
+ * second row of the same number for the second, wherever the batches are cut.
+ */
+export type EarlierRows = (keys: readonly string[]) => Promise<readonly Pick<FileImportRow, 'row' | 'key' | 'match'>[]>;
 
 /** One row as it was written where it will count, as text, to be compared with what was to be written. */
 export interface WrittenRow {
@@ -47,10 +55,11 @@ export interface ImportWork extends ImportKind {
 	wrong(file: FileImport): FileImportTrouble | null;
 	/** A mark of everything the rows are about to be matched against, which changes with it; `count` compares the import's. */
 	basis(file: FileImport): Promise<string | null>;
-	/** What each row of a batch is matched to, in their order. It only reads. */
+	/** What each row of a batch is matched to, in their order; those before it have been matched already. It only reads. */
 	lookUp(
 		rows: readonly FileImportRow[],
 		file: FileImport,
+		earlier: EarlierRows,
 	): Promise<readonly Pick<FileImportRow, 'match' | 'found' | 'needs'>[]>;
 	/** Writes a batch where it will count, each row with the import's id, inside the batch's own step. Nobody sees it yet. */
 	write(rows: readonly FileImportRow[], file: FileImport, context: TransactionContext): Promise<void>;

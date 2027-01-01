@@ -115,12 +115,16 @@ export class MongoFileImportRepository implements FileImportRepository {
 	}
 }
 
-/** One waiting row as it is kept: its number is its key, and `list` its place among those a person is shown. */
-type RowDoc = Omit<FileImportRow, 'row'> & { _id: number; list?: 0 | 1 };
+/**
+ * One waiting row as it is kept: its number is its id, `list` its place among those a person is shown, and it has a `key` only
+ * where its kind knows it by something.
+ */
+type RowDoc = Omit<FileImportRow, 'row' | 'key'> & { _id: number; key?: string; list?: 0 | 1 };
 const LIST = { needs: 0, marked: 1 } as const;
-const toRow = ({ _id, list: _list, ...rest }: RowDoc): FileImportRow => FileImportRow.parse({ ...rest, row: _id });
+const toRow = ({ _id, list: _list, ...rest }: RowDoc): FileImportRow =>
+	FileImportRow.parse({ key: null, ...rest, row: _id });
 const toKeptRow = ({ _id, importId: _importId, list: _list, ...row }: AggregateDoc): FileImportRow =>
-	FileImportRow.parse(row);
+	FileImportRow.parse({ key: null, ...row });
 const placeInList = (row: Pick<FileImportRow, 'marks' | 'found' | 'needs'>) =>
 	isListed(row) ? { list: row.needs ? LIST.needs : LIST.marked } : {};
 
@@ -143,10 +147,20 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 			{ list: 1, _id: 1 },
 			{ partialFilterExpression: { list: { $exists: true } } },
 		);
+		// Of one key the last row first, so `lastWith` looks at one of each, however often it comes.
+		await this.of(importId).createIndex(
+			{ key: 1, _id: -1 },
+			{ partialFilterExpression: { key: { $exists: true } } },
+		);
 	}
 
 	async insert(importId: string, rows: readonly FileImportRow[], context: TransactionContext): Promise<void> {
-		const docs = rows.map(({ row, ...rest }) => ({ _id: row, ...rest, ...placeInList(rest) }));
+		const docs = rows.map(({ row, key, ...rest }) => ({
+			_id: row,
+			...rest,
+			...(key === null ? {} : { key }),
+			...placeInList(rest),
+		}));
 		await this.of(importId).insertMany(docs, { session: sessionFrom(context) });
 	}
 
@@ -164,6 +178,17 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 			if (bytes >= mostBytes) break;
 		}
 		return rows;
+	}
+
+	async lastWith(importId: string, keys: readonly string[], before: number) {
+		const found = await this.of(importId)
+			.aggregate<{ _id: string; row: number; match: FileImportRow['match'] }>([
+				{ $match: { key: { $in: [...keys] }, _id: { $lt: before } } },
+				{ $sort: { key: 1, _id: -1 } },
+				{ $group: { _id: '$key', row: { $first: '$_id' }, match: { $first: '$match' } } },
+			])
+			.toArray();
+		return found.map(({ _id: key, row, match }) => ({ row, key, match }));
 	}
 
 	async match(

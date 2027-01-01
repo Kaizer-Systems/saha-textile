@@ -390,14 +390,14 @@ class Round {
 
 	/** What a raw row becomes: a row of the import, or null for a blank one. */
 	private kept(raw: RawRow, row: number, file: FileImport, work: ImportWork): FileImportRow {
-		const { values, marks, sums }: ReadRow = work.read(raw, file);
+		const { key, values, marks, sums }: ReadRow = work.read(raw, file);
 		const { line, lines, number, from, to } = raw;
 		// Without a line end nobody can tell whether its last cell is whole.
 		const last = raw.cells.at(-1) ?? '';
 		const open: FileImportMark[] = raw.cutOff
 			? [{ code: LAST_ROW_OPEN, said: last, made: last, stops: false }]
 			: [];
-		const place = { row, line, lines, number, from, to, values: { ...values }, marks: [...marks, ...open] };
+		const place = { row, line, lines, number, from, to, key, values: { ...values }, marks: [...marks, ...open] };
 		const needs = marks.some(({ stops }) => stops);
 		const own = sumsWith({}, { ...sums, [LINES]: BigInt(lines), [PRINT]: printOf(place) });
 		return { ...place, sums: own, match: null, found: [], needs, answer: null };
@@ -473,7 +473,7 @@ class Round {
 	private async matching(file: FileImport, work: ImportWork): Promise<number> {
 		const { rows, last } = await this.nextRows(file);
 		const basis = file.at.row === 1 ? await work.basis(file) : file.basis;
-		const looked = await work.lookUp(rows, file);
+		const looked = await work.lookUp(rows, file, (keys) => this.parts.rows.lastWith(file.id, keys, file.at.row));
 		const matches = rows.map(({ row, marks }, at) => {
 			const { match, found, needs } = looked[at] as (typeof looked)[number];
 			// A mark that stops needs its answer, whatever the row was matched to.

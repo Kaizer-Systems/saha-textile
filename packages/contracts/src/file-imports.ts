@@ -102,6 +102,8 @@ export const FileImportRow = z.object({
 	/** Its bytes: from the first, up to the one after its line end. */
 	from: z.number().int().nonnegative(),
 	to: z.number().int().positive(),
+	/** What its kind knows it by, to find the same again in the file; null where the row has nothing of the sort. */
+	key: z.string().min(1).nullable(),
 	/** What the kind read from it, and what was wrong with it. */
 	values: z.record(z.string(), z.unknown()),
 	marks: z.array(FileImportMark),

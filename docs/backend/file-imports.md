@@ -88,6 +88,8 @@ A kind has two parts. Both name the same `kind`.
 
 The kind's own route begins an import with `FileImportsService.start`, after it has looked at the record the file is for. Name that record's place kind in `IMPORT_PLACE` (`place-resolvers.ts`), so a file belongs to the location its record does. From then on the routes under [`/admin/file-imports`](/api/route-inventory) serve every kind.
 
+A row has a `key`: what its kind knows it by, such as a number or a name. `lookUp` can ask for the last row before the batch that has the same one, so the second row of a number is known for the second wherever the batches are cut. The database answers from an index and looks at one row of each key.
+
 `basis` is a mark of everything the rows are matched against. Take one that changes whenever that does: `count` compares it, and refuses when something changed between the match and the last step.
 
 A file that breaks off inside a row is refused (`file_breaks_off`), and a last row without a line end is marked

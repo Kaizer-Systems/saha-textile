@@ -185,6 +185,15 @@ export const AdminUserLocationsWrite = z
 	});
 export type AdminUserLocationsWrite = z.infer<typeof AdminUserLocationsWrite>;
 
+/**
+ * `PUT /admin/locations/users/:userId`: with the `updatedAt` of the person's locations the card was filled from, null
+ * for someone who had none yet. An invitation carries places without it: nobody has saved any for that person.
+ */
+export const AdminUserLocationsUpdate = AdminUserLocationsWrite.safeExtend({
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
+export type AdminUserLocationsUpdate = z.infer<typeof AdminUserLocationsUpdate>;
+
 /** The location chip (L2, L3): what the signed-in user is looking at and what they may pick. */
 export const LocationChip = z.object({
 	current: z.object({ id: Id, name: z.string(), shortCode: z.string() }).nullable(),

@@ -296,8 +296,10 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 	const keysRow = async () => getMongoose().connection.collection('edocKeys').findOne({});
 
 	it('names the portals’ keys and never shows one', async () => {
-		const save = (over: Partial<typeof KEYS>) =>
-			edocs().saveKeys(EDocKeysWrite.parse({ ...KEYS, ...over }), OWNER_ID);
+		const save = async (over: Partial<typeof KEYS>) => {
+			const expectedUpdatedAt = (await edocs().view()).settings?.keys[0]?.savedAt ?? null;
+			return edocs().saveKeys(EDocKeysWrite.parse({ ...KEYS, ...over, expectedUpdatedAt }), OWNER_ID);
+		};
 		const [first] = await added('edoc_keys', () => save({}));
 		expect(first).toMatchObject({
 			action: 'settings.edocs.keys_save',

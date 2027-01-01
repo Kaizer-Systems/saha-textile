@@ -41,7 +41,10 @@ function setup() {
 	const service = new StatementsService(
 		{
 			layouts: async () => layouts,
-			saveLayout: async (l: typeof LAYOUT) => void layouts.push(l),
+			saveLayout: async (l: typeof LAYOUT) => {
+				const at = layouts.findIndex((one) => one.id === l.id);
+				layouts.splice(at < 0 ? layouts.length : at, 1, l);
+			},
 			inPeriod: async (_id: string, from: string, to: string) =>
 				held.filter(({ date }) => String(date) >= from && String(date) <= to),
 			insertLines: async (lines: unknown[]) => void inserted.push(lines),
@@ -67,10 +70,24 @@ const line = (patch: Record<string, unknown> = {}) => ({
 describe('statement layouts (BA5)', () => {
 	it('saves a layout that has a date, a description and its money columns, new or replacing', async () => {
 		const s = setup();
-		const { id: _id, updatedAt: _at, ...write } = LAYOUT;
+		const { id: _id, updatedAt: expectedUpdatedAt, ...fields } = LAYOUT;
+		const write = { ...fields, expectedUpdatedAt: null };
 		const fresh = await s.service.saveLayout({ ...write, id: null } as never, NOW);
 		expect(fresh.id).toMatch(/^lay_/);
-		expect((await s.service.saveLayout({ ...write, id: 'lay_hdfc' } as never, NOW)).id).toBe('lay_hdfc');
+		// Next saves it again as it is: nothing is written, whichever copy the page had.
+		const later = new Date(NOW.getTime() + 60_000);
+		expect(await s.service.saveLayout({ ...write, id: 'lay_hdfc' } as never, later)).toEqual(LAYOUT);
+		const change = { ...write, id: 'lay_hdfc', skipRows: 9 };
+		const changed = await s.service.saveLayout({ ...change, expectedUpdatedAt } as never, later);
+		expect(changed).toEqual({ ...LAYOUT, skipRows: 9, updatedAt: later.toISOString() });
+		// Matched from a copy somebody else has changed since: refused, as is a layout that isn't there.
+		for (const copy of [expectedUpdatedAt, null])
+			await expect(
+				s.service.saveLayout({ ...change, skipRows: 4, expectedUpdatedAt: copy } as never, later),
+			).rejects.toMatchObject({ status: 409, response: { issues: [{ code: 'stale_revision' }] } });
+		await expect(s.service.saveLayout({ ...write, id: 'lay_gone' } as never)).rejects.toMatchObject({
+			response: { message: 'bank_layout_unknown' },
+		});
 		await s.service.saveLayout({
 			...write,
 			id: null,
@@ -85,7 +102,7 @@ describe('statement layouts (BA5)', () => {
 		await missing({ description: null });
 		await missing({ deposit: null });
 		await missing({ amount: null }, 'signed_drcr');
-		expect((await s.service.layouts()).length).toBe(4);
+		expect((await s.service.layouts()).length).toBe(3);
 		// The second answer to a layout that was added.
 		expect(await s.service.layout(fresh.id)).toEqual(fresh);
 		await expect(s.service.layout('lay_gone')).rejects.toMatchObject({ status: 404 });

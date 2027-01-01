@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-	AdminUserLocationsWrite,
+	AdminUserLocationsUpdate,
 	LocationActiveWrite,
 	LocationChipWrite,
 	LocationStockHereQuery,
@@ -160,7 +160,7 @@ export class LocationsController {
 	})
 	saveAdminUserLocations(
 		@Param('userId') userId: string,
-		@Body(new ZodValidationPipe(AdminUserLocationsWrite)) body: AdminUserLocationsWrite,
+		@Body(new ZodValidationPipe(AdminUserLocationsUpdate)) body: AdminUserLocationsUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
 	) {

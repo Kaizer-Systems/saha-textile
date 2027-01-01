@@ -618,7 +618,7 @@ export class LocationsService {
 			throw notYours();
 		// Only the pill's choice is written. Rewriting the whole record from the copy read above could put back
 		// locations an Administrator took away in between.
-		await this.repo.setChip(principal.userId, locationId, new Date().toISOString());
+		await this.repo.setChip(principal.userId, locationId);
 		return this.chip(principal);
 	}
 }

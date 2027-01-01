@@ -183,6 +183,7 @@ describe.skipIf(!canRun())('saves of the accounts', { timeout: 90_000 }, () => {
 							drcr: null,
 							balance: 6,
 						},
+						expectedUpdatedAt: null,
 					},
 				}),
 				changed: typed({ skipRows: 3 }),
@@ -193,7 +194,7 @@ describe.skipIf(!canRun())('saves of the accounts', { timeout: 90_000 }, () => {
 				route: 'PUT /admin/accounts/banks/matching-rules',
 				make: () => ({
 					url: '/admin/accounts/banks/matching-rules',
-					body: { when: 'words', words: [`LOCKER RENT ${next()}`], then: 'leave' },
+					body: { when: 'words', words: [`LOCKER RENT ${next()}`], then: 'leave', expectedUpdatedAt: null },
 				}),
 				changed: typed({ words: ['LOCKER'] }),
 				refused: typed({ words: [] }),

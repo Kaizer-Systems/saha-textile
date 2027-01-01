@@ -89,7 +89,7 @@ The form (`/setting/locations/new`, `/setting/locations/:id`) has two tabs. Savi
 | **Address and contact** | **Address**, **PIN code**, **City**, **State**, **Phone**, **Opening hours**, **Shops and Establishments number**, then what its documents print: **Email on its documents**, **Jurisdiction**, **Signs its documents** and **Name on its documents**.                                                                                                                     |
 | **Billing and books**   | **GST registration** (only registrations in the location's State are offered), **Cost centre** (the location's own name, read-only: every posting carries its location, so each location has its own profit and loss), **Counter cash box**, **Petty cash box, float**, **Cash limit**, **Who is told**, and **Bank accounts used here** for someone with `accounts.edit`. |
 
-A new location starts in the company's home State. Bank deposits and cash moves from a location go only to a bank account ticked under **Bank accounts used here**.
+A new location starts in the company's home State. Bank deposits and cash moves from a location go only to a bank account ticked under **Bank accounts used here**. Save sends the ticks changed there and no others (`PUT /admin/accounts/banks/location/:locationId` with `ticked` and `unticked`), so an account somebody else added or took off meanwhile stays as they left it.
 
 **Days and hours**
 

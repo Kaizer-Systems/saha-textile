@@ -50,6 +50,7 @@
 			"POST /admin/reviews/:reviewId/moderation"
 		],
 		"named": [
+			"PUT /admin/accounts/banks/location/:locationId",
 			"POST /admin/users/:userId/roles",
 			"POST /admin/users/:userId/extras",
 			"POST /admin/catalog/products/bulk/tags",
@@ -113,13 +114,7 @@
 	},
 	"toDo": {
 		"people, money and settings": [
-			"PUT /admin/locations/users/:userId",
 			"PUT /admin/cash/settings",
-			"PUT /admin/company/registrations/:id",
-			"PUT /admin/edocs/keys",
-			"PUT /admin/accounts/banks/location/:locationId",
-			"PUT /admin/accounts/banks/matching-rules",
-			"PUT /admin/accounts/banks/layouts",
 			"PUT /admin/commission/exceptions/:id",
 			"POST /admin/shipping/exceptions/:id"
 		],

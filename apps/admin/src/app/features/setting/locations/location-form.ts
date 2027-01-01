@@ -140,19 +140,17 @@ export class LocationFormPage {
 		enabled: this.canLinkBanks(),
 	}));
 	readonly bankChoices = computed(() => (this.banks.data()?.items ?? []).filter((b) => b.active));
-	/** Null until a tick changes: the location's links as saved. */
-	readonly bankTicks = signal<string[] | null>(null);
-	readonly ticked = computed(
-		() =>
-			this.bankTicks() ??
-			this.bankChoices()
-				.filter((b) => !!this.id() && b.locationIds.includes(this.id() as string))
-				.map((b) => b.id),
-	);
+	/** The ticks changed here and not saved yet; the other accounts show what is saved. */
+	readonly bankTicks = signal<Readonly<Record<string, boolean>>>({});
+	readonly ticked = computed(() => {
+		const changed = this.bankTicks();
+		return this.bankChoices()
+			.filter((b) => changed[b.id] ?? (!!this.id() && b.locationIds.includes(this.id() as string)))
+			.map((b) => b.id);
+	});
 
 	tickBank(id: string, on: boolean): void {
-		const rest = this.ticked().filter((x) => x !== id);
-		this.bankTicks.set(on ? [...rest, id] : rest);
+		this.bankTicks.update((changed) => ({ ...changed, [id]: on }));
 	}
 
 	/** Only registrations in this location's State (J2): another State needs its own. */
@@ -275,10 +273,15 @@ export class LocationFormPage {
 			const saved = this.isNew()
 				? await firstValueFrom(this.gateway.create(body))
 				: await firstValueFrom(this.gateway.save(this.id()!, body));
-			// B7: the bank accounts ticked, once the location exists.
-			const ticks = this.bankTicks();
-			if (ticks && this.canLinkBanks()) {
-				await firstValueFrom(this.banksGateway.linkLocation(saved.id, ticks));
+			// Save pressed again after the bank accounts failed goes on from the location as it is saved now.
+			if (!this.isNew()) this.set('expectedUpdatedAt', saved.updatedAt);
+			// B7: the bank accounts ticked or unticked, once the location exists.
+			const ticks = Object.entries(this.bankTicks());
+			if (ticks.length && this.canLinkBanks()) {
+				const turned = (to: boolean) => ticks.filter(([, on]) => on === to).map(([id]) => id);
+				await firstValueFrom(
+					this.banksGateway.linkLocation(saved.id, { ticked: turned(true), unticked: turned(false) }),
+				);
 				await this.queryClient.invalidateQueries({ queryKey: BANK_KEYS.all });
 			}
 			await this.queryClient.invalidateQueries({ queryKey: ['locations'] });

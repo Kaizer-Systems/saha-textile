@@ -119,7 +119,7 @@ describe('a location the reader can only look at', () => {
 	it('may be picked in the header, and one with no access may not', async () => {
 		const { service, repo } = build();
 		await service.setChip(bina, 'loc_grh');
-		expect(repo.setChip).toHaveBeenCalledWith('usr_bina', 'loc_grh', expect.any(String));
+		expect(repo.setChip).toHaveBeenCalledWith('usr_bina', 'loc_grh');
 		await expect(service.setChip(bina, 'loc_hwh')).rejects.toMatchObject({
 			response: { issues: [{ code: 'location_switch_refused' }] },
 		});

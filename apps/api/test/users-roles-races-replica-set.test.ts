@@ -65,7 +65,7 @@ import { WaitingMessages } from '../src/infra/waiting-messages';
  * - a staff ID claimed by two copies goes to one, and an account's ID is written once;
  * - forty PIN guesses sent together are checked five times, then the PIN is locked;
  * - thirty password-reset requests for one address sent together get exactly the limit;
- * - a person's places saved twice is one change;
+ * - a person's places saved twice is one change, and a card filled before somebody else's change is refused;
  * - the two release migrations run twice change nothing the second time.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/users-roles-races-replica-set.test.ts
@@ -713,12 +713,49 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 		} as never);
 
 		const saves = await raceAtOnce(2, () =>
-			copy().places.save(owner, target, { worksAt: [locationId], looksAt: [], homeLocationId: locationId }, null),
+			copy().places.save(
+				owner,
+				target,
+				{ worksAt: [locationId], looksAt: [], homeLocationId: locationId, expectedUpdatedAt: null },
+				null,
+			),
 		);
 
 		expect(saves.every((save) => save.ok)).toBe(true);
 		expect(await audits('admin.user.places.change', { targetUserId: target })).toBe(1);
 		expect((await copy().places.of(target)).worksAt).toEqual([locationId]);
+
+		// Two people open the card. The first takes the location away; the second's card, still showing it, is refused.
+		const opened = (await copy().places.of(target)).updatedAt;
+		const card = { worksAt: [] as string[], looksAt: [] as string[], homeLocationId: null };
+		const shown = { ...card, looksAt: [locationId], expectedUpdatedAt: opened };
+		// The person moves their own pill meanwhile: that is no change of their locations.
+		await new MongoLocationRepository().setChip(target, locationId);
+		await copy().places.save(owner, target, { ...card, expectedUpdatedAt: opened }, null);
+		await expect(copy().places.save(owner, target, shown, null)).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'stale_revision' }] },
+		});
+		const gone = await copy().places.of(target);
+		expect([gone.worksAt, gone.looksAt, gone.currentLocationId]).toEqual([[], [], null]);
+
+		// Two different cards filled from the same copy and saved at the same moment: one is saved, the other refused.
+		for (let round = 0; round < 5; round++) {
+			const expectedUpdatedAt = (await copy().places.of(target)).updatedAt;
+			const before = await audits('admin.user.places.change', { targetUserId: target });
+			const cards = [
+				{ ...card, worksAt: round % 2 ? [] : [locationId], everyPlace: 'none' as const, expectedUpdatedAt },
+				{ ...card, everyPlace: round % 2 ? ('look' as const) : ('work' as const), expectedUpdatedAt },
+			];
+			const pair = await raceAtOnce(2, (index) =>
+				copy().places.save(owner, target, cards[index] as (typeof cards)[number], null),
+			);
+			expect(pair.filter((save) => save.ok)).toHaveLength(1);
+			expect(await audits('admin.user.places.change', { targetUserId: target })).toBe(before + 1);
+			const won = cards[pair.findIndex((save) => save.ok)];
+			const held = await copy().places.of(target);
+			expect([held.worksAt, held.everyPlace]).toEqual([won?.worksAt, won?.everyPlace]);
+		}
 	});
 
 	it('changes nothing when the two release migrations run a second time', async () => {

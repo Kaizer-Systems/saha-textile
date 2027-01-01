@@ -81,7 +81,7 @@ The built-in bank-charge rule has no rate of its own: each line takes the rate R
 - **Break the match** frees an accepted line; an entry a rule made stays in the books until reversed in Vouchers.
 - Every decision is in the edit log (`bank.line.accept`, `bank.line.reject`, `bank.line.unmatch`, `bank.line.released`, `bank.rule.save`). A confirmed draft's steps go into its entry's history (`entityType: 'journalVoucher'`, `entityId`: the voucher's id), one millisecond apart: `voucher.drafted` (by the app: the bank line, the rule, the lines as drafted, the entries the line also pays), `voucher.draft_edited` (by the person, only when something changed: each field from what to what, lines numbered from 1) and `voucher.confirmed` (the number posted and everything the line is matched to).
 
-Matching rules (`/accounts/banks/matching-rules`) lists the rules in order with a switch each. The app's own rules can be switched off and their words and GST rate changed, not removed; Add rule adds words that make a bank-charge entry, interest, or leave the line for a person, optionally only on money coming in.
+Matching rules (`/accounts/banks/matching-rules`) lists the rules in order with a switch each. The app's own rules can be switched off and their words and GST rate changed, not removed; Add rule adds words that make a bank-charge entry, interest, or leave the line for a person, optionally only on money coming in. A change or a switch names the rule as the page shows it (`expectedUpdatedAt`), and one that somebody else changed meanwhile is refused ([A save that writes over a record](../backend/adds-once.md)).
 
 ## Bank reconciliation statement
 
@@ -108,7 +108,7 @@ Every route that names an account is judged by the account's own locations throu
 | Route                                                     | Permission       | Does                                                                                |
 | --------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------- |
 | `GET /admin/accounts/banks/layouts`                       | `accounts.index` | The saved layouts                                                                   |
-| `PUT /admin/accounts/banks/layouts`                       | `accounts.edit`  | Save a layout (new when `id` is null)                                               |
+| `PUT /admin/accounts/banks/layouts`                       | `accounts.edit`  | Save a layout (new when `id` is null; an older copy of a changed one is refused)    |
 | `POST /admin/accounts/banks/:id/lines/preview`            | `accounts.edit`  | The rows read by a layout, each marked when already held                            |
 | `POST /admin/accounts/banks/:id/lines`                    | `accounts.edit`  | Save the lines when the totals agree; held lines skipped                            |
 | `GET /admin/accounts/banks/:id/lines`                     | `accounts.index` | Lines by period and status, with counts per status                                  |

@@ -49,11 +49,14 @@ function admin() {
 		/** Sends a save and gives the key it carries, with what the API answers it. */
 		const save = (
 			body: unknown = { name: 'Tant House' },
-			options: { url?: string; context?: HttpContext } = {},
+			{
+				method = 'POST',
+				url = suppliers,
+				context,
+			}: { method?: string; url?: string; context?: HttpContext } = {},
 		) => {
-			const url = options.url ?? suppliers;
-			http.post(url, body, options).subscribe({ error: () => undefined });
-			const sent = api.expectOne(url);
+			http.request(method, url, { body, ...(context ? { context } : {}) }).subscribe({ error: () => undefined });
+			const sent = api.expectOne({ method, url });
 			return {
 				key: sent.request.headers.get(ONCE_KEY_HEADER_NAME),
 				done: () => sent.flush({ id: 'sup_1' }),
@@ -68,18 +71,33 @@ function admin() {
 afterEach(() => vi.useRealTimers());
 
 describe('OnceKeyInterceptor', () => {
-	it('gives every POST to our API a key, in the shape the API takes', () => {
+	it('gives every POST and PUT to our API a key, in the shape the API takes', () => {
 		const { save } = admin();
-		expect(OnceKey.safeParse(save().key)).toMatchObject({ success: true });
+		for (const method of ['POST', 'PUT'])
+			expect(OnceKey.safeParse(save({}, { method }).key)).toMatchObject({ success: true });
 	});
 
-	it('leaves a read, a change of a saved record and another address alone', () => {
+	it('keeps the key of a PUT until it is saved, apart from a POST to the same address', () => {
+		const { save } = admin();
+		const put = save({ name: 'Counter' }, { method: 'PUT' });
+		put.lost();
+		expect(save({ name: 'Counter' }).key).not.toBe(put.key);
+		expect(save({ name: 'Counter' }, { method: 'PUT' }).key).toBe(put.key);
+	});
+
+	it('leaves a read, a change of a part, a removal and another address alone', () => {
 		const { http, api } = admin();
 		http.get(suppliers).subscribe();
-		http.put(`${suppliers}/sup_1`, {}).subscribe();
+		http.patch(`${suppliers}/sup_1`, {}).subscribe();
+		http.delete(`${suppliers}/sup_1`).subscribe();
 		http.post('https://storage.example.test/upload', {}).subscribe();
 		const sent = api.match(() => true);
-		expect(sent.map(({ request }) => request.headers.has(ONCE_KEY_HEADER_NAME))).toEqual([false, false, false]);
+		expect(sent.map(({ request }) => request.headers.has(ONCE_KEY_HEADER_NAME))).toEqual([
+			false,
+			false,
+			false,
+			false,
+		]);
 	});
 
 	it('sends the same key again after a refusal, a lost answer and a second press, and a new one after them', () => {

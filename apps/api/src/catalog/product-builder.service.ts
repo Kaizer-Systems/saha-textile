@@ -33,6 +33,7 @@ import { CatalogService, productPath } from './catalog.service';
 import { HsnRateCheck } from './hsn-rate-check.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
+import { bundlePhotos } from './bundles/bundle-photos';
 import type { BundleReader } from './bundles/bundle-reader';
 import {
 	BUNDLE_PRICE_METHOD_REPOSITORY,
@@ -289,7 +290,8 @@ export class ProductBuilderService {
 	/**
 	 * Saves the builder's Build and Price rules tabs (bundle builder brief, approved 2026-11-22). A bundle may not hold
 	 * a bundle (DEC-BUNDLE-NESTING), every item must exist, and the price method must exist. The worked-out stock is
-	 * saved with it, and the set follows its product's status.
+	 * saved with it, and the set follows its product's status. Its product shows the photos of its pieces (A5, A08):
+	 * its gallery is saved in the same step.
 	 */
 	async saveBundle(
 		idOrSlug: string,
@@ -341,10 +343,13 @@ export class ProductBuilderService {
 			stock: null,
 			status: product.status === 'live' ? 'live' : 'draft',
 		});
-		const stock = this.reader
-			? this.reader.stock(await this.reader.resolve(next), product.lowStockThreshold)
-			: null;
-		const saved = { ...next, stock };
+		const saved = { ...next };
+		let gallery = productGallery(product);
+		if (this.reader) {
+			const resolved = await this.reader.resolve(next);
+			saved.stock = this.reader.stock(resolved, product.lowStockThreshold);
+			gallery = bundlePhotos(resolved).map((photo) => photo.assetId);
+		}
 		await this.catalog.inTransaction(async (context) => {
 			// Every category a step is filled from is there, as every product picked for one is.
 			await this.picked.holding(
@@ -352,6 +357,12 @@ export class ProductBuilderService {
 				() => pickedCategoryGone('levels'),
 				() => bundles.save(saved),
 			);
+			if (gallery.join() !== productGallery(product).join())
+				await this.catalog.changeProduct(
+					product,
+					{ ...product, imageMode: 'simple', media: { ...product.media, gallery } },
+					context,
+				);
 			// Its pieces' stock was read before this save: the worker works it out once more after it.
 			await this.catalog.askForSets(product.id);
 			await this.catalog.record(

@@ -4,11 +4,13 @@ import {
 	MongoAdminOrderRepository,
 	MongoCreditNoteRepository,
 	MongoOrderPaymentRepository,
+	MongoPaymentDisputeRepository,
 	MongoPaypalRefundRepository,
 	MongoRefundVoucherRepository,
 	MongoTransactionManager,
 	MongoWalletRepository,
 	OrderModel,
+	PaymentDisputeModel,
 	PaymentModel,
 	PaypalRefundModel,
 	RefundVoucherModel,
@@ -18,12 +20,20 @@ import {
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
-import { CreditNote, Order, type OrderPayment, OrderSettings, PaypalRefundWrite } from '@saha-textile/contracts';
+import {
+	CreditNote,
+	Order,
+	type OrderPayment,
+	OrderSettings,
+	PaymentDispute,
+	PaypalRefundWrite,
+} from '@saha-textile/contracts';
 import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
 import { PaypalRefundsService } from '../src/returns/paypal-refunds.service';
 import { ReturnsService } from '../src/returns/returns.service';
 import { WalletService } from '../src/wallet/wallet.service';
@@ -32,10 +42,10 @@ import { WalletService } from '../src/wallet/wallet.service';
 process.env.MONGODB_DB_NAME = 'saha_textile_it_refund_shares';
 
 /**
- * How a credit note's refund is shared over its order's payments (audit R1-14), and a refund that went to the wallet
- * first and out through PayPal after (R1-17), on the real replica set: the orders, payments, credit notes, PayPal
- * records and the wallet are the Mongo repositories with their transactions; the books and the gateway are counted
- * stand-ins.
+ * How a credit note's refund is shared over its order's payments (audit R1-14), a refund that went to the wallet first
+ * and out through PayPal after (R1-17), and a note a lost dispute took part of (R1-15), on the real replica set: the
+ * orders, payments, credit notes, PayPal records, disputes and the wallet are the Mongo repositories with their
+ * transactions; the books and the gateway are counted stand-ins.
  *
  *   RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/refund-shares-replica-set.test.ts
  */
@@ -189,6 +199,7 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 	const vouchers = new MongoRefundVoucherRepository();
 	const notes = new MongoCreditNoteRepository();
 	const records = new MongoPaypalRefundRepository();
+	const cases = new MongoPaymentDisputeRepository();
 	const wallets = new MongoWalletRepository();
 	const tx = new MongoTransactionManager();
 	const models = [
@@ -197,6 +208,7 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 		RefundVoucherModel,
 		CreditNoteModel,
 		PaypalRefundModel,
+		PaymentDisputeModel,
 		CustomerWalletModel,
 		WalletEntryModel,
 	] as unknown as Array<{ deleteMany(filter: object): Promise<unknown>; syncIndexes(): Promise<unknown> }>;
@@ -296,7 +308,25 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 			returns,
 			{ gatewayClearing: async () => null },
 		);
-		return { returns, paypal, wallet };
+		const disputes = new (PaymentDisputesService as unknown as new (...parts: unknown[]) => PaymentDisputesService)(
+			cases,
+			orders,
+			payments,
+			{ listForOrder: async () => [{ status: 'issued' }] },
+			notes,
+			{ get: async () => ({ receivedByGateway: null, receivedByBank: null }) },
+			{ list: async () => [{ id: 'loc_bar', active: true }] },
+			tx,
+			ledger,
+			wallet,
+			returns,
+			{ append: async () => (stop ? Promise.reject(new Error('stopped')) : undefined) },
+			{ gatewayClearing: async () => null },
+			{},
+			{},
+			admin,
+		);
+		return { returns, paypal, wallet, disputes };
 	}
 
 	beforeAll(async () => {
@@ -324,6 +354,11 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 				{ paymentId: 'pay_2', way: { how: 'gateway' } },
 			],
 		} as never;
+		/** What went back of the first payment before, for something else. */
+		const wentBack = (paise: number) =>
+			tx.withTransaction(async (context) => {
+				await payments.claimRefund('pay_1', paise, context);
+			});
 		const claimed = async () =>
 			(await payments.listByOrder('ord_1')).map((p) => [p.id, p.refundClaimedINR ?? 0]).sort();
 
@@ -331,15 +366,12 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 			await orders.create(makeOrder(), null);
 			await payments.save(online('pay_1', 7_020));
 			await payments.save(online('pay_2', 7_020));
-			// ₹6,000 of the first payment went back before, for something else.
-			await tx.withTransaction(async (context) => {
-				await payments.claimRefund('pay_1', 600_000, context);
-			});
 			await notes.insert(noteFor('cn_1', 'a'));
 			await notes.insert(noteFor('cn_2', 'b'));
 		});
 
 		it('gives back what the first payment has left, and the rest through the second', async () => {
+			await wentBack(600_000);
 			const done = await copy().returns.refund('cn_1', both, 'adm_1', NOW);
 			expect(done.refund?.parts?.map((part) => [part.paymentId, part.amountINR])).toEqual([
 				['pay_1', 1_020],
@@ -353,6 +385,9 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 		});
 
 		it('two notes refunded at the same moment never take more than a payment has left', async () => {
+			// What both payments have left is what the two notes come to: half of the first note from each, and then all
+			// of the second from the payment that still has it.
+			await wentBack(468_000);
 			const pressed = await raceAtOnce(2, (at: number) =>
 				copy().returns.refund(at ? 'cn_2' : 'cn_1', both, 'adm_1', NOW),
 			);
@@ -367,11 +402,82 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 						'adm_1',
 						NOW,
 					);
-			expect([...refunded.values()].reduce((sum, paise) => sum + paise, 0)).toBe(936_000 - 132_000);
+			expect([...refunded.values()].reduce((sum, paise) => sum + paise, 0)).toBe(936_000);
 			expect(await claimed()).toEqual([
 				['pay_1', 7_020],
 				['pay_2', 7_020],
 			]);
+		});
+	});
+
+	describe('a note a lost dispute took part of (R1-15)', () => {
+		const lost = { outcome: 'lost', version: 0, on: '2026-12-24', creditNoteId: 'cn_1', note: '' } as const;
+		const byGateway = { how: 'each', payments: [{ paymentId: 'pay_1', way: { how: 'gateway' } }] } as never;
+		const standing = async () => {
+			const [note, paid, one] = await Promise.all([
+				notes.get('cn_1'),
+				payments.findById('pay_1'),
+				cases.get('pdp_1'),
+			]);
+			return [note?.refund?.status, note?.refund?.gaveBack ?? [], paid?.refundClaimedINR ?? 0, one?.status];
+		};
+
+		beforeEach(async () => {
+			await orders.create(makeOrder(), null);
+			await payments.save(online('pay_1', 14_040));
+			await notes.insert(noteFor('cn_1', 'a'));
+			await cases.insert(
+				PaymentDispute.parse({
+					id: 'pdp_1',
+					orderId: 'ord_1',
+					orderNumber: 'ST-2612-000101',
+					paymentId: 'pay_1',
+					gateway: 'ccavenue',
+					caseId: 'CB-1031',
+					kind: 'chargeback',
+					source: 'staff',
+					status: 'open',
+					openedOn: '2026-12-23',
+					currency: 'INR',
+					amount: 1_000,
+					heldINR: 1_000,
+					locationId: 'loc_bar',
+					createdAt: '2026-12-23T05:00:00.000Z',
+					updatedAt: '2026-12-23T05:00:00.000Z',
+				}),
+			);
+		});
+
+		it('pressed twice at once it is lost once, and the note’s rest is then refunded through the gateway', async () => {
+			const pressed = await raceAtOnce(2, () => copy().disputes.close('pdp_1', lost, 'adm_1', NOW));
+			expect(pressed.filter((result) => result.ok)).toHaveLength(1);
+			const taken = { way: 'dispute', amountINR: 1_000 };
+			expect(await standing()).toEqual(['due', [taken], 1_000, 'lost']);
+			await copy().returns.refund('cn_1', byGateway, 'adm_1', NOW);
+			expect([...refunded.values()]).toEqual([368_000]);
+			expect(await standing()).toEqual(['paid', [taken, { way: 'gateway', amountINR: 3_680 }], 4_680, 'lost']);
+		});
+
+		it('stopped before its last line leaves the note, the payment and the case as they were', async () => {
+			await expect(copy({ stop: true }).disputes.close('pdp_1', lost, 'adm_1', NOW)).rejects.toThrow('stopped');
+			expect(await standing()).toEqual(['due', [], 0, 'open']);
+		});
+
+		it('the note refunded at the same moment: together they never give back more than it', async () => {
+			await raceAtOnce(2, (at: number): Promise<unknown> =>
+				at
+					? copy().returns.refund('cn_1', byGateway, 'adm_1', NOW)
+					: copy().disputes.close('pdp_1', lost, 'adm_1', NOW),
+			);
+			const [status, back, claimed, kept] = (await standing()) as [
+				string,
+				{ amountINR: number }[],
+				number,
+				string,
+			];
+			const gone = back.reduce((sum, one) => sum + one.amountINR, 0);
+			expect([gone <= 4_680, claimed]).toEqual([true, gone]);
+			expect([status, kept]).toEqual(kept === 'lost' && gone === 1_000 ? ['due', 'lost'] : ['paid', kept]);
 		});
 	});
 
@@ -410,7 +516,7 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 		});
 
 		it('recorded and undone at the same moment: the money leaves the wallet once', async () => {
-			const pressed = await raceAtOnce(2, (at: number) =>
+			const pressed = await raceAtOnce(2, (at: number): Promise<unknown> =>
 				at
 					? copy().returns.undoRefund('cn_1', neverLeft, 'adm_1', NOW)
 					: copy().paypal.record('ord_1', inPaypal, 'adm_1', NOW),

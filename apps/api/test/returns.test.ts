@@ -2415,6 +2415,64 @@ describe('Refund now (B5)', () => {
 		).rejects.toThrow('set_off_unavailable');
 	});
 
+	it('stays due for what a lost dispute didn’t take, which is refunded after it, and only then is its return refunded (R1-15)', async () => {
+		const made = setup();
+		const { note, asked } = await issuedFrom(made);
+		const byHand = { how: 'by_hand', method: 'upi', ledgerId: 'led_cash', reference: 'UTR000001' } as const;
+		const inDispute = {
+			status: 'paid' as const,
+			paidAt: NOW.toISOString(),
+			paidBy: 'adm_1',
+			method: 'paypal' as const,
+			reference: 'PP-D-1',
+			voucherId: 'jv_9',
+			paymentId: 'pay_1',
+			currency: 'INR',
+			amount: 1_000,
+			wallet: null,
+			buyerAsked: null,
+		};
+		const due = await made.service.paidElsewhere(
+			note,
+			inDispute,
+			{ way: 'dispute', amountINR: 1_000 },
+			'adm_1',
+			NOW,
+			{} as never,
+		);
+		expect(due.refund).toMatchObject({
+			status: 'due',
+			method: null,
+			gaveBack: [{ way: 'dispute', amountINR: 1_000 }],
+		});
+		const stateOf = () => made.returns.find((r) => r.id === asked.id)?.status;
+		expect(stateOf()).not.toBe('refunded');
+		const restINR = Math.round((note.totalINR - 1_000) * 100) / 100;
+		expect((await made.service.creditNoteView(note.id)).refundableINR).toBe(restINR);
+		// The rest is given back by hand: the books take the rest alone, and the note says both ways.
+		const paid = await made.service.refund(note.id, byHand, 'adm_1', NOW);
+		expect(made.posted.at(-1)?.lines[0]).toMatchObject({ debitPaise: Math.round(restINR * 100) });
+		expect(paid.refund?.gaveBack).toEqual([
+			{ way: 'dispute', amountINR: 1_000 },
+			{ way: 'upi', amountINR: restINR },
+		]);
+		expect([paid.refund?.status, stateOf()]).toEqual(['paid', 'refunded']);
+	});
+
+	it('is settled when a lost dispute took all it can give back (R1-15)', async () => {
+		const made = setup();
+		const { note } = await issuedFrom(made);
+		const settled = await made.service.paidElsewhere(
+			note,
+			{ status: 'paid', method: 'paypal', reference: 'PP-D-2' } as never,
+			{ way: 'dispute', amountINR: note.totalINR },
+			'adm_1',
+			NOW,
+			{} as never,
+		);
+		expect(settled.refund).toMatchObject({ status: 'paid', reference: 'PP-D-2' });
+	});
+
 	it('keeps the part set off earlier on a note whose rest is refunded in PayPal (W11, W24)', async () => {
 		const made = setup({ owed: 1_000 });
 		const { note } = await issuedFrom(made);
@@ -3285,7 +3343,7 @@ describe('Refund now with one instruction per payment (brief "Refunds, fees and 
 		const { note } = await issued(made);
 		const split = await made.service.refundSplit(note.id, NOW);
 		// ₹4,680 as they paid is ₹1,577.53, ₹2,629.21 and ₹473.26: the card has ₹1,000 left, the cash nothing.
-		expect(split.rest.map((row) => [row.paymentId, row.backINR])).toEqual([
+		expect(split.rest?.map((row) => [row.paymentId, row.backINR])).toEqual([
 			['pm_on', 1_000],
 			['pm_upi', 3_680],
 		]);
@@ -3329,7 +3387,7 @@ describe('Refund now with one instruction per payment (brief "Refunds, fees and 
 		const since = pay('pm_late', 'upi', 500);
 		options.payments = [{ ...online(), refundClaimedINR: 1_000 }, pay('pm_cash', 'cash', 5_000), since];
 		options.gateway = { outcome: 'accepted' };
-		expect((await made.service.refundSplit(note.id, NOW)).rest.map((row) => row.backINR)).toEqual([1_000, 3_680]);
+		expect((await made.service.refundSplit(note.id, NOW)).rest?.map((row) => row.backINR)).toEqual([1_000, 3_680]);
 		const done = await made.service.refund(note.id, ways, 'adm_1', NOW);
 		expect(done.refund?.parts?.map((part) => part.amountINR)).toEqual([1_000, 3_680]);
 		expect(refundCalls.map((call) => call.amountMinor)).toEqual([100_000, 100_000]);

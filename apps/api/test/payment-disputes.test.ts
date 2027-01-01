@@ -42,6 +42,8 @@ const open = {
 interface Options {
 	payments?: unknown[];
 	noOrder?: boolean;
+	/** The payment has less left than the step read: its claim is refused. */
+	noClaim?: boolean;
 	customerId?: string | null;
 	locations?: unknown[];
 	shipsFrom?: string | null;
@@ -138,7 +140,8 @@ function setup(options: Options = {}) {
 				(payments as { gateway?: { reference?: string } }[]).find((p) => p.gateway?.reference === reference) ??
 				null,
 			// The payment's refund cap and refunded total (audit verdict, 23 Dec 2026): what each took is kept for the tests.
-			claimRefund: async (id: string, paise: number) => (paymentsSaved.push({ claim: id, paise }), true),
+			claimRefund: async (id: string, paise: number) =>
+				!options.noClaim && (paymentsSaved.push({ claim: id, paise }), true),
 			settleRefund: async (id: string, paise: number) => void paymentsSaved.push({ settle: id, paise }),
 		} as never,
 		{ listForOrder: async () => (options.invoiced ? [{ status: 'issued' }] : [{ status: 'cancelled' }]) } as never,
@@ -774,6 +777,8 @@ describe('stage 3: the dispute ends', () => {
 		expect(back.paid[0]?.[1]).toMatchObject({ method: 'paypal', reference: 'PP-D-12345' });
 		// What the note's refund gave back is the dispute's share of it.
 		expect(back.paid[0]?.[2]).toEqual({ way: 'dispute', amountINR: 10_600 });
+		// It is claimed on the payment, as a refund of it is, so no other refund counts on that money.
+		expect(back.paymentsSaved).toEqual([{ claim: 'pay_pp', paise: 1_060_000 }]);
 		const owed = setup({ invoiced: true });
 		const second = await opened(owed);
 		const kept = await owed.service.close(
@@ -808,6 +813,20 @@ describe('stage 3: the dispute ends', () => {
 		const r = await opened(sent);
 		const onNote = { outcome: 'lost', version: 0, on: '2026-12-20', creditNoteId: 'cn_1', note: '' } as const;
 		expect(await code(sent.service.close(r.id, onNote, null))).toBe('credit_note_refund_being_sent');
+	});
+
+	it('claims on the payment no more than it has left, and refuses when that changed meanwhile (R1-15)', async () => {
+		const note = { id: 'cn_1', orderId: 'ord_1', status: 'issued', totalINR: 10_600, refund: { status: 'due' } };
+		const onNote = { outcome: 'lost', version: 0, on: '2026-12-20', creditNoteId: 'cn_1', note: '' } as const;
+		const closedWith = async (givenBack: number, free = true) => {
+			const vouchers = [{ paymentId: 'pay_pp', amountINR: givenBack }];
+			const made = setup({ invoiced: true, note, customerId: null, vouchers, noClaim: !free });
+			const record = await opened(made);
+			return [await code(made.service.close(record.id, onNote, null, NOW)), made.paymentsSaved, made.paid.length];
+		};
+		expect(await closedWith(4_000)).toEqual(['no refusal', [{ claim: 'pay_pp', paise: 660_000 }], 1]);
+		expect(await closedWith(10_600)).toEqual(['no refusal', [], 1]);
+		expect(await closedWith(0, false)).toEqual(['payment_dispute_changed', [], 0]);
 	});
 
 	it('takes nothing as an advance from a payment that turned out not to have come in', async () => {

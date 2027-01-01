@@ -440,12 +440,14 @@ export class PaymentDisputesService {
 		walletLeftINR: number;
 		split: LostSplit;
 		payment: OrderPayment;
+		/** What the payment can still give back, by the order money rule. */
+		leftINR: number;
 		note: CreditNote | null;
 	}> {
 		const worked = await this.orderMoney.moneyOf(order);
 		const payment = worked.payments.find((p) => p.id === record.paymentId) as OrderPayment;
 		const invoiced = (await this.invoices.listForOrder(record.orderId)).some((i) => i.status === 'issued');
-		const advance = invoiced ? 0 : (worked.money.payments.find((row) => row.id === payment.id)?.leftINR ?? 0);
+		const leftINR = worked.money.payments.find((row) => row.id === payment.id)?.leftINR ?? 0;
 		const note = creditNoteId ? await this.notes.get(creditNoteId) : null;
 		if (
 			creditNoteId &&
@@ -464,11 +466,12 @@ export class PaymentDisputesService {
 			owedINR,
 			walletLeftINR,
 			payment,
+			leftINR,
 			note,
 			split: lostSplit({
 				owedINR,
 				walletLeftINR,
-				advanceINR: advance,
+				advanceINR: invoiced ? 0 : leftINR,
 				// What the note may still give back, never its total: it first lowered what the order owes.
 				creditNoteINR: note ? await this.returns.refundableINR(note) : 0,
 			}),
@@ -535,7 +538,7 @@ export class PaymentDisputesService {
 				if (customerId) await this.wallet.settleHolds(customerId, record.orderId, context);
 				return saved;
 			});
-		const { owedINR, walletLeftINR, split, payment, note } = await this.lostSettlement(
+		const { owedINR, walletLeftINR, split, payment, leftINR, note } = await this.lostSettlement(
 			record,
 			order,
 			write.creditNoteId,
@@ -610,6 +613,11 @@ export class PaymentDisputesService {
 				await this.payments.settleRefund(payment.id, paise, context);
 			}
 			if (note && split.creditNoteINR > 0) {
+				// The note's part is money of this payment as a refund of it would be, so it is claimed on the payment too: the
+				// rest of the note, and every other refund, is shared by what the payment really has left (R1-14, R1-15).
+				const claim = Math.min(toPaise(split.creditNoteINR), toPaise(leftINR) - toPaise(split.advanceINR));
+				if (claim > 0 && !(await this.payments.claimRefund(payment.id, claim, context)))
+					throw refuse('payment_dispute_changed');
 				const refund: CreditNoteRefund = {
 					status: 'paid',
 					paidAt: at,

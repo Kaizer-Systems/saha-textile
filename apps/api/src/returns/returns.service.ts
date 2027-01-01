@@ -3617,7 +3617,9 @@ export class ReturnsService {
 	/**
 	 * A credit note refunded outside its own Refund now (W11: staff refunded it inside PayPal): marked paid as given,
 	 * with the same follow-on steps as Refund now, the business account's refund and the return it came from read
-	 * Refunded, in the caller's transaction (review B9). `given`: what really went back, and by which way.
+	 * Refunded, in the caller's transaction (review B9). `given`: what really went back, and by which way. A lost
+	 * dispute may take less than the note can still give back: its part is kept on the note, whose refund stays due for
+	 * the rest (audit R1-15), and the last of it settles the return and the promotional share.
 	 */
 	async paidElsewhere(
 		note: CreditNote,
@@ -3629,7 +3631,14 @@ export class ReturnsService {
 	): Promise<CreditNote> {
 		refuseWhileRefundIsSent(note);
 		const order = await this.order(note.orderId);
+		const givenNow: readonly Given[] = [{ way: given.way, paise: toPaise(given.amountINR) }];
+		const part = given.way === 'dispute' && toPaise(await this.refundableINR(note)) > toPaise(given.amountINR);
 		await this.account(order, note, 'refund', given.amountINR, actorId, now.toISOString(), context);
+		if (part) {
+			const due = await this.saveRefund(note, { ...note.refund, status: 'due' }, givenNow, context);
+			await this.moneyFollows(due, actorId, now, context);
+			return due;
+		}
 		await this.promoBack(note, actorId, now, context);
 		const next = await this.saveRefund(
 			note,
@@ -3639,7 +3648,7 @@ export class ReturnsService {
 				...(note.refund?.setOffINR ? { setOffINR: note.refund.setOffINR } : {}),
 				...refund,
 			},
-			[{ way: given.way, paise: toPaise(given.amountINR) }],
+			givenNow,
 			context,
 		);
 		await this.moneyFollows(next, actorId, now, context);

@@ -1136,8 +1136,6 @@ describe('media controllers', () => {
 		};
 		const youtube = {
 			validate: vi.fn(async () => 'valid'),
-			getSettings: vi.fn(async () => 'settings'),
-			updateSettings: vi.fn(async () => 'updated'),
 			status: vi.fn(async () => 'status'),
 			refreshNow: vi.fn(async () => undefined),
 		};
@@ -1164,9 +1162,6 @@ describe('media controllers', () => {
 		});
 		expect(blocks.setHeroLayout).toHaveBeenCalledWith('hero_split', 'a1');
 		expect(await controller.validate({ input: 'x' } as never)).toBe('valid');
-		expect(await controller.settings()).toBe('settings');
-		expect(await controller.updateSettings({} as never, principal)).toBe('updated');
-		expect(youtube.updateSettings).toHaveBeenCalledWith({}, 'a1');
 		expect(await controller.status()).toBe('status');
 		await controller.refresh();
 		expect(youtube.refreshNow).toHaveBeenCalledOnce();

@@ -121,11 +121,7 @@
 			"PUT /admin/accounts/banks/matching-rules",
 			"PUT /admin/accounts/banks/layouts",
 			"PUT /admin/commission/exceptions/:id",
-			"POST /admin/shipping/exceptions/:id",
-			"PUT /admin/settings/brand",
-			"PUT /admin/storefront-settings/search",
-			"PUT /admin/storefront-settings/share",
-			"PUT /admin/youtube/settings"
+			"POST /admin/shipping/exceptions/:id"
 		],
 		"taken as the newest without its copy": [
 			"PUT /admin/accounts/chart/ledgers/:id",

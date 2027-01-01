@@ -44,6 +44,7 @@ import { CatalogService } from '../src/catalog/catalog.service';
 import { ContentService } from '../src/catalog/content.service';
 import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import { SearchTermsService } from '../src/catalog/search-terms.service';
+import { StorefrontSettingsService } from '../src/catalog/storefront-settings.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { CommissionRulesService } from '../src/commission/commission-rules.service';
 import { EventsAdminService } from '../src/events/events-admin.service';
@@ -347,8 +348,12 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 		{
 			way: '“Show first”',
 			ready: async (id) => ({
-				name: () =>
-					service(app, SearchTermsService).saveSearchSettings({ showFirstCategoryIds: [id] }, OWNER_ID),
+				name: async () => {
+					const page = service(app, StorefrontSettingsService);
+					const { updatedAt, ...now } = await page.view();
+					const search = { showFirstCategoryIds: [id] };
+					return page.save({ ...now, search, expectedUpdatedAt: updatedAt }, OWNER_ID);
+				},
 				named: () => SiteSettingModel.exists({ _id: 'storefront.search', 'value.showFirstCategoryIds': id }),
 			}),
 			kind: 'show_first',

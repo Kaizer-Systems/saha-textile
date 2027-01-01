@@ -125,9 +125,9 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			field: 'socials.instagram',
 			value: (n) => `https://instagram.com/shop${n}`,
 			save: async (n) => {
-				const kit = await brand().settingsValue();
+				const { loaderUrls: _urls, updatedAt, ...kit } = await brand().adminView();
 				const socials = { ...kit.socials, instagram: `https://instagram.com/shop${n}` };
-				return brand().save({ ...kit, socials }, OWNER_ID);
+				return brand().save({ ...kit, socials, expectedUpdatedAt: updatedAt }, OWNER_ID);
 			},
 			now: async () => (await brand().settingsValue()).socials.instagram,
 		},

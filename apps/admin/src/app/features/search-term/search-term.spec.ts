@@ -5,7 +5,7 @@ import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { BehaviorSubject, of, throwError } from 'rxjs';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { refused as refusedWith } from '@core/accounts/cash-short.testing';
@@ -26,32 +26,27 @@ const categories = signal<unknown>({ data: [{ id: 'cat_1', name: 'Sarees' }] });
 vi.mock('@data-access/queries/search-term.queries', () => ({
 	injectSearchTermsQuery: (params: () => unknown) => (params(), { data: list }),
 	injectSearchTermQuery: (id: () => unknown) => (id(), { data: detail }),
-	injectStorefrontSearchSettingsQuery: () => ({ data: settings }),
+	injectStorefrontSettingsQuery: () => ({ data: settings, error: () => null }),
 }));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (params: () => unknown) => (params(), { data: categories }),
 }));
 
+/** Storefront settings as the API answers them, by tab. */
+const shopSettings = (over: Record<string, unknown> = {}) => ({
+	search: { showFirstCategoryIds: ['cat_1'] },
+	youtube: { channelHandle: '@SahaTextile', displayCount: 8, railPlacements: ['product', 'home'] },
+	share: { onProductPages: true, xHandle: 'SahaTextile', hashtags: true, apps: ['x', 'whatsapp', 'instagram'] },
+	updatedAt: '2026-12-31T10:00:00.000Z',
+	...over,
+});
+const LATER = '2027-01-02T10:00:00.000Z';
+
 const youtube = {
-	settings: vi.fn(() =>
-		of({
-			channelHandle: '@SahaTextile',
-			channelId: 'UC',
-			uploadsPlaylistId: 'UU',
-			displayCount: 8,
-			railPlacements: ['home', 'product'],
-		}),
-	),
 	status: vi.fn(() =>
 		of({ fetchedAt: '2026-11-10T18:30:00.000Z', lastAttemptAt: null, lastError: null, videos: 24, shorts: 12 }),
 	),
-	saveSettings: vi.fn(() => of({})),
 	refresh: vi.fn(() => of(undefined)),
-};
-
-const share = {
-	getShareSettings: vi.fn(() => of({ xHandle: 'SahaTextile', hashtags: true, apps: ['whatsapp', 'instagram', 'x'] })),
-	saveShareSettings: vi.fn(() => of({})),
 };
 
 const translate = (key: string, params?: Record<string, unknown>) =>
@@ -231,82 +226,108 @@ describe('Search word form', () => {
 });
 
 describe('Storefront settings', () => {
-	it('loads and saves the show-first categories', () => {
-		const service = { saveSearchSettings: vi.fn(() => of({ showFirstCategoryIds: ['cat_1'] })) };
-		const { page, toasts } = render(StorefrontSetting, { ...share, ...service });
-		settings.set({ showFirstCategoryIds: ['cat_1'] });
+	const open = () => {
+		const saveStorefrontSettings = vi.fn(() => of(shopSettings({ updatedAt: LATER })) as unknown);
+		const { page, toasts } = render(StorefrontSetting, { saveStorefrontSettings });
+		settings.set(shopSettings());
 		TestBed.tick();
-		expect(page.showFirst()).toEqual(['cat_1']);
-		expect(page.categories()).toEqual([{ id: 'cat_1', name: 'Sarees' }]);
-		page.selectShowFirst(['cat_1', 'cat_2']);
-		page.submit();
-		expect(service.saveSearchSettings).toHaveBeenCalledWith({ showFirstCategoryIds: ['cat_1', 'cat_2'] });
-		expect(toasts.showSuccess).toHaveBeenCalledWith('storefront_settings_saved');
-		service.saveSearchSettings.mockReturnValueOnce(throwError(() => new Error('no')) as never);
-		page.submit();
-		expect(toasts.showError).toHaveBeenCalledWith('storefront_settings_rejected');
-	});
+		return { page, toasts, save: saveStorefrontSettings };
+	};
+	/** The API's refusal of a field, and the code it gives where it has one. */
+	const refusal = (path: string, code?: string) =>
+		new HttpErrorResponse({ status: 400, error: { error: { message: 'no', issues: [{ path, code }] } } });
 
-	it('loads the YouTube tab and saves it with the search settings, keeping other rail places', () => {
-		const service = { saveSearchSettings: vi.fn(() => of({ showFirstCategoryIds: [] })) };
-		const { page, toasts } = render(StorefrontSetting, { ...share, ...service });
-		expect(page.channelHandle()).toBe('@SahaTextile');
-		expect(page.onHome()).toBe(true);
+	it('fills every tab from one reading, and saves them in one', () => {
+		const { page, toasts, save } = open();
+		expect([page.showFirst(), page.saved()]).toEqual([['cat_1'], ['cat_1']]);
+		expect(page.categories()).toEqual([{ id: 'cat_1', name: 'Sarees' }]);
+		expect([page.channelHandle(), page.displayCount(), page.onHome()]).toEqual(['@SahaTextile', 8, true]);
 		expect(page.status()?.videos).toBe(24);
+		expect([page.shareOnProducts(), page.xHandle(), page.hashtags()]).toEqual([true, 'SahaTextile', true]);
+		// In the share menu's own order.
+		expect(page.listedApps()).toEqual(['whatsapp', 'instagram', 'x']);
+
+		page.selectShowFirst(['cat_1', 'cat_2']);
 		page.channelHandle.set(' @Other ');
 		page.displayCount.set(40);
 		page.onHome.set(false);
+		page.toggleApp('facebook', true);
+		page.toggleApp('instagram', false);
+		page.xHandle.set(' @Another ');
+		page.hashtags.set(false);
 		page.submit();
-		expect(youtube.saveSettings).toHaveBeenLastCalledWith({
-			channelHandle: '@Other',
-			displayCount: 24,
-			railPlacements: ['product'],
+		expect(save).toHaveBeenCalledExactlyOnceWith({
+			search: { showFirstCategoryIds: ['cat_1', 'cat_2'] },
+			youtube: { channelHandle: '@Other', displayCount: 24, railPlacements: ['product'] },
+			share: { onProductPages: true, xHandle: '@Another', hashtags: false, apps: ['whatsapp', 'facebook', 'x'] },
+			expectedUpdatedAt: '2026-12-31T10:00:00.000Z',
 		});
+		expect(toasts.showSuccess).toHaveBeenCalledExactlyOnceWith('storefront_settings_saved');
+		expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['storefront-settings'] });
+
+		// The next save names the copy this one made.
 		page.onHome.set(true);
 		page.displayCount.set(0);
 		page.submit();
-		expect(youtube.saveSettings).toHaveBeenLastCalledWith(
-			expect.objectContaining({ displayCount: 1, railPlacements: ['home', 'product'] }),
+		expect(save).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				youtube: { channelHandle: '@Other', displayCount: 1, railPlacements: ['home', 'product'] },
+				expectedUpdatedAt: LATER,
+			}),
 		);
-		youtube.saveSettings.mockReturnValueOnce(throwError(() => new Error('no')) as never);
-		page.submit();
-		expect(toasts.showError).toHaveBeenCalledWith('youtube_settings_rejected');
 	});
 
-	it('leaves YouTube alone until its settings have loaded', () => {
-		youtube.settings.mockReturnValueOnce(of() as never);
-		youtube.saveSettings.mockClear();
-		const { page } = render(StorefrontSetting, { ...share, saveSearchSettings: vi.fn(() => of({})) });
+	it('sends nothing before the page is read, nor a second time while it saves', () => {
+		const answer = new Subject<unknown>();
+		const saveStorefrontSettings = vi.fn(() => answer);
+		const { page } = render(StorefrontSetting, { saveStorefrontSettings });
+		expect(page.opened.waiting()).toBe(true);
 		page.submit();
-		expect(youtube.saveSettings).not.toHaveBeenCalled();
+		expect(saveStorefrontSettings).not.toHaveBeenCalled();
+		settings.set(shopSettings());
+		TestBed.tick();
+		page.submit();
+		page.submit();
+		expect([page.saving(), saveStorefrontSettings.mock.calls.length]).toEqual([true, 1]);
+		answer.next(shopSettings({ updatedAt: LATER }));
+		expect(page.saving()).toBe(false);
 	});
 
-	it('loads the Sharing tab and saves it in the menu order, unless it never loaded', () => {
-		const { page, toasts } = render(StorefrontSetting, { ...share, saveSearchSettings: vi.fn(() => of({})) });
-		expect(page.xHandle()).toBe('SahaTextile');
-		expect(page.listedApps()).toEqual(['whatsapp', 'instagram', 'x']);
-		page.toggleApp('facebook', true);
-		page.toggleApp('instagram', false);
-		page.xHandle.set(' @Other ');
-		page.hashtags.set(false);
+	it('keeps what was typed when somebody else saved first, and never names their copy', () => {
+		const { page, toasts, save } = open();
+		page.xHandle.set('Typed');
+		// The page is read again while it is open: somebody else took the hashtags off.
+		settings.set(shopSettings({ share: { ...shopSettings().share, hashtags: false }, updatedAt: LATER }));
+		TestBed.tick();
+		expect([page.xHandle(), page.hashtags()]).toEqual(['Typed', true]);
+		save.mockReturnValueOnce(throwError(() => refusal('expectedUpdatedAt', 'stale_revision')));
 		page.submit();
-		expect(share.saveShareSettings).toHaveBeenLastCalledWith({
-			xHandle: '@Other',
-			hashtags: false,
-			apps: ['whatsapp', 'facebook', 'x'],
-		});
-		share.saveShareSettings.mockReturnValueOnce(throwError(() => new Error('no')) as never);
+		expect(save).toHaveBeenLastCalledWith(
+			expect.objectContaining({ expectedUpdatedAt: '2026-12-31T10:00:00.000Z' }),
+		);
+		// The one notice for a failed call has said "Someone else saved this first": nothing is said twice.
+		expect([toasts.showError, toasts.showSuccess].map((said) => said.mock.calls)).toEqual([[], []]);
+		expect([page.saving(), page.xHandle()]).toEqual([false, 'Typed']);
+	});
+
+	it.each([
+		['youtube.channelHandle', 'youtube_settings_rejected'],
+		['share.xHandle', 'share_settings_rejected'],
+		['search.showFirstCategoryIds', 'storefront_settings_rejected'],
+	])('says which tab was refused: %s', (path, said) => {
+		const { page, toasts, save } = open();
+		save.mockReturnValueOnce(throwError(() => refusal(path)));
 		page.submit();
-		expect(toasts.showError).toHaveBeenCalledWith('share_settings_rejected');
-		share.getShareSettings.mockReturnValueOnce(of() as never);
-		share.saveShareSettings.mockClear();
-		render(StorefrontSetting, { ...share, saveSearchSettings: vi.fn(() => of({})) }).page.submit();
-		expect(share.saveShareSettings).not.toHaveBeenCalled();
+		expect(toasts.showError).toHaveBeenCalledExactlyOnceWith(said);
+		save.mockReturnValueOnce(throwError(() => new Error('no')));
+		page.submit();
+		expect(toasts.showError).toHaveBeenLastCalledWith('storefront_settings_rejected');
+		expect(toasts.showSuccess).not.toHaveBeenCalled();
 	});
 
 	it('refreshes now, then reads the status again; and says when it could not start', () => {
 		vi.useFakeTimers();
-		const { page, toasts } = render(StorefrontSetting, { ...share, saveSearchSettings: vi.fn() });
+		const { page, toasts } = render(StorefrontSetting, {});
 		youtube.status.mockClear();
 		page.refreshNow();
 		expect(page.refreshing()).toBe(true);

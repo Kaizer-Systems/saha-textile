@@ -874,6 +874,8 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 				}),
 			} as never);
 			expect(await repo.get('youtube')).toBeNull();
+			// A row from before the moment was kept has none.
+			expect(await repo.stored('youtube')).toEqual({ value: null, updatedAt: null });
 			spy.mockRestore();
 		});
 
@@ -881,7 +883,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			const spy = vi.spyOn(SiteSettingModel, 'findById').mockReturnValue({
 				session: () => ({ lean: () => ({ exec: async () => null }) }),
 			} as never);
-			expect(await repo.get('youtube')).toBeNull();
+			expect(await repo.stored('youtube')).toEqual({ value: null, updatedAt: null });
 			spy.mockRestore();
 			const update = vi.spyOn(SiteSettingModel, 'updateOne').mockReturnValue({ exec: async () => ({}) } as never);
 			const value = {
@@ -895,9 +897,10 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			expect(update).toHaveBeenCalledTimes(1);
 			update.mockRestore();
 			const read = vi.spyOn(SiteSettingModel, 'findById').mockReturnValue({
-				session: () => ({ lean: () => ({ exec: async () => ({ _id: 'youtube', value }) }) }),
+				session: () => ({ lean: () => ({ exec: async () => ({ _id: 'youtube', value, updatedAt: date }) }) }),
 			} as never);
 			expect(await repo.get('youtube')).toMatchObject({ channelHandle: '@SahaTextile' });
+			expect((await repo.stored('youtube')).updatedAt).toBe(at);
 			read.mockRestore();
 		});
 	});

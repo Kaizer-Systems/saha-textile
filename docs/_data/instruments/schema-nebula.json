@@ -347,7 +347,7 @@
 			"targetAction": "refactor",
 			"owningChunks": ["F"],
 			"blockingDecisions": [],
-			"purpose": "Canonical route registry and SEO rendering source for products, categories, groups, content, and static pages.",
+			"purpose": "What is stored about one public address in one language: whether search engines may list it, and the head data of a page without a record of its own. Products and categories give their own head data.",
 			"source": "catalog §7.12",
 			"currentModel": "packages/adapters-db-mongo/src/models/seoRoute.model.ts",
 			"references": ["products", "categories", "productGroups", "contentBlocks"]

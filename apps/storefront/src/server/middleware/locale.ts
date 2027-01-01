@@ -74,8 +74,6 @@ export default defineEventHandler(async (event) => {
 	if ('cacheSeconds' in redirect && typeof redirect.cacheSeconds === 'number') {
 		setResponseHeaders(event, { 'Cache-Control': `public, max-age=${redirect.cacheSeconds}` });
 	}
-	const location = redirect.location;
-	if (typeof location !== 'string') return;
-	await sendRedirect(event, location, redirect.status);
+	await sendRedirect(event, redirect.location, redirect.status);
 	return true;
 });

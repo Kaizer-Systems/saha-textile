@@ -42,6 +42,9 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 		]);
 		return resolveLegacyAddress(path, rows, (bare) => pages.has(bare));
 	};
+	/** The API keeps its list of live addresses for a few seconds (LEGACY_LISTS_MAX_AGE_MS), so the answer follows then. */
+	const answersSoon = (path: string, answer: object | null) =>
+		vi.waitFor(async () => expect(await answerAt(path), path).toEqual(answer), { timeout: 20_000, interval: 500 });
 	const viewOf = async (slug: string) =>
 		(await ask(copy, GUEST, { method: 'GET', url: `/catalog/products/${slug}/view` })).status;
 	const head = async (path: string, locale = 'en') =>
@@ -192,20 +195,20 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 		// Off the shop for now: not listed and not found, with a language (the page finds no product) and without one.
 		await saveForm(tant, 'SM-1', { showOnShop: false });
 		expect(await listed()).not.toContain('/en/product/phulia-tant');
-		expect(await answerAt('/product/phulia-tant')).toEqual({ status: 404 });
-		expect(await answerAt('/en/product/phulia-tant')).toBeNull();
+		await answersSoon('/product/phulia-tant', { status: 404 });
+		await answersSoon('/en/product/phulia-tant', null);
 		expect(await viewOf('phulia-tant')).toBe(404);
 		// Back, and its address is a page again.
 		await saveForm(tant, 'SM-1', { showOnShop: true });
 		expect(await listed()).toContain('/en/product/phulia-tant');
-		expect(await answerAt('/product/phulia-tant')).toEqual({ status: 301, location: '/en/product/phulia-tant' });
+		await answersSoon('/product/phulia-tant', { status: 301, location: '/en/product/phulia-tant' });
 		expect(await viewOf('phulia-tant')).toBe(200);
 
 		// Gone for good, which a row says: the same answer with a language and without one.
 		await save(`/admin/catalog/products/${kurta}/discontinue`, {});
 		expect((await listed()).filter((path) => path.includes('kurta'))).toEqual([]);
-		expect(await answerAt('/product/handloom-kurta')).toEqual({ status: 410 });
-		expect(await answerAt('/en/product/handloom-kurta')).toEqual({ status: 410 });
+		await answersSoon('/product/handloom-kurta', { status: 410 });
+		await answersSoon('/en/product/handloom-kurta', { status: 410 });
 	});
 
 	it('refuses a part the addresses do not have', async () => {

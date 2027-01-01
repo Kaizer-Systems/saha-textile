@@ -31,6 +31,7 @@ const body = (over: Record<string, unknown> = {}) =>
 		parentId: null,
 		alsoUnder: [],
 		displayOrder: 0,
+		expectedUpdatedAt: null,
 		...over,
 	}) as never;
 const placement = {

@@ -23,7 +23,8 @@ import type { SalePriceBook } from '../src/events/sale-price-book';
 import { SALE_PRICE_BOOK } from '../src/infra/tokens';
 import { ZonePricingService } from '../src/orders-setup/zone-pricing.service';
 import { ShippingAdminService } from '../src/shipping/shipping-admin.service';
-import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, service, shutDown } from './accuracy/boot';
+import { saveCategoryForm } from './category-form';
 
 /**
  * A category given another parent, as the customer meets it, on the whole API and the replica set. A saree of ₹2,000 is
@@ -57,7 +58,7 @@ describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000
 			...over,
 		});
 	const save = (id: string | null, body: AdminCategoryWrite) =>
-		service(app, TaxonomyService).saveCategory(id, body, OWNER_ID);
+		saveCategoryForm(service(app, TaxonomyService), id, body);
 	const added = async (...given: Parameters<typeof form>) => (await save(null, form(...given))).id;
 	const line = async (id: string) => {
 		const { ancestors, path, depth } = (await categories.findById(id))!;

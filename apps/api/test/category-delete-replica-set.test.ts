@@ -29,6 +29,7 @@ import { ProductBulkService } from '../src/catalog/product-bulk.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { PurchaseItemsService } from '../src/purchasing/purchase-items.service';
 import { bootOn, canRun, OWNER_ID, refusal, service, shutDown } from './accuracy/boot';
+import { saveCategoryForm } from './category-form';
 
 /**
  * A category is deleted only while nothing stands under it and no product is filed in it, also when either is saved at
@@ -75,7 +76,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 			...over,
 		});
 	const save = (id: string | null, ...given: Parameters<typeof form>) =>
-		service(app, TaxonomyService).saveCategory(id, form(...given), OWNER_ID);
+		saveCategoryForm(service(app, TaxonomyService), id, form(...given));
 	const added = async (...given: Parameters<typeof form>) => (await save(null, ...given)).id;
 	const remove = (id: string) => service(app, TaxonomyService).deleteCategory(id, OWNER_ID);
 

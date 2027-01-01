@@ -1,16 +1,27 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { MongoLegalPageRepository, MongoMediaAssetRepository } from '@saha-textile/adapters-db-mongo';
 import {
+	MongoAddonTemplateRepository,
+	MongoLegalPageRepository,
+	MongoMediaAssetRepository,
+	MongoSeoRedirectRepository,
+} from '@saha-textile/adapters-db-mongo';
+import {
+	AddonTemplateWrite,
+	AdminCategoryUpdate,
+	AdminCategoryWrite,
 	BlogCategoryUpdate,
 	BlogPostUpdate,
 	BlogPostWrite,
 	BlogTagUpdate,
 	closedWeek,
 	ContentBlockUpdate,
+	FaqEntry,
+	FaqUpdate,
 	GiftCardDesignUpdate,
 	GiftCardOccasionUpdate,
 	LegalPageUpdate,
 	PageSettingsUpdate,
+	SeoRedirectWrite,
 	StoreLocationUpdate,
 	UpdateBlockRequest,
 } from '@saha-textile/contracts';
@@ -18,6 +29,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { BlogAdminService } from '../src/blog/blog-admin.service';
+import { CatalogService } from '../src/catalog/catalog.service';
+import { ContentService } from '../src/catalog/content.service';
+import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { GiftCardCatalogueService } from '../src/gift-cards/gift-card-catalogue.service';
 import { LanguagesService } from '../src/languages/languages.service';
 import { LegalPagesService } from '../src/legal/legal-pages.service';
@@ -31,7 +45,8 @@ import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 /**
  * Two people open one record, on the whole API and the replica set: the first one's save is kept, and the second one's,
  * made from the copy before it, is refused. Of the blog, the legal pages, the Page Builder, Home's banners, the gift
- * card designs and the Stores page; an order of several is a form too.
+ * card designs, the Stores page and the catalogue's categories, questions, add-on templates and old addresses; an order of
+ * several is a form too.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_older_forms_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/older-forms-replica-set.test.ts
  */
@@ -295,6 +310,79 @@ describe.skipIf(!canRun())('a form filled before somebody else saved', { timeout
 				);
 			},
 		],
+		[
+			'a category',
+			async () => {
+				const taxonomy = at(TaxonomyService);
+				const slug = `silk-${(made += 1)}`;
+				const write = (words: string) => ({
+					...{ name: { en: words }, description: {}, seoTitle: {}, seoDescription: {} },
+					...{ slug, parentId: null, alsoUnder: [] },
+				});
+				const { id } = await taxonomy.saveCategory(null, AdminCategoryWrite.parse(write('Silk')), OWNER_ID);
+				const row = async () => (await taxonomy.listCategories()).find((one) => one.id === id);
+				return {
+					copy: async () => (await row())?.updatedAt ?? null,
+					save: (words, expectedUpdatedAt) => {
+						const form = AdminCategoryUpdate.parse({ ...write(words), expectedUpdatedAt });
+						return taxonomy.saveCategory(id, form, OWNER_ID);
+					},
+					now: async () => (await row())?.name['en'],
+				};
+			},
+		],
+		[
+			'a question of the FAQ',
+			async () => {
+				const content = at(ContentService);
+				const write = (words: string) => ({ question: { en: words }, answer: { en: 'Yes.' }, scope: 'global' });
+				const first = FaqEntry.parse({ ...write('Do you ship?'), id: `faq_${(made += 1)}` });
+				const { id } = await content.addFaq(first, OWNER_ID);
+				const row = async () => (await content.adminFaq()).items.find((one) => one.id === id);
+				return {
+					copy: async () => (await row())?.updatedAt ?? null,
+					save: (words, expectedUpdatedAt) =>
+						content.saveFaq(id, FaqUpdate.parse({ ...write(words), expectedUpdatedAt }), OWNER_ID),
+					now: async () => (await row())?.question.en,
+				};
+			},
+		],
+		[
+			'an add-on template',
+			async () => {
+				const catalog = at(CatalogService);
+				const code = `blouse-${(made += 1)}`;
+				const save = (words: string, expectedUpdatedAt: string | null) => {
+					const write = { code, label: { en: words }, priceINR: 500, expectedUpdatedAt };
+					return catalog.saveAddonTemplate(AddonTemplateWrite.parse(write), OWNER_ID);
+				};
+				await save('Blouse', null);
+				const row = () => new MongoAddonTemplateRepository().findByCode(code);
+				return {
+					copy: async () => (await row())?.updatedAt ?? null,
+					save,
+					now: async () => (await row())?.label['en'],
+				};
+			},
+		],
+		[
+			'an old address',
+			async () => {
+				const sourcePath = `/old-${(made += 1)}`;
+				const save = (words: string, expectedUpdatedAt: string | null) => {
+					const write = { sourcePath, targetPath: `/${words}`, statusCode: 301, reason: 'manual' };
+					const form = SeoRedirectWrite.parse({ ...write, expectedUpdatedAt });
+					return at(CatalogService).saveRedirect(form, OWNER_ID);
+				};
+				await save('first', null);
+				const row = () => new MongoSeoRedirectRepository().findBySource(sourcePath);
+				return {
+					copy: async () => (await row())?.updatedAt ?? null,
+					save,
+					now: async () => (await row())?.targetPath?.slice(1),
+				};
+			},
+		],
 	];
 
 	const older = {
@@ -344,5 +432,34 @@ describe.skipIf(!canRun())('a form filled before somebody else saved', { timeout
 		await stores.update(first, StoreLocationUpdate.parse({ ...store('Shyambazar'), expectedUpdatedAt }), OWNER_ID);
 		const rows = (await stores.list()).filter((row) => [first, second].includes(row.store.id));
 		expect(rows.map((row) => row.store.name['en'])).toEqual(['Gariahat', 'Shyambazar']);
+	});
+
+	it('a new add-on template or old address never takes the place of one that is there', async () => {
+		const catalog = at(CatalogService);
+		const blouse = { code: 'blouse-of-two', label: { en: 'Blouse' }, priceINR: 500, expectedUpdatedAt: null };
+		const old = { sourcePath: '/old-of-two', targetPath: '/first', statusCode: 301, reason: 'manual' };
+		const adds: (() => Promise<unknown>)[] = [
+			() => catalog.saveAddonTemplate(AddonTemplateWrite.parse(blouse), OWNER_ID),
+			() => catalog.saveRedirect(SeoRedirectWrite.parse({ ...old, expectedUpdatedAt: null }), OWNER_ID),
+		];
+		for (const add of adds) {
+			const ended = await raceAtOnce(2, add);
+			expect(ended.filter(({ ok }) => !ok)).toMatchObject([{ error: older }]);
+		}
+	});
+
+	it('an add-on template is saved after a product came to name it: that is not on its form', async () => {
+		const templates = new MongoAddonTemplateRepository();
+		const write = { code: 'blouse-named', label: { en: 'Blouse' }, priceINR: 500 };
+		const { updatedAt } = await at(CatalogService).saveAddonTemplate(
+			AddonTemplateWrite.parse({ ...write, expectedUpdatedAt: null }),
+			OWNER_ID,
+		);
+		await templates.claim(write.code);
+		await at(CatalogService).saveAddonTemplate(
+			AddonTemplateWrite.parse({ ...write, priceINR: 700, expectedUpdatedAt: updatedAt }),
+			OWNER_ID,
+		);
+		expect((await templates.findByCode(write.code))?.priceINR).toBe(700);
 	});
 });

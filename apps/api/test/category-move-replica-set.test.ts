@@ -9,7 +9,8 @@ import { AdminCategoryWrite } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
-import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, service, shutDown } from './accuracy/boot';
+import { saveCategoryForm } from './category-form';
 
 /**
  * A category given a new parent and a new address in one save, with a category under it: every place in the menu follows
@@ -35,7 +36,7 @@ describe.skipIf(!canRun())('a category moved and given a new address in one save
 			alsoUnder: [],
 		});
 	const save = (id: string | null, body: AdminCategoryWrite) =>
-		service(app, TaxonomyService).saveCategory(id, body, OWNER_ID);
+		saveCategoryForm(service(app, TaxonomyService), id, body);
 	const added = async (...given: Parameters<typeof form>) => (await save(null, form(...given))).id;
 	/** The main place of a category, with the path key the shop finds it by. */
 	const place = async (categoryId: string) => {

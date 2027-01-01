@@ -25,6 +25,7 @@ import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { meanwhile } from './accuracy/meanwhile';
 import { oneStore } from './accuracy/one-store';
+import { saveCategoryForm } from './category-form';
 
 /**
  * A page given an address it had before, or one another page had: the address leads nowhere else any more, the one it
@@ -53,11 +54,11 @@ describe.skipIf(!canRun())('an address given back', { timeout: 60_000 }, () => {
 			() => 'saved',
 			(error: Error) => `${error.name}: ${error.message}`,
 		);
-	const typed = (sourcePath: string, targetPath: string) =>
-		at(CatalogService).saveRedirect(
-			{ sourcePath, targetPath, statusCode: 301, reason: 'manual' } as SeoRedirectWrite,
-			OWNER_ID,
-		);
+	const typed = async (sourcePath: string, targetPath: string) => {
+		const expectedUpdatedAt = (await addresses.findBySource(sourcePath))?.updatedAt ?? null;
+		const row: SeoRedirectWrite = { sourcePath, targetPath, statusCode: 301, reason: 'manual', expectedUpdatedAt };
+		return at(CatalogService).saveRedirect(row, OWNER_ID);
+	};
 	/** The edit log's lines about an old address that went. */
 	const removed = async (sourcePath: string) =>
 		(await AuditLogModel.find({ action: 'catalog.redirect.remove', entityId: sourcePath }).lean().exec()).map(
@@ -93,7 +94,8 @@ describe.skipIf(!canRun())('an address given back', { timeout: 60_000 }, () => {
 			);
 		const save = async (id: string | null, slug: string, parentId = root, alsoUnder: string[] = []) =>
 			(
-				await at(TaxonomyService).saveCategory(
+				await saveCategoryForm(
+					at(TaxonomyService),
 					id,
 					AdminCategoryWrite.parse({
 						name: { en: slug },
@@ -106,7 +108,6 @@ describe.skipIf(!canRun())('an address given back', { timeout: 60_000 }, () => {
 						parentId: parentId || null,
 						alsoUnder,
 					}),
-					OWNER_ID,
 				)
 			).id;
 		beforeEach(async () => {

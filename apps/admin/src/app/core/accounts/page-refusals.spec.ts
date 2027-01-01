@@ -218,7 +218,6 @@ const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Reco
 			safe_mode_super_admin_only: {},
 			page_review_not_yours: {},
 			import_other_page: {},
-			stale_revision: {},
 		},
 	],
 	[

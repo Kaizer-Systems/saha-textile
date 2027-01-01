@@ -20,6 +20,9 @@ const TAX_INVOICES =
 const MONEY_SCREENS =
 	/[\\/](books-dates|business-set-off|date-settings|eway-times|money-screens|opening-stock|party-money|tds-payments)\.admin\.spec\.ts$/;
 
+/** The one that empties the details papers print, and the one that gives the company another name (`admin-shop-details`). */
+const SHOP_DETAILS = /[\\/](shop-details|detail-changes)\.admin\.spec\.ts$/;
+
 /**
  * Pays at the test gateway in every case, so it is listed only when the gateway simulator runs: in the gateway round of
  * `pnpm e2e:stack`, which names it in E2E_GATEWAY_SIMULATOR_URL.
@@ -69,13 +72,7 @@ export default defineConfig({
 		{
 			name: 'admin',
 			testMatch: /admin\.spec\.ts/,
-			testIgnore: [
-				/dark-mode\.admin\.spec\.ts/,
-				/shop-details\.admin\.spec\.ts/,
-				MONEY_SCREENS,
-				TAX_INVOICES,
-				...NEEDS_GATEWAY,
-			],
+			testIgnore: [/dark-mode\.admin\.spec\.ts/, SHOP_DETAILS, MONEY_SCREENS, TAX_INVOICES, ...NEEDS_GATEWAY],
 			dependencies: ['admin-setup'],
 			use: {
 				...devices['Desktop Chrome'],
@@ -83,11 +80,11 @@ export default defineConfig({
 				storageState: 'node_modules/.cache/playwright/admin-state.json',
 			},
 		},
-		// Shop details empties the phone and the email papers print, so it runs after every other admin spec rather than
-		// beside the business flows that buy stock.
+		// Shop details empties the phone and the email papers print, and detail-changes renames the company for a moment: they
+		// run after every other admin spec rather than beside the business flows that buy stock.
 		{
 			name: 'admin-shop-details',
-			testMatch: /shop-details\.admin\.spec\.ts/,
+			testMatch: SHOP_DETAILS,
 			dependencies: ['admin'],
 			use: {
 				...devices['Desktop Chrome'],

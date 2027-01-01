@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
+
 import type { MediaAsset, MediaReplacement, SpotLuminance } from '@saha-textile/contracts';
 import {
 	type MediaAssetChange,
@@ -97,6 +100,9 @@ const olderVersionsFilter = (profileKey: string, version: number) => ({
 	trashedAt: null,
 	versions: { $elemMatch: { profileKey, state: 'ready', profileVersion: { $lt: version } } },
 });
+
+/** A run that waits for a photo's files to be deleted asks again this often. */
+const HELD_ASK_MS = 250;
 
 /**
  * A Replace cleared in one write: the file of its new photo goes among the kept files, due now, so that nothing that stops
@@ -267,7 +273,44 @@ export class MongoMediaAssetRepository
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
-		return doc ? toAsset(doc) : null;
+		if (!doc) return null;
+		await this.filesGone(assetId);
+		return toAsset(doc);
+	}
+
+	/** The time of a change stays as it was: the safety net puts waiting work back by it. */
+	async holdFiles(assetIds: readonly string[], ms: number): Promise<string> {
+		const hold = randomUUID();
+		const running = {
+			$filter: {
+				input: { $ifNull: ['$filesHeld', []] },
+				as: 'one',
+				cond: { $gt: ['$$one.until', '$$NOW'] },
+			},
+		};
+		await MediaAssetModel.updateMany(
+			{ _id: { $in: [...assetIds] } },
+			[{ $set: { filesHeld: { $concatArrays: [running, [{ hold, until: { $add: ['$$NOW', ms] } }]] } } }],
+			{ updatePipeline: true, timestamps: false },
+		).exec();
+		return hold;
+	}
+
+	async releaseFiles(assetIds: readonly string[], hold: string): Promise<void> {
+		await MediaAssetModel.updateMany(
+			{ _id: { $in: [...assetIds] } },
+			{ $pull: { filesHeld: { hold } } },
+			{ timestamps: false },
+		).exec();
+	}
+
+	/**
+	 * Answers once no deletion of the photo's files is under way. Asked after the photo was taken, so that a deletion that
+	 * starts later sees in the record that its pictures are being made.
+	 */
+	private async filesGone(assetId: string): Promise<void> {
+		const held = { _id: assetId, $expr: { $gt: [{ $max: '$filesHeld.until' }, '$$NOW'] } };
+		while (await MediaAssetModel.exists(held).exec()) await pause(HELD_ASK_MS);
 	}
 
 	async settleVersions(input: Parameters<MediaAssetRepository['settleVersions']>[0]): Promise<MediaAsset | null> {
@@ -375,7 +418,9 @@ export class MongoMediaAssetRepository
 					updatePipeline: true,
 				});
 		const doc = await moving.lean<MediaAssetDoc>().exec();
-		return doc ? toAsset(doc) : null;
+		if (!doc) return null;
+		if (change?.phase === 'making') await this.filesGone(assetId);
+		return toAsset(doc);
 	}
 
 	async finishReplace(input: Parameters<MediaAssetRepository['finishReplace']>[0]): Promise<MediaAsset | null> {
@@ -514,8 +559,12 @@ export class MongoMediaAssetRepository
 	 * must have confirmed `countReferences === 0` and that the grace period elapsed;
 	 * removing the Spaces objects is the caller's job too, since storage is a separate port.
 	 */
-	async hardDelete(assetId: string): Promise<void> {
-		await MediaAssetModel.deleteOne({ _id: assetId }).exec();
+	async hardDelete(assetId: string, from?: readonly MediaAsset['processing']['state'][]): Promise<boolean> {
+		const { deletedCount } = await MediaAssetModel.deleteOne({
+			_id: assetId,
+			...(from ? { 'processing.state': { $in: [...from] } } : {}),
+		}).exec();
+		return deletedCount > 0;
 	}
 
 	async hardDeleteTrashed(photos: ReadonlyArray<{ id: string; trashedAt: string }>): Promise<void> {

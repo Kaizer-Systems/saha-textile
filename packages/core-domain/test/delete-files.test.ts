@@ -2,7 +2,9 @@ import type { ImageDerivative, MediaAsset, MediaReplacement, MediaVersion } from
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+	DELETE_WITHIN_MS,
 	FILES_WAIT_MS,
+	HOLD_FILES_MS,
 	SEEDED_MEDIA_PROFILES,
 	SEEDED_MEDIA_ROLES,
 	deleteFiles,
@@ -85,21 +87,35 @@ const photo = (overrides: Partial<MediaAsset> = {}): MediaAsset => ({
 	...overrides,
 });
 
-/** A bucket with these files, and the records the job asks. */
-const worker = (stored: string[], records: () => MediaAsset[], feed: unknown = null) => {
+/** A bucket with these files, and the records the job asks. `steps` is what the job does, in its order. */
+const worker = (stored: string[], records: () => MediaAsset[], emailRows: string[] = []) => {
 	const bucket = new Set(stored);
+	const steps: string[] = [];
 	const queued: { job: MediaJob; delayMs: number | undefined }[] = [];
 	const purged: string[] = [];
-	const findManyByIds = vi.fn(async (ids: readonly string[]) => records().filter((row) => ids.includes(row.id)));
+	const findManyByIds = vi.fn(async (ids: readonly string[]) => {
+		steps.push('read');
+		return records().filter((row) => ids.includes(row.id));
+	});
+	const deleteMany = vi.fn(async (keys: readonly string[], _options?: { withinMs?: number }) => {
+		steps.push('delete');
+		keys.forEach((key) => bucket.delete(key));
+	});
 	const deps: DeleteFilesDeps = {
-		assets: { findManyByIds },
-		settings: { get: vi.fn(async () => feed) as never },
-		storage: { deleteMany: async (keys) => keys.forEach((key) => bucket.delete(key)) },
+		assets: {
+			findManyByIds,
+			holdFiles: async (ids, ms) => (steps.push(`hold ${ids.join()} ${ms}`), 'hold_1'),
+			releaseFiles: async (ids, hold) => void steps.push(`release ${ids.join()} ${hold}`),
+		},
+		emailPictures: {
+			findByKeys: async (keys) => emailRows.filter((key) => keys.includes(key)).map((key) => ({ key })) as never,
+		},
+		storage: { deleteMany },
 		cdn: { purgeUrls: async (urls) => void purged.push(...urls) },
 		queue: { enqueue: async (job, options) => void queued.push({ job, delayMs: options?.delayMs }) },
 		now: () => NOW,
 	};
-	return { deps, bucket, queued, purged, findManyByIds };
+	return { deps, bucket, queued, purged, steps, findManyByIds, deleteMany };
 };
 const job = (keys: string[], more: { urls?: string[] } = {}) => ({
 	type: 'delete-objects' as const,
@@ -121,7 +137,7 @@ describe('the worker deletes stored files nobody names', () => {
 		const run = worker([CARD, ORIGINAL, LEFT, kept, due], () => [row]);
 		await expect(
 			deleteFiles(run.deps, job([CARD, ORIGINAL, LEFT, kept, due], { urls: ['https://cdn.example.test/left'] })),
-		).resolves.toEqual({ deleted: 2, kept: 3, waiting: 0 });
+		).resolves.toEqual({ deleted: 2, kept: 3, waiting: 0, unknown: [] });
 		expect([...run.bucket]).toEqual([CARD, ORIGINAL, kept]);
 		expect(run.purged).toEqual(['https://cdn.example.test/left']);
 		expect(run.queued).toEqual([]);
@@ -159,6 +175,7 @@ describe('the worker deletes stored files nobody names', () => {
 			deleted: 1,
 			kept: 1,
 			waiting: 1,
+			unknown: [],
 		});
 		expect([...run.bucket]).toEqual([CARD, LEFT]);
 		expect(run.queued).toEqual([{ job: job([LEFT], { urls: ['u'] }), delayMs: FILES_WAIT_MS }]);
@@ -175,17 +192,58 @@ describe('the worker deletes stored files nobody names', () => {
 		expect(there.bucket.size).toBe(1);
 	});
 
-	it('a video’s picture the shop shows stays; one no list holds goes', async () => {
-		const row = (posterKey: string | null) => ({ videoId: 'v', posterKey });
-		const run = worker(['youtube/a.webp', 'youtube/b.webp', 'youtube/c.webp'], () => [], {
-			videos: [row('youtube/a.webp'), row(null)],
-			shorts: [row('youtube/b.webp')],
+	it('an email picture Clean up lists stays; one it no longer lists goes', async () => {
+		const listed = 'media/email/med_gone/red-300w-aaaaaaaa.jpg';
+		const removed = 'media/email/med_gone/red-150w-bbbbbbbb.jpg';
+		const older = 'media/med_gone/red-email-thumb-300w-cccccccc.jpg';
+		const run = worker([listed, removed, older], () => [], [listed, older]);
+		await expect(deleteFiles(run.deps, job([listed, removed, older]))).resolves.toMatchObject({
+			deleted: 1,
+			kept: 2,
 		});
-		await deleteFiles(run.deps, job(['youtube/a.webp', 'youtube/b.webp', 'youtube/c.webp']));
-		expect([...run.bucket]).toEqual(['youtube/a.webp', 'youtube/b.webp']);
-		const empty = worker(['youtube/a.webp'], () => []);
-		await deleteFiles(empty.deps, job(['youtube/a.webp']));
-		expect(empty.bucket.size).toBe(0);
+		expect([...run.bucket]).toEqual([listed, older]);
+	});
+
+	it('a file at an address it can’t ask about stays, and is named', async () => {
+		const others = [
+			'youtube/a-aaaaaaaa.webp',
+			'email/med_p/red-300w-aaaaaaaa.jpg',
+			'brand/loaders/a.webp',
+			'gift-cards/designs/gcd_1/v1/art-600w.webp',
+			'document-signatures/sig_1.png',
+			'zips/zip_1.zip',
+			'media/loose.webp',
+		];
+		const run = worker([...others, LEFT], () => [photo()]);
+		await expect(deleteFiles(run.deps, job([...others, LEFT]))).resolves.toEqual({
+			deleted: 1,
+			kept: 0,
+			waiting: 0,
+			unknown: others,
+		});
+		expect([...run.bucket]).toEqual(others);
+	});
+
+	it('holds the photos before it asks, and until storage has answered', async () => {
+		const other = 'media/med_x/original.jpg';
+		const run = worker([LEFT, other], () => [photo()]);
+		await deleteFiles(run.deps, job([LEFT, other, CARD]));
+		expect(run.steps).toEqual([
+			`hold med_p,med_x ${HOLD_FILES_MS}`,
+			'read',
+			'delete',
+			'release med_p,med_x hold_1',
+		]);
+		expect(run.deleteMany).toHaveBeenCalledExactlyOnceWith([LEFT, other], { withinMs: DELETE_WITHIN_MS });
+		expect(HOLD_FILES_MS).toBeGreaterThan(DELETE_WITHIN_MS);
+	});
+
+	it('leaves the hold to run out when storage didn’t answer: it may still carry the deletion out', async () => {
+		const run = worker([LEFT], () => [photo()]);
+		run.deleteMany.mockRejectedValueOnce(new Error('storage is away'));
+		await expect(deleteFiles(run.deps, job([LEFT], { urls: ['u'] }))).rejects.toThrow('storage is away');
+		expect(run.steps).toEqual([`hold med_p ${HOLD_FILES_MS}`, 'read']);
+		expect([run.purged, run.queued]).toEqual([[], []]);
 	});
 });
 

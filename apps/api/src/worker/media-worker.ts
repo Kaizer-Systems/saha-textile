@@ -407,8 +407,10 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				job,
 			),
 		'delete-objects': async (job) => {
-			const files = await deleteFiles({ assets, settings, storage, cdn, queue, now }, job);
-			if (files.kept) logger.log(`Files: ${files.kept} not deleted, a photo or a video shows them again`);
+			const files = await deleteFiles({ assets, emailPictures, storage, cdn, queue, now }, job);
+			if (files.kept) logger.log(`Files: ${files.kept} not deleted, a photo or Clean up names them`);
+			if (files.unknown.length)
+				logger.warn(`Files not deleted, they belong to no photo: ${files.unknown.slice(0, 20).join(', ')}`);
 			return files;
 		},
 		purge: (job) => cdn.purgeUrls(job.urls),
@@ -429,7 +431,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			}
 			const refreshed = await refreshYouTubeFeed({ youtube, settings, now });
 			// Our CDN copies of the pictures; a failure here never undoes the refreshed list.
-			const posters = await copyYouTubePosters({ youtube, codec, storage, queue, settings }).catch((error) => {
+			const posters = await copyYouTubePosters({ youtube, codec, storage, cdn, settings }).catch((error) => {
 				logger.warn(`YouTube posters not copied: ${String(error)}`);
 				return null;
 			});

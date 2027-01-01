@@ -3,7 +3,7 @@ title: Testing and coverage
 description: The test layers and where each lives, how pnpm coverage measures every workspace against the 100% floor, database tests and their test databases, the opt-in suites, race tests, browser tests on production builds, the speed gate and what CI runs.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: tests vitest unit coverage 100 floor COVERAGE_FLOOR pnpm coverage denominator database tests RUN_DB_IT test database saha_textile_it test login race tests two copies playwright e2e stack speed gate lighthouse pagespeed CI jobs pipeline local
 source_of_truth:
     - package.json
@@ -60,6 +60,9 @@ pnpm --filter @saha-textile/api exec vitest run test/cash.test.ts   # one file
 - **Built packages.** A workspace's tests read the other workspaces from their built output. `pnpm test` builds them first (`test` depends on `^build` in `turbo.json`); before running Vitest directly in a fresh checkout, run `pnpm turbo run build --filter="./packages/*"`.
 - **The build cache.** Every working copy on a computer shares one Turborepo cache. A cached build keeps `dist/` and the compiler's own record of it (`*.tsbuildinfo`) together, both listed under `outputs` in `turbo.json`. Without the record, a copy that went back to older code and then forward again kept old files in `dist/`, and the cache handed them to the other copies.
 - **What a unit test covers.** Core rules are tested with plain values and in-memory ports. An API service is tested with its ports replaced by in-memory implementations, so a refusal, a permission and a posting are each asserted without a database. An adapter is tested against its provider's client replaced at the boundary.
+- **Nothing answers from outside.** A test gives every gateway and search server its component or service reaches for. One left real asks the address of the local API: on a developer's machine the running API answers and hides the gap, and in CI nothing does, so the test waits until its time is over.
+- **The day.** A test that expects a day, a month or a year sets its own clock (`vi.useFakeTimers` with `setSystemTime`) or works the day out from today in India (`todayInIndia` of `@saha-textile/core-domain/days`). It holds on every day, the first of January and of April included, and while the computer's clock still shows the day before India's.
+- **Time.** A test in the admin, the API and the Mongo adapter may take 15 seconds (`testTimeout` in their Vitest settings), because CI runs them with coverage on a few shared cores.
 - **Names.** `mock`, `fake`, `dummy` and `stub` are fine inside tests and test helpers and nowhere else ([Engineering standards](../governance/engineering-standards.md#names)).
 
 ## Coverage

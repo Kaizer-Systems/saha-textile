@@ -144,9 +144,9 @@ export class SharpImageCodec implements ImageCodecPort, ImageCutPort {
 	}
 
 	async render(original: Uint8Array, spec: ImageRenderSpec): Promise<RenderedImage> {
-		const { bytes } = await this.readable(original);
-		if (spec.fit === 'blur') return this.renderBlurFill(bytes, spec);
-		if (spec.fit === 'story') return this.renderStory(bytes, spec);
+		const { bytes, kind } = await this.readable(original);
+		if (spec.fit === 'blur') return this.renderBlurFill(bytes, spec, kind);
+		if (spec.fit === 'story') return this.renderStory(bytes, spec, kind);
 		if (spec.fit === 'pad' && spec.inset) return this.renderInset(bytes, spec, spec.inset);
 		const background = colourOf(spec.background);
 		// A cover crop with a focal point keeps the window around it; otherwise (or with no size to place it by)
@@ -200,20 +200,30 @@ export class SharpImageCodec implements ImageCodecPort, ImageCutPort {
 	 * enlargement of itself. Richer than white bands in a WhatsApp or social card, and the photo
 	 * stays the clear subject. With a logo, a white strip along the foot carries it at the right.
 	 */
-	private async renderBlurFill(bytes: Uint8Array, spec: ImageRenderSpec): Promise<RenderedImage> {
+	private async renderBlurFill(
+		bytes: Uint8Array,
+		spec: ImageRenderSpec,
+		kind: PhotoKind | null,
+	): Promise<RenderedImage> {
 		const width = spec.width;
 		const height = spec.height ?? spec.width;
 		const photo = await this.base(bytes).resize({ width, height, fit: 'inside' }).toBuffer();
 		const layers: sharp.OverlayOptions[] = [{ input: photo, gravity: 'centre' }];
 		if (spec.stripLogo) layers.push(...(await this.brandStrip(spec.stripLogo, width, height)));
-		return this.finish(this.encodeCard(sharp(await this.backdrop(bytes, width, height)).composite(layers), spec));
+		return this.finish(
+			this.encodeCard(sharp(await this.backdrop(bytes, width, height, kind)).composite(layers), spec),
+		);
 	}
 
 	/**
 	 * The tall Status/Story card (1080×1920): the blurred fill, an empty dark band near the top for
 	 * the words the shopper's phone writes, and the whole photo below it, uncropped.
 	 */
-	private async renderStory(bytes: Uint8Array, spec: ImageRenderSpec): Promise<RenderedImage> {
+	private async renderStory(
+		bytes: Uint8Array,
+		spec: ImageRenderSpec,
+		kind: PhotoKind | null,
+	): Promise<RenderedImage> {
 		const width = spec.width;
 		const height = spec.height ?? Math.round((width * 16) / 9);
 		const bandTop = Math.round(height * STORY_LAYOUT.band.top);
@@ -240,16 +250,21 @@ export class SharpImageCodec implements ImageCodecPort, ImageCutPort {
 				left: Math.round((width - photo.info.width) / 2),
 			},
 		];
-		return this.finish(this.encodeCard(sharp(await this.backdrop(bytes, width, height)).composite(layers), spec));
+		return this.finish(
+			this.encodeCard(sharp(await this.backdrop(bytes, width, height, kind)).composite(layers), spec),
+		);
 	}
 
-	/** The photo enlarged to fill the card, blurred and slightly darkened. */
-	private backdrop(bytes: Uint8Array, width: number, height: number): Promise<Buffer> {
-		return this.base(bytes)
+	/**
+	 * The photo enlarged to fill the card, blurred and slightly darkened, kept in the photo's own format until the card is
+	 * sharpened. A TIFF's is kept as a PNG: a TIFF can only be read from top to bottom, and the sharpening reads it in any order.
+	 */
+	private backdrop(bytes: Uint8Array, width: number, height: number, kind: PhotoKind | null): Promise<Buffer> {
+		const blurred = this.base(bytes)
 			.resize({ width, height, fit: 'cover', position: 'centre' })
 			.blur(Math.max(12, Math.round(width / 40)))
-			.modulate({ brightness: 0.82 })
-			.toBuffer();
+			.modulate({ brightness: 0.82 });
+		return (kind === 'tiff' ? blurred.png({ compressionLevel: 0 }) : blurred).toBuffer();
 	}
 
 	/** A white strip along the card's foot with the logo at its right, inset from the edges. */

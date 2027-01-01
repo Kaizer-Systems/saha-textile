@@ -1,6 +1,6 @@
 import { ImageDecodeError } from '@saha-textile/core-domain';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SharpImageCodec } from '../src/index.js';
 
@@ -35,6 +35,38 @@ describe('SharpImageCodec formats', () => {
 			expect(out.width).toBe(20);
 		}
 	});
+
+	it.each([
+		// A TIFF is read from top to bottom only, and the sharpening reads the background in any order: most cards 600 wide failed.
+		['tiff', 'png'],
+		['jpeg', 'jpeg'],
+		['png', 'png'],
+		['webp', 'webp'],
+		['gif', 'gif'],
+		['avif', 'heif'],
+	] as const)(
+		'keeps the blurred background of a photo in %s as %s until the card is sharpened',
+		async (own, kept) => {
+			const backdrop = vi.spyOn(codec as unknown as { backdrop: () => Promise<Buffer> }, 'backdrop');
+			const source = await bytesOf(solid()[own]());
+			for (const [fit, height] of [
+				['blur', 80],
+				['story', 107],
+			] as const) {
+				const card = await codec.render(source, {
+					width: 60,
+					height,
+					fit,
+					format: 'image/webp',
+					quality: 80,
+				} as never);
+				expect([card.width, card.height]).toEqual([60, height]);
+				const background = await backdrop.mock.results.at(-1)?.value;
+				expect((await sharp(background).metadata()).format).toBe(kept);
+			}
+			backdrop.mockRestore();
+		},
+	);
 
 	it('refuses an image over the pixel limit', async () => {
 		const small = new SharpImageCodec({ maxInputPixels: 10 });

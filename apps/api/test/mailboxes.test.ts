@@ -292,6 +292,7 @@ describe('MailboxBookkeeping.guard', () => {
 	it('marks a mailbox Google withdrew and answers 409', async () => {
 		const w = world();
 		const box = mailbox('care');
+		w.boxes.set(box.id, box);
 		await expect(
 			books(w).guard(box, async () => {
 				throw new MailboxAccessRevoked(box.address);

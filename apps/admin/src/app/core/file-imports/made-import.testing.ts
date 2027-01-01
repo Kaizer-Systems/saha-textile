@@ -32,8 +32,8 @@ export const madeImport = (over: Partial<FileImportView> = {}): FileImportView =
 	trouble: null,
 	startedBy: 'adm_1',
 	broughtInBy: null,
-	startedAt: '2027-01-02T04:00:00.000Z',
-	movedAt: '2027-01-02T04:00:00.000Z',
+	startedAt: '2027-01-02T04:00:00.000Z', // law-values:allow an example moment for specs
+	movedAt: '2027-01-02T04:00:00.000Z', // law-values:allow an example moment for specs
 	endedAt: null,
 	...over,
 });

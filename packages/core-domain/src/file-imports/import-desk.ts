@@ -1,0 +1,377 @@
+import type {
+	FileImport,
+	FileImportKind,
+	FileImportRow,
+	FileImportState,
+	FileImportTrouble,
+} from '@saha-textile/contracts';
+
+import {
+	ImportUnderWayError,
+	type FileImportRepository,
+	type FileImportRowRepository,
+	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
+} from '../ports/index';
+
+import { enterState } from './import-engine';
+import { afterEvent, type FileImportEvent } from './import-table';
+import type { ImportCounting } from './import-work';
+
+/** Why something a person asked for isn't done, as a code; its words are the API's. */
+export type ImportRefusal =
+	| 'import_under_way'
+	| 'import_not_found'
+	| 'import_not_now'
+	| 'import_changed'
+	| 'import_row_not_asked'
+	| 'import_rows_open'
+	| 'import_file_incomplete'
+	| 'import_columns_needed';
+
+export class ImportRefusedError extends Error {
+	constructor(
+		readonly code: ImportRefusal,
+		/** The import it is about, where the person should see how it stands. */
+		readonly file: FileImport | null = null,
+	) {
+		super(code);
+		this.name = 'ImportRefusedError';
+	}
+}
+
+/** Parts of an upload: as large as Media's, and larger for a file so large that it would take more than 10,000 of them. */
+const PART_BYTES = 16 * 1024 * 1024;
+const MOST_PARTS = 10_000;
+export const importPartBytes = (bytes: number): number => Math.max(PART_BYTES, Math.ceil(bytes / MOST_PARTS));
+/** How long a signed address for one part holds. */
+const PART_SECONDS = 3_600;
+/** An upload nobody goes on with is given up after this. */
+const NOTHING_ARRIVED_MS = 24 * 3_600_000;
+
+export interface ImportDeskParts {
+	readonly imports: FileImportRepository;
+	readonly rows: Pick<FileImportRowRepository, 'answer'>;
+	readonly files: Pick<
+		StoragePort,
+		| 'startMultipartUpload'
+		| 'createSignedPartUrl'
+		| 'listUploadedParts'
+		| 'completeMultipartUpload'
+		| 'abortMultipartUpload'
+		| 'look'
+	>;
+	readonly transactions: TransactionManagerPort;
+	readonly countings: readonly ImportCounting[];
+	/** The kinds for which a person says which heading holds what. */
+	readonly asksForColumns: (kind: FileImportKind) => boolean;
+	readonly now: () => Date;
+	/** A new id, and a key nobody can guess. */
+	readonly newId: () => string;
+}
+
+/** A step the kind refused: thrown so that nothing of the step stays. */
+class RefusedStep extends Error {
+	why: FileImportTrouble | null = null;
+}
+
+/** A file somebody wants to bring in. */
+export interface ImportAsked {
+	readonly kind: FileImportKind;
+	readonly placeId: string;
+	readonly name: string;
+	readonly bytes: number;
+	readonly sameness: string;
+	readonly by: string | null;
+}
+
+/**
+ * What people do with an import, and its last step: everything a request or the API's own job asks for. Each is one step
+ * that counts once, whoever presses twice; what may follow in which state is the table's alone.
+ */
+export class FileImportDesk {
+	constructor(private readonly parts: ImportDeskParts) {}
+
+	/**
+	 * A file to be brought in. The same file for the same place goes on where its upload stopped; another one waits until the
+	 * first has ended, or takes the place of one that stopped.
+	 */
+	async start(asked: ImportAsked): Promise<FileImport> {
+		const { kind, placeId, sameness } = asked;
+		const standing = await this.parts.imports.underWay(kind, placeId);
+		if (standing && standing.file.sameness === sameness && standing.file.bytes === asked.bytes) {
+			const same = afterEvent(standing.state, 'same_file');
+			if (same === 'same' || same === 'stays') return this.withUpload(standing);
+		}
+		if (standing && afterEvent(standing.state, 'another_file') === 'no')
+			throw new ImportRefusedError('import_under_way', standing);
+		const made = this.made(asked);
+		try {
+			await this.parts.transactions.withTransaction(async (context) => {
+				if (standing && !(await this.move(standing, 'removing', {}, context)))
+					throw new ImportRefusedError('import_changed', standing);
+				await this.parts.imports.insert(made, context);
+			});
+		} catch (error) {
+			if (!(error instanceof ImportUnderWayError)) throw error;
+			const other = await this.parts.imports.underWay(kind, placeId);
+			if (other?.file.sameness === sameness) return this.withUpload(other);
+			throw new ImportRefusedError('import_under_way', other);
+		}
+		return this.withUpload(made);
+	}
+
+	private made({ kind, placeId, name, bytes, sameness, by }: ImportAsked): FileImport {
+		const now = this.parts.now().toISOString();
+		const id = `imp_${this.parts.newId()}`;
+		return {
+			id,
+			kind,
+			placeId,
+			state: 'arriving',
+			run: 1,
+			file: {
+				name,
+				bytes,
+				sameness,
+				key: `imports/${id}/${this.parts.newId()}`,
+				uploadId: null,
+				parts: 0,
+				etag: null,
+			},
+			head: null,
+			columns: null,
+			at: { byte: 0, line: 1, number: 1, row: 1 },
+			rows: null,
+			sums: {},
+			marks: {},
+			found: {},
+			open: 0,
+			check: {},
+			choices: 0,
+			begun: 0,
+			singlyTo: 0,
+			written: false,
+			tidied: false,
+			waiting: null,
+			trouble: null,
+			startedBy: by,
+			startedAt: now,
+			movedAt: now,
+			endedAt: null,
+		};
+	}
+
+	/** The import with its upload begun: the storage is asked after the record stands, and one upload of two is kept. */
+	private async withUpload(file: FileImport): Promise<FileImport> {
+		const { key } = file.file;
+		if (file.state !== 'arriving' || file.file.uploadId || !key) return file;
+		const { uploadId } = await this.parts.files.startMultipartUpload({
+			key,
+			contentType: 'application/octet-stream',
+		});
+		// Its `run` grows with it: of two that begin one at the same moment, the first stands.
+		const from = { state: file.state, run: file.run };
+		const to = { file: { ...file.file, uploadId }, run: file.run + 1, movedAt: this.parts.now().toISOString() };
+		const kept = await this.parts.imports.change(file.id, from, to);
+		if (kept) return kept;
+		await this.parts.files.abortMultipartUpload({ key, uploadId });
+		return this.found(file.id);
+	}
+
+	private async found(id: string): Promise<FileImport> {
+		const file = await this.parts.imports.find(id);
+		if (!file) throw new ImportRefusedError('import_not_found');
+		return file;
+	}
+
+	/** Changes the import to a state, if it still stands as it was read; null when it moved meanwhile. */
+	private move(
+		file: FileImport,
+		state: FileImportState,
+		more: Partial<FileImport>,
+		context?: TransactionContext,
+	): Promise<FileImport | null> {
+		const from = { state: file.state, run: file.run, choices: file.choices };
+		const to = { ...more, ...enterState({ ...file, ...more }, state, this.parts.now()) };
+		return this.parts.imports.change(file.id, from, to, context);
+	}
+
+	/**
+	 * One press: what follows from it, or how the import stands where nothing does. Whoever presses at the same moment as
+	 * somebody else is answered by what the other one's press has made of it.
+	 */
+	private async press(
+		id: string,
+		event: FileImportEvent,
+		more: (file: FileImport) => Partial<FileImport> | Promise<Partial<FileImport>>,
+	): Promise<FileImport> {
+		for (;;) {
+			const file = await this.found(id);
+			const next = this.follows(file, event);
+			if (!next) return file;
+			const moved = await this.move(file, next, await more(file));
+			if (moved) return moved;
+		}
+	}
+
+	/** What follows from an event; null when the import stays as it is, as after a second press. */
+	private follows(file: FileImport, event: FileImportEvent): FileImportState | null {
+		const answer = afterEvent(file.state, event, this.parts.asksForColumns(file.kind));
+		if (answer === 'same' || answer === 'stays') return null;
+		if (answer === 'no' || answer === 'late' || answer === 'new' || answer === 'row')
+			throw new ImportRefusedError('import_not_now', file);
+		return answer;
+	}
+
+	/** The parts that arrived already, and a signed address for each of these parts. */
+	async uploadParts(id: string, numbers: readonly number[]) {
+		const file = await this.found(id);
+		const { key, uploadId, bytes } = file.file;
+		if (file.state !== 'arriving' || !key || !uploadId) throw new ImportRefusedError('import_not_now', file);
+		const arrived = await this.parts.files.listUploadedParts({ key, uploadId });
+		const urls = [];
+		for (const partNumber of numbers) {
+			const expiresInSeconds = PART_SECONDS;
+			const url = await this.parts.files.createSignedPartUrl({ key, uploadId, partNumber, expiresInSeconds });
+			urls.push({ partNumber, url });
+		}
+		return {
+			partBytes: importPartBytes(bytes),
+			arrived: arrived.map(({ partNumber, size }) => ({ partNumber, size })),
+			urls,
+		};
+	}
+
+	/** All of the file has arrived: it is put together in the storage, looked at, and read from then on. */
+	async fileFinished(id: string): Promise<FileImport> {
+		return this.press(id, 'file_finished', async (file) => {
+			const { key, uploadId, bytes } = file.file;
+			const incomplete = new ImportRefusedError('import_file_incomplete', file);
+			if (!key || !uploadId) throw incomplete;
+			// Put together already when the answer to a first press got lost: then it stands there whole.
+			if (!(await this.parts.files.look(key))) {
+				const arrived = await this.parts.files.listUploadedParts({ key, uploadId });
+				if (arrived.reduce((sum, { size }) => sum + size, 0) !== bytes) throw incomplete;
+				await this.parts.files.completeMultipartUpload({ key, uploadId });
+			}
+			const stored = await this.parts.files.look(key);
+			if (stored?.bytes !== bytes) throw incomplete;
+			return { file: { ...file.file, uploadId: null, etag: stored.etag } };
+		});
+	}
+
+	/** Which heading holds what. Every column named is one of the heading's. */
+	async pickColumns(id: string, columns: Readonly<Record<string, number>>): Promise<FileImport> {
+		return this.press(id, 'columns_picked', (file) => {
+			const width = file.head?.heading.length ?? 0;
+			if (!Object.values(columns).length || Object.values(columns).some((column) => column >= width))
+				throw new ImportRefusedError('import_columns_needed', file);
+			return { columns: { ...columns } };
+		});
+	}
+
+	/** What a person says to a row that needs it. Everybody's other answers stay. */
+	async answer(id: string, row: number, answer: NonNullable<FileImportRow['answer']>): Promise<FileImport> {
+		return this.parts.transactions.withTransaction(async (context) => {
+			const file = await this.parts.imports.find(id, context);
+			if (!file) throw new ImportRefusedError('import_not_found');
+			if (afterEvent(file.state, 'row_answered') !== 'stays')
+				throw new ImportRefusedError('import_not_now', file);
+			const answered = await this.parts.rows.answer(id, row, answer, context);
+			if (!answered) throw new ImportRefusedError('import_row_not_asked', file);
+			const from = { state: file.state, run: file.run, choices: file.choices };
+			const to = {
+				open: file.open - (answered.first ? 1 : 0),
+				choices: file.choices + 1,
+				movedAt: this.parts.now().toISOString(),
+			};
+			const moved = await this.parts.imports.change(id, from, to, context);
+			if (!moved) throw new ImportRefusedError('import_changed', file);
+			return moved;
+		});
+	}
+
+	/** "Bring in", for the choices the person looked at; also "Try again" after a refused last step. */
+	async bringIn(id: string, choices: number): Promise<FileImport> {
+		return this.press(id, 'bring_in', (file) => {
+			if (file.open) throw new ImportRefusedError('import_rows_open', file);
+			if (file.choices !== choices) throw new ImportRefusedError('import_changed', file);
+			return { trouble: null };
+		});
+	}
+
+	/** Back to the choices after a refused last step: what was written is taken away first, the answers stay. */
+	async chooseAgain(id: string): Promise<FileImport> {
+		return this.press(id, 'choose_again', () => ({ trouble: null }));
+	}
+
+	async giveUp(id: string): Promise<FileImport> {
+		return this.press(id, 'give_up', () => ({}));
+	}
+
+	private counting(file: FileImport): ImportCounting {
+		const counting = this.parts.countings.find(({ kind }) => kind === file.kind);
+		if (!counting) throw new Error(`No import of the kind ${file.kind} counts here`);
+		return counting;
+	}
+
+	/**
+	 * The last step, asked for by the API's job and by nobody else: all of the import counts from this one moment on. When
+	 * the kind refuses, nothing is written and the import says why. Null when somebody else moved it meanwhile.
+	 */
+	async lastStep(file: FileImport): Promise<FileImport | null> {
+		const done = await this.inOneStep(file, 'brought_in', (context) => this.counting(file).count(file, context));
+		return done && 'code' in done ? this.move(file, 'needs_you', { trouble: done }) : done;
+	}
+
+	/** Takes back an import that counts: every reader answers as before it. A second press does nothing. */
+	async undo(id: string, by: string | null): Promise<FileImport | FileImportTrouble> {
+		for (;;) {
+			const file = await this.found(id);
+			const next = this.follows(file, 'undo');
+			if (!next) return file;
+			const done = await this.inOneStep(file, next, (context) => this.counting(file).uncount(file, by, context));
+			if (done) return done;
+		}
+	}
+
+	/**
+	 * The import's change of state and what goes with it, in one step. The reason, with nothing changed, when that is
+	 * refused; null when the import moved meanwhile.
+	 */
+	private async inOneStep(
+		file: FileImport,
+		state: FileImportState,
+		work: (context: TransactionContext) => Promise<FileImportTrouble | null>,
+	): Promise<FileImport | FileImportTrouble | null> {
+		const refusal = new RefusedStep();
+		return this.parts.transactions
+			.withTransaction(async (context) => {
+				const moved = await this.move(file, state, { trouble: null }, context);
+				if (!moved) return null;
+				refusal.why = await work(context);
+				if (refusal.why) throw refusal;
+				return moved;
+			})
+			.catch((error: unknown) => {
+				if (error === refusal && refusal.why) return refusal.why;
+				throw error;
+			});
+	}
+
+	/** An upload nobody went on with for a day is given up; true when this one is. */
+	async giveUpForgotten(file: FileImport): Promise<boolean> {
+		const { key, uploadId, parts } = file.file;
+		const quietMs = this.parts.now().getTime() - new Date(file.movedAt).getTime();
+		if (file.state !== 'arriving' || quietMs < NOTHING_ARRIVED_MS) return false;
+		// Parts go straight to the storage, so only it knows whether any came since it was last asked.
+		const arrived = key && uploadId ? await this.parts.files.listUploadedParts({ key, uploadId }) : [];
+		if (arrived.length === parts) return !!(await this.move(file, 'removing', {}));
+		const movedAt = this.parts.now().toISOString();
+		const from = { state: file.state, run: file.run };
+		await this.parts.imports.change(file.id, from, { file: { ...file.file, parts: arrived.length }, movedAt });
+		return false;
+	}
+}

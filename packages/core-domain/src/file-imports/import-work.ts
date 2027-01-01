@@ -1,0 +1,63 @@
+import type {
+	ExactSum,
+	FileImport,
+	FileImportKind,
+	FileImportMark,
+	FileImportRow,
+	FileImportTrouble,
+} from '@saha-textile/contracts';
+
+import type { TransactionContext } from '../ports/index';
+
+import type { RawRow } from './raw-rows';
+
+/** What a kind reads from one row: the same row always gives the same, since the file is read a second time to check. */
+export interface ReadRow {
+	readonly values: FileImportRow['values'];
+	readonly marks: readonly FileImportMark[];
+	/** The row's share of the sums its kind keeps, in paise. */
+	readonly sums: Readonly<Record<string, bigint>>;
+}
+
+/** One row as it was written where it will count, as text, to be compared with what was to be written. */
+export interface WrittenRow {
+	readonly row: number;
+	readonly text: string;
+}
+
+/**
+ * What one kind of file brings to the common way: how a row is read, what it is matched to, where it is written. Everything
+ * else (the batches, the stops, the sums, the check, giving up) is the same for all of them.
+ */
+export interface ImportWork {
+	readonly kind: FileImportKind;
+	/** A person says which heading holds what before the rows are read. */
+	readonly asksForColumns: boolean;
+	read(row: RawRow, file: FileImport): ReadRow;
+	/** What is wrong with the file as a whole, once all of it is read; null when nothing is. */
+	wrong(file: FileImport): FileImportTrouble | null;
+	/** What each row of a batch is matched to, in their order. It only reads. */
+	lookUp(
+		rows: readonly FileImportRow[],
+		file: FileImport,
+	): Promise<readonly Pick<FileImportRow, 'match' | 'found' | 'needs'>[]>;
+	/** Writes a batch where it will count, each row with the import's id, inside the batch's own step. Nobody sees it yet. */
+	write(rows: readonly FileImportRow[], file: FileImport, context: TransactionContext): Promise<void>;
+	/** What `write` is to have written for a row, with the answer a person gave it, and its share of the sums written. */
+	expected(row: FileImportRow, file: FileImport): { text: string; sums: Readonly<Record<string, bigint>> };
+	/** What stands there for the rows from one number to another, both included. */
+	written(file: FileImport, from: number, to: number): Promise<readonly WrittenRow[]>;
+	/** How many rows the import wrote, and their sums, as the database itself adds them up. */
+	writtenTotals(file: FileImport): Promise<{ rows: number; sums: Readonly<Record<string, ExactSum>> }>;
+	/** Takes away up to so many of what it wrote, and says how many those were: fewer than that when it is the last of it. */
+	takeAway(importId: string, atMost: number, context: TransactionContext): Promise<number>;
+}
+
+/** The last small step of a kind, and its undo: the one moment at which all of an import counts, or none of it any more. */
+export interface ImportCounting {
+	readonly kind: FileImportKind;
+	/** Makes it count, with its line in the edit log, in the step given; or says why it can't, and has written nothing. */
+	count(file: FileImport, context: TransactionContext): Promise<FileImportTrouble | null>;
+	/** Takes that back in the same way. */
+	uncount(file: FileImport, by: string | null, context: TransactionContext): Promise<FileImportTrouble | null>;
+}

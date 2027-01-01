@@ -1,0 +1,64 @@
+import type { FileLetters } from '@saha-textile/contracts';
+import { describe, expect, it } from 'vitest';
+
+import { readHead } from '../src/index';
+import { inBytes, readLetters } from './file-import-made-files';
+
+const head = (text: string, letters: FileLetters = 'utf-8', mark: number[] = [], whole = true) =>
+	readHead(new Uint8Array([...mark, ...inBytes(text, letters)]), whole, readLetters);
+const LIST = 'AWB No,Weight,Freight\nSR1001,0.5,"1,080.00"\nSR1002,1,90\n';
+
+describe('the start of a file', () => {
+	it('names the alphabet, what parts the cells, the heading and where the rows begin', () => {
+		const heading = ['AWB No', 'Weight', 'Freight'];
+		const rows = { line: 2, number: 2, heading };
+		expect(head(LIST)).toEqual({ ...rows, letters: 'utf-8', separator: ',', byte: 22 });
+		expect(head(LIST, 'utf-8', [0xef, 0xbb, 0xbf])).toEqual({
+			...rows,
+			letters: 'utf-8',
+			separator: ',',
+			byte: 25,
+		});
+		for (const [letters, mark] of [
+			['utf-16le', [0xff, 0xfe]],
+			['utf-16be', [0xfe, 0xff]],
+		] as const) {
+			expect(head(LIST, letters, [...mark])).toEqual({ ...rows, letters, separator: ',', byte: 46 });
+			expect(head(LIST, letters)).toEqual({ ...rows, letters, separator: ',', byte: 44 });
+		}
+		expect(head(LIST.replaceAll(',', '\t'))).toMatchObject({ separator: '\t', heading });
+		expect(head('a;b;c\n1,5;2;3\n')).toMatchObject({ separator: ';', heading: ['a', 'b', 'c'] });
+	});
+
+	it('passes over a title and an address, and counts them in the rows’ places', () => {
+		const text = `Freight for November\n\n"12, Park Street\nKolkata",\n${LIST}`;
+		expect(head(text)).toMatchObject({ heading: ['AWB No', 'Weight', 'Freight'], line: 6, number: 5 });
+		// A heading may have a cell or two without words.
+		expect(head('Bill,7\nAWB,,Freight,,Zone\nSR1,2,3,4,5\n')).toMatchObject({
+			heading: ['AWB', '', 'Freight', '', 'Zone'],
+		});
+		// A list of one column has one cell at most.
+		expect(head('AWB\nSR1\n')).toMatchObject({ heading: ['AWB'], byte: 4 });
+	});
+
+	it('takes the first part of a long file as it is, though its last row is cut', () => {
+		expect(head(LIST.slice(0, 40), 'utf-8', [], false)).toMatchObject({ byte: 22 });
+		expect(head('AWB No,Wei', 'utf-8', [], false)).toBe('file_without_heading');
+		expect(head('AWB No,Weight')).toMatchObject({ heading: ['AWB No', 'Weight'], byte: 13 });
+	});
+
+	it('says what a file is that it can’t read', () => {
+		const first = (...bytes: number[]) => readHead(new Uint8Array(bytes), true, readLetters);
+		expect(first()).toBe('file_empty');
+		expect(head(' \n\n')).toBe('file_empty');
+		expect(head('\n'.repeat(50), 'utf-8', [], false)).toBe('file_without_heading');
+		expect(head(`${'\n'.repeat(40)}AWB,Freight\n`)).toBe('file_without_heading');
+		expect(first(0x50, 0x4b, 0x03, 0x04, 0x14)).toBe('file_is_excel');
+		expect(first(0xd0, 0xcf, 0x11, 0xe0)).toBe('file_is_old_excel');
+		expect(first(0x25, 0x50, 0x44, 0x46)).toBe('file_is_pdf');
+		// Nil bytes at both places, or too few of them for letters of two bytes.
+		expect(first(0, 1, 2, 0, 0, 7)).toBe('file_not_text');
+		expect(first(...Array.from({ length: 30 }, () => 0x41), 0)).toBe('file_not_text');
+		expect(first(...Array.from({ length: 31 }, () => 0x41), 0)).toBe('file_not_text');
+	});
+});

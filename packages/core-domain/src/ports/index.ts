@@ -18,6 +18,7 @@ export * from './held-offer-sms.repository';
 export * from './sms-send-window.port';
 export * from './countries-not-offered.port';
 export * from './storage.port';
+export * from './file-import.repository';
 export * from './image-codec.port';
 export * from './image-analysis.port';
 export * from './cdn-purge.port';

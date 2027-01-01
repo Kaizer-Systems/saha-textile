@@ -1,0 +1,89 @@
+import type { ExactSum, FileImport, FileImportKind, FileImportRow, FileImportState } from '@saha-textile/contracts';
+
+import type { TransactionContext } from './transaction-manager.port';
+
+/** One import of this kind for this place is under way already: a unique index says so, also of two at the same moment. */
+export class ImportUnderWayError extends Error {
+	constructor() {
+		super('import_under_way');
+		this.name = 'ImportUnderWayError';
+	}
+}
+
+/** Where an import has to stand for a change of it. What isn't named is as good as any. */
+export interface ImportStand {
+	readonly state: FileImportState;
+	readonly run: number;
+	/** The row the next batch begins at: nobody else did the batch meanwhile. */
+	readonly row?: number;
+	/** What the person looked at is still what stands. */
+	readonly choices?: number;
+}
+
+/** The record of each file brought in, whatever its kind. */
+export interface FileImportRepository {
+	/** Saves a new one; refused with `ImportUnderWayError`. */
+	insert(made: FileImport, context: TransactionContext): Promise<void>;
+	find(id: string, context?: TransactionContext): Promise<FileImport | null>;
+	underWay(kind: FileImportKind, placeId: string, context?: TransactionContext): Promise<FileImport | null>;
+	/** Changes it if it still stands as named, and answers it as it is then; null when it has moved. */
+	change(
+		id: string,
+		from: ImportStand,
+		to: Partial<Omit<FileImport, 'id'>>,
+		context?: TransactionContext,
+	): Promise<FileImport | null>;
+	/**
+	 * What the worker does next: an import with work to do, whose wait is over, and that isn't among `except`. The one that
+	 * moved longest ago comes first, so several take turns.
+	 */
+	nextForWork(now: string, except: readonly string[]): Promise<FileImport | null>;
+}
+
+/** What the database itself adds up over the waiting rows of an import. */
+export interface ImportRowTotals {
+	readonly rows: number;
+	readonly first: number | null;
+	readonly last: number | null;
+	readonly sums: Readonly<Record<string, ExactSum>>;
+	readonly marks: Readonly<Record<string, number>>;
+	readonly found: Readonly<Record<string, number>>;
+	readonly open: number;
+}
+
+/** The rows of a file while its import is under way, in a place of their own for each import. */
+export interface FileImportRowRepository {
+	/** Makes the place for them; done twice, it stays as it is. */
+	open(importId: string): Promise<void>;
+	insert(importId: string, rows: readonly FileImportRow[], context: TransactionContext): Promise<void>;
+	/** Those from one number to another, both included, in their order. */
+	range(importId: string, from: number, to: number): Promise<FileImportRow[]>;
+	/** What each was matched to, and whether it needs an answer. An answer already given stays. */
+	match(
+		importId: string,
+		rows: readonly Pick<FileImportRow, 'row' | 'match' | 'found' | 'needs'>[],
+		context: TransactionContext,
+	): Promise<void>;
+	/** Answers one row, and says whether it is its first answer; null when there is no such row, or it needs none. */
+	answer(
+		importId: string,
+		row: number,
+		answer: NonNullable<FileImportRow['answer']>,
+		context: TransactionContext,
+	): Promise<{ first: boolean } | null>;
+	/** The rows with a mark or a need, those that need an answer first, from a place in that list on. */
+	marked(
+		importId: string,
+		query: { page: number; pageSize: number },
+	): Promise<{ rows: FileImportRow[]; total: number }>;
+	totals(importId: string, sums: readonly string[]): Promise<ImportRowTotals>;
+	/** How much of the disk they take. */
+	roomBytes(importId: string): Promise<number>;
+	/** All of them at once; nothing happens when there are none. */
+	drop(importId: string): Promise<void>;
+}
+
+/** The database's own disk; null where it can't be known. */
+export interface DatabaseRoomPort {
+	room(): Promise<{ totalBytes: number; usedBytes: number } | null>;
+}

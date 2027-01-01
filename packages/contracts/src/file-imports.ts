@@ -56,15 +56,17 @@ export const FileImportHead = z.object({
 	heading: z.array(z.string()),
 	/** Where the first row under the heading begins. */
 	byte: z.number().int().nonnegative(),
-	/** Its line, as a spreadsheet counts them. */
+	/** Its line, and its number as a spreadsheet shows it: there a cell over two lines is still one row. */
 	line: z.number().int().positive(),
+	number: z.number().int().positive(),
 });
 export type FileImportHead = z.infer<typeof FileImportHead>;
 
-/** Where the next batch begins: the file's byte and line, and the number its first row gets. */
+/** Where the next batch begins: the file's byte, line and row as a spreadsheet counts, and which of our rows comes next. */
 export const FileImportPlace = z.object({
 	byte: z.number().int().nonnegative(),
 	line: z.number().int().positive(),
+	number: z.number().int().positive(),
 	row: z.number().int().positive(),
 });
 export type FileImportPlace = z.infer<typeof FileImportPlace>;
@@ -85,18 +87,24 @@ export type FileImportMark = z.infer<typeof FileImportMark>;
 export const FileImportRow = z.object({
 	/** 1, 2, 3 … without a gap. */
 	row: z.number().int().positive(),
-	/** Its first line in the file, and how many lines it takes. */
+	/** Its first line in the file, how many lines it takes, and its number as a spreadsheet shows it. */
 	line: z.number().int().positive(),
 	lines: z.number().int().positive(),
+	number: z.number().int().positive(),
 	/** Its bytes: from the first, up to the one after its line end. */
 	from: z.number().int().nonnegative(),
 	to: z.number().int().positive(),
-	/** What the kind read from it. */
+	/** What the kind read from it, and what was wrong with it. */
 	values: z.record(z.string(), z.unknown()),
 	marks: z.array(FileImportMark),
-	/** What it was matched to; null until then, and where there is nothing. */
+	/** Its own share of the import's sums. */
+	sums: z.record(z.string(), ExactSum),
+	/** What it was matched to, null where there is nothing; and the marks that came up then. */
 	match: z.record(z.string(), z.unknown()).nullable(),
-	/** What a person answered to its marks. */
+	found: z.array(FileImportMark),
+	/** It can't be brought in before a person has answered it. */
+	needs: z.boolean(),
+	/** What they answered. */
 	answer: z.record(z.string(), z.unknown()).nullable(),
 });
 export type FileImportRow = z.infer<typeof FileImportRow>;
@@ -116,8 +124,8 @@ export type FileImportWaiting = z.infer<typeof FileImportWaiting>;
 /** Why it stopped, or what the last step was refused with. */
 export const FileImportTrouble = z.object({
 	code: z.string().regex(/^[a-z][a-z0-9_]*$/),
-	/** The row it is about, as a line of the file. */
-	line: z.number().int().positive().nullable(),
+	/** The row it is about, as a spreadsheet shows it. */
+	number: z.number().int().positive().nullable(),
 	details: z.record(z.string(), z.union([z.string(), z.number()])).default({}),
 });
 export type FileImportTrouble = z.infer<typeof FileImportTrouble>;
@@ -137,8 +145,9 @@ export const FileImport = z.object({
 		sameness: z.string().min(1).max(200),
 		/** Its private key in the storage; null once it is deleted there. */
 		key: z.string().min(1).nullable(),
-		/** The upload in parts, while it arrives. */
+		/** The upload in parts, while it arrives, and how many of them had arrived when the storage was last asked. */
 		uploadId: z.string().min(1).nullable(),
+		parts: z.number().int().nonnegative(),
 		/** The storage's own mark for it: a file that was changed is never read on. */
 		etag: z.string().min(1).nullable(),
 	}),
@@ -150,8 +159,10 @@ export const FileImport = z.object({
 	rows: z.number().int().nonnegative().nullable(),
 	/** Sums over the rows read: their lines, the blank ones, and the kind's own, in paise. */
 	sums: z.record(z.string(), ExactSum),
-	/** How many rows carry each mark, and how many marks that stop are still open. */
-	marks: z.record(z.string(), z.number().int().nonnegative()),
+	/** How often each mark came up in the file, and when its rows were looked up. */
+	marks: z.record(z.string(), z.number().int().positive()),
+	found: z.record(z.string(), z.number().int().positive()),
+	/** How many rows still need an answer. */
 	open: z.number().int().nonnegative(),
 	/** The same sums again, from the second reading. */
 	check: z.record(z.string(), ExactSum),
@@ -160,6 +171,10 @@ export const FileImport = z.object({
 	/** How often a batch was begun at this row without an end; single rows are taken up to this one. */
 	begun: z.number().int().nonnegative(),
 	singlyTo: z.number().int().nonnegative(),
+	/** Something of it is written where it will count: it has to be taken away before its rows are looked up again. */
+	written: z.boolean(),
+	/** Its file and its waiting rows are kept as long as it isn't over. */
+	tidied: z.boolean(),
 	waiting: FileImportWaiting.nullable(),
 	trouble: FileImportTrouble.nullable(),
 	startedBy: Id.nullable(),

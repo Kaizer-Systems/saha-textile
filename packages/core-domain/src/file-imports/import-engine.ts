@@ -1,0 +1,529 @@
+import type { FileImport, FileImportRow, FileImportState, FileImportTrouble } from '@saha-textile/contracts';
+
+import {
+	StoredFileChangedError,
+	type DatabaseRoomPort,
+	type FileImportRepository,
+	type FileImportRowRepository,
+	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
+} from '../ports/index';
+
+import { HEAD_BYTES, readHead } from './file-head';
+import { afterBatch, BATCH_BYTES, FIRST_PACE, MOST_ROWS, nextTryMs, roomMissing, type ImportPace } from './import-pace';
+import { addMarks, addSums, BLANK, LINES, PRINT, printOf, sameSums, type ExactSums } from './import-sums';
+import { afterEvent, type FileImportEvent } from './import-table';
+import type { ImportWork, ReadRow } from './import-work';
+import { RowReader, type RawRow, type ReadLetters } from './raw-rows';
+
+/** A batch that ended the worker so often is done row by row; the row that does it alone so often again is named. */
+const TRIES = 3;
+
+export interface ImportEngineParts {
+	readonly imports: FileImportRepository;
+	readonly rows: FileImportRowRepository;
+	readonly files: Pick<StoragePort, 'readFrom' | 'delete' | 'abortMultipartUpload'>;
+	readonly transactions: TransactionManagerPort;
+	readonly database: DatabaseRoomPort;
+	readonly works: readonly ImportWork[];
+	readonly read: ReadLetters;
+	readonly now: () => Date;
+	readonly rest: (ms: number) => Promise<void>;
+	/** Told of a batch that failed for a reason the import doesn't know. */
+	readonly onFault: (error: unknown, file: FileImport) => void;
+	/** How large the first batch is, and the largest: the tests cut batches of 1, 2, 3 and 7 rows. */
+	readonly most?: number;
+}
+
+/** The storage didn't answer: the import waits for it, and nothing is lost. */
+class StorageAway extends Error {}
+/** Somebody else moved the import: this batch writes nothing. */
+class Overtaken extends Error {}
+/** Waiting rows aren't where the record says, as after a restored backup: the import stops, and nothing of it counts. */
+class RowsMissing extends Error {}
+
+/** The rows of the file from one place on, kept open from batch to batch of one round. */
+class OpenFile {
+	private readonly pieces: AsyncIterator<Uint8Array>;
+	private readonly reader: RowReader;
+	private waiting: RawRow[] = [];
+	private ended = false;
+
+	constructor(
+		pieces: AsyncIterable<Uint8Array>,
+		/** The byte its next row begins at. */
+		public byte: number,
+		reader: RowReader,
+	) {
+		this.pieces = pieces[Symbol.asyncIterator]();
+		this.reader = reader;
+	}
+
+	/** The next rows, up to so many and up to 8 MB of them, and whether they are the file's last. */
+	async take(most: number): Promise<{ rows: RawRow[]; last: boolean }> {
+		const rows: RawRow[] = [];
+		let bytes = 0;
+		for (;;) {
+			while (this.waiting.length && rows.length < most && bytes < BATCH_BYTES) {
+				const row = this.waiting.shift() as RawRow;
+				rows.push(row);
+				bytes += row.to - row.from;
+				this.byte = row.to;
+			}
+			if (this.waiting.length || this.ended) break;
+			if (rows.length >= most || bytes >= BATCH_BYTES) break;
+			const piece = await this.pieces.next().catch((error: unknown) => {
+				throw error instanceof StoredFileChangedError ? error : new StorageAway(String(error));
+			});
+			this.ended = piece.done === true;
+			this.waiting = piece.done ? this.reader.end() : this.reader.push(piece.value);
+		}
+		return { rows, last: this.ended && !this.waiting.length };
+	}
+
+	async close(): Promise<void> {
+		await this.pieces.return?.();
+	}
+}
+
+const isBlank = (row: RawRow) => !row.fault && row.cells.every((cell) => !cell.trim());
+const trouble = (code: string, details: FileImportTrouble['details'] = {}, number: number | null = null) => ({
+	code,
+	number,
+	details,
+});
+/** The sums of what was to be written stand in the second reading's sums under this. */
+const WRITTEN = 'written.';
+/** A row as the file says it now, and as it waited: what was found in it, and where it stands in the file. */
+function sameRow(now: FileImportRow, waited: FileImportRow): boolean {
+	const asRead = ({ row, line, lines, number, from, to, values, marks, sums }: FileImportRow) =>
+		JSON.stringify([row, line, lines, number, from, to, values, marks, Object.entries(sums).sort()]);
+	return asRead(now) === asRead(waited);
+}
+/** Where the rows begin, for a state that goes through them from the first one on. */
+const firstPlace = ({ head }: Pick<FileImport, 'head'>): FileImport['at'] => ({
+	byte: head?.byte ?? 0,
+	line: head?.line ?? 1,
+	number: head?.number ?? 1,
+	row: 1,
+});
+
+/** What changes with every change of state, whoever makes it: the next round of work begins at the first row. */
+export function enterState(file: FileImport, state: FileImportState, now: Date): Partial<FileImport> {
+	return {
+		state,
+		run: file.run + 1,
+		at: firstPlace(file),
+		begun: 0,
+		singlyTo: 0,
+		waiting: null,
+		movedAt: now.toISOString(),
+		...(state === 'matching' ? { found: {}, open: 0 } : {}),
+		...(state === 'checking' ? { check: {} } : {}),
+		...(['brought_in', 'given_up', 'undone'].includes(state) ? { endedAt: now.toISOString() } : {}),
+	};
+}
+
+/**
+ * The worker's part of bringing in a file of any size: reading it, looking its rows up, writing them, checking all of it
+ * against the file, and taking away what was given up.
+ *
+ * One batch is one step: its rows are written and the import's record moves past them, only if it still stands where the
+ * batch began. So a worker that stops anywhere loses nothing, one that was overtaken writes nothing, and the next goes on
+ * from the record alone. The storage is never called inside a step.
+ */
+export class FileImportEngine {
+	constructor(private readonly parts: ImportEngineParts) {}
+
+	/** Works until `stop` says so or nothing is left to do; the imports under way take turns, batch by batch. */
+	async round(stop: () => boolean): Promise<number> {
+		const round = new Round(this.parts);
+		try {
+			return await round.run(stop);
+		} finally {
+			await round.close();
+		}
+	}
+}
+
+/** One round of the worker's job. All it holds in the memory (the open files, the pace) ends with it. */
+class Round {
+	private readonly open = new Map<string, OpenFile>();
+	private readonly pace = new Map<string, ImportPace>();
+	private readonly begun = new Set<string>();
+	/** Those that failed in this round: the others go on, and the next round tries them again. */
+	private readonly failed: string[] = [];
+
+	constructor(private readonly parts: ImportEngineParts) {}
+
+	async run(stop: () => boolean): Promise<number> {
+		let batches = 0;
+		while (!stop()) {
+			const looked = this.parts.now().getTime();
+			const file = await this.parts.imports.nextForWork(this.parts.now().toISOString(), this.failed);
+			if (!file) break;
+			const before = this.parts.now().getTime();
+			try {
+				const ready = this.begun.has(file.id) ? file : await this.begin(file);
+				if (!ready) continue;
+				const rows = await this.batch(ready);
+				batches += 1;
+				if (rows) this.keepPace(file.id, rows, this.parts.now().getTime() - before, before - looked);
+			} catch (error) {
+				await this.close(file.id);
+				if (error instanceof Overtaken) continue;
+				if (error instanceof StorageAway) await this.wait(file, 'storage', null);
+				else if (error instanceof StoredFileChangedError) await this.stopIt(file, trouble('file_changed'));
+				else if (error instanceof RowsMissing) await this.stopIt(file, trouble('rows_missing'));
+				else {
+					this.failed.push(file.id);
+					this.parts.onFault(error, file);
+				}
+			}
+			const { restMs } = this.paceOf(file.id);
+			if (restMs) await this.parts.rest(restMs);
+		}
+		return batches;
+	}
+
+	async close(id?: string): Promise<void> {
+		for (const key of id ? [id] : [...this.open.keys()]) {
+			await this.open.get(key)?.close();
+			this.open.delete(key);
+		}
+	}
+
+	private paceOf(id: string): ImportPace {
+		return this.pace.get(id) ?? FIRST_PACE;
+	}
+
+	private keepPace(id: string, rows: number, tookMs: number, lookMs: number): void {
+		this.pace.set(id, afterBatch(this.paceOf(id), { rows, tookMs, lookMs }));
+	}
+
+	/** How many rows the next batch takes: one after the other where a batch has ended the worker before. */
+	private size(file: FileImport): number {
+		if (file.at.row <= file.singlyTo) return 1;
+		return Math.min(this.paceOf(file.id).rows, this.parts.most ?? MOST_ROWS);
+	}
+
+	/** Changes the import if it still stands where this batch found it. */
+	private async move(file: FileImport, to: Partial<FileImport>, context?: TransactionContext): Promise<FileImport> {
+		const from = { state: file.state, run: file.run, row: file.at.row };
+		const moved = await this.parts.imports.change(
+			file.id,
+			from,
+			{ movedAt: this.parts.now().toISOString(), ...to },
+			context,
+		);
+		if (!moved) throw new Overtaken();
+		return moved;
+	}
+
+	/** The change that follows from an event; a file that is right goes on, one that isn't stops and says why. */
+	private entering(file: FileImport, event: FileImportEvent, more: Partial<FileImport> = {}): Partial<FileImport> {
+		const state = afterEvent(file.state, event) as FileImportState;
+		return { ...more, ...enterState({ ...file, ...more }, state, this.parts.now()) };
+	}
+
+	private async stopIt(file: FileImport, why: FileImportTrouble): Promise<void> {
+		await this.move(file, this.entering(file, 'ended_wrong', { trouble: why })).catch((error: unknown) => {
+			if (!(error instanceof Overtaken)) throw error;
+		});
+	}
+
+	private async wait(file: FileImport, what: 'storage' | 'room', missingBytes: number | null): Promise<void> {
+		this.begun.delete(file.id);
+		const times = file.waiting?.for === what ? file.waiting.times + 1 : 1;
+		const now = this.parts.now();
+		const since = times > 1 ? (file.waiting as NonNullable<FileImport['waiting']>).since : now.toISOString();
+		const again = new Date(now.getTime() + nextTryMs(times)).toISOString();
+		await this.move(file, { begun: 0, waiting: { for: what, since, missingBytes, again, times } }).catch(
+			(error: unknown) => {
+				if (!(error instanceof Overtaken)) throw error;
+			},
+		);
+	}
+
+	/**
+	 * The first batch of an import in this round: it counts that it was begun, so a row that ends the worker each time is
+	 * found, and looks whether the database's disk has room. Null when it waits or stopped.
+	 */
+	private async begin(file: FileImport): Promise<FileImport | null> {
+		// What only takes away or tidies has nothing to stop for: it is tried again in every round.
+		if (file.begun >= TRIES * 2 && afterEvent(file.state, 'ended_wrong') === 'stopped') {
+			await this.stopIt(file, trouble('row_fails', {}, await this.numberAt(file)));
+			return null;
+		}
+		const missing = await this.missingRoom(file);
+		if (missing > 0) {
+			await this.wait(file, 'room', missing);
+			return null;
+		}
+		const begun = file.begun + 1;
+		// The rows up to the end of the largest batch there can be are done one by one.
+		const singlyTo = begun === TRIES ? file.at.row + MOST_ROWS : file.singlyTo;
+		const begunFile = await this.move(file, { begun, singlyTo, waiting: null });
+		this.begun.add(file.id);
+		return begunFile;
+	}
+
+	/** The row the import stands at, as a spreadsheet shows it. */
+	private async numberAt({ id, state, at }: FileImport): Promise<number | null> {
+		if (state === 'reading' || state === 'checking') return at.number;
+		const [row] = await this.parts.rows.range(id, at.row, at.row);
+		return row?.number ?? null;
+	}
+
+	/** What the database's disk is short of for the rest of this import; taking away needs none. */
+	private async missingRoom(file: FileImport): Promise<number> {
+		if (!['reading', 'matching', 'bringing'].includes(file.state)) return 0;
+		const disk = await this.parts.database.room();
+		if (!disk) return 0;
+		const { bytes } = file.file;
+		const reading = file.state === 'reading';
+		const kept = reading ? file.at.byte : bytes;
+		// Written rows follow one another as the rows do: what part of them stands is known by their numbers.
+		const standing = file.state === 'bringing' ? (file.at.row - 1) / (file.rows ?? 1) : 0;
+		// Before the first row stands, nothing is known of how much room one takes.
+		const fileBytes = reading && file.at.row === 1 ? 0 : kept;
+		const taken = { roomBytes: await this.parts.rows.roomBytes(file.id), fileBytes };
+		return roomMissing(disk, { toKeep: bytes - kept, toWrite: bytes * (1 - standing) }, taken);
+	}
+
+	/** One batch of whatever the import's state asks for; answers how many rows it went through. */
+	private async batch(file: FileImport): Promise<number> {
+		const work = this.parts.works.find(({ kind }) => kind === file.kind);
+		if (!work) throw new Error(`No import of the kind ${file.kind} is known here`);
+		if (file.state === 'columns' || (file.state === 'reading' && !file.head)) return this.head(file);
+		if (file.state === 'reading') return this.reading(file, work);
+		if (file.state === 'matching') return file.written ? this.takingAway(file, work) : this.matching(file, work);
+		if (file.state === 'bringing') return this.bringing(file, work);
+		if (file.state === 'checking') return this.checking(file, work);
+		if (file.state === 'removing') return this.takingAway(file, work);
+		return this.tidying(file);
+	}
+
+	/** The next rows of the file, from where the import stands. */
+	private async rowsOf(file: FileImport, most: number): Promise<{ rows: RawRow[]; last: boolean }> {
+		const { head, at } = file;
+		const { key, etag } = file.file;
+		if (!head || !key || !etag) throw new StoredFileChangedError(String(key));
+		let open = this.open.get(file.id);
+		if (open?.byte !== at.byte) {
+			await this.close(file.id);
+			const shape = { letters: head.letters, separator: head.separator, width: head.heading.length };
+			const reader = new RowReader(shape, this.parts.read, at);
+			open = new OpenFile(this.parts.files.readFrom({ key, from: at.byte, etag }), at.byte, reader);
+			this.open.set(file.id, open);
+		}
+		return open.take(most);
+	}
+
+	/** What the start of the file says. Whoever brings it then says which heading holds what. */
+	private async head(file: FileImport): Promise<number> {
+		const { key, etag, bytes } = file.file;
+		if (!key || !etag) throw new StoredFileChangedError(String(key));
+		const start = new Uint8Array(Math.min(bytes, HEAD_BYTES));
+		let filled = 0;
+		try {
+			for await (const piece of this.parts.files.readFrom({ key, from: 0, etag })) {
+				const fits = piece.subarray(0, start.byteLength - filled);
+				start.set(fits, filled);
+				filled += fits.byteLength;
+				if (filled === start.byteLength) break;
+			}
+		} catch (error) {
+			throw error instanceof StoredFileChangedError ? error : new StorageAway(String(error));
+		}
+		const head = readHead(start, bytes <= HEAD_BYTES, this.parts.read);
+		if (typeof head === 'string') await this.stopIt(file, trouble(head));
+		else await this.move(file, { head, at: firstPlace({ head }), begun: 0 });
+		return 0;
+	}
+
+	/** What a raw row becomes: a row of the import, or null for a blank one. */
+	private kept(raw: RawRow, row: number, file: FileImport, work: ImportWork): FileImportRow {
+		const { values, marks, sums }: ReadRow = work.read(raw, file);
+		const { line, lines, number, from, to } = raw;
+		const place = { row, line, lines, number, from, to, values: { ...values }, marks: [...marks] };
+		const needs = marks.some(({ stops }) => stops);
+		const own = addSums({}, { ...sums, [LINES]: BigInt(lines), [PRINT]: printOf(place) });
+		return { ...place, sums: own, match: null, found: [], needs, answer: null };
+	}
+
+	/** A batch of the file, read: its rows, and where the import stands after it. */
+	private async readBatch(file: FileImport, work: ImportWork, most: number) {
+		const { rows: raw, last } = await this.rowsOf(file, most);
+		const rows: FileImportRow[] = [];
+		let at = file.at;
+		let sums: ExactSums = {};
+		for (const one of raw) {
+			if (isBlank(one)) sums = addSums(sums, { [BLANK]: BigInt(one.lines) });
+			else {
+				const row = this.kept(one, at.row, file, work);
+				rows.push(row);
+				sums = addSums(sums, row.sums);
+			}
+			const row = at.row + (isBlank(one) ? 0 : 1);
+			at = { byte: one.to, line: one.line + one.lines, number: one.number + 1, row };
+		}
+		return { rows, at, sums, last, through: raw.length };
+	}
+
+	private async reading(file: FileImport, work: ImportWork): Promise<number> {
+		if (file.at.row === 1) await this.parts.rows.open(file.id);
+		const { rows, at, sums, last, through } = await this.readBatch(file, work, this.size(file));
+		const marks = rows.flatMap((row) => row.marks);
+		const read: Partial<FileImport> = {
+			sums: addSums(file.sums, sums),
+			marks: addMarks(file.marks, marks),
+			open: file.open + rows.filter(({ needs }) => needs).length,
+		};
+		let to: Partial<FileImport> = { ...read, at, begun: 0 };
+		if (last) {
+			const whole = { ...file, ...read, at, rows: at.row - 1 };
+			const wrong = whole.rows ? work.wrong(whole) : trouble('file_without_rows');
+			to = this.entering(file, wrong ? 'ended_wrong' : 'ended_right', {
+				...read,
+				rows: whole.rows,
+				trouble: wrong,
+			});
+		}
+		await this.parts.transactions.withTransaction(async (context) => {
+			if (rows.length) await this.parts.rows.insert(file.id, rows, context);
+			await this.move(file, to, context);
+		});
+		return through;
+	}
+
+	/** The next waiting rows, and whether they are the last. */
+	private async nextRows(file: FileImport): Promise<{ rows: FileImportRow[]; last: boolean }> {
+		const to = Math.min(file.at.row + this.size(file) - 1, file.rows ?? 0);
+		const rows = await this.parts.rows.range(file.id, file.at.row, to);
+		if (rows.length !== to - file.at.row + 1) throw new RowsMissing();
+		return { rows, last: to === file.rows };
+	}
+
+	private pastThem(file: FileImport, rows: readonly FileImportRow[]): Partial<FileImport> {
+		return { at: { ...file.at, row: file.at.row + rows.length }, begun: 0 };
+	}
+
+	private async matching(file: FileImport, work: ImportWork): Promise<number> {
+		const { rows, last } = await this.nextRows(file);
+		const looked = await work.lookUp(rows, file);
+		const matches = rows.map(({ row, marks }, at) => {
+			const { match, found, needs } = looked[at] as (typeof looked)[number];
+			// A mark that stops needs its answer, whatever the row was matched to.
+			return { row, match, found, needs: needs || [...marks, ...found].some(({ stops }) => stops) };
+		});
+		const found: Partial<FileImport> = {
+			found: addMarks(
+				file.found,
+				matches.flatMap((match) => match.found),
+			),
+			open: file.open + matches.filter(({ needs }, at) => needs && !rows[at]?.answer).length,
+		};
+		const to = last ? this.entering(file, 'ended_right', found) : { ...this.pastThem(file, rows), ...found };
+		await this.parts.transactions.withTransaction(async (context) => {
+			await this.parts.rows.match(file.id, matches, context);
+			await this.move(file, to, context);
+		});
+		return rows.length;
+	}
+
+	private async bringing(file: FileImport, work: ImportWork): Promise<number> {
+		const { rows, last } = await this.nextRows(file);
+		const to = last ? this.entering(file, 'ended_right') : this.pastThem(file, rows);
+		await this.parts.transactions.withTransaction(async (context) => {
+			await work.write(rows, file, context);
+			await this.move(file, { ...to, written: true }, context);
+		});
+		return rows.length;
+	}
+
+	/**
+	 * The file is read a second time, its batches cut at other places, and each row is held against the row that waited and
+	 * against what was written. At the end the database itself adds up. Any difference stops the import; nothing of it counts.
+	 */
+	private async checking(file: FileImport, work: ImportWork): Promise<number> {
+		const size = this.size(file);
+		const most = file.at.row === 1 && size > 1 ? Math.ceil(size / 2) : size;
+		const { rows, at, sums, last, through } = await this.readBatch(file, work, most);
+		const [first, until] = [file.at.row, at.row - 1];
+		const [waiting, written] = rows.length
+			? [await this.parts.rows.range(file.id, first, until), await work.written(file, first, until)]
+			: [[], []];
+		const check = { ...addSums(file.check, sums) };
+		let why: FileImportTrouble | null = null;
+		for (const [place, row] of rows.entries()) {
+			const waited = waiting[place];
+			const due = waited && work.expected(waited, file);
+			const stand = written.filter((one) => one.row === row.row);
+			if (!due || !sameRow(row, waited) || stand.length !== 1 || stand[0]?.text !== due.text) {
+				why = trouble('check_differs', { what: 'row' }, row.number);
+				break;
+			}
+			for (const [key, more] of Object.entries(addSums({}, due.sums)))
+				Object.assign(check, addSums(check, { [`${WRITTEN}${key}`]: more }));
+		}
+		if (!why && last) {
+			const what = await this.differsInAll({ ...file, at, check }, work);
+			if (what) why = trouble('check_differs', { what });
+		}
+		if (why) await this.stopIt(file, why);
+		else await this.move(file, last ? this.entering(file, 'ended_right', { check }) : { at, check, begun: 0 });
+		return through;
+	}
+
+	/** What doesn't agree over the whole file: our sums against the second reading, and against the database's own. */
+	private async differsInAll(file: FileImport, work: ImportWork): Promise<string | null> {
+		const { rows, sums, check, at, head, marks, found } = file;
+		if (at.row - 1 !== rows || at.byte !== file.file.bytes) return 'rows';
+		const ofFile = Object.fromEntries(Object.entries(check).filter(([key]) => !key.startsWith(WRITTEN)));
+		if (!sameSums(sums, ofFile)) return 'sums';
+		// Every line of the file is a heading's, a blank one or a row's.
+		const lines = BigInt(sums[LINES] ?? 0) + BigInt(sums[BLANK] ?? 0) + BigInt((head?.line ?? 1) - 1);
+		if (lines !== BigInt(at.line - 1)) return 'lines';
+		const { [BLANK]: _blank, ...ofRows } = sums;
+		const stand = await this.parts.rows.totals(file.id, Object.keys(ofRows));
+		if (stand.rows !== rows || stand.first !== 1 || stand.last !== rows || stand.open) return 'rows';
+		if (!sameSums(stand.sums, ofRows)) return 'sums';
+		const counts = (one: Readonly<Record<string, number>>) => JSON.stringify(Object.entries(one).sort());
+		if (counts(stand.marks) !== counts(marks) || counts(stand.found) !== counts(found)) return 'marks';
+		const due = Object.entries(check).flatMap(([key, sum]) =>
+			key.startsWith(WRITTEN) ? [[key.slice(WRITTEN.length), sum] as const] : [],
+		);
+		const written = await work.writtenTotals(file);
+		if (written.rows !== rows || !sameSums(written.sums, Object.fromEntries(due))) return 'written';
+		return null;
+	}
+
+	/** Takes away what it wrote, before its rows are looked up again or because it was given up. */
+	private async takingAway(file: FileImport, work: ImportWork): Promise<number> {
+		const most = this.size(file);
+		return this.parts.transactions.withTransaction(async (context) => {
+			const gone = await work.takeAway(file.id, most, context);
+			const all = gone < most;
+			const over = all && file.state === 'removing';
+			const to = over ? this.entering(file, 'ended_right') : { begun: 0 };
+			await this.move(file, { ...to, written: !all }, context);
+			return gone;
+		});
+	}
+
+	/** Its file and its waiting rows, once it is over. The storage is asked first, so a file is never forgotten. */
+	private async tidying(file: FileImport): Promise<number> {
+		const { key, uploadId } = file.file;
+		try {
+			if (key && uploadId) await this.parts.files.abortMultipartUpload({ key, uploadId });
+			if (key) await this.parts.files.delete(key);
+		} catch (error) {
+			throw new StorageAway(String(error));
+		}
+		await this.parts.rows.drop(file.id);
+		await this.move(file, { tidied: true, file: { ...file.file, key: null, uploadId: null } });
+		return 0;
+	}
+}

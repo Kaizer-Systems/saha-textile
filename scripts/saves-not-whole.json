@@ -108,6 +108,54 @@
 		{
 			"in": ["MongoProductRepository.change"],
 			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
+		},
+		{
+			"in": ["MediaReplaceService.refresh", "MediaReplaceService.eachOlder"],
+			"reason": "The line is written first, then each photo is started by itself. After a stop the same press starts those that are left. Counting them for the preview saves nothing."
+		},
+		{
+			"in": ["MediaService.updateText"],
+			"reason": "One save, in the step of the new name where the photo has versions, and else in one of its own."
+		},
+		{
+			"in": ["copyYouTubePosters"],
+			"reason": "The posters' old files are listed in the same save that shows the new ones. Once they are deleted the list is emptied; after a stop the next refresh finds it."
+		},
+		{
+			"in": ["refreshYouTubeFeed"],
+			"reason": "The channel that was found is kept by itself, so that it is asked for once. The videos are one save after it, and a fetch that fails saves only why."
+		},
+		{
+			"in": ["processMediaAsset", "replaceMediaAsset"],
+			"reason": "A worker takes the photo, makes its pictures, then saves them in one. After a stop the round finds a photo that was taken and never finished, and has it made again."
+		},
+		{
+			"in": ["buildZip"],
+			"reason": "A download says how far it is while it is being made. After a stop the round has it made again, and the hourly sweep removes the file of one that never was."
+		},
+		{
+			"in": ["reconcileMediaJobs"],
+			"reason": "Each record is put back by itself, and only while it stands as it was read. After a stop the next round finds the rest."
+		},
+		{
+			"in": ["runMediaGarbageCollection"],
+			"reason": "Twenty photos at a time are one step with their line. After a stop the next night goes on with the rest."
+		},
+		{
+			"in": ["checkProductVideos"],
+			"reason": "The videos YouTube no longer plays are marked in one save, those it plays again in another. The next check marks what a stop has left."
+		},
+		{
+			"in": ["reconcileSeededRoles"],
+			"reason": "Each built-in picture size is one save. After a stop the next start of the worker writes those that are missing."
+		},
+		{
+			"in": ["composeMediaWorker"],
+			"reason": "Each is a job of its own, with its own saves. The files in a folder are counted again after a photo, and the night corrects a count that a stop has left wrong."
+		},
+		{
+			"in": ["composeWebsiteStockSync"],
+			"reason": "The stock kept off the website is worked out first, then the request ends. After a stop the request is still there, and the next pass works it out again."
 		}
 	],
 	"each": [
@@ -118,6 +166,26 @@
 		{
 			"in": ["MongoMediaFolderRepository.recountWrong"],
 			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
+		},
+		{
+			"in": ["deleteMediaForever"],
+			"reason": "A hundred photos at a time, each in one step with their line, after the job that deletes their files is in the queue. A stop leaves a photo whole in Trash, or its job does the rest."
+		},
+		{
+			"in": ["MediaLibraryService.addVersions"],
+			"reason": "Each photo gets its versions in one step with its line. After a stop the photos that are left have no such versions, and the same press makes them."
+		},
+		{
+			"in": ["buildZip", "sweepZips"],
+			"reason": "How far a download is, saved while it is being made, and the file of an older one deleted before its record says so. After a stop the next hour finds it."
+		},
+		{
+			"in": ["sweepUnusedCuts"],
+			"reason": "Each cut that nothing uses goes by itself, its files asked for before its record is removed. After a stop the next day finds the rest."
+		},
+		{
+			"in": ["drainStockMoved"],
+			"reason": "A set's stock is saved first, then the request of its piece ends. After a stop the request is still there, and the next pass does it again."
 		}
 	],
 	"toDo": {
@@ -445,42 +513,9 @@
 		},
 		"api/media": {
 			"several": {
-				"BrandService.save": 2,
-				"EmailPicturesService.remove": 2,
-				"MediaLibraryService.addVersions": 3,
-				"MediaLibraryService.cancelUpload": 2,
-				"MediaLibraryService.finalizeFile": 2,
-				"MediaLibraryService.finalizePhoto": 2,
-				"MediaLibraryService.makeCut": 2,
-				"MediaLibraryService.presignFile": 2,
-				"MediaLibraryService.presignPhoto": 2,
-				"MediaLibraryService.removeVersion": 2,
-				"MediaLibraryService.renameFile": 2,
-				"MediaLibraryService.renameFolder": 2,
-				"MediaLibraryService.setFileVisibility": 2,
-				"MediaLibraryService.writeVersions": 2,
-				"MediaProfilesService.remove": 2,
-				"MediaProfilesService.update": 2,
-				"MediaReplaceService.cancel": 2,
 				"MediaReplaceService.eachOlder": 2,
-				"MediaReplaceService.finish": 3,
-				"MediaReplaceService.refresh": 4,
-				"MediaReplaceService.rename": 4,
-				"MediaReplaceService.setFocal": 5,
-				"MediaReplaceService.start": 3,
-				"MediaService.finalize": 2,
-				"MediaService.presign": 2,
-				"MediaService.remove": 2,
-				"MediaService.updateRole": 2,
-				"MediaService.updateText": 3,
-				"MediaSharingService.create": 2,
-				"MediaSharingService.update": 2,
-				"MediaStorageService.check": 3,
-				"MediaStorageService.saveSettings": 2,
-				"MediaZipsService.cancel": 2,
-				"MediaZipsService.create": 2,
-				"ReviewsService.moderate": 2,
-				"ReviewsService.update": 2
+				"MediaReplaceService.refresh": 2,
+				"MediaService.updateText": 2
 			},
 			"each": []
 		},
@@ -632,33 +667,20 @@
 				"buildZip": 3,
 				"checkProductVideos": 2,
 				"checkSearchIndex": 3,
-				"deleteMediaForever": 3,
 				"deliverOne": 2,
 				"deliverStockAlerts": 3,
 				"drainSearchOutbox": 2,
 				"flushSearchChanges": 2,
 				"processMediaAsset": 2,
-				"purgeAsset": 2,
 				"reconcileMediaJobs": 4,
 				"reconcileSeededRoles": 2,
 				"refreshYouTubeFeed": 2,
-				"removeRecords": 4,
 				"replaceMediaAsset": 3,
 				"requestSearchSync": 2,
-				"runMediaGarbageCollection": 4,
+				"runMediaGarbageCollection": 3,
 				"runWeeklyInsight": 3
 			},
-			"each": [
-				"buildZip",
-				"discardReviewPhotos",
-				"drainStockMoved",
-				"publishReviewPhotos",
-				"refreshBrandStrips",
-				"sweepKeptFiles",
-				"sweepUnfinishedUploads",
-				"sweepUnusedCuts",
-				"sweepZips"
-			]
+			"each": ["buildZip", "drainStockMoved", "sweepUnusedCuts", "sweepZips"]
 		},
 		"store/migrations": {
 			"several": {

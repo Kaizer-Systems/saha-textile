@@ -384,6 +384,11 @@
 			"store": "MongoWageNoticeRepository.list",
 			"in": ["PayrollRulesService.noticesLaidIn"],
 			"reason": "The payroll rules of the month, published in dated versions that are never changed afterwards: a locked month is counted again by the ones that hold for it."
+		},
+		{
+			"store": "MongoMediaAssetRepository.moveReplace",
+			"in": ["MediaReplaceService.finish"],
+			"reason": "The wait until a deletion of the photo's files has ended is asked only when a worker starts to make the pictures, and that runs in no step."
 		}
 	],
 	"together": [

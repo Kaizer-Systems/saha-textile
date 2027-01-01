@@ -860,6 +860,7 @@ export class MongoMediaAssetRepository
 			const owners = await entry.model.collection
 				.find({ [entry.path]: { $in: [...ids] } } as never, {
 					projection: { [entry.path]: 1, title: 1, name: 1, key: 1, slug: 1 },
+					session: sessionFrom(),
 				})
 				.toArray();
 			for (const owner of owners) {

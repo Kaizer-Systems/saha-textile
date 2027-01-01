@@ -37,7 +37,7 @@ import { EditLogService } from '../ledger/edit-log';
 import { API_TAGS } from '../openapi-tags';
 import { ReturnsService } from './returns.service';
 import { seeList } from '../locations/location-reach.guard';
-import { AtPlace, WithinReach } from '../locations/place.decorator';
+import { AtPlace, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** The order page's returns, price adjustments and undelivered parcels (accounts brief B1–B3, B10, B11). */
 @ApiTags(API_TAGS.orders)
@@ -158,6 +158,8 @@ export class ReturnsController {
 	}
 
 	@AtPlace('orderReturn', 'act')
+	// A-73: the store the pieces were handed in at; whoever marks them Received there works there.
+	@PlaceNamed('act', 'body', 'atLocationId', { required: false })
 	@Post('returns/:id/step')
 	@HttpCode(200)
 	@RequirePermissions('order.return')

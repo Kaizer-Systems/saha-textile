@@ -11227,6 +11227,8 @@
 	"ret_now_tenth": "In steps of 0.1 m.",
 	"ret_problem_return_step_refused": "The return isn’t at that step.",
 	"ret_problem_return_not_received": "The pieces haven’t been received yet.",
+	"ret_problem_return_place_unknown": "That location is switched off. Choose where the pieces were handed in again.",
+	"ret_problem_return_place_other_gstin": "That location has another GST registration than the invoice, {{gstin}}, so it can’t take these pieces back.",
 	"ret_problem_return_check_incomplete": "Say what happens to every piece.",
 	"ret_problem_return_not_checked": "Check the pieces first.",
 	"ret_problem_return_changed": "Someone else changed this return first.",

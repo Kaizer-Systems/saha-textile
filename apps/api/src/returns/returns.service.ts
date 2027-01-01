@@ -176,6 +176,7 @@ import { DateRulesService } from '../date-rules/date-rules.service';
 import { courierClaimFacts } from '../date-rules/records-money';
 import { cameBackFacts } from '../date-rules/records-order-papers';
 import { gstLaw } from '../gst/gst-law-entries';
+import { GstLocations } from '../gst/gst-locations';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -242,6 +243,9 @@ const row = (
 const WITHDRAWABLE: readonly ReturnStatus[] = ['asked', 'pickup_booked'];
 /** A-78: the steps at which a return's pieces are back in the shop. */
 const ARRIVED: readonly ReturnStatus[] = ['received', 'checked'];
+/** A-73: where a note's pieces go back into stock, and are taken from again when it is undone. */
+const stockPlace = (note: Pick<CreditNote, 'locationId' | 'stockLocationId'>): string =>
+	note.stockLocationId ?? note.locationId;
 
 /** F-17's list reads every issued credit note, a page at a time, between technical bounds (not law dates). */
 const NOTE_PAGE = 100;
@@ -421,6 +425,9 @@ export class ReturnsService {
 		/** The gateway's own clearing, which its refunds come out of; last. Not optional where the app wires it. */
 		@Inject(BooksPostingService)
 		private readonly books: Pick<BooksPostingService, 'gatewayMoney'> | null = null,
+		/** A-73: the locations of the invoice's GST registration; last. Not optional where the app wires it. */
+		@Inject(GstLocations)
+		private readonly gstPlaces: Pick<GstLocations, 'under'> | null = null,
 	) {}
 
 	/**
@@ -772,7 +779,27 @@ export class ReturnsService {
 		if (write.to === 'cancelled') return this.withdraw(entry, write.reason, actorId, now);
 		const allowed = write.to === 'pickup_booked' ? ['asked'] : ['asked', 'pickup_booked'];
 		if (!allowed.includes(entry.status)) throw new ConflictException(accountsRefusal('return_step_refused'));
-		return this.saveReturn(entry, { status: write.to }, actorId, now);
+		const at = write.to === 'received' && write.atLocationId ? await this.arrivedAt(entry, write.atLocationId) : {};
+		return this.saveReturn(entry, { status: write.to, ...at }, actorId, now);
+	}
+
+	/**
+	 * A-73 (audit, 12 Dec 2026): the store the pieces were handed in at, when it isn't the invoice's own location: they
+	 * go into that store's stock. It has to be open and of the invoice's GST registration, as goods can't be taken back
+	 * under another GSTIN without a document between the two.
+	 */
+	private async arrivedAt(
+		entry: OrderReturn,
+		locationId: string,
+	): Promise<Pick<OrderReturn, 'receivedAtLocationId'>> {
+		const invoice = await this.invoice(entry.invoiceId);
+		if (locationId === invoice.locationId) return {};
+		const places = await this.gstPlaces?.under(invoice.gstRegistrationId);
+		if (!places?.all.some((place) => place.id === locationId && place.active))
+			throw new BadRequestException(accountsRefusal('return_place_unknown'));
+		if (!places.here.has(locationId))
+			throw new ConflictException(accountsRefusal('return_place_other_gstin', { gstin: invoice.gstin }));
+		return { receivedAtLocationId: locationId };
 	}
 
 	/**
@@ -867,7 +894,7 @@ export class ReturnsService {
 	private async draft(
 		invoice: TaxInvoice,
 		input: Pick<CreditNote, 'kind' | 'reason' | 'refundTo' | 'returnId' | 'shipmentId'> &
-			Partial<Pick<CreditNote, 'buyerAsked' | 'refundWays' | 'fault'>>,
+			Partial<Pick<CreditNote, 'buyerAsked' | 'refundWays' | 'fault' | 'stockLocationId'>>,
 		lines: CreditNoteLine[],
 		actorId: string | null,
 		now: Date,
@@ -955,6 +982,8 @@ export class ReturnsService {
 				buyerAsked: entry.buyerAsked,
 				// And the refund table's pick for each payment (19 Dec 2026).
 				...(entry.refundWays?.length ? { refundWays: entry.refundWays } : {}),
+				// A-73: a return handed in at another store goes into that store's stock.
+				...(entry.receivedAtLocationId ? { stockLocationId: entry.receivedAtLocationId } : {}),
 				returnId: entry.id,
 				shipmentId: null,
 			},
@@ -1503,7 +1532,8 @@ export class ReturnsService {
 	}
 
 	/**
-	 * Puts a returned line's pieces back at the invoice's location: a cost layer at their own cost, held when damaged.
+	 * Puts a returned line's pieces back at the invoice's location, or the store they were handed in at (A-73): a cost
+	 * layer at their own cost, held when damaged.
 	 * `on` is the note's voucher day, so stock value on a past day counts them back when the books do (audit V-11).
 	 */
 	private async putBack(
@@ -1537,7 +1567,7 @@ export class ReturnsService {
 				approverUserId: null,
 				at,
 				on,
-				locationId: note.locationId,
+				locationId: stockPlace(note),
 			},
 			context,
 		);
@@ -1552,7 +1582,7 @@ export class ReturnsService {
 				quantityRemaining: line.quantity,
 				receivedAt: at,
 				createdAt: at,
-				locationId: note.locationId,
+				locationId: stockPlace(note),
 			}),
 			context,
 			on,
@@ -1575,7 +1605,7 @@ export class ReturnsService {
 					closedBy: null,
 					entryId: null,
 					// Held where the return came back (brief "Locations, refunds and money from abroad" §2).
-					locationId: note.locationId,
+					locationId: stockPlace(note),
 				},
 				context,
 			);
@@ -1620,7 +1650,7 @@ export class ReturnsService {
 						approverUserId: null,
 						at,
 						on,
-						locationId: note.locationId,
+						locationId: stockPlace(note),
 						// A-49: the pieces leave the place the note put them back at, whose own row covers them.
 						guardLocation: true,
 					},
@@ -1636,8 +1666,17 @@ export class ReturnsService {
 		}
 	}
 
-	private posting(rows: { role: string; debitPaise?: number; creditPaise?: number }[], locationId: string) {
-		return rows.map((row) => ({ ledger: { role: row.role }, locationId, ...row }));
+	/** A note's lines at its own location; the stock's at the place its pieces are, when that is another (A-73). */
+	private posting(
+		rows: { role: string; debitPaise?: number; creditPaise?: number }[],
+		locationId: string,
+		stockAt = locationId,
+	) {
+		return rows.map((row) => ({
+			ledger: { role: row.role },
+			locationId: row.role === 'stock_in_hand' ? stockAt : locationId,
+			...row,
+		}));
 	}
 
 	/**
@@ -1726,6 +1765,7 @@ export class ReturnsService {
 							commercial: kind.commercial,
 						}),
 						note.locationId,
+						stockPlace(note),
 					),
 					source: { type: 'creditNote', id: note.id, number },
 					idempotencyKey: `creditNote:${note.id}`,
@@ -1871,6 +1911,7 @@ export class ReturnsService {
 							commercial: note.commercial,
 						}),
 						note.locationId,
+						stockPlace(note),
 					),
 					source: { type: 'creditNoteCancel', id: note.id, number: note.number },
 					idempotencyKey: `creditNoteCancel:${note.id}`,
@@ -2349,6 +2390,7 @@ export class ReturnsService {
 							commercial: note.commercial,
 						}),
 						note.locationId,
+						stockPlace(note),
 					),
 					source: { type: 'debitNote', id: debitId, number },
 					idempotencyKey: `debitNote:${debitId}`,

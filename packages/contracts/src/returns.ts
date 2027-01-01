@@ -91,6 +91,11 @@ export const OrderReturn = z.object({
 	creditNoteId: Id.nullable().default(null),
 	/** OD11 Q3: the parcel it was asked from, so its pieces leave that parcel's window (older rows: null). */
 	shipmentId: Id.nullable().default(null),
+	/**
+	 * A-73: where the pieces arrived, when that isn't the place the order was sent from: a store of the same GST
+	 * registration the buyer handed them in at. Left out: the invoice's own location.
+	 */
+	receivedAtLocationId: Id.optional(),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable().default(null),
 	updatedAt: IsoDateTime,
@@ -121,7 +126,8 @@ export type ReturnStart = z.infer<typeof ReturnStart>;
  */
 export const ReturnStep = z.discriminatedUnion('to', [
 	z.object({ to: z.literal('pickup_booked') }),
-	z.object({ to: z.literal('received') }),
+	/** `atLocationId` (A-73): the store the pieces were handed in at; left out, the place the order was sent from. */
+	z.object({ to: z.literal('received'), atLocationId: Id.optional() }),
 	z.object({ to: z.literal('cancelled'), reason: z.string().trim().min(3).max(300) }),
 ]);
 export type ReturnStep = z.infer<typeof ReturnStep>;
@@ -424,6 +430,11 @@ export const CreditNote = z.object({
 	gstRegistrationId: Id,
 	gstin: z.string(),
 	locationId: Id,
+	/**
+	 * A-73: where its pieces go back into stock, from its return (`receivedAtLocationId`), kept as issued on purpose: the
+	 * note's undo takes them out of the same place. Left out: the note's own location.
+	 */
+	stockLocationId: Id.optional(),
 	orderId: Id,
 	orderNumber: z.string(),
 	returnId: Id.nullable().default(null),

@@ -120,6 +120,8 @@ interface Options {
 	country?: string;
 	/** Stock refuses the pieces, or cannot be written. */
 	moveFails?: Error;
+	/** A-73: the locations of the invoice's GST registration, and the switched-off and other ones beside them. */
+	places?: { id: string; active: boolean; here: boolean }[];
 }
 
 const SERIES = { creditNote: 'CN', debitNote: 'DN', commercialCreditNote: 'CC', commercialDebitNote: 'CD' };
@@ -131,15 +133,27 @@ function setup(options: Options = {}) {
 	const notes: CreditNote[] = [];
 	const setOffs: Array<[number, string]> = [];
 	const debits: DebitNote[] = [];
-	const moves: { quantityDelta: number; heldDelta: number; reasonCode: string | null; on?: string | null }[] = [];
+	const moves: {
+		quantityDelta: number;
+		heldDelta: number;
+		reasonCode: string | null;
+		on?: string | null;
+		locationId?: string;
+	}[] = [];
+	/** Where each layer was made. */
+	const layerPlaces: (string | null | undefined)[] = [];
 	const consumed: string[] = [];
 	/** Audit V-11: the voucher day each layer was made and drawn by. */
 	const layerDays: { made: (string | null | undefined)[]; drawn: (string | null | undefined)[] } = {
 		made: [],
 		drawn: [],
 	};
-	const holds = new Map<string, { id: string; status: string }>();
-	const posted: { date: string; source: { type: string }; lines: { ledger: { role?: string } }[] }[] = [];
+	const holds = new Map<string, { id: string; status: string; locationId?: string }>();
+	const posted: {
+		date: string;
+		source: { type: string };
+		lines: { ledger: { role?: string }; locationId?: string }[];
+	}[] = [];
 	const entries: { kind: string; amountINR: number; documentNumber: string | null; by: string }[] = [];
 	const audit: string[] = [];
 	const walletMoves: unknown[] = [];
@@ -277,8 +291,13 @@ function setup(options: Options = {}) {
 			},
 		} as never,
 		{
-			createLayer: async (layer: { id: string }, _context: unknown, on?: string | null) => {
+			createLayer: async (
+				layer: { id: string; locationId?: string | null },
+				_context: unknown,
+				on?: string | null,
+			) => {
 				layerDays.made.push(on);
+				layerPlaces.push(layer.locationId);
 				return layer;
 			},
 		} as never,
@@ -355,6 +374,21 @@ function setup(options: Options = {}) {
 				} as never),
 		undefined,
 		options.stockOutNotes ? ({ forOrder: async () => options.stockOutNotes } as never) : null,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		options.places
+			? ({
+					under: async () => ({
+						all: options.places,
+						home: null,
+						here: new Set(options.places?.filter((place) => place.here).map((place) => place.id)),
+					}),
+				} as never)
+			: undefined,
 	);
 	return {
 		/** From now on the store of returns fails. */
@@ -366,6 +400,7 @@ function setup(options: Options = {}) {
 		moves,
 		consumed,
 		layerDays,
+		layerPlaces,
 		holds,
 		posted,
 		audit,
@@ -720,6 +755,81 @@ describe('a return’s steps and check (B3)', () => {
 		);
 		expect(again.timeline).toHaveLength(4);
 		await expect(made.service.getReturn('ret_x')).rejects.toBeInstanceOf(NotFoundException);
+	});
+});
+
+describe('a return handed in at another store (A-73)', () => {
+	const places = [
+		{ id: 'loc_bar', active: true, here: true },
+		{ id: 'loc_gar', active: true, here: true },
+		{ id: 'loc_shut', active: false, here: true },
+		{ id: 'loc_delhi', active: true, here: false },
+	];
+	const askedFor = async (made: ReturnType<typeof setup>) =>
+		made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), 'adm_1', NOW);
+	/** Handed in at Gariahat, checked and credited. */
+	const atGariahat = async (outcome: 'restock' | 'damaged') => {
+		const made = setup({ places });
+		const asked = await askedFor(made);
+		const received = await made.service.step(asked.id, { to: 'received', atLocationId: 'loc_gar' }, 'adm_1', NOW);
+		await made.service.check(asked.id, { lines: [{ lineId: 'a', outcome, note: '' }] }, 'adm_1', NOW);
+		const draft = await made.service.fromReturn(asked.id, 'adm_1', NOW);
+		return { made, received, issued: await made.service.issue(draft.id, 0, 'adm_1', NOW) };
+	};
+	const stockAt = (lines: { ledger: { role?: string }; locationId?: string }[] | undefined) =>
+		(lines ?? []).map((line) => [line.ledger.role === 'stock_in_hand', line.locationId]);
+
+	it('puts the pieces, their layer and their hold into that store, and the rest of the note at the invoice’s place', async () => {
+		const { made, received, issued } = await atGariahat('damaged');
+		expect(received).toMatchObject({ status: 'received', receivedAtLocationId: 'loc_gar' });
+		expect(issued).toMatchObject({ locationId: 'loc_bar', stockLocationId: 'loc_gar' });
+		expect(made.moves).toMatchObject([{ quantityDelta: 1, heldDelta: 1, locationId: 'loc_gar' }]);
+		expect(made.layerPlaces).toEqual(['loc_gar']);
+		expect(made.holds.get(issued.lines[0]!.holdId!)).toMatchObject({ status: 'open', locationId: 'loc_gar' });
+		const lines = stockAt(made.posted.at(-1)?.lines);
+		expect(lines.filter(([stock]) => stock)).toEqual([[true, 'loc_gar']]);
+		expect(new Set(lines.filter(([stock]) => !stock).map(([, place]) => place))).toEqual(new Set(['loc_bar']));
+	});
+
+	it('takes them out of that store again when the note is cancelled or undone by a debit note', async () => {
+		const cancelled = await atGariahat('damaged');
+		await cancelled.made.service.cancel(
+			cancelled.issued.id,
+			{ reason: 'Made against the wrong invoice' },
+			{ userId: 'adm_super', permissions: [] } as never,
+			NOW,
+		);
+		const debited = await atGariahat('restock');
+		await debited.made.service.debitNote(debited.issued.id, { reason: 'The buyer kept the piece' }, 'adm_1', NOW);
+		for (const { made } of [cancelled, debited]) {
+			expect(made.moves.at(-1)).toMatchObject({ quantityDelta: -1, locationId: 'loc_gar' });
+			expect(stockAt(made.posted.at(-1)?.lines).filter(([stock]) => stock)).toEqual([[true, 'loc_gar']]);
+		}
+	});
+
+	it('keeps to the invoice’s own place when that is the one named', async () => {
+		const made = setup({ places });
+		const asked = await askedFor(made);
+		const received = await made.service.step(asked.id, { to: 'received', atLocationId: 'loc_bar' }, 'adm_1', NOW);
+		expect(received).not.toHaveProperty('receivedAtLocationId');
+	});
+
+	it('is refused at a place that is switched off or unknown, or of another GST registration', async () => {
+		const made = setup({ places });
+		const asked = await askedFor(made);
+		const at = (atLocationId: string) =>
+			made.service.step(asked.id, { to: 'received', atLocationId }, 'adm_1', NOW);
+		await expect(at('loc_shut')).rejects.toThrow('return_place_unknown');
+		await expect(at('loc_gone')).rejects.toThrow('return_place_unknown');
+		await expect(at('loc_delhi')).rejects.toMatchObject({
+			response: { issues: [{ code: 'return_place_other_gstin', params: { gstin: invoice().gstin } }] },
+		});
+		expect(made.returns[0]?.status).toBe('asked');
+		const unwired = setup();
+		const other = await askedFor(unwired);
+		await expect(
+			unwired.service.step(other.id, { to: 'received', atLocationId: 'loc_gar' }, 'adm_1', NOW),
+		).rejects.toThrow('return_place_unknown');
 	});
 });
 

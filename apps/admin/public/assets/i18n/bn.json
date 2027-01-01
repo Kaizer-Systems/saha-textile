@@ -11227,6 +11227,8 @@
 	"ret_now_tenth": "0.1 মিটারের ধাপে।",
 	"ret_problem_return_step_refused": "ফেরত এই ধাপে নেই।",
 	"ret_problem_return_not_received": "জিনিস এখনও পৌঁছায়নি।",
+	"ret_problem_return_place_unknown": "ওই জায়গাটি বন্ধ আছে। জিনিস কোথায় ফেরত নেওয়া হয়েছে আবার বেছে নিন।",
+	"ret_problem_return_place_other_gstin": "ওই জায়গার GST রেজিস্ট্রেশন ইনভয়েসের {{gstin}} থেকে আলাদা, তাই সেখানে এই জিনিস ফেরত নেওয়া যায় না।",
 	"ret_problem_return_check_incomplete": "প্রতিটি জিনিসের কী হবে বলুন।",
 	"ret_problem_return_not_checked": "আগে জিনিস যাচাই করুন।",
 	"ret_problem_return_changed": "অন্য কেউ আগে এই ফেরত বদলেছেন।",

@@ -11,6 +11,7 @@ import {
 } from '../src/catalog/content.controller';
 import { ContentService } from '../src/catalog/content.service';
 import type { PickedCategories } from '../src/catalog/picked-categories';
+import { waitingMessagesInMemory, wholeRound } from './waiting-messages-copy';
 
 const product = { id: 'prd_1', slug: 'red-saree', title: { en: 'Red saree', bn: 'লাল শাড়ি' } };
 
@@ -79,6 +80,7 @@ const build = (
 	};
 	const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
 	const audit = { append: vi.fn(async () => {}) };
+	const waiting = waitingMessagesInMemory();
 	const service =
 		overrides.withAll === false
 			? new ContentService(products as never)
@@ -89,8 +91,11 @@ const build = (
 					notifications as never,
 					audit as never,
 					{ media: { shopOrigin: 'https://shop.example/' } } as never,
+					undefined,
+					undefined,
+					waiting.service,
 				);
-	return { service, products, faqs, questions, notifications, audit };
+	return { service, products, faqs, questions, notifications, audit, waiting };
 };
 
 const entry = { id: 'f1', scope: 'global', categoryIds: [], status: 'live' } as never;
@@ -246,9 +251,10 @@ describe('product questions', () => {
 	});
 
 	it('does not email again when an answer is corrected', async () => {
-		const { service, notifications } = build({ before: { id: 'q1', status: 'answered' } });
+		const { service, notifications, waiting } = build({ before: { id: 'q1', status: 'answered' } });
 		expect((await service.answer('q1', 'Better answer', 'a')).emailStatus).toBe('not_sent');
 		expect(notifications.send).not.toHaveBeenCalled();
+		expect(waiting.rows.size).toBe(0);
 	});
 
 	it('refuses an answer it cannot record', async () => {
@@ -262,8 +268,9 @@ describe('product questions', () => {
 	});
 
 	it('emails the asker once', async () => {
-		const { service, notifications, audit } = build();
+		const { service, notifications, audit, waiting } = build();
 		expect(await service.answer('q1', 'Yes', 'a')).toEqual({ id: 'q1', status: 'answered', emailStatus: 'sent' });
+		expect(waiting.rows.size).toBe(0);
 		expect(notifications.send).toHaveBeenCalledWith(
 			expect.objectContaining({
 				templateKey: 'product_question_answered',
@@ -284,6 +291,8 @@ describe('product questions', () => {
 		const failing = build();
 		failing.notifications.send.mockRejectedValue(new Error('no template'));
 		expect((await failing.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('not_sent');
+		// Ours could not: the next round tries it again.
+		expect([...failing.waiting.rows.keys()]).toEqual(['question_answer:q1']);
 		const guest = build({
 			saved: { id: 'q1', productId: 'prd_1', question: 'Q?', askerEmail: 'a@example.test', userId: null },
 		});
@@ -293,6 +302,70 @@ describe('product questions', () => {
 		const gone = build({ found: null });
 		expect((await gone.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('not_sent');
 		expect(gone.notifications.send).not.toHaveBeenCalled();
+		expect(gone.waiting.rows.size).toBe(0);
+	});
+
+	describe('whose email a stopped server left behind', () => {
+		const answered = {
+			id: 'q1',
+			productId: 'prd_1',
+			question: 'Q?',
+			askerEmail: 'a@example.test',
+			status: 'answered',
+		};
+		/** The answer is saved and its email written down; what the question reads then is `now`. */
+		const left = async (now: unknown) => {
+			const made = build();
+			made.notifications.send.mockRejectedValueOnce(new Error('the server stopped'));
+			await made.service.answer('q1', 'Yes', 'a');
+			made.questions.findById.mockResolvedValue(now as never);
+			made.notifications.send.mockClear();
+			const round = async () => {
+				for (const row of made.waiting.rows.values()) row.heldUntil = 0;
+				await made.waiting.service.round(wholeRound);
+				return [made.notifications.send.mock.calls.length, made.waiting.rows.size];
+			};
+			return { ...made, round };
+		};
+
+		it('sends it in the next round, once', async () => {
+			const { round } = await left(answered);
+			expect(await round()).toEqual([1, 0]);
+			expect(await round()).toEqual([1, 0]);
+		});
+
+		it('sends nothing for a question hidden or deleted meanwhile', async () => {
+			expect(await (await left({ ...answered, status: 'rejected' })).round()).toEqual([0, 0]);
+			expect(await (await left(null)).round()).toEqual([0, 0]);
+		});
+
+		it('leaves it to the copy that is sending it', async () => {
+			const { round, service, notifications } = await left(answered);
+			notifications.send.mockResolvedValue({ status: 'queued' });
+			expect(await round()).toEqual([1, 1]);
+			expect((await service.answer('q1', 'Yes', 'a')).emailStatus).toBe('not_sent');
+			const other = build();
+			other.notifications.send.mockResolvedValue({ status: 'queued' });
+			expect((await other.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('sent');
+			expect(other.waiting.rows.size).toBe(1);
+		});
+
+		it('has nothing to send where no questions are kept', async () => {
+			const waiting = waitingMessagesInMemory();
+			const wired = [undefined, undefined, undefined, undefined, undefined, undefined, undefined] as const;
+			expect(new ContentService({} as never, ...wired, waiting.service)).toBeDefined();
+			await waiting.service.keep(
+				{ id: 'question_answer:q1', kind: 'question_answer', recordId: 'q1', about: {} },
+				{},
+			);
+			await waiting.service.send({
+				id: 'question_answer:q1',
+				kind: 'question_answer',
+				recordId: 'q1',
+				about: {},
+			});
+			expect(waiting.rows.size).toBe(0);
+		});
 	});
 
 	it('links to the page alone on a computer with no shop address', async () => {

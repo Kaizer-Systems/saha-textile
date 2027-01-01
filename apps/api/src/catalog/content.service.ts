@@ -22,11 +22,13 @@ import {
 	type ProductRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
 import { shopLink } from '../common/shop-link';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { WaitingMessages, type WaitingMessageOutcome } from '../infra/waiting-messages';
 import {
 	AUDIT_LOG_REPOSITORY,
 	FAQ_REPOSITORY,
@@ -36,6 +38,13 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { everyPage } from '../common/every-page';
+
+const emailOf = ({ id }: Pick<ProductQuestion, 'id'>): WaitingMessage => ({
+	id: `question_answer:${id}`,
+	kind: 'question_answer',
+	recordId: id,
+	about: {},
+});
 
 @Injectable()
 export class ContentService {
@@ -53,7 +62,11 @@ export class ContentService {
 		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
-	) {}
+		/** The answer's email, written down with the answer. Not optional where the app wires it. */
+		@Inject(WaitingMessages) private readonly waiting: WaitingMessages | null = null,
+	) {
+		waiting?.onSend('question_answer', (message) => this.emailLate(message));
+	}
 
 	async publicFaq(input: { productId?: string; categoryId?: string }) {
 		if (!this.faqs) return [];
@@ -233,38 +246,59 @@ export class ContentService {
 				throw new NotFoundException(codedRefusal('question_not_found', 'Question not found', 'question'));
 			const { id, productId } = answered;
 			await this.record(actorUserId, 'catalog.question.answer', id, { productId }, context);
-			return { saved: answered, firstAnswer: before?.status !== 'answered' };
+			const firstAnswer = before?.status !== 'answered';
+			if (firstAnswer) await this.waiting?.keep(emailOf(answered), context);
+			return { saved: answered, firstAnswer };
 		});
-		let emailStatus: 'sent' | 'not_sent' = 'not_sent';
-		if (this.notifications && firstAnswer) {
-			try {
-				// A product deleted since the question was asked has no page to read the answer on, so no email goes.
-				const product = await this.products.findById(saved.productId, 'admin');
-				if (product) {
-					await this.notifications.send({
-						channel: 'email',
-						category: 'transactional',
-						templateKey: 'product_question_answered',
-						destination: saved.askerEmail,
-						userId: saved.userId ?? undefined,
-						idempotencyKey: `question-answer:${saved.id}`,
-						// What the template reads. Copied values, kept as issued on purpose: the product's name (in
-						// English, as the email's own words are), the question as asked and the page's address at the
-						// answer; a later rename never changes an email already sent. The asker's language is not kept,
-						// so the page opens in English, where the shop's language switch is.
-						variables: {
-							product_name: product.title.en,
-							question: saved.question,
-							product_url: shopLink(this.config?.media.shopOrigin, 'en', `/product/${product.slug}`),
-						},
-					});
-					emailStatus = 'sent';
-				}
-			} catch {
-				emailStatus = 'not_sent';
-			}
+		return {
+			id: saved.id,
+			status: saved.status,
+			emailStatus: firstAnswer ? await this.emailNow(saved) : ('not_sent' as const),
+		};
+	}
+
+	/** The email right after the answer. The answer stands whatever happens here; a fault of our own leaves it to the round. */
+	private async emailNow(question: ProductQuestion): Promise<'sent' | 'not_sent'> {
+		try {
+			const outcome = await this.email(question);
+			if (outcome !== 'held') await this.waiting?.done(emailOf(question).id);
+			return outcome === 'no_page' ? 'not_sent' : 'sent';
+		} catch {
+			return 'not_sent';
 		}
-		return { id: saved.id, status: saved.status, emailStatus };
+	}
+
+	/** An email a stopped server left behind. Nothing goes once the question was hidden or deleted. */
+	private async emailLate({ recordId }: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const question = await this.questions?.findById(recordId);
+		if (question?.status !== 'answered') return 'done';
+		return (await this.email(question)) === 'held' ? 'held' : 'done';
+	}
+
+	/** One email per question, whichever copy sends it. */
+	private async email(question: ProductQuestion): Promise<'sent' | 'held' | 'no_page'> {
+		const { notifications } = this;
+		// A product deleted since the question was asked has no page to read the answer on, so no email goes.
+		const product = notifications && (await this.products.findById(question.productId, 'admin'));
+		if (!product) return 'no_page';
+		const { status } = await notifications.send({
+			channel: 'email',
+			category: 'transactional',
+			templateKey: 'product_question_answered',
+			destination: question.askerEmail,
+			userId: question.userId ?? undefined,
+			idempotencyKey: `question-answer:${question.id}`,
+			// What the template reads. Copied values, kept as issued on purpose: the product's name (in English, as the
+			// email's own words are), the question as asked and the page's address at the answer; a later rename never
+			// changes an email already sent. The asker's language is not kept, so the page opens in English, where the
+			// shop's language switch is.
+			variables: {
+				product_name: product.title.en,
+				question: question.question,
+				product_url: shopLink(this.config?.media.shopOrigin, 'en', `/product/${product.slug}`),
+			},
+		});
+		return status === 'queued' ? 'held' : 'sent';
 	}
 
 	private async record(

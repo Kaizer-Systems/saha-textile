@@ -26,6 +26,23 @@ export function liveEntry(schedule: readonly ScheduleEntry[], now: Date): Schedu
 	return showing.reduce((best, entry) => (at(entry.from) >= at(best.from) ? entry : best));
 }
 
+/** Whether two entries are the one switch: the same content with the same end, from the same moment or both begun. */
+export function sameSwitch(a: ScheduleEntry, b: ScheduleEntry, now: Date): boolean {
+	const time = now.getTime();
+	const end = ({ until }: ScheduleEntry) => until && endAt(until);
+	return (
+		a.revisionId === b.revisionId &&
+		end(a) === end(b) &&
+		(at(a.from) === at(b.from) || (at(a.from) <= time && at(b.from) <= time))
+	);
+}
+
+/** Whether the schedule already holds this switch, still to come or showing now: pressed again, it adds nothing. */
+export function onSchedule(schedule: readonly ScheduleEntry[], entry: ScheduleEntry, now: Date): boolean {
+	const showing = liveEntry(schedule, now);
+	return schedule.some((row) => sameSwitch(row, entry, now) && (at(row.from) > now.getTime() || row === showing));
+}
+
 /** The entries shoppers see at `now` or will see later. An entry that is over, or that a later one replaced, is out. */
 export function showingNowOrLater(schedule: readonly ScheduleEntry[], now: Date): ScheduleEntry[] {
 	const time = now.getTime();

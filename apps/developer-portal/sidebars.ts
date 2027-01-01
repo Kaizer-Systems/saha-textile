@@ -399,6 +399,7 @@ const sidebars: SidebarsConfig = {
 				'backend/queues-and-worker',
 				'backend/many-copies',
 				'backend/adds-once',
+				'backend/file-imports',
 				'backend/search-index',
 				'backend/media-pipeline',
 				'backend/notifications',

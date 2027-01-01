@@ -2,6 +2,7 @@ import { Component, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
@@ -94,23 +95,24 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 						<label
 							class="form-label"
 							for="receipt_method"
+							id="receipt_method_label"
 						>
 							{{ 'ord_col_method' | transloco }}
 						</label>
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							id="receipt_method"
-							(change)="method.set($any($event.target).value)"
+							ariaLabelledby="receipt_method_label"
+							[value]="method()"
+							(update)="method.set($any($event.value))"
 						>
 							@for (item of methods; track item) {
-								<option
+								<ng-option
 									[value]="item"
-									[selected]="method() === item"
-								>
-									{{ 'biz_receipt_' + item | transloco }}
-								</option>
+									[label]="'biz_receipt_' + item | transloco"
+								/>
 							}
-						</select>
+						</select2>
 					</div>
 				}
 				<div class="col-md-6">
@@ -152,21 +154,20 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 							[value]="tdsAmount()"
 							(input)="setTds($any($event.target).value)"
 						/>
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							id="receipt_tds_section"
-							[attr.aria-label]="'tds_section' | transloco"
-							(change)="tdsSection.set($any($event.target).value)"
+							[title]="'tds_section' | transloco"
+							[value]="tdsSection()"
+							(update)="tdsSection.set($any($event.value))"
 						>
 							@for (code of tdsSections; track code) {
-								<option
+								<ng-option
 									[value]="code"
-									[selected]="tdsSection() === code"
-								>
-									{{ code }}
-								</option>
+									[label]="code"
+								/>
 							}
-						</select>
+						</select2>
 					</div>
 					@if (tdsValue() > 0) {
 						<p class="help-text mb-0">
@@ -280,6 +281,8 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 		PaymentMethodPickerComponent,
 		PaymentPlaceComponent,
 		RupeesPipe,
+		Select2,
+		Select2OptionDirective,
 		TranslocoModule,
 	],
 })

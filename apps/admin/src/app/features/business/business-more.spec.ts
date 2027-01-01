@@ -219,7 +219,10 @@ function services(options: Setup = {}) {
 		{ provide: NgbModal, useValue: modals },
 		{ provide: NgbActiveModal, useValue: activeModal },
 		{ provide: QueryClient, useValue: queryClient },
-		{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => 'en' } },
+		{
+			provide: TranslocoService,
+			useValue: { translate: t, getActiveLang: () => 'en', selectTranslation: () => of({}) },
+		},
 		{
 			provide: AuthStore,
 			useValue: {

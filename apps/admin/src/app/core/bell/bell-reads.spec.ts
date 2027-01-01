@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
@@ -37,8 +37,7 @@ describe('what was read in the bell', () => {
 		const { reads, asked } = await open();
 		expect([reads.ready(), reads.counts().size]).toEqual([false, 0]);
 		asked.flush({ lines: [{ line: 'worklist', count: 15 }] });
-		await turn();
-		expect(reads.ready()).toBe(true);
+		await vi.waitFor(() => expect(reads.ready()).toBe(true));
 		expect([14, 15, 16].map((count) => reads.isRead({ line: 'worklist', count }))).toEqual([true, true, false]);
 		expect(reads.isRead({ line: 'storage', count: 90 })).toBe(false);
 	});
@@ -46,14 +45,14 @@ describe('what was read in the bell', () => {
 	it('treats every line as unread when the server could not say', async () => {
 		const { reads, asked } = await open();
 		asked.flush(null, { status: 500, statusText: 'Down' });
-		await turn();
-		expect([reads.ready(), reads.isRead({ line: 'worklist', count: 1 })]).toEqual([true, false]);
+		await vi.waitFor(() => expect(reads.ready()).toBe(true));
+		expect(reads.isRead({ line: 'worklist', count: 1 })).toBe(false);
 	});
 
 	it('marks lines and keeps what the server answers, asks nothing for no line, and stays as it was when refused', async () => {
 		const { reads, http, asked } = await open();
 		asked.flush({ lines: [] });
-		await turn();
+		await vi.waitFor(() => expect(reads.ready()).toBe(true));
 		await reads.mark([]);
 		http.expectNone({ method: 'POST', url });
 		const line = { line: 'stock-late-po_1', count: 1 };

@@ -19,29 +19,32 @@ import { FmUploadPopups } from './fm-upload-popups';
  * list with a search box, every profile with its fills under it, and the chips folded after four.
  */
 
-const profile = (key: string, name: string, shape: { width: number; height: number }) => ({
-	key,
-	name,
-	builtIn: false,
-	shape,
-	roles: ['card'],
-	widths: { card: [400] },
-	quality: null,
-	fills: ['white', 'blur', 'crop'],
-	minSize: { edge: 'short', px: 400, mode: 'warn' },
-	maxBytes: 25 * 1024 * 1024,
-	accepts: ['image/jpeg'],
-	mainPhotoOnly: false,
-	enabled: true,
-	version: 1,
+/** A profile as the server lists it. */
+const item = (key: string, name: string, shape: { width: number; height: number }) => ({
+	profile: {
+		key,
+		name,
+		builtIn: false,
+		shape,
+		roles: ['card'],
+		widths: { card: [400] },
+		quality: null,
+		fills: ['white', 'blur', 'crop'],
+		minSize: { edge: 'short', px: 400, mode: 'warn' },
+		maxBytes: 25 * 1024 * 1024,
+		accepts: ['image/jpeg'],
+		mainPhotoOnly: false,
+		enabled: true,
+		version: 1,
+	},
 });
 vi.mock('@data-access/queries/media-profiles.queries', async (original) => ({
 	...(await original<object>()),
 	injectMediaProfilesQuery: () => ({
 		data: () => [
-			profile('product', 'Product 3:4', { width: 3, height: 4 }),
-			profile('square', 'Square 1:1', { width: 1, height: 1 }),
-			profile('wide', 'Banner 2:1', { width: 2, height: 1 }),
+			item('product', 'Product 3:4', { width: 3, height: 4 }),
+			item('square', 'Square 1:1', { width: 1, height: 1 }),
+			item('wide', 'Banner 2:1', { width: 2, height: 1 }),
 		],
 	}),
 }));

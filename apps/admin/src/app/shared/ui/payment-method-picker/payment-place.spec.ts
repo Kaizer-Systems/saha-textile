@@ -99,7 +99,8 @@ describe('where a payment was taken', () => {
 		expect(host.place()).toBeUndefined();
 		const list = element.querySelector('#pay_place');
 		expect(optionsOf(list)).toHaveLength(4);
-		expect([chosenIn(list), nameOf(list)]).toEqual(['', 'pm_place_label']);
+		// Its own label names it (this language has no words, so the key stands after its code).
+		expect([chosenIn(list), nameOf(list)]).toEqual(['', 'en.pm_place_label']);
 		expect(element.querySelector('app-payment-place')?.classList.contains('col-12')).toBe(true);
 		choose(list, 'loc_g');
 		await settle();

@@ -77,6 +77,7 @@ function setup(
 ) {
 	const gateway = {
 		profile: vi.fn(() => (current ? of(current) : NEVER)),
+		names: () => of({ since: null, rows: [] }),
 		booksStart: vi.fn(() => of(options.start ?? started)),
 		confirmBooksStart: vi.fn(() => (options.confirmError ? throwError(() => options.confirmError) : of(started))),
 		saveProfile: vi.fn(() => (options.failSave ? throwError(() => new Error('down')) : of(current))),

@@ -20911,5 +20911,14 @@
 	"co_problem_detail_has_begun": "এই নামটা চালু হয়ে গেছে, তাই আর ফেরানো যায় না। ঠিক নামটা লিখে সেভ করুন।",
 	"co_problem_gst_registration_gstin_on_papers": "কাগজে এই GSTIN আছে, তাই এটা বদলানো যায় না। নতুন GSTIN আলাদা রেজিস্ট্রেশন হিসেবে যোগ করুন।",
 	"documents_unavailable": "ই-ইনভয়েসের জন্য দরকারি একটা রেকর্ড পড়া যায়নি, তাই কিছু পাঠানো হয়নি। আবার চেষ্টা করুন।",
-	"pur_problem_revision_required": "এই পেজটা অ্যাডমিনের শেষ আপডেটের আগের। আবার লোড করে সেভ করুন।"
+	"pur_problem_revision_required": "এই পেজটা অ্যাডমিনের শেষ আপডেটের আগের। আবার লোড করে সেভ করুন।",
+	"one_typed_here": "নাম আর PAN শুধু এখানেই লেখা হয়। কাগজ, দোকানের বিবরণ আর দোকান এখান থেকেই নেয়।",
+	"one_changed_company": "সেটিংস › কোম্পানি-তে বদলানো হয়",
+	"one_changed_registrations": "সেটিংস › GST রেজিস্ট্রেশন-এ বদলানো হয়",
+	"one_changed_locations": "সেটিংস › লোকেশন-এ বদলানো হয়",
+	"names_since": "{{day}} থেকে",
+	"names_earlier": "আগের নাম",
+	"names_next": "পরের নাম",
+	"names_name": "নাম",
+	"names_who": "কে, কখন"
 }

@@ -87,7 +87,6 @@
 						class="form-control"
 						id="gst_gstin"
 						maxlength="20"
-						[readonly]="!!current.id"
 						[class.is-invalid]="!!gstinCheck()"
 						[ngModel]="current.gstin"
 						(ngModelChange)="patch({ gstin: $event })"

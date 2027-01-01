@@ -9,6 +9,7 @@ import type {
 	AssetFirstMonthChoice,
 	AssetFirstMonthWrite,
 	BooksStartState,
+	CompanyNamesOverTime,
 	CompanyProfile,
 	CompanyProfileWrite,
 	DetailChange,
@@ -23,6 +24,7 @@ import type { Observable } from 'rxjs';
 /** Query keys: a save refreshes every screen that shows what it changed. */
 export const COMPANY_KEYS = {
 	profile: ['company', 'profile'] as const,
+	names: ['company', 'profile', 'names'] as const,
 	registrations: ['company', 'registrations'] as const,
 	features: ['company', 'features'] as const,
 	booksStart: ['company', 'profile', 'books-start'] as const,
@@ -48,6 +50,14 @@ export class CompanyGateway {
 	): Observable<CompanyProfile> {
 		const body = { profile, expectedUpdatedAt, ...(change ? { change } : {}) };
 		return this.http.put<CompanyProfile>(this.api(''), body, QUIET);
+	}
+	/** The earlier names, and one that holds from a day to come. */
+	names(): Observable<CompanyNamesOverTime> {
+		return this.http.get<CompanyNamesOverTime>(this.api('/names'));
+	}
+	undoNames(rowId: string, expectedUpdatedAt: string | null): Observable<CompanyProfile> {
+		const path = `/names/${encodeURIComponent(rowId)}/undo`;
+		return this.http.post<CompanyProfile>(this.api(path), { expectedUpdatedAt }, QUIET);
 	}
 	/** The day the books start: as set, or the one the books themselves give, and whether a person confirmed it. */
 	booksStart(): Observable<BooksStartState> {

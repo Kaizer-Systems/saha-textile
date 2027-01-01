@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { pickDay } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DetailChanges } from '@shared/components/detail-change/detail-changes';
@@ -18,6 +19,10 @@ import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { GstRegistrationsSettings } from './gst-registrations';
 
 import type { GstRegistration, GstRegistrationTerms } from '@saha-textile/contracts';
+
+/** The answer to "Change the shop's GSTIN?". */
+const h = vi.hoisted(() => ({ askConfirm: vi.fn(async () => true) }));
+vi.mock('@features/purchasing/shared/popups', () => h);
 
 /** Today in India, as the API answers it. */
 const TODAY = '2026-12-26';
@@ -67,7 +72,14 @@ const LATER = registration('reg_2', {
 });
 const NO_TERMS = registration('reg_3', { terms: [] as never });
 
-function mount(options: { list?: GstRegistration[]; permissions?: string[]; gateway?: Record<string, unknown> } = {}) {
+function mount(
+	options: {
+		list?: GstRegistration[];
+		permissions?: string[];
+		gateway?: Record<string, unknown>;
+		stock?: Record<string, unknown>;
+	} = {},
+) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -91,6 +103,10 @@ function mount(options: { list?: GstRegistration[]; permissions?: string[]; gate
 			dayRules(TODAY).provider,
 			provideTanStackQuery(queries),
 			{ provide: CompanyGateway, useValue: calls },
+			{
+				provide: StockGateway,
+				useValue: { shopDetails: () => of({ gstin: null, registrationId: null }), ...options.stock },
+			},
 			{
 				provide: AuthStore,
 				useValue: { permissions: () => options.permissions ?? ['setting.index', 'company.edit'] },
@@ -310,6 +326,35 @@ describe('adding and editing a registration (G1, G2)', () => {
 		await page.save();
 		expect(notifier.showError).toHaveBeenCalledWith(`co_problem_${code}`);
 		expect(page.draft()?.id).toBe('reg_1');
+	});
+
+	it('asks before the home registration gets another GSTIN (X04B), and keeps the form when it stays', async () => {
+		const ask = h.askConfirm.mockClear().mockResolvedValueOnce(false);
+		const shopDetailsImpact = vi.fn(() =>
+			of({
+				...{ problem: null, expectedLastCharacter: null, pan: 'AAPFU0939F', stateChanges: false },
+				...{ stateFrom: { code: '19', name: 'West Bengal' }, stateTo: { code: '19', name: 'West Bengal' } },
+				...{ toIntraState: [], toInterState: [] },
+			}),
+		);
+		const stock = { shopDetails: () => of({ gstin: BENGAL, registrationId: 'reg_1' }), shopDetailsImpact };
+		const { fixture, page, calls } = await opened({ stock });
+		page.edit(IN_FORCE);
+		await settle(fixture);
+		const another = gstin('19AAPFU0939F2Z');
+		await enter(fixture, el(fixture, '#gst_gstin'), another);
+		await page.save();
+		expect([ask.mock.calls.length, calls.saveRegistration.mock.calls.length]).toEqual([1, 0]);
+		expect(page.draft()?.gstin).toBe(another);
+		expect(page.saving()).toBe(false);
+		await page.save();
+		expect(shopDetailsImpact).toHaveBeenCalledWith(another);
+		expect(calls.saveRegistration).toHaveBeenCalledWith('reg_1', expect.objectContaining({ gstin: another }));
+		// Under another registration the shop's own GSTIN stays: nothing is asked.
+		page.edit(LATER);
+		await settle(fixture);
+		await page.save();
+		expect([ask.mock.calls.length, calls.saveRegistration.mock.calls.length]).toEqual([2, 2]);
 	});
 
 	it('says which day was refused when the API refuses one', async () => {

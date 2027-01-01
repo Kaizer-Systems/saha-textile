@@ -7,6 +7,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CompanyGateway } from '@core/company/company.gateway';
+import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -25,6 +26,7 @@ function setup() {
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CompanyGateway, useValue: gateway },
+			{ provide: StockGateway, useValue: { shopDetails: () => of({ gstin: null, registrationId: null }) } },
 			{ provide: AuthStore, useValue: { permissions: () => ['setting.index', 'company.edit'] } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 		],

@@ -1,33 +1,37 @@
-import { type ShopDetailsImpact, type ShopDetailsView, gstinCheckCharacter } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 
-import {
-	type ShopForm,
-	cleanShopGstin,
-	homeStateLine,
-	sameShopForm,
-	shopChangeNeedsConfirm,
-	shopFormOf,
-	shopFormProblems,
-	shopGstinVerdict,
-} from './shop-details';
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
 
-const gstin = (state: string, entity = '1') => {
-	const first14 = `${state}AAPFS4821K${entity}Z`;
-	return first14 + gstinCheckCharacter(first14);
-};
+import { refusedStep } from '@core/accounts/refused-screen.testing';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
+import { NotificationService } from '@data-access/services/notification.service';
 
-const view = (overrides: Partial<ShopDetailsView> = {}): ShopDetailsView => ({
-	legalName: 'Saha Textile',
-	tradeName: '',
-	gstin: gstin('19'),
+import { ShopDetailsSettings, shopFormProblems } from './shop-details';
+
+import type { ShopDetailsView, ShopDetailsWrite } from '@saha-textile/contracts';
+
+/**
+ * Settings › Shop details as drawn in picture 10 of "When a detail changes" (approved 31 Dec 2026): what is typed on a
+ * page of its own is text with the way there, the phone and the email keep their boxes.
+ */
+const view = (over: Partial<ShopDetailsView> = {}): ShopDetailsView => ({
+	legalName: 'K.R. Marketing',
+	tradeName: 'Saha Textile',
+	gstin: '19AAPFS4821K1ZM',
 	address: '14 Hazra Road, Kalighat',
 	city: 'Kolkata',
 	pin: '700026',
-	phone: '',
+	phone: '+91 33 4000 0000',
 	email: '',
-	updatedAt: '2026-11-16T13:10:00.000Z',
-	updatedBy: 'adm_owner',
+	registrationId: 'gst_home',
+	locationId: 'hazra',
+	updatedAt: '2026-12-31T10:40:00.000Z',
+	updatedBy: 'adm_1',
 	stateCode: '19',
 	stateName: 'West Bengal',
 	pan: 'AAPFS4821K',
@@ -35,111 +39,202 @@ const view = (overrides: Partial<ShopDetailsView> = {}): ShopDetailsView => ({
 	homeStateName: 'West Bengal',
 	missing: [],
 	canEdit: true,
-	updatedByName: 'Moulik',
+	updatedByName: 'Anita Sen',
 	logoUrl: null,
 	brandShopName: 'Saha Textile',
-	...overrides,
+	...over,
+});
+const EMPTY = view({
+	...{ legalName: '', tradeName: '', gstin: null, address: '', city: '', pin: '', phone: '', pan: null },
+	...{ stateCode: null, stateName: null, homeStateCode: null, homeStateName: null, updatedAt: null },
+	missing: ['gstin', 'legalName', 'pin'],
 });
 
-const form = (overrides: Partial<ShopForm> = {}): ShopForm => ({ ...shopFormOf(view()), ...overrides });
+const words = (lang: 'en' | 'bn') => ({ ...shippedWords(lang, /./) });
 
-const impact = (overrides: Partial<ShopDetailsImpact> = {}): ShopDetailsImpact => ({
-	problem: null,
-	expectedLastCharacter: null,
-	pan: 'AAPFS4821K',
-	stateFrom: { code: '19', name: 'West Bengal' },
-	stateTo: { code: '27', name: 'Maharashtra' },
-	stateChanges: true,
-	toIntraState: [],
-	toInterState: [],
-	...overrides,
-});
-
-const ok = { kind: 'ok', stateCode: '19', stateName: 'West Bengal', pan: 'AAPFS4821K' } as const;
-const problems = (value: ShopForm) =>
-	shopFormProblems(value, value.gstin.length === 15 ? ok : shopGstinVerdict(value.gstin, null, null));
-
-describe('settings › shop details (x04–x04d)', () => {
-	it('reads the saved GSTIN from the record and any other from the server check of that exact value', () => {
-		const saved = view();
-		expect(shopGstinVerdict('', saved, null)).toEqual({ kind: 'empty' });
-		expect(shopGstinVerdict('19AAPFS', saved, null)).toEqual({ kind: 'typing' });
-		expect(shopGstinVerdict(gstin('19').toLowerCase(), saved, null)).toEqual({
-			kind: 'ok',
-			stateCode: '19',
-			stateName: 'West Bengal',
-			pan: 'AAPFS4821K',
-		});
-		const other = gstin('27');
-		expect(shopGstinVerdict(other, saved, null)).toEqual({ kind: 'checking' });
-		expect(shopGstinVerdict(other, saved, { gstin: gstin('29'), result: impact() })).toEqual({ kind: 'checking' });
-		expect(shopGstinVerdict(other, saved, { gstin: other, result: 'failed' })).toEqual({ kind: 'unchecked' });
-		expect(shopGstinVerdict(other, saved, { gstin: other, result: impact() })).toEqual({
-			kind: 'ok',
-			stateCode: '27',
-			stateName: 'Maharashtra',
-			pan: 'AAPFS4821K',
-		});
-		const wrong = other.slice(0, 14) + 'Q';
-		expect(
-			shopGstinVerdict(wrong, saved, {
-				gstin: wrong,
-				result: impact({ problem: 'check_digit', expectedLastCharacter: 'M', stateTo: null }),
+async function opened(saved: ShopDetailsView | Error = view(), lang: 'en' | 'bn' = 'en') {
+	TestBed.resetTestingModule();
+	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const shopDetails = vi.fn(() => (saved instanceof Error ? throwError(() => saved) : of(saved)));
+	const saveShopDetails = vi.fn(({ phone, email }: ShopDetailsWrite) =>
+		of(view({ phone, email, updatedAt: '2026-12-31T11:00:00.000Z' })),
+	);
+	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
+	TestBed.configureTestingModule({
+		imports: [
+			ShopDetailsSettings,
+			TranslocoTestingModule.forRoot({
+				langs: { [lang]: words(lang) },
+				translocoConfig: { availableLangs: [lang], defaultLang: lang },
+				preloadLangs: true,
 			}),
-		).toEqual({ kind: 'problem', key: 'shop_gstin_check_digit_wrong', params: { expected: 'M' } });
-		expect(
-			shopGstinVerdict(wrong, saved, { gstin: wrong, result: impact({ problem: 'state', stateTo: null }) }),
-		).toMatchObject({ key: 'shop_gstin_state_unknown' });
-		expect(shopGstinVerdict(`${other}X`, saved, null)).toMatchObject({ key: 'gstin_shape_wrong' });
-		expect(cleanShopGstin(' 19aapf s4821k1zm ')).toBe('19AAPFS4821K1ZM');
+		],
+		providers: [
+			provideRouter([]),
+			provideTanStackQuery(queries),
+			{ provide: StockGateway, useValue: { shopDetails, saveShopDetails } },
+			{ provide: NotificationService, useValue: notifier },
+		],
 	});
+	const fixture = TestBed.createComponent(ShopDetailsSettings);
+	const settle = async () => {
+		for (let i = 0; i < 4; i += 1) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			await fixture.whenStable();
+			fixture.detectChanges();
+		}
+	};
+	await settle();
+	const at = <T extends HTMLElement = HTMLElement>(selector: string) =>
+		(fixture.nativeElement as HTMLElement).querySelector(selector) as T;
+	const type = async (selector: string, value: string) => {
+		const box = at<HTMLInputElement>(selector);
+		box.value = value;
+		box.dispatchEvent(new Event('input'));
+		await settle();
+	};
+	const press = async (selector: string) => {
+		at<HTMLButtonElement>(selector).click();
+		await settle();
+	};
+	/** The record as somebody else left it meanwhile, read again while the page is open. */
+	const readAgain = async (next: ShopDetailsView) => {
+		queries.setQueryData(STOCK_KEYS.shopDetails, next);
+		await settle();
+	};
+	const text = (selector: string) => at(selector)?.textContent?.replace(/\s+/g, ' ').trim();
+	return { page: fixture.componentInstance, at, text, type, press, settle, readAgain, saveShopDetails, notifier };
+}
 
-	it('needs the starred rows, a 6-digit PIN, and a phone or email only when well formed', () => {
-		expect(problems(form())).toEqual({});
-		expect(problems(form({ legalName: ' ', city: '', gstin: '' }))).toEqual({
-			legalName: 'shop_field_required',
-			city: 'shop_field_required',
-			gstin: 'shop_field_required',
+describe('the details typed elsewhere', () => {
+	it('are text with the page they are changed on, and no boxes', async () => {
+		const { at, text } = await opened();
+		const shown = ['gstin', 'legal_name', 'trade_name', 'address', 'state', 'pan'].map((id) => {
+			const way = at(`#shop_${id}`).parentElement?.querySelector('a');
+			return [text(`#shop_${id}`), way?.textContent?.trim(), way?.getAttribute('href')];
 		});
-		expect(problems(form({ gstin: '19AAP' })).gstin).toBe('gstin_shape_wrong');
-		expect(problems(form({ pin: '70026' })).pin).toBe('shop_pin_shape');
-		expect(problems(form({ pin: '070026' })).pin).toBe('shop_pin_shape');
-		expect(problems(form({ phone: '+91 33 4000 0000', email: 'accounts@shop.example.test' }))).toEqual({});
-		expect(problems(form({ phone: '4000' })).phone).toBe('shop_phone_shape');
-		expect(problems(form({ phone: 'call the office' })).phone).toBe('shop_phone_shape');
-		expect(problems(form({ email: 'accounts@shop' })).email).toBe('invalid_email');
+		const company = ['Changed in Settings › Company', '/setting/company'];
+		const registrations = ['Changed in Settings › GST registrations', '/setting/gst-registrations'];
+		expect(shown).toEqual([
+			['19AAPFS4821K1ZM', ...registrations],
+			['K.R. Marketing', ...company],
+			['Saha Textile', ...company],
+			['14 Hazra Road, Kalighat, Kolkata 700026', 'Changed in Settings › Locations', '/setting/locations'],
+			['West Bengal (19)', ...registrations],
+			['AAPFS4821K', ...company],
+		]);
+		expect([...at('.mega-form').querySelectorAll('input, select, textarea')].map(({ id }) => id)).toEqual([
+			'shop_phone',
+			'shop_email',
+		]);
+		expect(text('#shop_details_history')).toContain('Anita Sen');
+		expect(at('#shop_details_missing')).toBeNull();
 	});
 
-	it('treats spacing and letter case in the GSTIN as no change', () => {
-		expect(sameShopForm(form(), form({ gstin: gstin('19').toLowerCase() }))).toBe(true);
-		expect(sameShopForm(form(), form({ city: 'Kolkata ' }))).toBe(true);
-		expect(sameShopForm(form(), form({ phone: '+91 33 4000 0000' }))).toBe(false);
+	it('are blank before they are typed there, and the page lists what is missing', async () => {
+		const english = await opened(EMPTY);
+		for (const id of ['gstin', 'legal_name', 'address', 'state', 'pan'])
+			expect(english.text(`#shop_${id}`), id).toBe('');
+		expect(english.text('#shop_details_missing')).toContain('GSTIN, Legal Name and PIN Code');
+		const bengali = await opened(EMPTY, 'bn');
+		expect(bengali.text('#shop_details_missing')).toMatch(/GSTIN, .+ (ও|এবং) .+/);
+		expect(bengali.text('#shop_details_missing')).not.toContain('legal_name');
 	});
+});
 
-	it('confirms a new GSTIN or legal name, and a first GSTIN only when it moves the State', () => {
-		const saved = view();
-		expect(shopChangeNeedsConfirm(saved, form({ address: '15 Hazra Road' }))).toBe(false);
-		expect(shopChangeNeedsConfirm(saved, form({ gstin: gstin('19', '2') }))).toBe(true);
-		expect(shopChangeNeedsConfirm(saved, form({ legalName: 'Saha Textile Private Limited' }))).toBe(true);
-		// MC-05: with no GSTIN saved there is no home State, so a first GSTIN sets one and moves nothing.
-		const empty = view({
-			gstin: null,
-			legalName: '',
-			stateCode: null,
-			pan: null,
-			homeStateCode: null,
-			homeStateName: null,
+describe('the phone and the email on documents', () => {
+	it('may stay empty, and say what is wrong once they were left', async () => {
+		expect(shopFormProblems({ phone: '', email: ' ' })).toEqual({});
+		expect(shopFormProblems({ phone: '+91 33 4000 0000', email: 'accounts@shop.example.test' })).toEqual({});
+		expect(shopFormProblems({ phone: 'call the office', email: 'accounts@shop' })).toEqual({
+			phone: 'shop_phone_shape',
+			email: 'invalid_email',
 		});
-		expect(shopChangeNeedsConfirm(empty, form())).toBe(false);
-		expect(shopChangeNeedsConfirm(empty, form({ gstin: gstin('27') }))).toBe(false);
-		// A GSTIN kept from before Shop details existed does give a home State a first entry can move.
-		const kept = view({ gstin: null, legalName: '', homeStateCode: '19', homeStateName: 'West Bengal' });
-		expect(shopChangeNeedsConfirm(kept, form({ gstin: gstin('27') }))).toBe(true);
+		expect(shopFormProblems({ phone: '+91 33 4000 0000 1234 5678', email: '' }).phone).toBe('shop_phone_shape');
+		const { at, type, press, saveShopDetails } = await opened();
+		await type('#shop_phone', '4000');
+		expect(at('.invalid-feedback')).toBeNull();
+		at('#shop_phone').dispatchEvent(new Event('blur'));
+		await type('#shop_email', 'accounts@shop');
+		expect(at('#shop_phone').parentElement?.querySelector('.invalid-feedback')).not.toBeNull();
+		expect(at<HTMLButtonElement>('#shop_details_save').disabled).toBe(true);
+		await type('#shop_phone', '');
+		// Save shows the one that was never left.
+		await press('#shop_details_save');
+		expect(at('#shop_email').parentElement?.querySelector('.invalid-feedback')).not.toBeNull();
+		expect(saveShopDetails).not.toHaveBeenCalled();
+		at('#shop_email').dispatchEvent(new Event('blur'));
 	});
 
-	it('shows the home State in the State box, blank while there is none (MC-05)', () => {
-		expect(homeStateLine(view())).toBe('West Bengal (19)');
-		expect(homeStateLine(view({ homeStateCode: null, homeStateName: null }))).toBe('');
-		expect(homeStateLine(undefined)).toBe('');
+	it('are saved over the copy they were opened from, and nothing is sent while nothing changed', async () => {
+		const { page, at, type, press, saveShopDetails, notifier } = await opened();
+		await type('#shop_email', '  ');
+		expect(at<HTMLButtonElement>('#shop_details_save').disabled).toBe(true);
+		await page.save();
+		expect(saveShopDetails).not.toHaveBeenCalled();
+		await type('#shop_email', ' office@shop.example.test ');
+		await press('#shop_details_save');
+		expect(saveShopDetails).toHaveBeenCalledExactlyOnceWith({
+			phone: '+91 33 4000 0000',
+			email: 'office@shop.example.test',
+			expectedUpdatedAt: '2026-12-31T10:40:00.000Z',
+		});
+		expect(notifier.showSuccess).toHaveBeenCalledWith('Shop details saved.');
+		expect(at<HTMLInputElement>('#shop_email').value).toBe('office@shop.example.test');
+		// The next save goes on from the page's own.
+		await type('#shop_phone', '');
+		await press('#shop_details_save');
+		expect(saveShopDetails.mock.lastCall?.[0].expectedUpdatedAt).toBe('2026-12-31T11:00:00.000Z');
+	});
+
+	it('keep what was typed when somebody saved first, until Cancel shows what is saved now', async () => {
+		const { at, text, type, press, readAgain, saveShopDetails } = await opened();
+		saveShopDetails.mockReturnValue(
+			throwError(() => refusedStep('details_changed', { name: 'Anita Sen', at: '2026-12-31T10:50:00.000Z' })),
+		);
+		await type('#shop_email', 'office@shop.example.test');
+		await readAgain(view({ phone: '+91 33 4000 1111', updatedAt: '2026-12-31T10:50:00.000Z' }));
+		expect(at<HTMLInputElement>('#shop_email').value).toBe('office@shop.example.test');
+		await press('#shop_details_save');
+		expect(saveShopDetails.mock.lastCall?.[0].expectedUpdatedAt).toBe('2026-12-31T10:40:00.000Z');
+		expect(text('#shop_details_error')).toBeTruthy();
+		expect(at<HTMLInputElement>('#shop_email').value).toBe('office@shop.example.test');
+		await press('#shop_details_cancel');
+		expect(at('#shop_details_error')).toBeNull();
+		expect([at<HTMLInputElement>('#shop_phone').value, at<HTMLInputElement>('#shop_email').value]).toEqual([
+			'+91 33 4000 1111',
+			'',
+		]);
+		await type('#shop_email', 'office@shop.example.test');
+		await press('#shop_details_save');
+		expect(saveShopDetails.mock.lastCall?.[0].expectedUpdatedAt).toBe('2026-12-31T10:50:00.000Z');
+	});
+});
+
+describe('the page as others see it', () => {
+	it('is read only without Edit shop details (X04D)', async () => {
+		const { page, at, text, saveShopDetails } = await opened(view({ canEdit: false, logoUrl: '/logo.svg' }));
+		expect(text('#shop_details_read_only')).toContain('Read only.');
+		expect(at<HTMLInputElement>('#shop_phone').readOnly).toBe(true);
+		expect(at('#shop_details_save')).toBeNull();
+		expect(at('#shop_gstin').parentElement?.querySelector('a')).not.toBeNull();
+		expect(at('img')?.getAttribute('src')).toBe('/logo.svg');
+		page.set('phone', '');
+		await page.save();
+		expect(saveShopDetails).not.toHaveBeenCalled();
+	});
+
+	it('says so when the details can’t be read, and nothing is typed into a page without them', async () => {
+		const { page, at, saveShopDetails } = await opened(new Error('down'));
+		expect(at('.alert-warning')).not.toBeNull();
+		page.set('phone', '4000');
+		page.cancel();
+		await page.save();
+		expect([page.form(), page.problems(), page.changed(), saveShopDetails.mock.calls.length]).toEqual([
+			null,
+			{},
+			false,
+			0,
+		]);
 	});
 });

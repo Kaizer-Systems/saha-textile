@@ -113,6 +113,7 @@ function setup(current: CompanyProfile | null, permissions = ['setting.index', '
 	};
 	const gateway = {
 		profile: vi.fn(() => (current ? of(current) : NEVER)),
+		names: () => of({ since: null, rows: [] }),
 		booksStart: vi.fn(() => of(start)),
 		saveProfile: vi.fn(() => of(current)),
 	};

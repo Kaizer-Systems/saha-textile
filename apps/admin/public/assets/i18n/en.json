@@ -20911,5 +20911,14 @@
 	"co_problem_detail_has_begun": "This name is already in use, so it can’t be undone. Save the right name instead.",
 	"co_problem_gst_registration_gstin_on_papers": "Papers already carry this GSTIN, so it stays. Add the new GSTIN as another registration.",
 	"documents_unavailable": "A record the e-invoice needs couldn’t be read, so nothing was sent. Try again.",
-	"pur_problem_revision_required": "This page is older than the last update of the admin. Reload it and save again."
+	"pur_problem_revision_required": "This page is older than the last update of the admin. Reload it and save again.",
+	"one_typed_here": "The names and the PAN are typed only here. Papers, Shop details and the shop read them from here.",
+	"one_changed_company": "Changed in Settings › Company",
+	"one_changed_registrations": "Changed in Settings › GST registrations",
+	"one_changed_locations": "Changed in Settings › Locations",
+	"names_since": "Since {{day}}",
+	"names_earlier": "Earlier names",
+	"names_next": "Next name",
+	"names_name": "Name",
+	"names_who": "Who and when"
 }

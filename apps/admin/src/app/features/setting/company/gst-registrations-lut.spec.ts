@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { pickDay } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { StockGateway } from '@core/purchasing/stock.gateway';
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -80,6 +81,7 @@ function mount(policy: string, permissions = ['setting.index', 'company.edit', '
 			dayRules('2026-12-26').provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: CompanyGateway, useValue: gateway },
+			{ provide: StockGateway, useValue: { shopDetails: () => of({ gstin: null, registrationId: null }) } },
 			{ provide: ShippingGateway, useValue: { overview } },
 			{ provide: AuthStore, useValue: { permissions: () => permissions } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },

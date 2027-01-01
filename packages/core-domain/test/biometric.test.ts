@@ -6,11 +6,19 @@ import { biometricPlan, punchInstant, readDay, readTime, type BiometricPerson } 
 
 const SHIFT = { start: '10:00', end: '19:00', fullDayHours: 8, graceMinutes: 10, offDays: [0] };
 const NIGHT = { start: '22:00', end: '06:00', fullDayHours: 7, graceMinutes: 0, offDays: [0] };
-const person = (employeeId: string, machineId: string, shift = SHIFT): BiometricPerson => ({
+const person = (
+	employeeId: string,
+	machineId: string,
+	shift = SHIFT,
+	roll: Partial<Pick<BiometricPerson, 'joinedOn' | 'leftOn'>> = {},
+): BiometricPerson => ({
 	employeeId,
 	name: employeeId.toUpperCase(),
 	machineId,
 	shift: shift as never,
+	joinedOn: '2025-04-01',
+	leftOn: null,
+	...roll,
 });
 
 describe('reading the report’s cells', () => {
@@ -113,6 +121,26 @@ describe('planning the days to mark', () => {
 			{ employeeId: 'nita', name: 'NITA', machineId: '110', days: 1, late: 0, problems: [] },
 		]);
 		expect([result.unknown, result.outsideMonth]).toEqual([[{ machineId: '131', days: 2 }], 1]);
+	});
+
+	it('marks somebody up to their last day, and gives their number to whoever has it after them', () => {
+		const passedOn = [
+			person('gone', '130', SHIFT, { leftOn: '2026-11-10' }),
+			person('next', '130', SHIFT, { joinedOn: '2026-11-16' }),
+		];
+		const punch = (day: string) => ({ machineId: '130', day, firstIn: '10:00', lastOut: '19:00' });
+		const result = plan(['2026-11-09', '2026-11-10', '2026-11-12', '2026-11-16'].map(punch), { people: passedOn });
+		expect(result.days.map((d) => [d.employeeId, d.day])).toEqual([
+			['gone', '2026-11-09'],
+			['gone', '2026-11-10'],
+			['next', '2026-11-16'],
+		]);
+		expect(result.people.map((p) => [p.employeeId, p.days])).toEqual([
+			['gone', 2],
+			['next', 1],
+		]);
+		// Nobody had the number on the 12th.
+		expect(result.unknown).toEqual([{ machineId: '130', days: 1 }]);
 	});
 
 	it('keeps a day marked by hand unless it is to be replaced, and always replaces one from the machine', () => {

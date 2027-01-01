@@ -1389,7 +1389,8 @@ export class AttendanceDaysService {
 	 * Brief 26 B1: a location's month from its biometric machine's report. The first call (no columns yet) returns the
 	 * report's headings to match; a preview lists each person's days, late days and problems, machine IDs nobody has
 	 * and days outside the month; Confirm marks the days against each person's shift and keeps the matched columns on
-	 * the location. A day already marked by hand is kept unless replaced; a locked month refuses an upload.
+	 * the location. A day already marked by hand is kept unless replaced; a request that waits on a day stays. Somebody
+	 * who has left is marked up to their last day. A locked month refuses an upload.
 	 */
 	async biometric(
 		principal: AuthenticatedPrincipal | undefined,
@@ -1439,8 +1440,17 @@ export class AttendanceDaysService {
 			this.days.month(write.month, { locationId: write.locationId }),
 		]);
 		const people = staff.flatMap((e) =>
-			e.locationId === write.locationId && e.machineId && (!e.leftOn || e.leftOn >= today)
-				? [{ employeeId: e.id, name: e.name, machineId: e.machineId, shift: ctx.shiftFor(e) }]
+			e.locationId === write.locationId && e.machineId && onRoll(e, write.month)
+				? [
+						{
+							employeeId: e.id,
+							name: e.name,
+							machineId: e.machineId,
+							shift: ctx.shiftFor(e),
+							joinedOn: e.joinedOn,
+							leftOn: e.leftOn ?? null,
+						},
+					]
 				: [],
 		);
 		const kept = new Map(saved.map((d) => [d.id, d] as const));
@@ -1448,7 +1458,7 @@ export class AttendanceDaysService {
 			rows,
 			month: write.month,
 			people,
-			saved: new Map(saved.map((d) => [d.id, { biometric: d.via === 'biometric' }] as const)),
+			saved: new Map(saved.filter(isSet).map((d) => [d.id, { biometric: d.via === 'biometric' }] as const)),
 			replaceHand: write.replaceHand,
 		});
 		const { days, ...found } = plan;
@@ -1458,7 +1468,7 @@ export class AttendanceDaysService {
 			const before = kept.get(`${d.employeeId}_${d.day}`);
 			return {
 				day: {
-					// Everyone read is at this location.
+					// Everyone read is at this location. A request that waits on the day goes on waiting beside the marks.
 					...(before ?? blankDay({ id: d.employeeId, locationId: write.locationId }, d.day)),
 					status: d.status,
 					leaveKey: null,
@@ -1466,7 +1476,6 @@ export class AttendanceDaysService {
 					outAt: d.outAt,
 					lateMinutes: d.lateMinutes,
 					markedBy: who.userId,
-					pending: null,
 					via: 'biometric' as const,
 				},
 				over: before ? before.version : null,

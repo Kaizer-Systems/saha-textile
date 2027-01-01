@@ -230,11 +230,12 @@ A location that has a biometric machine uploads the machine's month report inste
 What the server does (`POST /admin/attendance/biometric`):
 
 - Reads the first sheet's first row as headings. A column named in the match that the report lacks is refused with `biometric_column_missing:<name>`; any other file kind with `biometric_file_kind`.
-- Matches rows to the employees of the location who have a **Biometric machine ID** and have not left. An unknown ID is listed and skipped; a row outside the month, or for a day still to come, is counted and skipped.
+- Matches rows to the employees of the location who have a **Biometric machine ID**, from the day they joined to their last day. A number nobody had on that day is listed as unknown and skipped; a row outside the month, or for a day still to come, is counted and skipped.
 - Takes each person's day once: the earliest in and the latest out of its rows. An out earlier than the in is the next morning; an out equal to the in is no out at all.
 - Marks each day against the person's own shift, exactly as a mark in and out would: status and minutes late. An out with no in is `incomplete`, as is an in with no out.
 - Marks nothing until `confirm` is sent. On confirm, each day is saved with `via: biometric`, and the matched columns are kept on the location for the next month.
 - Keeps a day marked by hand unless told to replace it. A later upload replaces days that came from the machine.
+- Leaves a change or leave request that waits on a day as it is, beside the machine's marks, until somebody answers it.
 - Refuses a month still to come (`date_after_today`), a locked month (`attendance_locked`) and a person without `attendance.edit` (`attendance_biometric_needs_edit`).
 
 ## Leave

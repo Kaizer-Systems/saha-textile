@@ -181,7 +181,12 @@ export class DeliveryBillsService {
 			const before = await this.links.forBill(bill.id, context);
 			if ((before?.version ?? null) !== version) throw refuse('bill_parcels_changed');
 			const link = linkAfter(bill, before, await work(before, bill, context), by, now);
-			await this.links.save(link, version, context);
+			await this.links.save(link, version, context).catch((error: unknown) => {
+				// The release before saved it meanwhile: a release step moves its rows first.
+				throw error instanceof Error && error.message === 'bill_parcels_changed'
+					? refuse(error.message)
+					: error;
+			});
 			const { rows, matched, withReason, repeated } = await this.courierBills.totals(link, bill, context);
 			await this.audit.append(linkLine(action, link, { rows, matched, withReason, repeated }), context);
 		});

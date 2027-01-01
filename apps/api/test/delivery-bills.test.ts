@@ -584,6 +584,10 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 		await expect(
 			setup({ saveFails: 'disk full' }).service.mode('eb_1', { mode: 'one_sum', version: null }, null),
 		).rejects.toThrow('disk full');
+		// A release step has yet to move what the release before saved: refused in the same words.
+		await expect(
+			setup({ saveFails: 'bill_parcels_changed' }).service.mode('eb_1', { mode: 'one_sum', version: null }, null),
+		).rejects.toMatchObject({ status: 409, message: 'bill_parcels_changed' });
 	});
 
 	it('offers parcels sent in the bill’s month and the one before that no bill lists yet', async () => {

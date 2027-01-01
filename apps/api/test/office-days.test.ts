@@ -186,13 +186,13 @@ describe('the days of a mailbox’s automatic reply', () => {
 		const box = { id: 'care', address: 'care@shop.test', status: 'connected', grantedScopes: [], sendAs: [] };
 		const service = new MailboxSettingsService(
 			gmail as never,
-			{ findById: async () => box, save: async (row: unknown) => row } as never,
+			{ findById: async () => box } as never,
 			{
 				listForAdminUser: async () => [{ mailboxId: 'care', adminUserId: 'boss', rights: ['settings'] }],
 			} as never,
 			{ get: async () => 'refresh-token' } as never,
 			new MailboxBookkeeping(
-				{ save: async (row: unknown) => row } as never,
+				{} as never,
 				{ append: async () => undefined } as never,
 				{ findById: async () => null } as never,
 			),

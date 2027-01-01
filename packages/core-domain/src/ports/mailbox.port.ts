@@ -197,12 +197,22 @@ export interface MailboxPort {
 	updateSignature(credentials: MailboxCredentials, address: string, html: string): Promise<void>;
 }
 
+/** What a call to Google can change of a mailbox's record. */
+export type MailboxNews = Partial<Pick<Mailbox, 'status' | 'lastSyncAt' | 'sendAs'>>;
+
 /** Mailboxes (`mailboxes`). The refresh token is not here: see `MailboxTokenStore`. */
 export interface MailboxRepository {
 	list(): Promise<Mailbox[]>;
 	findById(id: string): Promise<Mailbox | null>;
 	findByAddress(address: string): Promise<Mailbox | null>;
+	/** The whole mailbox, when it is connected or switched off. Joins the caller's step. */
 	save(mailbox: Mailbox): Promise<Mailbox>;
+	/**
+	 * Saves what Google said of a mailbox, and nothing else of it, only while it is still connected as `read` says: the
+	 * same sign-in, in the same state. Null when somebody switched it off or connected it again while Google was asked;
+	 * nothing is written then. Joins the caller's step.
+	 */
+	change(read: Mailbox, changes: MailboxNews): Promise<Mailbox | null>;
 }
 
 /** Who may open which mailbox (`mailboxAccess`). */
@@ -255,7 +265,7 @@ export interface ContactMessageRepository {
 	claim(id: string, holder: string, forMs: number): Promise<ClaimedContactMessage | null>;
 	/**
 	 * Saves the attempt's outcome and lets go of the message, only while `holder` still holds it.
-	 * Null when the hold ran out and another copy took the message over.
+	 * Null when the hold ran out and another copy took the message over. Joins the caller's step.
 	 */
 	settle(message: ContactMessage, holder: string): Promise<ContactMessage | null>;
 }
@@ -274,7 +284,7 @@ export interface StoredSavedReply {
 	updatedAt: string;
 }
 
-/** Saved replies (`savedReplies`). Content typed by staff; never mail content. */
+/** Saved replies (`savedReplies`). Content typed by staff; never mail content. A change joins the caller's step. */
 export interface SavedReplyRepository {
 	listShared(mailboxId: string): Promise<StoredSavedReply[]>;
 	listPersonal(adminUserId: string): Promise<StoredSavedReply[]>;
@@ -319,10 +329,12 @@ export interface MailboxOutboxRepository {
 	findById(id: string): Promise<OutboxItem | null>;
 	/** Moves up to `limit` due rows from queued to sending, one at a time, and returns them. */
 	claimDue(now: string, limit: number): Promise<OutboxItem[]>;
-	/** queued → cancelled; null when it already left the queue. */
+	/** queued → cancelled; null when it already left the queue. Joins the caller's step. */
 	cancel(id: string): Promise<OutboxItem | null>;
-	markSent(id: string, sent: { id: string; threadId: string }): Promise<void>;
-	setStatus(id: string, status: Exclude<OutboxStatus, 'sent'>, attemptsDelta?: number): Promise<void>;
+	/** It went, once: false when it was marked before, by whoever looked it up first. Joins the caller's step. */
+	markSent(id: string, sent: { id: string; threadId: string }): Promise<boolean>;
+	/** Moves a message on from where `from` read it. One that somebody else moved meanwhile stays as it is. */
+	setStatus(from: OutboxItem, status: Exclude<OutboxStatus, 'sent'>, attemptsDelta?: number): Promise<void>;
 	listByStatus(status: OutboxStatus, limit: number): Promise<OutboxItem[]>;
 	/** A row of this draft still waiting or being sent, so one draft is never queued twice. */
 	findActiveForDraft(mailboxId: string, draftId: string): Promise<OutboxItem | null>;

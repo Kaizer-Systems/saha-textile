@@ -27,7 +27,7 @@ const rows = [
 ];
 const books = () =>
 	new MailboxBookkeeping(
-		{ save: async (box: Mailbox) => box } as never,
+		{ change: async (box: Mailbox) => box } as never,
 		{ append: async () => undefined } as never,
 		{ findById: async () => null } as never,
 	);
@@ -50,7 +50,7 @@ function settings(sendAs: unknown[][]) {
 	};
 	return new MailboxSettingsService(
 		gmail as never,
-		{ findById: async () => care, save: async (box: Mailbox) => box } as never,
+		{ findById: async () => care, change: async () => null } as never,
 		{ listForAdminUser: async () => rows } as never,
 		{ get: async () => 'refresh-token' } as never,
 		books(),

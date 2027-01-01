@@ -39,7 +39,7 @@ function setup(options: { users?: User[]; pages?: User[][]; superAdmins?: string
 	const gmail = {
 		featuresMissing: vi.fn(() => ['labels']),
 		revoke: vi.fn(async () => undefined),
-		listSendAs: vi.fn(async () => []),
+		listSendAs: vi.fn(async (): Promise<unknown[]> => []),
 	};
 	const record = vi.fn(async () => undefined);
 	const service = new MailboxesAdminService(
@@ -48,6 +48,12 @@ function setup(options: { users?: User[]; pages?: User[][]; superAdmins?: string
 			list: async () => [...boxes.values()],
 			findById: async (id: string) => boxes.get(id) ?? null,
 			save: async (row: Mailbox) => (boxes.set(row.id, row), row),
+			change: async (read: Mailbox, news: Partial<Mailbox>) => {
+				const box = boxes.get(read.id);
+				if (box?.status !== read.status || box.connectedAt !== read.connectedAt) return null;
+				boxes.set(read.id, { ...box, ...news });
+				return { ...box, ...news };
+			},
 		} as never,
 		{
 			listForMailbox: async (id: string) => access.get(id) ?? [],
@@ -223,6 +229,49 @@ describe('Settings › Mailboxes: the remaining cases', () => {
 		gmail.revoke.mockImplementationOnce(async () => void meanwhile.push({ ...boxes.get('care') }));
 		expect(await service.disconnect('care', 'adm_1')).toMatchObject({ status: 'disconnected', revocation: 'done' });
 		expect(meanwhile).toMatchObject([{ status: 'disconnected', revocation: 'failed' }]);
+	});
+
+	it('switches a mailbox off once: pressed again, it only tries a withdrawal that failed', async () => {
+		const { service, boxes, tokens, gmail, record } = setup();
+		boxes.set('care', mailbox('care'));
+		tokens.set('care', 'r1');
+		gmail.revoke.mockRejectedValueOnce(new Error('google down'));
+		expect(await service.disconnect('care', 'adm_1')).toMatchObject({ revocation: 'failed' });
+		expect(await service.disconnect('care', 'adm_1')).toMatchObject({ revocation: 'done' });
+		expect(await service.disconnect('care', 'adm_1')).toMatchObject({ revocation: 'done' });
+		expect(gmail.revoke).toHaveBeenCalledTimes(2);
+		expect(record.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+			'mailbox.disconnected',
+			'mailbox.access_withdrawn',
+			'mailbox.access_withdrawn',
+		]);
+	});
+
+	it('leaves a mailbox that was connected again while Google was asked as it is, with its new key', async () => {
+		const { service, boxes, tokens, gmail, record } = setup();
+		boxes.set('care', mailbox('care', { status: 'disconnected', revocation: 'failed' }));
+		tokens.set('care', 'r1');
+		const again = mailbox('care', { connectedAt: '2026-11-10T10:00:00.000Z' });
+		gmail.revoke.mockImplementationOnce(async () => {
+			boxes.set('care', again);
+			tokens.set('care', 'r2');
+		});
+		expect(await service.retryRevocation('care', 'adm_1')).toEqual(again);
+		expect(tokens.get('care')).toBe('r2');
+		expect(record).not.toHaveBeenCalled();
+	});
+
+	it('reads the aliases of a mailbox that was switched off meanwhile as switched off', async () => {
+		const { service, boxes, tokens, gmail } = setup();
+		boxes.set('care', mailbox('care'));
+		tokens.set('care', 'r1');
+		const off = mailbox('care', { status: 'disconnected', revocation: 'failed' });
+		gmail.listSendAs.mockImplementationOnce(async () => {
+			boxes.set('care', off);
+			return [{ address: 'care@shop.test', displayName: 'Care', signature: '', isPrimary: true }];
+		});
+		expect(await service.refreshSendAs('care')).toEqual(off);
+		expect(boxes.get('care')).toEqual(off);
 	});
 
 	it('refuses to refresh the aliases of a disconnected mailbox', async () => {

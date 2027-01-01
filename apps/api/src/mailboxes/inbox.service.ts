@@ -162,7 +162,7 @@ export class InboxService {
 					const now = Date.now();
 					const last = mailbox.lastSyncAt ? Date.parse(mailbox.lastSyncAt) : 0;
 					if (now - last >= SYNC_WRITE_MS) {
-						await this.mailboxes.save({ ...mailbox, lastSyncAt: new Date(now).toISOString() });
+						await this.mailboxes.change(mailbox, { lastSyncAt: new Date(now).toISOString() });
 					}
 					return { ...base, status: 'connected', unread };
 				} catch (error) {
@@ -440,10 +440,12 @@ export class InboxService {
 	/** Undo: stops a queued message; it stays in Drafts. 409 once it is on its way. Writer only. */
 	async cancelSend(adminUserId: string, mailboxId: string, outboxId: string): Promise<{ draftId: string }> {
 		await this.ownOutboxItem(adminUserId, mailboxId, outboxId);
-		const cancelled = await this.outbox.cancel(outboxId);
-		if (!cancelled) throw new ConflictException(accountsRefusal('already_sent'));
-		await this.books.record(adminUserId, 'mailbox.send_undone', mailboxId, { outboxId });
-		return { draftId: cancelled.draftId };
+		return this.books.inOneStep(async (context) => {
+			const cancelled = await this.outbox.cancel(outboxId);
+			if (!cancelled) throw new ConflictException(accountsRefusal('already_sent'));
+			await this.books.record(adminUserId, 'mailbox.send_undone', mailboxId, { outboxId }, context);
+			return { draftId: cancelled.draftId };
+		});
 	}
 
 	/** What became of a queued message, for the "Sent" or "Not sent" note after the countdown. */
@@ -481,7 +483,7 @@ export class InboxService {
 		// A sender that stopped part way (the API restarted): what happened is looked up, not guessed.
 		for (const item of await this.outbox.listByStatus('sending', 50)) {
 			const claimed = Date.parse(item.claimedAt ?? item.sendAt);
-			if (now.getTime() - claimed > OUTBOX_STALE_MS) await this.outbox.setStatus(item.id, 'uncertain');
+			if (now.getTime() - claimed > OUTBOX_STALE_MS) await this.outbox.setStatus(item, 'uncertain');
 		}
 		for (const item of await this.outbox.listByStatus('uncertain', 20)) await this.reconcile(item, now);
 		return sent;
@@ -494,7 +496,7 @@ export class InboxService {
 			await this.requireRight(item.adminUserId, item.mailboxId, 'send');
 			opened = await this.credentialsFor(item.mailboxId);
 		} catch {
-			await this.outbox.setStatus(item.id, 'failed');
+			await this.outbox.setStatus(item, 'failed');
 			return false;
 		}
 		try {
@@ -503,19 +505,18 @@ export class InboxService {
 			);
 			if (!result) {
 				// The draft is gone: sent already, or deleted in Gmail. Looked up on the next round.
-				await this.outbox.setStatus(item.id, 'uncertain');
+				await this.outbox.setStatus(item, 'uncertain');
 				return false;
 			}
-			await this.outbox.markSent(item.id, result);
 			await this.recordQueuedSent(item, result);
 			return true;
 		} catch (error) {
 			const status = error instanceof HttpException ? error.getStatus() : 502;
 			// Busy: Gmail refused before sending, so trying again is safe (three times at most).
-			if (status === 429) await this.outbox.setStatus(item.id, item.attempts >= 2 ? 'failed' : 'queued', 1);
+			if (status === 429) await this.outbox.setStatus(item, item.attempts >= 2 ? 'failed' : 'queued', 1);
 			// No answer: it may have gone. Checked in Sent before anything is tried again.
-			else if (status >= 500) await this.outbox.setStatus(item.id, 'uncertain', 1);
-			else await this.outbox.setStatus(item.id, 'failed', 1);
+			else if (status >= 500) await this.outbox.setStatus(item, 'uncertain', 1);
+			else await this.outbox.setStatus(item, 'failed', 1);
 			return false;
 		}
 	}
@@ -531,18 +532,17 @@ export class InboxService {
 				this.gmail.findByMessageId(credentials, item.messageId),
 			);
 			if (found) {
-				await this.outbox.markSent(item.id, found);
 				await this.recordQueuedSent(item, found);
 				return;
 			}
 			const draft = await this.books.guard(mailbox, () => this.gmail.getDraft(credentials, item.draftId));
 			if (draft) {
-				await this.outbox.setStatus(item.id, item.attempts >= 3 ? 'failed' : 'queued');
+				await this.outbox.setStatus(item, item.attempts >= 3 ? 'failed' : 'queued');
 				return;
 			}
 			// Gmail's search can lag a few seconds behind a send, so "gone" waits a minute.
 			if (now.getTime() - Date.parse(item.claimedAt ?? item.sendAt) > OUTBOX_GONE_AFTER_MS) {
-				await this.outbox.setStatus(item.id, 'gone');
+				await this.outbox.setStatus(item, 'gone');
 			}
 		} catch {
 			// Gmail is not answering: it stays uncertain and is looked at again on the next round.
@@ -556,12 +556,20 @@ export class InboxService {
 		return this.credentials(mailbox);
 	}
 
+	/**
+	 * Gmail has sent it: the row says so in one step with the line that names who sent it. A stop before that leaves the
+	 * row `sending`, and the next rounds find the message in Sent. One that is marked already has its line.
+	 */
 	private recordQueuedSent(item: OutboxItem, sent: { id: string; threadId: string }): Promise<void> {
-		return this.books.record(item.adminUserId, MESSAGE_SENT, item.mailboxId, {
-			...item.meta,
-			gmailMessageId: sent.id,
-			threadId: sent.threadId,
-			undoable: true,
+		return this.books.inOneStep(async (context) => {
+			if (!(await this.outbox.markSent(item.id, sent))) return;
+			await this.books.record(
+				item.adminUserId,
+				MESSAGE_SENT,
+				item.mailboxId,
+				{ ...item.meta, gmailMessageId: sent.id, threadId: sent.threadId, undoable: true },
+				context,
+			);
 		});
 	}
 
@@ -880,7 +888,7 @@ export class InboxService {
 		if (!(error instanceof HttpException) || error.getStatus() !== 502) return;
 		const sendAs = await this.gmail.listSendAs(credentials).catch(() => null);
 		if (!sendAs || sendAs.some((entry) => entry.address === address)) return;
-		await this.mailboxes.save({ ...mailbox, sendAs });
+		await this.mailboxes.change(mailbox, { sendAs });
 		throw new BadRequestException(accountsRefusal('from_not_allowed'));
 	}
 
@@ -907,7 +915,7 @@ export class InboxService {
 	private async credentials(mailbox: Mailbox): Promise<Opened> {
 		const refreshToken = await this.tokens.get(mailbox.id);
 		if (!refreshToken) {
-			await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+			await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
 			throw needsReconnect(mailbox.address);
 		}
 		return { mailbox, credentials: { address: mailbox.address, refreshToken } };

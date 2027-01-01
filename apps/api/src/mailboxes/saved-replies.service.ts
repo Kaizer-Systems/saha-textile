@@ -101,21 +101,27 @@ export class SavedRepliesService {
 
 	async update(adminUserId: string, mailboxId: string, id: string, write: SavedReplyWrite): Promise<SavedReply> {
 		const reply = await this.editable(adminUserId, mailboxId, id);
-		const updated = await this.replies.update(reply.id, {
-			title: write.title,
-			body: write.body,
-			updatedBy: adminUserId,
-			updatedAt: new Date().toISOString(),
+		const saved = await this.books.inOneStep(async (context) => {
+			const updated = await this.replies.update(reply.id, {
+				title: write.title,
+				body: write.body,
+				updatedBy: adminUserId,
+				updatedAt: new Date().toISOString(),
+			});
+			if (!updated) throw new NotFoundException(accountsRefusal('saved_reply_gone'));
+			await this.audit(adminUserId, mailboxId, updated, 'updated', context);
+			return updated;
 		});
-		if (!updated) throw new NotFoundException(accountsRefusal('saved_reply_gone'));
-		await this.audit(adminUserId, mailboxId, updated, 'updated');
-		return this.view(updated, true);
+		return this.view(saved, true);
 	}
 
 	async remove(adminUserId: string, mailboxId: string, id: string): Promise<void> {
 		const reply = await this.editable(adminUserId, mailboxId, id);
-		if (!(await this.replies.delete(reply.id))) throw new NotFoundException(accountsRefusal('saved_reply_gone'));
-		await this.audit(adminUserId, mailboxId, reply, 'deleted');
+		await this.books.inOneStep(async (context) => {
+			if (!(await this.replies.delete(reply.id)))
+				throw new NotFoundException(accountsRefusal('saved_reply_gone'));
+			await this.audit(adminUserId, mailboxId, reply, 'deleted', context);
+		});
 	}
 
 	/**

@@ -1,5 +1,5 @@
 import { ContactMessage, Mailbox } from '@saha-textile/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
 import {
@@ -80,6 +80,29 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 		expect(mine.map((row) => row.status)).toEqual(['needs_reconnect']);
 	});
 
+	it('changes only what Google said of a mailbox, and only while it is connected as it was read', async () => {
+		const read = await mailboxes.save(mailbox('news'));
+		const sendAs = [
+			{ address: `${prefix}news@shop.test`, displayName: 'News', signature: '<p>x</p>', isPrimary: true },
+		];
+		expect(await mailboxes.change(read, { sendAs })).toMatchObject({
+			status: 'connected',
+			lastSyncAt: null,
+			sendAs,
+		});
+		const checked = '2026-11-09T11:00:00.000Z';
+		expect(await mailboxes.change(read, { lastSyncAt: checked })).toMatchObject({ lastSyncAt: checked, sendAs });
+		expect(await mailboxes.change(read, { status: 'needs_reconnect' })).toMatchObject({ lastSyncAt: checked });
+		// Another state, or another sign-in, than the one it was read with: it stays as it is.
+		expect(await mailboxes.change(read, { sendAs: [] })).toBeNull();
+		const again = await mailboxes.save({ ...read, sendAs, connectedAt: '2026-11-10T10:00:00.000Z' });
+		expect(await mailboxes.change(read, { status: 'needs_reconnect' })).toBeNull();
+		expect(await mailboxes.findById(read.id)).toMatchObject({
+			status: 'connected',
+			connectedAt: again.connectedAt,
+		});
+	});
+
 	it('keeps the refresh token encrypted, out of ordinary reads, and readable with the key only', async () => {
 		await mailboxes.save(mailbox('tokens'));
 		const id = `${prefix}tokens`;
@@ -106,7 +129,18 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 		// Stored again under the new key: the new key alone now opens it, the old one no longer does.
 		expect(await new MongoMailboxTokenStore(newKey).get(id)).toBe('1//grace-token');
 		expect(await tokens.get(id)).toBeNull();
-		await tokens.remove(id);
+		// Forgotten while it was being read: it does not come back under the new key.
+		await tokens.put(id, '1//grace-token');
+		const real = MailboxModel.updateOne.bind(MailboxModel);
+		const late = vi.spyOn(MailboxModel, 'updateOne').mockImplementationOnce(((...args: unknown[]) => ({
+			exec: async () => {
+				await real({ _id: id }, { $set: { token: null } }).exec();
+				return (real as (...given: unknown[]) => { exec: () => Promise<unknown> })(...args).exec();
+			},
+		})) as never);
+		expect(await rotated.get(id)).toBe('1//grace-token');
+		late.mockRestore();
+		expect(await rotated.get(id)).toBeNull();
 	});
 
 	it("replaces a mailbox's access list as a whole, only from the version it was read at", async () => {

@@ -1,6 +1,7 @@
 import {
 	ContactMessageModel,
 	MongoContactMessageRepository,
+	MongoAuditLogRepository,
 	MongoGeneralLedgerRepository,
 	MongoRecurringEntryRepository,
 	MongoTransactionManager,
@@ -150,6 +151,7 @@ describe.skipIf(!hasMongoEnv())('once per item, raced by two API copies on the r
 				new MongoRecurringEntryRepository(),
 				Object.assign(Object.create(LedgerService.prototype) as LedgerService, {
 					books: new MongoGeneralLedgerRepository(),
+					audit: new MongoAuditLogRepository(),
 				}),
 				new MongoTransactionManager(),
 				clusterHarness().jobs,

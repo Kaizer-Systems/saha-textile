@@ -83,8 +83,11 @@ export class MongoRecurringEntryRepository implements RecurringEntryRepository {
 		return docs.map(entryOf);
 	}
 
-	async get(id: string): Promise<RecurringEntry | null> {
-		const doc = await RecurringEntryModel.findById(id).lean<AggregateDoc>().exec();
+	async get(id: string, context?: TransactionContext): Promise<RecurringEntry | null> {
+		const doc = await RecurringEntryModel.findById(id)
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? entryOf(doc) : null;
 	}
 
@@ -104,7 +107,11 @@ export class MongoRecurringEntryRepository implements RecurringEntryRepository {
 		return { ...entry, version: expectedVersion + 1 };
 	}
 
-	async remove(id: string): Promise<boolean> {
-		return (await RecurringEntryModel.deleteOne({ _id: id }).exec()).deletedCount > 0;
+	async remove(id: string, context?: TransactionContext): Promise<boolean> {
+		const { deletedCount } = await RecurringEntryModel.deleteOne(
+			{ _id: id },
+			{ session: sessionFrom(context) },
+		).exec();
+		return deletedCount > 0;
 	}
 }

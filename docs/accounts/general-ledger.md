@@ -32,7 +32,7 @@ Setting up a firm's or LLP's books also makes each partner's own ledgers from Se
 
 Ledgers with `handPosting: false` are control ledgers: only documents post to them, never a voucher typed by hand. They can be renamed but keep their group.
 
-A group or a ledger added, a ledger changed, a draft thrown away, a role moved, a year asked to reopen or marked finalised: each is saved in one step with its line in the edit log, or not at all. So are the groups and ledgers a chart template's update adds, with the install itself, and the ledger that carries a bank account's or a cash box's name, with the account or the box. A ledger the system makes for a role is saved with its line in a step of its own: refused, the entry it was made for leaves the ledger in the chart with nothing on it, and the next entry uses it.
+A group or a ledger added, a ledger changed, a draft saved, changed or thrown away, a recurring entry added, changed or removed, a role moved, a year asked to reopen or marked finalised: each is saved in one step with its line in the edit log, or not at all. So are the groups and ledgers a chart template's update adds, with the install itself, and the ledger that carries a bank account's or a cash box's name, with the account or the box. A ledger the system makes for a role is saved with its line in a step of its own: refused, the entry it was made for leaves the ledger in the chart with nothing on it, and the next entry uses it.
 
 ## Vouchers
 
@@ -222,13 +222,14 @@ may go into a month locked or closed for ordinary entries (`PostingRequest.yearE
 person holding `accounts.lock` while the year is open). They carry no GST: the input tax taken back posts on its own
 in the first open GST month.
 
-**Save draft** keeps a half-filled voucher with no number (`voucherDrafts`); it shows as Draft in its kind's tab of Accounts › Vouchers ([Accounts menu, lists and Overview](./accounts-lists.md)) and opens again from there, and posting it removes the draft in the same transaction. Until the saved draft is read into the form, neither **Post** nor **Save draft** works. Files from the Media Library attach to a voucher (`attachments`, by asset id and name); the voucher page links to each one.
+**Save draft** keeps a half-filled voucher with no number (`voucherDrafts`); it shows as Draft in its kind's tab of Accounts › Vouchers ([Accounts menu, lists and Overview](./accounts-lists.md)) and opens again from there, and posting it removes the draft in the same transaction. Each save is one step with its line in the edit log (`accounts.draft.add`, `.change`, `.delete`), which says what changed; one that changed nothing leaves no line, and a draft made by the job has nobody as its maker. Until the saved draft is read into the form, neither **Post** nor **Save draft** works. Files from the Media Library attach to a voucher (`attachments`, by asset id and name); the voucher page links to each one.
 
 **Rent and recurring entries** make their drafts from the hourly timed job `recurring-entries` (`apps/api/src/assets/recurring.service.ts`), which one API copy runs at a time under a lease. Each due entry gets one draft per day, however many API copies run the job. The draft and the entry's move to its next day are saved in one transaction. The entry's save checks the version it read (`recurring_entry_changed`). The draft carries the key `recurring:<entryId>:<day>` in `voucherDrafts.key`, which has a unique index over the drafts that have one (`duplicate_draft_key`). When two runs meet, the one that loses saves nothing and logs that the day was already handled. A run that stops between the two writes leaves neither. Drafts written by hand have no key, and a draft keeps its key through later edits.
 
 - **Which day comes next.** A change to an entry picks its next day again from the later of today and its start, and never a day up to the last one a draft was made for. An entry found on a day whose draft is there already goes on to its next day.
 - **Several days due at once.** When the job has not run for a while, each round makes the draft of the oldest day still due, dated that day, so every day gets its own draft, one round after another.
 - **Days missed.** An entry changed while days are due moves past them. Those days are kept on the entry (`missedOn`) and listed at the top of the page: **Make its draft** makes that day's draft with the entry as it stands, and **Not needed** lets the day go (`POST /admin/accounts/assets/recurring/:id/missed`). A paused entry misses no day.
+- **Who changed it.** An entry added, changed or removed, and a missed day dealt with, is in the edit log (`accounts.recurring.add`, `.change`, `.delete`, `.missed`), saved in the same step.
 
 ## How documents post
 

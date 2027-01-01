@@ -151,6 +151,10 @@
 			"reason": "Each person's pay is kept in one save of their own, and the answer says for each whether it was. Sent again, those who are done are found by the form's key. What Publish was told to keep stands on the run until all of it is done, and Mark paid does what a stop left."
 		},
 		{
+			"in": ["RecurringService.makeDue"],
+			"reason": "Each entry makes the draft of its day and moves to the next one in one save of its own, so that one the books refuse holds up no other. After a stop the next run finds the entries that are due."
+		},
+		{
 			"in": ["AdminCustomersService.sendActivation"],
 			"reason": "The link goes by email and by text message, each under a key of its own. After a stop the round of waiting messages goes on with the one that is left."
 		}
@@ -212,10 +216,6 @@
 				"RupeeOrderService.switch": 3
 			},
 			"each": ["AdminOrderCreateService.saveNewAddresses", "OrderNoticesService.deliver"]
-		},
-		"api/assets": {
-			"several": {},
-			"each": ["RecurringService.makeDue"]
 		},
 		"api/auth": {
 			"several": {

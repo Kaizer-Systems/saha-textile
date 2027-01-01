@@ -181,6 +181,7 @@ Changes are written to the audit trail with who, when and why:
 | `payroll.run.posting_undone`                                                     | A posted run's posting is undone                                    |
 | `payroll.rules.add`                                                              | A rules version is saved, or added by a release                     |
 | `payroll.rules.pf_ceiling`, `.pf_ceiling_to_check`                               | A release puts a version's PF ceiling right, or names one to check  |
+| `payroll.structure.add`, `.change`                                               | A salary structure is added or changed                              |
 | `payroll.opening_pay.saved`                                                      | Pay from before the books start is saved for a person               |
 | `payroll.opening_leave.accept`                                                   | Opening leave above a type's cap is accepted on the worklist        |
 | `attendance.day.change`, `.ask`, `.approve`, `.reject`, `.withdraw`, `.everyone` | A day is changed, asked for, answered, withdrawn, or marked for all |
@@ -190,7 +191,7 @@ Changes are written to the audit trail with who, when and why:
 | `attendance.biometric.upload`                                                    | A biometric report is confirmed                                     |
 | `attendance.month.lock`                                                          | The month is locked                                                 |
 
-A challan recorded for a return writes `statutory.payment.record` to the edit log, and one undone writes `statutory.payment.undo`. Each is saved with its line in one transaction, as are pay from before the books start and a changed login.
+A challan recorded for a return writes `statutory.payment.record` to the edit log, and one undone writes `statutory.payment.undo`. Each is saved with its line in one transaction, as are pay from before the books start, a changed login and a salary structure.
 
 ### Worklist
 

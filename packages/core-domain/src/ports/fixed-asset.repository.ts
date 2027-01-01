@@ -26,9 +26,9 @@ export interface FixedAssetRepository {
 /** Rent and recurring entries (accounts brief R5). */
 export interface RecurringEntryRepository {
 	list(): Promise<RecurringEntry[]>;
-	get(id: string): Promise<RecurringEntry | null>;
+	get(id: string, context?: TransactionContext): Promise<RecurringEntry | null>;
 	insert(entry: RecurringEntry, context?: TransactionContext): Promise<void>;
 	/** Refused with `recurring_entry_changed` when someone saved since `expectedVersion`; stored one higher. */
 	save(entry: RecurringEntry, expectedVersion: number, context?: TransactionContext): Promise<RecurringEntry>;
-	remove(id: string): Promise<boolean>;
+	remove(id: string, context?: TransactionContext): Promise<boolean>;
 }

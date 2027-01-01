@@ -966,14 +966,29 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		saving.mockRestore();
 		const second = await service.saveDraft(draft.id, onSave(draft), owner);
 		const third = await service.saveDraft(draft.id, onSave(second), owner);
+		// Each save that changed something has its line: who, which draft, and what changed.
+		const lines = () => audit.filter(({ action }) => action.startsWith('accounts.draft.'));
+		expect(lines()).toMatchObject([
+			{ action: 'accounts.draft.add', actorUserId: null, entityType: 'voucherDraft', entityId: draft.id },
+			{ action: 'accounts.draft.add', entityId: keyed.id, metadata: { kind: 'journal', narration: 'x' } },
+		]);
+		const fourth = await service.saveDraft(draft.id, { ...onSave(third), narration: 'Rent' }, owner);
+		expect(lines().slice(2)).toMatchObject([
+			{
+				action: 'accounts.draft.change',
+				actorUserId: 'adm_owner',
+				entityId: draft.id,
+				diffs: [{ field: 'narration', before: 'x', after: 'Rent' }],
+			},
+		]);
 		books.saveDraft = async () => {
 			throw new StaleRevisionError('voucherDraft', draft.id);
 		};
-		await expect(service.saveDraft(draft.id, onSave(third), owner)).rejects.toBeInstanceOf(ConflictException);
+		await expect(service.saveDraft(draft.id, onSave(fourth), owner)).rejects.toBeInstanceOf(ConflictException);
 		books.saveDraft = async () => {
 			throw new Error('disk_full');
 		};
-		await expect(service.saveDraft(draft.id, onSave(third), owner)).rejects.toThrow('disk_full');
+		await expect(service.saveDraft(draft.id, onSave(fourth), owner)).rejects.toThrow('disk_full');
 		await service.deleteDraft(draft.id, undefined);
 		await service.lockPeriods(
 			{ months: ['2026-09'], parts: ['sales'], state: 'closed_for_staff', reason: 'September done' },

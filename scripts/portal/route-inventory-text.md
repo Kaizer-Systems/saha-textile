@@ -112,7 +112,7 @@ The command generates a password, prints it once, stores only its Argon2 hash an
 ## Admin users, roles and audit routes
 
 <!-- routes
-path ^/admin/(users|roles|permissions|audit-logs)
+path ^/admin/(users|roles|permissions|audit-logs|bell)
 -->
 
 Every route needs an admin session and the named permission. Effective permissions combine the account's embedded grants with active role assignments, capped by the account's role tier.

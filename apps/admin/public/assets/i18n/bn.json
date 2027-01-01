@@ -1450,6 +1450,7 @@
 	"profile_setting": "প্রোফাইলের সেটিংস",
 	"add_customer": "গ্রাহক যোগ করুন",
 	"notifications": "নোটিফিকেশন",
+	"notifications_mark_all_read": "সব পড়া হয়েছে",
 	"new_password": "নতুন পাসওয়ার্ড",
 	"new_password_is_required": "নতুন পাসওয়ার্ড দেওয়া আবশ্যক",
 	"current_password_is_required": "বর্তমান পাসওয়ার্ড দেওয়া আবশ্যক",

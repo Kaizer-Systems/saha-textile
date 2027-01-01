@@ -29,6 +29,8 @@ export interface AdminUserDoc {
 	permissionsVersion: number;
 	failedLoginAttempts: number;
 	lastLoginAt: Date | null;
+	/** What the person read in the bell: each line with the number it said then (`bell-read.repository.ts`). */
+	bellRead?: { line: string; count: number }[];
 	adminProfile?: Record<string, unknown>;
 	createdAt?: Date;
 	updatedAt?: Date;
@@ -57,6 +59,10 @@ const AdminUserSchema = new Schema<AdminUserDoc>(
 		permissionsVersion: { type: Number, default: 0 },
 		failedLoginAttempts: { type: Number, default: 0 },
 		lastLoginAt: { type: Date, default: null },
+		bellRead: {
+			type: [{ _id: false, line: { type: String, required: true }, count: { type: Number, required: true } }],
+			default: [],
+		},
 		adminProfile: { type: Schema.Types.Mixed },
 	},
 	{ collection: COLLECTION_NAMES.AdminUser, timestamps: true },

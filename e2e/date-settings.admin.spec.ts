@@ -4,7 +4,7 @@ import { addDays } from '../packages/core-domain/src/days/days';
 import { AdminApi, ensureBooksFrom, ensureShopTakesUpi, type Json } from './business-setup';
 import { withDatabase } from './database';
 import { dayInWords, indianDay, pickDay, tamper } from './date-box';
-import { ADMIN, ADMIN_STATE } from './support';
+import { ADMIN, ADMIN_STATE, pickFrom } from './support';
 
 /**
  * The company's own numbers of Settings › Date rules: how far a plan may be, and how old a spend a person may still
@@ -125,8 +125,8 @@ test.describe('The company’s own numbers of the date rules', () => {
 			await page.goto(`${ADMIN}/cash/claims`);
 			await page.locator('#claim_new').click();
 			const popup = page.locator('.modal-content');
-			await popup.locator('#claim_staff').selectOption({ label: name });
-			await popup.locator('#claim_head').selectOption({ index: 1 });
+			await pickFrom(popup.locator('#claim_staff'), name);
+			await pickFrom(popup.locator('#claim_head'), 1);
 			await popup.locator('#claim_amount').fill('120');
 			await popup.locator('#claim_what_for').fill(`Auto to Barasat ${tag}`);
 			const send = popup.locator('#claim_save');

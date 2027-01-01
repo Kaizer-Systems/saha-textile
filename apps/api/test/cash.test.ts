@@ -146,6 +146,7 @@ function setup(
 	const books = {
 		balanceBefore: async (id: string) => ledger.balance(id),
 		ledgerInUse: async (id: string) => ledger.balance(id) !== 0,
+		ledgersOf: async (ids: readonly string[]) => ledger.chartNow.ledgers.filter(({ id }) => ids.includes(id)),
 	};
 	// On the payroll: Rahul, already repaying ₹300 a month of ₹1,000; Priya, owing nothing; Meera, who has left.
 	const staff =

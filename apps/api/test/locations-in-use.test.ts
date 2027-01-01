@@ -268,3 +268,88 @@ describe('removing a named shift (B8)', () => {
 		expect((await h.service.update('loc_1', write({ shifts: [] }), 'usr_owner')).shifts).toEqual([]);
 	});
 });
+
+describe('a location that is renamed', () => {
+	const renamed = async (given: { cash?: object; books?: object; steps?: object }) => {
+		const repo = new MemoryLocations();
+		repo.rows.set('loc_1', place('loc_1', 'GRH'));
+		const none = null as never;
+		const service = new LocationsService(
+			repo,
+			shop,
+			company,
+			roles,
+			assignments,
+			null,
+			null,
+			(given.cash ?? null) as never,
+			...([none, none, none, none, none, none] as const),
+			given.steps as never,
+			null,
+			(given.books ?? null) as never,
+		);
+		await service.update('loc_1', write({ name: 'Gariahat Market', expectedUpdatedAt: at }), 'usr_owner');
+		return repo.rows.get('loc_1')?.name;
+	};
+	const stores = () => {
+		const box = (id: string, locationId: string) => ({
+			id,
+			name: 'Till',
+			ledgerId: `led_${id}`,
+			locationId,
+			active: true,
+		});
+		const ledger = (id: string, name: string, active: boolean) => ({ id, name, active, updatedAt: at });
+		const ledgers = [ledger('led_a', 'Till · Gariahat shop', false), ledger('led_b', 'Till · Barasat', true)];
+		return {
+			cash: {
+				takeTurns: vi.fn(async () => undefined),
+				boxes: vi.fn(async () => [box('a', 'loc_1'), box('b', 'loc_2')]),
+			},
+			books: {
+				ledgersOf: vi.fn(async (ids: readonly string[]) => ledgers.filter(({ id }) => ids.includes(id))),
+				changeLedger: vi.fn(async (..._given: unknown[]) => undefined),
+			},
+		};
+	};
+
+	it('renames the ledgers of its own boxes in its step, leaves their switch, and writes a line for each', async () => {
+		const { cash, books } = stores();
+		const lines: unknown[] = [];
+		const steps = {
+			step: async (line: object, work: (context: object) => Promise<{ result: unknown }>) => {
+				const { result, ...said } = await work({ step: 1 });
+				lines.push({ ...line, ...said });
+				return result;
+			},
+		};
+		expect(await renamed({ cash, books, steps })).toBe('Gariahat Market');
+		expect(cash.takeTurns).toHaveBeenCalledWith(['place-name:loc_1'], null, { step: 1 });
+		expect(books.changeLedger.mock.calls).toEqual([
+			[
+				expect.objectContaining({
+					id: 'led_a',
+					name: 'Till · Gariahat Market',
+					active: false,
+					updatedBy: 'usr_owner',
+				}),
+				at,
+				{ step: 1 },
+			],
+		]);
+		expect(lines).toMatchObject([
+			{
+				action: 'accounts.ledger.update',
+				entityId: 'led_a',
+				diffs: [{ field: 'name', before: 'Till · Gariahat shop', after: 'Till · Gariahat Market' }],
+			},
+			{ action: 'settings.location.update', entityId: 'loc_1' },
+		]);
+	});
+
+	it('has no books to follow it in a service made by hand without them', async () => {
+		const { cash, books } = stores();
+		for (const given of [{}, { cash }, { cash, books }]) expect(await renamed(given)).toBe('Gariahat Market');
+		expect([cash.takeTurns, books.changeLedger].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+	});
+});

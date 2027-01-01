@@ -31,6 +31,7 @@ import {
 	type CompanyRepository,
 	type EmployeeRepository,
 	firstLocationFromShop,
+	type GeneralLedgerRepository,
 	istDay,
 	locationInUse,
 	locationsNeedingBank,
@@ -48,12 +49,14 @@ import {
 	type RoleRepository,
 	type ShopDetailsRepository,
 	type StockReadRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { boxLedgersBehind, placeNameTurn } from '../cash/box-ledgers';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -61,6 +64,7 @@ import {
 	CASH_REPOSITORY,
 	COMPANY_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
+	GENERAL_LEDGER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	LOCATION_USE,
 	ROLE_REPOSITORY,
@@ -145,7 +149,9 @@ export class LocationsService {
 		/** Brief 26 B7, B8: what is still open at a location, and the bank accounts and cash boxes at each. */
 		@Optional() @Inject(LOCATION_USE) private readonly use: LocationUsePort | null = null,
 		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
-		@Optional() @Inject(CASH_REPOSITORY) private readonly cash: Pick<CashRepository, 'boxes'> | null = null,
+		@Optional()
+		@Inject(CASH_REPOSITORY)
+		private readonly cash: Pick<CashRepository, 'boxes' | 'takeTurns'> | null = null,
 		@Optional()
 		@Inject(EMPLOYEE_REPOSITORY)
 		private readonly employees: Pick<EmployeeRepository, 'list'> | null = null,
@@ -175,6 +181,9 @@ export class LocationsService {
 		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** The ledgers of its cash boxes, which carry a location's name. */
+		@Inject(GENERAL_LEDGER_REPOSITORY)
+		private readonly books: Pick<GeneralLedgerRepository, 'ledgersOf' | 'changeLedger'> | null = null,
 	) {}
 
 	/** What the edit log keeps of a location's save. */
@@ -214,6 +223,7 @@ export class LocationsService {
 			.step({ ...LOCATION_LINE, action: 'settings.location.update', by }, async (context) => {
 				// Refused when somebody saved it since `before` was read, so what changed is what is said here.
 				await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount }, context);
+				if (before.name !== after.name) await this.nameBoxLedgers(after, by, context);
 				return this.logged(before, after);
 			})
 			.catch(lostTheRace);
@@ -225,6 +235,34 @@ export class LocationsService {
 			this.logger.warn(
 				`Website stock after ${after.id} waits for the worker: ${error instanceof Error ? error.message : String(error)}`,
 			);
+		}
+	}
+
+	/**
+	 * Copied value: the ledger of a cash box is named after the box and its location, so a renamed location renames the
+	 * ledgers of its boxes in its own step, each with its line in the edit log. Papers printed before keep the name of
+	 * their day.
+	 */
+	private async nameBoxLedgers(
+		location: Location,
+		by: string | null,
+		context: TransactionContext | undefined,
+	): Promise<void> {
+		if (!this.cash || !this.books || !context) return;
+		const books = this.books;
+		await this.cash.takeTurns([placeNameTurn(location.id)], null, context);
+		const boxes = (await this.cash.boxes(context)).filter(({ locationId }) => locationId === location.id);
+		const ledgers = await books.ledgersOf(
+			boxes.map(({ ledgerId }) => ledgerId),
+			context,
+		);
+		const line = { action: 'accounts.ledger.update', entityType: 'ledger', retentionTier: 'books', by } as const;
+		for (const { ledger, name } of boxLedgersBehind(boxes, [location], ledgers)) {
+			const next = { ...ledger, name, updatedAt: location.updatedAt, updatedBy: by };
+			await this.log.step(line, async () => {
+				await books.changeLedger(next, ledger.updatedAt, context);
+				return { result: undefined, entityId: ledger.id, diffs: changedFields(ledger, next) };
+			});
 		}
 	}
 

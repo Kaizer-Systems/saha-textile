@@ -53,5 +53,6 @@ export type MediaJob =
  * edge. Core enqueues and returns; the worker process runs the matching use case.
  */
 export interface MediaJobQueuePort {
+	/** Refused in the API when the queue doesn't answer in time, so that no request waits for Redis. */
 	enqueue(job: MediaJob, options?: { delayMs?: number }): Promise<void>;
 }

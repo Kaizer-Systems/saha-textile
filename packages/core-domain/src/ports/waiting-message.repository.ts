@@ -1,7 +1,13 @@
 import type { TransactionContext } from './transaction-manager.port';
 
 /** What a waiting message is about. The service that writes a kind down also sends it. */
-export type WaitingMessageKind = 'order' | 'admin_invite' | 'contact_change' | 'newsletter_confirm';
+export type WaitingMessageKind =
+	| 'order'
+	| 'admin_invite'
+	| 'contact_change'
+	| 'newsletter_confirm'
+	/** Work for the image worker, which Redis takes to it. */
+	| 'media_job';
 
 /**
  * A message that follows a change, written down in the change's own step and taken off once it is sent. It names the

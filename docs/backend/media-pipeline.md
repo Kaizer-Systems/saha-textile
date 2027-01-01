@@ -165,7 +165,7 @@ Rules every plan follows (`planDerivatives`, `planVersion`):
 
 - **Nothing is enlarged.** A width the photo cannot fill is skipped and reported as `role_width_skipped`.
 - **Banners stop at twice their slot.** A banner width beyond twice the widest place it is shown (`maxDisplayWidth`) is skipped.
-- **Main photo only.** `share`, `story`, `feed_square` and `email_thumb` are made only for a photo that serves as a product's main photo (`servesAsPrimary`). Saving a product queues a reprocess for its first photo, before the product is written, and that job marks the photo and makes them.
+- **Main photo only.** `share`, `story`, `feed_square` and `email_thumb` are made only for a photo that serves as a product's main photo (`servesAsPrimary`). Saving a product asks for them for its first photo, and the worker's job marks the photo and makes them. The request is written down in the save's own transaction, so a server that stops, or [Redis being away](queues-and-worker.md#while-redis-is-away), leaves no first photo without them.
 - **Before a product can go live** each of its photos needs `thumb`, `card` and `gallery` (`PUBLISH_REQUIRED_ROLES`).
 
 ### The five fits

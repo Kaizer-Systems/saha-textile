@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	BullMqMediaJobQueue,
@@ -98,6 +98,36 @@ describe('BullMqMediaJobQueue', () => {
 			expect(queueApi.getJob).toHaveBeenLastCalledWith('reprocess-a2-manual');
 			expect(earlier.remove).toHaveBeenCalledTimes(removed ? 1 : 0);
 		}
+	});
+
+	describe('while Redis is away', () => {
+		const job = { type: 'reprocess', assetId: 'a1', reason: 'primary' } as const;
+		const never = () => new Promise<never>(() => undefined);
+		beforeEach(() => void vi.useFakeTimers());
+		afterEach(() => void vi.useRealTimers());
+
+		it('refuses a job that Redis has not taken in time, where somebody waits for an answer', async () => {
+			queueApi.getJob.mockImplementationOnce(never);
+			const queue = new BullMqMediaJobQueue(connection, { answerWithinMs: 2_000 });
+			const asked = expect(queue.enqueue(job)).rejects.toThrow('Redis did not answer within 2000 ms');
+			await vi.advanceTimersByTimeAsync(2_000);
+			await asked;
+			// A Redis that answers is never cut short, and leaves no timer behind.
+			await queue.enqueue(job);
+			expect(queueApi.add).toHaveBeenCalledTimes(1);
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		it('waits for Redis as long as it takes in the worker', async () => {
+			let answer!: (found: undefined) => void;
+			queueApi.getJob.mockImplementationOnce(() => new Promise((found) => (answer = found)));
+			const asked = new BullMqMediaJobQueue(connection).enqueue(job);
+			await vi.advanceTimersByTimeAsync(3_600_000);
+			expect(queueApi.add).not.toHaveBeenCalled();
+			answer(undefined);
+			await asked;
+			expect(queueApi.add).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	it('leaves other jobs without an id and honours a delay', async () => {

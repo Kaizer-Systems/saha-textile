@@ -20,7 +20,13 @@ export interface WaitingMessageDoc {
 	stops: number;
 }
 
-const KINDS: readonly WaitingMessageKind[] = ['order', 'admin_invite', 'contact_change', 'newsletter_confirm'];
+const KINDS: readonly WaitingMessageKind[] = [
+	'order',
+	'admin_invite',
+	'contact_change',
+	'newsletter_confirm',
+	'media_job',
+];
 
 const WaitingMessageSchema = new Schema<WaitingMessageDoc>(
 	{

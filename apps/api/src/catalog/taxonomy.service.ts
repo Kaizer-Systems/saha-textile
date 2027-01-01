@@ -505,7 +505,7 @@ export class TaxonomyService {
 			throw new BadRequestException(
 				codedRefusal('english_name_needed', 'An attribute needs an English name', 'label'),
 			);
-		const { existing, saved } = await this.catalog.inTransaction(async (context) => {
+		const { saved, forWorker } = await this.catalog.inTransaction(async (context) => {
 			const existing = await this.attributes.findByCode(body.code, context);
 			if (held && !held.includes(existing ? 'attribute.edit' : 'attribute.create'))
 				throw new ForbiddenException('Insufficient permissions');
@@ -539,15 +539,17 @@ export class TaxonomyService {
 				undefined,
 				context,
 			);
-			return { existing, saved };
+			// A default picture replaced by a new cut or another picture: the old cut goes once nothing uses it. One that a
+			// product still to follow shows stays, and the nightly sweep of unused cuts takes it afterwards.
+			const forWorker = await this.catalog.keepLeftBehindSwatches(
+				(existing?.terms ?? []).map((term) => term.swatchAssetId),
+				saved.terms.map((term) => term.swatchAssetId),
+				context,
+			);
+			return { saved, forWorker };
 		});
 		await this.followNow(saved.code);
-		// A default picture replaced by a new cut or another picture: the old cut goes once nothing uses it. One that a
-		// product still to follow shows stays, and the nightly sweep of unused cuts takes it afterwards.
-		await this.catalog.dropLeftBehindSwatches(
-			(existing?.terms ?? []).map((term) => term.swatchAssetId),
-			saved.terms.map((term) => term.swatchAssetId),
-		);
+		await this.catalog.sendMediaJobs(forWorker);
 		return saved;
 	}
 

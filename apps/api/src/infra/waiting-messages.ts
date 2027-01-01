@@ -26,7 +26,10 @@ const SEND_WITHIN_MS = 3 * 24 * 60 * MINUTE;
 /** A message this copy and others could not finish so often is taken off: something about it is wrong. */
 const MOST_STOPS = 5;
 
-/** `done`: sent, refused for good or nothing left to say. `later`: what it tells is not known yet. `held`: another copy has it. */
+/**
+ * `done`: sent, refused for good or nothing left to say. `later`: what it tells is not known yet. `held`: another copy has
+ * it, or what takes it is away for a moment; it is looked at again once its hold is over.
+ */
 export type WaitingMessageOutcome = 'done' | 'later' | 'held';
 
 type Sender = (message: WaitingMessage) => Promise<WaitingMessageOutcome>;

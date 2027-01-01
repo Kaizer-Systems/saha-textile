@@ -18,6 +18,7 @@ source_of_truth:
     - apps/api/src/worker/media-worker.ts
     - apps/api/src/worker/lost-document.ts
     - apps/api/src/worker/counted-jobs.ts
+    - apps/api/src/infra/waiting-media-jobs.ts
     - packages/adapters-pdf-chromium/src/chromium-document-renderer.ts
     - packages/adapters-pdf-chromium/src/container-memory.ts
     - packages/adapters-pdf-chromium/src/paper-parts.ts
@@ -51,6 +52,17 @@ A keyed job folds a second request into the one still waiting or running. A fini
 A job carries only what names its work, and a handler answers with counts and ids, never with a file. BullMQ writes a job's data into its record and its answer into the record and into the queue's list of events, which holds about 10,000 of them, and a server's Redis has 192 MB and refuses writes once it is full (`noeviction`). What is larger waits under a key of its own that ends by itself, as a document does.
 
 The queue counts on the operations address (`BullMqQueueStats`) read the media queue and both document queues.
+
+### While Redis is away
+
+A queue's connection waits for Redis without end, which is right for a worker and wrong for a request. So in the API a media job that Redis has not taken within 2 seconds is refused (`answerWithinMs`, set in one place, `persistence.module.ts`). The worker and the seeds wait as before.
+
+Where the saved record says itself that the work waits, the [safety net](#the-redis-safety-net) finds it. Where nothing would say so, the save doesn't depend on that answer: the request is written down in the save's own transaction (`WaitingMediaJobs.keep`) and handed over after it (`send`), as the [messages that follow a change](notifications.md#messages-that-follow-a-change) are. One that Redis doesn't take stays on that list, and its round, every 20 seconds on one API copy, hands it over within about a minute of Redis being back.
+
+| Written down with                         | The job              | Handed over a second time                                                            |
+| ----------------------------------------- | -------------------- | ------------------------------------------------------------------------------------ |
+| a product, for its first photo            | `reprocess`, primary | The photo is marked by the run that makes its sizes, so they are not asked for again |
+| a product or an attribute, for a cut left | `drop-cut`           | The cut has gone                                                                     |
 
 ## PDFs in the worker
 

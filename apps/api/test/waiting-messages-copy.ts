@@ -1,6 +1,7 @@
 import type { WaitingMessage, WaitingMessageRepository } from '@saha-textile/core-domain';
 
 import { ContactChangeNotices } from '../src/auth/contact-change-notices';
+import { WaitingMediaJobs } from '../src/infra/waiting-media-jobs';
 import { WaitingMessages } from '../src/infra/waiting-messages';
 
 /** The messages that follow a change, kept in memory: what one API copy and one database do, for tests without one. */
@@ -27,6 +28,12 @@ export function waitingMessagesInMemory() {
 		remove: async (id) => void rows.delete(id),
 	};
 	return { rows, repository, service: new WaitingMessages(repository) };
+}
+
+/** The image worker's jobs that follow a save, over a test's own queue and photos, with the rows that wait. */
+export function mediaJobsInMemory(queue: unknown, assets: unknown) {
+	const waiting = waitingMessagesInMemory();
+	return { waiting, service: new WaitingMediaJobs(waiting.service, queue as never, assets as never) };
 }
 
 /** The warnings of a changed email or mobile over a test's own stores, with the messages that wait. */

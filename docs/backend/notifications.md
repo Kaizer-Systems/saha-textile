@@ -250,6 +250,8 @@ The round looks at the record first and sends only what is still true:
 
 A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened.
 
+The list also holds work for the image worker that follows a save (`media_job`, [While Redis is away](queues-and-worker.md#while-redis-is-away)). Such a row names the photo and the job. Redis not answering is no fault of its own, so it waits until Redis is back.
+
 An invitation's link is worked out from its id with the server's key (`AuthService.messageSecrets`) and only its hash is stored, so another copy sends the same link.
 
 To add such a message: call `keep` inside the transaction, `send` after it, and register how the kind is sent with `onSend`. The sender reads the record, answers `done` when there is nothing left to say, and gives every send a key. `apps/api/test/whole-messages-replica-set.test.ts` stops the server before and after each change.

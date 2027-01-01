@@ -7,18 +7,14 @@ import {
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
 import { MediaAsset, type Product } from '@saha-textile/contracts';
-import {
-	type MediaJob,
-	processMainPhoto,
-	processMediaAsset,
-	SEEDED_MEDIA_PROFILES,
-	SEEDED_MEDIA_ROLES,
-} from '@saha-textile/core-domain';
+import { type MediaJob, processMainPhoto, processMediaAsset, type WaitingMessage } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { CatalogService } from '../src/catalog/catalog.service';
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaService } from '../src/media/media.service';
+import { photoWorker } from './photo-worker';
+import { mediaJobsInMemory } from './waiting-messages-copy';
 
 /**
  * A picture somebody works on while the image worker makes its sizes, which takes seconds, on the real database: what
@@ -80,36 +76,7 @@ describe.skipIf(!hasMongoEnv())('a picture saved while its sizes are being made,
 	const queue = { enqueue: async (job: MediaJob) => void jobs.push(job) };
 	const picture = async () => (await repo.findById(ID)) as MediaAsset;
 
-	/** What one run of the image worker has; `meanwhile` happens while it is making the sizes. */
-	const worker = (meanwhile: () => Promise<unknown> = async () => undefined) =>
-		({
-			assets: repo,
-			roles: { list: async () => [...SEEDED_MEDIA_ROLES] },
-			profiles: { list: async () => [...SEEDED_MEDIA_PROFILES] },
-			storage: {
-				listKeys: async function* (key: string) {
-					yield { key, bytes: 5 };
-				},
-				download: async () => new Uint8Array(5),
-				upload: async () => undefined,
-				getUrl: (key: string) => `https://cdn.example.test/${key}`,
-			},
-			codec: {
-				probe: async () => ({ width: 3000, height: 4000, format: 'jpeg', hasAlpha: false }),
-				placeholder: async () => {
-					await meanwhile();
-					return { thumbHash: 'AAAA', dominantColor: '#aa3322' };
-				},
-				render: async (_bytes: Uint8Array, spec: { width: number; height: number | null }) => ({
-					bytes: new Uint8Array(10),
-					width: spec.width,
-					height: spec.height ?? spec.width,
-					sha256: `${spec.width}`.padEnd(8, 'a'),
-				}),
-			},
-			queue,
-			now: () => new Date('2026-11-16T10:00:00.000Z'),
-		}) as never;
+	const worker = (meanwhile?: () => Promise<unknown>) => photoWorker(repo, queue, meanwhile);
 	const run = (meanwhile?: () => Promise<unknown>) =>
 		processMediaAsset(worker(meanwhile), { assetId: ID, reprocess: false });
 	/** The worker's run for a product's first photo. */
@@ -140,12 +107,14 @@ describe.skipIf(!hasMongoEnv())('a picture saved while its sizes are being made,
 	};
 
 	/** A product with this picture first is saved. */
-	const becomesFirstPhoto = () =>
-		(
-			Object.assign(Object.create(CatalogService.prototype), { media: repo, mediaJobs: queue }) as {
-				promotePrimaryImage(product: Partial<Product>): Promise<void>;
-			}
-		).promotePrimaryImage({ media: { gallery: [ID], compound: [], altOverrides: {}, versions: {} } });
+	const becomesFirstPhoto = async () => {
+		const mediaJobs = mediaJobsInMemory(queue, repo).service;
+		const catalog = Object.assign(Object.create(CatalogService.prototype), { media: repo, mediaJobs }) as {
+			keepMainPhotoSizes(product: Partial<Product>, context: undefined): Promise<readonly WaitingMessage[]>;
+		};
+		const gallery = { media: { gallery: [ID], compound: [], altOverrides: {}, versions: {} } };
+		await mediaJobs.send(await catalog.keepMainPhotoSizes(gallery, undefined));
+	};
 
 	beforeAll(async () => {
 		await connectMongo();

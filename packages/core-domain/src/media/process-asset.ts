@@ -425,9 +425,9 @@ const makeVersions = async (
 };
 
 /**
- * A product's first photo, with the sizes only such a photo needs (`primaryOnly` roles). The job is queued before the
- * product is saved, so the photo is marked here, by the run that makes them. While another run has the photo, this one
- * only marks it: that run finds the mark at its end and asks for one more.
+ * A product's first photo, with the sizes only such a photo needs (`primaryOnly` roles). The photo is marked here, by the
+ * run that makes them, and not by the save that asks for it: one that isn't marked still lacks them. While another run
+ * has the photo, this one only marks it: that run finds the mark at its end and asks for one more.
  */
 export const processMainPhoto = async (
 	deps: ProcessMediaAssetDeps,

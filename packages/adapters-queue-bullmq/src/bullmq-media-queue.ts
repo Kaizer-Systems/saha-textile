@@ -183,6 +183,19 @@ const unfinished = async (job: Job<MediaQueueJob> | undefined): Promise<Job<Medi
 	return job;
 };
 
+/** `work`, or a refusal once it has taken `ms`: this connection waits for Redis for ever (`maxRetriesPerRequest: null`). */
+const within = async <T>(work: Promise<T>, ms: number): Promise<T> => {
+	let timer: NodeJS.Timeout | undefined;
+	const expired = new Promise<never>((_, refuse) => {
+		timer = setTimeout(() => refuse(new Error(`Redis did not answer within ${ms} ms`)), ms);
+	});
+	try {
+		return await Promise.race([work, expired]);
+	} finally {
+		clearTimeout(timer);
+	}
+};
+
 /**
  * BullMQ implementation of `MediaJobQueuePort`, used by the API to hand work to the worker, and of the safety net's
  * `MediaJobPresencePort`.
@@ -190,7 +203,14 @@ const unfinished = async (job: Job<MediaQueueJob> | undefined): Promise<Job<Medi
 export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresencePort {
 	private instance: Queue<MediaQueueJob> | null = null;
 
-	constructor(private readonly config: RedisConnectionConfig) {}
+	/**
+	 * With `answerWithinMs` (the API, where somebody waits for an answer) a job that Redis has not taken by then is
+	 * refused; without it (the worker and the seeds) it waits for Redis.
+	 */
+	constructor(
+		private readonly config: RedisConnectionConfig,
+		private readonly limits: { answerWithinMs?: number } = {},
+	) {}
 
 	/**
 	 * Connects on first use, not at construction: an API process that never touches media
@@ -206,27 +226,22 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 		return this.instance;
 	}
 
-	/**
-	 * For the readiness probe. Bounded here because this connection waits for Redis forever by
-	 * design (`maxRetriesPerRequest: null`), and a probe must answer.
-	 */
+	/** For the readiness probe, which must answer while Redis is away. */
 	async isReachable(timeoutMs = 1500): Promise<boolean> {
-		let timer: NodeJS.Timeout | undefined;
-		const expired = new Promise<boolean>((done) => {
-			timer = setTimeout(() => done(false), timeoutMs);
-		});
-		const answered = this.queue.count().then(
+		return within(this.queue.count(), timeoutMs).then(
 			() => true,
 			() => false,
 		);
-		try {
-			return await Promise.race([answered, expired]);
-		} finally {
-			clearTimeout(timer);
-		}
 	}
 
-	async enqueue(job: MediaJob, options?: { delayMs?: number }): Promise<void> {
+	/** A job refused for its time may still arrive once Redis is back: it does nothing a second time (`MediaJob`). */
+	enqueue(job: MediaJob, options?: { delayMs?: number }): Promise<void> {
+		const taken = this.add(job, options);
+		const { answerWithinMs } = this.limits;
+		return answerWithinMs === undefined ? taken : within(taken, answerWithinMs);
+	}
+
+	private async add(job: MediaJob, options?: { delayMs?: number }): Promise<void> {
 		let jobId = jobIdFor(job);
 		if (jobId && ASKED_AGAIN.has(job.type)) {
 			const earlier = await unfinished(await this.queue.getJob(jobId));

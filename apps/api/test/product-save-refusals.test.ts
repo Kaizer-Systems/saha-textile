@@ -593,7 +593,8 @@ describe('categories and attributes', () => {
 				askForSearch: async () => undefined,
 				searchNow: async () => undefined,
 				pricesMoved: async () => undefined,
-				dropLeftBehindSwatches: async () => undefined,
+				keepLeftBehindSwatches: async () => [],
+				sendMediaJobs: async () => undefined,
 				followAddresses: async () => undefined,
 			} as never,
 			{

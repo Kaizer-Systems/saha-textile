@@ -9,6 +9,7 @@ import {
 	Optional,
 	ServiceUnavailableException,
 } from '@nestjs/common';
+import { isDisputeEvent, paypalDisputeNotice, type PayPalDisputeEvent } from '@saha-textile/adapters-payments';
 import {
 	OrderSettings,
 	PaymentGateway,
@@ -64,7 +65,6 @@ import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { RefundVouchersService } from '../returns/refund-vouchers.service';
-import { isDisputeEvent, paypalDisputeNotice, type PayPalDisputeEvent } from '../disputes/paypal-dispute-notice';
 import { PaymentDisputesService } from '../disputes/payment-disputes.service';
 import { giveCouponUsesBack, letCouponUsesGo } from '../admin-orders/coupon-uses';
 import { OrderNoticesService } from '../admin-orders/order-notices.service';

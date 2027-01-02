@@ -32,6 +32,7 @@ export const ORDER_NAMED: Readonly<Record<string, string>> = {
 	money_left_none: 'gb_none',
 	order_changed: 'ord_problem_stale_revision',
 	order_not_found: 'sn_problem_order_not_found',
+	payment_dispute_payment_open: 'ret_problem_payment_dispute_payment_open',
 	payment_missing: 'undo_problem_payment_not_found',
 	payment_not_found: 'undo_problem_payment_not_found',
 	product_variant_missing: 'setup_problem_product_variant_missing',

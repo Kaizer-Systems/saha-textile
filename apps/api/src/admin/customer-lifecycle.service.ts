@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { type AuditLog, type Customer, OAuthProvider } from '@saha-textile/contracts';
 import {
+	type AdminOrderRepository,
 	type AuditLogRepository,
 	type AuthIdentity,
 	type AuthIdentityRepository,
@@ -14,16 +15,19 @@ import {
 	type PasswordResetTokenRepository,
 	type PendingContactChangeRepository,
 	type SignInAddressChange,
+	type TransactionContext,
 	type TransactionManagerPort,
 	type WaitingMessage,
+	type WalletRepository,
 } from '@saha-textile/core-domain';
 
 import { ContactChangeNotices } from '../auth/contact-change-notices';
 import { domainRefusal } from '../auth/domain-refusal';
-import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
+import { codedRefusal, namesInWords, refuseOlderCopy } from '../common/coded-refusal';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { CountryOffer } from '../countries/country-offer';
 import {
+	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	AUTH_IDENTITY_REPOSITORY,
 	AUTH_SESSION_REPOSITORY,
@@ -33,6 +37,7 @@ import {
 	PASSWORD_RESET_TOKEN_REPOSITORY,
 	PENDING_CONTACT_CHANGE_REPOSITORY,
 	TRANSACTION_MANAGER,
+	WALLET_REPOSITORY,
 } from '../infra/tokens';
 
 /** How much of what let a customer in was ended. */
@@ -95,6 +100,11 @@ export class CustomerLifecycleService {
 		@Optional() @Inject(ContactChangeNotices) private readonly notices: ContactChangeNotices | null = null,
 		/** Settings › Countries we don't offer: a new mobile is refused, unless the account already has one of that country. */
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
+		/** What a customer still has with us, asked before a delete (A-36). The app always wires both. */
+		@Inject(WALLET_REPOSITORY)
+		private readonly wallets: Pick<WalletRepository, 'takeTurn' | 'balance'> | null = null,
+		@Inject(ADMIN_ORDER_REPOSITORY)
+		private readonly orders: Pick<AdminOrderRepository, 'listUnsettledOfCustomer'> | null = null,
 	) {}
 
 	/**
@@ -230,6 +240,7 @@ export class CustomerLifecycleService {
 
 		const at = new Date().toISOString();
 		const { deleted, released, revoked } = await this.transactions.withTransaction(async (context) => {
+			await this.refuseUnsettled(customerId, context);
 			const row = await this.customers.softDelete(customerId, at);
 			// Lost a race with another delete: nothing was changed, so nothing is released.
 			if (!row) throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
@@ -261,6 +272,27 @@ export class CustomerLifecycleService {
 				`${revoked.sessions} session(s), ${revoked.links} link(s), ${revoked.codes} code(s) revoked`,
 		);
 		return deleted;
+	}
+
+	/**
+	 * Audit A-36: a customer we owe money, or whose orders are not finished, is not deleted: what came back later would land
+	 * in the wallet of an account nobody can open. The wallet's turn is taken first, so money that comes in at the same
+	 * moment is either seen here or comes after the delete, never lost between the two.
+	 */
+	private async refuseUnsettled(customerId: string, context: TransactionContext): Promise<void> {
+		await this.wallets?.takeTurn(customerId, context);
+		if (((await this.wallets?.balance(customerId, context)) ?? 0) > 0) {
+			throw new ConflictException(
+				codedRefusal('customer_wallet_has_money', 'The wallet still holds money', 'customer'),
+			);
+		}
+		const orders = (await this.orders?.listUnsettledOfCustomer(customerId)) ?? [];
+		if (orders.length > 0) {
+			const numbers = namesInWords(orders.map((order) => order.orderNumber));
+			throw new ConflictException(
+				codedRefusal('customer_orders_open', 'Orders are not finished', 'customer', { orders: numbers }),
+			);
+		}
 	}
 
 	/**

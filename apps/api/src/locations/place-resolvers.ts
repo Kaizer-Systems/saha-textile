@@ -157,11 +157,12 @@ export class PlaceResolvers {
 			taxInvoice: { locate: invoiceAt, missing: coded('invoice_not_found') },
 			orderReturn: {
 				// A return is of one tax invoice, so it belongs where that invoice was made; an older return whose
-				// invoice is gone falls back to its order's locations.
+				// invoice is gone falls back to its order's locations. A-73: and to the store its pieces arrived at.
 				locate: async (id) => {
 					const entry = await orderReturns.get(id);
 					if (!entry) return undefined;
-					return (await invoiceAt(entry.invoiceId)) ?? (await orderAt(entry.orderId)) ?? [];
+					const own = (await invoiceAt(entry.invoiceId)) ?? (await orderAt(entry.orderId)) ?? [];
+					return entry.receivedAtLocationId ? [...own, entry.receivedAtLocationId] : own;
 				},
 				missing: coded('return_not_found'),
 			},

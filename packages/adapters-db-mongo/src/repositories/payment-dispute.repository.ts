@@ -34,8 +34,12 @@ export class MongoPaymentDisputeRepository implements PaymentDisputeRepository {
 		return doc ? disputeOf(doc) : null;
 	}
 
+	/** Joins the caller's transaction when there is one: a closed case's step asks it for the case that comes next. */
 	async findByCase(gateway: string, caseId: string): Promise<PaymentDispute | null> {
-		const doc = await PaymentDisputeModel.findOne({ gateway, caseId }).lean<AggregateDoc>().exec();
+		const doc = await PaymentDisputeModel.findOne({ gateway, caseId })
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? disputeOf(doc) : null;
 	}
 

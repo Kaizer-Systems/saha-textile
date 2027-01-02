@@ -399,6 +399,14 @@ describe('CartLinesService', () => {
 			);
 			const kept = await h.service.update('a', { quantity: 1 }, signedIn);
 			expect(kept.lines).toHaveLength(2);
+
+			// Another tab gives the line its other colour while this edit is being priced: it is priced again with it.
+			h.carts.findByUserId.mockResolvedValue(owned([stored({ id: 'a', variationId: 'v2' })]));
+			h.carts.findByUserId.mockResolvedValueOnce(owned([stored({ id: 'a', variationId: 'v1' })]));
+			h.carts.save.mockClear();
+			const late = await h.service.update('a', { quantity: 4 }, signedIn);
+			expect(late.lines).toMatchObject([{ id: 'a', variationId: 'v2', quantity: 4 }]);
+			expect(h.carts.save).toHaveBeenCalledTimes(1);
 		});
 
 		it('removes a line', async () => {

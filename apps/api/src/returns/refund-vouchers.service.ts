@@ -730,7 +730,7 @@ export class RefundVouchersService {
 	private async promoBack(
 		order: Order,
 		sharePaise: number,
-		input: { key: string; reason: 'pieces_cancelled' | 'pieces_left_out'; valuePaise?: number },
+		input: Omit<Parameters<GiftCardsService['givePromoBack']>[2], 'by' | 'round'>,
 		actor: Actor,
 		now: Date,
 		context: TransactionContext,
@@ -831,7 +831,7 @@ export class RefundVouchersService {
 					]
 				: [];
 		});
-		const notes: { id: string }[] = [];
+		const notes: { id: string; number: string | null; pieces: WaitingPiecesCancelWrite['pieces'] }[] = [];
 		let made: RefundVoucher[] = [];
 		// One transaction: the pieces leave the lines, their credit notes are drafted, the vouchers are saved "to send"
 		// with the payments' caps, and the order's money is worked out. A second press on the same revision changes nothing.
@@ -840,13 +840,14 @@ export class RefundVouchersService {
 			// OS-03: issued at once, so the pieces are back in stock and out of Cost of goods sold with the cancel.
 			for (const invoiceId of new Set(soldPieces.map((row) => row.invoiceId)))
 				if (this.creditNotes) {
+					const pieces = soldPieces
+						.filter((row) => row.invoiceId === invoiceId)
+						.map(({ lineId, quantity }) => ({ lineId, quantity }));
 					const note = await this.creditNotes.notSent(
 						orderId,
 						{
 							invoiceId,
-							pieces: soldPieces
-								.filter((row) => row.invoiceId === invoiceId)
-								.map(({ lineId, quantity }) => ({ lineId, quantity })),
+							pieces,
 							// A parcel has left: the delivery was supplied.
 							delivery: false,
 							refundTo: creditTo(before),
@@ -854,28 +855,23 @@ export class RefundVouchersService {
 						actor.id,
 						now,
 					);
-					notes.push(await this.creditNotes.issue(note.id, note.version, actor.id, now));
+					const { number } = await this.creditNotes.issue(note.id, note.version, actor.id, now);
+					notes.push({ id: note.id, number, pieces });
 				}
 			for (const invoiceId of new Set(credit.map((row) => row.invoiceId)))
-				if (this.creditNotes)
-					notes.push(
-						await this.creditNotes.priceAdjustment(
-							orderId,
-							{
-								lines: credit
-									.filter((row) => row.invoiceId === invoiceId)
-									.map(({ lineId, lowerByINR, piecesCancelled }) => ({
-										lineId,
-										lowerByINR,
-										piecesCancelled,
-									})),
-								reason: PIECES_CANCELLED_REASON,
-								refundTo: 'original_payment',
-							},
-							actor.id,
-							now,
-						),
+				if (this.creditNotes) {
+					const lines = credit
+						.filter((row) => row.invoiceId === invoiceId)
+						.map(({ lineId, lowerByINR, piecesCancelled }) => ({ lineId, lowerByINR, piecesCancelled }));
+					const { id, number } = await this.creditNotes.priceAdjustment(
+						orderId,
+						{ lines, reason: PIECES_CANCELLED_REASON, refundTo: 'original_payment' },
+						actor.id,
+						now,
 					);
+					const pieces = lines.map(({ lineId, piecesCancelled }) => ({ lineId, quantity: piecesCancelled }));
+					notes.push({ id, number, pieces });
+				}
 			// RR-05: what goes back now is what the order owes back with no document yet, by the rule: the pieces of this
 			// press that were not invoiced. Earlier presses' money is on its vouchers or notes, whatever became of them.
 			const worked = await this.adminOrders.moneyOf(shrunk);
@@ -893,24 +889,35 @@ export class RefundVouchersService {
 				now,
 				context,
 			);
-			// B10-PROMO: the promotional share of the pieces not invoiced yet goes back to its cards now, measured on the
-			// lines as they were before the cancel; pieces on a tax invoice come back with their credit note's refund.
-			const { valuePaise } = promoMeasure(
-				before.lines,
-				write.pieces.filter((piece) => !invoiceOf.has(piece.lineId)),
-			);
-			return this.promoBack(
-				before,
-				promoShareOf({
-					leftPaise: promoLeftPaise(before.giftCardDiscounts),
-					carryingPaise: promoCarryingPaise(before),
-					valuePaise,
-				}),
-				{ key: `order:${orderId}:promo:pieces~${write.revision}`, reason: 'pieces_cancelled' },
-				actor,
-				now,
-				context,
-			);
+			// B10-PROMO: the promotional share of every piece goes back to its cards now, measured on the lines as they
+			// were before the cancel. Pieces on a tax invoice get theirs named for their credit note, so undoing that note
+			// takes back exactly it; the note's own refund gives none.
+			const onNotes = new Set(notes.flatMap((note) => note.pieces.map((piece) => piece.lineId)));
+			const shares = [
+				{
+					pieces: write.pieces.filter((piece) => !onNotes.has(piece.lineId)),
+					input: { key: `order:${orderId}:promo:pieces~${write.revision}` },
+				},
+				...notes.map(({ id, number, pieces }) => ({
+					pieces,
+					input: {
+						key: `creditNote:${id}:promo~0`,
+						document: { type: 'creditNote' as const, id, number },
+					},
+				})),
+			];
+			let promo: Pick<Order, 'giftCardDiscounts' | 'promoBacks'> = {};
+			let carryingPaise = promoCarryingPaise(before);
+			for (const { pieces, input } of shares) {
+				const order = { ...before, ...promo };
+				const { valuePaise } = promoMeasure(before.lines, pieces);
+				const leftPaise = promoLeftPaise(order.giftCardDiscounts);
+				const sharePaise = promoShareOf({ leftPaise, carryingPaise, valuePaise });
+				const given = { ...input, reason: 'pieces_cancelled' as const, valuePaise };
+				promo = (await this.promoBack(order, sharePaise, given, actor, now, context)) ?? promo;
+				carryingPaise -= valuePaise;
+			}
+			return promo;
 		});
 		const vouchers = await this.sendAll(made, actor.id, now);
 		// SC6: a link still open for more than is now due (a dropped extra charge) stops; best effort, after the money.

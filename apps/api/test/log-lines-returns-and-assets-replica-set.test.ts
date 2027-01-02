@@ -5,13 +5,14 @@ import {
 	MongoGstReturnDraftRepository,
 	MongoSupplierRepository,
 } from '@saha-textile/adapters-db-mongo';
-import { ExpenseBillWrite, GstReturnDraft } from '@saha-textile/contracts';
+import { ExpenseBillWrite, GstOpeningWrite, GstReturnDraft } from '@saha-textile/contracts';
 import { setOff } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { DeliveryBillsService } from '../src/delivery-bills/delivery-bills.service';
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
+import { GstOpeningService } from '../src/gst/gst-opening.service';
 import { GstSetOffService } from '../src/gst/gst-set-off.service';
 import { type Books, bootOn, canRun, owner, OWNER_ID, rs, service, shutDown } from './accuracy/boot';
 import { oneWithItsLine } from './accuracy/line-with-step';
@@ -19,7 +20,8 @@ import { ONE_STORE_GSTIN, oneStore, supplierOf } from './accuracy/one-store';
 
 /**
  * What stands in the books and the paper it came from are saved in one step, on the whole API and the replica set: a
- * posted bill with its equipment in the asset register, and a GST return with the entries of its set-off. Stopped
+ * posted bill with its equipment in the asset register, and a GST return with the entries of its set-off. The credit a
+ * GSTIN's returns start from is saved with its line in the edit log. Stopped
  * between the two, neither is there, and pressed again both are, once.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_log_lines_assets_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/log-lines-returns-and-assets-replica-set.test.ts
@@ -144,6 +146,36 @@ describe.skipIf(!canRun())('a paper and what it puts in the books', { timeout: 6
 			parcels.mode(bill.id, { mode: 'itemised', version: 0 }, OWNER_ID),
 		);
 		expect(again.done.match).toMatchObject({ mode: 'itemised', version: 1 });
+	});
+
+	it('the credit a GSTIN’s returns start from, by two at once too', async () => {
+		const opening = service(app, GstOpeningService);
+		const write = (cgst: number) =>
+			GstOpeningWrite.parse({
+				gstRegistrationId,
+				month: '2026-04',
+				basis: 'last_return',
+				lastPeriod: '2026-03',
+				credit: { igst: 0, cgst, sgst: cgst },
+				toReclaim: NONE,
+			});
+		const { done, line } = await oneWithItsLine('gst.opening.record', () => opening.record(write(4_500), owner));
+		expect(done.record).toMatchObject({ lastPeriod: '2026-03', credit: { cgst: 4_500 }, by: OWNER_ID });
+		expect(line).toMatchObject({
+			entityId: gstRegistrationId,
+			diffs: [{ field: 'openingCredit', after: { credit: { cgst: 4_500 } } }],
+		});
+		// Two people with other figures at once: one is kept, and the other is told.
+		const kept = async () => (await opening.view({ gstRegistrationId, month: '2026-04' })).record?.credit.cgst;
+		const now = Date.now();
+		const runs = await raceAtOnce(2, (index: number) =>
+			opening.record(write(5_000 + index), owner, new Date(now + 1_000 * (index + 1))),
+		);
+		expect(runs.filter((run) => run.ok)).toHaveLength(1);
+		expect(runs.find((run) => !run.ok)).toMatchObject({
+			error: { response: { message: 'gst_opening_changed' } },
+		});
+		expect(await kept()).toBe(5_000 + runs.findIndex((run) => run.ok));
 	});
 
 	it('a GST return’s set-off, and its undoing: the entries and the return change together', async () => {

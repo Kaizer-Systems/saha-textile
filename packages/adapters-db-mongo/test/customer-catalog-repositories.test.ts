@@ -511,6 +511,18 @@ describe.skipIf(!hasMongoEnv())('customer, catalogue and inventory repositories 
 			expect(Array.isArray((await repo.list({ pageSize: 1 } as never)).items)).toBe(true);
 		});
 
+		it('lists a product as an open step leaves it, and beside that as it was saved before', async () => {
+			const counted = await transactions.withTransaction(async (context) => {
+				await repo.save(variant('v4', { status: 'disabled' }), context);
+				return [
+					(await repo.listInStep(productId, context)).length,
+					(await repo.listForProduct(productId, 'admin')).length,
+				];
+			});
+			expect(counted).toEqual([4, 3]);
+			await repo.deleteById(`${P}v4`);
+		});
+
 		it('fills the gaps in a sparse row', async () => {
 			await insertRaw(ProductVariantModel, {
 				_id: `${P}sparse`,

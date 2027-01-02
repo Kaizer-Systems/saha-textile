@@ -205,6 +205,13 @@ export const OrderLine = z.object({
 	pricing: OrderLinePricing.optional(),
 	/** Coupon money taken off this line, summed over every applied coupon. */
 	couponINR: PriceINR.default(0),
+	/**
+	 * The part of `couponINR` that promotional gift card money paid, so what goes back of it with a piece is measured by
+	 * what it paid of that piece (core `promoMeasure`). On every line of an order that used such money, 0 where it paid
+	 * nothing; left out on other orders, and on those placed before lines carried it. Copied value: checkout writes it with
+	 * the spread it comes from, in the order's own step, and a cancel shrinks it with the line as it does `couponINR`.
+	 */
+	promoINR: PriceINR.optional(),
 	tax: OrderLineTax.optional(),
 	categoryIds: z.array(Id).default([]),
 	mainCategoryId: Id.nullable().optional(),

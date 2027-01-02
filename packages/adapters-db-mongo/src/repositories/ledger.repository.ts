@@ -31,6 +31,7 @@ import {
 	type PeriodLockRepository,
 	type PlaceSet,
 	type PostedDays,
+	type ReminderClaim,
 	StaleRevisionError,
 	type StatementLine,
 	type TaxInvoiceRepository,
@@ -56,7 +57,7 @@ import {
 } from '../models/ledger.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { insertInGroups } from '../insert-in-groups';
-import { sessionFrom } from '../transaction-manager';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 import { withOrderListed } from './insight-order-changes';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
@@ -99,18 +100,28 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return chartOf(groups, ledgers);
 	}
 
+	/**
+	 * The groups and their ledgers in one transaction: a chart whose groups are there is never seeded again. Apart from
+	 * any step that asks for it, which may be undone while the chart stays.
+	 */
 	async seedChart(chart: ChartOfAccounts): Promise<boolean> {
-		if (await AccountGroupModel.exists({}).exec()) return false;
 		try {
-			await AccountGroupModel.insertMany(
-				chart.groups.map(({ id, ...rest }) => ({ _id: id, ...rest })),
-				{ ordered: true },
+			return await new MongoTransactionManager().withTransaction(
+				async (context) => {
+					const session = sessionFrom(context);
+					if (await AccountGroupModel.findOne({}, { _id: 1 }, { session }).lean()) return false;
+					await AccountGroupModel.insertMany(
+						chart.groups.map(({ id, ...rest }) => ({ _id: id, ...rest })),
+						{ ordered: true, session },
+					);
+					await LedgerModel.insertMany(
+						chart.ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),
+						{ ordered: true, session },
+					);
+					return true;
+				},
+				{ apart: true },
 			);
-			await LedgerModel.insertMany(
-				chart.ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),
-				{ ordered: true },
-			);
-			return true;
 		} catch (error) {
 			// Another request seeded first (unique system keys): theirs stands.
 			if ((error as { code?: number }).code === 11000) return false;
@@ -799,7 +810,7 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 	 * invoice on the same day, so of two API copies (or two runs, or two presses) asking at once exactly one is
 	 * answered true, and an invoice gets one message a day.
 	 */
-	async claimReminder(id: string, reminder: InvoiceReminder): Promise<boolean> {
+	async claimReminder(id: string, reminder: InvoiceReminder, context?: TransactionContext): Promise<boolean> {
 		const result = await TaxInvoiceModel.updateOne(
 			{
 				_id: id,
@@ -808,7 +819,7 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 				...(reminder.sentOn ? { 'reminders.sentOn': { $ne: reminder.sentOn } } : {}),
 			},
 			{ $push: { reminders: reminder } },
-			{ strict: false },
+			{ strict: false, session: sessionFrom(context) },
 		)
 			.setOptions({ strictQuery: false })
 			.exec();
@@ -835,8 +846,8 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 			.exec();
 	}
 
-	async releaseReminder(id: string, key: string): Promise<void> {
-		await TaxInvoiceModel.updateOne({ _id: id }, { $pull: { reminders: { key } } }, { strict: false })
+	async releaseReminder(id: string, { key, sentOn }: ReminderClaim): Promise<void> {
+		await TaxInvoiceModel.updateOne({ _id: id }, { $pull: { reminders: { key, sentOn } } }, { strict: false })
 			.setOptions({ strictQuery: false })
 			.exec();
 	}

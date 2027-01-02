@@ -908,6 +908,60 @@ describe('the order page: more words', () => {
 		expect(page.couponsOnly()).toBe(0);
 	});
 
+	it('of two pieces on a coupon and promotional money, one cancelled leaves each row at what the other piece had', () => {
+		// Two sarees of ₹2,000 on a ₹400 coupon and ₹1,000 promotional: each has ₹200 and ₹500 off.
+		const saree = (lineId: string) => line({ lineId, lineTotalINR: 2000, couponINR: 700, promoINR: 500 });
+		const used = { lotId: 'gcl_1', cardId: 'gc_1', last4: 'PHMQ', lotKind: 'promotional', amountINR: 1000 };
+		const order = (lines: OrderLine[], couponINR: number, over: Record<string, unknown> = {}) =>
+			detail({ lines, balance: { couponINR }, giftCardDiscounts: [used], ...over });
+		data.set(order([saree('l1'), saree('l2')], 1400));
+		const { page } = render();
+		expect([page.promoDiscount(), page.couponsOnly()]).toEqual([{ amountINR: 1000, cards: 'PHMQ' }, 400]);
+		const back = { drawLotId: 'gcl_1', cardId: 'gc_1', last4: 'PHMQ', until: '2027-03-31', ended: false };
+		const promoBacks = [{ ...back, amountINR: 500, undoneAt: null }];
+		data.set(order([saree('l1')], 700, { promoBacks }));
+		expect([page.promoDiscount(), page.couponsOnly(), page.promoGivenBack()]).toEqual([
+			{ amountINR: 500, cards: 'PHMQ' },
+			200,
+			500,
+		]);
+		// The same order from before its lines said what the money paid of them: the cancel's share says it.
+		const before = { ...saree('l1'), promoINR: undefined };
+		const share = { ...promoBacks[0], reason: 'pieces_cancelled', document: null, round: 0 };
+		data.set(order([before], 700, { promoBacks: [share] }));
+		expect([page.promoDiscount()?.amountINR, page.couponsOnly(), page.promoGivenBack()]).toEqual([500, 200, 500]);
+		// The last piece it paid for gone, too: no row, as for a coupon.
+		data.set(order([line({ lineId: 'l3', promoINR: 0 })], 0));
+		expect([page.promoDiscount(), page.couponsOnly()]).toEqual([null, 0]);
+		data.set(undefined);
+		expect(page.promoDiscount()).toBeNull();
+	});
+
+	it('a whole order cancelled shows all the promotional money used, and all of it given back, as pictured', () => {
+		// The approved picture: ₹2,500 less ₹1,000 promotional is ₹1,500, refunded; the lines stay on the order.
+		const used = { lotId: 'gcl_1', cardId: 'gc_1', last4: 'PHMQ', lotKind: 'promotional', amountINR: 1000 };
+		const back = { ...used, until: '2027-03-31', ended: false, undoneAt: null, round: 0, document: null };
+		const cancelled = (promoINR?: number) =>
+			detail({
+				status: 'cancelled',
+				lines: [line({ lineTotalINR: 2500, couponINR: 1000, promoINR })],
+				subtotalPaid: 2500,
+				totalINR: 1500,
+				balance: { couponINR: 1000, paidINR: 1500, refundedINR: 1500 },
+				giftCardDiscounts: [used],
+				promoBacks: [{ ...back, reason: 'order_cancelled' }],
+			});
+		const { page } = render();
+		for (const order of [cancelled(1000), cancelled()]) {
+			data.set(order);
+			expect([page.promoDiscount(), page.couponsOnly(), page.promoGivenBack()]).toEqual([
+				{ amountINR: 1000, cards: 'PHMQ' },
+				0,
+				1000,
+			]);
+		}
+	});
+
 	it('a free item whose piece has no set, and a piece of a set with no name', () => {
 		const piece = line({ lineId: 'p', parentLineId: 'gone', role: 'piece' });
 		const free = line({ lineId: 'f', parentLineId: 'p', role: 'free' });

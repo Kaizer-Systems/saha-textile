@@ -10,6 +10,9 @@ export interface OnCreditQuery {
 	limit: number;
 }
 
+/** One message claimed on an invoice: a message's key may be claimed again on a later day once it was given back. */
+export type ReminderClaim = Pick<InvoiceReminder, 'key'> & { sentOn: string };
+
 /** Which of a GSTIN's invoices a return's period reads. */
 export interface PapersOfReturn {
 	/**
@@ -64,9 +67,10 @@ export interface TaxInvoiceRepository {
 	 * Claims one message about an invoice (its first send, a later send, or a payment reminder) by a single guarded
 	 * write: true when this call recorded it; false when a message with that key is already there (another API copy,
 	 * or an earlier run, has it), when another message already went for the invoice on the same day (`sentOn`), or
-	 * when the invoice is no longer issued. The email is sent only by the caller that got true.
+	 * when the invoice is no longer issued. The email is sent only by the caller that got true. Written in the step
+	 * (`context`) that puts the message on the waiting list too, so a claim whose server stops is looked at again.
 	 */
-	claimReminder(id: string, reminder: InvoiceReminder): Promise<boolean>;
+	claimReminder(id: string, reminder: InvoiceReminder, context?: TransactionContext): Promise<boolean>;
 	/** Gives a claim back when its email did not go, so the next run tries again. */
-	releaseReminder(id: string, key: string): Promise<void>;
+	releaseReminder(id: string, claim: ReminderClaim): Promise<void>;
 }

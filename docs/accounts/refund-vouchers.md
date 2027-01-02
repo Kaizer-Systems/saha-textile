@@ -54,7 +54,7 @@ How much goes back is always the order money rule's figure (`orderMoney` in core
 
 ### A voucher that stopped
 
-A voucher that is not Refunded says where it stopped, and is resumed from its own page or from the order's "Refund still due". The server sends each voucher with the actions its state allows, and the screens offer exactly those.
+A voucher that is not Refunded says where it stopped, and is resumed from its own page or from the order's "Refund still due". The server sends each voucher with the actions its state allows, and the screens offer exactly those. A timed job goes on by itself with a voucher still **To send** or **Waiting for the gateway** once the minutes set in the order settings have passed (`refundReaskAfterMinutes`, default 60), so a server that stopped before sending leaves no refund behind ([Refund vouchers](../business-flows/returns-refunds-and-notifications.md#refund-vouchers)).
 
 | Status                  | Offered                                 | What it does                                                                                                                                                                                                         |
 | ----------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -233,7 +233,7 @@ The shop refunds a payment by itself in two cases: the pieces sold out before th
 - status from the gateway's answer: Refunded (and posted, as above), Waiting for the gateway, or Failed;
 - one per payment: asking again returns the voucher already made.
 
-A voucher that can't be made (no location to keep it at, or the books refuse the posting) never undoes the refund: the payment is flagged for staff (`refundVoucherNotMade`) on the order. A waiting or failed voucher offers the same actions as any other.
+When the voucher can't be made (no location to keep it at, or the books refuse the posting), no refund is asked for and the payment stays on the order, which is flagged for staff (`refundVoucherNotMade`). The payment round tries again, and the flag comes off when the money has gone back. A waiting or failed voucher offers the same actions as any other.
 
 ## Set-off against unpaid invoices
 

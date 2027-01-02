@@ -3,6 +3,7 @@ import type { ProductRelation } from '@saha-textile/contracts';
 import type { ProductInsightSetRepository, ProductRelationRepository } from '../ports/catalog-extended.repository';
 import type { ProductRepository } from '../ports/catalog.repository';
 import type { OrderRepository } from '../ports/order.repository';
+import type { TransactionManagerPort } from '../ports/transaction-manager.port';
 import { BoughtTogether, insightWeekId, weeklyBadges, type UnitCount } from './weekly-badges';
 
 const RECENT_DAYS = 30;
@@ -15,6 +16,7 @@ export interface WeeklyInsightDeps {
 	products: Pick<ProductRepository, 'setInsightBadges'>;
 	relations: Pick<ProductRelationRepository, 'replaceFromInsightSet'>;
 	insightSets: ProductInsightSetRepository;
+	transactions: TransactionManagerPort;
 	now: () => Date;
 }
 
@@ -34,6 +36,9 @@ class UnitsSold {
 /**
  * Monday job. The same week id replaces the same rows, and no orders clears the badges. The orders are counted as they are
  * read, and none of them is kept: they are every sale the shop ever made.
+ *
+ * The badges, what is bought together and the week's own record are copies of the same orders, saved in one transaction:
+ * the shop shows this week's whole or still last week's, and a job that stopped does it again.
  */
 export async function runWeeklyInsight(deps: WeeklyInsightDeps) {
 	const now = deps.now();
@@ -48,8 +53,6 @@ export async function runWeeklyInsight(deps: WeeklyInsightDeps) {
 		together.add(order.lines.map((line) => line.productId));
 	}
 	const badges = weeklyBadges(allTime.counts(), recent.counts());
-	await deps.products.setInsightBadges(badges);
-
 	const relations = together.top(PAIRS).flatMap((pair, rank) =>
 		(['cross_sell', 'bought_together'] as const).map((relationType): ProductRelation => ({
 			id: `rel_${insightSetId}_${relationType}_${pair.sourceProductId}_${pair.targetId}`,
@@ -67,13 +70,16 @@ export async function runWeeklyInsight(deps: WeeklyInsightDeps) {
 			status: 'live',
 		})),
 	);
-	const written = await deps.relations.replaceFromInsightSet({ insightSetId, relations });
-	await deps.insightSets.save({
-		id: insightSetId,
-		generatedAt: now.toISOString(),
-		bestseller: badges.bestseller,
-		trending: badges.trending,
-		relations: written,
+	return deps.transactions.withTransaction(async (context) => {
+		await deps.products.setInsightBadges(badges);
+		const written = await deps.relations.replaceFromInsightSet({ insightSetId, relations }, context);
+		await deps.insightSets.save({
+			id: insightSetId,
+			generatedAt: now.toISOString(),
+			bestseller: badges.bestseller,
+			trending: badges.trending,
+			relations: written,
+		});
+		return { insightSetId, relations: written };
 	});
-	return { insightSetId, relations: written };
 }

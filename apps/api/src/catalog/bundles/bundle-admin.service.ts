@@ -330,17 +330,20 @@ export class BundleAdminService {
 
 	/** A method still pricing a bundle can't be removed; switch it off instead. */
 	async deleteMethod(id: string, actor: string | null): Promise<void> {
-		const current = await this.methods.findById(id);
-		if (!current)
-			throw new NotFoundException(codedRefusal('price_method_not_found', 'No such price method', 'method'));
-		const used = await this.bundles.countUsingMethod(id);
-		if (used > 0)
-			throw new ConflictException(
-				codedRefusal('price_method_in_use', 'This method prices bundles: switch it off instead', 'method', {
-					count: used,
-				}),
-			);
-		await this.withItsLine(actor, 'delete', id, { code: current.code }, () => this.methods.deleteById(id));
+		await this.catalog.inTransaction(async () => {
+			// Read in the step: a set priced by it at the same moment holds it, and is found when this runs again.
+			const current = await this.methods.findById(id);
+			if (!current)
+				throw new NotFoundException(codedRefusal('price_method_not_found', 'No such price method', 'method'));
+			const used = await this.bundles.countUsingMethod(id);
+			if (used > 0)
+				throw new ConflictException(
+					codedRefusal('price_method_in_use', 'This method prices bundles: switch it off instead', 'method', {
+						count: used,
+					}),
+				);
+			await this.withItsLine(actor, 'delete', id, { code: current.code }, () => this.methods.deleteById(id));
+		});
 	}
 
 	/** A change of a price method and its line in the edit log, in one step: the method itself names nobody. */

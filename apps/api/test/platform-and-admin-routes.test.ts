@@ -41,7 +41,11 @@ describe('admin customer routes', () => {
 			async (_id: string, _wanted: object, _actor: object, form: { save: () => Promise<unknown> }) => form.save(),
 		),
 	};
-	const book = { add: vi.fn(async () => 'added'), patch: vi.fn(async () => 'changed') };
+	const book = {
+		add: vi.fn(async () => 'added'),
+		patch: vi.fn(async () => 'changed'),
+		checkedList: vi.fn(async () => ['checked']),
+	};
 	const controller = new AdminCustomersController(customers as never, lifecycle as never, book as never);
 
 	it('hands every route to the service', async () => {
@@ -64,6 +68,20 @@ describe('admin customer routes', () => {
 		expect(await controller.addAddress('c', {} as never, principal, request())).toBe('added');
 		expect(await controller.updateAddress('c', 'a', {} as never, principal, request())).toBe('changed');
 		expect(await controller.deleteAddress('c', 'a', principal, request())).toBe('gone');
+	});
+
+	it('takes the addresses typed with a new customer from who may add one to a saved customer, checked', async () => {
+		const body = { displayName: 'Asha', addresses: [{ label: 'Home' }] } as never;
+		const who = (...permissions: string[]) => ({ userId: 'adm_1', permissions }) as never;
+		expect(await controller.create(body, who('customer.create', 'customer.update'))).toBe('created');
+		expect(book.checkedList).toHaveBeenCalledExactlyOnceWith([{ label: 'Home' }]);
+		expect(customers.create).toHaveBeenLastCalledWith(body, { addresses: ['checked'], staff: 'adm_1' });
+		await controller.create({ displayName: 'Asha', addresses: [] } as never, principal);
+		expect(customers.create).toHaveBeenLastCalledWith(expect.anything(), null);
+		customers.create.mockClear();
+		await expect(controller.create(body, who('customer.create'))).rejects.toThrow(ForbiddenException);
+		await expect(controller.create(body, undefined)).rejects.toThrow(UnauthorizedException);
+		expect(customers.create).not.toHaveBeenCalled();
 	});
 
 	it('names the actor on delete and restore, and needs one', async () => {

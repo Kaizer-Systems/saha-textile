@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { SAID_REFUSALS, refusedField, saidRefusalKey } from './said-refusals';
+import { SAID_REFUSALS, refusedField, refusedParts, saidRefusalKey } from './said-refusals';
 import bn from '../../../../public/assets/i18n/bn.json';
 import en from '../../../../public/assets/i18n/en.json';
 
@@ -33,6 +33,21 @@ describe('the refusals every page says the same way', () => {
 			'',
 			'',
 		]);
+	});
+
+	it('names every part of a form that was refused, with its reason and what the words need', () => {
+		const params = { countryCode: 'GB' };
+		const issues = [
+			{ path: ['addresses', 1, 'countryCode'], code: 'country_not_offered', message: 'In English', params },
+			{ path: ['addresses', 0, 'line1'], message: 'english_letters_only' },
+			{},
+		];
+		expect(refusedParts({ error: { error: { issues } } })).toEqual([
+			{ path: ['addresses', '1', 'countryCode'], code: 'country_not_offered', params },
+			{ path: ['addresses', '0', 'line1'], code: 'english_letters_only', params: {} },
+			{ path: [], code: '', params: {} },
+		]);
+		expect([null, new Error('down')].map(refusedParts)).toEqual([[], []]);
 	});
 
 	it('leaves any other failure to its own words', () => {

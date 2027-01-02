@@ -1,3 +1,4 @@
+import { BadRequestException, HttpException, ServiceUnavailableException } from '@nestjs/common';
 import type { Address, Customer, GeoCountry, PinLookup } from '@saha-textile/contracts';
 import { SavedAddressWrite } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -127,6 +128,57 @@ describe('saved addresses with the country rules (DEC-ADDRESS)', () => {
 			'postal_code_shape',
 			'mobile_india_ten_digits',
 		]);
+	});
+
+	it('checks the addresses typed with a new customer as it checks one, and writes none of them itself', async () => {
+		const { book, rows, refuseAddress } = service();
+		expect(await book.checkedList([])).toEqual([]);
+		const typed = [
+			{ ...kolkata, isDefault: true },
+			{ ...kolkata, label: 'Shop', isDefault: true },
+			{ ...kolkata, label: 'Godown' },
+		];
+		const checked = await book.checkedList(typed);
+		expect(checked).toMatchObject([
+			{ label: 'Home', state: 'West Bengal', gstStateCode: '19', phone: '+91 9830012345', isDefault: false },
+			{ label: 'Shop', isDefault: true },
+			{ label: 'Godown', isDefault: false },
+		]);
+		expect(new Set(checked.map(({ id }) => id)).size).toBe(3);
+		expect(refuseAddress).toHaveBeenCalledTimes(3);
+		expect(rows).toEqual([]);
+	});
+
+	it('refuses every wrong address of a new customer at once, each box under its address’s place in the list', async () => {
+		const { book, refuseAddress } = service();
+		const country = { path: 'countryCode', message: 'We don’t offer it.', code: 'country_not_offered' };
+		refuseAddress
+			.mockResolvedValueOnce(undefined)
+			.mockResolvedValueOnce(undefined)
+			.mockRejectedValueOnce(new BadRequestException({ message: 'Validation failed', issues: [country] }));
+		const wrong = { ...kolkata, subdivisionCode: 'KEN', postalCode: '7000' };
+		const refusal = await book.checkedList([kolkata, wrong, kolkata]).catch((error: unknown) => error);
+		expect(refusal).toBeInstanceOf(BadRequestException);
+		expect((refusal as BadRequestException).getResponse()).toMatchObject({
+			message: 'Validation failed',
+			issues: [
+				{ path: 'addresses.1.subdivisionCode', code: 'state_not_in_country' },
+				{ path: 'addresses.1.postalCode', code: 'postal_code_shape' },
+				{ ...country, path: 'addresses.2.countryCode' },
+			],
+		});
+	});
+
+	it('passes on a failure of the check itself: it says nothing about an address', async () => {
+		for (const failure of [
+			new Error('the database is away'),
+			new ServiceUnavailableException('later'),
+			new HttpException('later', 503),
+		]) {
+			const { book, refuseAddress } = service();
+			refuseAddress.mockRejectedValueOnce(failure);
+			await expect(book.checkedList([kolkata])).rejects.toBe(failure);
+		}
 	});
 
 	it('checks the PIN against the State once the PIN directory is loaded', async () => {

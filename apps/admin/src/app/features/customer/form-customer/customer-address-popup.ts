@@ -91,7 +91,7 @@ export function toSavedAddress(address: PostalAddressInput, label: string, isDef
  * Admin › Customers › a customer's addresses (brief ad04–ad05; DEC-ADDRESS): "Add address · {name}"
  * with the shared address form, so the country rules are the shop's and the checkouts'. Saves through
  * the checked address-book routes when the customer exists; on a customer not saved yet it closes with
- * the address, which the page saves after the customer.
+ * the address, which the page saves with the customer.
  */
 @Component({
 	selector: 'app-customer-address-popup',

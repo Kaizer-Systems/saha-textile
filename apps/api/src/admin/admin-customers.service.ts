@@ -10,6 +10,7 @@ import {
 	Optional,
 } from '@nestjs/common';
 import type {
+	Address,
 	CreateCustomerAddressRequest,
 	CreateCustomerRequest,
 	Customer,
@@ -55,6 +56,12 @@ import {
 
 const ACTIVATION_TEMPLATE = 'customer_activation';
 const ACTIVATION_TTL_MS = 48 * 60 * 60 * 1000;
+
+/** The addresses typed with a new customer, after the address book's checks, and who typed them. */
+export interface TypedAddresses {
+	addresses: Address[];
+	staff: string;
+}
 
 @Injectable()
 export class AdminCustomersService {
@@ -128,8 +135,10 @@ export class AdminCustomersService {
 	 * Creates a storefront customer without a password and mints an activation token
 	 * delivered once per selected channel (`NotificationPort`, console adapter OK). The messages go out after the step
 	 * that adds the customer: one that did not leave is sent again from the customer's page.
+	 * `typed`: the addresses typed on the form. They are written with the customer, in the one step: all of it is saved, or
+	 * nothing.
 	 */
-	async create(body: CreateCustomerRequest): Promise<Customer> {
+	async create(body: CreateCustomerRequest, typed: TypedAddresses | null = null): Promise<Customer> {
 		const email = this.normalizeEmail(body.email);
 		const phone = body.phone.trim();
 		this.assertActivationDestinations(body.activationChannels, email, phone);
@@ -152,7 +161,7 @@ export class AdminCustomersService {
 			// when they activate, so an account staff create can never skip the terms box.
 			status: 'pending',
 			identities: [{ provider: 'password', email }],
-			addresses: [],
+			addresses: typed?.addresses ?? [],
 			contacts: [],
 			savedSizes: [],
 			measurementProfiles: [],
@@ -162,12 +171,26 @@ export class AdminCustomersService {
 			addingOnce(
 				this.transactions,
 				'customer',
-				() => this.customers.create(added),
+				() => this.savedNew(added, typed),
 				() => ({ id: added.id }),
 			),
 		);
 
 		await this.mintAndSendActivation(customer, body.activationChannels);
+		return customer;
+	}
+
+	/** The customer, and for each address typed with them the line in the edit log that one added later leaves. */
+	private async savedNew(added: Customer, typed: TypedAddresses | null): Promise<Customer> {
+		const customer = await this.customers.create(added);
+		if (!typed) return customer;
+		const withFirst = (count: number) => ({ ...customer, addresses: customer.addresses.slice(0, count) });
+		for (const at of customer.addresses.keys())
+			await this.log.step(customerLine('customer.address.add', customer.id, typed.staff), async () => ({
+				result: customer,
+				entityId: customer.id,
+				diffs: customerChanges(withFirst(at), withFirst(at + 1)),
+			}));
 		return customer;
 	}
 
@@ -182,7 +205,13 @@ export class AdminCustomersService {
 			return await write();
 		} catch (error) {
 			if (error instanceof DuplicateIdentifierError) {
-				throw domainRefusal('customer_identifier_taken', 'Another customer already holds that email or phone');
+				throw new BadRequestException(
+					codedRefusal(
+						'customer_identifier_taken',
+						'Another customer already holds that email or phone',
+						error.field,
+					),
+				);
 			}
 			throw error;
 		}

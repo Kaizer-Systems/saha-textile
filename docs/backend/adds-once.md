@@ -129,7 +129,7 @@ A form that sends one save says nothing. `core/interceptors/once-saves.ts` has t
 | The page                                                               | Word                            |
 | ---------------------------------------------------------------------- | ------------------------------- |
 | sends several saves to one address (a request to each of three stores) | `eachOnce(items, nameOf, save)` |
-| goes on with other saves after it (a new customer, then the addresses) | `onceStep()`                    |
+| goes on with other saves after it (a new product, then its whole form) | `onceStep()`                    |
 | stays open over many different saves (the folders of an upload)        | `onceFor(name)`                 |
 
 - An item is named by what stays the same while the form is open (the store's id), never by its place in the list.

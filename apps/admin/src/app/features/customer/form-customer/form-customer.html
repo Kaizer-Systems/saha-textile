@@ -55,6 +55,8 @@
 		/>
 		@if (form.controls['displayName'].touched && form.controls['displayName'].errors?.['required']) {
 		<div class="invalid-feedback d-block">{{ 'name_is_required' | transloco }}</div>
+		} @for (words of refusedAt()['displayName']; track words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
 		}
 	</app-form-fields>
 	<app-form-fields
@@ -73,6 +75,8 @@
 		<div class="invalid-feedback d-block">{{ 'email_is_required' | transloco }}</div>
 		} @if (form.controls['email'].touched && form.controls['email'].errors?.['email']) {
 		<div class="invalid-feedback d-block">{{ 'enter_valid_email' | transloco }}</div>
+		} @for (words of refusedAt()['email']; track words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
 		}
 	</app-form-fields>
 	<app-form-fields
@@ -113,6 +117,8 @@
 		<div class="invalid-feedback d-block">{{ 'phone_number_is_required' | transloco }}</div>
 		} @if (form.controls['phone'].touched && form.controls['phone'].errors?.['pattern']) {
 		<div class="invalid-feedback d-block">{{ 'phone_number_is_invalid' | transloco }}</div>
+		} @for (words of refusedAt()['phone']; track words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
 		}
 	</app-form-fields>
 	<app-form-fields
@@ -334,6 +340,9 @@
 								<span class="text-title">{{ 'phone' | transloco }} :</span>
 								{{ phoneText(row) }}
 							</h6>
+							@for (words of refusedAt()[row.id]; track words) {
+							<div class="invalid-feedback d-block">{{ words }}</div>
+							}
 						</li>
 						<li class="d-flex mt-2 gap-3">
 							<a

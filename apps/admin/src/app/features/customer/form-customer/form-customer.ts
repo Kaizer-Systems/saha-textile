@@ -1,4 +1,5 @@
 import { AsyncPipe, isPlatformBrowser } from '@angular/common';
+import { HttpContext } from '@angular/common/http';
 import {
 	Component,
 	Injector,
@@ -13,7 +14,7 @@ import {
 	untracked,
 	viewChild,
 } from '@angular/core';
-import { toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
 	AbstractControl,
 	FormArray,
@@ -35,13 +36,12 @@ import { Observable, lastValueFrom } from 'rxjs';
 
 import {
 	AdminCustomersGateway,
-	type CreateCustomerAddressInput,
+	type CreateCustomerInput,
 	type CustomerAddress,
 	type NotificationChannel,
 } from '@core/admin-customers/admin-customers.gateway';
-import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
 import { injectCountryList } from '@core/geo/geo.gateway';
-import { eachOnce, onceStep } from '@core/interceptors/once-saves';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { ORDER_STATUS_PILL, orderMoment } from '@core/orders/order-format';
 import { escapeHtml, pill, rupees } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
@@ -51,6 +51,7 @@ import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table
 import { injectAdminCustomerOrdersQuery, injectAdminCustomerQuery } from '@data-access/queries/admin-customers.queries';
 import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { injectStatesQuery } from '@data-access/queries/state.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
@@ -72,6 +73,7 @@ import {
 	postalLabelKeyOf,
 } from './customer-address-popup';
 import { CustomerOffers } from './customer-offers';
+import { type NewCustomerRefusal, newCustomerRefusal } from './new-customer-refusal';
 
 import type { OrderStatus, SavedAddressWrite } from '@saha-textile/contracts';
 
@@ -133,6 +135,7 @@ export class FormCustomer {
 	private readonly modalService = inject(NgbModal);
 	private readonly notificationService = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	private readonly countriesQuery = injectCountriesQuery();
 	private readonly statesQuery = injectStatesQuery();
 	private readonly injector = inject(Injector);
@@ -200,13 +203,19 @@ export class FormCustomer {
 			total: data?.meta.total ?? 0,
 		};
 	});
-	private readonly addressBook = inject(CustomerAddressBookGateway);
 	/**
-	 * Addresses added through the address popup before the customer is saved: kept as typed, and saved
-	 * through the checked address-book route once the customer exists (brief ad04–ad05).
+	 * Addresses added through the address popup before the customer is saved: kept as typed, and sent with
+	 * the customer in the one save (brief ad04–ad05).
 	 */
 	private readonly draftWrites = new Map<string, SavedAddressWrite>();
 	private syncSignature = '';
+	/** Why a new customer was refused, and the addresses as they were then. */
+	private readonly refusal = signal<{ at: NewCustomerRefusal['at']; rows: CustomerAddress[] } | null>(null);
+	/** The words at each box or address it names, until something on the page is changed. */
+	readonly refusedAt = computed<NewCustomerRefusal['at']>(() => {
+		const refusal = this.refusal();
+		return refusal?.rows === this.draftAddresses() ? refusal.at : {};
+	});
 
 	readonly customer = computed(() => this.customerQuery.data() ?? null);
 	/** Details is filled again only while nothing was typed there: an address saved in its tab reads the customer anew. */
@@ -231,41 +240,14 @@ export class FormCustomer {
 	modalStates$: Observable<Select2Data> = toObservable(computed(() => this.filterStates(this.modalCountryId())));
 
 	private readonly createMutation = injectMutation(() => ({
-		mutationFn: async (vars: {
-			displayName: string;
-			email: string;
-			phone: string;
-			status: 'pending' | 'active' | 'disabled' | 'locked';
-			activationChannels: NotificationChannel[];
-			draftAddresses: Array<{
-				id: string;
-				typed: CreateCustomerAddressInput;
-				checked: SavedAddressWrite | null;
-			}>;
-		}) => {
-			const customer = await lastValueFrom(
-				this.gateway.create(
-					{
-						displayName: vars.displayName,
-						email: vars.email,
-						phone: vars.phone,
-						status: vars.status,
-						activationChannels: vars.activationChannels,
-					},
-					// Pressed again after an address failed, the customer and the addresses that went are found, not added.
-					onceStep(),
-				),
-			);
-			const additions = eachOnce<(typeof vars.draftAddresses)[number], Observable<unknown>>(
-				vars.draftAddresses,
-				(address) => address.id,
-				({ typed, checked }, context) =>
-					checked
-						? this.addressBook.save(customer.id, null, checked, onceStep(context))
-						: this.gateway.addAddress(customer.id, typed, onceStep(context)),
-			);
-			for (const addition of additions) await lastValueFrom(addition);
-			return customer;
+		// The page says a refusal itself, at the box or the address it names.
+		mutationFn: ({ input }: { input: CreateCustomerInput; rows: CustomerAddress[] }) =>
+			lastValueFrom(this.gateway.create(input, new HttpContext().set(QUIET_ERRORS, true))),
+		onError: (error, { rows }) => {
+			const said = this.errors.getClientErrorMessage(error);
+			const { notice, at } = newCustomerRefusal(error, rows, this.transloco, said);
+			this.refusal.set({ at, rows });
+			this.notificationService.showError(notice);
 		},
 		onSuccess: (customer) => {
 			this.draftAddresses.set([]);
@@ -393,6 +375,7 @@ export class FormCustomer {
 			{ validators: [atLeastOneChannel] },
 		);
 
+		this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.refusal.set(null));
 		this.addressForm = this.buildAddressGroup();
 
 		effect(
@@ -585,28 +568,12 @@ export class FormCustomer {
 		const status = this.form.get('status')?.value as 'pending' | 'active' | 'disabled' | 'locked';
 
 		if (this.type() === 'create') {
+			const rows = this.draftAddresses();
+			const addresses = rows.map((row) => this.addressToSend(row));
+			const activationChannels = this.selectedChannels(this.form);
 			this.createMutation.mutate({
-				displayName,
-				email,
-				phone,
-				status,
-				activationChannels: this.selectedChannels(this.form),
-				draftAddresses: this.draftAddresses().map((address) => ({
-					id: address.id,
-					typed: {
-						label: address.label,
-						fullName: address.fullName,
-						line1: address.line1,
-						line2: address.line2,
-						city: address.city,
-						state: address.state,
-						postalCode: address.postalCode,
-						country: address.country,
-						phone: address.phone,
-						isDefault: address.isDefault,
-					},
-					checked: this.draftWrites.get(address.id) ?? null,
-				})),
+				input: { displayName, email, phone, status, activationChannels, addresses },
+				rows,
 			});
 			return;
 		}
@@ -621,6 +588,18 @@ export class FormCustomer {
 			status,
 			shown: this.details(),
 		});
+	}
+
+	/**
+	 * An address of a new customer as the server takes one: what the popup gave back, or what the theme's own fields hold.
+	 * Which one is the default is read from the cards, where it can change after the popup has closed.
+	 */
+	private addressToSend(row: CustomerAddress): SavedAddressWrite {
+		const { label = '', fullName, line1, line2, city, state, postalCode, country: countryCode, isDefault } = row;
+		const { countryCode: countryCallingCode, localPhone: number } = this.splitPhone(row.phone ?? '');
+		const mobile = { countryCallingCode, number };
+		const typed = { label, fullName, line1, line2, city, state, postalCode, countryCode, mobile };
+		return { ...(this.draftWrites.get(row.id) ?? typed), isDefault };
 	}
 
 	resendActivation() {

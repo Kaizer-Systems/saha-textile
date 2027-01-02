@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, HttpException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	formatPhoneNumber,
 	SavedAddressWrite,
@@ -19,7 +19,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
+import { codedRefusal, type CodedRefusalIssue, refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { stillThere } from '../common/once/still-there';
 import { CountryOffer } from '../countries/country-offer';
@@ -41,6 +41,13 @@ export function addressRefusal(problems: ReadonlyArray<{ field: string; problem:
 		message: 'Validation failed',
 		issues: problems.map((row) => ({ path: row.field, message: row.problem, code: row.problem })),
 	});
+}
+
+/** What a refused address is refused for, field by field; any other failure is passed on. */
+function issuesOf(error: unknown): CodedRefusalIssue[] {
+	const body = error instanceof HttpException ? error.getResponse() : null;
+	if (!body || typeof body !== 'object' || !('issues' in body)) throw error;
+	return body.issues as CodedRefusalIssue[];
 }
 
 /** The form staff replace an address with: who they are, and the customer's `updatedAt` as the form was filled. */
@@ -109,6 +116,28 @@ export class AddressBookService {
 			altMobile: input.altMobile ?? null,
 			phone: formatPhoneNumber(input.mobile),
 		};
+	}
+
+	/**
+	 * The addresses typed with a customer who isn't saved yet, each checked as `add` checks one, ready to be written in the
+	 * customer's own step. What is wrong is refused together, each field under its address's place in the list
+	 * (`addresses.1.postalCode`), so the form can say it at that address.
+	 */
+	async checkedList(typed: readonly SavedAddressWrite[]): Promise<Address[]> {
+		const defaultAt = typed.findLastIndex(({ isDefault }) => isDefault);
+		const addresses: Address[] = [];
+		const issues: CodedRefusalIssue[] = [];
+		for (const [at, input] of typed.entries()) {
+			try {
+				const checked = await this.check(input);
+				const isDefault = at === defaultAt;
+				addresses.push({ ...checked, id: `adr_${randomUUID()}`, label: input.label, isDefault });
+			} catch (error) {
+				issues.push(...issuesOf(error).map((issue) => ({ ...issue, path: `addresses.${at}.${issue.path}` })));
+			}
+		}
+		if (issues.length) throw new BadRequestException({ message: 'Validation failed', issues });
+		return addresses;
 	}
 
 	/** `staff`: who adds it for the customer; null for the customer's own save. */

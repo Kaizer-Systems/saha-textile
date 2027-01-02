@@ -398,7 +398,7 @@ A restore returns the customer to the previous status. It does not re-attach pro
 | `PUT`    | `/admin/customers/:customerId/address-book/:addressId` | `customer.update`               | Replace a customer’s saved address, checked                                                           |
 | `GET`    | `/admin/customers`                                     | `customer.index`                | Paginated live customer directory (optional search/status; never deleted customers)                   |
 | `GET`    | `/admin/customers/deleted`                             | `customer.restore`              | Paginated soft-deleted customers (recycle bin)                                                        |
-| `POST`   | `/admin/customers`                                     | `customer.create`               | Create a customer without password; mint activation on selected channels                              |
+| `POST`   | `/admin/customers`                                     | `customer.create`               | Create a customer without password, with any addresses typed; mint activation on selected channels    |
 | `GET`    | `/admin/customers/:customerId`                         | `customer.index`                | Customer detail                                                                                       |
 | `GET`    | `/admin/customers/:customerId/orders`                  | `customer.index`                | List orders for a specific customer                                                                   |
 | `PATCH`  | `/admin/customers/:customerId`                         | `customer.update`               | Patch customer profile fields; a changed sign-in email or mobile is its own audited step              |

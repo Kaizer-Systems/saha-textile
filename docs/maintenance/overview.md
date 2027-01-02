@@ -130,6 +130,14 @@ An operation is saved whole or not at all. `pnpm check:saves-whole` (part of `pn
 
 The finding names the two places and the way that leads to them: a route, a timed job, a command or a release step. When it fails, put one `withTransaction` round all of it and hand the context on to every store method. For a setting and its line in the edit log, use `SettingsLog.step`. A mail, a payment, a file or a search index can't be undone: write a queued job in the transaction, or claim the item first and send its key.
 
+Rows written down in a step for another system, and handed over after it, are no second save. The check (`scripts/kept-rows.mjs`) accepts the hand-over only where the code shows all three:
+
+- a list of rows is written in the step, every one of them with that step's own context (`WaitingMessages.keep`, or `WaitingMediaJobs.keep` in front of it);
+- the step gives back that very list, itself or through the functions between;
+- `send` is given the list by its name, and nothing was added to it or changed in it on the way.
+
+It refuses a row made after the step, one never kept or kept without the step's context, one sent before the step, a loop over other rows, and a save written inside the brackets of `send(…)`: with an optional service (`this.follows?.send(await save())`) such a save never runs. A single row kept by itself isn't followed, and its function gives its reason in the list. The check doesn't always see a `send` that stands inside a step, so call it only after the step.
+
 Where a stop between two saves loses nothing, name the function in `scripts/saves-not-whole.json`, under `several` or `each`, with the reason:
 
 ```json

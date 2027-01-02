@@ -287,6 +287,24 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 				expect((await groups(saree.id))[1]?.terms[1]).toEqual({ ...before, code: 'cotton' });
 			});
 
+			it('with every colour of it at once, or none where the product has others of its own', async () => {
+				const one = { ...before, hex: '#000000' };
+				const two = { ...one, moreHex: ['#2e7d32'] };
+				const three = { ...one, moreHex: ['#2e7d32', '#ffffff'] };
+				await saved(one);
+				await saved({ ...one, moreHex: ['#111111'] }, suit.id);
+				await correct(one, two);
+				expect(await value()).toEqual(two);
+				expect(await value(suit.id)).toEqual({ ...one, moreHex: ['#111111'] });
+				await correct(two, three);
+				expect(await value()).toEqual(three);
+				// The same colours in another order are another swatch.
+				await correct({ ...one, moreHex: ['#ffffff', '#2e7d32'] }, one);
+				expect(await value()).toEqual(three);
+				await correct(three, one);
+				expect(await value()).toEqual(one);
+			});
+
 			it('that a product chose itself stays, each by itself', async () => {
 				await saved({ ...before, hex: '#111111' });
 				await saved({ ...before, swatchVersionId: 'cut_own' }, suit.id);

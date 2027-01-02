@@ -91,9 +91,17 @@ describe('returns', () => {
 		);
 		expect(months.rows.map((row) => row.key)).toEqual(['2026-10', '2026-11']);
 		const colours = await service(
-			fakeRepo({ returnsCube: vi.fn(async () => [{ key: 'red', split: null, amount: 1, pieces: 1 }]) }),
+			fakeRepo({
+				returnsCube: vi.fn(async () => [
+					{ key: 'red', split: null, amount: 2, pieces: 1 },
+					{ key: 'black-green', split: null, amount: 1, pieces: 1 },
+				]),
+			}),
 		).breakdown(OWNER, q({ source: 'returns', measure: 'returnedValue', dim: 'colour' }));
-		expect(colours.rows[0]?.swatch).toBe('#b22222');
+		expect(colours.rows.map((row) => [row.swatch, row.moreSwatches])).toEqual([
+			['#b22222', undefined],
+			['#000000', ['#2e7d32']],
+		]);
 	});
 });
 

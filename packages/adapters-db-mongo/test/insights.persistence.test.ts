@@ -188,7 +188,7 @@ async function seed(): Promise<void> {
 			code: `${P}colour`,
 			label: { en: 'Colour' },
 			terms: [
-				{ code: `${P}red`, label: { en: 'Red' }, hex: '#b22222' },
+				{ code: `${P}red`, label: { en: 'Red' }, hex: '#b22222', moreHex: ['#ffffff'] },
 				{ code: `${P}gold`, label: { en: 'Gold' }, hex: '#d4af37' },
 			],
 		}),
@@ -1394,7 +1394,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 
 		it('reads colour swatches, the first attribute winning a shared code', async () => {
 			expect(await repo.swatches([])).toEqual({});
-			expect(await repo.swatches([`${P}red`, `${P}silk`])).toEqual({ [`${P}red`]: '#b22222' });
+			expect(await repo.swatches([`${P}red`, `${P}silk`])).toEqual({ [`${P}red`]: ['#b22222', '#ffffff'] });
 		});
 
 		it('lists kinds at a level and the attributes', async () => {

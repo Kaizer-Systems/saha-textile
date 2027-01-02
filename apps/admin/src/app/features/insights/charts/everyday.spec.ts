@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { palette, tipRow, type Words } from './base';
+import { paintOf, palette, tipRow, type Words } from './base';
 import {
 	abroadBars,
 	ageing,
@@ -761,6 +761,12 @@ describe('colours (E13)', () => {
 		});
 		expect(blue?.itemStyle['borderWidth']).toBe(0);
 		expect(t.s).toContain(blue?.itemStyle['color']);
+	});
+
+	it('paints a value of several colours in all of them', () => {
+		const both = { swatch: '#000000', moreSwatches: ['#2e7d32'] };
+		const option = colours(t, w, [{ ...rows[0]!, ...both }], 'en');
+		expect(at(option, 'series.0.data.0.itemStyle.color')).toEqual(paintOf(both));
 	});
 
 	it('describes the chart for screen readers and writes rupees in the tooltip and label', () => {

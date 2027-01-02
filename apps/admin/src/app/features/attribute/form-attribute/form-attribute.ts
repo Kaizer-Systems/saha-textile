@@ -5,11 +5,13 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { SWATCH_COLOURS_MAX } from '@saha-textile/contracts/values';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { Subject, of } from 'rxjs';
 import { map, startWith, switchMap, takeUntil } from 'rxjs/operators';
 
+import { NAMED_COLOURS, nameOfColours } from '@core/catalog/colour-names';
 import { OPTION_LOOKS, usesColour, usesPicture } from '@core/catalog/option-looks';
 import { SwatchPictures } from '@core/catalog/swatch-pictures';
 import { ActiveLanguages } from '@core/i18n/active-languages';
@@ -48,6 +50,9 @@ const slugOf = (text: string): string =>
 
 const ROLES = ['filter_only', 'variation_axis', 'named_add_on', 'bundle_component_option'];
 const FACET_STYLES = ['checkbox', 'swatch', 'chips', 'radio'];
+
+/** What the picker shows for a value without a colour. */
+const NO_COLOUR_YET = '#000000';
 
 /** Sample colours for the preview of an attribute with no values yet. */
 const SAMPLE_COLOURS = ['#1f4e96', '#b5157d', '#2e7d32'];
@@ -88,6 +93,7 @@ export class FormAttribute {
 	private queryClient = inject(QueryClient);
 	private notifier = inject(NotificationService);
 	private transloco = inject(TranslocoService);
+	private readonly languages = inject(ActiveLanguages);
 	private media = inject(MediaGateway);
 	private swatches = inject(SwatchPictures);
 	private readonly modals = inject(NgbModal);
@@ -96,7 +102,7 @@ export class FormAttribute {
 
 	public form: FormGroup;
 	readonly opened = new OpenedRecord();
-	readonly locales = inject(ActiveLanguages).list();
+	readonly locales = this.languages.list();
 	readonly fields: LocalizedFields;
 	readonly terms = signal<AttributeDefinitionTerm[]>([blankTerm()]);
 	/** Each value's default picture, by image id, as the picker shows it. */
@@ -112,6 +118,8 @@ export class FormAttribute {
 		this.translations();
 		return ROLES.map((value) => ({ value, label: this.transloco.translate(`role_name_${value}`) }));
 	});
+	/** The most colours one circle shows. */
+	readonly coloursMax = SWATCH_COLOURS_MAX;
 	readonly facetStyleOptions = FACET_STYLES.map((value) => ({ value, label: value }));
 
 	readonly nameGaps = signal<Record<string, LanguageGap[]>>({});
@@ -164,6 +172,7 @@ export class FormAttribute {
 			label: (term.label[locale] || term.label['en']) as string,
 			subLabel: term.subLabel?.[locale] || term.subLabel?.['en'] || null,
 			hex: term.hex ?? null,
+			moreHex: term.moreHex,
 			picture: term.swatchAssetId
 				? (this.swatches.url(term.swatchAssetId, term.swatchVersionId) ??
 					this.picture(term)?.original_url ??
@@ -263,6 +272,9 @@ export class FormAttribute {
 	}
 
 	ngOnInit() {
+		// A value's colours propose its name in every language at once, so the words of them all are asked for now.
+		for (const locale of this.languages.adminList())
+			this.transloco.load(locale).subscribe({ error: () => undefined });
 		this.route.params
 			.pipe(
 				switchMap((params) => {
@@ -326,7 +338,12 @@ export class FormAttribute {
 		const label = { ...term.label, [this.fields.locale()]: text };
 		// A new value takes its slug from its English name; a saved one keeps it, as products use it.
 		const naming = this.onSourceLanguage && !term.code;
-		this.change(index, { label, ...(naming ? { slug: slugOf(text) } : {}) });
+		this.change(index, { label, ...(naming ? { slug: this.slugFor(term, text) } : {}) });
+	}
+
+	/** An address word from an English name; that of several colours leaves the "and" out: "black-green". */
+	private slugFor(term: AttributeDefinitionTerm, name: string): string {
+		return slugOf(term.moreHex ? name.replace(/\band\b/gi, ' ') : name);
 	}
 
 	/** The value's optional second line in the language on screen ("Medium" under "M"); empty clears it there. */
@@ -350,8 +367,83 @@ export class FormAttribute {
 		this.change(index, { slug: slugOf(text) });
 	}
 
-	setHex(index: number, hex: string) {
-		this.change(index, { hex });
+	/** A value's colours in the order its circle draws them. One without any starts on the one its picker shows. */
+	coloursOf(term: AttributeDefinitionTerm): string[] {
+		return [term.hex ?? NO_COLOUR_YET, ...(term.moreHex ?? [])];
+	}
+
+	/** One of a value's colours picked. One that it has already is put back: a circle shows each colour once. */
+	setColour(index: number, term: AttributeDefinitionTerm, at: number, box: Pick<HTMLInputElement, 'value'>) {
+		const colours = this.coloursOf(term);
+		if (colours.some((hex, place) => place !== at && hex.toLowerCase() === box.value.toLowerCase())) {
+			box.value = colours[at] as string;
+			this.notifier.showError(this.transloco.translate('colour_twice'));
+			return;
+		}
+		this.setColours(
+			index,
+			term,
+			colours.map((hex, place) => (place === at ? box.value : hex)),
+		);
+	}
+
+	/** "+": one more colour in the same circle, at first the next named one that the value doesn't have. */
+	addColour(index: number, term: AttributeDefinitionTerm) {
+		const colours = this.coloursOf(term);
+		const has = new Set(colours.map((hex) => hex.toLowerCase()));
+		// There are more named colours than one value can have, so one is always left.
+		const next = Object.values(NAMED_COLOURS).find((hex) => !has.has(hex)) as string;
+		this.setColours(index, term, [...colours, next]);
+	}
+
+	takeOffColour(index: number, term: AttributeDefinitionTerm, at: number) {
+		this.setColours(
+			index,
+			term,
+			this.coloursOf(term).filter((_, place) => place !== at),
+		);
+	}
+
+	private setColours(index: number, before: AttributeDefinitionTerm, [hex, ...moreHex]: string[]) {
+		const after = this.named(before, {
+			...omit(before, 'moreHex'),
+			hex,
+			...(moreHex.length ? { moreHex } : {}),
+		});
+		this.terms.update((rows) => rows.map((row, position) => (position === index ? after : row)));
+	}
+
+	/**
+	 * A value whose colours changed, with the name they propose in each language where its name is still empty or the
+	 * one proposed before. A name somebody wrote stays, and so does that of a saved value whose one colour was only
+	 * corrected. The address word of a new value goes with its English name; a saved one keeps its own, as products
+	 * use it.
+	 */
+	private named(before: AttributeDefinitionTerm, after: AttributeDefinitionTerm): AttributeDefinitionTerm {
+		if (after.code && !before.moreHex && !after.moreHex) return after;
+		const others = this.terms().filter((term) => term !== before);
+		const label = { ...after.label };
+		for (const locale of this.locales) {
+			const written = label[locale]?.trim();
+			const proposed = this.proposed(after, others, locale);
+			if (proposed && (!written || written === this.proposed(before, others, locale))) label[locale] = proposed;
+		}
+		const follows = !after.code && after.slug === this.slugFor(before, before.label[SOURCE_LOCALE] ?? '');
+		return { ...after, label, ...(follows ? { slug: this.slugFor(after, label[SOURCE_LOCALE] ?? '') } : {}) };
+	}
+
+	/** The name a value's colours propose in a language; nothing without a colour or that language's words. */
+	private proposed(
+		term: AttributeDefinitionTerm,
+		others: readonly AttributeDefinitionTerm[],
+		locale: string,
+	): string | undefined {
+		if (!term.hex) return undefined;
+		return nameOfColours(this.coloursOf(term), others, locale, (key, params, language) =>
+			key in this.transloco.getTranslation(language)
+				? this.transloco.translate(key, params, language)
+				: undefined,
+		);
 	}
 
 	setAliases(index: number, text: string) {
@@ -389,7 +481,7 @@ export class FormAttribute {
 		const terms = this.terms()
 			.filter((term) => term.label['en']?.trim())
 			.map((term) => {
-				const slug = term.slug || slugOf(term.label['en'] as string);
+				const slug = term.slug || this.slugFor(term, term.label['en'] as string);
 				return { ...term, slug, code: term.code || slug };
 			});
 		const body: AdminAttributeWrite = {

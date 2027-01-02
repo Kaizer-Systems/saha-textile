@@ -379,6 +379,7 @@ export class CatalogPublicService {
 					subLabel: term.subLabel ? localized(term.subLabel) || null : null,
 					isBase: term.isBase,
 					hex: term.hex ?? null,
+					...(term.moreHex ? { moreHex: term.moreHex } : {}),
 					// The version stored with the swatch; a swatch made from one of the product's own photos draws
 					// the version its gallery stores.
 					image: term.swatchAssetId

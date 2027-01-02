@@ -68,6 +68,8 @@ export interface IAddonTerm {
 	image?: string;
 	/** The value's colour, for the colour looks. */
 	hex?: string;
+	/** The other colours of a value of several, in order, drawn in the same circle. */
+	more_hex?: string[];
 	is_default?: boolean;
 	requires_measurements?: boolean;
 }
@@ -180,6 +182,8 @@ export interface IBundleOptionTerm {
 	price_delta: number;
 	image?: string;
 	hex?: string;
+	/** The other colours of a value of several, in order, drawn in the same circle. */
+	more_hex?: string[];
 	is_default?: boolean;
 	requires_measurements?: boolean;
 }

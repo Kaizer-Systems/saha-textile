@@ -46,9 +46,17 @@ describe.runIf(hasMongoEnv())('the changes of attributes that products have yet 
 		expect(await changes.next('colour')).toMatchObject({ corrections: [shade('#b', '#c')], after: '' });
 	});
 
-	it('keep a correction word for word, also a second line, and a field that was or is not there', async () => {
+	it('keep a correction word for word, also several colours, a second line, and a field that was or is not there', async () => {
 		const corrections = valueCorrections(
-			[{ code: 'red', hex: '#b00020', swatchAssetId: 'med_1', subLabel: { en: 'Soft' } }],
+			[
+				{
+					code: 'red',
+					hex: '#b00020',
+					moreHex: ['#2e7d32', '#ffffff'],
+					swatchAssetId: 'med_1',
+					subLabel: { en: 'Soft' },
+				},
+			],
 			[{ code: 'red', swatchAssetId: 'med_2', swatchVersionId: 'cut_2', subLabel: { en: 'Soft', bn: 'নরম' } }],
 		);
 		expect(corrections).toHaveLength(3);

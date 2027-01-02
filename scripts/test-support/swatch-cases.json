@@ -1,0 +1,27 @@
+[
+	{
+		"case": "no colour: nothing is drawn over the circle",
+		"colours": [],
+		"drawing": null
+	},
+	{
+		"case": "one colour: the circle stays filled with it, as it always was",
+		"colours": ["#000000"],
+		"drawing": null
+	},
+	{
+		"case": "two colours: a / line, the first colour top left, the second bottom right",
+		"colours": ["#000000", "#2e7d32"],
+		"drawing": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 44 44\"><path fill=\"#000000\" d=\"M0 0H44V44H0Z\"/><path fill=\"#2e7d32\" d=\"M44 0V44H0Z\"/><path stroke=\"#fff\" stroke-width=\"1.6\" d=\"M44 0L0 44\"/></svg>"
+	},
+	{
+		"case": "three colours: slices from the top, clockwise: 12 to 4, 4 to 8, 8 to 12",
+		"colours": ["#000000", "#2e7d32", "#c62828"],
+		"drawing": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 44 44\"><path fill=\"#000000\" d=\"M22 22L22 -10A32 32 0 0 1 49.71 38Z\"/><path fill=\"#2e7d32\" d=\"M22 22L49.71 38A32 32 0 0 1 -5.71 38Z\"/><path fill=\"#c62828\" d=\"M22 22L-5.71 38A32 32 0 0 1 22 -10Z\"/><path stroke=\"#fff\" stroke-width=\"1.6\" d=\"M22 22L22 -10M22 22L49.71 38M22 22L-5.71 38\"/></svg>"
+	},
+	{
+		"case": "four colours: quarters from the top right, clockwise",
+		"colours": ["#000000", "#2e7d32", "#c62828", "#ffffff"],
+		"drawing": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 44 44\"><path fill=\"#000000\" d=\"M22 22L22 -10A32 32 0 0 1 54 22Z\"/><path fill=\"#2e7d32\" d=\"M22 22L54 22A32 32 0 0 1 22 54Z\"/><path fill=\"#c62828\" d=\"M22 22L22 54A32 32 0 0 1 -10 22Z\"/><path fill=\"#ffffff\" d=\"M22 22L-10 22A32 32 0 0 1 22 -10Z\"/><path stroke=\"#fff\" stroke-width=\"1.6\" d=\"M22 22L22 -10M22 22L54 22M22 22L22 54M22 22L-10 22\"/></svg>"
+	}
+]

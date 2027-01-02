@@ -5,6 +5,7 @@ import { NgbPopover } from '@ng-bootstrap/ng-bootstrap';
 
 import { IAttributeValue } from '@data-access/interfaces/attribute.interface';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
+import { SwatchFillPipe } from '@shared/pipes/swatch-fill.pipe';
 import { Button } from '@shared/ui/button/button';
 
 import type { BuyBarHost } from './buy-bar-host';
@@ -31,7 +32,7 @@ const LOW_STOCK_AT = 2;
 	selector: 'app-buy-bar',
 	templateUrl: './buy-bar.html',
 	providers: [CurrencySymbolPipe],
-	imports: [Button, CurrencySymbolPipe, TranslocoModule, NgbPopover],
+	imports: [Button, CurrencySymbolPipe, TranslocoModule, NgbPopover, SwatchFillPipe],
 })
 export class BuyBar {
 	/** The page's buy box: the bar reads its state and calls its buttons. */

@@ -8,7 +8,9 @@ last_verified: '2027-01-02'
 search_keywords: attributes attribute values colour size fabric default role style swatch use as a filter hide value search words option groups
 source_of_truth:
     - apps/admin/src/app/features/attribute
+    - apps/admin/src/app/core/catalog/colour-names.ts
     - apps/admin/src/app/core/catalog/option-looks.ts
+    - apps/admin/src/app/shared/pipes/swatch-fill.pipe.ts
     - apps/api/src/catalog/admin-taxonomy.controller.ts
     - apps/api/src/catalog/taxonomy.service.ts
     - packages/contracts/src/attribute.ts
@@ -25,7 +27,7 @@ An attribute is a reusable list of values: Colour with Red, Green and Blue; Size
 | Word         | Meaning                                                                                                                                                         |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Attribute    | A named list of values with a code. The code is made from the English name on creation and never changes.                                                       |
-| Value        | One entry of the list, with a name per language, an address word, and optionally a second line, a colour, a swatch picture and search words.                    |
+| Value        | One entry of the list, with a name per language, an address word, and optionally a second line, one to four colours, a swatch picture and search words.         |
 | Default role | What an option group made from this attribute does on a product until the product says otherwise: variation, add-on, filter and product fact, or bundle option. |
 | Style        | How the shop draws the values. Also only a default: a product may choose another look for its own group.                                                        |
 
@@ -50,7 +52,7 @@ Each value has:
 
 | Field                      | Rule                                                                                                                                  |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Colour                     | Shown for colour looks. A six-digit hex colour.                                                                                       |
+| Colour                     | Shown for colour looks. One to four colours, drawn in one circle; see [A value of several colours](#a-value-of-several-colours).      |
 | **Attribute Value**        | The name, per language. The English name is required.                                                                                 |
 | **Second line (optional)** | Per language, for example "Medium" under "M". Drawn by the Size V2 look.                                                              |
 | **URL slug**               | Edited in English only. A value's code is taken from it when the value is first saved, and stays.                                     |
@@ -63,10 +65,31 @@ Each value has:
 
 The form is saved from the attribute it was filled from. When somebody else has saved that attribute since, the save answers "Someone else saved this first. Reload to see their changes." and changes neither the attribute nor a product; what was typed stays on the form. A new attribute whose name gives a code that is in use is refused the same way, so it never takes the place of the one there is.
 
+### A value of several colours
+
+A value such as "Black and green" has up to four colours in one circle. The colour box of the first one is always there. **+** beside it adds another, and the cross beside a colour takes it off again. With several colours, the circle as the shop draws it stands beside the boxes:
+
+| Colours        | The circle                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| One            | Filled with it.                                                                                                    |
+| Two            | Halves that meet at a "/" line: the first colour top left, the second bottom right.                                |
+| Three or four  | Equal slices from the top, clockwise. With four, the first is top right, then bottom right, bottom left, top left. |
+| More than four | Not possible in a circle. Pick a picture look and give the value a picture.                                        |
+
+A thin white line stands between two colours. The order is the order of the boxes: to change it, take a colour off and add it again, and it stands last. A value has each colour once.
+
+The colours propose the value's name in every language the admin has words in, and a new value's **URL slug** with it: "Black and green", "কালো ও সবুজ", `black-green`. A colour is called what the attribute's own value of just that colour is called, otherwise by the nearest of 25 common colour names.
+
+- The proposed name is filled in while the name is empty or still the one proposed before, in each language by itself. A name that somebody typed stays.
+- On a saved value, a second colour changes a name that was the colour's own word ("Black" becomes "Black and green"). Its slug and code stay, as products and links use them.
+- A saved value of one colour keeps its name when that colour is corrected.
+
+The first colour is stored as `hex` and the others, in order, as `moreHex`. A value of one colour has no `moreHex`, so every value from before looks and is stored as it was. The shop and the admin each work the circle out themselves (`swatchFill`), and both are tested against the same drawings in `scripts/test-support/swatch-cases.json`.
+
 ## What a save does to products
 
 - The attribute's name and each value's name, in every language, are copied onto every product that uses them.
-- A corrected colour, default swatch picture or second line goes to the products whose value still has what the attribute had before. A colour or a picture that a product chose itself stays, and the second line is compared for each language by itself. A picture and its cut count as one choice.
+- A corrected colour, default swatch picture or second line goes to the products whose value still has what the attribute had before. A colour or a picture that a product chose itself stays, and the second line is compared for each language by itself. A picture and its cut count as one choice, and so do all the colours of a value: a product takes every one of them, or keeps all of its own.
 - A product's own choices for the group (its role, its look, its base value, its prices, its picked values) are left as they are.
 - Nothing else of a product is written: whatever somebody else saves to it at the same moment stays.
 - A product form that was open meanwhile doesn't bring the old names back: a product's own save takes them from the attribute ([Products](./products.md#options-and-variants)), and so does a copy of a product.

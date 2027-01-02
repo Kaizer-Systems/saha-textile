@@ -14,6 +14,7 @@ import {
 	legend,
 	monthLabel,
 	nameIn,
+	paintOf,
 	palette,
 	percent,
 	shorten,
@@ -114,7 +115,34 @@ describe('escapeHtml', () => {
 	});
 });
 
+describe('paintOf', () => {
+	it('is the one colour of a row, nothing without one, and equal parts of several from left to right', () => {
+		expect(paintOf({})).toBeNull();
+		expect(paintOf({ swatch: '#000000' })).toBe('#000000');
+		expect(paintOf({ swatch: '#000000', moreSwatches: ['#2e7d32'] })).toEqual({
+			type: 'linear',
+			x: 0,
+			y: 0,
+			x2: 1,
+			y2: 0,
+			colorStops: [
+				{ offset: 0, color: '#000000' },
+				{ offset: 0.5, color: '#000000' },
+				{ offset: 0.5, color: '#2e7d32' },
+				{ offset: 1, color: '#2e7d32' },
+			],
+		});
+	});
+});
+
 describe('tipRow', () => {
+	it('draws the key of a value of several colours in all of them', () => {
+		const both = paintOf({ swatch: '#000000', moreSwatches: ['#2e7d32'] }) as string;
+		expect(tipRow(both, 'Black and green', '₹1')).toContain(
+			'style="background:linear-gradient(90deg,#000000 0%,#000000 50%,#2e7d32 50%,#2e7d32 100%)"',
+		);
+	});
+
 	it('draws the colour key, the escaped name and the escaped value', () => {
 		expect(tipRow('#2a78d6', '<Silk>', '₹1 & up')).toBe(
 			'<div class="ins-tip-row"><span class="ins-tip-key" style="background:#2a78d6"></span><span>&lt;Silk&gt;</span><b>₹1 &amp; up</b></div>',

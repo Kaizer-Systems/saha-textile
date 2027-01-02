@@ -297,22 +297,31 @@ describe('breakdown', () => {
 		expect(out.rows[0]).toMatchObject({ key: 'null', label: 'null', splitLabel: 'unlabelled' });
 	});
 
-	it('paints colour rows with their swatch where the colour has one', async () => {
+	it('paints colour rows with every colour of their swatch where the colour has one', async () => {
 		const repo = fakeRepo({
 			grouped: vi.fn(async (_s: unknown, dim: string | null) =>
-				dim ? [day('red', { sales: 9 }), day('blue', { sales: 5 }), day(null, { sales: 1 })] : [],
+				dim
+					? [
+							day('red', { sales: 9 }),
+							day('black-green', { sales: 7 }),
+							day('blue', { sales: 5 }),
+							day(null, { sales: 1 }),
+						]
+					: [],
 			),
 		});
 		const out = await service(repo).sales.breakdown(
 			OWNER,
 			q({ dim: 'colour', top: 5, withCompare: false, measure: 'sales' }),
 		);
-		expect(out.rows.map((row) => [row.key, row.swatch])).toEqual([
-			['red', '#b22222'],
-			['blue', undefined],
-			['null', undefined],
+		expect(out.rows.map((row) => [row.key, row.swatch, row.moreSwatches])).toEqual([
+			['red', '#b22222', undefined],
+			['black-green', '#000000', ['#2e7d32']],
+			['blue', undefined, undefined],
+			['null', undefined, undefined],
 		]);
-		expect(repo.swatches).toHaveBeenCalledWith(['red', 'blue']);
+		expect(out.rows[0]).not.toHaveProperty('moreSwatches');
+		expect(repo.swatches).toHaveBeenCalledWith(['red', 'black-green', 'blue']);
 		await service(repo).sales.breakdown(OWNER, q({ dim: 'kind', top: 5, withCompare: false, measure: 'sales' }));
 		expect(repo.swatches).toHaveBeenCalledTimes(1);
 	});

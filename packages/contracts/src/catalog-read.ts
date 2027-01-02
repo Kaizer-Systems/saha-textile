@@ -243,6 +243,8 @@ const PageOptionTerm = z.object({
 	subLabel: z.string().nullable().default(null),
 	isBase: z.boolean(),
 	hex: z.string().nullable(),
+	/** The second to fourth colour of a value of several, in order; left out when it has one. */
+	moreHex: z.array(z.string()).optional(),
 	image: swatchImage,
 	priceDeltaINR: money.nullable(),
 	requiresMeasurements: z.boolean(),

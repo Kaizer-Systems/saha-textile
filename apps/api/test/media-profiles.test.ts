@@ -65,6 +65,8 @@ describe('MediaProfilesService', () => {
 });
 
 describe('MediaProfilesService: adding, editing and deleting (F01–F03, step 2c)', () => {
+	/** The copy of a built-in profile nobody has saved yet. */
+	const filled = { expectedUpdatedAt: null };
 	const write = {
 		name: 'Saree 2:3',
 		shape: { width: 2, height: 3 },
@@ -107,28 +109,55 @@ describe('MediaProfilesService: adding, editing and deleting (F01–F03, step 2c
 		const edited = await service.update('adm_1', 'hero_21x9', {
 			widths: { banner: [480, 1920, 960] },
 			quality: 78,
+			...filled,
 		});
 		expect(edited).toMatchObject({ version: 2, quality: 78, widths: { banner: [480, 960, 1920] } });
 		rows.save.mockClear();
-		const same = await service.update('adm_1', 'product_3x4', { enabled: true });
+		const same = await service.update('adm_1', 'product_3x4', { enabled: true, ...filled });
 		expect(same.version).toBe(1);
 		expect(rows.save).not.toHaveBeenCalled();
+	});
+
+	it('refuses a form made from an older copy; the list’s Status switch sends its one choice and is taken', async () => {
+		const [hero] = SEEDED_MEDIA_PROFILES.filter((row) => row.key === 'hero_21x9') as [MediaProfile];
+		const rows = repository([{ ...hero, updatedAt: '2026-12-01T00:00:00.000Z' }]);
+		const log = audit();
+		const service = new MediaProfilesService(rows, log);
+		expect(await refusal(service.update('adm_1', 'hero_21x9', { enabled: false, quality: 78, ...filled }))).toBe(
+			'stale_revision',
+		);
+		expect(rows.save).not.toHaveBeenCalled();
+		expect(await service.update('adm_1', 'hero_21x9', { enabled: false, ...filled })).toMatchObject({
+			enabled: false,
+		});
+		// The line names what was changed, not the copy.
+		expect(log.append).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ metadata: expect.objectContaining({ fields: ['enabled'] }) }),
+			// Made by hand here, without a step.
+			undefined,
+		);
 	});
 
 	it('switches a profile off from the list, and refuses what a profile cannot be', async () => {
 		const service = new MediaProfilesService(repository(), audit());
 		// Switching off changes no file a version is made of: saved, and the version stays (16 Nov).
-		expect(await service.update('adm_1', 'square_1x1', { enabled: false })).toMatchObject({
+		expect(await service.update('adm_1', 'square_1x1', { enabled: false, ...filled })).toMatchObject({
 			enabled: false,
 			version: 1,
 		});
-		expect(await refusal(service.update('adm_1', 'product_3x4', { name: 'Saree 3:4' }))).toBe('built_in_name');
-		expect(await refusal(service.update('adm_1', 'hero_21x9', { shape: null }))).toBe('keep_shape_fills');
-		expect(await refusal(service.update('adm_1', 'hero_21x9', { fills: ['brand'] }))).toBe('fill_for_icons_only');
-		expect(await refusal(service.update('adm_1', 'hero_21x9', { widths: { thumb: [100] } }))).toBe(
+		expect(await refusal(service.update('adm_1', 'product_3x4', { name: 'Saree 3:4', ...filled }))).toBe(
+			'built_in_name',
+		);
+		expect(await refusal(service.update('adm_1', 'hero_21x9', { shape: null, ...filled }))).toBe(
+			'keep_shape_fills',
+		);
+		expect(await refusal(service.update('adm_1', 'hero_21x9', { fills: ['brand'], ...filled }))).toBe(
+			'fill_for_icons_only',
+		);
+		expect(await refusal(service.update('adm_1', 'hero_21x9', { widths: { thumb: [100] }, ...filled }))).toBe(
 			'unknown_family',
 		);
-		await expect(service.update('adm_1', 'nope', { enabled: false })).rejects.toMatchObject({
+		await expect(service.update('adm_1', 'nope', { enabled: false, ...filled })).rejects.toMatchObject({
 			response: { issues: [{ code: 'image_profile_not_found' }] },
 		});
 	});

@@ -108,6 +108,7 @@
 			"POST /admin/catalog/attributes",
 			"PUT /admin/catalog/bundle-price-methods/:id",
 			"POST /admin/catalog/categories/:id",
+			"POST /admin/catalog/faq/:id",
 			"POST /admin/catalog/product-drafts/:id",
 			"POST /admin/catalog/products/:idOrSlug",
 			"POST /admin/catalog/products/:idOrSlug/bundle",
@@ -116,7 +117,6 @@
 			"POST /admin/catalog/products/bulk/tags",
 			"POST /admin/catalog/questions/:id/answer",
 			"POST /admin/catalog/questions/:id/reject",
-			"POST /admin/catalog/redirects",
 			"POST /admin/catalog/tags/:id",
 			"PUT /admin/commission/exceptions/:id",
 			"PUT /admin/commission/rule-sets/:id",
@@ -210,7 +210,6 @@
 			"PUT /admin/page-builder/layouts/:id/draft",
 			"POST /admin/page-builder/layouts/:id/lock",
 			"POST /admin/page-builder/pages/:type/cancel-switch",
-			"POST /admin/page-builder/pages/:type/put-back",
 			"PUT /admin/page-builder/pages/:type/safe-mode",
 			"PUT /admin/page-builder/pages/:type/settings",
 			"PATCH /admin/pages/:slug",
@@ -277,6 +276,8 @@
 		],
 		"copy": [
 			"POST /admin/accounts/credit-notes/:id/refund",
+			"POST /admin/catalog/addon-templates",
+			"POST /admin/catalog/redirects",
 			"POST /admin/orders/:id/cancel-waiting-pieces",
 			"POST /admin/orders/:id/requests"
 		],
@@ -392,6 +393,7 @@
 			"POST /admin/orders/:id/stock-out-notes/:noteId/close",
 			"POST /admin/orders/:id/stock-out-notes/:noteId/invoice",
 			"POST /admin/page-builder/layouts/:id/go-live",
+			"POST /admin/page-builder/pages/:type/put-back",
 			"POST /admin/paper-books/:id/leaves/:leaf/cancel",
 			"POST /admin/payment-methods/:id/remove",
 			"POST /admin/payroll/advances/:employeeId/:advanceId/undo",
@@ -485,7 +487,6 @@
 			"POST /admin/blog/categories",
 			"POST /admin/blog/tags",
 			"POST /admin/cash/sheets",
-			"POST /admin/catalog/addon-templates",
 			"POST /admin/catalog/bundle-price-methods",
 			"POST /admin/catalog/categories",
 			"POST /admin/catalog/tags",
@@ -624,7 +625,6 @@
 	},
 	"own": {
 		"POST /cart/current/lines": "Pressing Add to cart twice means two pieces: the count goes up, the cart shows it, and nothing is paid yet.",
-		"POST /admin/catalog/faq": "The page gives the entry its id, so sent again it writes over itself.",
 		"POST /admin/media/library/files/:id/cuts": "The same square of the same photo is found again, not cut twice.",
 		"POST /admin/media/library/files/:id/links": "A link shows its address once, in this answer. After a lost answer only a new link helps; the list shows both, and either can be stopped.",
 		"POST /privacy/consent": "A list of choices where the last one counts; the same choice again changes nothing."

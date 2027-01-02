@@ -68,18 +68,8 @@ function copy(sent: NotificationMessage[] = []) {
 			return { status: 'sent' as const, providerMessageId: 'test', outboxEntryId: 'test' };
 		},
 	};
-	const directory = new AdminCustomersService(
-		{} as never,
-		customers,
-		new MongoPasswordResetTokenRepository(),
-		notifications as never,
-		{} as never,
-		transactions,
-		null,
-		null,
-		null,
-		log,
-	);
+	const none = {} as never;
+	const directory = new AdminCustomersService(customers, none, none, transactions, null, null, null, log);
 	const lifecycle = new CustomerLifecycleService(
 		transactions,
 		customers,

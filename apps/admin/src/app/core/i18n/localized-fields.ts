@@ -15,6 +15,14 @@ export interface LanguageGap {
 	name?: string;
 }
 
+/** The languages a text is written in, in one order, so that the same words compare as the same however they were typed. */
+export const writtenIn = (text: LocalizedText): LocalizedText =>
+	Object.fromEntries(
+		Object.entries(text)
+			.filter(([, words]) => words.trim())
+			.sort(([one], [other]) => one.localeCompare(other)),
+	);
+
 /** Every language's to-do list, built from a function that lists one language. */
 export function gapsByLocale(
 	locales: readonly string[],

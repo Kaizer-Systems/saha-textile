@@ -160,19 +160,19 @@ export class BrandService {
 				Object.entries(input.imageVersions).filter(([assetId]) => used.has(assetId)),
 			),
 		};
-		const { before, updatedAt } = await this.log.step(
+		const updatedAt = await this.log.step(
 			{ action: 'settings.brand.update', entityType: 'brand_kit', by, retentionTier: 'catalog_admin' },
 			async (context) => {
 				const stored = await this.settings.stored('brand', context);
 				refuseOlderCopy(expectedUpdatedAt, stored.updatedAt);
 				const before = stored.value ?? EMPTY;
 				await this.settings.set('brand', value, context);
+				// The link-preview cards carry the logo on their strip: a new logo redraws them in the background.
+				if (before.logoAssetId !== value.logoAssetId) await refreshBrandStrips(this.roles);
 				const { updatedAt } = await this.settings.stored('brand', context);
-				return { result: { before, updatedAt }, diffs: changedFields(before, value) };
+				return { result: updatedAt, diffs: changedFields(before, value) };
 			},
 		);
-		// The link-preview cards carry the logo on their strip: a new logo redraws them in the background.
-		if (before.logoAssetId !== value.logoAssetId) await refreshBrandStrips(this.roles);
 		await this.changed();
 		return this.viewOf(value, updatedAt);
 	}

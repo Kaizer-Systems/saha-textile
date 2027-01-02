@@ -17,6 +17,7 @@ import {
 	CategoryPlacement,
 	type AdminAttributeWrite,
 	type AdminCategorySaved,
+	type AdminCategoryUpdate,
 	type AdminCategoryWrite,
 	type CategoryHsnImpact,
 } from '@saha-textile/contracts';
@@ -173,6 +174,7 @@ export class TaxonomyService {
 			hsnCode: category.hsnCode ?? null,
 			returnable: category.returnable,
 			shipping: category.shipping ?? null,
+			updatedAt: category.updatedAt ?? null,
 		});
 	}
 
@@ -200,6 +202,9 @@ export class TaxonomyService {
 		};
 	}
 
+	/** Adds a category (no id), or saves one over the copy its form was filled from: an older one is refused. */
+	saveCategory(id: null, body: AdminCategoryWrite, actorUserId: string | null): Promise<AdminCategorySaved>;
+	saveCategory(id: string, body: AdminCategoryUpdate, actorUserId: string | null): Promise<AdminCategorySaved>;
 	async saveCategory(
 		id: string | null,
 		body: AdminCategoryWrite,
@@ -209,9 +214,10 @@ export class TaxonomyService {
 			throw new BadRequestException(
 				codedRefusal('english_name_needed', 'A category needs an English name', 'name'),
 			);
+		const notThere = () =>
+			new NotFoundException(codedRefusal('category_not_found', `Category not found: ${id}`, 'id'));
 		const existing = id ? await this.categories.findById(id) : null;
-		if (id && !existing)
-			throw new NotFoundException(codedRefusal('category_not_found', `Category not found: ${id}`, 'id'));
+		if (id && !existing) throw notThere();
 		const taken = await this.categories.findBySlug(body.slug);
 		if (taken && taken.id !== id)
 			throw new BadRequestException(codedRefusal('web_address_taken', 'That address is already taken', 'slug'));
@@ -242,6 +248,12 @@ export class TaxonomyService {
 		const { category, moved, inSearch } = await this.catalog.inTransaction(async (context) => {
 			// Read in the step, so a parent moved at the same moment is read where it stands after its move.
 			const tree = await this.categories.tree(context);
+			if (existing) {
+				// The row read before the step is the one it stands on now: both are the copy the form was filled from.
+				const stored = tree.find((row) => row.id === id);
+				if (!stored) throw notThere();
+				refuseOlderCopy((body as AdminCategoryUpdate).expectedUpdatedAt, stored.updatedAt ?? null);
+			}
 			if (body.parentId && !tree.some((row) => row.id === body.parentId))
 				throw new BadRequestException(
 					codedRefusal('picked_category_not_found', 'The parent category does not exist', 'parentId'),

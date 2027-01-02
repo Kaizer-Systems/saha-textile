@@ -3,6 +3,7 @@ import { Global, Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module';
 import { CartModule } from '../cart/cart.module';
 import { AccountMessageRound } from './account-message-round';
+import { ActivationLinks } from './activation-links';
 import { ActivationService } from './activation.service';
 import { AdminAuthController } from './admin-auth.controller';
 import { AdminInviteService } from './admin-invite.service';
@@ -29,6 +30,7 @@ import { StorefrontAuthController } from './storefront-auth.controller';
 	providers: [
 		AuthService,
 		AccountMessageRound,
+		ActivationLinks,
 		ActivationService,
 		SessionService,
 		SignupService,
@@ -45,6 +47,7 @@ import { StorefrontAuthController } from './storefront-auth.controller';
 		OAuthService,
 		AdminInviteService,
 		AdminSecurityService,
+		ActivationLinks,
 		ContactChangeNotices,
 	],
 })

@@ -74,6 +74,7 @@ describe('FormBlog', () => {
 		seoTitle: {},
 		seoDescription: {},
 		status: 'draft',
+		updatedAt: '2026-12-31T10:00:00.000Z',
 	};
 	const row = {
 		post,
@@ -199,6 +200,48 @@ describe('FormBlog', () => {
 		page.form.patchValue({ slug: 'Not Valid' });
 		page.submit();
 		expect(blogs.savePost).toHaveBeenCalledTimes(2);
+	});
+
+	it('names the copy it was filled from, and after a Go Live that is held the one it has just saved', () => {
+		const next = { ...row, post: { ...post, updatedAt: '2026-12-31T10:05:00.000Z' } };
+		const { page, blogs } = render(
+			{ params: { id: 'blg_1' } },
+			{
+				savePost: vi.fn((_id: string | null, _body: Record<string, unknown>) => of(next)),
+				goLive: vi.fn(() => of({ live: false, gaps: [{ field: 'cover', locale: null }] })),
+			},
+		);
+		page.goLive();
+		page.submit();
+		page.submit();
+		expect(blogs.savePost.mock.calls.map(([, body]) => body['expectedUpdatedAt'])).toEqual([
+			post.updatedAt,
+			next.post.updatedAt,
+			next.post.updatedAt,
+		]);
+	});
+
+	it('sends only the words of the cover that were changed, and for a picture chosen here those that were typed', () => {
+		const { page, blogs } = render({ params: { id: 'blg_1' } });
+		const sent = () => {
+			page.submit();
+			const { coverText, coverTextRead } = blogs.savePost.mock.lastCall?.[1] ?? {};
+			return { coverText, coverTextRead };
+		};
+		const read = { alt: { en: 'Red', bn: 'লাল' }, title: {}, caption: {} };
+		expect(sent()).toEqual({ coverText: { alt: {}, title: {}, caption: {} }, coverTextRead: read });
+		page.form.patchValue({ cover_alt: 'Red with gold', cover_title: 'Banarasi' });
+		expect(sent()).toEqual({
+			coverText: { alt: { en: 'Red with gold' }, title: { en: 'Banarasi' }, caption: {} },
+			coverTextRead: read,
+		});
+		// Another picture: what it says itself was never read here, so an empty box leaves that alone.
+		page.form.patchValue({ cover_alt: 'Blue', cover_title: '' });
+		page.selectThumbnail({ id: 'med_2' } as never);
+		expect(sent()).toEqual({
+			coverText: { alt: { en: 'Blue', bn: 'লাল' }, title: {}, caption: {} },
+			coverTextRead: undefined,
+		});
 	});
 
 	it('shows what stops a save of a live post, and a plain refusal', () => {
@@ -360,6 +403,7 @@ describe('FormPage (Legal Pages brief, P3–P6)', () => {
 				title: row.page.title,
 				metaImageAssetId: 'med_share',
 				metaImageVersionId: 'link_preview.blur',
+				expectedUpdatedAt: row.page.updatedAt,
 			}),
 		);
 		// A new share picture brings its own version; removing it clears both.

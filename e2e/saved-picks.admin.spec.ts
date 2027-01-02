@@ -410,7 +410,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				const row = page.locator('tbody tr, #table_cards > *', { hasText: text.en });
 				await row.locator('[title="Edit"]').click();
 				await pickOneMore(page, 'productIds');
-				await save(page, '#faq_btn button, button#faq_btn', '/admin/catalog/faq');
+				await save(page, '#faq_btn button, button#faq_btn', `/admin/catalog/faq/${id}`);
 			});
 			const saved = await withDatabase((db) => db.collection('faqEntries').findOne({ _id: id as never }));
 			expect(saved?.['productIds']).toEqual([ids.kept, ids.gone, ids.more]);

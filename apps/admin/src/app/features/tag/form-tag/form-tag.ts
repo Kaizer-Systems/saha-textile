@@ -1,4 +1,4 @@
-import { Component, DOCUMENT, effect, inject, input, signal } from '@angular/core';
+import { Component, DOCUMENT, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 
@@ -7,7 +7,14 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 
 import { BLOG_GO_LIVE_WORDS, gapsFromError, goLiveToast } from '@core/catalog/go-live-report';
 import { ActiveLanguages } from '@core/i18n/active-languages';
-import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
+import {
+	focusField,
+	gapsByLocale,
+	type LanguageGap,
+	LocalizedFields,
+	type LocalizedText,
+	writtenIn,
+} from '@core/i18n/localized-fields';
 import { openedByQuery } from '@core/state/opened-record';
 import { ITag } from '@data-access/interfaces/tag.interface';
 import { injectTagQuery } from '@data-access/queries/tag.queries';
@@ -19,6 +26,9 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { MadeFrom } from '@shared/util/made-from';
+
+import type { BlogTag } from '@saha-textile/contracts';
 
 const LANGUAGE_FIELDS = ['name', 'description'];
 
@@ -29,6 +39,14 @@ const slugFrom = (name: string): string =>
 		.normalize('NFKD')
 		.replace(/[^a-z0-9]+/g, '-')
 		.replace(/^-+|-+$/g, '');
+
+/** What the form shows for a tag. */
+const onTheForm = (name: LocalizedText, description: LocalizedText, slug: string, live: boolean) => ({
+	name: writtenIn(name),
+	description: writtenIn(description),
+	slug,
+	live,
+});
 
 /** Add or change one blog tag. */
 @Component({
@@ -59,6 +77,7 @@ export class FormTag {
 	private readonly tagId = signal<number | string | undefined>(undefined);
 	readonly tagQuery = injectTagQuery(() => this.tagId());
 	readonly opened = openedByQuery(() => this.tagId() !== undefined, this.tagQuery);
+	private readonly madeFrom = new MadeFrom<ReturnType<typeof onTheForm>>();
 
 	constructor() {
 		this.form = this.formBuilder.group({
@@ -69,22 +88,31 @@ export class FormTag {
 		});
 		this.fields = new LocalizedFields(this.form, LANGUAGE_FIELDS, ['description']);
 
-		// Patch the form once the tag (by id) resolves.
+		// The form follows the saved tag while nothing was changed on it. After that what was typed stays.
 		effect(() => {
 			const tag = this.tagQuery.data();
-			if (!tag) return;
-			this.tag = tag;
-			this.form.patchValue({
-				name: tag.name,
-				description: tag.description,
-				slug: tag.slug,
-				status: tag.status === true || tag.status === '1',
-			});
-			if (tag.blog) {
-				this.fields.load({ name: tag.blog.name, description: tag.blog.description });
-				this.refreshMissing();
-			}
+			if (tag?.blog) untracked(() => this.fillFrom(tag, tag.blog as BlogTag));
 		});
+	}
+
+	private fillFrom(tag: ITag, saved: BlogTag) {
+		this.tag = tag;
+		const live = saved.status === 'live';
+		const values = onTheForm(saved.name, saved.description, saved.slug, live);
+		if (!this.madeFrom.fillsWith(saved, values, this.shown())) return;
+		this.form.patchValue({ slug: saved.slug, status: live });
+		this.fields.load({ name: saved.name, description: saved.description });
+		this.refreshMissing();
+	}
+
+	private shown() {
+		const raw = this.form.getRawValue() as Record<string, unknown>;
+		return onTheForm(
+			this.fields.text('name'),
+			this.fields.text('description'),
+			String(raw['slug'] ?? '').trim(),
+			!!raw['status'],
+		);
 	}
 
 	ngOnInit() {
@@ -125,6 +153,7 @@ export class FormTag {
 			description: this.fields.text('description'),
 			slug,
 			status: raw['status'] ? ('live' as const) : ('draft' as const),
+			expectedUpdatedAt: this.madeFrom.expectedUpdatedAt,
 		};
 		const id = this.tag?.blog?.id ?? null;
 		this.blogs.saveTerm('tags', id, body).subscribe({

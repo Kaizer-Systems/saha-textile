@@ -882,6 +882,7 @@ describe('FormCategory', () => {
 		productCount: 0,
 		image: { id: 'a1', url: 'https://cdn.test/a1' },
 		icon: null,
+		updatedAt: '2026-12-30T10:00:00.000Z',
 	};
 	const blogRow = {
 		id: 'bcat_1',
@@ -890,6 +891,7 @@ describe('FormCategory', () => {
 		description: { en: 'How to choose' },
 		status: 'draft',
 		displayOrder: 0,
+		updatedAt: '2026-12-31T10:00:00.000Z',
 	};
 	const render = (
 		id?: string,
@@ -1084,7 +1086,7 @@ describe('FormCategory', () => {
 		created.page.submit();
 		expect(created.service.saveCategory.mock.calls[0]).toMatchObject([
 			null,
-			{ name: { en: 'New' }, slug: 'new', parentId: null, alsoUnder: [] },
+			{ name: { en: 'New' }, slug: 'new', parentId: null, alsoUnder: [], expectedUpdatedAt: null },
 		]);
 		expect(created.client.invalidateQueries).toHaveBeenCalledOnce();
 		expect(created.router.navigateByUrl).toHaveBeenCalledWith('/category');
@@ -1099,6 +1101,7 @@ describe('FormCategory', () => {
 				name: { en: 'Sarees', bn: 'শাড়ি' },
 				parentId: 'cat_0',
 				alsoUnder: ['cat_9'],
+				expectedUpdatedAt: '2026-12-30T10:00:00.000Z',
 				// Nobody touched the picture: left out, the API keeps it.
 				imageId: undefined,
 				iconId: 'a7',
@@ -1129,6 +1132,7 @@ describe('FormCategory', () => {
 			description: { en: '' },
 			slug: 'care-and-styling',
 			status: 'live',
+			expectedUpdatedAt: null,
 		});
 		expect(blog.router.navigateByUrl).toHaveBeenCalledWith('/blog/category');
 	});
@@ -1137,6 +1141,13 @@ describe('FormCategory', () => {
 		const blog = render('bcat_1', { categoryType: 'post' });
 		expect(blog.page.form.value).toMatchObject({ name: 'Saree guides', slug: 'saree-guides', status: false });
 		expect(blog.page.gaps()['bn']?.map((gap) => gap.key)).toEqual(['name', 'description']);
+		// Its save names the copy it was filled from, so an older form never writes over a newer one.
+		blog.page.submit();
+		expect(blog.blogs.saveTerm).toHaveBeenCalledWith(
+			'categories',
+			'bcat_1',
+			expect.objectContaining({ slug: 'saree-guides', expectedUpdatedAt: blogRow.updatedAt }),
+		);
 	});
 
 	it('opens the missing language when a blog category is refused for going live', () => {

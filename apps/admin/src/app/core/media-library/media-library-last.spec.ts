@@ -34,10 +34,10 @@ describe('media library: the last cases', () => {
 		});
 		const gateway = TestBed.inject(MediaLibraryGateway);
 		const http = TestBed.inject(HttpTestingController);
-		const saved = firstValueFrom(gateway.saveWebName('med 1', 'red-silk'));
+		const saved = firstValueFrom(gateway.saveWebName('med 1', 'red-silk', 'red-saree'));
 		const request = http.expectOne((req) => req.url.endsWith('/admin/media/med%201'));
 		expect(request.request.method).toBe('PATCH');
-		expect(request.request.body).toEqual({ slug: 'red-silk' });
+		expect(request.request.body).toEqual({ slug: 'red-silk', asRead: { slug: 'red-saree' } });
 		request.flush({ ok: true });
 		expect(await saved).toBeUndefined();
 		http.verify();

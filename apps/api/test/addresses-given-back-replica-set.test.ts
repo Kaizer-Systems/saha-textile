@@ -10,6 +10,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	AdminCategoryWrite,
+	BlogPostUpdate,
 	BlogPostWrite,
 	type Product,
 	ProductMerchandisingWrite,
@@ -24,6 +25,7 @@ import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { meanwhile } from './accuracy/meanwhile';
 import { oneStore } from './accuracy/one-store';
+import { saveCategoryForm } from './category-form';
 
 /**
  * A page given an address it had before, or one another page had: the address leads nowhere else any more, the one it
@@ -52,11 +54,11 @@ describe.skipIf(!canRun())('an address given back', { timeout: 60_000 }, () => {
 			() => 'saved',
 			(error: Error) => `${error.name}: ${error.message}`,
 		);
-	const typed = (sourcePath: string, targetPath: string) =>
-		at(CatalogService).saveRedirect(
-			{ sourcePath, targetPath, statusCode: 301, reason: 'manual' } as SeoRedirectWrite,
-			OWNER_ID,
-		);
+	const typed = async (sourcePath: string, targetPath: string) => {
+		const expectedUpdatedAt = (await addresses.findBySource(sourcePath))?.updatedAt ?? null;
+		const row: SeoRedirectWrite = { sourcePath, targetPath, statusCode: 301, reason: 'manual', expectedUpdatedAt };
+		return at(CatalogService).saveRedirect(row, OWNER_ID);
+	};
 	/** The edit log's lines about an old address that went. */
 	const removed = async (sourcePath: string) =>
 		(await AuditLogModel.find({ action: 'catalog.redirect.remove', entityId: sourcePath }).lean().exec()).map(
@@ -92,7 +94,8 @@ describe.skipIf(!canRun())('an address given back', { timeout: 60_000 }, () => {
 			);
 		const save = async (id: string | null, slug: string, parentId = root, alsoUnder: string[] = []) =>
 			(
-				await at(TaxonomyService).saveCategory(
+				await saveCategoryForm(
+					at(TaxonomyService),
 					id,
 					AdminCategoryWrite.parse({
 						name: { en: slug },
@@ -105,7 +108,6 @@ describe.skipIf(!canRun())('an address given back', { timeout: 60_000 }, () => {
 						parentId: parentId || null,
 						alsoUnder,
 					}),
-					OWNER_ID,
 				)
 			).id;
 		beforeEach(async () => {
@@ -321,36 +323,43 @@ describe.skipIf(!canRun())('an address given back', { timeout: 60_000 }, () => {
 		const posts = new MongoBlogPostRepository();
 		const form = (slug: string) => BlogPostWrite.parse({ title: { en: 'Looms of Phulia' }, slug });
 		const blog = () => at(BlogAdminService);
+		/** The form of a post at another address, filled from the post as it is now. */
+		const moved = async (id: string, slug: string) =>
+			BlogPostUpdate.parse({ ...form(slug), expectedUpdatedAt: (await posts.findById(id))?.updatedAt });
 		const added = async (slug: string) => (await blog().create(form(slug), OWNER_ID)).post.id;
 
 		it('is a page again, and the address between leads to it', async () => {
 			const id = await added('looms');
-			await blog().update(id, form('phulia'), OWNER_ID);
-			expect(await said(blog().update(id, form('looms'), OWNER_ID))).toBe('saved');
+			await blog().update(id, await moved(id, 'phulia'), OWNER_ID);
+			expect(await said(blog().update(id, await moved(id, 'looms'), OWNER_ID))).toBe('saved');
 			expect(await rows('/blog/')).toEqual({ '/blog/phulia': '/blog/looms' });
 			await blog().remove(id, OWNER_ID);
 		});
 
 		it('is saved with its old address, or stays as it was', async () => {
 			const id = await added('weavers');
+			const weavers = await moved(id, 'weavers-of-bengal');
 			interrupted();
-			expect(await said(blog().update(id, form('weavers-of-bengal'), OWNER_ID))).toBe('Error: connection lost');
+			expect(await said(blog().update(id, weavers, OWNER_ID))).toBe('Error: connection lost');
 			expect((await posts.findById(id))?.slug).toBe('weavers');
 		});
 
 		it('leaves the row of another post alone while it is a draft', async () => {
 			const first = await added('jamdani');
-			await blog().update(first, form('jamdani-of-bengal'), OWNER_ID);
+			await blog().update(first, await moved(first, 'jamdani-of-bengal'), OWNER_ID);
 			await added('jamdani');
 			expect(await rows('/blog/jamdani')).toEqual({ '/blog/jamdani': '/blog/jamdani-of-bengal' });
 		});
 
-		it('leaves a row for each address it was given, also by two people at once', async () => {
+		it('leaves a row for each address it was given, and keeps one given while another form was being saved', async () => {
 			const id = await added('kantha');
-			meanwhile(MongoBlogPostRepository.prototype, 'save', 'before', () =>
-				blog().update(id, form('kantha-stitch'), OWNER_ID),
-			);
-			await blog().update(id, form('kantha-work'), OWNER_ID);
+			const [stitch, work] = [await moved(id, 'kantha-stitch'), await moved(id, 'kantha-work')];
+			meanwhile(MongoBlogPostRepository.prototype, 'save', 'before', () => blog().update(id, stitch, OWNER_ID));
+			await expect(blog().update(id, work, OWNER_ID)).rejects.toMatchObject({
+				response: { issues: [{ code: 'stale_revision' }] },
+			});
+			expect(await rows('/blog/kantha')).toEqual({ '/blog/kantha': '/blog/kantha-stitch' });
+			await blog().update(id, await moved(id, 'kantha-work'), OWNER_ID);
 			expect(await rows('/blog/kantha')).toEqual({
 				'/blog/kantha': '/blog/kantha-work',
 				'/blog/kantha-stitch': '/blog/kantha-work',

@@ -353,6 +353,20 @@ describe('waiting Go Lives and the schedule: the remaining cases', () => {
 		expect(page?.schedule.map((entry) => entry.from)).toEqual([later(60).toISOString()]);
 	});
 
+	it('leaves alone a waiting Go Live that somebody took off while it was being checked', async () => {
+		const h = harness();
+		await h.filledSettings();
+		const { id, draft } = await h.layout('Everyday', [letter]);
+		await h.store.repo.setPending('home', 'page', [pending(draft, id, T0.toISOString())], T0.toISOString());
+		const revision = h.store.repo.revision;
+		h.store.repo.revision = async (asked) => {
+			await h.goLive.cancelWaiting('adm_1', 'home', id, T0).catch(() => undefined);
+			return revision(asked);
+		};
+		expect(await h.goLive.settleWaiting(T0)).toBe(0);
+		expect(h.store.pages.get('home:page')).toMatchObject({ pending: [], schedule: [] });
+	});
+
 	it('takes a waiting Go Live off, and refuses when nothing waits for that layout', async () => {
 		const h = harness();
 		await expect(h.goLive.cancelWaiting('adm_1', 'home', 'lay_x', T0)).rejects.toMatchObject(
@@ -369,7 +383,9 @@ describe('waiting Go Lives and the schedule: the remaining cases', () => {
 		await expect(
 			h.goLive.cancelSwitch(null, 'home', { revisionId: 'rev_1', from: T0.toISOString() }, T0),
 		).rejects.toMatchObject(refused('switch_not_found'));
-		await expect(h.goLive.putBack(null, 'home', T0)).rejects.toMatchObject(refused('nothing_to_put_back'));
+		await expect(h.goLive.putBack(null, 'home', { revisionId: null }, T0)).rejects.toMatchObject(
+			refused('nothing_to_put_back'),
+		);
 		await expect(h.goLive.safeMode(null, 'home', true, T0)).rejects.toMatchObject(
 			refused('safe_mode_super_admin_only', 403),
 		);

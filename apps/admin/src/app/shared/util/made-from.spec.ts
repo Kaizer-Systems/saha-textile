@@ -10,7 +10,7 @@ const record = (updatedAt?: string | null, id = 'r1') => ({ id, updatedAt });
 describe('the copy a form was made from', () => {
 	const opened = () => {
 		const from = new MadeFrom<ReturnType<typeof values>>();
-		expect(from.expectedUpdatedAt).toBeNull();
+		expect([from.expectedUpdatedAt, from.asRead]).toEqual([null, null]);
 		expect(from.fillsWith(record(FIRST), values('Packer'), values(''))).toBe(true);
 		expect(from.expectedUpdatedAt).toBe(FIRST);
 		return from;
@@ -54,6 +54,16 @@ describe('the copy a form was made from', () => {
 		from.saved(record(SECOND), values('MY NAME'));
 		expect(from.fillsWith(record(SECOND), values('My name'), values('MY NAME, LONGER'))).toBe(false);
 		expect(from.expectedUpdatedAt).toBe(SECOND);
+	});
+
+	it('names the values it was filled with, for a record that says nothing of when it was saved', () => {
+		const from = new MadeFrom<string>();
+		expect(from.fillsWith({ id: 'care' }, '<p>Team</p>', '')).toBe(true);
+		expect(from.asRead).toBe('<p>Team</p>');
+		expect(from.fillsWith({ id: 'care' }, '<p>Theirs</p>', '<p>Mine</p>')).toBe(false);
+		expect(from.asRead).toBe('<p>Team</p>');
+		from.saved({ id: 'care' }, '<p>Kept</p>');
+		expect(from.asRead).toBe('<p>Kept</p>');
 	});
 
 	it('starts again with another record, and is null for one nobody has saved', () => {

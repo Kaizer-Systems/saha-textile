@@ -131,15 +131,22 @@ describe('making a zip: the remaining cases', () => {
 });
 
 describe('sweeping zips and showing them', () => {
-	it('deletes each due zip even when its file is already gone, and marks a ready one expired', async () => {
+	it('marks a ready .zip expired, and leaves one whose file storage did not delete for the next hour', async () => {
 		const finishSweep = vi.fn();
+		const releaseHold = vi.fn();
 		const swept = await sweepZips({
 			zips: {
-				listToSweep: async () => [record({ state: 'ready' }), record({ id: 'z2', state: 'failed' })],
+				listToSweep: async () => [
+					record({ id: 'z0', state: 'cancelled', storageKey: 'zips/z0.zip' }),
+					record({ state: 'ready' }),
+					record({ id: 'z2', state: 'failed' }),
+				],
 				finishSweep,
 			},
-			storage: { delete: async () => Promise.reject(new Error('gone')) },
-			releaseHold: vi.fn(),
+			storage: {
+				delete: async (key: string) => (key === 'zips/z0.zip' ? Promise.reject(new Error('503')) : undefined),
+			},
+			releaseHold,
 			now: () => new Date('2026-11-20T00:00:00Z'),
 		} as never);
 		expect(swept).toBe(2);
@@ -147,6 +154,7 @@ describe('sweeping zips and showing them', () => {
 			['z1', 'expired'],
 			['z2', 'failed'],
 		]);
+		expect(releaseHold.mock.calls).toEqual([['z1'], ['z2']]);
 	});
 
 	it('shows a zip without who asked, what was picked or where it is stored', () => {

@@ -30,9 +30,9 @@ export type MediaJob =
 	/**
 	 * Photos deleted for good: the records of those still in Trash as they were (should the request have stopped before
 	 * it removed them), then each one's stored files and their public URLs at the CDN. A photo put back meanwhile keeps
-	 * all.
+	 * all. `action` and `by` (null: the nightly Trash purge) are for the line of the records the worker removes.
 	 */
-	| { type: 'delete-media'; photos: DeletedMedia[] }
+	| { type: 'delete-media'; photos: DeletedMedia[]; action?: string; by?: string | null }
 	/**
 	 * Delete storage objects as far as no record names them, then purge their public URLs from the CDN (`deleteFiles`).
 	 * Queued before the record goes, it waits `FILES_WAIT_MS`: a record still there then keeps its files.

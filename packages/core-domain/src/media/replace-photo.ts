@@ -2,10 +2,11 @@ import type { ImageDerivative, MediaAsset, MediaKeptFiles, MediaProfile, MediaVe
 
 import { PHOTO_FORMATS, isProcessedPhoto } from '../catalog/media-files';
 import { ImageDecodeError } from '../ports/image-codec.port';
-import type { MediaAssetRepository } from '../ports/media.repository';
+import { inOneStep } from '../ports/one-step';
 import { MEDIA_INGEST_POLICY, checkCaps } from './policy';
 import { type ProcessMediaAssetDeps, type ProcessOutcome, renderPhoto } from './process-asset';
 import { emailPicturesLeaving } from './email-pictures';
+import { toBeMade } from './profiles';
 import { isEmailPictureKey } from './storage-keys';
 import { originalToOpen } from './stored-photo';
 import { checkVersionRequest } from './version-plan';
@@ -133,14 +134,6 @@ export function keptAfterSwap(
 	return added ? [...pruned, added] : pruned;
 }
 
-/** Every stored file a photo shows or is about to show: these are never deleted by the kept-files sweep. */
-function liveKeys(asset: Pick<MediaAsset, 'originalStorageKey' | 'derivatives' | 'replacing'>): Set<string> {
-	const keys = new Set(asset.derivatives.map((row) => row.storageKey));
-	if (asset.originalStorageKey) keys.add(asset.originalStorageKey);
-	if (asset.replacing?.key) keys.add(asset.replacing.key);
-	return keys;
-}
-
 /**
  * The worker's Replace (S7, C08): takes the queued replacement, checks the new original's real bytes, remakes every
  * version and the pictures made once per photo from it (counting sizes for the popup), and puts it all in place in
@@ -247,25 +240,6 @@ export const replaceMediaAsset = async (
 		swapped,
 		keptAfterReplace(asset, swapped, deps.now(), next.reason),
 	);
-	const stored = await deps.assets.finishReplace({
-		assetId: asset.id,
-		set: {
-			originalStorageKey: next.key,
-			originalFormat: fresh.originalFormat,
-			originalByteSize: bytes.byteLength,
-			width: probe.width,
-			height: probe.height,
-			dominantColor: rendered.placeholder.dominantColor,
-			thumbHash: rendered.placeholder.thumbHash,
-			warnings: [...rendered.warnings],
-			sha256: next.sha256,
-			slug,
-		},
-		derivatives,
-		versions: allVersions,
-		keptFiles,
-	});
-	if (!stored) return fail('replace_gone', rendered.added);
 	// The email pictures the old photo had stay for good, for emails already sent: Clean up lists them.
 	const leaving = emailPicturesLeaving(
 		asset,
@@ -274,51 +248,34 @@ export const replaceMediaAsset = async (
 		deps.now(),
 		next.by,
 	);
-	if (leaving.length) await deps.emailPictures?.keep(leaving);
-	// A new original: each swatch cut of the photo is cut again at its own square (owner, 21 Nov 2026, brief P11).
-	if (next.reason === 'replace') {
-		for (const cut of (await deps.cuts?.findCutsOf(asset.id)) ?? []) {
-			await deps.queue.enqueue({ type: 'cut', assetId: cut.id });
-		}
-	}
-	return { status: 'ready', rendered: rendered.added.length, skipped: rendered.skipped };
-};
-
-export interface KeptFilesDeps {
-	assets: Pick<MediaAssetRepository, 'dropKept'>;
-	queue: ProcessMediaAssetDeps['queue'];
-	storage: Pick<ProcessMediaAssetDeps['storage'], 'getUrl'>;
-}
-
-/** One photo's kept files whose day has come are sent for deletion, then forgotten. */
-export const deleteKeptDue = async (deps: KeptFilesDeps, asset: MediaAsset, now: Date): Promise<void> => {
-	const before = now.toISOString();
-	const rows = (asset.keptFiles ?? []).filter((row) => row.deleteAfter <= before);
-	if (!rows.length) return;
-	// A file the photo shows again (same bytes, same address) stays, whatever the list says.
-	const live = liveKeys(asset);
-	const keys = rows.flatMap((row) => row.keys).filter((key) => !live.has(key) && !isEmailPictureKey(key));
-	if (keys.length) {
-		const pictures = keys.filter((key) => !/\/original[.-]/.test(key));
-		await deps.queue.enqueue({
-			type: 'delete-objects',
-			keys,
-			urls: asset.visibility === 'public' ? pictures.map((key) => deps.storage.getUrl(key)) : [],
+	const swap = await inOneStep(deps, async () => {
+		const stored = await deps.assets.finishReplace({
+			assetId: asset.id,
+			set: {
+				originalStorageKey: next.key,
+				originalFormat: fresh.originalFormat,
+				originalByteSize: bytes.byteLength,
+				width: probe.width,
+				height: probe.height,
+				dominantColor: rendered.placeholder.dominantColor,
+				thumbHash: rendered.placeholder.thumbHash,
+				warnings: [...rendered.warnings],
+				sha256: next.sha256,
+				slug,
+			},
+			derivatives,
+			versions: allVersions,
+			keptFiles,
 		});
-	}
-	await deps.assets.dropKept(asset.id, before);
-};
-
-/**
- * The daily sweep (decision 11): files kept after a Replace whose 7 days are over are sent for deletion, then
- * forgotten. Answers how many photos it cleared.
- */
-export const sweepKeptFiles = async (
-	deps: KeptFilesDeps & { assets: Pick<MediaAssetRepository, 'listKeptDue'> },
-	now: Date,
-	limit = 200,
-): Promise<number> => {
-	const due = await deps.assets.listKeptDue(now.toISOString(), limit);
-	for (const asset of due) await deleteKeptDue(deps, asset, now);
-	return due.length;
+		if (!stored) return null;
+		if (leaving.length) await deps.emailPictures?.keep(leaving);
+		// A new original: each swatch cut of the photo is cut again at its own square (owner, 21 Nov 2026, brief P11). Its
+		// record says so from here on, so the safety net finds one whose job a stop has lost; it shows its old pictures meanwhile.
+		const cuts = next.reason === 'replace' ? ((await deps.cuts?.findCutsOf(asset.id)) ?? []) : [];
+		for (const cut of cuts) await deps.assets.change(cut.id, { versions: toBeMade(cut) });
+		return cuts.map((cut) => cut.id);
+	});
+	if (!swap) return fail('replace_gone', rendered.added);
+	for (const assetId of swap) await deps.queue.enqueue({ type: 'cut', assetId });
+	return { status: 'ready', rendered: rendered.added.length, skipped: rendered.skipped };
 };

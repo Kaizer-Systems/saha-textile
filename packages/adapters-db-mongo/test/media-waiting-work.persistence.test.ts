@@ -74,6 +74,23 @@ describe.runIf(hasMongoEnv())('MongoMediaWaitingWorkRepository (integration, rs0
 				updatedAt: day(3),
 			}),
 			...[
+				['versions-waiting', {}],
+				['cut-waiting', { cutFrom: { assetId: `${P}photo`, region: { x: 0, y: 0, size: 0.5 } } }],
+				['versions-deleted', { deletedAt: day(1) }],
+				['versions-not-ready', { processing: { state: 'failed', attempts: 2, error: 'x', processedAt: null } }],
+				['versions-new', { updatedAt: day(3) }],
+				['versions-replaced', { replacing: { phase: 'failed', made: 0, error: 'not_an_image' } }],
+			].map(([id, over], index) =>
+				asset(String(id), {
+					versions: [
+						{ id: 'square', state: 'ready', error: null },
+						{ id: 'wide', state: 'making', error: null },
+					],
+					updatedAt: day(1, 8 + index),
+					...(over as object),
+				}),
+			),
+			...[
 				['was-ready', { processedAt: '1999-12-31T00:00:00.000Z' }, []],
 				['had-pictures', { processedAt: null }, [{ role: 'card' }]],
 			].map(([id, over, derivatives]) =>
@@ -124,6 +141,25 @@ describe.runIf(hasMongoEnv())('MongoMediaWaitingWorkRepository (integration, rs0
 			{ assetId: `${P}queued-cut`, cut: true, changedAt: '2000-01-01T01:00:00.000Z', attempts: 0 },
 		]);
 		expect(await repo.queuedAssets(BEFORE, 1)).toHaveLength(1);
+	});
+
+	it('lists ready photos and cuts whose versions wait to be made, through their own partial index', async () => {
+		const row = (id: string, hour: string, cut = false) => ({
+			assetId: `${P}${id}`,
+			cut,
+			changedAt: `2000-01-01T${hour}:00:00.000Z`,
+			attempts: 1,
+		});
+		expect(await repo.versionsWaiting(BEFORE, 10)).toEqual([
+			row('versions-waiting', '08'),
+			row('cut-waiting', '09', true),
+			row('versions-replaced', '13'),
+		]);
+		expect(await repo.versionsWaiting(BEFORE, 1)).toHaveLength(1);
+		const plan = await MediaAssetModel.find({ 'versions.state': 'making', updatedAt: { $lt: new Date(BEFORE) } })
+			.explain('queryPlanner')
+			.exec();
+		expect(JSON.stringify(plan)).toContain('versions.state_1_updatedAt_1');
 	});
 
 	it('reads them through the partial index', async () => {

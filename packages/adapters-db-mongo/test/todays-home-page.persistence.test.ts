@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { seedTodaysHomePage, TODAYS_HOME_LAYOUT_ID } from '../src/migrations/todays-home-page';
@@ -20,6 +20,19 @@ describe.runIf(hasMongoEnv())('release step 0005: Today’s home page (rs0)', ()
 	afterAll(async () => {
 		await clean();
 		await disconnectMongo();
+	});
+
+	it('leaves nothing behind when it stops before its end, so the next run makes the page', async () => {
+		const goLive = vi
+			.spyOn(MongoPageLayoutRepository.prototype, 'goLive')
+			.mockRejectedValueOnce(new Error('the server stopped'));
+		try {
+			await expect(seedTodaysHomePage()).rejects.toThrow('the server stopped');
+		} finally {
+			goLive.mockRestore();
+		}
+		expect(await PageLayoutModel.exists({ _id: TODAYS_HOME_LAYOUT_ID }).exec()).toBeNull();
+		expect(await PageLayoutRevisionModel.countDocuments({ layoutId: TODAYS_HOME_LAYOUT_ID }).exec()).toBe(0);
 	});
 
 	it('makes Home’s first layout from the live banners, puts it on the schedule, and runs only once', async () => {

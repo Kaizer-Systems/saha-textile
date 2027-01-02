@@ -35,7 +35,15 @@ const ts = createRequire(join(ROOT, 'package.json'))('typescript');
 export const REGISTER = 'scripts/forms-carry-copy.json';
 const CONTRACTS = 'packages/contracts/src';
 /** What a save calls the copy it was made from. */
-const COPY = new Set(['revision', 'expectedRevision', 'version', 'expectedVersion', 'expectedUpdatedAt']);
+const COPY = new Set([
+	'revision',
+	'expectedRevision',
+	'version',
+	'expectedVersion',
+	'expectedUpdatedAt',
+	'expectedIds',
+	'asRead',
+]);
 /** What makes a field one that may be left out. */
 const LEFT_OUT = new Set(['optional', 'nullish', 'default', 'prefault', 'catch']);
 

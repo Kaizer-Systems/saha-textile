@@ -651,7 +651,10 @@ describe('business form: saving (bz02, bz05, so01)', () => {
 		c.setOffCopy.set({ assetId: 'med_1', name: 'a.pdf' });
 		const code = 'stale_revision';
 		gateway.setSetOff.mockReturnValueOnce(
-			throwError(() => ({ status: 409, error: { issues: [{ code, message: code, path: 'revision' }] } })),
+			throwError(() => ({
+				status: 409,
+				error: { error: { issues: [{ code, message: code, path: ['revision'] }] } },
+			})),
 		);
 		await c.save();
 		expect(gateway.setSetOff).toHaveBeenLastCalledWith(

@@ -63,7 +63,7 @@ describe('increment plans (SR3)', () => {
 		// The page as it was read before that save.
 		const other = { ...write, name: ' store staff 2027 ' };
 		await expect(service.savePlan(other)).rejects.toMatchObject({
-			response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+			response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
 		});
 		const again = await service.savePlan({ ...other, expectedUpdatedAt: at }, new Date(at));
 		expect(again.id).toBe(first.id);

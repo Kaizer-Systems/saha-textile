@@ -1,8 +1,8 @@
-import type {
-	GiftCardChoice,
-	GiftCardDesign,
-	GiftCardOccasion,
-	GiftCardSeason,
+import {
+	type GiftCardChoice,
+	type GiftCardDesign,
+	type GiftCardOccasion,
+	type GiftCardSeason,
 	GiftCardSettings,
 } from '@saha-textile/contracts';
 import type { GiftCardDesignRepository } from '@saha-textile/core-domain';
@@ -165,7 +165,7 @@ describe('Settings › Gift cards', () => {
 		// The page as somebody else read it before that save.
 		const older = { ...GiftCardSettings.parse({}), expectedUpdatedAt: null };
 		await expect(service.saveSettings(older, 'adm_2', NOW)).rejects.toMatchObject({
-			response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+			response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
 		});
 		expect(await service.settings()).toEqual(saved);
 	});

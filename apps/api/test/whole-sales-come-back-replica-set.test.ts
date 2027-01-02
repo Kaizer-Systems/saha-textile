@@ -24,8 +24,9 @@ import { bootForDiscounts, discountShop, type DiscountShop } from './accuracy/di
  * Whole sales that come back, on the whole API and a real replica set: from the bag to the tax invoice, the parcels, the
  * returns, their credit notes, the refunds and the books. Whatever was paid how, and whichever pieces came back in which
  * order, in the end the notes are the invoice in every column, the buyer has what they paid, the stock is what it was,
- * and no ledger has moved. Every sum of the kind is swept in core (`what-a-sale-gives-back.test.ts`); these are the
- * ones whose halves and thirds are a paisa off, through the services that save them.
+ * and no ledger has moved but Sales and its returns, by the same amount. Every sum of the kind is swept in core
+ * (`what-a-sale-gives-back.test.ts`); these are the ones whose halves and thirds are a paisa off, through the services
+ * that save them.
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/whole-sales-come-back-replica-set.test.ts
  */
@@ -409,11 +410,14 @@ describe.skipIf(!canRun())('whole sales that come back', { timeout: 120_000 }, (
 		expect([totalINR - creditedINR, dueINR, paidAheadINR]).toEqual([deliveryINR, 0, 0]);
 		await expect(back(sale.back[0] as Pieces)).rejects.toThrow('return_too_many');
 
-		// The pieces are on the shelf, and the books stand as if nothing had been sold, but for the delivery.
+		// The pieces are on the shelf, and no other ledger has moved, but for the delivery.
 		expect(await onShelf()).toEqual(before.shelf);
-		const after = await shop.trial();
-		const moved = Object.entries(after)
-			.map(([name, paise]) => [name, paise - (before.books[name] ?? 0)] as const)
+		const ledgers = await shop.trial();
+		// What was sold stays in Sales and what came back in Sales returns: the two are one figure of the year's result.
+		const change = (name: string) => (ledgers[name] ?? 0) - (before.books[name] ?? 0);
+		const moved = Object.keys({ ...before.books, ...ledgers })
+			.filter((name) => name !== 'Sales returns')
+			.map((name) => [name, change(name) + (name === 'Sales' ? change('Sales returns') : 0)] as const)
 			.filter(([, paise]) => paise !== 0);
 		if (!deliveryINR) {
 			expect(moved).toEqual([]);

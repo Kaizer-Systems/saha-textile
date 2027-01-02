@@ -14,7 +14,7 @@ const file = (role: string, name: string, width: number) => ({
 	width,
 	height: width,
 	byteSize: 10,
-	format: 'webp' as const,
+	format: 'image/webp' as const,
 });
 const photo = (id: string, files: ReturnType<typeof file>[], over: Record<string, unknown> = {}) =>
 	MediaAsset.parse({
@@ -26,6 +26,7 @@ const photo = (id: string, files: ReturnType<typeof file>[], over: Record<string
 		originalByteSize: 5,
 		width: 3000,
 		height: 4000,
+		slug: id.replaceAll('_', '-'),
 		visibility: 'public',
 		derivatives: files,
 		processing: { state: 'ready' },

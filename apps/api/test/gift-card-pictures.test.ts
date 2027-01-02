@@ -551,7 +551,9 @@ describe('a design’s art and a sent card’s picture', () => {
 				url: 'https://spaces/put',
 				headers: { 'x-amz-acl': 'private' },
 			})),
-			listKeys: vi.fn(async function* (prefix: string) {
+			listKeys: vi.fn(async function* (
+				prefix: string,
+			): AsyncGenerator<{ key: string; bytes: number; storedAt?: Date }> {
 				yield { key: prefix, bytes: 3 };
 			}),
 			download: vi.fn(async () => new Uint8Array([1, 2, 3])),
@@ -784,10 +786,28 @@ describe('a design’s art and a sent card’s picture', () => {
 		});
 		expect(made.storage.listKeys).toHaveBeenCalledWith('gift-cards/uploads/1');
 		expect(made.storage.download).not.toHaveBeenCalled();
-		// One that isn't there is asked for all the same: the store's own answer says so.
+	});
+
+	it('asks for the file again when the upload never arrived, or is so old that the sweep is about to take it', async () => {
+		const made = setup();
+		const unknown = refusal('gift_card_art_upload_unknown');
 		made.storage.listKeys.mockImplementationOnce(async function* () {});
 		made.storage.download.mockRejectedValueOnce(new Error('no such object'));
-		await expect(made.change('gift-cards/uploads/2')).rejects.toThrow('no such object');
+		await expect(made.change('gift-cards/uploads/1')).rejects.toMatchObject(unknown);
+		const now = new Date('2027-01-02T12:00:00.000Z');
+		const storedAgo = (ms: number) =>
+			made.storage.listKeys.mockImplementationOnce(async function* (key: string) {
+				yield { key, bytes: 3, storedAt: new Date(now.getTime() - ms) };
+			});
+		storedAgo(23 * 3_600_000 + 1);
+		made.storage.download.mockClear();
+		await expect(made.change('gift-cards/uploads/2', null, now)).rejects.toMatchObject(unknown);
+		expect(made.storage.download).not.toHaveBeenCalled();
+		storedAgo(23 * 3_600_000);
+		expect(await made.change('gift-cards/uploads/3', null, now)).toMatchObject({ art: { version: 1 } });
+		// Storage that didn't answer is no lost picture: that failure keeps its own name.
+		made.storage.download.mockRejectedValueOnce(new Error('storage is away'));
+		await expect(made.change('gift-cards/uploads/4', null, now)).rejects.toThrow('storage is away');
 	});
 
 	it('makes one picture at a time, each in a version of its own, also after one that failed', async () => {

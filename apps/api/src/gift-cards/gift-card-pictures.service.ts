@@ -45,12 +45,11 @@ import {
 	statementWorkbook,
 } from './gift-card-files';
 import { GIFT_CARD_ART, GIFT_CARD_CODES } from './gift-card-tokens';
+import { GIFT_CARD_UPLOADS, tooOldToSave } from './unused-uploads';
 
 /** The shapes a design's art may take: the card's 1.585 : 1, within 1%. */
 const SHAPE = GIFT_CARD_ART_WIDTH / GIFT_CARD_ART_HEIGHT;
 const SIZE_WIDTHS = [1024, 512, 256] as const;
-/** Where the browser puts a design's picture before it is saved. */
-const UPLOADS = 'gift-cards/uploads/';
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const MOST_PIXELS = MEDIA_INGEST_POLICY.maxMegapixels * 1_000_000;
 /**
@@ -68,6 +67,12 @@ const over = (made: Promise<unknown>): Promise<unknown> => {
 	const nothing = () => undefined;
 	return made.then(nothing, nothing);
 };
+
+/** An upload the save can't use: it never was one, it never arrived, or it is about to be swept. */
+const uploadUnknown = () =>
+	new BadRequestException(
+		codedRefusal('gift_card_art_upload_unknown', 'That is no picture uploaded for a design', 'artKey'),
+	);
 
 /** The picture a save brings: the design it is for, the upload it is made of, who saves it and when. */
 interface PictureFor {
@@ -145,7 +150,7 @@ export class GiftCardPicturesService {
 	/** Where the browser puts a design's picture (private, for 10 minutes) before the design's save names it. */
 	async artUpload(contentType: string): Promise<GiftCardArtUpload> {
 		const { storage } = this.tools();
-		const key = `${UPLOADS}${randomUUID()}`;
+		const key = `${GIFT_CARD_UPLOADS}${randomUUID()}`;
 		const signed = await storage.createSignedUploadUrl({
 			key,
 			contentType,
@@ -197,28 +202,30 @@ export class GiftCardPicturesService {
 		check: () => Promise<unknown>,
 		save: (art: MadeArt) => Promise<GiftCardDesign>,
 	): Promise<GiftCardDesign> {
-		const { artKey, id } = picture;
-		if (!artKey.startsWith(UPLOADS))
-			throw new BadRequestException(
-				codedRefusal('gift_card_art_upload_unknown', 'That is no picture uploaded for a design', 'artKey'),
-			);
+		const { artKey, id, now } = picture;
+		if (!artKey.startsWith(GIFT_CARD_UPLOADS)) throw uploadUnknown();
 		const { storage } = this.tools();
 		// The size is asked first: the signed address takes a file of any size, and one of 100 MB doesn't fit in the API's memory.
-		for await (const upload of storage.listKeys(artKey))
-			if (upload.bytes > GIFT_CARD_ART_MAX_BYTES) this.refuse({ problem: 'too_large', width: 0, height: 0 });
+		let arrived = false;
+		for await (const { bytes, storedAt } of storage.listKeys(artKey)) {
+			if (bytes > GIFT_CARD_ART_MAX_BYTES) this.refuse({ problem: 'too_large', width: 0, height: 0 });
+			if (tooOldToSave(storedAt, now)) throw uploadUnknown();
+			arrived = true;
+		}
 		const made = this.making.then(async () => {
 			await check();
 			const files: string[] = [];
 			try {
 				const saved = await save(await this.make(picture, files));
-				// Saved is saved: an upload that stays is private and named by nobody.
+				// Saved is saved: an upload that stays is private, and swept a day later.
 				await storage.delete(artKey).catch(() => undefined);
 				return saved;
 			} catch (error) {
 				await this.forget(id, files);
 				// Pressed twice, the first save may have used the upload meanwhile: the answer is then that this one comes from an older copy.
-				if (!(error instanceof HttpException)) await check();
-				throw error;
+				if (error instanceof HttpException) throw error;
+				await check();
+				throw arrived ? error : uploadUnknown();
 			}
 		});
 		this.making = over(made);

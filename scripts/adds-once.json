@@ -10,7 +10,7 @@
 		"signIn": "Sign-in, sign-up, codes and sessions: single-use codes and limits of their own.",
 		"machine": "Another server or a script of ours calls it, and claims its work first.",
 		"google": "Its record is kept at Google, outside any step of ours.",
-		"upload": "It starts or ends an upload; one that is never finished is swept.",
+		"upload": "It starts or ends an upload; one that is never finished, or never saved, is swept a day later.",
 		"message": "It sends a message or asks for something again, which is what pressing it means; it adds no record that counts."
 	},
 	"routes": {

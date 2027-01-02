@@ -1,11 +1,12 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { getMongoose, MongoAuditLogRepository } from '@saha-textile/adapters-db-mongo';
+import { getMongoose, MongoAuditLogRepository, MongoGiftCardDesignRepository } from '@saha-textile/adapters-db-mongo';
 import type { GiftCardArtUpload, GiftCardDesign, GiftCardOccasion } from '@saha-textile/contracts';
 import type { GiftCardArtPort, StoragePort } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { GIFT_CARD_ART } from '../src/gift-cards/gift-card-tokens';
+import { sweepUnusedUploads } from '../src/gift-cards/unused-uploads';
 import { STORAGE_PORT } from '../src/infra/tokens';
 import { canRun, OWNER_ID, shutDown } from './accuracy/boot';
 import { ask, copiesOn, signIn, type SignedIn } from './accuracy/over-http';
@@ -27,6 +28,8 @@ describe.skipIf(!canRun())('a gift card design saved with its picture', { timeou
 	let occasion: GiftCardOccasion;
 	/** What lies in storage, by its address. */
 	const files = new Map<string, Uint8Array>();
+	/** When each upload reached storage. */
+	const storedAt = new Map<string, Date>();
 	/** What happens elsewhere while the next picture is being made. */
 	let meanwhile: (() => Promise<unknown>) | null = null;
 
@@ -50,7 +53,8 @@ describe.skipIf(!canRun())('a gift card design saved with its picture', { timeou
 				return file;
 			});
 			vi.spyOn(storage, 'listKeys').mockImplementation(async function* (prefix) {
-				for (const [key, { byteLength: bytes }] of files) if (key.startsWith(prefix)) yield { key, bytes };
+				for (const [key, { byteLength: bytes }] of files)
+					if (key.startsWith(prefix)) yield { key, bytes, storedAt: storedAt.get(key) };
 			});
 			vi.spyOn(storage, 'delete').mockImplementation(async (key) => void files.delete(key));
 			vi.spyOn(storage, 'deleteMany').mockImplementation(async (keys) =>
@@ -87,6 +91,7 @@ describe.skipIf(!canRun())('a gift card design saved with its picture', { timeou
 		const { body } = await ask(copies[0], person, { url, body: { contentType: 'image/png' } });
 		const { key } = body as GiftCardArtUpload;
 		files.set(key, new Uint8Array([3]));
+		storedAt.set(key, new Date());
 		return key;
 	};
 	const form = (more: object = {}) => ({
@@ -211,5 +216,69 @@ describe.skipIf(!canRun())('a gift card design saved with its picture', { timeou
 			expect((await stored(id)).art?.version).toBe(version);
 			await nothingLeftOver();
 		}
+	});
+
+	/** The worker's nightly sweep, over the storage the API has. */
+	const sweep = () =>
+		sweepUnusedUploads(
+			{
+				storage: copies[1].get<StoragePort>(STORAGE_PORT, { strict: false }),
+				designs: new MongoGiftCardDesignRepository(),
+				record: async () => undefined,
+			},
+			new Date(),
+		);
+	const hours = (count: number) => vi.setSystemTime(Date.now() + count * 3_600_000);
+
+	it('sweeps a picture no save took after a day, and none that a design names', async () => {
+		person = await signIn(copies[0], OWNER_ID);
+		const [left, original] = [await chosen(), await chosen()];
+		const { body } = await add(0, form({ artKey: await chosen() }));
+		const { id } = body as GiftCardDesign;
+		// A design of before kept the upload itself as its original.
+		await getMongoose()
+			.connection.db?.collection('giftCardDesigns')
+			.updateOne({ _id: id as never }, { $set: { 'art.assetId': original } });
+		const outside = [...files.keys()].filter((key) => !key.startsWith('gift-cards/uploads/'));
+		hours(23);
+		expect(await sweep()).toBe(0);
+		hours(2);
+		expect(await sweep()).toBeGreaterThan(0);
+		expect([files.has(left), files.has(original)]).toEqual([false, true]);
+		expect([...files.keys()].filter((key) => !key.startsWith('gift-cards/uploads/'))).toEqual(outside);
+	});
+
+	it('takes no picture from a design saved in the same second as the sweep', async () => {
+		for (let round = 0; round < 5; round += 1) {
+			person = await signIn(copies[0], OWNER_ID);
+			const name = `Swept ${round}`;
+			const artKey = await chosen();
+			// As late as a save can begin, and its picture takes most of the hour that is left to it.
+			hours(22.99);
+			person = await signIn(copies[0], OWNER_ID);
+			meanwhile = async () => {
+				hours(0.9);
+				await sweep();
+				expect(files.has(artKey)).toBe(true);
+			};
+			const [saved] = await Promise.all([add(0, form({ name: { en: name }, artKey })), sweep()]);
+			expect(saved.refusal).toBeNull();
+			const design = await stored((saved.body as GiftCardDesign).id);
+			expect(filesOf(design).filter((key) => !files.has(key))).toEqual([]);
+			expect(await named(name)).toBe(1);
+		}
+	});
+
+	it('refuses a picture the sweep is about to take whole, in the same second too, and the next upload is saved', async () => {
+		person = await signIn(copies[0], OWNER_ID);
+		const artKey = await chosen();
+		hours(25);
+		person = await signIn(copies[0], OWNER_ID);
+		const [late] = await Promise.all([add(0, form({ name: { en: 'Late' }, artKey })), sweep()]);
+		expect(late).toMatchObject({ status: 400, refusal: { code: 'gift_card_art_upload_unknown' } });
+		expect([await named('Late'), files.has(artKey)]).toEqual([0, false]);
+		const again = await add(1, form({ name: { en: 'Late' }, artKey: await chosen() }));
+		expect(again.refusal).toBeNull();
+		expect(await named('Late')).toBe(1);
 	});
 });

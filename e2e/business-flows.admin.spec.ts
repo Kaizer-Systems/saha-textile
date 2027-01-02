@@ -863,7 +863,7 @@ test.describe('The whole business, end to end', () => {
 			idempotencyKey: key('override'),
 		});
 
-		// The e-document gate: a business order of ₹50,000 or more needs the IRN and the e-way bill to ship.
+		// The e-document gate: a business order above ₹50,000 needs the IRN and the e-way bill to ship.
 		await move(api, allowed.id, 'processing');
 		let now = await move(api, allowed.id, 'packed');
 		expect(now.allowedNext.find((row) => row.to === 'shipped')).toMatchObject({ allowed: false });

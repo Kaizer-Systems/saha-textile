@@ -132,6 +132,8 @@ const transit = (patch: Record<string, unknown> = {}) => ({
 	updatedAt: '2026-12-22T00:04:00.000Z',
 	may: { decide: false, pack: false, receive: true, cancel: false, ewayBill: true, undo: true, back: false },
 	ewayBillFromINR: 50_000,
+	ewayBillNeeded: false,
+	asOf: '2026-12-22T06:00:00.000Z',
 	estimatedValueINR: 2_928.36,
 	...patch,
 });
@@ -272,13 +274,20 @@ describe('Cancel the transfer in transit (B7-ED5)', () => {
 		expect((fixture.nativeElement.querySelector('#tr_undo_confirm') as HTMLButtonElement).disabled).toBe(true);
 		await page.confirm();
 		expect(gateway.undo).not.toHaveBeenCalled();
-		// The words for the e-way bill row: too old, none with no limit in force, none over the limit.
+		// The words for the e-way bill row: too old, none with no limit in force, none above the limit.
 		const c = checks() as never;
 		expect(page.ewayWords(t as never, { ...(c as object), eway: 'too_old' } as never).key).toBe(
 			'tr_undo_eway_too_old',
 		);
 		expect(page.ewayWords(transit({ ewayBillFromINR: null }) as never, c).key).toBe('tr_undo_eway_none');
-		expect(page.ewayWords(transit({ valueINR: 60_000 }) as never, c).key).toBe('tr_undo_eway_none');
+		// To another GSTIN the API judges it with its tax: ₹49,000 of goods and 5% on them are above ₹50,000.
+		expect(page.ewayWords(transit({ valueINR: 49_000, ewayBillNeeded: true }) as never, c).key).toBe(
+			'tr_undo_eway_none',
+		);
+		expect(page.ewayWords(transit({ valueINR: 50_000 }) as never, c)).toEqual({
+			key: 'tr_undo_eway_none_under',
+			params: { from: '₹50,000' },
+		});
 		page.checks.set(checks() as never);
 		await page.confirm();
 		expect(page.problem()).toEqual({ key: 'tr_problem_transfer_undo_books_locked', params: {} });
@@ -316,9 +325,24 @@ const received = (patch: Record<string, unknown> = {}) =>
 		back: {
 			route: 'challan',
 			nextNumber: 'TR/26-27/000008',
+			rates: [],
 			lines: [
-				{ lineId: 'p', received: 20, free: 20, most: 20, layers: [{ quantity: 20, unitCostINR: 464 }] },
-				{ lineId: 'q', received: 10, free: 10, most: 10, layers: [{ quantity: 10, unitCostINR: 464 }] },
+				{
+					lineId: 'p',
+					hsn: '5407',
+					received: 20,
+					free: 20,
+					most: 20,
+					layers: [{ quantity: 20, unitCostINR: 464 }],
+				},
+				{
+					lineId: 'q',
+					hsn: '5407',
+					received: 10,
+					free: 10,
+					most: 10,
+					layers: [{ quantity: 10, unitCostINR: 464 }],
+				},
 			],
 		},
 		...patch,
@@ -417,9 +441,24 @@ describe('Transfer back (B7-ED5)', () => {
 			back: {
 				route: 'igst',
 				nextNumber: 'TR/26-27/000008',
+				rates: [],
 				lines: [
-					{ lineId: 'p', received: 2, free: 2, most: 2, layers: [{ quantity: 1, unitCostINR: 600 }] },
-					{ lineId: 'm', received: 25, free: 25, most: 25, layers: [{ quantity: 25, unitCostINR: 40 }] },
+					{
+						lineId: 'p',
+						hsn: null,
+						received: 2,
+						free: 2,
+						most: 2,
+						layers: [{ quantity: 1, unitCostINR: 600 }],
+					},
+					{
+						lineId: 'm',
+						hsn: null,
+						received: 25,
+						free: 25,
+						most: 25,
+						layers: [{ quantity: 25, unitCostINR: 40 }],
+					},
 				],
 			},
 		});
@@ -454,6 +493,55 @@ describe('Transfer back (B7-ED5)', () => {
 		expect(page.ready()).toBe(false);
 		await page.confirm();
 		expect(gateway.back).toHaveBeenCalledTimes(1);
+	});
+
+	it('judges the e-way bill of what is typed as Dispatch will: with its tax to another GSTIN, and only above the limit', () => {
+		const { page } = mount(TransferBackPopup, {});
+		const rate = (code: string, ratePercent: number) => ({
+			key: `gst_${code}`,
+			name: code,
+			code,
+			ratePercent,
+			from: '2025-09-22',
+			to: null,
+		});
+		/** What the sentence says for pieces of this cost sent back on this route. */
+		const said = (route: string, costs: number[], limit: number | null = 50_000) => {
+			const ids = costs.map((_, at) => `l${at}`);
+			const t = received({
+				ewayBillFromINR: limit,
+				lines: ids.map((id) => line(id, { quantity: 1, arrived: 1 })),
+				back: {
+					route,
+					nextNumber: 'TR/26-27/000008',
+					rates: [rate('5007', 5), rate('5301', 0)],
+					lines: ids.map((lineId, at) => ({
+						lineId,
+						hsn: at === 1 ? '5301' : '5007',
+						received: 1,
+						free: 1,
+						most: 1,
+						layers: [{ quantity: 1, unitCostINR: costs[at] }],
+					})),
+				},
+			});
+			page.start(t as never);
+			return page.ewayKey(t as never);
+		};
+		const [no, yes] = ['tr_back_eway_not_needed', 'tr_back_eway_needed'];
+		// ₹49,000 of goods: none on a challan; with 5% on a branch invoice ₹51,450, in one State or another.
+		expect(['challan', 'cgst_sgst', 'igst'].map((route) => said(route, [49_000]))).toEqual([no, yes, yes]);
+		// Exactly the limit needs none, a paisa above it does: at cost, and with the tax.
+		expect([said('challan', [50_000]), said('challan', [50_000.01])]).toEqual([no, yes]);
+		expect([said('igst', [47_619.05]), said('igst', [47_619.06])]).toEqual([no, yes]);
+		// Goods at no rate count at their cost beside taxed ones: ₹42,000 and ₹8,000.
+		expect([said('igst', [40_000, 8_000]), said('igst', [40_000, 8_000.01])]).toEqual([no, yes]);
+		// Pieces that stay here don't count.
+		expect(said('challan', [50_000, 5_000])).toBe(yes);
+		page.setSend(page.rows()[1]!.offer, 0);
+		expect(page.ewayKey(page.transfer() as never)).toBe(no);
+		expect(said('igst', [49_000], null)).toBeNull();
+		expect(page.ewayKey(received({ back: undefined }) as never)).toBeNull();
 	});
 
 	it('shows nothing without an offer, and does nothing before it knows the transfer', async () => {

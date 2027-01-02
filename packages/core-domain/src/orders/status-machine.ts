@@ -1,5 +1,7 @@
 import type { AllowedNextStatus, OrderStatus, StatusBlockReason, StatusNeed } from '@saha-textile/contracts';
 
+import { aboveEWayBillLimit } from '../edocs/eway-limit';
+
 /**
  * The order status machine (brief st01–st05, concern K4; owner OD12 cancellation rules).
  *
@@ -69,8 +71,8 @@ export interface StatusMachineSettings {
 	/** Business orders need the e-invoice IRN before Shipped while this is on (default on). */
 	eInvoiceRequired: boolean;
 	/**
-	 * Goods of this value or more need the e-way bill number before Shipped (shop orders too): Rule 138's limit from RS-GST
-	 * for the movement's day and State (`eWayBillLimitOn`); null with none in force (no e-way bill).
+	 * Goods above this value need the e-way bill number before Shipped (shop orders too): Rule 138's limit from RS-GST for
+	 * the movement's day and State (`eWayBillLimitOn`); null with none in force (no e-way bill).
 	 */
 	eWayBillThresholdINR: number | null;
 	/** True when a courier adapter is connected (none now). */
@@ -140,12 +142,12 @@ const NEEDS: Readonly<Partial<Record<OrderStatus, readonly StatusNeed[]>>> = {
 	cancelled: ['cancelReason'],
 };
 
-/** Whether the goods' value reaches Rule 138's limit in force (none in force: no e-way bill). */
+/** Whether the goods' value is above Rule 138's limit in force (`aboveEWayBillLimit`; none in force: no e-way bill). */
 export function eWayBillGateReached(
 	order: Pick<StatusMachineOrder, 'goodsINR'>,
 	settings: Pick<StatusMachineSettings, 'eWayBillThresholdINR'>,
 ): boolean {
-	return settings.eWayBillThresholdINR !== null && order.goodsINR >= settings.eWayBillThresholdINR;
+	return aboveEWayBillLimit(order.goodsINR, settings.eWayBillThresholdINR);
 }
 
 /** Whether this order needs an e-invoice IRN or an e-way bill before it ships. */

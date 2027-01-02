@@ -3,6 +3,8 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
+import { aboveEWayBillLimit, transferOutlookINR } from '@saha-textile/core-domain/eway-limit';
 import { firstValueFrom } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
@@ -54,19 +56,23 @@ export class TransferBackPopup {
 			0,
 		),
 	);
-	/** Their cost at the receiver, oldest layers first, as Dispatch would draw them (never past what the layers hold). */
-	readonly valueINR = computed(() => {
-		let paise = 0;
-		for (const { line, offer } of this.rows()) {
-			let left = this.sendOf(line);
+	/** Each piece's cost at the receiver, oldest layers first, as Dispatch would draw it (never past what the layers hold). */
+	private readonly costs = computed(() =>
+		this.rows().map(({ line, offer }) => {
+			const quantity = this.sendOf(line);
+			let left = quantity;
+			let paise = 0;
 			for (const layer of offer.layers) {
 				const take = Math.min(left, layer.quantity);
 				paise += Math.round(take * layer.unitCostINR * 100);
 				left -= take;
 			}
-		}
-		return paise / 100;
-	});
+			return { sku: line.sku, hsn: offer.hsn, quantity, valueINR: paise / 100 };
+		}),
+	);
+	readonly valueINR = computed(
+		() => this.costs().reduce((sum, { valueINR }) => sum + Math.round(valueINR * 100), 0) / 100,
+	);
 	readonly ready = computed(() => !this.busy() && this.pieces() > 0);
 
 	start(transfer: TransferView): void {
@@ -112,10 +118,18 @@ export class TransferBackPopup {
 		return amount === null ? '—' : money(amount, 'INR');
 	}
 
-	/** The e-way bill sentence for the new transfer at its cost: none in force, not needed under the limit, or needed. */
+	/**
+	 * The e-way bill sentence for the new transfer, judged as Dispatch will judge it (core `transferOutlookINR`): at cost on
+	 * a challan, with the tax of its branch invoice to another GSTIN. None while no limit is in force.
+	 */
 	ewayKey(t: TransferView): string | null {
-		if (t.ewayBillFromINR === null) return null;
-		return this.valueINR() < t.ewayBillFromINR ? 'tr_back_eway_not_needed' : 'tr_back_eway_needed';
+		if (!t.back || t.ewayBillFromINR === null) return null;
+		const { route, rates } = t.back;
+		const tax = route === 'challan' ? null : { intraState: route === 'cgst_sgst', on: istDay(t.asOf), rates };
+		const going = this.costs().filter(({ quantity }) => quantity > 0);
+		return aboveEWayBillLimit(transferOutlookINR(going, tax), t.ewayBillFromINR)
+			? 'tr_back_eway_needed'
+			: 'tr_back_eway_not_needed';
 	}
 
 	async confirm(): Promise<void> {

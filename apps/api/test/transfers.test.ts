@@ -619,7 +619,7 @@ describe('packing and dispatch (N5)', () => {
 		const t = await packing(s);
 		const sent = await s.service.pack(t.id, pack(t), s.principal, NOW);
 		expect(sent.status).toBe('in_transit');
-		expect((await s.service.view(t.id, s.principal)).ewayBillFromINR).toBeNull();
+		expect(await s.service.view(t.id, s.principal)).toMatchObject({ ewayBillFromINR: null, ewayBillNeeded: false });
 		const stock = await s.service.stockByLocation(
 			{ chip: 'all', page: 1, pageSize: 20 } as never,
 			s.principal,
@@ -665,6 +665,57 @@ describe('packing and dispatch (N5)', () => {
 		await s.service.request(ask(), s.principal, NOW);
 		const asked = [...s.store.values()].find((x) => x.status === 'requested') as StockTransfer;
 		await expect(s.service.pack(asked.id, pack(asked), s.principal, NOW)).rejects.toThrow('transfer_not_packing');
+	});
+
+	it('needs no e-way bill for a consignment of exactly the limit, and one a paisa above it, on a challan and an invoice', async () => {
+		// Two sarees cost ₹8,200; a branch invoice adds 5% to them.
+		for (const [toLocationId, value] of [
+			['loc_sl', 8_200],
+			['loc_aga', 8_610],
+			['loc_wb2', 8_610],
+		] as const) {
+			const at = setup({ threshold: value });
+			const free = await packing(at, ask({ toLocationId }));
+			expect(await at.service.view(free.id, at.principal)).toMatchObject({
+				ewayBillFromINR: value,
+				ewayValueINR: value,
+				ewayBillNeeded: false,
+			});
+			expect((await at.service.pack(free.id, pack(free), at.principal, NOW)).status).toBe('in_transit');
+			// Once it has left, its papers say the same.
+			expect((await at.service.view(free.id, at.principal)).ewayBillNeeded).toBe(false);
+
+			const over = setup({ threshold: value - 0.01 });
+			const held = await packing(over, ask({ toLocationId }));
+			expect((await over.service.view(held.id, over.principal)).ewayBillNeeded).toBe(true);
+			await expect(over.service.pack(held.id, pack(held), over.principal, NOW)).rejects.toThrow(
+				'transfer_cannot_dispatch:eway_bill_missing',
+			);
+			const sent = await over.service.pack(
+				held.id,
+				pack(held, { ewayBillNumber: '341012345678' }),
+				over.principal,
+				NOW,
+			);
+			expect((await over.service.view(sent.id, over.principal)).ewayBillNeeded).toBe(true);
+		}
+	});
+
+	it('judges two lines of one item on the invoice itself, whose second line draws on a dearer layer', async () => {
+		const s = setup({ threshold: 8_500 });
+		const line = { variantId: 'v_kan', quantity: 1 };
+		const t = await packing(s, ask({ toLocationId: 'loc_aga', lines: [line, line] }));
+		const { stock } = s.service as unknown as { stock: { consumeLayer: (id: string, q: number) => Promise<void> } };
+		stock.consumeLayer = async (id, quantity) => {
+			s.layers['v_kan'] = (s.layers['v_kan'] as { id: string; quantityRemaining: number }[]).map((layer) =>
+				layer.id === id ? { ...layer, quantityRemaining: layer.quantityRemaining - quantity } : layer,
+			);
+		};
+		// Each alone would take the ₹4,000 layer: ₹8,400 with tax. Together they come to ₹8,610.
+		expect(await s.service.view(t.id, s.principal)).toMatchObject({ ewayValueINR: 8_400, ewayBillNeeded: false });
+		await expect(s.service.pack(t.id, pack(t), s.principal, NOW)).rejects.toThrow(
+			'transfer_cannot_dispatch:eway_bill_missing',
+		);
 	});
 
 	it('prints the HSN the piece is sold under when it leaves, not the one it was asked for with (R5-08)', async () => {
@@ -1359,7 +1410,7 @@ describe('States and GSTINs (REQUEST-37)', () => {
 		expect(papers[1]).toEqual(papers[0]);
 	});
 
-	it('wants the e-way bill when the branch invoice with its tax reaches the limit, though the cost alone is below it', async () => {
+	it('wants the e-way bill when the branch invoice with its tax is above the limit, though the cost alone is below it', async () => {
 		// Cost 8,200 is under 8,500; with 5% IGST the consignment is 8,610.
 		const s = setup({ threshold: 8_500 });
 		const t = await packing(s, ask({ toLocationId: 'loc_aga' }));
@@ -1368,6 +1419,7 @@ describe('States and GSTINs (REQUEST-37)', () => {
 			crossGstin: true,
 			estimatedValueINR: 8_200,
 			ewayValueINR: 8_610,
+			ewayBillNeeded: true,
 		});
 		await expect(s.service.pack(t.id, pack(t), s.principal, NOW)).rejects.toThrow(
 			'transfer_cannot_dispatch:eway_bill_missing',
@@ -1899,9 +1951,11 @@ describe('turning a transfer round (brief "Refunds, fees and draft entries" B7-E
 		expect(page.back).toEqual({
 			route: 'challan',
 			nextNumber: 'TR/26-27/000099',
+			rates: [],
 			lines: [
 				{
 					lineId: got.lines[0]!.lineId,
+					hsn: '5007',
 					received: 2,
 					free: 2,
 					most: 2,
@@ -2049,7 +2103,10 @@ describe('turning a transfer round (brief "Refunds, fees and draft entries" B7-E
 			ratePercent: 5,
 		};
 		s.store.set(got.id, { ...got, crossGstin: true, branchInvoice: invoice });
-		expect((await s.service.view(got.id, s.principal)).back!.route).toBe('igst');
+		const igst = (await s.service.view(got.id, s.principal)).back!;
+		expect([igst.route, igst.lines[0]!.hsn]).toEqual(['igst', '5007']);
+		// The rates of its own HSN's chapter in force today, so the pop-up judges the e-way bill limit with the tax; no others.
+		expect(igst.rates.map((rate) => [rate.code, rate.ratePercent])).toEqual([['50', 5]]);
 		s.store.set(got.id, { ...got, crossGstin: true, branchInvoice: { ...invoice, toGstin: '19DBYPS6736R2ZY' } });
 		expect((await s.service.view(got.id, s.principal)).back!.route).toBe('cgst_sgst');
 	});

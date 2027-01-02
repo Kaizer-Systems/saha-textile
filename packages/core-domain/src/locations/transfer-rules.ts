@@ -181,6 +181,29 @@ export function branchInvoice<L extends BranchInvoiceLine>(
 	};
 }
 
+/**
+ * What a transfer's consignment is worth for Rule 138's e-way bill limit (`aboveEWayBillLimit` compares): on a delivery
+ * challan within one GSTIN the goods at cost, as no tax is charged; on a branch invoice to another GSTIN what the invoice
+ * comes to with its tax.
+ */
+export function transferConsignmentINR(sent: { valueINR: number }, invoice: { totalINR: number } | null): number {
+	return invoice?.totalINR ?? sent.valueINR;
+}
+
+/**
+ * The same for a transfer that has not left yet, as Dispatch will judge it: its lines at cost and, when it goes to another
+ * GSTIN, the tax its branch invoice would charge on the day `tax` names. A line Dispatch would refuse (no HSN, or no rate
+ * for it) leaves the cost.
+ */
+export function transferOutlookINR(
+	lines: readonly BranchInvoiceLine[],
+	tax: { intraState: boolean; on: string; rates: readonly TaxRuleEntry[] } | null,
+): number {
+	const valueINR = rupees(lines.reduce((sum, line) => sum + paise(line.valueINR), 0));
+	const built = tax && branchInvoice(lines, tax.intraState, tax.on, tax.rates);
+	return transferConsignmentINR({ valueINR }, built?.problems.length ? null : built);
+}
+
 const HEADS = ['igst', 'cgst', 'sgst'] as const;
 const headPaise = (input: { igstINR: number; cgstINR?: number; sgstINR?: number }) => ({
 	igst: paise(input.igstINR),

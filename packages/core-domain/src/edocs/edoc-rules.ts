@@ -15,6 +15,7 @@ import {
 	istDay,
 	readDayMonthYear,
 } from '../days/days';
+import { aboveEWayBillLimit } from './eway-limit';
 
 /**
  * E-invoice and e-way bill rules (accounts brief addendum 2; owner 23 Nov 2026). Pure: the API builds the
@@ -387,7 +388,7 @@ export function withinGovTolerance(passed: number, calculated: number): boolean 
 const DOC_NUMBER = /^[a-zA-Z1-9][a-zA-Z0-9/-]{0,15}$/;
 
 /**
- * Rule 138 (owner lock, 12 Dec 2026): the goods value from which a movement needs an e-way bill on its day, from RS-GST:
+ * Rule 138 (owner lock, 12 Dec 2026): the goods value above which a movement needs an e-way bill on its day, from RS-GST:
  * for goods moving within one State, that State's own limit (`ewaybill_value_limit_state` naming it) first; otherwise,
  * or without one, the general limit (`ewaybill_value_limit`). Null with neither in force (no e-way bill then).
  */
@@ -545,7 +546,7 @@ export function eWayBillProblems(
 	},
 ): EDocProblem[] {
 	const problems: EDocProblem[] = [];
-	if (sale.totals.totalINR < context.thresholdINR && sale.documentType !== 'deliveryChallan')
+	if (!aboveEWayBillLimit(sale.totals.totalINR, context.thresholdINR) && sale.documentType !== 'deliveryChallan')
 		problems.push('ewb_below_threshold');
 	if (!sale.lines.some((l) => !l.isService)) problems.push('ewb_goods_needed');
 	problems.push(...addressProblems(sale));
@@ -569,12 +570,12 @@ export function eWayBillProblems(
 	return [...new Set(problems)];
 }
 
-/** Whether a document needs an e-way bill at all (goods of the threshold or more on the move). */
+/** Whether a document needs an e-way bill at all (goods above the threshold on the move). */
 export function eWayBillNeeded(
 	sale: Pick<EDocSale, 'lines' | 'totals' | 'documentType'>,
 	thresholdINR: number,
 ): boolean {
-	return sale.lines.some((l) => !l.isService) && sale.totals.totalINR >= thresholdINR;
+	return sale.lines.some((l) => !l.isService) && aboveEWayBillLimit(sale.totals.totalINR, thresholdINR);
 }
 
 /** Whether a document needs an e-invoice: business buyer, export or SEZ, from an enabled GSTIN. */

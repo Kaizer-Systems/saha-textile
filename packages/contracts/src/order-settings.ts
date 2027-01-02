@@ -54,7 +54,7 @@ export const OrderSettings = z.object({
 	/**
 	 * E-invoice and e-way bill before Shipped (`DEC-EDOCS-GATE`, owner 2026-11-20: "Block when required").
 	 * Shipped stays off, with the reason, until the IRN is in while `eInvoiceRequired` is on (business
-	 * orders; the CA confirms the turnover test), and, for goods of Rule 138's limit or more (RS-GST, by the
+	 * orders; the CA confirms the turnover test), and, for goods above Rule 138's limit (RS-GST, by the
 	 * movement's day and States), the e-way bill number (shop orders included).
 	 */
 	eInvoiceRequired: z.boolean().default(true),

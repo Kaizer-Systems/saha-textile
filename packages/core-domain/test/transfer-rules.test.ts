@@ -17,9 +17,12 @@ import {
 	transferLeftAt,
 	transferLeftOn,
 	transferReceivePosting,
+	transferConsignmentINR,
+	transferOutlookINR,
 	transferRegistrationProblem,
 	transitLossInputTax,
 } from '../src/locations/transfer-rules';
+import { aboveEWayBillLimit } from '../src/edocs/eway-limit';
 import { HSN_RATES } from '../src/templates/law-packs';
 
 /** RS-HSN-RATES as shipped (owner lock 12 Dec 2026: rates are data), read on a day after the 22 Sep 2025 bands. */
@@ -523,5 +526,43 @@ describe('the day a transfer left', () => {
 		expect(transferLeftAt({ timeline: [packed], updatedAt: '2027-03-31T20:30:00.000Z' } as never)).toBe(
 			'2027-03-31T20:30:00.000Z',
 		);
+	});
+});
+
+describe('the value a transfer’s e-way bill is judged on (Rule 138)', () => {
+	const piece = (sku: string, valueINR: number, hsn: string | null = '5007') => ({
+		sku,
+		hsn,
+		quantity: 1,
+		valueINR,
+	});
+	const igst = { intraState: false, on: DAY, rates: RATES };
+	const halves = { ...igst, intraState: true };
+	const needed = (valueINR: number) => aboveEWayBillLimit(valueINR, 50_000);
+
+	it('is the cost on a challan, and the invoice with its tax to another GSTIN', () => {
+		const lines = [piece('a', 30_000), piece('b', 18_000)];
+		expect(transferOutlookINR(lines, null)).toBe(48_000);
+		expect(transferOutlookINR(lines, igst)).toBe(50_400);
+		expect(transferOutlookINR(lines, halves)).toBe(50_400);
+		expect([null, igst, halves].map((tax) => needed(transferOutlookINR(lines, tax)))).toEqual([false, true, true]);
+	});
+
+	it('needs no e-way bill at the limit exactly, and one a paisa above it', () => {
+		expect(needed(transferOutlookINR([piece('a', 50_000)], null))).toBe(false);
+		expect(needed(transferOutlookINR([piece('a', 50_000.01)], null))).toBe(true);
+		expect(transferOutlookINR([piece('a', 47_619.05)], igst)).toBe(50_000);
+		expect(needed(transferOutlookINR([piece('a', 47_619.05)], igst))).toBe(false);
+		expect(needed(transferOutlookINR([piece('a', 47_619.06)], igst))).toBe(true);
+	});
+
+	it('leaves the cost for a line Dispatch would refuse, with no HSN or no rate', () => {
+		expect(transferOutlookINR([piece('a', 48_000), piece('b', 100, null)], igst)).toBe(48_100);
+		expect(transferOutlookINR([piece('a', 48_000, '0000')], igst)).toBe(48_000);
+	});
+
+	it('is what its papers came to once it has left', () => {
+		expect(transferConsignmentINR({ valueINR: 48_000 }, null)).toBe(48_000);
+		expect(transferConsignmentINR({ valueINR: 48_000 }, { totalINR: 50_400 })).toBe(50_400);
 	});
 });

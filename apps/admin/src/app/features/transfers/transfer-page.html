@@ -640,7 +640,7 @@
 						<li class="py-1">
 							<b>{{ 'tr_eway_bill' | transloco }}</b>
 							<span class="d-block">
-								{{ t.ewayBillNumber ?? (((t.may.ewayBill || t.undo) && !ewayNeededNow(t) ?
+								{{ t.ewayBillNumber ?? (((t.may.ewayBill || t.undo) && !t.ewayBillNeeded ?
 								'tr_eway_not_needed' : 'tr_eway_from') | transloco: { from: rupees(t.ewayBillFromINR) })
 								}}
 							</span>
@@ -652,7 +652,7 @@
 							/>
 							}
 							<!-- E-way bill actions brief EW6C: goods on their way with no bill take a new one here. -->
-							@if (t.may.ewayBill) { @if (ewayNeededNow(t)) {
+							@if (t.may.ewayBill) { @if (t.ewayBillNeeded) {
 							<div
 								class="alert alert-warning d-flex align-items-start mt-2 mb-2 gap-2 py-2"
 								id="tr_ewb_needed"

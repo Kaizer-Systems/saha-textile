@@ -159,9 +159,8 @@ export class TransferPage {
 		if (!t) return [];
 		const done = t.lines.reduce((sum, l) => sum + this.packedOf(l), 0);
 		const needed = t.lines.reduce((sum, l) => sum + l.quantity, 0);
-		// Judged as Dispatch judges it: a branch invoice with its tax (browser check, 1 Dec).
-		// Rule 138's limit as the API reads it from RS-GST (owner lock); none in force: no e-way bill.
-		const ewayNeeded = t.ewayBillFromINR !== null && (t.ewayValueINR ?? t.estimatedValueINR) >= t.ewayBillFromINR;
+		// As Dispatch will judge it: the API compares the consignment with Rule 138's limit (RS-GST), never this page.
+		const ewayNeeded = t.ewayBillNeeded;
 		const number = this.ewayOf(t).trim();
 		const validUntil = istInstant(this.validOf(t));
 		// EW6B: a number, needed or typed anyway, is kept only with the portal's two dates (EB-D6).
@@ -340,11 +339,6 @@ export class TransferPage {
 		});
 		const picked = (await popup.result.catch(() => null)) as FmPicked[] | null;
 		return picked?.[0] ? { assetId: picked[0].assetId, name: picked[0].name } : null;
-	}
-
-	/** After Dispatch: whether the consignment needs a bill, as Dispatch judged it (a branch invoice with its tax). */
-	ewayNeededNow(t: TransferView): boolean {
-		return t.ewayBillFromINR !== null && (t.branchInvoice?.totalINR ?? t.valueINR) >= t.ewayBillFromINR;
 	}
 
 	/** EW6C (EB-D8, EB-D9): the pop-up for a new bill on goods already on their way with none. */

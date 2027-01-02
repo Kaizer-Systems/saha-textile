@@ -476,6 +476,9 @@
 				/>
 				}
 			</select2>
+			@if (noBoxHere()) {
+			<small class="help-text d-block">{{ 'cash_problem_cash_box_none_here' | transloco }}</small>
+			}
 		</div>
 		}
 		<div class="col-md-4">

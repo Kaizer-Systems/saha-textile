@@ -27,7 +27,7 @@ const SHUT = {
 };
 
 /** The pop-up filled in for ₹4,000 of the claim; `answer` is what the person says to "Book it on 1 Dec 2026?". */
-async function filled(answer: boolean) {
+async function filled(answer: boolean, chart: object = { groups: [], ledgers: [] }, permissions: string[] = []) {
 	const claimPaid = vi
 		.fn((_id: string, _write: object) => of({ id: 'tr_1' }))
 		.mockReturnValueOnce(throwError(() => SHUT) as never);
@@ -37,8 +37,8 @@ async function filled(answer: boolean) {
 		providers: [
 			{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
 			{ provide: TransfersGateway, useValue: { claimPaid } },
-			{ provide: LedgerGateway, useValue: { chart: () => of({ groups: [], ledgers: [] }) } },
-			{ provide: AuthStore, useValue: { permissions: () => [] } },
+			{ provide: LedgerGateway, useValue: { chart: () => of(chart) } },
+			{ provide: AuthStore, useValue: { permissions: () => permissions } },
 			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
 			{
 				provide: NgbModal,
@@ -54,6 +54,24 @@ async function filled(answer: boolean) {
 	popup.reference.set('NEFT 1');
 	return { popup, claimPaid, close };
 }
+
+describe('where the carrier’s money may go (R4-18)', () => {
+	it('is a bank or a cash box of the person’s own location; with neither it says why', async () => {
+		const tills = (othersCashBoxes: string[]) => ({
+			groups: [{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null }],
+			ledgers: ['bar', 'gar'].map((id) => ({ id, name: id, groupId: 'g_cash', active: true })),
+			othersCashBoxes,
+		});
+		const offered = async (chart: object, permissions = ['accounts.index']) => {
+			const { popup } = await filled(true, chart, permissions);
+			return [popup.into().map((l) => l.id), popup.noLedgers()];
+		};
+		expect(await offered(tills(['gar']))).toEqual([['bar'], null]);
+		expect(await offered(tills(['bar', 'gar']))).toEqual([[], 'none_here']);
+		expect(await offered({ groups: [], ledgers: [] })).toEqual([[], 'none']);
+		expect(await offered(tills([]), [])).toEqual([[], 'not_allowed']);
+	});
+});
 
 describe('Carrier paid, for money that came in a shut month', () => {
 	it('is sent again with the first open day once the person accepts it: the day it came stays', async () => {

@@ -9,6 +9,7 @@ import { dateSaid } from '@core/date-rules/date-refusal';
 import { eachOnce } from '@core/interceptors/once-saves';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { apiIssueParams, apiProblem, refusalValues } from '@core/purchasing/purchasing-format';
+import { cashBoxRefusalKey } from '@shared/util/place-refusal';
 
 import { QUIET } from '../purchasing/purchasing.gateway';
 
@@ -244,6 +245,8 @@ export function transferProblem(
 	// A refused day says which days work, in the calendar's own words.
 	const day = dateSaid(error, (key, values) => transloco.translate(key, values));
 	if (day) return day;
+	const box = cashBoxRefusalKey(error);
+	if (box) return { key: box, params: {} };
 	const message = apiProblem(error, 'cash_failed');
 	const params = apiIssueParams(error);
 	const say = (key: string, values: Record<string, string>): string => transloco.translate(key, values);

@@ -57,6 +57,11 @@ describe('a refused step on an asset', () => {
 		expect(assetProblem(words, refused('already_disposed', { date: '2026-04-05' }))).toBe(
 			'Disposed of on 5 Apr 2026',
 		);
+		// R4-18: a cash box of another location, and an asset of one.
+		expect(assetProblem(words, refused('location_out_of_scope', { cashBox: 1 }))).toBe(
+			'payroll_problem_location_out_of_scope',
+		);
+		expect(assetProblem(words, refused('location_out_of_scope'))).toBe('location_problem_location_out_of_scope');
 		expect(assetProblem(words, refused('unheard_of'))).toBe('assets_problem_failed');
 		expect(assetProblem(words, new Error('down'))).toBe('assets_problem_failed');
 	});

@@ -10,6 +10,7 @@ import {
 	type OnInit,
 	output,
 	signal,
+	untracked,
 	viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -287,13 +288,38 @@ export class PeriodPicker implements OnInit {
 		return range ? `${range.from} ${range.to}` : '';
 	});
 
+	/** The first day somebody has clicked, until they click the last one. */
+	private begun: string | null = null;
+	private isOpen = false;
+	/** The page's own range changed after that click: it is shown if the menu shuts without a last day. */
+	private isLate = false;
+
 	constructor() {
 		inject(DateBoxI18n).reason = (day) => this.why(day);
-		effect(() => this.takeHeld());
+		effect(() => {
+			this.held();
+			this.noEnd();
+			if (untracked(() => this.keepsFirst())) this.isLate = true;
+			else this.takeHeld();
+		});
+	}
+
+	/** In the open menu a clicked first day stays when the page's own range changes, if the limits still allow it. */
+	private keepsFirst(): boolean {
+		if (!this.isOpen || !this.begun) return false;
+		const limits = this.limits();
+		return !limits || dateProblem(this.begun, limits) === null;
+	}
+
+	/** No first day is left without its last, and no range of the page waits for one. */
+	private settle(): void {
+		this.begun = null;
+		this.isLate = false;
 	}
 
 	/** The days of the page's own range, in place of what was picked here. */
 	private takeHeld(): void {
+		this.settle();
 		const [from = '', to = ''] = this.held().split(' ');
 		this.fromDate.set(this.dateOf(from));
 		this.toDate.set(this.dateOf(to));
@@ -352,7 +378,8 @@ export class PeriodPicker implements OnInit {
 	opened(open: boolean): void {
 		this.told.set(null);
 		this.turned.emit(open);
-		if (this.ends()) this.takeHeld();
+		this.isOpen = open;
+		if (this.ends() || this.isLate) this.takeHeld();
 		if (!open) return;
 		this.hoveredDate.set(null);
 		this.todayRead.set(istDay(new Date()));
@@ -383,6 +410,7 @@ export class PeriodPicker implements OnInit {
 	choose(preset: PeriodPreset, dropdown: NgbDropdown): void {
 		this.selected.set(preset);
 		if (preset === 'custom') return;
+		this.settle();
 		this.fromDate.set(null);
 		this.toDate.set(null);
 		this.emit({ period: preset });
@@ -399,6 +427,7 @@ export class PeriodPicker implements OnInit {
 	chooseNoEnd(dropdown: NgbDropdown): void {
 		const from = this.fromDate();
 		if (!from) return;
+		this.settle();
 		this.toDate.set(null);
 		this.endless.set(true);
 		this.picked.emit({ period: 'custom', from: dayValue(from) });
@@ -418,6 +447,7 @@ export class PeriodPicker implements OnInit {
 		this.told.set(null);
 		const from = this.fromDate();
 		if (from && this.ending() && !date.before(from)) {
+			this.settle();
 			this.toDate.set(date);
 			this.endless.set(false);
 			this.emit({
@@ -428,6 +458,7 @@ export class PeriodPicker implements OnInit {
 			this.shutIt(dropdown);
 			return;
 		}
+		this.begun = dayValue(date);
 		this.fromDate.set(date);
 		this.toDate.set(null);
 		this.endless.set(false);

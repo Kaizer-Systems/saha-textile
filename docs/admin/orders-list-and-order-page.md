@@ -256,7 +256,9 @@ Once a tax invoice of the order is issued, the invoice keeps the address it prin
 
 ## History
 
-The History is a list, newest first: when and who, then what happened, then a chip for each message that went to the customer. It records the order being created, each status step with its details, comments, payments and payment requests, lines added or removed, the invoice address, the day to ship on or after, e-documents, parcels, coupons, disputes, where the order goes from, pieces left out or swapped, each tax invoice, held money given back or used, and a salesman changed. Its words are a map over the contract's own list of history kinds, so a kind without words does not compile.
+The History is a list, newest first: when and who, then what happened, then a chip for each message that went to the customer. It records the order being created, each status step with its details, comments, payments and payment requests, lines added or removed, the invoice address, the day to ship on or after, e-documents, parcels, coupons, disputes, where the order goes from, each stock-out note printed, pieces left out or swapped, each tax invoice, held money given back or used, and a salesman changed. Its words are a map over the contract's own list of history kinds, so a kind without words does not compile.
+
+"Stock-out note SN/… printed" names who printed the note first and when. The note itself keeps that first print (`printedAt`, `printedBy`), made from **Print** on its card or opened from the Documents card while the note is open, and the row is read from it at each request. Printing or opening the note again adds no row.
 
 ## How the page stays right
 

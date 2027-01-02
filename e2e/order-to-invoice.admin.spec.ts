@@ -211,6 +211,10 @@ test.describe('From a paid order to its tax invoice, when a piece can’t go or 
 			note.getByRole('button', { name: 'Print' }).click(),
 		]);
 
+		// Picture 5: the History says so, once, by whom.
+		const printed = page.locator('li', { hasText: /Stock-out note SN\/\S+ printed/ });
+		await expect(printed).toHaveCount(1);
+
 		// Picture 2: the invoice covers the good piece; the rest is held unless another choice is made.
 		await makeInvoice.click();
 		await expect(popup(page)).toContainText('Left out');

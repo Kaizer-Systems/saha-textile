@@ -534,6 +534,29 @@ describe('the order page service', () => {
 		expect((await harness().service.detail('ord_1', NOW)).staff).toEqual({});
 	});
 
+	it('shows each stock-out note’s first print in the history, in its place by time, read from the note', async () => {
+		const at = (time: string) => `2026-11-19T${time}:00.000Z`;
+		const entry = (time: string, kind: string) => ({ at: at(time), by: null, byName: null, kind, detail: {} });
+		const order = makeOrder({ history: [entry('10:00', 'created'), entry('11:00', 'invoice')] as never });
+		const made = harness({ order, staff: { adm_7: { displayName: 'Mita Pal' } } });
+		const notes = [
+			{ number: 'SN/26-27/000008', printedAt: at('11:30'), printedBy: null },
+			{ number: 'SN/26-27/000007', printedAt: null, printedBy: null },
+			{ number: 'SN/26-27/000006', printedAt: at('10:00'), printedBy: 'adm_7' },
+		];
+		Object.assign(made.service, { stockOutNotes: { forOrder: async () => notes } });
+		const detail = await made.service.detail('ord_1', NOW);
+		expect(detail.order.history.map(({ kind, at: when, by, detail: kept }) => [kind, when, by, kept])).toEqual([
+			['created', at('10:00'), null, {}],
+			['notePrinted', at('10:00'), 'adm_7', { note: 'SN/26-27/000006' }],
+			['invoice', at('11:00'), null, {}],
+			['notePrinted', at('11:30'), null, { note: 'SN/26-27/000008' }],
+		]);
+		expect(detail.staff).toEqual({ adm_7: 'Mita Pal' });
+		// The order itself keeps no copy of it.
+		expect(order.history.map(({ kind }) => kind)).toEqual(['created', 'invoice']);
+	});
+
 	it('names who made the order’s wallet entries, PayPal refunds and disputes (W12–W18)', async () => {
 		const names = Object.fromEntries(
 			['w', 'r', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6'].map((id) => [`adm_${id}`, { displayName: `Name ${id}` }]),

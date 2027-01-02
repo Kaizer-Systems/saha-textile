@@ -41,6 +41,7 @@ import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
 import { CompanyService } from '../src/company/company.service';
+import { DocumentFormatsService } from '../src/documents/document-formats.service';
 import { invoicePaymentLine } from '../src/documents/payment-line';
 import { NOTIFICATION_PORT } from '../src/infra/tokens';
 import { MoneyLandingService } from '../src/ledger/money-landing';
@@ -525,5 +526,32 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 			'Nothing to pay: the discounts cover the whole order',
 		);
 		expect((await stored(id)).status).toBe('packed');
+	});
+
+	it('keeps who printed its note first while two print it and a piece is marked, and shows it once in the history', async () => {
+		vi.spyOn(app.get(DocumentFormatsService, { strict: false }), 'renderActive').mockResolvedValue(
+			new Uint8Array([37]),
+		);
+		const id = await paidOrder([tant, kurta]);
+		const desk = service(app, StockOutNotesService);
+		const [note] = (await desk.list(id, owner)) as StockOutNote[];
+		const printsIn = async () =>
+			(await admin().detail(id)).order.history.filter(({ kind }) => kind === 'notePrinted');
+		expect(await printsIn()).toEqual([]);
+		const mark = StockOutRowWrite.parse({ check: 'good', revision: note?.revision });
+		const noteId = note?.id ?? '';
+		const [printed] = await Promise.all([
+			raceAtOnce(2, () => desk.print(id, noteId, owner)),
+			// Refused when a print was kept first: the screen reads the note again and the piece is marked then.
+			desk.check(id, noteId, note?.rows[0]?.rowId ?? '', mark, owner).catch(() => null),
+		]);
+		expect(printed.filter((one) => one.ok)).toHaveLength(2);
+		const first = await printsIn();
+		expect(first).toMatchObject([{ by: OWNER_ID, detail: { note: note?.number } }]);
+		// Printed or opened again: the first print stands, with its own hour.
+		await desk.print(id, noteId, owner);
+		expect(await printsIn()).toEqual(first);
+		// Read from the note: the order keeps no copy.
+		expect((await stored(id)).history.map(({ kind }) => kind)).not.toContain('notePrinted');
 	});
 });

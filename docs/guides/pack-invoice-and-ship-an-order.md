@@ -74,7 +74,7 @@ Each location the order goes from has its own **Stock-out note** card, with the 
     - **Send another one of the same**, when the shelf holds a spare. The line under the choice says how many more are here.
     - **Leave it out**. The piece is taken off this order and its price is left for the buyer. With no spare here, this is the only choice.
 
-The first print or mark moves a Placed order to **Processing**. Every mark is saved as you make it, so two people can share a note. The line under the table counts progress: "3 of 4 checked: 2 good, 1 can't go."
+The first print or mark moves a Placed order to **Processing**. The order's **History** says who printed the note first, and when. Every mark is saved as you make it, so two people can share a note. The line under the table counts progress: "3 of 4 checked: 2 good, 1 can't go."
 
 A made-to-order piece shows **Being made** until it is ready. Mark it **Good** when it is; it then goes on this note's tax invoice.
 

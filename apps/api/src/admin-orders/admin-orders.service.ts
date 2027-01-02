@@ -979,11 +979,13 @@ export class AdminOrdersService implements OnModuleInit {
 		const held = disputeHoldReason({ ...order, ...live });
 		const invoicedINR = await this.invoicedTotal(id);
 		const payLinks = this.payLinkConfig ? new PayLinks(this.payLinkConfig) : null;
+		const history = await this.historyWithPrints(order);
 		return {
 			// "On the invoice" is what the issued tax invoices state, added here so no screen adds invoices up itself.
 			order: {
 				...((await this.pictures?.today(order)) ?? order),
 				...live,
+				history,
 				balance: live.balance && invoicedINR !== null ? { ...live.balance, invoicedINR } : live.balance,
 			},
 			payments,
@@ -1019,7 +1021,7 @@ export class AdminOrdersService implements OnModuleInit {
 			courierNames,
 			staff: await this.staffNames([
 				order.createdBy,
-				...order.history.map((entry) => entry.by),
+				...history.map((entry) => entry.by),
 				...payments.map((payment) => payment.recordedBy),
 				...requests.map((request) => request.createdBy),
 				...moneyStaff,
@@ -1045,6 +1047,23 @@ export class AdminOrdersService implements OnModuleInit {
 				: {}),
 			...(moneyUsed.length ? { moneyUsed } : {}),
 		};
+	}
+
+	/**
+	 * Picture 5: the order's history with each stock-out note's first print in its place by time, by whom and when. It
+	 * is read from the note at each request and never copied to the order. A note keeps its first print only, so one
+	 * printed or opened again adds no second row.
+	 */
+	private async historyWithPrints(order: Order): Promise<OrderHistoryEntry[]> {
+		const history = [...order.history];
+		for (const { number, printedAt, printedBy } of (await this.stockOutNotes?.forOrder(order.id)) ?? []) {
+			if (!printedAt) continue;
+			const row = historyEntry({ id: printedBy, name: null }, printedAt, 'notePrinted', {
+				detail: { note: number },
+			});
+			history.splice(history.findLastIndex((entry) => entry.at <= printedAt) + 1, 0, row);
+		}
+		return history;
 	}
 
 	/**

@@ -10,6 +10,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { bellReads } from '@core/bell/bell-reads.testing';
 import { MediaGateway } from '@core/media/media.gateway';
 import { SettingStore } from '@core/state/setting.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -108,10 +109,15 @@ describe('simple screens', () => {
 	});
 
 	it('lists the notifications', () => {
-		const page = bare(Notification).componentInstance;
+		const page = bare(Notification, [bellReads([{ line: 'note-2', count: 1 }]).provider]).componentInstance;
 		expect(page.notifications()).toEqual([]);
 		notifications.set({ data: [{ id: 1 }] });
 		expect(page.notifications()).toEqual([{ id: 1 }]);
+		// One read in the bell, or read before, is not unread here.
+		const unread = [{ id: '1' }, { id: '2' }, { id: '3', read_at: '2026-12-01' }].map((note) =>
+			page.isUnread(note as never),
+		);
+		expect(unread).toEqual([true, false, false]);
 	});
 
 	it('lists the shipping countries, with a no-op delete', async () => {

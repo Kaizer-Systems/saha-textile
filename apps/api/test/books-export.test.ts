@@ -75,6 +75,8 @@ function build(
 		balances?: Record<string, Record<string, number>>;
 		/** The period has more changes than the edit log is read for. */
 		tooManyChanges?: boolean;
+		/** Ledgers beside the chart's own. */
+		ledgers?: { id: string; name: string; groupId: string; nature?: string; roles?: string[] }[];
 	} = {},
 ) {
 	const pages = options.pages ?? [{ items: VOUCHERS, total: 3 }];
@@ -83,7 +85,7 @@ function build(
 		balancesAt: async () => ({}),
 	};
 	const ledger = {
-		chart: async () => CHART,
+		chart: async () => ({ ...CHART, ledgers: [...CHART.ledgers, ...(options.ledgers ?? [])] }),
 		balancesAtLocations: vi.fn(
 			async (day: string, _principal: unknown, only: readonly string[]) =>
 				(options.balances ?? {})[`${day}|${only.join(',')}`] ?? {},
@@ -221,6 +223,33 @@ describe('exporting the books (W4)', () => {
 		expect(parent('Lost')).toEqual(['Suspense A/c', '0.00']);
 		// Only the bar's voucher: the shop's has no line here, and the closing entries never leave.
 		expect(file.text.match(/<VOUCHERNUMBER>([^<]*)</g)).toEqual(['<VOUCHERNUMBER>JV/1<']);
+	});
+
+	it('opens income and expense by this books year only, and the earlier result in the profit and loss account (R2-10)', async () => {
+		const ledgers = [
+			{ id: 'led_sales', name: 'Sales', groupId: 'g_odd', nature: 'income' },
+			{ id: 'led_rent', name: 'Rent', groupId: 'g_odd', nature: 'expense' },
+			{ id: 'led_pl', name: 'Profit and loss account', groupId: 'g_cap', roles: ['profit_and_loss'] },
+		];
+		// An earlier year's sales and rent still stand in their own ledgers.
+		const yearEnd = { led_cash: 70_000, led_sales: -100_000, led_rent: 30_000 };
+		const october = { led_cash: 110_000, led_sales: -150_000, led_rent: 40_000 };
+		const openings = async (from: string, balances: Record<string, Record<string, number>>) => {
+			const { service } = build({ ledgers, balances });
+			const { text } = await service.export(query('tally_xml', { from }), owner);
+			return Object.fromEntries(
+				[...text.matchAll(/<LEDGER NAME="([^"]*)"[^>]*>.*?<OPENINGBALANCE>([^<]*)</g)]
+					.map((found) => [found[1], Number(found[2])] as const)
+					.filter(([, amount]) => amount),
+			);
+		};
+		const first = await openings('2026-04-01', { '2026-03-31|': yearEnd });
+		// Tally writes a debit as a negative amount.
+		expect(first).toEqual({ Cash: -700, 'Profit and loss account': 700 });
+		const middle = await openings('2026-11-01', { '2026-03-31|': yearEnd, '2026-10-31|': october });
+		expect(middle).toEqual({ Cash: -1_100, Sales: 500, Rent: -100, 'Profit and loss account': 700 });
+		for (const opened of [first, middle])
+			expect(Object.values<number>(opened).reduce((sum, amount) => sum + amount, 0)).toBe(0);
 	});
 
 	it('refuses a period that ends before it starts', async () => {

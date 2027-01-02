@@ -8,6 +8,7 @@ import { NgbRatingConfig } from '@ng-bootstrap/ng-bootstrap';
 import { Observable, filter } from 'rxjs';
 
 import { ThemeModeStore } from '@core/brand/theme-mode';
+import { KeptStockAlerts } from '@core/catalog/kept-stock-alerts';
 import { countdownKey } from '@core/events/event-popup-rules';
 import { ShopEvents } from '@core/events/shop-events';
 import { LocaleSeo } from '@core/i18n/locale-seo';
@@ -47,6 +48,8 @@ export class App {
 	private readonly themeMode = inject(ThemeModeStore);
 	/** New pages open at the top; Back returns to the saved position. */
 	private readonly scrollMemory = inject(ScrollMemory);
+	/** Sends a "tell me when it's back" that was asked before signing in. */
+	private readonly keptStockAlerts = inject(KeptStockAlerts);
 
 	siteConfig$: Observable<ISiteConfig> = toObservable(this.siteConfigStore.siteConfig) as Observable<ISiteConfig>;
 

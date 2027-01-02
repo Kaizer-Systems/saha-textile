@@ -111,7 +111,10 @@ interface Parts {
 	waiting?: { billNumber: string }[];
 }
 
+const STEP = { session: 'tx' };
+
 function build(parts: Parts = {}) {
+	const keptAs: string[] = [];
 	const orders = {
 		findById: vi.fn(async () => ('found' in parts ? parts.found : order())),
 		list: vi.fn(async () => ({ items: [order({ status: 'sent', expectedBy: '2026-11-01' })], total: 1 })),
@@ -121,6 +124,7 @@ function build(parts: Parts = {}) {
 		}),
 		remove: vi.fn(async () => undefined),
 	};
+	const record = vi.fn(async (_entry: unknown) => undefined);
 	const support = {
 		today: () => TODAY,
 		settings: async () => ({
@@ -128,12 +132,25 @@ function build(parts: Parts = {}) {
 			defaultDeliverTo: '',
 			...parts.settings,
 		}),
-		record: vi.fn(async () => undefined),
+		record,
 		nameOf: async () => 'Rina',
 		guardStale: async <T>(work: () => Promise<T>) => work(),
 		// An order's number is taken in the transaction that saves it.
-		inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
-		adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+		inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work(STEP),
+		adding: async <T>(
+			_kind: string,
+			work: (context: unknown) => Promise<T>,
+			added: (made: T) => { id: string },
+		) => {
+			const made = await work(STEP);
+			keptAs.push(added(made).id);
+			return made;
+		},
+		savedWithLine: async (step: (context: unknown) => Promise<number>, entry: unknown) => {
+			const version = await step(STEP);
+			await record(entry);
+			return version;
+		},
 		shopDetails: async () => ({ legalName: 'Saha Textile', gstin: null, address: 'Kolkata' }),
 		activity: vi.fn(async () => [{ id: 'a1' }]),
 	};
@@ -161,7 +178,20 @@ function build(parts: Parts = {}) {
 		undefined,
 		dayChecks({ now: `${TODAY}T06:00:00.000Z` }),
 	);
-	return { service, orders, support, document };
+	return { service, orders, support, document, keptAs };
+}
+
+/** The mailbox of an order's email: the mail made ready, kept in the order's step, then sent. */
+function mailbox() {
+	const drop = vi.fn(async () => undefined);
+	const item = { id: 'outbox_1' };
+	return {
+		drop,
+		item,
+		readyMail: vi.fn(async () => ({ item, drop })),
+		keepMail: vi.fn(async () => item),
+		sendKept: vi.fn(async () => undefined),
+	};
 }
 
 describe('purchase orders: reading', () => {
@@ -299,9 +329,10 @@ describe('purchase orders: delete, copy, receive, close and cancel', () => {
 		});
 		const { service, orders, support } = build();
 		await service.remove('po_1', 'adm_1');
-		expect(orders.remove).toHaveBeenCalledWith('po_1');
+		expect(orders.remove).toHaveBeenCalledWith('po_1', STEP);
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: 'Rina deleted draft order PO/26-27/000001 for Bishnupur Weavers.' }),
+			STEP,
 		);
 	});
 
@@ -541,7 +572,7 @@ describe('purchase orders: sending', () => {
 	});
 
 	it('marks an order sent by hand, snapshotting the shop details once', async () => {
-		const { service, support } = build();
+		const { service, support, keptAs } = build();
 		const sent = await service.send('po_1', { via: 'manual' } as never, 'adm_1');
 		expect(sent).toMatchObject({
 			status: 'sent',
@@ -550,7 +581,9 @@ describe('purchase orders: sending', () => {
 		});
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: expect.stringContaining('marked PO/26-27/000001 sent') }),
+			STEP,
 		);
+		expect(keptAs).toEqual(['po_1']);
 		const snapshot = { legalName: 'Kept' };
 		const again = await build({ found: order({ status: 'sent', shopSnapshot: snapshot }) }).service.send(
 			'po_1',
@@ -564,8 +597,7 @@ describe('purchase orders: sending', () => {
 		await expect(build().service.send('po_1', email() as never, 'adm_1')).rejects.toMatchObject({
 			response: { message: 'mailbox_unavailable' },
 		});
-		const inbox = { send: vi.fn(async () => undefined) };
-		const service = build({ inbox }).service;
+		const service = build({ inbox: mailbox() }).service;
 		await expect(service.send('po_1', email({ mailboxId: '' }) as never, 'adm_1')).rejects.toMatchObject({
 			response: { message: 'mailbox_required' },
 		});
@@ -580,12 +612,14 @@ describe('purchase orders: sending', () => {
 		});
 	});
 
-	it('emails the PDF with the order’s subject or the one typed', async () => {
-		const inbox = { send: vi.fn(async () => undefined) };
-		const renderer = { renderPdf: vi.fn(async () => new Uint8Array([1, 2])) };
-		const { service, support } = build({ inbox, renderer });
-		await service.send('po_1', email() as never, 'adm_1');
-		expect(inbox.send).toHaveBeenCalledWith(
+	const renderer = { renderPdf: vi.fn(async () => new Uint8Array([1, 2])) };
+
+	it('emails the PDF with the order’s subject or the one typed, after the order is saved', async () => {
+		const inbox = mailbox();
+		const { service, support, orders, keptAs } = build({ inbox, renderer });
+		const sent = await service.send('po_1', email() as never, 'adm_1');
+		expect(sent).toMatchObject({ status: 'sent', sentVia: 'email', sentBy: 'adm_1', version: 4 });
+		expect(inbox.readyMail).toHaveBeenCalledWith(
 			'adm_1',
 			'mbx_1',
 			expect.objectContaining({
@@ -593,21 +627,53 @@ describe('purchase orders: sending', () => {
 				attachments: [{ filename: 'PO-26-27-000001.pdf', mimeType: 'application/pdf', data: 'AQI=' }],
 			}),
 		);
+		// One step: the order, its line in the history and the mail that waits. It goes when that is saved.
+		expect(orders.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'sent' }), 3, STEP);
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({
 				text: 'Rina emailed PO/26-27/000001 to Bishnupur Weavers (weavers@bishnupur.test) from orders@saha-textile.test with the PDF.',
 			}),
+			STEP,
 		);
-		await build({ inbox, renderer, found: order({ status: 'sent' }) }).service.send(
+		expect(inbox.keepMail).toHaveBeenCalledWith(inbox.item, { id: 'po_1', version: 4, before: null }, STEP);
+		expect(keptAs).toEqual(['outbox_1']);
+		expect(inbox.sendKept).toHaveBeenCalledExactlyOnceWith(inbox.item, inbox.drop);
+		expect(inbox.sendKept.mock.invocationCallOrder[0]).toBeGreaterThan(
+			support.record.mock.invocationCallOrder[0] as number,
+		);
+		expect(inbox.drop).not.toHaveBeenCalled();
+
+		const lastTime = { sentAt: '2026-11-21T05:00:00.000Z', sentVia: 'pdf', sentBy: 'adm_2' };
+		await build({ inbox, renderer, found: order({ status: 'sent', ...lastTime }) }).service.send(
 			'po_1',
 			email({ subject: 'Our order' }) as never,
 			'adm_1',
 		);
-		expect(inbox.send).toHaveBeenLastCalledWith(
+		expect(inbox.readyMail).toHaveBeenLastCalledWith(
 			'adm_1',
 			'mbx_1',
 			expect.objectContaining({ subject: 'Our order' }),
 		);
+		expect(inbox.keepMail).toHaveBeenLastCalledWith(inbox.item, { id: 'po_1', version: 4, before: lastTime }, STEP);
+	});
+
+	it('sends nothing when the order can’t be saved, and leaves no draft in the mailbox', async () => {
+		const inbox = mailbox();
+		const { service } = build({ inbox, renderer, saveError: new Error('db down') });
+		await expect(service.send('po_1', email() as never, 'adm_1')).rejects.toThrow('db down');
+		expect(inbox.sendKept).not.toHaveBeenCalled();
+		expect(inbox.drop).toHaveBeenCalledTimes(1);
+		// Marked sent by hand there is no mail to take away.
+		const byHand = build({ saveError: new Error('db down') }).service;
+		await expect(byHand.send('po_1', { via: 'pdf' } as never, 'adm_1')).rejects.toThrow('db down');
+	});
+
+	it('says why the mailbox refused the mail', async () => {
+		const inbox = mailbox();
+		const why = new Error('gmail_refused');
+		inbox.sendKept.mockRejectedValue(why);
+		const { service } = build({ inbox, renderer });
+		await expect(service.send('po_1', email() as never, 'adm_1')).rejects.toBe(why);
 	});
 });
 

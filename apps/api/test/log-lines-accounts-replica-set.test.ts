@@ -34,6 +34,7 @@ import {
 	ProductVariant,
 	ReturnCheck,
 	ReturnStart,
+	SelfInvoiceIssueNew,
 	SelfInvoicePayWrite,
 	SelfInvoiceWrite,
 	Shipment,
@@ -498,18 +499,16 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 
 	describe('self-invoices and purchase payments', () => {
 		const invoices = () => at(SelfInvoicesService);
+		const rentOf = async (forMonth: string) => ({
+			supplierId: await shop.business({ kind: 'unregistered', gstin: null }),
+			ruleKey: 'shop_rent',
+			forMonth,
+			receivedOn: '2026-11-05',
+			taxableINR: 2_000,
+			locationId: shop.storeId,
+		});
 		const draft = async (forMonth: string) =>
-			invoices().create(
-				SelfInvoiceWrite.parse({
-					supplierId: await shop.business({ kind: 'unregistered', gstin: null }),
-					ruleKey: 'shop_rent',
-					forMonth,
-					receivedOn: '2026-11-05',
-					taxableINR: 2_000,
-					locationId: shop.storeId,
-				}),
-				owner,
-			);
+			invoices().create(SelfInvoiceWrite.parse(await rentOf(forMonth)), owner);
 
 		it('a self-invoice issued, paid with its two lines, and another cancelled', async () => {
 			const made = await draft('2026-11');
@@ -547,6 +546,31 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 			expect(cancelled.line).toMatchObject({
 				diffs: [{ field: 'status', before: 'issued', after: 'cancelled' }],
 				metadata: undo,
+			});
+		});
+
+		const nextNumber = (number: string | null) =>
+			String(number).replace(/\d+$/, (digits) => String(Number(digits) + 1).padStart(digits.length, '0'));
+
+		it('a new self-invoice made and issued in one step, with its two lines or not at all', async () => {
+			const rent = async () => {
+				const write = SelfInvoiceIssueNew.parse(await rentOf('2026-10'));
+				return () => invoices().createIssued(write, owner);
+			};
+			// Its last part refused, the step leaves no draft, no number, no entry in the books and no line of its making.
+			const made = () => AuditLogModel.countDocuments({ action: 'selfInvoice.create' });
+			const before = await (await rent())();
+			const had = await made();
+			const { done, line } = await oneWithItsLine('selfInvoice.issue', await rent());
+			expect(done).toMatchObject({ status: 'issued', version: 1, journalVoucherId: expect.any(String) });
+			// The one refused before it, in its last part, gave no number away: this one has the very number it would have had.
+			expect(done.number).toBe(nextNumber(before.number));
+			expect(line).toMatchObject({ entityId: done.id, metadata: { number: done.number, late: false } });
+			expect(await made()).toBe(had + 1);
+			const other = await oneWithItsLine('selfInvoice.create', await rent());
+			expect(other.line).toMatchObject({
+				entityId: other.done.id,
+				metadata: { supplier: other.done.supplierName, what: other.done.rule.name },
 			});
 		});
 
@@ -808,7 +832,7 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 		expect(await lines.line('bl_wrong')).toBeNull();
 	});
 
-	it('the credit note a checked return makes', async () => {
+	it('a return withdrawn, received and checked, and the credit note it makes, changes and deletes', async () => {
 		await new MongoProductRepository().save(
 			Product.parse({
 				id: 'p_1',
@@ -865,19 +889,32 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 			}),
 		);
 		shop.today('2026-11-22');
-		const entry = await at(ReturnsController).start(
-			order,
-			ReturnStart.parse({
-				lines: [{ lineId: `${order}_1`, quantity: 1 }],
-				reason: 'damaged_on_arrival',
-				how: 'pickup',
-				refundTo: 'original_payment',
-				note: '',
-			}),
-			owner,
-		);
+		const ask = () =>
+			at(ReturnsController).start(
+				order,
+				ReturnStart.parse({
+					lines: [{ lineId: `${order}_1`, quantity: 1 }],
+					reason: 'damaged_on_arrival',
+					how: 'pickup',
+					refundTo: 'original_payment',
+					note: '',
+				}),
+				owner,
+			);
 		const returns = at(ReturnsService);
-		await returns.step(entry.id, { to: 'received' }, OWNER_ID);
+		const first = await ask();
+		const reason = 'The customer keeps it';
+		const withdrawn = await oneWithItsLine('returns.withdraw', () =>
+			returns.step(first.id, { to: 'cancelled', reason }, OWNER_ID),
+		);
+		expect(withdrawn.done.status).toBe('cancelled');
+		expect(withdrawn.line).toMatchObject({ entityId: first.id, metadata: { number: first.number, reason } });
+
+		const entry = await ask();
+		const received = await oneWithItsLine('returns.step', () =>
+			returns.step(entry.id, { to: 'received' }, OWNER_ID),
+		);
+		expect(received.line.metadata).toEqual({ from: 'asked', to: 'received' });
 		await returns.check(
 			entry.id,
 			ReturnCheck.parse({ lines: [{ lineId: `${order}_1`, outcome: 'restock', note: '' }] }),
@@ -886,5 +923,16 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 		const { done, line } = await oneWithItsLine('creditNote.draft', () => returns.fromReturn(entry.id, OWNER_ID));
 		expect(done).toMatchObject({ status: 'draft', returnId: entry.id });
 		expect(line).toMatchObject({ actorUserId: OWNER_ID, entityId: done.id, metadata: { from: entry.number } });
+
+		const changed = await oneWithItsLine('creditNote.save', () =>
+			returns.saveDraft(done.id, { version: done.version, lines: [], reason: 'Torn border' }, OWNER_ID),
+		);
+		expect(changed.done.reason).toBe('Torn border');
+		expect(changed.line.diffs).toMatchObject([{ field: 'reason', after: 'Torn border' }]);
+
+		// The draft and the return's link to it go together: the return can make its next one.
+		await oneWithItsLine('creditNote.delete', () => returns.deleteDraft(done.id, OWNER_ID));
+		expect((await returns.getReturn(entry.id)).creditNoteId).toBeNull();
+		await expect(returns.creditNote(done.id)).rejects.toThrow('credit_note_not_found');
 	});
 });

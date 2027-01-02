@@ -1,8 +1,8 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode, refusalWords } from '@core/accounts/books-refusal';
@@ -40,7 +40,7 @@ const LANDING_WORDS: Readonly<Record<string, string>> = {
  */
 @Component({
 	selector: 'app-money-landing-card',
-	imports: [TranslocoModule, FormsModule],
+	imports: [TranslocoModule, Select2, Select2OptionDirective],
 	templateUrl: './money-landing-card.html',
 })
 export class MoneyLandingCard {

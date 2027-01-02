@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -7,20 +8,25 @@ import { Action, Store } from '@ngrx/store';
 import { BehaviorSubject, firstValueFrom, Observable, of, Subject, throwError, toArray } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AuthStore } from '@core/state/auth.store';
 import { CartService } from '@data-access/services/cart.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { refusedCall, spoken } from '@shared/util/said-refusals.testing';
 
 import { ApiCartView } from './cart-view';
 import { CartActions } from './cart.actions';
 import { CartEffects } from './cart.effects';
+import { selectCartOfAccount } from './cart.selectors';
 
 const view = { id: 'c1', lines: [], subtotalINR: 300, count: 1 };
 const loaded = CartActions.loadCartSuccess({ items: [], total: 300 });
 
-const setup = (items: unknown[] = []) => {
+const setup = (items: unknown[] = [], transloco: unknown = { translate: (key: string) => key }) => {
 	const actions$ = new Subject<Action>();
 	/** The cart on screen: the store hands out what it holds when it is asked. */
 	const held$ = new BehaviorSubject(items);
+	const ofAccount$ = new BehaviorSubject(false);
+	const sessionGone = signal(false);
 	const answer = (): Observable<unknown> => of(view);
 	const service = {
 		current: vi.fn(answer),
@@ -34,13 +40,17 @@ const setup = (items: unknown[] = []) => {
 		providers: [
 			CartEffects,
 			provideMockActions(() => actions$),
-			{ provide: Store, useValue: { select: () => held$ } },
+			{
+				provide: Store,
+				useValue: { select: (what: unknown) => (what === selectCartOfAccount ? ofAccount$ : held$) },
+			},
+			{ provide: AuthStore, useValue: { sessionGone } },
 			{ provide: CartService, useValue: service },
 			{ provide: NotificationService, useValue: toasts },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			{ provide: TranslocoService, useValue: transloco },
 		],
 	});
-	return { actions$, held$, service, toasts, effects: TestBed.inject(CartEffects) };
+	return { actions$, held$, ofAccount$, sessionGone, service, toasts, effects: TestBed.inject(CartEffects) };
 };
 
 const run = async (source: { pipe: never } | unknown, actions$: Subject<Action>, action: Action) => {
@@ -68,6 +78,35 @@ describe('CartEffects', () => {
 		expect(toasts.showError).not.toHaveBeenCalled();
 	});
 
+	it('says whose bag the answer is', async () => {
+		const { effects, actions$, service } = setup();
+		service.current.mockReturnValue(of({ ...view, ofAccount: true }));
+		expect(await run(effects.serverCart$, actions$, CartActions.getCartItems())).toEqual([
+			CartActions.loadCartSuccess({ items: [], total: 300, ofAccount: true }),
+		]);
+	});
+
+	it('lets a customer’s bag go once their session is known to be over, also when its answer comes after that', () => {
+		const { effects, ofAccount$, sessionGone } = setup();
+		const seen: Action[] = [];
+		effects.leaveAccountBag$.subscribe((action) => seen.push(action));
+		// A guest's own bag stays, and a customer's stays while the API has not said that the session is over.
+		TestBed.tick();
+		sessionGone.set(true);
+		TestBed.tick();
+		sessionGone.set(false);
+		TestBed.tick();
+		ofAccount$.next(true);
+		expect(seen).toEqual([]);
+
+		sessionGone.set(true);
+		TestBed.tick();
+		expect(seen).toEqual([CartActions.accountBagLeft()]);
+		ofAccount$.next(false);
+		ofAccount$.next(true);
+		expect(seen).toEqual([CartActions.accountBagLeft(), CartActions.accountBagLeft()]);
+	});
+
 	it('adds the choice and no price', async () => {
 		const { effects, actions$, service } = setup();
 		const add = CartActions.addToCart({ payload: payload({ unit_price: 1, quantity: 2 }) });
@@ -88,6 +127,80 @@ describe('CartEffects', () => {
 		down.service.add.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
 		await run(down.effects.serverCart$, down.actions$, add);
 		expect(down.toasts.showError).toHaveBeenCalledWith('cart_update_failed');
+	});
+
+	const name = 'Jamdani';
+	it.each([
+		[
+			'too_many_pieces',
+			{ most: 99 },
+			'You can have up to 99 pieces of one item in the cart. Lower the number.',
+			'একটি জিনিস কার্টে সর্বোচ্চ 99টি রাখা যায়। সংখ্যা কমান।',
+		],
+		[
+			'below_shortest_cut',
+			{ cutTenths: 15 },
+			'The shortest cut is 1.5 m. Choose 1.5 m or more.',
+			'সবচেয়ে কম কাটা 1.5 মি.। 1.5 মি. বা তার বেশি বাছুন।',
+		],
+		[
+			'bundle_incomplete',
+			{ name },
+			'Jamdani: a piece has sold out or changed. Open the set and choose again.',
+			'Jamdani: একটি পিস শেষ বা বদলে গেছে। সেটটি খুলে আবার বেছে নিন।',
+		],
+		['bundle_not_on_sale', { name }, 'This set cannot be bought yet.', 'এই সেটটি এখনও কেনা যাচ্ছে না।'],
+		[
+			'unknown_variant',
+			{ name },
+			'Jamdani: that option isn’t on sale any more. Open the product and choose another.',
+			'Jamdani: ওই অপশনটি আর পাওয়া যাচ্ছে না। প্রোডাক্টটি খুলে অন্য একটা বেছে নিন।',
+		],
+		[
+			'unknown_option',
+			{},
+			'That option isn’t on sale any more. Open the product and choose another.',
+			'ওই অপশনটি আর পাওয়া যাচ্ছে না। প্রোডাক্টটি খুলে অন্য একটা বেছে নিন।',
+		],
+		[
+			'no_price',
+			{ name },
+			'Jamdani has no price just now, so it can’t be bought. Choose another, or ask us.',
+			'Jamdani: এখন দাম দেওয়া নেই, তাই কেনা যাবে না। অন্য একটা বাছুন, বা আমাদের জিজ্ঞেস করুন।',
+		],
+		['size_needed', { name }, 'Jamdani: choose a size for each item.', 'Jamdani: প্রতিটি জিনিসের সাইজ বেছে নিন।'],
+		['free_choice_needed', { name }, 'Jamdani: choose your free item.', 'Jamdani: আপনার ফ্রি জিনিসটি বেছে নিন।'],
+		[
+			'measurement_out_of_range',
+			{ name },
+			'Jamdani: one measurement is outside what we can stitch. Open the product and check them.',
+			'Jamdani: একটি মাপ আমাদের সেলাইয়ের সীমার বাইরে। প্রোডাক্টটি খুলে মাপগুলো দেখে নিন।',
+		],
+		['measurements_required', { name }, 'Jamdani: fill in every measurement.', 'Jamdani: সব মাপ লিখুন।'],
+		[
+			'gift_card_one_per_line',
+			{},
+			'One line holds one gift card. Add another card instead.',
+			'একটি লাইনে একটিই গিফট কার্ড থাকে। বদলে আরেকটি কার্ড যোগ করুন।',
+		],
+		['stock_limit', {}, 'We do not have that many in stock.', 'স্টকে এতগুলো নেই।'],
+		// A refusal this shop has no words for yet keeps the general sentence, never its code.
+		[
+			'a_later_refusal',
+			{},
+			'Your cart could not be updated. Please try again.',
+			'আপনার কার্ট আপডেট করা গেল না। অনুগ্রহ করে আবার চেষ্টা করুন।',
+		],
+	])('says why the cart was not changed (%s), in English and Bengali', async (code, params, en, bn) => {
+		for (const [lang, sentence] of [
+			['en', en],
+			['bn', bn],
+		] as const) {
+			const shop = setup([], spoken(lang));
+			shop.service.add.mockReturnValue(throwError(() => refusedCall(code, params)));
+			await run(shop.effects.serverCart$, shop.actions$, CartActions.addToCart({ payload: payload() }));
+			expect(shop.toasts.showError.mock.calls).toEqual([[sentence]]);
+		}
 	});
 
 	it('sends a card stepper going down to the line, not the add route', async () => {

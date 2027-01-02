@@ -41,6 +41,7 @@ export function suppliersRefusingIncomplete(store: SupplierRepository): Supplier
 		listIncomplete: (...sent) => store.listIncomplete(...sent),
 		registrations: (...sent) => store.registrations(...sent),
 		hasDocuments: (...sent) => store.hasDocuments(...sent),
+		hasDealings: (...sent) => store.hasDealings(...sent),
 		save: (...sent) => store.save(...sent),
 		claimPrepayments: (...sent) => store.claimPrepayments(...sent),
 		addPrepaidUse: (...sent) => store.addPrepaidUse(...sent),

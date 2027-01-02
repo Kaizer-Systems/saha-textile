@@ -188,7 +188,11 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	orderReturns: asIssued('orders, taxInvoices', `${API}/returns/returns.service.ts`),
 	creditNotes: asIssued('taxInvoices, orders', `${API}/returns/returns.service.ts`),
 	'creditNotes.refund': asIssued('giftCardLots.paidINR', `${API}/returns/returns.service.ts`),
+	// What the order held for the extra charge when its note was made, for the supplementary invoice's Payment line.
+	'debitNotes.paidAhead': asIssued('payments, orders', `${API}/invoicing/books-documents.service.ts`),
 	debitNotes: asIssued('taxInvoices, orders', `${API}/invoicing/books-documents.service.ts`),
+	// How the order had been paid when its invoice was made, for the invoice's Payment line.
+	'taxInvoices.paid': asIssued('payments, orders', `${API}/invoicing/invoices.service.ts`),
 	'taxInvoices.credit.settledOn': queue(
 		'orders.balance',
 		`${STORE}/ledger.repository.ts`,

@@ -7,6 +7,8 @@ import { IAdminQuestionListParams, IAdminQuestionPage } from '@data-access/inter
 
 import { environment } from '../../../../public/environments/environment';
 
+import type { MessageWent } from '@saha-textile/contracts';
+
 /** Product questions for moderation: list, answer, reject, delete. */
 @Injectable({
 	providedIn: 'root',
@@ -23,8 +25,9 @@ export class QuestionsAnswersService {
 		});
 	}
 
-	answer(questionId: string, answer: string) {
-		return this.http.post(
+	/** `emailStatus`: what became of the email to the customer; a corrected answer sends none. */
+	answer(questionId: string, answer: string): Observable<{ emailStatus: MessageWent }> {
+		return this.http.post<{ emailStatus: MessageWent }>(
 			`${environment.apiUrl}/admin/catalog/questions/${encodeURIComponent(questionId)}/answer`,
 			{ answer },
 			{ withCredentials: true },

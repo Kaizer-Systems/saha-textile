@@ -131,6 +131,11 @@ export interface SupplierRepository {
 	 * it then cannot be deleted, nor stop being a supplier.
 	 */
 	hasDocuments(id: string): Promise<boolean>;
+	/**
+	 * Whether anything names the party, on either side: a paper of `hasDocuments`, a payment to it, an opening balance or
+	 * money of its account, an order it placed. One record is the supplier and the customer, so it then can't be deleted.
+	 */
+	hasDealings(id: string, context?: TransactionContext): Promise<boolean>;
 	/** Raises `GstinTakenError` when another party holds the GSTIN (the index decides between two saves at once). */
 	/** Never writes `prepaidUses`: a form open since before a use would put the old list back (`addPrepaidUse`). */
 	/** With `expectedRevision`, raises `StaleRevisionError` when either form saved the party since that copy was read. */
@@ -182,7 +187,7 @@ export interface PurchaseOrderRepository {
 	list(filter: DocumentListFilter): Promise<ListPage<PurchaseOrder> & { counts: Record<string, number> }>;
 	/** Insert (version 1) or update when `expectedVersion` matches; returns the saved version. */
 	save(order: PurchaseOrder, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
-	remove(id: string): Promise<void>;
+	remove(id: string, context?: TransactionContext): Promise<void>;
 	openForSupplier(supplierId: string): Promise<PurchaseOrder[]>;
 	/**
 	 * Pieces (tenths of a metre for fabric) still to come per variant on orders sent to suppliers and not yet fully

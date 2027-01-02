@@ -249,7 +249,7 @@ export class Product {
 					sku: row.sku,
 					sale_price: row.sellingFromINR,
 					product_thumbnail: row.thumbnailUrl ? { original_url: row.thumbnailUrl } : null,
-					stock: `<div class="status-${stockStatus(row.stock)}"><span>${stockStatus(row.stock).replace(/_/g, ' ')}</span></div>`,
+					stock: `<div class="status-${stockStatus(row.stock)}"><span>${escapeHtml(this.transloco.translate(stockStatus(row.stock)))}</span></div>`,
 					status: row.status,
 					variantCount: row.variantCount,
 					status_switch: row.status === 'live' ? '1' : '0',

@@ -7,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { selfInvoiceDay } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -53,6 +54,8 @@ import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-
 		TdsDeduct,
 		HistoryList,
 		ReadFailed,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './self-invoice-page.html',
 })

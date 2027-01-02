@@ -870,15 +870,65 @@ describe('month locks and filings', () => {
 		};
 		const once = settingUp(1);
 		expect(await once.service.setUpBooks('adm_owner')).toBe('library');
-		// After the chart's own first reading, put together for the first kind and again for the one that was saved:
-		// installed once, for that one.
-		expect(once.templates.startingChart).toHaveBeenCalledTimes(3);
-		expect(once.templates.installUnlocked.mock.calls).toEqual([['adm_owner', expect.any(Date), TX]]);
+		// Put together for the first kind and again for the one that was saved: installed once, for that one.
+		expect(once.templates.startingChart).toHaveBeenCalledTimes(2);
+		expect(once.templates.installUnlocked.mock.calls).toEqual([
+			['adm_owner', expect.any(Date), TX, 'proprietorship'],
+		]);
 		expect(once.taken).toEqual([[['companyKind'], null, TX]]);
 		// Saved anew every time: nothing is set up, and the page asks to read again.
 		const always = settingUp(9);
 		expect(await refusal(always.service.setUpBooks('adm_owner'))).toBe('company_profile_changed');
 		expect([always.templates.installUnlocked.mock.calls, always.taken]).toEqual([[], []]);
+	});
+
+	it('saves a company with its books in one step, for the kind being saved, or by itself once it has them', async () => {
+		const saving = (booksSetUp: boolean, moves = 0) => {
+			let count = 0;
+			const order: unknown[] = [];
+			const templates = {
+				booksSetUp: async () => booksSetUp,
+				startingChart: async (kind: string) => {
+					order.push(['chart of', kind]);
+					return { chart: { groups: [], ledgers: [] } };
+				},
+				installUnlocked: async (by: string, _now: Date, context: unknown, kind: string) =>
+					void order.push(['installed by', by, kind, context]),
+			};
+			const turns = {
+				takeTurns: async (names: string[]) => void order.push(['turn', ...names]),
+				turnsTaken: async () => (count < moves ? (count += 1) : count),
+			};
+			const { service } = ledgerBench({ parts: { templates, turns } });
+			const profile = { kind: 'private_limited' };
+			const asSaved = { ...profile, detailsFrom: '2027-01-02' };
+			const company = async () => {
+				order.push('judged');
+				// The profile as it is saved, with the day a new name holds from.
+				const save = async () => {
+					order.push('saved');
+					return asSaved;
+				};
+				return { profile, save };
+			};
+			return { save: () => service.saveWithBooks(company as never, 'adm_owner'), asSaved, order };
+		};
+		const first = saving(false);
+		expect(await first.save()).toBe(first.asSaved);
+		expect(first.order).toEqual([
+			'judged',
+			['chart of', 'private_limited'],
+			['turn', 'companyKind'],
+			'saved',
+			['installed by', 'adm_owner', 'private_limited', TX],
+		]);
+		const later = saving(true);
+		expect(await later.save()).toBe(later.asSaved);
+		expect(later.order).toEqual(['judged', ['turn', 'companyKind'], 'saved']);
+		// The company is saved anew every time it is judged: nothing is saved, and the page asks to read again.
+		const always = saving(false, 99);
+		expect(await refusal(always.save())).toBe('company_profile_changed');
+		expect(always.order).not.toContain('saved');
 	});
 
 	it('takes the turns when the save is written, for one that nobody else should wait for', async () => {

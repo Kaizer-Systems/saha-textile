@@ -298,12 +298,15 @@ const entry = (role: string, locationId: string, paise: number, narration: strin
 				},
 			];
 
+/** The ledger a firm's closing holds its partners' TDS on, apart from every other deduction (TDS payable). */
+export const PARTNERS_TDS_ROLE = 'tds_payable_partners';
+
 /** Names for the ledgers the profit voucher may need to make, and the group each is made in. */
 export const PROFIT_LEDGERS: Readonly<Record<string, { name: string; groupKey: string }>> = {
 	interest_on_partners_capital: { name: "Interest on partners' capital", groupKey: 'appropriation' },
 	partners_remuneration: { name: "Partners' remuneration", groupKey: 'appropriation' },
 	partners_profit_share: { name: 'Share of profit to partners', groupKey: 'appropriation' },
-	tds_payable_partners: { name: 'TDS payable on partners (194T)', groupKey: 'duties_and_taxes' },
+	[PARTNERS_TDS_ROLE]: { name: 'TDS payable on partners (194T)', groupKey: 'duties_and_taxes' },
 	general_reserve: { name: 'General reserve', groupKey: 'reserves_and_surplus' },
 };
 
@@ -373,7 +376,7 @@ export function profitPlanLines(input: ProfitPlanInput): {
 				...entry('partners_profit_share', owners, row.sharePaise, `Share of profit: ${row.name}`),
 				...entry(account, owners, -row.totalPaise, `The year’s share: ${row.name}`),
 				...entry(account, owners, row.tdsPaise, `TDS under s.194T: ${row.name}`),
-				...entry('tds_payable_partners', owners, -row.tdsPaise, `TDS under s.194T: ${row.name}`),
+				...entry(PARTNERS_TDS_ROLE, owners, -row.tdsPaise, `TDS under s.194T: ${row.name}`),
 			);
 		}
 		return { lines, reservePaise: 0, drawingsPaise: 0 };

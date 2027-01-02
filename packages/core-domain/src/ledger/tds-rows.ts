@@ -190,6 +190,27 @@ export function tdsOwedPaise(
 }
 
 /**
+ * R2-14: how much of a challan pays the TDS of a firm's partners. The year's closing holds that TDS on a ledger of its
+ * own, every other deduction stands on TDS payable, and a challan is set against the ledger its money stands on. In a
+ * month and section with both, the other deductions are paid first.
+ */
+export function partnersPartPaise(
+	deductions: readonly (LinedDeduction & Partial<Pick<TdsDeduction, 'source'>>)[],
+	challans: readonly RowChallan[],
+	row: TdsRow,
+	amountPaise: number,
+): number {
+	const onRow = deductions.filter((d) => !d.reversed && sameTdsRow(tdsRowOf(d), row));
+	const partners = onRow.filter((d) => d.source?.type === 'partnerShare');
+	if (!partners.length) return 0;
+	const others = onRow.filter((d) => !partners.includes(d)).reduce((sum, d) => sum + paise(d.amountINR), 0);
+	const paid = tdsRowMoney(deductions, challans)
+		.filter((money) => !money.unplaced && sameTdsRow(money.row, row))
+		.reduce((sum, money) => sum + money.paidPaise, 0);
+	return amountPaise - Math.min(amountPaise, Math.max(0, others - paid));
+}
+
+/**
  * B3: each row's TDS, what is due, and the challans that paid it, newest month first. The due day is the TDS due-date
  * rules' for the row's month and sections (`tdsDueOn` of RS-TDS-DUE) and the line's words RS-TDS-CHALLANS's, never
  * written here.

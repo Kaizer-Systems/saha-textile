@@ -18,6 +18,7 @@ import { dayRefused } from '@core/date-rules/day-refused.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { GSTR2B_CHIPS, GSTR2B_MAX_BYTES, GSTR2B_PILL, Gstr2bPage, lastMonth, sideText } from './gstr2b-page';
 
@@ -187,9 +188,8 @@ describe('the GSTR-2B page (G5)', () => {
 		(el(harness.fixture, '#gstr2b_chip_note') as HTMLButtonElement).click();
 		await settle(harness.fixture);
 		expect(twoB).toHaveBeenLastCalledWith({ gstRegistrationId: 'r1', month: '2026-10', chip: 'note' });
-		const gstin = el(harness.fixture, '#gstr2b_registration') as HTMLSelectElement;
-		gstin.value = 'r2';
-		gstin.dispatchEvent(new Event('change'));
+		const gstin = el(harness.fixture, '#gstr2b_registration') as HTMLElement;
+		choose(gstin, 'r2');
 		await settle(harness.fixture);
 		expect(twoB).toHaveBeenLastCalledWith({ gstRegistrationId: 'r2', month: '2026-10', chip: 'note' });
 		const calls = twoB.mock.calls.length;

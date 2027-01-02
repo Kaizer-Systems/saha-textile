@@ -18,8 +18,9 @@ import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-qu
 import { debounceTime, firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { limitSaid } from '@core/company/limit-said';
 import { dateRefusal } from '@core/date-rules/date-refusal';
-import { apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { SHIPPING_KEY, ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -46,18 +47,14 @@ const REGISTRATION_REFUSALS: readonly string[] = [
 	'gstin_already_registered',
 	'company_edit_needed',
 ];
-
-/** ₹1 crore and ₹1 lakh, the units a limit is said in. */
-const UNITS = [
-	['inr_crore', 1e7],
-	['inr_lakh', 1e5],
-] as const;
-
-/** A limit as people say it, "₹5 crore" or "₹75 lakh"; one with more than two decimals of a lakh is written in full. */
-export function limitSaid(inr: number, say: (key: string, params: { n: number }) => string): string {
-	const unit = UNITS.find(([, size]) => inr >= size && Number.isInteger((inr / size) * 100));
-	return unit ? say(unit[0], { n: inr / unit[1] }) : rupees(inr);
-}
+/** What the terms may not have (`gst_problem_…`): said under the form, and by a save the API refused over it. */
+const TERMS_REFUSALS: readonly string[] = [
+	'qrmp_over_limit',
+	'composition_over_limit',
+	'composition_rate_needed',
+	'isd_monthly_only',
+	'dates_out_of_order',
+];
 
 /** What the turnover allows; until the API has answered, nothing is held against the terms. */
 const allowedBy = (checks: RegistrationChecks | null) => ({
@@ -374,8 +371,12 @@ export class GstRegistrationsSettings {
 		} catch (error) {
 			const say = (key: string, params = {}) => this.transloco.translate(key, params);
 			const code = apiProblem(error, '');
+			const { limitINR } = apiIssueParams(error);
 			this.notifier.showError(
 				dateRefusal(error, say) ??
+					(TERMS_REFUSALS.includes(code)
+						? say(`gst_problem_${code}`, { limit: limitINR ? limitSaid(Number(limitINR), say) : '' })
+						: null) ??
 					say(
 						REGISTRATION_REFUSALS.includes(code)
 							? `co_problem_${code}`

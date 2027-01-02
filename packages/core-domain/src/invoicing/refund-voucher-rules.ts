@@ -132,28 +132,81 @@ export function proRataParts(
 	const parts = open.map((p) => ({
 		id: p.id,
 		paise: Math.floor((want * p.paidPaise) / paidTotal),
-		left: p.leftPaise,
+		leftPaise: p.leftPaise,
 	}));
-	let rest = want - parts.reduce((sum, p) => sum + p.paise, 0);
+	const rest = want - parts.reduce((sum, p) => sum + p.paise, 0);
 	const biggest = [...open].sort((a, b) => b.paidPaise - a.paidPaise)[0];
 	const first = parts.find((p) => p.id === biggest?.id);
-	if (first) {
-		first.paise += rest;
-		rest = 0;
-	}
+	if (first) first.paise += rest;
+	return withinLeft(parts)
+		.parts.filter((p) => p.paise > 0)
+		.map(({ id, paise }) => ({ id, paise }));
+}
+
+/**
+ * Shares of a refund kept within what each payment still has left: what is over goes to the others in turn, as far as
+ * they have room. `over` is what no payment has room for.
+ */
+function withinLeft<Part extends { paise: number; leftPaise: number }>(
+	shares: readonly Part[],
+): { parts: Part[]; over: number } {
+	const parts = shares.map((share) => ({ ...share, paise: Math.min(share.paise, Math.max(0, share.leftPaise)) }));
+	let over = shares.reduce((sum, { paise }) => sum + paise, 0) - parts.reduce((sum, { paise }) => sum + paise, 0);
 	for (const part of parts) {
-		const over = part.paise - part.left;
-		if (over > 0) {
-			part.paise = part.left;
-			rest += over;
-		}
-	}
-	for (const part of parts) {
-		if (rest <= 0) break;
-		const room = part.left - part.paise;
-		const take = Math.min(room, rest);
+		const take = Math.min(Math.max(0, part.leftPaise) - part.paise, over);
 		part.paise += take;
-		rest -= take;
+		over -= take;
 	}
-	return parts.filter((p) => p.paise > 0).map(({ id, paise }) => ({ id, paise }));
+	return { parts, over };
+}
+
+/** A payment a credit note's refund goes back to, in paise: what it paid, and what refunds have not claimed of it yet. */
+export interface RefundSharePayment {
+	id: string;
+	paidPaise: number;
+	leftPaise: number;
+}
+
+/**
+ * How a credit note's refund is shared over the order's payments (wallet brief Q5 A): first between the groups (the
+ * wallet's, the gift cards', an earlier set-off's, and the rest), then inside each, in the proportion they paid, to the
+ * paisa; a payment with less left than its share gives what it has left, and the others give the rest in turn
+ * (audit R1-14). What no payment has room for stays on the first one, whose own claim then refuses it.
+ */
+export function creditNoteRefundShares(
+	pays: Record<'rest' | 'wallet' | 'giftCard' | 'setOff', readonly RefundSharePayment[]>,
+	backPaise: number,
+): Map<string, number> {
+	const paid = (list: readonly RefundSharePayment[]) => list.reduce((sum, p) => sum + p.paidPaise, 0);
+	const paidOut = [...pays.wallet, ...pays.giftCard, ...pays.rest];
+	const setOffPaise = paidOut.length
+		? Math.round((backPaise * paid(pays.setOff)) / paid([...pays.setOff, ...paidOut]))
+		: backPaise;
+	// What the rounding leaves goes to the last group that paid, and inside a group to its last payment.
+	const groups = [pays.wallet, pays.giftCard, pays.rest];
+	const last = groups.findLastIndex((group) => group.length > 0);
+	let waiting = backPaise - setOffPaise;
+	const [wallet, giftCard, rest] = groups.map((group, index) => {
+		const share = index === last ? waiting : Math.round(((backPaise - setOffPaise) * paid(group)) / paid(paidOut));
+		waiting -= share;
+		return spreadAsPaid(group, share);
+	}) as [Shared[], Shared[], Shared[]];
+	const { parts, over } = withinLeft([...rest, ...wallet, ...giftCard, ...spreadAsPaid(pays.setOff, setOffPaise)]);
+	return new Map(parts.map(({ id, paise }, index) => [id, index === 0 ? paise + over : paise]));
+}
+
+type Shared = RefundSharePayment & { paise: number };
+
+/** An amount spread over payments in the proportion they paid, the last one taking what rounding leaves. */
+export function spreadAsPaid<Pay extends Pick<RefundSharePayment, 'id' | 'paidPaise'>>(
+	pays: readonly Pay[],
+	paise: number,
+): (Pay & { paise: number })[] {
+	const total = pays.reduce((sum, p) => sum + p.paidPaise, 0);
+	let waiting = paise;
+	return pays.map((pay, index) => {
+		const share = index === pays.length - 1 ? waiting : Math.round((paise * pay.paidPaise) / total);
+		waiting -= share;
+		return { ...pay, paise: share };
+	});
 }

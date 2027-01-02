@@ -24,9 +24,13 @@ export function transferStatusKey(t: Pick<StockTransfer, 'status' | 'undo'>): st
 /** N4's steps in order; rejected and cancelled end the line where they happened. */
 export const TRANSFER_STEPS = ['requested', 'packing', 'in_transit', 'received'] as const;
 
-/** Pieces for a piece, a length of fabric in metres (quantities are tenths of a metre). */
-export function quantityText(quantity: number, soldBy: 'piece' | 'metre'): string {
-	return soldBy === 'metre' ? `${(quantity / 10).toLocaleString('en-IN')} m` : String(quantity);
+/** Pieces for a piece, a length of fabric in metres, "2.5 m" (quantities are tenths of a metre). */
+export function quantityText(
+	quantity: number,
+	soldBy: 'piece' | 'metre',
+	t: (key: string, params: object) => string,
+): string {
+	return soldBy === 'metre' ? t('unit_metres', { value: (quantity / 10).toLocaleString('en-IN') }) : String(quantity);
 }
 
 /**

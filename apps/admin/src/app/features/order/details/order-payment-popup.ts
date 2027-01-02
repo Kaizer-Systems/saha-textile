@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { rupeesCredited } from '@saha-textile/core-domain/shipping';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { currencyDisplayName } from '@core/fx/fx.gateway';
@@ -61,6 +62,8 @@ const foreign = (value: number) => value.toLocaleString('en-US', { maximumFracti
 		PaymentPlaceComponent,
 		RupeesPipe,
 		TranslocoModule,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class OrderPaymentPopup {

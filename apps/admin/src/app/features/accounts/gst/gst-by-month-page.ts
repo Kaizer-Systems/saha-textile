@@ -1,8 +1,8 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
@@ -30,7 +30,7 @@ export function financialYearMonths(year: Pick<GstYear, 'from' | 'to'>): { from:
  */
 @Component({
 	selector: 'app-gst-by-month-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, ReadFailed],
+	imports: [DateBox, PageWrapper, TranslocoModule, ReadFailed, Select2, Select2OptionDirective],
 	templateUrl: './gst-by-month-page.html',
 })
 export class GstByMonthPage {

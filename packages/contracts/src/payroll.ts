@@ -1860,6 +1860,8 @@ export const StatutoryReturn = z.object({
 	status: z.enum(['ready', 'later', 'filed']),
 	filedOn: IsoDate.nullable(),
 	reference: z.string(),
+	/** TDS on salary: the return as the law names it for the period ("24Q", "138": RS-TDS-FORMS). Absent without a name. */
+	form: z.string().optional(),
 	/**
 	 * F-19 (audit, 12 Dec 2026): the payment that cleared the payable (PF, ESI, professional tax and the welfare fund;
 	 * salary TDS is paid by its challan on TDS payable): the day, the challan or TRRN, and whether it went after the due
@@ -1937,19 +1939,21 @@ export type FinancialYearQuery = z.infer<typeof FinancialYearQuery>;
 /**
  * V-20 (audit, 12 Dec 2026): every statutory payment or return falling due, in one list for the owner and the
  * accountant: GST returns per GSTIN, TDS payable per month and section, and the payroll returns (PF, ESI, professional
- * tax, the welfare fund, salary TDS's 24Q). Done ones are left out; `overdue` is past its due day, `soon` within the
+ * tax, the welfare fund, the return of salary TDS). Done ones are left out; `overdue` is past its due day, `soon` within the
  * days asked (7 unless asked), `later` the rest.
  */
 export const StatutoryDue = z.object({
 	area: z.enum(['gst', 'tds', 'payroll']),
-	/** `GSTR-1`, `GSTR-3B`… for GST; `tds_payment` for TDS payable; `pf`, `esi`, `pt`, `lwf`, `tds` (24Q) for payroll. */
+	/** `GSTR-1`, `GSTR-3B`… for GST; `tds_payment` for TDS payable; `pf`, `esi`, `pt`, `lwf`, `tds` for payroll. */
 	kind: z.string(),
-	/** A month, a quarter's first month (24Q) or a financial year (GSTR-9). */
+	/** A month, a quarter's first month (salary TDS) or a financial year (GSTR-9). */
 	period: z.string(),
 	/** The GSTIN, the TDS section, or the State of professional tax and the welfare fund. */
 	of: z.string().nullable(),
+	/** TDS on salary: its return as the law names it for the quarter, as on `StatutoryReturn`. */
+	form: z.string().optional(),
 	due: IsoDate,
-	/** Money still owed, in paise; null for a return that is only a filing (GST returns, 24Q). */
+	/** Money still owed, in paise; null for a return that is only a filing (GST returns, the return of salary TDS). */
 	owedPaise: z.number().int().nullable(),
 	status: z.enum(['overdue', 'soon', 'later']),
 });

@@ -4,7 +4,6 @@
 			"store": [
 				"MongoAccountsTemplateRepository.findByCode",
 				"MongoAccountsTemplateRepository.list",
-				"MongoBundlePriceMethodRepository.findById",
 				"MongoCommissionRepository.findRuleSet",
 				"MongoCompanyRepository.findRegistrationByGstin",
 				"MongoCompanyRepository.getFeatures",
@@ -15,8 +14,6 @@
 				"MongoMoneyLandingRepository.get",
 				"MongoOrderSettingsRepository.get",
 				"MongoPayrollRulesRepository.list",
-				"MongoPriceZoneRepository.findById",
-				"MongoShippingRuleRepository.getSettings",
 				"MongoWageNoticeRepository.list"
 			],
 			"reason": "A setting, rule set or company fact, read as it stands: whoever changes it saves over the revision their page was opened with, and it holds for what is done after."
@@ -132,11 +129,6 @@
 			"store": "MongoGeneralLedgerRepository.postedDays",
 			"in": ["ClosedUpTo.standing"],
 			"reason": "Only the first month Books closed up to counts from, for books with no start day; the locks themselves are read and written in the step, in the months' turns."
-		},
-		{
-			"store": "MongoGeneralLedgerRepository.seedChart",
-			"in": ["LedgerService.ensureChart"],
-			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
 		},
 		{
 			"store": "MongoGeneralLedgerRepository.versionsOf",

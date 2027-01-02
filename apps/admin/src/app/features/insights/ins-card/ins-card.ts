@@ -8,6 +8,7 @@ import {
 	ElementRef,
 	inject,
 	input,
+	linkedSignal,
 	output,
 	signal,
 	viewChild,
@@ -36,11 +37,12 @@ import { toUnits } from '@core/purchasing/purchasing-format';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { translateCount } from '@shared/pipes/language.pipes';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { InsChart, type InsMenuOpen, type InsPick } from '@shared/ui/ins-chart/ins-chart';
 import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 
-import { count, dayLabel, inr, inrShort, measured, nameIn, type Option, type Words } from '../charts/base';
+import { count, countryName, dayLabel, inr, inrShort, measured, nameIn, type Option, type Words } from '../charts/base';
 import { RACE_BARS, RACE_STEP_MS, raceFrame, raceOf } from '../charts/race';
 import { InsCountUpDirective } from '../count-up';
 import { type ColumnKind, type DrawContext, type MarkTarget, WIDGET_BY_ID, type WidgetDef } from '../widgets';
@@ -51,6 +53,7 @@ import type {
 	InsightBreakdownResponse,
 	InsightOverviewResponse,
 	InsightRestockResponse,
+	InsightReturnsByStateResponse,
 	InsightWidget,
 } from '@saha-textile/contracts';
 
@@ -158,12 +161,20 @@ export class InsCard {
 
 	readonly words: Words = (key, params) => this.transloco.translate(key, params);
 
+	private readonly countryAsked = computed(() => this.params()['country']);
+	/** D30's country, picked on the card: other dates keep it, and the filter bar naming another country takes its place. */
+	readonly countryPicked = linkedSignal<unknown, string | null>({
+		source: this.countryAsked,
+		computation: () => null,
+	});
+
 	/** The card's switches with their first option unless chosen. */
 	readonly choices = computed<Record<string, string>>(() => {
 		const out: Record<string, string> = {};
 		for (const toggle of this.def().toggles ?? [])
 			out[toggle.key] = this.local()[toggle.key] ?? (toggle.options[0] as string);
-		return { ...this.local(), ...out };
+		const country = this.countryPicked();
+		return { ...this.local(), ...out, ...(country ? { country } : {}) };
 	});
 
 	/** The card's own params: its switches, the kind it is split into and its shape (rings read the types too). */
@@ -347,6 +358,33 @@ export class InsCard {
 
 	pickEvent(value: Select2UpdateValue): void {
 		if (typeof value === 'string' && value !== this.eventChosen()) this.setLocal('event', value);
+	}
+
+	/**
+	 * D30 "Returns and undelivered parcels by State": the company's own country first, then every other one with orders
+	 * in these dates, and the one on show (brief "Dropdowns, alerts and screen polish", ins-d30).
+	 */
+	readonly countryOptions = computed<Select2Data>(() => {
+		const data = this.data.data() as InsightReturnsByStateResponse | undefined;
+		if (this.widget() !== 'D30' || !data) return [];
+		const lang = this.lang();
+		return data.countries.map(({ country, orders }) => ({
+			value: country,
+			label: countryName(country, lang),
+			data: {
+				note:
+					country === data.homeCountry
+						? this.words('ins_d30_own_country')
+						: translateCount(this.transloco, 'cno_orders', orders),
+			},
+		}));
+	});
+	readonly countryChosen = computed(
+		() => this.countryPicked() ?? (this.data.data() as InsightReturnsByStateResponse | undefined)?.country ?? null,
+	);
+
+	pickCountry(value: Select2UpdateValue): void {
+		if (typeof value === 'string' && value !== this.countryChosen()) this.countryPicked.set(value);
 	}
 
 	readonly money = (value: number) => inr(value);

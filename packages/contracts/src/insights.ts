@@ -586,6 +586,7 @@ export const InsightRestockRow = z.object({
 	sku: z.string(),
 	/** `inStock`, `perWeek`, `reorderPoint` and `suggestQty` are pieces, or metres of fabric sold by the metre. */
 	soldBy: z.enum(['piece', 'metre']),
+	/** What is free to sell: on hand, less held, less kept for orders, which are counted as sold already. */
 	inStock: z.number(),
 	perWeek: z.number(),
 	daysLeft: z.number().nullable(),
@@ -955,6 +956,11 @@ export const InsightDeliveryResponse = InsightFrame.extend({
 export type InsightDeliveryResponse = z.infer<typeof InsightDeliveryResponse>;
 
 export const InsightReturnsByStateResponse = InsightFrame.extend({
+	/** The country whose States the rows are: the one asked for, else the company's own (Settings › Shipping). */
+	country: z.string(),
+	homeCountry: z.string(),
+	/** The company's own country first, then every other country with orders in these dates, most orders first. */
+	countries: z.array(z.object({ country: z.string(), orders: z.number() })),
 	/** Orders and pieces sold per State; returned pieces; orders that came back undelivered. */
 	rows: z.array(
 		z.object({

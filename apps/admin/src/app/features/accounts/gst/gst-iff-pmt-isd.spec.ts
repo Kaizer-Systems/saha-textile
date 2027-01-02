@@ -23,6 +23,7 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { GstReturnsPage, gstProblem } from './gst-returns-page';
 import { Gstr1Page } from './gstr1-page';
@@ -178,8 +179,9 @@ const el = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 const modal = (selector: string) => document.querySelector(`.iff-test-modal ${selector}`) as HTMLElement | null;
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 describe('the distribute route and the new refusals', () => {

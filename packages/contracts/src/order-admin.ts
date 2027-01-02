@@ -785,6 +785,12 @@ export const ParcelProgress = z.object({
 	itemsByShipment: z.record(z.string(), z.number().int().nonnegative()),
 	/** Each parcel's pieces, by shipment id (parcels saved before OD11 read as their lines whole). */
 	piecesByShipment: z.record(z.string(), z.array(ParcelPiece)).default({}),
+	/**
+	 * Order to Invoice brief, picture 9: the name of the place each parcel left from, by shipment id (two when its pieces
+	 * are of two places). Read when the order is opened and never stored, so a renamed place shows today's name. Absent
+	 * while the parcels left from one place; a parcel whose place isn't known is not in it.
+	 */
+	fromByShipment: z.record(z.string(), z.array(z.string())).optional(),
 	/** Another parcel can leave now (the order has shipped and pieces are left). */
 	canAddParcel: z.boolean(),
 });

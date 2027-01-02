@@ -16,6 +16,7 @@ const METHODS = [
 	'listIncomplete',
 	'registrations',
 	'hasDocuments',
+	'hasDealings',
 	'save',
 	'claimPrepayments',
 	'addPrepaidUse',

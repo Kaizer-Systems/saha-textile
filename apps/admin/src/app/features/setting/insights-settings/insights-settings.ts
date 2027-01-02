@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { INSIGHT_SEASON_MAX_DAYS } from '@saha-textile/contracts/values';
 import { addDays } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
@@ -66,7 +67,15 @@ export function settingsRequest(settings: InsightSettings): SaveInsightSettingsR
  */
 @Component({
 	selector: 'app-insights-settings',
-	imports: [TranslocoModule, PageWrapper, RangeBox, LanguageSwitch, ShortDateTimePipe],
+	imports: [
+		TranslocoModule,
+		PageWrapper,
+		RangeBox,
+		LanguageSwitch,
+		ShortDateTimePipe,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './insights-settings.html',
 })
 export class InsightsSettingsPage {

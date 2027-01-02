@@ -6,6 +6,7 @@ import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } 
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbCarousel, NgbModal, NgbSlide } from '@ng-bootstrap/ng-bootstrap';
+import { CONTACT_MAX } from '@saha-textile/contracts/values';
 import { Observable } from 'rxjs';
 
 import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
@@ -22,7 +23,7 @@ import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { ContactSentModal } from '@shared/ui/modal/contact-sent-modal/contact-sent-modal';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
-import { saidRefusalKey } from '@shared/util/said-refusals';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 import type { PublicStoreLocation, StoreDayHours } from '@data-access/interfaces/store-location.interface';
 
@@ -83,11 +84,27 @@ export class ContactUs {
 	constructor() {
 		// The same limits the API checks (`ContactMessageRequest`). The phone is optional.
 		this.form = this.formBuilder.group({
-			name: new FormControl('', [Validators.required, Validators.minLength(2), Validators.maxLength(80)]),
-			email: new FormControl('', [Validators.required, Validators.email, Validators.maxLength(254)]),
-			phone: new FormControl('', [Validators.maxLength(20)]),
-			subject: new FormControl('', [Validators.required, Validators.minLength(3), Validators.maxLength(120)]),
-			message: new FormControl('', [Validators.required, Validators.minLength(10), Validators.maxLength(2000)]),
+			name: new FormControl('', [
+				Validators.required,
+				Validators.minLength(2),
+				Validators.maxLength(CONTACT_MAX.name),
+			]),
+			email: new FormControl('', [
+				Validators.required,
+				Validators.email,
+				Validators.maxLength(CONTACT_MAX.email),
+			]),
+			phone: new FormControl('', [Validators.maxLength(CONTACT_MAX.phone)]),
+			subject: new FormControl('', [
+				Validators.required,
+				Validators.minLength(3),
+				Validators.maxLength(CONTACT_MAX.subject),
+			]),
+			message: new FormControl('', [
+				Validators.required,
+				Validators.minLength(10),
+				Validators.maxLength(CONTACT_MAX.message),
+			]),
 			// Hidden from people (stores brief): anything typed here marks a bot.
 			website: new FormControl(''),
 		});
@@ -153,6 +170,12 @@ export class ContactUs {
 		};
 	}
 
+	/** The most characters a box takes, when what stands in it is longer; null otherwise. */
+	tooLong(name: string): number | null {
+		const box = this.form.controls[name];
+		return (box.touched && (box.errors?.['maxlength']?.requiredLength as number | undefined)) || null;
+	}
+
 	/** Sends the message; the shop's team gets it in their Gmail mailbox and replies by email. */
 	submit() {
 		this.form.markAllAsTouched();
@@ -188,7 +211,8 @@ export class ContactUs {
 						error instanceof HttpErrorResponse && error.status === 429
 							? 'contact_too_many'
 							: 'contact_not_sent';
-					this.notifications.showError(this.transloco.translate(saidRefusalKey(error) ?? failed));
+					const said = saidRefusal(error, this.transloco) ?? { key: failed, params: {} };
+					this.notifications.showError(this.transloco.translate(said.key, said.params));
 				},
 			});
 	}

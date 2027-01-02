@@ -53,4 +53,6 @@ export interface OnceKeyRepository {
 	keep(row: Omit<OnceKeyRow, 'added'>, context: TransactionContext): Promise<void>;
 	/** Writes what the step added on the key it kept. */
 	made(of: OnceKeyOf, added: readonly OnceAdded[], context: TransactionContext): Promise<void>;
+	/** Takes a key off, in the step that takes back what its save added: the same form may then save again. */
+	forget(of: OnceKeyOf, context: TransactionContext): Promise<void>;
 }

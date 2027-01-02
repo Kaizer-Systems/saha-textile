@@ -1,11 +1,11 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { termsOn } from '@saha-textile/core-domain/company';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
@@ -71,7 +71,7 @@ export function forYou(
 /** GST reports (accounts brief G7): every GST report with what it is and whether it is for this GSTIN. */
 @Component({
 	selector: 'app-gst-reports-page',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, RouterLink, Select2, Select2OptionDirective],
 	templateUrl: './gst-reports-page.html',
 })
 export class GstReportsPage {

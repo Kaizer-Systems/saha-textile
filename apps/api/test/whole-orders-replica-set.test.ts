@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	CartModel,
@@ -7,6 +9,7 @@ import {
 	InsightOrderChangeModel,
 	MongoAdminOrderRepository,
 	MongoCartRepository,
+	MongoCustomerRepository,
 	MongoEDocRepository,
 	MongoOrderPaymentRepository,
 	MongoPaymentAttemptRepository,
@@ -16,6 +19,7 @@ import {
 	StockTransferModel,
 } from '@saha-textile/adapters-db-mongo';
 import {
+	AdminOrderCreate,
 	EInvoiceWrite,
 	EWayBillCancelWrite,
 	EWayBillPartBWrite,
@@ -31,6 +35,7 @@ import type { PaymentReport } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { OrderStock } from '../src/admin-orders/order-stock';
 import { EWayBillActionsService } from '../src/edocs/ewb-actions.service';
@@ -41,7 +46,7 @@ import { TransfersService } from '../src/transfers/transfers.service';
 import { bootOn, canRun, gstin, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
 import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
-import { nothingOfItStays } from './accuracy/line-with-step';
+import { nothingOfItStays, oneWithItsLine } from './accuracy/line-with-step';
 import { addPlace, sendStock } from './accuracy/moving';
 import { oneStore, supplierOf } from './accuracy/one-store';
 
@@ -79,6 +84,8 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 	const at = <T>(type: abstract new (...args: never[]) => T): T => service(app, type);
 
 	beforeAll(async () => {
+		// The browser tests' small country files, which hold the State used here: without them the API reads the bucket's.
+		process.env.GEO_DATA_DIR = resolve(__dirname, '../../../e2e/fixtures/geo');
 		app = await bootOn(DATABASE);
 		// Orders and transfers listen for a changed e-way bill from the server's start on.
 		at(AdminOrdersService).onModuleInit();
@@ -330,6 +337,57 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 		});
 	});
 
+	it('an order staff make saves the address typed for it once, with who added it, in the same step', async () => {
+		const typed = {
+			fullName: 'Priya Sharma',
+			line1: '22 Lake Road',
+			city: 'Kolkata',
+			subdivisionCode: 'WB',
+			postalCode: '700029',
+			countryCode: 'IN',
+			mobile: { countryCallingCode: '91', number: '9830012345' },
+		};
+		const asked = AdminOrderCreate.parse({
+			cart: {
+				buyer: { kind: 'person', customerId: 'cus_1' },
+				currency: 'INR',
+				lines: [{ productId: tant.productId, variationId: tant.variantId, quantity: 1 }],
+			},
+			delivery: { kind: 'new', address: typed, saveAs: 'Lake Road' },
+			billing: null,
+			couponCodes: [],
+			payment: { method: 'keepOpen' },
+			idempotencyKey: 'staff-order-0123456789abcdef',
+		});
+		const create = () =>
+			at(AdminOrderCreateService).create(
+				asked,
+				clerk,
+				{ belowCost: true, creditOverride: true, keepOpen: true },
+				NOW,
+			);
+		const book = async () => (await new MongoCustomerRepository().findById('cus_1'))?.addresses ?? [];
+		await nothingOfItStays([MongoCustomerRepository.prototype, 'addAddress'], create);
+
+		const { done, line } = await oneWithItsLine('customer.address.add', create);
+
+		expect(await book()).toMatchObject([{ label: 'Lake Road', line1: '22 Lake Road', isDefault: false }]);
+		expect(line).toMatchObject({ actorUserId: OWNER_ID, entityId: 'cus_1' });
+		expect(await book()).toHaveLength(1);
+		// The same press again finds the order made, and the customer has the address once.
+		expect((await create()).id).toBe(done.id);
+		expect(await book()).toHaveLength(1);
+		// Typed and ticked again for another order: it is in the book already.
+		const other = await at(AdminOrderCreateService).create(
+			{ ...asked, idempotencyKey: 'staff-order-second-0123456789abcdef' },
+			clerk,
+			{ belowCost: true, creditOverride: true, keepOpen: true },
+			NOW,
+		);
+		expect(other.id).not.toBe(done.id);
+		expect(await book()).toHaveLength(1);
+	});
+
 	it('an order sent from another place asks for the pieces missing there in the same step', async () => {
 		const online = async (name: string, shortCode: string) =>
 			(
@@ -493,6 +551,8 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 
 		it('places an order its wallet covers and takes its pieces out of the bag', async () => {
 			const waiting = await checkout();
+			// Its piece is kept for it, as Pay left it.
+			await OrderModel.updateOne({ _id: waiting.id }, { $set: { 'lines.0.held': true } });
 			await paidWith(waiting.id, {});
 			const place = () => at(ShopPaymentsService).placeWhenNothingDue(waiting, NOW);
 			await nothingOfItStays([MongoAdminOrderRepository.prototype, 'markPlacedEffects'], place);

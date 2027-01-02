@@ -21,6 +21,9 @@
 			[value]="d.fullName"
 			(input)="set('fullName', $any($event.target).value)"
 		/>
+		@if (said().fullName; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
+		}
 	</div>
 	<div class="col-md-6">
 		<label
@@ -38,6 +41,8 @@
 			[minCountForSearch]="0"
 			(update)="setCountry($any($event.value) ?? '')"
 		/>
+		} @if (said().countryCode; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
 		}
 	</div>
 	<div class="col-md-6">
@@ -70,6 +75,9 @@
 				(input)="set('mobile', $any($event.target).value)"
 			/>
 		</div>
+		@if (said().mobile; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
+		}
 		<p class="help-text mb-0">
 			{{ (d.countryCode === 'IN' ? 'addr_mobile_help_in' : 'addr_mobile_help_intl') | transloco }}
 		</p>
@@ -106,6 +114,9 @@
 				(input)="set('altMobile', $any($event.target).value)"
 			/>
 		</div>
+		@if (said().altMobile; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
+		}
 	</div>
 	} @if (postalLabel() !== 'none') {
 	<div class="col-md-6">
@@ -126,6 +137,8 @@
 		/>
 		@if (pinNote() === 'unknown') {
 		<div class="invalid-feedback">{{ 'ord_pin_unknown' | transloco }}</div>
+		} @else if (said().postalCode; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
 		} @else if (pinFound(); as found) {
 		<p class="small text-success mt-1 mb-0">
 			<i class="ri-checkbox-circle-line"></i>
@@ -151,6 +164,9 @@
 			[value]="d.line1"
 			(input)="set('line1', $any($event.target).value)"
 		/>
+		@if (said().line1; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
+		}
 	</div>
 	@if (!compact()) {
 	<div class="col-md-6">
@@ -170,6 +186,9 @@
 			[value]="d.line2"
 			(input)="set('line2', $any($event.target).value)"
 		/>
+		@if (said().line2; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
+		}
 	</div>
 	<div class="col-md-6">
 		<label
@@ -188,6 +207,9 @@
 			[value]="d.landmark"
 			(input)="set('landmark', $any($event.target).value)"
 		/>
+		@if (said().landmark; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
+		}
 	</div>
 	}
 	<div class="col-md-6">
@@ -206,6 +228,9 @@
 			[value]="d.city"
 			(input)="set('city', $any($event.target).value)"
 		/>
+		@if (said().city; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
+		}
 	</div>
 	@if (states().length) {
 	<div class="col-md-6">
@@ -223,6 +248,9 @@
 			[minCountForSearch]="0"
 			(update)="set('subdivisionCode', $any($event.value) ?? '')"
 		/>
+		@if (said().subdivisionCode; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
+		}
 		<p class="help-text mb-0">{{ statesHelp() }}</p>
 	</div>
 	}

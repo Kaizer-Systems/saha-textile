@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
-import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
+import { Select2, type Select2Data, Select2OptionDirective, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -34,8 +34,9 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
+import { emailWent } from './order-history-words';
 import { OrderShipEarly } from './order-ship-early';
-import { readPayingLedgers, type NoLedgers } from '../../accounts/cash-bank-ledgers';
+import { readPayingLedgers, type NoCash, type NoLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundByHandPopup } from '../../accounts/refund-by-hand-popup';
 import { RefundWaysTable } from '../../accounts/refund-ways-table';
 import { SetOffChoice } from '../../accounts/set-off-choice';
@@ -44,6 +45,7 @@ import type {
 	AdminOrderDetail,
 	AllowedNextStatus,
 	Ledger,
+	OrderHistoryEntry,
 	ParcelPiece,
 	RefundHowWrite,
 	RefundVoucher,
@@ -122,6 +124,7 @@ interface StepNote {
 		FormsModule,
 		TranslocoModule,
 		Select2,
+		Select2OptionDirective,
 		DateBox,
 		OrderShipEarly,
 		NumberDirective,
@@ -201,6 +204,7 @@ export class OrderStatusPopup {
 	readonly bankLedgers = signal<Ledger[]>([]);
 	/** Why a way back has no account to pay from, once they were read. */
 	readonly noLedgers = signal<NoLedgers | null>(null);
+	readonly noCash = signal<NoCash | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	/** Read when it is used: the page may stay open past midnight. */
@@ -231,15 +235,18 @@ export class OrderStatusPopup {
 			// A piece of a set, or a line with pieces under it, is cancelled with its set, never alone (review A11).
 			if (cancelling && (!!line.parentLineId || lines.some((child) => child.parentLineId === line.lineId)))
 				return [];
-			const here = left[line.lineId] ?? (detail?.shipments.length ? 0 : line.quantity);
+			// Pieces left out on a stock-out note go in no parcel, and their money was settled there.
+			const onOrder = line.quantity - (line.leftOut ?? []).reduce((sum, piece) => sum + piece.quantity, 0);
+			if (!onOrder) return [];
+			const here = left[line.lineId] ?? (detail?.shipments.length ? 0 : onOrder);
 			return [
 				{
 					lineId: line.lineId,
 					title: line.title['en'] ?? line.sku,
 					sku: line.sku,
 					imageUrl: line.imageUrl ?? null,
-					onOrder: line.quantity,
-					earlier: line.quantity - here,
+					onOrder,
+					earlier: onOrder - here,
 					left: here,
 					// What the buyer paid for each: the line's share after its coupon (review A2).
 					unitINR: (line.lineTotalINR - (line.couponINR ?? 0)) / line.quantity,
@@ -811,10 +818,8 @@ export class OrderStatusPopup {
 	/** Reads the order once its cancel is saved: did the cancellation email go? Unknown reads as not sent. */
 	private async readEmailed(orderId: string): Promise<void> {
 		const after = await firstValueFrom(this.gateway.detail(orderId)).catch(() => null);
-		const cancelled = [...(after?.order.history ?? [])]
-			.reverse()
-			.find((entry) => entry.kind === 'status' && entry.to === 'cancelled');
-		this.emailed.set(!!cancelled?.messages.some((message) => message.channel === 'email'));
+		const cancelled = (entry: OrderHistoryEntry) => entry.kind === 'status' && entry.to === 'cancelled';
+		this.emailed.set(emailWent(after?.order, cancelled) === 'sent');
 	}
 
 	/** A voucher back from Try again or Pay by bank transfer; once every refund went through, the popup closes. */
@@ -865,10 +870,11 @@ export class OrderStatusPopup {
 
 	/** The ledgers money paid back by hand leaves from, read once when the popup has rupee money to give back. */
 	private async readLedgers(): Promise<void> {
-		const { cash, bank, why } = await readPayingLedgers(this.ledgerGateway, this.auth.permissions());
+		const { cash, bank, why, whyCash } = await readPayingLedgers(this.ledgerGateway, this.auth.permissions());
 		this.bankLedgers.set(bank);
 		this.cashLedgers.set(cash);
 		this.noLedgers.set(why);
+		this.noCash.set(whyCash);
 	}
 
 	readonly cancelReasons: ReadonlyArray<NonNullable<StatusChangeWrite['cancel']>['reason']> = [

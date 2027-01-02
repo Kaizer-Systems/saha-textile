@@ -39,17 +39,21 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="gc_valid_for"
+				[title]="'gc_set_valid_for' | transloco"
+				[value]="months()"
 				[disabled]="!canEdit()"
-				[ngModel]="months()"
-				(ngModelChange)="months.set($event)"
+				(update)="months.set($any($event.value))"
 			>
 				@for (m of validities; track m) {
-				<option [ngValue]="m">{{ 'gc_months' | transloco: { months: m } }}</option>
+				<ng-option
+					[value]="m"
+					[label]="'gc_months' | transloco: { months: m }"
+				/>
 				}
-			</select>
+			</select2>
 			<p class="help-text">{{ 'gc_set_valid_for_help' | transloco }}</p>
 		</app-form-fields>
 		<app-form-fields

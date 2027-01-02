@@ -136,6 +136,7 @@ export function safetyStock(dailyPieces: readonly number[], leadDays: number): n
 }
 
 export interface RestockInput {
+	/** What is free to sell: a piece kept for an order is in `dailyPieces` already, as sold. */
 	inStock: number;
 	onOrder: number;
 	dailyPieces: readonly number[];
@@ -157,7 +158,7 @@ export interface RestockAnswer {
 /**
  * When and how much to order (D16, E6).
  *   reorder point = average daily pieces × delivery days + safety stock
- *   order         = coverWeeks of selling + reorder point − in stock − already on order
+ *   order         = coverWeeks of selling + reorder point − free to sell − already on order
  * Red: sells out before an order could arrive. Amber: within two weeks of that.
  */
 export function restockAdvice(input: RestockInput): RestockAnswer {

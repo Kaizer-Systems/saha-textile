@@ -17,7 +17,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 
-import { GstRegistrationsSettings, limitSaid } from './gst-registrations';
+import { GstRegistrationsSettings } from './gst-registrations';
 import { checksAnswer } from './registration-checks.testing';
 
 import type { GstRegistration, GstRegistrationTerms, RegistrationChecksQuery } from '@saha-textile/contracts';
@@ -564,16 +564,5 @@ describe('what the turnover sets, by the limits the company has installed (SA-18
 			fixture.detectChanges();
 			expect(calls.registrationChecks).toHaveBeenCalledWith({ turnover: 0, day: '2026-05-08' });
 		});
-	});
-
-	it('says a limit in crore or lakh, and in full when it is neither', () => {
-		const say = (key: string, { n }: { n: number }) => `${key} ${n}`;
-		expect([5_00_00_000, 1_50_00_000, 75_00_000, 1_23_45_678, 50_000].map((inr) => limitSaid(inr, say))).toEqual([
-			'inr_crore 5',
-			'inr_crore 1.5',
-			'inr_lakh 75',
-			'₹1,23,45,678',
-			'₹50,000',
-		]);
 	});
 });

@@ -144,7 +144,7 @@ export const StockOutNoteView = StockOutNote.extend({
 		invoiceNumber: z.string().nullable(),
 		/**
 		 * The pieces that can't go, by what happens to their stock (core `cantGoStock`): held as damaged, held to be
-		 * checked, or taken off stock as missing. Counted from the rows at each request; the pop-up's Stock line reads it.
+		 * checked, or held as missing. Counted from the rows at each request; the pop-up's Stock line reads it.
 		 */
 		heldAs: z
 			.object({

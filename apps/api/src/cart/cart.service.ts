@@ -2,12 +2,13 @@ import { randomBytes } from 'node:crypto';
 
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { Cart, CartLine } from '@saha-textile/contracts';
-import type { CartRepository, TransactionContext } from '@saha-textile/core-domain';
+import type { CartRepository, TransactionContext, TransactionManagerPort } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { TokenHasher } from '../auth/token-hasher';
-import { CART_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { CART_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 
 export interface CartActor {
 	principal?: AuthenticatedPrincipal;
@@ -27,6 +28,7 @@ export class CartService {
 	constructor(
 		@Inject(CART_REPOSITORY) private readonly carts: CartRepository,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	private tokenHasher?: TokenHasher;
@@ -42,13 +44,18 @@ export class CartService {
 
 	/**
 	 * The guest cart an `st_guest` token opens, under the current or the previous token key. One found
-	 * under the previous key is stored again under the current one, so it outlives the grace period.
+	 * under the previous key is stored again under the current one, so it outlives the grace period. It is looked up
+	 * again in the step that stores it, so a line added meanwhile stays, and a bag that joined an account doesn't return.
 	 */
 	async findGuestCart(raw: string): Promise<Cart | null> {
-		const hit = await this.tokens.find(raw, (hash) => this.carts.findByGuestToken(hash));
-		if (!hit) return null;
-		if (hit.current) return hit.found;
-		return this.carts.save({ ...hit.found, guestToken: this.tokens.hash(raw) });
+		const look = () => this.tokens.find(raw, (hash) => this.carts.findByGuestToken(hash));
+		const hit = await look();
+		if (!hit || hit.current) return hit?.found ?? null;
+		return this.transactions.withTransaction(async (context) => {
+			const now = await look();
+			if (!now || now.current) return now?.found ?? null;
+			return this.carts.save({ ...now.found, guestToken: this.tokens.hash(raw) }, context);
+		});
 	}
 
 	mintGuestToken(): { raw: string; hash: string } {

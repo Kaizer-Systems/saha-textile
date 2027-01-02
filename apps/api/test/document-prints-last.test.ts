@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { payslipData } from '../src/documents/payslip-print';
 import { purchaseOrderData } from '../src/documents/purchase-order';
 import { purchaseReturnData } from '../src/documents/purchase-prints';
-import { creditPaymentLine, taxInvoiceData } from '../src/documents/tax-invoice-print';
+import { taxInvoiceData } from '../src/documents/tax-invoice-print';
 
 /** What the prints say in the cases their own specs leave out: a bill on credit, an open price, a return note, commission. */
 
@@ -49,22 +49,23 @@ describe('a tax invoice on credit, sold at a counter (picture 22, f4)', () => {
 		createdAt: '2026-12-22T10:00:00.000Z',
 	});
 
-	it('says how long the credit is and the day the payment is due, one day in the singular', () => {
-		expect(creditPaymentLine({ days: 30, dueOn: '2027-01-21' })).toBe(
-			'Not paid yet · on 30 days’ credit · payment due by 21 Jan 2027',
-		);
-		expect(creditPaymentLine({ days: 1, dueOn: '2026-12-23' })).toBe(
-			'Not paid yet · on 1 day’s credit · payment due by 23 Dec 2026',
-		);
-	});
-
 	it('prints the salesman and the payment line only when the bill has them', () => {
-		const payment = creditPaymentLine({ days: 30, dueOn: '2027-01-21' });
+		const payment = 'Not paid yet · on 30 days’ credit · payment due by 21 Jan 2027';
 		const data = taxInvoiceData(invoice, seller, 'original', null, 'Sohini Pal', payment);
 		expect(data.values).toMatchObject({ salesman: 'Sohini Pal', payment });
 		const plain = taxInvoiceData(invoice, seller, 'original', null);
 		expect(plain.values).not.toHaveProperty('salesman');
 		expect(plain.values).not.toHaveProperty('payment');
+	});
+
+	it('prints the order date an invoice was issued with, none on an older one, and numbers the lines in their column', () => {
+		const made = taxInvoiceData({ ...invoice, orderDate: '2026-11-22' }, seller, 'original', null);
+		expect(made.values['orderDate']).toBe('22 Nov 2026');
+		expect(made.rows?.map(({ cells }) => [cells['index'], cells['item']])).toEqual(
+			invoice.lines.map((line, at) => [String(at + 1), line.title]),
+		);
+		// Issued before the day was kept: it prints again without one, as it did.
+		expect(taxInvoiceData(invoice, seller, 'original', null).values).not.toHaveProperty('orderDate');
 	});
 });
 

@@ -16,6 +16,7 @@ import type {
 	MessageOutboxClaim,
 	MessageOutboxFilter,
 	MessageOutboxRepository,
+	MessageOutcomes,
 	NotificationPlanChoices,
 	NotificationSettingsRepository,
 	NotificationTemplateChanges,
@@ -388,7 +389,7 @@ const toOutboxEntry = (doc: MessageOutboxDoc): MessageOutboxEntry =>
 		...(doc.deliveryReportedAt ? { deliveryReportedAt: iso(doc.deliveryReportedAt) } : {}),
 	}) as MessageOutboxEntry;
 
-export class MongoMessageOutboxRepository implements MessageOutboxRepository, MessageDeliveryRecorder {
+export class MongoMessageOutboxRepository implements MessageOutboxRepository, MessageDeliveryRecorder, MessageOutcomes {
 	async append(
 		entry: MessageOutboxEntry & { idempotencyKey?: string | null },
 		context?: TransactionContext,
@@ -467,6 +468,16 @@ export class MongoMessageOutboxRepository implements MessageOutboxRepository, Me
 	async findByIdempotencyKey(key: string): Promise<MessageOutboxEntry | null> {
 		const doc = await MessageOutboxModel.findOne({ idempotencyKey: key }).lean<MessageOutboxDoc>().exec();
 		return doc ? toOutboxEntry(doc) : null;
+	}
+
+	async statusesOf(idempotencyKeys: readonly string[]): Promise<Record<string, MessageOutboxEntry['status']>> {
+		const rows = await MessageOutboxModel.find(
+			{ idempotencyKey: { $in: [...idempotencyKeys] } },
+			{ idempotencyKey: 1, status: 1 },
+		)
+			.lean<Pick<MessageOutboxDoc, 'idempotencyKey' | 'status'>[]>()
+			.exec();
+		return Object.fromEntries(rows.map(({ idempotencyKey, status }) => [idempotencyKey, status]));
 	}
 
 	async updateStatus(input: {

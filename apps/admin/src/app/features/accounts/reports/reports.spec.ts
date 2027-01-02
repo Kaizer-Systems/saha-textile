@@ -19,6 +19,7 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { REPORT_LIBRARY, ReportsLibraryPage } from './reports-library';
 import { indent, statementFigure } from './statement-page';
@@ -396,7 +397,7 @@ describe('the trial balance page (U4)', () => {
 		expect(rows).toHaveLength(4);
 		expect(rows[3]?.textContent).toContain('total');
 		expect(rows[3]?.textContent).toContain('₹5,200.00');
-		pick(el(fixture, '#tb_level'), 'ledger');
+		choose(el(fixture, '#tb_level'), 'ledger');
 		await settle(fixture);
 		expect(page.level()).toBe('ledger');
 		expect(all(fixture, 'tbody tr')).toHaveLength(12);

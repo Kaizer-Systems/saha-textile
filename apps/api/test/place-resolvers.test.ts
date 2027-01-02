@@ -181,6 +181,8 @@ describe('a record that belongs where another one does', () => {
 				one: { invoiceId: 'inv_1', orderId: 'ord_1' },
 				older: { invoiceId: 'inv_gone', orderId: 'ord_1' },
 				alone: { invoiceId: 'inv_gone', orderId: 'ord_gone' },
+				// A-73: handed in at another store, whose people check its pieces.
+				handedIn: { invoiceId: 'inv_1', orderId: 'ord_1', receivedAtLocationId: MAD },
 			},
 			invoices: { inv_1: { locationId: BAR } },
 			orders: { ord_1: { shipsFromLocationId: MAD, lines: [] } },
@@ -188,6 +190,7 @@ describe('a record that belongs where another one does', () => {
 		expect(await placesOf(books, 'orderReturn')).toEqual([BAR]);
 		expect(await placesOf(books, 'orderReturn', 'older')).toEqual([MAD]);
 		expect(await placesOf(books, 'orderReturn', 'alone')).toEqual([]);
+		expect(await placesOf(books, 'orderReturn', 'handedIn')).toEqual([BAR, MAD]);
 	});
 
 	it('an e-invoice or e-way bill follows its document, then its order, and is nowhere once both are gone', async () => {

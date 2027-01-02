@@ -419,16 +419,16 @@ export class SuppliersService {
 	/** Soft delete, refused while any purchase entry or order names the supplier (s01). */
 	async remove(id: string, actor: string | null): Promise<void> {
 		const supplier = await this.get(id);
-		if (await this.suppliers.hasDocuments(id)) {
-			throw refuse(
-				'supplier_has_documents',
-				`${supplier.legalName} has purchase entries or orders, so it stays for the books. Mark it inactive instead.`,
-				null,
-				{ supplier: supplier.legalName },
-			);
-		}
 		const by = await this.support.nameOf(actor);
 		await this.support.inTransaction(async (context) => {
+			// The same record is the business as a customer, so its orders and its account keep it too.
+			if (await this.suppliers.hasDealings(id, context))
+				throw refuse(
+					'supplier_has_documents',
+					`${supplier.legalName} has purchase entries or orders, so it stays for the books. Mark it inactive instead.`,
+					null,
+					{ supplier: supplier.legalName },
+				);
 			await this.suppliers.softDelete(id, actor, new Date().toISOString());
 			await this.support.record(
 				{

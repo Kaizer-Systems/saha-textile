@@ -9,6 +9,7 @@ import {
 	Optional,
 	ServiceUnavailableException,
 } from '@nestjs/common';
+import { isDisputeEvent, paypalDisputeNotice, type PayPalDisputeEvent } from '@saha-textile/adapters-payments';
 import {
 	OrderSettings,
 	PaymentGateway,
@@ -64,7 +65,6 @@ import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { RefundVouchersService } from '../returns/refund-vouchers.service';
-import { isDisputeEvent, paypalDisputeNotice, type PayPalDisputeEvent } from '../disputes/paypal-dispute-notice';
 import { PaymentDisputesService } from '../disputes/payment-disputes.service';
 import { giveCouponUsesBack, letCouponUsesGo } from '../admin-orders/coupon-uses';
 import { OrderNoticesService } from '../admin-orders/order-notices.service';
@@ -87,6 +87,7 @@ import {
 	SHIPPING_RULE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { keepsStock } from '../orders/order-tree';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { PaymentRoutingService, gatewayRoutingOf } from '../fx/payment-routing.service';
@@ -96,7 +97,7 @@ import { savedMeanwhile, shortSku } from './pay-refusals';
 const SYSTEM: Actor = { id: null, name: 'System' };
 const PAID = new Set<PaymentAttempt['state']>(['authorized', 'captured']);
 /** The flags an attempt leaves on its order that its own final answer takes off again. */
-const UNTIL_ANSWERED = new Set(['paymentNotRecorded', 'paymentNotFinal']);
+const UNTIL_ANSWERED = new Set(['paymentNotRecorded', 'paymentNotFinal', 'refundVoucherNotMade']);
 /** Whether the order still carries the flag this attempt left on it until its final answer. */
 const flaggedUntilAnswered = ({ paymentReview: review }: Order, attempt: PaymentAttempt): boolean =>
 	review?.attemptId === attempt.id && UNTIL_ANSWERED.has(review.reason);
@@ -432,6 +433,8 @@ export class ShopPaymentsService {
 				placed = false;
 				const current = await this.orders.get(order.id);
 				if (current.status !== 'awaiting_payment') return;
+				// Its pieces went back on sale meanwhile (the hold ended): Pay keeps them again first.
+				if (current.lines.some((line) => keepsStock(line) && !line.held)) return;
 				const { paymentStatus, balance } = await this.orders.summary(current, now);
 				if (!paymentStatus || !isPlaceable(paymentStatus)) return;
 				const kept: Order = {
@@ -736,8 +739,12 @@ export class ShopPaymentsService {
 				};
 				if (PAID.has(decision.state)) return this.paid(next, status as PaymentReport, now);
 				if (decision.state === 'failed' || decision.state === 'cancelled') return this.unpaid(next, now);
-				await this.answeredAfterAll(await this.orders.get(next.orderId), next);
-				return (await this.move(next)) ?? this.asItStands(next);
+				const moved = await this.transactions.withTransaction(async (context) => {
+					const saved = await this.move(next, context);
+					if (saved) await this.unflaggedWithin(await this.orders.get(next.orderId), next, context);
+					return saved;
+				});
+				return moved ?? this.asItStands(next);
 			}
 		}
 	}
@@ -883,11 +890,11 @@ export class ShopPaymentsService {
 		}
 	}
 
-	/** The attempt has its final answer after all: the flag it left on its order until then comes off. */
-	private async answeredAfterAll(order: Order, attempt: PaymentAttempt): Promise<void> {
-		if (!flaggedUntilAnswered(order, attempt)) return;
+	/** The attempt has its final answer: the flag it left on its order until then comes off, in the answer's own step. */
+	private async unflaggedWithin(order: Order, attempt: PaymentAttempt, context?: TransactionContext): Promise<Order> {
+		if (!flaggedUntilAnswered(order, attempt)) return order;
 		const next: Order = { ...order, paymentReview: null };
-		await this.orderRepo.update(next, order.revision, undefined, metaOf(next)).catch(() => undefined);
+		return this.orderRepo.update(next, order.revision, context, metaOf(next));
 	}
 
 	private async paidAsFound(attempt: PaymentAttempt, status: PaymentReport, now: Date): Promise<PaymentAttempt> {
@@ -971,33 +978,35 @@ export class ShopPaymentsService {
 			// A newer answer has settled this attempt: its payment, its order and what follows are that answer's.
 			const savedAttempt = await this.move(attempt, context);
 			if (!savedAttempt) return null;
-			// A gateway reference is recorded once. Found on this order, it is this payment reported again (the return
-			// and the server notice, a second API copy): nothing more to save. Found on another order, it is not this
-			// payment: nothing is saved here either, and this order is flagged for a person with it, because the gateway
-			// says this attempt is paid and no payment of it is on this order.
-			const recorded = await this.payments.findByGatewayReference(attempt.gateway, reference);
-			if (recorded) {
-				const asItIs = await this.orders.get(order.id);
-				if (recorded.orderId === order.id) {
-					await follow(asItIs, context);
-				} else {
-					onAnotherOrder = recorded.orderId;
-					await this.flagWithin(asItIs, attempt.id, 'referenceOnAnotherOrder', now, context);
-				}
-				return savedAttempt;
-			}
 			// The order as it is now, before the payment is saved: staff may have cancelled it since it was read.
 			let current = await this.orders.get(order.id);
+			// A gateway reference is recorded once. Found on another order, it is not this payment: nothing is saved here,
+			// and this order is flagged for a person, because the gateway says this attempt is paid and no payment of it
+			// is on this order. Found on this order, it is this payment reported again: nothing more to save, unless the
+			// order still waits for it. Then a refund was begun and the server stopped after recording the payment
+			// (`refund`); the pieces are free again, so the order goes ahead with the payment it has.
+			const recorded = await this.payments.findByGatewayReference(attempt.gateway, reference);
+			if (recorded && recorded.orderId !== order.id) {
+				onAnotherOrder = recorded.orderId;
+				await this.flagWithin(current, attempt.id, 'referenceOnAnotherOrder', now, context);
+				return savedAttempt;
+			}
+			if (recorded && current.status !== 'awaiting_payment' && current.status !== 'cancelled') {
+				await follow(current, context);
+				return savedAttempt;
+			}
 			if (current.status === 'cancelled') {
 				// Never onto a cancelled order: undone here, and paid() sends it the cancelled order's way.
 				if (!reopen) throw new OrderCancelledMeanwhile();
 				// Cancelled as not paid, paid now with every piece free: it waits for this payment again, which places it.
 				current = { ...current, status: 'awaiting_payment', closedAt: null };
 			}
-			const payment = await this.paymentOf(attempt, status, reference, now, context);
-			await this.payments.save(payment, context);
-			// The customer has paid: kept even when the books can't take it (AP-D2), for Post them.
-			await this.books?.paymentReceived(payment, order, context, null);
+			if (!recorded) {
+				const payment = await this.paymentOf(attempt, status, reference, now, context);
+				await this.payments.save(payment, context);
+				// The customer has paid: kept even when the books can't take it (AP-D2), for Post them.
+				await this.books?.paymentReceived(payment, order, context, null);
+			}
 			if (current.status === 'awaiting_payment') {
 				if (reserveAgain) current = await this.stock.keepAgain(current, null, context, at);
 				current = {
@@ -1047,10 +1056,9 @@ export class ShopPaymentsService {
 		const paidAhead = placedBefore && (order.balance?.paidAheadINR ?? 0) > 0;
 		if (paidAhead && order.paymentReview?.reason !== 'paidTwice') {
 			await this.flagWithin(order, attempt.id, 'paidTwice', now, context);
-		} else if (flaggedUntilAnswered(order, attempt)) {
-			const next: Order = { ...order, paymentReview: null };
-			await this.orderRepo.update(next, order.revision, context, metaOf(next));
+			return;
 		}
+		await this.unflaggedWithin(order, attempt, context);
 	}
 
 	private async paymentOf(
@@ -1236,7 +1244,7 @@ export class ShopPaymentsService {
 										// A gateway refund is told once its gateway has answered (step 3).
 										messages:
 											toWallet && reason === 'soldOutBeforePayment'
-												? this.orders.told(current, ['order_refunded_sold_out'])
+												? this.orders.told(current, ['order_refunded_sold_out'], place)
 												: [],
 										detail: { reason, soldOutLines: soldOutLineIds.join(',') },
 									}),
@@ -1246,7 +1254,7 @@ export class ShopPaymentsService {
 				await this.orders.settle(cancelled, current.revision, SYSTEM, at, context, {
 					kind: 'payment',
 					// Already cancelled: the refund's own message is listed here (a cancel made here lists it on the cancel).
-					messages: cancelled === current && toWallet ? this.orders.told(current, [told]) : [],
+					messages: cancelled === current && toWallet ? this.orders.told(current, [told], place) : [],
 					detail: {
 						refund: refundReference,
 						outcome: outcomeAsked,
@@ -1314,8 +1322,8 @@ export class ShopPaymentsService {
 		// OD1: sold before the money arrived → "Sorry, it sold out" with the full refund; a payment that reached an
 		// order already cancelled → "Refund processed".
 		const after = await this.orders.get(order.id);
-		await this.answeredAfterAll(after, attempt);
-		if (!toWallet) await this.refundTold(after, attempt, refundReference, told, now);
+		await this.unflaggedWithin(after, attempt).catch(() => undefined);
+		if (!toWallet) await this.refundTold(after, attempt, refundReference, told, place, now);
 		await this.notices?.send(after, [told], { soldOutLineIds, refundedINR: attempt.amountINR }, place);
 		return saved;
 	}
@@ -1330,6 +1338,7 @@ export class ShopPaymentsService {
 		attempt: PaymentAttempt,
 		refundReference: string,
 		told: string,
+		place: string,
 		now: Date,
 	): Promise<void> {
 		const at = now.toISOString();
@@ -1338,7 +1347,7 @@ export class ShopPaymentsService {
 				const current = await this.orders.get(order.id);
 				await this.orders.settle(current, current.revision, SYSTEM, at, context, {
 					kind: 'payment',
-					messages: this.orders.told(current, [told]),
+					messages: this.orders.told(current, [told], place),
 					detail: {
 						refund: refundReference,
 						outcome: 'accepted',
@@ -1361,17 +1370,19 @@ export class ShopPaymentsService {
 		// choice on our return page, so nothing is sent for that.
 		const tells = attempt.state === 'failed' ? ['payment_not_completed'] : [];
 		const place = `failed:${attempt.id}`;
-		const { saved, order } = await this.transactions.withTransaction(async (context) => {
-			const moved = await this.move(attempt, context);
+		// The answer, the message, the pieces and coupon uses that go back, and the flag that comes off are one step.
+		const answered = await this.transactions.withTransaction(async (context) => {
+			const saved = await this.move(attempt, context);
+			if (!saved) return null;
 			const current = await this.orders.get(attempt.orderId);
-			if (moved && current.status === 'awaiting_payment')
+			if (current.status === 'awaiting_payment')
 				await this.notices?.wait(current, tells, { attemptId: attempt.id }, context, place);
-			return { saved: moved, order: current };
+			const released = await this.releaseHold(current, attempt, attempt.state, now);
+			return { saved, order: await this.unflaggedWithin(released, attempt, context) };
 		});
-		if (!saved) return this.asItStands(attempt);
-		const released = await this.releaseHold(order, attempt, attempt.state, now);
-		if (released.status === 'awaiting_payment') await this.notices?.send(released, tells, {}, place);
-		await this.answeredAfterAll(released, attempt);
+		if (!answered) return this.asItStands(attempt);
+		const { saved, order } = answered;
+		if (order.status === 'awaiting_payment') await this.notices?.send(order, tells, {}, place);
 		return saved;
 	}
 
@@ -1410,8 +1421,8 @@ export class ShopPaymentsService {
 	/**
 	 * One pass of the shop's payment sweep: pending attempts whose next enquiry is due are asked again,
 	 * holds whose 15 minutes ran out are let go, after one last enquiry so a payment made in the last
-	 * seconds still lands on its held pieces, and orders still unpaid a day after Pay are cancelled
-	 * (owner, 2026-11-27). A failure on one never stops the rest.
+	 * seconds still lands on its held pieces (an order with nothing left to pay is placed), and orders still
+	 * unpaid a day after Pay are cancelled (owner, 2026-11-27). A failure on one never stops the rest.
 	 */
 	async sweep(now = new Date(), batch = 25): Promise<{ checked: number; released: number; cancelled: number }> {
 		let checked = 0;
@@ -1430,7 +1441,10 @@ export class ShopPaymentsService {
 				for (const attempt of await this.attempts.listByOrder(order.id)) {
 					if (attempt.state === 'pending') await this.settle(attempt, undefined, now);
 				}
-				const current = await this.orders.get(order.id);
+				let current = await this.orders.get(order.id);
+				// Paid whole from a balance, or with nothing to pay, and the server stopped before Pay placed it: placed
+				// now, while its pieces are still kept.
+				if (current.status === 'awaiting_payment') current = await this.placeWhenNothingDue(current, now);
 				if (current.status === 'awaiting_payment' && !holdIsLive(current.holdUntil, now)) {
 					await this.releaseHold(current, null, 'holdEnded', now);
 					if (current.holdUntil && !current.lines.some((line) => line.held)) {

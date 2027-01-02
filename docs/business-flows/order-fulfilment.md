@@ -121,7 +121,7 @@ The note follows the order. When the order stops going from a place, that place'
 
 ### Checking a piece
 
-Staff print the note (`GET …/stock-out-notes/:noteId/pdf`) or mark the first piece. Either moves a Placed order to Processing. Then each piece is taken off the shelf and marked (`PUT …/rows/:rowId`).
+Staff print the note (`GET …/stock-out-notes/:noteId/pdf`) or mark the first piece. Either moves a Placed order to Processing. The note keeps who printed it first and when, and the order's History shows it. Then each piece is taken off the shelf and marked (`PUT …/rows/:rowId`).
 
 | Mark         | Needs                                                                                                                                                                                               |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -202,13 +202,13 @@ Every tax invoice in force is listed on the buyer's order page with a Download l
 - **One parcel is the default**: every piece still waiting goes in it.
 - **A split shipment**: lower a line's number in the pop-up and those pieces wait for a later parcel. **Send another parcel** (`POST /admin/orders/:id/parcels`) sends pieces still at the shop once the order has shipped.
 - **Only invoiced pieces leave.** A piece on a stock-out note that has not become an invoice is refused (`parcel_needs_invoice`). A piece already on its note's tax invoice was sold there, so the parcel neither sells nor invoices it: the invoice is tied to the parcel.
-- **Left-out pieces never ship.** A parcel counts each line without them.
+- **Left-out pieces never ship.** A parcel counts each line without them, and a line left out whole is in no parcel. The order ships, is delivered and closes without it.
 - **The person works at the place.** A parcel takes pieces only from locations the person works at.
 - **A parcel abroad** while export is on needs its shipping bill and port code (`export_details_needed`).
 
 Each parcel keeps its own courier, tracking number and link, and moves through its own statuses: Shipped, Out for delivery, Delivered (`POST …/parcels/:shipmentId/status`). A parcel only moves forward. The courier details can be corrected on any parcel that is still on its way.
 
-The order keeps one status, worked out from its parcels by one rule (`orderStatusFromParcels` in `shipments.ts`). It becomes **Delivered** by itself when every piece has shipped, no parcel is on its way and at least one parcel reached the buyer. Marking the order Delivered as a whole delivers the one parcel still on its way; with more than one on its way, each is marked on its own. A parcel that came back or was lost is not on its way: it is never delivered by that step, and it does not hold the order open. The orders list has **Part shipped** and **Part delivered** filters, read from `order.parcelState`. Each parcel has its own return window ([Returns and credit notes](../accounts/returns-and-credit-notes.md)).
+The order keeps one status, worked out from its parcels by one rule (`orderStatusFromParcels` in `shipments.ts`). It becomes **Delivered** by itself when every piece that was not left out has shipped, no parcel is on its way and at least one parcel reached the buyer. Marking the order Delivered as a whole delivers the one parcel still on its way; with more than one on its way, each is marked on its own. A parcel that came back or was lost is not on its way: it is never delivered by that step, and it does not hold the order open. The orders list has **Part shipped** and **Part delivered** filters, read from `order.parcelState`. Each parcel has its own return window ([Returns and credit notes](../accounts/returns-and-credit-notes.md)).
 
 ### How a parcel ends
 
@@ -246,7 +246,7 @@ The delivered day is never before the parcel's own shipped day and never after t
 Shipped waits (`eDocumentsMissing`) for:
 
 - the e-invoice IRN on a business order, while the order setting `eInvoiceRequired` is on and the GST registration is enabled for e-invoices;
-- the e-way bill number when the goods reach Rule 138's limit, read from the rule set `RS-GST` for the day and the States of the movement. This applies to shop orders too.
+- the e-way bill number when the goods reach Rule 138's limit, read from the rule set `RS-GST` for the day and the States of the movement. Left-out pieces do not count towards it: they never travel. This applies to shop orders too.
 
 **Generate e-invoice** and **Generate e-way bill** on the order page use the path chosen in Settings › E-invoice and e-way bill, or open a pop-up to type the result by hand. Both need `edocs.generate`. See [E-invoices and e-way bills](../gst-edocs/overview.md).
 
@@ -431,7 +431,7 @@ The admin words each refusal in English and Bengali, and Make the tax invoice li
 
 - **A new reason a piece can't go**: add it to `StockOutReason` in the contract, to `cantGoStock` (what its stock does), to the words in `piece-holds.ts` and to both languages of the admin.
 - **A new status rule**: add the reason to `StatusBlockReason` and the check to `blockFor` in the status machine. The menu shows whatever the machine answers.
-- **A new History kind**: add it to `OrderHistoryEntry.kind`. The order page's words are a map over that list, so a kind without words does not compile.
+- **A new History kind**: add it to `OrderHistoryEntry.kind`. The order page's words are a map over that list, so a kind without words does not compile. A step another record already keeps with its person and time, such as a stock-out note's first print, is read from that record (`historyWithPrints` in `admin-orders.service.ts`) and not stored on the order again.
 - **A new step on the order**: give its route a place mark and, when it touches one place's part, check that place in the service.
 
 ## Limitations

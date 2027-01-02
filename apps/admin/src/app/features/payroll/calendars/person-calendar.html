@@ -552,38 +552,48 @@
 				<label
 					class="form-label-title"
 					for="cal_day_status"
+					id="cal_day_status_label"
 				>
 					{{ 'att_make_it' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="cal_day_status"
-					[ngModel]="f.status"
-					(ngModelChange)="setForm({ status: $event })"
+					ariaLabelledby="cal_day_status_label"
+					[value]="f.status"
+					(update)="setForm({ status: $any($event.value) })"
 				>
 					@for (s of statuses; track s) {
-					<option [value]="s">{{ 'att_status_' + s | transloco }}</option>
+					<ng-option
+						[value]="s"
+						[label]="'att_status_' + s | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			@if (f.status === 'leave') {
 			<div class="col-6">
 				<label
 					class="form-label-title"
 					for="cal_day_leave"
+					id="cal_day_leave_label"
 				>
 					{{ 'att_leave_type' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="cal_day_leave"
-					[ngModel]="f.leaveKey"
-					(ngModelChange)="setForm({ leaveKey: $event })"
+					ariaLabelledby="cal_day_leave_label"
+					[value]="f.leaveKey"
+					(update)="setForm({ leaveKey: $any($event.value) })"
 				>
 					@for (l of cal.data()?.leaveTypes ?? []; track l.key) {
-					<option [value]="l.key">{{ l.name }} ({{ l.key }})</option>
+					<ng-option
+						[value]="l.key"
+						[label]="l.name + ' (' + l.key + ')'"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			} @if (worked(f.status)) {
 			<div class="col-sm-6 col-12">

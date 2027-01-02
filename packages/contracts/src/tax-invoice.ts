@@ -1,8 +1,11 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { Id, IsoDateTime, PriceINR } from './common';
 import { GstLut } from './company';
+import { PaymentGateway } from './order';
+import { PaymentMethod } from './order-payment';
 import { PaperReturnMonths } from './paper-returns';
+import { PaymentMethodName } from './payment-methods';
 import { IsoDate } from './purchasing';
 
 /**
@@ -109,6 +112,38 @@ export const InvoiceReminder = z.object({
 });
 export type InvoiceReminder = z.infer<typeof InvoiceReminder>;
 
+/**
+ * One payment as a paper's Payment line names it: the facts, never the sentence, so a paper in another language can say
+ * them in its own words. Copied values, kept as issued on purpose: what becomes of the payment afterwards (given back,
+ * bounced, entered wrongly) never changes a paper already made.
+ */
+export const PaperPayment = z.object({
+	/** The payment it was read from. Absent on a counter bill, whose payments are saved after it in the same step. */
+	paymentId: Id.optional(),
+	method: PaymentMethod,
+	/** The gateway it came through: PayPal is named, the rupee gateway reads "Online". */
+	gateway: PaymentGateway.optional(),
+	/** The method's printed name of that day (Settings › Payment methods), where the payment has one. */
+	name: PaymentMethodName.optional(),
+	/** The rupees it counted for on the order, less what had been given back before the paper was made. */
+	amountINR: PriceINR,
+	/** The money as it moved, for a payment in another currency of which nothing had been given back. */
+	paidIn: z.object({ currency: z.string().length(3), amount: z.number().nonnegative() }).optional(),
+	/** The reference the order page shows. Absent for a wallet, a gift card and held money, which have none to quote. */
+	reference: z.string().max(120).optional(),
+});
+export type PaperPayment = z.infer<typeof PaperPayment>;
+
+/** How an order had been paid when its tax invoice was made, for the invoice's Payment line. */
+export const InvoicePaid = z.object({
+	payments: z.array(PaperPayment),
+	/** What the order still owed; 0 when it was paid in full or had nothing to pay. */
+	dueINR: PriceINR,
+	/** What it owed is collected when the parcel is handed over. */
+	cashOnDelivery: z.literal(true).optional(),
+});
+export type InvoicePaid = z.infer<typeof InvoicePaid>;
+
 export const TaxInvoice = z.object({
 	id: Id,
 	number: z.string().min(1),
@@ -120,6 +155,12 @@ export const TaxInvoice = z.object({
 	locationId: Id,
 	orderId: Id,
 	orderNumber: z.string(),
+	/**
+	 * The day its order was made (India), printed as "Order date". Copied value, kept as issued on purpose: written with
+	 * the invoice in its own transaction, and a later change to the order never reaches it. Absent on an invoice made
+	 * before it was kept, which prints without it as it was issued, and on a stock transfer's invoice, which has no order.
+	 */
+	orderDate: IsoDate.optional(),
 	shipmentId: Id.nullable().default(null),
 	seller: TaxInvoiceParty,
 	buyer: TaxInvoiceParty,
@@ -176,6 +217,12 @@ export const TaxInvoice = z.object({
 		})
 		.nullable()
 		.optional(),
+	/**
+	 * The Payment line's facts. Copied values, kept as issued on purpose: written with the invoice in its own transaction.
+	 * Absent on an invoice made before they were kept, which prints without the line as it was issued, and on a stock
+	 * transfer's invoice, which nobody pays.
+	 */
+	paid: InvoicePaid.optional(),
 	/** The messages about it that went to its buyer (the invoice itself, then its reminders), oldest first; absent until one is sent. */
 	reminders: z.array(InvoiceReminder).optional(),
 	createdBy: Id.nullable().default(null),

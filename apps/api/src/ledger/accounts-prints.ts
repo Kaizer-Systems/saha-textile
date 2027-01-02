@@ -12,6 +12,7 @@ import type {
 } from '@saha-textile/core-domain';
 
 import { creditNoteData, debitNoteData } from '../documents/credit-note-print';
+import { notePaymentLine } from '../documents/payment-line';
 import type { DocumentData } from '../documents/document-data';
 import { DocumentFormatsService, issuedMoment } from '../documents/document-formats.service';
 import { orderReceiptData } from '../documents/record-prints';
@@ -62,7 +63,8 @@ export class AccountsPrints {
 			DocumentFormatsService,
 			'seller' | 'sellerOf' | 'renderEachActive' | 'issuedReceipt' | 'homeCountry'
 		>,
-		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'findById'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly payments: Pick<OrderPaymentRepository, 'findById' | 'listByOrder'>,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly paymentVouchers: Pick<PaymentVoucherRepository, 'get'>,
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly creditNotes: Pick<CreditNoteRepository, 'get'>,
@@ -149,7 +151,13 @@ export class AccountsPrints {
 			}
 			case 'debitNotes': {
 				const note = await this.debitNotes.get(id);
-				return note ? debitNoteData(note, await this.sellerOf('debitNote', note)) : null;
+				return note
+					? debitNoteData(
+							note,
+							await this.sellerOf('debitNote', note),
+							await notePaymentLine(note, { orders: this.orders, payments: this.payments }),
+						)
+					: null;
 			}
 			case 'refundVouchers': {
 				const voucher = await this.refunds.get(id);

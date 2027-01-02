@@ -6,6 +6,7 @@ import { ActivatedRoute } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
@@ -30,7 +31,7 @@ import type { ClaimPayBack, ExpenseClaim } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-cash-claim-page',
-	imports: [ActsAtDirective, PageWrapper, TranslocoModule, FormsModule],
+	imports: [ActsAtDirective, PageWrapper, TranslocoModule, FormsModule, Select2, Select2OptionDirective],
 	templateUrl: './claim-page.html',
 })
 export class CashClaimPage {

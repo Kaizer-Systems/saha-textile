@@ -26,6 +26,7 @@ import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker } from '@features/media/file-manager/fm-picker';
+import { choose } from '@shared/ui/select/select.testing';
 
 import {
 	GST_CHIPS,
@@ -336,9 +337,8 @@ describe('the GST returns calendar (G3)', () => {
 		const calendar = vi.fn(() => of(CALENDAR));
 		const { fixture, page } = mount(GstReturnsPage, { gst: { calendar }, company });
 		await settle(fixture);
-		const select = el(fixture, '#gst_registration') as HTMLSelectElement;
-		select.value = 'r2';
-		select.dispatchEvent(new Event('change'));
+		const select = el(fixture, '#gst_registration') as HTMLElement;
+		choose(select, 'r2');
 		await settle(fixture);
 		expect(page.registrationId()).toBe('r2');
 		expect(page.heading()).toBe('99ZZZZZ9999Z9Z9');

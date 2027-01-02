@@ -10,8 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
-import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
-import { ONCE_ITEM, ONCE_STEP } from '@core/interceptors/request-flags';
+import { ONCE_ITEM, ONCE_STEP, QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CustomerAddressPopup } from './customer-address-popup';
@@ -94,15 +93,13 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 	};
 	const router = { navigateByUrl: vi.fn() };
 	const modal = { open: vi.fn(), dismissAll: vi.fn() };
-	const notification = { showSuccess: vi.fn() };
-	const addressBook = { save: vi.fn(() => of({})) };
+	const notification = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: AdminCustomersGateway, useValue: gateway },
 			{ provide: Router, useValue: router },
 			{ provide: NgbModal, useValue: modal },
-			{ provide: CustomerAddressBookGateway, useValue: addressBook },
 			{ provide: NotificationService, useValue: notification },
 			{
 				provide: TranslocoService,
@@ -120,7 +117,7 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 	fixture.componentRef.setInput('type', type);
 	fixture.detectChanges();
 	TestBed.tick();
-	return { fixture, page: fixture.componentInstance, gateway, router, modal, notification, addressBook };
+	return { fixture, page: fixture.componentInstance, gateway, router, modal, notification };
 };
 const settle = async () => {
 	for (let i = 0; i < 12; i += 1) await Promise.resolve();
@@ -348,51 +345,43 @@ describe('FormCustomer.submit', () => {
 		expect(gateway.update).not.toHaveBeenCalled();
 	});
 
-	it('creates with the draft addresses, then opens the new customer', async () => {
+	it('creates the customer with the addresses typed, in one save, then opens the new customer', async () => {
 		const { page, gateway, router } = setup();
 		page.form.patchValue({ ...profile, channelSms: true, channelWhatsapp: true });
-		page.addressForm.patchValue(addressValue);
-		page.submitAddress();
-		page.submit();
-		await settle();
-		expect(gateway.create).toHaveBeenCalledWith(
-			expect.objectContaining({
-				displayName: 'Asha',
-				email: 'a@b.co',
-				phone: '+919000000000',
-				status: 'active',
-				activationChannels: ['email', 'sms', 'whatsapp'],
-			}),
-			expect.any(HttpContext),
-		);
-		expect(gateway.addAddress).toHaveBeenCalledOnce();
-		expect(router.navigateByUrl).toHaveBeenCalledWith('/customer/edit/c9');
-	});
-
-	it('sends every step under its own name again when an address failed, so that nothing is added twice', async () => {
-		const { page, gateway, router } = setup();
-		page.form.patchValue(profile);
 		for (const label of ['Home', 'Shop']) {
 			page.addressForm.patchValue({ ...addressValue, label });
 			page.submitAddress();
 		}
-		const [home, shop] = page.addresses().map(({ id }) => [true, id]);
-		gateway.addAddress.mockReturnValueOnce(of({})).mockReturnValueOnce(throwError(() => new Error('down')));
+		// One without a phone goes as it is: the API names the box, and its card says so.
+		page['draftAddresses'].update((rows) =>
+			rows.map((row) => (row.label === 'Shop' ? { ...row, phone: undefined } : row)),
+		);
 		page.submit();
 		await settle();
-		expect(router.navigateByUrl).not.toHaveBeenCalled();
-		page.submit();
-		await settle();
-		expect(router.navigateByUrl).toHaveBeenCalledWith('/customer/edit/c9');
-		const said = (call: unknown[]) => {
-			const context = call.at(-1) as HttpContext;
-			return [context.get(ONCE_STEP), context.get(ONCE_ITEM)];
+		const address = {
+			...{ fullName: 'Asha', line1: 'Line 1', city: 'Kolkata', state: 'West Bengal' },
+			...{ postalCode: '700016', countryCode: 'IN', mobile: { countryCallingCode: '91', number: '9000000000' } },
 		};
-		expect(gateway.create.mock.calls.map(said)).toEqual([
-			[true, null],
-			[true, null],
+		const [input, context] = gateway.create.mock.lastCall as unknown as [unknown, HttpContext];
+		expect(input).toEqual({
+			displayName: 'Asha',
+			email: 'a@b.co',
+			phone: '+919000000000',
+			status: 'active',
+			activationChannels: ['email', 'sms', 'whatsapp'],
+			addresses: [
+				{ ...address, label: 'Home', isDefault: true },
+				{ ...address, label: 'Shop', isDefault: false, mobile: { countryCallingCode: '91', number: '' } },
+			],
+		});
+		// One save needs no name of its own among others, and the page says a refusal itself.
+		expect([ONCE_STEP, ONCE_ITEM, QUIET_ERRORS].map((mark) => context.get<unknown>(mark))).toEqual([
+			false,
+			null,
+			true,
 		]);
-		expect(gateway.addAddress.mock.calls.map(said)).toEqual([home, shop, home, shop]);
+		expect(gateway.addAddress).not.toHaveBeenCalled();
+		expect(router.navigateByUrl).toHaveBeenCalledWith('/customer/edit/c9');
 	});
 
 	it('updates an existing customer, and needs an id', async () => {
@@ -583,8 +572,8 @@ describe('FormCustomer address popup (ad04–ad05)', () => {
 		expect(start).toHaveBeenCalledWith(expect.objectContaining({ row: address(), customerUpdatedAt }));
 	});
 
-	it('keeps a new customer’s address and saves it checked once the customer exists', async () => {
-		const { page, modal, gateway, addressBook } = setup();
+	it('keeps a new customer’s address and sends it with the customer', async () => {
+		const { page, modal, gateway } = setup();
 		opened(modal, Promise.resolve(checkedAddress));
 		page.openAddressModal();
 		await settle();
@@ -594,13 +583,10 @@ describe('FormCustomer address popup (ad04–ad05)', () => {
 		page.form.patchValue(profile);
 		page.submit();
 		await settle();
-		expect(addressBook.save).toHaveBeenCalledWith(
-			'c9',
-			null,
-			{ ...checkedAddress, isDefault: true },
+		expect(gateway.create).toHaveBeenCalledWith(
+			expect.objectContaining({ addresses: [{ ...checkedAddress, isDefault: true }] }),
 			expect.any(HttpContext),
 		);
-		expect(gateway.addAddress).not.toHaveBeenCalled();
 	});
 
 	it('a dismissed popup changes nothing', async () => {

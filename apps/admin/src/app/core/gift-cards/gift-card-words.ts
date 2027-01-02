@@ -59,7 +59,7 @@ export function lotLabel(lot: Pick<GiftCardLot, 'kind' | 'source'>, t: Translate
 
 /** "What happened" on a card's statement, as staff read it. */
 export function entryText(
-	entry: Pick<GiftCardEntry, 'kind' | 'orderNumber' | 'party' | 'document' | 'note'>,
+	entry: Pick<GiftCardEntry, 'kind' | 'orderNumber' | 'party' | 'document' | 'note' | 'notTakenINR'>,
 	card: Pick<GiftCard, 'heldBy'>,
 	t: Translate,
 ): string {
@@ -83,9 +83,13 @@ export function entryText(
 			return t('gc_entry_blocked', { reason: entry.note });
 		case 'promo_issued':
 			return t('gc_entry_promo', { reason: entry.note });
-		// B7-ED5: a credit note's refund reversed took its new lot back off the card.
-		case 'refund_undone':
-			return t('gc_entry_refund_undone', { number: entry.document?.number ?? '' });
+		// B7-ED5: a credit note's refund reversed, or the note undone, took its new lot back off the card, or what was left.
+		case 'refund_undone': {
+			const number = entry.document?.number ?? '';
+			return entry.notTakenINR
+				? t('gc_entry_refund_undone_part', { number, amount: tableAmount(entry.notTakenINR) })
+				: t('gc_entry_refund_undone', { number });
+		}
 		default:
 			return t('gc_entry_refunded_to_buyer');
 	}

@@ -5,6 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
@@ -40,7 +41,16 @@ export const ARRIVES = [
  */
 @Component({
 	selector: 'app-cash-today',
-	imports: [HasPermissionDirective, NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [
+		HasPermissionDirective,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './today-sheet.html',
 })
 export class CashTodayPage {

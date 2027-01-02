@@ -94,29 +94,39 @@ export async function ensurePounds(): Promise<void> {
 export const SHOP_GSTIN = '19AAPFS4821K1ZM';
 
 /**
+ * The warehouse online orders ship from, whose stock the website sells: the one that stands there, or the specs' own,
+ * made in this State when a fresh database has none. Its id.
+ */
+export async function ensureWarehouse(api: AdminApi, stateCode: string): Promise<string> {
+	const shipping = async () =>
+		listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
+			(row) => row['warehouse'] && row['shipsOnline'],
+		);
+	const before = await shipping();
+	if (before) return String(before.id);
+	// The gift card spec makes the same warehouse on another worker: whichever saves first, one is there after.
+	await api.try('POST', '/admin/locations', {
+		name: 'Warehouse e2e',
+		shortCode: 'WHE2E',
+		warehouse: true,
+		shipsOnline: true,
+		address: '29 KB Basu Road, Barasat',
+		city: 'Kolkata',
+		pin: '700124',
+		stateCode,
+	});
+	const made = await shipping();
+	expect(made, 'a warehouse online orders ship from').toBeTruthy();
+	return String(made?.id);
+}
+
+/**
  * Purchases wait for the shop's GSTIN (audit MC-05: no home State is assumed), and a fresh database has none. In this
  * order: a warehouse that ships online first (when there is none), then a GST registration in West Bengal, which Settings
  * › Shop details and every paper read the GSTIN from.
  */
 export async function ensureShopDetails(api: AdminApi): Promise<void> {
-	const shipping = async () => {
-		const places = await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations');
-		return (Array.isArray(places) ? places : places.items).some((row) => row['warehouse'] && row['shipsOnline']);
-	};
-	if (!(await shipping())) {
-		// The gift card spec makes the same warehouse on another worker: whichever saves first, one is there after.
-		await api.try('POST', '/admin/locations', {
-			name: 'Warehouse e2e',
-			shortCode: 'WHE2E',
-			warehouse: true,
-			shipsOnline: true,
-			address: '29 KB Basu Road, Barasat',
-			city: 'Kolkata',
-			pin: '700124',
-			stateCode: SHOP_GSTIN.slice(0, 2),
-		});
-		expect(await shipping()).toBe(true);
-	}
+	await ensureWarehouse(api, SHOP_GSTIN.slice(0, 2));
 	const home = async () =>
 		(await api.ok<{ homeStateCode: string | null }>('GET', '/admin/settings/shop-details')).homeStateCode;
 	if (await home()) return;

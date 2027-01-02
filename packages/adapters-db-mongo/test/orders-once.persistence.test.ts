@@ -1,12 +1,13 @@
 import { Coupon, Order } from '@saha-textile/contracts';
 import { CouponUsedUpError, runReleaseSteps, type ReleaseStepEvent } from '@saha-textile/core-domain';
 import mongoose from 'mongoose';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { TEST_DATABASE_NAME } from '../src/config';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { AuditLogModel, CouponModel, CouponUseModel, OrderModel } from '../src/models/index';
 import { couponCountDrift, couponCountsStep } from '../src/release/coupon-counts';
+import { MongoAuditLogRepository } from '../src/repositories/governance.repository';
 import { MongoAdminOrderRepository, MongoCouponRepository } from '../src/repositories/orders-build.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv } from './mongo-test-env';
@@ -185,6 +186,10 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('once per order (integration, rs
 		});
 		// cpn_busy is used again between the check and the correction, so its write finds a newer count.
 		await CouponModel.updateOne({ _id: 'cpn_busy' }, { $set: { usedCount: 5 } });
+		// A release that stops before the line leaves the count for the next one.
+		vi.spyOn(MongoAuditLogRepository.prototype, 'append').mockRejectedValueOnce(new Error('the server stopped'));
+		await expect(step.run()).rejects.toThrow('the server stopped');
+		expect(await used('cpn_twice')).toBe(2);
 		await expect(step.run()).resolves.toBe(
 			'corrected 1 coupon from the use rows: CPN-TWICE 2 → 1; 1 counted again meanwhile, read afresh next release',
 		);

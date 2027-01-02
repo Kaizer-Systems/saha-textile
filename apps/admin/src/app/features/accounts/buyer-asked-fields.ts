@@ -2,6 +2,7 @@ import { Component, input, model } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { BUYER_ASKED_HOWS } from '@core/accounts/refund-choice';
 
@@ -14,7 +15,7 @@ import type { BuyerAskedHow } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-buyer-asked-fields',
-	imports: [FormsModule, TranslocoModule],
+	imports: [FormsModule, Select2, Select2OptionDirective, TranslocoModule],
 	templateUrl: './buyer-asked-fields.html',
 })
 export class BuyerAskedFields {

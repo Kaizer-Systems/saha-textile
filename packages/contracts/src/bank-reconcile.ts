@@ -126,22 +126,27 @@ export const ReconcileView = z.object({
 });
 export type ReconcileView = z.infer<typeof ReconcileView>;
 
+/** The period the person is looking at: Accept, Reject and Accept all act on the suggestions shown for it. */
+export const ReconcilePeriod = z.object({ from: IsoDate, to: IsoDate });
+export type ReconcilePeriod = z.infer<typeof ReconcilePeriod>;
+
 /**
  * BA8: link a line to entries of the books (one, or several that add up to it). Brief 26 revision 8 (E5): or, for money
  * going out, make the entry of money paid to a payment gateway, for the line's whole amount.
  */
 export const BankLineLink = z
-	.object({ voucherIds: z.array(Id).max(50).default([]), topUp: PaymentGatewayId.nullable().default(null) })
+	.object({
+		voucherIds: z.array(Id).max(50).default([]),
+		topUp: PaymentGatewayId.nullable().default(null),
+		/** The line has a suggestion, shown for this period: it is turned down in the step that links the line. */
+		instead: ReconcilePeriod.optional(),
+	})
 	.refine((link) => link.voucherIds.length > 0 !== (link.topUp !== null), { message: 'bank_link_one_way' });
 export type BankLineLink = z.infer<typeof BankLineLink>;
 
 /** BA8 "Find what it pays": entries on the account not matched yet, by words or amount. */
 export const BookEntryQuery = z.object({ q: z.string().trim().max(80).default('') });
 export type BookEntryQuery = z.infer<typeof BookEntryQuery>;
-
-/** The period the person is looking at: Accept, Reject and Accept all act on the suggestions shown for it. */
-export const ReconcilePeriod = z.object({ from: IsoDate, to: IsoDate });
-export type ReconcilePeriod = z.infer<typeof ReconcilePeriod>;
 
 /** D1 "Edit before confirming": a draft's line as the person leaves it (the New voucher lines: any ledger, any split). */
 export const DraftLineWrite = z.object({

@@ -348,21 +348,26 @@ async function newest(
 	{ each = [], skip = 0, limit = ALL }: Asked,
 	context?: TransactionContext,
 ): Promise<Row[]> {
-	if (!context) {
+	const session = sessionFrom(context) ?? null;
+	if (!session) {
 		const [{ model, stages }, ...others] = sources as [Source, ...Source[]];
 		const added = others.map((other) => ({
 			$unionWith: { coll: other.model.collection.name, pipeline: other.stages as never },
 		}));
 		return model
 			.aggregate<Row>([...stages, ...added, ...each, ...NEWEST_FIRST, { $skip: skip }, { $limit: limit }])
+			.session(session)
 			.exec();
 	}
 	// A step can't add one collection to another, and its session takes one read at a time.
 	const rows: Row[] = [];
-	for (const { model, stages } of sources) {
-		const read = model.aggregate<Row>([...stages, ...each, ...NEWEST_FIRST, { $limit: skip + limit }]);
-		rows.push(...(await read.session(sessionFrom(context) ?? null).exec()));
-	}
+	for (const { model, stages } of sources)
+		rows.push(
+			...(await model
+				.aggregate<Row>([...stages, ...each, ...NEWEST_FIRST, { $limit: skip + limit }])
+				.session(session)
+				.exec()),
+		);
 	return rows.sort(newestFirst).slice(skip, skip + limit);
 }
 
@@ -376,22 +381,21 @@ const SHOWN_ON: Readonly<Record<string, { model: unknown; by: string; page: Deta
 	businessReceipt: { model: LedgerEntryModel, by: 'documentId', page: 'business', id: '$businessId' },
 };
 
-/** The rows with the page each number opens. */
+/** The rows with the page each number opens, read one after the other: a step's session takes one read at a time. */
 async function withPages(rows: Row[]): Promise<CarryingPaper[]> {
 	const shown = new Map<string, string>();
-	await Promise.all(
-		Object.entries(SHOWN_ON).map(async ([kind, { model, by, id }]) => {
-			const ids = rows.filter((row) => row.page === kind).map((row) => row.pageId);
-			if (!ids.length) return;
-			const found = await (model as Source['model'])
-				.aggregate<{
-					names: string | string[];
-					id: string | null;
-				}>([{ $match: { [by]: { $in: ids } } }, { $project: { _id: 0, names: `$${by}`, id } }])
-				.exec();
-			for (const row of found) for (const name of [row.names].flat()) shown.set(`${kind}:${name}`, row.id ?? '');
-		}),
-	);
+	for (const [kind, { model, by, id }] of Object.entries(SHOWN_ON)) {
+		const ids = rows.filter((row) => row.page === kind).map((row) => row.pageId);
+		if (!ids.length) continue;
+		const found = await (model as Source['model'])
+			.aggregate<{
+				names: string | string[];
+				id: string | null;
+			}>([{ $match: { [by]: { $in: ids } } }, { $project: { _id: 0, names: `$${by}`, id } }])
+			.session(sessionFrom() ?? null)
+			.exec();
+		for (const row of found) for (const name of [row.names].flat()) shown.set(`${kind}:${name}`, row.id ?? '');
+	}
 	return rows.map(({ page, pageId, ...paper }) => {
 		const on = SHOWN_ON[page ?? ''];
 		const known = DetailPaperPage.safeParse(on?.page ?? PAGE_NAMES[page ?? ''] ?? page);

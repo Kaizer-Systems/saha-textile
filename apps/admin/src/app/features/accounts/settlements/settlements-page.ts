@@ -6,6 +6,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { bankOfFeeInvoice } from '@saha-textile/contracts/values';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalWords } from '@core/accounts/books-refusal';
@@ -48,6 +49,8 @@ export const SETTLEMENT_TABS: readonly SettlementKind[] = ['gateway', 'cod', 'ca
 		Pagination,
 		RouterLink,
 		ReadFailed,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './settlements-page.html',
 })

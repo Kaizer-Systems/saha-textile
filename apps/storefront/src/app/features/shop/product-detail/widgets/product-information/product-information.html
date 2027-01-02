@@ -19,7 +19,7 @@
 			@if (rule.widthInches) {
 			<li>{{ 'cloth_width' | transloco }}: {{ rule.widthInches }} {{ 'unit_in' | transloco }}</li>
 			} } } @if (variation()?.stock_status ?? product()?.stock_status; as stockStatus) {
-			<li>{{ 'stock_status' | transloco }}: {{ stockStatus | titleCase }}</li>
+			<li>{{ 'stock_status' | transloco }}: {{ stockStatus | transloco }}</li>
 			} @if ((variation()?.quantity ?? product()?.quantity ?? 0) > 0 && product()?.sold_by === 'metre') {
 			<li>
 				{{ 'in_stock_length' | transloco: { length: tenths(variation()?.quantity ?? product()?.quantity ?? 0) }

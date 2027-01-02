@@ -4,6 +4,7 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { backgroundRequest } from '@core/interceptors/background-request';
 
 import type {
 	CheckoutConfirm,
@@ -50,8 +51,11 @@ export class CheckoutGateway {
 		return this.http.get<{ lines: CheckoutCartLine[] }>(this.api('/cart/current'));
 	}
 
+	/** The page says above Pay why there is no price, so a refused quote gets no notice of its own. */
 	quote(body: CheckoutRequest): Observable<CheckoutQuote> {
-		return this.http.post<CheckoutQuote>(this.api('/storefront/checkout/quote'), body);
+		return this.http.post<CheckoutQuote>(this.api('/storefront/checkout/quote'), body, {
+			context: backgroundRequest(),
+		});
 	}
 
 	place(body: CheckoutPlace): Observable<CheckoutHandoff> {
@@ -71,10 +75,16 @@ export class CheckoutGateway {
 		);
 	}
 
-	/** Saved addresses with the country rules (shop15, shop16, shop17 "Save to my addresses"). */
+	/**
+	 * Saved addresses with the country rules (shop15, shop16, shop17 "Save to my addresses"). The pop-up says why one was
+	 * not saved, so it gets no notice of its own.
+	 */
 	saveAddress(addressId: string | null, body: SavedAddressWrite): Observable<unknown> {
 		const base = this.api('/storefront/account/address-book');
-		return addressId ? this.http.put(`${base}/${encodeURIComponent(addressId)}`, body) : this.http.post(base, body);
+		const options = { context: backgroundRequest() };
+		return addressId
+			? this.http.put(`${base}/${encodeURIComponent(addressId)}`, body, options)
+			: this.http.post(base, body, options);
 	}
 
 	/** The currencies the API prices in; the currency popups keep to these (shop04, shop05). */

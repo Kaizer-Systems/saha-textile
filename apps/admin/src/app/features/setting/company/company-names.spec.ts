@@ -7,7 +7,7 @@ import { provideRouter } from '@angular/router';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { type CompanyNamesOverTime, CompanyProfile } from '@saha-textile/contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -15,6 +15,7 @@ import { refusedByCode } from '@core/accounts/refused-screen.testing';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { dayLimits } from '@core/date-rules/day-limits.testing';
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -70,6 +71,7 @@ async function opened(
 			dayLimits('2026-12-31').provider,
 			{ provide: CompanyGateway, useValue: gateway },
 			{ provide: AccountsTemplatesGateway, useValue: { opens: () => of(opens) } },
+			{ provide: LocationsGateway, useValue: { chip: () => NEVER } },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions), administrator: signal(false) } },
 			{ provide: NotificationService, useValue: notifier },
 		],

@@ -61,8 +61,10 @@ import {
 	companyDaysChanged,
 	detailFields,
 	detailsWithout,
+	eInvoiceDuty,
 	entryInForce,
 	financialYearOfDay,
+	gstYearsBefore,
 	istDay,
 	kindEffects,
 	kindStays,
@@ -75,6 +77,7 @@ import {
 	switchRefusals,
 	termsProblems,
 	turnoverOf,
+	turnoverTotals,
 	turnoverYears,
 	withFirstMonthChoice,
 	withTurnover,
@@ -102,16 +105,18 @@ import {
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { lutFacts, termsFacts } from '../date-rules/records-books';
+import { gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal, savedMeanwhile } from '../ledger/accounts-refusal';
 import { type DetailsKept, DetailChangesService } from '../details/detail-changes.service';
 import { HomeStateSuppliers } from '../purchasing/home-state-suppliers';
 import { OpeningStockDays } from '../purchasing/opening-stock-days';
 import { booksStartOf } from './books-start';
 
-const refuse = (codes: readonly string[]) =>
+/** Each reason by its code, with the figures a sentence names (`params`). */
+const refuse = (codes: readonly string[], params: Record<string, number> = {}) =>
 	new BadRequestException({
 		message: String(codes[0]),
-		issues: codes.map((code) => ({ path: [code], message: code, code })),
+		issues: codes.map((code) => ({ path: [code], message: code, code, params })),
 	});
 
 const profileChanged = savedMeanwhile('company_profile_changed');
@@ -119,6 +124,15 @@ const profileChanged = savedMeanwhile('company_profile_changed');
 /** What papers print of the company and of a registration, and keep as of their day. */
 const companyNames = ({ legalName, tradeName, pan }: CompanyProfile) => ({ legalName, tradeName, pan });
 const registrationNames = ({ legalName, tradeName }: GstRegistration) => ({ legalName, tradeName });
+
+/**
+ * A save of Settings › Company that may go through: the profile as it was typed, and its write, part of the step that is
+ * running. The write gives the profile as it was saved: a name from a day to come stands in its rows until then.
+ */
+export interface CompanyToSave {
+	readonly profile: CompanyProfile;
+	readonly save: () => Promise<CompanyProfile>;
+}
 
 /** The kind of business as the books read it (`AccountsTemplatesService.kind`): a proprietorship until one is saved. */
 const kindOf = (profile: CompanyProfile | null): CompanyProfile['kind'] => profile?.kind ?? 'proprietorship';
@@ -336,7 +350,8 @@ export class CompanyService implements OnModuleInit {
 	 * Saves a profile, and with a books start that moves also the day opening stock stands on, in the same transaction
 	 * with the change's line in the edit log. A first start moves nothing: no load is posted before there is one. Another
 	 * kind is saved in its turn, where the books are asked for once more: they may have been set up since. `settle` makes
-	 * the profile whole in that step: what it says of its names depends on the papers issued by then.
+	 * the profile whole in that step: what it says of its names depends on the papers issued by then. Called in a step, all
+	 * of it is part of that one.
 	 */
 	private async saveWithStart(
 		action: string,
@@ -395,13 +410,22 @@ export class CompanyService implements OnModuleInit {
 
 	/**
 	 * MC-01: the year a day's TDS duty reads (the one before the day's year) and every year confirmed so far; SA-02: with
-	 * the rows Settings › Company shows, each with who confirmed it.
+	 * the rows Settings › Company shows, each with who confirmed it, and what the years say about e-invoices that day.
 	 */
 	async turnoverStatus(day: string): Promise<TurnoverStatus> {
 		const profile = await this.repository.getProfile();
 		const startMonth = yearStartMonthOf(profile);
 		const financialYear = precedingFinancialYear(day, startMonth);
 		const years = profile?.yearTurnovers ?? [];
+		const shown = turnoverYears(profile ?? { booksStartOn: null }, day, startMonth);
+		const law = await gstLaw(this.templates);
+		// The same reading the order page's e-invoices go by (`EDocsService.eInvoiceDuty`).
+		const { applies, limitINR, since, missingYears } = eInvoiceDuty({
+			day,
+			turnovers: turnoverTotals(profile),
+			limits: await this.templates.ruleSetEntries('RS-LIMITS'),
+			law,
+		});
 		const names = await adminNames(
 			this.people,
 			years.map((record) => record.confirmedBy),
@@ -411,7 +435,7 @@ export class CompanyService implements OnModuleInit {
 			record: profile ? turnoverOf(profile, financialYear) : null,
 			years,
 			readIn: financialYearOfDay(day, startMonth).label,
-			rows: turnoverYears(profile ?? { booksStartOn: null }, day, startMonth).map((year) => {
+			rows: shown.map((year) => {
 				const record = turnoverOf({ yearTurnovers: years }, year);
 				return {
 					financialYear: year,
@@ -419,6 +443,10 @@ export class CompanyService implements OnModuleInit {
 					confirmedByName: (record?.confirmedBy && names.get(record.confirmedBy)) || null,
 				};
 			}),
+			earlier: gstYearsBefore(law, day)
+				.filter((year) => year < (shown.at(-1) as string))
+				.reverse(),
+			eInvoice: limitINR === null || since === null ? null : { needed: applies, limitINR, since, missingYears },
 			updatedAt: profile?.updatedAt ?? null,
 		};
 	}
@@ -507,6 +535,18 @@ export class CompanyService implements OnModuleInit {
 		expectedUpdatedAt: string | null,
 		change: DetailChange | null | undefined = null,
 	): Promise<CompanyProfile> {
+		const { save } = await this.profileToSave(write, actorId, canEdit, expectedUpdatedAt, change);
+		return save();
+	}
+
+	/** `saveProfile` up to its write: everything it may be refused for but another save meanwhile, which the write finds. */
+	async profileToSave(
+		write: CompanyProfileWrite,
+		actorId: string | null,
+		canEdit: boolean,
+		expectedUpdatedAt: string | null,
+		change: DetailChange | null | undefined = null,
+	): Promise<CompanyToSave> {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const before = await this.repository.getProfile();
 		const now = new Date();
@@ -563,24 +603,26 @@ export class CompanyService implements OnModuleInit {
 			if (((await this.repository.getProfile(context))?.updatedAt ?? null) !== expectedUpdatedAt)
 				throw new ConflictException(accountsRefusal('company_profile_changed'));
 		};
-		return this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId, async (context) =>
-			this.details
-				? this.details.keep(
-						{
-							subject: { kind: 'company', id: 'company' },
-							rows: before?.names,
-							present: companyNames(present),
-							next: companyNames(next),
-							madeAt: present.updatedAt ?? at,
-							change,
-							by: actorId,
-							now,
-							sameCopy,
-						},
-						context,
-					)
-				: null,
-		);
+		const save = () =>
+			this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId, async (context) =>
+				this.details
+					? this.details.keep(
+							{
+								subject: { kind: 'company', id: 'company' },
+								rows: before?.names,
+								present: companyNames(present),
+								next: companyNames(next),
+								madeAt: present.updatedAt ?? at,
+								change,
+								by: actorId,
+								now,
+								sameCopy,
+							},
+							context,
+						)
+					: null,
+			);
+		return { profile: next, save };
 	}
 
 	/** The names and the PAN over time, each change with who wrote it down and when. */
@@ -658,7 +700,15 @@ export class CompanyService implements OnModuleInit {
 		// Owner lock: the turnover limits come from the company's installed limits rule set (RS-LIMITS).
 		const limits = registrationLimitsFrom(await this.templates.ruleSetEntries('RS-LIMITS'));
 		const problems = termsProblems(write.terms, stateCode, limits);
-		if (problems.length) throw refuse(problems);
+		if (problems.length) {
+			const { quarterly } = registrationChecks(
+				write.terms.lastYearTurnoverINR,
+				stateCode,
+				write.terms.from,
+				limits,
+			);
+			throw refuse(problems, quarterly.limitINR === null ? {} : { limitINR: quarterly.limitINR });
+		}
 		const at = new Date();
 		const now = at.toISOString();
 		const existing = id
@@ -849,7 +899,14 @@ export class CompanyService implements OnModuleInit {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const saved = (await this.repository.getFeatures()) ?? FeatureSwitches.parse({});
 		const refusals = switchRefusals(next, saved.on, inUse);
-		if (refusals.length) throw refuse(refusals.map((refusal) => `feature_${refusal.reason}:${refusal.key}`));
+		if (refusals.length)
+			throw refuse(
+				refusals.map((refusal) =>
+					refusal.reason === 'needs'
+						? `feature_needs:${refusal.key}:${refusal.needs}`
+						: `feature_in_use:${refusal.key}`,
+				),
+			);
 		const features = FeatureSwitches.parse({
 			on: { ...saved.on, ...next },
 			revision: saved.revision + 1,

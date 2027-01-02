@@ -1,7 +1,7 @@
 import { OnceKeyBusyError } from '@saha-textile/core-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { addingEachOnce, addingOnce, type PendingSave } from '../src/common/once/adding-once';
+import { addingEachOnce, addingOnce, onceId, type PendingSave } from '../src/common/once/adding-once';
 import { runWithRequest } from '../src/common/request-context';
 import { OnceKeysInMemory } from './once-keys-in-memory';
 
@@ -202,6 +202,27 @@ describe('addingOnce', () => {
 				(supplier) => supplier,
 			);
 		expect(await add()).toEqual({ id: 'sup_1', context: {} });
+	});
+});
+
+describe('onceId', () => {
+	it('is the same for the same save, in whichever request, and another for anything else', () => {
+		const database = new OnceKeysInMemory();
+		const idOf = (over: Partial<PendingSave> = {}) => requestOn(database, over).within(() => onceId('supplier'));
+		const id = idOf();
+		expect(id).toMatch(/^[0-9a-f]{32}$/);
+		expect(idOf()).toBe(id);
+		const others = [
+			idOf({ contents: 'c3d4' }),
+			idOf({ of: { ...of, person: 'adm_2' } }),
+			idOf({ of: { ...of, route: 'POST /customers' } }),
+			idOf({ of: { ...of, key: 'another' } }),
+			// Of another kind than the request adds, or outside a request: new each time.
+			idOf({ kind: 'customer' }),
+			idOf({ kind: 'customer' }),
+			onceId('supplier'),
+		];
+		expect(new Set([id, ...others]).size).toBe(8);
 	});
 });
 

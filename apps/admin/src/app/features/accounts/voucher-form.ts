@@ -13,6 +13,7 @@ import {
 	type EditTaxResult,
 } from '@saha-textile/core-domain/edit-tax-lines';
 import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ledgerRefusal } from '@core/accounts/books-refusal';
@@ -114,6 +115,8 @@ export function contraOf(rows: readonly JournalRow[]): { from: string; to: strin
 		DocumentLockBanner,
 		ReadFailed,
 		RecordMissing,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './voucher-form.html',
 })

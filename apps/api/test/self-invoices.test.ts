@@ -403,6 +403,33 @@ describe('a reverse-charge supply (D2)', () => {
 		await expect(s.service.get('si_none')).rejects.toMatchObject(gone('self_invoice_not_found'));
 	});
 
+	it('makes and issues a new one in one step, with its two lines', async () => {
+		const s = setup();
+		const issued = await s.service.createIssued(write() as never, owner, NOW);
+		expect(issued).toMatchObject({
+			number: 'SI/26-27/000001',
+			status: 'issued',
+			date: '2026-11-21',
+			version: 1,
+			createdBy: 'adm_owner',
+			issuedBy: 'adm_owner',
+		});
+		expect([...s.invoices.values()]).toEqual([issued]);
+		const said = { supplier: 'Bose Properties', what: 'Rent of the shop (commercial property)' };
+		expect(s.log.mock.calls).toEqual([
+			['adm_owner', 'selfInvoice.create', 'selfInvoice', issued.id, [], said, {}],
+			[
+				'adm_owner',
+				'selfInvoice.issue',
+				'selfInvoice',
+				issued.id,
+				[],
+				{ number: 'SI/26-27/000001', late: false },
+				{},
+			],
+		]);
+	});
+
 	it('deletes a draft only', async () => {
 		const s = setup();
 		const draft = await s.service.create(write() as never, owner, NOW);
@@ -865,6 +892,7 @@ describe('prints and routes', () => {
 		await routes.remove(made.id, owner);
 		expect((await routes.get(issued.id)).id).toBe(issued.id);
 		const second = await routes.issue(draft.id, { version: 0 }, owner);
+		expect((await routes.createIssued(write({ forMonth: '2026-10' }) as never, owner)).status).toBe('issued');
 		expect(
 			(
 				await routes.pay(

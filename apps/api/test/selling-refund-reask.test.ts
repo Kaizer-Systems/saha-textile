@@ -51,6 +51,7 @@ function setup(vouchers: RefundVoucher[], over: { retry?: (id: string) => unknow
 				asked.push(id);
 				return over.retry?.(id) ?? voucher(id, { status: 'refunded' });
 			},
+			leavesCashBox: async ({ ledgerId }: RefundVoucher) => ledgerId === 'led_till',
 		} as never,
 		{
 			scope: async () =>
@@ -67,16 +68,21 @@ beforeEach(() => {
 });
 
 describe('the round', () => {
-	it('asks about each gateway refund that is due, asked or never sent, and no other', async () => {
+	it('goes on with each refund that is due, unanswered or never sent, and no other', async () => {
 		const { round, asked, lists } = setup([
 			voucher('due'),
 			voucher('fresh', { askedAt: ago(0) }),
 			voucher('by_hand', { how: 'bank_transfer' as never }),
 			voucher('never_sent', { status: 'to_send', askedAt: null }),
+			// The server stopped between the cancel and this refund: it needs no gateway, and is sent all the same.
+			voucher('to_wallet', { how: 'wallet', status: 'to_send', askedAt: null }),
+			voucher('by_bank', { how: 'bank_transfer', ledgerId: 'led_hdfc', status: 'to_send', askedAt: null }),
+			// Only a person at the box knows that this cash was handed over.
+			voucher('out_of_a_box', { how: 'cash', ledgerId: 'led_till', status: 'to_send', askedAt: null }),
 			voucher('done', { status: 'refunded' }),
 		]);
-		await expect(round.sweep(NOW)).resolves.toEqual({ asked: 2, answered: 2 });
-		expect(asked).toEqual(['due', 'never_sent']);
+		await expect(round.sweep(NOW)).resolves.toEqual({ asked: 4, answered: 4 });
+		expect(asked).toEqual(['due', 'never_sent', 'to_wallet', 'by_bank']);
 		// Every day up to tomorrow in India, so none is missed at midnight.
 		expect(lists).toEqual([
 			{ status: 'waiting_for_gateway', page: 1, from: '1970-01-01', to: '2026-12-23' },

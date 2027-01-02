@@ -80,7 +80,7 @@ Some steps are kept out of every role on purpose, and are given as extra permiss
 6. Read the summary on the right, **What they can do**: the role and extras, the level, the locations, the cash sheets they see and how they sign in.
 7. Press **Send invite**.
 
-The software emails the person a link to set their password, and the screen confirms with the staff ID it gave them. The account does not exist until the person accepts; the role, extras and locations apply the moment they do.
+The software emails the person a link to set their password, and the screen confirms with the staff ID it gave them. If it says "We could not send the email just now", the invitation is saved all the same: send it again from the Users list (see [While the invitation waits](#while-the-invitation-waits)). The account does not exist until the person accepts; the role, extras and locations apply the moment they do.
 
 ### What the person does
 

@@ -1,10 +1,10 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, type Params } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
@@ -44,7 +44,7 @@ type SheetTableRow = CashSheetListRow & { row: CashSheetListRow; [key: string]: 
  */
 @Component({
 	selector: 'app-cash-sheets-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, Table, PeriodPicker],
+	imports: [PageWrapper, TranslocoModule, Table, PeriodPicker, Select2, Select2OptionDirective],
 	templateUrl: './cash-sheets-list.html',
 })
 export class CashSheetsListPage {

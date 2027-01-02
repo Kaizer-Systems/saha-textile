@@ -12,39 +12,55 @@
 				<label
 					class="form-label small mb-1"
 					for="ship_try_destination"
+					id="ship_try_destination_label"
 				>
 					{{ 'ship_deliver_to' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ship_try_destination"
-					[ngModel]="destination()"
-					(ngModelChange)="destination.set($event)"
+					ariaLabelledby="ship_try_destination_label"
+					[value]="destination()"
+					(update)="destination.set($any($event.value))"
 				>
 					@for (place of destinations; track place.key) {
-					<option [value]="place.key">{{ destinationLabel(place) }}</option>
+					<ng-option
+						[value]="place.key"
+						[label]="destinationLabel(place)"
+					/>
 					}
-					<option value="other">{{ 'ship_try_other_address' | transloco }}</option>
-				</select>
+					<ng-option
+						value="other"
+						[label]="'ship_try_other_address' | transloco"
+					/>
+				</select2>
 			</div>
 			<div class="col-6">
 				<label
 					class="form-label small mb-1"
 					for="ship_try_currency"
+					id="ship_try_currency_label"
 				>
 					{{ 'ship_shopper_pays_in' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ship_try_currency"
-					[ngModel]="currency()"
-					(ngModelChange)="currency.set($event)"
+					ariaLabelledby="ship_try_currency_label"
+					[value]="currency()"
+					(update)="currency.set($any($event.value))"
 				>
-					<option value="INR">₹ {{ 'ship_currency_name_INR' | transloco }}</option>
+					<ng-option
+						value="INR"
+						[label]="'₹ ' + ('ship_currency_name_INR' | transloco)"
+					/>
 					@for (option of shopperCurrencies(); track option.code) {
-					<option [value]="option.code">{{ option.symbol }} {{ currencyName(option.code) }}</option>
+					<ng-option
+						[value]="option.code"
+						[label]="option.symbol + ' ' + currencyName(option.code)"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 		</div>
 		@if (destination() === 'other') {
@@ -53,19 +69,25 @@
 				<label
 					class="form-label small mb-1"
 					for="ship_try_country"
+					id="ship_try_country_label"
 				>
 					{{ 'country' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ship_try_country"
-					[ngModel]="otherCountry()"
-					(ngModelChange)="otherCountry.set($event)"
+					ariaLabelledby="ship_try_country_label"
+					[value]="otherCountry()"
+					[minCountForSearch]="0"
+					(update)="otherCountry.set($any($event.value))"
 				>
 					@for (code of countries; track code) {
-					<option [value]="code">{{ countryName(code) }}</option>
+					<ng-option
+						[value]="code"
+						[label]="countryName(code)"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			@if (otherCountry() === 'IN') {
 			<div class="col-3">

@@ -87,6 +87,8 @@ function setup(options: Options = {}) {
 	const records: PaypalRefund[] = [];
 	const posted: { lines: { ledger: unknown; debitPaise?: number; creditPaise?: number }[]; source: unknown }[] = [];
 	const notesSaved: unknown[][] = [];
+	/** R1-17: the notes whose wallet money went out in PayPal, as they were told. */
+	const paidThere: unknown[][] = [];
 	/** What the record took of the payment's cap, and what it raised its refunded total by, in paise. */
 	const claimed: unknown[][] = [];
 	const settled: unknown[][] = [];
@@ -154,11 +156,12 @@ function setup(options: Options = {}) {
 		{ append: async (...args: unknown[]) => void logged.push(args) } as never,
 		{
 			paidElsewhere: async (...args: unknown[]) => (notesSaved.push(args), args[0]),
+			walletPaidInPaypal: async (...args: unknown[]) => (paidThere.push(args), args[0]),
 			refundableINR: async (note: { totalINR: number }) => options.refundableINR ?? note.totalINR,
 		} as never,
 		{ gatewayClearing: async () => options.clearing ?? null },
 	);
-	return { service, records, posted, notesSaved, claimed, settled, walletMoves, logged, ensured };
+	return { service, records, posted, notesSaved, paidThere, claimed, settled, walletMoves, logged, ensured };
 }
 
 const code = async (promise: Promise<unknown>) =>
@@ -212,7 +215,7 @@ describe('recording a refund made in PayPal', () => {
 	});
 
 	it('takes back from the wallet a credit note already paid there, out of the bank PayPal debited, with fee and GST', async () => {
-		const { service, posted, notesSaved, walletMoves, ensured } = setup({
+		const { service, posted, notesSaved, paidThere, walletMoves, ensured } = setup({
 			note: noteOf({ refund: { status: 'paid', method: 'wallet' } }),
 		});
 		const record = await service.record(
@@ -246,6 +249,35 @@ describe('recording a refund made in PayPal', () => {
 			document: { type: 'paypalRefund', number: '8AB12345CD678901E' },
 		});
 		expect(notesSaved).toEqual([]);
+		// R1-17: the note says its money went out in PayPal, in the same step, so the wallet doesn't give it back again.
+		expect(paidThere).toEqual([
+			[
+				expect.objectContaining({ id: 'cn_1' }),
+				{
+					recordId: record.id,
+					transactionId: '8AB12345CD678901E',
+					voucherId: 'jv_7',
+					amountINR: 9_400,
+					on: record.date,
+				},
+				{ tx: 1 },
+			],
+		]);
+	});
+
+	it('refuses a note whose wallet money already went out in PayPal', async () => {
+		const paidInPaypal = {
+			recordId: 'ppr_1',
+			transactionId: '8AB12345CD678901E',
+			voucherId: 'jv_6',
+			amountINR: 9_400,
+			on: '2026-12-22',
+		};
+		const made = setup({ note: noteOf({ refund: { status: 'paid', method: 'wallet', paidInPaypal } }) });
+		expect(await code(made.service.record('ord_1', write({ transactionId: '9ZZ12345CD678901E' }), null))).toBe(
+			'paypal_refund_recorded',
+		);
+		expect([made.posted, made.walletMoves, made.paidThere]).toEqual([[], [], []]);
 	});
 
 	it('settles what the note could still give back, or what it really gave the wallet, never its total', async () => {

@@ -140,57 +140,78 @@
 			<label
 				class="form-label-title"
 				for="ppr_taken_from"
+				id="ppr_taken_from_label"
 			>
 				{{ 'ppr_taken_from' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="ppr_taken_from"
-				[ngModel]="takenFrom()"
-				(ngModelChange)="chooseTakenFrom($event)"
+				ariaLabelledby="ppr_taken_from_label"
+				[value]="takenFrom()"
+				(update)="chooseTakenFrom($any($event.value))"
 			>
-				<option value="paypal_balance">{{ 'ppr_taken_paypal_balance' | transloco }}</option>
-				<option value="bank">{{ 'ppr_taken_bank' | transloco }}</option>
-			</select>
+				<ng-option
+					value="paypal_balance"
+					[label]="'ppr_taken_paypal_balance' | transloco"
+				/>
+				<ng-option
+					value="bank"
+					[label]="'ppr_taken_bank' | transloco"
+				/>
+			</select2>
 		</div>
 		@if (takenFrom() === 'bank') {
 		<div class="col-md-6">
 			<label
 				class="form-label-title"
 				for="ppr_bank"
+				id="ppr_bank_label"
 			>
 				{{ 'ppr_bank' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="ppr_bank"
-				[ngModel]="bankLedgerId()"
-				(ngModelChange)="bankLedgerId.set($event)"
+				ariaLabelledby="ppr_bank_label"
+				[value]="bankLedgerId()"
+				(update)="bankLedgerId.set($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (bank of banks(); track bank.id) {
-				<option [value]="bank.id">{{ bank.name }}</option>
+				<ng-option
+					[value]="bank.id"
+					[label]="bank.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		}
 		<div class="col-md-6">
 			<label
 				class="form-label-title"
 				for="ppr_against"
+				id="ppr_against_label"
 			>
 				{{ 'ppr_against' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="ppr_against"
-				[ngModel]="against()"
-				(ngModelChange)="against.set($event)"
+				ariaLabelledby="ppr_against_label"
+				[value]="against()"
+				(update)="against.set($any($event.value))"
 			>
 				@for (choice of choices(); track choice.id) {
-				<option [value]="choice.type + ':' + choice.id">{{ choiceWords(choice) }}</option>
+				<ng-option
+					[value]="choice.type + ':' + choice.id"
+					[label]="choiceWords(choice)"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-6">
 			<label

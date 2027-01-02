@@ -183,6 +183,10 @@
 			"from": "free: view",
 			"to": "free: view"
 		},
+		"POST /admin/accounts/banks/:id/lines/:lineId/link": {
+			"instead.from": "free: view",
+			"instead.to": "free: view"
+		},
 		"POST /admin/accounts/banks/:id/lines/:lineId/reject": {
 			"from": "free: view",
 			"to": "free: view"
@@ -765,6 +769,14 @@
 			"profile.directors[].since": "company.directorSince",
 			"change.on": "company.detailsFrom"
 		},
+		"PUT /admin/company/with-books": {
+			"profile.booksStartOn": "company.booksStartOn",
+			"profile.deedFrom": "company.deedFrom",
+			"profile.earlierDeeds[].from": "refused: deed_dates_out_of_order",
+			"profile.earlierDeeds[].to": "refused: deed_dates_out_of_order",
+			"profile.directors[].since": "company.directorSince",
+			"change.on": "company.detailsFrom"
+		},
 		"PUT /admin/company/books-start": {
 			"booksStartOn": "company.booksStartOn"
 		},
@@ -873,6 +885,10 @@
 			"noteDate": "purchaseReturn.noteDate"
 		},
 		"POST /admin/accounts/self-invoices": {
+			"forMonth": "selfInvoice.forMonth",
+			"receivedOn": "selfInvoice.receivedOn"
+		},
+		"POST /admin/accounts/self-invoices/issue": {
 			"forMonth": "selfInvoice.forMonth",
 			"receivedOn": "selfInvoice.receivedOn"
 		},

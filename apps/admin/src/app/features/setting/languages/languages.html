@@ -159,20 +159,21 @@
 				[label]="'language' | transloco"
 				[for]="'language_add_select'"
 			>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="language_add_select"
-					[formControl]="addControl"
+					[title]="'language' | transloco"
+					[value]="adding()"
+					(update)="adding.set($any($event.value))"
 				>
 					@for (row of addable(); track row.code) {
-					<option
+					<ng-option
 						[value]="row.code"
+						[label]="name(row.code) + ' · ' + row.code"
 						[disabled]="!row.inBoth"
-					>
-						{{ name(row.code) }} · {{ row.code }}
-					</option>
+					/>
 					}
-				</select>
+				</select2>
 			</app-form-fields>
 			<ul class="list-group list-group-flush mb-3">
 				@for (row of addable(); track row.code) {
@@ -367,7 +368,7 @@
 				[spinner]="false"
 				[type]="'button'"
 				[id]="'language_dialog_confirm_btn'"
-				[disabled]="saving() || (d.kind === 'add' && !addControl.value)"
+				[disabled]="saving() || (d.kind === 'add' && !adding())"
 				(click)="confirm()"
 			>
 				@switch (d.kind) { @case ('add') { {{ 'lang_add_button' | transloco }} } @case ('shop_blocked') { {{

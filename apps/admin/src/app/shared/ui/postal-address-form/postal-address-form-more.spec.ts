@@ -14,6 +14,7 @@ import {
 	phoneTextOf,
 	postalLabelKeyOf,
 } from '@features/customer/form-customer/customer-address-popup';
+import { refusedAt } from '@shared/util/address-refusal.testing';
 
 import { PostalAddressForm, flagOf } from './postal-address-form';
 
@@ -357,6 +358,30 @@ describe('the customer address popup and card words (ad04, bz02)', () => {
 		await refused.c.save();
 		expect(refused.c.error()).toBe('cust_address_not_saved');
 		expect(refused.c.busy()).toBe(false);
+		expect(refused.c.refused()).toEqual([]);
+	});
+
+	it('hands the form the boxes a save was refused for, and the ones an address typed before was', async () => {
+		const wrong = throwError(() => refusedAt(['mobile', 'mobile_invalid'], ['postalCode', 'postal_code_required']));
+		const { c, close, gateway } = popup(wrong);
+		c.start({ customerId: 'cus_1', customerName: 'Asha' });
+		c.address.set(address);
+		c.label.set('Home');
+		await c.save();
+		const boxes = [
+			{ box: 'mobile', code: 'mobile_invalid', params: {} },
+			{ box: 'postalCode', code: 'postal_code_required', params: {} },
+		] as const;
+		expect([c.error(), c.refused(), c.busy()]).toEqual(['cust_address_not_saved', boxes, false]);
+		expect(close).not.toHaveBeenCalled();
+		// Pressed again: the old words go while it saves, and stay away once it is saved.
+		gateway.save.mockReturnValueOnce(of({}));
+		await c.save();
+		expect([c.error(), c.refused(), close.mock.calls.length]).toEqual([null, [], 1]);
+		c.start({ customerId: null, customerName: 'Asha', row: row({ id: 'draft_0' }), refused: boxes });
+		expect(c.refused()).toEqual(boxes);
+		c.start({ customerId: null, customerName: 'Asha' });
+		expect(c.refused()).toEqual([]);
 	});
 
 	it('saves through the page that has an address book of its own, and stays open with what was typed when it refuses', async () => {

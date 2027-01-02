@@ -1,6 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { MongoSeoRouteRepository, ProductVariantModel } from '@saha-textile/adapters-db-mongo';
-import type { CatalogSitemap, LanguageSettingsResponse, SeoRoute } from '@saha-textile/contracts';
+import type { AdminCategoryRow, CatalogSitemap, LanguageSettingsResponse, SeoRoute } from '@saha-textile/contracts';
 import { resolveLegacyAddress, type SeoRedirectRow } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -94,8 +94,12 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 			...over,
 		});
 	};
-	const saveCategory = (id: string | null, slug: string) =>
-		save<{ id: string }>(id ? `/admin/catalog/categories/${id}` : '/admin/catalog/categories', {
+	/** A new category, or one that is there, saved from the copy the admin's list shows. */
+	const saveCategory = async (id: string | null, slug: string) => {
+		const { body } = await ask(copy, person, { method: 'GET', url: '/admin/catalog/categories' });
+		const shown = (body as AdminCategoryRow[]).find((row) => row.id === id);
+		return save<{ id: string }>(`/admin/catalog/categories${id ? `/${id}` : ''}`, {
+			...(shown ? { expectedUpdatedAt: shown.updatedAt } : {}),
 			name: { en: 'Jamdani', bn: 'জামদানি' },
 			description: {},
 			seoTitle: {},
@@ -105,6 +109,7 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 			alsoUnder: [],
 			hsnCode: null,
 		});
+	};
 
 	beforeAll(async () => {
 		[copy] = (await copiesOn(DATABASE, 1)) as [NestFastifyApplication];

@@ -100,6 +100,9 @@ function setup(
 		),
 		get: vi.fn(() => of({ ...draft, ...options.draft })),
 		create: vi.fn(() => (options.fail ? fail() : of({ ...draft, id: 'si_new', version: 0 }))),
+		createIssued: vi.fn((..._args: unknown[]) =>
+			options.fail ? fail() : of({ ...draft, id: 'si_2', number: 'SI/26-27/000003', status: 'issued' }),
+		),
 		save: vi.fn(() => (options.fail ? fail() : of({ ...draft, version: 4 }))),
 		issue: vi.fn((..._args: unknown[]) =>
 			of({ ...draft, id: 'si_1', number: 'SI/26-27/000002', status: 'issued' } as unknown),
@@ -145,6 +148,12 @@ function setup(
 	return { fixture, page: fixture.componentInstance, gateway, notifier, router, settle };
 }
 
+const rentOfBose = (page: SelfInvoiceFormPage) => {
+	page.supplierId.set('sup_bose');
+	page.ruleKey.set('shop_rent');
+	page.taxable.set('60000');
+};
+
 const refusal = (code: string, params: object = {}) =>
 	throwError(() => ({ error: { error: { message: code, issues: [{ code, message: code, params }] } } }));
 
@@ -187,12 +196,10 @@ describe('a reverse-charge supply (D2)', () => {
 		expect(setup({ permissions: [] }).page.canPost()).toBe(false);
 	});
 
-	it('saves a new draft and opens it, then issues it and opens the self-invoice', async () => {
+	it('saves a new draft and opens it', async () => {
 		const { page, gateway, router, notifier, settle } = setup();
 		await settle();
-		page.supplierId.set('sup_bose');
-		page.ruleKey.set('shop_rent');
-		page.taxable.set('60000');
+		rentOfBose(page);
 		await page.save();
 		expect(gateway.create).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -205,9 +212,22 @@ describe('a reverse-charge supply (D2)', () => {
 		);
 		expect(router.navigate).toHaveBeenCalledWith(['/accounts/self-invoices', 'si_new', 'edit']);
 		expect(notifier.showSuccess).toHaveBeenCalled();
+	});
+
+	it('makes and issues a new one in one save; refused, it leaves no draft and keeps what was typed', async () => {
+		const { page, gateway, router, notifier, settle } = setup();
+		await settle();
+		rentOfBose(page);
+		gateway.createIssued.mockReturnValueOnce(refusal('month_locked') as never);
 		await page.issue();
-		expect(gateway.issue).toHaveBeenCalledWith('si_new', 0);
-		expect(router.navigate).toHaveBeenLastCalledWith(['/accounts/self-invoices', 'si_1']);
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['si_problem_month_locked']);
+		expect([page.taxable(), page.busy(), router.navigate.mock.calls.length]).toEqual(['60000', false, 0]);
+		await page.issue();
+		const sent = { supplierId: 'sup_bose', ruleKey: 'shop_rent', taxableINR: 60_000, locationId: 'loc_bar' };
+		expect(gateway.createIssued.mock.calls).toEqual(Array(2).fill([expect.objectContaining(sent)]));
+		expect([gateway.create.mock.calls, gateway.issue.mock.calls]).toEqual([[], []]);
+		expect(router.navigate).toHaveBeenLastCalledWith(['/accounts/self-invoices', 'si_2']);
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(1);
 	});
 
 	it('opens a draft with its own values, saves it by version, and says why a save was refused', async () => {
@@ -346,13 +366,30 @@ describe('a second self-invoice of the same supplier, service and month', () => 
 		});
 	});
 
-	it('stays a saved draft when no reason is given: a new one opens as its draft, an open one stays', async () => {
+	it('asks the same of a new one, and sends all of it again with the reason', async () => {
+		h.reason = 'A second shop';
+		h.asked.mockClear();
+		const { page, gateway, router, settle } = setup();
+		await settle();
+		rentOfBose(page);
+		page.forMonth.set('2026-11');
+		gateway.createIssued.mockReturnValueOnce(same());
+		await page.issue();
+		expect(h.asked.mock.calls[0]?.[0]).toMatchObject({
+			params: { number: 'SI/26-27/000001', supplier: 'Bose Properties', what: rent.name, month: 'November 2026' },
+		});
+		const [first, second] = gateway.createIssued.mock.calls;
+		expect(first?.[0]).not.toHaveProperty('sameMonthReason');
+		expect(second?.[0]).toEqual({ ...(first?.[0] as object), sameMonthReason: 'A second shop' });
+		expect(router.navigate).toHaveBeenLastCalledWith(['/accounts/self-invoices', 'si_2']);
+	});
+
+	it('is not issued when no reason is given: nothing of a new one is saved, and an open draft stays', async () => {
 		h.reason = null;
 		const fresh = setup();
-		await fresh.settle();
-		fresh.gateway.issue.mockReturnValueOnce(same());
+		fresh.gateway.createIssued.mockReturnValueOnce(same());
 		await fresh.page.issue();
-		expect(fresh.router.navigate).toHaveBeenCalledWith(['/accounts/self-invoices', 'si_new', 'edit']);
+		expect([fresh.router.navigate.mock.calls, fresh.gateway.create.mock.calls]).toEqual([[], []]);
 		expect(fresh.notifier.showSuccess).not.toHaveBeenCalled();
 		const open = setup({ id: 'si_1' });
 		await open.settle();

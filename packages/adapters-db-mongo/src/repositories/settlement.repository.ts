@@ -43,9 +43,38 @@ export class MongoSettlementRepository implements SettlementRepository {
 		}
 	}
 
-	async get(id: string): Promise<Settlement | null> {
-		const doc = await SettlementModel.findById(id).lean<AggregateDoc>().exec();
+	async get(id: string, context?: TransactionContext): Promise<Settlement | null> {
+		const doc = await SettlementModel.findById(id, null, { session: sessionFrom(context) })
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? withId(doc) : null;
+	}
+
+	async waiting(): Promise<Settlement[]> {
+		const docs = await SettlementModel.find({ waitingPaise: { $gt: 0 }, ...STANDING })
+			.sort({ date: 1, _id: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(withId);
+	}
+
+	async saveCleared(settlement: Settlement, waitingPaise: number, context: TransactionContext): Promise<boolean> {
+		const { rows, matched, expectedPaise, differencePaise, differingRows } = settlement;
+		const result = await SettlementModel.updateOne(
+			{ _id: settlement.id, waitingPaise, ...STANDING },
+			{
+				$set: {
+					rows,
+					matched,
+					expectedPaise,
+					differencePaise,
+					differingRows,
+					waitingPaise: settlement.waitingPaise,
+				},
+			},
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.modifiedCount === 1;
 	}
 
 	async lastPaidInto(gateway: PaymentGatewayId, bankAccountId: string): Promise<string | null> {
@@ -54,6 +83,7 @@ export class MongoSettlementRepository implements SettlementRepository {
 			{ date: 1 },
 		)
 			.sort({ date: -1 })
+			.session(sessionFrom() ?? null)
 			.lean<{ date: string }>()
 			.exec();
 		return last && last.date;

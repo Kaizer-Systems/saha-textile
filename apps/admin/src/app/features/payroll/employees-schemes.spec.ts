@@ -13,6 +13,7 @@ import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { currentMonth } from './attendance-page';
 import { EmployeesPage } from './employees-page';
@@ -101,8 +102,9 @@ function mount(gateway: Record<string, unknown> = {}) {
 const modal = (selector: string) => document.querySelector(`.es-test-modal ${selector}`) as HTMLElement | null;
 const enter = (control: Element | null, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 describe('which schemes apply (S3)', () => {

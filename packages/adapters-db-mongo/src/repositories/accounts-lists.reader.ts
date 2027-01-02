@@ -357,6 +357,8 @@ const SOURCES: readonly Source[] = [
 						$and: [
 							{ $eq: ['$status', 'issued'] },
 							{ $eq: ['$refund.status', 'due'] },
+							// A note of ₹0 has no money to give back, whatever the order's other notes wait for.
+							{ $gt: ['$totalINR', 0] },
 							{ $not: ['$debitNoteId'] },
 							{ $ne: [{ $first: '$order.balance.notesDueINR' }, 0] },
 						],

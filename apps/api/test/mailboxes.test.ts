@@ -139,9 +139,10 @@ const world = () => {
 			},
 			setStatus: async (from: OutboxItem, status: OutboxItem['status'], attemptsDelta = 0) => {
 				const row = outboxRows.get(from.id)!;
-				if (row.status !== from.status || row.claimedAt !== from.claimedAt) return;
+				if (row.status !== from.status || row.claimedAt !== from.claimedAt) return false;
 				row.status = status;
 				row.attempts += attemptsDelta;
+				return true;
 			},
 			listByStatus: async (status: OutboxItem['status'], limit: number) =>
 				[...outboxRows.values()]
@@ -1202,7 +1203,7 @@ describe('mailbox controllers', () => {
 			},
 			principal,
 		);
-		// The Inbox's Send waits for Undo; the immediate send is for purchase orders only.
+		// The Inbox's Send waits for Undo.
 		expect(service.queueSend).toHaveBeenCalledTimes(1);
 		expect(service.send).not.toHaveBeenCalled();
 		expect(await controller.modify('care', 't1', { action: 'mark_read' }, principal)).toEqual({ ok: true });
@@ -1405,6 +1406,126 @@ describe('Drafts and Undo Send (C2, C4)', () => {
 		gmail.findByMessageId.mockResolvedValueOnce({ id: 'found2', threadId: 't9' });
 		await inbox.dispatchDue(later(200));
 		expect(w.outboxRows.get(stuck.outboxId)?.status).toBe('sent');
+	});
+
+	describe('a mail a purchase order says it was sent with', () => {
+		const first = { id: 'po_1', version: 4, before: null };
+		/** The mail made ready, kept with its order, and held by the copy that sends it. */
+		const kept = async () => {
+			const { item, drop } = await inbox.readyMail('u_riya', 'care', request);
+			expect(w.outboxRows.has(item.id)).toBe(false);
+			const mail = await inbox.keepMail(item, first, {});
+			return { item: mail, send: (by = inbox) => by.sendKept(mail, drop) };
+		};
+		const status = (item: OutboxItem) => w.outboxRows.get(item.id)?.status;
+		const notMailed = vi.fn(async () => undefined);
+		beforeEach(() => {
+			notMailed.mockClear();
+			Reflect.set(inbox, 'unsentOrders', { takeBack: notMailed });
+		});
+
+		it('goes at once, without the ten seconds of Undo, and its line in the log offers none', async () => {
+			const { item, send } = await kept();
+			expect(gmail.sendDraft).not.toHaveBeenCalled();
+			// The round leaves it to the copy that holds it.
+			expect(await inbox.dispatchDue()).toBe(0);
+			await send();
+			expect(gmail.sendDraft).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'd1');
+			expect(status(item)).toBe('sent');
+			expect(w.audit.at(-1)).toMatchObject({ action: 'mailbox.message_sent', actorUserId: 'u_riya' });
+			expect(Reflect.get(w.audit.at(-1) as object, 'metadata')).toEqual({
+				from: 'care@shop.test',
+				recipients: 2,
+				reply: false,
+				gmailMessageId: 'sent1',
+				threadId: 't9',
+			});
+			expect(notMailed).not.toHaveBeenCalled();
+			expect(gmail.deleteDraft).not.toHaveBeenCalled();
+		});
+
+		it('is sent by the round when the copy that saved the order stopped before sending it', async () => {
+			const { item } = await kept();
+			gmail.getDraft.mockResolvedValue(draft('v1'));
+			// Two minutes later Gmail is asked: the draft is still there, so it never went.
+			await inbox.dispatchDue(later(130));
+			expect(status(item)).toBe('queued');
+			expect(await inbox.dispatchDue(later(132))).toBe(1);
+			expect(gmail.sendDraft).toHaveBeenCalledTimes(1);
+			expect(status(item)).toBe('sent');
+			expect(notMailed).not.toHaveBeenCalled();
+		});
+
+		it('still goes when Gmail is too busy for it or does not answer', async () => {
+			for (const [answer, stands] of [
+				[429, 'queued'],
+				[503, 'uncertain'],
+			] as const) {
+				const { item, send } = await kept();
+				gmail.sendDraft.mockRejectedValueOnce(Object.assign(new Error('not now'), { status: answer }));
+				await send();
+				expect(status(item)).toBe(stands);
+			}
+			expect(notMailed).not.toHaveBeenCalled();
+			expect(gmail.deleteDraft).not.toHaveBeenCalled();
+		});
+
+		it('says why Gmail refused it, leaves no draft, and tells the order in the step that gives it up', async () => {
+			const steps: object[] = [];
+			const withTransaction = async <T>(work: (context: object) => Promise<T>) => {
+				steps.push({ step: steps.length });
+				return work(steps.at(-1) as object);
+			};
+			Reflect.set(Reflect.get(inbox, 'books'), 'transactions', { withTransaction });
+			const { item, send } = await kept();
+			gmail.sendDraft.mockRejectedValueOnce(Object.assign(new Error('bad address'), { status: 400 }));
+			await expect(send()).rejects.toMatchObject({ status: 502, response: { message: 'gmail_refused' } });
+			expect(status(item)).toBe('failed');
+			expect(gmail.deleteDraft).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'd1');
+			expect(notMailed).toHaveBeenCalledExactlyOnceWith(first, steps.at(-1));
+		});
+
+		it('tells the order too when its draft was deleted in Gmail, or it was stopped while Gmail was busy', async () => {
+			const gone = await kept();
+			gmail.sendDraft.mockResolvedValueOnce(null);
+			await gone.send();
+			expect(notMailed).not.toHaveBeenCalled();
+			await inbox.dispatchDue(later(90));
+			expect(status(gone.item)).toBe('gone');
+			expect(notMailed).toHaveBeenCalledTimes(1);
+
+			const stopped = await kept();
+			gmail.sendDraft.mockRejectedValueOnce(Object.assign(new Error('busy'), { status: 429 }));
+			await stopped.send();
+			await inbox.cancelSend('u_riya', 'care', stopped.item.id);
+			expect(notMailed).toHaveBeenCalledTimes(2);
+		});
+
+		it('leaves the order to the copy that looked the mail up meanwhile', async () => {
+			const { item, send } = await kept();
+			gmail.sendDraft.mockImplementationOnce(async () => {
+				Object.assign(w.outboxRows.get(item.id)!, { status: 'uncertain' });
+				throw Object.assign(new Error('bad address'), { status: 400 });
+			});
+			await expect(send()).rejects.toMatchObject({ response: { message: 'gmail_refused' } });
+			expect([status(item), notMailed.mock.calls]).toEqual(['uncertain', []]);
+		});
+
+		it('says which right is missing when it was taken away meanwhile, also where no purchase order listens', async () => {
+			const { item, send } = await kept();
+			await w.access.replaceForMailbox('care', [{ mailboxId: 'care', adminUserId: 'u_riya', rights: ['read'] }]);
+			const alone = new InboxService(
+				gmail,
+				w.mailboxes as never,
+				w.access as never,
+				w.tokens as never,
+				books(w),
+				w.outbox as never,
+			);
+			await expect(send(alone)).rejects.toMatchObject({ response: { message: 'mailbox_right_missing_send' } });
+			expect(status(item)).toBe('failed');
+			expect(gmail.sendDraft).not.toHaveBeenCalled();
+		});
 	});
 
 	it('sends the draft it was written in, and never queues one draft twice', async () => {

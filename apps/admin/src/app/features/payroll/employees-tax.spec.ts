@@ -14,6 +14,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { choose, chosenIn, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { currentMonth } from './attendance-page';
 import { EmployeesPage, TAX_ROWS, employeeWrite, newDeclaration, yearOf } from './employees-page';
@@ -180,8 +181,9 @@ const modalAll = <T extends HTMLElement = HTMLElement>(selector: string) =>
 	[...([...document.querySelectorAll(`.tax-test-modal`)].at(-1)?.querySelectorAll(selector) ?? [])] as T[];
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 const declarationRows = () => modalAll('#emp_rent')[0]?.closest('tbody')?.querySelectorAll('tr') ?? [];
 
@@ -235,7 +237,7 @@ describe('a new employee’s tax for this year (TX1)', () => {
 		expect(
 			[...document.querySelectorAll('h6.mt-4.mb-2')].some((h) => h.textContent?.includes('payroll_tax_title')),
 		).toBe(true);
-		expect(modal<HTMLSelectElement>('#emp_regime')?.value).toBe('new');
+		expect(chosenIn(modal('#emp_regime'))).toBe('new');
 		expect(modal('#emp_prev_salary')).not.toBeNull();
 		expect(modal('#emp_rent')).toBeNull();
 		expect(modal('#emp_tax_compare')).toBeNull();
@@ -294,11 +296,11 @@ describe('an employee on the old regime declares rent, 80C, 80D, a home loan and
 		edit(fixture, 0).click();
 		await redraw();
 		expect(page.editing()?.id).toBe('e1');
-		expect(modal<HTMLSelectElement>('#emp_regime')?.value).toBe('old');
+		expect(chosenIn(modal('#emp_regime'))).toBe('old');
 		expect(modal<HTMLInputElement>('#emp_dob')?.value).toBe('Tue, 1 May 1990');
 		expect(modal<HTMLInputElement>('#emp_chosen_on')?.value).toBe('Sun, 5 Apr 2026');
 		// Brief 26 TX5: a declaration saved before cities shows its "metro" yes as the city picker's own choice.
-		expect(modal<HTMLSelectElement>('#emp_rent_city')?.value).toBe('__metro_before');
+		expect(chosenIn(modal('#emp_rent_city'))).toBe('__metro_before');
 		expect(modal<HTMLInputElement>('#emp_rent')?.value).toBe('12000');
 		const rows = [...declarationRows()];
 		// Rent, section 126's six rows (TX3), 80C, home loan, the earlier job's salary and TDS.
@@ -381,7 +383,7 @@ describe('the year worked under both regimes (TX1)', () => {
 		edit(fixture, 1).click();
 		await redraw();
 		expect(page.taxView()).toBeNull();
-		expect(modal<HTMLSelectElement>('#emp_regime')?.value).toBe('new');
+		expect(chosenIn(modal('#emp_regime'))).toBe('new');
 		expect(modal('#emp_tax_compare')).not.toBeNull();
 	});
 
@@ -439,7 +441,7 @@ describe('rent cities and section 126 on the tax declaration (brief 26 TX3, TX5)
 		edit(fixture, 0).click();
 		await redraw();
 		expect(page.rentCities()).toEqual(['Kochi', 'Surat']);
-		expect([...(modal<HTMLSelectElement>('#emp_rent_city')?.options ?? [])].map((o) => o.value)).toEqual([
+		expect(optionsOf(modal('#emp_rent_city')).map((o) => o.value)).toEqual([
 			'',
 			'Kochi',
 			'Surat',
@@ -450,9 +452,7 @@ describe('rent cities and section 126 on the tax declaration (brief 26 TX3, TX5)
 		page.pickRentCity('Kochi');
 		await redraw();
 		expect([page.rentCityValue(), page.declaration()?.rentCity]).toEqual(['Kochi', 'Kochi']);
-		expect([...(modal<HTMLSelectElement>('#emp_rent_city')?.options ?? [])].map((o) => o.value)).not.toContain(
-			'__metro_before',
-		);
+		expect(optionsOf(modal('#emp_rent_city')).map((o) => o.value)).not.toContain('__metro_before');
 		const builtIn = await employees({ rules: rulesWith(undefined) });
 		expect(builtIn.page.rentCities()).toHaveLength(8);
 		builtIn.page.form.set({ ...builtIn.page.form(), taxRegime: 'old' });

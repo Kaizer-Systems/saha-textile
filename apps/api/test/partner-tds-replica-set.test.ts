@@ -94,7 +94,8 @@ describe.skipIf(!canRun())('the TDS a year’s closing takes from a firm’s par
 		await years().stockNotCounted(YEAR, { locationId: null, reason: 'No stock was kept that year' }, owner);
 		for (const bank of (await years().view(YEAR)).banks)
 			await years().confirmBank(YEAR, bank.bankAccountId, { statementBalanceINR: 0 }, owner);
-		await years().confirm(YEAR, { profitChoice: null, accruals: true, suspenseNote: null }, owner);
+		const { revision } = await years().view(YEAR);
+		await years().confirm(YEAR, { profitChoice: null, accruals: true, suspenseNote: null, revision }, owner);
 	}, 240_000);
 	afterEach(() => vi.restoreAllMocks());
 	afterAll(async () => {

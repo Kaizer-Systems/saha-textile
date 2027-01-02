@@ -144,6 +144,7 @@
 			"POST /admin/document-formats/:id/switch-off",
 			"POST /admin/document-formats/:id/switch-on",
 			"POST /admin/document-locks",
+			"POST /admin/document-locks/ask-release",
 			"POST /admin/document-locks/take-over",
 			"POST /admin/edocs/:id/e-way-bill/part-b",
 			"PUT /admin/edocs/keys",
@@ -211,6 +212,7 @@
 			"POST /admin/page-builder/layouts/:id/bring-back",
 			"PUT /admin/page-builder/layouts/:id/draft",
 			"POST /admin/page-builder/layouts/:id/lock",
+			"POST /admin/page-builder/layouts/:id/review-request",
 			"POST /admin/page-builder/pages/:type/cancel-switch",
 			"PUT /admin/page-builder/pages/:type/safe-mode",
 			"PUT /admin/page-builder/pages/:type/settings",
@@ -608,7 +610,6 @@
 			"POST /storefront/reviews/photos/presign"
 		],
 		"message": [
-			"POST /admin/document-locks/ask-release",
 			"POST /admin/events/:id/test-message",
 			"POST /admin/fx/fetch-now",
 			"POST /admin/insights/rebuild",
@@ -616,10 +617,7 @@
 			"POST /admin/mailboxes/:id/withdraw-again",
 			"POST /admin/media/:assetId/reprocess",
 			"POST /admin/media/profiles/:key/refresh",
-			"POST /admin/orders/:id/invoices/:invoiceId/reminders",
-			"POST /admin/orders/:id/invoices/:invoiceId/send",
 			"POST /admin/orders/:id/requests/:requestId/check",
-			"POST /admin/page-builder/layouts/:id/review-request",
 			"POST /admin/youtube/refresh",
 			"POST /catalog/search/clicks",
 			"POST /privacy/erase",
@@ -628,9 +626,30 @@
 		]
 	},
 	"own": {
-		"POST /cart/current/lines": "Pressing Add to cart twice means two pieces: the count goes up, the cart shows it, and nothing is paid yet.",
 		"POST /admin/media/library/files/:id/cuts": "The same square of the same photo is found again, not cut twice.",
 		"POST /admin/media/library/files/:id/links": "A link shows its address once, in this answer. After a lost answer only a new link helps; the list shows both, and either can be stopped.",
+		"POST /admin/orders/:id/invoices/:invoiceId/reminders": "One message a day for an invoice: the send claims the day on the invoice before it goes, and a second press is refused in words.",
+		"POST /admin/orders/:id/invoices/:invoiceId/send": "One message a day for an invoice: the send claims the day on the invoice before it goes, and a second press is refused in words.",
+		"POST /cart/current/lines": "Pressing Add to cart twice means two pieces: the count goes up, the cart shows it, and nothing is paid yet.",
 		"POST /privacy/consent": "A list of choices where the last one counts; the same choice again changes nothing."
+	},
+	"noAnswer": {
+		"about": "What a page says when a route's answer never came (packages/http-transport/src/lost-answers.ts). A marked route: nothing is added twice. The routes of these reasons, and the ones named here, keep nothing a person typed: try again. Those that send: it may have gone. Every other one: what was typed is still there. `node scripts/check-adds-once.mjs --write` writes the two apps' lists from this.",
+		"again": ["asks", "signIn", "upload", "message"],
+		"againToo": [
+			"POST /cart/current/lines",
+			"PATCH /cart/current/lines/:lineId",
+			"POST /offers/stop",
+			"POST /offers/undo",
+			"POST /offers/resume",
+			"POST /newsletter/confirm",
+			"POST /privacy/consent",
+			"POST /storefront/checkout/attempts/:attemptId/confirm",
+			"POST /storefront/checkout/place",
+			"POST /storefront/pay/:token/wallet",
+			"POST /storefront/wishlist",
+			"POST /storefront/wishlist/merge"
+		],
+		"sends": ["POST /admin/events/:id/test-message"]
 	}
 }

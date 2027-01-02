@@ -51,7 +51,7 @@
 		<!-- No space stands before the full stop, whether or not pieces are named before it. -->
 		<!-- prettier-ignore -->
 		<p class="mb-0">
-			@if (note.lastCheck; as last) { {{ 'sn_checked_by' | transloco: { name: last.byName ?? '—', date: (last.at | date: 'd MMM y'), time: (last.at | date: 'h:mm a') } }} }
+			@if (note.lastCheck; as last) { {{ 'sn_checked_by' | transloco: { name: last.byName ?? '—', date: (last.at | date: 'd MMM y'), time: (last.at | date: 'h:mm a' | lowercase) } }} }
 			<b>{{ note.status === 'closed' ? ('sn_closed' | transloco) : ((note.counts.cantGo ? 'sn_summary_counts' : 'sn_summary_good') | transloco: { good: note.counts.good, cantGo: note.counts.cantGo }) }}</b>@if (leftWords(note); as words) {&ngsp;({{ words }})}.
 		</p>
 	</div>

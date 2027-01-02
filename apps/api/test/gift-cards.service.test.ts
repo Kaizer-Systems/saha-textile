@@ -741,7 +741,12 @@ describe('refunds back to the gift card balance', () => {
 			[100, '2027-04-05'],
 		]);
 		expect(back.payment.giftCardDraws?.map((d) => d.refundedINR)).toEqual([100, 1_000]);
+		// Both end on one day, and each has its line: what they add up to is what the card was given back.
 		const refunds = made.store.entries.filter((e) => e.kind === 'refund');
+		expect(refunds.map((e) => [e.amountINR, e.key])).toEqual([
+			[1_000, 'creditNote:cn_1:refund:b'],
+			[100, 'creditNote:cn_1:refund:a'],
+		]);
 		expect(refunds[0]).toMatchObject({
 			customerId: 'cus_1',
 			until: '2027-04-05',
@@ -819,9 +824,12 @@ describe('a credit note’s refund reversed: its gift card lots taken back (B7-E
 		await made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT);
 		expect(made.store.entries.filter((e) => e.kind === 'refund_undone')).toHaveLength(2);
 		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(false);
-		// Refunded again in round 1: its entries key their round.
-		await made.service.refundToCards(back.payment, 100, { ...input, round: 1 }, tx, AT);
-		expect(made.store.entries.at(-1)?.key).toBe(`creditNote:cn_1:refund~1:${card.id}:2027-04-05`);
+		// Refunded again in round 1: its entries key their round, one for each lot the money was drawn from.
+		await made.service.refundToCards(changed[0] as OrderPayment, 1_100, { ...input, round: 1 }, tx, AT);
+		expect(made.store.entries.slice(-2).map((e) => [e.amountINR, e.key])).toEqual([
+			[1_000, 'creditNote:cn_1:refund~1:b'],
+			[100, 'creditNote:cn_1:refund~1:a'],
+		]);
 	});
 
 	it('refuses while any of a new lot was spent, and takes nothing from a card nobody holds but its own', async () => {
@@ -923,8 +931,8 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 		]);
 		const refunds = made.store.entries.filter((e) => e.kind === 'refund');
 		expect(refunds.map((e) => [e.promotional, e.key])).toEqual([
-			[false, `refundVoucher:rf_1:refund:${card.id}:2027-04-05`],
-			[true, `refundVoucher:rf_1:refund:${promo.card.id}:2027-03-31:promo`],
+			[false, 'refundVoucher:rf_1:refund:a'],
+			[true, 'refundVoucher:rf_1:refund:lot_promo'],
 		]);
 		// B7-ED5: the promotional lot is undone the same way while unspent, its draw lowered, its move promotional.
 		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(true);

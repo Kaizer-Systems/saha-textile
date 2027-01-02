@@ -1084,8 +1084,8 @@ export class GiftCardsService {
 					voucherNumber: input.document.number,
 					until: lot.until,
 					by: input.by,
-					// A promotional lot's move has its own key: it may share its card and day with a money lot.
-					key: `${input.document.type}:${input.document.id}:refund${input.round ? `~${input.round}` : ''}:${card.id}:${lot.until}${promotional ? ':promo' : ''}`,
+					// By the lot the money was drawn from: two lots of one card can end on one day, and each is its own line.
+					key: `${input.document.type}:${input.document.id}:refund${input.round ? `~${input.round}` : ''}:${draw.lotId}`,
 					at,
 				},
 				context,

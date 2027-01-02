@@ -13454,6 +13454,7 @@
 	"bp_rows_on_bill": "বিলে {{count}}টি সারি",
 	"bp_rows_on_bill_one": "বিলে 1টি সারি",
 	"bp_rows_read_one": "1টি সারি পড়া হয়েছে।",
+	"bp_file_adds_up": "ফাইল থেকে পড়া টাকার অঙ্কগুলোর যোগফল {{amount}}।",
 	"bp_match_rows_one": "1টি সারি মেলান",
 	"ms_how_itemised_reason_one": "আলাদা আলাদা · 1টি সারির কারণ দেওয়া",
 	"ms_reason_rows_one": "1টি সারি, {{amount}}",

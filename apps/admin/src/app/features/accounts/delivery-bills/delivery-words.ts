@@ -1,4 +1,7 @@
 import { dateWords } from '@core/i18n/date-language';
+import { rupees, signedRupees } from '@core/purchasing/purchasing-format';
+
+import type { BillParcelsView } from '@saha-textile/contracts';
 
 /**
  * Split-charge brief DB1–DB2 and MS1: words shared by the bill's card, its popups and the month page.
@@ -17,6 +20,23 @@ export function deliveryProblemKey(message: string): string | null {
 /** A count's word key: `_one` for exactly one ("1 row"), the plain key for any other count. */
 export function counted(key: string, count: number): string {
 	return count === 1 ? `${key}_one` : key;
+}
+
+/** What rows add up to against the bill's value before GST, in a sentence; `added` when it is that very value. */
+export function addsUp(
+	bill: BillParcelsView['bill'],
+	{ rowsINR, differenceINR }: Pick<BillParcelsView['totals'], 'rowsINR' | 'differenceINR'>,
+	t: (key: string, params: Record<string, string>) => string,
+): { sum: string; added: boolean } {
+	const taxable = rupees(bill.taxableINR);
+	if (differenceINR === 0) {
+		const tax = bill.igstINR > 0 && bill.igstINR === bill.gstINR ? 'IGST' : 'GST';
+		const whole = { taxable, tax, gst: rupees(bill.gstINR), total: rupees(bill.totalINR) };
+		return { sum: t('bp_add_up_ok', whole), added: true };
+	}
+	const key = differenceINR > 0 ? 'bp_add_up_more' : 'bp_add_up_less';
+	const diff = rupees(Math.abs(differenceINR));
+	return { sum: t(key, { rows: signedRupees(rowsINR), diff, taxable }), added: false };
 }
 
 /** "30 Nov": the day a parcel was sent, as the card's and the month page's tables show it. */

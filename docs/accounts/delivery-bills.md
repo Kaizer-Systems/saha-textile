@@ -48,7 +48,7 @@ Every change is versioned (`bill_parcels_changed` when someone saved first) and 
 2. **Pick the columns** that hold the tracking number and the amount before GST. The partner's headings are remembered (`deliveryListColumns`) and offered for its next list.
 3. **Every row is read and matched** to our parcel by tracking number. Case, spaces, dashes and a spreadsheet's leading apostrophe don't count. Of two parcels with one number it is the one sent last.
 4. **Look at the marked rows.** A row without a tracking number, without an amount or with one that can't be read comes in as well, so the card adds up what the list says. It is marked, and its amount can be typed here. An amount with more than two decimals is rounded to the paisa and marked. A row with fewer cells than the others is marked when its cells fit the headings. Only a row whose cells can't be told apart has to be answered: one with a quote nobody closes, one over 1 MB long, or one whose cells don't fit the headings, such as 1,250.00 without quotes or a name left out before the charge.
-5. **Match.** The rows are written and checked against the file, and then the whole list counts at one moment.
+5. **Compare the sums, then match.** Once no row waits for an answer, the pop-up says what the amounts read from the file add up to, and below it what comes in with the amounts typed, against the bill's value before GST. An amount that couldn't be read isn't in the first sum. A list that doesn't add up to the bill can be matched all the same. **Match** writes the rows and checks them against the file and against the sum shown, and then the whole list counts at one moment.
 
 What happens to what the bill had before:
 

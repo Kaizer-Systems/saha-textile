@@ -66,9 +66,13 @@
 	<small class="text-muted d-block">{{ 'bank_columns_from_top' | transloco }}</small>
 	} @case ('ready') { @if (looking()) {
 	<app-import-rows [file]="f" />
-	} @else {
-	<p class="mb-0">
-		{{ counted('bp_rows_read', f.rows ?? 0) | transloco: { count: count(f.rows ?? 0) } }} @if (f.listed) { {{
+	} @if (!looking() || sums()) {
+	<p
+		class="mb-0"
+		[class.mt-3]="looking()"
+	>
+		{{ counted('bp_rows_read', f.rows ?? 0) | transloco: { count: count(f.rows ?? 0) } }} @if (sums(); as s) { {{
+		'bp_file_adds_up' | transloco: { amount: s.inFile } }} } @if (f.listed && !looking()) { {{
 		counted('import_rows_marked', f.listed) | transloco: { n: count(f.listed) } }}.
 		<a
 			href="javascript:void(0)"
@@ -79,14 +83,29 @@
 		</a>
 		}
 	</p>
-	@if (f.open) {
+	} @if (sums(); as s) {
+	<ul class="list-unstyled small mt-3 mb-0">
+		<li
+			class="d-flex justify-content-between border-top gap-3 pt-2"
+			id="bp_comes_in"
+		>
+			<span class="text-muted">{{ 'import_comes_in' | transloco }}</span>
+			<span
+				class="text-end"
+				[class.text-danger]="!s.added"
+			>
+				{{ s.sum }}
+			</span>
+		</li>
+	</ul>
+	} @if (f.open && !looking()) {
 	<div class="fm-warn mt-3">
 		<i class="ri-time-line"></i>
 		<span>
 			{{ (f.open === 1 ? 'import_answer_last' : 'import_answer_first') | transloco: { n: count(f.open) } }}
 		</span>
 	</div>
-	} } } @default {
+	} } @default {
 	<app-import-progress [file]="f" />
 	@switch (step()) { @case ('refused') {
 	<div class="fm-warn mt-3">

@@ -21,8 +21,10 @@ import type { BillParcelsView, FileImportStart, FileImportView } from '@saha-tex
 
 /** Split-charge brief DB1: the partner's list, a file of any length, from choosing it until its rows count. */
 
-const view = (over: Partial<BillParcelsView> = {}) =>
-	({ bill: { id: 'eb_1' }, match: null, columns: null, importing: null, ...over }) as BillParcelsView;
+/** ₹1,000 before GST, ₹180 of GST, ₹1,180 in all. */
+const bill = { id: 'eb_1', taxableINR: 1_000, gstINR: 180, igstINR: 0, totalINR: 1_180 };
+const view = (over: Partial<BillParcelsView> = {}, of = bill) =>
+	({ bill: of, match: null, columns: null, importing: null, ...over }) as BillParcelsView;
 const refusal = (code: string) =>
 	throwError(() => ({ error: { error: { message: `${code} x`, issues: [{ code, message: `${code} x` }] } } }));
 const list = new File(['AWB No,Freight\nT1,168'], 'nov.csv');
@@ -207,9 +209,53 @@ describe('uploading the partner’s list (DB1)', () => {
 		expect(made.imports.bringIn).toHaveBeenCalledExactlyOnceWith('imp_1', 4);
 		expect([made.popup.step(), made.popup.looking()]).toEqual(['bars', false]);
 		// Nothing marked, and one row only.
-		const one = setup([{ file: placing({ rows: 1 }) }]);
-		expect([one.said(), one.buttons()]).toEqual(['nov.csv 1 row read.', ['Give up', 'Match 1 row']]);
-		expect(setup([{ file: placing({ rows: null }) }]).said()).toBe('nov.csv 0 rows read.');
+		const one = setup([{ file: placing({ rows: 1, sums: { amount: '100000' } }) }]);
+		expect(one.said()).toMatch(
+			/^nov\.csv 1 row read\. The amounts read from the file add up to ₹1,000\. Comes in as/,
+		);
+		expect(one.buttons()).toEqual(['Give up', 'Match 1 row']);
+		expect(setup([{ file: placing({ rows: null }) }]).said()).toContain('nov.csv 0 rows read.');
+	});
+
+	it('shows before "Match" what the file says and what comes in with the answers, and neither while a row waits', async () => {
+		// 594.76 in the file; the answers put in 405.24 more, so 1,000 comes in: the bill's value before GST.
+		const sums = { sums: { amount: '59476' }, listed: 5 };
+		const made = setup([{ file: placing({ ...sums, open: 1, answered: { amount: '35624' } }) }]);
+		const comesIn = () => made.page.querySelector('#bp_comes_in');
+		expect([made.popup.sums(), comesIn()]).toEqual([null, null]);
+		expect(made.said()).toBe(
+			'nov.csv 1,200 rows read. 5 rows are marked. See them One row still has to be answered before the import can go on.',
+		);
+		// The list of the marked rows is as it was, until the last one is answered.
+		await made.press('bp_see_rows');
+		expect(made.said()).toBe('nov.csv');
+		made.runs.take(placing({ ...sums, answered: { amount: '40524' } }));
+		made.fixture.detectChanges();
+		const both =
+			'1,200 rows read. The amounts read from the file add up to ₹594.76. ' +
+			'Comes in as ₹1,000 + GST ₹180 = ₹1,180, the bill’s total ✓';
+		expect([made.said(), comesIn()?.querySelector('.text-danger')]).toEqual([`nov.csv ${both}`, null]);
+		await made.press('bp_rows_back');
+		expect(made.said()).toBe(`nov.csv ${both.replace(' Comes', ' 5 rows are marked. See them Comes')}`);
+
+		// It may be matched all the same when it doesn't add up; the line only says so.
+		made.runs.take(placing(sums));
+		made.fixture.detectChanges();
+		expect(comesIn()?.textContent).toContain('₹594.76: ₹405.24 less than the bill’s ₹1,000 before GST');
+		expect(comesIn()?.querySelector('.text-danger')).not.toBeNull();
+		expect(made.buttons()).toEqual(['Give up', 'Match 1,200 rows']);
+		made.runs.take(placing({ sums: { amount: '-500' }, answered: { amount: '110500' } }));
+		made.fixture.detectChanges();
+		expect(made.said()).toContain('The amounts read from the file add up to −₹5.');
+		expect(comesIn()?.textContent).toContain('₹1,100: ₹100 more than the bill’s ₹1,000 before GST');
+		// A bill's value with paise is compared in whole paise: 1.15 rupees are 115 of them, however a computer multiplies.
+		const small = { ...bill, taxableINR: 1.15, gstINR: 0.21, igstINR: 0.21, totalINR: 1.36 };
+		const paise = setup([{ file: placing({ sums: { amount: '115' } }) }], view({}, small));
+		expect(paise.popup.sums()).toEqual({
+			inFile: '₹1.15',
+			sum: '₹1.15 + IGST ₹0.21 = ₹1.36, the bill’s total ✓',
+			added: true,
+		});
 	});
 
 	it('closes as saved once every row counts', async () => {

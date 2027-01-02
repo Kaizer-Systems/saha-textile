@@ -20,7 +20,7 @@ import { Pagination } from '@shared/ui/pagination/pagination';
 import { BillParcelsPickPopup } from './bill-parcels-pick';
 import { BillParcelsUploadPopup } from './bill-parcels-upload';
 import { monthName } from '../accounts-overview';
-import { counted, dayMonth, deliveryProblemKey } from './delivery-words';
+import { addsUp, counted, dayMonth, deliveryProblemKey } from './delivery-words';
 
 import type { BillParcelRepeat, BillParcelRow, BillParcelsView, ParcelRowReason } from '@saha-textile/contracts';
 
@@ -128,8 +128,6 @@ export class BillParcels {
 		const view = this.view();
 		if (!view) return null;
 		const { totals, bill } = view;
-		const tax = bill.igstINR > 0 && bill.igstINR === bill.gstINR ? 'IGST' : 'GST';
-		const diff = Math.abs(totals.differenceINR);
 		return {
 			rows: this.t(counted('bp_rows_on_bill', totals.rows), { count: this.count(totals.rows) }),
 			counts:
@@ -139,20 +137,7 @@ export class BillParcels {
 				}) +
 				(totals.repeated ? this.t('bp_rows_repeated', { count: this.count(totals.repeated) }) : '') +
 				(totals.open ? this.t('bp_rows_open', { open: this.count(totals.open) }) : ''),
-			sum:
-				totals.differenceINR === 0
-					? this.t('bp_add_up_ok', {
-							taxable: rupees(bill.taxableINR),
-							tax,
-							gst: rupees(bill.gstINR),
-							total: rupees(bill.totalINR),
-						})
-					: this.t(totals.differenceINR > 0 ? 'bp_add_up_more' : 'bp_add_up_less', {
-							rows: signedRupees(totals.rowsINR),
-							diff: rupees(diff),
-							taxable: rupees(bill.taxableINR),
-						}),
-			added: totals.differenceINR === 0,
+			...addsUp(bill, totals, (key, params) => this.t(key, params)),
 		};
 	});
 

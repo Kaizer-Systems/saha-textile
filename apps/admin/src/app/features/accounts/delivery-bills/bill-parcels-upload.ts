@@ -11,11 +11,12 @@ import { type DeliveryListColumnPick, pickDeliveryColumns } from '@core/accounts
 import { FileImportsGateway } from '@core/file-imports/file-imports.gateway';
 import { ImportRuns } from '@core/file-imports/import-runs';
 import { importRefusal, importTrouble, isForDeveloper } from '@core/file-imports/import-trouble';
+import { signedRupees } from '@core/purchasing/purchasing-format';
 import { ImportProgress } from '@shared/ui/file-import/import-progress';
 import { ImportRows } from '@shared/ui/file-import/import-rows';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
 
-import { counted, deliveryProblemKey } from './delivery-words';
+import { addsUp, counted, deliveryProblemKey } from './delivery-words';
 
 import type { BillParcelsView, FileImportView } from '@saha-textile/contracts';
 
@@ -88,6 +89,23 @@ export class BillParcelsUploadPopup {
 		return !!file && isForDeveloper(file);
 	});
 	readonly count = this.runs.words.count;
+
+	/**
+	 * What the file says and what comes in, to be compared before "Match": the amounts as they were read, and those with the
+	 * answers against the bill. Null while a row waits for its answer, since neither would be whole then.
+	 */
+	readonly sums = computed(() => {
+		const [view, file] = [this.view(), this.file()];
+		if (!view || !file || file.open) return null;
+		const read = Number(file.sums['amount'] ?? 0);
+		const comesIn = read + Number(file.answered['amount'] ?? 0);
+		const differs = comesIn - Math.round(view.bill.taxableINR * 100);
+		const totals = { rowsINR: comesIn / 100, differenceINR: differs / 100 };
+		return {
+			inFile: signedRupees(read / 100),
+			...addsUp(view.bill, totals, (key, params) => this.transloco.translate(key, params)),
+		};
+	});
 
 	constructor() {
 		effect(() => {

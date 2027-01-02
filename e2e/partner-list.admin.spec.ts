@@ -32,7 +32,8 @@ const PART = /[?&]partNumber=\d+/;
 
 /**
  * 250.00 for our parcel, 120.50 for it again (its number written another way), "1,00" that could be anything, 75.255 with
- * no number, 49 behind a quote nobody closes, and a row without an amount.
+ * no number, 49 behind a quote nobody closes, a row without an amount, and one with a cell less than the others. What can be
+ * read adds up to 250 + 120.50 + 75.26 = 445.76.
  */
 const LIST = [
 	'AWB No,Parcel weight,Freight',
@@ -42,6 +43,7 @@ const LIST = [
 	',1 kg,75.255',
 	'SR900003,1 kg,"49',
 	'SR900002,1 kg,',
+	'SR900004,1 kg',
 	'',
 ].join('\r\n');
 const csv = (name: string, text: string) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
@@ -132,9 +134,11 @@ test.describe('A delivery partner’s list', () => {
 		expect(await wordKeysOn(page)).toEqual([]);
 		await popup(page).locator('#bp_next').click();
 
-		await expect(popup(page)).toContainText('6 rows read.', { timeout: 60_000 });
-		await expect(popup(page)).toContainText('4 rows are marked.');
+		await expect(popup(page)).toContainText('7 rows read. 5 rows are marked.', { timeout: 60_000 });
 		await expect(popup(page)).toContainText('One row still has to be answered before the import can go on.');
+		// Neither sum would be whole while a row waits.
+		await expect(popup(page)).not.toContainText('add up to');
+		await expect(popup(page).locator('#bp_comes_in')).toHaveCount(0);
 		await expect(popup(page).locator('#bp_match')).toBeDisabled();
 
 		// Closing the pop-up stops nothing: the tray and the bell lead back to it.
@@ -153,9 +157,15 @@ test.describe('A delivery partner’s list', () => {
 		await expect(marked(page, 2)).toContainText('No tracking number in the file');
 		await expect(marked(page, 2)).toContainText('₹75.26');
 		await expect(marked(page, 3)).toContainText('No amount in the file');
+		await expect(marked(page, 4)).toContainText(
+			'Fewer cells than the other rows: one may be missing in the middle',
+		);
 		await marked(page, 0).locator('input').fill('49');
 		await marked(page, 0).locator('input').press('Enter');
 		await expect(popup(page)).toContainText('Every row that needed an answer has one');
+		const comesIn = popup(page).locator('#bp_comes_in');
+		await expect(popup(page)).toContainText('The amounts read from the file add up to ₹445.76.');
+		await expect(comesIn).toContainText('₹494.76: ₹505.24 less than the bill’s ₹1,000 before GST');
 		for (const [row, amount] of [
 			[1, '100'],
 			[3, '405.24'],
@@ -167,6 +177,8 @@ test.describe('A delivery partner’s list', () => {
 			await expect(marked(page, row).locator('input')).toHaveCount(0);
 		}
 		expect(await wordKeysOn(page)).toEqual([]);
+		await expect(popup(page)).toContainText('The amounts read from the file add up to ₹445.76.');
+		await expect(comesIn).toContainText('₹1,000 + GST ₹180 = ₹1,180, the bill’s total ✓');
 
 		// Nothing of it counts before "Match".
 		const before = await api.ok<{ totals: { rows: number } }>('GET', `/admin/expense-bills/${billId}/parcels`);
@@ -175,15 +187,15 @@ test.describe('A delivery partner’s list', () => {
 		await expect(popup(page)).toHaveCount(0, { timeout: 60_000 });
 
 		// 250 + 120.50 + 100 + 75.26 + 49 + 405.24 = 1,000. The parcel is charged for twice until somebody says why.
-		await expect(card(page)).toContainText('6 rows on the bill');
+		await expect(card(page)).toContainText('7 rows on the bill');
 		await expect(card(page)).toContainText(
-			'0 matched to parcels · 0 with a reason · 2 charged twice · 4 not matched yet',
+			'0 matched to parcels · 0 with a reason · 2 charged twice · 5 not matched yet',
 		);
 		await expect(card(page)).toContainText('₹1,000 + GST ₹180 = ₹1,180, the bill’s total ✓');
 		const again = card(page).locator('tbody tr').nth(1);
 		await expect(again).toContainText('Twice on this list');
 		await again.locator('select').selectOption('weight_difference');
-		await expect(card(page)).toContainText('1 matched to parcels · 1 with a reason · 4 not matched yet');
+		await expect(card(page)).toContainText('1 matched to parcels · 1 with a reason · 5 not matched yet');
 	});
 
 	test('of 20,000 rows goes on after the line was cut, and counts to the paisa', async ({ page }) => {

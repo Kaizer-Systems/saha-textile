@@ -60,6 +60,8 @@ export const ACTOR = { id: OWNER_ID, name: 'Owner' } as never;
 /** One product: its price, what a piece cost, and where its 20 pieces stand; none stand anywhere for one made to order. */
 export interface DiscountGoods {
 	priceINR: number;
+	/** Its own HSN code; a cotton saree's when left out. */
+	hsnCode?: string;
 	stands: { in: 'store' | 'barasat'; costINR: number } | null;
 }
 
@@ -134,7 +136,7 @@ export async function discountShop(
 		displayOrder: 0,
 		hsnCode: '520852',
 	});
-	for (const [id, { priceINR, stands }] of Object.entries(goods)) {
+	for (const [id, { priceINR, hsnCode = '520852', stands }] of Object.entries(goods)) {
 		await new MongoProductRepository().save(
 			Product.parse({
 				id,
@@ -145,7 +147,7 @@ export async function discountShop(
 				basePriceINR: priceINR,
 				categoryIds: ['cat_s'],
 				status: 'live',
-				hsnCode: '520852',
+				hsnCode,
 				...(stands ? {} : { madeToOrder: true, estimatedDeliveryText: { en: '3 weeks' } }),
 			}),
 		);
@@ -372,6 +374,8 @@ export async function discountShop(
 	return {
 		anotherShopper,
 		barasat,
+		/** Who buys now. */
+		buyer: () => customerId,
 		bought,
 		cameBack,
 		cancelled,

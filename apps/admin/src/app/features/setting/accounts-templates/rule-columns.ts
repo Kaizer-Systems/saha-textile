@@ -1,6 +1,7 @@
 import { monthNameText } from '@core/date-rules/date-text';
 import { rupees } from '@core/purchasing/purchasing-format';
 
+import type { TableColumnKind } from '@data-access/interfaces/table.interface';
 import type { TaxRuleEntry, TaxRuleList, TdsTerms } from '@saha-textile/contracts';
 
 /**
@@ -49,26 +50,26 @@ const COLUMNS: Readonly<Record<TaxRuleList, readonly RuleColumn[]>> = {
 export const columnsOf = (list: string): readonly RuleColumn[] =>
 	(COLUMNS as Readonly<Record<string, readonly RuleColumn[]>>)[list] ?? PLAIN;
 
-/** The column's width class: what the table sizes it by. */
-export const COLUMN_CLASS: Readonly<Record<RuleColumn, string>> = {
-	name: 'holds-text',
-	code: 'holds-text',
-	rate: 'holds-count',
-	roles: 'holds-text',
-	limit: 'holds-money',
-	return: 'holds-text',
-	due: 'holds-text',
-	value: 'holds-text',
-	band: 'holds-text',
-	documents: 'holds-text',
-	line: 'holds-text',
-	printed: 'holds-text',
-	who: 'holds-text',
-	kinds: 'holds-text',
-	force: 'holds-label',
-	tested: 'holds-text',
-	states: 'holds-text',
-	source: 'holds-text',
+/** What each column holds, which decides its width. */
+export const COLUMN_HOLDS: Readonly<Record<RuleColumn, TableColumnKind>> = {
+	name: 'text',
+	code: 'text',
+	rate: 'count',
+	roles: 'text',
+	limit: 'money',
+	return: 'text',
+	due: 'text',
+	value: 'text',
+	band: 'text',
+	documents: 'text',
+	line: 'text',
+	printed: 'text',
+	who: 'text',
+	kinds: 'text',
+	force: 'label',
+	tested: 'text',
+	states: 'text',
+	source: 'text',
 };
 
 /** "₹30,000 a payment", "₹25,00,000", or a dash when the limit isn't set. */

@@ -37,9 +37,15 @@ describe('admin customer routes', () => {
 	const lifecycle = {
 		softDelete: vi.fn(async () => 'deleted'),
 		restore: vi.fn(async () => 'restored'),
-		changeSignInAddress: vi.fn(async () => 'address'),
+		changeSignInAddress: vi.fn(
+			async (_id: string, _wanted: object, _actor: object, form: { save: () => Promise<unknown> }) => form.save(),
+		),
 	};
-	const book = { add: vi.fn(async () => 'added'), patch: vi.fn(async () => 'changed') };
+	const book = {
+		add: vi.fn(async () => 'added'),
+		patch: vi.fn(async () => 'changed'),
+		checkedList: vi.fn(async () => ['checked']),
+	};
 	const controller = new AdminCustomersController(customers as never, lifecycle as never, book as never);
 
 	it('hands every route to the service', async () => {
@@ -49,11 +55,34 @@ describe('admin customer routes', () => {
 		expect(await controller.create({} as never)).toBe('created');
 		expect(await controller.get('c')).toBe('one');
 		expect(await controller.listOrders('c', {} as never)).toBe('orders');
-		expect(await controller.update('c', {} as never, principal, request())).toBe('updated');
-		expect(await controller.resend('c', {} as never)).toBe('resent');
-		expect(await controller.addAddress('c', {} as never)).toBe('added');
-		expect(await controller.updateAddress('c', 'a', {} as never)).toBe('changed');
-		expect(await controller.deleteAddress('c', 'a')).toBe('gone');
+		const form = { email: 'a@example.test', displayName: 'Asha', expectedUpdatedAt: null };
+		expect(await controller.update('c', form, principal, request())).toBe('updated');
+		expect(lifecycle.changeSignInAddress).toHaveBeenCalledWith(
+			'c',
+			{ email: 'a@example.test', phone: undefined },
+			{ actorUserId: 'adm_1', requestId: 'req-1' },
+			{ expectedUpdatedAt: null, save: expect.any(Function) },
+		);
+		expect(customers.update).toHaveBeenCalledWith('c', { displayName: 'Asha' }, 'adm_1');
+		expect(await controller.resend('c', {} as never, principal, request())).toBe('resent');
+		expect(customers.resendActivation).toHaveBeenCalledWith('c', {}, 'adm_1');
+		expect(await controller.addAddress('c', {} as never, principal, request())).toBe('added');
+		expect(await controller.updateAddress('c', 'a', {} as never, principal, request())).toBe('changed');
+		expect(await controller.deleteAddress('c', 'a', principal, request())).toBe('gone');
+	});
+
+	it('takes the addresses typed with a new customer from who may add one to a saved customer, checked', async () => {
+		const body = { displayName: 'Asha', addresses: [{ label: 'Home' }] } as never;
+		const who = (...permissions: string[]) => ({ userId: 'adm_1', permissions }) as never;
+		expect(await controller.create(body, who('customer.create', 'customer.update'))).toBe('created');
+		expect(book.checkedList).toHaveBeenCalledExactlyOnceWith([{ label: 'Home' }]);
+		expect(customers.create).toHaveBeenLastCalledWith(body, { addresses: ['checked'], staff: 'adm_1' });
+		await controller.create({ displayName: 'Asha', addresses: [] } as never, principal);
+		expect(customers.create).toHaveBeenLastCalledWith(expect.anything(), null);
+		customers.create.mockClear();
+		await expect(controller.create(body, who('customer.create'))).rejects.toThrow(ForbiddenException);
+		await expect(controller.create(body, undefined)).rejects.toThrow(UnauthorizedException);
+		expect(customers.create).not.toHaveBeenCalled();
 	});
 
 	it('names the actor on delete and restore, and needs one', async () => {
@@ -75,7 +104,7 @@ describe('admin user and role routes', () => {
 			revokeRole: vi.fn(async () => 'revoked'),
 			giveExtras: vi.fn(async () => 'extras'),
 			takeExtraAway: vi.fn(async () => 'taken'),
-			setName: vi.fn(async () => 'named'),
+			save: vi.fn(async () => 'saved'),
 			setStatus: vi.fn(async () => 'status'),
 			rolesAboveTier: vi.fn(async () => 'above'),
 			withoutStaffId: vi.fn(async () => ['waiting']),
@@ -87,9 +116,10 @@ describe('admin user and role routes', () => {
 		expect(await controller.rolesAboveTier()).toBe('above');
 		expect(await controller.withoutStaffId()).toEqual(['waiting']);
 		expect(await controller.authority('u')).toBe('authority');
-		// One role per person: giving one is setting it, on both of its addresses.
-		await controller.setRole('u', { roleId: 'r' } as never, principal, request());
-		expect(users.setRole).toHaveBeenLastCalledWith('adm_1', 'u', 'r', 'req-1');
+		const change = { expectedUpdatedAt: null, roleId: 'r' };
+		expect(await controller.save('u', change, principal, request())).toBe('saved');
+		expect(users.save).toHaveBeenCalledWith('adm_1', 'u', change, 'req-1');
+		// One role per person: giving one is setting it.
 		await controller.assign('u', { roleId: 'r2' } as never, principal, request());
 		expect(users.setRole).toHaveBeenLastCalledWith('adm_1', 'u', 'r2', 'req-1');
 		await controller.revoke('u', 'r', principal, request(7));
@@ -98,19 +128,16 @@ describe('admin user and role routes', () => {
 		expect(users.giveExtras).toHaveBeenCalledWith('adm_1', 'u', ['order.index'], 'req-1');
 		await controller.takeExtraAway('u', 'order.index' as never, principal, request());
 		expect(users.takeExtraAway).toHaveBeenCalledWith('adm_1', 'u', 'order.index', 'req-1');
-		await controller.setName('u', { firstName: 'Test', surname: 'Person' } as never, principal, request());
-		expect(users.setName).toHaveBeenCalledWith('adm_1', 'u', { firstName: 'Test', surname: 'Person' }, 'req-1');
 		await controller.setStatus('u', { status: 'active', reason: 'why' } as never, principal, request());
 		expect(users.setStatus).toHaveBeenLastCalledWith('adm_1', 'u', 'active', 'why', 'req-1');
 		await controller.setStatus('u', { status: 'active' } as never, principal, request());
 		expect(users.setStatus).toHaveBeenLastCalledWith('adm_1', 'u', 'active', null, 'req-1');
 		for (const work of [
-			() => controller.setRole('u', {} as never, undefined, request()),
+			() => controller.save('u', {} as never, undefined, request()),
 			() => controller.assign('u', {} as never, undefined, request()),
 			() => controller.revoke('u', 'r', undefined, request()),
 			() => controller.giveExtras('u', {} as never, undefined, request()),
 			() => controller.takeExtraAway('u', 'order.index' as never, undefined, request()),
-			() => controller.setName('u', {} as never, undefined, request()),
 			() => controller.setStatus('u', {} as never, undefined, request()),
 		])
 			expect(work).toThrow(UnauthorizedException);
@@ -268,10 +295,19 @@ describe('contact change routes', () => {
 		expect(contact.confirm).not.toHaveBeenCalled();
 	});
 
-	it('signs other devices out after a confirmed change, and cancels', async () => {
+	it('hands the change what signs the other devices out in its step, and cancels', async () => {
 		const { controller, sessions, contact } = build();
 		expect(await controller.confirm({ code: '1' } as never, shopper, request(), reply())).toBe('customer');
-		expect(sessions.revokeOtherSessions).toHaveBeenCalledTimes(1);
+		expect(contact.confirm).toHaveBeenCalledWith('cus_1', '1', '1.2.3.4', expect.any(Function));
+		expect(sessions.revokeOtherSessions).not.toHaveBeenCalled();
+		const [, , , endOtherDevices] = contact.confirm.mock.calls[0] as unknown as [
+			string,
+			string,
+			string,
+			() => unknown,
+		];
+		await endOtherDevices();
+		expect(sessions.revokeOtherSessions).toHaveBeenCalledExactlyOnceWith(shopper);
 		await controller.cancel(shopper);
 		expect(contact.cancel).toHaveBeenCalledWith('cus_1');
 	});

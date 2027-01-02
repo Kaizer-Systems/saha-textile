@@ -2,6 +2,7 @@ import { Component, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
@@ -14,10 +15,9 @@ import { DateBox } from '@shared/ui/date-box/date-box';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 
-import type { Business, BusinessOpenOrder, BusinessReceiptWrite, PaymentMethodChoice } from '@saha-textile/contracts';
+import { customerTds } from './customer-tds';
 
-/** Revision 10, H7: the sections customers deduct TDS from us under, most common first (the 2025 Act's 393 table). */
-export const CUSTOMER_TDS_SECTIONS = ['194Q', '194C', '194J', '194H', '194-O'] as const;
+import type { Business, BusinessOpenOrder, BusinessReceiptWrite, PaymentMethodChoice } from '@saha-textile/contracts';
 
 /** The kinds a receipt on account takes (no courier cash on delivery). */
 const RECEIPT_KINDS: readonly string[] = ['bankTransfer', 'upi', 'card', 'cash'];
@@ -94,23 +94,24 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 						<label
 							class="form-label"
 							for="receipt_method"
+							id="receipt_method_label"
 						>
 							{{ 'ord_col_method' | transloco }}
 						</label>
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							id="receipt_method"
-							(change)="method.set($any($event.target).value)"
+							ariaLabelledby="receipt_method_label"
+							[value]="method()"
+							(update)="method.set($any($event.value))"
 						>
 							@for (item of methods; track item) {
-								<option
+								<ng-option
 									[value]="item"
-									[selected]="method() === item"
-								>
-									{{ 'biz_receipt_' + item | transloco }}
-								</option>
+									[label]="'biz_receipt_' + item | transloco"
+								/>
 							}
-						</select>
+						</select2>
 					</div>
 				}
 				<div class="col-md-6">
@@ -152,21 +153,20 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 							[value]="tdsAmount()"
 							(input)="setTds($any($event.target).value)"
 						/>
-						<select
-							class="form-select"
+						<select2
+							class="custom-select flex-fill mw-100 keep-case"
 							id="receipt_tds_section"
-							[attr.aria-label]="'tds_section' | transloco"
-							(change)="tdsSection.set($any($event.target).value)"
+							[title]="'tds_section' | transloco"
+							[value]="tds.key()"
+							(update)="tds.pick($any($event.value))"
 						>
-							@for (code of tdsSections; track code) {
-								<option
-									[value]="code"
-									[selected]="tdsSection() === code"
-								>
-									{{ code }}
-								</option>
+							@for (section of tds.sections(); track section.key) {
+								<ng-option
+									[value]="section.key"
+									[label]="section.code + ' · ' + section.name"
+								/>
 							}
-						</select>
+						</select2>
 					</div>
 					@if (tdsValue() > 0) {
 						<p class="help-text mb-0">
@@ -280,6 +280,8 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 		PaymentMethodPickerComponent,
 		PaymentPlaceComponent,
 		RupeesPipe,
+		Select2,
+		Select2OptionDirective,
 		TranslocoModule,
 	],
 })
@@ -337,9 +339,9 @@ export class BusinessReceiptPopup {
 		})),
 	);
 	/** H7: TDS the customer deducted, and what the receipt then settles (the amount and the TDS). */
-	readonly tdsSections = CUSTOMER_TDS_SECTIONS;
 	readonly tdsAmount = signal('');
-	readonly tdsSection = signal<string>(CUSTOMER_TDS_SECTIONS[0]);
+	/** The section they deducted under, of those in force on the day the money was received. */
+	readonly tds = customerTds(this.receivedOn);
 	readonly tdsValue = computed(() => parseRupees(this.tdsAmount()) ?? 0);
 	readonly settlesValue = computed(() => Math.round(((this.amountValue() ?? 0) + this.tdsValue()) * 100) / 100);
 	readonly rupeesOf = rupees;
@@ -394,6 +396,7 @@ export class BusinessReceiptPopup {
 			!this.dayBox()?.invalid() &&
 			!this.splitProblem() &&
 			(!this.tdsAmount().trim() || parseRupees(this.tdsAmount()) !== null) &&
+			(this.tdsValue() === 0 || !!this.tds.saved()) &&
 			this.methodReady()
 		);
 	}
@@ -402,6 +405,7 @@ export class BusinessReceiptPopup {
 		const business = this.business();
 		const value = this.amountValue();
 		if (!business || value === null || !this.canSave()) return;
+		const section = this.tds.saved();
 		this.busy.set(true);
 		this.error.set(null);
 		try {
@@ -416,8 +420,8 @@ export class BusinessReceiptPopup {
 						bookOn,
 						note: null,
 						...this.pick(),
-						...(this.tdsValue() > 0
-							? { tdsDeducted: { amountINR: this.tdsValue(), section: this.tdsSection() } }
+						...(this.tdsValue() > 0 && section
+							? { tdsDeducted: { amountINR: this.tdsValue(), ...section } }
 							: {}),
 						allocations: this.allocations()
 							// canSave() holds, so every share is a number.

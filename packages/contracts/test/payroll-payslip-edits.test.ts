@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { AddedPayslipLine, PayrollRow, PayslipByRules, PayslipCheck, PayslipEditsInput } from '../src/payroll';
+import {
+	AddedPayslipLine,
+	PayrollRow,
+	PayslipByRules,
+	PayslipCheck,
+	PayslipEditsInput,
+	PayslipEditsWrite,
+} from '../src/payroll';
 
 /** Editing a payslip on a draft run (brief 26 PE2–PE4): added lines, what was typed over and why, and the checks. */
 
@@ -44,6 +51,12 @@ describe('a line added to a payslip', () => {
 describe('what was changed on a payslip', () => {
 	it('starts with nothing typed over, added or explained', () => {
 		expect(PayslipEditsInput.parse({})).toEqual({ heads: {}, added: [], deductions: {}, reasons: {} });
+	});
+
+	it('is sent with the version of the run the page read', () => {
+		expect(PayslipEditsWrite.parse({ version: 0 })).toEqual({ ...PayslipEditsInput.parse({}), version: 0 });
+		refused(PayslipEditsWrite.safeParse({}).success);
+		refused(PayslipEditsWrite.safeParse({ version: -1 }).success);
 	});
 
 	it('keeps only the heads and deductions typed over, never an untouched one at nothing', () => {

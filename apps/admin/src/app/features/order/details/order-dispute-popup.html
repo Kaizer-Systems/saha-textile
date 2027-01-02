@@ -57,18 +57,26 @@
 			<label
 				class="form-label-title"
 				for="dpp_kind"
+				id="dpp_kind_label"
 			>
 				{{ 'dpp_kind' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="dpp_kind"
-				[ngModel]="kind()"
-				(ngModelChange)="kind.set($event)"
+				ariaLabelledby="dpp_kind_label"
+				[value]="kind()"
+				(update)="kind.set($any($event.value))"
 			>
-				<option value="dispute">{{ 'dpp_kind_dispute' | transloco }}</option>
-				<option value="chargeback">{{ 'dpp_kind_chargeback' | transloco }}</option>
-			</select>
+				<ng-option
+					value="dispute"
+					[label]="'dpp_kind_dispute' | transloco"
+				/>
+				<ng-option
+					value="chargeback"
+					[label]="'dpp_kind_chargeback' | transloco"
+				/>
+			</select2>
 		</div>
 		<div class="col-md-6">
 			<label
@@ -147,38 +155,54 @@
 			<label
 				class="form-label-title"
 				for="dpp_from"
+				id="dpp_from_label"
 			>
 				{{ 'dpp_from' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="dpp_from"
-				[ngModel]="moneyFrom()"
-				(ngModelChange)="chooseMoneyFrom($event)"
+				ariaLabelledby="dpp_from_label"
+				[value]="moneyFrom()"
+				(update)="chooseMoneyFrom($any($event.value))"
 			>
-				<option value="gateway_balance">{{ 'dpp_from_gateway_balance' | transloco }}</option>
-				<option value="bank">{{ 'dpp_from_bank' | transloco }}</option>
-			</select>
+				<ng-option
+					value="gateway_balance"
+					[label]="'dpp_from_gateway_balance' | transloco"
+				/>
+				<ng-option
+					value="bank"
+					[label]="'dpp_from_bank' | transloco"
+				/>
+			</select2>
 		</div>
 		@if (moneyFrom() === 'bank') {
 		<div class="col-md-6">
 			<label
 				class="form-label-title"
 				for="dpp_bank"
+				id="dpp_bank_label"
 			>
 				{{ 'dpp_bank' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="dpp_bank"
-				[ngModel]="bankLedgerId()"
-				(ngModelChange)="bankLedgerId.set($event)"
+				ariaLabelledby="dpp_bank_label"
+				[value]="bankLedgerId()"
+				(update)="bankLedgerId.set($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (ledger of ledgersOf(); track ledger.id) {
-				<option [value]="ledger.id">{{ ledger.name }}</option>
+				<ng-option
+					[value]="ledger.id"
+					[label]="ledger.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		}
 		<div class="col-md-6">
@@ -348,20 +372,28 @@
 			<label
 				class="form-label-title"
 				for="dpp_goods"
+				id="dpp_goods_label"
 			>
 				{{ 'dpp_goods_back' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="dpp_goods"
-				[ngModel]="creditNoteId()"
-				(ngModelChange)="chooseCreditNote($event)"
+				ariaLabelledby="dpp_goods_label"
+				[value]="creditNoteId()"
+				(update)="chooseCreditNote($any($event.value))"
 			>
-				<option value="">{{ 'dpp_goods_kept' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'dpp_goods_kept' | transloco"
+				/>
 				@for (doc of notes(); track doc.id) {
-				<option [value]="doc.id">{{ 'dpp_goods_note' | transloco: { number: doc.number } }}</option>
+				<ng-option
+					[value]="doc.id"
+					[label]="'dpp_goods_note' | transloco: { number: doc.number }"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		@if (preview(); as p) {
 		<div class="col-12">
@@ -422,20 +454,31 @@
 			<label
 				class="form-label-title"
 				for="dpp_into"
+				id="dpp_into_label"
 			>
 				{{ 'dpp_into' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="dpp_into"
-				[ngModel]="bankLedgerId()"
-				(ngModelChange)="bankLedgerId.set($event)"
+				ariaLabelledby="dpp_into_label"
+				[value]="bankLedgerId()"
+				(update)="bankLedgerId.set($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (ledger of ledgersOf(); track ledger.id) {
-				<option [value]="ledger.id">{{ ledger.name }}</option>
+				<ng-option
+					[value]="ledger.id"
+					[label]="ledger.name"
+				/>
 				}
-			</select>
+			</select2>
+			@if (noBoxHere()) {
+			<small class="help-text d-block">{{ 'cash_problem_cash_box_none_here' | transloco }}</small>
+			}
 		</div>
 		}
 		<div class="col-md-4">

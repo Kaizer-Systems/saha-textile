@@ -123,7 +123,7 @@ const ProfileUrl = z
 	.string()
 	.trim()
 	.max(300)
-	.refine((value) => value === '' || /^https:\/\/\S+$/.test(value), 'Use a full https:// address')
+	.refine((value) => value === '' || /^https:\/\/\S+$/.test(value), 'social_address_wrong')
 	.default('');
 
 export const BrandSocials = z.object({
@@ -156,13 +156,13 @@ export const BrandApps = z.object({
 	android: z
 		.string()
 		.trim()
-		.refine((value) => value === '' || ANDROID_APP_URL.test(value), 'Use the Google Play address of the app')
+		.refine((value) => value === '' || ANDROID_APP_URL.test(value), 'play_store_address_wrong')
 		.default(''),
 	/** e.g. https://apps.apple.com/in/app/shop/id1234567890 */
 	ios: z
 		.string()
 		.trim()
-		.refine((value) => value === '' || IOS_APP_URL.test(value), 'Use the App Store address of the app')
+		.refine((value) => value === '' || IOS_APP_URL.test(value), 'app_store_address_wrong')
 		.default(''),
 });
 export type BrandApps = z.infer<typeof BrandApps>;
@@ -292,9 +292,19 @@ export const BrandSettings = z.object({
 });
 export type BrandSettings = z.infer<typeof BrandSettings>;
 
-/** The Brand Kit as the admin reads it: the stored value, plus each loader file's CDN address for its preview. */
-export const BrandKitView = BrandSettings.extend({ loaderUrls: z.record(z.string(), z.string()).default({}) });
+/**
+ * The Brand Kit as the admin reads it: the stored value, plus each loader file's CDN address for its preview, and when it
+ * was last saved (null before the first save).
+ */
+export const BrandKitView = BrandSettings.extend({
+	loaderUrls: z.record(z.string(), z.string()).default({}),
+	updatedAt: IsoDateTime.nullable().default(null),
+});
 export type BrandKitView = z.infer<typeof BrandKitView>;
+
+/** `PUT /admin/settings/brand`: the whole kit, and the `updatedAt` of the one the form was filled from. An older one is refused. */
+export const BrandSettingsWrite = BrandSettings.extend({ expectedUpdatedAt: IsoDateTime.nullable() });
+export type BrandSettingsWrite = z.infer<typeof BrandSettingsWrite>;
 
 const BrandImage = z.object({
 	url: z.string(),
@@ -344,7 +354,7 @@ export const StorefrontBrand = ResolvedBrandLogos.extend({
 });
 export type StorefrontBrand = z.infer<typeof StorefrontBrand>;
 
-/** Where Contact Us messages go: one connected mailbox, or nowhere (messages wait). */
+/** Where Contact Us messages go: one mailbox; null for the add-only key's own address, or nowhere without it (messages wait). */
 export const ContactMailboxSettings = z.object({ mailboxId: z.string().min(1).nullable() });
 export type ContactMailboxSettings = z.infer<typeof ContactMailboxSettings>;
 
@@ -531,7 +541,7 @@ export const normalizeYouTubeVideoId = (input: string): string | null => {
 	return candidate && YOUTUBE_ID.test(candidate) ? candidate : null;
 };
 
-/** `PUT /admin/youtube/settings` — the operator-editable part of the rail. */
+/** The part of the YouTube settings that Store Front › Storefront settings edits; a field left out stays as it is. */
 export const YouTubeSettingsUpdate = z.object({
 	channelHandle: z
 		.string()
@@ -542,6 +552,21 @@ export const YouTubeSettingsUpdate = z.object({
 	railPlacements: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).optional(),
 });
 export type YouTubeSettingsUpdate = z.infer<typeof YouTubeSettingsUpdate>;
+
+/** What the three tabs of Store Front › Storefront settings hold. */
+const StorefrontSettingsTabs = z.object({
+	search: StorefrontSearchSettings,
+	youtube: YouTubeSettingsUpdate.required(),
+	share: StorefrontShareSettings,
+});
+
+/** `GET /admin/storefront-settings`: the three tabs, and when their page was last saved (null before the first save). */
+export const StorefrontSettingsView = StorefrontSettingsTabs.extend({ updatedAt: IsoDateTime.nullable() });
+export type StorefrontSettingsView = z.infer<typeof StorefrontSettingsView>;
+
+/** `PUT /admin/storefront-settings`: one Save for the three tabs, from the page the form was filled from. */
+export const StorefrontSettingsWrite = StorefrontSettingsTabs.extend({ expectedUpdatedAt: IsoDateTime.nullable() });
+export type StorefrontSettingsWrite = z.infer<typeof StorefrontSettingsWrite>;
 
 /** `GET /storefront/youtube/rail?placement=home`. */
 export const YouTubeRailQuery = z.object({

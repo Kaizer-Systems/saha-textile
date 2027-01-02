@@ -16,6 +16,7 @@ import { WalletOffer } from '../../../storefront/src/app/features/themes/widgets
 
 import { moduleMetadata, type Meta, type StoryObj } from '@storybook/angular';
 
+import { blogPosts } from '../fixtures/storefront-blog';
 import { simpleProduct } from '../fixtures/storefront-products';
 
 const imageUrl = '/assets/images/product.png';
@@ -121,6 +122,7 @@ export const WalletOfferRail: Story = {
 
 export const BlogRail: Story = {
 	render: () => ({
-		template: '<app-blog [blogIds]="[24, 17, 23]" />',
+		props: { chosen: blogPosts.map((post) => post.id) },
+		template: '<app-blog [blogIds]="chosen" />',
 	}),
 };

@@ -126,7 +126,10 @@ export async function loadPublicIdentities(
 	subjectType: CredentialSubjectType,
 	subjectId: string,
 ): Promise<PublicAuthIdentity[]> {
-	const rows = await AuthIdentityModel.find({ subjectType, subjectId }).lean<AuthIdentityDoc[]>().exec();
+	const rows = await AuthIdentityModel.find({ subjectType, subjectId })
+		.session(sessionFrom() ?? null)
+		.lean<AuthIdentityDoc[]>()
+		.exec();
 	return rows.map((row) => ({
 		provider: row.provider,
 		providerId: row.providerSubject,
@@ -161,7 +164,9 @@ export async function upsertPasswordCredential(
 }
 
 export async function loadPasswordHash(subjectType: CredentialSubjectType, subjectId: string): Promise<string | null> {
-	const doc = await PasswordCredentialModel.findById(passwordCredentialId(subjectType, subjectId))
+	const doc = await PasswordCredentialModel.findById(passwordCredentialId(subjectType, subjectId), null, {
+		session: sessionFrom(),
+	})
 		.select('+passwordHash')
 		.lean<{ passwordHash: string }>()
 		.exec();

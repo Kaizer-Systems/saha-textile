@@ -123,7 +123,7 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 	const created: Order[] = [];
 	const reserved: number[] = [];
 	const payments: unknown[] = [];
-	const saved: Array<[string, unknown]> = [];
+	const saved: unknown[] = [];
 	const told: string[] = [];
 	const svc = new AdminOrderCreateService(
 		{
@@ -139,7 +139,7 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 		{
 			refuseNotOffered: async () => undefined,
 			check: async () => checked,
-			add: async (id: string, address: unknown) => void saved.push([id, address]),
+			keepFromOrder: async (...kept: unknown[]) => void saved.push(kept),
 		} as never,
 		{
 			tryCart: async () => ({
@@ -220,6 +220,7 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 		{
 			plan: (_order: unknown, templates: string[]) =>
 				templates.map((template) => ({ channel: 'email' as const, template })),
+			wait: async () => undefined,
 			send: async (order: { orderNumber: string }, templates: string[]) =>
 				void told.push(...templates.map((template) => `${order.orderNumber}:${template}`)),
 		} as never,

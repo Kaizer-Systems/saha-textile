@@ -83,6 +83,30 @@ describe.skipIf(!hasMongoEnv())('payment disputes persistence (integration, rs0)
 		expect((await repo.get(first.id, undefined))?.status).toBe('won');
 	});
 
+	it('keeps a discarded draft with who, when and why, out of the worklist’s drafts and the open ones', async () => {
+		const discard = {
+			at: '2026-12-01T05:00:00.000Z',
+			by: 'adm_1',
+			reason: 'PayPal closed the case before it took money',
+			caseId: 'PP-D-GONE',
+			kind: 'dispute' as const,
+			currency: 'GBP',
+			amount: 100,
+			gatewayReason: 'UNAUTHORISED',
+		};
+		const draft = await repo.insert(
+			dispute({ caseId: 'PP-D-GONE', status: 'draft', orderId: 'ord_4', amount: 60, reportedAmount: 100 }),
+		);
+		await repo.save({ ...draft, status: 'discarded', discards: [discard] }, 0);
+		expect(await repo.findByCase('paypal', 'PP-D-GONE')).toMatchObject({
+			status: 'discarded',
+			reportedAmount: 100,
+			discards: [discard],
+		});
+		const listed = [...(await repo.listDrafts(50)), ...(await repo.listOpen(50))].map(({ id }) => id);
+		expect(listed).not.toContain(draft.id);
+	});
+
 	it('lists lost cases whose write-off waits for a super admin, the oldest asked first (wallet brief W20)', async () => {
 		const close = {
 			outcome: 'lost',

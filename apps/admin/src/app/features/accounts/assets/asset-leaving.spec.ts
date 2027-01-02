@@ -82,8 +82,9 @@ const shut = () =>
 /** The day in every date box. */
 const DAY = '2026-11-20';
 
-async function open(value: object = asset(), options: { read?: boolean } = {}) {
+async function open(value: object = asset(), options: { read?: boolean; chart?: object } = {}) {
 	const read = options.read ?? true;
+	const chart = options.chart ?? CHART;
 	const step = () => vi.fn((..._args: unknown[]) => of({}) as never);
 	const gateway = {
 		disposalFigures: vi.fn((..._args: unknown[]) => of({ receivedPaise: 100 }) as never),
@@ -99,7 +100,7 @@ async function open(value: object = asset(), options: { read?: boolean } = {}) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: AssetsGateway, useValue: gateway },
-			{ provide: LedgerGateway, useValue: { chart: () => (read ? of(CHART) : down()) } },
+			{ provide: LedgerGateway, useValue: { chart: () => (read ? of(chart) : down()) } },
 			{ provide: ExpenseBillsGateway, useValue: { gstRates: () => (read ? of({ rates: [0, 5, 12] }) : down()) } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: {} },
@@ -136,6 +137,24 @@ beforeEach(() => {
 });
 
 describe('what the page offers', () => {
+	it('never offers another location’s cash box for the price, and says so when nothing else is left (R4-18)', async () => {
+		const CASH = { id: 'g_cash', systemKey: 'cash_in_hand', parentId: null };
+		const tills = {
+			groups: [...CHART.groups, CASH],
+			ledgers: [
+				ledger('bar', 'Baranagar till', { nature: 'asset', groupId: 'g_cash' }),
+				ledger('gar', 'Gariahat till', { nature: 'asset', groupId: 'g_cash' }),
+			],
+		};
+		const offered = async (othersCashBoxes: string[]) => {
+			const { c } = await open(asset(), { chart: { ...tills, othersCashBoxes } });
+			return [c.moneyLedgers().map((one) => one.value), c.noBoxHere()];
+		};
+		expect(await offered(['gar'])).toEqual([['bar'], false]);
+		expect(await offered(['bar', 'gar'])).toEqual([[], true]);
+		expect((await open()).c.noBoxHere()).toBe(false);
+	});
+
 	it('is the accounts money comes into, the rates of the day, and the expenses a mistake can move to', async () => {
 		const { c } = await open();
 		expect(c.moneyLedgers()).toEqual([{ value: 'bank', label: 'Test bank' }]);

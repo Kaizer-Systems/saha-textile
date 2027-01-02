@@ -10,7 +10,6 @@ import {
 	EmailPictureModel,
 	FeatureSwitchesModel,
 	GstRegistrationModel,
-	LanguageModel,
 	LegalPageModel,
 	LocationModel,
 	MediaProfileModel,
@@ -23,7 +22,6 @@ import {
 import { MongoCommunicationSwitchRepository } from '../src/repositories/communication-switch.repository';
 import { MongoCompanyRepository } from '../src/repositories/company.repository';
 import { MongoEmailPictureRepository } from '../src/repositories/email-picture.repository';
-import { MongoLanguageRepository } from '../src/repositories/language.repository';
 import { MongoLegalPageRepository } from '../src/repositories/legal-page.repository';
 import { entriesFor } from '../src/repositories/localized-text-registry';
 import { MongoLocationRepository } from '../src/repositories/location.repository';
@@ -334,7 +332,7 @@ describe.runIf(hasMongoEnv())('small repositories: the remaining reads and write
 	it('reads missing company records as none, refuses an unwritable save, and a stale one with nothing stored', async () => {
 		const company = new MongoCompanyRepository();
 		vi.spyOn(CompanyProfileModel, 'findById').mockReturnValueOnce({
-			lean: () => ({ exec: async () => null }),
+			session: () => ({ lean: () => ({ exec: async () => null }) }),
 		} as never);
 		expect(await company.getProfile()).toBeNull();
 		vi.spyOn(FeatureSwitchesModel, 'findById').mockReturnValueOnce({
@@ -420,28 +418,6 @@ describe.runIf(hasMongoEnv())('small repositories: the remaining reads and write
 		);
 		expect((await profiles.findByKey(`${P}old`))?.updatedAt).toBe('2026-11-20T00:00:00.000Z');
 		expect(await profiles.insertMissing([])).toBe(0);
-	});
-
-	it('seeds languages only into an empty list, tolerating a row another process wrote first', async () => {
-		const languages = new MongoLanguageRepository();
-		vi.spyOn(LanguageModel, 'estimatedDocumentCount').mockReturnValue({ exec: async () => 0 } as never);
-		const update = vi.spyOn(LanguageModel, 'updateOne');
-		update.mockReturnValueOnce({
-			exec: async () => Promise.reject(Object.assign(new Error('dup'), { code: 11000 })),
-		} as never);
-		const record = {
-			code: 'en',
-			admin: true,
-			shop: 'on',
-			everOn: true,
-			changedAt: null,
-			changedBy: null,
-			deletedAt: null,
-			erasedAt: null,
-		} as never;
-		expect(await languages.seedIfEmpty([record])).toBe(false);
-		update.mockReturnValueOnce({ exec: async () => Promise.reject(new Error('down')) } as never);
-		await expect(languages.seedIfEmpty([record])).rejects.toThrow('down');
 	});
 
 	it('lists shop events by ids without a search', async () => {

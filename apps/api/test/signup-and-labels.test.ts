@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
+
+import { phoneToSave } from '../src/auth/account-phone';
 import type { CodeSendOutcome } from '../src/auth/auth.service';
 import { labelFromUserAgent, shouldBackfillDeviceLabel } from '../src/auth/device-label';
 import { SignupError, SignupService } from '../src/auth/signup.service';
@@ -19,7 +22,7 @@ const record = (overrides: Record<string, unknown> = {}) =>
 		sessionKey: 'psk_1',
 		origin: 'password',
 		email: field(),
-		phone: field({ value: '+91' }),
+		phone: field({ value: '+919830012345' }),
 		displayName: 'A',
 		expiresAt: '2099-01-01T00:00:00.000Z',
 		absoluteExpiresAt: '2099-06-01T00:00:00.000Z',
@@ -45,6 +48,7 @@ const harness = () => {
 	const giveBack = vi.fn(async () => {});
 	const auth = {
 		normalizeEmail: (value: string) => value.trim().toLowerCase(),
+		phoneToSave: (typed: string, path: string) => phoneToSave(new LibphonenumberPhoneCodes(), typed, path),
 		reserveCodeSend: vi.fn(async () => ({ decision: { allowed: true }, giveBack })),
 		issueOtp: vi.fn(async (): Promise<CodeSendOutcome> => 'sent'),
 		tryOtp: vi.fn(async () => ({ userId: null }) as unknown),
@@ -79,13 +83,13 @@ describe('starting', () => {
 			sessionKey: 'k',
 			origin: 'password',
 			email: ' A@Example.test ',
-			phone: '+91',
+			phone: '+919830012345',
 			displayName: 'A',
 			marketingOptIn: false,
 			guestCartId: 'g',
 		} as never)) as unknown as Record<string, { value: unknown }>;
 		expect(full['email']?.value).toBe('a@example.test');
-		expect(full['phone']?.value).toBe('+91');
+		expect(full['phone']?.value).toBe('+919830012345');
 		// What the form names is all in the record it began, so nothing is written after it.
 		expect(h.pending.setFieldValue).not.toHaveBeenCalled();
 		expect(h.pending.start).not.toHaveBeenCalled();
@@ -132,20 +136,20 @@ describe('starting', () => {
 		it('goes on with it as it stands when it names the same email and phone, or leaves one out', async () => {
 			const open = record({ email: proved });
 			h.pending.open.mockResolvedValue(open);
-			expect(await from({ email: ' A@Example.test ', phone: ' +91 ' })).toBe(open);
+			expect(await from({ email: ' A@Example.test ', phone: ' +91 98300 12345 ' })).toBe(open);
 			expect(await from({ email: 'a@example.test' })).toBe(open);
-			expect(await from({ phone: '+91' })).toBe(open);
+			expect(await from({ phone: '+919830012345' })).toBe(open);
 			expect(h.pending.setFieldValue).not.toHaveBeenCalled();
 			expect(h.pending.start).not.toHaveBeenCalled();
 		});
 
 		it('sets only the one that differs, so only that one is proved again', async () => {
 			h.pending.open.mockResolvedValue(record({ email: proved }));
-			await from({ email: 'a@example.test', phone: '+9198' });
-			expect(h.pending.setFieldValue.mock.calls).toEqual([['ps1', 'phone', '+9198']]);
+			await from({ email: 'a@example.test', phone: '+919830054321' });
+			expect(h.pending.setFieldValue.mock.calls).toEqual([['ps1', 'phone', '+919830054321']]);
 			h.pending.setFieldValue.mockClear();
 			h.pending.setFieldValue.mockResolvedValue(record({ email: field({ value: 'b@example.test' }) }));
-			await from({ email: 'b@example.test', phone: '+91' });
+			await from({ email: 'b@example.test', phone: '+919830012345' });
 			expect(h.pending.setFieldValue.mock.calls).toEqual([['ps1', 'email', 'b@example.test']]);
 		});
 
@@ -153,7 +157,7 @@ describe('starting', () => {
 			const google = record({ origin: 'google', email: field({ verified: true, locked: true }) });
 			h.pending.open.mockResolvedValue(google);
 			expect(await from({ email: 'a@example.test' })).toBe(google);
-			expect(await from({ phone: '+91' })).toBe(google);
+			expect(await from({ phone: '+919830012345' })).toBe(google);
 			expect(h.pending.start).not.toHaveBeenCalled();
 			expect(await from({ email: 'b@example.test' })).toMatchObject({
 				origin: 'password',
@@ -180,8 +184,8 @@ describe('setting a field', () => {
 	it('normalises each kind, and answers with what is there now if the write missed', async () => {
 		await h.service.setField(record(), 'email', ' B@Example.test ');
 		expect(h.pending.setFieldValue).toHaveBeenLastCalledWith('ps1', 'email', 'b@example.test');
-		await h.service.setField(record(), 'phone', ' +91 ');
-		expect(h.pending.setFieldValue).toHaveBeenLastCalledWith('ps1', 'phone', '+91');
+		await h.service.setField(record(), 'phone', ' +91 98300 12345 ');
+		expect(h.pending.setFieldValue).toHaveBeenLastCalledWith('ps1', 'phone', '+919830012345');
 		h.pending.setFieldValue.mockResolvedValue(null);
 		await expect(h.service.setField(record(), 'email', 'x')).rejects.toMatchObject({ code: 'signup_expired' });
 		const lockedMeanwhile = record({ email: field({ locked: true }) });
@@ -290,7 +294,7 @@ describe('verifying a code', () => {
 	it('marks the value the code was sent to, and finds a phone owner', async () => {
 		h.customers.findByPhone.mockResolvedValue({ id: 'cus_2' });
 		const result = await h.service.verifyOtp(record(), 'phone', '1', IP);
-		expect(h.pending.markVerified).toHaveBeenCalledWith('ps1', 'phone', '+91', expect.any(String));
+		expect(h.pending.markVerified).toHaveBeenCalledWith('ps1', 'phone', '+919830012345', expect.any(String));
 		expect(result).toMatchObject({ record: 'verified', existingCustomerId: 'cus_2' });
 	});
 
@@ -302,7 +306,8 @@ describe('verifying a code', () => {
 });
 
 describe('resolving and consuming', () => {
-	const verified = () => record({ email: field({ verified: true }), phone: field({ value: '+91', verified: true }) });
+	const verified = () =>
+		record({ email: field({ verified: true }), phone: field({ value: '+919830012345', verified: true }) });
 
 	it('needs both fields proven', async () => {
 		await expect(h.service.resolve(record())).rejects.toMatchObject({ code: 'signup_incomplete' });
@@ -317,11 +322,11 @@ describe('resolving and consuming', () => {
 
 	it('spends the proof once, naming the values it is about', async () => {
 		expect(await h.service.consume(verified())).toBe('consumed');
-		expect(h.pending.consume).toHaveBeenLastCalledWith('ps1', { email: 'a@example.test', phone: '+91' });
+		expect(h.pending.consume).toHaveBeenLastCalledWith('ps1', { email: 'a@example.test', phone: '+919830012345' });
 		expect(await h.service.consumeField(verified(), 'email')).toBe('consumed');
 		expect(h.pending.consume).toHaveBeenLastCalledWith('ps1', { email: 'a@example.test' });
 		expect(await h.service.consumeField(verified(), 'phone')).toBe('consumed');
-		expect(h.pending.consume).toHaveBeenLastCalledWith('ps1', { phone: '+91' });
+		expect(h.pending.consume).toHaveBeenLastCalledWith('ps1', { phone: '+919830012345' });
 		h.pending.consume.mockResolvedValue(null);
 		await expect(h.service.consume(verified())).rejects.toMatchObject({ code: 'signup_expired' });
 	});

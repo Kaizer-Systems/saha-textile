@@ -21,6 +21,9 @@ export const eachHead = (of: (head: keyof TaxHeads) => number): TaxHeads => ({
 	sgst: of('sgst'),
 });
 export const anyHead = (tax: TaxHeads): boolean => HEADS.some((head) => tax[head] !== 0);
+/** A bill's whole GST, as its supplier reports it: what may be claimed, and the part that never can (s.17(5)). */
+export const wholeTax = (bill: TaxHeads & { blocked?: TaxHeads }): TaxHeads =>
+	eachHead((head) => bill[head] + (bill.blocked?.[head] ?? 0));
 
 /** A posted bill as rule 37 looks at it (paise). */
 export interface Rule37Bill {
@@ -104,7 +107,7 @@ export function settleDocument(input: {
 /**
  * What the approved returns' lists leave standing on one bill, all heads together, and the return that first claimed it:
  * what cancelling the bill gives back in the next return, less what a supplier's note set against it took back already.
- * Null when nothing stands.
+ * The part that is never credit (s.17(5)) was taken back in the return that showed it. Null when nothing stands.
  */
 export function claimedOnBill(
 	returns: readonly { months: readonly string[]; credit: readonly GstReturnCredit[] }[],
@@ -112,7 +115,7 @@ export function claimedOnBill(
 ): { month: string; tax: number } | null {
 	const rows = returns.flatMap(({ months, credit }) =>
 		credit
-			.filter((one) => one.billId === billId)
+			.filter((one) => one.billId === billId && one.why !== 'blocked')
 			.map((one) => ({ month: [...months].sort().at(-1) as string, tax: one.tax, why: one.why })),
 	);
 	const tax = rows.reduce((sum, row) => sum + row.tax.igst + row.tax.cgst + row.tax.sgst, 0);
@@ -124,6 +127,8 @@ export function claimedOnBill(
 export function creditTotals(credit: readonly GstReturnCredit[]): {
 	/** 4(A)(5) from 2B: bills claimed, less (or with) the suppliers' notes. */
 	from2b: TaxHeads;
+	/** Tax that is never credit (s.17(5)): in 4(A)(5) with what 2B gives, and out again in 4(B)(1). */
+	blocked: TaxHeads;
 	/** Given back because a claimed bill was cancelled or changed. */
 	changed: TaxHeads;
 	/** Rule 37: taken back on unpaid bills, and claimed again on paying them. */
@@ -136,6 +141,7 @@ export function creditTotals(credit: readonly GstReturnCredit[]): {
 		);
 	return {
 		from2b: of(['claimed', 'note'], 1),
+		blocked: of(['blocked', 'note_blocked'], 1),
 		changed: of(['changed'], -1),
 		unpaid: of(['unpaid'], -1),
 		paid: of(['paid'], 1),

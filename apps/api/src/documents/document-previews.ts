@@ -1,6 +1,7 @@
 import { renderSVG } from 'uqr';
 import type { DocumentKind } from '@saha-textile/contracts';
 
+import { GST_NOT_REDUCED } from './credit-note-print';
 import { payslipData } from './payslip-print';
 import { commissionStatementData, type CommissionStatementLine } from './commission-statement-print';
 import { form16Data } from './form16-print';
@@ -204,7 +205,7 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					ackNo: '112410123456789',
 					ackDate: TODAY,
 					ewayBill: '3410 1234 5678',
-					payment: 'Paid in full · card via CCAvenue · ref 3104 2211 9012',
+					payment: 'Paid · Online · ref 310422119012',
 					amountInWords: 'Rupees Fifty Two Thousand Four Hundred Seventy Five Only',
 				},
 				parties: {
@@ -299,6 +300,28 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 						{ label: 'Total', value: '₹13,020.00' },
 					],
 				},
+			};
+		// Date rules, QG: a saree sold in March that came back in December, after the last day to lower its GST.
+		case 'commercialNote':
+			return {
+				...base,
+				title: 'Commercial credit note',
+				number: 'CC/26-27/000001',
+				values: {
+					noteNo: 'CC/26-27/000001',
+					noteDate: TODAY,
+					originalInvoiceNo: 'TI/25-26/000412',
+					originalInvoiceDate: '10 Mar 2026',
+					gstNote: GST_NOT_REDUCED,
+					reason: 'Damaged on arrival',
+					refundTo: 'A bank transfer to the customer',
+					amountInWords: 'Rupees Five Thousand Two Hundred Fifty Only',
+				},
+				parties: { billTo: { heading: 'To', lines: BUYER } },
+				rows: simpleRows([
+					{ item: 'Tant Saree · red border', qty: '1 pc', rate: '₹5,250.00', amount: '₹5,250.00' },
+				]),
+				totals: { totals: [{ label: 'Credited', value: '₹5,250.00' }] },
 			};
 		case 'supplementaryInvoice': {
 			// Order to Invoice brief, picture 24: a later parcel's extra delivery, on the tax invoice its pieces went on.
@@ -955,6 +978,7 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					uan: '101234567890',
 					esiNumber: '3112345678',
 					bankAccount: '50100123454821',
+					ifsc: 'HDFC0000123',
 					dateOfBirth: null,
 					structure: { basic: 7_200, da: 900, hra: 3_600, conveyance: 1_600, special: 4_700, other: 0 },
 				},

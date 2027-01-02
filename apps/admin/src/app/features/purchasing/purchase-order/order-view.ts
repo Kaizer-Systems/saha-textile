@@ -17,14 +17,16 @@ import {
 	saveBlob,
 } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
-import { OrderSend } from './order-send';
+import { OrderSending } from './order-sending';
 import { askReason } from '../shared/popups';
 import { unitsText } from '../shared/purchasing-labels';
 
@@ -67,13 +69,16 @@ export const stillToCome = (line: PurchaseOrderLine) => Math.max(0, line.quantit
 		ShortDateTimePipe,
 		StockQuantityPipe,
 		TranslocoModule,
+		ReadFailed,
 	],
 })
 export class OrderView {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);
 	private readonly modals = inject(NgbModal);
+	private readonly sending = inject(OrderSending);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = inject(QueryClient);
@@ -172,19 +177,7 @@ export class OrderView {
 	async send(): Promise<void> {
 		const order = this.order();
 		if (!order) return;
-		let email: string | null = null;
-		try {
-			email = (await firstValueFrom(this.gateway.supplier(order.supplierId))).email;
-		} catch {
-			// The supplier's address is typed by hand then.
-		}
-		const popup = this.modals.open(OrderSend, {
-			size: 'lg',
-			windowClass: 'theme-modal modal-lg',
-			ariaLabelledBy: 'order_send_title',
-		});
-		(popup.componentInstance as OrderSend).start(order, email);
-		const sent = (await popup.result.catch(() => null)) as PurchaseOrder | null;
+		const sent = await this.sending.send(order);
 		if (!sent) return;
 		this.notifier.showSuccess(this.transloco.translate('po_sent', { number: sent.number }));
 		this.refresh();

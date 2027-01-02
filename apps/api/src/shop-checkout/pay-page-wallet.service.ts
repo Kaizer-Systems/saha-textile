@@ -81,7 +81,7 @@ export class PayPageWalletService {
 		@Inject(WalletService) private readonly wallet: Pick<WalletService, 'available' | 'balance' | 'holds'>,
 		@Optional()
 		@Inject(OrderNoticesService)
-		private readonly notices: Pick<OrderNoticesService, 'plan' | 'send'> | null = null,
+		private readonly notices: Pick<OrderNoticesService, 'plan' | 'send' | 'wait'> | null = null,
 	) {}
 
 	/** The wallet step for the request this link opens now; none when the link has no open request. */
@@ -276,9 +276,10 @@ export class PayPageWalletService {
 			const receipt = before.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
 			const after = await this.orders.settle(asked, asked.revision, PAY_PAGE, at, context, {
 				kind: 'payment',
-				messages: this.notices?.plan(before, receipt) ?? [],
+				messages: this.notices?.plan(before, receipt, false, payment.id) ?? [],
 				detail: { method: 'wallet', amountINR: wallet.takesINR, request: request.number },
 			});
+			await this.notices?.wait(after, receipt, { paymentId: payment.id }, context, payment.id);
 			return { before, after, payment, receipt };
 		});
 	}

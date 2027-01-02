@@ -9,13 +9,16 @@ import {
 	type StockHoldRecord,
 	type StockHoldRepository,
 	type StockItemFacts,
+	type StockLayerRow,
 	type StockMovementPort,
-	type StockMovementRefusedError,
+	StockMovementRefusedError,
 	type StockPlaceFilter,
 	type StockReadRepository,
 	type TransactionContext,
 	defaultStockLocation,
 	fifoDraw,
+	holdShort,
+	latestKnownCostINR,
 } from '@saha-textile/core-domain';
 
 import {
@@ -25,7 +28,7 @@ import {
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
-import { missing, stockShortHere } from './purchasing-support';
+import { missing, refuseProblem, stockShortHere } from './purchasing-support';
 
 export interface StockChange {
 	variantId: string;
@@ -45,6 +48,10 @@ export interface StockChange {
 	source: 'manual_adjustment' | 'stock_count';
 	/** Pieces added back by a reversal come in at the cost they left at, not the latest known cost (D5). */
 	unitCostINR?: number | null;
+	/** The number of the adjustment that added the pieces a removal takes out again: they leave the layer it made. */
+	madeBy?: string | null;
+	/** The rate the input tax on pieces added was taken at, 0 when none was; left out, their HSN's rate on their day. */
+	inputTaxRatePct?: number;
 	/**
 	 * Brief 25 SC1: a count of one location corrects that location's stock; else the default location. A write-off or
 	 * addition happens at its own location (brief "Locations, refunds and money from abroad" §1, 2026-12-07).
@@ -127,11 +134,20 @@ export class StockWriter {
 
 	/**
 	 * The value of `quantity` units at cost and the sentence for it ("1 at ₹8,600 + 1 at ₹9,295.61"), drawn oldest first
-	 * from the layers at the change's location (§1: never another location's pieces).
+	 * from the layers at the change's location (§1: never another location's pieces). With `madeBy`, only from the layer
+	 * that adjustment made; one that no longer holds them all refuses, as pieces that have left the stock do.
 	 */
-	async valueOf(fact: StockItemFacts, quantity: number, locationId: string | null = null) {
-		const open = await this.layersAt(await this.stock.openLayers([fact.variantId]), locationId);
+	async valueOf(
+		fact: StockItemFacts,
+		quantity: number,
+		locationId: string | null = null,
+		madeBy: string | null = null,
+	) {
+		const here = await this.layersAt(await this.stock.openLayers([fact.variantId]), locationId);
+		const own = (layer: StockLayerRow) => layer.sourceType === 'manual_adjustment' && layer.sourceNumber === madeBy;
+		const open = madeBy ? here.filter(own) : here;
 		const draw = fifoDraw(open, quantity, fact.soldBy);
+		if (madeBy && draw.uncosted) throw new StockMovementRefusedError(fact.variantId);
 		const sources = new Map(open.map((layer) => [layer.id, layer.sourceNumber]));
 		// Every part is drawn from one of these open layers.
 		const layers = draw.parts.map((part) => ({
@@ -208,14 +224,43 @@ export class StockWriter {
 		return stockShortHere({ ...of, place: await this.placeName(error.here.locationId), here: error.here });
 	}
 
+	/**
+	 * An item's free pieces at every place together, less than nought when more is kept than there is. With a `context` it
+	 * is read inside that transaction, so what is decided from it and the guarded movement after it judge the same moment;
+	 * an item with no split by location yet is read from its own totals.
+	 */
+	async freeInAll(fact: StockItemFacts, context?: TransactionContext): Promise<number> {
+		const rows = await this.movement.locationStock([fact.variantId], context);
+		const parts = rows.length ? rows : [fact];
+		return parts.reduce((sum, part) => sum + part.onHand - part.held - part.reserved, 0);
+	}
+
 	/** SC1: each variant's on-hand at one location (0 where it has none there). */
 	async onHandAt(variantIds: readonly string[], locationId: string): Promise<Map<string, number>> {
 		const rows = await this.movement.locationStock(variantIds);
 		return new Map(rows.filter((row) => row.locationId === locationId).map((row) => [row.variantId, row.onHand]));
 	}
 
+	/**
+	 * The hold a release or a held write-off takes its pieces from, read and judged in the step that takes them: another
+	 * release, a write-off or a return to the supplier may have emptied it since the change was checked. None for a
+	 * change that takes from no hold.
+	 */
+	private async holdFor(
+		change: StockChange,
+		fact: StockItemFacts,
+		context: TransactionContext,
+	): Promise<StockHoldRecord | null> {
+		if (!change.holdId || (change.action !== 'release' && change.action !== 'remove')) return null;
+		const hold = await this.holds.findById(change.holdId, context);
+		const short = holdShort(hold, change.quantity, fact.soldBy);
+		if (short) throw refuseProblem(short, 'quantity');
+		return hold;
+	}
+
 	async apply(change: StockChange, context: TransactionContext): Promise<StockChangeResult> {
 		const fact = await this.facts(change.variantId);
+		const hold = await this.holdFor(change, fact, context);
 		const here = await this.placeOf(change.locationId);
 		const at = new Date().toISOString();
 		let quantityDelta = 0;
@@ -230,7 +275,7 @@ export class StockWriter {
 			quantityDelta = -change.quantity;
 			// A held piece written off leaves held and on-hand together.
 			if (change.holdId) heldDelta = -change.quantity;
-			const draw = await this.valueOf(fact, change.quantity, here);
+			const draw = await this.valueOf(fact, change.quantity, here, change.madeBy);
 			for (const part of draw.parts)
 				await this.movement.consumeLayer(part.layerId, part.quantity, context, change.on);
 			valueINR = draw.valueINR;
@@ -241,8 +286,7 @@ export class StockWriter {
 			quantityDelta = change.quantity;
 			// Found pieces carry the latest cost we know for the item, so stock value stays honest.
 			const known = await this.stock.layersOf(change.variantId);
-			const latest = [...known].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
-			const unitCostINR = change.unitCostINR ?? latest?.unitCostINR ?? 0;
+			const unitCostINR = change.unitCostINR ?? latestKnownCostINR(known);
 			const layerId = `lay_${randomUUID()}`;
 			await this.layers.createLayer(
 				{
@@ -257,6 +301,7 @@ export class StockWriter {
 					quantityRemaining: change.quantity,
 					receivedAt: at,
 					locationId: here,
+					...(change.inputTaxRatePct === undefined ? {} : { inputTaxRatePct: change.inputTaxRatePct }),
 				},
 				context,
 				change.on,
@@ -319,9 +364,7 @@ export class StockWriter {
 				},
 				context,
 			);
-		} else if (change.holdId && (change.action === 'release' || change.action === 'remove')) {
-			const hold = await this.holds.findById(change.holdId, context);
-			if (!hold) throw missing('Hold');
+		} else if (hold) {
 			const left = hold.quantity - change.quantity;
 			await this.holds.save(
 				left > 0

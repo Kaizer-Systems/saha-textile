@@ -77,7 +77,7 @@ const person = (over: Record<string, unknown> = {}) =>
 		esiNumber: '',
 		ptState: '19',
 		taxRegime: 'new',
-		dateOfBirth: null,
+		dateOfBirth: '1990-05-01',
 		taxDeclarations: [],
 		bankAccount: '',
 		ifsc: '',
@@ -415,7 +415,7 @@ describe('leave on the day a person is added (OB1, OB2)', () => {
 		const { fixture, page, redraw, gateway } = await employees();
 		(fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
 		await redraw();
-		page.patch({ name: 'Rina Das', joinedOn: '2025-06-01' });
+		page.patch({ name: 'Rina Das', joinedOn: '2025-06-01', dateOfBirth: '1990-05-01' });
 		page.setOpening('EL', 'taken', 2);
 		await page.save();
 		const created = gateway.createEmployee.mock.lastCall as unknown as [Record<string, unknown>];
@@ -436,7 +436,7 @@ describe('leave on the day a person is added (OB1, OB2)', () => {
 		const { fixture, page, redraw, gateway } = await employees();
 		(fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
 		await redraw();
-		page.patch({ name: 'Imran Khan', locationId: 'l2', joinedOn: '2025-06-01' });
+		page.patch({ name: 'Imran Khan', locationId: 'l2', joinedOn: '2025-06-01', pfOn: false });
 		await page.save();
 		const created = gateway.createEmployee.mock.lastCall as unknown as [Record<string, unknown>];
 		expect(created[0]).toEqual(page.form());

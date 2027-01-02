@@ -14,11 +14,13 @@ import {
 	oldestOpenYearStart,
 	isdDistribution,
 	isQuarterEnd,
+	PaperAmountError,
 	parseGstr6a,
 	pmt06,
 	previousQuarterEnd,
 	quarterBooks,
 	quarterOf,
+	quarterSupplies,
 	reportedInIff,
 	termsOn,
 	monthEnd,
@@ -50,7 +52,8 @@ import { gstLaw } from './gst-law-entries';
 import { GstLocations } from './gst-locations';
 import { Gstr3bInputs, type Gstr3bBooks } from './gstr3b-inputs';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, string>) =>
+	new BadRequestException(accountsRefusal(code, params));
 const paise = (inr: number) => Math.round(inr * 100);
 const zero = (): TaxHeads => ({ igst: 0, cgst: 0, sgst: 0 });
 const add = (a: TaxHeads, b: TaxHeads): TaxHeads => ({
@@ -138,23 +141,29 @@ export class GstSchemesService {
 		return terms;
 	}
 
+	/** The files of the IFFs filed for a quarter's first two months; one only prepared has reported nothing. */
+	private async filedIffs(gstRegistrationId: string, quarterEnd: string): Promise<GstReturnDraft['portal'][]> {
+		const files: GstReturnDraft['portal'][] = [];
+		for (const month of quarterOf(quarterEnd).months.slice(0, 2)) {
+			const iff = await this.drafts.find(gstRegistrationId, 'IFF', month);
+			if (iff && (await this.filed(gstRegistrationId, 'IFF', month))) files.push(iff.portal);
+		}
+		return files;
+	}
+
 	/** QRMP's quarterly GSTR-1: the quarter's documents, less what the filed IFFs of its first two months reported. */
 	async quarterGstr1(registration: GstRegistration, month: string, between: Gstr1Between) {
 		if (!isQuarterEnd(month)) throw refuse('gst_return_quarter_end_only');
-		const quarter = quarterOf(month);
-		const reported = new Set<string>();
-		for (const m of quarter.months.slice(0, 2)) {
-			const iff = await this.drafts.find(registration.id, 'IFF', m);
-			if (iff && (await this.filed(registration.id, 'IFF', m)))
-				for (const number of reportedInIff(iff.portal)) reported.add(number);
-		}
-		return between(registration, `${quarter.months[0]}-01`, monthEnd(month), month, reported);
+		const iffs = await this.filedIffs(registration.id, month);
+		const reported = new Set(iffs.flatMap((iff) => [...reportedInIff(iff)]));
+		return between(registration, `${quarterOf(month).months[0]}-01`, monthEnd(month), month, reported);
 	}
 
 	/**
-	 * QRMP's quarterly GSTR-3B: the quarter's books added up, set against the quarter's GSTR-1, PMT-06 used first. The
-	 * credit the last 3B carried forward is used before cash (brief 26 B13), and output tax it carried below nil lowers
-	 * this quarter's on the same head (audit 2 C-14), as on a monthly 3B.
+	 * QRMP's quarterly GSTR-3B: the quarter's books added up, set against the quarter's GSTR-1 with the documents its
+	 * filed IFFs reported, which that GSTR-1 leaves out; PMT-06 used first. The credit the last 3B carried forward is
+	 * used before cash (brief 26 B13), and output tax it carried below nil lowers this quarter's on the same head
+	 * (audit 2 C-14), as on a monthly 3B.
 	 */
 	async quarterGstr3b(
 		registration: GstRegistration,
@@ -170,6 +179,9 @@ export class GstSchemesService {
 				| 'returnRules'
 				| 'toReclaim'
 				| 'earlierWithoutFigures'
+				| 'outwardToo'
+				| 'outwardElsewhere'
+				| 'lateTax'
 			>
 		> = {},
 	) {
@@ -178,7 +190,7 @@ export class GstSchemesService {
 		const result = gstr3b({
 			gstin: registration.gstin,
 			month: write.month,
-			gstr1Portal,
+			gstr1Portal: quarterSupplies(gstr1Portal, await this.filedIffs(registration.id, write.month)),
 			...quarterBooks(months),
 			adjustments: write.adjustments,
 			...carry,
@@ -315,7 +327,8 @@ export class GstSchemesService {
 		const from = `${quarter.months[0]}-01`;
 		const to = monthEnd(month);
 		const [bills, rcm] = await Promise.all([
-			this.invoices.listForGstin(registration.gstin, from, to),
+			// A bill of supply entered after its own quarter's CMP-08 was closed counts in the one it is paid with.
+			this.invoices.listForGstin(registration.gstin, from, to, { take: 'taxIn', months: quarter.months }),
 			this.selfInvoices.issuedForGstin(registration.id, from, to),
 		]);
 		const live = bills.filter((b) => b.status !== 'cancelled');
@@ -412,7 +425,7 @@ export class GstSchemesService {
 		try {
 			parsed = parseGstr6a(file);
 		} catch (error) {
-			throw refuse((error as Error).message);
+			throw refuse((error as Error).message, error instanceof PaperAmountError ? error.paper : undefined);
 		}
 		if (parsed.gstin !== registration.gstin) throw refuse('gstr6a_other_gstin');
 		if (parsed.month !== write.month) throw refuse('gstr6a_other_month');

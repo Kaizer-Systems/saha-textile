@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { todayInIndia } from '@saha-textile/core-domain';
 import { Schema } from 'mongoose';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
@@ -262,7 +263,7 @@ describe('the catalogue build', () => {
 			nebula: JSON.parse(readFileSync(join(root, 'docs/_data/instruments/schema-nebula.json'), 'utf8')),
 			sources: await readSources(root),
 		});
-		expect(payload.generatedAt).toBe(new Date().toISOString().slice(0, 10));
+		expect(payload.generatedAt).toBe(todayInIndia());
 		expect(payload.routes.map((route) => Object.keys(route))).toEqual(Array(4).fill(['method', 'path']));
 		expect(payload.counts.linkedRoutes).toBe(0);
 	});
@@ -303,6 +304,16 @@ describe('the catalogue build', () => {
 		);
 		expect(payload.models.map((model) => model.collection).sort()).toEqual([...collections].sort());
 		expect(Object.keys(COLLECTION_NOTES).sort()).toEqual([...collections].sort());
+
+		// A copied value says beside its field how it follows its source, and a paper made of copies says it once.
+		const wallet = payload.models.find((model) => model.collection === 'customerWallets');
+		expect(wallet?.fields.find((field) => field.path === 'balancePaise')).toMatchObject({
+			copied: ['copied from walletEntries, saved with its source'],
+		});
+		expect(wallet?.purpose).toBe(COLLECTION_NOTES.customerWallets);
+		expect(payload.models.find((model) => model.collection === 'eDocuments')?.purpose).toBe(
+			`${COLLECTION_NOTES.eDocuments} Copied from taxInvoices, gstRegistrations, kept as it was that day.`,
+		);
 	});
 });
 

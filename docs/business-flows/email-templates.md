@@ -3,7 +3,7 @@ title: Email templates for MSG91
 description: The 30 HTML email templates registered with MSG91, their names and look, the rules each must pass, how the registrable HTML is built and filled, and what a template needs to be sent.
 status: scaffolded
 audience: [backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/email-templates/src/templates.mjs
     - packages/email-templates/src/layout.mjs
@@ -55,12 +55,12 @@ The registered name is stored on the template's email row in the notification te
 
 Every button that opens a page for one person or one order takes its whole address from a variable the server fills, such as `{{order_url}}`, `{{pay_url}}` or `{{add_url}}`, built from the deployment's own `SHOP_ORIGIN` or `ADMIN_ORIGIN`. An email sent from staging therefore opens staging, and every flow can be tested there. The four account emails:
 
-| Template              | Button variable    | Page                                                                                    | Sent by                                                           |
-| --------------------- | ------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `customer_activation` | `{{activate_url}}` | the shop's `/auth/activate?token=…`                                                     | `AdminCustomersService` (a customer staff created), every channel |
-| `password_reset`      | `{{reset_url}}`    | `/auth/update-password?token=…` on the shop, or on the admin for a staff member's reset | `AuthService.issueResetToken`                                     |
-| `verify_email`        | `{{verify_url}}`   | the shop's `/auth/verify-email?token=…`                                                 | `AuthService.issueEmailVerification`                              |
-| `admin_invite`        | `{{invite_url}}`   | the admin's `/auth/accept-invite?token=…`                                               | `AdminInviteService.create`                                       |
+| Template              | Button variable    | Page                                                                                    | Sent by                                                     |
+| --------------------- | ------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `customer_activation` | `{{activate_url}}` | the shop's `/auth/activate?token=…`                                                     | `ActivationLinks` (a customer staff created), every channel |
+| `password_reset`      | `{{reset_url}}`    | `/auth/update-password?token=…` on the shop, or on the admin for a staff member's reset | `AuthService.issueResetToken`                               |
+| `verify_email`        | `{{verify_url}}`   | the shop's `/auth/verify-email?token=…`                                                 | `AuthService.issueEmailVerification`                        |
+| `admin_invite`        | `{{invite_url}}`   | the admin's `/auth/accept-invite?token=…`                                               | `AdminInviteService.create`                                 |
 
 `accountLink` (`apps/api/src/auth/account-links.ts`) builds each one. Each sender also sends `token` on its own, for a registered template version that builds the link from the token. The shop's `/auth/verify-email` page has no screen of its own: it sends the token and lands on the home page with a toast. `customer_activation` also sends `name`, the first word of the customer's display name (`greetingName`), for the email's `Welcome, {{name}}`.
 

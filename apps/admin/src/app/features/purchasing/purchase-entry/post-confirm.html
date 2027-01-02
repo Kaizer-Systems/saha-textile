@@ -16,8 +16,28 @@
 			<tbody>
 				<tr>
 					<td class="text-muted">{{ 'stock_goes_up' | transloco }}</td>
-					<td class="text-end">{{ 'across_skus' | plural: plan.skus : { what: intoStock() } }}</td>
+					<td class="text-end">
+						@if (goesUp(); as up) {
+						<span class="d-block">{{ 'across_skus' | plural: up.skus : { what: up.what } }}</span>
+						} @if (already(); as what) {
+						<span
+							class="d-block"
+							id="pc_already"
+						>
+							{{ 'pc_in_stock_already' | transloco: { what } }}
+						</span>
+						}
+					</td>
 				</tr>
+				@for (count of counts(); track count.number + count.day) {
+				<tr class="pc-count">
+					<td class="text-muted">{{ 'stock_count' | transloco }}</td>
+					<td class="text-end">
+						{{ count.said | transloco: { number: count.number, day: (count.day | shortDate), found:
+						count.found, over: count.over } }}
+					</td>
+				</tr>
+				}
 				<tr>
 					<td class="text-muted">{{ 'gets_the_number' | transloco }}</td>
 					<td class="text-end">{{ plan.numberPreview }}</td>
@@ -32,6 +52,11 @@
 							}})
 						</small>
 					</td>
+				</tr>
+				} @if (gainBack(); as gain) {
+				<tr id="pc_gain_back">
+					<td class="text-muted">{{ 'pc_gain_back' | transloco }}</td>
+					<td class="text-end">{{ gain | rupees }}</td>
 				</tr>
 				}
 				<tr>
@@ -61,6 +86,17 @@
 			<li>{{ line }}</li>
 			}
 		</ul>
+		} @for (count of counts(); track count.number + count.day) {
+		<div
+			class="alert alert-light small border"
+			role="note"
+		>
+			@if (count.taken; as what) {
+			<div>{{ 'pc_note_taken' | transloco: { what, day: (count.day | shortDate) } }}</div>
+			} @if (count.unseen; as what) {
+			<div>{{ 'pc_note_unseen' | transloco: { what, sku: count.skus, day: (count.day | shortDate) } }}</div>
+			}
+		</div>
 		}
 		<p class="small text-muted">{{ 'post_locks_entry' | transloco }}</p>
 		@if (error(); as problem) {

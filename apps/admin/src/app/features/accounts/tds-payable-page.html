@@ -1,4 +1,4 @@
-<!-- Brief 26 B3: TDS payable by month and section, the challans that paid it, and the quarter's 26Q working. -->
+<!-- Brief 26 B3: TDS payable by month and section, the challans that paid it, and the working of the quarter's TDS return. -->
 <app-page-wrapper
 	[gridClass]="'col-sm-12'"
 	[title]="'accounts_tds_payable'"
@@ -87,7 +87,7 @@
 						>
 							{{ 'tds_open_templates' | transloco }}
 						</a>
-						} } @else { {{ 'tds_none' | transloco }} }
+						} } @else if (rows.data()) { {{ 'tds_none' | transloco }} }
 					</td>
 				</tr>
 				}
@@ -97,19 +97,26 @@
 	<small class="help-text d-block mb-4">{{ 'tds_payable_help' | transloco }}</small>
 
 	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
-		<h5 class="mb-0">{{ 'tds_26q_title' | transloco }}</h5>
-		<div class="d-flex gap-2">
-			<select
-				class="form-select"
+		<h5 class="mb-0">
+			{{ 'tds_26q_title' | transloco }} @if (form()) {
+			<span id="tds_form">· {{ 'tds_form' | transloco: { form: form() } }}</span>
+			}
+		</h5>
+		<div class="d-flex flex-wrap gap-2">
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="tds_quarter"
-				[attr.aria-label]="'tds_quarter' | transloco"
-				[ngModel]="quarter()"
-				(ngModelChange)="quarter.set($event)"
+				[title]="'tds_quarter' | transloco"
+				[value]="quarter()"
+				(update)="quarter.set($any($event.value))"
 			>
 				@for (q of quarters(); track q) {
-				<option [value]="q">{{ q }}</option>
+				<ng-option
+					[value]="q"
+					[label]="q"
+				/>
 				}
-			</select>
+			</select2>
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -120,8 +127,94 @@
 				<i class="ri-download-2-line"></i>
 				{{ 'export' | transloco }}
 			</button>
+			@if (filing.data(); as state) { @if (state.mayFile && !state.filing) {
+			<button
+				*hasPermission="'accounts.edit'"
+				type="button"
+				class="btn btn-theme"
+				id="tds_mark_filed"
+				(click)="openFiled()"
+			>
+				{{ 'tds_mark_filed' | transloco }}
+			</button>
+			} }
 		</div>
 	</div>
+	<!-- The return as it was filed, and what came after it: the list for the correction statement. -->
+	@if (filing.data()?.filing; as filed) {
+	<small
+		class="text-muted d-block mb-2"
+		id="tds_filed"
+	>
+		{{ (filed.count === 1 ? 'tds_filed_line_one' : 'tds_filed_line') | transloco: { day: day(filed.filedOn),
+		receipt: filed.receipt, count: filed.count, amount: inr(filed.amountINR), name: filed.by } }}
+	</small>
+	@if (filed.after.length) {
+	<div
+		class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2 py-2"
+		id="tds_correction"
+		role="status"
+	>
+		<span>
+			{{ afterNote().key | transloco: { count: afterNote().count, amount: afterNote().amount } }} @if
+			(filed.correctUntil; as until) { {{ (until < today ? 'tds_after_until_over' : 'tds_after_until') |
+			transloco: { until: day(until) } }} }
+		</span>
+		<button
+			*hasPermission="'accounts.edit'"
+			type="button"
+			class="btn btn-sm btn-outline"
+			id="tds_mark_corrected"
+			(click)="openFiled()"
+		>
+			{{ 'tds_mark_corrected' | transloco }}
+		</button>
+	</div>
+	<h6 class="mb-2">{{ 'tds_after_title' | transloco }}</h6>
+	<div class="table-responsive datatable-wrapper border-table mb-3">
+		<table
+			class="all-package theme-table no-footer table-sm table"
+			id="tds_after"
+		>
+			<thead>
+				<tr>
+					<th class="holds-date">{{ 'tds_after_entered' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_after_what' | transloco }}</th>
+					<th class="holds-name">{{ 'tds_deductee' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th class="holds-person">{{ 'who' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of filed.after; track row.id) {
+				<tr>
+					<td class="text-nowrap">{{ day(row.at) }}</td>
+					<td>{{ 'tds_after_' + row.kind | transloco: { number: row.number, day: day(row.day) } }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.partyName ?? ''"
+						>
+							{{ row.partyName ?? '—' }}
+						</span>
+					</td>
+					<td class="text-end text-nowrap">{{ inr(row.amountINR) }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.by"
+						>
+							{{ row.by || '—' }}
+						</span>
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} } @if (deductions.isLoadingError()) {
+	<app-read-failed (again)="deductions.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
 			class="all-package theme-table no-footer table-sm table"
@@ -162,7 +255,11 @@
 					<td class="text-end text-nowrap">{{ inr(d.taxedINR ?? d.baseINR) }}</td>
 					<td class="text-end">{{ d.ratePercent }}%</td>
 					<td class="text-end text-nowrap">{{ inr(d.amountINR) }}</td>
-					<td class="text-nowrap">{{ d.source.number }}</td>
+					<td class="text-nowrap">
+						{{ d.source.number }} @if (afterFiling().has(d.id)) {
+						<small class="text-warning d-block">{{ 'tds_after_row' | transloco }}</small>
+						}
+					</td>
 					<td>
 						@if (d.challan; as c) { CIN {{ c.cin }}
 						<small class="text-muted d-block">{{ day(c.paidOn) }}</small>
@@ -171,7 +268,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (deductions.data()) {
 				<tr>
 					<td
 						colspan="9"
@@ -180,10 +277,11 @@
 						{{ 'tds_26q_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<small class="help-text d-block mb-4">{{ 'tds_26q_help' | transloco }}</small>
 
 	<!-- Brief 26 revision 10, H7: TDS customers deducted from what they paid us, for the quarter above. -->
@@ -209,6 +307,9 @@
 			{{ 'tds_import_statement' | transloco }}
 		</button>
 	</div>
+	@if (receivables.isLoadingError()) {
+	<app-read-failed (again)="receivables.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table mb-2">
 		<table
 			class="all-package theme-table no-footer table"
@@ -260,7 +361,7 @@
 						</div>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (receivables.data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -269,10 +370,11 @@
 						{{ 'tds_receivable_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<small class="help-text d-block mb-2">{{ 'tds_import_help' | transloco }}</small>
 	@if (imported(); as last) {
 	<div
@@ -302,7 +404,7 @@
 			<tbody>
 				@for (m of last.result.missed; track $index) {
 				<tr>
-					<td>{{ day(m.date) }}</td>
+					<td>{{ m.date ? day(m.date) : '—' }}</td>
 					<td>
 						<span
 							class="name-lines"
@@ -315,9 +417,9 @@
 						}
 					</td>
 					<td>{{ m.section }}</td>
-					<td class="text-end">{{ inr(m.taxINR) }}</td>
+					<td class="text-end">{{ m.taxINR === null ? '—' : inr(m.taxINR) }}</td>
 					<td [class.text-danger]="m.reason !== 'already_ticked'">
-						{{ 'tds_import_reason_' + m.reason | transloco: { status: m.status } }}
+						{{ 'tds_import_reason_' + m.reason | transloco: { status: m.status, line: m.line } }}
 					</td>
 				</tr>
 				}
@@ -407,19 +509,24 @@
 				<label
 					class="form-label-title"
 					for="tds_challan_bank"
+					id="tds_challan_bank_label"
 				>
 					{{ 'tds_paid_from' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="tds_challan_bank"
-					[ngModel]="c.bank"
-					(ngModelChange)="setChallan({ bank: $event })"
+					ariaLabelledby="tds_challan_bank_label"
+					[value]="c.bank"
+					(update)="setChallan({ bank: $any($event.value) })"
 				>
 					@for (b of banks(); track b.id) {
-					<option [value]="b.id">{{ b.name }}</option>
+					<ng-option
+						[value]="b.id"
+						[label]="b.name"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-6">
 				<label

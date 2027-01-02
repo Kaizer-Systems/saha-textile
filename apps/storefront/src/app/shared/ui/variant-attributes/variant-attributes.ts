@@ -8,6 +8,7 @@ import { CarouselComponent } from 'ngx-owl-carousel-o';
 import { IAttribute, IAttributeValue } from '@data-access/interfaces/attribute.interface';
 import { LOOKS_FROM_RENDERS, PICTURE_LOOKS } from '@data-access/interfaces/product-detail.interface';
 import { IProduct, ISelectedVariant, IVariation } from '@data-access/interfaces/product.interface';
+import { SwatchFillPipe } from '@shared/pipes/swatch-fill.pipe';
 
 import { Button } from '../button/button';
 
@@ -15,7 +16,7 @@ import { Button } from '../button/button';
 	selector: 'app-variant-attributes',
 	templateUrl: './variant-attributes.html',
 	styleUrls: ['./variant-attributes.scss'],
-	imports: [ReactiveFormsModule, NgbTooltip, Button, TranslocoModule],
+	imports: [ReactiveFormsModule, NgbTooltip, Button, TranslocoModule, SwatchFillPipe],
 })
 export class VariantAttributes {
 	@Input() product: IProduct;

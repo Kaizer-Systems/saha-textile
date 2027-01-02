@@ -13,10 +13,11 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-	AdminUserLocationsWrite,
+	AdminUserLocationsUpdate,
 	LocationActiveWrite,
 	LocationChipWrite,
 	LocationStockHereQuery,
+	LocationUpdate,
 	LocationWrite,
 	LocationPage,
 	LocationStockHere,
@@ -34,7 +35,8 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { LocationsService } from './locations.service';
-import { NotPlaceBound, PlaceNamed } from './place.decorator';
+import { NotPlaceBound, PlaceNamed, WithinReach } from './place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
@@ -44,7 +46,7 @@ const by = (principal: AuthenticatedPrincipal | undefined): string | null => pri
 @Controller('admin/locations')
 export class LocationsController {
 	constructor(
-		private readonly locations: LocationsService,
+		readonly locations: LocationsService,
 		private readonly places: PeoplePlacesService,
 	) {}
 
@@ -90,29 +92,39 @@ export class LocationsController {
 		return this.locations.stockHere(id, query, principal);
 	}
 
-	@NotPlaceBound('adding a location is a setting of the whole company, behind Edit locations')
+	// Adding a location is a setting of the whole company, behind Edit locations. The bank accounts ticked with it are turned
+	// only by someone who works there, so the service needs the person's reach.
+	@WithinReach('see')
 	@Post()
+	@AddsOnce<LocationsController>('location', ({ locations }, { id }) => locations.added(id))
 	@RequirePermissions('location.edit')
 	@Returns(Location, 201)
-	@ApiOperation({ operationId: 'createLocation', summary: 'Add a warehouse, store or office' })
+	@ApiOperation({
+		operationId: 'createLocation',
+		summary: 'Add a warehouse, store or office, with the bank accounts ticked',
+	})
 	create(
 		@Body(new ZodValidationPipe(LocationWrite)) body: LocationWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.locations.create(body, by(principal));
+		return this.locations.create(body, by(principal), principal);
 	}
 
-	@NotPlaceBound('a location’s own details are a setting of the whole company, behind Edit locations')
+	// As for a new one: its own details are a setting of the whole company, its bank accounts are not.
+	@WithinReach('see')
 	@Put(':id')
 	@RequirePermissions('location.edit')
 	@Returns(Location)
-	@ApiOperation({ operationId: 'saveLocation', summary: 'Save a location over the copy read' })
+	@ApiOperation({
+		operationId: 'saveLocation',
+		summary: 'Save a location over the copy read, with the bank accounts turned',
+	})
 	save(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(LocationWrite)) body: LocationWrite,
+		@Body(new ZodValidationPipe(LocationUpdate)) body: LocationUpdate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.locations.update(id, body, by(principal));
+		return this.locations.update(id, body, by(principal), principal);
 	}
 
 	@NotPlaceBound('switching a location on or off is a setting of the whole company, behind Edit locations')
@@ -158,7 +170,7 @@ export class LocationsController {
 	})
 	saveAdminUserLocations(
 		@Param('userId') userId: string,
-		@Body(new ZodValidationPipe(AdminUserLocationsWrite)) body: AdminUserLocationsWrite,
+		@Body(new ZodValidationPipe(AdminUserLocationsUpdate)) body: AdminUserLocationsUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
 	) {

@@ -21,7 +21,8 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	BiometricUploadWrite,
-	DayChange,
+	type DayChange,
+	DayChangeWrite,
 	IsoDate,
 	CalendarDayWrite,
 	LeaveAsk,
@@ -50,6 +51,8 @@ import {
 } from '@saha-textile/contracts';
 import {
 	biometricPlan,
+	calendarDayOf,
+	closedDay,
 	crossesMidnight,
 	timesTyped,
 	extraDayEarned,
@@ -61,6 +64,7 @@ import {
 	leaveLeft,
 	leaveYearOn,
 	markedDay,
+	monthEnd,
 	monthFromDays,
 	personShift,
 	readDay,
@@ -80,6 +84,7 @@ import {
 	type AttendanceRepository,
 	type AuditLogRepository,
 	type CalendarDayRepository,
+	type CashRepository,
 	type EmployeeRepository,
 	type LeaveRule,
 	type LeaveType,
@@ -87,6 +92,8 @@ import {
 	type PayrollRunRepository,
 	type PunchRow,
 	type Shift,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
@@ -101,20 +108,29 @@ import {
 	ATTENDANCE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CALENDAR_DAY_REPOSITORY,
+	CASH_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { TURNS_BY_HAND } from '../infra/steps-by-hand';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
 import { API_TAGS } from '../openapi-tags';
 import { PenaltiesService } from './penalties';
 import { readReport } from './biometric-report';
+import { isOwnRecord } from './own-record';
 import { PayrollRulesService } from './payroll-rules.service';
 import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const monthOf = (day: string) => day.slice(0, 7);
+/** The turn (`CashRepository.takeTurns`) of a month's attendance: taken by its lock and by every save of one of its days. */
+const attendanceTurn = (month: string) => `attendance:${month}`;
 /** The day after the last any leave can be asked for: the end of the range read for leave waiting. */
 const FAR = '2999-12-31';
 /** A day someone marked or set; a record kept only for a request (or one turned down) is not. */
@@ -202,6 +218,12 @@ function dayDiffs(before: AttendanceDay, change: DayChange): { field: string; be
 	}));
 }
 
+/** The turn (`CashRepository.takeTurns`) each request for one person's leave takes before it reads their balance. */
+const leaveTurn = (employeeId: string) => `leave:${employeeId}`;
+
+/** A month's rules for each store, as `monthContext` answers. */
+type MonthRules = Awaited<ReturnType<AttendanceDaysService['monthContext']>>;
+
 /**
  * Attendance day by day (brief 26 AT1-AT3; approved 2026-11-26). Each person marks their own day from their phone
  * (the server's time); people with "attendance.index" see and report on the stores in their charge; with
@@ -218,6 +240,7 @@ export class AttendanceDaysService {
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(ATTENDANCE_REPOSITORY) private readonly months: AttendanceRepository,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'get'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Optional()
 		@Inject(AUDIT_LOG_REPOSITORY)
 		private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
@@ -234,7 +257,43 @@ export class AttendanceDaysService {
 		@Inject(LocationsService)
 		private readonly reach: Pick<LocationsService, 'scope'> | null = null,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'limits'> | null = null,
+		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> = TURNS_BY_HAND,
 	) {}
+
+	/**
+	 * Adds one request for leave with its line in the edit log: every day of it, or none. Each day is saved over the
+	 * version it was read at, so a day somebody changed since then stops the whole request. Requests for one person take
+	 * turns, and each reads the balance in its own: of two at the same moment the second counts the first's days.
+	 */
+	requestOnce(
+		employeeId: string,
+		add: (step: TransactionContext) => Promise<AttendanceDay[]>,
+	): Promise<AttendanceDay[]> {
+		return addingOnce(
+			this.transactions,
+			'leaveRequest',
+			async (step) => {
+				await this.turns.takeTurns([leaveTurn(employeeId)], null, step);
+				return add(step);
+			},
+			(days) => days.map(({ id }) => ({ id })),
+		);
+	}
+
+	/** The days of a request that was saved, as they are now: the second answer to it. */
+	async requested(added: readonly { readonly id: string }[]): Promise<AttendanceDay[]> {
+		const days: AttendanceDay[] = [];
+		for (const { id } of added) {
+			const at = id.lastIndexOf('_');
+			days.push(stillThere(await this.days.get(id.slice(0, at), id.slice(at + 1))));
+		}
+		return days;
+	}
+
+	/** Somebody's penalties of a month as they are now: the second answer to a correction. */
+	async penaltyMonth(employeeId: string, month: string): Promise<PenaltyMonth> {
+		return stillThere(await this.need().store.get(employeeId, month));
+	}
 
 	/**
 	 * Which days somebody may enter for a person (date rules): inside their employment, no further back than the one who
@@ -264,10 +323,18 @@ export class AttendanceDaysService {
 	}
 
 	/**
-	 * AT3, AU1: each change to attendance in the audit trail: who, the day or month, each field before and after, and
-	 * the reason given; a change made after the month's lock says so.
+	 * A change to attendance is one step: the days, the locked month counted again with the people's penalties and days
+	 * off earned, and the line in the audit trail are all saved or none is. Also the calendars' (K A) and the leave
+	 * forms' (L A).
 	 */
-	/** Also the calendars' (K A): a person's own change asked and withdrawn. */
+	inStep<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions.withTransaction(work);
+	}
+
+	/**
+	 * AT3, AU1: each change to attendance in the audit trail, saved in the change's own step: who, the day or month, each
+	 * field before and after, and the reason given; a change made after the month's lock says so.
+	 */
 	async log(
 		actor: string | null,
 		action: string,
@@ -275,34 +342,39 @@ export class AttendanceDaysService {
 		diffs: { field: string; before: unknown; after: unknown }[],
 		metadata: Record<string, unknown>,
 		now: Date,
+		context: TransactionContext,
 	): Promise<void> {
 		if (!this.audit) return;
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: actor,
-			targetUserId: null,
-			audience: 'admin',
-			action,
-			entityType: entity.type,
-			entityId: entity.id,
-			severity: 'info',
-			retentionTier: 'financial_security',
-			diffs: diffs.filter((d) => d.before !== d.after),
-			metadata,
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: now.toISOString(),
-		});
+		await this.audit.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: actor,
+				targetUserId: null,
+				audience: 'admin',
+				action,
+				entityType: entity.type,
+				entityId: entity.id,
+				severity: 'info',
+				retentionTier: 'financial_security',
+				diffs: diffs.filter((d) => d.before !== d.after),
+				metadata,
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: now.toISOString(),
+			},
+			context,
+		);
 	}
 
-	/** A month's rules for each store: its shift, its calendar (weekly offs and its State's holidays), leave paid. */
+	/**
+	 * A month's rules for each store: its shift, its calendar (weekly offs and its State's holidays), leave paid. Read
+	 * one after the other: a step that counts a locked month again reads them too, and takes one read at a time.
+	 */
 	async monthContext(month: string) {
-		const [{ states, shifts }, locations, marked] = await Promise.all([
-			this.rules.forMonth(month),
-			this.locations.list(),
-			this.calendarDays?.month(month) ?? Promise.resolve([] as CalendarDay[]),
-		]);
+		const { states, shifts } = await this.rules.forMonth(month);
+		const locations = await this.locations.list();
+		const marked = (await this.calendarDays?.month(month)) ?? [];
 		const locationOf = (locationId: string) => locations.find((l) => l.id === locationId);
 		const stateOf = (locationId: string) => states.find((s) => s.stateCode === locationOf(locationId)?.stateCode);
 		// N4: the location's named shift (its first) and its closed days, else the store's shift in the rules.
@@ -314,6 +386,11 @@ export class AttendanceDaysService {
 			marked,
 			shift,
 			shiftFor,
+			/** Whether somebody's weekly offs are set: their own, their location's open days, or its shift in the rules. */
+			offsSet: (e: Pick<Employee, 'locationId' | 'shift'>) =>
+				!!e.shift ||
+				!!locationOf(e.locationId)?.hours?.length ||
+				shifts.some((s) => s.locationId === e.locationId),
 			calendar: (locationId: string) =>
 				storeCalendar(month, locationId, shift(locationId), stateOf(locationId)?.holidays ?? [], marked),
 			calendarFor: (e: Pick<Employee, 'locationId' | 'shift' | 'shiftKey'>) =>
@@ -335,15 +412,16 @@ export class AttendanceDaysService {
 		const days = await this.days.range(e.id, e.joinedOn, FAR);
 		// PN3: leave taken by penalties in months already locked (the month being counted again left out).
 		const penalised = (await this.penalties?.store.range(e.id, monthOf(e.joinedOn), monthOf(FAR))) ?? [];
+		// A month's penalties count on its last day: a leave year that starts within a month never shares them with the one before.
+		const within = (month: string, from: string, to: string) =>
+			month !== exceptMonth && monthEnd(month) >= from && monthEnd(month) <= to;
 		const byPenalty = (key: string, from: string, to: string) =>
 			penalised
-				.filter((m) => m.month !== exceptMonth && m.month >= monthOf(from) && m.month <= monthOf(to))
+				.filter((m) => within(m.month, from, to))
 				// N6: compensatory days off earned on extra working days count against the leave taken.
 				.reduce((sum, m) => sum + (m.taken?.leaveByType[key] ?? 0) - (m.credited[key] ?? 0), 0);
 		const credited = (key: string, from: string, to: string) =>
-			penalised
-				.filter((m) => m.month !== exceptMonth && m.month >= monthOf(from) && m.month <= monthOf(to))
-				.reduce((sum, m) => sum + (m.credited[key] ?? 0), 0);
+			penalised.filter((m) => within(m.month, from, to)).reduce((sum, m) => sum + (m.credited[key] ?? 0), 0);
 		const taken = (key: string, waiting: boolean) => (from: string, to: string) =>
 			days
 				.filter((d) => d.day >= from && d.day <= to)
@@ -499,6 +577,34 @@ export class AttendanceDaysService {
 			});
 	}
 
+	/**
+	 * Whether only closed days are left in a day's month for everybody named, each by their own calendar (`closedDay`):
+	 * the month's salaries may then be booked and paid on that day. Leave is no closed day. A Sunday nobody has set as
+	 * the weekly off counts as a day of work, and so does every day of somebody without a record.
+	 */
+	async onlyClosedDaysLeft(day: string, employeeIds: readonly string[]): Promise<boolean> {
+		const month = monthOf(day);
+		const left = daysOfMonth(month).filter((each) => each > day);
+		const [people, records, context] = await Promise.all([
+			this.employees.list(),
+			this.days.month(month, { employeeIds: [...employeeIds] }),
+			this.monthContext(month),
+		]);
+		return employeeIds.every((id) => {
+			const e = people.find((one) => one.id === id);
+			if (!e) return false;
+			const own = context.calendarFor(e);
+			const calendar = context.offsSet(e) ? own : { ...own, offDays: [] };
+			const roll = { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null };
+			return left.every((each) => {
+				const record = records.find((d) => d.employeeId === id && d.day === each) ?? null;
+				return closedDay(
+					calendarDayOf({ day: each, today: day, roll, record, calendar, shift: context.shiftFor(e) }),
+				);
+			});
+		});
+	}
+
 	/** PN3: the month's penalties settled against the person's leave left at the month's end; null without rules. */
 	private async penaltyTaken(
 		e: Employee,
@@ -563,7 +669,8 @@ export class AttendanceDaysService {
 		e: Employee,
 		month: string,
 		penalty: Awaited<ReturnType<AttendanceDaysService['penaltyTaken']>>,
-		credited: Record<string, number> = {},
+		credited: Record<string, number>,
+		context: TransactionContext,
 	): Promise<void> {
 		if (!penalty) return;
 		const taken = { leaveByType: penalty.leaveByType, withoutPay: penalty.withoutPay };
@@ -571,12 +678,16 @@ export class AttendanceDaysService {
 			!penalty.withoutPay && !Object.keys(penalty.leaveByType).length && !Object.keys(credited).length;
 		if (!penalty.record && nothing) return;
 		const record: PenaltyMonth = penalty.record ?? blankPenaltyMonth(e, month);
-		await this.savePenalty({ ...record, taken, credited }, penalty.record ? penalty.record.version : null);
+		await this.savePenalty({ ...record, taken, credited }, penalty.record ? penalty.record.version : null, context);
 	}
 
-	private async savePenalty(record: PenaltyMonth, expected: number | null): Promise<PenaltyMonth> {
+	private async savePenalty(
+		record: PenaltyMonth,
+		expected: number | null,
+		context: TransactionContext,
+	): Promise<PenaltyMonth> {
 		try {
-			return await (this.penalties as PenaltiesService).store.save(record, expected);
+			return await (this.penalties as PenaltiesService).store.save(record, expected, context);
 		} catch (error) {
 			if (error instanceof Error && error.message === 'penalty_month_changed')
 				throw new ConflictException(accountsRefusal('penalty_month_changed'));
@@ -590,37 +701,81 @@ export class AttendanceDaysService {
 	}
 
 	/**
-	 * AT-D2: a locked month changes only by someone with "attendance.edit", and only while its payroll run is a draft;
-	 * the locked month, when it is one, for counting the person again.
+	 * These months' attendance as it stands in the step, with each month's turn taken. Of a lock and a save of one of the
+	 * month's days at the same moment, in one copy of the app or two, the second runs again on what the first saved: the
+	 * lock counts the day, or the day finds the month locked.
 	 */
-	private async lockedFor(who: AuthenticatedPrincipal, month: string): Promise<Attendance | null> {
-		const locked = await this.months.get(month);
+	private async inTurn(months: readonly string[], step: TransactionContext): Promise<(Attendance | null)[]> {
+		await this.turns.takeTurns(months.map(attendanceTurn), null, step);
+		const found: (Attendance | null)[] = [];
+		for (const month of months) found.push(await this.months.get(month, step));
+		return found;
+	}
+
+	/** Which of these months are locked as the step finds them, with each month's turn taken. */
+	async lockedOf(months: readonly string[], step: TransactionContext): Promise<string[]> {
+		const found = await this.inTurn(months, step);
+		return months.filter((_, at) => !!found[at]?.lockedAt);
+	}
+
+	/** `refuseLocked` in the step that marks a day or asks for leave: none of these months was locked meanwhile. */
+	async stillOpen(months: readonly string[], step: TransactionContext): Promise<void> {
+		if ((await this.lockedOf(months, step)).length) throw refuse('attendance_locked');
+	}
+
+	/** Whether a change to this person's attendance applies at once: with "attendance.edit", and never to one's own. */
+	atOnce(who: AuthenticatedPrincipal, e: Employee): boolean {
+		return who.permissions.includes('attendance.edit') && !isOwnRecord(who, e);
+	}
+
+	/**
+	 * AT-D2: a locked month changes only by someone with "attendance.edit", and only while its payroll run is a draft;
+	 * the locked month, when it is one, for counting its people again. Read in the step of the change: of two changes to
+	 * one locked month at the same moment the second runs again and counts on the first's.
+	 */
+	private async lockedFor(
+		who: AuthenticatedPrincipal,
+		month: string,
+		context: TransactionContext,
+		// A change that only asks (one's own, or without the permission) is as shut out of a locked month as leave is.
+		atOnce = who.permissions.includes('attendance.edit'),
+	): Promise<Attendance | null> {
+		const [locked] = await this.inTurn([month], context);
 		if (!locked?.lockedAt) return null;
-		if (!who.permissions.includes('attendance.edit')) throw refuse('attendance_locked');
-		const run = await this.runs.get(month);
+		if (!atOnce) throw refuse('attendance_locked');
+		const run = await this.runs.get(month, context);
 		if (run && run.status !== 'draft') throw refuse('attendance_run_not_draft');
 		return locked;
 	}
 
-	/** A changed day in a locked month counts its person's row again. */
-	private async recount(locked: Attendance, e: Employee): Promise<void> {
-		const records = await this.days.month(locked.month, { employeeIds: [e.id] });
-		const { row, penalty, credited } = await this.row(
-			locked.month,
-			e,
-			records,
-			await this.monthContext(locked.month),
-		);
-		await this.keepPenalty(e, locked.month, penalty, credited);
-		const rows = locked.rows.some((r) => r.employeeId === e.id)
-			? locked.rows.map((r) => (r.employeeId === e.id ? row : r))
-			: [...locked.rows, row];
-		await this.saveMonth({ ...locked, rows }, locked.version);
+	/**
+	 * A change in a locked month counts its people's rows again, with their penalties and days off earned, in the step
+	 * that made the change: the days, the calendar and the corrections are read as they stand in it.
+	 */
+	private async recount(locked: Attendance, people: readonly Employee[], context: TransactionContext): Promise<void> {
+		const rules = await this.monthContext(locked.month);
+		const records = await this.days.month(locked.month, { employeeIds: people.map((e) => e.id) });
+		const rows = new Map(locked.rows.map((r) => [r.employeeId, r] as const));
+		for (const e of people) {
+			const { row, penalty, credited } = await this.row(
+				locked.month,
+				e,
+				records.filter((d) => d.employeeId === e.id),
+				rules,
+			);
+			await this.keepPenalty(e, locked.month, penalty, credited, context);
+			rows.set(e.id, row);
+		}
+		await this.saveMonth({ ...locked, rows: [...rows.values()] }, locked.version, context);
 	}
 
-	private async saveMonth(month: Attendance, expected: number | null): Promise<Attendance> {
+	private async saveMonth(
+		month: Attendance,
+		expected: number | null,
+		context: TransactionContext,
+	): Promise<Attendance> {
 		try {
-			return await this.months.save(month, expected);
+			return await this.months.save(month, expected, context);
 		} catch (error) {
 			if (error instanceof Error && error.message === 'attendance_changed')
 				throw new ConflictException(accountsRefusal('attendance_changed'));
@@ -663,14 +818,28 @@ export class AttendanceDaysService {
 		return principal;
 	}
 
-	async saveOrConflict(day: AttendanceDay, expected: number | null): Promise<AttendanceDay> {
+	async saveOrConflict(
+		day: AttendanceDay,
+		expected: number | null,
+		context?: TransactionContext,
+	): Promise<AttendanceDay> {
 		try {
-			return await this.days.save(day, expected);
+			return await this.days.save(day, expected, context);
 		} catch (error) {
 			if (error instanceof Error && error.message === 'attendance_day_changed')
 				throw new ConflictException(accountsRefusal('attendance_day_changed'));
 			throw error;
 		}
+	}
+
+	/** Several days saved in one step, each over the version it was read at (null for a day not kept before). */
+	async saveDays(
+		days: readonly { day: AttendanceDay; over: number | null }[],
+		context: TransactionContext,
+	): Promise<AttendanceDay[]> {
+		const saved: AttendanceDay[] = [];
+		for (const { day, over } of days) saved.push(await this.saveOrConflict(day, over, context));
+		return saved;
 	}
 
 	/** AT1: mark in, once a day, at the server's time. */
@@ -685,17 +854,23 @@ export class AttendanceDaysService {
 		const shift = (await this.monthContext(monthOf(day))).shiftFor(e);
 		// On half a day of leave the person is due for the other half: late against it, and the day keeps which half.
 		const halfOf = halfOnLeave({ ...base, inAt: at }, shift);
-		return this.saveOrConflict(
-			{
-				...base,
-				status: 'incomplete',
-				...(halfOf ? { halfOf } : {}),
-				inAt: at,
-				lateMinutes: lateMinutes(at, halfOf ? halfShift(shift, halfOf) : shift),
-				markedBy: userId,
-			},
-			saved ? saved.version : null,
-		);
+		const marked: AttendanceDay = {
+			...base,
+			status: 'incomplete',
+			...(halfOf ? { halfOf } : {}),
+			inAt: at,
+			lateMinutes: lateMinutes(at, halfOf ? halfShift(shift, halfOf) : shift),
+			markedBy: userId,
+		};
+		return this.saveMark(marked, saved ? saved.version : null);
+	}
+
+	/** One's own mark, in or out, saved while its month is still open. */
+	private saveMark(day: AttendanceDay, expected: number | null): Promise<AttendanceDay> {
+		return this.inStep(async (step) => {
+			await this.stillOpen([monthOf(day.day)], step);
+			return this.saveOrConflict(day, expected, step);
+		});
 	}
 
 	/** AT1: mark out after marking in; the day's status follows the hours, and leave on the day stands beside them. */
@@ -717,7 +892,7 @@ export class AttendanceDaysService {
 		// Leave on the day: late against the half that was to be worked, and never on a day that stays leave.
 		if (saved.leaveKey)
 			next.lateMinutes = next.status === 'leave' ? 0 : lateMinutes(saved.inAt, shiftToWork(next, shift));
-		return this.saveOrConflict(next, saved.version);
+		return this.saveMark(next, saved.version);
 	}
 
 	/** AT1: my month's days. */
@@ -741,7 +916,7 @@ export class AttendanceDaysService {
 	/**
 	 * Brief 26 N3: leave applied for someone else (a person without a login): with "attendance.edit" it is taken at
 	 * once; otherwise it is asked for and waits on the worklist, like a day's change. The same rules as asking for it
-	 * oneself: the type in force, half days, notice, the balance.
+	 * oneself: the type in force, half days, notice, the balance. One's own leave is asked for this way too, never taken.
 	 */
 	async leaveForOther(
 		principal: AuthenticatedPrincipal | undefined,
@@ -753,9 +928,10 @@ export class AttendanceDaysService {
 		const e = (await this.employees.list()).find((x) => x.id === employeeId && (!x.leftOn || x.leftOn >= today));
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.inScope(principal, e.locationId);
-		await this.judge('attendance.leaveDayFor', principal, e, ask.from, now, 'from');
-		await this.judge('attendance.leaveDayFor', principal, e, ask.to, now, 'to');
-		return this.leaveFor(e, who.userId, ask, who.permissions.includes('attendance.edit'), now);
+		const field = isOwnRecord(who, e) ? 'attendance.leaveDay' : 'attendance.leaveDayFor';
+		await this.judge(field, principal, e, ask.from, now, 'from');
+		await this.judge(field, principal, e, ask.to, now, 'to');
+		return this.leaveFor(e, who.userId, ask, this.atOnce(who, e), now);
 	}
 
 	private async leaveFor(
@@ -765,85 +941,76 @@ export class AttendanceDaysService {
 		direct: boolean,
 		now: Date,
 	): Promise<AttendanceDay[]> {
-		// Every month the leave runs through: a locked one between its first and last month is as shut as those.
-		for (const month of monthsBetween(monthOf(ask.from), monthOf(ask.to))) await this.refuseLocked(month);
 		const today = istDay(now);
-		const context = await this.monthContext(monthOf(today));
-		const asked = (await this.leaveOf(e, today, context.leaveTypes(e.locationId))).find(
-			(l) => l.type.key === ask.leaveKey,
-		);
-		if (!asked) throw refuse('leave_type_unknown');
-		const days = await this.leaveDays(e, ask, asked.rule);
-		if (ask.half && !asked.rule.taking.halfDays) throw refuse('leave_no_half_days');
-		if (asked.rule.taking.noticeDays && ask.from < addDays(today, asked.rule.taking.noticeDays))
-			throw refuse('leave_notice');
-		if (!days.length) throw refuse('leave_no_working_days');
-		const asking = ask.half ? 0.5 : days.length;
-		const most =
-			asked.rule.credit.kind === 'on_request'
-				? asked.rule.credit.days - asked.waiting
-				: asked.left === null || asked.rule.taking.canGoNegative
-					? Number.POSITIVE_INFINITY
-					: asked.left - asked.waiting;
-		if (asking > most) throw refuse('leave_not_enough');
-		const out: AttendanceDay[] = [];
-		for (const d of days) {
-			const saved = await this.days.get(e.id, d);
-			const change: DayChange = {
-				status: ask.half ? 'half' : 'leave',
-				leaveKey: ask.leaveKey,
-				inAt: null,
-				outAt: null,
-				reason: ask.reason || 'Leave asked for',
-			};
-			out.push(
-				await this.saveOrConflict(
-					direct
+		const types = (await this.monthContext(monthOf(today))).leaveTypes(e.locationId);
+		const months = monthsBetween(monthOf(ask.from), monthOf(ask.to));
+		const rules = new Map<string, MonthRules>();
+		for (const month of months) rules.set(month, await this.monthContext(month));
+		const rulesOn = (day: string) => rules.get(monthOf(day)) as MonthRules;
+		return this.requestOnce(e.id, async (step) => {
+			// Every month the leave runs through: a locked one between its first and last month is as shut as those.
+			await this.stillOpen(months, step);
+			const asked = (await this.leaveOf(e, today, types)).find((l) => l.type.key === ask.leaveKey);
+			if (!asked) throw refuse('leave_type_unknown');
+			const days = this.leaveDays(e, ask, asked.rule, rulesOn);
+			if (ask.half && !asked.rule.taking.halfDays) throw refuse('leave_no_half_days');
+			if (asked.rule.taking.noticeDays && ask.from < addDays(today, asked.rule.taking.noticeDays))
+				throw refuse('leave_notice');
+			if (!days.length) throw refuse('leave_no_working_days');
+			const asking = ask.half ? 0.5 : days.length;
+			const most =
+				asked.rule.credit.kind === 'on_request'
+					? asked.rule.credit.days - asked.waiting
+					: asked.left === null || asked.rule.taking.canGoNegative
+						? Number.POSITIVE_INFINITY
+						: asked.left - asked.waiting;
+			if (asking > most) throw refuse('leave_not_enough');
+			const next: { day: AttendanceDay; over: number | null }[] = [];
+			for (const d of days) {
+				const saved = await this.days.get(e.id, d);
+				const change: DayChange = {
+					status: ask.half ? 'half' : 'leave',
+					leaveKey: ask.leaveKey,
+					inAt: null,
+					outAt: null,
+					reason: ask.reason || 'Leave asked for',
+				};
+				const base = saved ?? blankDay(e, d);
+				next.push({
+					day: direct
 						? {
-								...changedDay(
-									saved ?? blankDay(e, d),
-									change,
-									(await this.monthContext(monthOf(d))).shiftFor(e),
-									true,
-								),
+								...changedDay(base, change, rulesOn(d).shiftFor(e), true),
 								changedBy: userId,
 								pending: null,
 							}
-						: {
-								...(saved ?? blankDay(e, d)),
-								pending: { ...change, askedBy: userId, askedAt: now.toISOString() },
-							},
-					saved ? saved.version : null,
-				),
+						: { ...base, pending: { ...change, askedBy: userId, askedAt: now.toISOString() } },
+					over: saved ? saved.version : null,
+				});
+			}
+			const done = await this.saveDays(next, step);
+			await this.log(
+				userId,
+				direct ? 'attendance.leave.apply' : 'attendance.leave.ask',
+				{ type: 'employee', id: e.id },
+				[],
+				{ leaveKey: ask.leaveKey, from: ask.from, to: ask.to, days: asking, reason: ask.reason },
+				now,
+				step,
 			);
-		}
-		await this.log(
-			userId,
-			direct ? 'attendance.leave.apply' : 'attendance.leave.ask',
-			{ type: 'employee', id: e.id },
-			[],
-			{ leaveKey: ask.leaveKey, from: ask.from, to: ask.to, days: asking, reason: ask.reason },
-			now,
-		);
-		return out;
+			return done;
+		});
 	}
 
 	/**
 	 * AT1: the days a leave asked for covers: the person's weekly offs, holidays and the days their location is closed
 	 * are left out unless the type counts them, as the leave form leaves them out (one count for both ways of asking).
 	 */
-	private async leaveDays(e: Employee, ask: LeaveAsk, rule: LeaveRule): Promise<string[]> {
-		const calendars = new Map<
-			string,
-			{ offDays: string[]; holidays: { day: string }[]; closures: { day: string }[] }
-		>();
+	private leaveDays(e: Employee, ask: LeaveAsk, rule: LeaveRule, rulesOn: (day: string) => MonthRules): string[] {
 		const out: string[] = [];
 		for (let d = ask.from; d <= ask.to; d = dayAfter(d)) {
 			if (!rule.taking.countOffsBetween) {
-				const month = monthOf(d);
 				// The person's own weekly offs (their own shift), not only the store's.
-				const calendar = calendars.get(month) ?? (await this.monthContext(month)).calendarFor(e);
-				calendars.set(month, calendar);
+				const calendar = rulesOn(d).calendarFor(e);
 				const nobodyWorks =
 					calendar.offDays.includes(d) ||
 					calendar.holidays.some((h) => h.day === d) ||
@@ -866,7 +1033,7 @@ export class AttendanceDaysService {
 		locationId: string,
 		now = new Date(),
 	): Promise<AttendanceMonthGrid> {
-		await this.inScope(principal, locationId);
+		const who = await this.inScope(principal, locationId);
 		const today = istDay(now);
 		const everyone = await this.employees.list();
 		const people = everyone.filter((e) => e.locationId === locationId && onRoll(e, month));
@@ -895,6 +1062,7 @@ export class AttendanceDaysService {
 					employeeId: e.id,
 					name: e.name,
 					code: e.code ?? '',
+					own: isOwnRecord(who, e),
 					joinedOn: e.joinedOn,
 					leftOn: e.leftOn ?? null,
 					shift: shiftWords(e, location, context.shiftFor(e)),
@@ -964,64 +1132,55 @@ export class AttendanceDaysService {
 
 	/**
 	 * AT2: lock the month from the days: each person on the roll counted (days nobody marked absent, weekly offs and
-	 * holidays paid), for the payroll run; refused while a change waits for approval or a day is incomplete.
+	 * holidays paid), for the payroll run; refused while a change waits for approval or a day is incomplete. The days are
+	 * read in the step that locks, with the month's turn taken, so what is locked is what stands on them.
 	 */
 	async lock(principal: AuthenticatedPrincipal | undefined, month: string, now = new Date()): Promise<Attendance> {
-		const saved = await this.months.get(month);
-		if (saved?.lockedAt) throw refuse('attendance_locked');
+		await this.refuseLocked(month);
 		// Not from the month's last day on: with the last days closed, a month is locked and paid on its last working day.
 		await this.judge('attendance.month', principal, null, month, now, 'month');
-		const days = await this.days.month(month, {});
-		if (days.some((d) => d.pending)) throw refuse('attendance_requests_waiting');
-		if (days.some((d) => isSet(d) && d.status === 'incomplete')) throw refuse('attendance_days_incomplete');
-		const context = await this.monthContext(month);
-		// Brief 26 N8: a day with no answer is never guessed: every open day is marked, or the location closed, first.
-		const roll = (await this.employees.list()).filter((e) => onRoll(e, month));
-		if (
-			roll.some(
-				(e) =>
-					this.count(
-						month,
-						e,
-						days.filter((d) => d.employeeId === e.id),
-						context,
-					).unmarked > 0,
-			)
-		)
-			throw refuse('attendance_days_unmarked');
-		const counted = [];
-		for (const e of (await this.employees.list()).filter((x) => onRoll(x, month)))
-			counted.push({
-				e,
-				...(await this.row(
+		return this.inStep(async (step) => {
+			const saved = (await this.inTurn([month], step))[0] ?? null;
+			if (saved?.lockedAt) throw refuse('attendance_locked');
+			const days = await this.days.month(month, {});
+			if (days.some((d) => d.pending)) throw refuse('attendance_requests_waiting');
+			if (days.some((d) => isSet(d) && d.status === 'incomplete')) throw refuse('attendance_days_incomplete');
+			const context = await this.monthContext(month);
+			const roll = (await this.employees.list())
+				.filter((e) => onRoll(e, month))
+				.map((e) => ({ e, own: days.filter((d) => d.employeeId === e.id) }));
+			// Brief 26 N8: a day with no answer is never guessed: every open day is marked, or the location closed, first.
+			if (roll.some(({ e, own }) => this.count(month, e, own, context).unmarked > 0))
+				throw refuse('attendance_days_unmarked');
+			const rows: AttendanceRow[] = [];
+			for (const { e, own } of roll) {
+				const { row, penalty, credited } = await this.row(month, e, own, context);
+				await this.keepPenalty(e, month, penalty, credited, step);
+				rows.push(row);
+			}
+			const locked = await this.saveMonth(
+				{
 					month,
-					e,
-					days.filter((d) => d.employeeId === e.id),
-					context,
-				)),
-			});
-		const rows = counted.map((c) => c.row);
-		const locked = await this.saveMonth(
-			{
-				month,
-				daysInMonth: daysOfMonth(month).length,
-				rows,
-				lockedAt: now.toISOString(),
-				lockedBy: principal?.userId ?? null,
-				version: saved?.version ?? 0,
-			},
-			saved ? saved.version : null,
-		);
-		for (const c of counted) await this.keepPenalty(c.e, month, c.penalty, c.credited);
-		await this.log(
-			locked.lockedBy,
-			'attendance.month.lock',
-			{ type: 'attendanceMonth', id: month },
-			[],
-			{ people: rows.length },
-			now,
-		);
-		return locked;
+					daysInMonth: daysOfMonth(month).length,
+					rows,
+					lockedAt: now.toISOString(),
+					lockedBy: principal?.userId ?? null,
+					version: saved?.version ?? 0,
+				},
+				saved ? saved.version : null,
+				step,
+			);
+			await this.log(
+				locked.lockedBy,
+				'attendance.month.lock',
+				{ type: 'attendanceMonth', id: month },
+				[],
+				{ people: rows.length },
+				now,
+				step,
+			);
+			return locked;
+		});
 	}
 
 	/** A day's change with its times as they are kept: never on another day, and never ahead of now. */
@@ -1031,45 +1190,50 @@ export class AttendanceDaysService {
 		return { ...change, ...times };
 	}
 
-	/** AT3: change a day: at once with "attendance.edit", otherwise as a request waiting for approval. */
+	/** AT3: change a day: at once with "attendance.edit", otherwise, or when it is one's own, as a request that waits. */
 	async change(
 		principal: AuthenticatedPrincipal | undefined,
 		employeeId: string,
 		day: string,
-		sent: DayChange,
+		{ version, ...sent }: DayChangeWrite,
 		now = new Date(),
 	): Promise<AttendanceDay> {
 		const e = (await this.employees.list()).find((x) => x.id === employeeId);
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.inScope(principal, e.locationId);
-		const locked = await this.lockedFor(who, monthOf(day));
 		const field = plansDayOff(sent) ? 'attendance.leaveDayFor' : 'attendance.changedDay';
 		await this.judge(field, principal, e, day, now);
 		const change = this.typed(day, sent, now);
 		const saved = await this.days.get(employeeId, day);
+		if ((saved?.version ?? null) !== version)
+			throw new ConflictException(accountsRefusal('attendance_day_changed'));
 		const base = saved ?? blankDay(e, day);
 		const shift = (await this.monthContext(monthOf(day))).shiftFor(e);
-		const next: AttendanceDay = who.permissions.includes('attendance.edit')
+		const direct = this.atOnce(who, e);
+		const next: AttendanceDay = direct
 			? { ...changedDay(base, change, shift, false), changedBy: who.userId, pending: null }
 			: { ...base, pending: { ...change, askedBy: who.userId, askedAt: now.toISOString() } };
-		const done = await this.saveOrConflict(next, saved ? saved.version : null);
-		if (locked) await this.recount(locked, e);
-		const direct = !next.pending;
-		await this.log(
-			who.userId,
-			direct ? 'attendance.day.change' : 'attendance.day.ask',
-			{ type: 'attendanceDay', id: done.id },
-			direct ? dayDiffs(base, change) : [],
-			{
-				employeeId,
-				day,
-				reason: change.reason,
-				afterLock: !!locked,
-				...(direct ? {} : { asked: change.status }),
-			},
-			now,
-		);
-		return done;
+		return this.inStep(async (step) => {
+			const locked = await this.lockedFor(who, monthOf(day), step, direct);
+			const done = await this.saveOrConflict(next, version, step);
+			if (locked) await this.recount(locked, [e], step);
+			await this.log(
+				who.userId,
+				direct ? 'attendance.day.change' : 'attendance.day.ask',
+				{ type: 'attendanceDay', id: done.id },
+				direct ? dayDiffs(base, change) : [],
+				{
+					employeeId,
+					day,
+					reason: change.reason,
+					afterLock: !!locked,
+					...(direct ? {} : { asked: change.status }),
+				},
+				now,
+				step,
+			);
+			return done;
+		});
 	}
 
 	/** AT2: the stores in the user's charge, for the store picker (every active one for those who see all). */
@@ -1085,7 +1249,7 @@ export class AttendanceDaysService {
 		return this.days.pending(await this.scope(principal));
 	}
 
-	/** AT3: approve or turn down a waiting change; nobody decides their own. */
+	/** AT3: approve or turn down a waiting change; nobody decides what they asked for, nor a change to their own days. */
 	async decide(
 		principal: AuthenticatedPrincipal | undefined,
 		employeeId: string,
@@ -1098,25 +1262,29 @@ export class AttendanceDaysService {
 		const who = await this.inScope(principal, saved.locationId);
 		if (saved.pending.askedBy === who.userId)
 			throw new ForbiddenException(accountsRefusal('attendance_own_request'));
-		const locked = await this.lockedFor(who, monthOf(day));
-		const { askedBy: _a, askedAt: _b, ...change } = saved.pending;
 		const e = (await this.employees.list()).find((x) => x.id === employeeId);
+		if (isOwnRecord(who, e)) throw new ForbiddenException(accountsRefusal('attendance_own_record'));
+		const { askedBy, askedAt: _b, ...change } = saved.pending;
 		const context = await this.monthContext(monthOf(day));
 		const shift = e ? context.shiftFor(e) : context.shiftFor({ locationId: saved.locationId });
 		const next: AttendanceDay = approve
 			? { ...changedDay(saved, change, shift, true), changedBy: who.userId, pending: null }
 			: { ...saved, pending: null };
-		const done = await this.saveOrConflict(next, saved.version);
-		if (locked && approve && e) await this.recount(locked, e);
-		await this.log(
-			who.userId,
-			approve ? 'attendance.day.approve' : 'attendance.day.reject',
-			{ type: 'attendanceDay', id: done.id },
-			approve ? dayDiffs(saved, change) : [],
-			{ employeeId, day, askedBy: saved.pending.askedBy, reason: change.reason, afterLock: !!locked },
-			now,
-		);
-		return done;
+		return this.inStep(async (step) => {
+			const locked = await this.lockedFor(who, monthOf(day), step);
+			const done = await this.saveOrConflict(next, saved.version, step);
+			if (locked && approve && e) await this.recount(locked, [e], step);
+			await this.log(
+				who.userId,
+				approve ? 'attendance.day.approve' : 'attendance.day.reject',
+				{ type: 'attendanceDay', id: done.id },
+				approve ? dayDiffs(saved, change) : [],
+				{ employeeId, day, askedBy, reason: change.reason, afterLock: !!locked },
+				now,
+				step,
+			);
+			return done;
+		});
 	}
 
 	/* ------------------------------------------------------------ brief 26 N5-N8: the calendar and the lock */
@@ -1137,16 +1305,16 @@ export class AttendanceDaysService {
 	}
 
 	/** A locked month's people at some locations counted again after their calendar changed. */
-	private async recountAt(locked: Attendance | null, locationIds: readonly string[]): Promise<void> {
+	private async recountAt(
+		locked: Attendance | null,
+		locationIds: readonly string[],
+		context: TransactionContext,
+	): Promise<void> {
 		if (!locked) return;
 		const people = (await this.employees.list()).filter(
 			(e) => locationIds.includes(e.locationId) && onRoll(e, locked.month),
 		);
-		let current = locked;
-		for (const e of people) {
-			await this.recount(current, e);
-			current = (await this.months.get(locked.month)) as Attendance;
-		}
+		await this.recount(locked, people, context);
 	}
 
 	/**
@@ -1164,42 +1332,49 @@ export class AttendanceDaysService {
 		let who: AuthenticatedPrincipal | undefined;
 		for (const id of locationIds) who = await this.inScope(principal, id);
 		const by = who as AuthenticatedPrincipal;
-		const locked = await this.lockedFor(by, monthOf(day));
 		await this.judge('attendance.calendarDay', principal, null, day, now);
 		const at = now.toISOString();
-		const saved: CalendarDay[] = [];
+		const next: { entry: CalendarDay; over: number | null }[] = [];
 		for (const locationId of locationIds) {
 			const current = await store.get(locationId, day);
-			const entry: CalendarDay = {
-				id: `${locationId}_${day}`,
-				locationId,
-				day,
-				kind: write.kind,
-				reason: write.reason,
-				paid: write.kind === 'closed' ? write.paid : true,
-				rules: write.kind === 'extra' ? write.rules : [],
-				by: by.userId,
-				at,
-				version: current?.version ?? 0,
-			};
+			next.push({
+				entry: {
+					id: `${locationId}_${day}`,
+					locationId,
+					day,
+					kind: write.kind,
+					reason: write.reason,
+					paid: write.kind === 'closed' ? write.paid : true,
+					rules: write.kind === 'extra' ? write.rules : [],
+					by: by.userId,
+					at,
+					version: current?.version ?? 0,
+				},
+				over: current ? current.version : null,
+			});
+		}
+		return this.inStep(async (step) => {
+			const locked = await this.lockedFor(by, monthOf(day), step);
+			const saved: CalendarDay[] = [];
 			try {
-				saved.push(await store.save(entry, current ? current.version : null));
+				for (const { entry, over } of next) saved.push(await store.save(entry, over, step));
 			} catch (error) {
 				if (error instanceof Error && error.message === 'calendar_day_changed')
 					throw new ConflictException(accountsRefusal('calendar_day_changed'));
 				throw error;
 			}
-		}
-		await this.recountAt(locked, locationIds);
-		await this.log(
-			by.userId,
-			`attendance.calendar.${write.kind}`,
-			{ type: 'calendarDay', id: day },
-			[],
-			{ day, locationIds, reason: write.reason, afterLock: !!locked },
-			now,
-		);
-		return saved;
+			await this.recountAt(locked, locationIds, step);
+			await this.log(
+				by.userId,
+				`attendance.calendar.${write.kind}`,
+				{ type: 'calendarDay', id: day },
+				[],
+				{ day, locationIds, reason: write.reason, afterLock: !!locked },
+				now,
+				step,
+			);
+			return saved;
+		});
 	}
 
 	/** N6, N7: take a mark off a day. */
@@ -1211,27 +1386,32 @@ export class AttendanceDaysService {
 	): Promise<{ done: true }> {
 		const store = this.needCalendar();
 		const who = await this.inScope(principal, locationId);
-		const locked = await this.lockedFor(who, monthOf(day));
-		const current = await store.get(locationId, day);
-		if (!current) throw new NotFoundException(accountsRefusal('calendar_day_not_found'));
-		await store.remove(locationId, day);
-		await this.recountAt(locked, [locationId]);
-		await this.log(
-			who.userId,
-			'attendance.calendar.remove',
-			{ type: 'calendarDay', id: current.id },
-			[],
-			{ day, locationId, was: current.kind, afterLock: !!locked },
-			now,
-		);
-		return { done: true };
+		return this.inStep(async (step) => {
+			const locked = await this.lockedFor(who, monthOf(day), step);
+			// Read in the step: of two who take one mark off at the same moment, the second finds it gone.
+			const current = await store.get(locationId, day);
+			if (!current) throw new NotFoundException(accountsRefusal('calendar_day_not_found'));
+			await store.remove(locationId, day, step);
+			await this.recountAt(locked, [locationId], step);
+			await this.log(
+				who.userId,
+				'attendance.calendar.remove',
+				{ type: 'calendarDay', id: current.id },
+				[],
+				{ day, locationId, was: current.kind, afterLock: !!locked },
+				now,
+				step,
+			);
+			return { done: true };
+		});
 	}
 
 	/**
 	 * Brief 26 B1: a location's month from its biometric machine's report. The first call (no columns yet) returns the
 	 * report's headings to match; a preview lists each person's days, late days and problems, machine IDs nobody has
 	 * and days outside the month; Confirm marks the days against each person's shift and keeps the matched columns on
-	 * the location. A day already marked by hand is kept unless replaced; a locked month refuses an upload.
+	 * the location. A day already marked by hand is kept unless replaced; a request that waits on a day stays. Somebody
+	 * who has left is marked up to their last day. A locked month refuses an upload.
 	 */
 	async biometric(
 		principal: AuthenticatedPrincipal | undefined,
@@ -1281,8 +1461,17 @@ export class AttendanceDaysService {
 			this.days.month(write.month, { locationId: write.locationId }),
 		]);
 		const people = staff.flatMap((e) =>
-			e.locationId === write.locationId && e.machineId && (!e.leftOn || e.leftOn >= today)
-				? [{ employeeId: e.id, name: e.name, machineId: e.machineId, shift: ctx.shiftFor(e) }]
+			e.locationId === write.locationId && e.machineId && onRoll(e, write.month)
+				? [
+						{
+							employeeId: e.id,
+							name: e.name,
+							machineId: e.machineId,
+							shift: ctx.shiftFor(e),
+							joinedOn: e.joinedOn,
+							leftOn: e.leftOn ?? null,
+						},
+					]
 				: [],
 		);
 		const kept = new Map(saved.map((d) => [d.id, d] as const));
@@ -1290,17 +1479,17 @@ export class AttendanceDaysService {
 			rows,
 			month: write.month,
 			people,
-			saved: new Map(saved.map((d) => [d.id, { biometric: d.via === 'biometric' }] as const)),
+			saved: new Map(saved.filter(isSet).map((d) => [d.id, { biometric: d.via === 'biometric' }] as const)),
 			replaceHand: write.replaceHand,
 		});
 		const { days, ...found } = plan;
 		const preview = { headings, columns, ...found, toMark: days.length, marked: 0 };
 		if (!write.confirm) return preview;
-		for (const d of days) {
+		const next = days.map((d) => {
 			const before = kept.get(`${d.employeeId}_${d.day}`);
-			await this.saveOrConflict(
-				{
-					// Everyone read is at this location.
+			return {
+				day: {
+					// Everyone read is at this location. A request that waits on the day goes on waiting beside the marks.
 					...(before ?? blankDay({ id: d.employeeId, locationId: write.locationId }, d.day)),
 					status: d.status,
 					leaveKey: null,
@@ -1308,28 +1497,34 @@ export class AttendanceDaysService {
 					outAt: d.outAt,
 					lateMinutes: d.lateMinutes,
 					markedBy: who.userId,
-					pending: null,
-					via: 'biometric',
+					via: 'biometric' as const,
 				},
-				before ? before.version : null,
+				over: before ? before.version : null,
+			};
+		});
+		const { columns: matched } = write;
+		await this.inStep(async (step) => {
+			await this.stillOpen([write.month], step);
+			await this.saveDays(next, step);
+			if (matched)
+				await this.locations.save({ ...location, biometricColumns: matched }, location.updatedAt, {}, step);
+			await this.log(
+				who.userId,
+				'attendance.biometric.upload',
+				{ type: 'attendanceMonth', id: `${write.locationId}_${write.month}` },
+				[],
+				{ fileName: write.fileName, marked: days.length, replaceHand: write.replaceHand, via: 'biometric' },
+				now,
+				step,
 			);
-		}
-		if (write.columns)
-			await this.locations.save({ ...location, biometricColumns: write.columns }, location.updatedAt);
-		await this.log(
-			who.userId,
-			'attendance.biometric.upload',
-			{ type: 'attendanceMonth', id: `${write.locationId}_${write.month}` },
-			[],
-			{ fileName: write.fileName, marked: days.length, replaceHand: write.replaceHand, via: 'biometric' },
-			now,
-		);
+		});
 		return { ...preview, marked: days.length };
 	}
 
 	/**
 	 * N8: one click for a day: everyone at the location on the roll and not yet marked that day gets the status, with
-	 * the reason; only someone who may change days at once.
+	 * the reason; only someone who may change days at once. Their own day is asked for instead, and waits for somebody
+	 * else; in a locked month, which takes no request, it stays as it was.
 	 */
 	async markEveryone(
 		principal: AuthenticatedPrincipal | undefined,
@@ -1340,7 +1535,6 @@ export class AttendanceDaysService {
 	): Promise<{ marked: number }> {
 		const who = await this.inScope(principal, locationId);
 		if (!who.permissions.includes('attendance.edit')) throw new ForbiddenException(accountsRefusal('forbidden'));
-		const locked = await this.lockedFor(who, monthOf(day));
 		await this.judge('attendance.changedDay', principal, null, day, now);
 		const records = await this.days.month(monthOf(day), { locationId });
 		const people = (await this.employees.list()).filter(
@@ -1351,7 +1545,8 @@ export class AttendanceDaysService {
 				(!e.leftOn || e.leftOn >= day),
 		);
 		const context = await this.monthContext(monthOf(day));
-		let marked = 0;
+		const next: { day: AttendanceDay; over: number | null }[] = [];
+		const own: { day: AttendanceDay; over: number | null }[] = [];
 		for (const e of people) {
 			const saved = records.find((d) => d.employeeId === e.id && d.day === day);
 			if (saved && isSet(saved)) continue;
@@ -1363,28 +1558,45 @@ export class AttendanceDaysService {
 				...calendar.closures.map((c) => c.day),
 			];
 			if (free.includes(day)) continue;
-			await this.saveOrConflict(
-				{
-					...(saved ?? blankDay(e, day)),
-					status: write.status,
-					changedBy: who.userId,
-					reason: write.reason,
-					pending: null,
-				},
-				saved ? saved.version : null,
-			);
-			marked += 1;
+			const base = saved ?? blankDay(e, day);
+			const over = saved ? saved.version : null;
+			if (!isOwnRecord(who, e)) {
+				const set = { status: write.status, changedBy: who.userId, reason: write.reason, pending: null };
+				next.push({ day: { ...base, ...set }, over });
+				continue;
+			}
+			if (saved?.pending) continue;
+			const change: DayChange = { ...write, leaveKey: null, inAt: null, outAt: null };
+			const pending = { ...change, askedBy: who.userId, askedAt: now.toISOString() };
+			own.push({ day: { ...base, pending }, over });
 		}
-		await this.recountAt(locked, [locationId]);
-		await this.log(
-			who.userId,
-			'attendance.day.everyone',
-			{ type: 'attendanceDay', id: `${locationId}_${day}` },
-			[],
-			{ locationId, day, status: write.status, marked, reason: write.reason, afterLock: !!locked },
-			now,
-		);
-		return { marked };
+		const marked = next.length;
+		return this.inStep(async (step) => {
+			const locked = await this.lockedFor(who, monthOf(day), step);
+			const asked = locked ? [] : own;
+			await this.saveDays([...next, ...asked], step);
+			await this.recountAt(locked, [locationId], step);
+			for (const { day: mine } of asked)
+				await this.log(
+					who.userId,
+					'attendance.day.ask',
+					{ type: 'attendanceDay', id: mine.id },
+					[],
+					{ employeeId: mine.employeeId, day, reason: write.reason, afterLock: false, asked: write.status },
+					now,
+					step,
+				);
+			await this.log(
+				who.userId,
+				'attendance.day.everyone',
+				{ type: 'attendanceDay', id: `${locationId}_${day}` },
+				[],
+				{ locationId, day, status: write.status, marked, reason: write.reason, afterLock: !!locked },
+				now,
+				step,
+			);
+			return { marked };
+		});
 	}
 
 	private need(): PenaltiesService {
@@ -1400,7 +1612,7 @@ export class AttendanceDaysService {
 		now = new Date(),
 	): Promise<PenaltyMonthView> {
 		const penalties = this.need();
-		await this.inScope(principal, locationId);
+		const who = await this.inScope(principal, locationId);
 		const context = await this.monthContext(month);
 		const people = (await this.employees.list()).filter((e) => e.locationId === locationId && onRoll(e, month));
 		const rows = [];
@@ -1413,6 +1625,7 @@ export class AttendanceDaysService {
 			rows.push({
 				employeeId: e.id,
 				name: e.name,
+				own: isOwnRecord(who, e),
 				setName: set?.name ?? null,
 				fired,
 				corrections: taken.record?.corrections ?? [],
@@ -1431,8 +1644,8 @@ export class AttendanceDaysService {
 
 	/**
 	 * PN3, PN-D2: correct a month's penalties: add one (in a month the person worked in, this one at the latest), change
-	 * one's days, or cancel one, with a reason. With "attendance.edit" it applies at once; otherwise it waits on the
-	 * worklist of someone who approves attendance.
+	 * one's days, or cancel one, with a reason. With "attendance.edit" it applies at once; otherwise, or to one's own
+	 * month, it waits on the worklist of someone who approves attendance.
 	 */
 	async correctPenalty(
 		principal: AuthenticatedPrincipal | undefined,
@@ -1446,13 +1659,12 @@ export class AttendanceDaysService {
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.inScope(principal, e.locationId);
 		if (write.kind === 'add') await this.judge('attendance.month', principal, e, month, now, 'month');
-		const locked = await this.lockedFor(who, month);
 		if (write.kind !== 'add') {
 			const { fired } = await penalties.fired(e, month);
 			if (!fired.some((f) => f.id === write.penaltyId && f.action.kind !== 'warning'))
 				throw new NotFoundException(accountsRefusal('penalty_not_found'));
 		}
-		const direct = who.permissions.includes('attendance.edit');
+		const direct = this.atOnce(who, e);
 		const at = now.toISOString();
 		const correction: PenaltyCorrection = {
 			id: `pc_${randomUUID()}`,
@@ -1465,19 +1677,26 @@ export class AttendanceDaysService {
 		};
 		const record = await penalties.store.get(e.id, month);
 		const base = record ?? blankPenaltyMonth(e, month);
-		await this.savePenalty(
-			{ ...base, corrections: [...base.corrections, correction] },
-			record ? record.version : null,
-		);
-		if (locked && direct) await this.recount(locked, e);
-		await this.log(
-			who.userId,
-			direct ? 'attendance.penalty.correct' : 'attendance.penalty.ask',
-			{ type: 'penaltyMonth', id: base.id },
-			[],
-			{ employeeId, month, ...write, afterLock: !!locked },
-			now,
-		);
+		const correct = async (step: TransactionContext) => {
+			const locked = await this.lockedFor(who, month, step, direct);
+			await this.savePenalty(
+				{ ...base, corrections: [...base.corrections, correction] },
+				record ? record.version : null,
+				step,
+			);
+			if (locked) await this.recount(locked, [e], step);
+			await this.log(
+				who.userId,
+				direct ? 'attendance.penalty.correct' : 'attendance.penalty.ask',
+				{ type: 'penaltyMonth', id: base.id },
+				[],
+				{ employeeId, month, ...write, afterLock: !!locked },
+				now,
+				step,
+			);
+			return correction;
+		};
+		await addingOnce(this.transactions, 'penaltyCorrection', correct, ({ id }) => ({ id }));
 		return (await penalties.store.get(e.id, month)) as PenaltyMonth;
 	}
 
@@ -1513,7 +1732,7 @@ export class AttendanceDaysService {
 		);
 	}
 
-	/** PN3: approve or turn down a waiting penalty correction; nobody decides their own. */
+	/** PN3: approve or turn down a waiting penalty correction; nobody decides what they asked for, nor on their own month. */
 	async decidePenalty(
 		principal: AuthenticatedPrincipal | undefined,
 		employeeId: string,
@@ -1528,7 +1747,8 @@ export class AttendanceDaysService {
 		if (!record || !waiting) throw new NotFoundException(accountsRefusal('penalty_nothing_waiting'));
 		const who = await this.inScope(principal, record.locationId);
 		if (waiting.askedBy === who.userId) throw new ForbiddenException(accountsRefusal('attendance_own_request'));
-		const locked = await this.lockedFor(who, month);
+		const e = (await this.employees.list()).find((x) => x.id === employeeId);
+		if (isOwnRecord(who, e)) throw new ForbiddenException(accountsRefusal('attendance_own_record'));
 		const at = now.toISOString();
 		const corrections = record.corrections.map((c) =>
 			c.id === correctionId
@@ -1540,17 +1760,20 @@ export class AttendanceDaysService {
 					}
 				: c,
 		);
-		await this.savePenalty({ ...record, corrections }, record.version);
-		const e = (await this.employees.list()).find((x) => x.id === employeeId);
-		if (locked && approve && e) await this.recount(locked, e);
-		await this.log(
-			who.userId,
-			approve ? 'attendance.penalty.approve' : 'attendance.penalty.reject',
-			{ type: 'penaltyMonth', id: record.id },
-			[],
-			{ employeeId, month, askedBy: waiting.askedBy, ...waiting.change, afterLock: !!locked },
-			now,
-		);
+		await this.inStep(async (step) => {
+			const locked = await this.lockedFor(who, month, step);
+			await this.savePenalty({ ...record, corrections }, record.version, step);
+			if (locked && approve && e) await this.recount(locked, [e], step);
+			await this.log(
+				who.userId,
+				approve ? 'attendance.penalty.approve' : 'attendance.penalty.reject',
+				{ type: 'penaltyMonth', id: record.id },
+				[],
+				{ employeeId, month, askedBy: waiting.askedBy, ...waiting.change, afterLock: !!locked },
+				now,
+				step,
+			);
+		});
 		return (await penalties.store.get(employeeId, month)) as PenaltyMonth;
 	}
 }
@@ -1605,6 +1828,7 @@ export class AttendanceDaysController {
 
 	@NotPlaceBound('the reader asks for their own leave')
 	@Post('me/leave')
+	@AddsOnce<AttendanceDaysController>('leaveRequest', ({ attendance }, { added }) => attendance.requested(added))
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceAskLeave', summary: 'Ask for leave (AT1)' })
 	askLeave(@Body(new ZodValidationPipe(LeaveAsk)) body: LeaveAsk, @Principal() principal?: AuthenticatedPrincipal) {
@@ -1622,6 +1846,7 @@ export class AttendanceDaysController {
 
 	@AtPlace('employee', 'act', 'employeeId')
 	@Post('leave/:employeeId')
+	@AddsOnce<AttendanceDaysController>('leaveRequest', ({ attendance }, { added }) => attendance.requested(added))
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendanceLeaveFor', summary: 'Apply leave for someone, or ask for it (N3)' })
 	leaveFor(
@@ -1650,7 +1875,7 @@ export class AttendanceDaysController {
 	@ApiOperation({ operationId: 'attendanceChange', summary: 'Change a day, or ask for the change (AT3)' })
 	change(
 		@Param(new ZodValidationPipe(AttendanceDayParams)) p: z.infer<typeof AttendanceDayParams>,
-		@Body(new ZodValidationPipe(DayChange)) body: DayChange,
+		@Body(new ZodValidationPipe(DayChangeWrite)) body: DayChangeWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.change(principal, p.employeeId, p.day, body);
@@ -1782,6 +2007,9 @@ export class AttendanceDaysController {
 
 	@AtPlace('employee', 'act', 'employeeId')
 	@Post('penalties/:employeeId/:month')
+	@AddsOnce<AttendanceDaysController>('penaltyCorrection', ({ attendance }, { params }) =>
+		attendance.penaltyMonth(String(params['employeeId']), String(params['month'])),
+	)
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendancePenaltyCorrect', summary: 'Correct a month’s penalties, or ask to (PN3)' })
 	correctPenalty(

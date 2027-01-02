@@ -10,6 +10,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { EINVOICE_TURNOVER, GSTR9C_TURNOVER, GSTR9_TURNOVER } from '../company/registration-limits';
+import { dayBefore } from '../days/days';
 import { COMMISSION_LEDGERS, PAYROLL_EXPENSE_ROLES } from './first-use-roles';
 
 /**
@@ -646,6 +647,31 @@ export const DUE_DATES_V2: TaxRuleSetContent = {
 			'CGST Rules 2017 rule 65; to be confirmed by the CA.',
 		),
 	],
+};
+
+/** The first day of 2024-25, the first financial year whose GSTR-4 has until 30 June. */
+const GSTR4_BY_JUNE_FROM = '2024-04-01';
+
+/**
+ * RS-DUE v3 (26 Dec 2026): v2's rules, with GSTR-4 due on 30 June after the year from 2024-25 on, and on 30 April for
+ * the years before it (rule 62(1), its proviso put in by Notification 12/2024-Central Tax of 10 July 2024).
+ */
+export const DUE_DATES_V3: TaxRuleSetContent = {
+	...DUE_DATES_V2,
+	entries: DUE_DATES_V2.entries.flatMap((entry): TaxRuleEntry[] =>
+		entry.key === 'gstr4_annual'
+			? [
+					{ ...entry, to: dayBefore(GSTR4_BY_JUNE_FROM) },
+					dueRule(
+						entry.key,
+						entry.name,
+						{ returnType: 'GSTR-4', scheme: null, day: 30, monthsAfter: 3, states: [], period: null },
+						'CGST Rules 2017 rule 62(1) proviso, inserted by Notification 12/2024-Central Tax, for 2024-25 onwards; to be confirmed by the CA.',
+						GSTR4_BY_JUNE_FROM,
+					),
+				]
+			: [entry],
+	),
 };
 
 /* ---------------------------------------------------------------------------------------------- */

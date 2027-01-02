@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -121,6 +122,8 @@ describe('a business’s statement as a customer, for the Export menu (EX1)', ()
 				['2026-11-02', 'INV/26-27/000101', 2_000, null, 2_000, '2026-12-02'],
 				['2026-11-10', 'receipt', null, 500, 1_500, null],
 			],
+			days: ['2026-11-02', '2026-11-10'],
+			balance: { column: 4, words: 1 },
 			kinds: { 2: 'money', 3: 'money', 4: 'money' },
 			area: 'accounts',
 		});
@@ -186,6 +189,20 @@ describe('a business’s statement as a customer, for the Export menu (EX1)', ()
 		expect([rows[0]?.[4], rows.at(-1)?.[4]]).toEqual([10, 4_300]);
 		expect(businesses.ledger).toHaveBeenLastCalledWith('biz_1', { side: 'receivable', page: 3, pageSize: 200 });
 	});
+
+	it('waits out too many calls', async () => {
+		const { page, businesses } = mount();
+		await settle();
+		const read = (_id: string, q: { page: number; pageSize: number }) =>
+			of({ total: 2, rows: [{ ...LEDGER.rows[0], id: `led_${q.page}`, balanceINR: q.page }] });
+		businesses.ledger.mockImplementation(
+			refusedOnce((_id, q) => q.pageSize === 200 && q.page === 2, read) as never,
+		);
+		expect((await page.statementSource())?.rows).toHaveLength(2);
+		expect(businesses.ledger.mock.calls.slice(-3)).toEqual(
+			[1, 2, 2].map((n) => ['biz_1', { side: 'receivable', page: n, pageSize: 200 }]),
+		);
+	});
 });
 
 describe('a business’s statement as a supplier, for the Export menu (EX1)', () => {
@@ -200,6 +217,8 @@ describe('a business’s statement as a supplier, for the Export menu (EX1)', ()
 			title: 'Nadia Weavers Co-op',
 			header: ['date', 'document', 'details', 'bill_amount', 'paid_or_credited', 'balance'],
 			rows: [[expect.any(String), 'PE/26-27/00031', 'Sarees', 40_000, null, 40_000]],
+			days: ['2026-11-01'],
+			balance: { column: 5, words: 2 },
 			area: 'accounts',
 		});
 	});

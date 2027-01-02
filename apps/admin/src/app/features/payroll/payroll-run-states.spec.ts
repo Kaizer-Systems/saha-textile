@@ -147,6 +147,12 @@ describe('the payroll run’s States (ST1)', () => {
 		expect(el<HTMLButtonElement>(fixture, '#run_publish')?.disabled).toBe(true);
 		const [joined, left] = bodyRows(fixture).map((r) => r.querySelector('small')?.textContent?.trim());
 		expect([joined, left]).toEqual(['payroll_joined_on', 'payroll_left_on']);
+		// The pension scheme ends inside the month for one of them; the other isn't in it at all, which says nothing.
+		const ends = await opened(
+			run({ rows: [row('e1', { pensionTo: '2026-11-09' }), row('e2', { pensionTo: null })] }),
+		);
+		const [ended, outside] = bodyRows(ends.fixture).map((r) => r.querySelector('small')?.textContent?.trim());
+		expect([ended, outside]).toEqual(['payroll_pension_to', undefined]);
 		const right = await opened(run({ paidBeyondEmployment: [] }));
 		expect(el(right.fixture, '#run_paid_beyond')).toBeNull();
 		expect(bodyRows(right.fixture)[0]?.querySelector('small')).toBeNull();

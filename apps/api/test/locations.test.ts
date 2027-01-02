@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import type { Location, LocationWrite, AdminUserLocations } from '@saha-textile/contracts';
+import type { Location, LocationUpdate, LocationWrite, AdminUserLocations } from '@saha-textile/contracts';
 import type { CompanyRepository, LocationRepository, ShopDetailsRepository } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -85,6 +85,7 @@ const shop: ShopDetailsRepository = {
 			pin: '700124',
 		}) as never,
 	save: async () => undefined,
+	nameHome: async () => undefined,
 };
 const company = (regState: string | null): CompanyRepository =>
 	({
@@ -117,6 +118,11 @@ const write = (patch: Partial<LocationWrite> = {}): LocationWrite => ({
 	active: true,
 	expectedUpdatedAt: null,
 	...patch,
+});
+/** A change over the copy the form was filled from. */
+const over = ({ updatedAt }: Location, patch: Partial<LocationWrite> = {}): LocationUpdate => ({
+	...write(patch),
+	expectedUpdatedAt: updatedAt,
 });
 // A store manager has the coarse `admin` role too: the session guard says on every request who is an Administrator.
 const person = (userId: string, administrator: boolean) =>
@@ -168,21 +174,21 @@ describe('locations (accounts brief K, L)', () => {
 		const refusal = { response: { issues: [{ code: 'closes_too_early' }] } };
 		await expect(service.create(write({ hours: hours('20:00', '10:00') }), null)).rejects.toMatchObject(refusal);
 		const made = await service.create(write({ hours: hours('10:00', '20:00') }), null);
-		await expect(service.update(made.id, write({ hours: hours('10:00', '10:00') }), null)).rejects.toMatchObject(
-			refusal,
-		);
+		await expect(
+			service.update(made.id, over(made, { hours: hours('10:00', '10:00') }), null),
+		).rejects.toMatchObject(refusal);
 		expect((await repo.get(made.id))?.hours).toEqual(hours('10:00', '20:00'));
 		// Kept from the time hours were typed: another change of the location goes through, a change of the row doesn't.
 		repo.rows.set(made.id, { ...made, hours: hours('20:00', '10:00') });
 		const other = await service.update(
 			made.id,
-			write({ phone: '9830011111', hours: hours('20:00', '10:00') }),
+			over(made, { phone: '9830011111', hours: hours('20:00', '10:00') }),
 			null,
 		);
 		expect(other).toMatchObject({ phone: '9830011111', hours: hours('20:00', '10:00') });
-		await expect(service.update(made.id, write({ hours: hours('20:00', '10:15') }), null)).rejects.toMatchObject(
-			refusal,
-		);
+		await expect(
+			service.update(made.id, over(made, { hours: hours('20:00', '10:15') }), null),
+		).rejects.toMatchObject(refusal);
 	});
 
 	it('shows staff only where they work, with a fixed chip; owners may pick all', async () => {
@@ -235,7 +241,11 @@ describe('the default stock location with many API copies (N-12)', () => {
 			const [first] = await service.list(admin);
 			expect(await there.defaultLocation()).toBe(first?.id);
 			const second = await service.create(write({ shipsOnline: true }), null);
-			await service.update(first?.id ?? '', { ...write({ shortCode: 'BAR', shipsOnline: false }) }, null);
+			await service.update(
+				first?.id ?? '',
+				over(first as Location, { shortCode: 'BAR', shipsOnline: false }),
+				null,
+			);
 			// Copy B never saved anything: the change record drops its default at once.
 			await vi.waitFor(async () => expect(await there.defaultLocation()).toBe(second.id));
 			await service.setActive(second.id, false, null);

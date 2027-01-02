@@ -39,6 +39,7 @@ import {
 	type AuthSessionDoc,
 	CustomerModel,
 	EmailVerificationTokenModel,
+	heldAs,
 	loadPasswordHash,
 	OAuthStateModel,
 	type OAuthStateDoc,
@@ -99,6 +100,7 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 	async findByRefreshTokenHash(hash: string): Promise<AuthSession | null> {
 		const doc = await AuthSessionModel.findOne({ refreshTokenHash: hash })
 			.select(SESSION_SECRETS)
+			.session(sessionFrom() ?? null)
 			.lean<AuthSessionDoc>()
 			.exec();
 		return doc ? toSession(doc) : null;
@@ -117,10 +119,8 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 	}
 
 	async listActiveForUser(userId: string, audience?: SessionAudience): Promise<AuthSession[]> {
-		const docs = await AuthSessionModel.find({
-			userId,
-			revokedAt: null,
-			...(audience ? { audience } : {}),
+		const docs = await AuthSessionModel.find({ userId, revokedAt: null, ...(audience ? { audience } : {}) }, null, {
+			session: sessionFrom(),
 		})
 			.select(SESSION_SECRETS)
 			.sort({ lastSeenAt: -1 })
@@ -132,19 +132,22 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 	async create(session: AuthSession): Promise<AuthSession> {
 		const { id, createdAt, lastSeenAt, expiresAt, absoluteExpiresAt, revokedAt, lastActiveAt, lockedAt, ...rest } =
 			session;
-		await AuthSessionModel.create([
-			{
-				_id: id,
-				...rest,
-				createdAt: new Date(createdAt),
-				lastSeenAt: new Date(lastSeenAt),
-				expiresAt: new Date(expiresAt),
-				absoluteExpiresAt: new Date(absoluteExpiresAt),
-				revokedAt: revokedAt ? new Date(revokedAt) : null,
-				lastActiveAt: lastActiveAt ? new Date(lastActiveAt) : null,
-				lockedAt: lockedAt ? new Date(lockedAt) : null,
-			},
-		]);
+		await AuthSessionModel.create(
+			[
+				{
+					_id: id,
+					...rest,
+					createdAt: new Date(createdAt),
+					lastSeenAt: new Date(lastSeenAt),
+					expiresAt: new Date(expiresAt),
+					absoluteExpiresAt: new Date(absoluteExpiresAt),
+					revokedAt: revokedAt ? new Date(revokedAt) : null,
+					lastActiveAt: lastActiveAt ? new Date(lastActiveAt) : null,
+					lockedAt: lockedAt ? new Date(lockedAt) : null,
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return session;
 	}
 
@@ -191,6 +194,7 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 		await AuthSessionModel.updateOne(
 			{ _id: sessionId, revokedAt: null },
 			{ $set: { revokedAt: new Date(at), revokeReason: reason } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 
@@ -203,9 +207,25 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 	}
 
 	async revokeAllForUser(userId: string, reason: SessionRevokeReason, at: string): Promise<number> {
+		// In the running step, if there is one: a new password and the end of every sign-in are one save.
 		const result = await AuthSessionModel.updateMany(
 			{ userId, revokedAt: null },
 			{ $set: { revokedAt: new Date(at), revokeReason: reason } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount;
+	}
+
+	async revokeOthers(
+		keep: Pick<AuthSession, 'id' | 'userId' | 'audience'>,
+		reason: SessionRevokeReason,
+		at: string,
+	): Promise<number> {
+		const { userId, audience } = keep;
+		const result = await AuthSessionModel.updateMany(
+			{ _id: { $ne: keep.id }, userId, audience, revokedAt: null },
+			{ $set: { revokedAt: new Date(at), revokeReason: reason } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount;
 	}
@@ -486,7 +506,7 @@ export class MongoPasswordResetTokenRepository implements PasswordResetTokenRepo
 		const doc = await PasswordResetTokenModel.findOneAndUpdate(
 			{ tokenHash, consumedAt: null, purpose: { $ne: 'activation' }, ...usableAt(when) },
 			{ $set: { consumedAt: when } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.select('+tokenHash')
 			.lean<ResetTokenLean>()
@@ -535,6 +555,16 @@ export class MongoPasswordResetTokenRepository implements PasswordResetTokenRepo
 				...(exceptId ? { _id: { $ne: exceptId } } : {}),
 			},
 			{ $set: how === 'used' ? { consumedAt: when } : { usableUntil: when } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount;
+	}
+
+	async expireAllForUser(userId: string, at: string): Promise<number> {
+		const when = new Date(at);
+		const result = await PasswordResetTokenModel.updateMany(
+			{ userId, consumedAt: null, ...usableAt(when) },
+			{ $set: { usableUntil: when } },
 			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount;
@@ -599,7 +629,7 @@ export class MongoEmailVerificationTokenRepository implements EmailVerificationT
 		const doc = await EmailVerificationTokenModel.findOneAndUpdate(
 			{ tokenHash, consumedAt: null, ...usableAt(when) },
 			{ $set: { consumedAt: when } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.select('+tokenHash')
 			.lean<VerificationTokenLean>()
@@ -613,6 +643,16 @@ export class MongoEmailVerificationTokenRepository implements EmailVerificationT
 			.lean<VerificationTokenLean>()
 			.exec();
 		return doc ? toVerificationToken(doc) : null;
+	}
+
+	async expireAllForUser(userId: string, at: string): Promise<number> {
+		const when = new Date(at);
+		const result = await EmailVerificationTokenModel.updateMany(
+			{ userId, consumedAt: null, ...usableAt(when) },
+			{ $set: { usableUntil: when } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount;
 	}
 
 	/** Spent rather than deleted, so the row still shows what existed until its TTL removes it. */
@@ -893,6 +933,7 @@ export class MongoAuthRateLimitRepository implements AuthRateLimitRepository {
 type CustomerAuthLean = {
 	_id: string;
 	email: string | null;
+	phone: string | null;
 	emailVerified: boolean;
 	status: string;
 	tokenVersion: number;
@@ -906,6 +947,9 @@ type AdminUserAuthLean = {
 	username: string | null;
 	staffId?: string | null;
 	displayName?: string;
+	firstName?: string | null;
+	surname?: string | null;
+	updatedAt?: Date;
 	role: string;
 	status: string;
 	preferredLoginMethod: string;
@@ -962,16 +1006,30 @@ const toAdminUserAuthState = (
 });
 
 async function loadPinCredential(adminUserId: string): Promise<PinCredentialLean | null> {
-	const doc = await PinCredentialModel.findById(pinCredentialId(adminUserId))
+	const doc = await PinCredentialModel.findById(pinCredentialId(adminUserId), null, { session: sessionFrom() })
 		.select('+pinHash')
 		.lean<PinCredentialLean>()
 		.exec();
 	return doc ?? null;
 }
 
+/**
+ * What `holdForSignIn` finds and writes. The row's own save counter goes up: a write that changes nothing would not be
+ * noticed by a password change or a switch-off running beside it. The day the row was last changed stays as it was.
+ */
+const provedAgainst = (id: string, tokenVersion: number) => ({
+	_id: id,
+	status: 'active',
+	// An account saved before the version was kept counts as version 0.
+	tokenVersion: tokenVersion === 0 ? { $in: [0, null] } : tokenVersion,
+});
+const HOLD = { $inc: { __v: 1 } };
+
 export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	async findAuthStateById(customerId: string): Promise<CustomerAuthState | null> {
-		const doc = await CustomerModel.findById(customerId).lean<CustomerAuthLean>().exec();
+		const doc = await CustomerModel.findById(customerId, null, { session: sessionFrom() })
+			.lean<CustomerAuthLean>()
+			.exec();
 		if (!doc) return null;
 		return toCustomerAuthState(doc, await loadPasswordHash('customer', customerId));
 	}
@@ -981,14 +1039,17 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	 *
 	 * An `@` decides it. Querying BOTH columns for every attempt would let somebody discover
 	 * that a string is a registered phone by typing it into the email box — a small leak, and
-	 * an entirely avoidable one.
+	 * an entirely avoidable one. A phone's two spellings are in that one query too, never in a
+	 * second one that only some numbers need.
 	 */
-	async findAuthStateByIdentifier(identifier: string): Promise<CustomerAuthState | null> {
+	async findAuthStateByIdentifier(identifier: string, typed = identifier): Promise<CustomerAuthState | null> {
 		const trimmed = identifier.trim();
-		const address = trimmed.includes('@') ? { email: trimmed.toLowerCase() } : { phone: trimmed };
+		const address = trimmed.includes('@')
+			? { email: trimmed.toLowerCase() }
+			: { phone: { $in: [trimmed, typed.trim()] } };
 		const filter = { ...address, status: { $in: UNIQUENESS_HOLDING_STATUSES } };
 
-		const doc = await CustomerModel.findOne(filter).lean<CustomerAuthLean>().exec();
+		const doc = heldAs(trimmed, await CustomerModel.find(filter).lean<CustomerAuthLean[]>().exec());
 		if (!doc) return null;
 		return toCustomerAuthState(doc, await loadPasswordHash('customer', doc._id));
 	}
@@ -998,6 +1059,7 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 			email: emailNormalized,
 			status: { $in: UNIQUENESS_HOLDING_STATUSES },
 		})
+			.session(sessionFrom() ?? null)
 			.lean<CustomerAuthLean>()
 			.exec();
 		if (!doc) return null;
@@ -1009,6 +1071,7 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		await CustomerModel.updateOne(
 			{ _id: customerId },
 			{ $set: { failedLoginAttempts: 0 }, $inc: { tokenVersion: 1 } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 
@@ -1068,13 +1131,21 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	}
 
 	async setStatus(customerId: string, status: CustomerStatus): Promise<void> {
-		await CustomerModel.updateOne({ _id: customerId }, { $set: { status } }).exec();
+		await CustomerModel.updateOne({ _id: customerId }, { $set: { status } }, { session: sessionFrom() }).exec();
 	}
 
-	async activatePending(customerId: string): Promise<boolean> {
+	async holdForSignIn(customerId: string, tokenVersion: number, context?: TransactionContext): Promise<boolean> {
+		const result = await CustomerModel.updateOne(provedAgainst(customerId, tokenVersion), HOLD, {
+			session: sessionFrom(context),
+			timestamps: false,
+		}).exec();
+		return result.matchedCount === 1;
+	}
+
+	async activatePending(customerId: string, at: string): Promise<boolean> {
 		const result = await CustomerModel.updateOne(
 			{ _id: customerId, status: 'pending' },
-			{ $set: { status: 'active' } },
+			{ $set: { status: 'active', activatedAt: new Date(at) } },
 			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount === 1;
@@ -1091,23 +1162,25 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		return doc?.tokenVersion ?? 0;
 	}
 
+	/** Signing in changes nothing of what staff edit, so `updatedAt` stays: their open form is not an older copy by it. */
 	async recordSuccessfulLogin(customerId: string, at: string): Promise<void> {
 		await CustomerModel.updateOne(
 			{ _id: customerId },
 			{ $set: { lastLoginAt: new Date(at), failedLoginAttempts: 0 } },
+			{ session: sessionFrom(), timestamps: false },
 		).exec();
 	}
 }
 
 export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 	async findAuthStateById(adminUserId: string): Promise<AdminUserAuthState | null> {
-		const doc = await AdminUserModel.findById(adminUserId).lean<AdminUserAuthLean>().exec();
+		const doc = await AdminUserModel.findById(adminUserId, null, { session: sessionFrom() })
+			.lean<AdminUserAuthLean>()
+			.exec();
 		if (!doc) return null;
-		const [passwordHash, pin] = await Promise.all([
-			loadPasswordHash('admin_user', adminUserId),
-			loadPinCredential(adminUserId),
-		]);
-		return toAdminUserAuthState(doc, passwordHash, pin);
+		// One after the other: read inside a step, which takes one command at a time.
+		const passwordHash = await loadPasswordHash('admin_user', adminUserId);
+		return toAdminUserAuthState(doc, passwordHash, await loadPinCredential(adminUserId));
 	}
 
 	/**
@@ -1149,7 +1222,16 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 
 	async findStanding(adminUserId: string, context?: TransactionContext): Promise<AdminUserStanding | null> {
 		const doc = await AdminUserModel.findById(adminUserId)
-			.select({ email: 1, role: 1, status: 1, staffId: 1, displayName: 1 })
+			.select({
+				email: 1,
+				role: 1,
+				status: 1,
+				staffId: 1,
+				displayName: 1,
+				firstName: 1,
+				surname: 1,
+				updatedAt: 1,
+			})
 			.session(within(context) ?? null)
 			.lean<AdminUserAuthLean>()
 			.exec();
@@ -1161,6 +1243,9 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 			email: doc.email ?? null,
 			staffId: doc.staffId ?? null,
 			displayName: doc.displayName?.trim() || null,
+			firstName: doc.firstName ?? null,
+			surname: doc.surname ?? null,
+			updatedAt: doc.updatedAt?.toISOString() ?? null,
 		};
 	}
 
@@ -1185,6 +1270,21 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 			{ $set: { role: level }, $inc: { permissionsVersion: 1 } },
 			{ session: within(context) },
 		).exec();
+	}
+
+	async holdForSignIn(
+		adminUserId: string,
+		tokenVersion: number,
+		context?: TransactionContext,
+	): Promise<Pick<AdminUserAuthState, 'role' | 'permissionsVersion'> | null> {
+		const doc = await AdminUserModel.findOneAndUpdate(provedAgainst(adminUserId, tokenVersion), HOLD, {
+			returnDocument: 'after',
+			session: sessionFrom(context),
+			timestamps: false,
+		})
+			.lean<AdminUserAuthLean>()
+			.exec();
+		return doc && { role: doc.role as AdminUserAuthState['role'], permissionsVersion: doc.permissionsVersion ?? 0 };
 	}
 
 	async changeStatus(
@@ -1320,16 +1420,19 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 		return doc?.permissionsVersion ?? 0;
 	}
 
+	/** Signing in changes nothing of what others edit, so `updatedAt` stays: their open form is not an older copy by it. */
 	async recordSuccessfulLogin(adminUserId: string, at: string, by: 'password' | 'pin'): Promise<void> {
 		await AdminUserModel.updateOne(
 			{ _id: adminUserId },
 			{ $set: { lastLoginAt: new Date(at), failedLoginAttempts: 0 } },
+			{ session: sessionFrom(), timestamps: false },
 		).exec();
 		if (by === 'pin') return;
 		// A successful password login is exactly the proof a post-reset PIN suspension waits for.
 		await PinCredentialModel.updateOne(
 			{ _id: pinCredentialId(adminUserId) },
 			{ $set: { failedPinAttempts: 0, pinLockedUntil: null, pinRevalidationRequiredAt: null } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 
@@ -1362,6 +1465,7 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 		await PinCredentialModel.updateOne(
 			{ _id: pinCredentialId(adminUserId) },
 			{ $set: { pinRevalidationRequiredAt: at ? new Date(at) : null } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 }

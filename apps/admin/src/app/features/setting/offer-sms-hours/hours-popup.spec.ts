@@ -9,7 +9,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { dayLimits, pickDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickRange, rangeSaid } from '@core/date-rules/day-limits.testing';
 import { OFFER_SMS_HOURS_KEYS, OfferSmsHoursGateway } from '@core/offer-sms-hours/offer-sms-hours.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { pickRow } from '@shared/ui/time-box/time-box.testing';
@@ -128,8 +128,9 @@ const setup = async (
 		input.dispatchEvent(new Event(event));
 		await settle();
 	};
-	const pick = async (selector: string, day: string) => {
-		pickDay(el.querySelector(selector), day);
+	const days = () => el.querySelector('#h_days') as HTMLElement;
+	const pick = async (from: string, to = '') => {
+		pickRange(days(), from, to);
 		await settle();
 	};
 	const pickTime = async (selector: string, time: string) => {
@@ -140,7 +141,7 @@ const setup = async (
 		(el.querySelector(selector) as HTMLElement).click();
 		await settle();
 	};
-	return { popup, el, text, type, pick, pickTime, click, settle, gateway, modal, notifier, client };
+	return { popup, el, text, type, days, pick, pickTime, click, settle, gateway, modal, notifier, client };
 };
 
 describe('the typed hours of a week', () => {
@@ -202,8 +203,7 @@ describe('Offer SMS hours: add or change', () => {
 	it('saves the row with what it rests on, puts the new page in place and closes', async () => {
 		const { popup, click, type, pick, gateway, modal, notifier, client } = await setup(COLOMBIA);
 		client.setQueryData(OFFER_SMS_HOURS_KEYS.when('CO', '2026-12-24'), { old: true });
-		await pick('#h_from', '2027-01-10');
-		await pick('#h_to', '2027-01-20');
+		await pick('2027-01-10', '2027-01-20');
 		await type('#h_source', ' A decree ', 'input');
 		await type('#h_link', 'decree.test', 'input');
 		expect(popup.linkWrong()).toBe(true);
@@ -329,7 +329,7 @@ describe('Offer SMS hours: add or change', () => {
 	});
 
 	it('names the default in force today for a rule that took effect before the first default', async () => {
-		const { popup, el, click, pickTime, pick, text, gateway } = await setup(null, {
+		const { popup, days, click, pickTime, pick, text, gateway } = await setup(null, {
 			page: { ...page, rows: [DEFAULT] },
 		});
 		popup.country.set('CO');
@@ -337,8 +337,8 @@ describe('Offer SMS hours: add or change', () => {
 		await pickTime('#h_from_1_0', '09:00');
 		await pickTime('#h_to_1_0', '12:00');
 		// The country has no hours of its own yet, so its first ones may be as old as its law.
-		await pick('#h_from', '2023-10-10');
-		expect(saidBy(el.querySelector('#h_from'))).toEqual({ day: 'Tue, 10 Oct 2023', why: undefined });
+		await pick('2023-10-10');
+		expect(rangeSaid(days())).toEqual({ days: 'From 10 Oct 2023, no end', times: [], why: undefined });
 		expect(gateway.preview).toHaveBeenLastCalledWith(
 			expect.objectContaining({ country: 'CO', from: '2023-10-10' }),
 		);
@@ -346,30 +346,25 @@ describe('Offer SMS hours: add or change', () => {
 	});
 
 	it('takes picked days only: hours in force change from today on, and end after they start', async () => {
-		const { popup, el, pick, settle, gateway } = await setup(COLOMBIA);
-		const [from, to] = ['#h_from', '#h_to'].map((one) => el.querySelector(one) as HTMLInputElement);
-		expect([from?.type, from?.readOnly, to?.type, to?.readOnly]).toEqual(['text', true, 'text', true]);
-		writeInto(from as HTMLInputElement, '2020-01-01');
-		await settle();
-		expect(popup.from()).toBe('2026-12-25');
+		const { popup, days, pick, gateway } = await setup(COLOMBIA);
+		expect([days().tagName, popup.from()]).toEqual(['A', '2026-12-25']);
 		gateway.preview.mockClear();
-		await pick('#h_from', '2026-12-23');
-		expect(saidBy(from).why).toContain('In force from 23 Dec 2026 has already passed.');
+		await pick('2026-12-23');
+		expect(rangeSaid(days()).why).toContain('In force from 23 Dec 2026 has already passed.');
 		expect([popup.draft(), popup.ready()]).toEqual([null, false]);
-		await pick('#h_from', '2027-01-10');
-		await pick('#h_to', '2027-01-09');
-		expect(saidBy(to).why).toContain('Until 9 Jan 2027 is not after the start (10 Jan 2027).');
+		await pick('2027-01-10', '2027-01-09');
+		expect(rangeSaid(days()).why).toContain('In force from 10 Jan 2027 is not before the end (9 Jan 2027).');
 		expect([popup.draft(), popup.ready()]).toEqual([null, false]);
-		await pick('#h_to', '2027-01-10');
+		await pick('2027-01-10', '2027-01-10');
 		expect(popup.draft()).toMatchObject({ from: '2027-01-10', to: '2027-01-10' });
 		expect(gateway.preview.mock.calls.every(([draft]) => draft.from >= '2026-12-24')).toBe(true);
 	});
 
 	it('a row that has not started yet is not in force: the country’s first hours may still start earlier', async () => {
 		const later = row({ key: 'CO-2', from: '2027-02-01' });
-		const { popup, el, pick } = await setup(later, { page: { ...page, rows: [DEFAULT, later] } });
-		await pick('#h_from', '2026-12-01');
-		expect(saidBy(el.querySelector('#h_from')).why).toBeUndefined();
+		const { popup, days, pick } = await setup(later, { page: { ...page, rows: [DEFAULT, later] } });
+		await pick('2026-12-01');
+		expect(rangeSaid(days()).why).toBeUndefined();
 		expect(popup.draft()).toMatchObject({ from: '2026-12-01', changes: 'CO-2' });
 	});
 });

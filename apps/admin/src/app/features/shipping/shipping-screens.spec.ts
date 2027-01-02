@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused } from '@core/accounts/cash-short.testing';
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { CategoryService } from '@data-access/services/category.service';
@@ -59,7 +60,7 @@ const gateway = {
 	ruleSets: vi.fn(() => of([])),
 	exceptions: vi.fn(() => of([])),
 	saveSettings: vi.fn((_body: unknown) => of({})),
-	create: vi.fn((_body: unknown) => of({ ruleSet: { id: 'rs_new' } })),
+	create: vi.fn((_body: unknown, _copyOf?: string) => of({ ruleSet: { id: 'rs_new' } })),
 	remove: vi.fn(() => of({ ok: true })),
 	saveException: vi.fn((_id: string | null, _body: unknown) => of({})),
 	removeException: vi.fn(() => of({ ok: true })),
@@ -246,7 +247,7 @@ describe('Shipping › Rule sets (rl01, rb01)', () => {
 	it('filters and counts the rule sets', () => {
 		const { c } = make(ShippingRuleSets);
 		expect(c.rows()).toEqual([]);
-		expect(c.count('all')).toBe(0);
+		expect(c.count('all')).toBe('—');
 		h.data.set('shipping/rule-sets', [
 			row(),
 			row({ id: 'rs_2', kind: 'premade', premadeKey: 'courier-quote' }),
@@ -289,6 +290,11 @@ describe('Shipping › Rule sets (rl01, rb01)', () => {
 		const { c } = make(ShippingRuleSets);
 		await c.copy(row({ name: 'x'.repeat(100) }));
 		expect((gateway.create.mock.calls[0]?.[0] as { name: string }).name).toHaveLength(80);
+		// Named by the rule set it copies: the page stays open over the copies of several.
+		expect(gateway.create).toHaveBeenLastCalledWith(
+			expect.objectContaining({ copyFromId: row().ruleSet.id }),
+			row().ruleSet.id,
+		);
 		expect(router.navigate).toHaveBeenCalledWith(['/shipping/rule-sets', 'rs_new']);
 		gateway.create.mockReturnValueOnce(throwError(() => failure));
 		await c.copy(row());
@@ -527,7 +533,8 @@ describe('Shipping › Where rules apply (as01, as02)', () => {
 		expect(c.draftValid()).toBe(false);
 		const template = {};
 		Object.defineProperty(c, 'popup', { value: () => template });
-		c.edit(exception());
+		const updatedAt = '2026-12-30T06:00:00.000Z';
+		c.edit(exception({ updatedAt }));
 		expect(modals.open).toHaveBeenCalledWith(template, expect.objectContaining({ size: 'lg' }));
 		expect(c.draft()).toMatchObject({
 			categoryId: 'cat_1',
@@ -539,12 +546,16 @@ describe('Shipping › Where rules apply (as01, as02)', () => {
 		c.setZoneChoice('international', 'rs:rs_both');
 		c.patch({ note: '  Fragile  ' });
 		c.saveException();
-		expect(gateway.saveException).toHaveBeenCalledWith('ex_1', {
-			target: { kind: 'category', categoryId: 'cat_1', includeSubcategories: false },
-			domestic: { kind: 'cantShip' },
-			international: { kind: 'ruleSet', ruleSetId: 'rs_both' },
-			note: 'Fragile',
-		});
+		expect(gateway.saveException).toHaveBeenCalledWith(
+			'ex_1',
+			{
+				target: { kind: 'category', categoryId: 'cat_1', includeSubcategories: false },
+				domestic: { kind: 'cantShip' },
+				international: { kind: 'ruleSet', ruleSetId: 'rs_both' },
+				note: 'Fragile',
+			},
+			updatedAt,
+		);
 		expect(popup.close).toHaveBeenCalled();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ship_exception_saved');
 		c.productTitles.set({ p9: 'Silk saree' });
@@ -563,11 +574,17 @@ describe('Shipping › Where rules apply (as01, as02)', () => {
 		expect(gateway.saveException).toHaveBeenLastCalledWith(
 			'ex_3',
 			expect.objectContaining({ target: { kind: 'product', productId: 'p8' } }),
+			null,
 		);
-		expect(notifier.showError).toHaveBeenCalled();
+		expect(notifier.showError).toHaveBeenLastCalledWith('ship_err_general');
+		// Somebody else's went in first: said so, and the pop-up keeps what was picked.
+		gateway.saveException.mockReturnValueOnce(throwError(() => refused('stale_revision')));
+		c.saveException();
+		expect(notifier.showError).toHaveBeenLastCalledWith('ship_err_stale_revision');
+		expect(c.draft()).toMatchObject({ id: 'ex_3', product: { id: 'p8', title: 'p8' } });
 		c.saving.set(true);
 		c.saveException();
-		expect(gateway.saveException).toHaveBeenCalledTimes(2);
+		expect(gateway.saveException).toHaveBeenCalledTimes(3);
 		c.saving.set(false);
 		c.patch({ product: null });
 		expect(c.draftValid()).toBe(false);

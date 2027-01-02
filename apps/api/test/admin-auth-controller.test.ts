@@ -50,11 +50,13 @@ const harness = () => {
 		queueAdminPasswordReset: vi.fn(),
 		canSend: vi.fn(async () => true),
 		completePasswordReset: vi.fn(async () => ({ userId: 'adm_1' }) as unknown),
-		requirePinRevalidation: vi.fn(async () => {}),
 	};
 	const sessions = {
 		issueCsrfToken: vi.fn(async () => 'token'),
-		establish: vi.fn(async () => ({ session })),
+		establish: vi.fn(async (input: { alongside?: () => Promise<void> }) => {
+			await input.alongside?.();
+			return { session };
+		}),
 		refresh: vi.fn(async () => ({ session })),
 		revoke: vi.fn(async () => {}),
 		revokeAllForUser: vi.fn(async () => {}),
@@ -74,13 +76,20 @@ const harness = () => {
 			role: 'staff',
 			expiresAt: 'x',
 			tokenHash: 'secret',
+			emailStatus: 'failed',
 		})),
 		// The service's own view, which never carries the token (admin-invite.test.ts).
 		listPending: vi.fn(async () => [{ id: 'i', emailNormalized: 'a@example.test', role: 'staff', expiresAt: 'x' }]),
 		revoke: vi.fn(async () => {}),
 		resend: vi.fn(
 			async () =>
-				({ id: 'i2', emailNormalized: 'a@example.test', expiresAt: 'y', tokenHash: 'secret' }) as unknown,
+				({
+					id: 'i2',
+					emailNormalized: 'a@example.test',
+					expiresAt: 'y',
+					tokenHash: 'secret',
+					emailStatus: 'waiting',
+				}) as unknown,
 		),
 		accept: vi.fn(async () => ({ id: 'adm_2', role: 'staff' })),
 	};
@@ -324,10 +333,10 @@ describe('credentials', () => {
 		expect(h.auth.queueAdminPasswordReset).not.toHaveBeenCalled();
 	});
 
-	it('completes recovery, suspending the PIN', async () => {
+	it('completes recovery and clears this browser’s cookies', async () => {
 		await h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply());
-		expect(h.auth.requirePinRevalidation).toHaveBeenCalledWith('adm_1');
-		expect(h.sessions.revokeAllForUser).toHaveBeenCalledWith('adm_1', 'password_changed');
+		expect(h.auth.completePasswordReset).toHaveBeenCalledWith('t', 'n', 'admin');
+		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(1);
 		h.auth.completePasswordReset.mockResolvedValue(null);
 		expect(await statusOf(h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply()))).toBe(
 			401,
@@ -465,6 +474,7 @@ describe('invites', () => {
 	it('creates one without returning the token', async () => {
 		const created = await h.controller.createInvite({} as never, principal, request());
 		expect(created).not.toHaveProperty('tokenHash');
+		expect(created).toMatchObject({ id: 'i', emailStatus: 'failed' });
 		expect(h.invites.create).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: 'req-1' }));
 		await h.controller.createInvite({} as never, principal, request(5));
 		expect(h.invites.create).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: null }));
@@ -479,11 +489,16 @@ describe('invites', () => {
 	it('sends one again without the token, and says when there was nothing to send', async () => {
 		expect(await h.controller.resendInvite('i', principal, request())).toEqual({
 			sent: true,
+			emailStatus: 'waiting',
 			invite: { id: 'i2', emailNormalized: 'a@example.test', expiresAt: 'y' },
 		});
 		expect(h.invites.resend).toHaveBeenLastCalledWith('i', 'adm_1', 'req-1');
 		h.invites.resend.mockResolvedValueOnce(null);
-		expect(await h.controller.resendInvite('i', principal, request(5))).toEqual({ sent: false, invite: null });
+		expect(await h.controller.resendInvite('i', principal, request(5))).toEqual({
+			sent: false,
+			emailStatus: 'not_sent',
+			invite: null,
+		});
 		expect(h.invites.resend).toHaveBeenLastCalledWith('i', 'adm_1', null);
 	});
 

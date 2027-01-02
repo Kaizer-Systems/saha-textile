@@ -9,10 +9,18 @@ import {
 	type OpsWatchServer,
 	type OpsWatchState,
 } from '@saha-textile/contracts';
-import type { AuditLogRepository, JobLease, JobLeasePort, ServerWatchPort } from '@saha-textile/core-domain';
+import type {
+	AuditLogRepository,
+	JobLease,
+	JobLeasePort,
+	ServerWatchPort,
+	TransactionContext,
+	TransactionManagerPort,
+} from '@saha-textile/core-domain';
 
 import { JOB_LEASES } from '../infra/cluster/cluster-tokens';
-import { AUDIT_LOG_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { AUDIT_LOG_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 
 /** The watchers' shared record (MongoServerWatchRepository in the operations module). */
 export const SERVER_WATCH = Symbol('ServerWatchPort');
@@ -35,6 +43,8 @@ export class OpsWatchService {
 		@Inject(SERVER_WATCH) private readonly store: ServerWatchPort,
 		@Inject(JOB_LEASES) private readonly leases: JobLeasePort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	report(watcher: OpsWatchServer, report: OpsWatchReport): Promise<void> {
@@ -79,9 +89,12 @@ export class OpsWatchService {
 	): Promise<OpsWatchOutcome<null>> {
 		const current = await this.leases.read(claimName(server));
 		if (current?.token !== token) return { ok: false, conflict: await this.conflict(server) };
-		await this.store.setRotation(server, state, watcher);
+		await this.transactions.withTransaction(async (context) => {
+			await this.store.setRotation(server, state, watcher);
+			await this.record('ops.watch.rotated', server, { watcher, state }, context);
+		});
+		// The claim is given back last: a stop before it leaves a claim that lapses by itself.
 		await this.leases.release(current);
-		await this.record('ops.watch.rotated', server, { watcher, state });
 		return { ok: true, value: null };
 	}
 
@@ -92,23 +105,31 @@ export class OpsWatchService {
 			: { holder: null, until: null };
 	}
 
-	private async record(action: string, server: OpsWatchServer, metadata: Record<string, unknown>): Promise<void> {
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: null,
-			targetUserId: null,
-			audience: 'system',
-			action,
-			entityType: 'server_rotation',
-			entityId: server,
-			severity: action === 'ops.watch.claim_refused' ? 'warn' : 'info',
-			retentionTier: 'catalog_admin',
-			diffs: [],
-			metadata: { server, ...metadata },
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: new Date().toISOString(),
-		});
+	private async record(
+		action: string,
+		server: OpsWatchServer,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+	): Promise<void> {
+		await this.audit.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: null,
+				targetUserId: null,
+				audience: 'system',
+				action,
+				entityType: 'server_rotation',
+				entityId: server,
+				severity: action === 'ops.watch.claim_refused' ? 'warn' : 'info',
+				retentionTier: 'catalog_admin',
+				diffs: [],
+				metadata: { server, ...metadata },
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date().toISOString(),
+			},
+			context,
+		);
 	}
 }

@@ -128,17 +128,25 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 
 type WaitingVoucher = Pick<RefundVoucher, 'how' | 'status' | 'askedAt' | 'createdAt' | 'updatedAt'>;
 
-/** A refund whose gateway owes an answer: asked and not answered, or saved "to send" and never sent (a stopped send). */
+/** A refund whose gateway owes an answer: asked and not answered, or saved "to send" and never sent. */
 export function waitsForGateway(voucher: Pick<RefundVoucher, 'how' | 'status'>): boolean {
 	return voucher.how === 'gateway' && (voucher.status === 'waiting_for_gateway' || voucher.status === 'to_send');
 }
 
 /**
- * Whether a waiting refund is due to be asked about again: `afterMinutes` (Settings › Orders, `refundReaskAfterMinutes`)
+ * A refund the system goes on with by itself: its gateway owes an answer, or it was saved "to send" and the server
+ * stopped before it was sent, whichever way its money goes (the wallet, a gift card, a set-off, money paid by hand).
+ */
+export function refundUnfinished(voucher: Pick<RefundVoucher, 'how' | 'status'>): boolean {
+	return voucher.status === 'to_send' || waitsForGateway(voucher);
+}
+
+/**
+ * Whether an unfinished refund is due to be gone on with: `afterMinutes` (Settings › Orders, `refundReaskAfterMinutes`)
  * have passed since its gateway was last asked or, for one never sent, since its voucher was last saved.
  */
 export function refundReaskDue(voucher: WaitingVoucher, now: Date, afterMinutes: number): boolean {
-	return waitsForGateway(voucher) && now.getTime() - lastAskedMs(voucher) >= afterMinutes * MINUTE_MS;
+	return refundUnfinished(voucher) && now.getTime() - lastAskedMs(voucher) >= afterMinutes * MINUTE_MS;
 }
 
 /** When a waiting refund's gateway was last asked; for one never sent, when its voucher was last saved. */

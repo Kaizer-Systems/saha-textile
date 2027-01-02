@@ -1,9 +1,9 @@
 import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, type ParamMap, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { attentionTileLine, toOrderTableRow, type OrderTableRow } from '@core/orders/order-format';
 import { injectAdminOrdersQuery, orderTablePage } from '@core/orders/orders.gateway';
@@ -17,33 +17,33 @@ import type { OrderChannel, OrderListFilter, OrderListQuery, OrderPaymentStatus 
 
 /** Split shipments v5 § 7.2 (approved 29 Nov): widths matched to what each column holds; Buyer takes the rest. */
 const LIST_COLUMNS: ITableColumn[] = [
-	{ title: 'ord_col_order', dataField: 'number', holds: 'number' },
-	{ title: 'ord_col_date', dataField: 'date', holds: 'moment' },
-	{ title: 'ord_col_buyer', dataField: 'buyer', holds: 'person' },
-	{ title: 'ord_col_delivers_to', dataField: 'deliversTo', holds: 'label' },
-	{ title: 'ord_col_total', dataField: 'total', holds: 'money', align: 'end' },
-	{ title: 'ord_col_payment', dataField: 'payment', holds: 'pill' },
-	{ title: 'ord_col_status', dataField: 'status', holds: 'pill' },
+	{ title: 'ord_col_order', dataField: 'number', holds: 'number', html: true },
+	{ title: 'ord_col_date', dataField: 'date', holds: 'moment', html: true },
+	{ title: 'ord_col_buyer', dataField: 'buyer', holds: 'person', html: true },
+	{ title: 'ord_col_delivers_to', dataField: 'deliversTo', holds: 'label', html: true },
+	{ title: 'ord_col_total', dataField: 'total', holds: 'money', align: 'end', html: true },
+	{ title: 'ord_col_payment', dataField: 'payment', holds: 'pill', html: true },
+	{ title: 'ord_col_status', dataField: 'status', holds: 'pill', html: true },
 ];
 
 /** Needs attention (ol03): the reason each order waits on staff replaces where it goes and the money. */
 const ATTENTION_COLUMNS: ITableColumn[] = [
-	{ title: 'ord_col_order', dataField: 'number', holds: 'number' },
-	{ title: 'ord_col_date', dataField: 'date', holds: 'moment' },
-	{ title: 'ord_col_buyer', dataField: 'buyer', holds: 'person' },
-	{ title: 'ord_col_why', dataField: 'why', holds: 'text' },
-	{ title: 'ord_col_status', dataField: 'status', holds: 'pill' },
+	{ title: 'ord_col_order', dataField: 'number', holds: 'number', html: true },
+	{ title: 'ord_col_date', dataField: 'date', holds: 'moment', html: true },
+	{ title: 'ord_col_buyer', dataField: 'buyer', holds: 'person', html: true },
+	{ title: 'ord_col_why', dataField: 'why', holds: 'text', html: true },
+	{ title: 'ord_col_status', dataField: 'status', holds: 'pill', html: true },
 ];
 
 /** Open orders show how long pieces have been held and where the money stands (oo01). */
 const OPEN_COLUMNS: ITableColumn[] = [
-	{ title: 'ord_col_order', dataField: 'number', holds: 'number' },
-	{ title: 'ord_col_open_since', dataField: 'openSince', holds: 'moment' },
-	{ title: 'ord_col_buyer', dataField: 'buyer', holds: 'person' },
+	{ title: 'ord_col_order', dataField: 'number', holds: 'number', html: true },
+	{ title: 'ord_col_open_since', dataField: 'openSince', holds: 'moment', html: true },
+	{ title: 'ord_col_buyer', dataField: 'buyer', holds: 'person', html: true },
 	{ title: 'ord_col_pieces', dataField: 'pieces', holds: 'count', align: 'end' },
-	{ title: 'ord_col_goods_so_far', dataField: 'goods', holds: 'money', align: 'end' },
-	{ title: 'ord_col_paid', dataField: 'paid', holds: 'money', align: 'end' },
-	{ title: 'ord_col_balance', dataField: 'balance', holds: 'money' },
+	{ title: 'ord_col_goods_so_far', dataField: 'goods', holds: 'money', align: 'end', html: true },
+	{ title: 'ord_col_paid', dataField: 'paid', holds: 'money', align: 'end', html: true },
+	{ title: 'ord_col_balance', dataField: 'balance', holds: 'money', html: true },
 ];
 
 /** The narrowing an address can carry: the order date range, one product, one State, one kind of saree. */
@@ -82,7 +82,15 @@ export function scopeOf(params: ParamMap): OrderScope {
 	selector: 'app-order',
 	templateUrl: './order.html',
 	styleUrls: ['./order.scss'],
-	imports: [FormsModule, HasPermissionDirective, PageWrapper, RouterModule, Table, TranslocoModule],
+	imports: [
+		HasPermissionDirective,
+		PageWrapper,
+		RouterModule,
+		Select2,
+		Select2OptionDirective,
+		Table,
+		TranslocoModule,
+	],
 })
 export class Order {
 	private readonly router = inject(Router);

@@ -7,6 +7,8 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import {
 	CUSTOMER_OFFERS_KEY,
 	CustomerOffersGateway,
@@ -304,14 +306,15 @@ describe('Stop at the customer’s request', () => {
 	});
 
 	it('shows a refusal in the dialog', async () => {
-		const { p, fixture, close } = popup({ error: { error: { issues: [{ code: 'x', message: 'Refused here' }] } } });
+		const { p, fixture, close } = popup(refusedStep('customer_not_found'));
+		const said = speak('bn')['refused_customer_not_found'];
 		p.start(start());
 		await p.stop();
 		fixture.detectChanges();
-		expect(p.error()).toBe('Refused here');
+		expect(p.error()).toBe(said);
 		expect(p.busy()).toBe(false);
 		expect(close).not.toHaveBeenCalled();
-		expect(fixture.nativeElement.textContent).toContain('Refused here');
+		expect(fixture.nativeElement.textContent).toContain(said);
 	});
 });
 

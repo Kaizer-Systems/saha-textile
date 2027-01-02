@@ -19,6 +19,7 @@ import {
 	lineDecided,
 	noteLines,
 	noteNothingToInvoice,
+	orderBrought,
 	sameParcelPossible,
 	swapsShort,
 	undecidedLines,
@@ -83,7 +84,7 @@ describe('OS-03, OS-04: the credit note for pieces invoiced and never sent', () 
 		});
 		// 2 pieces at their recorded cost of ₹900: ₹1,800 back into Stock in hand, out of Cost of goods sold.
 		expect(restockCost(lines)).toBe(1_800);
-		const posting = creditNotePosting({ totals, restockCostINR: restockCost(lines) });
+		const posting = creditNotePosting({ totals, restockCostINR: restockCost(lines), commercial: false });
 		expect(posting).toContainEqual({ role: 'stock_in_hand', debitPaise: 180_000 });
 		expect(posting).toContainEqual({ role: 'cost_of_goods_sold', creditPaise: 180_000 });
 		expect(posting).toContainEqual({ role: 'debtors_control', creditPaise: 430_000 });
@@ -269,6 +270,30 @@ describe('OS-05, OS-02, OS-06, OS-12: a line is decided once', () => {
 		// Left out whole on a closed note: decided, with no invoice.
 		expect(lineDecided({ lineId: 'x', quantity: 2, leftOut: [{ quantity: 2 }] } as never, new Map())).toBe(true);
 		expect(lineDecided({ lineId: 'x', quantity: 2, leftOut: [{ quantity: 1 }] } as never, new Map())).toBe(false);
+	});
+
+	it('brought its buyer a product unless every piece of it was left out; a set goes by its pieces', () => {
+		const line = (productId: string, quantity: number, out = 0, over: object = {}) => ({
+			lineId: productId,
+			productId,
+			role: 'product',
+			parentLineId: null,
+			quantity,
+			leftOut: out ? [{ quantity: out }] : [],
+			...over,
+		});
+		const piece = (productId: string, out: number) =>
+			line(productId, 1, out, { role: 'piece', parentLineId: 'set' });
+		const brought = (productId: string, ...lines: object[]) => orderBrought(lines as never, productId);
+		expect(brought('saree', line('saree', 1))).toBe(true);
+		expect(brought('saree', line('saree', 2, 1))).toBe(true);
+		expect(brought('saree', line('saree', 2, 2), line('blouse', 1))).toBe(false);
+		// The same product on two lines, one of them left out.
+		expect(brought('saree', line('saree', 1, 1), line('saree', 1))).toBe(true);
+		expect(brought('stole', line('saree', 1))).toBe(false);
+		const set = line('set', 1, 0, { role: 'bundle' });
+		expect(brought('set', set, piece('saree', 1), piece('blouse', 0))).toBe(true);
+		expect(brought('set', set, piece('saree', 1), piece('blouse', 1), line('stole', 1))).toBe(false);
 	});
 
 	it('a parcel’s piece: sold on its invoice, the older way only when it was never on a note, else refused', () => {

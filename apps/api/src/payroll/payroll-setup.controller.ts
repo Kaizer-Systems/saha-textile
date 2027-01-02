@@ -27,6 +27,7 @@ import { PayrollReturnsService } from './payroll-returns.service';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SalaryTemplatesService } from './salary-templates.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 /** Payroll rules (S1), schemes (S2), structure templates (S4), payslips (S6), statutory returns (S7), advances (S9). */
 @ApiTags(API_TAGS.payroll)
@@ -101,10 +102,14 @@ export class PayrollSetupController {
 	}
 
 	@Post('structures')
+	@AddsOnce<PayrollSetupController>('salaryTemplate', ({ templates }, { id }) => templates.one(id))
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollStructureCreate', summary: 'Add a salary structure template' })
-	createStructure(@Body(new ZodValidationPipe(SalaryTemplateWrite)) body: SalaryTemplateWrite) {
-		return this.templates.create(body);
+	createStructure(
+		@Body(new ZodValidationPipe(SalaryTemplateWrite)) body: SalaryTemplateWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.templates.create(body, principal);
 	}
 
 	@Put('structures/:id')
@@ -113,8 +118,9 @@ export class PayrollSetupController {
 	updateStructure(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(SalaryTemplateEdit)) body: SalaryTemplateEdit,
+		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.templates.update(id, body);
+		return this.templates.update(id, body, principal);
 	}
 
 	@Get('runs/:month/payslips/:employeeId')
@@ -201,6 +207,9 @@ export class PayrollSetupController {
 	}
 
 	@Post('overpayments/:month/:employeeId')
+	@AddsOnce<PayrollSetupController>('payOverpaid', ({ advances }, { params }) =>
+		advances.schedule(String(params['employeeId'])),
+	)
 	@RequirePermissions('payroll.post')
 	@ApiOperation({
 		operationId: 'payrollOverpaymentRecord',
@@ -216,6 +225,9 @@ export class PayrollSetupController {
 	}
 
 	@Post('overpayments/settle/:employeeId')
+	@AddsOnce<PayrollSetupController>('payOverpaidSettled', ({ advances }, { params }) =>
+		advances.schedule(String(params['employeeId'])),
+	)
 	@RequirePermissions('payroll.post')
 	@ApiOperation({
 		operationId: 'payrollOverpaymentSettle',
@@ -230,6 +242,9 @@ export class PayrollSetupController {
 	}
 
 	@Post('advances/:employeeId')
+	@AddsOnce<PayrollSetupController>('payAdvance', ({ advances }, { params }) =>
+		advances.schedule(String(params['employeeId'])),
+	)
 	@RequirePermissions('payroll.post')
 	@ApiOperation({ operationId: 'payrollAdvanceGive', summary: 'Give an advance, paid from cash or bank' })
 	giveAdvance(

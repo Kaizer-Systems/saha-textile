@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	AddonTemplateFieldWrite,
+	AddonTemplateWrite,
+	AdminCategoryUpdate,
 	AdminVariantWrite,
 	CatalogCard,
 	CatalogGallery,
@@ -10,6 +12,7 @@ import {
 	ContentBlockInput,
 	CustomerIdentifier,
 	FaqEntry,
+	FaqUpdate,
 	FaqWrite,
 	MediaAsset,
 	MediaRoleDefinition,
@@ -49,10 +52,10 @@ describe('AddonTemplateFieldWrite', () => {
 
 	it('refuses a backwards range and a step that does not divide it', () => {
 		expect(messages(AddonTemplateFieldWrite.safeParse(option({ min: 10, max: 10 })))).toContain(
-			'min must be below max',
+			'measure_min_above_max',
 		);
 		expect(messages(AddonTemplateFieldWrite.safeParse(option({ min: 0, max: 10, step: 3 })))).toContain(
-			'the range must divide evenly by the step',
+			'measure_step_uneven',
 		);
 	});
 });
@@ -170,9 +173,7 @@ describe('admin product writes', () => {
 	it('keeps the selling price at or below the MRP', () => {
 		expect(AdminVariantWrite.safeParse(variant({ mrpINR: null })).success).toBe(true);
 		expect(AdminVariantWrite.safeParse(variant({ sellingINR: 200 })).success).toBe(true);
-		expect(messages(AdminVariantWrite.safeParse(variant({ sellingINR: 201 })))).toContain(
-			'The selling price may not be above the MRP',
-		);
+		expect(messages(AdminVariantWrite.safeParse(variant({ sellingINR: 201 })))).toContain('selling_above_mrp');
 	});
 
 	it('accepts an ordinary product and a made-to-order one', () => {
@@ -187,18 +188,18 @@ describe('admin product writes', () => {
 		const issues = messages(
 			ProductMerchandisingWrite.safeParse(product({ madeToOrder: true, status: 'disabled' })),
 		);
-		expect(issues).toContain('Only a live product can be made to order');
-		expect(issues).toContain('Enter the lead time for a made-to-order product');
+		expect(issues).toContain('made_to_order_live_only');
+		expect(issues).toContain('lead_time_needed');
 	});
 
 	it('refuses a badge both pinned and hidden', () => {
 		expect(
 			messages(ProductMerchandisingWrite.safeParse(product({ pinnedBadges: ['sale'], hiddenBadges: ['sale'] }))),
-		).toContain('A badge cannot be pinned and hidden');
+		).toContain('badge_pinned_and_hidden');
 	});
 
 	it('refuses a repeated variant or SKU', () => {
-		const repeat = 'Each variant and SKU may appear once';
+		const repeat = 'variant_sku_twice';
 		expect(
 			messages(
 				ProductMerchandisingWrite.safeParse(product({ variants: [variant(), variant({ sku: 'SKU-2' })] })),
@@ -210,24 +211,53 @@ describe('admin product writes', () => {
 	});
 });
 
-describe('FaqWrite', () => {
+describe.each([
+	['FaqWrite', FaqWrite, {}],
+	['FaqUpdate', FaqUpdate, { expectedUpdatedAt: '2027-01-01T04:30:00.000Z' }],
+])('%s', (_name, schema, copy) => {
 	const faq = (overrides: Record<string, unknown>) => ({
 		question: { en: 'Q', bn: 'Q bn' },
 		answer: { en: 'A', bn: 'R bn' },
+		...copy,
 		...overrides,
 	});
-	const bothLanguages = 'English and Bengali are required before publish';
+	const bothLanguages = 'english_and_bengali_needed';
 
 	it('lets a draft go without Bengali', () => {
-		expect(FaqWrite.safeParse({ question: { en: 'Q' }, answer: { en: 'A' } }).success).toBe(true);
+		expect(schema.safeParse(faq({ question: { en: 'Q' }, answer: { en: 'A' } })).success).toBe(true);
 	});
 
 	it('needs Bengali in both fields before it goes live', () => {
-		expect(FaqWrite.safeParse(faq({ status: 'live' })).success).toBe(true);
-		expect(messages(FaqWrite.safeParse(faq({ status: 'live', question: { en: 'Q', bn: ' ' } })))).toContain(
+		expect(schema.safeParse(faq({ status: 'live' })).success).toBe(true);
+		expect(messages(schema.safeParse(faq({ status: 'live', question: { en: 'Q', bn: ' ' } })))).toContain(
 			bothLanguages,
 		);
-		expect(messages(FaqWrite.safeParse(faq({ status: 'live', answer: { en: 'A' } })))).toContain(bothLanguages);
+		expect(messages(schema.safeParse(faq({ status: 'live', answer: { en: 'A' } })))).toContain(bothLanguages);
+	});
+});
+
+describe('the catalogue’s forms', () => {
+	it('say which copy they were made from, null for something new', () => {
+		const faq = { question: { en: 'Q' }, answer: { en: 'A' } };
+		const names = { name: { en: 'Silk' }, description: {}, seoTitle: {}, seoDescription: {} };
+		const category = { ...names, slug: 'silk', parentId: null, alsoUnder: [] };
+		const blouse = { code: 'blouse', label: { en: 'Blouse' }, priceINR: 500 };
+		const old = { sourcePath: '/old', targetPath: '/new', statusCode: 301 };
+		for (const [schema, form] of [
+			[FaqUpdate, faq],
+			[AdminCategoryUpdate, category],
+			[AddonTemplateWrite, blouse],
+			[SeoRedirectWrite, old],
+		] as const) {
+			expect(schema.safeParse(form).success).toBe(false);
+			expect(schema.safeParse({ ...form, expectedUpdatedAt: null }).success).toBe(true);
+		}
+	});
+
+	it('leave a question where it stands in the list when they don’t name its place', () => {
+		const faq = { question: { en: 'Q' }, answer: { en: 'A' } };
+		expect(FaqUpdate.parse({ ...faq, expectedUpdatedAt: null }).displayOrder).toBeUndefined();
+		expect(FaqWrite.parse(faq).displayOrder).toBe(0);
 	});
 });
 
@@ -372,7 +402,7 @@ describe('ProductOptionGroup axes', () => {
 			defaultTermCode: null,
 			terms: [],
 		});
-		expect(messages(parsed)).toContain('a variation axis needs at least one term');
+		expect(messages(parsed)).toContain('option_values_needed');
 	});
 });
 
@@ -383,14 +413,17 @@ describe('roles', () => {
 	});
 
 	it('needs at least one field in a role edit', () => {
-		expect(RoleUpdateRequest.safeParse({ label: 'Editor' }).success).toBe(true);
-		expect(messages(RoleUpdateRequest.safeParse({}))).toContain('at least one field must be provided');
+		const copy = { expectedUpdatedAt: '2026-12-31T10:00:00.000Z' };
+		expect(RoleUpdateRequest.safeParse({ ...copy, label: 'Editor' }).success).toBe(true);
+		expect(messages(RoleUpdateRequest.safeParse(copy))).toContain('at least one field must be provided');
+		// Without the copy it was made from, a save could give back a permission that was taken away.
+		expect(RoleUpdateRequest.safeParse({ label: 'Editor' }).success).toBe(false);
 	});
 });
 
 describe.each([
 	['SeoRedirect', SeoRedirect, { id: 'red_1' }],
-	['SeoRedirectWrite', SeoRedirectWrite, {}],
+	['SeoRedirectWrite', SeoRedirectWrite, { expectedUpdatedAt: null }],
 ])('%s', (_name, schema, extra) => {
 	const row = (overrides: Record<string, unknown>) => ({
 		...extra,
@@ -400,8 +433,8 @@ describe.each([
 	});
 
 	it('needs a target on a 301 and a 302', () => {
-		expect(messages(schema.safeParse(row({ statusCode: 301 })))).toContain('a redirect needs a target path');
-		expect(messages(schema.safeParse(row({ statusCode: 302 })))).toContain('a redirect needs a target path');
+		expect(messages(schema.safeParse(row({ statusCode: 301 })))).toContain('redirect_target_needed');
+		expect(messages(schema.safeParse(row({ statusCode: 302 })))).toContain('redirect_target_needed');
 		expect(schema.safeParse(row({ statusCode: 301, targetPath: '/new' })).success).toBe(true);
 	});
 

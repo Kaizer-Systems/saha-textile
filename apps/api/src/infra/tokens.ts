@@ -22,6 +22,7 @@ export const ADDON_TEMPLATE_REPOSITORY = Symbol('AddonTemplateRepository');
 export const CATEGORY_REPOSITORY = Symbol('CategoryRepository');
 export const CATEGORY_PLACEMENT_REPOSITORY = Symbol('CategoryPlacementRepository');
 export const ATTRIBUTE_DEFINITION_REPOSITORY = Symbol('AttributeDefinitionRepository');
+export const ATTRIBUTE_CHANGE_REPOSITORY = Symbol('AttributeChangeRepository');
 export const CURRENCY_REPOSITORY = Symbol('CurrencyRepository');
 export const PROMOTION_REPOSITORY = Symbol('PromotionRepository');
 export const CART_REPOSITORY = Symbol('CartRepository');
@@ -33,6 +34,8 @@ export const INSIGHTS_GLOBE_REPOSITORY = Symbol('InsightsGlobeReader');
 export const POSTAL_PLACE_REPOSITORY = Symbol('PostalPlaceRepository');
 export const CUSTOMER_REPOSITORY = Symbol('CustomerRepository');
 export const ADMIN_USER_REPOSITORY = Symbol('AdminUserRepository');
+/** What each person read in the admin's bell. */
+export const BELL_READ_REPOSITORY = Symbol('BellReadRepository');
 export const AUTH_PORT = Symbol('AuthPort');
 export const TRANSACTION_MANAGER = Symbol('TransactionManagerPort');
 export const AUTH_SESSION_REPOSITORY = Symbol('AuthSessionRepository');
@@ -40,6 +43,7 @@ export const CUSTOMER_AUTH_REPOSITORY = Symbol('CustomerAuthRepository');
 export const PENDING_SIGNUP_REPOSITORY = Symbol('PendingSignupRepository');
 export const PENDING_CONTACT_CHANGE_REPOSITORY = Symbol('PendingContactChangeRepository');
 export const PENDING_ACCOUNT_MESSAGE_REPOSITORY = Symbol('PendingAccountMessageRepository');
+export const WAITING_MESSAGE_REPOSITORY = Symbol('WaitingMessageRepository');
 export const AUTH_IDENTITY_REPOSITORY = Symbol('AuthIdentityRepository');
 export const ADMIN_USER_AUTH_REPOSITORY = Symbol('AdminUserAuthRepository');
 export const OTP_CHALLENGE_REPOSITORY = Symbol('OtpChallengeRepository');
@@ -93,6 +97,8 @@ export const SAVED_BLOCK_REPOSITORY = Symbol('SavedBlockRepository');
 export const CONTENT_BLOCK_REPOSITORY = Symbol('ContentBlockRepository');
 export const SITE_SETTINGS_REPOSITORY = Symbol('SiteSettingsRepository');
 export const DATE_RULES_REPOSITORY = Symbol('DateRulesRepository');
+/** Accounts › Keyed late: the audit log's lines of entries keyed late, and who has seen them. */
+export const KEYED_LATE_REPOSITORY = Symbol('KeyedLateRepository');
 export const SEARCH_ANALYTICS_REPOSITORY = Symbol('SearchAnalyticsRepository');
 export const SEARCH_TERM_REPOSITORY = Symbol('SearchTermRepository');
 /** Staff's tags on products, for staff only. */
@@ -127,6 +133,8 @@ export const MEDIA_CUT_REPOSITORY = Symbol('MediaCutRepository');
 export const LANGUAGE_COVERAGE_REPOSITORY = Symbol('LanguageCoverageRepository');
 /** Gmail mailboxes in the admin and Contact Us delivery (owner log § stores, Contact Us and Gmail mailboxes). */
 export const MAILBOX_PORT = Symbol('MailboxPort');
+/** The add-only way into Gmail for Contact Us messages; null on a server without its key. */
+export const MAIL_DROP = Symbol('MailDropPort');
 export const MAILBOX_REPOSITORY = Symbol('MailboxRepository');
 export const MAILBOX_ACCESS_REPOSITORY = Symbol('MailboxAccessRepository');
 export const MAILBOX_TOKEN_STORE = Symbol('MailboxTokenStore');
@@ -155,6 +163,7 @@ export const EDOC_KEY_STORE = Symbol('EDocKeyStore');
 export const LOCATION_REPOSITORY = Symbol('LocationRepository');
 /** Brief 26 B8: what is still open or held at a location. */
 export const LOCATION_USE = Symbol('LocationUsePort');
+export const DETAIL_PAPERS = Symbol('DetailPapersPort');
 /** Accounts brief J3: how many records use each feature switch. */
 export const FEATURE_USE = Symbol('FeatureUsePort');
 /** The general ledger (accounts brief Q, T, D10). */
@@ -162,6 +171,7 @@ export const GENERAL_LEDGER_REPOSITORY = Symbol('GeneralLedgerRepository');
 export const PERIOD_LOCK_REPOSITORY = Symbol('PeriodLockRepository');
 export const DOCUMENT_LOCK_REPOSITORY = Symbol('DocumentLockRepository');
 export const GST_RETURN_REPOSITORY = Symbol('GstReturnRepository');
+export const OLD_DAY_REPOSITORY = Symbol('OldDayRepository');
 export const TAX_INVOICE_REPOSITORY = Symbol('TaxInvoiceRepository');
 /** Returns, credit notes and debit notes (accounts brief B). */
 export const ORDER_RETURN_REPOSITORY = Symbol('OrderReturnRepository');
@@ -179,6 +189,7 @@ export const PAYPAL_REFUND_REPOSITORY = Symbol('PaypalRefundRepository');
 export const PAYMENT_DISPUTE_REPOSITORY = Symbol('PaymentDisputeRepository');
 /** Delivery partners' bills linked to parcels (split-charge brief DB1–DB2). */
 export const BILL_PARCELS_REPOSITORY = Symbol('BillParcelsRepository');
+export const BILL_PARCEL_ROW_REPOSITORY = Symbol('BillParcelRowRepository');
 /** Accounts templates and what the books were installed from (accounts templates T2). */
 export const ACCOUNTS_TEMPLATE_REPOSITORY = Symbol('AccountsTemplateRepository');
 export const TEMPLATE_INSTALL_REPOSITORY = Symbol('TemplateInstallRepository');
@@ -203,6 +214,11 @@ export const STOCK_OUT_NOTE_REPOSITORY = Symbol('StockOutNoteRepository');
 export const BANK_REPOSITORY = Symbol('BankRepository');
 /** Brief 26 revision 9: Settings › Payment methods. */
 export const PAYMENT_METHOD_REPOSITORY = Symbol('PaymentMethodRepository');
+/** The paper invoice books and their leaves (date rules, version 2, 26 Dec 2026). */
+export const PAPER_BOOK_REPOSITORY = Symbol('PaperBookRepository');
+export const ONCE_KEY_REPOSITORY = Symbol('OnceKeyRepository');
+export const FILE_IMPORT_REPOSITORY = Symbol('FileImportRepository');
+export const FILE_IMPORT_ROW_REPOSITORY = Symbol('FileImportRowRepository');
 export const BANK_STATEMENT_REPOSITORY = Symbol('BankStatementRepository');
 export const SETTLEMENT_REPOSITORY = Symbol('SettlementRepository');
 export const GST_RETURN_DRAFT_REPOSITORY = Symbol('GstReturnDraftRepository');
@@ -221,6 +237,8 @@ export const CALENDAR_DAY_REPOSITORY = Symbol('CalendarDayRepository');
 export const ISSUED_DOCUMENT_REPOSITORY = Symbol('IssuedDocumentRepository');
 export const PAYROLL_RUN_REPOSITORY = Symbol('PayrollRunRepository');
 export const PAYROLL_RULES_REPOSITORY = Symbol('PayrollRulesRepository');
+/** The States' minimum-wage notices, which may start in a month already paid. */
+export const WAGE_NOTICE_REPOSITORY = Symbol('WageNoticeRepository');
 export const SALARY_TEMPLATE_REPOSITORY = Symbol('SalaryTemplateRepository');
 export const STATUTORY_FILING_REPOSITORY = Symbol('StatutoryFilingRepository');
 export const PAYROLL_ADVANCE_REPOSITORY = Symbol('PayrollAdvanceRepository');

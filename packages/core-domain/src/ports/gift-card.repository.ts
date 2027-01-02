@@ -155,19 +155,21 @@ export interface GiftCardRepository {
  * Settings › Gift cards.
  */
 export interface GiftCardDesignRepository {
-	listOccasions(): Promise<GiftCardOccasion[]>;
-	getOccasion(id: string): Promise<GiftCardOccasion | null>;
-	insertOccasion(occasion: GiftCardOccasion): Promise<GiftCardOccasion>;
-	saveOccasion(occasion: GiftCardOccasion): Promise<GiftCardOccasion>;
+	listOccasions(context?: TransactionContext): Promise<GiftCardOccasion[]>;
+	getOccasion(id: string, context?: TransactionContext): Promise<GiftCardOccasion | null>;
+	insertOccasion(occasion: GiftCardOccasion, context?: TransactionContext): Promise<GiftCardOccasion>;
+	saveOccasion(occasion: GiftCardOccasion, context?: TransactionContext): Promise<GiftCardOccasion>;
 	/** Sets each occasion's position to its place in `ids`. */
-	reorderOccasions(ids: readonly string[]): Promise<void>;
+	reorderOccasions(ids: readonly string[], context?: TransactionContext): Promise<void>;
 	/** Every design, or one occasion's, in order. */
-	list(occasionId?: string): Promise<GiftCardDesign[]>;
-	get(id: string): Promise<GiftCardDesign | null>;
-	insert(design: GiftCardDesign): Promise<GiftCardDesign>;
-	save(design: GiftCardDesign): Promise<GiftCardDesign>;
+	list(occasionId?: string, context?: TransactionContext): Promise<GiftCardDesign[]>;
+	get(id: string, context?: TransactionContext): Promise<GiftCardDesign | null>;
+	insert(design: GiftCardDesign, context?: TransactionContext): Promise<GiftCardDesign>;
+	save(design: GiftCardDesign, context?: TransactionContext): Promise<GiftCardDesign>;
+	/** Whether a design names this stored file, in its picture of now or in an earlier one. */
+	namesFile(key: string): Promise<boolean>;
 	/** Sets each design's position to its place in `ids`. */
-	reorder(ids: readonly string[]): Promise<void>;
-	settings(): Promise<GiftCardSettings | null>;
-	saveSettings(settings: GiftCardSettings): Promise<GiftCardSettings>;
+	reorder(ids: readonly string[], context?: TransactionContext): Promise<void>;
+	settings(context?: TransactionContext): Promise<GiftCardSettings | null>;
+	saveSettings(settings: GiftCardSettings, context?: TransactionContext): Promise<GiftCardSettings>;
 }

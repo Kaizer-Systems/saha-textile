@@ -1,5 +1,6 @@
 import { CreditNote, DebitNote, OrderReturn, RefundVoucher } from '@saha-textile/contracts';
 import type {
+	AlsoCommercial,
 	CreditNoteListQuery,
 	CreditNoteRepository,
 	DebitNoteRepository,
@@ -29,6 +30,10 @@ const returnOf = (doc: AggregateDoc): OrderReturn => OrderReturn.parse({ ...stri
 const creditNoteOf = (doc: AggregateDoc): CreditNote => CreditNote.parse({ ...strip(doc), id: doc._id });
 const debitNoteOf = (doc: AggregateDoc): DebitNote => DebitNote.parse({ ...strip(doc), id: doc._id });
 const refundVoucherOf = (doc: AggregateDoc): RefundVoucher => RefundVoucher.parse({ ...strip(doc), id: doc._id });
+
+/** Commercial notes are in no GST return, so they are read only when asked for (date rules, QG). */
+const gstNotes = (also?: AlsoCommercial): Record<string, unknown> =>
+	also?.commercial ? {} : { commercial: { $ne: true } };
 
 export class MongoOrderReturnRepository implements OrderReturnRepository {
 	async insert(entry: OrderReturn, context?: TransactionContext): Promise<void> {
@@ -85,8 +90,13 @@ export class MongoCreditNoteRepository implements CreditNoteRepository {
 		});
 	}
 
-	async listForGstin(gstin: string, from: string, to: string): Promise<CreditNote[]> {
-		const docs = await CreditNoteModel.find({ gstin, number: { $ne: null }, date: { $gte: from, $lte: to } })
+	async listForGstin(gstin: string, from: string, to: string, also?: AlsoCommercial): Promise<CreditNote[]> {
+		const docs = await CreditNoteModel.find({
+			gstin,
+			number: { $ne: null },
+			date: { $gte: from, $lte: to },
+			...gstNotes(also),
+		})
 			.sort({ date: 1, number: 1 })
 			.lean<AggregateDoc[]>()
 			.exec();
@@ -160,7 +170,7 @@ export class MongoCreditNoteRepository implements CreditNoteRepository {
 	}
 
 	async deleteDraft(id: string): Promise<void> {
-		const result = await CreditNoteModel.deleteOne({ _id: id, status: 'draft' }).exec();
+		const result = await CreditNoteModel.deleteOne({ _id: id, status: 'draft' }, { session: sessionFrom() }).exec();
 		if (result.deletedCount !== 1) throw new Error('credit_note_not_draft');
 	}
 }
@@ -176,8 +186,8 @@ export class MongoDebitNoteRepository implements DebitNoteRepository {
 		});
 	}
 
-	async listForGstin(gstin: string, from: string, to: string): Promise<DebitNote[]> {
-		const docs = await DebitNoteModel.find({ gstin, date: { $gte: from, $lte: to } })
+	async listForGstin(gstin: string, from: string, to: string, also?: AlsoCommercial): Promise<DebitNote[]> {
+		const docs = await DebitNoteModel.find({ gstin, date: { $gte: from, $lte: to }, ...gstNotes(also) })
 			.sort({ date: 1, number: 1 })
 			.lean<AggregateDoc[]>()
 			.exec();

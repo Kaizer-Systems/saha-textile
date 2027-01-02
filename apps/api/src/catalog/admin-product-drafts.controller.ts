@@ -8,6 +8,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { ProductDraftsService } from './product-drafts.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 /**
  * Products › Drafts (product bulk actions brief § 7): unfinished product-form work. Reading needs the
@@ -41,6 +42,10 @@ export class AdminProductDraftsController {
 	}
 
 	@Post()
+	// A draft of changes is one per product and person: the next save writes over it.
+	@AddsOnce<AdminProductDraftsController>('productDraft', (drafts, { id }) => drafts.get(id), {
+		when: (body) => (body as Partial<ProductDraftWrite> | null)?.kind !== 'edit',
+	})
 	@HttpCode(200)
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('product.index')

@@ -1,13 +1,14 @@
-import { signal, type Type } from '@angular/core';
+import { type Provider, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { TranslocoService } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { namesKnown } from '@core/picks/pick-names.testing';
 import { AuthStore } from '@core/state/auth.store';
 import {
 	conditionWords,
@@ -22,9 +23,10 @@ import {
 import { ZonesGateway } from '@core/zones/zones.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
+import { choose, chosenIn, listsNamed, optionsOf } from '@shared/ui/select/select.testing';
 
 import { ZoneConditions, startValue } from './zone-conditions';
-import { ZoneEditor, isoToLocalInput, localInputToIso, zoneProblemsOf } from './zone-editor';
+import { ZoneEditor, isoToLocalInput, zoneProblemsOf } from './zone-editor';
 import { ZoneFormula } from './zone-formula';
 import { ZoneList, zonePill } from './zone-list';
 
@@ -55,10 +57,10 @@ vi.mock('@features/purchasing/shared/popups', () => ({ askConfirm: async () => h
 const t = (key: string, params?: Record<string, unknown>) =>
 	key === 'zone_trace_unknown' ? key : params ? `${key}(${Object.values(params).join('|')})` : key;
 
-const bare = <T>(type: Type<T>, providers: unknown[] = []) => {
+const bare = <T>(type: Type<T>, providers: unknown[] = [], own: Provider[] = []) => {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({ providers: providers as never[] });
-	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(type, { set: { imports: [], template: '', providers: own } });
 	return TestBed.createComponent(type);
 };
 
@@ -99,20 +101,25 @@ function editor(options: { id?: string | null; permissions?: string[]; zone?: Pr
 	const router = { navigate: vi.fn(async () => true) };
 	const queryClient = { invalidateQueries: vi.fn(async () => undefined) };
 	const permissions = signal(options.permissions ?? ['price_zone.edit', 'price_zone.create', 'stock.cost']);
-	const fixture = bare(ZoneEditor, [
-		{
-			provide: ActivatedRoute,
-			useValue: { snapshot: { paramMap: { get: () => (options.id === undefined ? 'zone_1' : options.id) } } },
-		},
-		{ provide: Router, useValue: router },
-		{ provide: ZonesGateway, useValue: gateway },
-		{ provide: ProductService, useValue: products },
-		{ provide: NotificationService, useValue: notifier },
-		{ provide: TranslocoService, useValue: { translate: t } },
-		{ provide: QueryClient, useValue: queryClient },
-		{ provide: AuthStore, useValue: { permissions } },
-	]);
-	return { c: fixture.componentInstance, gateway, products, notifier, router, queryClient, permissions };
+	const names = namesKnown();
+	const fixture = bare(
+		ZoneEditor,
+		[
+			{
+				provide: ActivatedRoute,
+				useValue: { snapshot: { paramMap: { get: () => (options.id === undefined ? 'zone_1' : options.id) } } },
+			},
+			{ provide: Router, useValue: router },
+			{ provide: ZonesGateway, useValue: gateway },
+			{ provide: ProductService, useValue: products },
+			{ provide: NotificationService, useValue: notifier },
+			{ provide: TranslocoService, useValue: { translate: t } },
+			{ provide: QueryClient, useValue: queryClient },
+			{ provide: AuthStore, useValue: { permissions } },
+		],
+		[names],
+	);
+	return { c: fixture.componentInstance, names, gateway, products, notifier, router, queryClient, permissions };
 }
 
 const settle = async () => {
@@ -153,24 +160,23 @@ describe('the zone editor (DEC-B2B-ZONES)', () => {
 		expect(c.categoryOptions()).toHaveLength(3);
 		await vi.advanceTimersByTimeAsync(300);
 		expect(products.getCatalogProducts).toHaveBeenCalledWith({ search: '', pageSize: 15 });
-		expect(c.productNames().get('p1')).toBe('Silk · S-1');
+		expect(c.productOptions()[0]).toEqual({ value: 'p1', label: 'Silk · S-1' });
 		c.searchProducts({ search: 'cot' } as never);
 		await vi.advanceTimersByTimeAsync(300);
 		expect(products.getCatalogProducts).toHaveBeenLastCalledWith({ search: 'cot', pageSize: 15 });
 	});
 
-	it('keeps chosen products in the list, named when known', async () => {
-		const { c } = editor({ zone: zone({ rules: [productRule(['p1', 'p9']), newZoneRule('allProducts')] }) });
+	it('names the products of its rules and of their conditions in the plain words, and asks for those names', async () => {
+		const asks = (id: string) => ({ ...newZoneCondition(), field: 'line.productId', op: 'isOneOf', value: [id] });
+		const when = { ...newZoneGroup(), items: [asks('p5'), { ...newZoneGroup(), items: [asks('p6')] }] };
+		const rules = [productRule(['p1', 'p9'], { when } as never), newZoneRule('allProducts')];
+		const { c, names } = editor({ zone: zone({ rules }) });
 		await settle();
-		expect(c.productOptions()).toEqual([
-			{ value: 'p1', label: 'p1' },
-			{ value: 'p9', label: 'p9' },
-		]);
-		await vi.advanceTimersByTimeAsync(300);
-		const options = c.productOptions() as Array<{ value: string; label: string }>;
-		expect(options[0]).toEqual({ value: 'p9', label: 'p9' });
-		expect(options.filter((row) => row.value === 'p1')).toEqual([{ value: 'p1', label: 'Silk · S-1' }]);
+		TestBed.tick();
+		expect(names.need).toHaveBeenLastCalledWith('product', ['p1', 'p9', 'p5', 'p6']);
 		expect(c.words()[0]?.text).toContain('zone_words_scope_products(2)');
+		expect(c.words()[0]?.text).toContain('name of p5');
+		expect(c.words()[0]?.text).toContain('name of p6');
 	});
 
 	it('starts empty for a new zone', async () => {
@@ -198,7 +204,7 @@ describe('the zone editor (DEC-B2B-ZONES)', () => {
 		TestBed.overrideComponent(ZoneEditor, { set: { imports: [], template: '' } });
 		const c = TestBed.createComponent(ZoneEditor).componentInstance;
 		await settle();
-		expect(c.error()).toBe('Refused here');
+		expect([c.opened.failed(), c.canSave()]).toEqual([true, false]);
 		expect(c.readOnly()).toBe(true);
 		expect(c.mayReadCost()).toBe(false);
 	});
@@ -241,9 +247,9 @@ describe('the zone editor (DEC-B2B-ZONES)', () => {
 		expect(allTier()).toEqual([before[1], before[0]]);
 		c.addConditions(product);
 		expect(c.rules().find((rule) => rule.id === product.id)?.when?.kind).toBe('group');
-		c.setProducts(product, { value: ['p1', 2] } as never);
+		c.setProducts(product, ['p1', '2']);
 		expect(c.productIdsOf(c.rules().find((rule) => rule.id === product.id) as ZoneRule)).toEqual(['p1', '2']);
-		c.setProducts(product, { value: 'p1' } as never);
+		c.setProducts(product, []);
 		expect(c.productIdsOf(c.rules().find((rule) => rule.id === product.id) as ZoneRule)).toEqual([]);
 		expect(c.productIdsOf(all)).toEqual([]);
 		c.setCategories(category, { value: ['1'] } as never);
@@ -302,10 +308,9 @@ describe('the zone editor (DEC-B2B-ZONES)', () => {
 		]);
 		const words = c.words().map((row) => row.text);
 		expect(words).toHaveLength(4);
-		expect(words[3]).toContain('Silk, Silk · S-1, zz');
+		expect(words[3]).toContain('Silk, name of p1, zz');
 		expect(words[2]).toContain('zone_words_scope_categories(Silk)');
 		expect(c.toLocal(null)).toBe('');
-		expect(c.fromLocal('')).toBeNull();
 		expect(c.canPriceAddOns(rule)).toBe(true);
 		expect(c.addOnWords({ kind: 'noPrice', reason: 'noRule' } as never)).toBe('zone_try_addons_listed');
 	});
@@ -456,7 +461,6 @@ describe('zone helpers', () => {
 		expect([...zoneProblemsOf({ error: { issues: [{ code: 'zone_rule_problems', message: 'Fix' }] } })]).toEqual([
 			['', ['']],
 		]);
-		expect(localInputToIso('not-a-date')).toBeNull();
 		expect(isoToLocalInput(null)).toBe('');
 	});
 
@@ -550,15 +554,55 @@ describe('zone conditions', () => {
 		expect(c.num('₹1,200')).toBe(1200);
 		expect(c.num('x')).toBe(0);
 		expect(c.splitIds(' p1, p2  p3,,')).toEqual(['p1', 'p2', 'p3']);
-		const select = document.createElement('select');
-		select.multiple = true;
-		for (const value of ['a', 'b']) {
-			const option = document.createElement('option');
-			option.value = value;
-			option.selected = value === 'b';
-			select.append(option);
-		}
-		expect(c.selected(select)).toEqual(['b']);
+	});
+
+	it('draws yes or no and several categories as lists, and shows the saved ones once the categories are read', async () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				ZoneConditions,
+				TranslocoTestingModule.forRoot({
+					langs: { en: {} },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					preloadLangs: true,
+				}),
+			],
+		});
+		const fixture = TestBed.createComponent(ZoneConditions);
+		const changes: ZoneConditionGroup[] = [];
+		fixture.componentInstance.groupChange.subscribe((next) => changes.push(next));
+		const settle = async () => {
+			for (let i = 0; i < 3; i += 1) {
+				fixture.detectChanges();
+				await vi.advanceTimersByTimeAsync(0);
+			}
+		};
+		fixture.componentRef.setInput('group', {
+			...newZoneGroup(),
+			items: [
+				{ ...newZoneCondition(), field: 'line.isOnSale', op: 'is', value: false },
+				{ ...newZoneCondition(), field: 'line.categoryIds', op: 'isOneOf', value: ['a', 'b'] },
+			],
+		});
+		await settle();
+		const root = fixture.nativeElement as HTMLElement;
+		const categories = () => listsNamed(root, 'zone_categories')[0];
+		const yesNo = () => listsNamed(root, 'zone_value')[0];
+		expect([chosenIn(yesNo()), optionsOf(categories()).length]).toEqual(['no', 0]);
+		fixture.componentRef.setInput('categories', [
+			{ id: 'a', label: 'Sarees' },
+			{ id: 'b', label: 'Silk' },
+			{ id: 'c', label: 'Cotton' },
+		]);
+		await settle();
+		expect(categories()?.textContent).toContain('Sarees');
+		expect(categories()?.textContent).toContain('Silk');
+		// Showing what is saved changes nothing by itself.
+		expect(changes).toEqual([]);
+		choose(categories(), 'c');
+		expect(changes.at(-1)?.items[1]).toMatchObject({ value: ['a', 'b', 'c'] });
+		choose(yesNo(), 'yes');
+		expect(changes.at(-1)?.items[0]).toMatchObject({ value: true });
 	});
 
 	it('changes fields, operators, values and the join, and adds and removes rows', () => {

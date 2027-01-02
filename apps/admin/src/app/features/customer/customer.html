@@ -25,6 +25,7 @@
 	</div>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="customersQuery"
 		[hasCheckbox]="false"
 		[deleteMessage]="'customer_deleted_message'"
 		(tableChanged)="onTableChange($event)"

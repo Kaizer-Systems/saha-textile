@@ -6,6 +6,7 @@ import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { MediaUploadService } from '@core/media/media-upload.service';
 import { SettingStore } from '@core/state/setting.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -34,7 +35,7 @@ const render = <T>(type: new () => T, result: Promise<unknown> = Promise.resolve
 			{ provide: MediaUploadService, useValue: uploads },
 			{ provide: QueryClient, useValue: client },
 			{ provide: SettingStore, useValue: { setting: signal(null) } },
-			{ provide: TranslocoService, useValue: { translate } },
+			{ provide: TranslocoService, useValue: { translate, getActiveLang: () => 'en' } },
 		],
 	});
 	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
@@ -114,6 +115,15 @@ describe('ConfirmationModal.confirm', () => {
 		await modal.openModal('status', { id: 1 }, 1);
 		modal.confirm({ close: vi.fn() } as never);
 		expect(seen).toEqual([{ actionToPerform: 'status', data: { id: 1 }, value: 1 }]);
+	});
+});
+
+describe('ConfirmationModal.message', () => {
+	it('asks the general question unless the screen has one of its own', () => {
+		const { fixture, modal } = render(ConfirmationModal);
+		expect(modal.message()).toBe('confirmation_massage');
+		fixture.componentRef.setInput('message', 'import_give_up_ask');
+		expect(modal.message()).toBe('import_give_up_ask');
 	});
 });
 
@@ -210,33 +220,45 @@ describe('MediaModal', () => {
 	it('reports each outcome and returns to the library', async () => {
 		const { modal, uploads, notification, client } = render(MediaModal);
 		modal.active = 'upload';
-		modal.files = [file('a'), file('b'), file('c'), file('d'), file('e')];
+		modal.files = [file('a'), file('b'), file('c'), file('d')];
 		uploads.upload
 			.mockResolvedValueOnce({ state: 'ready', warnings: [] })
 			.mockResolvedValueOnce({ state: 'ready', warnings: ['aspect_off_target'] })
 			.mockResolvedValueOnce({ state: 'failed', error: 'too small', warnings: [] })
-			.mockResolvedValueOnce({ state: 'processing', error: null, warnings: [] })
-			.mockRejectedValueOnce({ error: { message: 'refused' } });
+			.mockResolvedValueOnce({ state: 'processing', error: null, warnings: [] });
 		const tabs = nav();
 		await modal.addMedia(tabs);
 		expect(notification.showSuccess).toHaveBeenCalledWith('media_upload_ready(2)');
 		expect(notification.showSuccess).toHaveBeenCalledWith('media_upload_letterboxed(b)');
 		expect(notification.showError).toHaveBeenCalledWith('c: too small');
 		expect(notification.showError).toHaveBeenCalledWith('d: media_upload_unfinished');
-		expect(notification.showError).toHaveBeenCalledWith('e: refused');
 		expect(client.invalidateQueries).toHaveBeenCalledOnce();
 		expect((tabs as unknown as { select: ReturnType<typeof vi.fn> }).select).toHaveBeenCalledWith('select');
 		expect(modal.files).toEqual([]);
 	});
 
-	it('uses the plain message of a thrown error, and closes when it cannot select', async () => {
+	it.each(['en', 'bn'] as const)('says in words why a photo was refused, in %s', async (lang) => {
+		const { modal, uploads, notification } = render(MediaModal);
+		vi.spyOn(TestBed.inject(TranslocoService), 'translate').mockImplementation(((key: string, params?: object) =>
+			said(lang, key, { ...params })) as never);
+		modal.active = 'upload';
+		modal.files = [file('a')];
+		uploads.upload.mockRejectedValueOnce({
+			...refusedStep('too_large', { mb: 100 }),
+			url: '/api/v1/admin/media/uploads',
+		});
+		await modal.addMedia(nav());
+		expect(notification.showError).toHaveBeenCalledWith(`a: ${said(lang, 'media_refused_too_large', { mb: 100 })}`);
+	});
+
+	it('says in words that a file didn’t reach the storage, and closes when it cannot select', async () => {
 		const { fixture, modal, uploads, notification, dismissAll } = render(MediaModal);
 		fixture.componentRef.setInput('selectMedia', false);
 		modal.active = 'upload';
 		modal.files = [file('a')];
 		uploads.upload.mockRejectedValueOnce(new Error('offline'));
 		await modal.addMedia(nav());
-		expect(notification.showError).toHaveBeenCalledWith('a: offline');
+		expect(notification.showError).toHaveBeenCalledWith('a: loader_upload_failed');
 		expect(notification.showSuccess).not.toHaveBeenCalled();
 		expect(dismissAll).toHaveBeenCalledOnce();
 	});

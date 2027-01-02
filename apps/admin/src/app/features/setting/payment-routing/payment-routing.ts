@@ -1,19 +1,25 @@
-import { Component, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, linkedSignal, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { FxGateway, LAUNCH_SYMBOLS, PAYMENT_ROUTING_KEY, injectPaymentRoutingQuery } from '@core/fx/fx.gateway';
 import { staleSave, staleSaveText } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { injectLocationReach } from '@shared/util/location-reach';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 import type {
 	GatewayBank,
@@ -44,7 +50,16 @@ export function nextBanks(saved: readonly GatewayBank[], bankAccountId: string, 
 @Component({
 	selector: 'app-payment-routing',
 	templateUrl: './payment-routing.html',
-	imports: [FormFields, FormsModule, NgbNavModule, TranslocoModule],
+	imports: [
+		DateBox,
+		FormFields,
+		FormsModule,
+		NgbNavModule,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+		TranslocoModule,
+	],
 })
 export class PaymentRouting {
 	private readonly gateway = inject(FxGateway);
@@ -81,8 +96,15 @@ export class PaymentRouting {
 	}));
 	/** The ways of paying a gateway charges for, in the contracts' order (types only: the browser can't load contracts). */
 	readonly ways: readonly GatewayWayOfPaying[] = ['card', 'upi', 'netBanking', 'wallet'];
-	/** The day a change of bank takes effect, per gateway (today unless changed). */
+	/** The day a change of bank takes effect, per gateway: none until its box fills in today, by the server's clock. */
 	readonly bankFrom = signal<Partial<Record<PaymentGatewayId, string>>>({});
+	private readonly dayBoxes = viewChildren(DateBox);
+	/** A new bank's day that can't be saved yet: none is picked, or it is one its box refuses. */
+	readonly dayWaits = computed(
+		() =>
+			this.gateways.some((id) => this.changingBank(id) && !this.bankFrom()[id]) ||
+			this.dayBoxes().some((box) => box.invalid()),
+	);
 
 	constructor() {
 		effect(() => {
@@ -200,17 +222,20 @@ export class PaymentRouting {
 	async save() {
 		const draft = this.draft();
 		if (!draft || this.saving() || !this.changed()) return;
+		const say = (key: string, params = {}) => this.transloco.translate(key, params);
+		if (this.dayWaits()) return this.notifier.showError(say('pay_bank_day_waits'));
 		this.saving.set(true);
 		try {
 			const saved = await firstValueFrom(this.gateway.saveRouting(draft));
 			this.queryClient.setQueryData([...PAYMENT_ROUTING_KEY], saved);
+			this.bankFrom.set({});
 			this.notifier.showSuccess(this.transloco.translate('pay_saved'));
 		} catch (error) {
-			const stale = staleSave(error);
+			const stale = lostCodeOf(error) ? null : staleSave(error);
 			this.notifier.showError(
 				stale
-					? staleSaveText(stale, 'fx_err', (key, params) => this.transloco.translate(key, params))
-					: this.transloco.translate('pay_save_failed'),
+					? staleSaveText(stale, 'fx_err', say)
+					: (dateRefusal(error, say) ?? saidRefusal(error, this.transloco) ?? say('pay_save_failed')),
 			);
 		} finally {
 			this.saving.set(false);

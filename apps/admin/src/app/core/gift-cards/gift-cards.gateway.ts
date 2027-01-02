@@ -5,6 +5,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { onceFor } from '@core/interceptors/once-saves';
 import { queryParams } from '@core/purchasing/purchasing.gateway';
 
 import type {
@@ -15,8 +16,10 @@ import type {
 	GiftCard,
 	GiftCardArtUpload,
 	GiftCardDesign,
+	GiftCardDesignUpdate,
 	GiftCardDesignWrite,
 	GiftCardOccasion,
+	GiftCardOccasionUpdate,
 	GiftCardOccasionWrite,
 	GiftCardSettings,
 	GiftCardSettingsWrite,
@@ -87,41 +90,53 @@ export class GiftCardsGateway {
 		return this.http.post<GiftCardOccasion>(this.designs('/occasions'), write);
 	}
 
-	saveOccasion(id: string, write: GiftCardOccasionWrite): Observable<GiftCardOccasion> {
+	saveOccasion(id: string, write: GiftCardOccasionUpdate): Observable<GiftCardOccasion> {
 		return this.http.put<GiftCardOccasion>(this.designs(`/occasions/${this.id(id)}`), write);
 	}
 
-	orderOccasions(ids: readonly string[]): Observable<void> {
-		return this.http.put<void>(this.designs('/occasions/order'), { ids });
+	/** `expectedIds`: the order they stood in before. */
+	orderOccasions(ids: readonly string[], expectedIds: readonly string[]): Observable<void> {
+		return this.http.put<void>(this.designs('/occasions/order'), { ids, expectedIds });
 	}
 
-	addDesign(write: GiftCardDesignWrite): Observable<GiftCardDesign> {
-		return this.http.post<GiftCardDesign>(this.designs('/designs'), write);
+	/** `file` names one of several added from their files. */
+	addDesign(write: GiftCardDesignWrite, file?: string): Observable<GiftCardDesign> {
+		return this.http.post<GiftCardDesign>(this.designs('/designs'), write, file ? { context: onceFor(file) } : {});
 	}
 
-	saveDesign(id: string, write: GiftCardDesignWrite): Observable<GiftCardDesign> {
+	saveDesign(id: string, write: GiftCardDesignUpdate): Observable<GiftCardDesign> {
 		return this.http.put<GiftCardDesign>(this.designs(`/designs/${this.id(id)}`), write);
 	}
 
-	orderDesigns(ids: readonly string[]): Observable<void> {
-		return this.http.put<void>(this.designs('/designs/order'), { ids });
+	orderDesigns(ids: readonly string[], expectedIds: readonly string[]): Observable<void> {
+		return this.http.put<void>(this.designs('/designs/order'), { ids, expectedIds });
 	}
 
-	artUpload(id: string, contentType: 'image/png' | 'image/jpeg'): Observable<GiftCardArtUpload> {
-		return this.http.post<GiftCardArtUpload>(this.designs(`/designs/${this.id(id)}/art/upload`), { contentType });
+	/** Each file put in storage, and its key there. */
+	private readonly stored = new WeakMap<File, string>();
+
+	/**
+	 * A design's picture put in storage; the key it gives goes with the design's save (`artKey`). `type` is what the file is,
+	 * whatever its name says. A file is sent once: Save pressed again is then the same save, and is found if it had been
+	 * saved after all.
+	 */
+	async storeArt(file: File, type: string): Promise<string> {
+		const before = this.stored.get(file);
+		if (before) return before;
+		const address = this.designs('/art/upload');
+		const upload = await firstValueFrom(this.http.post<GiftCardArtUpload>(address, { contentType: type }));
+		await this.putFile(upload, file);
+		this.stored.set(file, upload.key);
+		return upload.key;
 	}
 
 	/**
-	 * The picture straight to storage, at the signed address, with exactly the headers its signature covers (outside the
-	 * app's interceptors, as the media library's uploads go). Refused with `gift_card_art_upload_failed`.
+	 * Straight to storage, at the signed address, with exactly the headers its signature covers (outside the app's
+	 * interceptors, as the media library's uploads go). Refused with `gift_card_art_upload_failed`.
 	 */
-	async putFile(upload: GiftCardArtUpload, file: Blob): Promise<void> {
+	private async putFile(upload: GiftCardArtUpload, file: Blob): Promise<void> {
 		const put = await fetch(upload.url, { method: 'PUT', headers: upload.headers, body: file });
 		if (!put.ok) throw new Error('gift_card_art_upload_failed');
-	}
-
-	artSave(id: string, key: string): Observable<GiftCardDesign> {
-		return this.http.post<GiftCardDesign>(this.designs(`/designs/${this.id(id)}/art`), { key });
 	}
 }
 

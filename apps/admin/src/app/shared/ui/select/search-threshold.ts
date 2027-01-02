@@ -2,6 +2,8 @@ import { type EnvironmentProviders, provideEnvironmentInitializer } from '@angul
 
 import { Select2Utils } from 'ng-select2-component';
 
+import { applyDisabledState } from './disabled-state';
+import { applyOwnEscape } from './own-escape';
 import { applyTypedLetters } from './typed-letters';
 
 /**
@@ -31,12 +33,16 @@ export function applySearchThreshold(from: number = SEARCH_BOX_FROM): void {
 }
 
 /**
- * One line in the app's providers, for every theme dropdown: the search box appears from `from` options, and it keeps
- * every letter typed into it (`applyTypedLetters`: the library's text follows the box at each key, not only on keyup).
+ * One line in the app's providers, for every theme dropdown: the search box appears from `from` options, it keeps every
+ * letter typed into it (`applyTypedLetters`: the library's text follows the box at each key, not only on keyup), Esc
+ * shuts an open list without closing the pop-up around it (`applyOwnEscape`), and one its form disabled shows it
+ * (`applyDisabledState`).
  */
 export function provideSearchThreshold(from: number = SEARCH_BOX_FROM): EnvironmentProviders {
 	return provideEnvironmentInitializer(() => {
 		applySearchThreshold(from);
 		applyTypedLetters();
+		applyOwnEscape();
+		applyDisabledState();
 	});
 }

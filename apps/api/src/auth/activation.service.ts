@@ -46,7 +46,7 @@ export function linkProblem(
 }
 
 /** Whether the account still holds the address the link was sent to: the link proves that address and no other. */
-const holdsTheAddress = (row: PasswordResetToken, customer: Customer): boolean =>
+export const holdsTheAddress = (row: PasswordResetToken, customer: Customer): boolean =>
 	!row.sentTo || row.sentTo === (row.channel === 'sms' ? customer.phone : customer.email);
 
 /**
@@ -55,9 +55,10 @@ const holdsTheAddress = (row: PasswordResetToken, customer: Customer): boolean =
  * offers box (optional) and, if wanted, a password typed twice.
  *
  * In ONE transaction: the link is claimed (only while unused, usable and the account still waiting), the account's
- * other activation links end, the account turns active (an account staff blocked stays blocked: refused, and the claim
- * rolls back), only the address the link came to is marked proven, the terms row is written and, when ticked, both offer
- * switches turn on. A used, expired or unknown link changes nothing and says which, for the toast.
+ * other activation links end, the account turns active and keeps the moment (an account staff blocked stays blocked:
+ * refused, and the claim rolls back), only the address the link came to is marked proven, the terms row is written, both offer switches turn on
+ * when ticked, and the password typed, if any, is set. A used, expired or unknown link changes nothing and says which,
+ * for the toast.
  */
 @Injectable()
 export class ActivationService {
@@ -104,13 +105,14 @@ export class ActivationService {
 		const terms = await this.consents.termsShown(body.termsVersions);
 		if (body.offers) this.consents.wording('offers_box', meta.locale, body.offersWording?.date);
 		const row = await this.openActivation(body.token);
+		const passwordHash = body.password ? await this.auth.hashPassword(body.password) : null;
 
 		const userId = await this.transactions.withTransaction(async () => {
 			const now = new Date().toISOString();
 			const claimed = await this.resets.claimActivation(row.tokenHash, now);
 			// Pressed twice, on two devices or on two servers: the other one claimed it first.
 			if (!claimed) throw linkRefusal('link_used');
-			if (!(await this.customerAuth.activatePending(claimed.userId))) throw linkRefusal('link_invalid');
+			if (!(await this.customerAuth.activatePending(claimed.userId, now))) throw linkRefusal('link_invalid');
 			await this.resets.endActivations(claimed.userId, now, 'used', claimed.id);
 			// The account was just turned active, so it is there; a link goes only to an address the account has.
 			const customer = (await this.customers.findById(claimed.userId)) as Customer;
@@ -130,14 +132,10 @@ export class ActivationService {
 				offersWording: body.offersWording,
 				meta,
 			});
+			// The account works without one: a one-time code, Google or Facebook signs in.
+			if (passwordHash) await this.customerAuth.setPasswordHash(customer.id, passwordHash);
 			return customer.id;
 		});
-		// After the commit: setting a password also moves the account's token version, which a write outside the
-		// transaction must not do while the transaction holds the account. The account works without one (a one-time
-		// code, Google or Facebook signs in).
-		if (body.password) {
-			await this.customerAuth.setPasswordHash(userId, await this.auth.hashPassword(body.password));
-		}
 		return { userId };
 	}
 

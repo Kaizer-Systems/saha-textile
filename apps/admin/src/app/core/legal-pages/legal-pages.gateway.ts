@@ -3,10 +3,10 @@ import { Injectable, inject } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import type { AdminLegalPage, LegalPageWrite } from '@saha-textile/contracts';
+import type { AdminLegalPage, LegalPageUpdate } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
-export type { AdminLegalPage, LegalPageWrite };
+export type { AdminLegalPage, LegalPageUpdate };
 
 /**
  * Admin › Pages on the API (Legal Pages brief): the four legal pages, read with `page.index` and saved with
@@ -28,7 +28,7 @@ export class LegalPagesGateway {
 		return this.http.get<AdminLegalPage>(this.url(`/${encodeURIComponent(slug)}`));
 	}
 
-	save(slug: string, body: LegalPageWrite): Observable<AdminLegalPage> {
+	save(slug: string, body: LegalPageUpdate): Observable<AdminLegalPage> {
 		return this.http.patch<AdminLegalPage>(this.url(`/${encodeURIComponent(slug)}`), body);
 	}
 }

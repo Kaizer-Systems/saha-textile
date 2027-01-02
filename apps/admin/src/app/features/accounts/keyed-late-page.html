@@ -1,0 +1,84 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'accounts_keyed_late'"
+>
+	<div
+		button
+		class="d-flex flex-wrap gap-2"
+	>
+		<app-export-menu
+			id="kl_export"
+			[source]="exportSource"
+		/>
+	</div>
+	<p class="small text-muted mb-3">
+		{{ 'kl_sub' | transloco }}
+		<a
+			class="theme-color"
+			id="kl_levels"
+			routerLink="/setting/date-rules"
+		>
+			{{ 'kl_levels' | transloco }}
+		</a>
+	</p>
+	@if (list.error()) {
+	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
+	}
+	<app-table
+		[tableConfig]="tableConfig()"
+		[reading]="list"
+		[hasCheckbox]="canSee()"
+		[selectionKey]="'keyed-late'"
+		[searchPlaceholder]="'kl_search'"
+		(tableChanged)="onTableChange($event)"
+		(rowClicked)="open($event)"
+		(action)="onAction($event)"
+	>
+		<div
+			tableFilters
+			class="d-flex align-items-center flex-wrap gap-2"
+		>
+			@for (item of chips; track item) {
+			<button
+				type="button"
+				class="align-items-center btn btn-sm d-flex"
+				[id]="'kl_chip_' + item"
+				[class.btn-theme]="chip() === item"
+				[class.btn-outline]="chip() !== item"
+				[attr.aria-pressed]="chip() === item"
+				(click)="setChip(item)"
+			>
+				{{ 'kl_chip_' + item | transloco }} @if (counts(); as read) {
+				<span class="ms-1">{{ read[item] ?? 0 }}</span>
+				}
+			</button>
+			}
+			<select2
+				class="custom-select"
+				id="kl_location"
+				[style.width.px]="190"
+				[title]="'location' | transloco"
+				[data]="placeOptions()"
+				[value]="location()"
+				[noResultMessage]="'no_data_found' | transloco"
+				(update)="setLocation($event)"
+			/>
+			<app-period-picker
+				[choices]="presets"
+				[start]="'last_30_days'"
+				[labelPrefix]="'period_'"
+				[hint]="hint"
+				(picked)="setPeriod($event)"
+			/>
+		</div>
+		@if (list.data()?.total === 0) {
+		<p
+			tableNote
+			class="small text-muted mb-2"
+			id="kl_none"
+		>
+			{{ 'kl_none' | transloco }}
+		</p>
+		}
+	</app-table>
+</app-page-wrapper>

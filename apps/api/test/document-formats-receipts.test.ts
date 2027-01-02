@@ -84,6 +84,14 @@ describe('the paper a receipt’s number was issued on (N4)', () => {
 		expect((await service.issuedReceipt('RV/26-27/000001', 'pay_9'))?.paper).toBe('receipt');
 	});
 
+	it('gives the moment a paper got its number, for what was known when it was made', async () => {
+		const { service, asked } = setup({ issued: [line('journal', 'jv_1')] });
+		expect(await service.issuedAt(['journal'], 'JV/1', 'jv_1')).toBe('2026-11-30T19:00:00.000Z');
+		expect(asked).toHaveBeenCalledWith(['journal'], 'JV/1');
+		expect(await setup().service.issuedAt(['journal'], 'JV/1', 'jv_1')).toBeNull();
+		expect(await setup().service.issuedAt(['journal'], null, 'jv_1')).toBeNull();
+	});
+
 	it('has no answer without a number, a register or a line', async () => {
 		expect(await setup().service.issuedReceipt(null)).toBeNull();
 		expect(await setup({ register: false }).service.issuedReceipt('RV/26-27/000001')).toBeNull();

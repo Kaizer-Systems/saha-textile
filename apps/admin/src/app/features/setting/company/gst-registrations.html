@@ -19,6 +19,9 @@
 		</button>
 		}
 	</div>
+	@if (query.isLoadingError()) {
+	<app-read-failed (again)="query.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -57,15 +60,15 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (query.data()) {
 				<tr>
 					<td colspan="7">{{ 'gst_registrations_none' | transloco }}</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	@if (draft(); as current) {
+	} @if (draft(); as current) {
 	<div
 		class="card mt-3"
 		id="gst_form"
@@ -84,7 +87,6 @@
 						class="form-control"
 						id="gst_gstin"
 						maxlength="20"
-						[readonly]="!!current.id"
 						[class.is-invalid]="!!gstinCheck()"
 						[ngModel]="current.gstin"
 						(ngModelChange)="patch({ gstin: $event })"
@@ -168,12 +170,14 @@
 					>
 						{{ 'gst_from' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="gst_from_date"
-						type="date"
-						[ngModel]="current.from"
-						(ngModelChange)="patch({ from: $event })"
+					<app-date-box
+						boxId="gst_from_date"
+						field="gstRegistration.from"
+						[record]="current.id"
+						[required]="true"
+						[filled]="true"
+						[value]="current.from"
+						(valueChange)="patch({ from: $event })"
 					/>
 					<small class="help-text d-block">{{ 'gst_from_help' | transloco }}</small>
 				</div>
@@ -192,7 +196,7 @@
 							type="number"
 							min="0"
 							[ngModel]="current.lastYearTurnoverINR"
-							(ngModelChange)="patch({ lastYearTurnoverINR: +$event || 0 })"
+							(ngModelChange)="patch({ lastYearTurnoverINR: turnoverTyped($event) })"
 						/>
 					</div>
 				</div>
@@ -249,49 +253,52 @@
 					>
 						{{ 'gst_lut_valid_till' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="gst_lut_till"
-						type="date"
-						[class.is-invalid]="lutProblem() === 'till'"
-						[ngModel]="current.lutValidTill"
-						(ngModelChange)="patch({ lutValidTill: $event })"
+					<app-date-box
+						boxId="gst_lut_till"
+						field="gstRegistration.lutValidTill"
+						[record]="current.id"
+						[refused]="lutProblem() === 'till'"
+						[saved]="current.lutSaved"
+						[value]="current.lutValidTill"
+						(valueChange)="patch({ lutValidTill: $event })"
 					/>
 				</div>
 				}
 			</div>
-			@if (checks(); as c) {
+			@if (checksQuery.isError()) {
+			<app-read-failed (again)="checksQuery.refetch()" />
+			} @if (checks(); as c) {
 			<ul
 				class="list-unstyled small mt-3 mb-0"
 				id="gst_checks"
 			>
+				@for (line of checkLines(); track line.label) {
 				<li>
-					{{ 'gst_check_einvoice' | transloco }}:
-					<b>{{ (c.eInvoice ? 'yes' : 'no') | transloco }}</b>
+					{{ line.label | transloco }}:
+					<b>{{ line.answer }}</b>
+					@if (line.limit) {
+					<span
+						class="text-muted ms-1"
+						[title]="line.title"
+					>
+						{{ line.limit }}
+					</span>
+					}
 				</li>
-				<li>
-					{{ 'gst_check_hsn' | transloco }}:
-					<b>{{ c.hsnDigits }}</b>
-				</li>
-				<li>
-					{{ 'gst_check_gstr9' | transloco }}:
-					<b>{{ (c.annualReturn ? 'yes' : 'no') | transloco }}</b>
-				</li>
-				<li>
-					{{ 'gst_check_gstr9c' | transloco }}:
-					<b>{{ (c.reconciliationStatement ? 'yes' : 'no') | transloco }}</b>
-				</li>
-				<li>
-					{{ 'gst_check_qrmp' | transloco }}:
-					<b>{{ (c.qrmpAllowed ? 'yes' : 'no') | transloco }}</b>
-				</li>
-				<li>
-					{{ 'gst_check_composition' | transloco }}:
-					<b>{{ (c.compositionAllowed ? 'yes' : 'no') | transloco }}</b>
-				</li>
+				}
 			</ul>
-			} @for (problem of problems(); track problem) {
-			<div class="alert alert-danger mt-3 mb-0 py-2">{{ 'gst_problem_' + problem | transloco }}</div>
+			@if (c.set; as set) {
+			<small
+				class="help-text d-block mt-1"
+				id="gst_checks_set"
+			>
+				{{ 'gst_checks_set' | transloco: { set: set.code, version: set.version, day: day(c.day) } }} @if
+				(c.someNewer) { {{ 'gst_checks_some_newer' | transloco }} }
+			</small>
+			} } @for (problem of problems(); track problem.code) {
+			<div class="alert alert-danger mt-3 mb-0 py-2">
+				{{ 'gst_problem_' + problem.code | transloco: { limit: problem.limit } }}
+			</div>
 			}
 			<div class="d-flex justify-content-end mt-3 gap-2">
 				<button
@@ -305,7 +312,7 @@
 					type="button"
 					class="btn btn-theme"
 					id="gst_save"
-					[disabled]="saving() || !!gstinCheck() || problems().length > 0 || !!lutProblem()"
+					[disabled]="saving() || !!gstinCheck() || problems().length > 0 || !!lutProblem() || dayWaits()"
 					(click)="save()"
 				>
 					{{ 'save' | transloco }}

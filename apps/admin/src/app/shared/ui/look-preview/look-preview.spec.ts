@@ -4,6 +4,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
 import { OPTION_LOOKS } from '@core/catalog/option-looks';
+import { SwatchFillPipe } from '@shared/pipes/swatch-fill.pipe';
 
 import { LookPreview, cropStyle, type LookPreviewValue } from './look-preview';
 
@@ -57,6 +58,20 @@ describe('LookPreview', () => {
 		expect(swatches.querySelector('.lp-name')).toBeNull();
 		expect(swatches.querySelector('.lp-item')?.getAttribute('title')).toBe('No Design');
 		expect(draw('radio').querySelectorAll('.lp-ring')).toHaveLength(3);
+	});
+
+	it('draws every colour of a value of several in its circle, in both colour looks', () => {
+		const list = [
+			{ label: 'Black and green', hex: '#000000', moreHex: ['#2e7d32'] },
+			{ label: 'Black', hex: '#000000' },
+		];
+		for (const look of ['color_swatch', 'colour_chip']) {
+			const dots = [...draw(look, list).querySelectorAll<HTMLElement>('.lp-dot')];
+			expect(dots.map((dot) => dot.style.backgroundImage)).toEqual([
+				new SwatchFillPipe().transform('#000000', ['#2e7d32']),
+				'',
+			]);
+		}
 	});
 
 	it('draws a dropdown as one closed box, keeps to six values, and shows its note and help', () => {

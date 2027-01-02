@@ -11,12 +11,14 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { optionsOf } from '@shared/ui/select/select.testing';
 
 import { RequestPopup } from './request-popup';
 import { STOCK_CHIPS, StockByLocationPage } from './stock-by-location';
@@ -74,7 +76,7 @@ function mount<T>(
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: shippedWords('en', /^unit_metres$/) },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -167,6 +169,7 @@ const view = (patch: Record<string, unknown> = {}) => ({
 	updatedAt: '2026-11-21T05:00:00.000Z',
 	may: { decide: false, pack: true, receive: false, cancel: true },
 	ewayBillFromINR: 50_000,
+	ewayBillNeeded: false,
 	asOf: AS_OF,
 	estimatedValueINR: 46_200,
 	...patch,
@@ -285,8 +288,8 @@ describe('stock by location (N1) and a request (N2)', () => {
 			10,
 		]);
 		// "For" lists only the reader's own locations (brief "Locations, refunds and money from abroad" §3).
-		const forOptions = fixture.nativeElement.querySelector('#tr_to') as HTMLSelectElement;
-		expect([...forOptions.options].map((option) => option.value)).toEqual(['', 'loc_gar']);
+		const forOptions = fixture.nativeElement.querySelector('#tr_to') as HTMLElement;
+		expect(optionsOf(forOptions).map((option) => option.value)).toEqual(['', 'loc_gar']);
 		expect(page.sources()).toEqual([{ id: 'loc_bar', name: 'Barasat', free: 400 }]);
 		expect(page.text(15)).toBe('1.5 m');
 		page.variantId.set('v_kan');
@@ -566,7 +569,7 @@ describe('a transfer’s page (N4–N6)', () => {
 			page.ewayOf(view({ ewayBillNumber: '1' }) as never),
 			page.vehicleOf(view({ vehicle: 'V' }) as never),
 		]).toEqual([3, 'S-9', '1', 'V']);
-		const big = gatewayFor(view({ estimatedValueINR: 60_000, ewayBillNumber: null }));
+		const big = gatewayFor(view({ estimatedValueINR: 60_000, ewayBillNeeded: true, ewayBillNumber: null }));
 		const heavy = mount(TransferPage, big, { id: 'tr1' });
 		await settle(heavy.fixture);
 		heavy.page.sealEdit.set('S-1');
@@ -582,7 +585,12 @@ describe('a transfer’s page (N4–N6)', () => {
 	});
 
 	it('takes the e-way bill’s two dates and the portal’s PDF beside the number, and words each date problem (EW6B)', async () => {
-		const t = view({ estimatedValueINR: 60_000, sealNumber: 'S-1', lines: [line('a', { packed: 2 })] });
+		const t = view({
+			estimatedValueINR: 60_000,
+			ewayBillNeeded: true,
+			sealNumber: 'S-1',
+			lines: [line('a', { packed: 2 })],
+		});
 		const gateway = gatewayFor(t);
 		const { fixture, page, instance } = mount(TransferPage, gateway, {
 			id: 'tr1',
@@ -654,7 +662,7 @@ describe('a transfer’s page (N4–N6)', () => {
 		expect([page.pdfOf(t as never), el('#tr_eway_pdf_file')]).toEqual([null, null]);
 		await page.attachPdf();
 		expect(page.pdfOf(t as never)).toBeNull();
-		// Under the threshold: not needed with no number, but a number typed anyway needs its dates.
+		// Up to the limit: not needed with no number, but a number typed anyway needs its dates.
 		page.ewayEdit.set('');
 		const small = view({ ewayBillNumber: null });
 		expect(page.checks()[2]).toMatchObject({ key: 'tr_check_eway', ok: false });
@@ -663,8 +671,10 @@ describe('a transfer’s page (N4–N6)', () => {
 		expect(under.page.checks()[2]).toMatchObject({ key: 'tr_check_eway_not_needed', ok: true });
 		under.page.ewayEdit.set('14102345679012');
 		expect(under.page.checks()[2]).toMatchObject({ key: 'tr_check_eway', ok: false });
-		// A branch invoice is judged with its tax, as Dispatch judges it: under the limit at cost, over it with IGST.
-		const taxed = mount(TransferPage, gatewayFor(view({ ewayValueINR: 51_000 })), { id: 'tr1' });
+		// The page takes the API's answer and compares nothing itself: its cost is under the limit, its invoice above it.
+		const taxed = mount(TransferPage, gatewayFor(view({ ewayValueINR: 51_000, ewayBillNeeded: true })), {
+			id: 'tr1',
+		});
 		await settle(taxed.fixture);
 		expect(taxed.page.checks()[2]).toMatchObject({ key: 'tr_check_eway', ok: false });
 		// No Rule 138 limit in force (RS-GST): no e-way bill is needed at any value.
@@ -710,6 +720,7 @@ describe('a transfer’s page (N4–N6)', () => {
 				ratePercent: 5,
 			},
 			may: { decide: false, pack: false, receive: false, cancel: false, ewayBill: true },
+			ewayBillNeeded: true,
 			asOf: '2026-12-01T14:00:00.000Z',
 		});
 		const refusal = { error: { message: 'transfer_eway_bill:eway_bill_ended' } };
@@ -725,10 +736,9 @@ describe('a transfer’s page (N4–N6)', () => {
 		});
 		await settle(fixture);
 		const el = (selector: string) => fixture.nativeElement.querySelector(selector) as HTMLElement | null;
-		// Over the limit with its tax: the warning and the button; the line says it's needed.
+		// Above the limit with its tax: the warning and the button; the line says it's needed.
 		expect([!!el('#tr_ewb_needed'), !!el('#tr_ewb_enter')]).toEqual([true, true]);
-		expect(page.ewayNeededNow(t as never)).toBe(true);
-		expect(page.ewayNeededNow({ ...t, ewayBillFromINR: null } as never)).toBe(false);
+		expect(fixture.nativeElement.textContent).toContain('tr_eway_from');
 		(el('#tr_ewb_enter') as HTMLButtonElement).click();
 		expect(modals.open).toHaveBeenCalledWith(
 			expect.anything(),
@@ -772,8 +782,8 @@ describe('a transfer’s page (N4–N6)', () => {
 		page.openEntry(t as never, null as never);
 		page.closeEntry();
 		expect(page.entryPdf()).toBeNull();
-		// Under the limit: the button on its own, and the line says it isn't needed.
-		const small = mount(TransferPage, gatewayFor({ ...t, branchInvoice: null, valueINR: 9_000 }), { id: 'tr1' });
+		// Up to the limit: the button on its own, and the line says it isn't needed.
+		const small = mount(TransferPage, gatewayFor({ ...t, ewayBillNeeded: false }), { id: 'tr1' });
 		await settle(small.fixture);
 		const at = (selector: string) => small.fixture.nativeElement.querySelector(selector) as HTMLElement | null;
 		expect([!!at('#tr_ewb_needed'), !!at('#tr_ewb_enter')]).toEqual([false, true]);
@@ -1029,7 +1039,16 @@ describe('the transfers gateway, words and routes', () => {
 
 	it('keeps the chips equal to the contract’s, words quantities, and lazy-loads every page', async () => {
 		expect([...TRANSFER_CHIPS]).toEqual([...CONTRACT_CHIPS]);
-		expect([quantityText(25, 'metre'), quantityText(3, 'piece')]).toEqual(['2.5 m', '3']);
+		const inWords = (lang: 'en' | 'bn') => {
+			const t = (key: string, params: object) =>
+				String(shippedWords(lang, /^unit_metres$/)[key]).replace(
+					'{{value}}',
+					(params as { value: string }).value,
+				);
+			return [quantityText(25, 'metre', t), quantityText(123_450, 'metre', t), quantityText(3, 'piece', t)];
+		};
+		expect(inWords('en')).toEqual(['2.5 m', '12,345 m', '3']);
+		expect(inWords('bn')).toEqual(['2.5 মি.', '12,345 মি.', '3']);
 		const pages = await Promise.all(transferRoutes.map((route) => route.loadComponent()));
 		expect(pages).toHaveLength(3);
 	});

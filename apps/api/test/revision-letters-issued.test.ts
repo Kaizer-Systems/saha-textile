@@ -113,7 +113,10 @@ function build(options: { person?: Employee | null; issued?: IssuedDocument[] | 
 			save: vi.fn(async (e: Employee) => ({ ...e, version: e.version + 1 })),
 		} as never,
 		{ get: async (id: string) => (id === 'tpl_store' ? STORE_STAFF : null) } as never,
-		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{
+			forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+		} as never,
 		{ list: async () => [paidRun('2026-09'), paidRun('2026-10')] } as never,
 		{ list: async () => [{ id: 'loc_kolkata', stateCode: '19', name: 'Kolkata store' }] } as never,
 		{ append: vi.fn(async () => undefined) } as never,

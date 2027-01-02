@@ -83,6 +83,9 @@ describe('a supplier’s statement for the Export menu (EX1)', () => {
 				[expect.any(String), 'PAY/26-27/0009', 'NEFT', null, 15_000, 25_000],
 			],
 			area: 'accounts',
+			// A PDF too long for one file ends with a whole day, and each part closes with the balance of its last line.
+			days: ['2026-11-01', '2026-11-15'],
+			balance: { column: 5, words: 2 },
 		});
 		const short = mount(summary({ shortName: 'Nadia', legalName: 'Nadia Weavers Co-op' }));
 		await settle();

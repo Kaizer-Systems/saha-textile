@@ -3,9 +3,9 @@ import { Injectable, type TemplateRef, computed, inject, signal } from '@angular
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalOptions } from '@ng-bootstrap/ng-bootstrap';
 import { CAMERA_RAW } from '@saha-textile/core-domain/media-files';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
+import { onceFor } from '@core/interceptors/once-saves';
 import { heicToJpeg } from '@core/media-library/heic';
 import {
 	type MediaDuplicateAnswer,
@@ -14,6 +14,7 @@ import {
 } from '@core/media-library/media-library.gateway';
 import { MediaUploads } from '@core/media-library/media-uploads';
 import { injectMediaProfilesQuery } from '@data-access/queries/media-profiles.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import {
@@ -106,6 +107,7 @@ export class FmUploadFlow {
 	private readonly modals = inject(NgbModal);
 	private readonly notifications = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	private readonly uploads = inject(MediaUploads);
 
 	private readonly profilesQuery = injectMediaProfilesQuery();
@@ -271,18 +273,25 @@ export class FmUploadFlow {
 		});
 	}
 
-	/** B21: each fill ticked under a profile becomes its own version; the last one cannot be unticked. */
+	/**
+	 * B21: each fill ticked under a profile becomes its own version; the last one cannot be unticked. Every profile's
+	 * fills stand in the list, so a fill ticked under a profile not chosen yet chooses the profile with it.
+	 */
 	toggleFill(rowKey: string, profileKey: string, fill: MediaFill): void {
-		this.updateRow(rowKey, (row) => ({
-			...row,
-			picks: row.picks.map((pick) => {
-				if (pick.profileKey !== profileKey) return pick;
-				const fills = pick.fills.includes(fill)
-					? pick.fills.filter((entry) => entry !== fill)
-					: [...pick.fills, fill];
-				return fills.length ? { ...pick, fills } : pick;
-			}),
-		}));
+		this.updateRow(rowKey, (row) => {
+			if (!this.isPicked(row, profileKey))
+				return { ...row, picks: [...row.picks, { profileKey, fills: [fill] }] };
+			return {
+				...row,
+				picks: row.picks.map((pick) => {
+					if (pick.profileKey !== profileKey) return pick;
+					const fills = pick.fills.includes(fill)
+						? pick.fills.filter((entry) => entry !== fill)
+						: [...pick.fills, fill];
+					return fills.length ? { ...pick, fills } : pick;
+				}),
+			};
+		});
 	}
 
 	/** B02's bar: one profile added to, or taken off, every ticked photo. */
@@ -613,10 +622,11 @@ export class FmUploadFlow {
 		const ids = new Map<string, string | null>([['', targetId]]);
 		try {
 			for (const path of foldersFor(rows)) {
-				const parent = ids.get(path.slice(0, -1).join('/')) ?? targetId;
+				const parentId = ids.get(path.slice(0, -1).join('/')) ?? targetId;
+				// Never-run line removed: every folder path holds at least its own name.
+				const name = path[path.length - 1] as string;
 				const made = await lastValueFrom(
-					// Never-run line removed: every folder path holds at least its own name.
-					this.gateway.createFolder({ name: path[path.length - 1] as string, parentId: parent }),
+					this.gateway.createFolder({ name, parentId }, onceFor(`${parentId ?? ''}/${name}`)),
 				);
 				ids.set(path.join('/'), made.id);
 			}
@@ -628,7 +638,7 @@ export class FmUploadFlow {
 	}
 
 	private failed(error: unknown): void {
-		this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+		this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 	}
 
 	/** Opens a popup and answers what it was closed with, or null when it was dismissed. */

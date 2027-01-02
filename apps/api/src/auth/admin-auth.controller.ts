@@ -29,7 +29,9 @@ import {
 	AdminResumeRequest,
 	AdminPinSetupRequest,
 	AdminSelfProfileUpdateRequest,
+	type AdminUserAuthState,
 	type GenericAcceptedResponse,
+	type MessageWent,
 	AdminPasswordChangeRequest,
 	AdminPinRemovalRequest,
 	type AdminInviteListResponse,
@@ -56,7 +58,7 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { isStaffDevice, knownDevice, passwordBudget, passwordTryOf, rememberDevice } from './known-device';
 import { SignInAuditService, type SignInEvent } from './sign-in-audit';
-import { AdminInviteService } from './admin-invite.service';
+import { AdminInviteService, type SentInvite } from './admin-invite.service';
 import { AdminSecurityService } from './admin-security.service';
 import { AuthService } from './auth.service';
 import { domainRefusal } from './domain-refusal';
@@ -143,6 +145,53 @@ export class AdminAuthController {
 	}
 
 	/**
+	 * Opens the session of a person whose password or PIN was right. The time of it, the end of a PIN lock and the line in
+	 * the audit trail are saved with it. An account that got a new password or was switched off since the check opens
+	 * nothing, its PIN stays suspended, and the try is recorded as a failed one.
+	 */
+	private async open(
+		user: AdminUserAuthState,
+		by: 'password' | 'pin',
+		request: FastifyRequest,
+		reply: FastifyReply,
+	): Promise<AdminAuthSessionResponse> {
+		const { session } = await this.sessions
+			.establish({
+				user: {
+					id: user.id,
+					role: user.role,
+					tokenVersion: user.tokenVersion,
+					permissionsVersion: user.permissionsVersion,
+				},
+				audience: 'admin',
+				request,
+				reply,
+				// Operators get no "remember me": the hour-long idle TTL bounds the session either
+				// way, and a dated cookie is what admin had before the flag existed. Stated so this
+				// is a decision rather than a default nobody looked at.
+				persistent: true,
+				alongside: async () => {
+					await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString(), by);
+					await this.signIn(request, 'success', user.id, by);
+				},
+			})
+			.catch(async (error: unknown) => {
+				if (error instanceof UnauthorizedException) await this.signIn(request, 'failed', user.id, by);
+				throw error;
+			});
+		rememberDevice(request, reply, this.config, user.id);
+
+		return {
+			user: await this.auth.publicAdminUser(user.id),
+			session: {
+				audience: session.audience,
+				expiresAt: session.expiresAt,
+				refreshExpiresAt: session.absoluteExpiresAt,
+			},
+		};
+	}
+
+	/**
 	 * The admin's CSRF token. Same policy as `GET /auth/csrf`, but bound to the admin session's
 	 * own cookie (`st_admin_csrf`), so a storefront session in the same browser never replaces it.
 	 */
@@ -224,33 +273,7 @@ export class AdminAuthController {
 		// The right password ends a PIN lock, this browser's own as well as the shared one.
 		if (device) await this.auth.clearDevicePinTries(user.id, device);
 
-		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString(), 'password');
-		await this.signIn(request, 'success', user.id, 'password');
-		rememberDevice(request, reply, this.config, user.id);
-		const { session } = await this.sessions.establish({
-			user: {
-				id: user.id,
-				role: user.role,
-				tokenVersion: user.tokenVersion,
-				permissionsVersion: user.permissionsVersion,
-			},
-			audience: 'admin',
-			request,
-			reply,
-			// Operators get no "remember me": the hour-long idle TTL bounds the session either
-			// way, and a dated cookie is what admin had before the flag existed. Stated so this
-			// is a decision rather than a default nobody looked at.
-			persistent: true,
-		});
-
-		return {
-			user: await this.auth.publicAdminUser(user.id),
-			session: {
-				audience: session.audience,
-				expiresAt: session.expiresAt,
-				refreshExpiresAt: session.absoluteExpiresAt,
-			},
-		};
+		return this.open(user, 'password', request, reply);
 	}
 
 	@Post('login/pin')
@@ -325,33 +348,7 @@ export class AdminAuthController {
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
-		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString(), 'pin');
-		await this.signIn(request, 'success', user.id, 'pin');
-		rememberDevice(request, reply, this.config, user.id);
-		const { session } = await this.sessions.establish({
-			user: {
-				id: user.id,
-				role: user.role,
-				tokenVersion: user.tokenVersion,
-				permissionsVersion: user.permissionsVersion,
-			},
-			audience: 'admin',
-			request,
-			reply,
-			// Operators get no "remember me": the hour-long idle TTL bounds the session either
-			// way, and a dated cookie is what admin had before the flag existed. Stated so this
-			// is a decision rather than a default nobody looked at.
-			persistent: true,
-		});
-
-		return {
-			user: await this.auth.publicAdminUser(user.id),
-			session: {
-				audience: session.audience,
-				expiresAt: session.expiresAt,
-				refreshExpiresAt: session.absoluteExpiresAt,
-			},
-		};
+		return this.open(user, 'pin', request, reply);
 	}
 
 	@Post('pin')
@@ -526,8 +523,6 @@ export class AdminAuthController {
 		// Expired, already-used, unknown and wrong-audience tokens fail identically.
 		if (!result) throw new UnauthorizedException('Invalid or expired reset token');
 
-		await this.auth.requirePinRevalidation(result.userId);
-		await this.sessions.revokeAllForUser(result.userId, 'password_changed');
 		this.sessions.clearCookies(reply);
 	}
 
@@ -556,8 +551,10 @@ export class AdminAuthController {
 	@HttpCode(HttpStatus.NO_CONTENT)
 	@ApiOperation({ operationId: 'logoutAdmin', summary: 'Revoke the admin session' })
 	async logout(@Req() request: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
-		const userId = await this.sessions.revoke(request, reply, 'logout');
-		await this.signIn(request, 'signout', userId, null);
+		await this.transactions.withTransaction(async () => {
+			const userId = await this.sessions.revoke(request, reply, 'logout');
+			await this.signIn(request, 'signout', userId, null);
+		});
 	}
 
 	@Get('me')
@@ -757,7 +754,9 @@ export class AdminAuthController {
 		@Body(new ZodValidationPipe(AdminInviteRequest)) body: AdminInviteRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
-	): Promise<{ id: string; emailNormalized: string; role: string; staffId: string | null; expiresAt: string }> {
+	): Promise<
+		Pick<SentInvite, 'id' | 'emailNormalized' | 'role' | 'expiresAt' | 'emailStatus'> & { staffId: string | null }
+	> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 
 		const invite = await this.adminInvites.create({
@@ -773,6 +772,7 @@ export class AdminAuthController {
 			role: invite.role,
 			staffId: invite.staffId,
 			expiresAt: invite.expiresAt,
+			emailStatus: invite.emailStatus,
 		};
 	}
 
@@ -797,7 +797,11 @@ export class AdminAuthController {
 		@Param('id') inviteId: string,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
-	): Promise<{ sent: boolean; invite: Pick<AdminInviteView, 'id' | 'emailNormalized' | 'expiresAt'> | null }> {
+	): Promise<{
+		sent: boolean;
+		emailStatus: MessageWent;
+		invite: Pick<AdminInviteView, 'id' | 'emailNormalized' | 'expiresAt'> | null;
+	}> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 		const invite = await this.adminInvites.resend(
 			inviteId,
@@ -806,6 +810,7 @@ export class AdminAuthController {
 		);
 		return {
 			sent: invite !== null,
+			emailStatus: invite?.emailStatus ?? 'not_sent',
 			invite: invite
 				? { id: invite.id, emailNormalized: invite.emailNormalized, expiresAt: invite.expiresAt }
 				: null,

@@ -7,7 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { dayBefore } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
+import { Select2, Select2OptionDirective, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
@@ -15,6 +15,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { requestKey, shortDate } from '@core/purchasing/purchasing-format';
+import { askAgain, openedByQuery } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -22,11 +23,13 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { AssetLeaving } from './asset-leaving';
 import { assetProblem } from './asset-problem';
 
-import type { ChartOfAccounts, FixedAsset } from '@saha-textile/contracts';
+import type { ChartOfAccounts, FixedAsset, PersonChart } from '@saha-textile/contracts';
 
 /** The ledgers in use that sit under the groups of these system keys, however deep. */
 function ledgersUnder(chart: ChartOfAccounts, systemKeys: readonly string[]): ChartOfAccounts['ledgers'] {
@@ -42,12 +45,14 @@ function ledgersUnder(chart: ChartOfAccounts, systemKeys: readonly string[]): Ch
 	return chart.ledgers.filter((l) => l.active !== false && placed(l.groupId));
 }
 
-/** The ledgers an asset can be paid from: cash, bank and suppliers. */
-export function payingLedgers(chart: ChartOfAccounts): { id: string; name: string }[] {
-	return ledgersUnder(chart, ['cash_in_hand', 'bank_accounts', 'bank_od', 'sundry_creditors']).map((l) => ({
-		id: l.id,
-		name: l.name,
-	}));
+/**
+ * The ledgers an asset can be paid from: cash, bank and suppliers, without the cash boxes of locations the person
+ * doesn't work at (R4-18).
+ */
+export function payingLedgers(chart: PersonChart): { id: string; name: string }[] {
+	return ledgersUnder(chart, ['cash_in_hand', 'bank_accounts', 'bank_od', 'sundry_creditors'])
+		.filter((l) => !chart.othersCashBoxes?.includes(l.id))
+		.map((l) => ({ id: l.id, name: l.name }));
 }
 
 /** The ledgers that can hold an asset's cost: under Fixed assets, but not the depreciation taken so far. */
@@ -77,7 +82,10 @@ export function monthlySlm(costINR: number, residualINR: number, lifeMonths: num
 		DateBox,
 		NumberDirective,
 		PageWrapper,
+		ReadFailed,
+		RecordMissing,
 		Select2,
+		Select2OptionDirective,
 		TranslocoModule,
 		FormsModule,
 		HasPermissionDirective,
@@ -110,7 +118,9 @@ export class AssetFormPage {
 		queryKey: ASSET_KEYS.one(this.id() ?? ''),
 		queryFn: () => firstValueFrom(this.gateway.one(this.id() as string)),
 		enabled: !!this.id(),
+		retry: askAgain,
 	}));
+	readonly opened = openedByQuery(() => !!this.id(), this.asset);
 	readonly locations = injectQuery(() => ({
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
@@ -250,6 +260,7 @@ export class AssetFormPage {
 	}
 
 	async save(): Promise<void> {
+		if (this.opened.waiting()) return;
 		const fields = {
 			name: this.name().trim(),
 			categoryKey: this.categoryKey(),
@@ -262,18 +273,18 @@ export class AssetFormPage {
 			inputGst: this.inputGst(),
 			reference: this.reference().trim(),
 		};
-		const id = this.id();
+		const a = this.asset.data();
 		const costLedgerId = this.asksCostLedger() ? this.costLedgerId() || undefined : undefined;
 		const earlier = this.olderThan() && !this.earlierUsed() ? this.earlier() : null;
 		const ok = await this.run$(
 			() =>
-				id
+				a
 					? firstValueFrom(
-							this.gateway.update(id, {
+							this.gateway.update(a.id, {
 								...fields,
 								...(earlier === null ? {} : { depreciationBeforeBooksINR: earlier }),
 								...(costLedgerId ? { assetLedgerId: costLedgerId } : {}),
-								version: this.asset.data()?.version ?? 0,
+								version: a.version,
 							}),
 						)
 					: firstValueFrom(

@@ -5,7 +5,7 @@ slug: /database/schema-nebula
 wide: true
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: 'schema nebula collections database mongodb star map models ghosts graph relationships bounded context DEC'
 source_of_truth:
     - docs/engineering-live-context/owner-decisions-log.mdx
@@ -50,7 +50,7 @@ Schema Nebula is an interactive map of the MongoDB collections in the platform d
 | Amber relationship | Another collection references the selected collection. |
 | Decision badge     | An open decision affects the collection's final shape. |
 
-The map has 235 stars: 219 solid and 16 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll.
+The map has 244 stars: 228 solid and 16 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll.
 
 Some collections sit with the area they serve, beside their nearest neighbour:
 
@@ -61,6 +61,7 @@ Some collections sit with the area they serve, beside their nearest neighbour:
 | `stockOutNotes`                                                                                                      | The commerce and fulfilment cluster                                                                                                                                 | An order's pieces checked at one place before its tax invoice                                                                                                                 |
 | `commissionRuleSets`, `commissionRuleSetVersions`, `commissionSettings`, `commissionExceptions`, `commissionEntries` | With payroll                                                                                                                                                        | Salesman commission                                                                                                                                                           |
 | `govCorrections`                                                                                                     | With the tax documents                                                                                                                                              | Corrections filed with, or demanded by, the government                                                                                                                        |
+| `paperBooks`, `paperLeaves`                                                                                          | With the tax documents                                                                                                                                              | The paper invoice books for sales written by hand while the system is down, and one line per leaf entered or cancelled                                                        |
 | `adminUserExtraPermissions`, `staffIdReservations`                                                                   | With identity and access                                                                                                                                            | Each extra permission given to one person; each staff ID ever given                                                                                                           |
 | `sentStockAlerts`                                                                                                    | Beside `stockAlerts`, which holds only the requests still waiting                                                                                                   | The back-in-stock requests whose email went, kept only for the Insights demand count, without the customer                                                                    |
 | `marketingConsents`, `marketingConsentEvents`, `termsAcceptances`                                                    | Beside `consentEvents`, which keeps only the cookie box's choices                                                                                                   | One record per person with an email and an SMS switch for offers; every yes and no, add-only, as the proof; every tick of the terms box with the page versions agreed to      |
@@ -71,7 +72,7 @@ Some collections sit with the area they serve, beside their nearest neighbour:
 | `previewCodes`, `criticalCssAnswers`                                                                                 | With the page and content collections                                                                                                                               | One-minute preview codes; the critical CSS answers that every shop copy shares                                                                                                |
 | `edocSessions`                                                                                                       | With the e-invoice and e-way bill collections                                                                                                                       | The sign-ins to the e-invoice and e-way bill services that every API copy shares                                                                                              |
 
-Runtime collections that exist to keep other records safe are not stars: `authRateLimits`, `pendingSignups`, `pendingContactChanges`, `pendingAccountMessages`, `releaseMigrations`, `releaseMarkers`, `searchChecks`, `insightOrderChanges`, `cashTurns`, `storageReservations`, `giftCardWrongCodes`, `mailboxOutbox`, `supplierBillKeys` and `supplierReturnNotes`. `searchOutbox` is the exception: it has a model and stays on the map as a planned star.
+Runtime collections that exist to keep other records safe are not stars: `authRateLimits`, `pendingSignups`, `pendingContactChanges`, `pendingAccountMessages`, `waitingMessages`, `releaseMigrations`, `releaseMarkers`, `searchChecks`, `searchRequestLists`, `attributeChanges`, `insightOrderChanges`, `cashTurns`, `storageReservations`, `giftCardWrongCodes`, `mailboxOutbox`, `supplierBillKeys`, `supplierReturnNotes` and `onceKeys`. `searchOutbox` is the exception: it has a model and stays on the map as a planned star.
 
 ## Controls
 

@@ -125,6 +125,8 @@ const SHARED_WORDS = new Set([
 	'tokyo',
 	'variation',
 	'swift',
+	// Bengali counts them without the s: 9টি PDF.
+	'pdfs',
 ]);
 
 /** Text that is not English: Bengali script, or the accented letters French left behind. */

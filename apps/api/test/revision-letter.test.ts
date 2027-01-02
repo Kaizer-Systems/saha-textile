@@ -158,7 +158,12 @@ describe('the revision letter PDF', () => {
 		expect(data.values.location).toBe('Gariahat store');
 		expect(data.payTables?.revision?.rows.at(-1)?.cells.before).toBe('₹3,60,000.00');
 		// Locations brief §9b: the letter prints the person's work location's details.
-		expect(formats.sellerOf).toHaveBeenCalledWith({ doc: 'revisionLetter', id: null, locationId: 'loc_1' });
+		expect(formats.sellerOf).toHaveBeenCalledWith({
+			doc: 'revisionLetter',
+			id: null,
+			locationId: 'loc_1',
+			issuedAt: null,
+		});
 		expect(data.seller).toEqual(seller);
 	});
 
@@ -174,7 +179,12 @@ describe('the revision letter PDF', () => {
 		];
 		expect(data.values.location).toBe('');
 		// No work location: the default stock location's details.
-		expect(formats.sellerOf).toHaveBeenCalledWith({ doc: 'revisionLetter', id: null, locationId: null });
+		expect(formats.sellerOf).toHaveBeenCalledWith({
+			doc: 'revisionLetter',
+			id: null,
+			locationId: null,
+			issuedAt: null,
+		});
 	});
 
 	it('refuses a day with no revision, the first salary, a person with no history and a missing renderer', async () => {

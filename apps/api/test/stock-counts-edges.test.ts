@@ -115,6 +115,7 @@ function build(parts: Parts = {}) {
 		guardStale: async <T>(work: () => Promise<T>) => work(),
 		staleConflict: async () => new ConflictException('stale_version'),
 		inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+		adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
 	};
 	const service = new StockCountsService(
 		counts as never,
@@ -173,6 +174,7 @@ describe('stock counts: starting one (c02)', () => {
 		expect(whole.label).toBe('Whole shop');
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: expect.stringContaining('expected figures shown') }),
+			{ session: 'tx' },
 		);
 		const some = await service.start(
 			{
@@ -302,6 +304,21 @@ describe('stock counts: reading one', () => {
 		expect(shown.lines[0]).toMatchObject({ expected: 5, difference: -1, valueINR: null });
 		expect(shown.totals.missingValueINR).toBeNull();
 	});
+
+	it('reads a line of a cancelled count, whose value was never worked out, as worth nothing', async () => {
+		const { service } = build({ found: count({ status: 'cancelled', lines: [line({ counted: 4 })] }) });
+		expect((await service.get('sc_1', reviewer)).lines[0]?.valueINR).toBe(0);
+		// Without the right to see cost there is no figure at all.
+		expect((await service.get('sc_1', counter)).lines[0]?.valueINR).toBeNull();
+	});
+
+	it('names the bill that came for pieces found over, its gain only to someone who sees cost', async () => {
+		const bill = { number: 'PE/26-27/00041', units: 2, gainINR: 9_000 };
+		const found = line({ counted: 7, difference: 2, valueINR: 9_000, cameWith: [bill] });
+		const { service } = build({ found: count({ status: 'posted', lines: [found] }) });
+		expect((await service.get('sc_1', reviewer)).lines[0]?.cameWith).toEqual([bill]);
+		expect((await service.get('sc_1', counter)).lines[0]?.cameWith).toEqual([{ ...bill, gainINR: null }]);
+	});
 });
 
 describe('stock counts: entering counts (g02)', () => {
@@ -395,11 +412,13 @@ describe('stock counts: finish, recount, reopen', () => {
 		]);
 		expect(two.support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: 'Rina sent 2 lines of SC/26-27/000001 back for a recount.' }),
+			{ session: 'tx' },
 		);
 		const one = build({ found: count({ status: 'review' }) });
 		await one.service.recount('sc_1', ['v1'], null);
 		expect(one.support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: 'Rina sent 1 line of SC/26-27/000001 back for a recount.' }),
+			{ session: 'tx' },
 		);
 	});
 

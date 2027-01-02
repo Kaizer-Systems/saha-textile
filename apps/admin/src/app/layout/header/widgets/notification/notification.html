@@ -11,22 +11,36 @@
 		}
 	</div>
 	@if (worklist() || notifications().length || languageReminders().length || storageAlert() || missingPictures() ||
-	stock().length || pageReviews().length || pageChecks().length) {
+	stock().length || imports().length || pageReviews().length || pageChecks().length) {
 	<ul
 		class="notification-dropdown onhover-show-div"
 		[class.active]="active"
 	>
-		<li>
+		<!-- The theme draws every <span> of this row as its large, faded ornament: the count is a <b>. Its `btn` keeps
+		     its wide sides beside `p-0`, so the words to press are a button without it, and all fit one line. -->
+		<li class="d-flex align-items-center flex-wrap gap-2">
 			<i class="ri-notification-line"></i>
-			<h6 class="f-18 mb-0">{{ 'notifications' | transloco }}</h6>
+			<h6 class="f-16 mb-0">{{ 'notifications' | transloco }}</h6>
+			@if (unreadNotificationCount(); as count) {
+			<b class="badge rounded-pill position-static text-dark bg-white">{{ count }}</b>
+			<button
+				type="button"
+				class="text-decoration-underline f-14 ms-auto border-0 bg-transparent p-0 text-white"
+				id="bell_mark_all"
+				(click)="markAll($event)"
+			>
+				{{ 'notifications_mark_all_read' | transloco }}
+			</button>
+			}
 		</li>
 		@if (worklist()) {
 		<li>
 			<a
 				[routerLink]="['/worklist']"
 				id="worklist_bell"
+				(click)="read(worklistLine())"
 			>
-				<p>
+				<p [class.fw-bold]="isUnread(worklistLine())">
 					<i class="ri-task-line txt-primary me-2"></i>
 					{{ 'wl_bell' | transloco: { n: worklist() } }}
 				</p>
@@ -38,8 +52,9 @@
 				[routerLink]="['/media']"
 				[queryParams]="{ view: 'clean' }"
 				id="storage_alert_bell"
+				(click)="read(storageLine())"
 			>
-				<p>
+				<p [class.fw-bold]="isUnread(storageLine())">
 					<i class="ri-record-circle-line txt-primary me-2"></i>
 					{{ (summary.onDemandBytes ? 'fm_storage_bell_over' : 'fm_storage_bell') | transloco: { percent:
 					summary.percent } }}
@@ -51,8 +66,9 @@
 			<a
 				[routerLink]="['/media']"
 				id="missing_pictures_bell"
+				(click)="read(missingLine())"
 			>
-				<p>
+				<p [class.fw-bold]="isUnread(missingLine())">
 					<i class="ri-record-circle-line txt-primary me-2"></i>
 					{{ 'fm_missing_title' | plural: missingPictures() }}
 				</p>
@@ -65,9 +81,22 @@
 				[id]="'stock_bell_' + line.id"
 				(click)="openStock(line)"
 			>
-				<p>
+				<p [class.fw-bold]="isUnread(lineOf.stock(line))">
 					<i class="ri-record-circle-line txt-primary me-2"></i>
 					{{ stockText(line) }}
+				</p>
+			</a>
+		</li>
+		} @for (file of imports(); track file.id) {
+		<li>
+			<a
+				href="javascript:void(0)"
+				[id]="'import_bell_' + file.id"
+				(click)="openImport(file)"
+			>
+				<p [class.fw-bold]="isUnread(lineOf.import(file))">
+					<i class="ri-record-circle-line txt-primary me-2"></i>
+					{{ importText(file) }}
 				</p>
 			</a>
 		</li>
@@ -76,8 +105,9 @@
 			<a
 				[routerLink]="['/page-builder', review.pageType, 'layouts', review.layoutId]"
 				[attr.data-page-review]="review.layoutId"
+				(click)="read(lineOf.review(review))"
 			>
-				<p>
+				<p [class.fw-bold]="isUnread(lineOf.review(review))">
 					<i class="ri-record-circle-line txt-primary me-2"></i>
 					{{ 'pb_bell_review' | transloco: { name: review.byName ?? '—', layout: review.layoutName } }}
 				</p>
@@ -88,8 +118,9 @@
 			<a
 				[routerLink]="['/page-builder', check.pageType, 'layouts', check.layoutId]"
 				[attr.data-page-check]="check.layoutId"
+				(click)="read(lineOf.check(check))"
 			>
-				<p>
+				<p [class.fw-bold]="isUnread(lineOf.check(check))">
 					<i class="ri-record-circle-line txt-primary me-2"></i>
 					{{ 'pb_bell_nightly' | plural: check.problems : { layout: check.layoutName } }}
 				</p>
@@ -101,8 +132,9 @@
 				[routerLink]="['/setting/languages']"
 				[queryParams]="{ erase: reminder.code }"
 				[id]="'language_reminder_' + reminder.code"
+				(click)="read(lineOf.language(reminder))"
 			>
-				<p>
+				<p [class.fw-bold]="isUnread(lineOf.language(reminder))">
 					<i class="ri-record-circle-line txt-primary me-2"></i>
 					{{ 'lang_reminder' | transloco: { language: languageName(reminder.code) } }}
 				</p>
@@ -110,7 +142,7 @@
 		</li>
 		} @for (notification of notifications() | slice:0:3; track notification.id) {
 		<li>
-			<p>
+			<p [class.fw-bold]="!notification.read_at && isUnread(lineOf.note(notification))">
 				<i class="ri-record-circle-line txt-primary me-2"></i>
 				{{ notification.data.message | summary:30 }}
 			</p>

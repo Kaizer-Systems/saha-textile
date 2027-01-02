@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 
+import { dayInWords, indianDay, pickDay, pickRange, shownRange, tamperRange } from './date-box';
 import { ADMIN, expect, test } from './support';
 
 /**
@@ -264,9 +265,58 @@ test.describe('the admin Inbox', () => {
 		await page.locator('#inbox_search_options').click();
 		await page.locator('#inbox_search_from').fill('priya');
 		await page.locator('label[for="inbox_search_attachment"]').click();
+		// The calendar lies on the page itself; a day picked in it leaves the options open, with what they say.
+		const day = page.locator('#inbox_search_date');
+		await pickDay(page, day, indianDay(-1));
+		await expect(day).toHaveValue(new RegExp(dayInWords(indianDay(-1)).slice('Fri, '.length)));
+		await expect(page.locator('#inbox_search_from')).toHaveValue('priya');
 		await page.locator('#inbox_search_go').click();
-		await expect(page).toHaveURL(/q=from(:|%3A)priya(%20|\+)has(:|%3A)attachment/);
+		await expect(page).toHaveURL(/q=from(:|%3A)priya(%20|\+)after(:|%3A)\S+(%20|\+)has(:|%3A)attachment/);
 		await expect(page.locator('#inbox_status')).toContainText('Results for');
+	});
+
+	test('an automatic reply is on for the two days picked, whatever the page is made to say', async ({ page }) => {
+		await gmail(page);
+		const rights = [...(mailboxes[0]?.rights ?? []), 'settings'];
+		await page.route(/\/admin\/inbox(\?|$)/, (route) =>
+			route.fulfill({ json: mailboxes.map((mailbox) => ({ ...mailbox, rights })) }),
+		);
+		const reply = {
+			enabled: false,
+			subject: 'We are closed for the Pujas',
+			message: 'We answer when we are back.',
+			contactsOnly: false,
+			domainOnly: false,
+			startTime: null,
+			endTime: null,
+		};
+		const signature = { address: 'wecare@shop.test', html: '', editable: true };
+		const sent: (typeof reply & { asRead?: typeof reply })[] = [];
+		await page.route(/\/admin\/inbox\/mbx-wecare\/settings/, (route) => {
+			if (route.request().method() !== 'PUT')
+				return route.fulfill({ json: { filters: [], vacation: reply, signature } });
+			const { asRead, ...saved } = route.request().postDataJSON() as (typeof sent)[number];
+			sent.push({ ...saved, asRead });
+			return route.fulfill({ json: saved });
+		});
+		await page.goto(`${ADMIN}/inbox/wecare/settings`);
+		await page.locator('#inbox_settings_tab_vacation').click();
+		await page.locator('.switch', { has: page.locator('#inbox_vacation_on') }).click();
+		const box = page.locator('#inbox_vacation_days');
+		await pickRange(page, box, indianDay(2), indianDay(9));
+		// The box made to say other days: the reply keeps the two picked. A reply may start on a day gone by, so none is shut.
+		await tamperRange(page, box, null, shownRange(indianDay(700), indianDay(900)));
+		await page.locator('#inbox_vacation_save').click();
+		await expect.poll(() => sent.length).toBe(1);
+		// From the first moment of the one in India to the last of the other, with the reply as the page read it: the API
+		// refuses a save over what somebody else changed since.
+		expect(sent[0]).toEqual({
+			...reply,
+			enabled: true,
+			startTime: `${indianDay(1)}T18:30:00.000Z`,
+			endTime: `${indianDay(9)}T18:30:00.000Z`,
+			asRead: reply,
+		});
 	});
 
 	test('on a phone the folders open in a drawer and the search sits under the title row (R8)', async ({ page }) => {

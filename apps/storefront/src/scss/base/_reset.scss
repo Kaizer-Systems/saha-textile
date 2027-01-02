@@ -501,106 +501,90 @@ a {
 	}
 }
 
-/**
- * Toasts.
- *
- * The theme repaints every toast white and draws its own coloured bar and glyph, so ngx-toastr's
- * built-in icon — a WHITE svg delivered as `background-image` — becomes a white mark on a white
- * card. `.toast-success` cleared it and supplied a `::before` glyph; error, warning and info were
- * never given the same treatment, so they kept the invisible one. Together with the empty message
- * (see `error.service.ts`) that is why an error toast arrived as an empty outlined box.
- *
- * The variants below are generated from one mixin so a fourth cannot be added later with the
- * icon left out again. The 60px left padding on `.ngx-toastr` is the space they sit in.
- */
-@mixin toast-variant($colour, $glyph) {
-	// Clears ngx-toastr's own white-on-white icon before drawing ours.
-	background-image: none;
-	border: 1px solid $colour !important;
+// Toasts: the admin's approved look, in the shop too (developer, 2 Jan 2027, small brief, item 1; chosen on 19 and 22 Dec
+// 2026, N4 and BD-TOAST; the component is shared/ui/toast/shop-toast.ts). Light mode is this block: filled colour, white
+// words (dark on amber), its icon and a visible ×. Dark mode is in shop-dark.scss: a white card with a coloured edge.
+// Both modes keep one box (a 1px edge and a 5px left edge, painted in the fill colour in light mode), because the dark
+// file may only change colours. Success is a fixed green, not the shop's own colour: the shop's blue would look like an
+// information toast. toast-colours.spec.ts measures every line: 4.5:1 at least, in both modes.
+#toast-container {
+	> .ngx-toastr {
+		--toast-fill: var(--toast-kind);
+		--toast-edge: var(--toast-kind);
+		--toast-side: var(--toast-kind);
+		--toast-text: #fff;
+		--toast-close: inherit;
+		--toast-close-opacity: 0.9;
+		--toast-shadow: rgba(16, 40, 34, 0.22);
+		width: 460px !important;
+		max-width: calc(100vw - 32px);
+		margin-top: 20px !important;
+		padding: 13px 45px 13px 49px !important;
+		border: 1px solid var(--toast-edge) !important;
+		border-left: 5px solid var(--toast-side) !important;
+		border-radius: 10px !important;
+		background-color: var(--toast-fill) !important;
+		background-image: var(--toast-icon) !important;
+		background-origin: border-box;
+		background-position: 16px 15px !important;
+		background-repeat: no-repeat;
+		background-size: 24px !important;
+		box-shadow: 0 10px 28px var(--toast-shadow) !important;
+		color: var(--toast-text) !important;
+		opacity: 1;
 
-	// ngx-toastr sets white text for its coloured card. This theme's card is white.
-	.toast-message {
-		color: $colour;
-	}
+		.toast-close-button {
+			position: absolute;
+			top: 8px;
+			right: 10px;
+			width: 28px;
+			height: 28px;
+			float: none;
+			padding: 0;
+			border: 0;
+			background: transparent;
+			color: var(--toast-close);
+			font-size: 22px;
+			line-height: 1;
+			text-shadow: none;
+			opacity: var(--toast-close-opacity);
+			cursor: pointer;
 
-	&::after {
-		@include pos;
-		left: 0;
-		background-color: $colour;
-		height: 32px;
-		width: 2px;
-		top: 50%;
-		transform: translateY(-50%);
-		border-radius: 2px;
+			&:hover,
+			&:focus-visible {
+				color: var(--toast-close);
+				opacity: 1;
+			}
+		}
 
-		body.rtl & {
-			left: unset;
-			right: 0;
+		.toast-message {
+			color: inherit;
+			font-size: 14px;
+			font-weight: 500;
+			line-height: 1.45;
 		}
 	}
 
-	&::before {
-		@include pos($pos: absolute, $content: $glyph);
-		@include remixicon;
-		left: 22px;
-		width: 25px;
-		height: 25px;
-		border-radius: 100%;
-		background-color: $colour;
-		color: #ffffff;
-		@include flex_common;
-		font-size: 20px;
-		top: 50%;
-		transform: translateY(-50%);
-
-		body.rtl & {
-			left: unset;
-			right: 22px;
-		}
-	}
-}
-
-// toaster
-.ngx-toastr {
-	border: none;
-	padding: 20px 30px 20px 60px !important;
-	background-color: white;
-	border: 1px solid gainsboro;
-	box-shadow: 0 0 10px rgba(0, 0, 0, 0.11) !important;
-	margin-top: 20px !important;
-	width: 390px !important;
-
-	&::after {
-		@include pos;
-		left: 0;
-		background-color: #0d462c;
-		height: 32px;
-		width: 2px;
-		top: 50%;
-		transform: translateY(-50%);
-		border-radius: 2px;
+	> .toast-success {
+		--toast-kind: #096e5a;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22rgba(255%2C255%2C255%2C.25)%22%2F%3E%3Cpath%20d%3D%22M7%2012.5l3.2%203.2L17%209%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E');
 	}
 
-	.toast-message {
-		font-weight: 500;
-		font-size: 16px;
+	> .toast-warning {
+		--toast-kind: #f4b52a;
+		--toast-text: #2b2000;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%202.8L22.3%2020.5H1.7z%22%20fill%3D%22rgba(0%2C0%2C0%2C.18)%22%20stroke%3D%22rgba(0%2C0%2C0%2C.18)%22%20stroke-width%3D%221.5%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M12%209v5.2%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2217.4%22%20r%3D%221.3%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E');
 	}
-}
 
-.toast-success {
-	@include toast-variant(#0d462c, '\eb7b');
-}
+	> .toast-error {
+		--toast-kind: #b92323;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22rgba(255%2C255%2C255%2C.25)%22%2F%3E%3Cpath%20d%3D%22M8.5%208.5l7%207M15.5%208.5l-7%207%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E');
+	}
 
-.toast-error {
-	@include toast-variant(#721c24, '\eb97');
-}
-
-.toast-warning {
-	@include toast-variant(#8a6d3b, '\eb95');
-}
-
-.toast-info {
-	@include toast-variant(#31708f, '\ee59');
+	> .toast-info {
+		--toast-kind: #03679e;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22rgba(255%2C255%2C255%2C.25)%22%2F%3E%3Cpath%20d%3D%22M12%2011v6%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%227.6%22%20r%3D%221.3%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E');
+	}
 }
 
 .owl-carousel {

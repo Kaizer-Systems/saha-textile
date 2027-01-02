@@ -13,6 +13,8 @@ refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 /** Exchange at the counter (accounts brief P3): a credit note for what comes back, a new sale for what goes out. */
 
 const NOW = new Date('2026-11-24T06:00:00.000Z');
+/** The exchange's own step. */
+const TX = { session: 'exchange' };
 const ORDERS: Record<string, unknown> = {
 	ord_c: {
 		id: 'ord_c',
@@ -67,7 +69,7 @@ const ORDERS: Record<string, unknown> = {
 	ord_shop: { id: 'ord_shop', channel: 'shop', shipsFromLocationId: 'loc_gar' },
 };
 
-function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: number } = {}) {
+function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: number; roundOffINR?: number } = {}) {
 	const steps: string[] = [];
 	const returns = {
 		view: vi.fn(async () => ({
@@ -83,7 +85,12 @@ function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: num
 		issue: vi.fn(
 			async () => (
 				steps.push('issue'),
-				{ id: 'cn_1', number: 'CN/26-27/000014', totalINR: options.backINR ?? 1250 }
+				{
+					id: 'cn_1',
+					number: 'CN/26-27/000014',
+					totalINR: options.backINR ?? 1250,
+					roundOffINR: options.roundOffINR ?? 0,
+				}
 			),
 		),
 		refund: vi.fn(async () => void steps.push('refund')),
@@ -103,7 +110,7 @@ function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: num
 			findByNumber: async (n: string) => (n === 'ST-2611-000009' ? ORDERS['ord_c'] : null),
 			update: async (order: unknown) => order,
 		} as never,
-		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		{ withTransaction: (work: (context: object) => Promise<unknown>) => work(TX) } as never,
 		{
 			list: async (q: { search: string }) => ({
 				items: [
@@ -160,6 +167,7 @@ describe('an exchange at the counter (P3)', () => {
 			{ how: 'by_hand', method: 'cash', ledgerId: 'led_till', reference: 'CASH CN/26-27/000014' },
 			'adm_priya',
 			NOW,
+			principal,
 		);
 		expect(sales.sell).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -174,6 +182,7 @@ describe('an exchange at the counter (P3)', () => {
 			'cn_1',
 			650,
 			expect.objectContaining({ name: 'Shreya Ghosh' }),
+			TX,
 		);
 	});
 
@@ -217,6 +226,7 @@ describe('an exchange at the counter (P3)', () => {
 			'cn_1',
 			650,
 			expect.objectContaining({ name: 'Bose Textiles' }),
+			TX,
 		);
 		// Even money by card: nothing is owed, so the credit's cash pays it all.
 		const even = setup({ backINR: 1250 });
@@ -228,6 +238,7 @@ describe('an exchange at the counter (P3)', () => {
 			'cn_1',
 			1250,
 			expect.objectContaining({ name: 'Shreya Ghosh' }),
+			TX,
 		);
 	});
 
@@ -247,6 +258,7 @@ describe('an exchange at the counter (P3)', () => {
 			'cn_1',
 			1250,
 			expect.objectContaining({ name: 'Rina Sen' }),
+			TX,
 		);
 		// A bill with no day of its own reads today's limit.
 		await service.bill('ord_c', principal, NOW);
@@ -271,10 +283,15 @@ describe('an exchange at the counter (P3)', () => {
 		await expect(service.exchange('ord_c', write({ settle: 'upi' }), principal, NOW)).rejects.toThrow(
 			'counter_exchange_refund_in_cash',
 		);
-		// Within a rupee of round-off is the same money.
+		// What the pieces are worth counts, whatever the note's Round off puts right of the notes before it.
 		await expect(
-			service.exchange('ord_c', write({ expectedBackINR: 1249.5 }), principal, NOW),
-		).resolves.toBeTruthy();
+			setup({ backINR: 498, roundOffINR: -1.6 }).service.exchange(
+				'ord_c',
+				write({ expectedBackINR: 499.6, expectedOutINR: 400 }),
+				principal,
+				NOW,
+			),
+		).resolves.toMatchObject({ backINR: 498, differenceINR: -98 });
 		await expect(
 			setup({ scope: { all: true, ids: [] } }).service.exchange('ord_far', write(), principal, NOW),
 		).resolves.toBeTruthy();

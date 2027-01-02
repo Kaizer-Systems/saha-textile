@@ -9,6 +9,7 @@ import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { OPTION_LOOKS, usesPicture } from '@core/catalog/option-looks';
 import { SwatchPictures } from '@core/catalog/swatch-pictures';
 import { MediaGateway } from '@core/media/media.gateway';
+import { picksAfter } from '@core/picks/picks-after';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LookPreview, type LookPreviewValue } from '@shared/ui/look-preview/look-preview';
@@ -32,7 +33,10 @@ function termFrom(term: AttributeDefinition['terms'][number], position: number):
 		// group's base value starts. Kept as picked on purpose: from then on the product's Base value list decides it
 		// (`withBase`), and a later change to the attribute's mark does not reach the product.
 		isBase: term.isBase,
+		// Copied values: the colours, the picture and its cut. A save of the attribute puts its correction to them in the
+		// queue of attribute changes, and a product that still has them as picked follows (`valueCorrections`).
 		...(term.hex ? { hex: term.hex } : {}),
+		...(term.moreHex ? { moreHex: term.moreHex } : {}),
 		...(term.swatchAssetId ? { swatchAssetId: term.swatchAssetId } : {}),
 		...(term.swatchAssetId && term.swatchVersionId ? { swatchVersionId: term.swatchVersionId } : {}),
 		addonTemplateIds: [],
@@ -111,6 +115,7 @@ export class OptionGroups {
 				label: this.termLabel(term),
 				subLabel: term.subLabel?.[this.locale()] || term.subLabel?.['en'] || null,
 				hex: term.hex ?? null,
+				moreHex: term.moreHex,
 				picture: term.swatchAssetId
 					? (this.swatches.url(
 							term.swatchAssetId,
@@ -174,13 +179,36 @@ export class OptionGroups {
 		return labelIn(group.label, this.locale()) || group.attributeCode;
 	}
 
-	/** Values of a group's attribute that can be picked in this language. */
-	valueOptions(group: ProductOptionGroup) {
-		const definition = this.definitions().find((row) => row.code === group.attributeCode);
-		return (definition?.terms ?? [])
-			.filter((term) => !term.hidden && labelIn(term.label, this.locale()))
-			.map((term) => ({ value: term.code, label: labelIn(term.label, this.locale()) }));
-	}
+	/**
+	 * Each group's values that can be picked in this language, with every value the product has already. One hidden in
+	 * Settings › Attributes, taken off that list, or without a name in this language keeps its chip, which says so, until
+	 * a person takes it out: a value that leaves the group unseen would take its price and picture with it and switch
+	 * its variants off, stock and all.
+	 */
+	readonly valueOptions = computed(() => {
+		this.translations();
+		return this.groups().map((group) => {
+			const terms = this.definitions().find((row) => row.code === group.attributeCode)?.terms;
+			const offered = (terms ?? [])
+				.filter((term) => !term.hidden && labelIn(term.label, this.locale()))
+				.map((term) => ({ value: term.code, label: labelIn(term.label, this.locale()) }));
+			const shown = new Set(offered.map((row) => row.value));
+			const kept = group.terms
+				.filter((term) => !shown.has(term.code))
+				.map((term) => {
+					const name = labelIn(term.label, this.locale()) || labelIn(term.label, 'en') || term.code;
+					const listed = terms?.find((row) => row.code === term.code);
+					// No list of values yet (or none any more) says nothing about this one.
+					const word = listed?.hidden
+						? 'pb_change_hidden'
+						: terms && !listed
+							? 'option_value_off_list'
+							: null;
+					return { value: term.code, label: word ? this.transloco.translate(word, { name }) : name };
+				});
+			return [...kept, ...offered];
+		});
+	});
 
 	picked(group: ProductOptionGroup): string[] {
 		return group.terms.map((term) => term.code);
@@ -228,8 +256,11 @@ export class OptionGroups {
 		);
 	}
 
-	pick(index: number, group: ProductOptionGroup, event: Select2UpdateEvent): void {
-		const codes = Array.isArray(event.value) ? (event.value as string[]) : [];
+	pick(index: number, group: ProductOptionGroup, event: Pick<Select2UpdateEvent, 'value'>): void {
+		const listed = this.valueOptions()
+			.slice(index, index + 1)
+			.flatMap((rows) => rows.map((row) => row.value));
+		const codes = picksAfter(this.picked(group), listed, event.value);
 		const definition = this.definitions().find((row) => row.code === group.attributeCode);
 		const terms = codes.flatMap((code, position) => {
 			const held = group.terms.find((term) => term.code === code);

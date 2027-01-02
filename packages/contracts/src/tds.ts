@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 import { RuleEntryRef } from './accounts-templates';
 import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
-import { DocumentUndone, YearMonth } from './ledger';
-import { IsoDate } from './purchasing';
+import { DocumentUndone, VoucherAttachment, YearMonth } from './ledger';
+import { IsoDate, SavedDate } from './purchasing';
 
 /**
  * Brief 26 B2, B3: tax deducted at source on payments to suppliers (supplier bills, expense bills, self-invoices such
@@ -34,6 +34,13 @@ export const TdsChoice = z.object({
 	noPanRatePercent: z.number().min(0).max(100).nullable().optional(),
 });
 export type TdsChoice = z.infer<typeof TdsChoice>;
+
+/**
+ * A section a customer can have deducted under from what it paid us, on the day it paid (revision 10, H7): the entry of
+ * the TDS sections rule set, its words and the section its certificate names.
+ */
+export const TdsSectionFromUs = TdsChoice.pick({ key: true, name: true, code: true });
+export type TdsSectionFromUs = z.infer<typeof TdsSectionFromUs>;
 
 export const TdsQuoteQuery = z.object({
 	key: z.string().trim().min(1).max(60),
@@ -96,6 +103,7 @@ export type TdsQuote = z.infer<typeof TdsQuote>;
 export const TdsDeduction = z.object({
 	id: Id,
 	date: IsoDate,
+	/** Who it was deducted from: the supplier's record, or the partner's in Settings › Company (`partnerShare`). */
 	supplierId: Id,
 	partyName: z.string(),
 	/** Empty when the payee gave none (20% under 206AA). */
@@ -113,13 +121,22 @@ export const TdsDeduction = z.object({
 	amountINR: PriceINR,
 	noPan: z.boolean(),
 	source: z.object({
-		/** `businessSetOff`: kept under the set-off's id (what we owe settled against what the business owes us). */
-		type: z.enum(['supplierPayment', 'selfInvoicePayment', 'expenseBillPayment', 'businessSetOff']),
+		/**
+		 * `businessSetOff`: kept under the set-off's id (what we owe settled against what the business owes us).
+		 * `partnerShare`: a firm's partner, kept under the year, the run of its closing entries and the partner
+		 * (`2026-27:1:prt_1`), with the year as its number.
+		 */
+		type: z.enum(['supplierPayment', 'selfInvoicePayment', 'expenseBillPayment', 'businessSetOff', 'partnerShare']),
 		id: Id,
 		number: z.string(),
 	}),
 	challanId: Id.nullable().default(null),
 	reversed: z.boolean().default(false),
+	/**
+	 * When, by whom and why the deduction was undone with its payment: what a correction statement of a quarter already
+	 * filed is made from. Absent on one undone before this was kept.
+	 */
+	undone: DocumentUndone.pick({ at: true, by: true, reason: true }).optional(),
 	/**
 	 * The TDS sections entry (RS-TDS) the deduction was worked out under: the rule set's version and the entry in it.
 	 * Kept as issued on purpose: a later version of the rule set never changes what a deduction recorded, and what a
@@ -171,11 +188,20 @@ export const TdsChallanWrite = z.object({
 	 * rule set's `interest` entry in force); it goes to its own expense ledger, not TDS payable.
 	 */
 	interestINR: EnteredINR.optional(),
+	/**
+	 * The first open day the person accepted ("Book it on <day>?") when the tax was paid in a month shut for the books.
+	 * The challan keeps the day it was paid; only its entry takes this one. Left out, a shut month refuses it with the
+	 * day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 });
 export type TdsChallanWrite = z.infer<typeof TdsChallanWrite>;
 
-export const TdsChallan = TdsChallanWrite.extend({
+export const TdsChallan = TdsChallanWrite.omit({ bookOn: true }).extend({
 	id: Id,
+	/** As it was saved: a month such as `2026-13` was taken once, and the challan still has to be read to be undone. */
+	month: z.string().regex(/^\d{4}-\d{2}$/, { message: 'month_shape' }),
+	paidOn: SavedDate,
 	/**
 	 * The CIN as it is compared (core `challanCinKey`: letters and digits only, capitals), written with the challan and
 	 * never changed after: a challan stands once for its month, section, line, payees and this key (`once-per.ts`), so a
@@ -229,7 +255,8 @@ export type TdsPayableRow = z.infer<typeof TdsPayableRow>;
  * the income-tax year that starts in 2026; which months that is comes from the TDS return rules (RS-TDS-DUE), so the
  * number runs as far as a year has periods.
  */
-export const Tds26qQuery = z.object({ quarter: z.string().regex(/^\d{4}-Q([1-9]|1[0-2])$/) });
+export const TdsQuarterName = z.string().regex(/^\d{4}-Q([1-9]|1[0-2])$/);
+export const Tds26qQuery = z.object({ quarter: TdsQuarterName });
 export type Tds26qQuery = z.infer<typeof Tds26qQuery>;
 
 /**
@@ -242,8 +269,97 @@ export const TdsQuarter = z.object({
 	from: IsoDate,
 	to: IsoDate,
 	current: z.boolean(),
+	/** The period's return as the law names it for those days ("26Q", "140": RS-TDS-FORMS); null where no entry does. */
+	form: z.string().nullable(),
 });
 export type TdsQuarter = z.infer<typeof TdsQuarter>;
+
+/**
+ * A quarter's TDS return, or a correction of it, as it was filed on the income-tax portal: the receipt, the day, and
+ * the deductions and challans it held. Kept as issued on purpose: what is entered or undone later never changes it, and
+ * is what the next correction is for.
+ */
+export const TdsFiledReturn = z.object({
+	receipt: z.string().trim().min(10).max(20),
+	filedOn: IsoDate,
+	acknowledgement: VoucherAttachment.nullable(),
+	count: z.number().int().nonnegative(),
+	amountINR: PriceINR,
+	deductionIds: z.array(Id),
+	challanIds: z.array(Id),
+	by: Id.nullable(),
+	/** The name of the day it was marked, kept as issued on purpose. */
+	byName: z.string(),
+	at: IsoDateTime,
+});
+export type TdsFiledReturn = z.infer<typeof TdsFiledReturn>;
+
+/** A quarter marked as filed: its return, then each correction, oldest first. Its days are those of the day it was filed. */
+export const TdsFiling = z.object({
+	quarter: TdsQuarterName,
+	from: IsoDate,
+	to: IsoDate,
+	returns: z.array(TdsFiledReturn).min(1),
+});
+export type TdsFiling = z.infer<typeof TdsFiling>;
+
+/**
+ * Marking a quarter's return, or its next correction, as filed. `filed` is how many were marked when the page was
+ * read (none for the return itself), and the count and amount are what the window showed: another click, another person
+ * or a payment entered meanwhile is then seen, never filed unread.
+ */
+export const TdsFilingWrite = z.object({
+	quarter: TdsQuarterName,
+	filed: z.number().int().nonnegative(),
+	receipt: TdsFiledReturn.shape.receipt,
+	filedOn: IsoDate,
+	acknowledgement: VoucherAttachment.nullable().default(null),
+	count: z.number().int().nonnegative(),
+	amountINR: PriceINR,
+});
+export type TdsFilingWrite = z.infer<typeof TdsFilingWrite>;
+
+/** What changed in a quarter after its return was filed: a payment entered later, or a deduction or a challan undone. */
+export const TdsFiledChange = z.object({
+	/** The deduction's or the challan's. */
+	id: Id,
+	kind: z.enum(['deduction', 'deduction_undone', 'challan_undone']),
+	/** The moment it was entered or undone. */
+	at: IsoDateTime,
+	/** The payment's number and day; for a challan its CIN and the day it was paid. */
+	number: z.string(),
+	day: IsoDate,
+	/** None for a challan, which pays several. */
+	partyName: z.string().nullable(),
+	amountINR: PriceINR,
+	/** Who entered or undid it, by name; empty when nobody was signed in. */
+	by: z.string(),
+});
+export type TdsFiledChange = z.infer<typeof TdsFiledChange>;
+
+/** The quarter to read, and the day the return or the correction was filed, today when none is given. */
+export const TdsFilingQuery = Tds26qQuery.extend({ on: IsoDate.optional() });
+export type TdsFilingQuery = z.infer<typeof TdsFilingQuery>;
+
+/** Where a quarter's TDS return stands: what one filed on the day asked for holds, and what came after the last one. */
+export const TdsFilingState = z.object({
+	/** The quarter is over and has a deduction to file. */
+	mayFile: z.boolean(),
+	count: z.number().int().nonnegative(),
+	amountINR: PriceINR,
+	/** How many were marked filed: the return, then each correction. */
+	filed: z.number().int().nonnegative(),
+	/** What stands on the portal: the last correction, else the return. Null until the return is filed. */
+	filing: TdsFiledReturn.pick({ filedOn: true, receipt: true, count: true, amountINR: true })
+		.extend({
+			by: z.string(),
+			/** The last day a correction is taken, by the law years rule set (RS-YEARS); null where it holds no limit. */
+			correctUntil: IsoDate.nullable(),
+			after: z.array(TdsFiledChange),
+		})
+		.nullable(),
+});
+export type TdsFilingState = z.infer<typeof TdsFilingState>;
 
 /**
  * The interest the law sets on TDS deducted or paid late, a month or part of a month, as the TDS sections rule set
@@ -274,6 +390,11 @@ export const TdsReceivable = z.object({
 	partyName: z.string(),
 	/** The section they deducted under, as their certificate names it ("194Q", "194C"). */
 	section: z.string(),
+	/**
+	 * The entry of the TDS sections rule set it was picked as: from 1 April 2026 every section is 393, and this is what
+	 * tells goods from contract work. Kept as issued; a row from before it was kept has none.
+	 */
+	key: z.string().optional(),
 	amountINR: PriceINR,
 	/** What it was deducted from: the receipt, or the set-off between the business's two accounts, and its number. */
 	receiptId: Id,
@@ -300,8 +421,11 @@ export const TdsStatementImport = z.object({
 });
 export type TdsStatementImport = z.infer<typeof TdsStatementImport>;
 
-/** Why a statement row ticked nothing: 26AS hasn't booked it (U, O), nothing of ours matches it, or it is ticked. */
-export const TdsStatementMiss = z.enum(['not_final', 'not_ours', 'already_ticked']);
+/**
+ * Why a statement row ticked nothing: 26AS hasn't booked it (U, O), nothing of ours matches it, it is ticked, or its day
+ * or an amount can't be read (`line` says where it stands in the file).
+ */
+export const TdsStatementMiss = z.enum(['not_final', 'not_ours', 'already_ticked', 'unreadable']);
 export type TdsStatementMiss = z.infer<typeof TdsStatementMiss>;
 
 export const TdsStatementImportResult = z.object({
@@ -322,10 +446,13 @@ export const TdsStatementImportResult = z.object({
 			deductor: z.string(),
 			tan: z.string().nullable(),
 			section: z.string(),
-			date: IsoDate,
-			taxINR: z.number(),
+			/** Null when it can't be read. */
+			date: IsoDate.nullable(),
+			taxINR: z.number().nullable(),
 			status: z.string().nullable(),
 			reason: TdsStatementMiss,
+			/** The line of the file, for one that can't be read. */
+			line: z.number().int().positive().optional(),
 		}),
 	),
 });

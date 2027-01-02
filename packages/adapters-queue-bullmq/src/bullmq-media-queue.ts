@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto';
+
 import type { MediaJob, MediaJobPresencePort, MediaJobQueuePort, QueuedJobState } from '@saha-textile/core-domain';
 import { type Job, Queue, Worker } from 'bullmq';
 import { z } from 'zod';
 
+import { AnswerLimit, type AnswerLimits, within } from './answer-limit.js';
 import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
 import { queueTelemetry } from './telemetry';
 
@@ -20,6 +23,8 @@ export type ScheduledMediaJob =
 	| { type: 'stock-alerts' }
 	/** Sends waiting search changes (the search change queue). */
 	| { type: 'search-outbox' }
+	/** Lets the products of a changed attribute follow it, part by part. */
+	| { type: 'attribute-changes' }
 	/** Compares the database with the search index and queues any difference. */
 	| { type: 'search-check' }
 	/** Removes for good what has been in the Media page's Trash for 30 days. */
@@ -43,7 +48,9 @@ export type ScheduledMediaJob =
 	/** Business Insights: rewrites the daily summaries of orders changed since the last run (every 2 minutes). */
 	| { type: 'insights-refresh' }
 	/** Business Insights: re-derives the last 35 days' summaries, catching returns and payments (02:30 IST). */
-	| { type: 'insights-nightly' };
+	| { type: 'insights-nightly' }
+	/** Compares kept balances with what they are added up from, and names what differs (05:00 IST). */
+	| { type: 'balance-check' };
 export type MediaQueueJob = MediaJob | ScheduledMediaJob;
 
 /** The time zone of every recurring job's clock time. */
@@ -72,6 +79,8 @@ export const MEDIA_SCHEDULES: readonly MediaSchedule[] = [
 	{ scheduler: 'product-videos-check', type: 'product-videos-check', when: { pattern: '30 4 * * 1' } },
 	// Search changes that could not be sent at save time wait here; 30 s keeps search close.
 	{ scheduler: 'search-outbox', type: 'search-outbox', when: { every: 30_000 } },
+	// The products of a changed attribute beyond the first few hundred, which follow right after its save.
+	{ scheduler: 'attribute-changes', type: 'attribute-changes', when: { every: 30_000 } },
 	// The nightly safety net for search, before the media GC (03:00 IST).
 	{ scheduler: 'search-check', type: 'search-check', when: { pattern: '0 3 * * *' } },
 	// The Media page's Trash: items 30 days old go for good (03:45 IST, after the media GC).
@@ -98,6 +107,9 @@ export const MEDIA_SCHEDULES: readonly MediaSchedule[] = [
 	// Business Insights (owner, 2026-11-29): changed orders every 2 minutes, recent ones again nightly.
 	{ scheduler: 'insights-refresh', type: 'insights-refresh', when: { every: 2 * 60_000 } },
 	{ scheduler: 'insights-nightly', type: 'insights-nightly', when: { pattern: '30 2 * * *' } },
+	// Stock, wallets, gift cards, bills and the like beside their entries: names what differs, corrects nothing (05:00
+	// IST, after the other nightly checks).
+	{ scheduler: 'balance-check', type: 'balance-check', when: { pattern: '0 5 * * *' } },
 ];
 
 /**
@@ -112,6 +124,16 @@ const DEFAULT_JOB_OPTIONS = {
 } as const;
 
 /**
+ * Deletions carry long lists of files and nobody looks at one that is done, so it leaves the queue at once. Their
+ * records are gone by then: a storage that is away gets them asked again for nearly two days (each wait is twice the
+ * one before), and what is still there after that is in the nightly storage check's list.
+ */
+const DELETION_OPTIONS = { attempts: 15, removeOnComplete: true } as const;
+const DELETIONS = new Set<MediaQueueJob['type']>(['delete-media', 'delete-objects']);
+
+const keyOfText = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32);
+
+/**
  * A stable id per record, so a double-clicked "finalize" or a reprocess requested while one is still waiting collapses
  * into a single job, and the safety net can ask whether a record's job is still there. Separators are `-`: BullMQ
  * reserves `:`.
@@ -122,8 +144,16 @@ const jobIdFor = (job: MediaQueueJob): string | undefined => {
 	if (job.type === 'replace') return `replace-${job.assetId}`;
 	if (job.type === 'cut') return `cut-${job.assetId}`;
 	if (job.type === 'zip') return `zip-${job.zipId}`;
+	// The same photos asked for twice while the first job waits are deleted once. One put back, changed and deleted
+	// anew has other files or another day in Trash, so it gets a job of its own.
+	if (job.type === 'delete-media') {
+		const what = JSON.stringify(job.photos.map((photo) => [photo.id, photo.trashedAt, photo.keys]));
+		return `delete-media-${keyOfText(what)}`;
+	}
 	// One warm per page and switch moment, however often the schedule is saved (Page Builder FX-8).
 	if (job.type === 'page-warm') return `page-warm-${job.pageType}-${Date.parse(job.at)}`;
+	// Files, addresses and cuts that go: asked for again while its row stands, one request is still one job.
+	if ('waits' in job && job.waits) return `row-${keyOfText(JSON.stringify([job.waits.id, job.waits.request]))}`;
 	return undefined;
 };
 
@@ -131,7 +161,17 @@ const jobIdFor = (job: MediaQueueJob): string | undefined => {
  * Keyed work a person (or a Replace) can ask for again on the same record. A finished job keeps its id for a day of
  * history, which would silently swallow the next request, so a finished or failed one is cleared first.
  */
-const ASKED_AGAIN = new Set<MediaQueueJob['type']>(['reprocess', 'replace', 'cut']);
+const ASKED_AGAIN = new Set<MediaQueueJob['type']>(['reprocess', 'replace', 'cut', 'delete-media']);
+
+/** Work that a run already going has not seen, so it needs a run of its own after that one. Where it has, that one does nothing. */
+const runsAfter = (job: MediaJob): boolean =>
+	job.type === 'cut' ||
+	// A deletion under way has already asked which photos are still there; one of them may have been put back and
+	// deleted anew.
+	job.type === 'delete-media' ||
+	// A first photo's run that finds the photo taken only marks it; the run that has the photo asks for this one. A new
+	// web file name may be saved when the run for the one before it has just written its last file.
+	(job.type === 'reprocess' && ['versions', 'primary', 'slug'].includes(job.reason));
 
 const keyOf = (job: MediaJob): string => {
 	const jobId = jobIdFor(job);
@@ -155,8 +195,18 @@ const unfinished = async (job: Job<MediaQueueJob> | undefined): Promise<Job<Medi
  */
 export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresencePort {
 	private instance: Queue<MediaQueueJob> | null = null;
+	private readonly limit: AnswerLimit;
 
-	constructor(private readonly config: RedisConnectionConfig) {}
+	/**
+	 * With `answerWithinMs` (the API, where somebody waits for an answer) a job that Redis has not taken by then is
+	 * refused; without it (the worker and the seeds) it waits for Redis.
+	 */
+	constructor(
+		private readonly config: RedisConnectionConfig,
+		limits: AnswerLimits = {},
+	) {
+		this.limit = new AnswerLimit(limits, () => this.queue.count());
+	}
 
 	/**
 	 * Connects on first use, not at construction: an API process that never touches media
@@ -172,35 +222,30 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 		return this.instance;
 	}
 
-	/**
-	 * For the readiness probe. Bounded here because this connection waits for Redis forever by
-	 * design (`maxRetriesPerRequest: null`), and a probe must answer.
-	 */
+	/** For the readiness probe, which must answer while Redis is away. */
 	async isReachable(timeoutMs = 1500): Promise<boolean> {
-		let timer: NodeJS.Timeout | undefined;
-		const expired = new Promise<boolean>((done) => {
-			timer = setTimeout(() => done(false), timeoutMs);
-		});
-		const answered = this.queue.count().then(
+		return within(this.queue.count(), timeoutMs).then(
 			() => true,
 			() => false,
 		);
-		try {
-			return await Promise.race([answered, expired]);
-		} finally {
-			clearTimeout(timer);
-		}
 	}
 
-	async enqueue(job: MediaJob, options?: { delayMs?: number }): Promise<void> {
+	/** A job refused for its time may still arrive once Redis is back: it does nothing a second time (`MediaJob`). */
+	enqueue(job: MediaJob, options?: { delayMs?: number }): Promise<void> {
+		return this.limit.keep(() => this.add(job, options));
+	}
+
+	private async add(job: MediaJob, options?: { delayMs?: number }): Promise<void> {
 		let jobId = jobIdFor(job);
-		if (jobId && ASKED_AGAIN.has(job.type)) {
+		if (jobId && (job.waits || ASKED_AGAIN.has(job.type))) {
 			const earlier = await unfinished(await this.queue.getJob(jobId));
 			// A cut asked for again while its earlier cut runs (a Replace of the photo just finished) runs after it, from
-			// the new original, instead of folding into the run that read the old one.
-			if (earlier && job.type === 'cut' && (await earlier.isActive())) jobId = `${jobId}-${Date.now()}`;
+			// the new original, instead of folding into the run that read the old one. So does a version asked for while
+			// a run makes the versions asked for before: that run took its list when it began.
+			if (earlier && runsAfter(job) && (await earlier.isActive())) jobId = `${jobId}-${Date.now()}`;
 		}
 		await this.queue.add(job.type, job, {
+			...(DELETIONS.has(job.type) ? DELETION_OPTIONS : {}),
 			...(jobId ? { jobId } : {}),
 			...(options?.delayMs ? { delay: options.delayMs } : {}),
 		});
@@ -208,7 +253,11 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 
 	/** What the queue holds under this job's key (the safety net asks before it queues anything again). */
 	async jobState(job: MediaJob): Promise<QueuedJobState> {
-		const found = await this.queue.getJob(keyOf(job));
+		return this.stateUnder(keyOf(job));
+	}
+
+	private async stateUnder(jobId: string): Promise<QueuedJobState> {
+		const found = await this.queue.getJob(jobId);
 		if (!found) return { state: 'missing' };
 		const state = await found.getState();
 		if (state === 'unknown') return { state: 'missing' };
@@ -229,10 +278,14 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 	 * the safety net every few minutes, re-asserts the same schedule (a scheduler lost with Redis comes back), and an
 	 * edited cron simply replaces the old one. `speed` (JOB_SPEED, 1 in every deployment) divides every interval, as the
 	 * API's timed jobs do, so the two-copy test stack makes runs collide; clock times stay as they are.
+	 *
+	 * A run at a clock time that is due and still waits (every worker was off at its hour, or busy) is left to run: put
+	 * in again, the schedule would drop it and name the next night, or for a weekly job the next week.
 	 */
 	async registerSchedules(options: { speed?: number } = {}): Promise<void> {
 		const speed = JOB_SPEED.parse(options.speed);
 		for (const schedule of MEDIA_SCHEDULES) {
+			if (await this.dueAndWaiting(schedule)) continue;
 			await this.queue.upsertJobScheduler(
 				schedule.scheduler,
 				'pattern' in schedule.when
@@ -241,6 +294,16 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 				{ name: schedule.type, data: { type: schedule.type } },
 			);
 		}
+	}
+
+	/** Whether this schedule, unchanged, has a run whose clock time has come and that no worker has taken yet. */
+	private async dueAndWaiting({ scheduler, when }: MediaSchedule): Promise<boolean> {
+		if (!('pattern' in when)) return false;
+		const held = await this.queue.getJobScheduler(scheduler);
+		if (!held?.next || held.next > Date.now()) return false;
+		if (held.pattern !== when.pattern || held.tz !== SCHEDULE_TIME_ZONE) return false;
+		// The queue's own name for a schedule's run.
+		return (await this.stateUnder(`repeat:${scheduler}:${held.next}`)).state === 'live';
 	}
 
 	/** Liveness for `/health`: true when Redis answers a queue read. */

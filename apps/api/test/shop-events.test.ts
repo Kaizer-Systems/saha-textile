@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
 	type Category,
 	type LaunchReport,
@@ -13,6 +13,7 @@ import {
 	istDay,
 	type PaidSaleLine,
 	type ShopEventRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,13 +26,20 @@ import { EventsAdminService } from '../src/events/events-admin.service';
 import { EventsPublicController } from '../src/events/events-public.controller';
 import { EventsPublicService } from '../src/events/events-public.service';
 import { SaleAwareVariantRepository } from '../src/events/sale-aware-variant.repository';
-import { SALE_BOOK_MAX_AGE_MS, SALE_PRICE_BOOK_TOPIC, SalePriceBook, descendants } from '../src/events/sale-price-book';
+import {
+	descendants,
+	publishedSales,
+	SALE_BOOK_MAX_AGE_MS,
+	SALE_PRICE_BOOK_TOPIC,
+	SalePriceBook,
+} from '../src/events/sale-price-book';
 import type { ChangeSignals } from '../src/infra/cluster/change-signals';
 import { StartupTasks } from '../src/infra/cluster/startup-tasks';
 import { LanguageStore } from '../src/languages/language-store';
 import { clusterHarness } from './cluster-harness';
 import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
 import { dateRulesCopy } from './date-rules-copy';
+import { STEP } from './steps';
 
 const config = LanguageStore.fixed(['en', 'bn']);
 const HOUR = 3_600_000;
@@ -48,7 +56,15 @@ const category = (id: string, parentId: string | null = null): Category =>
 	}) as never;
 
 const product = (id: string, categoryIds: string[], status = 'live'): Product =>
-	({ id, sku: id.toUpperCase(), title: { en: `Saree ${id}` }, categoryIds, tags: [], status }) as never;
+	({
+		id,
+		sku: id.toUpperCase(),
+		title: { en: `Saree ${id}` },
+		categoryIds,
+		tags: [],
+		status,
+		lifecycle: { liveAt: null, disabledAt: null },
+	}) as never;
 
 const variant = (
 	productId: string,
@@ -92,9 +108,19 @@ class MemoryEvents implements ShopEventRepository {
 		const row = this.rows.get(id);
 		if (row && !row.messageSentAt) await this.save({ ...row, messageSentAt: at });
 	}
+	async noteLaunched(id: string, productId: string) {
+		const row = this.rows.get(id);
+		if (!row?.launchList || row.status !== 'live' || row.launchReport) return false;
+		const { liveProductIds } = row.launchList;
+		if (liveProductIds.includes(productId)) return false;
+		await this.save({ ...row, launchList: { ...row.launchList, liveProductIds: [...liveProductIds, productId] } });
+		return true;
+	}
 	async noteLaunch(id: string, report: LaunchReport) {
 		const row = this.rows.get(id);
-		if (row && !row.launchReport) await this.save({ ...row, launchReport: report });
+		if (!row || row.launchReport) return false;
+		await this.save({ ...row, launchReport: report });
+		return true;
 	}
 	async remove(id: string) {
 		return this.rows.get(id)?.status === 'draft' && this.rows.delete(id);
@@ -147,9 +173,10 @@ function harness() {
 	];
 	const productRepo = {
 		findById: async (id: string) => products.get(id) ?? null,
-		list: async (filter: { categoryIds?: string[]; tagIds?: string[]; page: number }) => {
+		list: async (filter: { ids?: string[]; categoryIds?: string[]; tagIds?: string[]; page: number }) => {
 			const items = [...products.values()].filter(
 				(row) =>
+					filter.ids?.includes(row.id) ||
 					row.categoryIds.some((id) => filter.categoryIds?.includes(id)) ||
 					row.tags.some((id) => filter.tagIds?.includes(id)),
 			);
@@ -171,6 +198,7 @@ function harness() {
 		save: vi.fn(async (row: ProductVariant) => row),
 		saveMany: vi.fn(async (rows: readonly ProductVariant[]) => [...rows]),
 		deleteById: vi.fn(async () => undefined),
+		deleteForProduct: vi.fn(async () => undefined),
 	};
 	const placements = {
 		listForCategory: async (id: string) =>
@@ -181,13 +209,17 @@ function harness() {
 	const book = new SalePriceBook(events, productRepo as never, categoryRepo as never);
 	const builder = {
 		gapsFor: vi.fn(async (row: Product) => (row.id === 'd2' ? [{ field: 'description', locale: 'bn' }] : [])),
-		goLive: vi.fn(async (id: string) => {
+		goLive: vi.fn(async (id: string, _actor: string | null, inStep?: () => Promise<void>) => {
 			if (id === 'd2') return { live: false, gaps: [{ field: 'description', locale: 'bn' }] };
+			await inStep?.();
 			products.set(id, { ...(products.get(id) as Product), status: 'live' });
 			return { live: true, gaps: [] };
 		}),
 	};
-	const catalogService = { syncSearchMany: vi.fn(async (rows: readonly Product[]) => rows.length) };
+	const catalogService = {
+		searchNow: vi.fn(async (_productIds: readonly string[]) => undefined),
+		askForSearch: vi.fn(async (_productIds: readonly string[]) => undefined),
+	};
 	const orders = {
 		listPaidLinesInSale: vi.fn(async (_saleEventId: string) => [soldInSale({})]),
 	};
@@ -211,7 +243,7 @@ function harness() {
 	);
 	/** Settings › Date rules' planning horizon, which a test may shorten. */
 	const horizon = { now: {} as { horizonMonths?: number } };
-	const messenger = { count: vi.fn(async () => 7), announce: vi.fn(async () => 7), test: vi.fn() };
+	const messenger = { count: vi.fn(async () => 7), announce: vi.fn(async () => 7), test: vi.fn(async () => true) };
 	const admin = new EventsAdminService(
 		events,
 		config,
@@ -338,6 +370,53 @@ describe('sale prices', () => {
 		await h.book.refresh();
 		expect(h.book.priceFor(variant('p2', 'P2-A', 10_000))).toBeNull();
 	});
+
+	it('are the same for the worker, which works them out from the products in hand', async () => {
+		const tagged = h.products.get('p3') as Product;
+		h.products.set('p3', { ...tagged, tags: ['tag_puja'] });
+		const groups = saleBody(h.now - HOUR, h.now + HOUR);
+		const byName = saleBody(h.now, h.now + 3 * HOUR);
+		const rule = (value: number) => ({ kind: 'percent' as const, value, skuPrices: {} });
+		const sales = [
+			groups.sale,
+			{
+				...byName.sale,
+				categories: [],
+				tags: [{ tagId: 'tag_puja', rule: rule(50), exceptions: [] }],
+				products: [{ productId: 'p1', rule: rule(30) }],
+			},
+		];
+		for (const [at, { startsAt, endsAt }] of [groups, byName].entries()) {
+			const created = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+			await h.events.save({ ...created, startsAt, endsAt, sale: sales[at] as ShopEvent['sale'], status: 'live' });
+		}
+		// Neither a launch nor a sale without its days lowers a price.
+		const other = await h.admin.create(groups, null);
+		await h.events.save({ ...other, type: 'launch', status: 'live' });
+		await h.book.refresh();
+		const rows = [
+			variant('p1', 'P1-A', 5_000),
+			variant('p1', 'P1-B', 6_000, 5_500),
+			variant('p2', 'P2-A', 10_000),
+			variant('p3', 'P3-A', 2_000),
+			variant('p_other', 'OTHER', 700),
+		];
+		const over = (await publishedSales(h.events, await h.categoryRepo.tree()))([...h.products.values()]);
+		const pricesAt = (hours: number) => {
+			const now = new Date(h.now + hours * HOUR);
+			const shown = rows.map((row) => h.book.overlay(row, now));
+			expect(rows.map((row) => over.overlay(row, now))).toEqual(shown);
+			return shown.map((row) => row.salePriceINR);
+		};
+		expect([-2, -0.5, 0.5, 2, 4].map(pricesAt)).toEqual([
+			[null, 5_500, null, null, null],
+			[4_000, 4_400, null, 1_600, null],
+			[3_500, 3_850, null, 1_000, null],
+			[3_500, 3_850, null, 1_000, null],
+			[null, 5_500, null, null, null],
+		]);
+		expect(over.overlay(rows[0] as ProductVariant).salePriceINR).toBe(3_500);
+	});
 });
 
 describe('the event form and Publish', () => {
@@ -392,7 +471,9 @@ describe('the event form and Publish', () => {
 	it('deletes drafts only', async () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
 		await h.admin.publish(created.id, null);
-		await expect(h.admin.remove(created.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.remove(created.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'event_not_a_draft' }] },
+		});
 	});
 });
 
@@ -402,13 +483,44 @@ describe('the clock', () => {
 		h = harness();
 	});
 
+	it('asks also for a product that joins the sale while it starts', async () => {
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		await h.events.save({ ...created, status: 'scheduled' });
+		h.catalogService.askForSearch.mockImplementationOnce(async () => {
+			h.products.set('p9', product('p9', ['cat_cotton']));
+		});
+		await h.clock.sweep(new Date(h.now + HOUR));
+		expect(h.catalogService.askForSearch.mock.calls).toEqual([[['p1', 'p3']], [['p9']]]);
+		expect(h.catalogService.searchNow).toHaveBeenCalledWith(['p9', 'p1', 'p3']);
+	});
+
+	it('reads the products picked for a launch a page at a time, and keeps them in the order picked', async () => {
+		const ids = Array.from({ length: 250 }, (_, at) => `gone_${at}`);
+		const launch = await h.admin.create(
+			{
+				...saleBody(h.now + HOUR, h.now + 2 * HOUR),
+				type: 'launch',
+				launch: { categoryIds: [], tagIds: [], productIds: ['d2', ...ids, 'd1', 'p1'], heldProductIds: [] },
+			},
+			null,
+		);
+		await h.events.save({ ...launch, status: 'scheduled' });
+		const list = vi.spyOn(h.productRepo, 'list');
+		await h.clock.start((await h.events.findById(launch.id)) as ShopEvent, new Date(h.now + HOUR));
+		expect(list.mock.calls.flatMap(([filter]) => (filter.ids ? [filter.ids.length] : []))).toEqual([200, 53]);
+		expect(h.events.rows.get(launch.id)?.launchList).toMatchObject({
+			productIds: ['d2', 'd1'],
+			skippedProductIds: ['p1'],
+		});
+	});
+
 	it('starts a sale once, re-reads search, then ends it with a record', async () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
 		await h.events.save({ ...created, status: 'scheduled' });
 		await h.book.refresh();
 		await Promise.all([h.clock.sweep(new Date(h.now + HOUR)), h.clock.sweep(new Date(h.now + HOUR))]);
 		expect(h.events.rows.get(created.id)?.status).toBe('live');
-		expect(h.catalogService.syncSearchMany).toHaveBeenCalledTimes(1);
+		expect(h.catalogService.searchNow).toHaveBeenCalledTimes(1);
 
 		await h.clock.sweep(new Date(h.now + 2 * HOUR));
 		const ended = h.events.rows.get(created.id);
@@ -577,6 +689,7 @@ describe('an event changed while something long runs on it', () => {
 		const send = vi.fn(async ({ destination }: { destination: string }) => {
 			sent.push(destination);
 			if (sent.length === 1) await during();
+			return { status: 'sent' };
 		});
 		const consents = {
 			recipients: async function* (channel: string) {
@@ -656,19 +769,27 @@ describe('an event changed while something long runs on it', () => {
 		});
 	});
 
-	it('writes a launch’s report alone, so a launch cancelled while its items go live stays cancelled', async () => {
+	it('puts nothing more live once a launch is cancelled, and its report leaves it cancelled', async () => {
 		const h = harness();
-		const launch = await h.admin.create(launchBody(h), null);
+		for (const id of ['d3', 'd4']) h.products.set(id, product(id, [], 'draft'));
+		const launch = await h.admin.create(
+			launchBody(h, { categoryIds: [], tagIds: [], productIds: ['d1', 'd3', 'd4'], heldProductIds: [] }),
+			null,
+		);
 		await h.events.save({ ...launch, status: 'scheduled' });
-		h.builder.goLive.mockImplementationOnce(async () => {
+		const real = h.builder.goLive.getMockImplementation() as typeof h.builder.goLive;
+		h.builder.goLive.mockImplementationOnce(real);
+		h.builder.goLive.mockImplementationOnce(async (id, actor, inStep) => {
 			await h.admin.cancel(launch.id, null);
-			return { live: true, gaps: [] };
+			return real(id, actor, inStep);
 		});
 		await h.clock.sweep(new Date(h.now + HOUR));
 		expect(await h.admin.detail(launch.id)).toMatchObject({
 			status: 'cancelled',
-			launchReport: { liveProductIds: ['d1'] },
+			launchReport: { liveProductIds: ['d1'], skippedProductIds: [], failed: [] },
 		});
+		expect(h.builder.goLive).toHaveBeenCalledTimes(2);
+		expect(['d1', 'd3', 'd4'].map((id) => h.products.get(id)?.status)).toEqual(['live', 'draft', 'draft']);
 	});
 
 	it('does not start or end an event by a time that was moved, and cancels a sale the clock just started', async () => {
@@ -703,6 +824,7 @@ describe('an event changed while something long runs on it', () => {
 		]);
 		expect(log.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'event.sale.message', metadata: { messages: 7, finished: true } }),
+			expect.anything(),
 		);
 	});
 });
@@ -764,7 +886,7 @@ describe('the event message', () => {
 	});
 
 	/** The consent store's recipients by channel; the cookie box is never read for messages. */
-	function messenger(withConsents = true, withNotifications = true, sms: unknown[] = []) {
+	function messenger(withConsents = true, withNotifications = true, sms: unknown[] = [], status = 'sent') {
 		const lists: Record<string, unknown[]> = {
 			email: [
 				person('c1', 'a@example.com', 'bn'),
@@ -785,7 +907,7 @@ describe('the event message', () => {
 		const notifications = {
 			send: vi.fn(async ({ destination }: { destination: string }) => {
 				if (destination === 'c@example.com') throw new Error('provider down');
-				return undefined;
+				return { status };
 			}),
 		};
 		const sender = new EventMessenger(
@@ -848,6 +970,14 @@ describe('the event message', () => {
 		}
 	});
 
+	it('counts only the messages that went', async () => {
+		for (const status of ['failed', 'suppressed_no_consent', 'queued']) {
+			const { sender, notifications } = messenger(true, true, [], status);
+			expect(await sender.announce(event())).toBe(0);
+			expect(notifications.send).toHaveBeenCalledTimes(3);
+		}
+	});
+
 	it('sends one person’s offer SMS (when its window opens) with the event link and the person’s stop link', async () => {
 		// Publish only batches the SMS (held-offer-sms.test.ts); the job sends each through this when it is due.
 		const { sender, notifications } = messenger(true, true);
@@ -868,10 +998,8 @@ describe('the event message', () => {
 
 	it('sends the test in every language, with empty times and the home page when unset', async () => {
 		const { sender, notifications } = messenger();
-		await sender.test(
-			event({ type: 'launch', startsAt: null, endsAt: null, linkHref: null, title: {}, message: {} }),
-			'owner@sahatextile.com',
-		);
+		const bare = event({ type: 'launch', startsAt: null, endsAt: null, linkHref: null, title: {}, message: {} });
+		expect(await sender.test(bare, 'owner@sahatextile.com')).toBe(true);
 		expect(notifications.send).toHaveBeenCalledTimes(2);
 		expect(notifications.send).toHaveBeenLastCalledWith(
 			expect.objectContaining({
@@ -887,7 +1015,12 @@ describe('the event message', () => {
 				},
 			}),
 		);
-		await messenger(true, false).sender.test(event(), 'owner@sahatextile.com');
+		expect(await messenger(true, false).sender.test(event(), 'owner@sahatextile.com')).toBe(false);
+		// One that did not go in one language is not a test that went.
+		const refused = messenger();
+		refused.notifications.send.mockResolvedValueOnce({ status: 'failed' });
+		expect(await refused.sender.test(event(), 'owner@sahatextile.com')).toBe(false);
+		expect(refused.notifications.send).toHaveBeenCalledTimes(2);
 		// Every kind of event has its message: the rows Settings › Notifications lists.
 		expect(EVENT_TEMPLATE_KEYS).toEqual({ sale: 'sale_announcement', launch: 'new_launch_announcement' });
 	});
@@ -902,6 +1035,7 @@ describe('shop reads of variants during a sale', () => {
 		const inner = {
 			...h.variantRepo,
 			findById: vi.fn(async (id: string) => h.variants.find((row) => row.id === id) ?? null),
+			listInStep: vi.fn(async (id: string) => h.variants.filter((row) => row.productId === id)),
 		};
 		const repo = new SaleAwareVariantRepository(inner as never, h.book);
 		expect((await repo.findById('v_P3-A', 'public'))?.salePriceINR).toBe(1_600);
@@ -911,12 +1045,16 @@ describe('shop reads of variants during a sale', () => {
 		expect(await repo.findBySku('missing', 'public')).toBeNull();
 		expect(await repo.findByOptionSelectionHash('p3', 'hash')).toBeNull();
 		expect((await repo.listForProducts(['p3'], 'public'))[0]?.salePriceINR).toBe(1_600);
+		expect((await repo.listInStep('p3', STEP))[0]?.salePriceINR).toBeNull();
+		expect(inner.listInStep).toHaveBeenCalledWith('p3', STEP);
 		const page = await repo.list({ audience: 'public' } as never);
 		expect(page.items.find((row) => row.sku === 'P3-A')?.salePriceINR).toBe(1_600);
 		await repo.saveMany([]);
 		await repo.deleteById('v_P3-A');
 		expect(h.variantRepo.saveMany).toHaveBeenCalled();
 		expect(h.variantRepo.deleteById).toHaveBeenCalledWith('v_P3-A', undefined);
+		await repo.deleteForProduct('p3');
+		expect(h.variantRepo.deleteForProduct).toHaveBeenCalledWith('p3', undefined);
 	});
 });
 
@@ -1144,7 +1282,9 @@ describe('the admin service edges', () => {
 		);
 		const created = await admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), 'admin_1');
 		expect((await admin.list({ page: 1, pageSize: 20, direction: 'desc' })).items).toHaveLength(1);
-		await expect(admin.detail('nope')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(admin.detail('nope')).rejects.toMatchObject({
+			response: { issues: [{ code: 'event_not_found' }] },
+		});
 		await admin.remove(created.id, 'admin_1');
 		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual([
 			'event.sale.create',
@@ -1172,7 +1312,9 @@ describe('the admin service edges', () => {
 		expect(moved.endsAt).toBe(new Date(h.now + 5 * HOUR).toISOString());
 
 		await h.events.save({ ...moved, status: 'ended' });
-		await expect(h.save(created.id, body)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.save(created.id, body)).rejects.toMatchObject({
+			response: { issues: [{ code: 'event_is_over' }] },
+		});
 		await expect(h.save(created.id, { ...body, name: ' ' })).rejects.toBeInstanceOf(BadRequestException);
 	});
 
@@ -1248,6 +1390,30 @@ describe('the admin service edges', () => {
 		expect(result.problems.map((row) => row.code)).toEqual(['not_ready']);
 	});
 
+	it('names every product that is not ready when a scheduled launch is saved, each on its own', async () => {
+		// One with both names, one whose Bengali name is missing and one with no name at all.
+		h.products.set('d1', { ...product('d1', [], 'draft'), title: { en: 'Red saree', bn: 'লাল শাড়ি' } } as never);
+		h.products.set('d3', { ...product('d3', [], 'draft'), title: { en: 'Blue saree' } } as never);
+		h.products.set('d4', { ...product('d4', [], 'draft'), title: {} } as never);
+		const body = launchBody(h, {
+			categoryIds: [],
+			tagIds: [],
+			productIds: ['p1', 'd1', 'd3', 'd4'],
+			heldProductIds: [],
+		});
+		const created = await h.admin.create(body, null);
+		await h.events.save({ ...created, status: 'scheduled' });
+		h.builder.gapsFor.mockResolvedValue([{ field: 'description', locale: 'bn' }]);
+		const line = (target: string, message: string) => ({ path: ['not_ready', target], message, code: 'not_ready' });
+		await expect(h.save(created.id, body)).rejects.toMatchObject({
+			response: {
+				message: 'event_refused',
+				// The names the office uses on every list: the English one, and the SKU where there is none.
+				issues: [line('d1', 'Red saree'), line('d3', 'Blue saree'), line('d4', 'D4')],
+			},
+		});
+	});
+
 	it('loses Publish and Unpublish races gracefully', async () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
 		// Two people press Publish at once: one publishes, the other is told it is published.
@@ -1255,7 +1421,9 @@ describe('the admin service edges', () => {
 		expect(both.map((one) => one.published).sort()).toEqual([false, true]);
 		expect(both.find((one) => !one.published)?.problems).toEqual([expect.objectContaining({ code: 'not_draft' })]);
 		await h.admin.unpublish(created.id, null);
-		await expect(h.admin.unpublish(created.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.unpublish(created.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'event_not_waiting' }] },
+		});
 		// Edited while Publish was checking it: checked again as it is now; edited every time, refused in words.
 		const lost = vi.spyOn(h.events, 'transition').mockResolvedValueOnce(null);
 		expect(await h.admin.publish(created.id, null)).toMatchObject({ published: true });
@@ -1273,8 +1441,12 @@ describe('the admin service edges', () => {
 		expect((await h.admin.cancel(launch.id, null)).status).toBe('cancelled');
 
 		const sale = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
-		await expect(h.admin.endNow(sale.id, null)).rejects.toBeInstanceOf(BadRequestException);
-		await expect(h.admin.endNow(launch.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.endNow(sale.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'sale_not_running' }] },
+		});
+		await expect(h.admin.endNow(launch.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'sale_not_running' }] },
+		});
 		await h.events.save({ ...sale, status: 'live' });
 		await h.book.refresh();
 		const ended = await h.admin.endNow(sale.id, null);
@@ -1284,12 +1456,16 @@ describe('the admin service edges', () => {
 
 	it('sends a test only to an admin with an email', async () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
-		await expect(h.admin.sendTest(created.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.sendTest(created.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'no_email_for_test' }] },
+		});
 		expect(await h.admin.sendTest(created.id, 'owner@sahatextile.com')).toEqual({ sent: true });
 		expect(h.messenger.test).toHaveBeenCalledWith(
 			expect.objectContaining({ id: created.id }),
 			'owner@sahatextile.com',
 		);
+		h.messenger.test.mockResolvedValueOnce(false);
+		expect(await h.admin.sendTest(created.id, 'owner@sahatextile.com')).toEqual({ sent: false });
 	});
 });
 
@@ -1388,7 +1564,149 @@ describe('the clock edges', () => {
 		vi.spyOn(h.events, 'transition').mockResolvedValueOnce(null);
 		await h.clock.end(sale, new Date(h.now + HOUR));
 		expect(h.events.rows.get(sale.id)?.status).toBe('live');
-		await h.clock.reindex([]);
+	});
+
+	it('goes on with a launch left half done, and leaves what went live or came off since its start', async () => {
+		const at = (ms: number) => new Date(ms).toISOString();
+		const [before, since] = [at(h.now - 48 * HOUR), at(h.now - HOUR / 2)];
+		const put = (id: string, status: Product['status'], lifecycle: Partial<Product['lifecycle']> = {}) => {
+			const made = product(id, [], status);
+			h.products.set(id, { ...made, lifecycle: { ...made.lifecycle, ...lifecycle } });
+		};
+		put('launched', 'live', { liveAt: since });
+		put('launched-then-off', 'disabled', { liveAt: before, disabledAt: since });
+		put('waiting', 'draft', { liveAt: before, disabledAt: before });
+		put('elsewhere', 'draft');
+		put('live-by-hand', 'live', { liveAt: before });
+		put('live-then-draft', 'draft', { liveAt: since });
+		put('off-by-hand', 'disabled', { disabledAt: since });
+		put('at-this-moment', 'draft');
+		put('ended', 'discontinued');
+		const productIds = [...h.products.keys()].filter((id) => !/^[pd]\d$/.test(id));
+		const launch = await h.admin.create(launchBody(h), null);
+		await h.events.save({
+			...launch,
+			status: 'live',
+			startsAt: at(h.now - HOUR),
+			startedAt: at(h.now - HOUR),
+			launchList: {
+				liveCategoryIds: ['cat_new'],
+				productIds: [...productIds, 'gone'],
+				liveProductIds: ['launched', 'launched-then-off'],
+				skippedProductIds: ['p1'],
+			},
+		});
+		const real = h.builder.goLive.getMockImplementation() as typeof h.builder.goLive;
+		h.builder.goLive.mockImplementationOnce(real);
+		// Another server puts the next one live first; somebody presses Go Live on the one after it.
+		h.builder.goLive.mockImplementationOnce(async (id, actor, inStep) => {
+			await h.events.noteLaunched(launch.id, id);
+			return real(id, actor, inStep);
+		});
+		h.builder.goLive.mockImplementationOnce(async () => ({ live: true, gaps: [] }));
+		await h.clock.sweep(new Date(h.now));
+		expect(h.builder.goLive.mock.calls.map(([id]) => id)).toEqual(['waiting', 'elsewhere', 'at-this-moment']);
+		expect(h.events.rows.get(launch.id)?.launchReport).toEqual({
+			liveProductIds: ['launched', 'launched-then-off', 'waiting', 'elsewhere'],
+			liveCategoryIds: ['cat_new'],
+			skippedProductIds: ['p1', 'live-by-hand', 'at-this-moment'],
+			failed: [],
+		});
+		await h.clock.sweep(new Date(h.now));
+		expect(h.builder.goLive).toHaveBeenCalledTimes(3);
+	});
+
+	it('writes one line about a launch two servers went through', async () => {
+		const log = audit();
+		const clock = new EventClock(
+			h.events,
+			h.book,
+			h.productRepo as never,
+			h.catalog,
+			h.builder as never,
+			h.catalogService as never,
+			null,
+			log as never,
+		);
+		const launch = await h.admin.create(launchBody(h), null);
+		await h.events.save({ ...launch, status: 'scheduled' });
+		// The other server noted the report while this one was at its last product.
+		vi.spyOn(h.events, 'noteLaunch').mockResolvedValueOnce(false);
+		await clock.start(await h.admin.detail(launch.id), new Date(h.now + HOUR));
+		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual(['event.launch.start']);
+	});
+
+	it('leaves nothing behind for a launch that went away while its items went live', async () => {
+		const log = audit();
+		const clock = new EventClock(
+			h.events,
+			h.book,
+			h.productRepo as never,
+			h.catalog,
+			h.builder as never,
+			h.catalogService as never,
+			null,
+			log as never,
+		);
+		const launch = await h.admin.create(launchBody(h), null);
+		await h.events.save({ ...launch, status: 'scheduled' });
+		vi.spyOn(h.events, 'noteLaunched').mockImplementationOnce(async (id) => {
+			h.events.rows.delete(id);
+			return false;
+		});
+		await clock.start(await h.admin.detail(launch.id), new Date(h.now + HOUR));
+		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual(['event.launch.start']);
+	});
+
+	it('writes the edit log in the step of the change itself, in the office and by the clock', async () => {
+		const context = { step: 1 };
+		const steps: TransactionManagerPort = { withTransaction: (work) => work(context as never) };
+		const opened = vi.spyOn(steps, 'withTransaction');
+		const log = audit();
+		const clock = new EventClock(
+			h.events,
+			h.book,
+			h.productRepo as never,
+			h.catalog,
+			h.builder as never,
+			h.catalogService as never,
+			null,
+			log as never,
+			null,
+			null,
+			steps,
+		);
+		const admin = new EventsAdminService(
+			h.events,
+			config,
+			h.catalog,
+			clock,
+			h.messenger as never,
+			dateRulesCopy(),
+			log as never,
+			null,
+			null,
+			steps,
+		);
+		const sale = await admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), 'admin_1');
+		await h.events.save({ ...sale, status: 'scheduled' });
+		await clock.start(await admin.detail(sale.id), new Date(h.now + HOUR));
+		await admin.cancel(sale.id, 'admin_1');
+		const launch = await admin.create(launchBody(h), 'admin_1');
+		await h.events.save({ ...launch, status: 'scheduled' });
+		await admin.cancel(launch.id, 'admin_1');
+		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual([
+			'event.sale.create',
+			'event.sale.start',
+			// The clock's line, with how many products it reached, and the line of who asked.
+			'event.sale.cancel',
+			'event.sale.cancel',
+			'event.launch.create',
+			'event.launch.cancel',
+		]);
+		for (const call of log.append.mock.calls) expect(call).toEqual([expect.anything(), context]);
+		// One each; a new sale and a new launch ask twice: the step of the form's key, which the event's own joins.
+		expect(opened).toHaveBeenCalledTimes(7);
 	});
 
 	it('writes a record without order data, and audits the steps it runs', async () => {

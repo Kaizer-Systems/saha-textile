@@ -37,14 +37,18 @@ export class MongoWalletRepository implements WalletRepository {
 				: { _id: move.customerId };
 		const wallet = await CustomerWalletModel.findOneAndUpdate(
 			filter,
-			{ $inc: { balancePaise: delta } },
+			{ $inc: { balancePaise: delta, turns: 1 } },
 			{ new: true, upsert: delta > 0, session: session ?? null },
 		)
 			.lean<AggregateDoc>()
 			.exec();
 		if (!wallet) throw new Error('wallet_balance_short');
 		const balanceAfterINR = Number(wallet['balancePaise']) / 100;
-		await WalletEntryModel.updateOne({ _id: id }, { $set: { balanceAfterINR } }, { session }).exec();
+		await WalletEntryModel.updateOne(
+			{ _id: id },
+			{ $set: { balanceAfterINR, turn: Number(wallet['turns']) } },
+			{ session },
+		).exec();
 		return WalletEntry.parse({ ...move, balanceAfterINR });
 	}
 
@@ -56,6 +60,24 @@ export class MongoWalletRepository implements WalletRepository {
 		return wallet ? Number(wallet['balancePaise']) / 100 : 0;
 	}
 
+	async takeTurn(customerId: string, context: TransactionContext): Promise<void> {
+		await CustomerWalletModel.updateOne(
+			{ _id: customerId },
+			{ $inc: { turns: 1 }, $setOnInsert: { balancePaise: 0 } },
+			{ upsert: true, session: sessionFrom(context) },
+		).exec();
+	}
+
+	async entriesInTurn(customerId: string, context?: TransactionContext): Promise<WalletEntry[]> {
+		// Entries from before the count have none, and MongoDB puts them first, in the order of their time.
+		const docs = await WalletEntryModel.find({ customerId })
+			.sort({ turn: 1, at: 1, _id: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(entryOf);
+	}
+
 	async hold(customerId: string, amountINR: number, context?: TransactionContext): Promise<number> {
 		const delta = Math.round(amountINR * 100);
 		const held = { $ifNull: ['$heldPaise', 0] };
@@ -63,7 +85,7 @@ export class MongoWalletRepository implements WalletRepository {
 		const fits = delta >= 0 ? { $gte: [{ $subtract: ['$balancePaise', held] }, delta] } : { $gte: [held, -delta] };
 		const wallet = await CustomerWalletModel.findOneAndUpdate(
 			{ _id: customerId, $expr: fits },
-			{ $inc: { heldPaise: delta } },
+			{ $inc: { heldPaise: delta, turns: 1 } },
 			{ new: true, session: sessionFrom(context) ?? null },
 		)
 			.lean<AggregateDoc>()
@@ -115,8 +137,12 @@ export class MongoWalletRepository implements WalletRepository {
 		return last ? Number(last['balanceAfterINR']) : 0;
 	}
 
-	async listForOrder(orderId: string): Promise<WalletEntry[]> {
-		const docs = await WalletEntryModel.find({ orderId }).sort({ at: 1, _id: 1 }).lean<AggregateDoc[]>().exec();
+	async listForOrder(orderId: string, context?: TransactionContext): Promise<WalletEntry[]> {
+		const docs = await WalletEntryModel.find({ orderId })
+			.sort({ at: 1, _id: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(entryOf);
 	}
 

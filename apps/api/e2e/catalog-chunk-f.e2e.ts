@@ -93,13 +93,13 @@ async function main(): Promise<void> {
 			sourcePath: sourceB,
 			statusCode: 301,
 			targetPath: sourceC,
-			reason: 'slug_change',
+			expectedUpdatedAt: null,
 		});
 		const collapsed = await catalog.saveRedirect({
 			sourcePath: sourceA,
 			statusCode: 301,
 			targetPath: sourceB,
-			reason: 'slug_change',
+			expectedUpdatedAt: null,
 		});
 		check(collapsed.targetPath === sourceC, 'redirect chain collapses to one hop');
 
@@ -109,7 +109,7 @@ async function main(): Promise<void> {
 				sourcePath: sourceC,
 				statusCode: 301,
 				targetPath: sourceA,
-				reason: 'slug_change',
+				expectedUpdatedAt: null,
 			});
 		} catch (error) {
 			looped = error instanceof Error && error.message === 'redirect loop';

@@ -12,6 +12,7 @@ import {
 	checkCredit,
 	checkRequestAmount,
 	checkSetOff,
+	couponLineReason,
 	couponRefusal,
 	currentRequest,
 	derivePaymentStatus,
@@ -148,15 +149,15 @@ describe('order status machine (st01–st05, K4)', () => {
 		});
 	});
 
-	it('blocks Shipped until the IRN (business orders) and the e-way bill (₹50,000 or more) are in (DEC-EDOCS-GATE)', () => {
+	it('blocks Shipped until the IRN (business orders) and the e-way bill (above ₹50,000) are in (DEC-EDOCS-GATE)', () => {
 		const business = order({ status: 'packed', buyerKind: 'business' });
 		expect(canMoveTo(business, 'shipped', settings)).toEqual({ allowed: false, reason: 'eDocumentsMissing' });
 		expect(canMoveTo({ ...business, hasEInvoice: true }, 'shipped', settings)).toEqual({ allowed: true });
 		expect(canMoveTo(business, 'shipped', { ...settings, eInvoiceRequired: false })).toEqual({ allowed: true });
-		const bigShopOrder = order({ status: 'packed', goodsINR: 50_000 });
+		const bigShopOrder = order({ status: 'packed', goodsINR: 50_000.01 });
 		expect(canMoveTo(bigShopOrder, 'shipped', settings)).toEqual({ allowed: false, reason: 'eDocumentsMissing' });
 		expect(canMoveTo({ ...bigShopOrder, hasEWayBill: true }, 'shipped', settings)).toEqual({ allowed: true });
-		expect(canMoveTo(order({ status: 'packed', goodsINR: 49_999 }), 'shipped', settings)).toEqual({
+		expect(canMoveTo(order({ status: 'packed', goodsINR: 50_000 }), 'shipped', settings)).toEqual({
 			allowed: true,
 		});
 		const menu = allowedNextStatuses(business, settings).find((row) => row.to === 'shipped');
@@ -815,7 +816,7 @@ const lines: CouponLine[] = [
 	{
 		lineId: 'l1',
 		productId: 'p1',
-		categoryIds: ['cat_silk'],
+		categoryPaths: [['cat_silk']],
 		tagIds: ['ptag_puja', 'ptag_slow'],
 		amountINR: 10_000,
 		onSale: false,
@@ -824,7 +825,7 @@ const lines: CouponLine[] = [
 	{
 		lineId: 'l2',
 		productId: 'p2',
-		categoryIds: ['cat_cotton'],
+		categoryPaths: [['cat_cotton']],
 		tagIds: ['ptag_puja'],
 		amountINR: 5_000,
 		onSale: true,
@@ -889,11 +890,55 @@ describe('coupon engine (OD4 + stacking)', () => {
 		expect(Object.fromEntries(reasons.map((row) => [row.lineId, row.reason]))).toEqual(left);
 	});
 
+	/**
+	 * 10% off for categories, on a ₹10,000 saree and a ₹5,000 one. Silk stands under Sarees, Kanjivaram under Silk; the
+	 * line of each category a product is filed in runs from it up to the top.
+	 */
+	const SAREES = ['cat_saree'];
+	const SILK = ['cat_silk', ...SAREES];
+	const KANJIVARAM = ['cat_kanjivaram', ...SILK];
+	it.each<[string, string[], boolean, string[][], string[][], number]>([
+		['only what is filed in it, its sub-categories left out', ['cat_silk'], false, [SILK], [KANJIVARAM], 1_000],
+		[
+			'what is filed in it or under it, its sub-categories included',
+			['cat_silk'],
+			true,
+			[SILK],
+			[KANJIVARAM],
+			1_500,
+		],
+		['nothing filed above it, either way', ['cat_silk'], true, [SILK], [SAREES], 1_000],
+		['a product filed in it and in one under it', ['cat_silk'], false, [KANJIVARAM, SILK], [KANJIVARAM], 1_000],
+		['each of the categories it names', ['cat_saree', 'cat_kanjivaram'], false, [SILK], [KANJIVARAM], 500],
+		['nothing when only products under it are in the bag', ['cat_saree'], false, [SILK], [KANJIVARAM], 0],
+	])('covers %s', (_name, categoryIds, includeSubcategories, first, second, amountINR) => {
+		const bag: CouponLine[] = [
+			{ ...(lines[0] as CouponLine), categoryPaths: first },
+			{ ...(lines[1] as CouponLine), categoryPaths: second, onSale: false },
+		];
+		const scope = { kind: 'categories' as const, categoryIds, includeSubcategories };
+		const run = applyCoupons([coupon({ scope })], bag, contexts('c1'));
+		expect(run.applied[0]?.amountINR ?? 0).toBe(amountINR);
+		expect(run.refused.map((row) => row.refusal)).toEqual(amountINR ? [] : ['nothingEligible']);
+		// What it takes nothing off says so by itself, one product at a time.
+		for (const row of run.applied[0]?.lines ?? [])
+			expect(row.reason).toBe(row.amountINR ? 'applied' : 'notInScope');
+	});
+
+	it('covers a set by the category the set itself is filed in, never through its pieces', () => {
+		const set: CouponLine = { ...(lines[0] as CouponLine), categoryPaths: [KANJIVARAM], isSet: true };
+		const silk = (includeSubcategories: boolean) =>
+			coupon({ scope: { kind: 'categories', categoryIds: ['cat_silk'], includeSubcategories } });
+		expect(couponLineReason(silk(true), set)).toBe('applied');
+		expect(couponLineReason(silk(false), set)).toBe('notInScope');
+		expect(couponLineReason(silk(false), { ...set, categoryPaths: [SILK] })).toBe('applied');
+	});
+
 	it('takes sets like any product, and leaves every set out when its switch is off, whatever the scope', () => {
 		const set: CouponLine = {
 			lineId: 'l3',
 			productId: 'set1',
-			categoryIds: ['cat_silk'],
+			categoryPaths: [['cat_silk']],
 			tagIds: [],
 			amountINR: 20_000,
 			onSale: false,
@@ -1019,6 +1064,8 @@ describe('document numbering (DEC-NUMBERING)', () => {
 			stockOutNote: series('SN', 6),
 			moneyReceipt: series('MR', 6),
 			supplierPayment: series('SP', 6),
+			commercialCreditNote: series('CC', 6),
+			commercialDebitNote: series('CD', 6),
 		},
 		lockedTypes: [],
 		openingConfirmed: null,
@@ -1038,6 +1085,8 @@ describe('document numbering (DEC-NUMBERING)', () => {
 			stockOutNote: 'SN/26-27/000001',
 			moneyReceipt: 'MR/26-27/000001',
 			supplierPayment: 'SP/26-27/000001',
+			commercialCreditNote: 'CC/26-27/000001',
+			commercialDebitNote: 'CD/26-27/000001',
 		});
 		expect(examples.order).toBe('ST-2611-482190');
 		expect(examples.parcel).toBe(`${examples.order}/P1`);
@@ -1103,6 +1152,18 @@ describe('document numbering (DEC-NUMBERING)', () => {
 		expect(seriesFormatProblems('journal', near, numbering, numbering.series.journal)).toContain(
 			'not_unique_without_separators',
 		);
+		// A paper invoice book is a series of its own: its prefix is taken too, with or without its slash.
+		const beside = (prefix: string) =>
+			seriesFormatProblems(
+				'taxInvoice',
+				{ ...numbering.series.taxInvoice, prefix },
+				numbering,
+				numbering.series.taxInvoice,
+				['HB/'],
+			);
+		expect(beside('HB')).toEqual(['prefix_clash']);
+		expect(beside('HB2')).toEqual(['not_unique_without_separators']);
+		expect(beside('TI')).toEqual([]);
 		const locked = { ...numbering, lockedTypes: ['taxInvoice' as const] };
 		const changed = { ...numbering.series.taxInvoice, digits: 5 };
 		expect(seriesFormatProblems('taxInvoice', changed, locked, numbering.series.taxInvoice)).toContain(

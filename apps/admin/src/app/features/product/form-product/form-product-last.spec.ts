@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormGroup } from '@angular/forms';
@@ -6,9 +6,11 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { BehaviorSubject, of, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, type Observable, defer, EMPTY, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
@@ -21,13 +23,9 @@ import { ProductService } from '@data-access/services/product.service';
 import { DraftMarkDirective } from './draft-mark';
 import { FormProduct } from './form-product';
 
-const catalog = signal<unknown>(undefined);
 const categories = signal<unknown>(undefined);
 const taxes = signal<unknown>(undefined);
 
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (p: () => unknown) => (p(), { data: catalog }),
-}));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (p: () => unknown) => (p(), { data: categories }),
 }));
@@ -107,16 +105,20 @@ const render = (
 		params?: Record<string, unknown>;
 		type?: string;
 		product?: unknown;
+		/** How the product arrives: at once unless this says otherwise. */
+		reads?: Observable<unknown>;
 		platform?: string;
 		query?: Record<string, string>;
 		drafts?: Record<string, unknown>;
 		modals?: unknown;
 		stock?: unknown;
 		template?: string;
+		/** The admin's language as it is switched, and its words; without it every word is its key. */
+		words?: { switched: Observable<unknown>; translate: (key: string, params?: { value?: unknown }) => string };
 	} = {},
 ) => {
 	const service = {
-		getCatalogProduct: vi.fn(() => of(options.product ?? detail())),
+		getCatalogProduct: vi.fn(() => options.reads ?? of(options.product ?? detail())),
 		getReplacementTargets: vi.fn(() =>
 			of([
 				{ path: '/product/silk', label: 'Silk' },
@@ -180,8 +182,10 @@ const render = (
 			{
 				provide: TranslocoService,
 				useValue: {
-					selectTranslation: () => of({}),
-					translate: (key: string, params?: { value?: unknown }) => (params ? `${key}:${params.value}` : key),
+					selectTranslation: () => options.words?.switched ?? of({}),
+					translate:
+						options.words?.translate ??
+						((key: string, params?: { value?: unknown }) => (params ? `${key}:${params.value}` : key)),
 				},
 			},
 		],
@@ -201,7 +205,7 @@ const editing = (overrides: Record<string, unknown> = {}) =>
 	render({ params: { id: 'p1' }, product: detail(overrides) });
 
 afterEach(() => {
-	for (const value of [catalog, categories, taxes, shippingOverview, shippingExceptions]) value.set(undefined);
+	for (const value of [categories, taxes, shippingOverview, shippingExceptions]) value.set(undefined);
 	confirmed.yes = true;
 	sessionStorage.clear();
 	vi.useRealTimers();
@@ -340,20 +344,29 @@ describe('FormProduct: drawn fields and shipping', () => {
 		expect(page.shippingWeights()).toEqual({ volumetric: null, chargeable: null });
 	});
 
-	it('offers free items from the product list but never this product or a set, with the chosen ones first', () => {
+	it('offers no product to itself, no set as a free item, and only what can be added at once beside it', () => {
 		const { page } = editing();
-		catalog.set({
-			items: [
-				{ id: 'p1', title: 'Self', type: 'simple' },
-				{ id: 'b1', title: 'Set', type: 'bundle' },
-				{ id: 'f2', title: 'Pin', type: 'simple' },
-			],
-		});
-		page.freeItemInfo.set(new Map([['f9', { title: 'Old pin', sku: 'P9', variants: [] }]]));
-		expect(page.freeWithData()).toEqual([
-			{ label: 'Old pin', value: 'f9' },
-			{ label: 'Pin', value: 'f2' },
-		]);
+		const offered = (offers: (row: never) => boolean) =>
+			[
+				{ id: 'p1', type: 'simple', variantCount: 1, stock: 1 },
+				{ id: 'set', type: 'bundle', variantCount: 1, stock: 1 },
+				{ id: 'sizes', type: 'variable', variantCount: 3, stock: 9 },
+				{ id: 'none', type: 'simple', variantCount: 1, stock: 0 },
+				{ id: 'pin', type: 'simple', variantCount: 1, stock: 4 },
+			].flatMap((product) => (offers({ id: product.id, product } as never) ? product.id : []));
+		expect(offered(page.notItself)).toEqual(['set', 'sizes', 'none', 'pin']);
+		expect(offered(page.freeItems)).toEqual(['sizes', 'none', 'pin']);
+		expect(offered(page.crossSells)).toEqual(['set', 'pin']);
+		// One whose stock and sizes the list did not say.
+		expect(page.crossSells({ id: 'bare', name: 'Bare', code: '', product: null })).toBe(false);
+	});
+
+	it('saves nothing, not even a draft, before the product it was opened for has been read', async () => {
+		const { page, service, drafts } = render({ params: { id: 'p1' }, reads: NEVER });
+		page.submit();
+		expect(await page.saveDraft()).toBe(false);
+		expect(service.saveCatalogProduct).not.toHaveBeenCalled();
+		expect(drafts.save).not.toHaveBeenCalled();
 	});
 
 	it('offers the compound galleries’ photos once each as swatch pictures', () => {
@@ -523,7 +536,27 @@ describe('FormProduct: sold by the metre and stock', () => {
 	it('asks for each quick length’s label in every language', () => {
 		const { page } = editing(metre);
 		(page as unknown as Private).refreshMissing();
-		expect(page.gaps()['bn']?.some((gap) => gap.key === 'quick_length_0')).toBe(true);
+		const gap = page.gaps()['bn']?.find((one) => one.key === 'quick_length_0');
+		expect(gap).toMatchObject({ label: 'gap_quick_length', name: 'unit_metres:2.5' });
+	});
+
+	it('names that length in the admin’s language, also once it is switched', () => {
+		const switched = new BehaviorSubject<'en' | 'bn'>('en');
+		const metres = { en: shippedWords('en', /^unit_metres$/), bn: shippedWords('bn', /^unit_metres$/) };
+		const { page } = render({
+			params: { id: 'p1' },
+			product: detail(metre),
+			words: {
+				switched,
+				translate: (key, params) =>
+					(metres[switched.value][key] ?? key).replace('{{value}}', String(params?.value)),
+			},
+		});
+		TestBed.tick();
+		const name = () => page.gaps()['bn']?.find((gap) => gap.key === 'quick_length_0')?.name;
+		expect(name()).toBe('2.5 m');
+		switched.next('bn');
+		expect(name()).toBe('2.5 মি.');
 	});
 });
 
@@ -647,23 +680,23 @@ describe('FormProduct: drafts', () => {
 		expect(page.wasFor(['variations', '9', 'price'])).toBeNull();
 	});
 
-	it('says a draft is gone only when it is, and that it could not be opened when reading failed', async () => {
+	it('says a draft is gone only when it is, and not when reading it failed', async () => {
 		const said = async (get: () => unknown) => {
 			const drafts = { get: vi.fn(get) };
 			const created = render({ type: 'create', query: { draft: 'pdr_1' }, drafts });
 			await settle();
 			const edited = render({ params: { id: 'p1' }, query: { draft: 'pdr_2' }, drafts });
 			await settle();
-			return [created, edited].map(({ toasts }) => toasts.showError.mock.calls);
+			// The page itself says that one couldn't be read, with Try again in place of the form.
+			return [created, edited].map(({ page, toasts }) => [...toasts.showError.mock.calls, page.waiting()]);
 		};
-		expect(await said(() => throwError(() => ({ status: 503 })))).toEqual([[['draft_unread']], [['draft_unread']]]);
-		expect(await said(() => throwError(() => ({ status: 404 })))).toEqual([
-			[['draft_not_found']],
-			[['draft_not_found']],
-		]);
+		const answered = (status: number) => () => throwError(() => new HttpErrorResponse({ status }));
+		expect(await said(answered(503))).toEqual([[true], [true]]);
+		const gone = [['draft_not_found'], false];
+		expect(await said(answered(404))).toEqual([gone, gone]);
 		// A draft of another product is not this one's.
 		const other = { id: 'pdr_1', kind: 'edit', productId: 'p9', form: {}, updatedAt: 'u', createdAt: 'c' };
-		expect(await said(() => of(other))).toEqual([[['draft_not_found']], [['draft_not_found']]]);
+		expect(await said(() => of(other))).toEqual([gone, gone]);
 	});
 
 	it('continues only your own waiting draft', async () => {
@@ -678,7 +711,7 @@ describe('FormProduct: drafts', () => {
 		expect(drafts.get).toHaveBeenCalledWith('pdr_x');
 	});
 
-	it('discarding: says when it fails, leaves a new draft for the list, and keeps the form when the product cannot be read again', async () => {
+	it('discarding: says when it fails, leaves a new draft for the list, and reads the product again', async () => {
 		const failing = render({
 			type: 'create',
 			drafts: { discard: vi.fn(() => throwError(() => new Error('down'))) },
@@ -686,17 +719,47 @@ describe('FormProduct: drafts', () => {
 		failing.page.draft.set({ id: 'pdr_1', kind: 'new', savedAt: 'x', createdAt: 'y' });
 		await failing.page.discardDraft();
 		expect(failing.toasts.showError).toHaveBeenCalledWith('draft_not_saved');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const gone = render({
+			type: 'create',
+			drafts: { discard: vi.fn(() => throwError(() => refusedWith('product_draft_not_found'))) },
+		});
+		gone.page.draft.set({ id: 'pdr_1', kind: 'new', savedAt: 'x', createdAt: 'y' });
+		await gone.page.discardDraft();
+		expect(gone.toasts.showError).not.toHaveBeenCalled();
 		const fresh = render({ type: 'create' });
 		fresh.page.draft.set({ id: 'pdr_1', kind: 'new', savedAt: 'x', createdAt: 'y' });
 		await fresh.page.discardDraft();
 		expect(fresh.router.navigateByUrl).toHaveBeenCalledWith('/product/drafts', { onSameUrlNavigation: 'reload' });
 		const saved = editing();
 		saved.page.draft.set({ id: 'pdr_2', kind: 'edit', savedAt: 'x', createdAt: 'y' });
-		saved.service.getCatalogProduct.mockReturnValueOnce(throwError(() => new Error('down')) as never);
-		saved.drafts.list.mockReturnValueOnce(throwError(() => new Error('down')) as never);
-		await saved.page.discardDraft();
+		const answers = [throwError(() => new Error('down')), of(detail())];
+		saved.service.getCatalogProduct.mockReturnValueOnce(
+			defer(() => answers.shift() as Observable<unknown>) as never,
+		);
+		saved.page.form.get('weight')?.setValue(650);
+		const discarded = saved.page.discardDraft();
+		await settle();
 		expect(saved.router.navigateByUrl).toHaveBeenCalledWith('/product/edit/p1', { onSameUrlNavigation: 'reload' });
-		expect(saved.page.catalogProduct?.id).toBe('p1');
+		// The boxes still hold the draft that is gone: nothing is saved from them until the product is there again.
+		saved.page.submit();
+		expect(saved.service.saveCatalogProduct).not.toHaveBeenCalled();
+		saved.page.opened.again();
+		await discarded;
+		expect([saved.page.opened.waiting(), saved.page.form.get('weight')?.value]).toEqual([false, 500]);
+	});
+
+	it('discarding: a product that is not read again leaves the boxes, and a count that fails leaves the menu’s', async () => {
+		const { page, service, menu } = render({
+			params: { id: 'p1' },
+			product: detail(),
+			drafts: { list: vi.fn(() => throwError(() => new Error('down'))) },
+		});
+		page.draft.set({ id: 'pdr_2', kind: 'edit', savedAt: 'x', createdAt: 'y' });
+		page.form.get('weight')?.setValue(650);
+		service.getCatalogProduct.mockReturnValueOnce(EMPTY as never);
+		await page.discardDraft();
+		expect([page.draft(), page.form.get('weight')?.value, menu.setBadge.mock.calls]).toEqual([null, 650, []]);
 	});
 
 	it('the conflict question: closed asks nothing more, and keeping mine saves without putting anything back', async () => {

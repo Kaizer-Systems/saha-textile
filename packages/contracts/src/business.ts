@@ -1,11 +1,13 @@
 import { z } from 'zod';
 
 import { PhoneNumber, PhoneNumberInput, SavedAddressRow, SavedAddressWrite } from './address-book';
-import { EnteredINR, FormKey, Id, IsoDateTime, PriceINR } from './common';
+import { EnteredINR, FormKey, Id, IsoDateTime, ListIds, PriceINR } from './common';
+import { DetailChange } from './dated-details';
 import { Gstin, Pan } from './gst';
 import { PaymentPlaceWrite } from './payment-methods';
 import {
 	IsoDate,
+	PartyDetails,
 	PurchaseTaxType,
 	Supplier,
 	SupplierKind,
@@ -138,13 +140,45 @@ export const Business = z.object({
 	setOff: SetOffSetting.default({ mode: 'never' }),
 	active: z.boolean(),
 	notes: z.string().nullable(),
+	/** Every earlier name, GSTIN and address with the day it held from; absent before the first change. */
+	details: z.array(PartyDetails).optional(),
 	revision: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 });
 export type Business = z.infer<typeof Business>;
 
-/** The business form (bz02): the supplier fields plus the customer side, contacts and addresses. */
+export const BusinessStandingWrite = z.object({
+	standing: BusinessStanding,
+	reason: z.string().trim().min(3).max(500),
+});
+export type BusinessStandingWrite = z.infer<typeof BusinessStandingWrite>;
+
+const REFERENCE_NEEDED = { message: 'setoff_reference_required' };
+const SIGNED_ON_NEEDED = { message: 'setoff_signed_on_required' };
+const COPY_NEEDED = { message: 'setoff_copy_required' };
+const SetOffNever = z.object({ mode: z.literal('never') });
+/** What a save sends: an agreement comes whole, and is refused by name for each part that is missing. */
+const SetOffAgreement = z.object({
+	mode: z.literal('agreement'),
+	reference: z.string(REFERENCE_NEEDED).trim().min(1, REFERENCE_NEEDED).max(80),
+	signedOn: z.string(SIGNED_ON_NEEDED).min(1, SIGNED_ON_NEEDED).pipe(IsoDate),
+	validUntil: IsoDate.nullable().default(null),
+	mediaId: z.string(COPY_NEEDED).min(1, COPY_NEEDED).pipe(Id),
+});
+/** The business's `revision` as it was read; the setting goes over that one, and an older one is refused. */
+const OverRevision = { revision: z.number().int().nonnegative() };
+/** The setting saved by itself. */
+export const SetOffSettingWrite = z.discriminatedUnion('mode', [
+	SetOffNever.extend(OverRevision),
+	SetOffAgreement.extend(OverRevision),
+]);
+export type SetOffSettingWrite = z.infer<typeof SetOffSettingWrite>;
+
+/**
+ * The business form (bz02): the supplier fields plus the customer side and contacts. What the form changes beside them goes
+ * in the same save, each part only when it was changed and for who may change it by itself.
+ */
 export const BusinessWrite = z
 	.object({
 		legalName: SupplierWrite.shape.legalName,
@@ -178,6 +212,12 @@ export const BusinessWrite = z
 		notes: z.string().trim().max(1000).nullable().default(null),
 		active: z.boolean().default(true),
 		revision: z.number().int().nonnegative().optional(),
+		/** What kind of change a new name, GSTIN or address is; asked when papers carry the old one. */
+		change: DetailChange.nullable().optional(),
+		/** A new standing and its reason. */
+		standing: BusinessStandingWrite.optional(),
+		/** A new set-off setting. */
+		setOff: z.discriminatedUnion('mode', [SetOffNever, SetOffAgreement]).optional(),
 	})
 	.superRefine((value, ctx) => {
 		if (value.kind !== 'unregistered' && !value.gstin) {
@@ -205,33 +245,28 @@ export const BusinessWrite = z
 	});
 export type BusinessWrite = z.infer<typeof BusinessWrite>;
 
-export const BusinessAddressWrite = SavedAddressWrite;
+/** A new business, with the delivery addresses typed on its form. */
+export const BusinessCreate = BusinessWrite.safeExtend({
+	/**
+	 * Saved with the business or not at all. Each is checked as one added later is, and a refusal names its place in this
+	 * list (`addresses.1.postalCode`). Of several marked as the default the last one is it; with none marked, the first.
+	 */
+	addresses: z.array(SavedAddressWrite).optional(),
+});
+export type BusinessCreate = z.infer<typeof BusinessCreate>;
+
+/** `revision`: the business as it was on the form the window was opened from. Saved by somebody since, it is refused. */
+export const BusinessAddressWrite = SavedAddressWrite.extend({
+	revision: z.number().int().nonnegative().optional(),
+});
 export type BusinessAddressWrite = z.infer<typeof BusinessAddressWrite>;
 
-export const BusinessStandingWrite = z.object({
-	standing: BusinessStanding,
-	reason: z.string().trim().min(3).max(500),
-});
-export type BusinessStandingWrite = z.infer<typeof BusinessStandingWrite>;
+/** The same of a removal, which sends no contents. */
+export const BusinessAddressRemoval = z.object({ revision: z.coerce.number().int().nonnegative().optional() });
+export type BusinessAddressRemoval = z.infer<typeof BusinessAddressRemoval>;
 
 export const BusinessZoneWrite = z.object({ zoneId: Id });
 export type BusinessZoneWrite = z.infer<typeof BusinessZoneWrite>;
-
-const REFERENCE_NEEDED = { message: 'setoff_reference_required' };
-const SIGNED_ON_NEEDED = { message: 'setoff_signed_on_required' };
-const COPY_NEEDED = { message: 'setoff_copy_required' };
-/** What a save sends: an agreement comes whole, and is refused by name for each part that is missing. */
-export const SetOffSettingWrite = z.discriminatedUnion('mode', [
-	z.object({ mode: z.literal('never') }),
-	z.object({
-		mode: z.literal('agreement'),
-		reference: z.string(REFERENCE_NEEDED).trim().min(1, REFERENCE_NEEDED).max(80),
-		signedOn: z.string(SIGNED_ON_NEEDED).min(1, SIGNED_ON_NEEDED).pipe(IsoDate),
-		validUntil: IsoDate.nullable().default(null),
-		mediaId: z.string(COPY_NEEDED).min(1, COPY_NEEDED).pipe(Id),
-	}),
-]);
-export type SetOffSettingWrite = z.infer<typeof SetOffSettingWrite>;
 
 /* ---------------------------------------------------------------------------------------------- */
 /* The two accounts                                                                                */
@@ -303,6 +338,8 @@ export const LedgerEntry = z.object({
 	documentNumber: z.string().nullable().default(null),
 	/** A receipt: how the money came (the limit on cash from one person counts those in cash). */
 	method: z.enum(['upi', 'bankTransfer', 'cash', 'cheque', 'card']).optional(),
+	/** A receipt's own reference, as it was typed; on one saved before this was kept, only the note holds it. */
+	reference: z.string().optional(),
 	/**
 	 * A receipt marked against Settings › Payment methods: that row and the one picked inside it, which say the bank or
 	 * clearing its money landed in. Copied values, kept as recorded on purpose. Absent when it was marked against none.
@@ -332,7 +369,10 @@ export const LedgerEntry = z.object({
 			on: IsoDate,
 			tdsINR: z.number().nonnegative().default(0),
 			/** TDS the customer deducted from what it owes us: it settled their orders beside the set-off. */
-			tdsDeducted: z.object({ amountINR: z.number().positive(), section: z.string() }).nullable().default(null),
+			tdsDeducted: z
+				.object({ amountINR: z.number().positive(), section: z.string(), key: z.string().optional() })
+				.nullable()
+				.default(null),
 			bills: z.array(
 				z.object({ kind: SetOffBillKind, id: Id, number: z.string(), amountINR: z.number().positive() }),
 			),
@@ -383,6 +423,8 @@ export type LedgerStatement = z.infer<typeof LedgerStatement>;
 const TdsDeductedByCustomer = z.object({
 	amountINR: EnteredINR.positive().max(100_000_000),
 	section: z.string().trim().min(2).max(20),
+	/** The entry of the TDS sections rule set the section was picked as: it tells two rows of section 393 apart. */
+	key: z.string().trim().min(1).max(60).optional(),
 });
 
 /** A receipt on account (bz06): it settles the oldest open orders first unless split by hand. */
@@ -579,11 +621,22 @@ export const BusinessListResponse = z.object({
 });
 export type BusinessListResponse = z.infer<typeof BusinessListResponse>;
 
-/** The business picker on Create order: found by name, phone or GSTIN (owner, 2026-11-20). */
-export const BuyerSearchQuery = z.object({
-	q: z.string().trim().min(1).max(100),
-	limit: z.coerce.number().int().min(1).max(25).default(10),
-});
+/** Buyers a form has saved, by `ids=a,b,c`: only what each is called comes back (`BuyerName`). */
+export const BuyerNamesQuery = z.object({ ids: ListIds });
+export type BuyerNamesQuery = z.infer<typeof BuyerNamesQuery>;
+
+/** What a saved buyer is called now; one the search would not offer (deleted, switched off) has no row. */
+export const BuyerName = z.object({ id: Id, name: z.string() });
+export type BuyerName = z.infer<typeof BuyerName>;
+
+/** The business picker on Create order: found by name, phone or GSTIN (owner, 2026-11-20), or named by `ids`. */
+export const BuyerSearchQuery = z.union([
+	BuyerNamesQuery,
+	z.object({
+		q: z.string().trim().min(1).max(100),
+		limit: z.coerce.number().int().min(1).max(25).default(10),
+	}),
+]);
 export type BuyerSearchQuery = z.infer<typeof BuyerSearchQuery>;
 
 export const BusinessBuyerOption = z.object({

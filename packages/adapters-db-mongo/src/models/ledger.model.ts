@@ -3,6 +3,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
 import { IS_TEXT } from './is-text';
+import { photoKey } from './photo-key';
 
 // strictQuery off: filters name fields these loose schemas don't declare (reverseOn, holderId…), which Mongoose
 // would otherwise drop from the query and match every row.
@@ -39,6 +40,8 @@ const JournalVoucherSchema = new Schema<AggregateDoc>(
 		date: { type: String, required: true },
 		kind: { type: String, required: true },
 		idempotencyKey: { type: String, default: null },
+		/** Counted up by each bank line matched to it (`claimForBankLine`). */
+		bankLineRevision: { type: Number },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.JournalVoucher },
 );
@@ -52,6 +55,7 @@ JournalVoucherSchema.index({ reverseOn: 1, reversedById: 1 });
 JournalVoucherSchema.index({ 'source.type': 1, 'source.id': 1 });
 // E1: a voucher's later versions, found by its first version.
 JournalVoucherSchema.index({ firstVersionId: 1 }, { partialFilterExpression: { firstVersionId: IS_TEXT } });
+photoKey(JournalVoucherSchema, 'attachments.assetId');
 export const JournalVoucherModel: Model<AggregateDoc> =
 	(models.JournalVoucher as Model<AggregateDoc>) ?? model<AggregateDoc>('JournalVoucher', JournalVoucherSchema);
 
@@ -99,6 +103,7 @@ const VoucherDraftSchema = new Schema<AggregateDoc>(
 VoucherDraftSchema.index({ updatedAt: -1 });
 /** Once per key: one recurring entry's draft per day (`recurring:<entryId>:<day>`); drafts by hand carry none. */
 VoucherDraftSchema.index({ key: 1 }, { unique: true, partialFilterExpression: { key: IS_TEXT } });
+photoKey(VoucherDraftSchema, 'attachments.assetId');
 export const VoucherDraftModel: Model<AggregateDoc> =
 	(models.VoucherDraft as Model<AggregateDoc>) ?? model<AggregateDoc>('VoucherDraft', VoucherDraftSchema);
 
@@ -107,8 +112,17 @@ const GstReturnSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, at: { type: String, required: true } },
 	{ ...loose, collection: COLLECTION_NAMES.GstReturn },
 );
+photoKey(GstReturnSchema, 'acknowledgement.assetId');
 export const GstReturnModel: Model<AggregateDoc> =
 	(models.GstReturn as Model<AggregateDoc>) ?? model<AggregateDoc>('GstReturn', GstReturnSchema);
+
+/** "Days to put right": an entry signed off with a reason; `_id` is `<kind>:<the entry's id>`, so it is signed once. */
+const OldDaySignOffSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true }, at: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.OldDaySignOff },
+);
+export const OldDaySignOffModel: Model<AggregateDoc> =
+	(models.OldDaySignOff as Model<AggregateDoc>) ?? model<AggregateDoc>('OldDaySignOff', OldDaySignOffSchema);
 
 /** Tax invoices (accounts brief D1); a number is unique within its GSTIN, and a shipment has one invoice. */
 const TaxInvoiceSchema = new Schema<AggregateDoc>(
@@ -118,6 +132,12 @@ const TaxInvoiceSchema = new Schema<AggregateDoc>(
 		gstin: { type: String, required: true },
 		status: { type: String },
 		locationId: { type: String },
+		reportedIn: { type: String },
+		taxIn: { type: String },
+		// The day its order was made, kept as issued; absent on an invoice made before it was kept.
+		orderDate: { type: String },
+		// How its order had been paid when it was made, kept as issued; absent on an invoice made before it was kept.
+		paid: { type: Schema.Types.Mixed },
 		// An invoice on credit (days, due day, settled day), and the messages about it that went to its buyer: read and
 		// written by the reminder round and "Send tax invoice". Both are absent on an invoice that has none.
 		credit: { type: Schema.Types.Mixed },
@@ -129,6 +149,9 @@ TaxInvoiceSchema.index({ gstin: 1, number: 1 }, { unique: true });
 TaxInvoiceSchema.index({ shipmentId: 1 }, { unique: true, partialFilterExpression: { shipmentId: IS_TEXT } });
 TaxInvoiceSchema.index({ orderId: 1 });
 TaxInvoiceSchema.index({ date: -1, number: -1, _id: -1 });
+// The few papers entered after their own month's return was closed, by the return that takes them.
+TaxInvoiceSchema.index({ gstin: 1, reportedIn: 1 }, { partialFilterExpression: { reportedIn: IS_TEXT } });
+TaxInvoiceSchema.index({ gstin: 1, taxIn: 1 }, { partialFilterExpression: { taxIn: IS_TEXT } });
 /** Invoices on credit by the day their money is due: the payment reminder round reads them (not a "once per" rule). */
 TaxInvoiceSchema.index({ 'credit.dueOn': 1 }, { partialFilterExpression: { 'credit.dueOn': { $type: 'string' } } });
 export const TaxInvoiceModel: Model<AggregateDoc> =

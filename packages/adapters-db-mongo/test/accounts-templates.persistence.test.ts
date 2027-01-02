@@ -75,6 +75,34 @@ describe.skipIf(!hasMongoEnv())('accounts templates persistence (integration, rs
 		expect(await templates.findByCode('CH-LLP')).toBeNull();
 	});
 
+	it('reads a rule set a newer release wrote, without the terms this one does not know', async () => {
+		const tds = { effect: 'deduct', form: '26Q', deductedFrom: 'us', aTermOfLater: { any: 'shape' } };
+		const entry = {
+			key: 'operator_sales',
+			name: 'Sales',
+			from: '2026-04-01',
+			ratePercent: 1,
+			source: 'Test',
+			limitINR: 0,
+			tds,
+		};
+		await AccountsTemplateModel.create({
+			_id: 'tpl_rs_later',
+			...template,
+			id: undefined,
+			code: 'RS-LATER',
+			kind: 'taxRules',
+			versions: [
+				{ ...template.versions[0], content: { kind: 'taxRules', list: 'tds', entries: [entry], later: true } },
+			],
+		});
+		const read = await new MongoAccountsTemplateRepository().findByCode('RS-LATER');
+		const content = read?.versions[0]?.content;
+		const terms = content?.kind === 'taxRules' ? content.entries[0]?.tds : null;
+		expect(terms).toMatchObject({ effect: 'deduct', form: '26Q', deductedFrom: 'us', tanNeeded: true });
+		expect(terms).not.toHaveProperty('aTermOfLater');
+	});
+
 	it('keeps one install per template code', async () => {
 		const installs = new MongoTemplateInstallRepository();
 		const install = TemplateInstall.parse({ code: 'CH-PROP', version: 1, installedAt: at });

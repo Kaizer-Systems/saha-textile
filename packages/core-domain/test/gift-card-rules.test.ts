@@ -1,6 +1,7 @@
-import type { GiftCardDraw, GiftCardLot } from '@saha-textile/contracts';
+import type { GiftCardDraw, GiftCardLot, GiftCardPromoBack } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { linesCarryPromo } from '../src/gift-cards/gift-card-basics';
 import {
 	addingPausedUntil,
 	buyerRefundAllowed,
@@ -30,7 +31,7 @@ import {
 	paymentDraws,
 	leftOutPieces,
 	promoBackShares,
-	promoCarryingPaise,
+	promoBackTaken,
 	promoLeftPaise,
 	promoMeasure,
 	promoShareOf,
@@ -48,6 +49,7 @@ import {
 	spendableINR,
 	spreadDiscount,
 } from '../src/gift-cards/gift-card-rules';
+import { promoSharePaise } from '../src/gift-cards/promo-share';
 import { orderBalance } from '../src/orders/balance';
 
 /** Gift card lots, refunds, lapses and books (brief "Gift cards", approved 7 Dec 2026; owner messages 9–11). */
@@ -366,8 +368,12 @@ describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
 		expect(promoLeftPaise([later, sooner])).toBe(70_000);
 		expect(promoLeftPaise(undefined)).toBe(0);
 		expect(promoBackShares([sooner, later, draw()], 60_000, '2026-12-23')).toEqual([
-			{ draw: later, paise: 50_000, ended: false },
-			{ draw: sooner, paise: 10_000, ended: true },
+			{ draw: later, paise: 50_000, ended: false, valuePaise: 0 },
+			{ draw: sooner, paise: 10_000, ended: true, valuePaise: 0 },
+		]);
+		// Each part stands for its part of what the pieces carry, and together for all of it.
+		expect(promoBackShares([sooner, later], 60_000, '2026-12-23', 100).map((part) => part.valuePaise)).toEqual([
+			83, 17,
 		]);
 		expect(promoBackShares([], 60_000, '2026-12-23')).toEqual([]);
 	});
@@ -378,6 +384,8 @@ describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
 		expect(promoShareOf({ leftPaise: 175_000, carryingPaise: 325_000, valuePaise: 325_000 })).toBe(175_000);
 		expect(promoShareOf({ leftPaise: -5, carryingPaise: 0, valuePaise: 0 })).toBe(0);
 		expect(promoShareOf({ leftPaise: 100, carryingPaise: 300, valuePaise: -10 })).toBe(0);
+		// Pieces it paid nothing of give nothing, also when nothing else is left to carry a last paisa.
+		expect(promoShareOf({ leftPaise: 1, carryingPaise: 0, valuePaise: 0 })).toBe(0);
 	});
 
 	it('measures the pieces by what the buyer paid for them, or by the lines’ totals when nothing was left to pay', () => {
@@ -389,6 +397,7 @@ describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
 		expect(promoMeasure(lines, [{ lineId: 'l1', quantity: 1 }])).toEqual({
 			valuePaise: 130_000,
 			carryingPaise: 325_000,
+			last: false,
 		});
 		// A line not on the order adds nothing.
 		expect(promoMeasure(lines, [{ lineId: 'gone', quantity: 1 }]).valuePaise).toBe(0);
@@ -399,31 +408,60 @@ describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
 		expect(promoMeasure(free, [{ lineId: 'l2', quantity: 1 }])).toEqual({
 			valuePaise: 100_000,
 			carryingPaise: 500_000,
+			last: false,
 		});
 	});
 
-	it('leaves out of what carries it the pieces a refunded credit note gave the share back for', () => {
-		const lines = [{ lineId: 'l1', quantity: 2, lineTotalINR: 5_000, couponINR: 1_750 }] as never;
-		const back = (patch: Record<string, unknown>) => ({
-			reason: 'credit_note',
-			valueINR: 1_625,
-			undoneAt: null,
-			...patch,
+	it('counts a line’s pieces on from those whose part went back, so the parts add up to the line', () => {
+		// ₹1 on three pieces: 33, 34 and 33 paise.
+		const lines = [
+			{ lineId: 'l1', quantity: 3, lineTotalINR: 300, couponINR: 1, promoINR: 1 },
+			{ lineId: 'l2', quantity: 1, lineTotalINR: 100, couponINR: 0, promoINR: 0 },
+		];
+		const one = [{ lineId: 'l1', quantity: 1 }];
+		expect(promoMeasure(lines, one)).toEqual({ valuePaise: 33, carryingPaise: 100, last: false });
+		expect(promoMeasure(lines, one, one)).toEqual({ valuePaise: 34, carryingPaise: 67, last: false });
+		// The line it paid nothing of may still be out.
+		expect(promoMeasure(lines, one, [...one, ...one])).toEqual({ valuePaise: 33, carryingPaise: 33, last: true });
+		// Never more pieces than the line has, and no last piece without one it paid anything of.
+		expect(promoMeasure(lines, [{ lineId: 'l1', quantity: 9 }])).toMatchObject({ valuePaise: 100, last: true });
+		expect(promoMeasure(lines, [{ lineId: 'l2', quantity: 1 }], [{ lineId: 'l1', quantity: 9 }])).toEqual({
+			valuePaise: 0,
+			carryingPaise: 0,
+			last: false,
 		});
-		expect(promoCarryingPaise({ lines })).toBe(325_000);
-		expect(
-			promoCarryingPaise({
-				lines,
-				promoBacks: [
-					back({}),
-					back({ undoneAt: '2026-12-23T00:00:00.000Z' }),
-					back({ reason: 'pieces_cancelled' }),
-				] as never,
-			}),
-		).toBe(162_500);
-		expect(promoCarryingPaise({ lines, promoBacks: [back({ valueINR: 9_000 })] as never })).toBe(0);
-		// Pieces left out stay on the lines too.
-		expect(promoCarryingPaise({ lines, promoBacks: [back({ reason: 'pieces_left_out' })] as never })).toBe(162_500);
+	});
+
+	it('measures the pieces by what promotional money paid of them, where the order’s lines say it', () => {
+		// A coupon paid the saree, promotional money the shawl: nothing was left to pay, and only the shawl gives some back.
+		const saree = { lineId: 'saree', quantity: 1, lineTotalINR: 2_000, couponINR: 2_000, promoINR: 0 };
+		const shawl = { lineId: 'shawl', quantity: 1, lineTotalINR: 1_500, couponINR: 1_500, promoINR: 1_500 };
+		const lines = [saree, shawl, { quantity: 1, lineTotalINR: 0, couponINR: 0, promoINR: undefined }];
+		expect(linesCarryPromo(lines)).toBe(true);
+		const giftCardDiscounts = [{ amountINR: 1_500, refundedINR: 0 }];
+		const shareOf = (order: object, lineId: string) =>
+			promoSharePaise({ lines, giftCardDiscounts, ...order } as never, [{ lineId, quantity: 1 }], {
+				pieces: [],
+				kept: [],
+			}).sharePaise;
+		expect([shareOf({}, 'saree'), shareOf({}, 'shawl')]).toEqual([0, 150_000]);
+		expect(shareOf({ giftCardDiscounts: undefined }, 'shawl')).toBe(0);
+
+		// An order placed before its lines said so is measured as it always was.
+		const before = lines.map((line) => ({ ...line, promoINR: undefined }));
+		expect(linesCarryPromo(before)).toBe(false);
+		expect(shareOf({ lines: before }, 'saree')).toBe(85_714);
+	});
+
+	it('splits a give-back into what went off its card again and what had been spent', () => {
+		const at = '2026-12-23T00:00:00.000Z';
+		const back = { amountINR: 875, valueINR: 1_625, lotId: 'gcl_1', undoneAt: null } as GiftCardPromoBack;
+		expect(promoBackTaken(back, 87_500, at)).toEqual([{ ...back, undoneAt: at }]);
+		expect(promoBackTaken(back, 0, at)).toEqual([back]);
+		expect(promoBackTaken(back, 50_000, at)).toEqual([
+			{ ...back, amountINR: 500, valueINR: 928.57, undoneAt: at },
+			{ ...back, amountINR: 375, valueINR: 696.43 },
+		]);
 	});
 
 	it('lists the pieces stock-out notes left out, line by line', () => {

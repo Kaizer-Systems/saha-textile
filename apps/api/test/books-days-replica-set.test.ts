@@ -102,6 +102,8 @@ interface Route {
 	source?: string | null;
 	/** The day its entry stands on, when that isn't the day given. */
 	postedOn?: string;
+	/** The day of its second entry: money that left before the goods came is set against the bill on theirs. */
+	setAgainstOn?: string;
 }
 
 describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
@@ -155,6 +157,7 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 				],
 				denominations: settings.denominations,
 				rules: settings.rules,
+				expectedUpdatedAt: settings.updatedAt,
 			}),
 			OWNER_ID,
 		);
@@ -267,6 +270,7 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 		{
 			name: 'a payment on a purchase entry',
 			source: 'supplierPayment',
+			setAgainstOn: TODAY,
 			late: 'paid_in_future',
 			early: { on: BEFORE_BOOKS, code: 'date_before_books', params: { boundary: '2026-04-01' } },
 			ready: async () => {
@@ -282,6 +286,7 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 		{
 			name: 'a payment on a purchase entry with its voucher',
 			source: 'supplierPayment',
+			setAgainstOn: TODAY,
 			late: 'paid_in_future',
 			early: { on: BEFORE_BOOKS, code: 'date_before_books', params: { boundary: '2026-04-01' } },
 			ready: async () => {
@@ -328,7 +333,8 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 			name: 'a payment on an expense bill',
 			source: 'paymentVoucher',
 			late: 'paid_in_future',
-			early: { on: '2026-11-04', code: 'expense_bill_paid_before_bill', params: { boundary: BILLED } },
+			// Before the bill's day it is an advance; only the books' own first day is too early.
+			early: { on: BEFORE_BOOKS, code: 'date_before_books', params: { boundary: '2026-04-01' } },
 			ready: async () => {
 				const { id, version } = await shop.bill(await supplier(), 1_000, BILLED);
 				return (paidOn) =>
@@ -683,7 +689,7 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 		return said?.issues?.[0] ?? { code: said?.message ?? error.message, params: {} };
 	};
 
-	describe.each(ROUTES)('$name', ({ ready, late, early, source, postedOn }) => {
+	describe.each(ROUTES)('$name', ({ ready, late, early, source, postedOn, setAgainstOn }) => {
 		it('is never after today, nor a year on by a slip', async () => {
 			const send = await ready();
 			const before = await vouchers();
@@ -715,7 +721,8 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 				_id: { $nin: before },
 				...(source === undefined ? {} : { 'source.type': source }),
 			}).lean();
-			expect(own.map(({ date }) => date)).toEqual(source === undefined ? [] : [postedOn ?? DAY]);
+			const days = [postedOn ?? DAY, ...(setAgainstOn ? [setAgainstOn] : [])];
+			expect(own.map(({ date }) => date).sort()).toEqual(source === undefined ? [] : days);
 			await shop.trial(TODAY);
 		});
 	});

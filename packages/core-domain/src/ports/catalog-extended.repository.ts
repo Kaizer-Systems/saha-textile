@@ -67,10 +67,17 @@ export interface CategoryFacetConfigRepository {
 
 /** Reusable attribute definitions (`attributeDefinitions`) — the option-group master. */
 export interface AttributeDefinitionRepository {
-	findByCode(code: string): Promise<AttributeDefinition | null>;
+	findByCode(code: string, context?: TransactionContext): Promise<AttributeDefinition | null>;
 	listAll(): Promise<AttributeDefinition[]>;
-	save(definition: AttributeDefinition): Promise<AttributeDefinition>;
-	deleteByCode(code: string): Promise<void>;
+	save(definition: AttributeDefinition, context?: TransactionContext): Promise<AttributeDefinition>;
+	deleteByCode(code: string, context?: TransactionContext): Promise<void>;
+	/** Those of these attributes that exist, as stored in the running step. */
+	listByCodes(codes: readonly string[], context?: TransactionContext): Promise<AttributeDefinition[]>;
+	/**
+	 * Holds attributes for a product that comes to offer them or a value of them, in its step: a save or a delete of one
+	 * of them at the same moment waits or runs again, so it finds the product, or the product finds what it left.
+	 */
+	hold(codes: readonly string[], context?: TransactionContext): Promise<void>;
 }
 
 export interface VariantFilter extends PageQuery {
@@ -92,12 +99,16 @@ export interface ProductVariantRepository {
 	findBySku(sku: string, audience?: CatalogAudience): Promise<ProductVariant | null>;
 	findByOptionSelectionHash(productId: string, hash: string): Promise<ProductVariant | null>;
 	listForProduct(productId: string, audience?: CatalogAudience): Promise<ProductVariant[]>;
+	/** Every variant of a product as the open step leaves it; `listForProduct` reads what was saved before the step. */
+	listInStep(productId: string, context: TransactionContext): Promise<ProductVariant[]>;
 	/** One read for a whole listing. */
 	listForProducts(productIds: readonly string[], audience?: CatalogAudience): Promise<ProductVariant[]>;
 	list(filter: VariantFilter): Promise<Paginated<ProductVariant>>;
 	save(variant: ProductVariant, context?: TransactionContext): Promise<ProductVariant>;
 	saveMany(variants: readonly ProductVariant[], context?: TransactionContext): Promise<ProductVariant[]>;
 	deleteById(variantId: string, context?: TransactionContext): Promise<void>;
+	/** Every variant of a product that is being deleted, also one a save added a moment before. */
+	deleteForProduct(productId: string, context?: TransactionContext): Promise<void>;
 }
 
 /**
@@ -121,6 +132,8 @@ export interface ProductBundleRepository {
 	/** True when the product is backed by a bundle — the nesting guard. */
 	isBundleProduct(productId: string): Promise<boolean>;
 	save(bundle: ProductBundle, context?: TransactionContext): Promise<ProductBundle>;
+	/** Puts the set on the shop with its product, and changes nothing else of it. */
+	putLive(bundleId: string, context?: TransactionContext): Promise<void>;
 	/** The bundle of this product, any status, with the revision its worked-out stock is saved against. */
 	readForStock(productId: string): Promise<{ bundle: ProductBundle; stockRevision: number } | null>;
 	/**
@@ -138,6 +151,11 @@ export interface BundlePriceMethodRepository {
 	findById(id: string): Promise<BundlePriceMethod | null>;
 	findByCode(code: string): Promise<BundlePriceMethod | null>;
 	save(method: BundlePriceMethod): Promise<BundlePriceMethod>;
+	/**
+	 * Holds the method for the save of a set priced by it, in that save's step. Deleting it at the same moment meets the
+	 * hold, so whichever comes later runs again with what the other saved. False when the method is gone.
+	 */
+	hold(id: string): Promise<boolean>;
 	deleteById(id: string): Promise<void>;
 }
 
@@ -237,7 +255,7 @@ export interface ReviewFilter extends PageQuery {
  * Reviews and their aggregates.
  *
  * `hasVerifiedPurchase` backs the locked precondition that only a customer who actually
- * bought the product may review it. `recomputeAggregate` must read APPROVED reviews only
+ * bought the product may review it; a product a stock-out note left out of the order whole was never delivered (`orderBrought`). `recomputeAggregate` must read APPROVED reviews only
  * — pending and rejected content must never influence the public rating or its SEO
  * markup — and it runs in the same transaction as the moderation decision that triggered
  * it, so the aggregate can never disagree with the reviews behind it.
@@ -246,9 +264,9 @@ export interface ReviewRepository {
 	findById(reviewId: string): Promise<Review | null>;
 	listApprovedForProduct(productId: string, page: PageQuery): Promise<Paginated<Review>>;
 	list(filter: ReviewFilter): Promise<Paginated<Review>>;
-	/** Whether this user has a delivered order line for this product. */
+	/** Whether a delivered order brought this user this product. */
 	hasVerifiedPurchase(input: { userId: string; productId: string }): Promise<boolean>;
-	/** The newest delivered order of this user that holds this product, or null. */
+	/** The newest delivered order that brought this user this product, or null. */
 	findReviewableOrderId(input: { userId: string; productId: string }): Promise<string | null>;
 	/** A customer's own review of one product, whatever its status (one per customer and product). */
 	findByUserAndProduct(input: { userId: string; productId: string }): Promise<Review | null>;
@@ -319,16 +337,31 @@ export interface ProductInsightSetRepository {
 	save(set: ProductInsightSet): Promise<ProductInsightSet>;
 }
 
-/** One public address per language. Filtered, private and gone URLs are not rows. */
+/**
+ * What is stored about one public address in one language. Not the list of the shop's addresses: that is read from the
+ * live products, categories and posts themselves, so an address needs no row here to be served or listed.
+ */
 export interface SeoRouteRepository {
 	find(path: string, locale: string): Promise<SeoRoute | null>;
-	listIndexable(): Promise<SeoRoute[]>;
+	/** The addresses search engines are asked not to list. */
+	listNotIndexable(): Promise<SeoRoute[]>;
 	save(route: SeoRoute): Promise<SeoRoute>;
 }
 
+/**
+ * The turn every step takes that changes the list of old addresses (one row of the turns, as `gstReturnTurn`). Each
+ * address is a row of its own, and where one leads is worked out from all the others, so without it two saves at the same
+ * moment would point two addresses at each other, or leave two hops instead of one.
+ */
+export const OLD_ADDRESSES_TURN = 'old-addresses';
+
+/**
+ * Old addresses and where they lead (`seoRedirects`). `save` and `remove` take `OLD_ADDRESSES_TURN` in the transaction
+ * they run in, so of two steps at once one runs again on what the other saved. Read the list in the same transaction.
+ */
 export interface SeoRedirectRepository {
-	list(): Promise<SeoRedirect[]>;
-	findBySource(sourcePath: string): Promise<SeoRedirect | null>;
+	list(context?: TransactionContext): Promise<SeoRedirect[]>;
+	findBySource(sourcePath: string, context?: TransactionContext): Promise<SeoRedirect | null>;
 	save(row: SeoRedirect, context?: TransactionContext): Promise<SeoRedirect>;
 	remove(sourcePath: string, context?: TransactionContext): Promise<void>;
 }
@@ -347,6 +380,8 @@ export interface AddonTemplateRow {
 		step: number | null;
 	}>;
 	sizeGuide: Array<{ size: string; values: Readonly<Record<string, number>> }>;
+	/** When it was last saved, as the store keeps it: the form of the admin names it. */
+	updatedAt?: string;
 }
 
 export interface AddonTemplateRepository {

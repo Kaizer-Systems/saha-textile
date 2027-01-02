@@ -9,10 +9,17 @@ export type EmployeeDays = Pick<Employee, 'joinedOn' | 'leftOn' | 'dateOfBirth'>
 export type AgeRules = Pick<EmployeeDayRules, 'youngest' | 'adult' | 'own'>;
 
 /** The day a person completes so many years: their birthday, or 28 February for a 29th the year doesn't have. */
-const agedOn = (bornOn: string, years: number): string => addMonths(bornOn, years * 12);
+export const agedOn = (bornOn: string, years: number): string => addMonths(bornOn, years * 12);
 
 const onDay = (ages: readonly WorkingAge[], day: string): WorkingAge | undefined =>
 	ages.find(({ from, to }) => from <= day && (to === null || day <= to));
+
+/** The years an age rule names on a day; null when none is in force on it. */
+export const ageOnDay = (ages: readonly WorkingAge[], day: string): number | null => onDay(ages, day)?.years ?? null;
+
+/** Whether somebody has completed so many years by a day; no for somebody whose birth date isn't known. */
+export const reachedAge = (bornOn: string | null, years: number, day: string): boolean =>
+	!!bornOn && agedOn(bornOn, years) <= day;
 
 /**
  * The youngest age asked of a joining day: the law's in force on it or the company's own, whichever is more. Before the
@@ -58,7 +65,9 @@ export function employeeDays(
 	person: EmployeeDays,
 	ages: AgeRules,
 	today: string,
-): Record<'joinedOn' | 'leftOn' | 'dateOfBirth', DateNeighbours> {
+): Record<'joinedOn' | 'leftOn' | 'dateOfBirth', DateNeighbours> & {
+	joinedOn: Required<Pick<DateNeighbours, 'precedes'>>;
+} {
 	const { joinedOn, leftOn, dateOfBirth } = person;
 	const oldEnough = dateOfBirth && mayJoinFrom(dateOfBirth, joinedOn || today, ages);
 	const latestBirth = joinedOn && bornBy(joinedOn, ages);

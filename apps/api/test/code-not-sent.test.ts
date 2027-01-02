@@ -1,3 +1,4 @@
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { Msg91NotificationAdapter } from '@saha-textile/adapters-notifications-msg91';
 import type { NotificationTemplate } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -77,6 +78,9 @@ function shop(templates: NotificationTemplate[], msg91: { status: number; body: 
 		} as never,
 		notifications,
 		pendingMessagesInMemory().repository,
+		{} as never,
+		{} as never,
+		new LibphonenumberPhoneCodes(),
 	);
 	const none = {} as never;
 	const controller = new StorefrontAuthController(auth, none, none, none, none, none, none, none);

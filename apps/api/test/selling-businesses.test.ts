@@ -159,9 +159,9 @@ describe('one party for a GSTIN', () => {
 			'gstin_taken',
 			`Ganguly Stores already has GSTIN ${MAHARASHTRA}.`,
 		]);
-		// The holder is gone again by the time it is read.
+		// The holder is gone again by the time it is read: a refusal without a name has a code of its own.
 		expect(await refusal(service.create(write(), 'adm', false, false))).toEqual([
-			'gstin_taken',
+			'gstin_taken_elsewhere',
 			`Another business already has GSTIN ${MAHARASHTRA}.`,
 		]);
 	});

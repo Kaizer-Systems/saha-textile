@@ -11,7 +11,8 @@ const harness = () => {
 	const used = new Map<string, string[]>();
 	const jobs: unknown[] = [];
 	const audit: { action: string; entityId: string | null }[] = [];
-	const deleted: string[] = [];
+	/** The queue doesn't answer. */
+	const away = { value: false };
 	const assets = {
 		findById: async (id: string) => files.get(id) ?? null,
 		startReplace: async (id: string, replacing: MediaReplacement) => {
@@ -24,8 +25,23 @@ const harness = () => {
 		moveReplace: async (id: string, from: string[], change: Partial<MediaReplacement> | null) => {
 			const asset = files.get(id);
 			if (!asset?.replacing || !from.includes(asset.replacing.phase)) return null;
-			files.set(id, { ...asset, replacing: change ? { ...asset.replacing, ...change } : null });
+			// As the store does: clearing one puts its new photo's file among the kept files, due at once.
+			const left = change || asset.replacing.key === asset.originalStorageKey ? null : asset.replacing;
+			files.set(id, {
+				...asset,
+				replacing: change ? { ...asset.replacing, ...change } : null,
+				keptFiles: [
+					...(asset.keptFiles ?? []),
+					...(left
+						? [{ keys: [left.key], bytes: 0, deleteAfter: new Date().toISOString(), reason: left.reason }]
+						: []),
+				],
+			});
 			return files.get(id) ?? null;
+		},
+		dropKept: async (id: string, before: string) => {
+			const asset = files.get(id) as MediaAsset;
+			files.set(id, { ...asset, keptFiles: asset.keptFiles?.filter((row) => row.deleteAfter > before) });
 		},
 	};
 	(assets as Record<string, unknown>)['listWithOlderVersions'] = async (input: {
@@ -73,9 +89,14 @@ const harness = () => {
 		},
 		{
 			createSignedUploadUrl: async ({ key }: { key: string }) => ({ url: `https://spaces.test/${key}?signed` }),
-			delete: async (key: string) => void deleted.push(key),
+			getUrl: (key: string) => `https://cdn.test/${key}`,
 		} as never,
-		{ enqueue: async (job: unknown) => void jobs.push(job) },
+		{
+			enqueue: async (job: unknown) => {
+				if (away.value) throw new Error('the queue is away');
+				jobs.push(job);
+			},
+		},
 		{
 			append: async (entry: { action: string; entityId: string | null }) => (audit.unshift(entry), entry),
 		} as never,
@@ -108,19 +129,24 @@ const harness = () => {
 				...overrides,
 			}),
 		);
-	return { service, files, used, jobs, audit, deleted, storageCheck, photo, bump };
+	return { service, files, used, jobs, audit, away, storageCheck, photo, bump };
 };
 
 const NEW = { fileName: 'reshoot.jpg', contentType: 'image/jpeg', byteSize: 2_000_000, width: 3000, height: 4000 };
 const NOW = new Date('2026-11-16T10:00:00.000Z');
+
+interface Issue {
+	code: string;
+	message: string;
+	params?: Record<string, unknown>;
+}
 
 const refusal = async (promise: Promise<unknown>) => {
 	try {
 		await promise;
 	} catch (error) {
 		expect(error).toBeInstanceOf(BadRequestException);
-		const issue = ((error as BadRequestException).getResponse() as { issues?: { code: string; message: string }[] })
-			.issues?.[0];
+		const issue = ((error as BadRequestException).getResponse() as { issues?: Issue[] }).issues?.[0];
 		return issue;
 	}
 	throw new Error('expected a refusal');
@@ -151,11 +177,21 @@ describe('Replace a photo (media step 3b)', () => {
 		h.photo('med_r');
 		const issue = await refusal(h.service.start('adm_1', 'med_r', { ...NEW, width: 4000, height: 2000 }, NOW));
 		expect(issue?.code).toBe('versions_refused');
+		// The words of the screen say how many; the versions by name are for the log.
+		expect(issue?.params).toEqual({ count: 1 });
 		expect(issue?.message).toContain('product_3x4.as_is (fill_not_offered)');
 		expect(h.storageCheck.admit).not.toHaveBeenCalled();
 		expect(
 			(await refusal(h.service.start('adm_1', 'med_r', { ...NEW, contentType: 'image/heic' }, NOW)))?.code,
 		).toBe('photo_type_waits');
+		// A type the worker needs more memory for has a limit of its own, named in the refusal.
+		expect(
+			await refusal(h.service.start('adm_1', 'med_r', { ...NEW, contentType: 'image/jxl' }, NOW)),
+		).toMatchObject({
+			code: 'too_many_pixels',
+			message: 'The photo is larger than 8192 px on its long edge or 8 megapixels',
+			params: { px: 8192, mp: 8 },
+		});
 	});
 
 	it('finishing the upload queues the worker, gives back the hold, and is recorded; status follows it', async () => {
@@ -181,16 +217,64 @@ describe('Replace a photo (media step 3b)', () => {
 		await h.service.start('adm_1', 'med_r', NEW, NOW);
 		await h.service.cancel('med_r');
 		expect(h.files.get('med_r')?.replacing).toBeNull();
-		expect(h.deleted).toEqual(['media/med_r/original-20261116100000.jpg']);
+		expect(h.jobs).toEqual([
+			{ type: 'delete-objects', keys: ['media/med_r/original-20261116100000.jpg'], urls: [] },
+		]);
+		expect(h.files.get('med_r')?.keptFiles).toEqual([]);
 		await h.service.start('adm_1', 'med_r', NEW, NOW);
 		await h.service.finish('adm_1', 'med_r');
 		expect((await refusal(h.service.cancel('med_r')))?.code).toBe('not_cancellable');
 	});
 
+	it.each(['focal', 'rename', 'refresh'] as const)(
+		'clearing a failed %s keeps the original it ran on',
+		async (reason) => {
+			const h = harness();
+			h.photo('med_r');
+			const original = h.files.get('med_r') as MediaAsset;
+			h.files.set('med_r', {
+				...original,
+				replacing: {
+					key: original.originalStorageKey as string,
+					contentType: 'image/jpeg',
+					byteSize: 1000,
+					width: 3000,
+					height: 4000,
+					sha256: null,
+					phase: 'failed',
+					reason,
+					made: 0,
+					total: 0,
+					error: 'worker_stopped',
+					startedAt: NOW.toISOString(),
+					by: 'adm_1',
+				},
+			});
+			await h.service.cancel('med_r');
+			expect(h.files.get('med_r')?.replacing).toBeNull();
+			expect(h.files.get('med_r')?.keptFiles).toEqual([]);
+			expect(h.jobs).toEqual([]);
+		},
+	);
+
+	it('with the queue away, a cancelled upload’s file waits among the kept files for the daily sweep', async () => {
+		const h = harness();
+		h.photo('med_r');
+		await h.service.start('adm_1', 'med_r', NEW, NOW);
+		h.away.value = true;
+		await h.service.cancel('med_r');
+		expect(h.files.get('med_r')?.replacing).toBeNull();
+		expect(h.files.get('med_r')?.keptFiles).toMatchObject([
+			{ keys: ['media/med_r/original-20261116100000.jpg'], reason: 'replace' },
+		]);
+	});
+
 	it('a photo in Trash or a missing one is not found; versions being made wait', async () => {
 		const h = harness();
 		h.photo('med_t', { trashedAt: '2026-11-16T00:00:00.000Z' });
-		await expect(h.service.start('adm_1', 'med_t', NEW, NOW)).rejects.toThrow('File not found');
+		await expect(h.service.start('adm_1', 'med_t', NEW, NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_file_not_found' }] },
+		});
 		h.photo('med_m', {
 			versions: [
 				{
@@ -262,7 +346,9 @@ describe('a new web file name (R5-6, media step 3d)', () => {
 				},
 			],
 		});
-		const status = await h.service.rename('adm_1', 'med_w', 'red-banarasi-front', NOW);
+		const words = vi.fn(async () => undefined);
+		const status = await h.service.rename('adm_1', 'med_w', 'red-banarasi-front', words, NOW);
+		expect(words).toHaveBeenCalledOnce();
 		expect(h.files.get('med_w')?.replacing).toMatchObject({
 			reason: 'rename',
 			slug: 'red-banarasi-front',
@@ -294,7 +380,11 @@ describe('a new web file name (R5-6, media step 3d)', () => {
 			],
 		});
 		expect(() => h.service.renames(h.files.get('med_busy') as MediaAsset)).toThrow(BadRequestException);
-		expect((await refusal(h.service.rename('adm_1', 'med_busy', 'new-name', NOW)))?.code).toBe('rename_waits');
+		const words = vi.fn(async () => undefined);
+		const busy = h.service.rename('adm_1', 'med_busy', 'new-name', words, NOW);
+		expect((await refusal(busy))?.code).toBe('rename_waits');
+		// What the same press saves besides waits too.
+		expect(words).not.toHaveBeenCalled();
 		expect(h.jobs).toEqual([]);
 	});
 });
@@ -349,6 +439,8 @@ describe('bringing older versions up to date (F02, media step 3e)', () => {
 
 	it('an unknown profile is not found', async () => {
 		const h = harness();
-		await expect(h.service.refreshPreview('nope')).rejects.toThrow('Image profile not found');
+		await expect(h.service.refreshPreview('nope')).rejects.toMatchObject({
+			response: { issues: [{ code: 'image_profile_not_found' }] },
+		});
 	});
 });

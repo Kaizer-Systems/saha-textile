@@ -1,4 +1,5 @@
 import { Reflector } from '@nestjs/core';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import type { TaxRuleEntry } from '@saha-textile/contracts';
 import { DuplicateOrderKeyError, GST_LAW, entryTestedOn } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -9,7 +10,7 @@ import { CounterModule } from '../src/counter/counter.module';
 import { CounterSalesService, counterAddress, counterLines } from '../src/counter/counter-sales.service';
 import { refusalsInWords } from './refusals-in-words';
 
-refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_', 'pbk_problem_');
 
 /** Counter mode (accounts brief P1, P2): a sale over a store's counter, invoiced and paid at once. */
 
@@ -63,24 +64,32 @@ function setup(
 		numberTaken?: number;
 		/** The salesman's service is not wired. */
 		noCommission?: boolean;
+		/** What a sale from a paper book asks its leaf (left out: not wired). */
+		paper?: ReturnType<typeof leafRules>;
 	} = {},
 ) {
 	const saved: unknown[] = [];
 	const posted: unknown[] = [];
+	/** What the books were told of each payment beside it. */
+	const told: unknown[] = [];
 	const moves: string[] = [];
 	const skipOrderNumber = vi.fn(async () => undefined);
+	const issueAtCounter = vi.fn(async (order: { orderNumber: string }) => ({
+		id: 'inv_1',
+		number: 'TI/26-27/000151',
+		order,
+	}));
 	let taken = options.numberTaken ?? 0;
 	let n = 0;
+	const price = vi.fn(async (input: { lines: unknown[] }) => ({
+		lines: [{ ...line('a', 1250), problem: options.problem ?? null }, line('b', 350, 2)].slice(
+			0,
+			input.lines.length,
+		),
+		subtotalINR: input.lines.length === 1 ? 1250 : 1950,
+	}));
 	const service = new CounterSalesService(
-		{
-			price: vi.fn(async (input: { lines: unknown[] }) => ({
-				lines: [{ ...line('a', 1250), problem: options.problem ?? null }, line('b', 350, 2)].slice(
-					0,
-					input.lines.length,
-				),
-				subtotalINR: input.lines.length === 1 ? 1250 : 1950,
-			})),
-		} as never,
+		{ price } as never,
 		{
 			reserve: vi.fn(async () => void moves.push('reserve')),
 			sell: vi.fn(async (_order: unknown, lines: { held: boolean; lineId?: string }[]) => {
@@ -90,14 +99,17 @@ function setup(
 			}),
 		} as never,
 		{
-			issueAtCounter: vi.fn(async (order: { orderNumber: string }) => ({
-				id: 'inv_1',
-				number: 'TI/26-27/000151',
-				order,
-			})),
+			issueAtCounter,
 			listForOrder: async () => [{ id: 'inv_1', number: 'TI/26-27/000151' }],
 		} as never,
-		{ paymentReceived: vi.fn(async (payment: unknown) => void posted.push(payment)) } as never,
+		{
+			paymentReceived: vi.fn(
+				async (payment: unknown, _order: unknown, _context: unknown, _by: unknown, how: unknown) => {
+					posted.push(payment);
+					told.push(how);
+				},
+			),
+		} as never,
 		{
 			chart: async () => ({
 				ledgers:
@@ -156,6 +168,7 @@ function setup(
 				options.openSheet === false ? null : boxId === 'box_till' ? { id: 'sh1' } : null,
 		} as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		new LibphonenumberPhoneCodes(),
 		(options.methods ?? null) as never,
 		// Salesman and commission: every counter sale names one of the shop's staff; commission is off in these cases.
 		(options.noCommission
@@ -170,8 +183,38 @@ function setup(
 					decide: async () => ({ on: false, ruleSetId: null }),
 					earn: async () => undefined,
 				}) as never,
+		null,
+		null,
+		(options.paper ?? null) as never,
 	);
-	return { service, saved, posted, moves, skipOrderNumber };
+	return { service, price, saved, posted, told, moves, skipOrderNumber, issueAtCounter };
+}
+
+/** The leaf of 20 November, keyed on the 23rd. */
+const LEAF_STAMP = { date: '2026-11-20', keyedLate: 3, kind: 'money' };
+
+/** A leaf's own rules (`CounterPaperService`), as they answer for leaf HB/0041 of 20 November with nothing missing. */
+function leafRules() {
+	return {
+		open: vi.fn(async ({ day }: { day: string }) => ({
+			book: { id: 'pb_hb' },
+			leaf: 41,
+			number: 'HB/0041',
+			day,
+			stamp: LEAF_STAMP,
+			mayPostWhenClosed: false,
+		})),
+		refuseBusiness: vi.fn(async () => undefined),
+		piecesOf: async () => [],
+		moneyBooksOn: async () => null,
+		booksFor: vi.fn(async () => ({ postOn: '2026-11-20', why: null, lacking: [] })),
+		agreed: vi.fn(),
+		bringIn: vi.fn(async () => []),
+		invoiceOf: async () => ({ number: 'HB/0041' }),
+		till: async () => 'led_till_leaf',
+		entered: vi.fn(async () => undefined),
+		refusal: async (error: unknown) => error,
+	};
 }
 
 const principal = { userId: 'adm_priya' } as never;
@@ -217,6 +260,19 @@ describe('a counter sale (P2)', () => {
 		expect(posted).toHaveLength(2);
 	});
 
+	it('says on the order itself that it is paid, with nothing left to pay', async () => {
+		const created: { balance: Record<string, number>; paymentStatus: string }[] = [];
+		const { service } = setup();
+		const orders = (service as unknown as { orders: { create: (o: never) => Promise<unknown> } }).orders;
+		const create = orders.create;
+		orders.create = async (o: never) => (created.push(o), create(o));
+		await service.sell(sale(), principal, NOW);
+		expect(created[0]).toMatchObject({
+			paymentStatus: 'paid',
+			balance: { totalINR: 1950, paidINR: 1950, dueINR: 0, paidAheadINR: 0 },
+		});
+	});
+
 	it('marks a sale that is the going-out half of an exchange', async () => {
 		const created: { history: { detail: Record<string, string> }[] }[] = [];
 		const { service } = setup();
@@ -253,6 +309,20 @@ describe('a counter sale (P2)', () => {
 		const kept = { mobile: null, mobileAsTyped: '98311 2233' };
 		expect(await buyerOf({ phone: '98311 2233', gstin: '19AAAAA0000A1Z5' })).toMatchObject(kept);
 		expect(await buyerOf({ phone: '98311 2233' }, { customerId: null })).toMatchObject(kept);
+	});
+
+	it('looks for the account by the phone exactly as it was sent, and keeps the number read from it', async () => {
+		const asked: unknown[][] = [];
+		const { service } = setup();
+		const wired = service as unknown as { customers: { findByPhone: (...names: string[]) => Promise<unknown> } };
+		wired.customers.findByPhone = async (...names) => (asked.push(names), null);
+		for (const phone of ['98311 22334', '+44 07700 900123'])
+			await service.sell(
+				sale({ buyer: { phone, name: 'Shreya Ghosh', address: '', gstin: '' } }),
+				principal,
+				NOW,
+			);
+		expect(asked).toEqual([['98311 22334'], ['+44 07700 900123']]);
 	});
 
 	it('keeps the first bill’s account on an exchange’s bill, while the account is there', async () => {
@@ -346,7 +416,7 @@ describe('a counter sale (P2)', () => {
 		await expect(once.service.sell(sale(), principal, NOW)).resolves.toMatchObject({
 			orderNumber: 'ST-2611-000001',
 		});
-		expect(once.skipOrderNumber.mock.calls).toEqual([[NOW]]);
+		expect(once.skipOrderNumber.mock.calls).toEqual([[NOW, '2026-11-23']]);
 		expect(once.posted).toHaveLength(2);
 		const always = setup({ numberTaken: 99 });
 		await expect(always.service.sell(sale(), principal, NOW)).rejects.toBeInstanceOf(DuplicateOrderKeyError);
@@ -360,6 +430,7 @@ describe('a counter sale (P2)', () => {
 				orderNumber: 'ST-2611-000007',
 				shipsFromLocationId: 'loc_gar',
 				totalINR: 1950,
+				history: [],
 				salesman: { employeeId: 'emp_sohini' },
 				buyer: {
 					name: 'Shreya Ghosh',
@@ -426,6 +497,174 @@ describe('a counter sale (P2)', () => {
 				NOW,
 			),
 		).resolves.toBeTruthy();
+	});
+});
+
+/** The whole of it on a real database, books and stock: paper-leaf-sale-replica-set.test.ts. */
+describe('a sale entered from a paper book', () => {
+	const fromLeaf = (patch: Record<string, unknown> = {}) =>
+		sale({
+			lines: [
+				{ productId: 'p_a', variationId: null, quantity: 1, scanned: false, priceINR: 1200 },
+				{ productId: 'p_b', variationId: null, quantity: 2, scanned: false, priceINR: 700 },
+			],
+			payments: [{ method: 'cash', amountINR: 1900, reference: '' }],
+			cashHandedINR: 0,
+			expectedTotalINR: 1900,
+			paper: { bookId: 'pb_hb', leaf: '41', day: '2026-11-20', booksOn: '2026-11-20' },
+			...patch,
+		});
+
+	it('reads its items as sold ones, on sale or not; an ordinary bill reads what is on sale', async () => {
+		const { service, price } = setup({ paper: leafRules() });
+		await service.sell(fromLeaf(), principal, NOW);
+		expect(price).toHaveBeenLastCalledWith(expect.anything(), NOW, 'loc_gar', true, undefined);
+		await service.sell(sale(), principal, NOW);
+		expect(price).toHaveBeenLastCalledWith(expect.anything(), NOW, 'loc_gar', false, undefined);
+	});
+
+	it('is made of its own day, at the leaf’s prices, with no sheet open and no receipt made out again', async () => {
+		const paper = leafRules();
+		// Stock says there is none, and today's sheet is not open: the piece and the cash were that day's.
+		const { service, saved, issueAtCounter } = setup({ paper, problem: 'out_of_stock', openSheet: false });
+		await expect(service.sell(fromLeaf(), principal, NOW)).resolves.toMatchObject({
+			totalINR: 1900,
+			receiptNumbers: [],
+		});
+		expect(issueAtCounter).toHaveBeenCalledWith(
+			expect.objectContaining({
+				orderedOn: '2026-11-20',
+				createdAt: '2026-11-19T18:30:00.000Z',
+				lines: [
+					expect.objectContaining({ unitPriceINR: 1200, lineTotalINR: 1200 }),
+					expect.objectContaining({ unitPriceINR: 350, lineTotalINR: 700 }),
+				],
+			}),
+			'adm_priya',
+			NOW.toISOString(),
+			expect.anything(),
+			{ number: 'HB/0041' },
+			expect.any(Function),
+		);
+		// The payments are saved after the bill, in the same step: it is told them, and that nothing is due.
+		const paid = issueAtCounter.mock.lastCall?.at(-1) as unknown as () => Promise<unknown>;
+		expect(await paid()).toEqual({ payments: [{ method: 'cash', amountINR: 1900 }], dueINR: 0 });
+		expect(saved).toMatchObject([
+			{ receivedOn: '2026-11-20', receiptNumber: null, ledgerId: 'led_till_leaf', amountINR: 1900 },
+		]);
+		expect(paper.entered).toHaveBeenCalledOnce();
+	});
+
+	it('tells the books of each payment which day the leaf had, how late it was keyed and who paid', async () => {
+		const { service, told } = setup({ paper: leafRules() });
+		const payments = [
+			{ method: 'upi', amountINR: 900, reference: '409912345678' },
+			{ method: 'cash', amountINR: 1000, reference: '' },
+		];
+		await service.sell(fromLeaf({ payments }), principal, NOW);
+		const how = {
+			keepCustomerPayment: false,
+			bookOn: null,
+			mayPostWhenClosed: false,
+			stamp: LEAF_STAMP,
+			party: 'Shreya Ghosh',
+		};
+		expect(told).toEqual([how, how]);
+		// A bill of today says no day.
+		const counter = setup();
+		await counter.service.sell(sale(), principal, NOW);
+		expect(counter.told).toEqual([{ keepCustomerPayment: false }, { keepCustomerPayment: false }]);
+	});
+
+	it('answers a second press with the leaf’s bill, a set at what its pieces came to; another price is another bill', async () => {
+		const made = {
+			order: {
+				id: 'ord_41',
+				orderNumber: 'ST-2611-000041',
+				shipsFromLocationId: 'loc_gar',
+				totalINR: 1900,
+				createdAt: '2026-11-19T18:30:00.000Z',
+				history: [{ detail: { counter: 'sold', paperBookId: 'pb_hb', paperLeaf: 41 } }],
+				salesman: { employeeId: 'emp_sohini' },
+				buyer: {
+					name: 'Shreya Ghosh',
+					mobile: { countryCallingCode: '91', number: '9831122334' },
+					gstin: null,
+				},
+				lines: [
+					{
+						lineId: 'l1',
+						parentLineId: null,
+						productId: 'p_a',
+						variationId: null,
+						quantity: 1,
+						lineTotalINR: 0,
+					},
+					...[700, 500].map((lineTotalINR, i) => ({
+						lineId: `l1~${i}`,
+						parentLineId: 'l1',
+						productId: `p_piece_${i}`,
+						variationId: null,
+						quantity: 1,
+						lineTotalINR,
+					})),
+					{
+						lineId: 'l2',
+						parentLineId: null,
+						productId: 'p_b',
+						variationId: null,
+						quantity: 2,
+						lineTotalINR: 700,
+					},
+				],
+			},
+			payments: [{ method: 'cash', amountINR: 1900, reference: null, receiptNumber: null }],
+		};
+		const { service, moves } = setup({ made, paper: leafRules() });
+		await expect(service.sell(fromLeaf(), principal, NOW)).resolves.toMatchObject({
+			orderNumber: 'ST-2611-000041',
+			receiptNumbers: [],
+		});
+		expect(moves).toEqual([]);
+		// The same total, shared otherwise among the items: not the bill that was made.
+		const lines = [
+			{ productId: 'p_a', variationId: null, quantity: 1, scanned: false, priceINR: 1100 },
+			{ productId: 'p_b', variationId: null, quantity: 2, scanned: false, priceINR: 800 },
+		];
+		await expect(service.sell(fromLeaf({ lines }), principal, NOW)).rejects.toThrow('counter_sale_already_made');
+	});
+
+	it('is paid into the open sheet when it is of today, as any bill is, and waits while none is open', async () => {
+		const today = { paper: { bookId: 'pb_hb', leaf: '41', day: '2026-11-23', booksOn: '2026-11-23' } };
+		const { service, saved } = setup({ paper: leafRules() });
+		await expect(service.sell(fromLeaf(today), principal, NOW)).resolves.toBeTruthy();
+		expect(saved).toMatchObject([{ receivedOn: '2026-11-23', ledgerId: 'led_till', amountINR: 1900 }]);
+		await expect(
+			setup({ paper: leafRules(), openSheet: false }).service.sell(fromLeaf(today), principal, NOW),
+		).rejects.toThrow('cash_sheet_not_open');
+	});
+
+	it('still refuses an item that can’t be sold at all', async () => {
+		await expect(
+			setup({ paper: leafRules(), problem: 'unavailable' }).service.sell(fromLeaf(), principal, NOW),
+		).rejects.toThrow('counter_line_problem:unavailable:SKU-a');
+	});
+
+	it('takes the next number of the leaf’s own month when an order number is taken', async () => {
+		const { service, skipOrderNumber } = setup({ paper: leafRules(), numberTaken: 1 });
+		await expect(service.sell(fromLeaf(), principal, NOW)).resolves.toBeTruthy();
+		expect(skipOrderNumber.mock.calls).toEqual([[NOW, '2026-11-20']]);
+	});
+
+	it('says in the leaf’s words what its line was refused with', async () => {
+		const paper = leafRules();
+		paper.entered.mockRejectedValue(new Error('E11000'));
+		paper.refusal = async () => new Error('leaf_used');
+		await expect(setup({ paper }).service.sell(fromLeaf(), principal, NOW)).rejects.toThrow('leaf_used');
+	});
+
+	it('is refused where the paper books are not there', async () => {
+		await expect(setup().service.sell(fromLeaf(), principal, NOW)).rejects.toThrow('paper_book_not_found');
 	});
 });
 

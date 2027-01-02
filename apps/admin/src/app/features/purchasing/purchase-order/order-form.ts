@@ -8,13 +8,14 @@ import { todayInIndia } from '@saha-textile/core-domain/days';
 import { addDays, billRateFor, istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, tap } from 'rxjs';
 
 import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import { RupeesPipe, apiStatus } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -22,6 +23,8 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { OrderSend } from './order-send';
 import { LineSearch } from '../shared/line-search';
@@ -152,6 +155,8 @@ export function orderEstimate(
 		RupeesPipe,
 		Select2,
 		TranslocoModule,
+		ReadFailed,
+		RecordMissing,
 	],
 })
 export class OrderForm {
@@ -165,6 +170,7 @@ export class OrderForm {
 	private readonly auth = inject(AuthStore);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
+	readonly opened = new OpenedRecord();
 	readonly order = signal<PurchaseOrder | null>(null);
 	readonly supplierSearch = signal('');
 	private readonly suppliersQuery = injectSuppliersQuery(() => ({
@@ -205,7 +211,12 @@ export class OrderForm {
 		const chosen = this.supplier();
 		const list = rows.filter((row) => row.active || row.id === this.supplierId());
 		if (chosen && !list.some((row) => row.id === chosen.id)) list.unshift(chosen);
-		return list.map((row) => ({ value: row.id, label: row.shortName || row.legalName }));
+		const options: Select2Data = list.map((row) => ({ value: row.id, label: row.shortName || row.legalName }));
+		// A draft opens before its supplier is in the list; without its option the box would read "Pick a supplier".
+		const saved = this.order();
+		if (saved && saved.supplierId === this.supplierId() && !list.some((row) => row.id === saved.supplierId))
+			options.unshift({ value: saved.supplierId, label: saved.supplierName });
+		return options;
 	});
 	/** The address printed on the order for the chosen location. */
 	readonly deliverAddress = computed(() => this.places.addressOf(this.deliverToLocationId()));
@@ -230,6 +241,7 @@ export class OrderForm {
 	readonly canSave = computed(
 		() =>
 			!this.saving() &&
+			!this.opened.waiting() &&
 			this.headerProblems().length === 0 &&
 			!this.expectedBox()?.invalid() &&
 			this.lineProblems().every((problem) => !problem),
@@ -279,20 +291,20 @@ export class OrderForm {
 	}
 
 	private async load(id: string): Promise<void> {
+		const read = this.gateway
+			.order(id)
+			.pipe(tap({ error: (error) => this.notifier.showError(purchaseRefusal(error, this.transloco)) }));
+		const order = await firstValueFrom(this.opened.read(read), { defaultValue: null });
+		if (!order) return;
+		if (order.status !== 'draft') {
+			void this.router.navigate(['/purchase-orders', id], { replaceUrl: true });
+			return;
+		}
+		this.fill(order);
 		try {
-			const order = await firstValueFrom(this.gateway.order(id));
-			if (order.status !== 'draft') {
-				void this.router.navigate(['/purchase-orders', id], { replaceUrl: true });
-				return;
-			}
-			this.fill(order);
-			try {
-				this.remember((await firstValueFrom(this.gateway.supplier(order.supplierId))) as SupplierListRow);
-			} catch {
-				// The supplier's details line stays empty; the order still saves.
-			}
-		} catch (error) {
-			this.notifier.showError(purchaseRefusal(error, this.transloco));
+			this.remember((await firstValueFrom(this.gateway.supplier(order.supplierId))) as SupplierListRow);
+		} catch {
+			// The supplier's details line stays empty; the order still saves.
 		}
 	}
 
@@ -427,7 +439,8 @@ export class OrderForm {
 			return saved;
 		} catch (error) {
 			const message = purchaseRefusal(error, this.transloco);
-			if (apiStatus(error) === 409) this.conflict.set(message);
+			// Changed by someone else: the message offers to read theirs. A new order has nothing to read again.
+			if (apiStatus(error) === 409 && this.order()) this.conflict.set(message);
 			else this.notifier.showError(message);
 			return null;
 		} finally {

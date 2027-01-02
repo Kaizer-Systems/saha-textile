@@ -4,7 +4,7 @@ wide: true
 description: The shop's YouTube channel feed and the videos on a product, with the Storefront settings that control them, the nightly refresh, the weekly product-video check, the poster copies and what the shop shows.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: youtube videos shorts channel handle home rail refresh now product videos validate poster thumbnail weekly check no longer on youtube storefront settings
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting
@@ -70,7 +70,7 @@ A refresh that fails leaves the previous lists in place and records the error, s
 
 ### Poster copies
 
-After each refresh the worker downloads every cached video's picture from YouTube, renders it as WebP (960 × 540 for a video, 540 × 960 for a Short) and stores it as `youtube/<video id>-<fingerprint>.webp` with a one-year cache lifetime. The fingerprint is taken from the picture, so a changed picture gets a different address and a cached old copy is never shown in its place; an unchanged picture keeps its file. Files that are not used any more, because the picture changed or the video left the list, are queued for deletion and a CDN purge. A picture that cannot be fetched keeps its previous copy, or falls back to YouTube's own address.
+After each refresh the worker downloads every cached video's picture from YouTube, renders it as WebP (960 × 540 for a video, 540 × 960 for a Short) and stores it as `youtube/<video id>-<fingerprint>.webp` with a one-year cache lifetime. The fingerprint is taken from the picture, so a changed picture gets a different address and a cached old copy is never shown in its place; an unchanged picture keeps its file. Files that are not used any more, because the picture changed or the video left the list, are deleted and cleared from the CDN at the end of the refresh; when storage doesn't answer, they stay listed and the next refresh deletes them. A picture that cannot be fetched keeps its previous copy, or falls back to YouTube's own address.
 
 The API builds each poster's address from the stored key and its own bucket, so a database copied to another environment shows that environment's files.
 
@@ -100,7 +100,7 @@ A product carries up to five videos, long videos and Shorts together, each once,
 
 ### The weekly check
 
-Every Monday at 04:30 India time the worker job `product-videos-check` asks YouTube about every video on every product, 50 at a time. A video YouTube does not play any more (made private, deleted, or embedding switched off) is stamped with the day it was found. The shop then leaves it out of the product page, and the form shows it with the badge `No longer on YouTube`. A video that plays again loses the stamp and returns. Only products whose stamps changed are saved.
+Every Monday at 04:30 India time the worker job `product-videos-check` asks YouTube about every video on every product, 50 at a time. A video YouTube does not play any more (made private, deleted, or embedding switched off) is stamped with the day it was found. The shop then leaves it out of the product page, and the form shows it with the badge `No longer on YouTube`. A video that plays again loses the stamp and returns. Only the stamps are written, so whatever is saved to a product while YouTube answers stays.
 
 ### On the product page
 
@@ -111,12 +111,12 @@ Product videos are tiled after the photos in the gallery. A video opens a wide p
 | Method | Path                         | Permission           | What it does                                                  |
 | ------ | ---------------------------- | -------------------- | ------------------------------------------------------------- |
 | `POST` | `/admin/youtube/validate`    | `product.edit`       | Checks a pasted link or id and returns the video              |
-| `GET`  | `/admin/youtube/settings`    | `theme_option.index` | The channel, the rail count and where the rail shows          |
-| `PUT`  | `/admin/youtube/settings`    | `theme_option.edit`  | Saves them                                                    |
 | `GET`  | `/admin/youtube/status`      | `theme_option.index` | When the feed was last filled, its counts and its last error  |
 | `POST` | `/admin/youtube/refresh`     | `theme_option.edit`  | Queues the refresh; answers `202`                             |
 | `GET`  | `/storefront/youtube/rail`   | Public               | The rail for `?placement=home`; empty when it is switched off |
 | `GET`  | `/storefront/youtube/videos` | Public               | The cached videos and Shorts, and the channel's address       |
+
+The channel, the rail count and where the rail shows are read and saved with the page's other tabs, through [`/admin/storefront-settings`](./theme-options-and-storefront-settings.md#routes).
 
 The shapes are `YouTubeSettings`, `YouTubeSettingsUpdate`, `YouTubeFeedCache`, `YouTubeFeedStatus`, `YouTubeVideoSummary` and `ProductVideo` in `packages/contracts/src/site-settings.ts`.
 

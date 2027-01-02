@@ -73,7 +73,7 @@
 			<select2
 				class="custom-select min-w-cls keep-case"
 				id="fm_bulk_profile"
-				[attr.aria-label]="'image_profiles' | transloco"
+				[title]="'image_profiles' | transloco"
 				[data]="bulkProfileData()"
 				[value]="flow.bulkProfile()"
 				(update)="flow.bulkProfile.set($any($event.value) ?? '')"
@@ -97,8 +97,8 @@
 			</button>
 			<span class="text-muted small ms-auto">{{ 'fm_profiles_suggested' | transloco }}</span>
 		</div>
-		} @if (phone()) {
-		<!-- G03: on a phone each file is a card: tick, file and remove; size and shape with the checks; then profiles. -->
+		} @if (narrow()) {
+		<!-- G03: on a phone and a tablet each file is a card: tick, file and remove; size and shape with the checks; then profiles. -->
 		<div id="fm_review_cards">
 			@for (row of current.rows; track row.key) {
 			<div
@@ -786,20 +786,31 @@
 	<div class="fm-profiles">
 		<div
 			ngbDropdown
+			#profileList="ngbDropdown"
 			container="body"
 			autoClose="outside"
+			(openChange)="profilesOpened($event, profileFind)"
 		>
+			@let labels = labelsOf(row);
 			<button
 				type="button"
-				class="fm-pick btn border-0 p-0"
+				class="fm-pick btn flex-wrap border-0 p-0 text-start"
+				[class.bg-transparent]="profileList.isOpen()"
 				ngbDropdownToggle
 				[attr.aria-label]="'fm_choose_profiles' | transloco"
 				[title]="'fm_choose_profiles' | transloco"
 			>
-				@for (pick of row.picks; track pick.profileKey) { @for (label of pickLabels(pick); track label) {
+				@for (label of labels.slice(0, 4); track label) {
 				<span class="fm-pchip">{{ label }}</span>
-				} } @empty {
+				} @empty {
 				<span class="fm-pchip">{{ 'fm_choose_profile' | transloco }}</span>
+				} @if (labels.length > 4) {
+				<span
+					class="fm-pchip new"
+					[title]="labels.slice(4).join(', ')"
+				>
+					{{ 'fm_more_profiles' | transloco: { n: labels.length - 4 } }}
+				</span>
 				}
 				<i class="ri-arrow-down-s-line"></i>
 			</button>
@@ -807,31 +818,59 @@
 				ngbDropdownMenu
 				class="fm-profile-menu"
 			>
-				@for (profile of flow.profiles(); track profile.key) {
-				<label>
-					<input
-						class="form-check-input mt-1"
-						type="checkbox"
-						[checked]="flow.isPicked(row, profile.key)"
-						(change)="flow.togglePick(row.key, profile.key)"
-					/>
-					<span>{{ profileName(profile.key) }}</span>
-				</label>
-				@if (flow.isPicked(row, profile.key) && fillChoices(row, profile.key).length) {
-				<div class="fm-subfills">
-					@for (choice of fillChoices(row, profile.key); track choice.fill) {
+				<div class="px-3 py-2">
+					<div class="fm-search">
+						<i
+							class="ri-search-line"
+							aria-hidden="true"
+						></i>
+						<input
+							#profileFind
+							type="search"
+							class="form-control form-control-sm"
+							autocomplete="off"
+							[placeholder]="'fm_search_profiles' | transloco"
+							[attr.aria-label]="'fm_search_profiles' | transloco"
+							[value]="profileWords()"
+							(input)="profileWords.set(profileFind.value)"
+						/>
+					</div>
+				</div>
+				<div
+					class="overflow-auto"
+					style="max-height: 300px"
+				>
+					@for (profile of profilesFound(); track profile.key) { @let fills = fillChoices(row, profile.key);
 					<label>
 						<input
 							class="form-check-input mt-1"
 							type="checkbox"
-							[checked]="flow.hasFill(row, profile.key, choice.fill)"
-							(change)="flow.toggleFill(row.key, profile.key, choice.fill)"
+							[checked]="flow.isPicked(row, profile.key)"
+							(change)="flow.togglePick(row.key, profile.key)"
 						/>
-						<span>{{ choice.label }}</span>
+						<span class="fw-semibold">{{ profileName(profile.key) }}</span>
 					</label>
+					@if (fills.length) {
+					<div class="fm-subfills border-start ms-4">
+						@for (choice of fills; track choice.fill) {
+						<label>
+							<input
+								class="form-check-input mt-1"
+								type="checkbox"
+								[checked]="flow.hasFill(row, profile.key, choice.fill)"
+								(change)="flow.toggleFill(row.key, profile.key, choice.fill)"
+							/>
+							<span>{{ choice.label }}</span>
+						</label>
+						}
+					</div>
+					} } @empty {
+					<p class="mb-0 px-3 py-1">{{ 'no_data_found' | transloco }}</p>
 					}
 				</div>
-				} }
+				<p class="small border-top mb-0 px-3 py-2 text-center">
+					{{ 'fm_profiles_foot' | plural: flow.profiles().length : { chosen: labels.length } }}
+				</p>
 			</div>
 		</div>
 		@for (note of flow.notesFor(row); track $index) {

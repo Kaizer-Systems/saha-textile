@@ -41,7 +41,7 @@ describe('a coupon’s start and end', () => {
 				return ids;
 			},
 		};
-		return { service: new CouponsService(repo as never, null, null, null, dateRulesOver()), stored };
+		return { service: new CouponsService(repo as never, null, undefined, null, dateRulesOver()), stored };
 	};
 	const write = (over: Record<string, unknown> = {}) =>
 		({
@@ -167,7 +167,14 @@ describe('the days of a price zone’s rule', () => {
 });
 
 describe('the days a set is sold on', () => {
-	const kit = { id: 'prd_kit', slug: 'kit', type: 'bundle', status: 'live', lowStockThreshold: null };
+	const kit = {
+		id: 'prd_kit',
+		slug: 'kit',
+		type: 'bundle',
+		status: 'live',
+		lowStockThreshold: null,
+		media: { gallery: [] },
+	};
 	const setup = (saleWindow: unknown = null) => {
 		const save = vi.fn(async (row: unknown) => row);
 		const service = new ProductBuilderService(
@@ -255,6 +262,7 @@ describe('when a banner shows', () => {
 			status: 'draft',
 			startsAt,
 			endsAt,
+			expectedUpdatedAt: null,
 		}) as never;
 	const setup = (existing: Partial<ContentBlock> | null = null) =>
 		new ContentBlocksService(
@@ -270,7 +278,7 @@ describe('when a banner shows', () => {
 
 	it('starts from now on and ends after it; a banner already showing keeps its start', async () => {
 		const sent = (service: ContentBlocksService, startsAt: string | null, endsAt: string | null) =>
-			refusedDay(service.upsert(input(startsAt, endsAt)));
+			refusedDay(service.upsert(input(startsAt, endsAt), null));
 		expect(await sent(setup(), NEW_YEAR, LAST_MINUTE_OF_JANUARY)).toBe('taken');
 		expect(await sent(setup(), TWO_HOURS_AGO, null)).toMatchObject({ code: 'date_before_now', path: 'startsAt' });
 		expect(await sent(setup(), null, TWO_HOURS_AGO)).toMatchObject({ code: 'date_before_now', path: 'endsAt' });

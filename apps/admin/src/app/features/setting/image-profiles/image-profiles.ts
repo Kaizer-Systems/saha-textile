@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, TemplateRef, computed, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
@@ -8,7 +7,13 @@ import { formatList } from '@saha-textile/core-domain/languages';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
-import { MediaProfilesGateway, type MediaProfileListItem } from '@core/media-profiles/media-profiles.gateway';
+import {
+	MediaProfilesGateway,
+	type MediaProfile,
+	type MediaProfileListItem,
+	type MediaProfileUpdate,
+} from '@core/media-profiles/media-profiles.gateway';
+import { profileRefusalKey } from '@core/media-profiles/profile-refusal';
 import { AuthStore } from '@core/state/auth.store';
 import { MEDIA_PROFILES_QUERY_KEY, injectMediaProfilesQuery } from '@data-access/queries/media-profiles.queries';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -18,6 +23,12 @@ import { PluralPipe } from '@shared/pipes/language.pipes';
 import { Button } from '@shared/ui/button/button';
 
 import { MB, fillKey, isIconProfile, profileNameKey, shapeBox, shapeLabel, sizesLabel } from './profile-words';
+
+/** The Status switch sends its one choice, with the copy of the profile the row shows. */
+const switchOf = ({ updatedAt }: MediaProfile, enabled: boolean): MediaProfileUpdate => ({
+	enabled,
+	expectedUpdatedAt: updatedAt ?? null,
+});
 
 /** What the confirm popup asks: delete an unused profile, or switch off one photos use (F03). */
 interface Ask {
@@ -83,7 +94,9 @@ export class ImageProfilesSettings {
 	async toggle(row: MediaProfileListItem, event: Event) {
 		const input = event.target as HTMLInputElement;
 		try {
-			const saved = await lastValueFrom(this.gateway.update(row.profile.key, { enabled: input.checked }));
+			const saved = await lastValueFrom(
+				this.gateway.update(row.profile.key, switchOf(row.profile, input.checked)),
+			);
 			input.checked = saved.enabled;
 			this.notifier.showSuccess(
 				this.transloco.translate(saved.enabled ? 'profile_switched_on' : 'profile_switched_off', {
@@ -113,7 +126,7 @@ export class ImageProfilesSettings {
 		if (!current) return;
 		try {
 			if (current.kind === 'turn_off') {
-				await lastValueFrom(this.gateway.update(current.row.profile.key, { enabled: false }));
+				await lastValueFrom(this.gateway.update(current.row.profile.key, switchOf(current.row.profile, false)));
 				this.notifier.showSuccess(
 					this.transloco.translate('profile_switched_off', { name: this.name(current.row) }),
 				);
@@ -131,10 +144,6 @@ export class ImageProfilesSettings {
 	}
 
 	private refused(error: unknown) {
-		const code =
-			error instanceof HttpErrorResponse
-				? (error.error as { issues?: { code?: string }[] } | null)?.issues?.[0]?.code
-				: undefined;
-		this.notifier.showError(this.transloco.translate(code ? `profile_error_${code}` : 'profile_error_unknown'));
+		this.notifier.showError(this.transloco.translate(profileRefusalKey(error)));
 	}
 }

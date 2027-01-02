@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
-import { MongoPayrollAdvanceRepository } from '@saha-textile/adapters-db-mongo';
+import { MongoKeyedLateRepository, MongoPayrollAdvanceRepository } from '@saha-textile/adapters-db-mongo';
 
 import { APP_CONFIG } from '../config/app-config';
-import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
+import { EMPLOYEE_REPOSITORY, KEYED_LATE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
 import { employeeStoreFor } from '../payroll/employee-store';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
@@ -17,17 +17,21 @@ import { AccountsOverviewController, AccountsOverviewService } from './accounts-
 import { AccountsPrints } from './accounts-prints';
 import { BooksCatchUpController, BooksCatchUpService } from './books-catch-up';
 import { BooksPostingService } from './books-posting';
-import { ConvertController, ConvertService } from './convert';
+import { ClosedUpTo } from './closed-up-to';
+import { CompanyWithBooksController, CompanyWithBooksService } from './company-with-books';
 import { DocumentLockAsksController, EditLogService } from './edit-log';
 import { DocumentLocksController, LedgerController } from './ledger.controller';
 import { LedgerService } from './ledger.service';
+import { OldDaysController, OldDaysService } from './old-days';
 import { VoucherReversalsService } from './voucher-reversals';
+import { KeyedLateController, KeyedLateService } from './keyed-late';
 import { MoneyLandingController, MoneyLandingService } from './money-landing';
 import { ReportPreviewController, ReportPreviewService } from './report-preview';
 import { RolesController, RolesService } from './roles';
 import { TemplateUpdatesController, TemplateUpdatesService } from './template-updates';
 import { BooksImportController, BooksImportService } from './books-import';
 import { TdsController } from './tds.controller';
+import { TdsFilingService } from './tds-filing.service';
 import { TdsService } from './tds.service';
 import { YearCloseController, YearCloseService } from './year-close';
 import { YearEndStockService } from './year-end-stock';
@@ -48,33 +52,38 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 	],
 	controllers: [
 		LedgerController,
+		CompanyWithBooksController,
 		DocumentLocksController,
 		DocumentLockAsksController,
 		MoneyLandingController,
 		BooksCatchUpController,
-		ConvertController,
 		RolesController,
 		ReportPreviewController,
 		TemplateUpdatesController,
 		AccountsListsController,
+		KeyedLateController,
 		AccountsOverviewController,
 		YearCloseController,
 		BooksImportController,
 		TdsController,
+		OldDaysController,
 		AdminPaymentMethodsController,
 	],
 	providers: [
 		LedgerService,
+		CompanyWithBooksService,
+		ClosedUpTo,
 		VoucherReversalsService,
 		EditLogService,
 		MoneyLandingService,
 		BooksPostingService,
 		BooksCatchUpService,
-		ConvertService,
 		RolesService,
 		ReportPreviewService,
 		TemplateUpdatesService,
 		AccountsListsService,
+		KeyedLateService,
+		{ provide: KEYED_LATE_REPOSITORY, useClass: MongoKeyedLateRepository },
 		AccountsPrints,
 		AccountsOverviewService,
 		YearCloseService,
@@ -85,10 +94,13 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },
 		BooksImportService,
 		TdsService,
+		TdsFilingService,
+		OldDaysService,
 		PaymentMethodsService,
 	],
 	exports: [
 		LedgerService,
+		ClosedUpTo,
 		EditLogService,
 		MoneyLandingService,
 		BooksPostingService,

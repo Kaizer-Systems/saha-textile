@@ -1,8 +1,8 @@
 import { Component, ElementRef, computed, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NOTIFICATION_PLAN_PERIODS } from '@saha-textile/contracts/values';
+import { messageSavedAt, NOTIFICATION_PLAN_PERIODS } from '@saha-textile/contracts/values';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
@@ -35,6 +35,7 @@ import {
 } from './notification-messages';
 
 type TemplateStatus = NotificationTemplate['status'];
+const STATUSES: readonly TemplateStatus[] = ['draft', 'pending_approval', 'approved', 'disabled'];
 
 /** One row of the templates table: a message and its row on each channel (templates brief question f). */
 export interface NotificationMessageRow {
@@ -54,6 +55,9 @@ export const TEMPLATE_STATUS_BADGES: Readonly<Record<TemplateStatus, { css: stri
 	draft: { css: 'status-draft', label: 'ntpl_status_draft' },
 	disabled: { css: 'status-danger', label: 'ntpl_status_disabled' },
 };
+
+/** The refusals of a channel's switch with words of their own. */
+const SWITCH_REFUSALS: Readonly<Record<string, string>> = { notification_limit_reached: 'ntpl_limit_reached' };
 
 const ORDER = new Map(NOTIFICATION_MESSAGES.map((message, index) => [message.key, { ...message, index }]));
 
@@ -76,6 +80,7 @@ const placeOf = (key: string, category: NotificationTemplate['category']) =>
 	templateUrl: './notification-settings.html',
 	imports: [
 		PageWrapper,
+		FormsModule,
 		ReactiveFormsModule,
 		FormFields,
 		Button,
@@ -102,9 +107,7 @@ export class NotificationSettings {
 	readonly templates = computed(() => this.templatesQuery.data()?.items ?? []);
 
 	readonly badges = TEMPLATE_STATUS_BADGES;
-	readonly periods = translatedOptions(() =>
-		NOTIFICATION_PLAN_PERIODS.map((value) => ({ value, key: `ntpl_period_${value}` })),
-	);
+	readonly periods = NOTIFICATION_PLAN_PERIODS;
 
 	/** The table: one row per message, in the groups and order of `NOTIFICATION_MESSAGES`. */
 	readonly messageGroups = computed(() => {
@@ -136,6 +139,13 @@ export class NotificationSettings {
 	/** The message being edited; null while the form adds a new one. */
 	readonly editing = signal<NotificationMessageRow | null>(null);
 
+	readonly categoryOptions = [
+		{ value: 'transactional', label: 'transactional' },
+		{ value: 'marketing', label: 'marketing' },
+	];
+	readonly smsStatusOptions = this.statusOptions(() => !!this.editing()?.sms);
+	readonly emailStatusOptions = this.statusOptions(() => !!this.editing()?.email);
+
 	readonly templateForm = this.formBuilder.nonNullable.group({
 		key: ['', Validators.required],
 		name: ['', Validators.required],
@@ -153,8 +163,8 @@ export class NotificationSettings {
 	private readonly toggleMutation = injectMutation(() => ({
 		mutationFn: (input: NotificationChannelToggleInput) => lastValueFrom(this.gateway.toggleChannel(input)),
 		onError: (error) => {
-			const usedUp = apiIssues(error)[0]?.code === 'notification_limit_reached';
-			this.notifier.showError(this.transloco.translate(usedUp ? 'ntpl_limit_reached' : 'ntpl_not_saved'));
+			const key = SWITCH_REFUSALS[apiIssues(error)[0]?.code ?? ''];
+			this.notifier.showError(this.transloco.translate(key ?? 'ntpl_not_saved'));
 		},
 		// The table shows what is stored, whether the change was taken or refused.
 		onSettled: () => {
@@ -165,6 +175,7 @@ export class NotificationSettings {
 	private readonly upsertMutation = injectMutation(() => ({
 		mutationFn: () => {
 			const value = this.templateForm.getRawValue();
+			const made = this.editing();
 			return lastValueFrom(
 				this.gateway.upsertMessage({
 					key: value.key,
@@ -182,6 +193,8 @@ export class NotificationSettings {
 						? { status: value.emailStatus, emailTemplateId: value.emailTemplateId || null }
 						: null,
 					whatsappTemplateId: value.whatsappTemplateId || null,
+					// The row the form was filled from stays as it was read, also when the table is read again.
+					expectedUpdatedAt: made && messageSavedAt([made.sms, made.email, made.whatsapp]),
 				}),
 			);
 		},
@@ -227,6 +240,14 @@ export class NotificationSettings {
 		const target = event.target;
 		if (!(target instanceof HTMLInputElement)) return;
 		this.toggleEnabled(row, target.checked);
+	}
+
+	/** A channel's statuses. A message's stored row is stopped with "disabled", never removed here: "Not used" is off. */
+	private statusOptions(stored: () => boolean) {
+		return translatedOptions(() => [
+			{ value: '', key: 'ntpl_not_used', disabled: stored() },
+			...STATUSES.map((value) => ({ value, key: `ntpl_status_${value}` })),
+		]);
 	}
 
 	editMessage(row: NotificationMessageRow): void {

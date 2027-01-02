@@ -108,7 +108,6 @@ interface Options {
 	hold?: Row | null;
 	voucher?: Row | null;
 	booksOpen?: boolean;
-	settings?: Row;
 	outbox?: 'none' | 'fails';
 	stale?: boolean;
 }
@@ -162,7 +161,6 @@ function setup(o: Options = {}) {
 		} as never,
 		{
 			today: () => TODAY,
-			settings: async () => ({ booksClosedUpTo: null, ...o.settings }),
 			nameOf: async (id: string | null) => (id === 'adm_owner' ? 'Owner' : 'Someone'),
 			inTransaction: (work: (context: object) => Promise<unknown>) => work({}),
 			guardStale: async (work: () => Promise<unknown>) => {
@@ -241,7 +239,7 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 			itcClaimable: true,
 			allowed: true,
 		});
-		const closed = setup({ settings: { booksClosedUpTo: '2026-12-31' }, voucher: null, entry: null });
+		const closed = setup({ booksOpen: false, voucher: null, entry: null });
 		expect(await closed.service.checks('pr_1', '2026-12-22')).toMatchObject({
 			booksOpen: false,
 			entry: null,
@@ -386,7 +384,7 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 		).rejects.toThrow('location_unknown');
 	});
 
-	it('puts pieces from a hold back into it: reopened when sending closed it, topped up when it was left open', async () => {
+	it('puts pieces from a hold back into it: topped up while it is open, else opened again with just these', async () => {
 		const closed = setup({
 			doc: {
 				holdId: 'hold_1',
@@ -411,10 +409,22 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 			lines: [line(), line({ lineId: 'prl_2', quantity: 3 })],
 		});
 		await closed.service.undo('pr_1', write(), closed.owner);
-		expect(closed.moves.map((m) => m['heldDelta'])).toEqual([2, 2]);
+		expect(closed.moves.map((m) => m['heldDelta'])).toEqual([2, 3]);
 		expect(closed.holdSaves).toEqual([
-			{ id: 'hold_1', variantId: 'v_seq', quantity: 4, status: 'open', closedAt: null, closedBy: null },
+			{ id: 'hold_1', variantId: 'v_seq', quantity: 5, status: 'open', closedAt: null, closedBy: null },
 		]);
+		// Another return emptied it after this one, or the rest was released or written off: only this one's two are back.
+		for (const status of ['returned', 'released', 'written_off']) {
+			const since = setup({
+				doc: { holdId: 'hold_1' },
+				hold: { id: 'hold_1', variantId: 'v_seq', quantity: 1, status, closedAt: SENT, closedBy: 'adm_x' },
+			});
+			await since.service.undo('pr_1', write(), since.owner);
+			expect(since.moves.map((m) => m['heldDelta'])).toEqual([2]);
+			expect(since.holdSaves).toEqual([
+				{ id: 'hold_1', variantId: 'v_seq', quantity: 2, status: 'open', closedAt: null, closedBy: null },
+			]);
+		}
 		const open = setup({
 			doc: {
 				holdId: 'hold_1',
@@ -484,13 +494,13 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 		expect(String(claim.audit[0]!['text'])).not.toContain('Stock');
 		const unplaced = setup({ doc: { kind: 'short_supply', locationId: null } });
 		expect((await unplaced.service.undo('pr_1', write(), unplaced.owner)).cancellation?.locationId).toBeNull();
-		const checked = setup({ doc: { origin: 'goods_check', purchaseEntryNumber: null }, outbox: 'fails' });
+		const checked = setup({ doc: { origin: 'goods_check', purchaseEntryNumber: null } });
 		await checked.service.undo('pr_1', write(), checked.owner);
 		expect(checked.moves).toEqual([]);
 		expect(String(checked.audit[0]!['text'])).toContain('the bill');
-		// A search queue that fails never fails the undo.
+		// The request to read the products for the search again is part of the undo's own step.
 		const down = setup({ outbox: 'fails' });
-		await expect(down.service.undo('pr_1', write(), down.owner)).resolves.toMatchObject({ status: 'cancelled' });
+		await expect(down.service.undo('pr_1', write(), down.owner)).rejects.toThrow('queue down');
 		const quiet = setup({ outbox: 'none' });
 		await expect(quiet.service.undo('pr_1', write(), quiet.owner)).resolves.toMatchObject({ status: 'cancelled' });
 	});

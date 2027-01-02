@@ -104,7 +104,7 @@ function build(person: Employee, options: { saveFails?: Error } = {}) {
 						? { ...STORE_STAFF, components: STORE_STAFF.components.filter((c) => c.how !== 'rest') }
 						: null,
 		} as never,
-		{ forMonth: async () => WB } as never,
+		{ forMonth: async () => WB, usedBy: async () => WB } as never,
 		{
 			list: async () => [paidRun('2026-09'), paidRun('2026-10'), paidRun('2026-11', 'draft'), paidRun('2026-08')],
 		} as never,
@@ -274,6 +274,48 @@ describe('revising one person (SR2)', () => {
 	});
 });
 
+describe('a revision from inside a month, which is paid whole on the new pay', () => {
+	/** December 2026 has 31 days: 15 before the 16th, 16 from it on. */
+	const from = '2026-12-16';
+	/** ₹1,550 less a month: ₹26,001 instead of ₹27,551. */
+	const LESS = { kind: 'heads' as const, structure: { ...PRIYA_PAY, special: 4_151 } };
+
+	it('says what a rise pays more than by days, and is accepted from its day', async () => {
+		const { service, saved } = build(PRIYA);
+		const rise = ask({ way: { kind: 'percent', pct: 8 }, from });
+		const p = await service.preview('emp_priya', rise);
+		// (27,551 × 15 + 29,829 × 16) / 31 = 28,726.74; the month pays 29,829.
+		expect(p.insideMonth).toEqual({
+			from,
+			daysBefore: 15,
+			fullINR: 29_829,
+			byDaysINR: 28_726.74,
+			starts: ['2026-12-01', '2027-01-01'],
+		});
+		expect(p.checks).toEqual([{ code: 'rise_inside_month', blocking: false, inr: 1_102.26 }]);
+		await service.accept('emp_priya', rise, undefined, now);
+		expect(saved[0]?.salaryHistory?.at(-1)?.from).toBe(from);
+	});
+
+	it('refuses a cut there, agreed or not, whoever sends it; the same cut from the 1st is accepted', async () => {
+		const { service, saved, audit } = build(PRIYA);
+		const cut = ask({ way: LESS, from, agreed: true });
+		const p = await service.preview('emp_priya', cut);
+		// (27,551 × 15 + 26,001 × 16) / 31 = 26,751; the month would pay 26,001.
+		expect(p.insideMonth).toMatchObject({ daysBefore: 15, fullINR: 26_001, byDaysINR: 26_751 });
+		expect(p.checks[0]).toEqual({ code: 'cut_inside_month', blocking: true, inr: 750 });
+		await expect(service.accept('emp_priya', cut, undefined, now)).rejects.toMatchObject({
+			status: 400,
+			response: { message: 'revision_cut_inside_month' },
+		});
+		expect([saved, audit.mock.calls]).toEqual([[], []]);
+		const first = { ...cut, from: '2027-01-01' };
+		expect(await service.preview('emp_priya', first)).toMatchObject({ insideMonth: null });
+		await service.accept('emp_priya', first, undefined, now);
+		expect(saved[0]?.salaryHistory?.at(-1)).toMatchObject({ from: '2027-01-01', decrease: true });
+	});
+});
+
 describe('the edges of a revision', () => {
 	it('charges no professional tax where the State has no rules, and keeps the special allowance as the rest', async () => {
 		const far = employee('emp_far', 'loc_far', { ptState: '27', structure: PRIYA_PAY, templateId: 'tpl_norest' });
@@ -316,6 +358,52 @@ describe('accepting a revision (SR2)', () => {
 		]);
 		expect(audit).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'payroll.salary.revise', entityId: 'emp_priya' }),
+			{},
+		);
+		// The second answer to the same Accept, and none for somebody who is gone.
+		expect(await service.accepted('emp_priya')).toBe(PRIYA);
+		await expect(service.accepted('emp_gone')).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('accepts a row of an increment cycle as it accepts one person’s revision', async () => {
+		const { service, saved, audit } = build(PRIYA);
+		const row = await service.acceptRow('emp_priya', ask({ way: { kind: 'percent', pct: 8 } }), undefined, now);
+		expect(row).toMatchObject({ id: 'emp_priya', version: PRIYA.version + 1 });
+		expect(saved).toHaveLength(1);
+		expect(audit).toHaveBeenCalledTimes(1);
+		const none = service.acceptRow('emp_gone', ask({ way: { kind: 'percent', pct: 8 } }), undefined);
+		await expect(none).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('keeps what was typed on a payslip in one save: the new pay, the advance’s instalment, or both', async () => {
+		const { service, saved, audit } = build(PRIYA);
+		const lines = () => (audit.mock.calls as unknown as [{ action: string }][]).map(([{ action }]) => action);
+		const revision = ask({ way: { kind: 'heads', structure: { ...PRIYA_PAY, special: 6_000 } } });
+		await service.keepFigures(
+			'emp_priya',
+			{ revision, advancePerMonthINR: 500 },
+			{ userId: 'adm_acc', permissions: [] } as never,
+			now,
+		);
+		expect(saved).toHaveLength(1);
+		expect(saved[0]).toMatchObject({ structure: { special: 6_000 }, advancePerMonthINR: 500, updatedAt: at });
+		expect(lines()).toEqual(['payroll.salary.revise', 'payroll.employee.details']);
+		expect(audit).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				actorUserId: 'adm_acc',
+				entityId: 'emp_priya',
+				diffs: [{ field: 'advancePerMonthINR', before: 0, after: 500 }],
+				metadata: { name: 'emp_priya' },
+			}),
+			expect.anything(),
+		);
+		await service.keepFigures('emp_priya', { revision }, undefined);
+		expect([saved[1]?.advancePerMonthINR, lines().length]).toEqual([0, 3]);
+		await service.keepFigures('emp_priya', { revision: null, advancePerMonthINR: 250 }, undefined, now);
+		expect(saved[2]).toMatchObject({ structure: PRIYA_PAY, advancePerMonthINR: 250 });
+		expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ actorUserId: null }), expect.anything());
+		await expect(service.keepFigures('emp_gone', { revision }, undefined, now)).rejects.toSatisfy(
+			(e) => status(e) === 404,
 		);
 	});
 

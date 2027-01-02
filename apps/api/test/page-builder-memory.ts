@@ -15,6 +15,7 @@ export function memoryLayouts() {
 			target,
 			schedule: [],
 			settings: NO_SETTINGS,
+			settingsUpdatedAt: null,
 			safeMode: null,
 			pending: [],
 			updatedAt: at,
@@ -69,7 +70,8 @@ export function memoryLayouts() {
 			pages.set(`${pageType}:${target}`, { ...pageOf(pageType, target, at), schedule, updatedAt: at });
 		},
 		saveSettings: async (pageType, target, settings, at) => {
-			pages.set(`${pageType}:${target}`, { ...pageOf(pageType, target, at), settings, updatedAt: at });
+			const page = pageOf(pageType, target, at);
+			pages.set(`${pageType}:${target}`, { ...page, settings, settingsUpdatedAt: at, updatedAt: at });
 		},
 		setSafeMode: async (pageType, target, safeMode, at) => {
 			pages.set(`${pageType}:${target}`, { ...pageOf(pageType, target, at), safeMode, updatedAt: at });

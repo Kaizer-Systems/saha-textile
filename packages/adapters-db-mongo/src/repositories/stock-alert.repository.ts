@@ -4,6 +4,7 @@ import type { ProductInsightSet, StockAlert } from '@saha-textile/contracts';
 import type { ProductInsightSetRepository, StockAlertCursor, StockAlertRepository } from '@saha-textile/core-domain';
 
 import { ProductInsightSetModel, SentStockAlertModel, StockAlertModel, type StockAlertDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const toAlert = (doc: StockAlertDoc): StockAlert => ({
 	id: doc._id,
@@ -79,7 +80,7 @@ export class MongoProductInsightSetRepository implements ProductInsightSetReposi
 		await ProductInsightSetModel.updateOne(
 			{ _id: id },
 			{ $set: { ...rest, generatedAt: new Date(generatedAt) } },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return set;
 	}

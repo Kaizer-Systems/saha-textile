@@ -33,7 +33,16 @@ export function dayLimits(today: string, limits: Partial<DateBoundsView> = {}, a
 			...limits,
 		});
 	};
-	const employeeDayRules = () => of<EmployeeDayRules>({ today, youngest: [], adult: [], own: null, ...ages });
+	const employeeDayRules = () =>
+		of<EmployeeDayRules>({
+			today,
+			youngest: [],
+			adult: [],
+			pensionUntil: [],
+			pensionPutOffUntil: [],
+			own: null,
+			...ages,
+		});
 	return { asked, provider: { provide: DateRulesGateway, useValue: { bounds, employeeDayRules } } };
 }
 
@@ -53,6 +62,26 @@ export const saidBy = (input: Element | null | undefined) => ({
 	day: (input as HTMLInputElement | null)?.value,
 	why: input?.closest('app-date-box')?.querySelector('.invalid-feedback')?.textContent?.trim(),
 });
+
+/** Both days picked in the range box whose button is `button`, handed to its form as a pick is; "" for an end there is none of. */
+export function pickRange(button: Element | null | undefined, from: string, to = '') {
+	const box = getDebugNode(button?.closest('app-range-box') as Element)?.componentInstance as {
+		put: (days: { from: string; to: string }) => void;
+	};
+	box.put({ from, to });
+}
+
+const shownTime = (list: Element) => (getDebugNode(list)?.componentInstance as { value: () => string }).value();
+
+/** What the range box whose button is `button` says: its days in words, its two times, and why they can't be used. */
+export const rangeSaid = (button: Element | null | undefined) => {
+	const box = button?.closest('app-range-box') as Element;
+	return {
+		days: button?.textContent?.replace(/\s+/g, ' ').trim(),
+		times: [...box.querySelectorAll('select2')].map(shownTime),
+		why: box.querySelector('.invalid-feedback')?.textContent?.trim(),
+	};
+};
 
 /** What somebody changes in the page's own HTML: the box is made writable and another day is put into it. */
 export function writeInto(input: HTMLInputElement, text: string) {

@@ -171,6 +171,27 @@ describe('SessionGuard — AuthSession sid binding', () => {
 			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation(() => undefined);
 		});
 
+		/** The rotation that follows is refused and clears the browser, a guest's bag left behind included. */
+		it('answers expired there for a session that is over too, as long as the browser can ask for its renewal', async () => {
+			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation(
+				(key: unknown) => key === BINDS_TO_PERSON_KEY || key === PUBLIC_ROUTE_KEY,
+			);
+			const over = [
+				() => sessions.findLiveById.mockResolvedValue(null),
+				() => customerAuth.findAuthStateById.mockResolvedValue({ status: 'disabled', tokenVersion: 1 }),
+				() => customerAuth.findAuthStateById.mockResolvedValue({ status: 'active', tokenVersion: 2 }),
+			];
+			for (const end of over) {
+				sessions.findLiveById.mockResolvedValue(liveSession);
+				end();
+				expect(await reasonFrom({ [names.access]: 'jwt', [names.refresh]: 'refresh-token' })).toBe(
+					'session_expired',
+				);
+				expect(await guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).toBe(true);
+			}
+			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation(() => undefined);
+		});
+
 		it('refuses an identity probe that still has a refresh cookie so the client can rotate', async () => {
 			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation(
 				(key: unknown) => key === IDENTITY_PROBE_KEY,

@@ -6,6 +6,7 @@ import {
 	adjustmentRefusal,
 	booksClosedProblem,
 	classifyOpeningRow,
+	openingReceivedAt,
 	computePurchaseEntry,
 	computeReturnTotals,
 	countLineDifference,
@@ -545,9 +546,10 @@ describe('stock rules', () => {
 		expect(classifyOpeningRow({ ...base, soldBy: 'metre', quantity: 42.5 })).toBe('ready');
 		expect(classifyOpeningRow({ ...base, soldBy: 'metre', quantity: 42.55 })).toBe('quantity_invalid');
 		expect(classifyOpeningRow({ ...base, repeated: true })).toBe('repeated');
-		expect(classifyOpeningRow({ ...base, receivedOn: '2026-11-18', today: '2026-11-17' })).toBe('date_invalid');
-		expect(classifyOpeningRow({ ...base, receivedOn: '2026-03-14', today: '2026-11-17' })).toBe('ready');
-		expect(classifyOpeningRow({ ...base, receivedOn: null, today: '2026-11-17' })).toBe('ready');
+		expect(classifyOpeningRow({ ...base, receivedOnRefused: true })).toBe('date_invalid');
+		expect(classifyOpeningRow({ ...base, receivedOnRefused: false })).toBe('ready');
+		// Noon in India, so the day reads the same on either clock.
+		expect(openingReceivedAt('2026-03-31')).toBe('2026-03-31T06:30:00.000Z');
 	});
 
 	it('snaps metres to 0.1 and finds the scrap a cut would leave (M1, M3)', () => {
@@ -582,14 +584,19 @@ describe('purchase returns', () => {
 	});
 
 	it('values a debit note at the entry’s own cost with GST as billed', () => {
-		const totals = computeReturnTotals('inter_state', [
-			{ quantity: 6, unitCostPerStockUnitINR: 940, gstRatePct: 5 },
-		]);
+		const line = { lineId: 'l1', quantity: 10, taxableINR: 9_400, taxINR: 470, freightShareINR: 0 };
+		const bill = {
+			taxType: 'inter_state' as const,
+			lines: [line],
+			totals: { cgstINR: 0, sgstINR: 0, igstINR: 470 },
+		};
+		const totals = computeReturnTotals(bill, [{ entryLineId: 'l1', quantity: 6 }]);
 		expect(totals).toMatchObject({ taxableINR: 5640, igstINR: 282, totalINR: 5922 });
-		const intra = computeReturnTotals('intra_state', [
-			{ quantity: 1, unitCostPerStockUnitINR: 1050, gstRatePct: 5 },
-		]);
-		expect(intra.cgstINR + intra.sgstINR).toBe(52.5);
+		const intra = computeReturnTotals(
+			{ ...bill, taxType: 'intra_state', totals: { cgstINR: 235, sgstINR: 235, igstINR: 0 } },
+			[{ entryLineId: 'l1', quantity: 1 }],
+		);
+		expect(intra).toMatchObject({ taxableINR: 940, cgstINR: 23.5, sgstINR: 23.5, igstINR: 0 });
 	});
 
 	it('keeps paise exact', () => {

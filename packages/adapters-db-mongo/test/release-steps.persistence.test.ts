@@ -120,6 +120,33 @@ describe.skipIf(!hasMongoEnv())('release steps (integration)', () => {
 			detail: `not recorded: ${ids[1]}`,
 		});
 	});
+
+	it('runs a migration of a lower number that came later, where a higher one has run already', async () => {
+		const places = '0158-shop-details-from-their-places';
+		const photos = '0159-photos-of-product-drafts';
+		const both = DATA_MIGRATIONS.filter(({ id }) => id === places || id === photos);
+		const mine = { _id: { $in: [places, photos] } };
+		await ReleaseMigrationModel.deleteMany(mine);
+		try {
+			// The release before this one knew only the photos' step.
+			await dataMigrationsStep(both.filter(({ id }) => id === photos)).run();
+			const first = await ReleaseMigrationModel.findById(photos).lean().exec();
+
+			const step = dataMigrationsStep(both);
+			await expect(step.needed()).resolves.toEqual({
+				needed: true,
+				reason: `1 migration pending: ${places}`,
+			});
+			await expect(step.run()).resolves.toMatch(new RegExp(`^${places}: [^;]+`));
+			await expect(step.check()).resolves.toEqual({ ok: true, detail: '2 migrations recorded' });
+			await expect(step.needed()).resolves.toEqual({ needed: false, reason: 'nothing pending' });
+			// The one that had run was left alone.
+			expect(await ReleaseMigrationModel.findById(photos).lean().exec()).toEqual(first);
+		} finally {
+			await ReleaseMigrationModel.deleteMany(mine);
+		}
+	});
+
 	const migration = (id: string, up: () => Promise<string>): DataMigration => ({
 		id,
 		description: 'claim test',

@@ -976,7 +976,11 @@ describe('Inbox: every remaining path, before and around the redesign', () => {
 			return conversation('m1');
 		});
 		await page.send();
-		expect(gateway.send).toHaveBeenCalledWith('mbx-care', expect.objectContaining({ body: 'Hello' }));
+		expect(gateway.send).toHaveBeenCalledWith(
+			'mbx-care',
+			expect.objectContaining({ body: 'Hello' }),
+			expect.any(String),
+		);
 	});
 
 	it('names who answered when the API refuses a send for a newer reply, or says so without a name (C5)', async () => {
@@ -1016,6 +1020,10 @@ describe('Inbox: every remaining path, before and around the redesign', () => {
 		gateway.send.mockReturnValueOnce(refused(409, 'mailbox_needs_reconnect', { address: 'care@shop.test' }));
 		await page.send();
 		expect(page.sendProblem()).toEqual({ key: 'inbox_needs_reconnect', params: { address: 'care@shop.test' } });
+		// The answer to the first Send got lost and the text was changed since: the first one is on its way.
+		gateway.send.mockReturnValueOnce(refused(422, 'once_saved_already_unnumbered'));
+		await page.send();
+		expect(page.sendProblem()).toEqual({ key: 'inbox_sent_first_time', params: {} });
 		const fresh = setup({ mailbox: 'care', folder: 'inbox' }, { draft: 'new' });
 		fresh.summary([box('care')]);
 		fresh.page.editDraft('to', 'ananya@example.com');
@@ -1024,6 +1032,23 @@ describe('Inbox: every remaining path, before and around the redesign', () => {
 		fresh.gateway.send.mockReturnValueOnce(error(412));
 		await fresh.page.send();
 		expect(fresh.page.sendProblem()?.key).toBe('inbox_not_sent');
+	});
+
+	it('names a message by its opening of the compose box: the same at every Send, another for the next one', async () => {
+		const { page, gateway } = replying();
+		page.editDraft('body', 'Hello');
+		const names = () => gateway.send.mock.calls.map((call) => call[2]);
+		gateway.send.mockReturnValueOnce(error(0));
+		await page.send();
+		await page.send();
+		expect(names()[0]).toEqual(expect.any(String));
+		expect(names()[1]).toBe(names()[0]);
+		const draft = { ...newDraft('care@shop.test'), body: 'Hello', to: 'ananya@example.com' };
+		(page as unknown as { showDraft(id: string, draft: unknown): void }).showDraft('next', draft);
+		page.editDraft('subject', 'Hi');
+		await page.send();
+		expect(names()).toHaveLength(3);
+		expect(names()[2]).not.toBe(names()[0]);
 	});
 
 	it('saves one at a time, and saves again what changed during a save', async () => {

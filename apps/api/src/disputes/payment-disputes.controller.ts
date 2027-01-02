@@ -8,12 +8,14 @@ import {
 	DisputeLostPreviewQuery,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
+	PaymentDisputeDiscardWrite,
 	PaymentDisputeOpenWrite,
 } from '@saha-textile/contracts';
 import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { orderReceiptData } from '../documents/record-prints';
@@ -118,6 +120,22 @@ export class PaymentDisputesController {
 	}
 
 	@AtPlace('paymentDispute', 'act')
+	@Post('disputes/:id/discard')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'discardDispute',
+		summary: 'Discard a draft dispute, with why: the order and the wallet money it held are let go',
+	})
+	discard(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PaymentDisputeDiscardWrite)) body: PaymentDisputeDiscardWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.discard(id, body, principal?.userId ?? null);
+	}
+
+	@AtPlace('paymentDispute', 'act')
 	@Post('disputes/:id/close')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -148,6 +166,7 @@ export class PaymentDisputesController {
 
 	@AtPlace('paymentDispute', 'act')
 	@Post('disputes/:id/recoveries')
+	@AddsOnce<PaymentDisputesController>('disputeRecovery', ({ disputes }, { id }) => disputes.get(id))
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'recoverDispute', summary: 'Record money a customer paid back after a lost dispute' })
@@ -156,7 +175,7 @@ export class PaymentDisputesController {
 		@Body(new ZodValidationPipe(ChargebackRecoveryWrite)) body: ChargebackRecoveryWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.disputes.recover(id, body, principal?.userId ?? null);
+		return this.disputes.recover(id, body, principal?.userId ?? null, new Date(), principal);
 	}
 
 	@AtPlace('paymentDispute', 'see')
@@ -175,6 +194,7 @@ export class PaymentDisputesController {
 			doc: 'receipt',
 			id: `${id}:${at}`,
 			locationId: order.shipsFromLocationId ?? null,
+			issuedAt: payment.recordedAt,
 		});
 		// A recovery's number is held by its dispute in the register, which says the paper (a money receipt) and its day.
 		const issued = await this.formats.issuedReceipt(payment.receiptNumber, id);

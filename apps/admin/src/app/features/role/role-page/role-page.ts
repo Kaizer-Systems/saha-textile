@@ -1,4 +1,15 @@
-import { Component, TemplateRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import {
+	Component,
+	DestroyRef,
+	TemplateRef,
+	computed,
+	effect,
+	inject,
+	input,
+	signal,
+	untracked,
+	viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -27,8 +38,12 @@ import { injectGiver } from '@core/admin-users/giver';
 import { refusalCode, refusalKey } from '@core/admin-users/refusals';
 import { everyRow } from '@core/lists/every-row';
 import { AuthStore } from '@core/state/auth.store';
+import { openedByQuery } from '@core/state/opened-record';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { MadeFrom } from '@shared/util/made-from';
 
 import { ADMINISTRATOR_ONLY_STEPS } from '../../user/person-access/person-access';
 
@@ -57,6 +72,13 @@ export function roleKeyFromName(label: string): string {
 /** How many times a new role's key is tried with a number after it when the name is already a key. */
 const KEY_TRIES = 6;
 
+/** What the page shows for a role, whichever order its permissions stand in. */
+const onThePage = (name: string, description: string | null, permissions: readonly string[]) => ({
+	name,
+	description: description ?? '',
+	permissions: [...permissions].sort(),
+});
+
 /**
  * Add role and Edit role (Users and Roles brief, pictures 7, 8 and 9; approved 22 Dec 2026): a name, what the role
  * is for, its level, and every permission in plain words, module by module.
@@ -73,7 +95,7 @@ const KEY_TRIES = 6;
 @Component({
 	selector: 'app-role-page',
 	templateUrl: './role-page.html',
-	imports: [RouterModule, TranslocoModule, Select2],
+	imports: [ReadFailed, RecordMissing, RouterModule, TranslocoModule, Select2],
 })
 export class RolePage {
 	private readonly gateway = inject(AdminRolesGateway);
@@ -81,6 +103,7 @@ export class RolePage {
 	private readonly router = inject(Router);
 	private readonly route = inject(ActivatedRoute);
 	private readonly queryClient = inject(QueryClient);
+	private readonly destroyRef = inject(DestroyRef);
 	private readonly notifier = inject(NotificationService);
 	private readonly errors = inject(ErrorService);
 	private readonly transloco = inject(TranslocoService);
@@ -108,7 +131,7 @@ export class RolePage {
 		queryFn: () => firstValueFrom(this.users.roles()),
 	}));
 	/** The people who hold this role (Edit role), for the summary and the question before saving. */
-	readonly holdersQuery = injectQuery(() => ({
+	private readonly holdersReading = () => ({
 		queryKey: ['admin-users', 'holders', this.roleId()],
 		queryFn: () =>
 			everyRow(
@@ -120,6 +143,9 @@ export class RolePage {
 				},
 				(person) => person.id,
 			),
+	});
+	readonly holdersQuery = injectQuery(() => ({
+		...this.holdersReading(),
 		enabled: this.mode() === 'edit' && !!this.roleId() && this.canSeePeople(),
 	}));
 
@@ -128,7 +154,12 @@ export class RolePage {
 	readonly saved = computed(() =>
 		this.mode() === 'edit' ? (this.roles().find((role) => role.id === this.roleId()) ?? null) : null,
 	);
-	readonly missing = computed(() => this.mode() === 'edit' && !!this.rolesQuery.data() && !this.saved());
+	/** Edit role: a role saved before it was read would be left with no permission at all. */
+	readonly savedRole = openedByQuery(() => this.mode() === 'edit', {
+		data: () => this.rolesQuery.data() && this.saved(),
+		error: () => this.rolesQuery.error(),
+	});
+	readonly missing = this.savedRole.missing;
 	readonly system = computed(() => this.saved()?.isSystem === true);
 	readonly readOnly = computed(() => this.system() || !this.mayWrite());
 
@@ -154,7 +185,10 @@ export class RolePage {
 	/** An Admin-level role can be made only by someone of that level (or an Administrator). */
 	readonly mayMakeAdmin = computed(() => this.giver().administrator || isWithinTier('admin', this.giver().level));
 
-	private readonly before = computed(() => new Set<string>(this.saved()?.permissions ?? []));
+	/** The role as the boxes were filled from it, which the question before saving compares with. */
+	private readonly filledFrom = signal<RoleWithPermissions | null>(null);
+	private readonly madeFrom = new MadeFrom<ReturnType<typeof onThePage>>();
+	private readonly before = computed(() => new Set<string>(this.filledFrom()?.permissions ?? []));
 	private readonly set = computed(() => new Set(this.ticked()));
 
 	/** Every module with its ticks, narrowed by the search box and "Only ticked". */
@@ -243,11 +277,15 @@ export class RolePage {
 	});
 
 	constructor() {
-		// Edit role: the boxes follow the saved role once it is read.
+		// Edit role: the boxes follow the saved role while nobody has changed one. After that what was typed stays.
 		effect(() => {
 			const role = this.saved();
 			if (!role) return;
 			untracked(() => {
+				const shown = onThePage(this.name(), this.description(), this.ticked());
+				if (!this.madeFrom.fillsWith(role, onThePage(role.label, role.description, role.permissions), shown))
+					return;
+				this.filledFrom.set(role);
 				this.name.set(role.label);
 				this.description.set(role.description ?? '');
 				this.level.set(role.baseRole);
@@ -352,12 +390,29 @@ export class RolePage {
 	/** Save role: a role people hold asks first when its permissions change (picture 8). */
 	submit(): void {
 		this.touched.set(true);
-		if (this.readOnly() || !this.name().trim() || this.busy()) return;
+		if (this.savedRole.waiting() || this.readOnly() || !this.name().trim() || this.busy()) return;
 		const changes = this.changes();
 		const reaches =
-			this.mode() === 'edit' && this.holderCount() > 0 && changes.added.length + changes.removed.length > 0;
+			this.mode() === 'edit' && this.canSeePeople() && changes.added.length + changes.removed.length > 0;
+		const holders = reaches ? this.holdersQuery.data() : [];
+		if (holders) this.askOrSave(holders.length);
+		else void this.readHolders();
+	}
+
+	/** The question before a save says who it reaches: while they are unread they are asked for, else nothing is saved. */
+	private async readHolders(): Promise<void> {
+		this.busy.set(true);
+		const holders = await this.queryClient.fetchQuery(this.holdersReading()).catch((error: unknown) => {
+			this.notifier.showError(this.errors.getClientErrorMessage(error));
+			return null;
+		});
+		this.busy.set(false);
+		if (holders && !this.destroyRef.destroyed) this.askOrSave(holders.length);
+	}
+
+	private askOrSave(holders: number): void {
 		const template = this.savePopup();
-		if (reaches && template) {
+		if (holders && template) {
 			this.askWhoKeepsSee();
 			this.popup = this.modals.open(template, { centered: true });
 			return;
@@ -394,9 +449,15 @@ export class RolePage {
 		try {
 			const label = this.name().trim();
 			const description = this.description().trim() || null;
-			if (this.mode() === 'edit') {
+			const from = this.filledFrom();
+			if (from) {
 				await firstValueFrom(
-					this.gateway.update(this.roleId(), { label, description, permissions: this.ticked() }),
+					this.gateway.update(from.id, {
+						label,
+						description,
+						permissions: this.ticked(),
+						expectedUpdatedAt: this.madeFrom.expectedUpdatedAt,
+					}),
 				);
 			} else {
 				await this.create(label, description);

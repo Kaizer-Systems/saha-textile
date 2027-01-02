@@ -370,6 +370,16 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 		);
 		expect(saved.revision).toBe(1);
 		expect((await businesses.searchBuyers(`${P} Weav`, 5)).map((row) => row.id)).toContain(`${P}sup`);
+		// By their ids, the same ones the search offers: there, switched on, and buying from us.
+		const buyer = { roles: { supplier: false, customer: { zoneId: 'zone_retail' } }, shortName: 'W', active: true };
+		await SupplierModel.collection.insertMany([
+			{ ...buyer, _id: `${P}off`, legalName: `${P} Weavers off`, active: false, deletedAt: null },
+			{ ...buyer, _id: `${P}gone`, legalName: `${P} Weavers gone`, deletedAt: now },
+			{ ...buyer, _id: `${P}sells`, legalName: `${P} Weavers sells`, roles: { supplier: true }, deletedAt: null },
+		] as never[]);
+		const asked = ['sup', 'off', 'gone', 'sells', 'none'].map((name) => `${P}${name}`);
+		expect((await businesses.buyersByIds(asked)).map((row) => row.id)).toEqual([`${P}sup`]);
+		expect((await businesses.searchBuyers(`${P} Weav`, 25)).map((row) => row.id)).toEqual([`${P}sup`]);
 		const raw = await SupplierModel.findById(`${P}sup`).lean<Record<string, unknown>>().exec();
 		expect(raw).toMatchObject({ legalName: `${P} Weavers`, address: { line: 'x' } });
 		await expect(businesses.save(saved, 0)).rejects.toBeInstanceOf(StaleRevisionError);
@@ -405,6 +415,18 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 		await zones.save(zone, null);
 		await zones.delete(`${P}z`);
 		expect(await zones.findById(`${P}z`)).not.toBeNull();
+	});
+
+	it('holds a zone for the business it is given to, unless it is archived or gone, and changes nothing of it', async () => {
+		const zones = new MongoPriceZoneRepository();
+		const zone = PriceZone.parse({ id: `${P}zh`, code: `H${Date.now() % 100000}`, name: 'Wholesale' });
+		const saved = await zones.save(zone, null);
+		expect(await zones.hold(zone.id)).toBe(true);
+		expect(await zones.findById(zone.id)).toEqual(saved);
+		await zones.save({ ...saved, status: 'archived' }, saved.revision);
+		expect(await zones.hold(zone.id)).toBe(false);
+		await zones.delete(zone.id);
+		expect(await zones.hold(zone.id)).toBe(false);
 	});
 
 	it('counts coupon uses and refuses past the total', async () => {

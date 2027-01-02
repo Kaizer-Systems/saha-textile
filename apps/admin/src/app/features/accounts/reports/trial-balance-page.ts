@@ -1,17 +1,19 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
+import { unreadOf } from '@core/state/opened-record';
 import { chartTree, rupees, type ChartNode } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { indent } from './statement-page';
 
@@ -56,7 +58,7 @@ export function trialRows(
 /** Trial balance (accounts brief U4): group level, or every ledger under its group, as at a day; debits equal credits. */
 @Component({
 	selector: 'app-trial-balance-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, ExportMenu],
+	imports: [DateBox, PageWrapper, ReadFailed, TranslocoModule, ExportMenu, Select2, Select2OptionDirective],
 	templateUrl: './trial-balance-page.html',
 })
 export class TrialBalancePage {
@@ -77,6 +79,8 @@ export class TrialBalancePage {
 		queryFn: () => firstValueFrom(this.ledger.trialBalance(this.asAt())),
 		enabled: /^\d{4}-\d{2}-\d{2}$/.test(this.asAt()),
 	}));
+	/** The accounts or their balances couldn't be read: without both there are no rows. */
+	readonly unread = computed(() => unreadOf(this.chart, this.balances));
 	readonly rows = computed(() => {
 		const chart = this.chart.data();
 		const balances = this.balances.data()?.balances;
@@ -105,6 +109,7 @@ export class TrialBalancePage {
 		]),
 		kinds: { 1: 'money', 2: 'money' },
 		area: 'accounts',
+		whole: true,
 	});
 
 	download(): void {

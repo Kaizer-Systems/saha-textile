@@ -14,7 +14,6 @@ interface Options {
 	queryKey: unknown[];
 	queryFn: () => Promise<unknown>;
 	enabled: boolean;
-	retry: boolean;
 }
 const held = vi.hoisted(() => ({ options: {} as Record<string, () => Options> }));
 const data = signal<unknown>(undefined);
@@ -24,7 +23,7 @@ vi.mock('@tanstack/angular-query-experimental', () => ({
 	injectQuery: (options: () => Options) => {
 		const name = String(options().queryKey[0]);
 		held.options[name] = options;
-		return name === 'pay-page-wallet' ? { data: walletData, refetch } : { data, isError: () => false, refetch };
+		return name === 'pay-page-wallet' ? { data: walletData, refetch } : { data, error: () => null, refetch };
 	},
 }));
 
@@ -63,10 +62,10 @@ const render = (
 };
 
 describe('PayPage', () => {
-	it('reads the pay page by the link’s token, once, and only with a token', async () => {
+	it('reads the pay page by the link’s token, and only with a token', async () => {
 		const { page, payPage, options } = render('tok-1');
 		expect(page.token()).toBe('tok-1');
-		expect(options()).toMatchObject({ queryKey: ['pay-page', 'tok-1'], enabled: true, retry: false });
+		expect(options()).toMatchObject({ queryKey: ['pay-page', 'tok-1'], enabled: true });
 		await expect(options().queryFn()).resolves.toEqual({ orderNumber: 'ST-1' });
 		expect(payPage).toHaveBeenCalledWith('tok-1');
 		expect(render(null).options().enabled).toBe(false);
@@ -123,9 +122,9 @@ const wallet = (over: Record<string, unknown> = {}) => ({
 const link = { amount: 150, currency: 'INR', payUrl: 'https://ccavenue.example/inv/1' };
 
 describe('PayPage: the wallet step (delivery charges brief Q7)', () => {
-	it('reads the wallet for the link’s token, once, and only with a token', async () => {
+	it('reads the wallet for the link’s token, and only with a token', async () => {
 		const { payPageWallet, walletOptions } = render('tok-1');
-		expect(walletOptions()).toMatchObject({ queryKey: ['pay-page-wallet', 'tok-1'], enabled: true, retry: false });
+		expect(walletOptions()).toMatchObject({ queryKey: ['pay-page-wallet', 'tok-1'], enabled: true });
 		await expect(walletOptions().queryFn()).resolves.toEqual({ wallet: null });
 		expect(payPageWallet).toHaveBeenCalledWith('tok-1');
 		expect(render(null).walletOptions().enabled).toBe(false);

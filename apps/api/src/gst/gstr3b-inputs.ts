@@ -10,6 +10,7 @@ import {
 	type TaxRuleEntry,
 } from '@saha-textile/contracts';
 import {
+	blockedHeads,
 	creditTotals,
 	chargesWithoutInvoice,
 	defaultStockLocation,
@@ -99,7 +100,7 @@ export class Gstr3bInputs {
 		/** Audit A-21: the bills booked late, by the day each claim voucher moved their credit in the books; without it, none. */
 		@Optional()
 		@Inject(LateInputClaims)
-		private readonly lateClaims: Pick<LateInputClaims, 'at'> | null = null,
+		private readonly lateClaims: Pick<LateInputClaims, 'at' | 'movedFrom'> | null = null,
 	) {}
 
 	async collect(gstRegistrationId: string, month: string): Promise<Gstr3bBooks> {
@@ -130,6 +131,7 @@ export class Gstr3bInputs {
 				importOfServices: !!s.importOfServices,
 			})),
 			blockedReverseCharge: await this.blockedReverseCharge(invoices),
+			blockedOnBills: totals.blocked,
 			twoBImported: twoB.doc !== null,
 			itc2b: totals.from2b,
 			// Audit C-16 (NB-17), 4(D)(2): credit the month's 2B marks as not available.
@@ -181,44 +183,73 @@ export class Gstr3bInputs {
 	}
 
 	/**
-	 * Input credit the books took between two days at a GSTIN's locations, by month (GSTR-9 table 6), from every document
-	 * that books it: each on the day the books took it (a purchase and a branch invoice the day the goods came in, an
-	 * expense bill the bill's, a petty cash bill the day it was paid) and an expense bill's credit notes on theirs, on a
-	 * bill of an earlier year too, as far back as credit may still be claimed (review R P10). Reverse charge is the
-	 * self-invoices', read by the caller.
+	 * Input tax of the suppliers' documents between two days at a GSTIN's locations, by month (GSTR-9 table 6), as their
+	 * GSTR-3Bs claim it: the credit the books took, and the part that is never credit (s.17(5)), which table 7 takes back.
+	 * Reverse charge is the self-invoices', read by the caller.
 	 */
 	async creditTaken(gstRegistrationId: string, from: string, to: string): Promise<Map<string, number>> {
+		const byMonth = new Map<string, number>();
+		for (const { on, tax, blocked } of await this.taxOfDocuments(gstRegistrationId, from, to)) {
+			const amount = tax + blocked.igst + blocked.cgst + blocked.sgst;
+			if (amount) byMonth.set(on.slice(0, 7), (byMonth.get(on.slice(0, 7)) ?? 0) + amount);
+		}
+		return byMonth;
+	}
+
+	/**
+	 * What each supplier's document put in the books between two days, from every kind that books input tax: each on the
+	 * day the books took it (a purchase and a branch invoice the day the goods came in, an expense bill the bill's, a petty
+	 * cash bill the day it was paid) and an expense bill's credit notes on theirs, on a bill of an earlier year too, as far
+	 * back as credit may still be claimed (review R P10). One whose day's month was shut counts on the first open day its
+	 * voucher went to, in that day's year.
+	 */
+	private async taxOfDocuments(
+		gstRegistrationId: string,
+		from: string,
+		to: string,
+	): Promise<{ on: string; tax: number; blocked: TaxHeads }[]> {
 		const [places, law] = await Promise.all([this.places.under(gstRegistrationId), gstLaw(this.templates)]);
-		const [documents, late] = await Promise.all([
+		const [documents, late, movedTo] = await Promise.all([
 			this.documents.of(gstRegistrationId, oldestOpenYearStart(from, law), to),
 			this.lateClaims?.at(places.here) ?? [],
+			this.lateClaims?.movedFrom(from) ?? new Map<string, string>(),
 		]);
 		// A-21: a bill booked late took its credit on the day its claim voucher is dated, not on its own day.
 		const claimed = new Map<string, { on: string; tax: number }[]>();
 		for (const { billId, date, tax } of late)
 			claimed.set(billId, [...(claimed.get(billId) ?? []), { on: date, tax: tax.igst + tax.cgst + tax.sgst }]);
-		const byMonth = new Map<string, number>();
-		const add = (day: string, amount: number) => {
-			if (day < from || day > to || !amount) return;
-			byMonth.set(day.slice(0, 7), (byMonth.get(day.slice(0, 7)) ?? 0) + amount);
-		};
-		for (const { on, tax, sourceId } of documents.flatMap(({ booked }) => booked)) {
-			const moved = claimed.get(sourceId) ?? [];
-			add(on, tax - moved.reduce((sum, one) => sum + one.tax, 0));
-			for (const one of moved) add(one.on, one.tax);
-		}
-		return byMonth;
+		const none: TaxHeads = { igst: 0, cgst: 0, sgst: 0 };
+		return documents
+			.flatMap(({ booked }) => booked)
+			.flatMap(({ on, tax, blocked = none, sourceId }) => {
+				const claims = claimed.get(sourceId) ?? [];
+				const rest = tax - claims.reduce((sum, one) => sum + one.tax, 0);
+				const booked = movedTo.get(sourceId) ?? on;
+				return [
+					{ on: booked, tax: rest, blocked: none },
+					...claims.map((one) => ({ ...one, blocked: none })),
+					// The part that is never credit goes with the rest of the document's tax, into the same return.
+					{ on: claims.at(-1)?.on ?? booked, tax: 0, blocked },
+				];
+			})
+			.filter(({ on }) => on >= from && on <= to);
 	}
 
-	/** Input tax the books took back between two days at a GSTIN's locations (GSTR-9 table 7). */
+	/**
+	 * Input tax taken back between two days at a GSTIN's locations (GSTR-9 table 7): what the books took back, and the tax
+	 * that is never credit (s.17(5)), which 3B's 4(B)(1) carries, of the month's reverse charge and of its other bills.
+	 */
 	async reversedFor(gstRegistrationId: string, from: string, to: string): Promise<TaxHeads> {
 		const { here } = await this.places.under(gstRegistrationId);
-		const [books, invoices] = await Promise.all([
+		const [books, invoices, documents] = await Promise.all([
 			this.fromBooks(from, to, here),
 			this.selfInvoices.issuedForGstin(gstRegistrationId, from, to),
+			this.taxOfDocuments(gstRegistrationId, from, to),
 		]);
-		// D7.10 (a): 3B's 4(B)(1) carries the blocked reverse-charge tax, so the year's reversals do too (table 7).
-		return addHeads(books.reversed, await this.blockedReverseCharge(invoices));
+		return documents.reduce(
+			(sum, { blocked }) => addHeads(sum, blocked),
+			addHeads(books.reversed, await this.blockedReverseCharge(invoices)),
+		);
 	}
 
 	/**
@@ -226,16 +257,11 @@ export class Gstr3bInputs {
 	 * issued (an expense bill's blocked lines); 4(B)(1) takes it back, as the books keep it in the expense's cost.
 	 */
 	private async blockedReverseCharge(invoices: readonly SelfInvoice[]): Promise<TaxHeads> {
-		const blocked: TaxHeads = { igst: 0, cgst: 0, sgst: 0 };
+		let blocked: TaxHeads = { igst: 0, cgst: 0, sgst: 0 };
 		for (const invoice of invoices) {
 			const bill = invoice.expenseBillId ? await this.expenseBills.get(invoice.expenseBillId) : null;
-			const tax = paise(bill?.blockedTaxINR ?? 0);
-			if (invoice.interState) blocked.igst += tax;
-			else {
-				const half = Math.round(tax / 2);
-				blocked.cgst += half;
-				blocked.sgst += tax - half;
-			}
+			const { blockedTaxINR = 0 } = bill ?? {};
+			blocked = addHeads(blocked, blockedHeads({ blockedTaxINR, interState: invoice.interState }));
 		}
 		return blocked;
 	}

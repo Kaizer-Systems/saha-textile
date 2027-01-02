@@ -14,6 +14,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollService } from './payroll.service';
@@ -41,6 +42,7 @@ export class PayrollController {
 	}
 
 	@Post('employees')
+	@AddsOnce<PayrollController>('payrollEmployee', ({ payroll }, { id, principal }) => payroll.added(id, principal))
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollEmployeeCreate', summary: 'Add an employee' })
 	createEmployee(
@@ -133,8 +135,11 @@ export class PayrollController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
 	@ApiOperation({ operationId: 'payrollRun', summary: 'A month’s payroll run, or null' })
-	run(@Param('month', new ZodValidationPipe(YearMonth)) month: string) {
-		return this.payroll.getRun(month);
+	run(
+		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payroll.getRun(month, principal);
 	}
 
 	@Post('runs/:month')

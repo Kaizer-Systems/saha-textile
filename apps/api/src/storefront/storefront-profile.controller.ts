@@ -2,12 +2,13 @@ import { Body, Controller, Inject, NotFoundException, Optional, Patch, Unauthori
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type Customer, UpdateOwnProfileRequest } from '@saha-textile/contracts';
-import type { AdminOrderRepository, CustomerRepository } from '@saha-textile/core-domain';
+import type { AdminOrderRepository, CustomerRepository, TransactionManagerPort } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { ADMIN_ORDER_REPOSITORY, CUSTOMER_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { ADMIN_ORDER_REPOSITORY, CUSTOMER_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 
 /**
@@ -30,6 +31,8 @@ export class StorefrontProfileController {
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
 		private readonly orders: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	@Patch()
@@ -41,11 +44,12 @@ export class StorefrontProfileController {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 
 		const displayName = body.displayName.trim();
-		const updated = await this.customers.update(principal.userId, { displayName });
-		if (!updated) throw new NotFoundException('Account not found');
-		// Copy check 9: orders keep the name they were placed under and are found by the new one too (idempotent, so
-		// saving the same name again repairs a step that failed).
-		if (this.orders) await this.orders.addBuyerSearchName({ customerId: principal.userId }, displayName);
-		return updated;
+		return this.transactions.withTransaction(async (context) => {
+			const updated = await this.customers.update(principal.userId, { displayName });
+			if (!updated) throw new NotFoundException('Account not found');
+			// Copy check 9: orders keep the name they were placed under and are found by the new one too, in the same step.
+			await this.orders?.addBuyerSearchName({ customerId: principal.userId }, displayName, context);
+			return updated;
+		});
 	}
 }

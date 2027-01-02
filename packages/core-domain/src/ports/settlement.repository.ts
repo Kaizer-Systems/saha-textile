@@ -1,4 +1,10 @@
-import type { FeeInvoice, Settlement, SettlementKind, SettlementListQuery } from '@saha-textile/contracts';
+import type {
+	FeeInvoice,
+	PaymentGatewayId,
+	Settlement,
+	SettlementKind,
+	SettlementListQuery,
+} from '@saha-textile/contracts';
 
 import type { PaidByPayout } from '../settlements/payout-paid';
 
@@ -19,7 +25,14 @@ export interface SettlementRepository {
 	 * `PayoutHeldError` when a payout already holds one, so two imports of one file at once make one payout.
 	 */
 	insert(settlement: Settlement, context?: TransactionContext): Promise<void>;
-	get(id: string): Promise<Settlement | null>;
+	get(id: string, context?: TransactionContext): Promise<Settlement | null>;
+	/** A-11: standing payouts with money still waiting in Suspense for its payments, oldest first. */
+	waiting(): Promise<Settlement[]>;
+	/**
+	 * A-11: saves a payout whose waiting row was cleared, only while it stands with as much waiting as was read
+	 * (`waitingPaise`). False when somebody cleared a row or undid it first: nothing is changed then.
+	 */
+	saveCleared(settlement: Settlement, waitingPaise: number, context: TransactionContext): Promise<boolean>;
 	/**
 	 * A page of one kind's payouts in the period (only those that differ, for `show: 'differences'`), and the counts.
 	 * Revision 11 (K8): with `query.locationId`, only that store's payouts and those matched to `machineIds`.
@@ -39,6 +52,8 @@ export interface SettlementRepository {
 		holds: readonly string[],
 		context?: TransactionContext,
 	): Promise<{ id: string; provider: string; date: string; holds: string[] }[]>;
+	/** The day of the last standing payout of a gateway into a bank account; null when there is none. */
+	lastPaidInto(gateway: PaymentGatewayId, bankAccountId: string): Promise<string | null>;
 	/** Which of these order payments some standing payout has paid. */
 	settledPaymentIds(paymentIds: readonly string[]): Promise<Set<string>>;
 	/**
@@ -71,7 +86,7 @@ export interface SettlementRepository {
 	feeInvoices(month?: string): Promise<FeeInvoice[]>;
 	feeInvoice(id: string): Promise<FeeInvoice | null>;
 	/** Refused with `fee_invoice_month_taken` when the provider's month has one already. */
-	insertFeeInvoice(invoice: FeeInvoice): Promise<void>;
+	insertFeeInvoice(invoice: FeeInvoice, context?: TransactionContext): Promise<void>;
 	saveFeeInvoice(invoice: FeeInvoice, context?: TransactionContext): Promise<void>;
 	/**
 	 * NB-01: saves a fee invoice whose match was undone, only while it is still matched on the run read (`run`). False

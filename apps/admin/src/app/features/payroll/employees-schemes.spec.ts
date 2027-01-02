@@ -13,6 +13,7 @@ import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { currentMonth } from './attendance-page';
 import { EmployeesPage } from './employees-page';
@@ -101,8 +102,9 @@ function mount(gateway: Record<string, unknown> = {}) {
 const modal = (selector: string) => document.querySelector(`.es-test-modal ${selector}`) as HTMLElement | null;
 const enter = (control: Element | null, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 describe('which schemes apply (S3)', () => {
@@ -141,6 +143,29 @@ describe('filling a structure from a template (S4)', () => {
 		expect(calls.previewStructure).toHaveBeenCalledWith({ components: TEMPLATE.components, payINR: 25_000 });
 		expect(page.form().structure).toMatchObject({ basic: 12_500, special: 12_500, hra: 3_000 });
 		expect(page.form().ctcYearINR).toBeNull();
+	});
+
+	it('built from the yearly CTC splits the CTC typed with the person’s own PF and ESI, and keeps both on file', async () => {
+		const ctc = { ...TEMPLATE, id: 't2', name: 'Managers', basis: 'ctc' };
+		const { fixture, page, calls } = mount({ structures: vi.fn(() => of([TEMPLATE, ctc])) });
+		await settle(fixture);
+		(fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
+		page.patch({ pfOn: true, esiOn: false });
+		enter(modal('#emp_template'), 't2');
+		enter(modal('#emp_template_pay'), '360000');
+		await page.applyTemplate();
+		expect(calls.previewStructure).toHaveBeenCalledWith({
+			components: TEMPLATE.components,
+			payINR: 360_000,
+			ctc: true,
+			pfOn: true,
+			esiOn: false,
+		});
+		expect(page.form()).toMatchObject({
+			templateId: 't2',
+			ctcYearINR: 360_000,
+			structure: { basic: 12_500, special: 12_500 },
+		});
 	});
 
 	it('does nothing when no template is picked, and names a refusal', async () => {

@@ -18,6 +18,7 @@ import {
 	pictureFor,
 	piecesFor,
 	removeSection,
+	rowNoteFor,
 } from './builder-state';
 
 describe('builder moves (Page Builder step 5)', () => {
@@ -106,5 +107,38 @@ describe('builder moves (Page Builder step 5)', () => {
 		expect(history.canRedo).toBe(true);
 		history.record([9]);
 		expect(history.canRedo).toBe(false);
+	});
+});
+
+describe('what the API said of a product row (FX-12)', () => {
+	const row = (over: object = {}) =>
+		({ ...newSection('product_row', []), source: 'picked', sourceIds: ['p1'], ...over }) as CONTRACT.PageSection;
+	const note: CONTRACT.RowNote = { sectionId: 'product_row', notDrawn: 'sold_out', missing: [] };
+	const view = (saved: CONTRACT.PageSection, over: object = {}) =>
+		({ draft: { sections: [saved] }, rowNotes: [note], ...over }) as unknown as CONTRACT.AdminLayoutView;
+
+	it('holds while the row on screen asks for the same products', () => {
+		expect(rowNoteFor(row(), view(row()))).toBe(note);
+		expect(rowNoteFor(row({ title: { en: 'New words' }, cards: 4 }), view(row()))).toBe(note);
+		for (const changed of [
+			{ source: 'tag' },
+			{ sourceIds: ['p1', 'p2'] },
+			{ leaveOutSoldOut: false },
+			{ hidden: true },
+		]) {
+			expect(rowNoteFor(row(changed), view(row()))).toBeNull();
+		}
+	});
+
+	it('is none for no section, another kind, a row not saved yet, or an answer without notes', () => {
+		expect(rowNoteFor(null, view(row()))).toBeNull();
+		expect(rowNoteFor(row(), null)).toBeNull();
+		expect(rowNoteFor(row(), view(row(), { rowNotes: undefined }))).toBeNull();
+		expect(rowNoteFor(row(), view(row(), { draft: null }))).toBeNull();
+		const letter = newSection('newsletter', []);
+		expect(
+			rowNoteFor(row({ id: 'newsletter' }), view(letter, { rowNotes: [{ ...note, sectionId: 'newsletter' }] })),
+		).toBeNull();
+		expect(rowNoteFor({ ...letter, id: 'product_row' } as CONTRACT.PageSection, view(row()))).toBeNull();
 	});
 });

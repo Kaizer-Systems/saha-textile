@@ -5,11 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NewsletterService } from '../src/consent/newsletter.service';
 import { CONSENT_CONFIG, consentHarness, customerFixture } from './consent-memory';
 import { memoryLayouts } from './page-builder-memory';
+import { waitingMessagesInMemory, wholeRound } from './waiting-messages-copy';
 
 const meta = { ip: '1.2.3.4', userAgent: 'Browser', locale: 'en' as const, requestKey: null };
 const code = async (work: Promise<unknown>) =>
 	((await work.catch((error: unknown) => error)) as { response?: { issues?: Array<{ code: string }> } }).response
 		?.issues?.[0]?.code;
+
+/** Still running whenever this test does. */
+const WELCOME_UNTIL = new Date(Date.now() + 90 * 86_400_000).toISOString();
 
 const welcome = (over: Partial<Coupon> = {}) =>
 	Coupon.parse({
@@ -20,7 +24,7 @@ const welcome = (over: Partial<Coupon> = {}) =>
 		value: 5,
 		capINR: 500,
 		audience: { kind: 'firstOrder' },
-		validUntil: '2027-03-31T18:29:59.000Z',
+		validUntil: WELCOME_UNTIL,
 		newsletterWelcome: true,
 		...over,
 	});
@@ -65,6 +69,7 @@ async function harness(coupon: Coupon | null = welcome()) {
 	const layouts = await homePages();
 	const coupons = { findWelcome: vi.fn(async () => coupon) };
 	const notifications = { send: vi.fn(async (_message: unknown) => ({ status: 'sent' })) };
+	const waiting = waitingMessagesInMemory();
 	const newsletter = new NewsletterService(
 		h.service,
 		h.links,
@@ -75,6 +80,7 @@ async function harness(coupon: Coupon | null = welcome()) {
 		h.transactions as never,
 		CONSENT_CONFIG as never,
 		layouts.repo,
+		waiting.service,
 	);
 	const rows = () => [...h.store.events.values()];
 	const confirmToken = () => {
@@ -82,7 +88,7 @@ async function harness(coupon: Coupon | null = welcome()) {
 		const url = calls.at(-1)?.[0].variables.confirm_url as string;
 		return new URL(url).searchParams.get('confirm') as string;
 	};
-	return { ...h, newsletter, coupons, notifications, confirmToken, layouts, rows };
+	return { ...h, newsletter, coupons, notifications, confirmToken, layouts, rows, waiting };
 }
 
 describe('the newsletter for guests (consent brief, 23 Dec 2026)', () => {
@@ -114,7 +120,7 @@ describe('the newsletter for guests (consent brief, 23 Dec 2026)', () => {
 				capINR: 500,
 				minOrderINR: 0,
 				firstOrderOnly: true,
-				validUntil: '2027-03-31T18:29:59.000Z',
+				validUntil: WELCOME_UNTIL,
 			},
 			couponEnded: false,
 		});
@@ -123,7 +129,9 @@ describe('the newsletter for guests (consent brief, 23 Dec 2026)', () => {
 			source: 'newsletter_confirm',
 			wording: { key: 'newsletter_box' },
 		});
-		expect(h.notifications.send.mock.calls[0]?.[0]).not.toHaveProperty('idempotencyKey');
+		expect(h.notifications.send).toHaveBeenCalledWith(
+			expect.objectContaining({ idempotencyKey: expect.stringMatching(/^newsletter_confirm:mc_/) }),
+		);
 		// The same request again sends once: it carries the request's key.
 		await h.newsletter.subscribe({ email: 'riya@example.com' }, null, { ...meta, requestKey: 'rk' });
 		expect(h.notifications.send).toHaveBeenLastCalledWith(
@@ -131,6 +139,68 @@ describe('the newsletter for guests (consent brief, 23 Dec 2026)', () => {
 		);
 		// Opened again within its days: "You're already on the list", with the coupon again.
 		expect((await h.newsletter.confirm(h.confirmToken(), meta)).status).toBe('already');
+	});
+
+	describe('when the server stops after saving the request', () => {
+		const email = 'late@example.com';
+		const bengali = { ...meta, locale: 'bn' as const, requestKey: 'rk' };
+		/** The request is saved, and its email waits; answers the round of another copy. */
+		const left = async (again = false) => {
+			const h = await harness();
+			if (again) await h.newsletter.subscribe({ email }, null, meta);
+			h.notifications.send.mockClear();
+			const stopped = vi.spyOn(h.waiting.service, 'send').mockRejectedValueOnce(new Error('the server stopped'));
+			await expect(h.newsletter.subscribe({ email }, null, bengali)).rejects.toThrow('the server stopped');
+			stopped.mockRestore();
+			expect([h.notifications.send.mock.calls.length, h.waiting.rows.size]).toEqual([0, 1]);
+			expect(JSON.stringify([...h.waiting.rows.values()])).not.toContain(email);
+			const round = () => {
+				h.waiting.rows.forEach((row) => (row.heldUntil = 0));
+				return h.waiting.service.round(wholeRound);
+			};
+			return { ...h, round };
+		};
+
+		it.each([false, true])('another copy sends the email, asked for again or not (%s)', async (again) => {
+			const h = await left(again);
+			expect(await h.round()).toBe('finished 1');
+			expect(h.notifications.send).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					destination: email,
+					idempotencyKey: expect.stringMatching(/^newsletter_confirm:mc_.+:rk$/),
+					variables: expect.objectContaining({ confirm_url: expect.stringContaining('/bn/offers?confirm=') }),
+				}),
+			);
+			expect((await h.newsletter.confirm(h.confirmToken(), meta)).status).toBe('confirmed');
+		});
+
+		it('leaves it while another copy is sending it', async () => {
+			const h = await left();
+			h.notifications.send.mockResolvedValueOnce({ status: 'queued' });
+			expect(await h.round()).toBeUndefined();
+			expect(h.waiting.rows.size).toBe(1);
+		});
+
+		it('sends nothing once they confirmed, joined an account or the request is gone', async () => {
+			for (const meanwhile of [{ email: { state: 'on' } }, { guestEmail: null, customerId: 'cus_9' }, null]) {
+				const h = await left();
+				const guest = await h.store.findByGuestEmail(email);
+				vi.spyOn(h.store, 'findById').mockResolvedValueOnce((meanwhile && { ...guest, ...meanwhile }) as never);
+				expect(await h.round()).toBe('finished 1');
+				expect(h.notifications.send).not.toHaveBeenCalled();
+			}
+		});
+	});
+
+	it('keeps a guest confirmed who confirms while asking again', async () => {
+		const h = await harness();
+		await h.newsletter.subscribe({ email: 'g@example.com' }, null, meta);
+		const waits = await h.store.findByGuestEmail('g@example.com');
+		await h.newsletter.confirm(h.confirmToken(), meta);
+		// What this request read just before they confirmed.
+		vi.spyOn(h.store, 'findByGuestEmail').mockResolvedValueOnce(waits).mockResolvedValueOnce(waits);
+		await h.newsletter.subscribe({ email: 'g@example.com' }, null, meta);
+		expect((await h.store.findByGuestEmail('g@example.com'))?.email.state).toBe('on');
 	});
 
 	it('asks again: a waiting guest’s wait starts over; a confirmed guest gets the link again', async () => {
@@ -228,6 +298,20 @@ describe('the newsletter for guests (consent brief, 23 Dec 2026)', () => {
 		}
 		const stop = h.links.sign({ kind: 'stop', recordId: 'mc', channel: 'email', fingerprint: 'f' });
 		expect(await code(h.newsletter.confirm(stop, meta))).toBe('newsletter_link_invalid');
+	});
+
+	it('says yes for no other email than the one asked: an account’s email changed at that very moment is refused', async () => {
+		const h = await harness();
+		h.customers.add(customerFixture());
+		const moved = customerFixture({ email: 'new@example.com' });
+		const hold = vi.spyOn(h.customers, 'hold');
+		hold.mockResolvedValueOnce(moved);
+		expect(await code(h.newsletter.subscribe({}, 'cus_1', meta))).toBe('offers_address_changed');
+		// Typed by somebody signed out: the account's owner confirms by the link.
+		await h.newsletter.subscribe({ email: 'riya@example.com' }, null, meta);
+		hold.mockResolvedValueOnce(moved);
+		expect(await code(h.newsletter.confirm(h.confirmToken(), meta))).toBe('newsletter_link_invalid');
+		expect(h.rows()).toEqual([]);
 	});
 
 	it('turns email offers on at once when signed in: no email, no coupon', async () => {

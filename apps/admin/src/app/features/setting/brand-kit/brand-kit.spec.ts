@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BrandGateway } from '@core/brand/brand.gateway';
@@ -30,12 +30,14 @@ const SAVED = {
 	apps: { android: '', ios: '' },
 	themeColor: '#417394',
 	adminThemeColor: '#0da487',
+	updatedAt: '2026-12-31T10:00:00.000Z' as string | null,
 };
+const LATER = '2027-01-02T10:00:00.000Z';
 
 const setup = (saved = SAVED, check: unknown = { found: true, name: 'Shop app' }) => {
 	const gateway = {
 		settings: () => of(saved),
-		save: vi.fn((value: unknown) => of(value)),
+		save: vi.fn((value: unknown) => of({ ...(value as object), updatedAt: LATER }) as unknown),
 		checkAppLink: vi.fn(() => (check instanceof Error ? throwError(() => check) : of(check))),
 	};
 	const media = { get: vi.fn((id: string) => of({ id })) };
@@ -157,6 +159,42 @@ describe('BrandKit', () => {
 		gateway.save.mockReturnValueOnce(throwError(() => new Error('400')));
 		page.save();
 		expect(notifier.showError).toHaveBeenCalledWith('brand_rejected');
+	});
+
+	it('names the kit it was filled from, and after its own save the one that save made', () => {
+		const { page, gateway, notifier } = setup();
+		page.save();
+		page.save();
+		const copies = gateway.save.mock.calls.map(([kit]) => (kit as { expectedUpdatedAt: string }).expectedUpdatedAt);
+		expect(copies).toEqual([SAVED.updatedAt, LATER]);
+		// Somebody else saved first: what was typed stays, and the one notice for a failed call has said so.
+		const issues = [
+			{ path: ['expectedUpdatedAt'], code: 'stale_revision', message: 'Someone else saved this first' },
+		];
+		gateway.save.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })));
+		page.form.patchValue({ shopName: 'Typed' });
+		page.save();
+		expect([page.saving(), page.form.controls.shopName.value]).toEqual([false, 'Typed']);
+		expect(notifier.showError).not.toHaveBeenCalled();
+	});
+
+	it('sends one save at a time', () => {
+		const { page, gateway } = setup();
+		const answer = new Subject<unknown>();
+		gateway.save.mockReturnValueOnce(answer);
+		page.save();
+		page.save();
+		expect([page.saving(), gateway.save.mock.calls.length]).toEqual([true, 1]);
+		answer.next({ updatedAt: LATER });
+		expect(page.saving()).toBe(false);
+	});
+
+	it('adds nothing to the notice that names the wrong profile address', () => {
+		const { page, gateway, notifier } = setup();
+		const issues = [{ path: ['socials', 'facebook'], message: 'social_address_wrong' }];
+		gateway.save.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })));
+		page.save();
+		expect(notifier.showError).not.toHaveBeenCalled();
 	});
 
 	it('loads the loaders and their file addresses, and saves the list with the kit', () => {

@@ -80,8 +80,9 @@ export class ReturnsGateway {
 	deleteDraft(id: string): Observable<void> {
 		return this.http.delete<void>(this.note(id));
 	}
-	issue(id: string, version: number): Observable<CreditNote> {
-		return this.http.post<CreditNote>(this.note(id, '/issue'), { version });
+	/** Date rules, QG: `commercial` is the kind of note the page showed; the API refuses if it is another one by now. */
+	issue(id: string, version: number, commercial: boolean): Observable<CreditNote> {
+		return this.http.post<CreditNote>(this.note(id, '/issue'), { version, commercial });
 	}
 	cancelChecks(id: string): Observable<CreditNoteCancelChecks> {
 		return this.http.get<CreditNoteCancelChecks>(this.note(id, '/cancel-checks'));

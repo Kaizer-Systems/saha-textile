@@ -28,12 +28,15 @@ import {
 	type CashRepository,
 	type CompanyRepository,
 	type LocationRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { gstLaw } from '../gst/gst-law-entries';
@@ -139,6 +142,13 @@ export class PettyService {
 		};
 	}
 
+	/** One petty expense, for someone who sees its box. */
+	async one(id: string, principal: AuthenticatedPrincipal | undefined): Promise<PettyExpense> {
+		const expense = stillThere(await this.repo.petty(id));
+		await this.cash.boxIn(expense.boxId, await this.cash.access(principal));
+		return expense;
+	}
+
 	/** O4 "Pay from the till": numbered, posted to its head (with input GST on a GST bill), from the box's open sheet. */
 	async pay(
 		write: PettyExpenseWrite,
@@ -153,8 +163,9 @@ export class PettyService {
 		const chart = await this.ledger.chart();
 		const head = ledgersUnder(chart, 'petty_expenses').find((l) => l.id === write.headLedgerId);
 		if (!head) throw refuse('not_a_petty_head');
-		if (write.gst)
-			await checkDay(this.dates, 'petty.billDate', write.gst.billDate, principal, { now, path: 'gst.billDate' });
+		const stamp = write.gst
+			? await checkDay(this.dates, 'petty.billDate', write.gst.billDate, principal, { now, path: 'gst.billDate' })
+			: null;
 		const gst = write.gst ? await this.gstOf(write.gst, write.amountPaise, box.locationId, head.id) : null;
 		const today = istDay(now);
 		const id = `pc_${randomUUID()}`;
@@ -176,8 +187,7 @@ export class PettyService {
 			...photoKeys,
 		];
 		await this.register.refuseIfSeen(billKeys, null);
-		let same: string | null = null;
-		const paying = this.tx.withTransaction(async (context) => {
+		const paid = async (context: TransactionContext) => {
 			// Closed since the checks: nothing is paid from a closed till.
 			const sheet = await this.repo.openSheet(box.id, context);
 			if (!sheet) throw new ConflictException(accountsRefusal('cash_sheet_not_open'));
@@ -197,7 +207,9 @@ export class PettyService {
 			);
 			// A payment that names no supplier's bill has nothing to know it by: the same payee and amount on one day is
 			// asked about, in the same turn, and goes on with the reason (kept in the edit log).
-			same = write.gst ? null : await this.repo.pettySameOn(today, write.paidTo, write.amountPaise, context);
+			const same = write.gst
+				? null
+				: await this.repo.pettySameOn(today, write.paidTo, write.amountPaise, context);
 			if (same && !write.sameAgainReason)
 				throw new ConflictException(accountsRefusal('petty_same_payment', { number: same }));
 			const number = await this.numbers.issue(
@@ -215,6 +227,8 @@ export class PettyService {
 					narration: `Petty expense · ${head.name} · ${write.paidTo}`,
 					source: { type: 'pettyExpense', id, number },
 					key: `pettyExpense:${id}`,
+					stamp,
+					party: write.paidTo,
 					kind: 'payment',
 					by: access.userId,
 					context,
@@ -247,17 +261,24 @@ export class PettyService {
 				context,
 				now,
 			);
+			await this.log.append(
+				access.userId,
+				'cash.petty.pay',
+				'pettyExpense',
+				id,
+				[],
+				{
+					number: row.number,
+					amountPaise: row.amountPaise,
+					box: box.name,
+					...(same ? { besides: same, reason: write.sameAgainReason } : {}),
+					...overLimitFacts(row.cashOverLimit),
+				},
+				context,
+			);
 			return row;
-		});
-		const expense = await paying.catch(this.register.rethrow(null));
-		await this.log.append(access.userId, 'cash.petty.pay', 'pettyExpense', id, [], {
-			number: expense.number,
-			amountPaise: expense.amountPaise,
-			box: box.name,
-			...(same ? { besides: same, reason: write.sameAgainReason } : {}),
-			...overLimitFacts(expense.cashOverLimit),
-		});
-		return expense;
+		};
+		return addingOnce(this.tx, 'pettyExpense', paid, (added) => added).catch(this.register.rethrow(null));
 	}
 
 	/**
@@ -340,7 +361,7 @@ export class PettyService {
 		if (box.kind !== 'fixed_float') throw refuse('not_a_fixed_float');
 		if (!isBank(await this.ledger.chart(), write.fromLedgerId)) throw refuse('cash_move_needs_bank');
 		const refillId = `rfl_${randomUUID()}`;
-		await this.tx.withTransaction(async (context) => {
+		const refilled = async (context: TransactionContext) => {
 			const spent = await this.repo.pettySinceRefill(box.id, context);
 			await this.cash.post(
 				{
@@ -365,10 +386,17 @@ export class PettyService {
 				refillId,
 				context,
 			);
-		});
-		await this.log.append(access.userId, 'cash.petty.refill', 'cashBox', box.id, [], {
-			amountPaise: write.amountPaise,
-		});
+			await this.log.append(
+				access.userId,
+				'cash.petty.refill',
+				'cashBox',
+				box.id,
+				[],
+				{ amountPaise: write.amountPaise },
+				context,
+			);
+		};
+		await addingOnce(this.tx, 'pettyRefill', refilled, () => ({ id: refillId }));
 		return this.refillPreview(boxId, principal);
 	}
 }

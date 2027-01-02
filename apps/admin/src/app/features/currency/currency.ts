@@ -4,6 +4,7 @@ import { RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -15,6 +16,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { AdminCurrencyRow, AdminFxOverview, FxRateSource, FxSettings } from '@saha-textile/contracts';
 
@@ -36,7 +38,7 @@ interface FxDraft {
 	selector: 'app-currency',
 	templateUrl: './currency.html',
 	styleUrls: ['./currency.scss'],
-	imports: [WholeNumbersPipe, PageWrapper, FormFields, FormsModule, RouterModule, TranslocoModule],
+	imports: [WholeNumbersPipe, PageWrapper, FormFields, FormsModule, ReadFailed, RouterModule, TranslocoModule],
 })
 export class Currency {
 	private readonly gateway = inject(FxGateway);
@@ -242,10 +244,17 @@ export class Currency {
 	}
 }
 
-/** The server's refusal as words: `fx_err_<code>`, else the shipping pages' general line. */
+const FX_REFUSALS: readonly string[] = [
+	'stale_revision',
+	'super_admin_only',
+	'fxaas_not_approved',
+	'rate_required',
+	'home_currency',
+];
+
+/** The server's refusal as words: `fx_err_<code>`, else as the shipping pages say it (that no answer came, or a general line). */
 export function fxProblemKey(error: unknown): string {
-	const known = ['stale_revision', 'super_admin_only', 'fxaas_not_approved', 'rate_required', 'home_currency'];
-	const code = refusalCodes(error).find((candidate) => known.includes(candidate));
+	const code = lostCodeOf(error) ? null : refusalCodes(error).find((candidate) => FX_REFUSALS.includes(candidate));
 	return code ? `fx_err_${code}` : shippingProblemKey(error);
 }
 
@@ -254,7 +263,7 @@ export function fxProblemText(
 	error: unknown,
 	transloco: { translate: (key: string, params?: Record<string, string>) => string },
 ): string {
-	const stale = staleSave(error);
+	const stale = lostCodeOf(error) ? null : staleSave(error);
 	return stale
 		? staleSaveText(stale, 'fx_err', (key, params) => transloco.translate(key, params))
 		: transloco.translate(fxProblemKey(error));

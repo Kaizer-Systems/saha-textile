@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { EnteredINR, Id, IsoDateTime } from './common';
+import { EnteredINR, Id, IsoDateTime, SignedEnteredINR } from './common';
+import { FileImportStart, FileImportView } from './file-imports';
 import { IsoDate } from './purchasing';
 
 /**
@@ -25,12 +26,16 @@ export type ParcelRowReason = z.infer<typeof ParcelRowReason>;
 export const BillMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month_shape' });
 export type BillMonth = z.infer<typeof BillMonth>;
 
-/** One row of the partner's list (or a parcel picked by hand), with the parcel it matched or why it matches none. */
+/**
+ * One row of the partner's list (or a parcel picked by hand), with the parcel it matched or why it matches none. Each is a
+ * record of its own, so a bill takes a list of any length.
+ */
 export const BillParcelRow = z.object({
-	/** As the partner's list writes it; a parcel picked by hand carries its own. */
-	trackingNumber: z.string().trim().min(1).max(60),
-	/** What the partner charged for it, before GST, as the list says. */
-	amountINR: z.number().nonnegative(),
+	id: Id,
+	/** As the partner's list writes it, however long, and empty where it has none; a parcel picked by hand carries its own. */
+	trackingNumber: z.string(),
+	/** What the partner charged for it before GST, below nil where something was given back; null where the list can't be read. */
+	amountINR: SignedEnteredINR.nullable(),
 	shipmentId: Id.nullable().default(null),
 	orderId: Id.nullable().default(null),
 	/** `ST-2611-775359/P1`. */
@@ -45,6 +50,22 @@ export const BillParcelRow = z.object({
 });
 export type BillParcelRow = z.infer<typeof BillParcelRow>;
 
+/** One row as it is kept: what the card shows of it, and what it is found by. */
+export const KeptParcelRow = BillParcelRow.omit({ amountINR: true, chargedINR: true }).extend({
+	expenseBillId: Id,
+	/** The list it came with, which is the id of its import; null for a parcel picked by hand. */
+	listId: Id.nullable(),
+	/** Its row in the list. A parcel picked by hand has the moment it was picked: it stands after them all. */
+	place: z.number().int().positive(),
+	/** Its tracking number as numbers are compared; null where the list has none. */
+	key: z.string().min(1).nullable(),
+	/** Whether it is the first, the second … row of that number in its list: a reason given to the second stays there. */
+	time: z.number().int().positive(),
+	amountPaise: z.number().int().nullable(),
+	chargedPaise: z.number().int().nullable(),
+});
+export type KeptParcelRow = z.infer<typeof KeptParcelRow>;
+
 /** A bill's link to its parcels: itemised (DB1) or kept as one sum (DB2). One per expense bill. */
 export const BillParcels = z.object({
 	id: Id,
@@ -53,12 +74,14 @@ export const BillParcels = z.object({
 	/** The bill date's month: where a one-sum bill counts in full. */
 	month: BillMonth,
 	mode: z.enum(['itemised', 'one_sum']),
-	/** The list it came from: its file name and how many rows it had. */
+	/** Which of the lists brought in for the bill counts: the id of its import. Null where only parcels picked by hand do. */
+	listId: Id.nullable().default(null),
+	/** That list: its file name and how many rows it had. */
 	source: z
-		.object({ fileName: z.string().max(200), rowCount: z.number().int().nonnegative() })
+		.object({ fileName: z.string().max(255), rowCount: z.number().int().nonnegative() })
 		.nullable()
 		.default(null),
-	rows: z.array(BillParcelRow).max(5_000).default([]),
+	/** Grows with every change of the link or of one of its rows. */
 	version: z.number().int().nonnegative(),
 	updatedAt: IsoDateTime,
 	updatedBy: Id.nullable(),
@@ -71,8 +94,8 @@ export type BillParcels = z.infer<typeof BillParcels>;
  * bills matched at the same moment both show it.
  */
 export const BillParcelRepeat = z.object({
-	/** The row's place in the link's rows, from 0. */
-	row: z.number().int().nonnegative(),
+	/** The row's id. */
+	row: Id,
 	expenseBillId: Id.nullable(),
 	number: z.string().nullable(),
 	billNumber: z.string().nullable(),
@@ -82,13 +105,19 @@ export type BillParcelRepeat = z.infer<typeof BillParcelRepeat>;
 /** Which headings of a partner's list hold what, picked once per partner and remembered (DB1). */
 export const DeliveryListColumns = z.object({
 	supplierId: Id,
-	tracking: z.string().trim().min(1).max(80),
-	amount: z.string().trim().min(1).max(80),
+	tracking: z.string().min(1),
+	amount: z.string().min(1),
 	updatedAt: IsoDateTime,
 });
 export type DeliveryListColumns = z.infer<typeof DeliveryListColumns>;
 
-/** What the card shows: the bill, its link, the rows' sums against the bill, and the partner's remembered headings. */
+export const BillParcelsQuery = z.object({ page: z.coerce.number().int().positive().default(1) });
+export type BillParcelsQuery = z.infer<typeof BillParcelsQuery>;
+
+/**
+ * What the card shows: the bill, its link, one page of its rows, what all of them add up to against the bill, the partner's
+ * remembered headings, and the list that is being brought in for it.
+ */
 export const BillParcelsView = z.object({
 	bill: z.object({
 		id: Id,
@@ -106,6 +135,8 @@ export const BillParcelsView = z.object({
 		deliversParcels: z.boolean(),
 	}),
 	match: BillParcels.nullable(),
+	/** 50 a page, the list's in its own order and then the parcels picked by hand; `totals.rows` is how many there are. */
+	rows: z.array(BillParcelRow),
 	totals: z.object({
 		rows: z.number().int().nonnegative(),
 		matched: z.number().int().nonnegative(),
@@ -118,22 +149,20 @@ export const BillParcelsView = z.object({
 		/** The rows less the bill's taxable value: 0 when they add up. */
 		differenceINR: z.number(),
 	}),
+	/** Of the rows on this page. */
 	repeats: z.array(BillParcelRepeat),
 	columns: DeliveryListColumns.nullable(),
+	importing: FileImportView.nullable(),
 });
 export type BillParcelsView = z.infer<typeof BillParcelsView>;
 
-/** DB1: the partner's list as read in the browser, with the headings picked for it. */
-export const BillParcelsUpload = z.object({
-	fileName: z.string().trim().min(1).max(200),
-	columns: z.object({ tracking: z.string().trim().min(1).max(80), amount: z.string().trim().min(1).max(80) }),
-	rows: z
-		.array(z.object({ trackingNumber: z.string().trim().min(1).max(60), amountINR: z.number().nonnegative() }))
-		.min(1)
-		.max(5_000),
-	version: z.number().int().nonnegative().nullable(),
-});
-export type BillParcelsUpload = z.infer<typeof BillParcelsUpload>;
+/** DB1: the partner's list, a file of any length, before its first part is sent. */
+export const BillParcelsImport = FileImportStart;
+export type BillParcelsImport = z.infer<typeof BillParcelsImport>;
+
+/** DB1: what a person says to a marked row of the list: the amount it is to count with. */
+export const ParcelRowAnswer = z.strictObject({ amountINR: SignedEnteredINR });
+export type ParcelRowAnswer = z.infer<typeof ParcelRowAnswer>;
 
 /** DB1: parcels picked by hand, each with what the bill charged for it. */
 export const BillParcelsPick = z.object({
@@ -146,13 +175,12 @@ export const BillParcelsPick = z.object({
 export type BillParcelsPick = z.infer<typeof BillParcelsPick>;
 
 /**
- * Q4 A: a row that matches no parcel gets a reason (other with a note), or loses it. A parcel charged for again takes
- * its reason on one row, named by its place in the list (`row`), since both rows carry the same tracking number.
+ * Q4 A: a row that matches no parcel gets a reason (other with a note), or loses it; so do the other rows of its tracking
+ * number that match none. A parcel charged for again takes its reason on the one row named.
  */
 export const BillParcelsReason = z
 	.object({
-		trackingNumber: z.string().trim().min(1).max(60),
-		row: z.number().int().nonnegative().optional(),
+		row: Id,
 		reason: ParcelRowReason.nullable(),
 		note: z.string().trim().max(200).nullable().default(null),
 		version: z.number().int().nonnegative(),

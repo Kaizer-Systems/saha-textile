@@ -16,7 +16,7 @@ import type {
 
 import type { TransactionContext } from './transaction-manager.port';
 
-/** An operator's level and status, with the names a grant's audit row and checks need. */
+/** An operator's level and status, with the names a grant's audit row and checks need, and when it last changed. */
 export interface AdminUserStanding {
 	id: string;
 	role: AdminUserAuthState['role'];
@@ -24,6 +24,10 @@ export interface AdminUserStanding {
 	email: string | null;
 	staffId: string | null;
 	displayName: string | null;
+	firstName: string | null;
+	surname: string | null;
+	/** The account's last change; signing in is none. Null on an account nobody has changed since it was brought in. */
+	updatedAt: string | null;
 }
 
 /**
@@ -45,6 +49,7 @@ export interface AuthSessionRepository {
 	/** Matches the token a session was rotated AWAY from — a hit means replay. */
 	findByPreviousRefreshTokenHash(hash: string): Promise<AuthSession | null>;
 	listActiveForUser(userId: string, audience?: SessionAudience): Promise<AuthSession[]>;
+	/** Joins the caller's transaction. */
 	create(session: AuthSession): Promise<AuthSession>;
 	/**
 	 * Atomic rotation: consume the current token, issue the next one in the family, and
@@ -66,6 +71,15 @@ export interface AuthSessionRepository {
 	/** Reuse detection and password/role changes revoke a whole family at once. */
 	revokeFamily(refreshFamilyId: string, reason: SessionRevokeReason, at: string): Promise<number>;
 	revokeAllForUser(userId: string, reason: SessionRevokeReason, at: string): Promise<number>;
+	/**
+	 * Ends every other session of the same person in the same app, in one write, and answers how many. Joins the
+	 * caller's transaction.
+	 */
+	revokeOthers(
+		keep: Pick<AuthSession, 'id' | 'userId' | 'audience'>,
+		reason: SessionRevokeReason,
+		at: string,
+	): Promise<number>;
 	touch(sessionId: string, lastSeenAt: string): Promise<void>;
 	/**
 	 * Admin presence: the operator was active at `at` (typing or clicking in the admin). Only the
@@ -145,7 +159,7 @@ export interface OAuthStateRepository {
 export interface PasswordResetTokenRepository {
 	/** Joins the caller's transaction when there is one. */
 	create(token: PasswordResetToken): Promise<PasswordResetToken>;
-	/** Spends a password-reset link once (never an activation link). */
+	/** Spends a password-reset link once (never an activation link). Joins the caller's transaction. */
 	consume(tokenHash: string, at: string): Promise<PasswordResetToken | null>;
 	/** Reads a link by its hash without spending it: what the activation page shows, and why a link did nothing. */
 	findByHash(tokenHash: string): Promise<PasswordResetToken | null>;
@@ -157,6 +171,11 @@ export interface PasswordResetTokenRepository {
 	 */
 	endActivations(userId: string, at: string, how: 'used' | 'expired', exceptId?: string): Promise<number>;
 	/**
+	 * Ends the usable time of every link still open for a user, password-reset and activation alike, as staff disable or
+	 * lock the account: each reads "expired" from then on. Joins the caller's transaction. Returns how many were ended.
+	 */
+	expireAllForUser(userId: string, at: string): Promise<number>;
+	/**
 	 * Spends every unused token for a user — password-reset and customer-activation links alike,
 	 * since activation reuses this store. Joins the caller's transaction. Returns how many were spent.
 	 */
@@ -166,9 +185,12 @@ export interface PasswordResetTokenRepository {
 
 export interface EmailVerificationTokenRepository {
 	create(token: EmailVerificationToken): Promise<EmailVerificationToken>;
+	/** Spends a "verify your email" link once. Joins the caller's transaction. */
 	consume(tokenHash: string, at: string): Promise<EmailVerificationToken | null>;
 	/** Reads a link by its hash without spending it, to tell the toast why it did nothing. */
 	findByHash(tokenHash: string): Promise<EmailVerificationToken | null>;
+	/** As the password-reset store's: every link still open for a user reads "expired" from then on. */
+	expireAllForUser(userId: string, at: string): Promise<number>;
 	/** Spends every unused verification link for a user. Joins the caller's transaction. Returns how many were spent. */
 	revokeAllForUser(userId: string, at: string): Promise<number>;
 	deleteExpired(now: string): Promise<number>;
@@ -255,9 +277,13 @@ export interface CustomerAuthRepository {
 	 *
 	 * Both are login credentials under `DEC-SIGNUP-VERIFICATION`, and both are verified before
 	 * an account exists — so either identifies its owner exactly as well as the other. The
-	 * caller passes what the person typed; the shape of the value decides which column is read.
+	 * shape of the value decides which column is read.
+	 *
+	 * A phone is passed as it was read (`PhoneReadingPort`), and `typed` as the person typed it, for an account saved
+	 * before numbers were read. With both there, the account of `identifier` is the one. It is one look-up whichever of
+	 * them exists, so its time says nothing.
 	 */
-	findAuthStateByIdentifier(identifier: string): Promise<CustomerAuthState | null>;
+	findAuthStateByIdentifier(identifier: string, typed?: string): Promise<CustomerAuthState | null>;
 	setPasswordHash(customerId: string, passwordHash: string): Promise<void>;
 	/**
 	 * Marks the account's email as proved, only while the account still holds exactly the address that
@@ -286,9 +312,17 @@ export interface CustomerAuthRepository {
 	setStatus(customerId: string, status: CustomerStatus): Promise<void>;
 	/**
 	 * Activation (consent brief, 23 Dec 2026): `pending` → `active` in one conditional write, joining the caller's
-	 * transaction. False when the account is not waiting for activation: an account staff blocked stays blocked.
+	 * transaction. The same write keeps `at` as the moment the customer finished (`Customer.activatedAt`). False when the
+	 * account is not waiting for activation: an account staff blocked stays blocked.
 	 */
-	activatePending(customerId: string): Promise<boolean>;
+	activatePending(customerId: string, at: string): Promise<boolean>;
+	/**
+	 * First command of the step that opens a session: true while the account is still active and its token version is
+	 * the one the sign-in was proved against. It also writes the account's own row, so a new password, a block or a
+	 * deletion saved in the same moment meets this step: one of the two runs again and sees the other.
+	 */
+	holdForSignIn(customerId: string, tokenVersion: number, context?: TransactionContext): Promise<boolean>;
+
 	/** Invalidates every existing access token for this customer. */
 	bumpTokenVersion(customerId: string): Promise<number>;
 	recordSuccessfulLogin(customerId: string, at: string): Promise<void>;
@@ -316,6 +350,15 @@ export interface AdminUserAuthRepository {
 	 * transaction (Users and Roles Q4: the level comes from the role).
 	 */
 	setLevel(adminUserId: string, level: AdminUserAuthState['role'], context?: TransactionContext): Promise<void>;
+	/**
+	 * The same as a customer's `holdForSignIn`; answers with the level and the permission version of that moment, which
+	 * are the ones the session gets. Null when the account was switched off or got a new password meanwhile.
+	 */
+	holdForSignIn(
+		adminUserId: string,
+		tokenVersion: number,
+		context?: TransactionContext,
+	): Promise<Pick<AdminUserAuthState, 'role' | 'permissionsVersion'> | null>;
 	/**
 	 * Changes the status only while it is still `from`. False when it changed meanwhile, so two requests switching the
 	 * same person write one change and one audit row.

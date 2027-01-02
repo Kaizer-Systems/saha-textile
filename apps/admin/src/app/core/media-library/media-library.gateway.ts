@@ -1,3 +1,5 @@
+import type { HttpContext } from '@angular/common/http';
+
 import type {
 	EmailPictureList,
 	EmailPictureQuery,
@@ -154,10 +156,10 @@ export abstract class MediaLibraryGateway {
 	abstract versionsStatus(fileIds: readonly string[]): Observable<MediaVersionsStatus>;
 	/** Removes a version the website does not show (A31). */
 	abstract removeVersion(id: string, versionId: string): Observable<void>;
-	/** A photo's own text (A42): the default alt text and the caption, per language. */
-	abstract saveText(id: string, text: MediaPhotoText): Observable<void>;
-	/** A photo's new web file name: every size is made again under it (a Replace, reason rename, step 3d). */
-	abstract saveWebName(id: string, slug: string): Observable<void>;
+	/** A photo's own text (A42): the default alt text and the caption, per language; `asRead` is what they were on the form. */
+	abstract saveText(id: string, text: MediaPhotoText, asRead: MediaPhotoText): Observable<void>;
+	/** A photo's new web file name, and the one it takes the place of: every size is made again under it (step 3d). */
+	abstract saveWebName(id: string, slug: string, asRead: string): Observable<void>;
 	/** Replace a photo (S7, C08): start, finish the upload, follow it, or stop it. */
 	abstract startReplace(id: string, body: MediaReplaceRequest): Observable<MediaReplaceUpload>;
 	abstract finishReplace(id: string): Observable<MediaReplaceStatus>;
@@ -166,7 +168,8 @@ export abstract class MediaLibraryGateway {
 	/** The point every crop keeps (S10); the photo's Crop versions are then remade around it. */
 	abstract setFocal(id: string, focal: { x: number; y: number } | null): Observable<MediaReplaceStatus>;
 
-	abstract createFolder(body: MediaFolderCreate): Observable<MediaFolderRow>;
+	/** `context`: how the page names one of the folders of an upload (`onceFor`). */
+	abstract createFolder(body: MediaFolderCreate, context?: HttpContext): Observable<MediaFolderRow>;
 	abstract renameFolder(id: string, name: string): Observable<MediaOperationResult>;
 	abstract renameFile(id: string, name: string): Observable<MediaOperationResult>;
 	abstract move(body: MediaMoveRequest): Observable<MediaOperationResult>;

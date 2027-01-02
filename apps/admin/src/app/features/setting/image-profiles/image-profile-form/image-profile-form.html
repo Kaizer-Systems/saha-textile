@@ -2,6 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="title()"
 >
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="query.refetch()" />
+	} @else {
 	<form
 		class="theme-form theme-form-2 mega-form"
 		id="profile_form"
@@ -208,26 +213,22 @@
 						id="profile_min_px"
 						formControlName="minPx"
 					/>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						style="width: auto; min-width: 11rem"
 						id="profile_min_edge"
+						[title]="'profile_min_edge' | transloco"
+						[data]="edgeOptions()"
 						formControlName="minEdge"
-						[attr.aria-label]="'profile_min_edge' | transloco"
-					>
-						<option value="width">{{ 'profile_px_wide' | transloco }}</option>
-						<option value="short">{{ 'profile_px_short' | transloco }}</option>
-					</select>
-					<select
-						class="form-select"
+					/>
+					<select2
+						class="custom-select keep-case"
 						style="width: auto; min-width: 9rem"
 						id="profile_min_mode"
+						[title]="'profile_min_mode' | transloco"
+						[data]="modeOptions()"
 						formControlName="minMode"
-						[attr.aria-label]="'profile_min_mode' | transloco"
-					>
-						<option value="warn">{{ 'profile_warn_only' | transloco }}</option>
-						<option value="refuse">{{ 'profile_refuse' | transloco }}</option>
-					</select>
+					/>
 				</div>
 				<p class="help-text">{{ 'profile_smallest_help' | transloco }}</p>
 			</div>
@@ -373,7 +374,7 @@
 				type="submit"
 				class="btn btn-theme"
 				id="profile_save"
-				[disabled]="saving()"
+				[disabled]="saving() || opened.waiting()"
 			>
 				{{ 'profile_save' | transloco }}
 			</button>
@@ -391,6 +392,7 @@
 			}
 		</p>
 	</form>
+	}
 </app-page-wrapper>
 
 <!-- F02's “Bring older versions up to date”: the theme's confirm popup, as for removing a version. -->

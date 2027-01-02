@@ -1,9 +1,10 @@
 import { Component, OnInit, inject, input, signal } from '@angular/core';
 import { FormControl } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
+import { MEDIA_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { YouTubeGateway } from '@core/media/content-blocks.gateway';
 
 import { Button } from '../button/button';
@@ -24,6 +25,7 @@ import { Button } from '../button/button';
 })
 export class YouTubeVideoField implements OnInit {
 	private readonly gateway = inject(YouTubeGateway);
+	private readonly transloco = inject(TranslocoService);
 
 	/** Holds the validated video id, or null. */
 	readonly control = input.required<FormControl<string | null>>();
@@ -62,8 +64,7 @@ export class YouTubeVideoField implements OnInit {
 			this.matchedTitle.set(video.title);
 			this.control().setValue(video.videoId);
 		} catch (failure) {
-			const body = (failure as { error?: { message?: string } }).error;
-			this.error.set(body?.message ?? 'The video could not be checked.');
+			this.error.set(pageProblem(failure, this.transloco, MEDIA_PAGES, 'product_video_check_failed'));
 			this.control().setErrors({ youtubeNotValidated: true });
 		} finally {
 			this.checking.set(false);

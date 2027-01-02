@@ -12,12 +12,12 @@ function setUp(waiting: string[], sets: Record<string, string[]>) {
 				queue
 					.slice(after === undefined ? 0 : waiting.indexOf(after) + 1)
 					.slice(0, limit)
-					.map((productId) => ({ productId })),
+					.map((productId) => ({ productId, leftCategoryIds: [`left_by_${productId}`] })),
 			),
 			endStockMoved: vi.fn(async (_entry: { productId: string }) => undefined),
 		},
 		prepare: vi.fn(async () => undefined),
-		setsOf: vi.fn(async (productId: string) => sets[productId] ?? []),
+		setsOf: vi.fn(async (productId: string, _leftCategoryIds: readonly string[]) => sets[productId] ?? []),
 		refreshSet: vi.fn(async (_setId: string) => undefined),
 		queueSearch: vi.fn(async (_setIds: readonly string[]) => undefined),
 	};
@@ -38,6 +38,10 @@ describe('sets whose pieces’ stock moved', () => {
 		const { deps, drain } = setUp(['p1', 'p2', 'p3'], { p1: ['s1', 's2'], p2: ['s2'], p3: [] });
 		await expect(drain()).resolves.toEqual({ pieces: 3, sets: 2, failed: [] });
 		expect(deps.prepare).toHaveBeenCalledOnce();
+		expect(deps.setsOf.mock.calls.slice(0, 2)).toEqual([
+			['p1', ['left_by_p1']],
+			['p2', ['left_by_p2']],
+		]);
 		expect(deps.refreshSet.mock.calls).toEqual([['s1'], ['s2']]);
 		expect(deps.queueSearch.mock.calls).toEqual([[['s1', 's2']], [['s2']], [[]]]);
 		expect(ended(deps)).toEqual(['p1', 'p2', 'p3']);

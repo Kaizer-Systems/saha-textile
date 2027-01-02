@@ -512,7 +512,7 @@ export class ShopCheckoutService {
 		for (const [lineId, paise] of promo)
 			built.couponByLine.set(lineId, round2((built.couponByLine.get(lineId) ?? 0) + paise / 100));
 		const promoINR = built.giftPlan.promoPaise / 100;
-		const sold = this.orderLines(built, at);
+		const sold = this.orderLines(built, at, promo);
 		const lines = (await this.returnable?.onLines(sold)) ?? sold;
 		const giftCards: OrderGiftCard[] = [];
 		for (const line of built.cards) {
@@ -692,6 +692,12 @@ export class ShopCheckoutService {
 					}
 					if (quote.wallet && quote.wallet.takesINR > 0)
 						tenders.push(await this.payments.spendWallet(created, quote.wallet, context, now));
+					// "Save to my addresses" with "Name this address" (shop17): with the order, so a press that finds the
+					// order already made saves nothing a second time.
+					await this.addressBook.keepFromOrder(built.customer.id, [
+						{ choice: input.delivery, address: built.delivery },
+						{ choice: input.billing, address: built.billing },
+					]);
 					// Its coupon uses are held from now until it is paid (B-11): two shoppers taking a coupon's last use at
 					// the same moment end with one order at the coupon's price. Near the end of the step on purpose: every
 					// use writes the coupon, which another Pay with the same coupon waits for.
@@ -724,19 +730,7 @@ export class ShopCheckoutService {
 						throw error;
 					}
 				};
-				const made = await this.takingOver(step, input, principal, now, null, left);
-				// "Save to my addresses" with "Name this address" (shop17): saved when Pay made the order, so a press
-				// that found the order already made saves nothing a second time.
-				for (const choice of [input.delivery, input.billing]) {
-					if (choice?.kind === 'new' && choice.saveAs) {
-						await this.addressBook.add(built.customer.id, {
-							...choice.address,
-							label: choice.saveAs,
-							isDefault: false,
-						});
-					}
-				}
-				return made;
+				return await this.takingOver(step, input, principal, now, null, left);
 			} catch (error) {
 				if (isOrderNumberClash(error) && retry < 4) {
 					// B-24: the next try takes another number (a counting format's counter is moved past this one).
@@ -757,13 +751,17 @@ export class ShopCheckoutService {
 		}
 	}
 
-	/** The order's lines, frozen from the cart as the shopper saw it (DEC-ORDER-SNAPSHOT A). */
-	private orderLines(built: Built, at: string): OrderLine[] {
+	/**
+	 * The order's lines, frozen from the cart as the shopper saw it (DEC-ORDER-SNAPSHOT A). `promo` is what promotional
+	 * gift card money pays of each, in paise: every line says its part, 0 included, when the order uses any.
+	 */
+	private orderLines(built: Built, at: string, promo: ReadonlyMap<string, number>): OrderLine[] {
 		const { rateFromINR, markupPercent } = built.conversion;
 		const convert = (amountINR: number) =>
 			built.quote.currency === 'INR' ? amountINR : round2(amountINR * rateFromINR * (1 + markupPercent / 100));
 		return built.goods.flatMap((line, index) => {
 			const fact = built.facts[index]?.facts;
+			const promoINR = promo.size ? (promo.get(line.id) ?? 0) / 100 : undefined;
 			const own: OrderLine = {
 				lineId: line.id,
 				productId: line.productId,
@@ -804,6 +802,7 @@ export class ShopCheckoutService {
 					addOnsZonePriced: false,
 				},
 				couponINR: built.couponByLine.get(line.id) ?? 0,
+				...(promoINR === undefined ? {} : { promoINR }),
 				categoryIds: [...new Set(fact?.categoryPaths.flat() ?? [])],
 				// OD12: made to order as the cart read the product's switch at checkout. Copied value, kept as sold on
 				// purpose: the order line is a snapshot of the sale, so turning the switch off later never changes an
@@ -816,7 +815,10 @@ export class ShopCheckoutService {
 				parentLineId: null,
 				set: null,
 			};
-			return [...setLine(own, line), ...childLines(line, own, convert, built.couponByLine.get(line.id) ?? 0, at)];
+			return [
+				...setLine(own, line),
+				...childLines(line, own, convert, built.couponByLine.get(line.id) ?? 0, at, promoINR),
+			];
 		});
 	}
 
@@ -949,7 +951,7 @@ export class ShopCheckoutService {
 		const couponLines = goods.map((line, index) => ({
 			lineId: line.id,
 			productId: line.productId,
-			categoryIds: [...new Set(facts[index]?.facts.categoryPaths.flat() ?? [])],
+			categoryPaths: facts[index]?.facts.categoryPaths ?? [],
 			tagIds: facts[index]?.product.tags ?? [],
 			amountINR: line.lineTotalINR,
 			// On sale when a sale set the price in the bag, never by reading the sales a second time.

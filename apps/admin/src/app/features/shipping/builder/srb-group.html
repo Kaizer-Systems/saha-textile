@@ -82,28 +82,39 @@
 		</div>
 	</div>
 	@if (condition.field) {
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_condition_operator' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 170px"
+		[title]="'ship_condition_operator' | transloco"
+		[value]="condition.op"
 		[disabled]="readOnly()"
-		[ngModel]="condition.op"
-		(ngModelChange)="setOperator(i, condition, $event)"
+		(update)="setOperator(i, condition, $any($event.value))"
 	>
 		@for (op of operators(condition.field); track op) {
-		<option [ngValue]="op">{{ operatorKey(op) | transloco }}</option>
+		<ng-option
+			[value]="op"
+			[label]="operatorKey(op) | transloco"
+		/>
 		}
-	</select>
+	</select2>
 	} @switch (kind) { @case ('boolean') {
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_condition_value' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 110px"
+		[title]="'ship_condition_value' | transloco"
+		[value]="condition.value"
 		[disabled]="readOnly()"
-		[ngModel]="condition.value"
-		(ngModelChange)="setValue(i, condition, $event)"
+		(update)="setValue(i, condition, $any($event.value))"
 	>
-		<option [ngValue]="true">{{ 'yes' | transloco }}</option>
-		<option [ngValue]="false">{{ 'no' | transloco }}</option>
-	</select>
+		<ng-option
+			[value]="true"
+			[label]="'yes' | transloco"
+		/>
+		<ng-option
+			[value]="false"
+			[label]="'no' | transloco"
+		/>
+	</select2>
 	} @case ('number') {
 	<input
 		class="form-control srb-amt"
@@ -134,76 +145,85 @@
 		(ngModelChange)="setRange(i, condition, 1, $event)"
 	/>
 	} @case ('zone') {
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_condition_value' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 220px"
+		[title]="'ship_condition_value' | transloco"
+		[value]="condition.value ?? ''"
 		[disabled]="readOnly()"
-		[ngModel]="condition.value"
-		(ngModelChange)="setValue(i, condition, $event)"
+		(update)="setValue(i, condition, $any($event.value))"
 	>
-		<option
-			[ngValue]="null"
+		<ng-option
+			value=""
+			[label]="'ship_choose' | transloco"
 			disabled
-		>
-			{{ 'ship_choose' | transloco }}
-		</option>
-		<option value="domestic">{{ 'ship_zone_domestic' | transloco }}</option>
-		<option value="international">{{ 'ship_zone_international' | transloco }}</option>
-	</select>
+		/>
+		<ng-option
+			value="domestic"
+			[label]="'ship_zone_domestic' | transloco"
+		/>
+		<ng-option
+			value="international"
+			[label]="'ship_zone_international' | transloco"
+		/>
+	</select2>
 	} @case ('soldBy') {
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_condition_value' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 220px"
+		[title]="'ship_condition_value' | transloco"
+		[value]="condition.value ?? ''"
 		[disabled]="readOnly()"
-		[ngModel]="condition.value"
-		(ngModelChange)="setValue(i, condition, $event)"
+		(update)="setValue(i, condition, $any($event.value))"
 	>
-		<option
-			[ngValue]="null"
+		<ng-option
+			value=""
+			[label]="'ship_choose' | transloco"
 			disabled
-		>
-			{{ 'ship_choose' | transloco }}
-		</option>
-		<option value="piece">{{ 'ship_sold_by_piece' | transloco }}</option>
-		<option value="metre">{{ 'ship_sold_by_metre' | transloco }}</option>
-	</select>
+		/>
+		<ng-option
+			value="piece"
+			[label]="'ship_sold_by_piece' | transloco"
+		/>
+		<ng-option
+			value="metre"
+			[label]="'ship_sold_by_metre' | transloco"
+		/>
+	</select2>
 	} @case ('category') {
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_condition_value' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 220px"
+		[title]="'ship_condition_value' | transloco"
+		[value]="condition.value ?? ''"
 		[disabled]="readOnly()"
-		[ngModel]="condition.value"
-		(ngModelChange)="setValue(i, condition, $event)"
+		(update)="setValue(i, condition, $any($event.value))"
 	>
-		<option
-			[ngValue]="null"
+		<ng-option
+			value=""
+			[label]="'ship_choose_category' | transloco"
 			disabled
-		>
-			{{ 'ship_choose_category' | transloco }}
-		</option>
+		/>
 		@for (category of categories(); track category.id) {
-		<option [value]="category.id">{{ category.label }}</option>
-		}
-	</select>
-	} @case ('categories') { @let chosen = selectedList(condition.value);
-	<select
-		#many
-		class="form-select"
-		multiple
-		size="4"
-		[attr.aria-label]="'ship_condition_value' | transloco"
-		[disabled]="readOnly()"
-		(change)="pickCategories(i, condition, many)"
-	>
-		@for (category of categories(); track category.id) {
-		<option
+		<ng-option
 			[value]="category.id"
-			[selected]="chosen.includes(category.id)"
-		>
-			{{ category.label }}
-		</option>
+			[label]="category.label"
+		/>
 		}
-	</select>
+	</select2>
+	} @case ('categories') {
+	<select2
+		class="custom-select keep-case"
+		style="width: 280px"
+		[title]="'ship_condition_value' | transloco"
+		[data]="categoryOptions()"
+		[multiple]="true"
+		[value]="categories().length ? $any(condition.value) : null"
+		[placeholder]="'ship_choose' | transloco"
+		[noResultMessage]="'no_data_found' | transloco"
+		[disabled]="readOnly()"
+		(update)="pickCategories(i, condition, $any($event.value))"
+	/>
 	} @case ('text') {
 	<input
 		class="form-control"
@@ -280,15 +300,22 @@
 		</div>
 	</div>
 	@if (current.items.length > 1) {
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_join' | transloco"
-		[ngModel]="current.join"
-		(ngModelChange)="setJoin($event)"
+	<select2
+		class="custom-select keep-case"
+		style="width: 230px"
+		[title]="'ship_join' | transloco"
+		[value]="current.join"
+		(update)="setJoin($any($event.value))"
 	>
-		<option value="all">{{ 'ship_join_all' | transloco }}</option>
-		<option value="any">{{ 'ship_join_any' | transloco }}</option>
-	</select>
+		<ng-option
+			value="all"
+			[label]="'ship_join_all' | transloco"
+		/>
+		<ng-option
+			value="any"
+			[label]="'ship_join_any' | transloco"
+		/>
+	</select2>
 	}
 </div>
 }

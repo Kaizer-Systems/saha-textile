@@ -3,7 +3,7 @@ title: Locations
 description: Warehouses, stores and offices as the software keeps them, the Settings › Locations screens, the default stock location, Works here and Can only look, the header pill, the place mark every admin route carries with its guard and test, and how the admin greys what a person can only look at.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: location warehouse store office short code ships online courier pickup stores page GST registration default stock location works here can only look header pill place mark place guard AtPlace PlaceNamed WithinReach EveryPlaceOnly NotPlaceBound location_out_of_scope location_needed appActsAt appRecordAt look only reach
 source_of_truth:
     - packages/contracts/src/locations.ts
@@ -28,27 +28,27 @@ A location is a place the business works from: a warehouse, a store or an office
 
 ## What a location is
 
-| Property                       | Field                                                                  | Meaning                                                                                                                                             |
-| ------------------------------ | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Name and short code            | `name`, `shortCode`                                                    | The short code is 2 to 6 capitals or digits, unique across locations, and shows on lists.                                                           |
-| Warehouse                      | `warehouse`                                                            | Holds stock.                                                                                                                                        |
-| Store                          | `store`                                                                | Sells at a counter. A store is always a warehouse too: switching Store on switches Warehouse on.                                                    |
-| Office                         | `office`                                                               | Holds no stock. It cannot be combined with Warehouse or Store.                                                                                      |
-| Courier pickup point           | `courierPickup`                                                        | A courier collects parcels here.                                                                                                                    |
-| Ships online orders            | `shipsOnline`                                                          | Online orders can be sent from here, and its free stock counts on the website and on Create order.                                                  |
-| Show on the shop's Stores page | `showOnStoresPage`, `storeLocationId`                                  | Only a store. The location links to the Stores entry the shop's Contact page shows.                                                                 |
-| Address and contact            | `address`, `pin`, `city`, `stateCode`, `phone`                         | A store, and a location on the Stores page, needs its address and PIN code.                                                                         |
-| GST registration               | `gstRegistrationId`                                                    | The registration its sales are billed under. It must be in the location's State.                                                                    |
-| Name on its documents          | `invoiceIdentity`                                                      | The company's name as registered, or the location's own name under the company's.                                                                   |
-| Email, jurisdiction, signature | `email`, `jurisdiction`, `signatureId`                                 | What its documents print. Blank email: the company's. Jurisdiction prints as "Subject to Kolkata jurisdiction". No signature picked: the company's. |
-| Days, hours and shifts         | `hours`, `shifts`                                                      | The days it is open with their hours (closed days are its weekly offs for attendance), and its named shifts.                                        |
-| Cash                           | `counterCashBox`, `pettyCashFloatINR`, `cashLimitINR`, `cashLimitTell` | A counter cash box, the petty cash float, and the cash limit above which "Deposit to bank" goes on the worklist.                                    |
-| Biometric report columns       | `biometricColumns`                                                     | How the attendance machine's report at this location is read.                                                                                       |
-| Active                         | `active`                                                               | A location is never deleted once used. It is switched off.                                                                                          |
+| Property                       | Field                                                                  | Meaning                                                                                                                                                                                                                                                                |
+| ------------------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name and short code            | `name`, `shortCode`                                                    | The short code is 2 to 6 capitals or digits, unique across locations, and shows on lists. A new name also goes to the [ledgers of its cash boxes](../accounts/cash.md), in the same save; one typed for a day to come goes to them [on that day](./detail-changes.md). |
+| Warehouse                      | `warehouse`                                                            | Holds stock.                                                                                                                                                                                                                                                           |
+| Store                          | `store`                                                                | Sells at a counter. A store is always a warehouse too: switching Store on switches Warehouse on.                                                                                                                                                                       |
+| Office                         | `office`                                                               | Holds no stock. It cannot be combined with Warehouse or Store.                                                                                                                                                                                                         |
+| Courier pickup point           | `courierPickup`                                                        | A courier collects parcels here.                                                                                                                                                                                                                                       |
+| Ships online orders            | `shipsOnline`                                                          | Online orders can be sent from here, and its free stock counts on the website and on Create order.                                                                                                                                                                     |
+| Show on the shop's Stores page | `showOnStoresPage`, `storeLocationId`                                  | Only a store. The location links to the Stores entry the shop's Contact page shows.                                                                                                                                                                                    |
+| Address and contact            | `address`, `pin`, `city`, `stateCode`, `phone`                         | A store, and a location on the Stores page, needs its address and PIN code.                                                                                                                                                                                            |
+| GST registration               | `gstRegistrationId`                                                    | The registration its sales are billed under. It must be in the location's State.                                                                                                                                                                                       |
+| Name on its documents          | `invoiceIdentity`                                                      | The company's name as registered, or the location's own name under the company's.                                                                                                                                                                                      |
+| Email, jurisdiction, signature | `email`, `jurisdiction`, `signatureId`                                 | What its documents print. Blank email: the company's. Jurisdiction prints as "Subject to Kolkata jurisdiction". No signature picked: the company's.                                                                                                                    |
+| Days, hours and shifts         | `hours`, `shifts`                                                      | The days it is open with their hours (closed days are its weekly offs for attendance), and its named shifts.                                                                                                                                                           |
+| Cash                           | `counterCashBox`, `pettyCashFloatINR`, `cashLimitINR`, `cashLimitTell` | A counter cash box, the petty cash float, and the cash limit above which "Deposit to bank" goes on the worklist.                                                                                                                                                       |
+| Biometric report columns       | `biometricColumns`                                                     | How the attendance machine's report at this location is read.                                                                                                                                                                                                          |
+| Active                         | `active`                                                               | A location is never deleted once used. It is switched off.                                                                                                                                                                                                             |
 
 The contract is `Location` in `packages/contracts/src/locations.ts`. The rules are pure functions in `packages/core-domain/src/locations/location-rules.ts`; the API checks a save with them and the form shows the same problems.
 
-The first read of the locations makes the first location from Settings › Shop details when none exists and the shop has a GSTIN and an address: "City warehouse", holding stock, a courier pickup point, shipping online orders, in the State of the shop's GSTIN. Two API copies that start together end with one, because the short code is unique.
+The first read of the locations makes the first location from the shop's details when none exists and they hold a GSTIN and an address of their own: "City warehouse", holding stock, a courier pickup point, shipping online orders, in the State of the shop's GSTIN. Two API copies that start together end with one, because the short code is unique.
 
 ## Settings › Locations
 
@@ -89,7 +89,7 @@ The form (`/setting/locations/new`, `/setting/locations/:id`) has two tabs. Savi
 | **Address and contact** | **Address**, **PIN code**, **City**, **State**, **Phone**, **Opening hours**, **Shops and Establishments number**, then what its documents print: **Email on its documents**, **Jurisdiction**, **Signs its documents** and **Name on its documents**.                                                                                                                     |
 | **Billing and books**   | **GST registration** (only registrations in the location's State are offered), **Cost centre** (the location's own name, read-only: every posting carries its location, so each location has its own profit and loss), **Counter cash box**, **Petty cash box, float**, **Cash limit**, **Who is told**, and **Bank accounts used here** for someone with `accounts.edit`. |
 
-A new location starts in the company's home State. Bank deposits and cash moves from a location go only to a bank account ticked under **Bank accounts used here**.
+A new location starts in the company's home State. Bank deposits and cash moves from a location go only to a bank account ticked under **Bank accounts used here**. Save sends the location and the ticks changed there in one request (`banks` with `ticked` and `unticked`, on a new and on a changed location) and saves them in one step: when an account is refused, the location isn't saved either, and what was typed stays on the form. The ticks are greyed, with the reason as their hover name, for someone who doesn't work at the location; on a new one, only someone who works at every location can tick. An account somebody else added or took off meanwhile stays as they left it. Each account turned has its line in the edit log (`bank.account.locations`). Turning one needs `accounts.edit` and working at the location (`location_out_of_scope`), so somebody who works at some locations only adds a new one without ticking an account.
 
 **Days and hours**
 
@@ -111,10 +111,11 @@ The server normalises the kinds first (Store switches Warehouse on; Warehouse or
 | `address_needed`                 | A store, or a location on the Stores page, without its address or PIN code.                                                             |
 | `closes_too_early`               | A day it is open on closes no later than it opens. A row saved that way before is judged once it is changed.                            |
 | `used_cannot_stop_holding_stock` | Warehouse is being switched off on a location that still holds stock. The pieces held there are read when the save would switch it off. |
+| `bank_account_not_found`         | A bank account ticked on the form doesn't exist any more.                                                                               |
 | `shift_in_use`                   | A named shift was removed while employees at the location still work it. The refusal carries the `shift` and the `people`.              |
 | `in_use`                         | The location is being switched off while something is open or held there. The refusal carries each reason with its count (see below).   |
 
-A save names the copy it read (`expectedUpdatedAt`) and is refused when someone else saved first. Every save keeps a version of the location (`locationVersions`), so a document printed later shows the address and name in force on the day it was issued.
+A save names the copy it read (`expectedUpdatedAt`) and is refused when someone else saved first. Every save keeps a version of the location (`locationVersions`), and the name, the address, the State and the registration are kept with the day they held from (`places`), so a document printed later shows those of its own day. A save that changes one of them asks which kind of change it is once papers carry it, and takes the answer as `change` ([When a detail changes](./detail-changes.md)). A move can be told ahead: the new address takes over by itself on its day.
 
 ### Switching a location off
 
@@ -171,7 +172,7 @@ The marks are set on the **Locations** card of Add User and Edit User. Setting t
 
 ## The header pill
 
-The pill in the admin's header shows the location the person is looking at. It lists **All my locations** first (**All locations** for someone who has every one), then the locations the person works at with their Home marked, then the ones they can only look at, each with an eye. Every other active location is listed greyed with a lock and cannot be picked. Below desktop width the pill is a pin with the location's short code.
+The pill in the admin's header shows the location the person is looking at. It lists **All my locations** first (**All locations** for someone who has every one), then the locations the person works at with their Home marked, then the ones they can only look at, each with an eye. Every other active location is listed greyed with a lock and cannot be picked. Past ten locations the menu has a search box, which looks through names and short codes; "All" stays above what it finds. The list shows about eight locations at a time and scrolls, with a line under it that says how many there are. Below desktop width the pill is a pin with the location's short code.
 
 The pill narrows what the screens show and gives a form its starting location. It never decides what the server allows: a record is judged by its own locations. Picking a look-only location puts the eye on the pill, and its hover says nothing can be changed there.
 
@@ -199,24 +200,25 @@ A route may carry several marks, and every one must hold. A route cannot be mark
 
 `PLACE_KINDS` is a closed list. `PlaceResolvers` (`place-resolvers.ts`) holds one resolver for each, and it is the only code that knows which field holds a record's location. A kind added to the list without a resolver does not compile.
 
-| Kind                                                    | The record's locations                                                                             |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `order`                                                 | Every place the order goes from: its ships-from location and each line's own on a split order.     |
-| `stockOutNote`                                          | The note's location. A note of another order is not found.                                         |
-| `taxInvoice`, `creditNote`, `debitNote`                 | The document's location.                                                                           |
-| `orderReturn`                                           | Its tax invoice's location, else its order's locations.                                            |
-| `refundVoucher`, `paymentDispute`                       | The record's location.                                                                             |
-| `eDocument`                                             | Its document's location; a transfer's e-document belongs to both ends; else its order's locations. |
-| `purchaseOrder`                                         | The deliver-to location.                                                                           |
-| `purchaseEntry`, `purchaseReturn`, `adjustmentRequest`  | The record's location.                                                                             |
-| `stockCount`                                            | Its location; a count with none counts every location and belongs to all active ones.              |
-| `transfer`                                              | The sending and the receiving location.                                                            |
-| `expenseBill`, `paymentVoucher`, `selfInvoice`          | The record's location.                                                                             |
-| `fixedAsset`, `govCorrection`, `employee`, `settlement` | The record's location.                                                                             |
-| `cashBox`, `cashSheet`, `cashClaim`                     | The record's location.                                                                             |
-| `cashMove`                                              | The location that sent the cash and the one that takes it in.                                      |
-| `bankAccount`                                           | The locations it is used at; an account linked to none is the whole company's.                     |
-| `voucher`                                               | Every location one of its lines is booked at.                                                      |
+| Kind                                                    | The record's locations                                                                                |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `order`                                                 | Every place the order goes from: its ships-from location and each line's own on a split order.        |
+| `stockOutNote`                                          | The note's location. A note of another order is not found.                                            |
+| `taxInvoice`, `creditNote`, `debitNote`                 | The document's location.                                                                              |
+| `orderReturn`                                           | Its tax invoice's location, else its order's locations; and the location its pieces were received at. |
+| `refundVoucher`, `paymentDispute`                       | The record's location.                                                                                |
+| `eDocument`                                             | Its document's location; a transfer's e-document belongs to both ends; else its order's locations.    |
+| `purchaseOrder`                                         | The deliver-to location.                                                                              |
+| `purchaseEntry`, `purchaseReturn`, `adjustmentRequest`  | The record's location.                                                                                |
+| `stockCount`                                            | Its location; a count with none counts every location and belongs to all active ones.                 |
+| `transfer`                                              | The sending and the receiving location.                                                               |
+| `expenseBill`, `paymentVoucher`, `selfInvoice`          | The record's location.                                                                                |
+| `fixedAsset`, `govCorrection`, `employee`, `settlement` | The record's location.                                                                                |
+| `cashBox`, `cashSheet`, `cashClaim`                     | The record's location.                                                                                |
+| `cashMove`                                              | The location that sent the cash and the one that takes it in.                                         |
+| `bankAccount`                                           | The locations it is used at; an account linked to none is the whole company's.                        |
+| `voucher`                                               | Every location one of its lines is booked at.                                                         |
+| `fileImport`                                            | The location of the record the file is brought in for, such as the expense bill of a list of parcels. |
 
 ### How the guard answers
 
@@ -304,15 +306,15 @@ A form that makes a record at a location offers only the locations the person wo
 | `GET /admin/locations`               | `setting.index`, `accounts.index`, `payroll.index` or `cash.settings` | Not place-bound           | The locations the person may see, each with `people`, `needsBank`, `stockValuePaise` (only with `stock.cost`), `isDefault` and `lookOnly`. |
 | `GET /admin/locations/:id/page`      | `setting.index`                                                       | Named, `see`              | The location's page: its figures, people, open orders and transfers. `stockValuePaise` only with `stock.cost`.                             |
 | `GET /admin/locations/:id/stock`     | `setting.index`                                                       | Named, `see`              | The items held there, a page at a time (`search`, `page`, `pageSize` up to 100); each `valuePaise` only with `stock.cost`.                 |
-| `POST /admin/locations`              | `location.edit`                                                       | Not place-bound           | Add a location.                                                                                                                            |
-| `PUT /admin/locations/:id`           | `location.edit`                                                       | Not place-bound           | Save a location over the copy read.                                                                                                        |
+| `POST /admin/locations`              | `location.edit`                                                       | Within reach, `see`       | Add a location, with the bank accounts ticked (`banks`).                                                                                   |
+| `PUT /admin/locations/:id`           | `location.edit`                                                       | Within reach, `see`       | Save a location over the copy read, with the bank accounts turned (`banks`).                                                               |
 | `POST /admin/locations/:id/active`   | `location.edit`                                                       | Not place-bound           | Switch it off or on.                                                                                                                       |
 | `GET /admin/locations/users/:userId` | `setting.index`                                                       | Not place-bound           | Where an admin user works.                                                                                                                 |
-| `PUT /admin/locations/users/:userId` | `location.edit`                                                       | Not place-bound (a grant) | Set where an admin user works and where they can only look; audited.                                                                       |
+| `PUT /admin/locations/users/:userId` | `location.edit`                                                       | Not place-bound (a grant) | Set where an admin user works and where they can only look; audited. It carries the copy it was filled from, and an older one is refused.  |
 | `GET /admin/me/location`             | Signed in                                                             | Not place-bound           | The header pill.                                                                                                                           |
 | `PUT /admin/me/location`             | Signed in                                                             | Not place-bound           | Move the pill.                                                                                                                             |
 
-Adding and editing locations are settings of the whole company, so they stand behind the permission alone.
+Adding and editing locations are settings of the whole company, so they stand behind the permission alone. Only the bank accounts on the form ask where the person works, which is why these two routes read the person's reach.
 
 ## Collections
 

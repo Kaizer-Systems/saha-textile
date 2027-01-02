@@ -58,7 +58,10 @@ describe('the worklist', () => {
 			'reversal_waiting',
 			'hsn_no_rate',
 			'addon_template_gone',
+			'photo_work_stuck',
+			'customer_not_warned',
 			'pay_by_law',
+			'paper_leaf_missing',
 		]);
 	});
 

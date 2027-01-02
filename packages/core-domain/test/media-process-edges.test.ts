@@ -60,6 +60,7 @@ const asset = (over: Partial<MediaAsset> = {}): MediaAsset =>
 		servesAsPrimary: false,
 		maxDisplayWidth: null,
 		focal: null,
+		processing: { state: 'processing', attempts: 1, error: null, processedAt: null },
 		...over,
 	}) as MediaAsset;
 
@@ -73,7 +74,7 @@ const PROFILES = [
 
 function deps(over: Record<string, unknown> = {}, render?: ImageCodecPort['render']) {
 	return {
-		assets: {},
+		assets: { aboutToWrite: async () => undefined },
 		roles: { list: async () => [...SEEDED_MEDIA_ROLES] },
 		profiles: { list: async () => PROFILES },
 		storage: { upload: vi.fn(async () => undefined), getUrl: (key: string) => `https://cdn.example/${key}` },
@@ -137,8 +138,14 @@ describe('rendering a photo’s versions: the remaining cases', () => {
 				sha256: 'abcdabcd',
 			};
 		};
-		const d = deps({}, render);
+		const warn = vi.fn();
+		const d = deps({ warn }, render);
 		const rendered = await run(d, [making('own_first.as_is'), making('own_second.as_is')]);
+		// The log says which photo and version, and why.
+		expect(warn.mock.calls).toEqual([
+			['Photo med_p: version own_first.as_is not made (Error: render failed)'],
+			['Photo med_p: version own_second.as_is not made (Error: render failed)'],
+		]);
 		expect(rendered.made.map((version) => version.error)).toEqual(['render_failed', 'render_failed']);
 		expect(d.queue.enqueue).toHaveBeenCalledTimes(1);
 		expect(d.queue.enqueue).toHaveBeenCalledWith({
@@ -149,28 +156,35 @@ describe('rendering a photo’s versions: the remaining cases', () => {
 	});
 });
 
+describe('a version that can’t be stored', () => {
+	it('is logged without the address of the file, which holds the photo’s name', async () => {
+		const warn = vi.fn();
+		const upload = async ({ key }: { key: string }) => Promise.reject(new Error(`Failed to store "${key}": 503`));
+		await run(deps({ warn, storage: { upload, getUrl: String } }), [making('own_first.as_is')]);
+		expect(warn).toHaveBeenCalledWith(
+			'Photo med_p: version own_first.as_is not made (Error: Failed to store "a file": 503)',
+		);
+	});
+});
+
 describe('processing a photo with versions: a failure', () => {
 	it('marks it failed field by field when its original can’t be read, and lets the error through', async () => {
-		const settleVersions = vi.fn();
+		const change = vi.fn();
 		const d = {
 			...deps(),
 			assets: {
 				claimForProcessing: async () => asset({ versions: [making('own_warn.as_is')] }),
-				settleVersions,
-				update: vi.fn(),
+				change,
 			},
 			storage: {
+				listKeys: async function* () {},
 				download: async () => Promise.reject(new Error('gone')),
 				upload: vi.fn(),
 				getUrl: (key: string) => key,
 			},
 		};
 		await expect(processMediaAsset(d as never, { assetId: 'med_p', reprocess: true })).rejects.toThrow('gone');
-		expect(settleVersions).toHaveBeenCalledWith(
-			expect.objectContaining({
-				set: { processing: expect.objectContaining({ state: 'failed', error: 'gone' }) },
-			}),
-		);
+		expect(change.mock.calls).toEqual([['med_p', { processing: { state: 'failed', error: 'gone' } }]]);
 	});
 });
 

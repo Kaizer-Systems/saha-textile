@@ -146,18 +146,20 @@ describe('the admin’s gift card routes', () => {
 		expect(giftCards.block).toHaveBeenCalledWith('gc_1', 'Lost', { id: null, name: null });
 	});
 
-	it('keeps the occasions and designs, and a design’s art in two steps', async () => {
+	it('keeps the occasions and designs, each design with its picture in one save', async () => {
 		const catalogue = {
 			listOccasions: vi.fn(async () => ['o']),
 			listDesigns: vi.fn(async () => ['d']),
 			addOccasion: vi.fn(async () => 'o+'),
 			reorderOccasions: vi.fn(async () => undefined),
 			updateOccasion: vi.fn(async () => 'o~'),
-			addDesign: vi.fn(async () => 'd+'),
 			reorderDesigns: vi.fn(async () => undefined),
+		};
+		const pictures = {
+			artUpload: vi.fn(async () => 'upload'),
+			addDesign: vi.fn(async () => 'd+'),
 			updateDesign: vi.fn(async () => 'd~'),
 		};
-		const pictures = { artUpload: vi.fn(async () => 'upload'), artSave: vi.fn(async () => 'art') };
 		const admin = new AdminGiftCardDesignsController(
 			catalogue as never,
 			pictures as never,
@@ -166,18 +168,23 @@ describe('the admin’s gift card routes', () => {
 			} as never,
 		);
 		expect(await admin.list()).toEqual({ occasions: ['o'], designs: ['d'], sold: { o: 3 } });
-		expect(await admin.addOccasion({} as never)).toBe('o+');
-		await admin.orderOccasions({ ids: ['a'] });
-		expect(catalogue.reorderOccasions).toHaveBeenCalledWith(['a']);
-		expect(await admin.saveOccasion('o1', {} as never)).toBe('o~');
-		expect(await admin.addDesign({} as never)).toBe('d+');
-		await admin.orderDesigns({ ids: ['b'] });
-		expect(catalogue.reorderDesigns).toHaveBeenCalledWith(['b']);
-		expect(await admin.saveDesign('d1', {} as never)).toBe('d~');
-		expect(await admin.artUpload('d1', { contentType: 'image/png' })).toBe('upload');
-		expect(await admin.artSave('d1', { key: 'k' }, { userId: 'adm_1' } as never)).toBe('art');
-		expect(await admin.artSave('d1', { key: 'k' })).toBe('art');
-		expect(pictures.artSave).toHaveBeenLastCalledWith('d1', 'k', null);
+		// Each save says who made it, for the edit log.
+		const staff = { userId: 'adm_1' } as never;
+		expect(await admin.addOccasion({} as never, staff)).toBe('o+');
+		expect(catalogue.addOccasion).toHaveBeenCalledWith({}, 'adm_1');
+		const order = { ids: ['a', 'b'], expectedIds: ['b', 'a'] };
+		await admin.orderOccasions(order, staff);
+		expect(catalogue.reorderOccasions).toHaveBeenCalledWith(order, 'adm_1');
+		expect(await admin.saveOccasion('o1', {} as never, staff)).toBe('o~');
+		expect(catalogue.updateOccasion).toHaveBeenCalledWith('o1', {}, 'adm_1');
+		expect(await admin.addDesign({} as never, staff)).toBe('d+');
+		expect(pictures.addDesign).toHaveBeenCalledWith({}, 'adm_1');
+		await admin.orderDesigns(order);
+		expect(catalogue.reorderDesigns).toHaveBeenCalledWith(order, null);
+		expect(await admin.saveDesign('d1', {} as never, staff)).toBe('d~');
+		expect(pictures.updateDesign).toHaveBeenCalledWith('d1', {}, 'adm_1');
+		expect(await admin.artUpload({ contentType: 'image/png' })).toBe('upload');
+		expect(pictures.artUpload).toHaveBeenCalledWith('image/png');
 	});
 });
 

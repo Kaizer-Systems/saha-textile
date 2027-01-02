@@ -21,8 +21,9 @@ import { PayrollRunPage } from './payroll-run-page';
 import type { PayrollRun } from '@saha-textile/contracts';
 
 /**
- * Publish (brief 26 PE1, PE3, PE4): approve and post a draft together; with edited payslips, first what changed, then
- * whether to keep the new figures as the salary from next month.
+ * Publish (brief 26 PE1, PE3, PE4): first whether the month can be posted today; then approve and post a draft
+ * together; with edited payslips, what changed before that, then whether to keep the new figures as the salary from next
+ * month. The answer goes to the API with the approval, and the API keeps the figures.
  */
 
 const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChanges: () => void }) => {
@@ -78,7 +79,6 @@ async function opened(current: ReturnType<typeof run>, options: Options = {}) {
 		step: vi.fn((_month: string, body: { to: string; version: number }) =>
 			of({ ...current, status: body.to, version: body.version + 1 }),
 		),
-		keepFigures: vi.fn(() => of([])),
 		...options.gateway,
 	};
 	TestBed.configureTestingModule({
@@ -239,6 +239,16 @@ describe('what changed on the edited payslips (PE3)', () => {
 	});
 });
 
+/** A posting's answer: one person refused, one the run doesn't hold, and one whose figures were kept. */
+const NOT_KEPT = {
+	...run({ status: 'posted' }),
+	kept: [
+		{ employeeId: 'e1', ok: false, problem: 'revision_not_after_last' },
+		{ employeeId: 'e9', ok: false, problem: null },
+		{ employeeId: 'e2', ok: true, problem: null },
+	],
+};
+
 describe('Publish (PE1, PE3, PE4)', () => {
 	it('offers Publish on a draft to someone who may lock the books, held with no rows or a State missing', async () => {
 		const { fixture } = await opened(run());
@@ -259,11 +269,66 @@ describe('Publish (PE1, PE3, PE4)', () => {
 		await settle(fixture);
 		expect(asked).toEqual([]);
 		expect(gateway.step.mock.calls).toEqual([
-			[page.month(), { to: 'approved', version: 3 }],
+			[page.month(), { to: 'approved', version: 3, publish: { keepFigures: [] } }],
 			[page.month(), { to: 'posted', version: 4 }],
 		]);
-		expect(gateway.keepFigures).not.toHaveBeenCalled();
 		expect([notifier.showSuccess.mock.calls, page.busy()]).toEqual([[['pe_published']], false]);
+	});
+
+	it('says why a month can’t be posted yet before it asks or approves anything, as the API answers at that moment', async () => {
+		const held = { ...editedRun(), postHold: { code: 'payroll_month_not_over', params: { month: '2026-11' } } };
+		const { fixture, page, gateway, notifier, asked } = await opened(editedRun(), { answers: [true, true] });
+		// The page was read earlier: the answer is asked again on the press.
+		gateway.run.mockReturnValue(of(held) as never);
+		el<HTMLButtonElement>(fixture, '#run_publish')?.click();
+		await settle(fixture);
+		expect(notifier.showError.mock.calls).toEqual([
+			[
+				"November 2026 isn't over yet. Its payroll can be posted from the month's last day on, or earlier once only days off are left for everyone on the run.",
+			],
+		]);
+		expect([asked, gateway.step.mock.calls, page.busy()]).toEqual([[], [], false]);
+		// The books' own reason keeps the books' words; and on the day itself it goes through.
+		gateway.run.mockReturnValue(
+			of({ ...held, postHold: { code: 'voucher_problem:period_locked', params: {} } }) as never,
+		);
+		await page.publish(asRun(editedRun()));
+		expect(notifier.showError).toHaveBeenLastCalledWith('That month is locked.');
+		gateway.run.mockReturnValue(of({ ...held, postHold: null }) as never);
+		await page.publish(asRun(editedRun()));
+		expect([asked.length, gateway.step.mock.calls.length]).toEqual([2, 2]);
+	});
+
+	it('says that a draft went out of date since the page was read, and for whom, before it asks or approves anything', async () => {
+		const { fixture, page, gateway, notifier, asked } = await opened(editedRun(), {
+			answers: [true, true],
+			words: {
+				payroll_problem_payroll_prepare_again: 'Prepare it again.',
+				payroll_run_out_of_date_people: 'It would change for {{names}}.',
+			},
+		});
+		const publish = el<HTMLButtonElement>(fixture, '#run_publish');
+		expect(publish?.disabled).toBe(false);
+		const asha = { employeeId: 'e1', name: 'Asha Das', netPaise: 18_070_00, netNowPaise: 17_790_00 };
+		gateway.run.mockReturnValue(of({ ...editedRun(), postHold: null, outOfDate: [asha] }) as never);
+		publish?.click();
+		await settle(fixture);
+		const m = page.money;
+		expect(notifier.showError.mock.calls).toEqual([
+			[`Prepare it again. It would change for Asha Das (${m(18_070_00)} → ${m(17_790_00)}).`],
+		]);
+		expect([asked, gateway.step.mock.calls, page.busy()]).toEqual([[], [], false]);
+		// Read again by then, the page holds the button itself.
+		expect(publish?.disabled).toBe(true);
+		// Nobody's pay differs, only the run's own figures: it names no one.
+		gateway.run.mockReturnValue(of({ ...editedRun(), postHold: null, outOfDate: [] }) as never);
+		await page.publish(asRun(editedRun()));
+		expect(notifier.showError).toHaveBeenLastCalledWith('Prepare it again.');
+		expect([asked, gateway.step.mock.calls]).toEqual([[], []]);
+		// Prepared again: both questions, then it goes through.
+		gateway.run.mockReturnValue(of({ ...editedRun(), postHold: null, outOfDate: null }) as never);
+		await page.publish(asRun(editedRun()));
+		expect([asked.length, gateway.step.mock.calls.length]).toEqual([2, 2]);
 	});
 
 	it('shows what changed first, and changes nothing when that is cancelled or the next question is closed', async () => {
@@ -274,12 +339,19 @@ describe('Publish (PE1, PE3, PE4)', () => {
 			expect(asked[0]).toEqual({
 				icon: 'ri-file-list-3-line',
 				title: 'pe_publish_title',
-				body: 'pe_publish_body',
+				body: 'pe_publish_body_one',
 				params: { n: 1 },
 				yes: 'pe_ok',
 				items: page.changes(asRun(editedRun())),
 			});
 		}
+	});
+
+	it('counts the payslips whose figures changed: one has a sentence of its own', async () => {
+		const both = run({ rows: [editedRow(), { ...editedRow(), employeeId: 'e2', name: 'Rafiq Ali' }] });
+		const { page, asked } = await opened(both, { answers: [false] });
+		await page.publish(asRun(both));
+		expect(asked[0]).toMatchObject({ body: 'pe_publish_body', params: { n: 2 } });
 	});
 
 	it('publishes as edited on No, and keeps the new figures from next month on Yes, naming anyone refused', async () => {
@@ -293,27 +365,44 @@ describe('Publish (PE1, PE3, PE4)', () => {
 			no: 'no',
 			items: ['Asha Das'],
 		});
-		expect([no.gateway.step.mock.calls.length, no.gateway.keepFigures.mock.calls.length]).toEqual([2, 0]);
+		expect(no.gateway.step.mock.calls[0]?.[1]).toMatchObject({ publish: { keepFigures: [] } });
 		expect(no.notifier.showSuccess).toHaveBeenCalledWith('pe_published');
 		const yes = await opened(editedRun(), {
 			answers: [true, true],
 			gateway: {
-				keepFigures: vi.fn(() =>
-					of([
-						{ employeeId: 'e1', ok: false, problem: 'revision_not_after_last' },
-						{ employeeId: 'e9', ok: false, problem: null },
-						{ employeeId: 'e2', ok: true, problem: null },
-					]),
-				),
+				step: vi.fn((_month: string, body: { to: string }) => of(body.to === 'posted' ? NOT_KEPT : run())),
 			},
 		});
 		await yes.page.publish(asRun(editedRun()));
-		expect(yes.gateway.keepFigures).toHaveBeenCalledWith(yes.page.month(), ['e1']);
+		expect(yes.gateway.step.mock.calls[0]?.[1]).toMatchObject({ publish: { keepFigures: ['e1'] } });
 		expect(yes.notifier.showError.mock.calls).toEqual([
 			['Asha Das: A revision must start after the last one.'],
 			["e9: That didn't go through. Try again."],
 		]);
 		expect(yes.notifier.showSuccess).toHaveBeenCalledWith('pe_published');
+	});
+
+	it('names whoever a later Post couldn’t keep the figures of', async () => {
+		const { fixture, notifier } = await opened(run({ status: 'approved', keepFigures: ['e1'] }), {
+			gateway: { step: vi.fn(() => of(NOT_KEPT)) },
+		});
+		el<HTMLButtonElement>(fixture, '#run_post')?.click();
+		await settle(fixture);
+		expect(notifier.showError.mock.calls).toEqual([
+			['Asha Das: A revision must start after the last one.'],
+			["e9: That didn't go through. Try again."],
+		]);
+		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_run_posted');
+	});
+
+	it('asks about next month’s figures only of someone who may edit payroll', async () => {
+		const { page, gateway, asked } = await opened(editedRun(), {
+			permissions: ['payroll.index', 'payroll.approve', 'payroll.post'],
+			answers: [true],
+		});
+		await page.publish(asRun(editedRun()));
+		expect(asked).toHaveLength(1);
+		expect(gateway.step.mock.calls[0]?.[1]).toMatchObject({ publish: { keepFigures: [] } });
 	});
 
 	it('names a refusal to approve or post, and frees the page', async () => {

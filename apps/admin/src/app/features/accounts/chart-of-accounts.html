@@ -33,6 +33,9 @@
 		<div class="col-xl-8">
 			<div class="card">
 				<div class="card-body">
+					@if (chart.isLoadingError()) {
+					<app-read-failed (again)="chart.refetch()" />
+					} @else {
 					<div class="table-responsive">
 						<table class="theme-table no-footer table">
 							<tbody>
@@ -48,6 +51,7 @@
 							</tbody>
 						</table>
 					</div>
+					}
 				</div>
 			</div>
 		</div>
@@ -78,37 +82,47 @@
 					<label
 						class="form-label-title"
 						for="accounts_form_parent"
+						id="accounts_form_parent_label"
 					>
 						{{ 'accounts_under_group' | transloco }}
 					</label>
-					<select
-						class="form-select mb-3"
+					<select2
+						class="custom-select keep-case d-block mb-3"
 						id="accounts_form_parent"
-						[ngModel]="form.parentId"
-						(ngModelChange)="patch({ parentId: $event })"
+						ariaLabelledby="accounts_form_parent_label"
+						[value]="form.parentId"
+						(update)="patch({ parentId: $any($event.value) })"
 					>
 						@for (g of chart.data()?.groups ?? []; track g.id) {
-						<option [value]="g.id">{{ g.name }}</option>
+						<ng-option
+							[value]="g.id"
+							[label]="g.name"
+						/>
 						}
-					</select>
+					</select2>
 					} @else {
 					<label
 						class="form-label-title"
 						for="accounts_form_group"
+						id="accounts_form_group_label"
 					>
 						{{ 'accounts_group' | transloco }}
 					</label>
-					<select
-						class="form-select mb-1"
+					<select2
+						class="custom-select keep-case d-block mb-1"
 						id="accounts_form_group"
+						ariaLabelledby="accounts_form_group_label"
+						[value]="form.groupId"
 						[disabled]="form.system"
-						[ngModel]="form.groupId"
-						(ngModelChange)="patch({ groupId: $event })"
+						(update)="patch({ groupId: $any($event.value) })"
 					>
 						@for (g of chart.data()?.groups ?? []; track g.id) {
-						<option [value]="g.id">{{ g.name }}</option>
+						<ng-option
+							[value]="g.id"
+							[label]="g.name"
+						/>
 						}
-					</select>
+					</select2>
 					@if (form.system) {
 					<small class="help-text d-block mb-3">{{ 'accounts_system_keeps_group' | transloco }}</small>
 					}
@@ -188,7 +202,9 @@
 				{{ node.group.name }}
 			</a>
 		</td>
-		<td class="fw-semibold text-end text-nowrap">{{ node.balancePaise ? drCr(node.balancePaise) : '' }}</td>
+		<td class="fw-semibold text-end text-nowrap">
+			{{ !balances.data() ? '—' : node.balancePaise ? drCr(node.balancePaise) : '' }}
+		</td>
 		<td></td>
 	</tr>
 	@if (isOpen(node.group.id, depth)) { @for (child of node.groups; track child.group.id) {
@@ -209,7 +225,7 @@
 			<span class="badge bg-light text-dark ms-1">{{ 'accounts_switched_off' | transloco }}</span>
 			}
 		</td>
-		<td class="text-end text-nowrap">{{ drCr(row.balancePaise) }}</td>
+		<td class="text-end text-nowrap">{{ balances.data() ? drCr(row.balancePaise) : '—' }}</td>
 		<td class="text-end">
 			@if (canEdit()) {
 			<a

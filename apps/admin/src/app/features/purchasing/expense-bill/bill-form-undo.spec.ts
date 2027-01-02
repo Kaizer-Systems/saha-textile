@@ -122,6 +122,7 @@ async function open(
 				provide: ActivatedRoute,
 				useValue: {
 					paramMap: of(convertToParamMap({ id: 'eb_1' })),
+					queryParamMap: of(convertToParamMap({})),
 					snapshot: { queryParamMap: convertToParamMap({}) },
 				},
 			},

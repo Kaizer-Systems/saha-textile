@@ -8,7 +8,7 @@ import { firstValueFrom, type Observable } from 'rxjs';
 import { InvoicesGateway } from '@core/accounts/invoices.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
-import { dateWords } from '@core/i18n/date-language';
+import { wordsOfDay } from '@core/i18n/date-language';
 import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { openPdf } from '@core/purchasing/purchasing-format';
@@ -39,17 +39,17 @@ export class OrderDocuments {
 	readonly busy = signal(false);
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return wordsOfDay(iso, { day: 'numeric', month: 'short', year: 'numeric' });
 	}
 
 	inr(value: number): string {
 		return `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+	}
+
+	/** The document's name: a credit or debit note that lowers no GST is a commercial one (date rules, QG). */
+	kindKey(doc: OrderDocumentRow): string {
+		if (!doc.commercial) return `doc_kind_${doc.kind}`;
+		return doc.kind === 'creditNote' ? 'doc_kind_commercialCreditNote' : 'doc_kind_commercialDebitNote';
 	}
 
 	/** Where the eye goes: the document's own page, or null when it has none (it opens as a PDF instead). */

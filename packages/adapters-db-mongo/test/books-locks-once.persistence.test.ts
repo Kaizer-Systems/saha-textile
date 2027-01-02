@@ -170,22 +170,21 @@ describe.skipIf(!hasMongoEnv())('the books’ locks, exactly once (integration, 
 			reopenedOn: null,
 		});
 		const key = `${month}:purchases`;
+		const save = (lock: PeriodLock, asRead: string | null) =>
+			transactions.withTransaction((context) =>
+				new MongoPeriodLockRepository().save([lock], new Map([[key, asRead]]), context),
+			);
 		// No row yet: two people lock the month at once.
 		const first = (index: number) =>
-			new MongoPeriodLockRepository()
-				.save([row('locked', `2026-12-23T06:00:0${index}.000Z`, `adm_${index}`)], new Map([[key, null]]))
-				.then(() => index + 1);
+			save(row('locked', `2026-12-23T06:00:0${index}.000Z`, `adm_${index}`), null).then(() => index + 1);
 		const { winner } = await expectOneWinner(2, first, { lost: stale });
 		const stored = (await new MongoPeriodLockRepository().list()).find((l) => l.month === month) as PeriodLock;
 		expect(stored.by).toBe(`adm_${(winner.value as number) - 1}`);
 		// Both read the locked row; one steps it down, the other's change, judged on the old row, is refused.
 		const next = (index: number) =>
-			new MongoPeriodLockRepository()
-				.save(
-					[row('closed_for_staff', `2026-12-23T07:00:0${index}.000Z`, `adm_${index}`)],
-					new Map([[key, stored.at]]),
-				)
-				.then(() => index + 1);
+			save(row('closed_for_staff', `2026-12-23T07:00:0${index}.000Z`, `adm_${index}`), stored.at).then(
+				() => index + 1,
+			);
 		await expectOneWinner(2, next, { lost: stale });
 		const rows = (await new MongoPeriodLockRepository().list()).filter((l) => l.month === month);
 		expect(rows).toHaveLength(1);

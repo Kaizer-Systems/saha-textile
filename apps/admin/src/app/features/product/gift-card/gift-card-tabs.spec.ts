@@ -109,7 +109,7 @@ describe('Products › Gift card’s real tabs', () => {
 	it('leaves the address alone for someone who may open none of the tabs, counting nothing unread', async () => {
 		const { tabs, router } = await open('/product/gift-card/amounts', [], false, false);
 		expect(tabs.tabs()).toEqual([]);
-		expect([tabs.occasionCount(), tabs.designCount()]).toEqual([0, 0]);
+		expect([tabs.occasionCount(), tabs.designCount()]).toEqual(['—', '—']);
 		expect(router.url).toBe('/product/gift-card/amounts');
 	});
 });

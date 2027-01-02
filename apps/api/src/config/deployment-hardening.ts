@@ -22,6 +22,16 @@ export function isStrictDeployment(config: Pick<AppConfig, 'nodeEnv' | 'deployEn
 	return config.nodeEnv === 'production' && config.deployEnv !== 'local';
 }
 
+/**
+ * What a mail from this environment starts its subject with, so a test message in a real Inbox is never taken for a
+ * customer's: nothing in production, where a forgotten `DEPLOY_ENV` counts as production, as above.
+ */
+export function environmentMark(config: Pick<AppConfig, 'nodeEnv' | 'deployEnv'>): string {
+	if (config.deployEnv === 'staging') return '[Staging] ';
+	// A development server and a developer's own computer, which shares its key.
+	return config.deployEnv !== 'development' && isStrictDeployment(config) ? '' : '[Dev] ';
+}
+
 /** Shortest secret accepted in a strict deployment: `openssl rand -hex 32` and up. */
 export const MIN_SECRET_LENGTH = 64;
 

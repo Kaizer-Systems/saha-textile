@@ -179,6 +179,47 @@ describe.skipIf(!hasMongoEnv())('catalog persistence (integration, rs0)', () => 
 			expect(child?.parentCategoryId).toBe(rootCat);
 		});
 
+		it('reads a step’s own moves and new places inside the step, and keeps nothing of a step that fails', async () => {
+			const named = (name: string) => `${TEST_PREFIX}step_${name}_${randomUUID()}`;
+			const from = named('from');
+			const to = named('to');
+			const moved = named('moved');
+			const top = (categoryId: string) =>
+				placement({ categoryId, pathCategoryIds: [categoryId], pathSlugs: [categoryId], isCanonical: true });
+			await placements.save(top(from));
+			await placements.save(top(to));
+			const main = placement({
+				categoryId: moved,
+				parentCategoryId: from,
+				pathCategoryIds: [from, moved],
+				pathSlugs: [from, 'moved'],
+				depth: 1,
+				isCanonical: true,
+			});
+			await placements.save(main);
+			const read = async () => ({
+				main: (await placements.findCanonical(moved))?.pathSlugs,
+				all: (await placements.listForCategory(moved)).length,
+				under: (await placements.listSubtree(main.id)).map((row) => row.pathSlugs),
+			});
+
+			await expect(
+				transactions.withTransaction(async () => {
+					await placements.moveSubtree({ placementId: main.id, newParentCategoryId: to });
+					expect((await read()).main).toEqual([to, 'moved']);
+					throw new Error('the step fails after the move');
+				}),
+			).rejects.toThrow('the step fails after the move');
+			expect((await read()).main).toEqual([from, 'moved']);
+
+			await transactions.withTransaction(async () => {
+				await placements.moveSubtree({ placementId: main.id, newParentCategoryId: to });
+				await placements.save(placement({ categoryId: moved, pathCategoryIds: [moved], pathSlugs: [moved] }));
+				expect(await read()).toEqual({ main: [to, 'moved'], all: 2, under: [[moved], [to, 'moved']] });
+			});
+			expect((await read()).main).toEqual([to, 'moved']);
+		});
+
 		it('refuses a move that would make a placement its own ancestor', async () => {
 			const parentCat = `${TEST_PREFIX}cyc_parent_${randomUUID()}`;
 			const childCat = `${TEST_PREFIX}cyc_child_${randomUUID()}`;
@@ -292,6 +333,24 @@ describe.skipIf(!hasMongoEnv())('catalog persistence (integration, rs0)', () => 
 			).rejects.toThrow('fail after the matrix was written');
 
 			expect((await variants.list({ productId, audience: 'admin' })).total).toBe(0);
+		});
+
+		it('deletes the rows of one product with the step it is in, and no others', async () => {
+			const productId = `${TEST_PREFIX}prod_own_${randomUUID()}`;
+			const other = `${TEST_PREFIX}prod_other_${randomUUID()}`;
+			await variants.saveMany([variant({ productId }), variant({ productId }), variant({ productId: other })]);
+			const rowsOf = async (id: string) => (await variants.list({ productId: id, audience: 'admin' })).total;
+
+			await expect(
+				transactions.withTransaction(async (context) => {
+					await variants.deleteForProduct(productId, context);
+					throw new Error('fail after the rows were deleted');
+				}),
+			).rejects.toThrow('fail after the rows were deleted');
+			expect(await rowsOf(productId)).toBe(2);
+
+			await variants.deleteForProduct(productId);
+			expect([await rowsOf(productId), await rowsOf(other)]).toEqual([0, 1]);
 		});
 	});
 
@@ -420,6 +479,44 @@ describe.skipIf(!hasMongoEnv())('catalog persistence (integration, rs0)', () => 
 			).rejects.toThrow();
 
 			expect((await attributes.findByCode(code))?.label.en).toBe('Colour');
+		});
+
+		it('are read by their codes, and held without a change of their own', async () => {
+			const held = `${TEST_PREFIX}held_${randomUUID().slice(0, 6)}`;
+			const [one, two] = [`${held}_a`, `${held}_b`];
+			for (const code of [two, one])
+				await attributes.save({
+					id: `${TEST_PREFIX}attr_${code}`,
+					code,
+					label: { en: code },
+					defaultRole: 'filter_only',
+					defaultDisplayStyle: 'rectangle',
+					valueType: 'term',
+					terms: [],
+				});
+			const codes = async (...asked: string[]) => (await attributes.listByCodes(asked)).map((row) => row.code);
+			expect(await codes(two, 'gone', one)).toEqual([one, two]);
+			expect(await codes()).toEqual([]);
+			const read = () => AttributeDefinitionModel.findOne({ code: one }).lean();
+			const before = await read();
+			await attributes.hold([]);
+			await attributes.hold([one, 'gone']);
+			expect(await read()).toEqual({ ...before, claims: 1 });
+			expect(await AttributeDefinitionModel.findOne({ code: two }).lean()).toMatchObject({ claims: 0 });
+			// Two steps that hold the same one never both go through as they stand: the second runs again.
+			let runs = 0;
+			await transactions.withTransaction(async (context) => {
+				runs += 1;
+				await attributes.listByCodes([one], context);
+				if (runs === 1)
+					await AttributeDefinitionModel.collection.updateOne(
+						{ code: one },
+						{ $set: { label: { en: 'New' } } },
+					);
+				await attributes.hold([one], context);
+				if (runs > 1) expect((await attributes.listByCodes([one], context))[0]?.label.en).toBe('New');
+			});
+			expect(runs).toBe(2);
 		});
 	});
 });

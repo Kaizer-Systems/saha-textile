@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, TemplateRef, computed, inject, output, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 
@@ -8,8 +7,10 @@ import { firstValueFrom } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { gapsByLocale, LocalizedFields, type LanguageGap } from '@core/i18n/localized-fields';
-import { MediaGateway } from '@core/media/media.gateway';
+import { type EditedDetails, MediaGateway } from '@core/media/media.gateway';
 import { MediaUploads } from '@core/media-library/media-uploads';
+import { apiIssues } from '@core/purchasing/purchasing-format';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -64,11 +65,14 @@ export class MediaDetailsModal {
 	readonly slug = signal('');
 	readonly renaming = computed(() => !!this.savedSlug() && this.slug() !== this.savedSlug());
 	readonly saving = signal(false);
-	private assetId: string | null = null;
+	/** The image the window was opened for, with its details as it read them: the save names them. */
+	private opened: { assetId: string; asRead: EditedDetails } | null = null;
 
 	async openModal(assetId: string): Promise<void> {
-		this.assetId = assetId;
+		this.opened = null;
 		const details = await firstValueFrom(this.media.details(assetId));
+		const { alt, caption } = details.text;
+		this.opened = { assetId, asRead: { slug: details.slug, alt, caption } };
 		this.form.reset({ slug: details.slug });
 		this.savedSlug.set(details.slug);
 		this.slug.set(details.slug);
@@ -100,9 +104,9 @@ export class MediaDetailsModal {
 	}
 
 	async save(modal: NgbModalRef): Promise<void> {
-		const assetId = this.assetId;
 		this.form.markAllAsTouched();
-		if (!assetId || this.form.controls.slug.invalid) return;
+		if (!this.opened || this.form.controls.slug.invalid) return;
+		const { assetId, asRead } = this.opened;
 		this.saving.set(true);
 		const renamed = this.renaming();
 		const slug = this.form.controls.slug.value;
@@ -112,6 +116,7 @@ export class MediaDetailsModal {
 					slug,
 					alt: this.fields.text('alt'),
 					caption: this.fields.text('caption'),
+					asRead,
 				}),
 			);
 			modal.close('saved');
@@ -119,12 +124,11 @@ export class MediaDetailsModal {
 			this.notifier.showSuccess(this.transloco.translate('media_details_saved'));
 			if (renamed) void this.uploads.followRename(assetId, slug);
 		} catch (error) {
-			const code =
-				error instanceof HttpErrorResponse
-					? (error.error as { issues?: { code?: string }[] } | null)?.issues?.[0]?.code
-					: undefined;
+			const waits = apiIssues(error)[0]?.code === 'rename_waits';
 			this.notifier.showError(
-				this.transloco.translate(code === 'rename_waits' ? 'file_name_rename_waits' : 'media_details_rejected'),
+				this.transloco.translate(
+					waits ? 'file_name_rename_waits' : (codedRefusalKey(error) ?? 'media_details_rejected'),
+				),
 			);
 		} finally {
 			this.saving.set(false);

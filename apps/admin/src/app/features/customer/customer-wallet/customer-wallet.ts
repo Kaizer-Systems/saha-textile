@@ -69,6 +69,7 @@ export class CustomerWallet {
 		const owner = this.owner();
 		const period = this.period();
 		if (!owner || !period) return null;
+		const title = this.title();
 		let openingINR = 0;
 		const entries = await everyRow(
 			async (page) => {
@@ -77,11 +78,12 @@ export class CustomerWallet {
 				return { rows: part.entries, total: part.total };
 			},
 			(entry) => entry.id,
+			{ waits: true },
 		);
 		const t = (key: string) => this.transloco.translate(key);
 		return {
-			fileName: `${this.title() || 'wallet'}-wallet_${period.from}_${period.to}`,
-			title: `${this.title()} · ${t('cwal_title')}`,
+			fileName: `${title || 'wallet'}-wallet_${period.from}_${period.to}`,
+			title: `${title} · ${t('cwal_title')}`,
 			header: [
 				t('ord_col_date'),
 				t('what'),
@@ -99,6 +101,9 @@ export class CustomerWallet {
 				entry.balanceAfterINR,
 			]),
 			filters: [{ label: t('cwal_opening_label'), value: rupees(openingINR) }],
+			days: entries.map((entry) => istDay(entry.at)),
+			asked: period,
+			balance: { column: 5, words: 1, newestFirst: true },
 			kinds: { 4: 'money', 5: 'money' },
 			area: 'accounts',
 		};

@@ -257,35 +257,23 @@
 							[gridClass]="'col-sm-9'"
 						>
 							<div
-								class="d-flex align-items-center flex-wrap gap-2"
-								id="scm_in_force"
+								class="mw-100"
+								style="width: 320px"
 							>
-								<app-date-box
-									style="width: 230px"
-									field="commissionRule.from"
-									boxId="scm_in_force_from"
-									[label]="'ship_from' | transloco"
-									[value]="body().inForce.from ?? ''"
-									[saved]="live()?.from"
-									[end]="body().inForce.to"
+								<app-range-box
+									boxId="scm_in_force"
+									fromField="commissionRule.from"
+									toField="commissionRule.to"
+									[label]="'scm_in_force' | transloco"
+									[labelled]="false"
+									[noEnd]="true"
 									[disabled]="readOnly()"
-									(valueChange)="setInForce('from', $event)"
+									[from]="body().inForce.from ?? ''"
+									[to]="body().inForce.to ?? ''"
+									[savedFrom]="live()?.from"
+									[savedTo]="live()?.to"
+									(changed)="setInForce($event)"
 								/>
-								<span>{{ 'scm_in_force_to' | transloco }}</span>
-								<app-date-box
-									style="width: 230px"
-									field="commissionRule.to"
-									boxId="scm_in_force_until"
-									[label]="'ship_to' | transloco"
-									[value]="body().inForce.to ?? ''"
-									[saved]="live()?.to"
-									[start]="body().inForce.from"
-									[disabled]="readOnly()"
-									(valueChange)="setInForce('to', $event)"
-								/>
-								@if (!body().inForce.to) {
-								<span class="small text-muted">{{ 'scm_in_force_no_end' | transloco }}</span>
-								}
 							</div>
 							<p class="help-text mt-1 mb-0">{{ 'scm_in_force_help' | transloco }}</p>
 						</app-form-fields>
@@ -692,6 +680,14 @@
 			</div>
 		</div>
 	</div>
+</div>
+} @else if (opened.missing()) {
+<div class="container-fluid">
+	<app-record-missing />
+</div>
+} @else if (query.isError()) {
+<div class="container-fluid">
+	<app-read-failed (again)="query.refetch()" />
 </div>
 } @else {
 <div class="container-fluid">

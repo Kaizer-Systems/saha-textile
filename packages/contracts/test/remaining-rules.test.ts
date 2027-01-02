@@ -85,6 +85,7 @@ describe('the books and e-documents', () => {
 			environment: 'sandbox',
 			baseUrl: 'https://sandbox.example.com',
 			userName: 'kolkata-shop',
+			expectedUpdatedAt: null,
 		};
 		expect(problems(EDocKeysWrite, keys)).toEqual([]);
 		expect(problems(EDocKeysWrite, { ...keys, baseUrl: 'http://sandbox.example.com' })).toEqual(['https_needed']);
@@ -119,6 +120,7 @@ describe('products, posts and the shop’s own details', () => {
 		);
 		expect(shopPan({ gstin: '19DBYPS6736R1ZZ' })).toBe('DBYPS6736R');
 		expect(shopPan({ gstin: null })).toBeNull();
+		expect(shopPan({ gstin: '19DBYPS6736R1ZZ', pan: 'AAPFS4821K' })).toBe('AAPFS4821K');
 	});
 
 	it('keeps supplier text and a bill’s own HSN when they are given', () => {
@@ -140,9 +142,7 @@ describe('products, posts and the shop’s own details', () => {
 describe('brand and video settings', () => {
 	it('takes only full https profile and store addresses, and an X handle from its address', () => {
 		expect(problems(BrandSocials, { instagram: 'https://instagram.com/kolkata_sarees' })).toEqual([]);
-		expect(problems(BrandSocials, { instagram: 'instagram.com/kolkata_sarees' })).toEqual([
-			'Use a full https:// address',
-		]);
+		expect(problems(BrandSocials, { instagram: 'instagram.com/kolkata_sarees' })).toEqual(['social_address_wrong']);
 		expect(xHandleFromUrl(' https://x.com/@kolkata_sarees ')).toBe('kolkata_sarees');
 		expect(xHandleFromUrl('https://example.com/kolkata_sarees')).toBe('');
 		expect(
@@ -152,8 +152,8 @@ describe('brand and video settings', () => {
 			}),
 		).toEqual([]);
 		expect(problems(BrandApps, { android: 'https://example.com/app', ios: 'https://example.com/app' })).toEqual([
-			'Use the Google Play address of the app',
-			'Use the App Store address of the app',
+			'play_store_address_wrong',
+			'app_store_address_wrong',
 		]);
 		expect(StorefrontShareSettings.parse({ xHandle: '@kolkata_sarees' }).xHandle).toBe('kolkata_sarees');
 	});

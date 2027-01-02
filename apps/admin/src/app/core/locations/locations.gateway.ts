@@ -13,7 +13,7 @@ import type {
 	LocationStockHereQuery,
 	LocationWrite,
 	AdminUserLocations,
-	AdminUserLocationsWrite,
+	AdminUserLocationsUpdate,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -55,6 +55,7 @@ export class LocationsGateway {
 	list(): Observable<LocationRow[]> {
 		return this.http.get<LocationRow[]>(this.api('/locations'));
 	}
+	/** With the bank accounts ticked on its form (`banks`), as `save`: all of it is saved, or nothing. */
 	create(body: LocationWrite): Observable<Location> {
 		return this.http.post<Location>(this.api('/locations'), body, QUIET);
 	}
@@ -78,7 +79,7 @@ export class LocationsGateway {
 	adminUserLocations(userId: string): Observable<AdminUserLocations> {
 		return this.http.get<AdminUserLocations>(this.api(`/locations/users/${encodeURIComponent(userId)}`));
 	}
-	saveAdminUserLocations(userId: string, body: AdminUserLocationsWrite): Observable<AdminUserLocations> {
+	saveAdminUserLocations(userId: string, body: AdminUserLocationsUpdate): Observable<AdminUserLocations> {
 		return this.http.put<AdminUserLocations>(
 			this.api(`/locations/users/${encodeURIComponent(userId)}`),
 			body,

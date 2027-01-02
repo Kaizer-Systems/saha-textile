@@ -142,6 +142,8 @@ describe.runIf(hasMongoEnv())('two rounds at once', () => {
 						}),
 					list: async () => [],
 					upsert: async (template) => template,
+					// Sending a message changes nothing of it.
+					saveChanges: () => Promise.reject(new Error('a send changed a message')),
 				},
 				outbox: new MongoMessageOutboxRepository(),
 				offers: { findByCustomer: async () => null, findByGuestEmail: async () => null },

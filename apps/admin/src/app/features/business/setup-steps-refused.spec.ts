@@ -1,3 +1,5 @@
+import { HttpErrorResponse } from '@angular/common/http';
+
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,6 +10,7 @@ import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { CouponsGateway } from '@core/coupons/coupons.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { namesKnown } from '@core/picks/pick-names.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { StockGateway } from '@core/purchasing/stock.gateway';
@@ -23,6 +26,8 @@ import { BusinessForm } from './business-form';
 import { BusinessPage } from './business-page';
 import { BusinessStandingPopup } from './business-standing-popup';
 
+import type { OwnAddressBook } from '@features/customer/form-customer/customer-address-popup';
+
 vi.mock('@features/purchasing/shared/popups', () => ({ askConfirm: async () => true }));
 
 /** A refused step on the pages of price zones, coupons and businesses says why, in the page's language. */
@@ -32,6 +37,9 @@ const settle = async () => {
 };
 const products: [typeof ProductService, object] = [ProductService, { getCatalogProducts: () => of({ items: [] }) }];
 
+/** The answer for a record that nobody has: the form says so in its place, in the words of `<app-record-missing>`. */
+const nobodyHas = new HttpErrorResponse({ status: 404 });
+
 describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, in %s', (lang) => {
 	const setup = (code: string, params?: Record<string, unknown>) => said(lang, `setup_problem_${code}`, params);
 
@@ -39,12 +47,13 @@ describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, 
 		const editor = (refusal: object, id: string | null = 'zone_1') =>
 			refusedScreen(ZoneEditor, lang, refusal, {
 				gateways: [[ZonesGateway], products as never, [CategoryService]],
+				providers: [namesKnown()],
 				permissions: ['price_zone.edit', 'price_zone.create'],
 				id,
 			});
-		const gone = editor(refusedStep('zone_not_found'));
+		const gone = editor(nobodyHas);
 		await settle();
-		expect(gone.page.error()).toBe(setup('zone_not_found'));
+		expect([gone.page.opened.missing(), gone.page.error()]).toEqual([true, null]);
 
 		const cost = editor(refusedStep('cost_permission_needed'), null);
 		cost.page.tryItems.set([{ productId: 'p1', label: 'Silk', quantity: 1 }]);
@@ -77,9 +86,9 @@ describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, 
 				gateways: [[CouponsGateway], [OrdersGateway], products as never, [CategoryService]],
 				id,
 			});
-		const gone = builder(refusedStep('coupon_not_found'));
+		const gone = builder(nobodyHas);
 		await settle();
-		expect(gone.page.error()).toBe(setup('coupon_not_found'));
+		expect([gone.page.opened.missing(), gone.page.error()]).toEqual([true, null]);
 
 		const lost = builder(refusedStep('product_variant_missing'), null);
 		lost.page.tryItems.set([{ productId: 'p1', label: 'Silk', quantity: 1 }]);
@@ -121,10 +130,17 @@ describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, 
 				[ExpenseBillsGateway],
 				[PartyOpeningsGateway],
 			] as never;
-		const popup = { componentInstance: { start: () => undefined }, result: Promise.resolve({ isDefault: true }) };
-		const form = (refusal: object, id: string | null = 'biz_1') =>
+		const told: string[] = [];
+		const start = async ({ own }: { own: OwnAddressBook }) =>
+			told.push(await own.save({ isDefault: true } as never).then(() => '', own.said));
+		const popup = { componentInstance: { start }, result: Promise.resolve(null) };
+		const read = {
+			...{ id: 'biz_1', legalName: 'Roy', registeredAddress: { line: '1 Road', city: 'Kolkata', pin: '700001' } },
+			...{ roles: { supplier: false }, contacts: [], setOff: { mode: 'never' }, addresses: [], revision: 2 },
+		};
+		const form = (refusal: object, id: string | null = 'biz_1', answers: object = {}) =>
 			refusedScreen(BusinessForm, lang, refusal, {
-				gateways: gateways(),
+				gateways: gateways(answers),
 				providers: [{ provide: NgbModal, useValue: { open: () => popup } }],
 				id,
 			});
@@ -133,13 +149,14 @@ describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, 
 		expect(gone.notices).toEqual([setup('business_not_found')]);
 
 		// The address book of a business is an order's: its own words.
-		const abroad = form(refusedStep('country_not_offered', { country: 'France', countryCode: 'FR' }));
+		const refusal = refusedStep('country_not_offered', { country: 'France', countryCode: 'FR' });
+		const abroad = form(refusal, 'biz_1', { get: () => of(read) });
 		await settle();
-		abroad.notices.length = 0;
 		await abroad.page.openAddress();
 		await abroad.page.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
-		expect(abroad.notices).toHaveLength(2);
-		expect(abroad.notices[0]).toBe(abroad.notices[1]);
+		// The window says it itself and stays open; a removal has no window.
+		expect(told).toEqual(abroad.notices);
+		expect(abroad.notices).toHaveLength(1);
 		expect(abroad.notices[0]).toContain(lang === 'en' ? 'France' : 'ফ্রান্স');
 
 		const taken = form(refusedStep('gstin_invalid', {}, 'In English', 'gstin'), null);

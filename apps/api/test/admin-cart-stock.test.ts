@@ -104,6 +104,7 @@ function setup(options: Setup = {}) {
 	const reads: Array<[string, string]> = [];
 	const catalog = {
 		cartRead: async (id: string, where: string) => (reads.push([id, where]), options.reads?.[id] ?? null),
+		soldRead: async (id: string) => (reads.push([id, 'sold']), options.reads?.[id] ?? null),
 		cardsForIds: async () => [],
 	};
 	const zones = {
@@ -398,7 +399,7 @@ describe('a counter sale’s lines, at the store (§8)', () => {
 		// A set: 5 pieces of 2 make 2 sets; its free item (no base variant: the first) 7.
 		expect((await service.price(write('p_set', 3), new Date(), 'loc_mad')).lines[0]?.problem).toBe('limited');
 		expect((await service.price(write('p_set', 2), new Date(), 'loc_mad')).lines[0]?.problem).toBeNull();
-		expect(locationStock).toHaveBeenLastCalledWith(['v_piece', 'v_free_any']);
+		expect(locationStock).toHaveBeenLastCalledWith(['v_piece', 'v_free_any'], undefined);
 		// Online the website's count stands; a line the shop can't price is left alone at the counter.
 		expect((await service.price(write('p_one', 5))).lines[0]?.problem).toBeNull();
 		expect(reads.at(-1)).toEqual(['p_one', 'website']);
@@ -435,6 +436,62 @@ describe('a counter sale’s lines, at the store (§8)', () => {
 		expect(view.lines.map((line) => line.problem)).toEqual(['unavailable', null, 'out_of_stock']);
 	});
 
+	it('says an item none of whose pieces is free anywhere is out of stock, with its price; one off sale isn’t for sale', async () => {
+		rows.set('p_last', row({ variationId: 'v_1', available: 0, buyable: false }));
+		rows.set('p_off', row({ variationId: 'v_2', available: 3, buyable: false }));
+		rows.set('p_made', row({ available: null, buyable: false }));
+		const { service } = setup({
+			reads: Object.fromEntries(['p_last', 'p_off', 'p_made'].map((id) => [id, { title: id, page: page(id) }])),
+			split: [],
+		});
+		const lines = ['p_last', 'p_off', 'p_made'].map((productId) => ({
+			productId,
+			variationId: null,
+			quantity: 1,
+			addons: [],
+		}));
+		const at = async (store: string | null) =>
+			(await service.price({ buyer: null, currency: 'INR', lines }, new Date(), store)).lines.map((line) => [
+				line.problem,
+				line.lineTotalINR,
+			]);
+		expect(await at('loc_mad')).toEqual([
+			['out_of_stock', 1000],
+			['unavailable', 0],
+			['unavailable', 0],
+		]);
+		// An online order reads the website's stock, and says what it always did.
+		expect(await at(null)).toEqual([
+			['unavailable', 0],
+			['unavailable', 0],
+			['unavailable', 0],
+		]);
+	});
+
+	it('reads the items of a paper leaf as sold ones, and says so only of one that is gone', async () => {
+		rows.set('p_off', row({ variationId: 'v_1', available: 0, buyable: false }));
+		const { service, reads } = setup({ reads: { p_off: { title: 'Baluchari', page: page('p_off') } }, split: [] });
+		const lines = ['p_off', 'p_gone'].map((productId) => ({
+			productId,
+			variationId: null,
+			quantity: 1,
+			addons: [],
+		}));
+		const cart = { buyer: null, currency: 'INR', lines };
+		const view = await service.price(cart, new Date(), 'loc_mad', true);
+		expect(reads).toEqual([
+			['p_off', 'sold'],
+			['p_gone', 'sold'],
+		]);
+		expect(view.lines.map(({ problem }) => problem)).toEqual(['out_of_stock', 'unavailable']);
+		// Any other sale at the counter reads what is on sale.
+		await service.price(cart, new Date(), 'loc_mad');
+		expect(reads.slice(2)).toEqual([
+			['p_off', 'everywhere'],
+			['p_gone', 'everywhere'],
+		]);
+	});
+
 	it('counts nothing at a store it can’t read, and a product without variants as none there', async () => {
 		rows.set('p_one', row({ variationId: 'v_1', available: 9 }));
 		rows.set('p_none', row({ variationId: null, available: 9 }));
@@ -452,7 +509,7 @@ describe('a counter sale’s lines, at the store (§8)', () => {
 		expect((await blind.service.price(write('p_none'), new Date(), 'loc_mad')).lines[0]?.problem).toBe(
 			'out_of_stock',
 		);
-		expect(blind.locationStock).toHaveBeenCalledWith([]);
+		expect(blind.locationStock).toHaveBeenCalledWith([], undefined);
 		expect(
 			(await setup({ reads, variants: { p_none: [] } }).service.price(write('p_none'), new Date(), 'loc_mad'))
 				.lines[0]?.problem,

@@ -375,6 +375,8 @@ describe('times and the gateway', () => {
 		expect(ewbWhen(null)).toBe('');
 		expect(istInstant('2026-12-05T23:59')).toBe('2026-12-05T18:29:00.000Z');
 		expect(istInstant('')).toBeUndefined();
+		// A day no calendar has is no day: it never becomes 2 March.
+		expect(istInstant('2026-02-30T10:00')).toBeUndefined();
 		// EW6B: and back, for a date-and-time field.
 		expect([istLocal('2026-12-05T18:29:00.000Z'), istLocal(null), istLocal(undefined)]).toEqual([
 			'2026-12-05T23:59',

@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -9,8 +9,10 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { YouTubeGateway } from '@core/media/content-blocks.gateway';
+import { openedByQuery } from '@core/state/opened-record';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
-import { injectStorefrontSearchSettingsQuery } from '@data-access/queries/search-term.queries';
+import { injectStorefrontSettingsQuery } from '@data-access/queries/search-term.queries';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { SearchTermService } from '@data-access/services/search-term.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -18,8 +20,14 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { MadeFrom } from '@shared/util/made-from';
 
-import type { ShareApp, YouTubeFeedStatus } from '@saha-textile/contracts';
+import type {
+	ShareApp,
+	StorefrontSettingsView,
+	StorefrontSettingsWrite,
+	YouTubeFeedStatus,
+} from '@saha-textile/contracts';
 
 /**
  * The share menu's apps, in menu order. A copy of the contracts' `SHARE_APPS`: the admin may only
@@ -37,15 +45,48 @@ export const SHARE_APPS: readonly ShareApp[] = [
 	'pinterest',
 ];
 
-/**
- * Store front › Storefront settings (brief approved 2026-11-08): small shop-wide switches, one
- * group per side tab in the Theme Options layout. Search is the first group; YouTube (video page
- * brief, 2026-11-10) holds the channel, the home rail and the daily refresh's state. Sharing
- * (share brief D4) holds the share menu's shop-wide choices.
- */
 /** The tabs, by the id the address uses. */
 const TABS = ['search', 'youtube', 'share'];
 
+type Values = Omit<StorefrontSettingsWrite, 'expectedUpdatedAt'>;
+
+/** The rail's places: the home page, as its switch says, and the others as they are. */
+const rail = (stored: readonly string[], onHome: boolean): string[] => [
+	...(onHome ? ['home'] : []),
+	...stored.filter((placement) => placement !== 'home'),
+];
+
+/** What the form shows for these settings. */
+const valuesOf = ({ search, youtube, share }: StorefrontSettingsView): Values => ({
+	search: { showFirstCategoryIds: [...search.showFirstCategoryIds] },
+	youtube: {
+		channelHandle: youtube.channelHandle,
+		displayCount: youtube.displayCount,
+		railPlacements: rail(youtube.railPlacements, youtube.railPlacements.includes('home')),
+	},
+	share: {
+		onProductPages: share.onProductPages,
+		xHandle: share.xHandle,
+		hashtags: share.hashtags,
+		apps: SHARE_APPS.filter((app) => share.apps.includes(app)),
+	},
+});
+
+const copyOf = ({ updatedAt }: StorefrontSettingsView) => ({ id: 'storefront', updatedAt });
+
+/** The word key of a refused save: a tab's own words where the answer names one of its fields. */
+function refusedIn(error: unknown): string {
+	const body = (error as { error?: { error?: { issues?: { path?: unknown }[] } } }).error?.error;
+	const tab = String(body?.issues?.[0]?.path).split('.')[0];
+	return tab === 'youtube' || tab === 'share' ? `${tab}_settings_rejected` : 'storefront_settings_rejected';
+}
+
+/**
+ * Store front › Storefront settings (brief approved 2026-11-08): small shop-wide switches, one
+ * group per side tab in the Theme Options layout, and one Save for them all. Search is the first group; YouTube (video page
+ * brief, 2026-11-10) holds the channel, the home rail and the daily refresh's state. Sharing
+ * (share brief D4) holds the share menu's shop-wide choices.
+ */
 @Component({
 	selector: 'app-storefront-setting',
 	templateUrl: './storefront-setting.html',
@@ -70,30 +111,33 @@ export class StorefrontSetting {
 
 	/** The open tab; `?tab=youtube` or `?tab=share` opens another (the admin search links there). */
 	active = 'search';
-	private readonly settingsQuery = injectStorefrontSearchSettingsQuery();
+	private readonly settingsQuery = injectStorefrontSettingsQuery();
+	/** Save is off until the page is read, so an early press never writes empty fields over what is stored. */
+	readonly opened = openedByQuery(() => true, this.settingsQuery);
+	readonly saving = signal(false);
+	/** The settings the form was filled from: its save names them, so somebody else's newer Save is never written over. */
+	private readonly made = new MadeFrom<Values>();
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	readonly categories = computed(() => this.categoriesQuery.data()?.data ?? []);
 	/** The saved categories, handed to the picker once; picks after that stay inside it. */
 	readonly saved = signal<string[]>([]);
 	readonly showFirst = signal<string[]>([]);
 
-	/** The YouTube tab. Null until the API has answered. */
+	/** The YouTube tab. */
 	readonly channelHandle = signal('');
 	readonly displayCount = signal(8);
 	readonly onHome = signal(true);
-	readonly youtubeLoaded = signal(false);
 	private placements: string[] = ['home'];
 	readonly status = signal<YouTubeFeedStatus | null>(null);
 	readonly refreshing = signal(false);
 
-	/** The Sharing tab. Saved only once it has loaded, so a slow read never overwrites it with defaults. */
+	/** The Sharing tab. */
 	readonly shareApps = SHARE_APPS;
 	/** The Share button on every product page; off takes it from all of them. */
 	readonly shareOnProducts = signal(true);
 	readonly xHandle = signal('');
 	readonly hashtags = signal(true);
 	readonly listedApps = signal<ShareApp[]>([...SHARE_APPS]);
-	readonly shareLoaded = signal(false);
 
 	constructor() {
 		inject(ActivatedRoute)
@@ -102,27 +146,45 @@ export class StorefrontSetting {
 				const tab = params.get('tab');
 				if (tab && TABS.includes(tab)) this.active = tab;
 			});
-		this.terms.getShareSettings().subscribe((settings) => {
-			this.shareOnProducts.set(settings.onProductPages);
-			this.xHandle.set(settings.xHandle);
-			this.hashtags.set(settings.hashtags);
-			this.listedApps.set([...settings.apps]);
-			this.shareLoaded.set(true);
-		});
-		this.youtube.settings().subscribe((settings) => {
-			this.channelHandle.set(settings.channelHandle);
-			this.displayCount.set(settings.displayCount);
-			this.placements = settings.railPlacements;
-			this.onHome.set(settings.railPlacements.includes('home'));
-			this.youtubeLoaded.set(true);
-		});
 		this.loadStatus();
 		effect(() => {
 			const settings = this.settingsQuery.data();
 			if (!settings) return;
-			this.saved.set([...settings.showFirstCategoryIds]);
-			this.showFirst.set([...settings.showFirstCategoryIds]);
+			untracked(() => {
+				if (this.made.fillsWith(copyOf(settings), valuesOf(settings), this.shown())) this.fill(settings);
+			});
 		});
+	}
+
+	private fill({ search, youtube, share }: StorefrontSettingsView): void {
+		this.saved.set([...search.showFirstCategoryIds]);
+		this.showFirst.set([...search.showFirstCategoryIds]);
+		this.channelHandle.set(youtube.channelHandle);
+		this.displayCount.set(youtube.displayCount);
+		this.placements = youtube.railPlacements;
+		this.onHome.set(youtube.railPlacements.includes('home'));
+		this.shareOnProducts.set(share.onProductPages);
+		this.xHandle.set(share.xHandle);
+		this.hashtags.set(share.hashtags);
+		this.listedApps.set(SHARE_APPS.filter((app) => share.apps.includes(app)));
+	}
+
+	/** What the form shows, as its save sends it. */
+	private shown(): Values {
+		return {
+			search: { showFirstCategoryIds: [...this.showFirst()] },
+			youtube: {
+				channelHandle: this.channelHandle().trim(),
+				displayCount: Math.min(24, Math.max(1, Math.round(this.displayCount()))),
+				railPlacements: rail(this.placements, this.onHome()),
+			},
+			share: {
+				onProductPages: this.shareOnProducts(),
+				xHandle: this.xHandle().trim(),
+				hashtags: this.hashtags(),
+				apps: [...this.listedApps()],
+			},
+		};
 	}
 
 	selectShowFirst(ids: string[]) {
@@ -159,37 +221,23 @@ export class StorefrontSetting {
 		});
 	}
 
+	/** One Save for the three tabs: all of them are saved, or none. */
 	submit() {
-		if (this.shareLoaded()) {
-			this.terms
-				.saveShareSettings({
-					onProductPages: this.shareOnProducts(),
-					xHandle: this.xHandle().trim(),
-					hashtags: this.hashtags(),
-					apps: this.listedApps(),
-				})
-				.subscribe({
-					error: () => this.notifier.showError(this.transloco.translate('share_settings_rejected')),
-				});
-		}
-		if (this.youtubeLoaded()) {
-			const others = this.placements.filter((placement) => placement !== 'home');
-			this.youtube
-				.saveSettings({
-					channelHandle: this.channelHandle().trim(),
-					displayCount: Math.min(24, Math.max(1, Math.round(this.displayCount()))),
-					railPlacements: this.onHome() ? ['home', ...others] : others,
-				})
-				.subscribe({
-					error: () => this.notifier.showError(this.transloco.translate('youtube_settings_rejected')),
-				});
-		}
-		this.terms.saveSearchSettings({ showFirstCategoryIds: this.showFirst() }).subscribe({
-			next: () => {
+		if (this.opened.waiting() || this.saving()) return;
+		const sent = this.shown();
+		this.saving.set(true);
+		this.terms.saveStorefrontSettings({ ...sent, expectedUpdatedAt: this.made.expectedUpdatedAt }).subscribe({
+			next: (settings) => {
+				this.saving.set(false);
+				this.made.saved(copyOf(settings), sent);
 				void this.queryClient.invalidateQueries({ queryKey: ['storefront-settings'] });
 				this.notifier.showSuccess(this.transloco.translate('storefront_settings_saved'));
 			},
-			error: () => this.notifier.showError(this.transloco.translate('storefront_settings_rejected')),
+			error: (error: unknown) => {
+				this.saving.set(false);
+				// The one notice for a failed call has said why.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate(refusedIn(error)));
+			},
 		});
 	}
 }

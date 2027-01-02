@@ -120,6 +120,7 @@ function build(o: { bill?: ExpenseBill; law?: (entry: TaxRuleEntry) => TaxRuleEn
 			undoHold: vi.fn(async (): Promise<string | null> => null),
 			undoByKeys: vi.fn(async (..._undo: unknown[]): Promise<{ id: string } | null> => ({ id: 'jv_undo' })),
 			chart: async () => CHART,
+			ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 		},
 		log: { append: vi.fn(async (..._entry: unknown[]) => undefined) },
 	};
@@ -379,11 +380,19 @@ describe('a supplier’s credit note undone (NB-01)', () => {
 			'adm_ca',
 			true,
 		);
-		expect(s.log.append).toHaveBeenCalledWith('adm_ca', 'expenseBill.creditNote.undo', 'expenseBill', 'eb_1', [], {
-			number: 'KC/CN/4',
-			totalINR: 1_180,
-			reason: 'Typed on the wrong bill',
-		});
+		expect(s.log.append).toHaveBeenCalledWith(
+			'adm_ca',
+			'expenseBill.creditNote.undo',
+			'expenseBill',
+			'eb_1',
+			[],
+			{
+				number: 'KC/CN/4',
+				totalINR: 1_180,
+				reason: 'Typed on the wrong bill',
+			},
+			TX,
+		);
 		// Pressed again: the bill as it stands, with nothing turned round a second time.
 		const routes = new ExpenseBillsController(s.service, {} as never);
 		expect(await routes.undoCreditNote('eb_1', 'ebcn_1', undo({ version: 3 }), ca)).toEqual(back);
@@ -420,6 +429,21 @@ describe('a supplier’s credit note undone (NB-01)', () => {
 		await expect(
 			build({ bill: stored() }).service.undoCreditNote('eb_1', 'ebcn_1', undo(), ca, NOW),
 		).rejects.toMatchObject(refusal('expense_bill_note_not_found'));
+	});
+});
+
+describe('whether paying a bill sends money abroad (F-12)', () => {
+	it('is read from the supplier’s own record, whatever the bill’s currency or state', async () => {
+		const read = async (supplier: object | null, status: 'draft' | 'posted') =>
+			(
+				await build({
+					bill: stored({ status }),
+					parts: { suppliers: { findById: async () => supplier } },
+				}).service.read('eb_1')
+			).supplierAbroad;
+		const abroad = { ...SUPPLIER, gstin: null, abroad: { countryCode: 'US', currency: 'INR' } };
+		expect([await read(abroad, 'posted'), await read(abroad, 'draft')]).toEqual([true, true]);
+		expect([await read(SUPPLIER, 'posted'), await read(null, 'posted')]).toEqual([false, false]);
 	});
 });
 

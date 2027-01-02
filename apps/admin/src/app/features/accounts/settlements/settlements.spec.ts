@@ -20,6 +20,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
+import { optionsOf } from '@shared/ui/select/select.testing';
 
 import { payoutDifference } from './payout-difference';
 import { SettlementImportPopup } from './settlement-import-popup';
@@ -326,7 +327,7 @@ const CCAVENUE_FILE = [
 	'Settlement Date,UTR No,Tracking ID,Order No,Txn Amount,TDR,GST',
 	'2026-11-24,UTR1,T1,SO-1,"1,180.00",23.60,4.25',
 	'2026-11-24,UTR1,T2,SO-2,500.00,10.00,1.80',
-	'2026-11-24,,T3,SO-3,100.00,2.00,0.36',
+	',,T3,SO-3,100.00,2.00,0.36',
 ].join('\n');
 const PREVIEW = {
 	payouts: [
@@ -395,7 +396,7 @@ describe('importing a payout file', () => {
 		(element(fixture, '#stl_kind_gateway') as HTMLInputElement).dispatchEvent(new Event('change'));
 		expect([page.kind(), page.provider()]).toEqual(['gateway', 'CCAvenue']);
 		fixture.detectChanges();
-		expect(fixture.nativeElement.querySelectorAll('#stl_bank option')).toHaveLength(2);
+		expect(optionsOf(element(fixture, '#stl_bank'))).toHaveLength(2);
 	});
 
 	it('refuses a file that is not CSV and an empty one, and does nothing with no file', async () => {
@@ -434,13 +435,43 @@ describe('importing a payout file', () => {
 		expect(page.read().rows).toHaveLength(2);
 		expect(page.read().problems).toEqual([5]);
 		expect(fixture.nativeElement.textContent).toContain('stl_rows_skipped');
-		const gst = element(fixture, '#stl_col_gst') as HTMLSelectElement;
-		expect([...gst.options].map((option) => option.value)).toEqual(['', '0', '1', '2', '3', '4', '5', '6']);
+		const gst = element(fixture, '#stl_col_gst') as HTMLElement;
+		expect(optionsOf(gst).map((option) => option.value)).toEqual(['', '0', '1', '2', '3', '4', '5', '6']);
 
 		page.setColumn('gst', '');
 		expect(page.columns().gst).toBeNull();
 		page.setColumn('gst', '6');
 		expect(page.columns().gst).toBe(6);
+	});
+
+	it('names the payouts that wait with the rows that hold them back, here and once the others are in', async () => {
+		const imported = vi.fn((_write: { rows: { payoutReference: string }[] }) =>
+			of({ saved: [settlement()], skipped: [], unmatched: [], paidBefore: [] }),
+		);
+		const harness = mount(SettlementImportPopup, { preview: vi.fn(() => of(PREVIEW)), import: imported });
+		await settle(harness.fixture);
+		await harness.page.readFile(
+			csv(
+				'gateway.csv',
+				[
+					'Settlement Date,UTR,Order No,Amount,Currency',
+					'2026-11-24,UTR1,SO-1,500,INR',
+					'2026-11-24,UTR2,SO-2,500,INR',
+					'2026-11-25,UTR2,SO-3,12.50,USD',
+					'2026-11-25,UTR3,SO-4,n/a,INR',
+					'2026-11-25,UTR2,,40,INR',
+				].join('\n'),
+			),
+		);
+		harness.fixture.detectChanges();
+		expect(harness.page.waiting()).toBe('UTR2 (4, 6), UTR3 (5)');
+		expect(harness.fixture.nativeElement.textContent).toContain('stl_payouts_wait');
+		expect(harness.fixture.nativeElement.textContent).not.toContain('stl_rows_skipped');
+		harness.page.bankAccountId.set('bank_1');
+		await harness.page.check();
+		await harness.page.save();
+		expect(imported.mock.calls[0]?.[0].rows.map((row) => row.payoutReference)).toEqual(['UTR1']);
+		expect(harness.notifier.showError).toHaveBeenCalledWith('stl_payouts_wait');
 	});
 
 	it('falls back to the short date format with no date column, or no row under the heading', async () => {
@@ -693,7 +724,7 @@ describe('a store’s card machine payouts (revision 6, C2)', () => {
 		fixture.detectChanges();
 		expect([page.kind(), page.provider()]).toEqual(['card_machine', 'Card machine']);
 		expect(page.storeChoices().map((l) => l.id)).toEqual(['loc_gar']);
-		expect(fixture.nativeElement.querySelectorAll('#stl_store option')).toHaveLength(2);
+		expect(optionsOf(element(fixture, '#stl_store'))).toHaveLength(2);
 		expect(fixture.nativeElement.textContent).toContain('stl_provider_card');
 		await page.readFile(csv('hdfc-pos.csv', CARD_FILE));
 		page.bankAccountId.set('bank_1');

@@ -13,9 +13,11 @@ import {
 	layoutSummary,
 	linkProblems,
 	livePeriods,
+	onSchedule,
 	pageSettingsProblems,
 	pageTypeRules,
 	previousLiveEntry,
+	sameSwitch,
 	scheduleWithout,
 	shopPath,
 	shopPathTarget,
@@ -254,6 +256,27 @@ describe('the schedule behind Go Live, Put back and Cancel', () => {
 		expect(previousLiveEntry([today, puja, again], again)).toBe(puja);
 		expect(previousLiveEntry([today], today)).toBeNull();
 		expect(previousLiveEntry([], null)).toBeNull();
+	});
+
+	it('knows a switch asked for again: the same content and end, from the same moment or both begun', () => {
+		const again = entry('rev_today', '2026-11-30T00:00:00.000Z');
+		expect(sameSwitch(today, again, now)).toBe(true);
+		expect(sameSwitch(today, { ...again, until: '2026-12-20T00:00:00.000Z' }, now)).toBe(false);
+		expect(sameSwitch(today, entry('rev_puja', today.from), now)).toBe(false);
+		const coming = entry('rev_winter', '2026-12-05T00:00:00.000Z', '2026-12-20T00:00:00.000Z');
+		expect(sameSwitch(coming, { ...coming, until: '2026-12-20T05:30:00.000+05:30' }, now)).toBe(true);
+		expect(sameSwitch(coming, { ...coming, from: '2026-12-06T00:00:00.000Z' }, now)).toBe(false);
+		expect(sameSwitch(today, entry('rev_today', '2026-12-05T00:00:00.000Z'), now)).toBe(false);
+	});
+
+	it('finds a switch on the schedule while it is to come or showing, not once another one shows', () => {
+		const puja = entry('rev_puja', '2026-11-20T00:00:00.000Z');
+		const coming = entry('rev_winter', '2026-12-05T00:00:00.000Z');
+		const again = entry('rev_today', '2026-11-30T00:00:00.000Z');
+		expect(onSchedule([today, coming], again, now)).toBe(true);
+		expect(onSchedule([today, puja], again, now)).toBe(false);
+		expect(onSchedule([today, coming], coming, now)).toBe(true);
+		expect(onSchedule([], coming, now)).toBe(false);
 	});
 
 	it('cancels only a switch still to come', () => {

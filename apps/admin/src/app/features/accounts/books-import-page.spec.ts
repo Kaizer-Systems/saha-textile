@@ -38,6 +38,10 @@ const REFUSED = {
 	import_problem_import_used_since: 'Entries after it use its ledgers.',
 	import_problem_import_start_differs: 'The books start on {{startsOn}}, not {{typed}}.',
 	import_problem_file_too_large: 'Larger than {{limit}} MB.',
+	import_problem_import_too_many_rows: 'One sheet can hold up to {{limit}} rows.',
+	import_problem_import_name_length: '“{{name}}”: {{min}} to {{max}} characters.',
+	import_problem_import_too_large: 'More than {{limit}}.',
+	import_problem_import_has_openings: '{{count}} entered, first {{party}}.',
 };
 const row = (name: string, how: string, over: Record<string, unknown> = {}) => ({
 	name,
@@ -295,6 +299,23 @@ describe('a refusal that names days', () => {
 		const { page, notifier } = await importer({ check: vi.fn(() => throwError(() => differs)) });
 		await page.check();
 		expect(notifier.showError).toHaveBeenCalledWith('The books start on 1 Oct 2026, not 1 Apr 2026.');
+	});
+
+	it('leaves its counts, amounts and names as they are: none of them reads as a day', async () => {
+		const said = async (code: string, params: Record<string, string | number>) => {
+			const refused = { error: { error: { issues: [{ path: ['refused'], code, message: code, params }] } } };
+			const { page, notifier } = await importer({ check: vi.fn(() => throwError(() => refused)) });
+			await page.check();
+			return notifier.showError.mock.calls[0]?.[0];
+		};
+		expect(await said('import_too_many_rows', { limit: 10_000 })).toBe('One sheet can hold up to 10,000 rows.');
+		expect(await said('import_name_length', { name: 'Godown rent 2026', min: 2, max: 80 })).toBe(
+			'“Godown rent 2026”: 2 to 80 characters.',
+		);
+		expect(await said('import_too_large', { limitINR: 10_000_000_000 })).toBe('More than ₹10,00,00,00,000.');
+		expect(await said('import_has_openings', { count: 3, party: 'Sen Traders' })).toBe(
+			'3 entered, first Sen Traders.',
+		);
 	});
 });
 

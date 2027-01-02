@@ -73,7 +73,7 @@ export class Form3cdPage {
 			// Columns sized to what they hold; below desktop width each item is a small card.
 			compact: true,
 			columns: [
-				{ title: 'item', dataField: 'title', holds: 'name' },
+				{ title: 'item', dataField: 'title', holds: 'name', html: true },
 				...QUANTITIES.map((field) => ({
 					title: `c35_${field}`,
 					dataField: field,

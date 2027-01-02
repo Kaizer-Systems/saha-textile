@@ -4,11 +4,11 @@ import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoService } from '@jsverse/transloco';
 import { formatBytes } from '@saha-textile/core-domain/languages';
 import { MULTIPART_FROM_BYTES, MULTIPART_PART_BYTES } from '@saha-textile/core-domain/media-files';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, lastValueFrom } from 'rxjs';
 
 import { MEDIA_LIBRARY_KEY } from '@data-access/queries/media-library.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { translateCount } from '@shared/pipes/language.pipes';
 import { omit } from '@shared/util/omit';
 
@@ -101,7 +101,10 @@ export interface MediaOperation {
 	icon: string;
 	done: number;
 	total: number;
-	state: 'running' | 'done' | 'failed';
+	/** How far it is, in words of its own ("7,46,000 of 12,40,318 rows"); "3 of 8" when absent. */
+	count?: string;
+	/** `waits`: it goes on once the person has done something; its `note` or `error` says what. */
+	state: 'running' | 'done' | 'failed' | 'waits';
 	error: string | null;
 	/** The icon tile's colour class (a .zip's is `k-zip`); `k-other` when absent. */
 	kind?: string;
@@ -151,6 +154,7 @@ export class MediaUploads {
 	private readonly gateway = inject(MediaLibraryGateway);
 	private readonly queries = inject(QueryClient);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	/** Toasts for a ready .zip; optional, so pages and tests without the toast service still work. */
 	private readonly toastr = inject(ToastrService, { optional: true });
 
@@ -268,7 +272,7 @@ export class MediaUploads {
 		} catch (error) {
 			patch({
 				state: 'failed',
-				error: readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'),
+				error: this.errors.getClientErrorMessage(error, 'fm_action_failed'),
 			});
 			throw error;
 		} finally {
@@ -407,6 +411,12 @@ export class MediaUploads {
 		})();
 	}
 
+	/** A row that is kept elsewhere (a file that is brought in), in the place of the one it had before. */
+	putOperation(row: MediaOperation): void {
+		const stands = this.operations().some((op) => op.id === row.id);
+		this.operations.update((ops) => (stands ? ops.map((op) => (op.id === row.id ? row : op)) : [...ops, row]));
+	}
+
 	/** Dismiss on a ready .zip's box (A30B): only that one leaves; its link keeps working for the 24 hours. */
 	dismissOperation(id: string): void {
 		this.operations.update((ops) => ops.filter((op) => op.id !== id));
@@ -483,7 +493,7 @@ export class MediaUploads {
 			},
 		]);
 		const fail = (error: unknown, said?: string) => {
-			const message = said ?? readApiErrorMessage(error) ?? words('fm_action_failed');
+			const message = said ?? this.errors.getClientErrorMessage(error, 'fm_action_failed');
 			run({ step: 'failed', error: message });
 			tray({ state: 'failed', error: message });
 		};
@@ -720,7 +730,7 @@ export class MediaUploads {
 				error:
 					error instanceof SendFailed
 						? this.transloco.translate('fm_upload_connection_lost')
-						: (readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed')),
+						: this.errors.getClientErrorMessage(error, 'fm_action_failed'),
 			});
 		} finally {
 			held.request = null;

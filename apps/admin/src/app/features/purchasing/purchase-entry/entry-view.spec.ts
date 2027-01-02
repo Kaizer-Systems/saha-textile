@@ -146,6 +146,41 @@ describe('a purchase entry’s page', () => {
 		expect(setup({ id: null }).page.id()).toBe('');
 	});
 
+	it('says which stock counts had its goods already, by the piece or the metre, and without cost to who sees none', async () => {
+		const row = (variantId: string, gainINR: number | null) => ({
+			countId: 'sc_9',
+			number: 'SC-9',
+			day: '2026-12-10',
+			variantId,
+			units: 10,
+			gainINR,
+			countLayerId: 'lay_1',
+			swapped: [],
+		});
+		const { fixture, page } = setup({
+			current: {
+				lines: [
+					{ lineId: 'l1', variantId: 'v1', sku: 'TANT-1', soldBy: 'piece', unitCostINR: 1_200 },
+					{ lineId: 'l2', variantId: 'v2', sku: 'LINEN-2', soldBy: 'metre', unitCostINR: 300 },
+				],
+				againstCounts: [row('v1', 9_000), row('v2', 250), row('v1', null), row('gone', 5)],
+			},
+		});
+		expect(page.againstCounts()).toEqual([]);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.entry()).toBeTruthy());
+		expect(page.againstCounts().map((of) => [of.sku, of.soldBy, of.costINR, of.said])).toEqual([
+			['TANT-1', 'piece', 1_200, 'pe_against_count'],
+			['LINEN-2', 'metre', 300, 'pe_against_count_metres'],
+			['TANT-1', 'piece', 1_200, 'pe_against_count_plain'],
+			['', 'piece', null, 'pe_against_count'],
+		]);
+		const plain = setup();
+		plain.fixture.detectChanges();
+		await vi.waitFor(() => expect(plain.page.entry()).toBeTruthy());
+		expect(plain.page.againstCounts()).toEqual([]);
+	});
+
 	it('reads the bank a payment names by its name, for a person who may read the paying accounts', async () => {
 		const { fixture, page } = setup({ paidFrom: 'led_sbi', permissions: ['purchase.payment'] });
 		page.tab.set('payments');

@@ -3,7 +3,7 @@ title: Attendance and leave
 description: Attendance day by day - marking in and out, shifts, weekly offs, holidays, closures and extra working days, leave types, balances and requests, penalties, the biometric report, the month lock, My attendance and the calendars.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: attendance mark in mark out shift grace late half day absent incomplete weekly off holiday closure closed by the company extra working day comp off compensatory leave type balance request approve withdraw notice half day opening leave penalty late marks correction biometric machine report upload lock the month my attendance my calendar organisation calendar week roster payroll sheet
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -51,15 +51,17 @@ The screens are Payroll › My attendance for each person and Payroll › Attend
 
 ## Who may do what
 
-| A person with                            | May                                                                                                                                       |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `attendance.use`                         | Mark their own day, see their month and calendar, ask for leave, ask for a change to one of their own past days, withdraw what they asked |
-| `attendance.index`                       | Open the month of a location they work at; ask for a change to someone's day, apply leave for someone, ask for a penalty correction       |
-| `attendance.index` and `attendance.edit` | The same, applied at once with a reason; mark closures and extra days, mark everyone, upload the biometric report, lock the month         |
-| `attendance.approve`                     | Approve or turn down a waiting request at a location they work at. Their own request is refused with `attendance_own_request`             |
-| `attendance.export`                      | Read the month, its calendar and its penalties, and export them. No day opens and nothing changes                                         |
+| A person with                            | May                                                                                                                                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `attendance.use`                         | Mark their own day, see their month and calendar, ask for leave, ask for a change to one of their own past days, withdraw what they asked                                      |
+| `attendance.index`                       | Open the month of a location they work at; ask for a change to someone's day, apply leave for someone, ask for a penalty correction                                            |
+| `attendance.index` and `attendance.edit` | The same, applied at once with a reason; mark closures and extra days, mark everyone, upload the biometric report, lock the month                                              |
+| `attendance.approve`                     | Approve or turn down a waiting request at a location they work at. Not one they asked for (`attendance_own_request`), nor one about their own record (`attendance_own_record`) |
+| `attendance.export`                      | Read the month, its calendar and its penalties, and export them. No day opens and nothing changes                                                                              |
 
 [The place guard](../backend/security-and-identity.md#locations-what-a-person-may-see-and-change) answers first: an employee at a location outside the person's reach is not found, and a change at a location the person can only look at is refused with `location_out_of_scope` (403). The service checks the location again and refuses with `attendance_not_your_store` (403). Anyone without `attendance.index` or `attendance.export` who opens Payroll › Attendance sees one line saying they have no access, and the page asks the API for nothing.
+
+**One's own record.** What a person changes in their own attendance always waits for somebody else, even with `attendance.edit`: a day, leave applied from Payroll › Attendance and leave, a penalty correction. In a locked month it is refused (`attendance_locked`). A record is a person's own when the employee's login (`userId`) is theirs. An Administrator's own changes apply at once: nobody stands above them to ask. Leave asked for on My attendance waits for everyone.
 
 ## Shifts and the location's calendar
 
@@ -138,12 +140,13 @@ Payroll › My attendance is the person's own page, made for a phone. It shows t
 
 On Payroll › Attendance and leave, a click on a day opens its pop-up: **Make it** (Present, Half day, Absent, Leave, Weekly off, Holiday), the **Leave type** for a leave day, **In** and **Out**, and **Why** (at least three characters). A day still to come offers only what can be planned: Leave, Half day, Weekly off or Holiday, with no times.
 
-- With `attendance.edit` the day changes at once. The old and new values and the reason go to the audit trail (`attendance.day.change`).
-- Without it the change is a request (`attendance.day.ask`). The day shows **?** until someone with `attendance.approve` answers it on the worklist or on the day.
+- With `attendance.edit` the day changes at once, unless it is one's own. The old and new values and the reason go to the audit trail (`attendance.day.change`).
+- Otherwise the change is a request (`attendance.day.ask`). The day shows **?** until someone with `attendance.approve` answers it on the worklist or on the day.
+- The save names the `version` of the day as it was opened (null for a day not kept yet). When somebody else has saved that day since, it is refused (`attendance_day_changed`) and the pop-up keeps what was typed.
 
 A person asks for a change to one of their **own past days** from My calendar (`POST /admin/attendance/me/days/:day/ask`). The day must be before today and on their roll (`attendance_change_not_past`), in an unlocked month, with nothing already waiting on it (`attendance_already_asked`). They withdraw it while it waits (`DELETE` on the same address).
 
-**Mark everyone present** on a day (`POST /admin/attendance/everyone/:locationId/:day`, `attendance.edit`) gives the status, present or absent, to everyone at the location who is on the roll that day, has no answer for it and had to give one: a person on their weekly off, a holiday or a closure is skipped.
+**Mark everyone present** on a day (`POST /admin/attendance/everyone/:locationId/:day`, `attendance.edit`) gives the status, present or absent, to everyone at the location who is on the roll that day, has no answer for it and had to give one: a person on their weekly off, a holiday or a closure is skipped. The day of the person who presses it is asked for instead, in the same step; it stays as it was when something already waits on it or the month is locked. The count in the answer (`marked`) is of the others.
 
 ### Which days may be entered
 
@@ -164,7 +167,7 @@ A month's lock stands beside these limits: a day recent enough is still refused 
 
 ### Approving and turning down
 
-`POST /admin/attendance/days/:employeeId/:day/approve` applies the waiting change; `…/reject` clears it and leaves the day as it was. Both ask `attendance.approve` at a location the person works at, and both are refused for the person who asked (`attendance_own_request`). `GET /admin/attendance/pending` lists what waits in the person's locations; the [worklist](../admin/worklist.md) shows the same as `attendance_change` and `leave_asked` rows.
+`POST /admin/attendance/days/:employeeId/:day/approve` applies the waiting change; `…/reject` clears it and leaves the day as it was. Both ask `attendance.approve` at a location the person works at, and both are refused for the person who asked (`attendance_own_request`) and for the person whose day it is (`attendance_own_record`). `GET /admin/attendance/pending` lists what waits in the person's locations; the [worklist](../admin/worklist.md) shows the same as `attendance_change` and `leave_asked` rows.
 
 ## The location's month
 
@@ -228,11 +231,12 @@ A location that has a biometric machine uploads the machine's month report inste
 What the server does (`POST /admin/attendance/biometric`):
 
 - Reads the first sheet's first row as headings. A column named in the match that the report lacks is refused with `biometric_column_missing:<name>`; any other file kind with `biometric_file_kind`.
-- Matches rows to the employees of the location who have a **Biometric machine ID** and have not left. An unknown ID is listed and skipped; a row outside the month, or for a day still to come, is counted and skipped.
+- Matches rows to the employees of the location who have a **Biometric machine ID**, from the day they joined to their last day. A number nobody had on that day is listed as unknown and skipped; a row outside the month, or for a day still to come, is counted and skipped.
 - Takes each person's day once: the earliest in and the latest out of its rows. An out earlier than the in is the next morning; an out equal to the in is no out at all.
 - Marks each day against the person's own shift, exactly as a mark in and out would: status and minutes late. An out with no in is `incomplete`, as is an in with no out.
 - Marks nothing until `confirm` is sent. On confirm, each day is saved with `via: biometric`, and the matched columns are kept on the location for the next month.
 - Keeps a day marked by hand unless told to replace it. A later upload replaces days that came from the machine.
+- Leaves a change or leave request that waits on a day as it is, beside the machine's marks, until somebody answers it.
 - Refuses a month still to come (`date_after_today`), a locked month (`attendance_locked`) and a person without `attendance.edit` (`attendance_biometric_needs_edit`).
 
 ## Leave
@@ -258,7 +262,7 @@ A kept type's leave left on a day is worked out, never stored (`leaveLeft`):
 
 **Days worked.** A type credited per days worked, and a type that waits for a number of days worked, count the person's days from the attendance: a day marked present is one, a half day is half; leave, holidays, weekly offs and absences are none. The count starts on the first day the attendance holds for the person. The days of the leave year before that day, and every day of a person for whom no attendance is kept, are counted by the calendar: six days worked of every seven. An opening balance was worked out by the calendar up to its day, so with one the count starts on the day after it, and the credit added since is what the attendance earned.
 
-Leave taken is the person's set days of the type (a whole day 1, a half day 0.5), plus leave the month locks took for penalties, less compensatory days off credited on extra working days. Leave asked for and still waiting is counted apart as **Waiting**; what may still be asked is what is left less what waits.
+Leave taken is the person's set days of the type (a whole day 1, a half day 0.5), plus leave the month locks took for penalties, less compensatory days off credited on extra working days. A month's penalties and days off earned count on the month's last day, so they stand in the one leave year that holds it, also for a type whose year starts on the joining day. Leave asked for and still waiting is counted apart as **Waiting**; what may still be asked is what is left less what waits.
 
 ### Opening leave
 
@@ -277,13 +281,13 @@ One form serves both cases: **Ask for leave** on My attendance (`/payroll/my-att
 
 What the button does is known before it is pressed (`outcome`):
 
-| Case                                           | Button             | Effect                                            |
-| ---------------------------------------------- | ------------------ | ------------------------------------------------- |
-| For yourself (`self`)                          | Ask for leave      | Each day waits for the people who answer requests |
-| For someone, with `attendance.edit` (`direct`) | Apply leave        | Each day is set at once                           |
-| For someone, without it (`worklist`)           | Ask for this leave | Each day waits on the worklist                    |
+| Case                                           | Button                                                                 | Effect                                            |
+| ---------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------- |
+| For yourself (`self`)                          | Ask for leave; Ask for this leave when it is opened by **Apply leave** | Each day waits for the people who answer requests |
+| For someone, with `attendance.edit` (`direct`) | Apply leave                                                            | Each day is set at once                           |
+| For someone, without it (`worklist`)           | Ask for this leave                                                     | Each day waits on the worklist                    |
 
-**Who answers** is named on the form: the people who hold `attendance.approve` and work at the location; when there is none, Administrators and people who work at every location. The person asking is never among them.
+**Who answers** is named on the form: the people who hold `attendance.approve` and work at the location; when there is none, Administrators and people who work at every location. The person asking is never among them, nor the person whose leave it is unless they are an Administrator.
 
 The server checks the request again with the same function the form uses (`checkLeave`). The first problem found refuses it:
 
@@ -304,6 +308,8 @@ The server checks the request again with the same function the form uses (`check
 Weekly offs, holidays and closures inside the days picked are skipped, unless the type counts them (maternity). A type without a balance, or one that may go below nothing, has no limit; a type on request is held to its days less what already waits.
 
 Each day counted is saved as its own record, a half day with its half (`halfOf`), all with the same asker and moment, so the worklist and the form show them as one request. A request is at most 92 days.
+
+**Two requests at the same moment.** Requests for one person take turns (`CashRepository.takeTurns`, one small row a person). Each reads the balance and the days in its own turn, takes the turn of every month it runs through, as the [month's lock](#locking-the-month) does, and saves every day of the request in the same transaction, with its line in the edit log. Of two requests that are too many together, the second is refused (`leave_not_enough`), from whichever form and person they come.
 
 **Withdrawing.** A waiting request is withdrawn whole, by whoever asked for it and nobody else (`DELETE /admin/attendance/me/leave/requests/:day`, or `…/leave/:employeeId/requests/:day`). Any of its days names it.
 
@@ -333,7 +339,7 @@ After a penalty the count starts again when the rule says so; otherwise each fur
 - **Cancel it** (`cancel`).
 - **Add a penalty** by hand (`add`): days of a leave type, or without pay. It goes into a month the person worked in, the running one at the latest (`date_after_today`, `date_before_event`, `date_after_event`); the view sends the last month that takes one as `addUntil`, and offers the button up to it.
 
-With `attendance.edit` a correction applies at once. Without it the correction waits (`waiting`) on the worklist as a `penalty_correction` row, and someone with `attendance.approve` who did not ask for it approves it or turns it down. A warning cannot be corrected (`penalty_not_found`).
+With `attendance.edit` a correction applies at once. Without it, or in one's own month, the correction waits (`waiting`) on the worklist as a `penalty_correction` row, and someone with `attendance.approve` who did not ask for it and whose month it is not approves it or turns it down. A warning cannot be corrected (`penalty_not_found`).
 
 **At the lock** the month's penalties, with the applied corrections, are settled against the leave each person has left at the month's end: a type's leave is taken while it lasts, and what is short goes without pay when the rule says so (a penalty added by hand always does). The lock keeps what it took (`attendancePenalties.taken`), takes the days without pay off the person's paid days and adds the leave taken to their row. My attendance shows the person the month's penalties, warnings included.
 
@@ -351,7 +357,7 @@ The lock counts every person's month into the rows the run reads. It is one lock
 | `attendance_days_incomplete`  | A day has a mark in and no mark out                   |
 | `attendance_days_unmarked`    | A day on someone's roll has no answer                 |
 
-A day with no answer is never guessed. Every open day is marked, given leave, or covered by a closure first. Days still to come need an answer too, so a running month is locked before its last day only when the days left are off, holidays or closed.
+A day with no answer is never guessed. Every open day is marked, given leave, or covered by a closure first. Days still to come need an answer too, so a running month is locked before its last day only when the days left are off, holidays, closed or leave already given.
 
 The grid returns what holds the lock at every location (`lockBlockers`: past days nobody answered, days still to come with no answer, requests waiting and incomplete days). The page offers **Lock the month** only when every location is clear. Otherwise it lists this location's open days with **Mark everyone present**, **Closed by the company** and **Open the day**, and names the other locations still holding the lock, each with a link to its month. A location outside the person's charge is counted without its name.
 
@@ -364,11 +370,13 @@ When it is taken, the lock writes, for each person on the roll:
 | `note`           | The leave by type, for example `CL 1 · SL 0.5 · EL 1 penalty`                                    |
 | `extraDays`      | A line per extra working day worked and money rule: the day, the reason, the pay rule, the share |
 
-It keeps the month in `payrollAttendance` with who locked it and when, keeps each person's penalty record and compensatory days off, and writes `attendance.month.lock` to the audit trail.
+The days are read, counted and locked in one transaction. Of the lock and a mark, a change or a request on one of the month's days at the same moment, one runs after the other ([turns](../maintenance/any-number-of-copies.md#turns)): the day is in the rows, or it finds the month locked.
+
+The lock keeps the month in `payrollAttendance` with who locked it and when, keeps each person's penalty record and compensatory days off, and writes `attendance.month.lock` to the audit trail.
 
 ### After the lock
 
-A locked month changes only by someone with `attendance.edit`, and only while the month has no run or its run is a draft (`attendance_locked`, `attendance_run_not_draft`). A day changed, a request approved, a penalty corrected or a calendar day marked in a locked month counts the affected people's rows again; the month stays locked and the audit entry says the change came after the lock. Preparing the draft again then picks the rows up.
+A locked month changes only by someone with `attendance.edit`, and only while the month has no run or its run is a draft (`attendance_locked`, `attendance_run_not_draft`). A day changed, a request approved, a penalty corrected or a calendar day marked in a locked month counts the affected people's rows again; the month stays locked and the audit entry says the change came after the lock. The day, the penalties, the rows counted again and the audit entry are saved in one transaction, so a day is never changed in a locked month whose rows still count the old one, and two people's days changed at the same moment are both counted. Preparing the draft again then picks the rows up.
 
 ## The month's payroll sheet
 

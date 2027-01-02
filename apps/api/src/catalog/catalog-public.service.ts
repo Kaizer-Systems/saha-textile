@@ -9,10 +9,13 @@ import {
 	CatalogProductPage,
 	type CatalogMenuCategory,
 	type CatalogSwatch,
+	type CategoryPlacement,
 	type MediaAsset,
+	type PageSection,
 	type Product,
 	type ProductVariant,
 	type ResolvedImage,
+	type SeoRoute,
 } from '@saha-textile/contracts';
 import {
 	retiredCollectionRow,
@@ -23,6 +26,7 @@ import {
 	resolveImage,
 	liveRelations,
 	stepperStep,
+	withDescendants,
 	type AddonTemplateRepository,
 	type AddonTemplateRow,
 	type CategoryPlacementRepository,
@@ -32,6 +36,7 @@ import {
 	type ListingPort,
 	type MediaAssetRepository,
 	type ProductBundleRepository,
+	type ProductFilter,
 	type ProductRelationRepository,
 	type ProductRepository,
 	type ProductVariantRepository,
@@ -40,6 +45,7 @@ import {
 	type StoragePort,
 } from '@saha-textile/core-domain';
 
+import { readEach } from '../infra/read-each';
 import { LanguageStore } from '../languages/language-store';
 import { catalogLocale, localized } from './catalog-locale';
 import { pricedRow, productReadModel, skuView, stockFor, type StockReach } from './catalog-read-model';
@@ -65,6 +71,27 @@ import type { SalePriceBook } from '../events/sale-price-book';
 import type { BundleReader } from './bundles/bundle-reader';
 
 const RAIL = 12;
+/** A row by category or by tag that leaves sold-out products out looks through the newest 96, 24 at a time. */
+const ROW_READ = 24;
+const ROW_READS = 4;
+
+/** What a page's product row says it shows (Page Builder). */
+export type ProductRowAsk = Pick<
+	Extract<PageSection, { type: 'product_row' }>,
+	'source' | 'sourceIds' | 'cards' | 'leaveOutSoldOut'
+>;
+
+/** A text in the language asked for, else in English. */
+type Localise = (map?: Record<string, string>) => string;
+
+/** What a product or a category says about its own page; `home` is its address without a language. */
+interface PageHead {
+	id: string;
+	title: string;
+	description: string;
+	home: string;
+}
+
 /** A category image is any library image, so take the size that suits it best. */
 /** A parent counts its children's products and borrows a child's photo. Rows run parents first. */
 function rollUp(rows: CatalogMenuCategory[]): CatalogMenuCategory[] {
@@ -211,7 +238,17 @@ export class CatalogPublicService {
 	 */
 	async page(slug: string, variant?: string | null, reach: StockReach = 'website'): Promise<CatalogProductPage> {
 		const product = await this.requireLive(slug);
-		const rows = stockFor(await this.variants.listForProduct(product.id, 'public'), reach);
+		return this.pageOf(product, await this.variants.listForProduct(product.id, 'public'), variant, reach);
+	}
+
+	/** The page model of a product and its variants, once they are read. Which ones may be read is the caller's rule. */
+	private async pageOf(
+		product: Product,
+		all: readonly ProductVariant[],
+		variant: string | null | undefined,
+		reach: StockReach,
+	): Promise<CatalogProductPage> {
+		const rows = stockFor(all, reach);
 		const read = productReadModel(product, rows, variant);
 		const groups = product.optionGroups.length ? product.optionGroups : groupsFromAttributes(product);
 		const swatchIds = groups.flatMap((group) => group.terms.flatMap((term) => term.swatchAssetId ?? []));
@@ -278,6 +315,7 @@ export class CatalogPublicService {
 			(product.media.compound.find((entry) => entry.selectionHash === row.optionSelectionHash)?.gallery ?? [])
 				.map((id) => gallery.findIndex((frame) => frame.id === id))
 				.filter((index) => index >= 0);
+		const places = await this.placesOf(product);
 		return CatalogProductPage.parse({
 			id: product.id,
 			slug: product.slug,
@@ -341,6 +379,7 @@ export class CatalogPublicService {
 					subLabel: term.subLabel ? localized(term.subLabel) || null : null,
 					isBase: term.isBase,
 					hex: term.hex ?? null,
+					...(term.moreHex ? { moreHex: term.moreHex } : {}),
 					// The version stored with the swatch; a swatch made from one of the product's own photos draws
 					// the version its gallery stores.
 					image: term.swatchAssetId
@@ -388,9 +427,9 @@ export class CatalogPublicService {
 			measurements,
 			bundle: await this.bundleFor(product, reach),
 			freeWith: await this.freeWithFor(product, reach),
-			breadcrumb: await this.breadcrumbFor(product),
+			breadcrumb: await this.breadcrumbFor(places),
 			rating: { average: product.ratingsSummary.avg, count: product.ratingsSummary.count },
-			faq: await this.faqFor(product),
+			faq: await this.faqFor(product, places),
 		});
 	}
 
@@ -406,6 +445,26 @@ export class CatalogPublicService {
 		}
 		const retired = await this.products.findById(id, 'admin');
 		return retired ? { slug: retired.slug, title: localized(retired.title), page: null } : null;
+	}
+
+	/**
+	 * An item that a paper leaf sold, read as `cartRead` reads one on sale, whatever it and its variants are now: the sale
+	 * was made while it was in the shop, so an item discontinued since, or put back to a draft, is entered all the same.
+	 * Only the counter's leaf asks for it. The shop's own routes read `page`, which has live products only. A set is read
+	 * only while it is on sale: off sale its pieces can't be read with it, and it holds no stock, so it is no item to sell.
+	 */
+	async soldRead(id: string): Promise<{ slug: string; title: string; page: CatalogProductPage | null } | null> {
+		const product = await this.products.findById(id, 'admin');
+		if (!product) return null;
+		if (product.type === 'bundle') return this.cartRead(id, 'everywhere');
+		const rows = await this.variants.listForProduct(product.id, 'admin');
+		const page = await this.pageOf(
+			{ ...product, status: 'live' },
+			rows.map((row) => ({ ...row, status: 'live' as const })),
+			undefined,
+			'everywhere',
+		);
+		return { slug: page.slug, title: page.title, page };
 	}
 
 	private measurementsFor(product: Product, template: AddonTemplateRow | null) {
@@ -460,17 +519,25 @@ export class CatalogPublicService {
 	}
 
 	/**
+	 * Where the product's categories stand, once for the trail and the FAQ. One after the other: an exchange at the
+	 * counter reads the page inside its step, whose session takes one read at a time (MC-04).
+	 */
+	private async placesOf(product: Product): Promise<Array<CategoryPlacement | null>> {
+		const placements = this.placements;
+		return placements ? readEach(product.categoryIds, (id) => placements.findCanonical(id), true) : [];
+	}
+
+	/**
 	 * The product page FAQ, when switched on: the product's own questions, then its categories'
 	 * and their parents' (owner decision 2026-11-08). Shop-wide questions stay on the FAQ page.
 	 */
-	private async faqFor(product: Product): Promise<Array<{ question: string; answer: string }>> {
+	private async faqFor(
+		product: Product,
+		places: ReadonlyArray<CategoryPlacement | null>,
+	): Promise<Array<{ question: string; answer: string }>> {
 		if (!product.faqEnabled || !this.faqs) return [];
-		const placements = this.placements;
-		const paths = placements
-			? await Promise.all(product.categoryIds.map((id) => placements.findCanonical(id)))
-			: [];
 		const categoryIds = [
-			...new Set([...product.categoryIds, ...paths.flatMap((row) => row?.pathCategoryIds ?? [])]),
+			...new Set([...product.categoryIds, ...places.flatMap((row) => row?.pathCategoryIds ?? [])]),
 		];
 		const entries = await this.faqs.resolveForSurface({ productId: product.id, categoryIds, includeGlobal: false });
 		const own = entries.filter((entry) => entry.productIds.includes(product.id));
@@ -481,13 +548,10 @@ export class CatalogPublicService {
 	}
 
 	/** The trail to the product's most specific live category (the deepest one it sits in). */
-	private async breadcrumbFor(product: Product) {
-		const placements = this.placements;
-		if (!product.categoryIds.length || !placements) return [];
-		const found = await Promise.all(product.categoryIds.map((id) => placements.findCanonical(id)));
-		const placement = found
-			.filter((row): row is NonNullable<typeof row> => row !== null && row.status === 'live')
-			.reduce<(typeof found)[number]>(
+	private async breadcrumbFor(places: ReadonlyArray<CategoryPlacement | null>) {
+		const placement = places
+			.filter((row): row is CategoryPlacement => row !== null && row.status === 'live')
+			.reduce<CategoryPlacement | null>(
 				(deepest, row) => (!deepest || row.pathSlugs.length > deepest.pathSlugs.length ? row : deepest),
 				null,
 			);
@@ -515,6 +579,37 @@ export class CatalogPublicService {
 			featured: await this.cards(featured.items),
 			sale: await this.cards(sale.items),
 		});
+	}
+
+	/**
+	 * The cards of a page's row by category, by tag or of picked products (Page Builder brief, Product rows): what is on
+	 * the shop now, newest first, in the categories or under them, or with the tags; the picked ones in the order they
+	 * were picked. None for a row that names nothing, and none for the rows `home` answers.
+	 */
+	async rowCards(row: ProductRowAsk): Promise<CatalogCard[]> {
+		const ids = [...new Set(row.sourceIds)];
+		if (!ids.length) return [];
+		const drawn = (card: CatalogCard) => card.inStock || !row.leaveOutSoldOut;
+		if (row.source === 'picked') return (await this.cardsForIds(ids)).filter(drawn).slice(0, row.cards);
+		const filter = await this.rowFilter(row.source, ids);
+		if (!filter) return [];
+		const found = new Map<string, CatalogCard>();
+		for (let page = 1; page <= ROW_READS && found.size < row.cards; page += 1) {
+			const { items, total } = await this.products.list({ ...filter, page, pageSize: ROW_READ });
+			for (const card of await this.cards(items)) if (drawn(card)) found.set(card.id, card);
+			if (page * ROW_READ >= total) break;
+		}
+		return [...found.values()].slice(0, row.cards);
+	}
+
+	private async rowFilter(source: ProductRowAsk['source'], ids: string[]): Promise<ProductFilter | null> {
+		if (source === 'category') {
+			return { audience: 'public', categoryIds: withDescendants(ids, (await this.categories?.tree()) ?? []) };
+		}
+		// A public list never reads tags, so this one asks as the admin and names what a shopper may see itself. The
+		// answer holds the products only; which tag chose them stays with the staff.
+		if (source === 'tag') return { audience: 'admin', status: 'live', shop: 'shown', tagIds: ids };
+		return null;
 	}
 
 	async placement(query: CatalogPlacementQuery): Promise<CatalogPlacementPage> {
@@ -767,36 +862,61 @@ export class CatalogPublicService {
 		return retired.filter((path) => !liveSet.has(path)).map((path) => retiredCollectionRow(path, liveSet));
 	}
 
-	/** The head data for one public address. Null when the address has no row. */
-	async seoRoute(path: string, locale: string) {
-		const route = (await this.seoRoutes?.find(path, locale)) ?? null;
-		return route && { ...route, description: plainText(route.description) };
+	/**
+	 * The head data of one public address. A product's and a category's is read from the product or the category itself, as
+	 * the shop serves it now: null when it is not on the shop, whatever was stored about the address. The stored row adds
+	 * only what search engines may do with it. Any other address has what is stored, or nothing.
+	 */
+	async seoRoute(path: string, locale: string): Promise<SeoRoute | null> {
+		const stored = (await this.seoRoutes?.find(path, locale)) ?? null;
+		const [, kind, ...slugs] = path.split('/');
+		if (!slugs.length || (kind !== 'product' && kind !== 'collections')) {
+			return stored && { ...stored, description: plainText(stored.description) };
+		}
+		const text = (map?: Record<string, string>) => map?.[locale] || map?.['en'] || '';
+		const head =
+			kind === 'product' ? await this.productHead(slugs.join('/'), text) : await this.categoryHead(slugs, text);
+		return (
+			head && {
+				id: `seo_${locale}${path.replaceAll('/', '_')}`,
+				path,
+				locale,
+				title: head.title,
+				description: plainText(head.description),
+				canonicalPath: `/${locale}${head.home}`,
+				robots: stored?.robots ?? 'index,follow',
+				indexable: stored?.indexable ?? true,
+				entityType: kind === 'product' ? 'product' : 'category',
+				entityId: head.id,
+			}
+		);
 	}
 
-	/** Every address the sitemap may list: indexable, and still a live page. */
-	async sitemapPaths(): Promise<string[]> {
-		const [routes, { products, collections }] = await Promise.all([
-			this.seoRoutes?.listIndexable() ?? Promise.resolve([]),
-			this.livePaths(),
-		]);
-		const live = new Set([
-			...products.map((slug) => `/product/${slug}`),
-			...collections.map((path) => `/collections/${path}`),
-		]);
-		const shown = new Set(this.locales);
-		const prefix = (path: string) => /^\/([a-z]{2,3}(?:-[A-Z]{2})?)(?=\/|$)/.exec(path)?.[1] ?? null;
-		const listed = routes.filter(
-			(route) => (route.entityType === 'page' || live.has(route.path)) && shown.has(route.locale),
+	private async productHead(slug: string, text: Localise): Promise<PageHead | null> {
+		const product = await this.products.findBySlug(slug, 'public');
+		return (
+			product && {
+				id: product.id,
+				title: text(product.seo?.title) || text(product.title),
+				description: text(product.seo?.description) || text(product.description),
+				home: `/product/${slug}`,
+			}
 		);
-		const paths = new Set(listed.map((route) => route.canonicalPath));
-		// A language switched on after the rows were written has its pages too: every live item has
-		// its text by then (Settings › Languages), so its address follows the English one.
-		for (const route of listed.filter((row) => row.locale === 'en' && prefix(row.canonicalPath) === 'en')) {
-			const rest = route.canonicalPath.slice('/en'.length);
-			for (const locale of this.locales) if (locale !== 'en') paths.add(`/${locale}${rest}`);
-		}
-		const own = (path: string) => (prefix(path) && path === `/${prefix(path)}` ? `${path}/` : path);
-		return [...new Set([...paths].map(own))].sort();
+	}
+
+	/** A category that stands in several places has one home address; the other places name it as theirs. */
+	private async categoryHead(slugs: readonly string[], text: Localise): Promise<PageHead | null> {
+		if (!this.placements || !this.categories) return null;
+		const placement = await this.placements.findByPath(slugs, 'public');
+		if (!placement) return null;
+		const category = await this.categories.findById(placement.categoryId);
+		const home = placement.isCanonical ? placement : await this.placements.findCanonical(placement.categoryId);
+		return {
+			id: placement.id,
+			title: text(category?.seo?.title) || text(category?.name) || placement.pathLabel,
+			description: text(category?.seo?.description),
+			home: `/collections/${(home ?? placement).pathSlugs.join('/')}`,
+		};
 	}
 
 	private async requireLive(slug: string): Promise<Product> {

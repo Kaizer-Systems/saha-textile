@@ -4,7 +4,13 @@ import { SetOffSettingWrite } from '../src/index';
 
 /** The standing agreement a business's set-offs stand on: saved whole, or refused by name for each missing part. */
 describe('the set-off setting of a business', () => {
-	const agreement = { mode: 'agreement', reference: ' STS/2026/04 ', signedOn: '2026-04-01', mediaId: 'med_1' };
+	const agreement = {
+		mode: 'agreement',
+		reference: ' STS/2026/04 ',
+		signedOn: '2026-04-01',
+		mediaId: 'med_1',
+		revision: 3,
+	};
 	const refused = (sent: Record<string, unknown>) =>
 		SetOffSettingWrite.safeParse({ ...agreement, ...sent }).error?.issues.map((issue) => [
 			issue.path.join('.'),
@@ -18,7 +24,14 @@ describe('the set-off setting of a business', () => {
 			...whole,
 			validUntil: '2027-03-31',
 		});
-		expect(SetOffSettingWrite.parse({ mode: 'never' })).toEqual({ mode: 'never' });
+		expect(SetOffSettingWrite.parse({ mode: 'never', revision: 0 })).toEqual({ mode: 'never', revision: 0 });
+	});
+
+	it('names the business as it was read, for either answer', () => {
+		for (const revision of [undefined, -1]) {
+			expect(refused({ revision })?.map(([path]) => path)).toEqual(['revision']);
+			expect(SetOffSettingWrite.safeParse({ mode: 'never', revision }).success).toBe(false);
+		}
 	});
 
 	it('names every part that is missing, empty or null alike', () => {

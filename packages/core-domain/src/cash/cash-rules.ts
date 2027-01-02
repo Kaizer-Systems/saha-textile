@@ -354,7 +354,8 @@ export function lineKindOf(sourceType: string, voucherKind: string): CashLineKin
 /**
  * A sheet's rows: the opening count, every difference carried in, then its lines in time order. Managers see each
  * line's amount and the expected after it (a carried row shows its own amount, as O10 draws); a cashier sees what
- * happened and who did it, never an amount, while the sheet is open (O3).
+ * happened and who did it, never an amount, while the sheet is open (O3). What came after the close, a settlement or an
+ * entry of the day made later, runs on from the expected at the close.
  */
 export function sheetRows(input: {
 	sheet: Pick<CashSheet, 'id' | 'openedAt' | 'opening' | 'carried'>;
@@ -365,7 +366,9 @@ export function sheetRows(input: {
 	labels: { opening: string; carried: (date: string) => string };
 }): CashSheetRow[] {
 	const lines = [...input.lines].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
-	const moved = lines.reduce((sum, line) => sum + line.inPaise - line.outPaise, 0);
+	const moved = lines
+		.filter((line) => !line.addedOnReview && !line.enteredOn)
+		.reduce((sum, line) => sum + line.inPaise - line.outPaise, 0);
 	const carried = input.sheet.carried.reduce((sum, row) => sum + row.differencePaise, 0);
 	let running = input.expectedNowPaise - moved - carried;
 	const shown = (paise: number | null) => (input.amounts ? paise : null);
@@ -411,6 +414,7 @@ export function sheetRows(input: {
 			outPaise: shown(line.outPaise),
 			expectedPaise: shown(running),
 			addedOnReview: line.addedOnReview,
+			...(line.enteredOn ? { enteredOn: line.enteredOn } : {}),
 		});
 	}
 	return rows;

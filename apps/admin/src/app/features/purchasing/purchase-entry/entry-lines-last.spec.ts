@@ -10,7 +10,7 @@ import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { dateNotes, defaultRate, lineFromItem, lineProblem, warningText, withDefaultRates } from './entry-lines';
+import { defaultRate, lineFromItem, lineProblem, warningText, withDefaultRates } from './entry-lines';
 import { EntryList, type EntryTableRow } from './entry-list';
 
 import type { PurchaseItemOption, TaxRuleEntry } from '@saha-textile/contracts';
@@ -119,17 +119,6 @@ describe('bill lines: the last cases', () => {
 		expect(filled.map((line) => line.gstRatePct)).toEqual([5, 12, 5, null]);
 		const none = [kept, unpriced];
 		expect(withDefaultRates(none, HSN_RATES, day, false)).toBe(none);
-	});
-
-	it('refuses dates inside closed books, naming the closing date', () => {
-		expect(
-			dateNotes({
-				billDate: '2026-03-01',
-				goodsReceivedOn: '',
-				today: '2026-11-24',
-				booksClosedUpTo: '2026-03-31',
-			}).refusal,
-		).toEqual({ key: 'books_closed_up_to', params: { date: '2026-03-31' } });
 	});
 
 	it('words each warning, with nothing missing even when values are', () => {

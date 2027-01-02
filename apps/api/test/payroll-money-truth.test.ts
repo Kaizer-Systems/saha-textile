@@ -8,6 +8,7 @@ import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.se
 import { PayrollService, yearToDate } from '../src/payroll/payroll.service';
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
+import { editsAsRead } from './edit-as-read';
 
 /**
  * Payroll money, amount by amount: what a payslip edited on a draft deducts against what the run deducts for the same
@@ -144,7 +145,7 @@ function build(options: { state: object; switches?: Record<string, boolean>; ear
 		{ chart: async () => ({ groups: [], ledgers: [] }) } as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => rules } as never,
+		{ forMonth: async () => rules, usedBy: async () => rules } as never,
 		{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 		company as never,
@@ -152,12 +153,12 @@ function build(options: { state: object; switches?: Record<string, boolean>; ear
 	const editor = new PayslipEditsService(
 		runs as never,
 		people as never,
-		{ forMonth: async () => rules } as never,
+		{ forMonth: async () => rules, usedBy: async () => rules } as never,
 		{ append: async () => undefined } as never,
 		{ accept: async () => ({}) } as never,
 		company as never,
 	);
-	return { payroll, editor, store, company };
+	return { payroll, editor: editsAsRead(editor, runs), store, company };
 }
 
 const figures = (row: PayrollRow) => ({
@@ -387,7 +388,7 @@ describe('Mark paid clears Salary payable at each location by what Post credited
 			ledger as never,
 			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 			{ append: async () => undefined } as never,
-			{ forMonth: async () => rules } as never,
+			{ forMonth: async () => rules, usedBy: async () => rules } as never,
 			{
 				list: async () => [
 					{ id: 'loc_barasat', stateCode: '19' },
@@ -629,18 +630,18 @@ describe('a "Tax adjustment" added to a payslip is income tax: it posts to TDS p
 			ledger as never,
 			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 			{ append: async () => undefined } as never,
-			{ forMonth: async () => rules } as never,
+			{ forMonth: async () => rules, usedBy: async () => rules } as never,
 			{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
 			{ issue: async () => 'PS/26-27/000001' } as never,
 		);
 		const editor = new PayslipEditsService(
 			runs as never,
 			people as never,
-			{ forMonth: async () => rules } as never,
+			{ forMonth: async () => rules, usedBy: async () => rules } as never,
 			{ append: async () => undefined } as never,
 			{ accept: async () => ({}) } as never,
 		);
-		return { payroll, editor, posted, store };
+		return { payroll, editor: editsAsRead(editor, runs), posted, store };
 	}
 	const boss = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post'] } as never;
 	const credit = (voucher: Posted, ledgerId: string) =>

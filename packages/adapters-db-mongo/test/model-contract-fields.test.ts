@@ -9,6 +9,7 @@ import {
 	MediaRoleDefinition,
 	MoneyLanding,
 	OrderPayment,
+	PaperLeaf,
 	PaymentMethodNode,
 	PayrollRulesVersion,
 	PromotionalSmsHoursRule,
@@ -87,6 +88,8 @@ const READ_WITH: Readonly<Record<string, readonly ZodNode[]>> = {
 	LedgerSetting: [node(MoneyLanding)],
 	MediaRole: [node(MediaRoleDefinition)],
 	MediaShareLink: [node(ShareLink)],
+	// A leaf is entered or cancelled, and its contract has a shape for each: both are walked.
+	PaperLeaf: PaperLeaf.options.map(node),
 	Payment: [node(OrderPayment)],
 	PaymentMethod: [node(PaymentMethodNode)],
 	PayrollAttendance: [node(Attendance)],
@@ -114,11 +117,15 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'GiftCardWrongCode',
 	'GstAnnualNote',
 	'InsightChart',
+	// A change of an attribute until its products have followed it, read by hand into the core-domain record.
+	'AttributeChange',
 	// The orders whose Business Insights rows are out of date: a queue only the insights repository reads.
 	'InsightOrderChange',
 	'InventoryLedger',
 	'JobLease',
 	'JobRun',
+	// Who looked at a late entry, and when: joined to the entry's audit line inside its repository.
+	'KeyedLateMark',
 	'LegalPageRevision',
 	'LocationVersion',
 	'MailboxOutbox',
@@ -142,6 +149,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'ReleaseMigration',
 	'SearchCheck',
 	'SearchOutbox',
+	// The products of a large ask, until the worker has put them on the queue: read only inside the queue's repository.
+	'SearchRequestList',
 	'SearchQueryAggregate',
 	// Back-in-stock requests whose email went: only counted by Business Insights' demand score (owner, 23 Dec 2026).
 	'SentStockAlert',
@@ -162,6 +171,10 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'SupplierItemCode',
 	// What is used of a supplier's credit note, in whole paise: a core-domain record.
 	'SupplierReturnNote',
+	// A message still to be sent after a change: ids and names, read by hand into the core-domain record.
+	'WaitingMessage',
+	// The key of a save that added something: who, where and what it added, read by hand into the core-domain row.
+	'OnceKey',
 	'YearClose',
 ]);
 
@@ -172,6 +185,9 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 const SAVED_WHOLE = 'in the contract from its first day and saved whole';
 /** The adapter reads the row through the contract's own `parse`, so an older row gets the default there. */
 const READ_BY_PARSE = 'filter field; its repository reads the row by parsing it, which fills the default';
+/** One line of `paperLeaves` is a used or a cancelled leaf: the repository writes it whole and parses it by its state. */
+const USED_LEAF = 'only a used leaf has it; the parse asks for it by the state';
+const CANCELLED_LEAF = 'only a cancelled leaf has it; the parse asks for it by the state';
 /** A business that only buys from us has no supplier side: `toSupplier` names what is missing (`SupplierIncompleteError`). */
 const NOT_YET_A_SUPPLIER = 'a party without its supplier side is refused by name, never read as a supplier with holes';
 
@@ -207,6 +223,10 @@ const KNOWN_MISMATCHES: Readonly<Record<string, string>> = {
 	'LedgerEntry.reversalOf: filled only when parsed': READ_BY_PARSE,
 	'MailboxAccess.rights: missing':
 		'rows from before 19 Nov 2026 are read through legacyMailboxRights before the parse',
+	'PaperLeaf.invoiceId: missing': USED_LEAF,
+	'PaperLeaf.orderId: missing': USED_LEAF,
+	'PaperLeaf.reason: missing': CANCELLED_LEAF,
+	'PaperLeaf.reportedLater: missing': USED_LEAF,
 	'Payment.collector: filled only when parsed': READ_BY_PARSE,
 	'Payment.proofMediaId: filled only when parsed': READ_BY_PARSE,
 	'Payment.receiptNumber: filled only when parsed': READ_BY_PARSE,
@@ -319,8 +339,9 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 	ShopEvent: ['launch', 'launchReport', 'sale', 'saleRecord'],
 	StoreLocation: ['geo'],
 	Supplier: ['address', 'msme'],
-	TaxInvoice: ['credit', 'reminders'],
+	TaxInvoice: ['credit', 'paid', 'reminders'],
 	TdsDeduction: ['source'],
+	WalletEntry: ['from'],
 };
 
 const WRAPPERS = new Set(['optional', 'nullable', 'default', 'prefault', 'readonly', 'catch', 'nonoptional']);

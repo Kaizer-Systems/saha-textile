@@ -1,5 +1,5 @@
 import { ShippingException, ShippingRuleSet, ShippingRuleSetVersion, ShippingSettings } from '@saha-textile/contracts';
-import type { ShippingRuleRepository } from '@saha-textile/core-domain';
+import type { ShippingRuleRepository, TransactionContext } from '@saha-textile/core-domain';
 
 import {
 	ProductModel,
@@ -11,6 +11,7 @@ import {
 	type ShippingRuleSetDoc,
 	type ShippingRuleSetVersionDoc,
 } from '../models/index';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 const SETTINGS_ID = 'zones';
 const versionId = (ruleSetId: string, version: number): string => `${ruleSetId}:${version}`;
@@ -102,7 +103,7 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 		const result = await ShippingRuleSetModel.updateOne(
 			{ _id: ruleSet.id },
 			{ $setOnInsert: { ...ruleSetFields(ruleSet), createdAt: new Date(ruleSet.createdAt ?? Date.now()) } },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return result.upsertedCount > 0;
 	}
@@ -111,12 +112,26 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 		const result = await ShippingRuleSetModel.updateOne(
 			{ _id: ruleSet.id, revision: expectedRevision },
 			{ $set: ruleSetFields(ruleSet) },
+			{ session: sessionFrom() },
 		).exec();
 		return result.matchedCount > 0;
 	}
 
+	async holdRuleSet(id: string): Promise<boolean> {
+		// Nothing of the rule set itself changed, so its revision and the time of its last change stay.
+		const held = await ShippingRuleSetModel.updateOne(
+			{ _id: id, activeVersion: { $ne: null } },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom() },
+		).exec();
+		return held.matchedCount > 0;
+	}
+
 	async deleteRuleSet(id: string, expectedRevision: number): Promise<boolean> {
-		const result = await ShippingRuleSetModel.deleteOne({ _id: id, revision: expectedRevision }).exec();
+		const result = await ShippingRuleSetModel.deleteOne(
+			{ _id: id, revision: expectedRevision },
+			{ session: sessionFrom() },
+		).exec();
 		return result.deletedCount > 0;
 	}
 
@@ -125,26 +140,21 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 		version: ShippingRuleSetVersion,
 		expectedRevision: number,
 	): Promise<boolean> {
-		const session = await ShippingRuleSetModel.db.startSession();
-		try {
-			let saved = false;
-			await session.withTransaction(async () => {
-				const result = await ShippingRuleSetModel.updateOne(
-					{ _id: ruleSet.id, revision: expectedRevision },
-					{ $set: ruleSetFields(ruleSet) },
-					{ session },
-				).exec();
-				saved = result.matchedCount > 0;
-				if (!saved) return;
-				await ShippingRuleSetVersionModel.create(
-					[{ _id: versionId(version.ruleSetId, version.version), ...versionFields(version) }],
-					{ session },
-				);
-			});
-			return saved;
-		} finally {
-			await session.endSession();
-		}
+		// Its own step, or the caller's where one runs: the line in the edit log is written there too.
+		return new MongoTransactionManager().withTransaction(async (context) => {
+			const session = sessionFrom(context);
+			const result = await ShippingRuleSetModel.updateOne(
+				{ _id: ruleSet.id, revision: expectedRevision },
+				{ $set: ruleSetFields(ruleSet) },
+				{ session },
+			).exec();
+			if (result.matchedCount === 0) return false;
+			await ShippingRuleSetVersionModel.create(
+				[{ _id: versionId(version.ruleSetId, version.version), ...versionFields(version) }],
+				{ session },
+			);
+			return true;
+		});
 	}
 
 	async findVersion(ruleSetId: string, version: number): Promise<ShippingRuleSetVersion | null> {
@@ -190,7 +200,10 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 	}
 
 	async getSettings(): Promise<ShippingSettings | null> {
-		const doc = await ShippingProviderConfigModel.findById(SETTINGS_ID).lean().exec();
+		const doc = await ShippingProviderConfigModel.findById(SETTINGS_ID)
+			.session(sessionFrom() ?? null)
+			.lean()
+			.exec();
 		if (!doc) return null;
 		return ShippingSettings.parse({
 			...(doc.settings as Record<string, unknown>),
@@ -207,20 +220,22 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 			const created = await ShippingProviderConfigModel.updateOne(
 				{ _id: SETTINGS_ID },
 				{ $setOnInsert: fields },
-				{ upsert: true },
+				{ upsert: true, session: sessionFrom() },
 			).exec();
 			if (created.upsertedCount > 0) return true;
 		}
 		const result = await ShippingProviderConfigModel.updateOne(
 			{ _id: SETTINGS_ID, revision: expectedRevision },
 			{ $set: fields },
+			{ session: sessionFrom() },
 		).exec();
 		return result.matchedCount > 0;
 	}
 
-	async listExceptions(): Promise<ShippingException[]> {
+	async listExceptions(context?: TransactionContext): Promise<ShippingException[]> {
 		const docs = await ShippingExceptionModel.find({})
 			.sort({ updatedAt: -1 })
+			.session(sessionFrom(context) ?? null)
 			.lean<ShippingExceptionDoc[]>()
 			.exec();
 		return docs.map(toException);
@@ -239,12 +254,12 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 					updatedBy: exception.updatedBy,
 				},
 			},
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 	}
 
 	async deleteException(id: string): Promise<boolean> {
-		const result = await ShippingExceptionModel.deleteOne({ _id: id }).exec();
+		const result = await ShippingExceptionModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 		return result.deletedCount > 0;
 	}
 

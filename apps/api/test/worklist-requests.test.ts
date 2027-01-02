@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { WorklistService, asksOf } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /**
  * Payfix (T A, bug 7): one leave request is one worklist row, answered for every day it asked for, and the Asked by
@@ -47,7 +48,7 @@ function build(admins: unknown = undefined) {
 		myPenaltyRequests: vi.fn(async () => []),
 	};
 	const people = [
-		{ id: 'rina', name: 'Rina Das', leftOn: null },
+		{ id: 'rina', name: 'Rina Das', userId: 'adm_rina', leftOn: null },
 		{ id: 'moumita', name: 'Moumita Ghosh', leftOn: null },
 	];
 	const service = new WorklistService(
@@ -58,6 +59,7 @@ function build(admins: unknown = undefined) {
 		{ forMonth: async () => ({ states: [] }) } as never,
 		{ list: async () => ({ items: [] }) } as never,
 		{ append: vi.fn() } as never,
+		inSteps,
 		null,
 		null,
 		null,
@@ -136,6 +138,18 @@ describe('leave asked over several days (payfix bug 7)', () => {
 		expect((await failing.service.rows(owner)).map((r) => r.askedByName)).toContain('adm_rina');
 		const gone = build({ findById: async () => null });
 		expect((await gone.service.rows(owner)).map((r) => r.askedByName)).toContain('adm_manager');
+	});
+
+	it('leaves out what is asked about the reader’s own days, except for an Administrator', async () => {
+		const ids = async (who: object) => (await build().service.rows(who as never)).map((r) => r.id).sort();
+		const reader = { userId: 'adm_rina', permissions: ['attendance.approve'] };
+		const moumita = ['attendance_change:moumita_2026-11-19', 'attendance_change:moumita_2026-11-20'];
+		expect(await ids(reader)).toEqual(moumita);
+		expect(await ids({ ...reader, administrator: true })).toEqual([
+			...moumita,
+			'leave_asked:rina_2026-12-09',
+			'leave_asked:rina_2026-12-18',
+		]);
 	});
 
 	it('lists the person’s own requests the same way under Asked by me', async () => {

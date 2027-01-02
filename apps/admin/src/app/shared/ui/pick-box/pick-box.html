@@ -1,0 +1,50 @@
+@if (isBrowser) {
+<select2
+	class="custom-select"
+	[id]="boxId()"
+	[data]="options()"
+	[value]="value()"
+	[multiple]="true"
+	[customSearchEnabled]="true"
+	[disabled]="closed()"
+	[placeholder]="placeholder() | transloco"
+	[noResultMessage]="nothing() | transloco"
+	[templates]="pictures() === 'none' ? undefined : picture"
+	[templateSelection]="pictures() === 'all' ? undefined : name"
+	(search)="ask($event.search)"
+	(close)="ask('')"
+	(update)="pick($event.value)"
+/>
+<ng-template
+	#picture
+	let-data="data"
+>
+	@if (data.image) {
+	<div class="image">
+		<img
+			[src]="data.image"
+			class="img-fluid selection-image"
+			alt="img"
+		/>
+	</div>
+	}
+	<span
+		class="text-break text-wrap"
+		dir="auto"
+	>
+		{{ data.name }}
+	</span>
+</ng-template>
+<!-- A picked one shows as its name, on as many lines as it needs, so a long name never widens the page of a phone. -->
+<ng-template
+	#name
+	let-data="data"
+>
+	<span
+		class="text-break text-wrap"
+		dir="auto"
+	>
+		{{ data.name }}
+	</span>
+</ng-template>
+}

@@ -16,6 +16,7 @@ import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WHOLE_PIECE, WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { WorklistRow } from '@saha-textile/contracts';
 
@@ -42,7 +43,7 @@ export const WORKLIST_AREAS = [
  */
 @Component({
 	selector: 'app-worklist-page',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, RouterLink, ExportMenu],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, RouterLink, ExportMenu, ReadFailed],
 	templateUrl: './worklist-page.html',
 })
 export class WorklistPage {
@@ -74,17 +75,23 @@ export class WorklistPage {
 		queryFn: () => firstValueFrom(this.gateway.mine()),
 		enabled: this.scope() === 'asked',
 	}));
-	/** The rows of the scope picked. */
-	readonly source = computed(() => (this.scope() === 'asked' ? this.mineList.data() : this.list.data()) ?? []);
+	/** What is read for the scope picked, and its rows. */
+	readonly reading = computed(() => (this.scope() === 'asked' ? this.mineList : this.list));
+	readonly source = computed(() => this.reading().data() ?? []);
 	readonly rows = computed(() =>
 		this.source().filter(
 			(r) => (!this.need() || r.needs === this.need()) && (!this.area() || r.area === this.area()),
 		),
 	);
 
-	/** N1: a tab's count ('' for All). */
-	countIn(area: (typeof WORKLIST_AREAS)[number] | ''): number {
-		return this.source().filter((r) => !area || r.area === area).length;
+	/** A customer nobody told: the note under the list then says when such a row goes, as a phone call isn't known here. */
+	readonly untold = computed(() => this.rows().find((r) => r.kind === 'customer_not_warned'));
+
+	/** N1: a tab's count ('' for All); none until the rows are read. */
+	countIn(area: (typeof WORKLIST_AREAS)[number] | ''): number | undefined {
+		return this.reading()
+			.data()
+			?.filter((r) => !area || r.area === area).length;
 	}
 	countOf(need: (typeof WORKLIST_NEEDS)[number] | ''): number {
 		return (this.list.data() ?? []).filter((r) => !need || r.needs === need).length;
@@ -168,6 +175,12 @@ export class WorklistPage {
 				},
 			);
 		}
+		// A paper invoice book with a leaf missing, or several: the first one's number.
+		if (r.kind === 'paper_leaf_missing')
+			return this.transloco.translate(
+				r.params['count'] === 1 ? 'wl_what_paper_leaf_missing' : 'wl_what_paper_leaves_missing',
+				r.params,
+			);
 		// A small supplier's bill to pay by its last legal day, or how late it is.
 		if (r.kind === 'pay_by_law')
 			return this.transloco.translate(r.params['late'] ? 'wl_what_pay_by_law_late' : 'wl_what_pay_by_law', {
@@ -200,12 +213,23 @@ export class WorklistPage {
 					.map((message) => this.transloco.translate(`comm_use_${message}`))
 					.join(', '),
 			});
-		// Brief 26 B7: a setup row names its own missing step (a day it names, in the reader's words).
+		// Brief 26 B7: a setup row names its own missing step (a day or a wage ceiling it names, in the reader's words).
 		if (r.kind === 'setup')
 			return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, {
 				...r.params,
 				...(r.params['day'] ? { day: shortDate(String(r.params['day'])) } : {}),
+				...(r.params['cap'] ? { cap: Number(r.params['cap']).toLocaleString('en-IN') } : {}),
 			});
+		// Work on a photo that is tried again every day: which one, or how many when it is more than a few.
+		if (r.kind === 'photo_work_stuck') {
+			const words = `wl_what_photo_work_stuck_${String(r.params['what'])}`;
+			if (Number(r.params['count']) > 1) return this.transloco.translate(`${words}_many`, r.params);
+			const name = r.params['name'] || this.transloco.translate('wl_a_deleted_photo');
+			return this.transloco.translate(words, { ...r.params, name });
+		}
+		// A customer nobody told of a change: of their email, their phone number, or both.
+		if (r.kind === 'customer_not_warned')
+			return this.transloco.translate(`wl_what_customer_not_warned_${String(r.params['what'])}`, r.params);
 		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.
 		if (r.kind === 'layout_review' || r.kind === 'layout_waiting')
 			return this.transloco.translate(`wl_what_${r.kind}`, {
@@ -284,6 +308,7 @@ export class WorklistPage {
 		return {
 			fileName: 'worklist',
 			title: t('wl_title'),
+			narrowedBy: 'filters',
 			header: [t('wl_col_needs'), t('wl_col_from'), t('wl_col_what'), t('wl_col_asked_by'), t('wl_col_since')],
 			rows: this.rows().map((r) => [
 				t(`wl_needs_${r.needs}`),

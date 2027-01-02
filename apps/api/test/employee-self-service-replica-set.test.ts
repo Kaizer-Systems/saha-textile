@@ -35,6 +35,7 @@ describe.skipIf(!canRun())('an employee with a login of their own', () => {
 			name,
 			locationId: storeId,
 			joinedOn: '2026-04-01',
+			dateOfBirth: '1990-05-01',
 			ptState: '19',
 			structure: { basic: 15_000 },
 			userId,

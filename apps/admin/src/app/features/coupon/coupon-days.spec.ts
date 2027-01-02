@@ -9,18 +9,17 @@ import { of, throwError } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
 import { CouponsGateway } from '@core/coupons/coupons.gateway';
-import { dayLimits, pickDay, refusedDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
-import { OrdersGateway } from '@core/orders/orders.gateway';
+import { dayLimits, pickRange, rangeSaid, refusedDay } from '@core/date-rules/day-limits.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import { CouponBuilder, blankCoupon } from './coupon-builder';
 import en from '../../../../public/assets/i18n/en.json';
 
 import type { Coupon, CouponWrite } from '@saha-textile/contracts';
 
-/** When a coupon starts and ends (date rules, Part 9): picked, from now on, the end after the start. */
+/** When a coupon starts and ends (date rules, Part 9): picked, from now on, the end after the start, in one box. */
 
 vi.mock('@data-access/queries/category.queries', () => ({ injectCategoriesQuery: () => ({ data: () => undefined }) }));
 vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
@@ -29,7 +28,7 @@ vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
 }));
 vi.mock('@core/coupons/coupons.gateway', async (original) => ({
 	...(await original<typeof import('@core/coupons/coupons.gateway')>()),
-	injectCouponListQuery: () => ({ data: () => undefined }),
+	injectSwitchedOnCouponsQuery: () => ({ data: () => undefined }),
 	injectWelcomeCouponQuery: () => ({ data: () => null }),
 }));
 
@@ -71,14 +70,13 @@ async function open(id: string | null, from: string | null = null) {
 			},
 			{ provide: Router, useValue: { navigate: vi.fn(async () => true) } },
 			{ provide: CouponsGateway, useValue: gateway },
-			{ provide: OrdersGateway, useValue: {} },
 			{ provide: ProductService, useValue: { getCatalogProducts: () => of({ items: [] }) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn(async () => undefined) } },
 		],
 	});
 	TestBed.overrideComponent(CouponBuilder, {
-		set: { imports: [TranslocoTestingModule, NgbNavModule, DateBox], schemas: [NO_ERRORS_SCHEMA] },
+		set: { imports: [TranslocoTestingModule, NgbNavModule, RangeBox], schemas: [NO_ERRORS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(CouponBuilder);
 	const form = fixture.componentInstance;
@@ -89,25 +87,19 @@ async function open(id: string | null, from: string | null = null) {
 		fixture.detectChanges();
 	};
 	await shown();
-	const box = (end: 'from' | 'until') =>
-		(fixture.nativeElement as HTMLElement).querySelector(`#cpn_${end}`) as HTMLInputElement;
-	const pick = async (end: 'from' | 'until', at: string) => {
-		pickDay(box(end), at);
+	const box = () => (fixture.nativeElement as HTMLElement).querySelector('#cpn_window') as HTMLElement;
+	const pick = async (from: string, to = '') => {
+		pickRange(box(), from, to);
 		await shown();
 	};
 	const sent = () => gateway.save.mock.lastCall?.[1];
-	return { form, gateway, box, pick, sent, shown };
+	return { form, gateway, box, pick, sent };
 }
 
-it('keeps the days it was saved with, and a day written into the page changes nothing', async () => {
-	const { form, box, sent, shown } = await open('cpn_1');
-	expect(saidBy(box('from'))).toEqual({ day: 'Sun, 1 Nov 2026 · 12:00 am', why: undefined });
-	expect(saidBy(box('until'))).toEqual({ day: 'Thu, 31 Dec 2026 · 11:59 pm', why: undefined });
-	for (const end of ['from', 'until'] as const) {
-		expect([box(end).type, box(end).readOnly]).toEqual(['text', true]);
-		writeInto(box(end), '2099-01-01T00:00');
-	}
-	await shown();
+it('keeps the days and times it was saved with, and has nothing to write another into', async () => {
+	const { form, box, sent } = await open('cpn_1');
+	expect(rangeSaid(box())).toEqual({ days: '1 Nov – 31 Dec 2026', times: ['00:00', '23:59'], why: undefined });
+	expect(box().tagName).toBe('A');
 	await form.save(true);
 	expect(sent()).toMatchObject({ validFrom: PUJO.validFrom, validUntil: PUJO.validUntil });
 });
@@ -115,16 +107,15 @@ it('keeps the days it was saved with, and a day written into the page changes no
 it('starts from now on and ends after its start, or it can’t be saved', async () => {
 	const { form, gateway, box, pick, sent } = await open(null);
 	form.patch({ code: 'NEW10', title: 'New year' });
-	await pick('from', '2026-12-01T00:00');
-	expect(saidBy(box('from')).why).toContain('Coupon starts 1 Dec 2026, 12:00 am has already passed.');
+	await pick('2026-12-01T00:00', '2027-01-31T23:59');
+	expect(rangeSaid(box()).why).toContain('Coupon starts 1 Dec 2026, 12:00 am has already passed.');
 	expect(form.canSave()).toBe(false);
 	await form.save(true);
 	expect(gateway.save).not.toHaveBeenCalled();
-	await pick('from', '2027-01-01T00:00');
-	await pick('until', '2026-12-31T23:59');
-	expect(saidBy(box('until')).why).toContain('Coupon ends 31 Dec 2026, 11:59 pm is not after the start');
+	await pick('2027-01-01T00:00', '2026-12-31T23:59');
+	expect(rangeSaid(box()).why).toContain('Coupon starts 1 Jan 2027, 12:00 am is not before the end');
 	expect(form.canSave()).toBe(false);
-	await pick('until', '2027-01-31T23:59');
+	await pick('2027-01-01T00:00', '2027-01-31T23:59');
 	expect(form.canSave()).toBe(true);
 	await form.save(true);
 	expect(sent()).toMatchObject({ validFrom: '2026-12-31T18:30:00.000Z', validUntil: '2027-01-31T18:29:00.000Z' });
@@ -132,7 +123,7 @@ it('starts from now on and ends after its start, or it can’t be saved', async 
 
 it('a copy has no days: it doesn’t end with the old one', async () => {
 	const { form, box } = await open(null, 'cpn_1');
-	expect([box('from').value, box('until').value]).toEqual(['', '']);
+	expect(rangeSaid(box())).toEqual({ days: 'Start date → End date', times: ['', ''], why: undefined });
 	expect(form.draft()).toMatchObject({ code: '', title: 'Pujo', validFrom: null, validUntil: null, enabled: false });
 });
 

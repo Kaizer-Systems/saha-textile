@@ -91,7 +91,7 @@ async function open<T>(type: Type<T>, options: Options = {}) {
 		roles: vi.fn(() => of([{ id: 'role_1', label: 'Manager' }])),
 		person: vi.fn((_id: string) => of(options.person)),
 		switchPerson: vi.fn((_id: string, _status: string) => of({}) as never),
-		resendInvite: vi.fn((_id: string) => of({ sent: true }) as never),
+		resendInvite: vi.fn((_id: string) => of({ sent: true, emailStatus: 'sent' }) as never),
 		withdrawInvite: vi.fn((_id: string) => of({ ok: true }) as never),
 	};
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -318,7 +318,10 @@ describe('an invitation still waiting', () => {
 		await c.resend(line!);
 		expect(gateway.resendInvite).toHaveBeenCalledWith('i1');
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ur_invite_sent_again(i1@example.test)');
-		gateway.resendInvite.mockReturnValueOnce(of({ sent: false }) as never);
+		gateway.resendInvite.mockReturnValueOnce(of({ sent: true, emailStatus: 'failed' }) as never);
+		await c.resend(line!);
+		expect(notifier.showError).toHaveBeenLastCalledWith('email_not_sent', { title: 'i1@example.test' });
+		gateway.resendInvite.mockReturnValueOnce(of({ sent: false, emailStatus: 'not_sent' }) as never);
 		await c.resend(line!);
 		expect(notifier.showError).toHaveBeenLastCalledWith('ur_invite_gone');
 		gateway.resendInvite.mockReturnValueOnce(down());
@@ -327,7 +330,7 @@ describe('an invitation still waiting', () => {
 		await c.resend(person!);
 		c.busy.set('x');
 		await c.resend(line!);
-		expect(gateway.resendInvite).toHaveBeenCalledTimes(3);
+		expect(gateway.resendInvite).toHaveBeenCalledTimes(4);
 	});
 
 	it('is withdrawn, or the reason it was not', async () => {

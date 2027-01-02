@@ -43,6 +43,7 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'LegalPageRevision.metaDescription': 'an earlier version, kept with no screen (Legal Pages choice 3)',
 	'ContentBlock.link': 'an address',
 	'MailboxOutbox.meta': 'the From address and counts for the audit record once an Inbox message is sent',
+	'WaitingMessage.about': 'ids and names of a message that waits, never its words',
 	'BuilderPage.pending':
 		'Go Lives waiting for pictures (Page Builder E5): schedule entries pointing at revisions, no words of their own',
 	'PageLayoutRevision.sections':
@@ -85,6 +86,7 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'PaymentRequest.attempts': 'what a gateway reported of each payment: references, amounts and times',
 	'Settlement.undone': 'who took a payout import back, when, and the reason as written',
 	'TaxInvoice.credit': 'days given to pay and the due and settled days',
+	'TaxInvoice.paid': 'the payments its Payment line names, as issued; a method’s name is kept as it was that day',
 	'TaxInvoice.reminders': 'the messages sent about an invoice: a stage, days and addresses',
 	'TdsDeduction.source': 'the payment a deduction was taken from: its type, id and number',
 	'Coupon.channels': 'two flags',
@@ -143,6 +145,7 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'JobLease.interrupted': 'the run a lease was taken over from: a copy’s name, a token and two times',
 	'ServerWatch.self': 'a server watcher’s own addresses and public parts (droplet brief R3-E d)',
 	'ServerWatch.views': 'each server’s health as one watcher saw it: a server name, a flag, a time and a check result',
+	'WalletEntry.from': 'the payments whose money an entry is: payment ids and amounts',
 };
 
 const registered = (model: WalkableModel): string[] =>

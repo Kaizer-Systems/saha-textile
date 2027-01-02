@@ -21,6 +21,7 @@ import { ClaimsService } from '../src/cash/claims.service';
 import { PettyService } from '../src/cash/petty.service';
 import { StaffOwed } from '../src/cash/staff-owed';
 import { AT, MemoryCash, MemoryLedger, cashChart } from './cash-memory';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { HEAD, countedBooks, memoryStores, payrollDesk, person, sheetOf, step } from './payroll-desk';
 
 /** Cash (accounts brief O1–O14) through its services, with the books and storage in memory. */
@@ -113,6 +114,9 @@ function setup(
 		law?: readonly TaxRuleEntry[];
 		reverseCharge?: readonly TaxRuleEntry[];
 		staff?: ReturnType<typeof memoryStores>;
+		dates?: ReturnType<typeof dateRulesOver>;
+		/** How often the database runs a step: again after somebody else saved what it writes, and nothing of a first try stays. */
+		runs?: number;
 	} = {},
 ) {
 	const repo = new MemoryCash();
@@ -133,8 +137,22 @@ function setup(
 		scope: async (principal?: { userId: string }) =>
 			principal?.userId === 'adm_far' ? { all: false, ids: ['loc_bar'] } : { all: true, ids: [] },
 	};
-	const tx = { withTransaction: <T>(work: (context: never) => Promise<T>) => work({} as never) };
-	const books = { balanceBefore: async (id: string) => ledger.balance(id) };
+	const tx = {
+		withTransaction: async <T>(work: (context: never) => Promise<T>) => {
+			for (let run = 1; run < (options.runs ?? 1); run += 1) {
+				const [boxes, ledgers, settings] = [new Map(repo.boxMap), [...ledger.chartNow.ledgers], repo.stored];
+				await work({} as never);
+				[repo.boxMap, ledger.chartNow.ledgers, repo.stored] = [boxes, ledgers, settings];
+			}
+			return work({} as never);
+		},
+	};
+	const books = {
+		balanceBefore: async (id: string) => ledger.balance(id),
+		ledgersIn: (groupIds: readonly string[]) => ledger.ledgersIn(groupIds),
+		ledgerInUse: async (id: string) => ledger.balance(id) !== 0,
+		ledgersOf: async (ids: readonly string[]) => ledger.chartNow.ledgers.filter(({ id }) => ids.includes(id)),
+	};
 	// On the payroll: Rahul, already repaying ₹300 a month of ₹1,000; Priya, owing nothing; Meera, who has left.
 	const staff =
 		options.staff ??
@@ -239,6 +257,7 @@ function setup(
 		register as never,
 		staffOwed,
 		payments,
+		options.dates,
 	);
 	return { repo, ledger, logged, cash, petty, claims, moves, moveStore, staff, advances, payments };
 }
@@ -276,6 +295,7 @@ async function withBoxes(s: ReturnType<typeof setup>, autoAcceptUpToPaise = 0) {
 			],
 			denominations: DENOMS,
 			rules: { ...rules, autoAcceptUpToPaise },
+			expectedUpdatedAt: null,
 		},
 		'adm_owner',
 		DAY,
@@ -317,8 +337,9 @@ describe('Settings › Cash boxes (O1)', () => {
 	it('renames a box’s ledger with the box, leaves it when nothing changed, and refuses what can’t be saved', async () => {
 		const s = setup();
 		const { till } = await withBoxes(s);
+		const expectedUpdatedAt = DAY.toISOString();
 		const save = (boxes: CashSettingsWrite['boxes'], denominations = DENOMS) =>
-			s.cash.saveSettings({ boxes, denominations, rules }, 'adm_owner', DAY);
+			s.cash.saveSettings({ boxes, denominations, rules, expectedUpdatedAt }, 'adm_owner', DAY);
 		await save([{ ...boxWrite({ name: 'Front till' }), id: till.id }]);
 		expect(s.ledger.saved).toEqual([[till.ledgerId, 'Front till · Gariahat store', true]]);
 		await save([{ ...boxWrite({ name: 'Front till' }), id: till.id }]);
@@ -341,10 +362,28 @@ describe('Settings › Cash boxes (O1)', () => {
 		await expect(save([{ ...boxWrite({ locationId: 'loc_bar' }), id: till.id }])).rejects.toMatchObject({
 			response: { message: 'cash_box_has_open_sheet' },
 		});
+		// Refused, so its ledger keeps its name.
+		expect(s.ledger.saved).toHaveLength(2);
 		s.ledger.chartNow.groups = s.ledger.chartNow.groups.filter((g) => g.id !== 'g_cash');
 		await expect(save([boxWrite({ name: 'New till' })])).rejects.toMatchObject({
 			response: { message: 'voucher_problem:role_not_mapped:cash_in_hand' },
 		});
+	});
+
+	it('makes a new box’s ledger once, or uses one of its name that a refused Save left empty', async () => {
+		const s = setup({ runs: 2 });
+		const ledgers = () => s.ledger.chartNow.ledgers.filter(({ name }) => name.startsWith('Counter till'));
+		const name = 'Counter till · Gariahat store';
+		const left = await s.ledger.addLedgerIn({}, { name, group: { id: 'g_cash' } });
+		// Two new boxes of one name: the first takes the ledger left there, the second gets its own.
+		await s.cash.saveSettings(
+			{ boxes: [boxWrite(), boxWrite()], denominations: DENOMS, rules, expectedUpdatedAt: null },
+			null,
+			DAY,
+		);
+		expect(ledgers()).toHaveLength(2);
+		const own = (await s.repo.boxes()).map(({ ledgerId }) => ledgerId);
+		expect([own[0], new Set(own).size]).toEqual([left.id, 2]);
 	});
 
 	it('moves a box with no open sheet to another location', async () => {
@@ -357,11 +396,24 @@ describe('Settings › Cash boxes (O1)', () => {
 				],
 				denominations: DENOMS,
 				rules,
+				expectedUpdatedAt: DAY.toISOString(),
 			},
 			null,
 			DAY,
 		);
 		expect((await s.repo.box(petty.id))?.locationId).toBe('loc_bar');
+	});
+
+	it('refuses a page read before somebody else’s Save, with no box and no ledger made', async () => {
+		const s = setup();
+		await withBoxes(s);
+		const ledgers = s.ledger.chartNow.ledgers.length;
+		const write = { boxes: [boxWrite({ name: 'Weekend till' })], denominations: DENOMS, rules };
+		for (const expectedUpdatedAt of [null, '2026-01-01T00:00:00.000Z'])
+			await expect(s.cash.saveSettings({ ...write, expectedUpdatedAt }, null, DAY)).rejects.toMatchObject({
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+			});
+		expect([(await s.repo.boxes()).length, s.ledger.chartNow.ledgers.length]).toEqual([3, ledgers]);
 	});
 });
 
@@ -381,7 +433,12 @@ describe('today’s sheet: open, lines, close (O2–O7, O14)', () => {
 		// Someone with only a fixed float gets that box.
 		const pettyOnly = setup();
 		await pettyOnly.cash.saveSettings(
-			{ boxes: [boxWrite({ name: 'Petty cash', kind: 'fixed_float' })], denominations: DENOMS, rules },
+			{
+				boxes: [boxWrite({ name: 'Petty cash', kind: 'fixed_float' })],
+				denominations: DENOMS,
+				rules,
+				expectedUpdatedAt: null,
+			},
 			null,
 			DAY,
 		);
@@ -469,6 +526,12 @@ describe('today’s sheet: open, lines, close (O2–O7, O14)', () => {
 		});
 		expect(await s.cash.count(id, notes(5), cashier, DAY)).toEqual({ result: 'count_again', attempt: 1 });
 		expect(await s.cash.count(id, notes(5), cashier, DAY)).toEqual({ result: 'still_off', attempt: 2 });
+		// Sent again, each count is answered as the first time.
+		for (const [count, result] of [
+			['1', 'count_again'],
+			['2', 'still_off'],
+		] as const)
+			expect(await s.cash.countAnswer(id, count, cashier)).toEqual({ result, attempt: Number(count) });
 		await expect(s.cash.count(id, notes(5), other, DAY)).rejects.toMatchObject({
 			response: { message: 'cash_close_another' },
 		});
@@ -503,6 +566,7 @@ describe('today’s sheet: open, lines, close (O2–O7, O14)', () => {
 			attempt: 1,
 		});
 		expect((await second.repo.sheet(sheet.sheet.id))?.status).toBe('closed');
+		expect(await second.cash.countAnswer(sheet.sheet.id, '1', manager)).toEqual({ result: 'closed', attempt: 1 });
 	});
 
 	it('refuses a difference once the expected has come round to the count', async () => {
@@ -1570,6 +1634,21 @@ describe('settling a difference (O8)', () => {
 		expect((await owned.cash.settle(o.sheet.id, write(), owner, NEXT)).sheet.status).toBe('settled');
 	});
 
+	it('books a deposit of a shut month on the first open day accepted, and keeps the day it was banked', async () => {
+		const s = setup();
+		const { sheet } = await short(s);
+		const post = vi.spyOn(s.ledger, 'post');
+		const banked = {
+			how: 'banked_not_recorded',
+			bankLedgerId: 'led_hdfc',
+			depositDate: '2026-11-23',
+			depositSlip: '88',
+		};
+		const settled = await s.cash.settle(sheet.id, write({ ...banked, bookOn: '2026-12-01' }), manager, NEXT);
+		expect(post.mock.calls[0]?.[0]).toMatchObject({ date: '2026-11-23', late: { bookOn: '2026-12-01' } });
+		expect(settled.sheet.settlement).toMatchObject({ depositDate: '2026-11-23' });
+	});
+
 	it('says so when someone settled it first, and passes other failures on', async () => {
 		const s = setup();
 		const { sheet } = await short(s);
@@ -1596,12 +1675,12 @@ describe('settling a difference (O8)', () => {
 		const held = await s.cash.settle(opened.sheet.id, write({ how: 'excess_suspense' }), manager, NEXT);
 		expect(held.sheet.settlement?.suspenseUntil).toBe('2026-12-24');
 		expect(s.ledger.balance('led_susp')).toBe(-50_000);
-		expect(await s.cash.releaseSuspense(NEXT)).toBe(0);
-		expect(await s.cash.releaseSuspense(LATER)).toBe(1);
+		expect(await s.cash.releaseSuspense(NEXT)).toEqual({ released: 0, failed: [] });
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 1, failed: [] });
 		expect(s.ledger.balance('led_susp')).toBe(0);
 		expect(s.ledger.balance('led_other')).toBe(-50_000);
 		expect((await s.repo.sheet(opened.sheet.id))?.settlement?.releaseVoucherId).toBeTruthy();
-		expect(await s.cash.releaseSuspense(LATER)).toBe(0);
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 0, failed: [] });
 		// A box that has gone is skipped.
 		const sheet = (await s.repo.sheet(opened.sheet.id)) as CashSheet;
 		await s.repo.insertSheet({
@@ -1610,7 +1689,36 @@ describe('settling a difference (O8)', () => {
 			boxId: 'box_gone',
 			settlement: { ...(sheet.settlement as NonNullable<CashSheet['settlement']>), releaseVoucherId: null },
 		});
-		expect(await s.cash.releaseSuspense(LATER)).toBe(1);
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 0, failed: [] });
+	});
+
+	it('lets the other sheets go when one of them can’t, names that one, and takes it the next time', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		const opened = await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 250_000);
+		for (let count = 0; count < 2; count += 1) await s.cash.count(opened.sheet.id, notes(6), cashier, DAY);
+		await s.cash.submitDifference(opened.sheet.id, cashier, DAY);
+		await s.cash.settle(opened.sheet.id, write({ how: 'excess_suspense' }), manager, NEXT);
+		const first = (await s.repo.sheet(opened.sheet.id)) as CashSheet;
+		await s.repo.insertSheet({ ...first, id: 'sh_second', date: '2026-11-22' });
+		const due = vi.spyOn(s.repo, 'suspenseDue');
+		const sheets = [first, (await s.repo.sheet('sh_second')) as CashSheet];
+		due.mockResolvedValueOnce(sheets);
+		vi.spyOn(s.ledger, 'post').mockRejectedValueOnce(new Error('accounts_month_locked'));
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({
+			released: 1,
+			failed: [`${till.name}, ${first.date}: accounts_month_locked`],
+		});
+		const gone = async (id: string) => !!(await s.repo.sheet(id))?.settlement?.releaseVoucherId;
+		expect([await gone(first.id), await gone('sh_second')]).toEqual([false, true]);
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 1, failed: [] });
+		expect(await gone(first.id)).toBe(true);
+		// Another run let it go after this one had listed it, or the sheet isn't there: nothing is entered, and nothing failed.
+		const entries = vi.spyOn(s.ledger, 'post').mockClear();
+		due.mockResolvedValueOnce([first, { ...first, id: 'sh_gone' }]);
+		expect(await s.cash.releaseSuspense(LATER)).toEqual({ released: 0, failed: [] });
+		expect(entries).not.toHaveBeenCalled();
 	});
 });
 
@@ -1806,9 +1914,10 @@ describe('petty expenses and refills (O4, O13)', () => {
 		await expect(s.payments.leaves('led_hdfc', cashier)).rejects.toMatchObject({
 			response: { message: 'payment_needs_a_cash_ledger' },
 		});
+		// Marked as the box's, so the screen says to choose another box, not that the record is out of reach.
 		await expect(s.payments.leaves(till.ledgerId, far)).rejects.toMatchObject({
 			status: 403,
-			response: { message: 'location_out_of_scope' },
+			response: { message: 'location_out_of_scope', issues: [{ params: { cashBox: 1 } }] },
 		});
 		expect(await s.payments.leaves(barasat.ledgerId, far)).toEqual({ id: barasat.ledgerId });
 		// Cash in hand that is no box belongs to no location.
@@ -2052,6 +2161,70 @@ describe('expense claims (O12)', () => {
 		});
 		s.repo.claimMap.set('ec_odd', { ...mine, id: 'ec_odd', locationId: 'loc_gone' });
 		expect((await s.claims.get('ec_odd', manager)).locationName).toBe('');
+	});
+
+	it('takes a spend older than the claim limit from a manager only, for somebody else, with why it is late', async () => {
+		// 90 days before 23 November 2026.
+		const [limit, older] = ['2026-08-25', '2026-08-24'];
+		const s = setup({ dates: dateRulesOver() });
+		await withBoxes(s);
+		const lateReason = 'On leave after the accident';
+		const tooOld = {
+			code: 'date_past_claim_limit',
+			path: 'spentOn',
+			field: 'expenseClaim.spentOn',
+			sent: older,
+			first: limit,
+			last: '2026-11-23',
+		};
+		// Nobody claims an older day for themself, a manager neither, whatever is written beside it.
+		for (const [person, patch] of [
+			[cashier, {}],
+			[cashier, { lateReason }],
+			[manager, { lateReason }],
+			[manager, { staffUserId: 'adm_meera', lateReason }],
+		] as const)
+			expect(await refusedDay(s.claims.create(claim({ spentOn: older, ...patch }), person, DAY))).toEqual(tooOld);
+		const forRahul = (patch: Record<string, unknown>) =>
+			s.claims.create(claim({ staffUserId: 'adm_rahul', ...patch }), manager, DAY);
+		await expect(forRahul({ spentOn: older, lateReason: null })).rejects.toMatchObject({
+			response: { message: 'claim_late_reason_required' },
+		});
+		expect(await refusedDay(forRahul({ spentOn: '2026-11-24', lateReason }))).toMatchObject({
+			code: 'date_after_today',
+		});
+		expect(s.repo.claimMap.size).toBe(0);
+
+		const late = await forRahul({ spentOn: older, lateReason });
+		expect(s.repo.claimMap.get(late.id)).toMatchObject({ staffName: 'Rahul Das', spentOn: older, lateReason });
+		expect(s.logged.at(-1)).toContainEqual(expect.objectContaining({ number: late.number, lateReason }));
+		// A reason nobody asked for isn't kept: the limit's own day is in time.
+		expect(await forRahul({ spentOn: limit, lateReason })).not.toHaveProperty('lateReason');
+		expect(await s.claims.create(claim({ spentOn: limit }), cashier, DAY)).not.toHaveProperty('lateReason');
+	});
+
+	it('leaves a claim entered for somebody else to another person than the one who entered it', async () => {
+		const s = setup();
+		await withBoxes(s);
+		const one = await s.claims.create(claim({ staffUserId: 'adm_rahul' }), manager, DAY);
+		const saved = s.repo.claimMap.get(one.id);
+		for (const write of [decide({ payBack: 'salary' }), { decision: 'reject', reason: 'No bill', version: 0 }])
+			await expect(s.claims.decide(one.id, write as never, manager, DAY)).rejects.toMatchObject({
+				status: 403,
+				response: { message: 'claim_filed_approval' },
+			});
+		expect(s.repo.claimMap.get(one.id)).toEqual(saved);
+		const banked = await s.claims.decide(
+			one.id,
+			decide({ payBack: 'bank', bankLedgerId: 'led_hdfc' }),
+			{ ...(manager as object), userId: 'adm_rahima' } as never,
+			DAY,
+		);
+		expect(banked).toMatchObject({ status: 'paid', decidedBy: 'adm_rahima', createdBy: 'adm_meera' });
+		// An Administrator has nobody above them to ask.
+		const two = await s.claims.create(claim({ staffUserId: 'adm_rahul' }), owner, DAY);
+		const reject = { decision: 'reject', reason: 'No bill', version: 0 } as const;
+		expect(await s.claims.decide(two.id, reject, owner, DAY)).toMatchObject({ status: 'rejected' });
 	});
 
 	it('approves with the salary, from petty cash or by bank, and rejects with a reason', async () => {
@@ -2319,7 +2492,7 @@ describe('the hourly sweep and the chart helpers', () => {
 
 	it('registers the hourly suspense release under the cash-suspense lease, and says how much it let go', async () => {
 		const s = setup();
-		const release = vi.spyOn(s.cash, 'releaseSuspense').mockResolvedValue(2);
+		const release = vi.spyOn(s.cash, 'releaseSuspense').mockResolvedValue({ released: 2, failed: [] });
 		const jobs = { register: vi.fn() };
 		Object.assign(s.cash, { jobs });
 		s.cash.onModuleInit();
@@ -2328,6 +2501,11 @@ describe('the hourly sweep and the chart helpers', () => {
 		await expect(job.run({} as never)).resolves.toBe('2 released to other income');
 		release.mockRejectedValueOnce(new Error('down'));
 		await expect(job.run({} as never)).rejects.toThrow('down');
+		// A sheet that stays makes the round a failed one, and the run's line names it.
+		release.mockResolvedValueOnce({ released: 1, failed: ['Till, 2026-11-23: accounts_month_locked'] });
+		await expect(job.run({} as never)).rejects.toThrow(
+			'1 released to other income; not released: Till, 2026-11-23: accounts_month_locked',
+		);
 	});
 
 	it('finds cash, banks and heads by the roles their groups play, never looping on a bad chart', () => {

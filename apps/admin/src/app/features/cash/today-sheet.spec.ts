@@ -171,7 +171,13 @@ describe('today’s sheet', () => {
 	});
 
 	it('opens a sheet by counting the float, once per state, and takes no count when the pop-up is closed', async () => {
-		const { fixture, gateway, modals } = setup(today({ sheet: null }), [count]);
+		const { fixture, page, gateway, modals } = setup(today({ sheet: null }), [count]);
+		/** The page has taken this reading in: it is looked at only then, however slow the machine is. */
+		const taken = (kinds: number) =>
+			vi.waitFor(() => {
+				fixture.detectChanges();
+				expect(page.today.data()?.denominations).toHaveLength(kinds);
+			});
 		// The sheet reloads after opening with the same state: no second prompt.
 		gateway.today
 			.mockReturnValueOnce(of(today({ sheet: null })))
@@ -181,17 +187,16 @@ describe('today’s sheet', () => {
 		await vi.waitFor(() =>
 			expect(gateway.open).toHaveBeenCalledWith({ boxId: 'box_till', count, carryDifference: false }),
 		);
-		fixture.detectChanges();
-		await fixture.whenStable();
+		await taken(0);
 		expect(modals.open).toHaveBeenCalledTimes(1);
 		// The same state read again as a new copy (a box, day, open sheet and unsettled count it has asked about)
 		// asks nothing more.
+		const [note] = today().denominations;
 		TestBed.inject(QueryClient).setQueryData(
 			CASH_KEYS.today('box_till'),
-			today({ sheet: null, denominations: [] }),
+			today({ sheet: null, denominations: [note, note] as never }),
 		);
-		fixture.detectChanges();
-		await fixture.whenStable();
+		await taken(2);
 		expect(modals.open).toHaveBeenCalledTimes(1);
 		const closed = setup(today({ sheet: null }), [undefined]);
 		closed.fixture.detectChanges();

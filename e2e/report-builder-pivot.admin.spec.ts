@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { ADMIN } from './support';
+import { ADMIN, pickedIn, pickFrom } from './support';
 
 /**
  * Accounts › Reports grown into a pivot (Business Insights brief B3): the sales sources from Insights, counts beside
@@ -26,9 +26,15 @@ async function signIn(page: Page): Promise<void> {
 
 /** Sales lines of the last twelve months, grouped by kind of saree. */
 async function salesByKind(page: Page): Promise<void> {
-	await expect(page.locator('#report_dataset')).toHaveValue('orderLines');
-	for (const key of ['kind', 'sales', 'customer']) await page.locator('#report_add_column').selectOption(key);
-	await page.locator('select[aria-label="Group by"]').first().selectOption('kind');
+	await expect(pickedIn(page.locator('#report_dataset'))).toHaveText('Sales: order lines');
+	const add = page.locator('#report_add_column');
+	for (const column of ['Kind of saree', 'Sales', 'Customer']) {
+		await pickFrom(add, new RegExp(`^\\s*${column}\\s*$`));
+		// It starts again for the next column.
+		await expect(pickedIn(add)).toHaveText('Add a column');
+	}
+	const groupBy = page.locator('select2', { has: page.getByRole('combobox', { name: 'Group by' }) });
+	await pickFrom(groupBy.first(), 'Kind of saree');
 	await page.locator('app-period-picker').getByRole('button').first().click();
 	await page.getByRole('button', { name: 'Last 12 months' }).click();
 	await expect(page.locator('.col-xl-5 tbody tr').first()).toBeVisible();
@@ -41,9 +47,9 @@ test.describe('Accounts › Reports, grown into a pivot', () => {
 
 	test('counts beside sums, a month pivot with heat colours, and the rows behind a number', async ({ page }) => {
 		await salesByKind(page);
-		await page.locator('#report_agg_customer').selectOption('distinct');
-		await page.locator('#report_pivot').selectOption('date');
-		await page.locator('#report_bucket_pivot').selectOption('month');
+		await pickFrom(page.locator('#report_agg_customer'), 'Distinct');
+		await pickFrom(page.locator('#report_pivot'), /^\s*Date\s*$/);
+		await pickFrom(page.locator('#report_bucket_pivot'), 'Month');
 		const head = page.locator('.col-xl-5 thead tr');
 		await expect(head).toHaveCount(2);
 		await expect(head.nth(1)).toContainText(/\d{4}-\d{2}/);
@@ -82,7 +88,7 @@ test.describe('Accounts › Reports, grown into a pivot', () => {
 		await expect(save).toBeEnabled({ timeout: 20_000 });
 		await save.click();
 		await expect(page).toHaveURL(/\/accounts\/reports\/saved\/rpt_/);
-		await expect(page.locator('#report_dataset')).toHaveValue('orderLines');
+		await expect(pickedIn(page.locator('#report_dataset'))).toHaveText('Sales: order lines');
 		await expect(page.locator('.col-xl-5 tbody tr').first()).toBeVisible();
 		// Leave nothing behind.
 		// Deleting re-reads the gone report (and its retries) before leaving the page.

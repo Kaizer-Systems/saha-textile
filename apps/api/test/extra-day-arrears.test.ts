@@ -121,7 +121,7 @@ function revisions(
 	const service = new SalaryRevisionsService(
 		{ get: async () => person, save: vi.fn(async (e: Employee) => (saved.push(e), e)) } as never,
 		{ get: async () => null } as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ list: async () => runs } as never,
 		{ list: async () => [{ id: 'loc_gariahat', stateCode: '19' }] } as never,
 		{ append: audit } as never,
@@ -208,6 +208,7 @@ describe('a rise dated back to months that paid extra days (XA)', () => {
 			expect.objectContaining({
 				metadata: expect.objectContaining({ arrearsOn: 'heads_and_extra_days', extraINR: 66.66 }),
 			}),
+			{},
 		);
 		// No extra day to top up: the choice sent is not kept, as nobody was asked.
 		const plain = revisions(rina(), [run('2026-10', [paidRow('2026-10')])]);
@@ -258,9 +259,9 @@ describe('an increment cycle dated back (XA-D2)', () => {
 					extraINR: 66.66,
 				},
 			})),
-			accept: vi.fn(async () => undefined),
+			acceptRow: vi.fn(async () => undefined),
 		};
-		const service = new IncrementsService({} as never, stub as never);
+		const service = new IncrementsService({} as never, stub as never, {} as never);
 		const input = {
 			from: '2026-10-01',
 			reason: 'Annual increment',
@@ -277,7 +278,7 @@ describe('an increment cycle dated back (XA-D2)', () => {
 			},
 		]);
 		await service.accept(input, undefined);
-		expect(stub.accept).toHaveBeenCalledWith(
+		expect(stub.acceptRow).toHaveBeenCalledWith(
 			'emp_rina',
 			expect.objectContaining({ arrearsOn: 'heads_and_extra_days' }),
 			undefined,
@@ -308,7 +309,7 @@ describe('the run that pays them (XA)', () => {
 			{} as never,
 			{} as never,
 			{ append: async () => undefined } as never,
-			{ forMonth: async () => RULES } as never,
+			{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 			{ list: async () => [{ id: 'loc_gariahat', stateCode: '19' }] } as never,
 			{ issue: async () => 'PS/26-27/000001' } as never,
 		);

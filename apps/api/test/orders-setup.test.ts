@@ -376,7 +376,11 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 				forDocument: async (documentId: string) =>
 					entries.filter((entry) => (entry as { documentId: string }).documentId === documentId),
 			} as never,
-			{ findById: async (id: string) => zones.get(id) ?? null, list: async () => [...zones.values()] } as never,
+			{
+				findById: async (id: string) => zones.get(id) ?? null,
+				hold: async (id: string) => zones.has(id),
+				list: async () => [...zones.values()],
+			} as never,
 			{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 			{ issue: async (type: string) => (type === 'journal' ? 'JV/26-27/000001' : 'RC/26-27/000001') } as never,
 		);
@@ -413,6 +417,7 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 			'adm',
 		);
 		expect(entry).toMatchObject({ side: 'receivable', amountINR: -5000, documentNumber: 'RC/26-27/000001' });
+		expect(entry).toMatchObject({ method: 'upi', reference: 'UTR1' });
 		expect(entries).toHaveLength(1);
 	});
 
@@ -476,23 +481,24 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 			validUntil: null,
 			mediaId: 'med_1',
 		};
+		const over = { revision: 0 };
 		const { service } = await setup();
 		await service.create(write, 'adm', true, true);
 		expect(await service.setOffOpen()).toBe(false);
-		await expect(service.setSetOff('x', agreement, 'adm')).rejects.toMatchObject({
+		await expect(service.setSetOff('x', { ...agreement, ...over }, 'adm')).rejects.toMatchObject({
 			response: { issues: [{ code: 'setoff_switched_off' }] },
 		});
-		expect((await service.setSetOff('x', { mode: 'never' }, 'adm')).setOff).toEqual({ mode: 'never' });
+		expect((await service.setSetOff('x', { mode: 'never', ...over }, 'adm')).setOff).toEqual({ mode: 'never' });
 		let on: boolean | undefined = true;
 		Object.assign(service, { company: { getFeatures: async () => ({ on: { business_set_off: on } }) } });
-		expect((await service.setSetOff('x', agreement, 'adm')).setOff).toEqual(agreement);
+		expect((await service.setSetOff('x', { ...agreement, ...over }, 'adm')).setOff).toEqual(agreement);
 		on = undefined;
 		expect(await service.setOffOpen()).toBe(false);
 	});
 
 	it('refuses an agreement that lacks a part, by the part’s own code', () => {
 		const sent = new ZodValidationPipe(SetOffSettingWrite);
-		expect(() => sent.transform({ mode: 'agreement', reference: '', signedOn: '2026-04-01' })).toThrow(
+		expect(() => sent.transform({ mode: 'agreement', reference: '', signedOn: '2026-04-01', revision: 0 })).toThrow(
 			expect.objectContaining({
 				response: {
 					message: 'Validation failed',
@@ -516,7 +522,7 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 			refusedDay(
 				service.setSetOff(
 					'x',
-					{ mode: 'agreement', reference: 'SO-1', signedOn, validUntil, mediaId: 'med_1' },
+					{ mode: 'agreement', reference: 'SO-1', signedOn, validUntil, mediaId: 'med_1', revision: 0 },
 					'adm',
 				),
 			);

@@ -56,7 +56,7 @@ describe.skipIf(!canRun())('an order’s advance once its receipt is taken back'
 		({ books, storeId } = made);
 		await service(app, CompanyService).saveFeatures({ tax_invoices: true }, OWNER_ID, true, null);
 		await service(app, MoneyLandingService).save(
-			MoneyLandingWrite.parse({ receivedByBank: made.bankId }),
+			MoneyLandingWrite.parse({ receivedByBank: made.bankId, expectedUpdatedAt: null }),
 			OWNER_ID,
 		);
 	}, 240_000);

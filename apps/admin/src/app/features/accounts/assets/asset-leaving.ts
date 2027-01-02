@@ -16,7 +16,7 @@ import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
-import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { ledgersToPayFrom } from '@features/accounts/cash-bank-ledgers';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { askConfirm } from '@features/purchasing/shared/popups';
@@ -113,9 +113,11 @@ export class AssetLeaving {
 		queryFn: () => firstValueFrom(this.ledger.chart()),
 		enabled: this.canLeave(),
 	}));
-	readonly moneyLedgers = computed(() =>
-		cashAndBankLedgers(this.chart.data()).map((l) => ({ value: l.id, label: l.name })),
-	);
+	private readonly ownLedgers = computed(() => ledgersToPayFrom(this.chart.data()));
+	/** Where the price may go: a bank, or cash but no cash box of a location the person doesn't work at (R4-18). */
+	readonly moneyLedgers = computed(() => this.ownLedgers().payFrom.map((l) => ({ value: l.id, label: l.name })));
+	/** There is none, because every cash box is at such a location. */
+	readonly noBoxHere = computed(() => this.ownLedgers().cashElsewhere && !this.moneyLedgers().length);
 	readonly costLedgers = computed(() => costLedgers(this.chart.data()));
 	private readonly rates = injectQuery(() => ({
 		queryKey: ['gst-rates', this.on()],

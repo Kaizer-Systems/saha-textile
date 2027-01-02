@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-	BANK_CHIPS,
-	BankAccountEdit,
-	BankAccountWrite,
-	BankTransferWrite,
-	Ifsc,
-	IfscQuery,
-	LocationBanksWrite,
-} from '../src/bank';
+import { BANK_CHIPS, BankAccountEdit, BankAccountWrite, BankTransferWrite, Ifsc, IfscQuery } from '../src/bank';
 import { BankLayoutWrite, BankLineQuery, StatementPreviewWrite, StatementSaveWrite } from '../src/bank-statement';
 
 /** Bank accounts and statements (accounts brief BA1–BA6): what the screens send. */
@@ -53,6 +45,7 @@ describe('bank account contracts', () => {
 				drcr: null,
 				balance: 6,
 			},
+			expectedUpdatedAt: null,
 		});
 		expect(layout.id).toBeNull();
 		expect(StatementPreviewWrite.parse({ layoutId: 'lay_1', rows: [['28/11/26', 'x']] }).rows).toHaveLength(1);
@@ -82,6 +75,5 @@ describe('bank accounts at locations, and transfers between them (brief 26 B6, B
 		// The form's own key is always there, and is a plain one.
 		for (const requestKey of [undefined, 'short', 'a key:with marks'])
 			expect(BankTransferWrite.safeParse({ ...transfer, requestKey }).success).toBe(false);
-		expect(LocationBanksWrite.parse({ bankIds: ['bank_1'] })).toEqual({ bankIds: ['bank_1'] });
 	});
 });

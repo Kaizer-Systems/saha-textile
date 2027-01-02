@@ -1,12 +1,12 @@
 import { z } from 'zod';
 
-import { EnteredINR, Id, IsoDateTime } from './common';
+import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { PaymentGateway } from './order';
 import { ParcelPiece, PaymentMethod, ShipmentStatus } from './order-payment';
 import { GiftCardRefundLot } from './gift-cards';
 import { IsoDate } from './purchasing';
 import { RefundPaymentWays, RefundWayPlan } from './refund-ways';
-import { InvoiceAddress, TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
+import { InvoiceAddress, PaperPayment, TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
 import { BuyerAsked, BuyerAskedWrite } from './wallet';
 
 /**
@@ -91,6 +91,11 @@ export const OrderReturn = z.object({
 	creditNoteId: Id.nullable().default(null),
 	/** OD11 Q3: the parcel it was asked from, so its pieces leave that parcel's window (older rows: null). */
 	shipmentId: Id.nullable().default(null),
+	/**
+	 * A-73: where the pieces arrived, when that isn't the place the order was sent from: a store of the same GST
+	 * registration the buyer handed them in at. Left out: the invoice's own location.
+	 */
+	receivedAtLocationId: Id.optional(),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable().default(null),
 	updatedAt: IsoDateTime,
@@ -121,7 +126,8 @@ export type ReturnStart = z.infer<typeof ReturnStart>;
  */
 export const ReturnStep = z.discriminatedUnion('to', [
 	z.object({ to: z.literal('pickup_booked') }),
-	z.object({ to: z.literal('received') }),
+	/** `atLocationId` (A-73): the store the pieces were handed in at; left out, the place the order was sent from. */
+	z.object({ to: z.literal('received'), atLocationId: Id.optional() }),
 	z.object({ to: z.literal('cancelled'), reason: z.string().trim().min(3).max(300) }),
 ]);
 export type ReturnStep = z.infer<typeof ReturnStep>;
@@ -205,6 +211,12 @@ export const CreditNoteRefundClaim = z.object({
 	paymentId: Id,
 	paise: z.number().int().positive(),
 	gatewayReference: z.string().nullable().default(null),
+	/**
+	 * What the gateway is asked for, in the payment's own currency (FX8, minor units); left out for a part that goes
+	 * through no gateway. Kept with the claim, so a refund gone on with asks for the same amount, and the next refund
+	 * of the payment knows what is left of it.
+	 */
+	amountMinor: z.number().int().positive().optional(),
 });
 export type CreditNoteRefundClaim = z.infer<typeof CreditNoteRefundClaim>;
 
@@ -273,6 +285,20 @@ export const CreditNoteRefund = z.object({
 		.nullable()
 		.default(null),
 	/**
+	 * Money this refund first gave to the wallet and staff then refunded inside PayPal (W11): it left the wallet again
+	 * and went out in PayPal, so the refund reads as paid there and isn't taken back from the wallet. Copied value: it
+	 * follows its PayPal refund record (`recordId`), which is written once and never changed, in the same transaction.
+	 */
+	paidInPaypal: z
+		.object({
+			recordId: Id,
+			transactionId: z.string().min(1),
+			voucherId: Id,
+			amountINR: z.number().positive(),
+			on: IsoDate,
+		})
+		.optional(),
+	/**
 	 * CA A2.10: the PayPal mark-up given back to the wallet on top of the note (a return that wasn't the customer's
 	 * choice); left out when none.
 	 */
@@ -309,10 +335,17 @@ export const CreditNoteRefund = z.object({
 	 * A refund that was started and has not finished: its intent, saved with its claims before any gateway is asked.
 	 * `write` is the request that started it, so a retry finishes the same refund with the same references; a different
 	 * request is taken only once the gateway has said it made none of this one. Cleared when the refund is paid or
-	 * the gateway refuses it.
+	 * the gateway refuses it. `shares`: what each payment gives back of it, a part that claims nothing (cash, a bank
+	 * transfer) too, so a retry asks for the same amounts whatever else was refunded meanwhile.
 	 */
 	sending: z
-		.object({ at: IsoDateTime, by: Id.nullable(), write: z.unknown(), claims: z.array(CreditNoteRefundClaim) })
+		.object({
+			at: IsoDateTime,
+			by: Id.nullable(),
+			write: z.unknown(),
+			claims: z.array(CreditNoteRefundClaim),
+			shares: z.array(z.object({ paymentId: Id, paise: z.number().int().nonnegative() })).default([]),
+		})
 		.nullable()
 		.optional(),
 	/**
@@ -403,6 +436,11 @@ export const CreditNote = z.object({
 	gstRegistrationId: Id,
 	gstin: z.string(),
 	locationId: Id,
+	/**
+	 * A-73: where its pieces go back into stock, from its return (`receivedAtLocationId`), kept as issued on purpose: the
+	 * note's undo takes them out of the same place. Left out: the note's own location.
+	 */
+	stockLocationId: Id.optional(),
 	orderId: Id,
 	orderNumber: z.string(),
 	returnId: Id.nullable().default(null),
@@ -429,8 +467,17 @@ export const CreditNote = z.object({
 	igstINR: z.number().nonnegative(),
 	roundOffINR: z.number(),
 	totalINR: z.number().nonnegative(),
-	/** CGST Act s.34: 30 November after the end of the invoice's financial year. */
+	/**
+	 * CGST Act s.34(2): the last day a note on this invoice can still lower GST, from the rule data, or the day the
+	 * year's annual return was filed if that was earlier. Read again when the note is issued and kept from then on.
+	 */
 	deadline: IsoDate,
+	/**
+	 * Issued after that last day (date rules, QG): a commercial credit note. It gives back the same money and brings the
+	 * same goods back, but no GST is reduced: it has its own number series and title, no return lists it, and the tax in
+	 * it is the shop's cost. Decided when the note is issued; a draft says what it would be on the day it was written.
+	 */
+	commercial: z.boolean().default(false),
 	ratesPendingCa: z.boolean().default(true),
 	voucherId: Id.nullable().default(null),
 	refund: CreditNoteRefund.nullable().default(null),
@@ -595,8 +642,15 @@ export type CreditNoteRefundSplit = z.infer<typeof CreditNoteRefundSplit>;
 export const CreditNoteCancel = z.object({ reason: z.string().trim().min(5).max(300) });
 export type CreditNoteCancel = z.infer<typeof CreditNoteCancel>;
 
-/** Issuing a draft credit note: the version the screen last read, so a change made meanwhile is never issued unseen. */
-export const CreditNoteIssue = z.object({ version: z.number().int().nonnegative() });
+/**
+ * Issuing a draft credit note: the version the screen last read, so a change made meanwhile is never issued unseen, and
+ * the kind it showed (`commercial`), so a note that passed the GST deadline while the page stood open is not issued as
+ * the other kind unseen either.
+ */
+export const CreditNoteIssue = z.object({
+	version: z.number().int().nonnegative(),
+	commercial: z.boolean().optional(),
+});
 export type CreditNoteIssue = z.infer<typeof CreditNoteIssue>;
 
 /** Accounts › Credit notes: the period, a search, a status and the page. */
@@ -726,6 +780,8 @@ export const DebitNote = z
 		placeOfSupply: z.string().regex(/^\d{2}$/),
 		interState: z.boolean(),
 		reason: z.string().trim().min(5).max(300),
+		/** It undoes a commercial credit note, so it is one too: no GST on it, its own series, in no return. */
+		commercial: z.boolean().default(false),
 		lines: z.array(CreditNoteLine).min(1),
 		taxableINR: z.number().nonnegative(),
 		cgstINR: z.number().nonnegative(),
@@ -734,6 +790,21 @@ export const DebitNote = z
 		roundOffINR: z.number(),
 		totalINR: z.number().nonnegative(),
 		voucherId: Id.nullable().default(null),
+		/**
+		 * An extra charge: how far the order's money had paid it when the note was made, for the supplementary invoice's
+		 * Payment line. Copied values, kept as issued on purpose, written with the note in its own transaction. The money
+		 * that came after it is read when the paper is printed. Absent on every other note, and on a note made before they
+		 * were kept, which prints without the line.
+		 */
+		paidAhead: z
+			.object({
+				/** The part of the charge already paid, and the payments it came from. */
+				amountINR: PriceINR,
+				payments: z.array(PaperPayment),
+				/** What the order still owed for what was billed before the note: later money goes there first. */
+				owedBeforeINR: PriceINR,
+			})
+			.optional(),
 		createdAt: IsoDateTime,
 		createdBy: Id.nullable().default(null),
 	})
@@ -801,6 +872,8 @@ export const OrderDocumentRow = z.object({
 	status: z.string().nullable(),
 	/** A debit note opens the credit note it undoes. */
 	creditNoteId: Id.nullable().default(null),
+	/** A commercial credit or debit note: its own title, and no GST on it (date rules, QG). */
+	commercial: z.boolean().default(false),
 });
 export type OrderDocumentRow = z.infer<typeof OrderDocumentRow>;
 
@@ -816,7 +889,10 @@ export const OrderReturnsView = z.object({
 	 * taken back. Both as ISO codes (an older address may hold the delivery country's name).
 	 */
 	noReturnFromAbroad: z.object({ deliveryCountry: z.string(), homeCountry: z.string() }).optional(),
+	/** The last day a credit note on the invoice can still lower GST (s.34(2)). */
 	deadline: IsoDate.nullable(),
+	/** That day has passed: a credit note made now is a commercial one, with no GST reduced (date rules, QG). */
+	deadlinePassed: z.boolean().default(false),
 	returnable: z.array(
 		z.object({
 			lineId: z.string(),

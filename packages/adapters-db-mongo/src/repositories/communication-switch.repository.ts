@@ -2,6 +2,7 @@ import { CommunicationChannel, CommunicationSwitch } from '@saha-textile/contrac
 import type { CommunicationSwitchRepository } from '@saha-textile/core-domain';
 
 import { CommunicationSwitchModel, type CommunicationSwitchDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const cellId = (use: string, channel: string): string => `${use}.${channel}`;
 
@@ -20,7 +21,10 @@ export class MongoCommunicationSwitchRepository implements CommunicationSwitchRe
 	}
 
 	async find(use: string, channel: CommunicationChannel): Promise<CommunicationSwitch | null> {
-		const doc = await CommunicationSwitchModel.findById(cellId(use, channel)).lean<CommunicationSwitchDoc>().exec();
+		const doc = await CommunicationSwitchModel.findById(cellId(use, channel))
+			.session(sessionFrom() ?? null)
+			.lean<CommunicationSwitchDoc>()
+			.exec();
 		return doc ? toSwitch(doc) : null;
 	}
 
@@ -29,7 +33,7 @@ export class MongoCommunicationSwitchRepository implements CommunicationSwitchRe
 		await CommunicationSwitchModel.updateOne(
 			{ _id: cellId(use, channel) },
 			{ $set: { use, channel, on, updatedBy } },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return (await this.find(use, channel)) as CommunicationSwitch;
 	}

@@ -4,7 +4,14 @@ import {
 	type ExpenseBillWrite,
 	type SelfInvoice,
 } from '@saha-textile/contracts';
-import { entriesInForce, entryInForce, GST_LAW, LAW_YEARS, starterTemplates } from '@saha-textile/core-domain';
+import {
+	dayBefore,
+	entriesInForce,
+	entryInForce,
+	GST_LAW,
+	LAW_YEARS,
+	starterTemplates,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { selfInvoiceData } from '../src/documents/self-invoice-print';
@@ -112,7 +119,9 @@ function build(
 		voucherByKey: vi.fn(async () => null),
 		reverseByKey: vi.fn(async () => ({ id: 'jv_10' })),
 		undoHold: async () => null,
+		ensureRoleLedger: async (role: string) => `led_${role}`,
 		chart: async () => CHART,
+		ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 	};
 	const numbers = {
 		registrationAt: async (locationId: string) =>
@@ -419,6 +428,25 @@ describe('paying a bill from abroad', () => {
 			remittance: { form15caAck: '123456789012345', notNeeded: false },
 		});
 		expect(bill.paidINR).toBe(4_041.6);
+	});
+
+	it('holds what the bank took as an advance until the bill’s day, and books the exchange gain on that day', async () => {
+		const bill = await posted();
+		const { service, ledger } = build({ stored: bill });
+		await service.pay('eb_do', pay({ paidOn: dayBefore(bill.billDate) }), CA, now);
+		const [request] = ledger.post.mock.calls[0] as unknown as [{ lines: unknown[]; then: object }];
+		expect(request.lines).toMatchObject([
+			{ ledger: { id: 'led_advances_to_suppliers' }, debitPaise: 403_440 },
+			{ ledger: { role: 'cash' }, creditPaise: 403_440 },
+		]);
+		expect(request.then).toMatchObject({
+			date: bill.billDate,
+			lines: [
+				{ ledger: { role: 'creditors_control' }, debitPaise: 404_160 },
+				{ ledger: { id: 'led_advances_to_suppliers' }, creditPaise: 403_440 },
+				{ ledger: { role: 'exchange_difference' }, creditPaise: 720 },
+			],
+		});
 	});
 
 	it('settles at the bill’s rate to the paisa, half up, and a loss on exchange like a gain (owner money rule, 19 Dec 2026)', async () => {

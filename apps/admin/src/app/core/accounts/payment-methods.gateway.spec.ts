@@ -38,7 +38,7 @@ describe('payment methods gateway (brief 26 revision 9)', () => {
 		three.flush({ providers: [] });
 		await providers;
 		const calls: [Promise<unknown>, string, unknown][] = [
-			[firstValueFrom(gateway.add({ name: 'x' } as never)), base, { name: 'x' }],
+			[firstValueFrom(gateway.add({ name: 'x' } as never, '1')), base, { name: 'x' }],
 			[firstValueFrom(gateway.edit('pm 1', { version: 1 } as never)), `${base}/pm%201`, { version: 1 }],
 			[
 				firstValueFrom(gateway.setBank('pm_1', { bankAccountId: 'b', from: '2026-11-30', version: 0 })),

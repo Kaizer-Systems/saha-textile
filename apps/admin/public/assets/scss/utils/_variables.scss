@@ -115,6 +115,10 @@ $font-ICO: IcoFont;
 // dark layout variables
 $dark-body-background: #0b141d;
 $dark-card-background: #1c2128;
+
+// A box that is only to read. Not among them: a date (its box opens the calendar), a number that the minus and plus
+// beside it change, and a link or code with a Copy button.
+$box-only-to-read: '.form-control[readonly]:not(.qty-input):not(.custom-dt-picker > *):not(.input-group:has(.ri-file-copy-line) > *)';
 $dark-card-inbox: #323846;
 $dark-small-font-color: #98a6ad;
 $dark-all-font-color: rgba(255, 255, 255, 0.6);

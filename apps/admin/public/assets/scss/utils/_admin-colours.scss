@@ -8,6 +8,15 @@ $sidebar-gradient: linear-gradient(
 	color-mix(in srgb, var(--theme-color) 65%, #0b3d5c)
 );
 
+// Status words on a white or light ground. Light mode's `--admin-…` names below, and in dark mode the letters of a
+// badge that stays white there (themes/_dark-contrast.scss).
+$status-ink: (
+	'ok': #15803d,
+	'warn': #8a5a00,
+	'bad': #b42318,
+	'info': #0369a1,
+);
+
 // Named admin colours, light mode. Dark values: themes/_dark-colours.scss (dark file only).
 //
 // Every value reaches WCAG AA (4.5 : 1 for text) on the surfaces it is used on, in its mode;
@@ -33,10 +42,10 @@ $sidebar-gradient: linear-gradient(
 	// Muted text: help lines, placeholders, empty states, the breadcrumb's last step.
 	--admin-muted: #5f6b7a;
 	// Status text: done or in stock, waiting or draft, failed or out of stock, in progress.
-	--admin-ok: #15803d;
-	--admin-warn: #8a5a00;
-	--admin-bad: #b42318;
-	--admin-info: #0369a1;
+	--admin-ok: #{map-get($status-ink, 'ok')};
+	--admin-warn: #{map-get($status-ink, 'warn')};
+	--admin-bad: #{map-get($status-ink, 'bad')};
+	--admin-info: #{map-get($status-ink, 'info')};
 	// Text on yellow badges and banners.
 	--admin-on-yellow: #3d2a00;
 	// The bell's count, and the red buttons (components/_buttons.scss).

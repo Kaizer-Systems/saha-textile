@@ -8,8 +8,10 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { MediaGateway } from '@core/media/media.gateway';
+import { namesKnown } from '@core/picks/pick-names.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
@@ -137,7 +139,7 @@ function setup(params: Record<string, string> = { id: 'evt_1' }, start = shopEve
 			{ provide: PLATFORM_ID, useValue: platform },
 		],
 	});
-	TestBed.overrideComponent(FormEvent, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(FormEvent, { set: { imports: [], template: '', providers: [namesKnown()] } });
 	TestBed.overrideComponent(AdvancedDropdown, { set: { imports: [], template: '<div #dropdownContainer></div>' } });
 	const fixture = TestBed.createComponent(FormEvent);
 	const c = fixture.componentInstance;
@@ -177,7 +179,7 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 			shopEvent({
 				linkHref: '/product/silk-saree',
 				popupAssetIds: ['a1', 'gone', 'a2'],
-				imageVersions: { a2: 'v2' },
+				imageVersions: { a2: 'v2', gone: 'v0' },
 				sale: { categories: [line()], tags: [], products: [], includeSets: true } as never,
 			}),
 		);
@@ -185,6 +187,8 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 		expect(media.get).toHaveBeenCalledTimes(3);
 		expect(c.popupImages()).toEqual([
 			{ id: 'a1', name: 'a1' },
+			// Not in the library any more: it stays by its id until a person takes it off.
+			{ id: 'gone', original_url: 'assets/images/product.png', versionId: 'v0' },
 			{ id: 'a2', name: 'a2', versionId: 'v2' },
 		]);
 		expect(c.linkKind()).toBe('product');
@@ -193,7 +197,7 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 		expect(events.review).toHaveBeenCalledWith('evt_1');
 		expect(c.productName('p1')).toBe('Silk · S-1');
 		expect(c.productName('p2')).toBe('Cotton');
-		expect(c.productName('p9')).toBe('p9');
+		expect(c.productName('p9')).toBe('name of p9');
 		expect(c.categoryName('2')).toBe('Silk');
 		expect(c.categoryName('9')).toBe('9');
 		expect(c.categoryLinks()).toEqual([
@@ -208,6 +212,12 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 		c.ngOnDestroy();
 	});
 
+	it('offers both sides for the popup’s picture, and a form just read has nothing to save', () => {
+		const { c } = setup(undefined, shopEvent({ popupImageSide: 'left' } as never));
+		expect(c.sideOptions().map((row) => row.value)).toEqual(['right', 'left']);
+		expect([c.form.controls.popup_image_side.value, c.form.dirty]).toEqual(['left', false]);
+	});
+
 	it('starts a new launch, and keeps the link listed when a search does not find it', async () => {
 		const { c, events } = setup({ type: 'launch' });
 		await vi.advanceTimersByTimeAsync(350);
@@ -215,7 +225,7 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 		expect(c.type()).toBe('launch');
 		expect(c.event()).toBeNull();
 		// A launch offers only products not yet live.
-		expect(c.productOptions().map((row) => (row as { value: string }).value)).toEqual(['p3']);
+		expect(['live', 'draft'].map((status) => c.notLive({ product: { status } } as never))).toEqual([false, true]);
 		c.form.controls.link_href.setValue('/product/old-one');
 		c.searchProduct({ search: 'si' } as never);
 		await vi.advanceTimersByTimeAsync(350);
@@ -289,9 +299,9 @@ describe('the event form: pickers, rules and exceptions', () => {
 		c.pickLaunchCategories(['2', '1']);
 		c.pickLaunchCategories('x' as never);
 		expect(c.launchCategoryIds()).toEqual(['1', '2']);
-		c.pickLaunchProducts({ value: ['p1', 3] } as never);
+		c.pickLaunchProducts(['p1', '3']);
 		expect(c.launchProductIds()).toEqual(['p1', '3']);
-		c.pickLaunchProducts({ value: 'p1' } as never);
+		c.pickLaunchProducts([]);
 		expect(c.launchProductIds()).toEqual([]);
 		c.toggleHeld('p1', true);
 		expect(c.isHeld('p1')).toBe(true);
@@ -330,12 +340,12 @@ describe('the event form: pickers, rules and exceptions', () => {
 		c.removeCategoryLine('cat_3');
 		expect(c.saleCategoryIds()).toEqual(['cat_2']);
 		expect(c.exceptionCount(line({ exceptions: [{ productId: 'p', mode: 'held', rule: null }] }))).toBe(1);
-		c.pickSaleProducts({ value: ['p1', 'p2'] } as never);
-		c.pickSaleProducts({ value: ['p2', 'p3'] } as never);
+		c.pickSaleProducts(['p1', 'p2']);
+		c.pickSaleProducts(['p2', 'p3']);
 		expect(c.saleProductIds()).toEqual(['p2', 'p3']);
-		c.pickSaleProducts({ value: null } as never);
+		c.pickSaleProducts([]);
 		expect(c.saleProductIds()).toEqual([]);
-		c.pickSaleProducts({ value: ['p1', 'p2'] } as never);
+		c.pickSaleProducts(['p1', 'p2']);
 		c.setProductRule('p1', { kind: 'fixed', value: 900, skuPrices: { 'S-RED': 800 } });
 		expect(c.skuPrices(c.saleProducts()[0] as never)).toEqual([{ sku: 'S-RED', price: 800 }]);
 		c.setProductSkuPrice('p1', 'S-BLUE', 850);
@@ -446,7 +456,7 @@ describe('the event form: languages, saving and publishing', () => {
 	it('lists the refusal’s problems on Review, in words', () => {
 		const { c, events, notifier } = setup();
 		events.save.mockReturnValueOnce(
-			throwError(() => ({ error: { issues: [{ code: 'overlap', path: ['sale', 'p1'] }, {}] } })),
+			throwError(() => ({ error: { error: { issues: [{ code: 'overlap', path: ['sale', 'p1'] }, {}] } } })),
 		);
 		c.submit();
 		expect(c.problems().map((p) => [p.code, p.target])).toEqual([
@@ -454,15 +464,34 @@ describe('the event form: languages, saving and publishing', () => {
 			['bad_rule', ''],
 		]);
 		expect(c.active).toBe('review');
+		// The product, the other sale or the day a line names comes with the refusal; a code alone names nothing.
+		const issues = [
+			{ code: 'not_ready', path: ['not_ready', 'p1'], message: 'Silk' },
+			{ code: 'not_ready', path: ['not_ready', 'p2'], message: 'Cotton' },
+			{ code: 'missing_end', path: ['missing_end', 'endsAt'], message: 'missing_end' },
+		];
+		events.save.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })));
+		c.submit();
+		expect(c.problems().map((p) => c.problemText(p))).toEqual([
+			'event_problem_not_ready(Silk)',
+			'event_problem_not_ready(Cotton)',
+			'event_problem_missing_end',
+		]);
 		events.save.mockReturnValueOnce(throwError(() => new Error('down')));
 		c.active = 'general';
 		c.submit();
 		expect(c.active).toBe('general');
 		expect(notifier.showError).toHaveBeenCalledWith('event_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		notifier.showError.mockClear();
+		events.save.mockReturnValueOnce(throwError(() => refusedWith('event_is_over')));
+		c.submit();
+		expect(c.active).toBe('general');
+		expect(notifier.showError).not.toHaveBeenCalled();
 		// Someone else saved first: said so, with nothing marked wrong on the form.
 		const listed = c.problems();
 		events.save.mockReturnValueOnce(
-			throwError(() => ({ error: { issues: [{ code: 'stale_revision', path: ['revision'] }] } })),
+			throwError(() => ({ error: { error: { issues: [{ code: 'stale_revision', path: ['revision'] }] } } })),
 		);
 		c.submit();
 		expect(notifier.showError).toHaveBeenLastCalledWith('event_changed_first');
@@ -480,12 +509,12 @@ describe('the event form: languages, saving and publishing', () => {
 				...problem,
 			} as ShopEventProblem);
 		expect(words({ code: 'missing_text', target: 'title:bn' })).toBe(
-			'event_problem_missing_text(event_shop_title|language_bn)',
+			'event_problem_missing_text(event_shop_title|বাংলা)',
 		);
 		expect(words({ code: 'missing_text', target: 'message' })).toBe(
-			'event_problem_missing_text(event_message|language_en)',
+			'event_problem_missing_text(event_message|English)',
 		);
-		expect(words({ code: 'not_ready', detail: 'Silk', gaps: [] })).toBe('Silk: ');
+		expect(words({ code: 'not_ready', detail: 'Silk', gaps: [] })).toBe('event_problem_not_ready(Silk)');
 		expect(words({ code: 'overlap', detail: 'Puja sale' })).toBe('event_problem_overlap(Puja sale)');
 		expect(words({ code: 'bad_rule', target: 'cat_1' })).toBe('event_problem_bad_rule(Sarees)');
 		expect(words({ code: 'unknown_item', target: 'p1' })).toBe('event_problem_unknown_item(Silk · S-1)');
@@ -509,14 +538,12 @@ describe('the event form: languages, saving and publishing', () => {
 	});
 
 	it('does not send a published event with a time its box refuses, and saves such a draft', () => {
-		for (const name of ['starts_at', 'ends_at'] as const) {
-			const published = setup({ id: 'evt_1' }, shopEvent({ status: 'scheduled' }));
-			published.c.active = 'review';
-			published.c.form.controls[name].setErrors({ date: true });
-			published.c.submit();
-			expect(published.events.save).not.toHaveBeenCalled();
-			expect(published.c.active).toBe('general');
-		}
+		const published = setup({ id: 'evt_1' }, shopEvent({ type: 'launch', status: 'scheduled', endsAt: null }));
+		published.c.active = 'review';
+		published.c.form.controls.starts_at.setErrors({ date: true });
+		published.c.submit();
+		expect(published.events.save).not.toHaveBeenCalled();
+		expect(published.c.active).toBe('general');
 		const draft = setup();
 		draft.c.form.controls.starts_at.setErrors({ date: true });
 		draft.c.submit();
@@ -528,7 +555,9 @@ describe('the event form: languages, saving and publishing', () => {
 		c.active = 'review';
 		const params = { field: 'saleEvent.endsAt', sent: '2028-01-01T05:00:00.000Z', boundary: '2027-12-26' };
 		events.save.mockReturnValueOnce(
-			throwError(() => ({ error: { issues: [{ code: 'date_beyond_horizon', path: ['endsAt'], params }] } })),
+			throwError(() => ({
+				error: { error: { issues: [{ code: 'date_beyond_horizon', path: ['endsAt'], params }] } },
+			})),
 		);
 		c.submit();
 		expect(c.active).toBe('general');
@@ -630,6 +659,17 @@ describe('the event form: languages, saving and publishing', () => {
 		events.sendTest.mockReturnValueOnce(throwError(() => new Error('down')));
 		c.sendTest();
 		expect(notifier.showError).toHaveBeenCalledWith('event_test_failed');
+		notifier.showError.mockClear();
+		notifier.showSuccess.mockClear();
+		// The provider refused it, or it is switched off: never "sent".
+		events.sendTest.mockReturnValueOnce(of({ sent: false }));
+		c.sendTest();
+		expect(notifier.showError).toHaveBeenCalledWith('event_test_failed');
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		notifier.showError.mockClear();
+		events.sendTest.mockReturnValueOnce(throwError(() => refusedWith('no_email_for_test')));
+		c.sendTest();
+		expect(notifier.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -692,6 +732,10 @@ describe('the events list and its page title', () => {
 		events.remove.mockReturnValueOnce(throwError(() => new Error('down')));
 		c.onActionClicked({ actionToPerform: 'delete', data: { id: 'e1', status: 'draft' } } as never);
 		expect(notifier.showError).toHaveBeenCalledWith('event_rejected');
+		notifier.showError.mockClear();
+		events.remove.mockReturnValueOnce(throwError(() => refusedWith('event_not_a_draft')));
+		c.onActionClicked({ actionToPerform: 'delete', data: { id: 'e1', status: 'draft' } } as never);
+		expect(notifier.showError).not.toHaveBeenCalled();
 		c.onActionClicked({ actionToPerform: 'other' } as never);
 	});
 

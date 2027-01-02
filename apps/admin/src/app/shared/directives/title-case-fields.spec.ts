@@ -38,12 +38,6 @@ const FIELDS: Record<string, [string, typeof NAME | typeof ADDRESS][]> = {
 		['id="gst_legal"', NAME],
 		['id="gst_trade"', NAME],
 	],
-	'features/setting/shop-details/shop-details.html': [
-		['id="shop_legal_name"', NAME],
-		['id="shop_trade_name"', NAME],
-		['id="shop_address"', ADDRESS],
-		['id="shop_city"', ADDRESS],
-	],
 	'features/setting/locations/location-form.html': [
 		['id="location_address"', ADDRESS],
 		['id="location_city"', ADDRESS],

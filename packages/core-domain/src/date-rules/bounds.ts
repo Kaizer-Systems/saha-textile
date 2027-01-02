@@ -9,7 +9,7 @@ import type {
 	PeriodLock,
 } from '@saha-textile/contracts';
 
-import { addDays, addMonths, istDay, monthEnd } from '../days/days';
+import { addDays, addMonths, istDay, monthEnd, monthPlus } from '../days/days';
 import {
 	booksEve,
 	type FiledGstMonth,
@@ -24,6 +24,7 @@ import { financialYearOfDay } from '../purchasing/fiscal-year';
 import { earliest, latest, NOW_STAYS_GOOD_MINUTES, neighbourLimits, type DateNeighbours } from './check';
 import { atGrain, beside, dayOf } from './values';
 import { DATE_MEANING_RULES, type DateField, type DateMeaningRule } from './fields';
+import { OWN_LIMITS } from './own-limits';
 
 /** What the limits of a date are worked out from, gathered by the server at the moment they are asked for. */
 export interface DateFacts {
@@ -59,7 +60,7 @@ export interface DateRecordFacts extends DateNeighbours {
 	gst?: { registrationId: string | null; sides: readonly BookPart[] };
 	/** The voucher it would post, for where the books take it when its month is shut. */
 	voucher?: Pick<Parameters<typeof lateDocumentPlan>[0], 'lines' | 'ledgers' | 'sourceType'>;
-	/** A claim somebody who may do so enters for another person: the claimant's own limit isn't theirs (Q10). */
+	/** A claim somebody who may do so enters for another person: past the claimant's own limit it asks a reason (Q10). */
 	forAnother?: boolean;
 	/**
 	 * The record's own day, which this date may be even when it lies ahead of today: an entry already dated in the future
@@ -68,9 +69,14 @@ export interface DateRecordFacts extends DateNeighbours {
 	ownDay?: string | null;
 	/** The oldest record a list shows, which may be older than the books. */
 	oldestOn?: string | null;
+	/** It is still a draft, which keeps any day: how far back staff may go is judged when it is posted. */
+	draft?: boolean;
 }
 
 type Limits = Omit<DateLimit, 'on'> & { on: string | null };
+
+/** How far back a month's end is asked for while the books have no start: a day before that closes nothing anyway. */
+const MONTH_ENDS_ASKED_BACK = 120;
 
 const given = (limits: readonly Limits[]): DateLimit[] =>
 	limits.flatMap(({ on, ...limit }) => (on === null ? [] : [{ on, ...limit }]));
@@ -162,6 +168,16 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 		last_day: () => ({ on: last(today === running.to ? today : before), why: 'not_ended', onLastDay: true }),
 	};
 	const near = neighbourLimits(record, grain, yearStartMonth);
+	const own = field.ownLimit && OWN_LIMITS[field.ownLimit];
+	const ownLast: Limits[] = own
+		? [
+				{
+					on: last((own.unit === 'days' ? addDays : addMonths)(today, own.count)),
+					why: 'beyond_own_limit',
+					ahead: own,
+				},
+			]
+		: [];
 	const back = (days: number) => first(addDays(today, -days));
 
 	const part = record.part ?? field.part;
@@ -204,16 +220,14 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 		if (from <= to) refused.push({ from, to, why: 'after_today' });
 	}
 
-	return {
-		meaning: field.meaning,
-		grain,
+	const limits = {
 		first: latest([
 			...near.first,
 			...given([
 				...(field.claim && !record.forAnother
 					? [{ on: back(settings.claimBackDays), why: 'past_claim_limit' as const }]
 					: []),
-				...(rule.roleLimit && !facts.accountant
+				...(rule.roleLimit && !facts.accountant && !record.draft
 					? [
 							{
 								on: back(settings[rule.roleLimit === true ? 'staffBackDays' : rule.roleLimit]),
@@ -224,12 +238,27 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 				...(rule.floor ? [floors[rule.floor]()] : []),
 			]),
 		]),
-		last: earliest([...near.last, ...given(rule.ceiling ? [ceilings[rule.ceiling]()] : [])]),
-		shut: joined([...refused, ...(record.shut ?? [])], field, (a, b) => a.why === b.why),
+		last: earliest([...near.last, ...given([...ownLast, ...(rule.ceiling ? [ceilings[rule.ceiling]()] : [])])]),
+	};
+	// Every day of a month but its last, where only a month's end closes anything.
+	const within = field.monthEnds
+		? monthsBetween(monthOf(limits.first?.on ?? `${monthPlus(month, -MONTH_ENDS_ASKED_BACK)}-01`), month).map(
+				(m) => ({ from: `${m}-01`, to: addDays(monthEnd(m), -1), why: 'not_month_end' as const }),
+			)
+		: [];
+
+	return {
+		meaning: field.meaning,
+		grain,
+		...limits,
+		shut: joined([...refused, ...within, ...(record.shut ?? [])], field, (a, b) => a.why === b.why),
 		posts: joined(
 			posts,
 			field,
 			(a, b) => a.why === b.why && a.how === b.how && a.postOn === b.postOn && a.claimMonth === b.claimMonth,
 		),
+		...(field.claim && record.forAnother
+			? { needsReason: { before: back(settings.claimBackDays), days: settings.claimBackDays } }
+			: {}),
 	};
 }

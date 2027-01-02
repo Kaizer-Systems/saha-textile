@@ -3,6 +3,7 @@ import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
+import { dayChecks } from './day-checks';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('pur_problem_');
@@ -13,7 +14,10 @@ refusalsInWords('pur_problem_');
  * in memory; the real-database run is `purchasing-flow.test.ts`.
  */
 
-const TODAY = '2026-11-24';
+/** The books start on 1 April 2026: a load stands on the day before, whenever it is keyed. */
+const START = '2026-04-01';
+const EVE = '2026-03-31';
+const KEYED = '2026-11-24T06:00:00.000Z';
 
 type Row = Record<string, unknown>;
 
@@ -22,6 +26,7 @@ const factOf = (o: Row = {}): Row => ({
 	productId: 'p1',
 	sku: 'SAR-1',
 	title: { en: 'Tant saree' },
+	optionsLabel: '',
 	productType: 'simple',
 	soldBy: 'piece',
 	tracked: true,
@@ -32,7 +37,7 @@ const FACTS: Row[] = [
 	factOf(),
 	factOf({ variantId: 'v2', sku: 'SAR-2', title: { bn: 'তাঁত' } }),
 	factOf({ variantId: 'v3', productId: 'p2', sku: 'FAB-1', soldBy: 'metre', title: { en: 'Mul cotton' } }),
-	factOf({ variantId: 'v4', productId: 'p3', sku: 'GONE-1' }),
+	factOf({ variantId: 'v4', productId: 'p3', sku: 'GONE-1', title: {}, optionsLabel: 'Maroon' }),
 	factOf({ variantId: 'v5', productId: 'p4', sku: 'BUN-1', productType: 'bundle' }),
 	factOf({ variantId: 'v6', productId: 'p5', sku: 'MTO-1', tracked: false }),
 	factOf({ variantId: 'v7', sku: 'OLD-1' }),
@@ -43,11 +48,11 @@ const rowOf = (o: Row = {}) =>
 
 interface Options {
 	previous?: Row | null;
-	booksClosedUpTo?: string | null;
+	/** Where the books start, as each read finds it: the last one stays. */
+	starts?: string[];
 	/** The SKUs the second look-up (inside the post) no longer finds. */
 	goneOnPost?: string[];
 	moveFails?: unknown;
-	products?: Record<string, Row | null>;
 	loads?: Row[];
 }
 
@@ -56,7 +61,10 @@ function setup(o: Options = {}) {
 	const moves: Row[] = [];
 	const saved: Row[] = [];
 	const audit: { action: string; text: string }[] = [];
-	const productSaves: Row[] = [];
+	const received: unknown[] = [];
+	const numbered: unknown[] = [];
+	const starts = [...(o.starts ?? [START])];
+	const turns: unknown[] = [];
 	let lookups = 0;
 	const service = new OpeningStockService(
 		{
@@ -76,7 +84,9 @@ function setup(o: Options = {}) {
 			save: async (load: Row) => void saved.push(load),
 			list: async () => o.loads ?? [],
 		} as never,
-		{ createLayer: async (layer: Row) => void layers.push(layer) } as never,
+		{
+			createLayer: async (layer: Row, _context: object, on: string) => void layers.push({ ...layer, on }),
+		} as never,
 		{
 			move: async (move: Row) => {
 				if (o.moveFails) throw o.moveFails;
@@ -84,29 +94,36 @@ function setup(o: Options = {}) {
 			},
 		} as never,
 		// The number allocator's answers: the load's own number, and the one the next load would get.
-		{ issue: async () => 'OS/26-27/000003', preview: async () => 'OS/26-27/000004' } as never,
+		{
+			issue: async (_kind: string, { date }: { date: string }) => {
+				numbered.push(['issued', date]);
+				return 'OS/25-26/000003';
+			},
+			preview: async (_kind: string, { date }: { date: string }) => {
+				numbered.push(['shown', date]);
+				return 'OS/25-26/000004';
+			},
+		} as never,
 		{
 			// Audit F-05: the default stock location the load is placed at.
 			placeOf: async (id: string | null) => id ?? 'loc_main',
 		} as never,
 		{
-			today: () => TODAY,
-			settings: async () => ({
-				numberFormats: { openingStock: 'OS/{fy}/{seq6}' },
-				booksClosedUpTo: o.booksClosedUpTo ?? null,
-			}),
 			inTransaction: <T>(work: (context: object) => Promise<T>) => work({}),
 			record: async (input: { action: string; text: string }) => void audit.push(input),
 			nameOf: async (id: string | null) => (id ? 'Asha' : 'Someone'),
 			names: async () => new Map([['adm_a', 'Asha']]),
 		} as never,
 		{
-			findById: async (id: string) =>
-				o.products && id in o.products ? o.products[id] : { id, lifetimeUnitsReceived: 1, backInStockAt: null },
-			save: async (product: Row) => void productSaves.push(product),
+			addReceived: async (id: string, units: number, context: object) => void received.push([id, units, context]),
 		} as never,
+		{
+			start: async () => (starts.length > 1 ? starts.shift() : starts[0]),
+			hold: async (context: object) => void turns.push(context),
+		} as never,
+		dayChecks({ now: KEYED }),
 	);
-	return { service, layers, moves, saved, audit, productSaves };
+	return { service, layers, moves, saved, audit, received, numbered, turns };
 }
 
 async function codeOf(work: Promise<unknown>): Promise<{ code: string; message: string }> {
@@ -122,7 +139,7 @@ async function codeOf(work: Promise<unknown>): Promise<{ code: string; message: 
 
 describe('opening stock (o01)', () => {
 	it('checks every row: ready pieces and metres, unknown, bundle, untracked, repeated, moved, cost and date', async () => {
-		const { service } = setup();
+		const { service, numbered } = setup();
 		const result = await service.check([
 			rowOf(),
 			rowOf({ row: 2, sku: ' FAB-1 ', quantity: 12.5, unitCostINR: 150 }),
@@ -132,7 +149,8 @@ describe('opening stock (o01)', () => {
 			rowOf({ row: 6, sku: 'MTO-1' }),
 			rowOf({ row: 7, sku: 'OLD-1' }),
 			rowOf({ row: 8, sku: 'SAR-2', unitCostINR: null }),
-			rowOf({ row: 9, sku: 'GONE-1', receivedOn: '2026-12-01' }),
+			// Within the books: those goods come on a purchase entry.
+			rowOf({ row: 9, sku: 'GONE-1', receivedOn: START }),
 			rowOf({ row: 10, sku: 'SAR-9', quantity: 1 }),
 			rowOf({ row: 11, sku: 'SAR-9', quantity: 1 }),
 		]);
@@ -162,7 +180,17 @@ describe('opening stock (o01)', () => {
 			alreadyHasStock: 1,
 			invalid: 1,
 		});
-		expect(result.nextNumber).toMatch(/^OS\/.+0004$/);
+		// The number shown is of the load's own day, like the one it gets.
+		expect(result).toMatchObject({ on: EVE, nextNumber: 'OS/25-26/000004' });
+		expect(numbered).toEqual([['shown', EVE]]);
+	});
+
+	it('takes goods received on any day up to the one before the books start', async () => {
+		const { service } = setup();
+		const judged = async (receivedOn: string) => (await service.check([rowOf({ receivedOn })])).rows[0]?.result;
+		for (const day of [EVE, '2019-08-15']) expect(await judged(day), day).toBe('ready');
+		// The first day of the books, the day it is keyed on, and one to come.
+		for (const day of [START, '2026-11-24', '2027-03-31']) expect(await judged(day), day).toBe('date_invalid');
 	});
 
 	it('marks a SKU typed twice as repeated on both rows', async () => {
@@ -191,15 +219,25 @@ describe('opening stock (o01)', () => {
 		).toBe('2 rows are not ready. Fix or remove them first.');
 	});
 
-	it('refuses once the books are closed up to today', async () => {
-		const { service } = setup({ booksClosedUpTo: TODAY });
-		expect((await codeOf(service.post([rowOf()], 'key-3', 'adm_a'))).code).toBe('books_closed');
+	it('counts nothing twice: an item with any stock or movement is refused, one counted since included', async () => {
+		const { service, saved } = setup();
+		expect((await service.check([rowOf({ sku: 'OLD-1' })])).rows[0]?.result).toBe('already_has_stock');
+		expect((await codeOf(service.post([rowOf({ sku: 'OLD-1' })], 'key-3', 'adm_a'))).code).toBe('rows_not_ready');
+		expect(saved).toEqual([]);
+	});
+
+	it('posts nothing when the books’ start moved between the check and the post', async () => {
+		const { service, layers, moves, turns } = setup({ starts: [START, '2026-07-01'] });
+		expect(await codeOf(service.post([rowOf()], 'key-3', 'adm_a'))).toEqual({
+			code: 'opening_start_moved',
+			message: 'The day the books start changed meanwhile. Check the rows again.',
+		});
+		// Read again in its own turn, before anything is written.
+		expect([turns.length, layers.length, moves.length]).toEqual([1, 0, 0]);
 	});
 
 	it('posts layers, ledger rows, the record and the audit line, and counts the units as received', async () => {
-		const { service, layers, moves, saved, audit, productSaves } = setup({
-			products: { p3: null },
-		});
+		const { service, layers, moves, saved, audit, received, numbered } = setup();
 		const load = await service.post(
 			[
 				rowOf(),
@@ -217,22 +255,32 @@ describe('opening stock (o01)', () => {
 			'key-4',
 			'adm_a',
 		);
-		expect(load).toMatchObject({ postedBy: 'adm_a', totalUnits: 131 });
-		expect(load.number).toMatch(/^OS\/.+000003$/);
+		expect(load).toMatchObject({ postedBy: 'adm_a', on: EVE, totalUnits: 131, number: 'OS/25-26/000003' });
+		expect(numbered).toContainEqual(['issued', EVE]);
 		// Metres are tenths in stock, and their cost per metre becomes a cost per tenth.
 		expect(load.rows.map((row) => [row.sku, row.quantity, row.unitCostINR, row.receivedOn, row.note])).toEqual([
-			['SAR-1', 3, 1_000, TODAY, ''],
+			['SAR-1', 3, 1_000, null, ''],
 			['SAR-2', 2, 900, '2026-03-14', 'Shelf B'],
-			['FAB-1', 125, 15, TODAY, ''],
-			['GONE-1', 1, 500, TODAY, ''],
+			['FAB-1', 125, 15, null, ''],
+			['GONE-1', 1, 500, null, ''],
+		]);
+		// What its paper calls each item stays with the load.
+		expect(load.rows.map((row) => row.item)).toEqual([
+			{ title: 'Tant saree', optionsLabel: '', soldBy: 'piece' },
+			{ title: 'তাঁত', optionsLabel: '', soldBy: 'piece' },
+			{ title: 'Mul cotton', optionsLabel: '', soldBy: 'metre' },
+			{ title: 'GONE-1', optionsLabel: 'Maroon', soldBy: 'piece' },
 		]);
 		expect(load.totalValueINR).toBe(3_000 + 1_800 + 1_875 + 500);
 		expect(layers.map((layer) => [layer['sourceType'], layer['quantityReceived'], layer['receivedAt']])).toEqual([
-			['opening_stock', 3, `${TODAY}T06:30:00.000Z`],
+			['opening_stock', 3, `${EVE}T06:30:00.000Z`],
 			['opening_stock', 2, '2026-03-14T06:30:00.000Z'],
-			['opening_stock', 125, `${TODAY}T06:30:00.000Z`],
-			['opening_stock', 1, `${TODAY}T06:30:00.000Z`],
+			['opening_stock', 125, `${EVE}T06:30:00.000Z`],
+			['opening_stock', 1, `${EVE}T06:30:00.000Z`],
 		]);
+		// The stock enters the books on the load's own day; when it was keyed stays beside it.
+		expect(new Set([...layers, ...moves].map((row) => row['on']))).toEqual(new Set([EVE]));
+		expect(new Set(moves.map((move) => move['at']))).toEqual(new Set([load.postedAt]));
 		expect(moves.map((move) => [move['quantityDelta'], move['note'], move['source']])).toEqual([
 			[3, null, 'opening_stock'],
 			[2, 'Shelf B', 'opening_stock'],
@@ -245,21 +293,21 @@ describe('opening stock (o01)', () => {
 		expect(audit[0]?.text).toBe(
 			`Asha posted opening stock ${load.number}: 4 SKUs, 6 pieces and 12.5 m, ₹7,175 at cost.`,
 		);
-		// Two rows of one product add up; metres count in tenths; a product gone meanwhile is skipped.
-		expect(productSaves.map((product) => [product['id'], product['lifetimeUnitsReceived']])).toEqual([
-			['p1', 1 + 5],
-			['p2', 1 + 125],
+		// Two rows of one product add up, and metres count in tenths; added in the load's own step.
+		expect(received).toEqual([
+			['p1', 5, {}],
+			['p2', 125, {}],
+			['p3', 1, {}],
 		]);
-		expect(productSaves.every((product) => product['backInStockAt'] === null)).toBe(true);
 	});
 
 	it('refuses a SKU that left the catalogue between the check and the post', async () => {
-		const { service, productSaves } = setup({ goneOnPost: ['SAR-1'] });
+		const { service, received } = setup({ goneOnPost: ['SAR-1'] });
 		expect(await codeOf(service.post([rowOf()], 'key-5', 'adm_a'))).toEqual({
 			code: 'unknown_sku',
 			message: 'SAR-1 is not in the catalogue.',
 		});
-		expect(productSaves).toEqual([]);
+		expect(received).toEqual([]);
 	});
 
 	it('turns a stock race and a second load of the same SKU into refusals, and passes anything else on', async () => {
@@ -289,7 +337,7 @@ describe('opening stock (o01)', () => {
 			{
 				id: 'os_2',
 				number: 'OS/2',
-				postedAt: TODAY,
+				postedAt: KEYED,
 				postedBy: 'adm_a',
 				rows: [{}, {}],
 				totalUnits: 5,
@@ -298,7 +346,7 @@ describe('opening stock (o01)', () => {
 			{
 				id: 'os_1',
 				number: 'OS/1',
-				postedAt: TODAY,
+				postedAt: KEYED,
 				postedBy: null,
 				rows: [{}],
 				totalUnits: 1,
@@ -307,7 +355,7 @@ describe('opening stock (o01)', () => {
 			{
 				id: 'os_0',
 				number: 'OS/0',
-				postedAt: TODAY,
+				postedAt: KEYED,
 				postedBy: 'adm_gone',
 				rows: [],
 				totalUnits: 0,
@@ -319,7 +367,7 @@ describe('opening stock (o01)', () => {
 			{
 				id: 'os_2',
 				number: 'OS/2',
-				postedAt: TODAY,
+				postedAt: KEYED,
 				postedBy: 'adm_a',
 				postedByName: 'Asha',
 				skus: 2,
@@ -329,7 +377,7 @@ describe('opening stock (o01)', () => {
 			{
 				id: 'os_1',
 				number: 'OS/1',
-				postedAt: TODAY,
+				postedAt: KEYED,
 				postedBy: null,
 				postedByName: null,
 				skus: 1,
@@ -339,7 +387,7 @@ describe('opening stock (o01)', () => {
 			{
 				id: 'os_0',
 				number: 'OS/0',
-				postedAt: TODAY,
+				postedAt: KEYED,
 				postedBy: 'adm_gone',
 				postedByName: null,
 				skus: 0,

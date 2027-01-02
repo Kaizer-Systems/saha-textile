@@ -4,7 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { NEVER, type Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MediaGateway } from '@core/media/media.gateway';
@@ -30,17 +30,21 @@ const saved = {
 		),
 		photoAssetIds: ['p1', 'p2'],
 		active: true,
+		updatedAt: '2027-01-01T04:30:00.000Z',
 	},
 	photos: [],
 	gaps: [],
 };
 
-const setup = (id?: string, row = saved) => {
+const picture = (id: string): Observable<unknown> => of({ id, original_url: `${id}.webp` });
+
+const setup = (id?: string, row = saved, read = picture) => {
 	const gateway = {
 		detail: vi.fn(() => of(row)),
+		add: vi.fn((..._args: unknown[]) => of({ id: 's1', active: true, gaps: [] as unknown[] })),
 		save: vi.fn((..._args: unknown[]) => of({ id: 's1', active: true, gaps: [] as unknown[] })),
 	};
-	const media = { get: vi.fn((assetId: string) => of({ id: assetId, original_url: `${assetId}.webp` })) };
+	const media = { get: vi.fn(read) };
 	const router = { navigateByUrl: vi.fn() };
 	const client = { invalidateQueries: vi.fn() };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -86,6 +90,26 @@ describe('FormStoreLocation', () => {
 		expect(bare.media.get).not.toHaveBeenCalled();
 	});
 
+	it('saves every photo in its place and version, one that cannot be read or has not arrived too', () => {
+		const versions = { p1: 'store_photo_4x3.blur', p3: 'store_photo_4x3.crop' };
+		const store = { ...saved.store, photoAssetIds: ['p3', 'gone', 'p1', 'late'], imageVersions: versions };
+		const { page, gateway } = setup('s1', { ...saved, store }, (id) => {
+			if (id === 'gone') return throwError(() => new HttpErrorResponse({ status: 404 }));
+			return id === 'late' ? NEVER : of({ id, original_url: `${id}.webp` });
+		});
+		expect(page.photos().map((photo) => photo.original_url)).toEqual([
+			'p3.webp',
+			'assets/images/product.png',
+			'p1.webp',
+			'assets/images/product.png',
+		]);
+		page.submit();
+		expect(gateway.save).toHaveBeenCalledWith(
+			's1',
+			expect.objectContaining({ photoAssetIds: ['p3', 'gone', 'p1', 'late'], imageVersions: versions }),
+		);
+	});
+
 	it('switches language, lists the gaps and jumps to one', () => {
 		const { page } = setup();
 		page.form.patchValue({ name: 'Store', address: 'Road', landmark: 'Near the station' });
@@ -116,7 +140,7 @@ describe('FormStoreLocation', () => {
 	it('needs an English name and address before saving', () => {
 		const { page, gateway } = setup();
 		page.submit();
-		expect(gateway.save).not.toHaveBeenCalled();
+		expect(gateway.add).not.toHaveBeenCalled();
 		expect(page.form.controls.name.errors).toEqual({ required: true });
 		page.form.patchValue({ name: 'Store' });
 		page.submit();
@@ -127,7 +151,19 @@ describe('FormStoreLocation', () => {
 		page.submit();
 		expect(page.form.controls.name.errors).toEqual({ required: true });
 		expect(page.form.controls.address.errors).toBeNull();
-		expect(gateway.save).not.toHaveBeenCalled();
+		expect(gateway.add).not.toHaveBeenCalled();
+	});
+
+	it('adds a new store, and names no copy for a stored one that has no save time', () => {
+		const added = setup();
+		added.page.form.patchValue({ name: 'Store', address: 'Road' });
+		added.page.submit();
+		expect(added.gateway.add).toHaveBeenCalledWith(expect.objectContaining({ name: { en: 'Store' } }));
+		expect(added.gateway.add.mock.calls[0]?.[0]).not.toHaveProperty('expectedUpdatedAt');
+		expect(added.router.navigateByUrl).toHaveBeenCalledWith('/setting/stores');
+		const bare = setup('s1', { ...saved, store: { ...saved.store, updatedAt: undefined as never } });
+		bare.page.submit();
+		expect(bare.gateway.save).toHaveBeenCalledWith('s1', expect.objectContaining({ expectedUpdatedAt: null }));
 	});
 
 	it('saves and returns to the list', () => {
@@ -141,8 +177,10 @@ describe('FormStoreLocation', () => {
 				photoAssetIds: ['p9'],
 				imageVersions: { p9: 'store_photo_4x3.blur' },
 				active: true,
+				expectedUpdatedAt: saved.store.updatedAt,
 			}),
 		);
+		expect(gateway.add).not.toHaveBeenCalled();
 		const body = gateway.save.mock.calls[0]?.[1] as unknown as { hours: { open: boolean; opens: string | null }[] };
 		expect(body.hours.at(-1)).toEqual({ day: 'sun', open: false, opens: null, closes: null });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('store_saved');

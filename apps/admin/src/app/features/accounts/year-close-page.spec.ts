@@ -15,6 +15,7 @@ import { CompanyGateway } from '@core/company/company.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { YearClosePage, checkIcon, lastEndedYear, openingYear, yearChoices, yearLabel } from './year-close-page';
 
@@ -45,6 +46,7 @@ const check = (key: string, state: string, over: Record<string, unknown> = {}) =
 /** A year being prepared: every kind of line the page draws. */
 const OPEN = {
 	year: '2025-26',
+	revision: 3,
 	from: '2025-04-01',
 	to: '2026-03-31',
 	checks: [
@@ -150,8 +152,9 @@ const lines = (fixture: { nativeElement: HTMLElement }) =>
 	[...fixture.nativeElement.querySelectorAll('.card-body > div.border-bottom')] as HTMLElement[];
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 const button = (row: HTMLElement | undefined) => row?.querySelector('button') as HTMLButtonElement | null;
 
@@ -265,7 +268,7 @@ describe('closing a year', () => {
 		const rows = lines(fixture);
 		button(rows[8])?.click();
 		await settle(fixture);
-		expect(calls.confirm).toHaveBeenCalledWith('2025-26', { accruals: true });
+		expect(calls.confirm).toHaveBeenCalledWith('2025-26', { accruals: true, revision: 3 });
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('year_close_saved');
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['accounts', 'year-close', '2025-26'] });
 		const carry = button(lines(fixture)[7]) as HTMLButtonElement;
@@ -279,6 +282,7 @@ describe('closing a year', () => {
 		await settle(fixture);
 		expect(calls.confirm).toHaveBeenLastCalledWith('2025-26', {
 			suspenseNote: 'Unknown UPI credit, reconciled in April',
+			revision: 3,
 		});
 		(el(fixture, '#yc_post') as HTMLButtonElement).click();
 		await settle(fixture);
@@ -312,5 +316,8 @@ describe('closing a year', () => {
 		expect(button(lines(reader.fixture)[8])).toBeNull();
 		const unread = mount({ view: vi.fn(() => of()) });
 		expect(unread.page.checks()).toEqual([]);
+		// A press before the year is read goes over a year nobody has saved yet, and no other.
+		await unread.page.confirmAccruals();
+		expect(unread.calls.confirm).toHaveBeenCalledWith(unread.page.year(), { accruals: true, revision: 0 });
 	});
 });

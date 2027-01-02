@@ -9,34 +9,35 @@
 			<small class="text-muted">{{ 'caro_sub' | transloco }}</small>
 		</div>
 		<div class="d-flex align-items-center flex-wrap gap-2">
-			<input
-				class="form-control w-auto"
-				id="caro_from"
-				type="date"
-				[attr.aria-label]="'export_from' | transloco"
-				[ngModel]="from()"
-				(ngModelChange)="from.set($event)"
+			<app-range-box
+				style="width: 260px"
+				boxId="caro_days"
+				fromField="booksView.asAt"
+				toField="booksView.asAt"
+				[label]="'export_period' | transloco"
+				[labelled]="false"
+				[required]="true"
+				[(from)]="from"
+				[(to)]="to"
 			/>
-			<input
-				class="form-control w-auto"
-				id="caro_to"
-				type="date"
-				[attr.aria-label]="'export_to' | transloco"
-				[ngModel]="to()"
-				(ngModelChange)="to.set($event)"
-			/>
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="caro_location"
-				[attr.aria-label]="'caro_location' | transloco"
-				[ngModel]="locationId()"
-				(ngModelChange)="locationId.set($event)"
+				[title]="'caro_location' | transloco"
+				[value]="locationId()"
+				(update)="locationId.set($any($event.value))"
 			>
-				<option value="">{{ 'count_every_location' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'count_every_location' | transloco"
+				/>
 				@for (l of locations.data() ?? []; track l.id) {
-				<option [value]="l.id">{{ l.name }}</option>
+				<ng-option
+					[value]="l.id"
+					[label]="l.name"
+				/>
 				}
-			</select>
+			</select2>
 			<app-export-menu
 				id="caro_export"
 				[disabled]="!report.data()"

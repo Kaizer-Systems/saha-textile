@@ -202,7 +202,7 @@ function harness(options: Options = {}) {
 	const created: Order[] = [];
 	const ledger: LedgerEntry[] = [];
 	const payments: OrderPayment[] = [];
-	const saved: Array<[string, unknown]> = [];
+	const saved: unknown[] = [];
 	const uses: string[] = [];
 	const tried: unknown[] = [];
 	const fails = [...(options.createFails ?? [])];
@@ -233,7 +233,7 @@ function harness(options: Options = {}) {
 		{
 			refuseNotOffered: async () => undefined,
 			check: async (address: Record<string, unknown>) => checkedOf(address),
-			add: async (id: string, address: unknown) => void saved.push([id, address]),
+			keepFromOrder: async (...kept: unknown[]) => void saved.push(kept),
 		} as never,
 		{
 			tryCart: async (request: unknown) => {
@@ -296,6 +296,7 @@ function harness(options: Options = {}) {
 			? ({
 					plan: (_order: unknown, templates: string[]) =>
 						templates.map((template) => ({ channel: 'email' as const, template })),
+					wait: async () => undefined,
 					send: async () => undefined,
 				} as never)
 			: null,
@@ -490,6 +491,51 @@ describe('Try it on the coupon builder', () => {
 			['excluded', 0, []],
 		]);
 	});
+
+	// Silk stands under Sarees: the first piece is filed in Silk, the second in Sarees itself.
+	const silkAndSaree = {
+		cart: cart([cartLine({ zonePrice: null }), { ...secondLine, zonePrice: null }]),
+		facts: [
+			{ categoryPaths: [['cat_silk', 'cat_saree']], currentSaleINR: null },
+			{ categoryPaths: [['cat_saree']], currentSaleINR: null },
+		],
+	};
+	const forSarees = (includeSubcategories: boolean) => ({
+		scope: { kind: 'categories', categoryIds: ['cat_saree'], includeSubcategories },
+	});
+
+	it.each([
+		[true, 'applied', 4_000],
+		[false, 'notInScope', 0],
+	])('says of a piece under the coupon’s category, sub-categories included %s: %s', async (subs, reason, took) => {
+		const result = await harness(silkAndSaree).svc.couponTry({
+			coupon: { ...tryFields, ...forSarees(subs) } as never,
+			items,
+			deliveryINR: 0,
+			withCodes: [],
+		});
+		expect(result.lines.map((row) => [row.reason, row.amountINR])).toEqual([
+			[reason, took],
+			['applied', 1_000],
+		]);
+	});
+
+	it('gives a staff order’s coupon to what is filed in its category itself when sub-categories are left out', async () => {
+		const direct = { ...tenOff, code: 'DIRECT', ...forSarees(false) };
+		const quoted = (options: Options) =>
+			harness({ ...options, coupons: { DIRECT: direct } }).svc.quote(
+				input(link, { couponCodes: ['DIRECT'] }),
+				rights,
+				NOW,
+			);
+		const both = await quoted(silkAndSaree);
+		expect(both.coupons[0]?.lines.map((row) => row.reason)).toEqual(['notInScope', 'applied']);
+		const under = await quoted({
+			cart: cart([cartLine({ zonePrice: null })]),
+			facts: silkAndSaree.facts.slice(0, 1),
+		});
+		expect(under).toMatchObject({ coupons: [], couponRefusals: [{ code: 'DIRECT', refusal: 'nothingEligible' }] });
+	});
 });
 
 describe('the checkout quote', () => {
@@ -661,6 +707,7 @@ describe('placing the order', () => {
 		await svc.create(input(typed(true)), actor, rights, NOW);
 		expect(books.paymentReceived).toHaveBeenCalledWith(payments[0], created[0], { tx: 1 }, 'adm_1', {
 			keepCustomerPayment: true,
+			party: created[0]?.buyer?.name,
 		});
 		const waiting = harness({ books: true });
 		await waiting.svc.create(input(typed(false)), actor, rights, NOW);
@@ -679,11 +726,11 @@ describe('placing the order', () => {
 			NOW,
 		);
 		expect(h.payments.map(({ method }) => method)).toEqual(['upi', 'wallet']);
-		const how = { keepCustomerPayment: true, mayPostWhenClosed: true };
+		const how = { keepCustomerPayment: true, mayPostWhenClosed: true, party: h.created[0]?.buyer?.name };
 		expect(h.books.paymentReceived.mock.calls.map((call) => (call as unknown[])[4])).toEqual([
 			{ ...how, bookOn: '2026-11-18' },
-			// The wallet's own entry is of today.
-			{ ...how, bookOn: null },
+			// The wallet's own entry is of today, and so never keyed late.
+			{ ...how, bookOn: null, stamp: null },
 		]);
 	});
 
@@ -734,7 +781,19 @@ describe('placing the order', () => {
 		expect(order.shipping?.deliveryCountry).toBe('IN');
 		expect(order.lines[0]?.couponINR).toBe(4_000);
 		expect(uses).toEqual(['cpn_ten']);
-		expect(saved).toEqual([['cus_1', expect.objectContaining({ label: 'Office' })]]);
+		expect(saved).toEqual([
+			[
+				'cus_1',
+				[
+					{ choice: { kind: 'saved', savedAddressId: 'adr_old' }, address: order.addresses?.delivery },
+					{
+						choice: expect.objectContaining({ kind: 'new', saveAs: 'Office' }) as unknown,
+						address: order.addresses?.billing,
+					},
+				],
+				actor.id,
+			],
+		]);
 		expect(created).toHaveLength(1);
 		await expect(
 			svc.quote(input(link, { buyer: toPerson, delivery: { kind: 'saved', savedAddressId: 'adr_x' } }), rights),

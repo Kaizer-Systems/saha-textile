@@ -1,0 +1,5 @@
+// A colour box is filled with its colour (developer, 2 Jan 2027). 6px is Bootstrap's own distance for one; the theme's
+// distance for typed words left a thin strip.
+input.form-control.form-control-color {
+	padding: 0.375rem;
+}

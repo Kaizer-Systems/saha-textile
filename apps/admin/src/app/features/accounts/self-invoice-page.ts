@@ -7,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { selfInvoiceDay } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -21,8 +22,9 @@ import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
+import { AttachmentsBox, filesOf } from '@shared/ui/attachments-box/attachments-box';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { BookOnDeclined, sendOrBookOn } from './book-on';
 import { bankLedgers, cashLedgers } from './cash-bank-ledgers';
@@ -51,6 +53,9 @@ import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-
 		RouterLink,
 		TdsDeduct,
 		HistoryList,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './self-invoice-page.html',
 })
@@ -99,6 +104,8 @@ export class SelfInvoicePage {
 		queryFn: () => firstValueFrom(this.gateway.attachments(this.id())),
 		enabled: !!this.id(),
 	}));
+
+	readonly keptFiles = computed(() => filesOf(this.invoice.data()?.attachments, this.files.data()));
 
 	/** H6: a new list of files kept with it. */
 	keepFiles(invoice: SelfInvoice, attachments: VoucherAttachment[]): Promise<void> {

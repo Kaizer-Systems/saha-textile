@@ -1,0 +1,132 @@
+<!-- The rows of a file that somebody should look at. Those that wait for an answer stand first, each with a box. -->
+@if (mayAnswer()) { @if (file().open) {
+<div class="fm-warn mb-3">
+	<i class="ri-time-line"></i>
+	<span>
+		{{ (file().open === 1 ? 'import_answer_last' : 'import_answer_first') | transloco: { n: count(file().open) } }}
+	</span>
+</div>
+} @else if (list.data()?.needed) {
+<p class="mb-3">
+	<i class="ri-checkbox-circle-line text-success"></i>
+	{{ 'import_all_answered' | transloco }}
+</p>
+} }
+<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+	<div class="d-flex flex-wrap gap-2">
+		@for (chip of chips(); track chip.show) {
+		<button
+			type="button"
+			class="btn btn-sm"
+			[class.btn-theme]="chip.show === show()"
+			[class.btn-outline]="chip.show !== show()"
+			[attr.data-show]="chip.show"
+			[attr.aria-pressed]="chip.show === show()"
+			(click)="look(chip.show)"
+		>
+			{{ chip.word | transloco }} ({{ count(chip.rows) }})
+		</button>
+		}
+	</div>
+	<app-export-menu
+		id="import_rows_export"
+		[source]="exportSource"
+	/>
+</div>
+@if (list.data(); as shown) {
+<div class="table-responsive datatable-wrapper border-table">
+	<table class="all-package theme-table no-footer table">
+		<thead>
+			<tr>
+				<th class="holds-count text-end">{{ 'import_col_row' | transloco }}</th>
+				<th class="holds-name">{{ kind().knownBy | transloco }}</th>
+				<th class="holds-text">{{ 'import_col_says' | transloco }}</th>
+				<th class="holds-text">{{ 'import_col_wrong' | transloco }}</th>
+				<th class="holds-entry">{{ 'import_comes_in' | transloco }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			@for (row of shown.rows; track row.row) {
+			<tr [attr.data-row]="row.row">
+				<td class="text-end">{{ count(row.number) }}</td>
+				<td>{{ kind().known(row) || '—' }}</td>
+				<td>
+					@for (mark of marks(row); track $index) {
+					<div class="text-break">{{ mark.said || '—' }}</div>
+					}
+				</td>
+				<td>
+					@for (mark of marks(row); track $index) {
+					<div>{{ wrong(mark) }}</div>
+					}
+				</td>
+				<td class="text-start">
+					@if (asks(row)) {
+					<div
+						class="d-flex flex-wrap gap-2"
+						(focusout)="leave(row, $event)"
+					>
+						<div class="input-group w-auto flex-nowrap">
+							<span class="input-group-text">₹</span>
+							<input
+								class="form-control text-end"
+								inputmode="decimal"
+								size="12"
+								numbersOnly="2"
+								[attr.aria-label]="'import_comes_in' | transloco"
+								[disabled]="saving().has(row.row)"
+								[ngModel]="typedOf(row).amount"
+								(ngModelChange)="type(row, { amount: $event })"
+								(keydown.enter)="save(row)"
+							/>
+						</div>
+						<select
+							class="form-select w-auto"
+							[attr.aria-label]="
+								(kind().sides[0] | transloco) + ' / ' + (kind().sides[1] | transloco)
+							"
+							[disabled]="saving().has(row.row)"
+							[ngModel]="typedOf(row).back ? 'back' : ''"
+							(ngModelChange)="type(row, { back: $event === 'back' })"
+						>
+							<option value="">{{ kind().sides[0] | transloco }}</option>
+							<option value="back">{{ kind().sides[1] | transloco }}</option>
+						</select>
+					</div>
+					} @if (stands(row)) {
+					<span class="text-nowrap">{{ money(row) }}</span>
+					@if (mayAnswer() && !asks(row)) {
+					<a
+						href="javascript:void(0)"
+						class="ms-2"
+						[title]="'edit' | transloco"
+						(click)="edit(row)"
+					>
+						<i class="ri-pencil-line"></i>
+					</a>
+					} @if (row.answer; as answer) {
+					<small class="text-muted d-block">
+						{{ 'import_typed_by' | transloco: { name: shown.names[answer.by ?? ''] ?? '—', time:
+						when(answer.at) } }}
+					</small>
+					} } @if (problems().get(row.row); as problem) {
+					<small class="text-danger d-block">{{ problem }}</small>
+					}
+				</td>
+			</tr>
+			}
+		</tbody>
+	</table>
+</div>
+@if (shown.total > pageSize) {
+<nav class="custom-pagination">
+	<app-pagination
+		[total]="shown.total"
+		[currentPage]="page()"
+		[pageSize]="pageSize"
+		(setPage)="look(show(), $event)"
+	/>
+</nav>
+} } @else if (list.isError()) {
+<div class="alert alert-danger py-2">{{ 'file_import_problem_failed' | transloco }}</div>
+}

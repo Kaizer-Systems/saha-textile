@@ -16,6 +16,7 @@ import {
 	gstPlaceName,
 	istDay,
 	moneyMovedDay,
+	orderAt,
 	paperDay,
 	placeOfSupplyCode,
 	rupeesInWords,
@@ -37,7 +38,7 @@ export const money = (rupees: number): string =>
 const ADVANCE_TAX = 'None: an advance for goods carries no GST';
 
 /** How a payment came in, in the documents' language. */
-export const PAYMENT_METHOD_WORDS: Readonly<Record<string, string>> = {
+const PAYMENT_METHOD_WORDS: Readonly<Record<string, string>> = {
 	gateway: 'Online',
 	upi: 'UPI',
 	bankTransfer: 'Bank transfer',
@@ -46,7 +47,13 @@ export const PAYMENT_METHOD_WORDS: Readonly<Record<string, string>> = {
 	setOff: 'Set-off',
 	cash: 'Cash',
 	card: 'Card',
+	wallet: 'Wallet',
+	giftCard: 'Gift card balance',
+	heldMoney: 'Money held on an earlier order',
 };
+
+/** A method's words; one these don't know is printed as it was written. */
+export const paymentMethodWords = (method: string): string => PAYMENT_METHOD_WORDS[method] ?? method;
 
 /** What a receipt voucher prints of money received: a payment, or a payment back after a lost dispute (W17). */
 export type ReceiptPayment = Pick<
@@ -117,13 +124,15 @@ export function orderReceiptData(
 ): DocumentData {
 	const number = payment.receiptNumber ?? '';
 	const recordedOn = dayOf(payment.recordedAt);
+	// The buyer as the order had it then: a business's later name and GSTIN are on what is issued after them.
+	const { addresses, buyer } = orderAt(order, payment.recordedAt);
 	const head = receiptHead(issued, payment.receivedOn ?? recordedOn, recordedOn);
-	const billing = order.addresses?.billing ?? order.addresses?.delivery ?? null;
-	const payer = order.buyer?.gstin
-		? [...addressLines(billing), `GSTIN ${order.buyer.gstin}`]
+	const billing = addresses?.billing ?? addresses?.delivery ?? null;
+	const payer = buyer?.gstin
+		? [...addressLines(billing), `GSTIN ${buyer.gstin}`]
 		: addressLines(billing).length
 			? addressLines(billing)
-			: [order.buyer?.name ?? ''].filter(Boolean);
+			: [buyer?.name ?? ''].filter(Boolean);
 	return {
 		doc: 'receipt',
 		title: head.title,
@@ -136,7 +145,7 @@ export function orderReceiptData(
 			orderNo: order.orderNumber,
 			placeOfSupply: placeOfSupply(order.addresses?.delivery, homeCountry),
 			amount: money(payment.amountINR),
-			method: PAYMENT_METHOD_WORDS[payment.method] ?? payment.method,
+			method: paymentMethodWords(payment.method),
 			reference: payment.reference ?? payment.gateway?.reference ?? '',
 			taxOnAdvance: head.taxOnAdvance,
 			amountInWords: rupeesInWords(payment.amountINR),
@@ -187,7 +196,7 @@ export function businessReceiptData(
 				? `${gstStateName(business.gstin.slice(0, 2)) ?? ''} (${business.gstin.slice(0, 2)})`
 				: '',
 			amount: money(amount),
-			method: PAYMENT_METHOD_WORDS[method] ?? method,
+			method: paymentMethodWords(method),
 			reference: reference ?? '',
 			taxOnAdvance: head.taxOnAdvance,
 			amountInWords: rupeesInWords(amount),
@@ -297,13 +306,15 @@ export function openingStockData(
 	seeCost: boolean,
 	seller: DocumentData['seller'],
 ): DocumentData {
+	// Its own day, whose year its number is of; a load keyed before loads had one, the day it was keyed.
+	const date = longDate(load.on ?? dayOf(load.postedAt));
 	return {
 		doc: 'openingStock',
 		title: 'Opening stock',
 		number: load.number,
-		date: longDate(dayOf(load.postedAt)),
+		date,
 		seller,
-		values: { openingNo: load.number, date: longDate(dayOf(load.postedAt)) },
+		values: { openingNo: load.number, date },
 		parties: {},
 		rows: load.rows.map((row, at) => {
 			const fact = titles.get(row.sku);

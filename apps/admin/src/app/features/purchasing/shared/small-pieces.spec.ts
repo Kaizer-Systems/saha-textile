@@ -5,7 +5,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConfirmPopup } from './confirm-popup';
-import { askConfirm, askConfirmComment, askReason, askYesNo } from './popups';
+import { askChoices, askConfirm, askConfirmComment, askReason, askYesNo } from './popups';
 import { linesQuantity, quantityText, returnStatus, returnWhy, unitsText } from './purchasing-labels';
 import { importRows } from './sheet-rows';
 import { entryStep } from '../purchase-entry/entry-steps';
@@ -101,6 +101,17 @@ describe('the small popups', () => {
 		commented.popup.yes();
 		expect(commented.modal.close).toHaveBeenCalledWith({ comment: 'late delivery' });
 	});
+
+	it('answers yes with the ticks left on', () => {
+		const { popup, modal } = mount(ConfirmPopup);
+		const of = ['email', 'sms'].map((key) => ({ key, label: key }));
+		popup.start({ title: 'x', yes: 'send', choices: { of, on: ['email'], none: 'pick one' } } as never);
+		expect(popup.chosen()).toEqual(['email']);
+		popup.choose('sms');
+		popup.choose('email');
+		popup.yes();
+		expect(modal.close).toHaveBeenCalledExactlyOnceWith(['sms']);
+	});
 });
 
 describe('asking through a popup', () => {
@@ -117,6 +128,11 @@ describe('asking through a popup', () => {
 		await expect(askYesNo(modals(Promise.resolve(false)), {} as never)).resolves.toBe(false);
 		await expect(askYesNo(modals(Promise.resolve('maybe')), {} as never)).resolves.toBeNull();
 		await expect(askYesNo(modals(closed()), {} as never)).resolves.toBeNull();
+	});
+
+	it('gives the ticks, or nothing when closed', async () => {
+		await expect(askChoices(modals(Promise.resolve(['sms'])), {} as never)).resolves.toEqual(['sms']);
+		await expect(askChoices(modals(closed()), {} as never)).resolves.toBeNull();
 	});
 
 	it('gives the comment only when the answer carries one', async () => {
@@ -169,6 +185,17 @@ describe('purchasing words', () => {
 });
 
 describe('importing a sheet', () => {
+	it('takes a GST rate that can’t be read as one, not as a rate left blank', () => {
+		const { rows } = importRows([
+			['SKU', 'Qty', 'Price', 'GST %'],
+			['ST-1', '1', '100', ' 5 % '],
+			['ST-2', '1', '100', ' '],
+			['ST-3', '1', '100', 'five'],
+			['ST-4', '1', '100'],
+		]);
+		expect(rows.map((row) => row.gstRatePct)).toEqual([5, null, -1, null]);
+	});
+
 	it('reads a sheet without HSN or GST columns, skips rows with no code, and names a sheet of none', () => {
 		const { rows } = importRows([['Code', 'Qty', 'Price'], ['ST-1', '2', '₹1,200'], ['ST-2']]);
 		expect(rows).toEqual([

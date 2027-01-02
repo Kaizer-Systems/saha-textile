@@ -88,13 +88,20 @@ export class MongoSelfInvoiceRepository implements SelfInvoiceRepository {
 		return next;
 	}
 
-	async removeDraft(id: string): Promise<boolean> {
-		const result = await SelfInvoiceModel.deleteOne({ _id: id, status: 'draft' }).exec();
+	async removeDraft(id: string, context?: TransactionContext): Promise<boolean> {
+		const result = await SelfInvoiceModel.deleteOne(
+			{ _id: id, status: 'draft' },
+			{ session: sessionFrom(context) },
+		).exec();
 		return result.deletedCount === 1;
 	}
 
-	async forSupplier(supplierId: string): Promise<SelfInvoice[]> {
-		const docs = await SelfInvoiceModel.find({ supplierId }).sort({ createdAt: 1 }).lean<AggregateDoc[]>().exec();
+	async forSupplier(supplierId: string, context?: TransactionContext): Promise<SelfInvoice[]> {
+		const docs = await SelfInvoiceModel.find({ supplierId })
+			.sort({ createdAt: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(selfInvoiceOf);
 	}
 

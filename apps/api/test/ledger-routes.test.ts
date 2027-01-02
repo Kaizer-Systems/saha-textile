@@ -49,6 +49,7 @@ describe('Accounts routes', () => {
 		await routes.lock(body, principal);
 		expect(calls.map((c) => c[0])).toEqual([
 			'chart',
+			'othersCashBoxes',
 			'setUpBooks',
 			'setUpBooks',
 			'addGroup',
@@ -71,16 +72,16 @@ describe('Accounts routes', () => {
 			'periodGrid',
 			'markFiled',
 			'periodChecks',
-			'lockPeriods',
+			'lockByHand',
 		]);
-		expect([calls[1]?.[1], calls[2]?.[1], calls[6]?.[1], calls[11]?.[1], calls[22]?.[1]]).toEqual([
+		expect([calls[2]?.[1], calls[3]?.[1], calls[7]?.[1], calls[12]?.[1], calls[23]?.[1]]).toEqual([
 			'adm_owner',
 			null,
 			'2026-11-24',
 			null,
 			'2026-11',
 		]);
-		expect(calls[16]).toEqual(['taxRate', 'jv_1', '2026-05-14']);
+		expect(calls[17]).toEqual(['taxRate', 'jv_1', '2026-05-14']);
 	});
 
 	it('pass what lies before the books, and a filing taken back, with who asks', async () => {
@@ -103,13 +104,27 @@ describe('Accounts routes', () => {
 		for (const permissions of [['accounts.index'], ['payroll.index'], ['purchase.payment'], ['refund.action']])
 			await routes.chart({ userId: 'adm_1', permissions } as never);
 		await routes.chart();
-		expect(calls.map(([name]) => name)).toEqual([
+		expect(calls.map(([name]) => name).filter((name) => name !== 'othersCashBoxes')).toEqual([
 			'chart',
 			'payingChart',
 			'payingChart',
 			'payingChart',
 			'payingChart',
 		]);
+	});
+
+	it('names with the chart the cash boxes the person may not pay out of (R4-18)', async () => {
+		const chart = { groups: [{ id: 'g_cash' }], ledgers: [{ id: 'led_till' }, { id: 'led_cash' }] };
+		const asked: unknown[] = [];
+		const routes = new LedgerController({
+			chart: async () => chart,
+			payingChart: async () => chart,
+			othersCashBoxes: async (principal: unknown) => (asked.push(principal), ['led_till']),
+		} as never);
+		const [books, refunds] = [{ permissions: ['accounts.index'] }, { permissions: ['refund.action'] }] as never[];
+		for (const principal of [books, refunds])
+			expect(await routes.chart(principal)).toEqual({ ...chart, othersCashBoxes: ['led_till'] });
+		expect(asked).toEqual([books, refunds]);
 	});
 
 	it('pass document locks to the ledger', async () => {

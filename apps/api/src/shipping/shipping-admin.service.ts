@@ -43,25 +43,34 @@ import {
 	type ProductRepository,
 	type ShippingLineRoute,
 	type ShippingRuleRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 	PREMADE_RULE_SETS,
 	evaluateShippingRuleSet,
 	priceShipping,
+	ruleSetCategories,
 	ruleSetReadsWeight,
+	shippingRuleSetsInUse,
 	shippingZoneFor,
 	validateShippingRuleSet,
 } from '@saha-textile/core-domain';
 
+import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from '../catalog/picked-categories';
 import { adminNames } from '../common/admin-names';
-import { codedRefusal, staleSaveRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy, staleSaveRefusal } from '../common/coded-refusal';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CATEGORY_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { LanguageStore } from '../languages/language-store';
 import { ShippingSnapshotService } from './shipping-snapshot.service';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 /** What a shop starts from before its zone settings are first saved. */
 export const DEFAULT_SHIPPING_SETTINGS: ShippingSettings = ShippingSettings.parse({
@@ -75,10 +84,22 @@ const TRY_LINES_SHOWN = 20;
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** A rule set a save puts to use, and the field that names it. */
+type NamedRuleSet = { id: string; path: string };
+
+/** The category or product an exception was made for. Whether its subcategories follow is not part of it. */
+const madeFor = (target: ShippingException['target']): string =>
+	target.kind === 'category' ? `category ${target.categoryId}` : `product ${target.productId}`;
+
+const ruleSetNotActive = (path: string): BadRequestException =>
+	new BadRequestException({
+		issues: [{ path, message: 'Choose a rule set that is active', code: 'rule_set_not_active' }],
+	});
+
 /**
  * Shipping › Overview, Rule sets and Where rules apply (brief approved 2026-11-19). Every write
- * names the revision it started from, is refused on a clash, and is audited. Pre-made rule sets
- * are locked: they can be viewed, tried and copied, never changed or deleted.
+ * names the revision it started from, is refused on a clash, and is audited in the same step. Pre-made
+ * rule sets are locked: they can be viewed, tried and copied, never changed or deleted.
  */
 @Injectable()
 export class ShippingAdminService {
@@ -92,6 +113,10 @@ export class ShippingAdminService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	/* ------------------------------------------------------------------ rule sets */
@@ -151,8 +176,22 @@ export class ShippingAdminService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		await this.rules.createRuleSet(ruleSet);
-		await this.record(actor, 'shipping_rule_set.create', ruleSet.id, { copiedFromId: ruleSet.copiedFromId });
+		// A copy starts with whatever its original names, also a category that is gone from there.
+		await addingOnce(
+			this.transactions,
+			'shippingRuleSet',
+			async (context) => {
+				await this.picked.holding(
+					ruleSetCategories(ruleSet.draft),
+					() => null,
+					() => this.rules.createRuleSet(ruleSet),
+				);
+				await this.record(context, actor, 'shipping_rule_set.create', ruleSet.id, {
+					copiedFromId: ruleSet.copiedFromId,
+				});
+			},
+			() => ({ id: ruleSet.id, number: ruleSet.name }),
+		);
 		return this.detail(ruleSet.id);
 	}
 
@@ -173,9 +212,16 @@ export class ShippingAdminService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		if (!(await this.rules.saveRuleSet(next, current.revision)))
-			throw await this.clash(await this.require(id), actor);
-		await this.record(actor, 'shipping_rule_set.save', id, { revision: next.revision });
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const kept = await this.picked.holding(
+				newlyNamed(ruleSetCategories(current.draft), ruleSetCategories(next.draft)),
+				() => pickedCategoryGone('draft'),
+				() => this.rules.saveRuleSet(next, current.revision),
+			);
+			if (kept) await this.record(context, actor, 'shipping_rule_set.save', id, { revision: next.revision });
+			return kept;
+		});
+		if (!saved) throw await this.clash(await this.require(id), actor);
 		return this.detail(id);
 	}
 
@@ -235,26 +281,34 @@ export class ShippingAdminService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		const saved = await this.rules.activate(
-			next,
-			{ ruleSetId: id, version, body: current.draft, activatedAt: now, activatedBy: actor, acceptedChanges },
-			current.revision,
-		);
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const live = await this.rules.activate(
+				next,
+				{ ruleSetId: id, version, body: current.draft, activatedAt: now, activatedBy: actor, acceptedChanges },
+				current.revision,
+			);
+			if (live) await this.record(context, actor, 'shipping_rule_set.activate', id, { version, acceptedChanges });
+			return live;
+		});
 		if (!saved) throw await this.clash(await this.require(id), actor);
-		await this.record(actor, 'shipping_rule_set.activate', id, { version, acceptedChanges });
 		return { outcome: 'activated', version, detail: await this.detail(id) };
 	}
 
 	async remove(id: string, revision: number, actor: string | null): Promise<void> {
 		const current = await this.requireOwn(id);
-		const [settings, exceptions] = await Promise.all([this.settings(), this.rules.listExceptions()]);
-		const usage = usageOf(id, settings, exceptions);
-		if (usage.zones.length > 0 || usage.exceptionIds.length > 0) {
-			throw new ConflictException(codedRefusal('rule_set_in_use', 'Change where this rule set is used first'));
-		}
-		if (revision !== current.revision || !(await this.rules.deleteRuleSet(id, revision)))
-			throw await this.clash(await this.require(id), actor);
-		await this.record(actor, 'shipping_rule_set.delete', id, { name: current.name });
+		const deleted = await this.transactions.withTransaction(async (context) => {
+			// Read in the step: a save that puts it to use at the same moment holds it, and is found when this runs again.
+			const usage = usageOf(id, await this.settings(), await this.rules.listExceptions(context));
+			if (usage.zones.length > 0 || usage.exceptionIds.length > 0) {
+				throw new ConflictException(
+					codedRefusal('rule_set_in_use', 'Change where this rule set is used first'),
+				);
+			}
+			const gone = await this.rules.deleteRuleSet(id, revision);
+			if (gone) await this.record(context, actor, 'shipping_rule_set.delete', id, { name: current.name });
+			return gone;
+		});
+		if (!deleted) throw await this.clash(await this.require(id), actor);
 	}
 
 	/** Prices a body on real products without saving anything (the builder's Try it). */
@@ -291,7 +345,7 @@ export class ShippingAdminService {
 			this.categories.tree(),
 		]);
 		const settings = stored ?? DEFAULT_SHIPPING_SETTINGS;
-		const inUse = ruleSetIdsInUse(settings, exceptions);
+		const inUse = shippingRuleSetsInUse(settings, exceptions);
 		const [active, productsWithoutBox] = await Promise.all([
 			this.rules.activeVersions(inUse),
 			this.rules.countProductsWithoutBox(categoriesWithBox(categories)),
@@ -336,7 +390,7 @@ export class ShippingAdminService {
 			input.shopper,
 			settings.defaultCharges,
 		);
-		const versions = await this.rules.activeVersions(ruleSetIdsInUse(settings, exceptions));
+		const versions = await this.rules.activeVersions(shippingRuleSetsInUse(settings, exceptions));
 		const active = new Map<string, ActiveRuleSet>(
 			versions.map((v) => [v.ruleSetId, { ruleSetId: v.ruleSetId, version: v.version, body: v.body }]),
 		);
@@ -406,6 +460,11 @@ export class ShippingAdminService {
 		const stored = await this.rules.getSettings();
 		const revision = stored?.revision ?? 0;
 		if (input.revision !== revision) throw await this.settingsClash(actor);
+		// The form shows the shop's own country and never changes it: orders, tax and "not offered in" are read against it.
+		if (input.homeCountry !== (stored ?? DEFAULT_SHIPPING_SETTINGS).homeCountry)
+			throw new ConflictException(
+				codedRefusal('home_country_fixed', 'The home country can not be changed here', 'homeCountry'),
+			);
 		if (!(BUILT_ABROAD_ORDER_POLICIES as readonly string[]).includes(input.abroadPolicy)) {
 			throw new BadRequestException({
 				issues: [
@@ -417,11 +476,12 @@ export class ShippingAdminService {
 				],
 			});
 		}
+		const named: NamedRuleSet[] = [];
 		for (const [zone, method] of [
 			['domestic', input.domestic],
 			['international', input.international],
 		] as const) {
-			await this.assertMethod(zone, method);
+			named.push(...(await this.assertMethod(zone, method)));
 		}
 		const next: ShippingSettings = {
 			...input,
@@ -429,13 +489,19 @@ export class ShippingAdminService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		if (!(await this.rules.saveSettings(next, revision))) throw await this.settingsClash(actor);
-		await this.record(actor, 'shipping_settings.save', 'zones', {
-			domestic: input.domestic,
-			international: input.international,
-			mixedRuleSets: input.mixedRuleSets,
-			abroadPolicy: input.abroadPolicy,
+		const saved = await this.transactions.withTransaction(async (context) => {
+			await this.holdRuleSets(named);
+			const kept = await this.rules.saveSettings(next, revision);
+			if (kept)
+				await this.record(context, actor, 'shipping_settings.save', 'zones', {
+					domestic: input.domestic,
+					international: input.international,
+					mixedRuleSets: input.mixedRuleSets,
+					abroadPolicy: input.abroadPolicy,
+				});
+			return kept;
 		});
+		if (!saved) throw await this.settingsClash(actor);
 		return this.overview();
 	}
 
@@ -445,40 +511,34 @@ export class ShippingAdminService {
 		return this.rules.listExceptions();
 	}
 
+	/** An exception added (`id` null) or changed, a change only over the copy it was filled from. */
 	async saveException(
 		id: string | null,
 		input: ShippingExceptionWrite,
 		actor: string | null,
+		expectedUpdatedAt: string | null = null,
 	): Promise<ShippingException> {
-		if (id !== null && !(await this.rules.listExceptions()).some((e) => e.id === id))
-			throw new NotFoundException('Exception not found');
-		if (input.target.kind === 'category' && !(await this.categories.findById(input.target.categoryId))) {
-			throw new BadRequestException({
+		const unknownCategory = () =>
+			new BadRequestException({
 				issues: [{ path: 'target.categoryId', message: 'Category not found', code: 'unknown_category' }],
 			});
-		}
+		if (input.target.kind === 'category' && !(await this.categories.findById(input.target.categoryId)))
+			throw unknownCategory();
 		if (input.target.kind === 'product' && !(await this.products.findById(input.target.productId, 'admin'))) {
 			throw new BadRequestException({
 				issues: [{ path: 'target.productId', message: 'Product not found', code: 'unknown_product' }],
 			});
 		}
-		for (const [path, choice] of [
+		const named: NamedRuleSet[] = [];
+		for (const [zone, choice] of [
 			['domestic', input.domestic],
 			['international', input.international],
 		] as const) {
 			if (choice.kind !== 'ruleSet') continue;
+			const path = `${zone}.ruleSetId`;
 			const ruleSet = await this.rules.findRuleSet(choice.ruleSetId);
-			if (!ruleSet || ruleSet.activeVersion === null) {
-				throw new BadRequestException({
-					issues: [
-						{
-							path: `${path}.ruleSetId`,
-							message: 'Choose a rule set that is active',
-							code: 'rule_set_not_active',
-						},
-					],
-				});
-			}
+			if (!ruleSet || ruleSet.activeVersion === null) throw ruleSetNotActive(path);
+			named.push({ id: ruleSet.id, path });
 		}
 		const exception: ShippingException = {
 			id: id ?? `se_${randomUUID()}`,
@@ -486,16 +546,47 @@ export class ShippingAdminService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		await this.rules.saveException(exception);
-		await this.record(actor, id ? 'shipping_exception.update' : 'shipping_exception.create', exception.id, {
-			target: input.target,
-		});
+		const action = id ? 'shipping_exception.update' : 'shipping_exception.create';
+		await addingOnce(
+			this.transactions,
+			'shippingException',
+			async (context) => {
+				if (id !== null) {
+					const before = (await this.rules.listExceptions(context)).find((e) => e.id === id);
+					if (!before)
+						throw new NotFoundException(
+							codedRefusal('exception_not_found', 'Exception not found', 'exception'),
+						);
+					refuseOlderCopy(expectedUpdatedAt, before.updatedAt ?? null);
+					if (madeFor(before.target) !== madeFor(input.target))
+						throw new ConflictException(
+							codedRefusal('exception_target_fixed', 'An exception keeps what it was made for', 'target'),
+						);
+				}
+				await this.holdRuleSets(named);
+				await this.picked.holding(
+					input.target.kind === 'category' ? [input.target.categoryId] : [],
+					unknownCategory,
+					() => this.rules.saveException(exception),
+				);
+				await this.record(context, actor, action, exception.id, { target: input.target });
+			},
+			() => ({ id: exception.id }),
+		);
 		return exception;
 	}
 
+	/** One exception as it is now: the second answer to the save that made it. */
+	async exception(id: string): Promise<ShippingException> {
+		return stillThere((await this.rules.listExceptions()).find((exception) => exception.id === id));
+	}
+
 	async removeException(id: string, actor: string | null): Promise<void> {
-		if (!(await this.rules.deleteException(id))) throw new NotFoundException('Exception not found');
-		await this.record(actor, 'shipping_exception.delete', id, {});
+		await this.transactions.withTransaction(async (context) => {
+			if (!(await this.rules.deleteException(id)))
+				throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
+			await this.record(context, actor, 'shipping_exception.delete', id, {});
+		});
 	}
 
 	/* ------------------------------------------------------------------ helpers */
@@ -521,41 +612,44 @@ export class ShippingAdminService {
 		return { status: outcome.status, amountINR: outcome.status === 'priced' ? outcome.amountINR : null };
 	}
 
-	private async assertMethod(zone: 'domestic' | 'international', method: ShippingZoneMethod): Promise<void> {
+	private async assertMethod(
+		zone: 'domestic' | 'international',
+		method: ShippingZoneMethod,
+	): Promise<NamedRuleSet[]> {
 		if (method.kind === 'courier') {
 			throw new BadRequestException({
 				issues: [{ path: zone, message: 'No courier is connected', code: 'courier_not_connected' }],
 			});
 		}
-		if (method.ruleSetId === null) return;
+		if (method.ruleSetId === null) return [];
+		const path = `${zone}.ruleSetId`;
 		const ruleSet = await this.rules.findRuleSet(method.ruleSetId);
-		if (!ruleSet || ruleSet.activeVersion === null) {
-			throw new BadRequestException({
-				issues: [
-					{
-						path: `${zone}.ruleSetId`,
-						message: 'Choose a rule set that is active',
-						code: 'rule_set_not_active',
-					},
-				],
-			});
-		}
+		if (!ruleSet || ruleSet.activeVersion === null) throw ruleSetNotActive(path);
 		if (ruleSet.use !== 'both' && ruleSet.use !== zone) {
 			throw new BadRequestException({
 				issues: [
 					{
-						path: `${zone}.ruleSetId`,
+						path,
 						message: 'That rule set is made for the other zone',
 						code: 'rule_set_wrong_zone',
 					},
 				],
 			});
 		}
+		return [{ id: ruleSet.id, path }];
+	}
+
+	/**
+	 * In the step that puts these rule sets to use: one deleted since it was picked is refused, and one deleted at the
+	 * same moment meets this hold (`ShippingRuleRepository.holdRuleSet`).
+	 */
+	private async holdRuleSets(named: readonly NamedRuleSet[]): Promise<void> {
+		for (const { id, path } of named) if (!(await this.rules.holdRuleSet(id))) throw ruleSetNotActive(path);
 	}
 
 	private async require(id: string): Promise<ShippingRuleSet> {
 		const ruleSet = await this.rules.findRuleSet(id);
-		if (!ruleSet) throw new NotFoundException('Rule set not found');
+		if (!ruleSet) throw new NotFoundException(codedRefusal('rule_set_not_found', 'Rule set not found', 'ruleSet'));
 		return ruleSet;
 	}
 
@@ -594,7 +688,9 @@ export class ShippingAdminService {
 		);
 	}
 
+	/** The save's line in the edit log, in the save's own step. */
 	private async record(
+		context: TransactionContext,
 		actorUserId: string | null,
 		action: string,
 		entityId: string | null,
@@ -618,7 +714,7 @@ export class ShippingAdminService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }
 
@@ -689,19 +785,6 @@ export function overviewChecks(
 		}
 	}
 	return checks;
-}
-
-/** Every rule set a zone or an exception points at (site-wide, courier fallback, exception choices). */
-export function ruleSetIdsInUse(settings: ShippingSettings, exceptions: readonly ShippingException[]): string[] {
-	const ids = new Set<string>();
-	for (const method of [settings.domestic, settings.international]) {
-		const id = method.kind === 'ruleSet' ? method.ruleSetId : method.fallbackRuleSetId;
-		if (id) ids.add(id);
-	}
-	for (const exception of exceptions)
-		for (const choice of [exception.domestic, exception.international])
-			if (choice.kind === 'ruleSet') ids.add(choice.ruleSetId);
-	return [...ids];
 }
 
 /** Categories that give their products a weight or a full box, themselves or through a parent. */

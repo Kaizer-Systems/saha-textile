@@ -1,11 +1,13 @@
 import { HttpException, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { PHOTO_UPLOAD_MAX_BYTES, REVIEW_PHOTO_MAX_BYTES } from '@saha-textile/contracts';
+import { type AuditLog, PHOTO_UPLOAD_MAX_BYTES, REVIEW_PHOTO_MAX_BYTES } from '@saha-textile/contracts';
+import { maxMegapixels } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminContentController } from '../src/media/admin-content.controller';
 import { AdminMediaController } from '../src/media/admin-media.controller';
 import { AdminReviewsController } from '../src/media/admin-reviews.controller';
 import { ContentBlocksService } from '../src/media/content-blocks.service';
+import { profileLimits } from '../src/media/media-refusal';
 import { MediaService } from '../src/media/media.service';
 import { ReviewsService } from '../src/media/reviews.service';
 import {
@@ -15,6 +17,7 @@ import {
 } from '../src/media/storefront-media.controller';
 import { YouTubeService } from '../src/media/youtube.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 const derivative = (role: string, width = 100) => ({
 	role,
@@ -36,6 +39,7 @@ const asset = (overrides: Record<string, unknown> = {}) =>
 		width: 300,
 		height: 400,
 		derivatives: [],
+		renditions: [],
 		visibility: 'public',
 		processing: { state: 'ready', attempts: 1, error: null, processedAt: null },
 		warnings: [],
@@ -52,7 +56,7 @@ const mediaDeps = (found: unknown = asset()) => {
 		findById: vi.fn(async () => found),
 		findManyByIds: vi.fn(async () => []),
 		create: vi.fn(async (row: unknown) => row),
-		update: vi.fn(async (row: unknown) => row),
+		change: vi.fn(async () => found),
 		list: vi.fn(async () => ({ items: [found], total: 1, page: 1, pageSize: 24 })),
 		countReferences: vi.fn(async () => 0),
 		softDelete: vi.fn(async () => {}),
@@ -81,6 +85,7 @@ const mediaDeps = (found: unknown = asset()) => {
 		),
 	};
 	const storageCheck = { admit: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
+	const follows = mediaJobsInMemory(queue, assets);
 	const service = new MediaService(
 		assets as never,
 		roles as never,
@@ -91,8 +96,12 @@ const mediaDeps = (found: unknown = asset()) => {
 		browse as never,
 		folders as never,
 		storageCheck as never,
+		undefined,
+		null,
+		null,
+		follows.service,
 	);
-	return { service, assets, roles, storage, queue, audit, browse, folders, storageCheck };
+	return { service, assets, roles, storage, queue, audit, browse, folders, storageCheck, follows };
 };
 
 const admin = { type: 'admin', id: 'a1' } as const;
@@ -148,10 +157,54 @@ describe('MediaService', () => {
 
 	it('refuses an upload the policy rejects, with a message for each reason', async () => {
 		const { service } = mediaDeps();
-		const refused = await statusOf(
-			service.presign(admin, { ...(upload as object), contentType: 'image/tiff' } as never),
-		);
-		expect(refused.status).toBe(422);
+		const refused = async (extra: Record<string, unknown>) => {
+			const { status, body } = await statusOf(service.presign(admin, uploadWith(extra)));
+			const { code, message, params } = (body as { issues: Record<string, unknown>[] }).issues[0] ?? {};
+			return { status, code, message, params };
+		};
+		const types = 'JPEG, PNG, WEBP, GIF, AVIF';
+		expect(await refused({ contentType: 'image/tiff' })).toEqual({
+			status: 422,
+			code: 'type_not_accepted',
+			message: `Upload a picture of one of these types: ${types}.`,
+			params: { types },
+		});
+		expect(await refused({ byteSize: 100 * 1024 * 1024 + 1 })).toEqual({
+			status: 422,
+			code: 'too_large',
+			message: 'The file is larger than 100 MB.',
+			params: { mb: 100 },
+		});
+		expect(await refused({ width: 9000 })).toEqual({
+			status: 422,
+			code: 'too_many_pixels',
+			message: 'The image is larger than 8192 px on its long edge or 50 megapixels.',
+			params: { px: 8192, mp: 50 },
+		});
+		// A type the worker needs more memory for has a limit of its own, and the refusal names that one.
+		const avif = maxMegapixels('image/avif');
+		expect(await refused({ contentType: 'image/avif', width: 8000, height: 6000 })).toEqual({
+			status: 422,
+			code: 'too_many_pixels',
+			message: `The image is larger than 8192 px on its long edge or ${avif} megapixels.`,
+			params: { px: 8192, mp: avif },
+		});
+		expect(await refused({ width: 900 })).toEqual({
+			status: 422,
+			code: 'below_minimum',
+			message: 'Product and category photos need at least 1600 px on the short edge.',
+			params: { px: 1600 },
+		});
+	});
+
+	it('gives the limits of an image profile as the words of a refusal name them', () => {
+		const profile = { accepts: ['image/jpeg', 'image/png'], maxBytes: 5 * 1024 * 1024 };
+		expect(profileLimits({ ...profile, minSize: { edge: 'short', px: 512, mode: 'refuse' } } as never)).toEqual({
+			types: 'JPEG, PNG',
+			mb: 5,
+			px: 512,
+		});
+		expect(profileLimits({ ...profile, minSize: null } as never)).toEqual({ types: 'JPEG, PNG', mb: 5 });
 	});
 
 	it('starts an admin upload as public, with a slug from the file name', async () => {
@@ -182,10 +235,19 @@ describe('MediaService', () => {
 		const waiting = asset({
 			processing: { state: 'awaiting_upload', attempts: 0, error: null, processedAt: null },
 		});
-		const { service, queue, assets } = mediaDeps(waiting);
-		await service.finalize(admin, 'med_1');
+		const { service, queue, assets, storageCheck } = mediaDeps(waiting);
+		// Redis doesn't take it: the record says that it waits, and the upload is finished.
+		queue.enqueue.mockRejectedValueOnce(new Error('Redis did not answer within 2000 ms'));
+		expect(await service.finalize(admin, 'med_1')).toMatchObject({ assetId: 'med_1' });
+		expect(storageCheck.release).toHaveBeenCalledWith('res_med_1');
 		expect(queue.enqueue).toHaveBeenCalledWith({ type: 'process', assetId: 'med_1' });
-		expect(assets.update).toHaveBeenCalledTimes(1);
+		expect(assets.change.mock.calls).toEqual([['med_1', { processing: { state: 'queued' } }, ['awaiting_upload']]]);
+		// A second call at the same moment: the first one has put it in line already.
+		const second = mediaDeps(waiting);
+		second.assets.change.mockResolvedValueOnce(null);
+		await second.service.finalize(admin, 'med_1');
+		expect(second.queue.enqueue).not.toHaveBeenCalled();
+		expect(second.storageCheck.release).not.toHaveBeenCalled();
 		const done = mediaDeps();
 		await done.service.finalize(admin, 'med_1');
 		expect(done.queue.enqueue).not.toHaveBeenCalled();
@@ -252,7 +314,9 @@ describe('MediaService', () => {
 		await expect(mediaDeps(theirs).service.status(customer, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
 		await expect(mediaDeps(theirs).service.status(admin, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
 		await expect(mediaDeps().service.status(customer, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
-		await expect(mediaDeps(null).service.status(admin, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(mediaDeps(null).service.status(admin, 'med_1')).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 		await expect(mediaDeps(asset({ uploadedBy: null })).service.status(customer, 'med_1')).rejects.toBeInstanceOf(
 			NotFoundException,
 		);
@@ -274,28 +338,106 @@ describe('MediaService', () => {
 		await expect(mediaDeps(null).service.get('med_1')).rejects.toBeInstanceOf(NotFoundException);
 	});
 
+	/** A new web file name, typed on the popup that read the old one. */
+	const renamed = { slug: 'new', asRead: { slug: 'red' } };
+
 	it('edits text, and reprocesses only for a new slug on a ready asset', async () => {
 		const { service, assets, queue, audit } = mediaDeps();
 		await service.updateText('a1', 'med_1', {
 			alt: { en: 'A' },
 			title: { en: 'T' },
 			caption: { en: 'C' },
-		} as never);
-		expect(assets.update).toHaveBeenCalledWith(
-			expect.objectContaining({
-				slug: 'red',
-				text: { alt: { en: 'A' }, title: { en: 'T' }, caption: { en: 'C' } },
-			}),
+			asRead: {},
+		});
+		expect(assets.change).toHaveBeenLastCalledWith(
+			'med_1',
+			{ text: { alt: { en: 'A' }, title: { en: 'T' }, caption: { en: 'C' } } },
+			undefined,
 		);
 		expect(queue.enqueue).not.toHaveBeenCalled();
-		await service.updateText('a1', 'med_1', { slug: 'red' } as never);
+		await service.updateText('a1', 'med_1', { slug: 'red', asRead: { slug: 'red' } });
 		expect(queue.enqueue).not.toHaveBeenCalled();
-		await service.updateText('a1', 'med_1', { slug: 'new' } as never);
-		expect(queue.enqueue).toHaveBeenCalledWith({ type: 'reprocess', assetId: 'med_1', reason: 'slug' });
+		await service.updateText('a1', 'med_1', renamed);
+		expect(assets.change).toHaveBeenLastCalledWith('med_1', { slug: 'new', text: {} }, ['ready']);
+		expect(queue.enqueue).toHaveBeenCalledWith(withItsRow({ type: 'reprocess', assetId: 'med_1', reason: 'slug' }));
 		expect(audit.append).toHaveBeenCalledTimes(3);
 		const busy = mediaDeps(asset({ processing: { state: 'queued', attempts: 0, error: null, processedAt: null } }));
-		await busy.service.updateText('a1', 'med_1', { slug: 'new' } as never);
+		await busy.service.updateText('a1', 'med_1', renamed);
+		expect(busy.assets.change).toHaveBeenLastCalledWith('med_1', { slug: 'new', text: {} }, ['queued']);
 		expect(busy.queue.enqueue).not.toHaveBeenCalled();
+	});
+
+	it('keeps the request for files under a new name with it, as nothing on the photo says they have the old one', async () => {
+		const { service, queue, follows } = mediaDeps();
+		queue.enqueue.mockRejectedValueOnce(new Error('Redis did not answer within 2000 ms'));
+		await service.updateText('a1', 'med_1', renamed);
+		expect([...follows.waiting.rows.keys()]).toEqual(['media_job:slug:med_1']);
+	});
+
+	it('asks for the files of a second new name too when the run for the first one has failed', async () => {
+		const failed = { state: 'failed', attempts: 2, error: 'storage is away', processedAt: null };
+		const { service, queue } = mediaDeps(asset({ processing: failed, derivatives: [derivative('card')] }));
+		await service.updateText('a1', 'med_1', renamed);
+		expect(queue.enqueue).toHaveBeenCalledWith(withItsRow({ type: 'reprocess', assetId: 'med_1', reason: 'slug' }));
+	});
+
+	it('refuses a second new name when the run for the first one ended since the photo was read', async () => {
+		const { assets, roles, storage, queue, audit, browse, folders, storageCheck, follows } = mediaDeps();
+		const made = asset({ versions: [{ id: 'product_3x4.white', state: 'ready' }] });
+		assets.findById.mockResolvedValueOnce(asset()).mockResolvedValue(made);
+		const renamer = { renames: ({ versions }: { versions?: unknown[] }) => !!versions?.length };
+		const service = new MediaService(
+			assets as never,
+			roles as never,
+			storage as never,
+			queue as never,
+			audit as never,
+			LanguageStore.fixed(['en', 'bn']),
+			browse as never,
+			folders as never,
+			storageCheck as never,
+			renamer as never,
+			null,
+			null,
+			follows.service,
+		);
+		const refused = await service.updateText('a1', 'med_1', renamed).catch((e) => e);
+		expect(refused.getResponse()).toMatchObject({ issues: [{ code: 'rename_waits' }] });
+		expect(assets.change).not.toHaveBeenCalled();
+		expect(follows.waiting.rows.size).toBe(0);
+	});
+
+	it('refuses a new web file name while the worker is making the files under the old one', async () => {
+		const making = mediaDeps(
+			asset({ processing: { state: 'processing', attempts: 1, error: null, processedAt: null } }),
+		);
+		making.assets.change.mockResolvedValueOnce(null);
+		const refused = await making.service.updateText('a1', 'med_1', renamed).catch((e) => e);
+		expect(refused.getResponse()).toMatchObject({ issues: [{ code: 'rename_waits' }] });
+		expect(making.assets.change).toHaveBeenCalledWith('med_1', { slug: 'new', text: {} }, []);
+		expect(making.queue.enqueue).not.toHaveBeenCalled();
+		expect(making.audit.append).not.toHaveBeenCalled();
+	});
+
+	it('saves the words and their line also where nothing that follows a save is wired', async () => {
+		const { assets, roles, storage, queue, audit, browse, folders, storageCheck } = mediaDeps();
+		const bare = new MediaService(
+			assets as never,
+			roles as never,
+			storage as never,
+			queue as never,
+			audit as never,
+			LanguageStore.fixed(['en', 'bn']),
+			browse as never,
+			folders as never,
+			storageCheck as never,
+		);
+		await bare.updateText('a1', 'med_1', { ...renamed, alt: { en: 'A' } });
+		expect(assets.change).toHaveBeenCalledExactlyOnceWith('med_1', { slug: 'new', text: { alt: { en: 'A' } } }, [
+			'ready',
+		]);
+		expect(audit.append).toHaveBeenCalledTimes(1);
+		expect(queue.enqueue).not.toHaveBeenCalled();
 	});
 
 	it('a new web file name on a photo with versions runs like a Replace; a busy one is refused before anything is saved (step 3d)', async () => {
@@ -313,29 +455,52 @@ describe('MediaService', () => {
 				deps.storageCheck as never,
 				renamer as never,
 			);
-		const renamer = { renames: vi.fn(() => true), rename: vi.fn(async () => ({ phase: 'queued' })) };
-		await withRenamer(renamer).updateText('a1', 'med_1', { slug: 'new', alt: { en: 'A' } } as never);
-		// The text is saved now; the name changes with the new files.
-		expect(deps.assets.update).toHaveBeenCalledWith(
-			expect.objectContaining({ slug: 'red', text: expect.objectContaining({ alt: { en: 'A' } }) }),
-		);
-		expect(renamer.rename).toHaveBeenCalledWith('a1', 'med_1', 'new');
+		const renamer = {
+			renames: vi.fn(() => true),
+			rename: vi.fn(async (_by: string, _id: string, _slug: string, alongside: () => Promise<void>) => {
+				await alongside();
+				return { phase: 'queued' };
+			}),
+		};
+		await withRenamer(renamer).updateText('a1', 'med_1', { ...renamed, alt: { en: 'A' } });
+		// The words are saved in the step that starts the run; the name changes with the new files.
+		expect(renamer.rename).toHaveBeenCalledWith('a1', 'med_1', 'new', expect.any(Function));
+		expect(deps.assets.change).toHaveBeenCalledExactlyOnceWith('med_1', { text: { alt: { en: 'A' } } }, undefined);
+		expect(deps.audit.append).toHaveBeenCalledOnce();
 		expect(deps.queue.enqueue).not.toHaveBeenCalled();
-		deps.assets.update.mockClear();
+		deps.assets.change.mockClear();
 		const busy = {
 			renames: vi.fn(() => {
 				throw new Error('rename_waits');
 			}),
 			rename: vi.fn(),
 		};
-		await expect(withRenamer(busy).updateText('a1', 'med_1', { slug: 'new' } as never)).rejects.toThrow(
-			'rename_waits',
-		);
-		expect(deps.assets.update).not.toHaveBeenCalled();
+		await expect(withRenamer(busy).updateText('a1', 'med_1', renamed)).rejects.toThrow('rename_waits');
+		expect(deps.assets.change).not.toHaveBeenCalled();
 		expect(busy.rename).not.toHaveBeenCalled();
 		// The same name again is no rename.
-		await withRenamer(renamer).updateText('a1', 'med_1', { slug: 'red' } as never);
+		await withRenamer(renamer).updateText('a1', 'med_1', { slug: 'red', asRead: { slug: 'red' } });
 		expect(renamer.rename).toHaveBeenCalledTimes(1);
+	});
+
+	it('refuses words or a web name made from older ones, and never because something else of the photo moved on', async () => {
+		const stored = { alt: { en: 'A', bn: '' }, title: {}, caption: { en: 'C' } };
+		const { service, assets, audit } = mediaDeps(asset({ slug: null, text: stored, updatedAt: '2026-12-01' }));
+		const stale = { status: 409, response: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] } };
+		for (const older of [
+			{ alt: { en: 'Mine' }, asRead: {} },
+			{ alt: { en: 'Mine' }, asRead: { alt: { en: 'Before' } } },
+			{ title: { en: 'Mine' }, asRead: { title: { en: 'Before' } } },
+			{ alt: { en: 'Mine' }, caption: {}, asRead: { alt: { en: 'A' } } },
+			{ slug: 'mine', asRead: { slug: 'red' } },
+		])
+			await expect(service.updateText('a1', 'med_1', older)).rejects.toMatchObject(stale);
+		expect(assets.change).not.toHaveBeenCalled();
+		expect(audit.append).not.toHaveBeenCalled();
+		// A language without words is the same as one left out, and a photo without a web name takes its first one.
+		await service.updateText('a1', 'med_1', { alt: { en: 'Mine' }, asRead: { alt: { bn: '', en: 'A' } } });
+		await service.updateText('a1', 'med_1', { slug: 'mine', asRead: {} });
+		expect(assets.change).toHaveBeenCalledTimes(2);
 	});
 
 	it('reprocesses only with an original', async () => {
@@ -363,18 +528,26 @@ describe('MediaService', () => {
 	it('bumps a role version only when its output changes', async () => {
 		const role = { key: 'card', label: 'Card', widths: [400, 200], quality: 80, version: 3 };
 		const { service, roles } = mediaDeps();
-		await expect(service.updateRole('a1', 'nope', {} as never)).rejects.toBeInstanceOf(NotFoundException);
+		const filled = { expectedUpdatedAt: null };
+		await expect(service.updateRole('a1', 'nope', filled)).rejects.toBeInstanceOf(NotFoundException);
 		roles.findByKey.mockResolvedValue(role);
-		expect(await service.updateRole('a1', 'card', { label: 'New' } as never)).toMatchObject({
+		expect(await service.updateRole('a1', 'card', { label: 'New', ...filled })).toMatchObject({
 			label: 'New',
 			version: 3,
 		});
-		expect((await service.updateRole('a1', 'card', { widths: [200, 400], quality: 80 } as never)).version).toBe(3);
-		expect(await service.updateRole('a1', 'card', { widths: [600, 600, 300] } as never)).toMatchObject({
+		expect((await service.updateRole('a1', 'card', { widths: [200, 400], quality: 80, ...filled })).version).toBe(
+			3,
+		);
+		expect(await service.updateRole('a1', 'card', { widths: [600, 600, 300], ...filled })).toMatchObject({
 			widths: [300, 600],
 			version: 4,
 		});
-		expect(await service.updateRole('a1', 'card', { quality: 70 } as never)).toMatchObject({
+		const saved = '2026-12-01T00:00:00.000Z';
+		roles.findByKey.mockResolvedValue({ ...role, updatedAt: saved });
+		await expect(service.updateRole('a1', 'card', { quality: 70, ...filled })).rejects.toMatchObject({
+			status: 409,
+		});
+		expect(await service.updateRole('a1', 'card', { quality: 70, expectedUpdatedAt: saved })).toMatchObject({
 			quality: 70,
 			version: 4,
 		});
@@ -383,8 +556,17 @@ describe('MediaService', () => {
 
 describe('ReviewsService', () => {
 	const product = { id: 'p1', title: { en: 'Red', bn: 'লাল' } };
-	const order = { id: 'o1', userId: 'c1', status: 'delivered', lines: [{ productId: 'p1' }] };
-	const review = { id: 'r1', productId: 'p1', userId: 'c1', imageAssetIds: ['m1'] };
+	const order = { id: 'o1', userId: 'c1', status: 'delivered', lines: [{ productId: 'p1', quantity: 2 }] };
+	const review = {
+		id: 'r1',
+		productId: 'p1',
+		userId: 'c1',
+		orderId: 'o1',
+		rating: 5,
+		status: 'pending',
+		moderationNote: null,
+		imageAssetIds: ['m1'],
+	};
 	const build = (
 		overrides: {
 			order?: unknown;
@@ -413,12 +595,16 @@ describe('ReviewsService', () => {
 			create: vi.fn(async (row: unknown) => row),
 			list: vi.fn(async () => ({ items: [review], total: 1, page: 1, pageSize: 20 })),
 			findById: vi.fn(async () => (overrides.review === undefined ? review : overrides.review)),
-			moderate: vi.fn(async () => (overrides.moderated === undefined ? { id: 'r1' } : overrides.moderated)),
+			moderate: vi.fn(async (decision: { status: string; note?: string; imageAssetIds?: string[] }) => {
+				const { status, note = null, imageAssetIds = review.imageAssetIds } = decision;
+				if (overrides.moderated !== undefined) return overrides.moderated;
+				return { ...review, status, moderationNote: note, imageAssetIds };
+			}),
 			recomputeAggregate: vi.fn(async () => {}),
 		};
 		const assets = {
 			findManyByIds: vi.fn(async () => [] as unknown[]),
-			update: vi.fn(async (row: unknown) => row),
+			change: vi.fn(async () => null),
 			hardDelete: vi.fn(async () => {}),
 		};
 		const products = {
@@ -437,6 +623,9 @@ describe('ReviewsService', () => {
 		const queue = { enqueue: vi.fn(async () => {}) };
 		const media = { presign: vi.fn(async () => 'presigned') };
 		const transactions = { withTransaction: vi.fn(async (work: () => Promise<unknown>) => work()) };
+		const outbox = { request: vi.fn(async (_ids: readonly string[], _at: Date) => undefined) };
+		const log = { append: vi.fn(async (entry: AuditLog, _context?: unknown) => entry) };
+		const follows = mediaJobsInMemory(queue, assets);
 		const service = new ReviewsService(
 			reviews as never,
 			assets as never,
@@ -448,8 +637,12 @@ describe('ReviewsService', () => {
 			media as never,
 			LanguageStore.fixed(overrides.locales ?? ['en', 'bn']),
 			overrides.transactional === false ? null : (transactions as never),
+			overrides.transactional === false ? null : outbox,
+			overrides.transactional === false ? null : log,
+			overrides.transactional === false ? null : follows.service,
 		);
-		return { service, reviews, assets, products, customers, storage, media, transactions };
+		const made = { service, reviews, assets, products, customers, storage, media, transactions, outbox, log };
+		return { ...made, queue, follows };
 	};
 	const submit = { orderId: 'o1', productId: 'p1', rating: 5, title: 'T', body: 'B', imageAssetIds: [] } as never;
 
@@ -478,9 +671,28 @@ describe('ReviewsService', () => {
 		['no order', null],
 		['someone else’s order', { ...order, userId: 'x' }],
 		['an undelivered order', { ...order, status: 'paid' }],
-		['another product', { ...order, lines: [{ productId: 'other' }] }],
+		['another product', { ...order, lines: [{ productId: 'other', quantity: 1 }] }],
+		[
+			'an order that left the product out whole',
+			{ ...order, lines: [{ productId: 'p1', quantity: 2, leftOut: [{ quantity: 2 }] }] },
+		],
 	])('refuses a review from %s', async (_label, found) => {
 		expect((await statusOf(build({ order: found }).service.submit('c1', submit))).status).toBe(403);
+	});
+
+	it.each([
+		['a part of the product was left out', [{ productId: 'p1', quantity: 2, leftOut: [{ quantity: 1 }] }]],
+		[
+			'one of its two lines was left out',
+			[
+				{ productId: 'p1', quantity: 1, leftOut: [{ quantity: 1 }] },
+				{ productId: 'p1', quantity: 1 },
+			],
+		],
+	])('takes a review from an order of which %s', async (_label, lines) => {
+		const { service, reviews } = build({ order: { ...order, lines } });
+		await service.submit('c1', submit);
+		expect(reviews.create).toHaveBeenCalledOnce();
 	});
 
 	it('refuses a photo it cannot attach', async () => {
@@ -502,14 +714,26 @@ describe('ReviewsService', () => {
 		assets.findManyByIds.mockResolvedValue([photo]);
 		const saved = await service.submit('c1', { ...(submit as object), imageAssetIds: ['m1', 'm1'] } as never);
 		expect(saved).toMatchObject({ status: 'pending', imageAssetIds: ['m1'] });
-		expect(assets.update).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.objectContaining({
-					alt: { en: 'Red — customer photo', bn: 'লাল — গ্রাহকের ছবি', de: 'Red — customer photo' },
-				}),
-			}),
-		);
+		expect(assets.change).toHaveBeenCalledWith('m1', {
+			text: { alt: { en: 'Red — customer photo', bn: 'লাল — গ্রাহকের ছবি', de: 'Red — customer photo' } },
+		});
 		expect(reviews.create).toHaveBeenCalledTimes(1);
+	});
+
+	it('refuses the second of two reviews sent at the same moment, and names no photo for it', async () => {
+		const { service, reviews, assets } = build();
+		// The other one was saved between the first look and this one's step.
+		reviews.findByUserAndProduct.mockResolvedValueOnce(null).mockResolvedValueOnce(review as never);
+		expect((await statusOf(service.submit('c1', submit))).status).toBe(409);
+		expect(assets.change).not.toHaveBeenCalled();
+		expect(reviews.create).not.toHaveBeenCalled();
+	});
+
+	it('answers a review sent in already with the review, unless it has gone', async () => {
+		const { service, reviews } = build();
+		reviews.findById.mockResolvedValueOnce(review as never).mockResolvedValueOnce(null as never);
+		expect(await service.submitted('r1')).toBe(review);
+		await expect(service.submitted('r1')).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('still writes alt text when the product has gone', async () => {
@@ -523,11 +747,9 @@ describe('ReviewsService', () => {
 		};
 		assets.findManyByIds.mockResolvedValue([photo]);
 		await service.submit('c1', { ...(submit as object), imageAssetIds: ['m1'] } as never);
-		expect(assets.update).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.objectContaining({ alt: { en: 'customer photo', bn: 'গ্রাহকের ছবি' } }),
-			}),
-		);
+		expect(assets.change).toHaveBeenCalledWith('m1', {
+			text: { alt: { en: 'customer photo', bn: 'গ্রাহকের ছবি' } },
+		});
 	});
 
 	it('shows moderators photo previews, public or signed', async () => {
@@ -568,13 +790,39 @@ describe('ReviewsService', () => {
 		expect((await gone.service.adminList({} as never)).items[0]?.customerName).toBeNull();
 	});
 
-	it('approves, keeping the photos', async () => {
-		const { service, reviews, transactions } = build();
+	it('approves, keeping the photos, with who, what, before and after in the edit log', async () => {
+		const { service, reviews, transactions, outbox, log } = build();
 		await service.moderate('a1', 'r1', { decision: 'approve', note: 'Good' } as never);
+		// The product's stars change, so its search entry is asked for.
+		expect(outbox.request).toHaveBeenCalledWith(['p1'], expect.any(Date));
 		expect(transactions.withTransaction).toHaveBeenCalledTimes(1);
 		expect(reviews.moderate).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved', note: 'Good' }));
 		expect(reviews.moderate.mock.calls[0]?.[0 as never]).not.toHaveProperty('imageAssetIds');
 		expect(reviews.recomputeAggregate).toHaveBeenCalledWith('p1');
+		expect(log.append).toHaveBeenCalledTimes(1);
+		expect(log.append.mock.calls[0]?.[0]).toMatchObject({
+			action: 'review.approve',
+			actorUserId: 'a1',
+			entityType: 'review',
+			entityId: 'r1',
+			diffs: [
+				{ field: 'status', before: 'pending', after: 'approved' },
+				{ field: 'note', before: null, after: 'Good' },
+			],
+			metadata: { productId: 'p1', orderId: 'o1', rating: 5 },
+		});
+	});
+
+	it('says in the edit log how many photos a rejection took off', async () => {
+		const { service, log } = build();
+		await service.moderate('a1', 'r1', { decision: 'reject', note: null } as never);
+		expect(log.append.mock.calls[0]?.[0]).toMatchObject({
+			action: 'review.reject',
+			diffs: [
+				{ field: 'status', before: 'pending', after: 'rejected' },
+				{ field: 'photos', before: 1, after: 0 },
+			],
+		});
 	});
 
 	it('rejects, dropping the photos, without a transaction manager too', async () => {
@@ -631,10 +879,37 @@ describe('ReviewsService', () => {
 		);
 		expect(assets.findManyByIds).toHaveBeenCalledWith(['m2']);
 		expect(reviews.recomputeAggregate).toHaveBeenCalledWith('p1');
-		await expect(build().service.update('someone', 'r1', edit)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(build({ review: null }).service.update('c1', 'r1', edit)).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(build().service.update('someone', 'r1', edit)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
+		await expect(build({ review: null }).service.update('c1', 'r1', edit)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
+	});
+
+	const withoutPhotos = { rating: 3, title: null, body: 'Changed', imageAssetIds: [] };
+	const rejected = { decision: 'reject' } as never;
+	it.each([
+		['the author drops', (made: ReturnType<typeof build>) => made.service.update('c1', 'r1', withoutPhotos)],
+		['a moderator rejects', (made: ReturnType<typeof build>) => made.service.moderate('a1', 'r1', rejected)],
+	])('asks for the files of a photo %s after the step that removes its record', async (_who, save) => {
+		const made = build({ review: { ...review, status: 'approved', imageAssetIds: ['m2'] } });
+		const [thumb, original] = [derivative('review_thumb'), 'media/m2/original.jpg'];
+		const photo = asset({ id: 'm2', purpose: 'review', originalStorageKey: original, derivatives: [thumb] });
+		made.assets.findManyByIds.mockResolvedValue([photo]);
+		const files = { keys: [original, thumb.storageKey], urls: [`https://cdn.test/${thumb.storageKey}`] };
+		made.queue.enqueue.mockRejectedValueOnce(new Error('Redis is away'));
+		made.reviews.recomputeAggregate.mockImplementationOnce(async () => {
+			// Still in the step: written down, and the queue has not been asked.
+			expect([...made.follows.waiting.rows.values()]).toMatchObject([{ kind: 'media_job', files }]);
+			expect(made.queue.enqueue).not.toHaveBeenCalled();
+			return {} as never;
+		});
+		await save(made);
+		expect(made.assets.hardDelete).toHaveBeenCalledExactlyOnceWith('m2');
+		expect(made.queue.enqueue).toHaveBeenCalledExactlyOnceWith(withItsRow({ type: 'delete-objects', ...files }));
+		// The queue didn't take it: it waits, and the edit is saved.
+		expect(made.follows.waiting.rows.size).toBe(1);
 	});
 
 	it('refuses a new photo it cannot attach, and an edit that vanished', async () => {
@@ -642,21 +917,28 @@ describe('ReviewsService', () => {
 		expect((await statusOf(build().service.update('c1', 'r1', edit))).status).toBe(422);
 		const vanished = build({ transactional: false });
 		vanished.reviews.updateByAuthor.mockResolvedValue(null as never);
-		await expect(vanished.service.update('c1', 'r1', { ...edit, imageAssetIds: ['m1'] })).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(vanished.service.update('c1', 'r1', { ...edit, imageAssetIds: ['m1'] })).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
 		expect(vanished.reviews.recomputeAggregate).not.toHaveBeenCalled();
 	});
 
 	it('refuses an unknown review, or one that vanished mid-way', async () => {
 		await expect(
 			build({ review: null }).service.moderate('a1', 'r1', { decision: 'approve' } as never),
-		).rejects.toBeInstanceOf(NotFoundException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'review_not_found' }] } });
 		const vanished = build({ moderated: null });
-		await expect(vanished.service.moderate('a1', 'r1', { decision: 'approve' } as never)).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(vanished.service.moderate('a1', 'r1', { decision: 'approve' } as never)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
 		expect(vanished.reviews.recomputeAggregate).not.toHaveBeenCalled();
+		// Deleted between the two readings: there is nothing left of it to refuse, and no photo is touched.
+		const deleted = build({ moderated: null });
+		deleted.reviews.findById.mockResolvedValueOnce(review).mockResolvedValue(null);
+		await expect(deleted.service.moderate('a1', 'r1', { decision: 'reject' } as never)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
+		expect(deleted.assets.findManyByIds).toHaveBeenCalledExactlyOnceWith([]);
 	});
 });
 
@@ -692,13 +974,14 @@ describe('ContentBlocksService', () => {
 			status: 'draft',
 			startsAt: null,
 			endsAt: null,
+			expectedUpdatedAt: null,
 			...overrides,
 		}) as never;
 	const build = (found: unknown[] = [banner()], existing: unknown = null) => {
 		const blocks = {
 			list: vi.fn(async () => ['block']),
 			findByKey: vi.fn(async () => existing),
-			save: vi.fn(async () => {}),
+			save: vi.fn(async (block: object) => ({ ...block, updatedAt: '2027-01-02T04:30:00.000Z' })),
 			deleteByKey: vi.fn(async () => {}),
 			listLive: vi.fn(async () => [] as unknown[]),
 		};
@@ -725,7 +1008,7 @@ describe('ContentBlocksService', () => {
 		['not ready', [banner({ processing: { state: 'queued' } })]],
 		['deleted', [banner({ deletedAt: 'x' })]],
 	])('refuses an image that is %s', async (_label, found) => {
-		expect((await statusOf(build(found).service.upsert(input()))).status).toBe(422);
+		expect((await statusOf(build(found).service.upsert(input(), null))).status).toBe(422);
 	});
 
 	it('takes a photo given a banner version later, whatever it was first uploaded for (media step 4d)', async () => {
@@ -738,40 +1021,68 @@ describe('ContentBlocksService', () => {
 			createdAt: '2026-11-16T00:00:00.000Z',
 		});
 		const reused = banner({ purpose: 'product', versions: [version('product_3x4'), version('banner_keep_shape')] });
-		await expect(build([reused]).service.upsert(input())).resolves.toMatchObject({ key: expect.any(String) });
+		await expect(build([reused]).service.upsert(input(), null)).resolves.toMatchObject({ key: expect.any(String) });
 		const plain = banner({ purpose: 'product', versions: [version('product_3x4')] });
-		expect((await statusOf(build([plain]).service.upsert(input()))).status).toBe(422);
+		expect((await statusOf(build([plain]).service.upsert(input(), null))).status).toBe(422);
 	});
 
 	it('needs alt text in every language to go live', async () => {
-		const refused = await statusOf(build().service.upsert(input({ status: 'active', alt: { en: 'A', bn: ' ' } })));
-		expect(JSON.stringify(refused.body)).toContain('bn');
-		await expect(build().service.upsert(input({ status: 'active' }))).resolves.toMatchObject({
+		const refused = await statusOf(
+			build().service.upsert(input({ status: 'active', alt: { en: 'A', bn: ' ' } }), null),
+		);
+		expect(refused).toMatchObject({
+			status: 422,
+			body: {
+				issues: [{ code: 'alt_missing', message: 'Add alt text for: বাংলা.', params: { languages: 'বাংলা' } }],
+			},
+		});
+		await expect(build().service.upsert(input({ status: 'active' }), null)).resolves.toMatchObject({
 			key: expect.any(String),
 		});
-		expect((await statusOf(build().service.upsert(input({ status: 'active', alt: {} })))).status).toBe(422);
+		expect(await statusOf(build().service.upsert(input({ status: 'active', alt: {} }), null))).toMatchObject({
+			status: 422,
+			body: { issues: [{ code: 'alt_missing', params: { languages: 'English, বাংলা' } }] },
+		});
 	});
 
 	it('keeps the version each picture was chosen with, for its own pictures only (R4-1, step 4d)', async () => {
 		const { service, blocks } = build([banner()]);
-		const saved = await service.upsert(input({ imageVersions: { m1: 'banner_keep_shape.as_is', other: 'x.y' } }));
+		const saved = await service.upsert(
+			input({ imageVersions: { m1: 'banner_keep_shape.as_is', other: 'x.y' } }),
+			null,
+		);
 		expect(saved.imageVersions).toEqual({ m1: 'banner_keep_shape.as_is' });
 		expect(blocks.save).toHaveBeenCalledWith(
 			expect.objectContaining({ imageVersions: { m1: 'banner_keep_shape.as_is' } }),
+			undefined,
 		);
 	});
 
 	it('keeps the id of the block it replaces', async () => {
-		const saved = await build([banner()], { id: 'cbk_old' }).service.upsert(input());
+		const saved = await build([banner()], { id: 'cbk_old' }).service.upsert(input(), null);
 		expect(saved.id).toBe('cbk_old');
-		expect((await build().service.upsert(input())).id).toMatch(/^cbk_/);
+		expect((await build().service.upsert(input(), null)).id).toMatch(/^cbk_/);
+	});
+
+	it('refuses a form filled from an older banner, or from a slot that had none yet, and answers with the new copy', async () => {
+		const at = '2027-01-01T04:30:00.000Z';
+		const { service, blocks } = build([banner()], { id: 'cbk_old', updatedAt: at });
+		const older = { status: 409, body: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] } };
+		for (const expectedUpdatedAt of [null, '2026-12-31T04:30:00.000Z'])
+			expect(await statusOf(service.upsert(input({ expectedUpdatedAt }), null))).toMatchObject(older);
+		expect(blocks.save).not.toHaveBeenCalled();
+		const saved = await service.upsert(input({ expectedUpdatedAt: at }), null);
+		expect(saved).toMatchObject({ id: 'cbk_old', updatedAt: '2027-01-02T04:30:00.000Z' });
+		expect(saved).not.toHaveProperty('expectedUpdatedAt');
 	});
 
 	it('removes, and refuses a stranger', async () => {
-		await expect(build().service.remove('k')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(build().service.remove('k', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'banner_not_found' }] },
+		});
 		const { service, blocks } = build([], { id: 'x' });
-		await service.remove('k');
-		expect(blocks.deleteByKey).toHaveBeenCalledWith('k');
+		await service.remove('k', null);
+		expect(blocks.deleteByKey).toHaveBeenCalledWith('k', undefined);
 	});
 
 	it('reads and sets the hero layout', async () => {
@@ -779,8 +1090,8 @@ describe('ContentBlocksService', () => {
 		expect(await service.heroLayout()).toBe('hero_full');
 		settings.get.mockResolvedValue({ heroLayout: 'hero_split' });
 		expect(await service.heroLayout()).toBe('hero_split');
-		expect(await service.setHeroLayout('hero_full' as never)).toBe('hero_full');
-		expect(settings.set).toHaveBeenCalledWith('storefront.home', { heroLayout: 'hero_full' });
+		expect(await service.setHeroLayout('hero_full' as never, null)).toBe('hero_full');
+		expect(settings.set).toHaveBeenCalledWith('storefront.home', { heroLayout: 'hero_full' }, undefined);
 	});
 
 	const block = (overrides: Record<string, unknown> = {}) => ({
@@ -882,15 +1193,15 @@ describe('YouTubeService', () => {
 	it('reads defaults, and forgets the playlist when the handle changes', async () => {
 		expect((await build().service.getSettings()).channelHandle).toBe('@SahaTextile');
 		const { service } = build(stored);
-		expect(await service.updateSettings({ channelHandle: '@b' } as never)).toMatchObject({
+		expect(await service.updateSettings({ channelHandle: '@b' } as never, null)).toMatchObject({
 			channelId: null,
 			uploadsPlaylistId: null,
 		});
-		expect(await service.updateSettings({ channelHandle: '@a', displayCount: 3 } as never)).toMatchObject({
+		expect(await service.updateSettings({ channelHandle: '@a', displayCount: 3 } as never, null)).toMatchObject({
 			channelId: 'UC',
 			displayCount: 3,
 		});
-		expect((await service.updateSettings({ displayCount: 4 } as never)).uploadsPlaylistId).toBe('UU');
+		expect((await service.updateSettings({ displayCount: 4 } as never, null)).uploadsPlaylistId).toBe('UU');
 	});
 
 	it('serves the rail only where it is switched on, and cut to the display count', async () => {
@@ -1000,8 +1311,6 @@ describe('media controllers', () => {
 		};
 		const youtube = {
 			validate: vi.fn(async () => 'valid'),
-			getSettings: vi.fn(async () => 'settings'),
-			updateSettings: vi.fn(async () => 'updated'),
 			status: vi.fn(async () => 'status'),
 			refreshNow: vi.fn(async () => undefined),
 		};
@@ -1012,23 +1321,46 @@ describe('media controllers', () => {
 		};
 		const controller = new AdminContentController(blocks as never, youtube as never, brand as never);
 		expect(await controller.brandKit()).toBe('kit');
-		expect(await controller.saveBrandKit({} as never)).toBe('kept');
+		// Each save says who made it, for the edit log; nobody signed in is null.
+		expect(await controller.saveBrandKit({} as never, principal)).toBe('kept');
+		expect(brand.save).toHaveBeenCalledWith({}, 'a1');
 		expect(await controller.uploadBrandLoaderFile({ type: 'image/webp', data: 'AA==' })).toBe('file');
 		expect(brand.uploadLoaderFile).toHaveBeenCalledWith({ type: 'image/webp', data: 'AA==' });
 		expect(await controller.list({} as never)).toBe('blocks');
 		expect(await controller.save({} as never)).toBe('saved');
-		await controller.remove('k');
-		expect(blocks.remove).toHaveBeenCalledWith('k');
+		expect(blocks.upsert).toHaveBeenCalledWith({}, null);
+		await controller.remove('k', principal);
+		expect(blocks.remove).toHaveBeenCalledWith('k', 'a1');
 		expect(await controller.heroLayout()).toEqual({ heroLayout: 'hero_full' });
-		expect(await controller.setHeroLayout({ heroLayout: 'hero_split' } as never)).toEqual({
+		expect(await controller.setHeroLayout({ heroLayout: 'hero_split' } as never, principal)).toEqual({
 			heroLayout: 'hero_split',
 		});
+		expect(blocks.setHeroLayout).toHaveBeenCalledWith('hero_split', 'a1');
 		expect(await controller.validate({ input: 'x' } as never)).toBe('valid');
-		expect(await controller.settings()).toBe('settings');
-		expect(await controller.updateSettings({} as never)).toBe('updated');
 		expect(await controller.status()).toBe('status');
 		await controller.refresh();
 		expect(youtube.refreshNow).toHaveBeenCalledOnce();
+	});
+
+	it('looks an app up in its store, and says so when the store does not answer', async () => {
+		const controller = new AdminContentController({} as never, {} as never, {} as never);
+		const link = { store: 'android', url: 'https://play.google.com/store/apps/details?id=com.shop.app' } as const;
+		vi.stubGlobal(
+			'fetch',
+			vi
+				.fn()
+				.mockResolvedValueOnce(new Response('<title>Saha Textile - Apps on Google Play</title>'))
+				.mockRejectedValueOnce(new Error('offline')),
+		);
+		try {
+			expect(await controller.checkBrandAppLink(link)).toEqual({ found: true, name: 'Saha Textile' });
+			await expect(controller.checkBrandAppLink(link)).rejects.toMatchObject({
+				status: 503,
+				response: { issues: [{ code: 'app_store_unreachable', path: 'url' }] },
+			});
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it('hands review moderation to the service', async () => {

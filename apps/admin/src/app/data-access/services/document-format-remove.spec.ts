@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { describe, expect, it } from 'vitest';
 
-import { QUIET_ERRORS } from '@core/interceptors/request-flags';
+import { ONCE_ITEM, QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import { DocumentFormatService } from './document-format.service';
 import { environment } from '../../../../public/environments/environment';
@@ -25,6 +25,14 @@ describe('the document format service’s delete', () => {
 		).flush({ done: true });
 		expect(answer).toEqual({ done: true });
 		http.verify();
+	});
+
+	it('names a new layout by its document and its name, so the next one is not taken for the last sent again', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.inject(DocumentFormatService).create({ doc: 'taxInvoice', from: 'ours', name: 'Festive' }).subscribe();
+		const { request } = TestBed.inject(HttpTestingController).expectOne((req) => req.method === 'POST');
+		expect(request.context.get(ONCE_ITEM)).toBe('taxInvoice/Festive');
 	});
 
 	it('asks every step of its own address, and leaves what was refused for the page to say', () => {

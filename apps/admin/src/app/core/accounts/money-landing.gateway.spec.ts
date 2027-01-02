@@ -23,6 +23,7 @@ describe('where money lands gateway (AP1)', () => {
 			cashOnDelivery: null,
 			paidByBank: 'led_hdfc',
 			paidInCash: null,
+			expectedUpdatedAt: null,
 		};
 		const saved = firstValueFrom(gateway.save(write));
 		const req = http.expectOne((r) => r.url.endsWith(path) && r.method === 'PUT');

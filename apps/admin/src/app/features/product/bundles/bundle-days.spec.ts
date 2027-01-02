@@ -6,18 +6,18 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { of, throwError } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
-import { dayLimits, pickDay, refusedDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickRange, rangeSaid, refusedDay } from '@core/date-rules/day-limits.testing';
 import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import { BundleBuilder } from './bundle-builder';
 import en from '../../../../../public/assets/i18n/en.json';
 
 import type { ProductBundleWrite } from '@saha-textile/contracts';
 
-/** The days a set is sold on (date rules, Part 9): picked, from today on, the last day not before the first. */
+/** The days a set is sold on (date rules, Part 9): picked, from today on, the last day not before the first, in one box. */
 
 vi.mock('@data-access/queries/category.queries', () => ({ injectCategoriesQuery: () => ({ data: () => undefined }) }));
 
@@ -67,7 +67,7 @@ async function open(saleWindow: ProductBundleWrite['saleWindow'] = PUJO) {
 		],
 	});
 	TestBed.overrideComponent(BundleBuilder, {
-		set: { imports: [TranslocoTestingModule, DateBox], schemas: [NO_ERRORS_SCHEMA] },
+		set: { imports: [TranslocoTestingModule, RangeBox], schemas: [NO_ERRORS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(BundleBuilder);
 	const page = fixture.componentInstance;
@@ -79,39 +79,37 @@ async function open(saleWindow: ProductBundleWrite['saleWindow'] = PUJO) {
 	page.tab.set('details');
 	await shown();
 	const at = (selector: string) => (fixture.nativeElement as HTMLElement).querySelector(selector);
-	const box = (end: 'from' | 'to') => at(`#bundle_sale_${end}`) as HTMLInputElement;
-	const pick = async (end: 'from' | 'to', day: string) => {
-		pickDay(box(end), day);
+	const box = () => at('#bundle_window') as HTMLElement;
+	const pick = async (from: string, to = '') => {
+		pickRange(box(), from, to);
 		await shown();
 	};
 	const saveOff = () => (at('.title-header button') as HTMLButtonElement).disabled;
 	const sent = () => bundles.build.mock.lastCall?.[1].saleWindow;
-	return { page, bundles, notifier, box, pick, saveOff, sent, shown };
+	return { page, bundles, notifier, box, pick, saveOff, sent };
 }
 
-it('keeps the days it was saved with, and a day written into the page changes nothing', async () => {
-	const { page, box, sent, shown } = await open();
-	expect(saidBy(box('from'))).toEqual({ day: 'Sun, 1 Nov 2026', why: undefined });
-	expect(saidBy(box('to'))).toEqual({ day: 'Thu, 31 Dec 2026', why: undefined });
-	for (const end of ['from', 'to'] as const) {
-		expect([box(end).type, box(end).readOnly]).toEqual(['text', true]);
-		writeInto(box(end), '2099-01-01');
-	}
-	await shown();
+it('keeps the days it was saved with, and an end nobody changed to the minute', async () => {
+	// Its first day was once kept from half past twelve at night.
+	const { page, box, pick, sent } = await open({ ...PUJO, from: '2026-10-31T19:00:00.000Z' });
+	expect(rangeSaid(box())).toEqual({ days: '1 Nov – 31 Dec 2026', times: [], why: undefined });
+	expect(box().tagName).toBe('A');
 	expect(await page.save()).toBe(true);
-	expect(sent()).toEqual(PUJO);
+	expect(sent()).toEqual({ ...PUJO, from: '2026-10-31T19:00:00.000Z' });
+	await pick('2026-11-01', '2027-01-10');
+	expect(await page.save()).toBe(true);
+	expect(sent()).toEqual({ from: '2026-10-31T19:00:00.000Z', to: '2027-01-10T18:29:00.000Z' });
 });
 
 it('is sold from today on and not after its last day, or it can’t be saved', async () => {
 	const { page, box, pick, saveOff, sent } = await open(null);
-	await pick('from', '2026-12-25');
-	expect(saidBy(box('from')).why).toContain('Sells from 25 Dec 2026 has already passed.');
+	await pick('2026-12-25', '2027-01-10');
+	expect(rangeSaid(box()).why).toContain('Sells from 25 Dec 2026 has already passed.');
 	expect(saveOff()).toBe(true);
-	await pick('from', '2027-01-10');
-	await pick('to', '2027-01-09');
-	expect(saidBy(box('to')).why).toContain('Sells until 9 Jan 2027 is');
+	await pick('2027-01-10', '2027-01-09');
+	expect(rangeSaid(box()).why).toContain('Sells from 10 Jan 2027 is');
 	expect(saveOff()).toBe(true);
-	await pick('to', '2027-01-10');
+	await pick('2027-01-10', '2027-01-10');
 	expect(saveOff()).toBe(false);
 	expect(await page.save()).toBe(true);
 	// One whole day in India: an end of 11:59 pm counts to midnight.

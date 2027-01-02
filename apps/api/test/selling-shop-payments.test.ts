@@ -72,7 +72,7 @@ describe('an order with nothing left to pay', () => {
 		expect(h.calls.entries).toEqual([{ kind: 'payment', detail: { nothingDue: true } }]);
 	});
 
-	it('answers with the order another press placed at this moment, and does its own steps after placing once', async () => {
+	it('answers with the order another press placed at this moment, whose own steps after placing are that press’s', async () => {
 		const h = harness({ order: free() });
 		const placed = { ...free(), status: 'placed' as const };
 		swap(h, 'transactions', {
@@ -81,9 +81,8 @@ describe('an order with nothing left to pay', () => {
 				throw new Error('stale');
 			},
 		});
-		await h.service.placeWhenNothingDue(free(), NOW);
 		await expect(h.service.placeWhenNothingDue(free(), NOW)).resolves.toBe(placed);
-		expect(h.calls.told).toEqual(['awaiting_payment→placed']);
+		expect(h.calls.told).toEqual([]);
 	});
 
 	it('stays unpaid and says so when it could not be saved', async () => {
@@ -124,18 +123,6 @@ describe('a payment the gateway reports', () => {
 		await service.settle(attempt, undefined, NOW);
 		expect(cart.lines).toEqual([{ id: 'c2', productId: 'p9', variationId: null }]);
 	});
-
-	it('keeps the flag when taking it off meets another save: the attempt’s own answer stands', async () => {
-		const h = harness({ order: makeOrder({ held: false, holdUntil: null }), status: { state: 'failed' } });
-		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
-		const review = { attemptId: attempt.id, reason: 'paymentNotFinal' as const, at: NOW.toISOString() };
-		h.orders.set('ord_1', { ...(h.orders.get('ord_1') as Order), paymentReview: review });
-		const update = vi.fn(async () => Promise.reject(new Error('stale')));
-		Object.assign((h.service as unknown as { orderRepo: object }).orderRepo, { update });
-		await expect(h.service.settle(attempt, undefined, LATER)).resolves.toMatchObject({ state: 'failed' });
-		expect(update).toHaveBeenCalledTimes(1);
-		expect(h.orders.get('ord_1')?.paymentReview).toEqual(review);
-	});
 });
 
 describe('the refund of a payment whose pieces were sold', () => {
@@ -153,6 +140,25 @@ describe('the refund of a payment whose pieces were sold', () => {
 		expect(orders.get('ord_1')?.paymentReview?.reason).toBe('refundNotConfirmed');
 		expect(calls.told).toEqual([]);
 		expect(warn).toHaveBeenCalledWith(`Refund of ${attempt.id} could not be sent: gateway down`);
+	});
+
+	it('keeps the flag when taking it off meets another save: the refund itself stands', async () => {
+		const { service, h, attempt, orders } = await started(sold);
+		const review = { attemptId: attempt.id, reason: 'refundVoucherNotMade' as const, at: NOW.toISOString() };
+		orders.set('ord_1', { ...(orders.get('ord_1') as Order), paymentReview: review });
+		const { orderRepo } = h.service as unknown as {
+			orderRepo: { update: (next: Order, revision: number) => Promise<Order> };
+		};
+		const save = orderRepo.update;
+		// Everything else is saved; only the save that takes the flag off meets the other one.
+		const update = vi.fn(async (next: Order, revision: number) => {
+			if (!next.paymentReview) throw new Error('stale');
+			return save(next, revision);
+		});
+		Object.assign(orderRepo, { update });
+		expect((await service.settle(attempt, undefined, LATER)).refund?.outcome).toBe('accepted');
+		expect(update.mock.calls.filter(([next]) => !next.paymentReview)).toHaveLength(1);
+		expect(orders.get('ord_1')?.paymentReview).toEqual(review);
 	});
 
 	it('is told to the shopper even when the order’s history could not take it', async () => {

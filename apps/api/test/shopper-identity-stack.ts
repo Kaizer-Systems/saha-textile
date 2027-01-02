@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AuditLogModel,
 	AuthRateLimitModel,
@@ -13,15 +14,20 @@ import {
 	MongoAdminUserRepository,
 	MongoAuditLogRepository,
 	MongoAuthRateLimitRepository,
+	MongoAuthSessionRepository,
 	MongoCustomerAuthRepository,
 	MongoCustomerRepository,
 	MongoEmailVerificationTokenRepository,
+	MongoLegalPageRepository,
+	MongoMarketingConsentRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
 	MongoPendingAccountMessageRepository,
 	MongoPendingContactChangeRepository,
 	MongoPendingSignupRepository,
+	MongoTermsAcceptanceRepository,
 	MongoTransactionManager,
+	MongoWaitingMessageRepository,
 	OtpChallengeModel,
 	PasswordResetTokenModel,
 	PendingAccountMessageModel,
@@ -38,10 +44,14 @@ import type {
 } from '@saha-textile/core-domain';
 
 import { AuthService } from '../src/auth/auth.service';
+import { ContactChangeNotices } from '../src/auth/contact-change-notices';
 import { SignupService } from '../src/auth/signup.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
 import { cookieNames } from '../src/common/cookies';
 import { loadConfig } from '../src/config/app-config';
+import { MarketingConsentService } from '../src/consent/marketing-consent.service';
+import { OfferLinks } from '../src/consent/offer-links';
+import { WaitingMessages } from '../src/infra/waiting-messages';
 import { LanguageStore } from '../src/languages/language-store';
 import { ContactChangeService } from '../src/storefront/contact-change.service';
 
@@ -112,11 +122,22 @@ export interface IdentityCopyOptions {
 /** One API copy. `sent` holds every message handed to the provider, in order. */
 export function identityCopy(options: IdentityCopyOptions = {}) {
 	const sent: NotificationMessage[] = [];
+	/** The keys already sent: like the outbox, one message goes once under its key, and a failed one may go again. */
+	const keys = new Set<string>();
 	const notifications = {
 		send: async (message: NotificationMessage): Promise<NotificationResult> => {
+			const answer = (status: NotificationResult['status']) => ({
+				status,
+				providerMessageId: 'test',
+				outboxEntryId: `outbox_${randomUUID()}`,
+			});
+			const key = message.idempotencyKey ?? randomUUID();
+			if (keys.has(key)) return answer('sent');
+			keys.add(key);
 			const status = (await options.delivery?.(message)) ?? 'sent';
+			if (status !== 'sent') keys.delete(key);
 			if (!status.startsWith('suppressed')) sent.push(message);
-			return { status, providerMessageId: 'test', outboxEntryId: `outbox_${randomUUID()}` };
+			return answer(status);
 		},
 		isChannelEnabled: async () => true,
 	};
@@ -135,6 +156,9 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 		new MongoAuthRateLimitRepository(),
 		notifications,
 		new MongoPendingAccountMessageRepository(),
+		new MongoTransactionManager(),
+		new MongoAuthSessionRepository(),
+		new LibphonenumberPhoneCodes(),
 	);
 	const signup = new SignupService(
 		config,
@@ -147,7 +171,9 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 	/** Whose account each session that was opened belongs to. */
 	const opened: string[] = [];
 	const sessions = {
-		establish: async ({ user }: { user: { id: string } }) => {
+		establish: async ({ user, alongside }: { user: { id: string }; alongside?: () => Promise<void> }) => {
+			// Like the real one: what is saved with the session is saved in its step, and no session without it.
+			await new MongoTransactionManager().withTransaction(async () => alongside?.());
 			opened.push(user.id);
 			return { session: { audience: 'storefront', expiresAt: 'later', absoluteExpiresAt: 'much later' } };
 		},
@@ -164,16 +190,33 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 		config,
 		LanguageStore.fixed(['en', 'bn']),
 	);
+	const pendingContact = options.pendingContact ?? new MongoPendingContactChangeRepository();
+	const offers = new MarketingConsentService(
+		new MongoMarketingConsentRepository(),
+		new MongoTermsAcceptanceRepository(),
+		new MongoTransactionManager(),
+		customers,
+		new MongoLegalPageRepository(),
+		config,
+		new OfferLinks(config),
+	);
 	const contact = new ContactChangeService(
-		options.pendingContact ?? new MongoPendingContactChangeRepository(),
+		pendingContact,
 		customers,
 		customerAuth,
-		notifications,
+		new ContactChangeNotices(
+			new WaitingMessages(new MongoWaitingMessageRepository()),
+			notifications,
+			customers,
+			pendingContact,
+			new MongoAuditLogRepository(),
+		),
 		new MongoAuditLogRepository(),
 		new MongoTransactionManager(),
 		auth,
+		offers,
 	);
-	return { auth, signup, shop, contact, sent, opened, customers, customerAuth };
+	return { auth, signup, shop, contact, offers, sent, opened, customers, customerAuth };
 }
 
 /** Another network each time, so one test's callers never share a caller's budget by chance. */

@@ -229,6 +229,17 @@ const registry = vi.hoisted(() => {
 			},
 		},
 		{
+			id: 'D30',
+			group: 'F',
+			path: 'orders/returns-by-state',
+			kind: 'chart',
+			height: 300,
+			ready: 'ready',
+			params: ({ local }: DrawContext) => (local['country'] ? { country: local['country'] } : {}),
+			option: () => ({ series: [{ type: 'bar', data: [1, 2] }] }),
+			table: () => ({ columns: [{ label: 'State', kind: 'text' }], rows: [] }),
+		},
+		{
 			id: 'D16',
 			group: 'C',
 			path: 'stock/sell-through',
@@ -388,6 +399,16 @@ const ABROAD = { countries: [{ code: 'GB', sales: 900 }] };
 const SELL_THROUGH = { variant: { title: 'Red Katan Silk' } };
 
 const ANSWERS: Record<string, unknown> = {
+	'orders/returns-by-state': {
+		country: 'IN',
+		homeCountry: 'IN',
+		countries: [
+			{ country: 'IN', orders: 40 },
+			{ country: 'GB', orders: 3 },
+			{ country: 'BD', orders: 1 },
+		],
+		rows: [],
+	},
 	'sales/events': {
 		events: [
 			{ id: 'evt_puja', name: { en: 'Puja sale' } },
@@ -1777,5 +1798,57 @@ describe('the card’s plain line and the sale event list (brief "Dropdowns, ale
 		const empty = await card({ widget: 'D6', answers: { 'sales/events': { selected: null } } });
 		expect(empty.card.eventOptions()).toEqual([]);
 		expect(empty.card.eventChosen()).toBeNull();
+	});
+});
+
+describe('the country of Returns and undelivered (brief "Dropdowns, alerts and screen polish", ins-d30)', () => {
+	const READ = 'orders/returns-by-state';
+
+	it('lists the company’s own country first and chosen, then the others with their orders', async () => {
+		const { card: component, text } = await card({ widget: 'D30' });
+		expect(text('#ins_d30_country_label')).toBe('ins_dim_country');
+		expect(component.countryOptions()).toMatchObject([
+			{ value: 'IN', label: 'India', data: { note: 'ins_d30_own_country' } },
+			{ value: 'GB', label: 'United Kingdom', data: { note: 'cno_orders_other' } },
+			{ value: 'BD', label: 'Bangladesh', data: { note: 'cno_orders_other' } },
+		]);
+		// The closed box names the country alone; the list says which is the company's and how many orders the others have.
+		expect(text('#ins_d30_country .select2-selection__rendered')).toBe('India');
+		const rows = [...document.querySelectorAll('#ins_d30_country .select2-results__option')];
+		expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+			'India · ins_d30_own_country',
+			'United Kingdom · cno_orders_other',
+			'Bangladesh · cno_orders_other',
+		]);
+		// A row is a flex box: name and note are one run of words in it, and the note is never broken.
+		for (const row of rows) expect(row.querySelector('span > small')?.className).toContain('text-nowrap');
+	});
+
+	it('reads another country only when a new one is picked, until the filter bar names one', async () => {
+		const { card: component, fixture, gateway, settle } = await card({ widget: 'D30' });
+		component.pickCountry('IN');
+		component.pickCountry(['GB']);
+		expect(component.countryPicked()).toBeNull();
+		component.pickCountry('GB');
+		// Chosen at once, while the States are still being read.
+		expect(component.countryChosen()).toBe('GB');
+		await settle();
+		expect(gateway.read).toHaveBeenLastCalledWith(READ, expect.objectContaining({ country: 'GB' }));
+		// Other dates keep the pick; the filter bar naming a country takes its place.
+		fixture.componentRef.setInput('params', { preset: 'last_month' });
+		await settle();
+		expect(gateway.read).toHaveBeenLastCalledWith(READ, { preset: 'last_month', country: 'GB' });
+		fixture.componentRef.setInput('params', { country: 'BD' });
+		await settle();
+		expect(gateway.read).toHaveBeenLastCalledWith(READ, { country: 'BD' });
+	});
+
+	it('has no countries on another card, and none chosen before the answer comes', async () => {
+		const other = await card({ widget: 'D6' });
+		expect(other.card.countryOptions()).toEqual([]);
+		expect(other.el.querySelector('#ins_d30_country')).toBeNull();
+		TestBed.resetTestingModule();
+		const waiting = await card({ widget: 'D30', answers: { [READ]: () => NEVER } });
+		expect([waiting.card.countryOptions(), waiting.card.countryChosen()]).toEqual([[], null]);
 	});
 });

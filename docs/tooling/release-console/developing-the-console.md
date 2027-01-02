@@ -3,7 +3,7 @@ title: Developing the Release Console
 description: How the Release Console's code is organised and how to change it; its four packages, running it for development, how a screen is built and where a new screen, vendor, alert rule or push kind goes, and the checks and browser tests that guard it.
 status: implemented
 audience: [frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console develop packages angular nestjs contracts add a screen menu data icons loaders product screen registry vendor adapter kit blocks check:console e2e:console playwright ci console job tests
 source_of_truth:
     - apps/release-console/package.json
@@ -20,6 +20,7 @@ source_of_truth:
     - apps/release-console-api/src/app.module.ts
     - apps/release-console-api/src/products/registry.ts
     - apps/release-console-api/src/products/kit.ts
+    - apps/release-console-api/src/store/console-store.ts
     - apps/release-console-api/src/vendors
     - apps/release-console-api/src/push/push-kinds.ts
     - apps/release-console-api/src/local/local-alerts.ts
@@ -72,25 +73,28 @@ The package exports three entry points: the whole package, `./push-message` and 
 | `accounts`                               | Profile, the Accounts card and its dialogs, the page a joining code opens, the audit list                                 |
 | `devices`, `push`, `pwa`, `console-move` | Devices and passkeys, push handling, installing, moving the console                                                       |
 
-`src/service-worker` holds the service worker and its push handlers. `src/kit.css` is the only stylesheet.
+`data/console-api.ts` makes every call of the screens. When no answer comes it says so ("The console API did not answer.") and what to do next, never the browser's own words: a read and a sign-in are tried again, a change is looked up first, because it may have gone through.
+
+`src/service-worker` holds the service worker and its push handlers. The app loads one stylesheet, `src/kit.css`, which brings in `fonts.css` and `loaders.css`.
 
 ### The API
 
 `apps/release-console-api/src/app.module.ts` lists every controller and provider in one module. The session guard is global: a route is open only when it is marked `@Open()`.
 
-| Folder under `src`                                     | Holds                                                                           |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `lock`, `devices`, `push`                              | The lock, sessions, the device check, cloud-change confirmation; passkeys; push |
-| `accounts`                                             | People, their photos, joining and reset codes, `reset-pin`                      |
-| `projects`, `keys`, `store`                            | Projects and repositories, vendor reads, the key file, the database             |
-| `vendors`                                              | One adapter per vendor behind one shape per slot                                |
-| `products`                                             | The product screens: each screen's tabs and forms                               |
-| `families`                                             | The shared pieces of the screen families, and the console's own checks          |
-| `local`, `local-stack`, `runner`                       | This Mac: figures, alerts, the request log, traces, the helper's client         |
-| `agents`, `servers`, `layouts`, `balancing`, `scaling` | Servers: agents, create and destroy, layouts, traffic, scaling                  |
-| `code`, `pulls`, `code-coverage`                       | The GitHub screens                                                              |
-| `server-mode`, `console-move`                          | Server mode and moving the console                                              |
-| `shop-ops`                                             | Calls to the shop API's operations address                                      |
+| Folder under `src`                                     | Holds                                                                               |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `lock`, `devices`, `push`                              | The lock, sessions, the device check, cloud-change confirmation; passkeys; push     |
+| `accounts`                                             | People, their photos, joining and reset codes, `reset-pin`                          |
+| `projects`, `keys`, `store`                            | Projects and repositories, vendor reads, the key file, the database                 |
+| `vendors`                                              | One adapter per vendor behind one shape per slot                                    |
+| `products`                                             | The product screens: each screen's tabs and forms                                   |
+| `families`                                             | The shared pieces of the screen families, and the console's own checks              |
+| `app-files`, `health`, `common`                        | The app's own files, whether the console answers, and the reading of a request body |
+| `local`, `local-stack`, `runner`                       | This Mac: figures, alerts, the request log, traces, the helper's client             |
+| `agents`, `servers`, `layouts`, `balancing`, `scaling` | Servers: agents, create and destroy, layouts, traffic, scaling                      |
+| `code`, `pulls`, `code-coverage`                       | The GitHub screens                                                                  |
+| `server-mode`, `console-move`                          | Server mode and moving the console                                                  |
+| `shop-ops`                                             | Calls to the shop API's operations address                                          |
 
 ## Run it for development
 
@@ -100,7 +104,7 @@ pnpm console
 
 `pnpm console` runs the app (Vite, port 4400) and the API (port 4410) without Docker. The app finds its API at its own port plus 10. The development server serves no build fingerprint, so no reload banner shows; Vite reloads the page itself. The service worker is built in production builds only.
 
-To see a change in the container, run `pnpm console:up` again: it rebuilds the image. The image is built from the console's packages only. `Dockerfile.dockerignore` beside the Dockerfile sends Docker the workspace files and those packages, never the shop's `node_modules`.
+To see a change in the container, run `pnpm console:up` again: it rebuilds the image. The image holds the app and the API; the agent has an image of its own. `Dockerfile.dockerignore` beside the Dockerfile sends Docker the workspace files, the app, the API, the contracts, and the layout code with the lists it reads, never the shop's `node_modules`.
 
 The API loads the layout code from this checkout on the Mac and from `/app/layout-code` in the image (`CONSOLE_LAYOUT_CODE`). Rebuild the image after a change under `scripts/deploy/layout/` or to `scripts/release-console/layout-screen.mjs`.
 
@@ -165,7 +169,7 @@ A tab function receives a context with the read key, a function for the change k
 
 Vendors answer in UTC. A tab writes a time with the kit's `when` and takes a day from its `india`, which move the moment to India's time first; a day alone stays as it is. Everywhere else, in the app and in the API, a day or an hour comes from the contracts' `india-time.ts` (`indiaDay`, `indiaClock`, `indiaWords`), never from the computer's own clock. Names a machine makes (a release folder, a snapshot, an activity file) hold UTC.
 
-Reads go through the kit's cache (20 seconds per key). A form that changes something forgets the key's cached reads.
+Reads go through the kit's cache (20 seconds per key). A form that changes something forgets the key's cached reads. Anything the API keeps for a while in memory is kept in `KeptAnswers` (`src/kept-answers.ts`) with a most number: every new answer lets go of those past their time and of the oldest beyond that number, so the memory never grows with the number of looks.
 
 ### A vendor
 
@@ -186,6 +190,27 @@ Add the route to a controller, parse its body with a contracts schema, and decid
 - a change to servers, DNS, Cloudflare or a secret: also mark it `@CloudChange()`, so the console on its own server previews it and waits 5 seconds;
 - a route that answers before unlocking: mark it `@Open()`.
 
+### A save
+
+Everything one press or one timed round saves is one step, its audit line included. The API has one database, one SQLite file, and its helper is the store's `step` (`store/console-store.ts`):
+
+```ts
+this.store.step(() => {
+	this.devices.setPush(device.id, subscription, mode);
+	this.store.audit(null, 'push-on', `Push turned on for ${device.name}`);
+});
+```
+
+- A step can't wait for anything: TypeScript refuses a function that answers a promise. Ask GitHub, a vendor or a server before it, and read again in the step what the step decides on, because somebody else may have saved meanwhile.
+- Check the PIN before the step. `confirm` refuses to run in one, so that a wrong try is counted even when nothing else is saved.
+- Change what the API keeps in memory, and send a push, after the step.
+- Send a whole record or list back with the copy the form was opened with (`was`). The API refuses it when somebody else has changed the record since, and changes nothing when the same save comes again. Something that is only added, such as a key for a slot, is sent alone and added to what is there.
+- Turn the form's button off until the answer is there.
+- Make a part's own tables with `store.tables(part, make)`, which makes them once, as one step.
+- Something asked of a vendor can't be undone with a step. Write its audit line at once, and where more is to follow, save what is to follow before asking.
+
+`pnpm check:saves-whole` follows every way through the API and fails where one saves twice outside a step. A place where a stop loses nothing stands in `scripts/console-saves-not-whole.json` with its reason; see [What is saved in one step](/maintenance/overview#what-is-saved-in-one-step). In a test, `rowsOf` (`store/whole.fixture.ts`) stops a press before each row it saves and checks that nothing of it stays.
+
 ### A job for the Mac helper
 
 The helper runs a fixed list of commands (`commandFor` in `scripts/release-console/runner.mjs`). A job is added there and to `localActionSchema` in the contracts package. The helper never runs a typed command.
@@ -200,18 +225,25 @@ The helper runs a fixed list of commands (`commandFor` in `scripts/release-conso
 
 ### CI
 
-The shop's CI skips the console. A separate job, **Release Console (only when it or shared setup changes)**, runs `pnpm check:console` only when a pull request changes `apps/release-console/`, `apps/release-console-api/`, `packages/release-console-contracts/`, `.release-console.json`, or shared setup files: the lock file, `pnpm-workspace.yaml`, the root `package.json`, `turbo.json`, `tsconfig.base.json`, `eslint.config.mjs` or the CI file.
+Two jobs cover the console, and the shop's lint, type check and builds leave it out. **Release Console tests** runs its tests at 100% coverage when the code of its area changed, as every test area does. **Release Console (only when it or shared setup changes)** runs `pnpm check:console` only when a change touches `apps/release-console/`, `apps/release-console-api/`, `apps/release-console-agent/`, `packages/release-console-contracts/`, `.release-console.json`, or shared setup files: the lock file, `pnpm-workspace.yaml`, the root `package.json`, `turbo.json`, `tsconfig.base.json`, `eslint.config.mjs` or the CI file.
 
 ### Browser tests
 
-`pnpm e2e:console` runs from the repository root. It starts the console's API and app on ports 4412 and 4402 with an empty data folder, figure collection off and no Mac helper, and checks, on a desktop and a phone screen:
+`pnpm e2e:console` runs from the repository root. It starts the console's API and app on ports 4412 and 4402 with an empty data folder, figure collection off and no Mac helper. What a vendor, the helper or an agent would answer is given by the test. On a desktop and a phone screen it checks, among others:
 
 - signing in: an unknown ID, the PIN typed into the boxes, a wrong PIN refused, **Lock now**, and a session that ends in the middle of the work and comes back at the picture and PIN;
 - accounts: a second person added with a code, named in Audit and removed, and a photo on Profile;
 - the Add a project wizard;
 - key states on Connections;
-- Live deploy without the helper;
-- the alert rules.
+- Live deploy: without the helper, a server deploy with blank values, and the two steps on the console's own server;
+- the alert rules, an alert acknowledged, and what happened to it on each device;
+- Create droplet, from its plans to the steps that follow, and a DigitalOcean product screen's form;
+- Code, Pull requests and Coverage;
+- Fleet, the Live map, Live logs, a restart on this Mac and on a server, and pinning an agent's key;
+- Layout, a data move and its undo, Load balancing, Scaling and Server rotation;
+- secrets, rotation, traces and the tracing switch;
+- Job queues, Messages, Client versions and Search engines;
+- moving the console, another device joining by its code, and what is **On the Mac only**.
 
 ### Unit tests
 

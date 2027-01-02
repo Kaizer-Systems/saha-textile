@@ -45,7 +45,7 @@ function setup(outbox: Record<string, unknown> = {}, mailboxIds: string[] = ['ca
 	const audit: Array<{ action: string }> = [];
 	const mailboxes = {
 		findById: async (id: string) => boxes[id] ?? null,
-		save: async (box: Mailbox) => box,
+		change: async (box: Mailbox) => box,
 	};
 	const gmail = {
 		featuresMissing: vi.fn(() => [] as string[]),
@@ -170,7 +170,7 @@ describe('the Undo Send rounds: the last cases', () => {
 		const { inbox, gmail } = setup({
 			claimDue: async () => due,
 			listByStatus: async () => [],
-			setStatus: async (...args: unknown[]) => void statuses.push(args),
+			setStatus: async ({ id }: OutboxItem, ...rest: unknown[]) => void statuses.push([id, ...rest]),
 			markSent: async () => {
 				throw new Error('database down');
 			},
@@ -182,11 +182,11 @@ describe('the Undo Send rounds: the last cases', () => {
 		});
 		expect(await inbox.dispatchDue(new Date('2026-11-24T09:00:05.000Z'))).toBe(0);
 		expect(statuses).toEqual([
-			['gone', 'failed'],
-			['old', 'failed'],
-			['busy', 'failed', 1],
-			['refused', 'failed', 1],
-			['lost', 'uncertain', 1],
+			['gone', 'failed', 0, {}],
+			['old', 'failed', 0, {}],
+			['busy', 'failed', 1, {}],
+			['refused', 'failed', 1, {}],
+			['lost', 'uncertain', 1, {}],
 		]);
 	});
 
@@ -198,12 +198,12 @@ describe('the Undo Send rounds: the last cases', () => {
 				status === 'sending'
 					? [item('stuck')]
 					: [item('vanished', { status: 'uncertain' }), item('away', { mailboxId: 'gone' })],
-			setStatus: async (...args: unknown[]) => void statuses.push(args),
+			setStatus: async ({ id }: OutboxItem, ...rest: unknown[]) => void statuses.push([id, ...rest]),
 		});
 		await inbox.dispatchDue(new Date('2026-11-24T10:00:00.000Z'));
 		expect(statuses).toEqual([
 			['stuck', 'uncertain'],
-			['vanished', 'gone'],
+			['vanished', 'gone', 0, {}],
 		]);
 	});
 });

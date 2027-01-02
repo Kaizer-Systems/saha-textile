@@ -30,12 +30,13 @@
     "extract:credentials": "tsx scripts/extract-credentials.ts",
     "seed:system-roles": "tsx scripts/seed-system-roles.ts",
     "ratings:recompute": "node --env-file=../../apps/api/.env --import tsx scripts/recompute-ratings.ts",
+    "category:places": "tsx scripts/category-places.ts",
     "reconcile:indexes": "tsx scripts/reconcile-indexes.ts"
   },
   "dependencies": {
     "@saha-textile/contracts": "workspace:*",
     "@saha-textile/core-domain": "workspace:*",
-    "mongoose": "9.11.4",
+    "mongoose": "9.13.7",
     "zod": "4.6.7"
   },
   "devDependencies": {

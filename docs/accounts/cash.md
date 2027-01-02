@@ -1,13 +1,14 @@
 ---
 title: Cash
-description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, cash from one buyer and to one person against the income-tax limits, petty expenses, refills of a fixed float, and staff expense claims.
+description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, cash entered after its day's sheet was closed, cash from one buyer and to one person against the income-tax limits, petty expenses, refills of a fixed float, and staff expense claims.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
-search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff petty expense refill expense claim reimbursement 40A(3) cash limit paid anyway not deductible exception rule 6DD rule 26 RS-CASH-EXCEPTIONS
+last_verified: '2027-01-02'
+search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff late cash entry closed sheet explained by left to settle petty expense refill expense claim reimbursement 40A(3) cash limit paid anyway not deductible exception rule 6DD rule 26 RS-CASH-EXCEPTIONS
 source_of_truth:
     - packages/contracts/src/cash.ts
     - packages/core-domain/src/cash/cash-rules.ts
+    - packages/core-domain/src/cash/late-cash.ts
     - packages/core-domain/src/cash/cash-limits.ts
     - packages/core-domain/src/cash/cash-paid-limit.ts
     - packages/core-domain/src/templates/cash-exceptions.ts
@@ -34,10 +35,16 @@ Every location keeps its cash in boxes: a till counted every day, or a petty cas
 
 **Notes and coins to count**: what is in circulation is on; the ₹2000 note and the rare ₹5, ₹2 and ₹1 notes are off and can be switched on. **Rules**: the amount above which a petty expense needs a bill, how many days an unexplained excess stays in suspense, and the difference a close accepts by itself (0: every difference goes to a manager).
 
+**Save** keeps the boxes, the notes and coins and the rules together. When one row is refused (a location that is gone, a box moved while its sheet is open), nothing is saved and no ledger is renamed. A new box's ledger is made in the same step, so a refused save leaves none behind; a ledger of that name that stands there with nothing on it is taken instead of a second one.
+
+The page is saved from the copy it was filled from. When somebody else has saved it since, **Save** answers "Someone else saved this first. Reload to see their changes." and writes nothing, so a float or a rule they changed isn't put back; what was typed stays on the page. While nothing was typed, the page shows their changes by itself.
+
+A box's ledger always carries the names of today. Renaming a box here renames its ledger in the same save, and so does renaming the location under Settings › Locations, for every box there, each with its line in the edit log. A name typed ahead there reaches the ledgers on the day it begins. When a location is renamed while this page is saved, the one that finishes second works from what the first saved (a turn in `cashTurns`). Papers already printed keep the name of their day.
+
 ## The day's sheet
 
-1. **Open**: the cashier counts the float by note and coin. It is compared, silently, with what the books expect. An earlier day's sheet still open must be closed first ("closed late", for a manager to check). A difference nobody has settled waits for the manager, or the cashier opens anyway and it is carried on every sheet until settled.
-2. **Lines arrive by themselves**: every voucher that touches the box's ledger writes its line on the open sheet in the same transaction, whether a counter sale, a cash refund or a petty expense. Cash from the bank is typed on the sheet and posts a contra at once. A bank deposit or a move to another box is a request that waits for a second person (see below). A line written while no sheet is open joins the next one.
+1. **Open**: the cashier counts the float by note and coin. It is compared, silently, with what the books expect. An earlier day's sheet still open must be closed first ("closed late", for a manager to check). A difference nobody has settled waits for the manager, or the cashier opens anyway and it is carried on every sheet until settled. The sheet keeps the location the box had when it was opened. When a sheet is opened and its box moved at the same moment, either the move comes first and the sheet opens at the new location, or the sheet does and the move is refused.
+2. **Lines arrive by themselves**: every voucher that touches the box's ledger writes its line on the open sheet in the same transaction, whether a counter sale, a cash refund or a petty expense. Cash from the bank is typed on the sheet and posts a contra at once. A bank deposit or a move to another box is a request that waits for a second person (see below). A line written while no sheet is open joins the next one. An entry made at the very moment the sheet is opened, counted or closed comes before that step or after it, never half: its line is on the sheet that counted it. Cash of an earlier day, whose sheet is closed, goes on that day's sheet instead ([below](#cash-entered-after-its-days-sheet-was-closed)).
 3. **Blind while open**: a cashier sees what happened, its reference and who did it, never an amount, a total or the expected balance. Managers see amounts and the expected after each line.
 4. **Close**: the cashier counts the till. A count that matches closes the sheet. The first that doesn't asks for a count again, without an amount or a direction. After that the cashier may count again or, with a tick, submit with a difference and close; a manager settles it. A difference within the auto-accept limit is written off to Cash short and over by itself. When the month that write-off falls in is closed for staff, a person who may close and lock months closes the sheet; anyone else is refused in words.
 
@@ -60,12 +67,31 @@ A cashier closes only a sheet they opened; a manager may close anyone's. Locking
 
 A box reviewed by the Administrator role is settled only by the Administrator role.
 
+The timed job `cash-suspense` takes each sheet by itself. One that can't be released, for example because the month is shut for the books or a ledger is missing, is named on the job's run and tried again every hour, while the others go.
+
+When the day in the last column is in a month shut for the books, the first open day is [offered for the entry](./periods-and-locks.md#who-accepts-the-first-open-day). The sheet and the deposit keep their own days.
+
 **Recover from a staff member** keeps the shortage with that person's advances, in the settlement's own transaction and on its one entry (`StaffOwed`, `apps/api/src/cash/staff-owed.ts`). The login chosen must be linked to an employee (`staff_has_no_employee`).
 
 - **Through payroll**, with their written consent: the next payrolls recover it at the monthly amount already agreed for their advances, or all of it when there is none. Someone who has left is refused (`staff_has_left`).
 - **In cash**: no payroll takes it. It is received back, or written off with a reason, under Payroll › Advances and loans ([Employees and pay](../payroll/employees-and-pay.md#advances-and-loans)).
 
 The settlement's entry is not reversed or edited by itself on Accounts › Vouchers (`voucher_is_staff_advance`, naming the person and the amount): the books would drop a debt that the person's record keeps and the next payroll takes. An advance made this way has no undo of its own. One taken by mistake is taken off both sides: a debt to be repaid in cash by **Receive back or write off**; one that payroll recovers by lowering **Advance still owed** on the employee's record and posting a journal that takes the same amount off Staff advance.
+
+## Cash entered after its day's sheet was closed
+
+A sheet knows only how much was short or over when it was counted, never why. A receipt or a payment of that day entered later explains a part of it. It goes on the sheet that counted its day, not on the one open now, so the next count is not wrong by it (`LateCashEntries`, `apps/api/src/cash/late-cash-entries.ts`; the sums in core `late-cash.ts`). The counted cash never changes.
+
+- **The sheet** then shows **Left to settle** and **Explained by**: each entry's number, amount, the day it was entered and by whom. In the day's list the entry has a small line, "entered 25 Nov 2026, after the sheet was closed". Only what is left is settled, by the same ways.
+- **A difference settled already** is turned back by as much as the entry explains, when the settlement only took it in: a write-off, a theft, a counterfeit note, an excess in suspense, a difference accepted by itself. That journal posts first and on the settlement's day (or the first open day after it), so the box holds what the payment then takes. A settlement that names what happened (a missed payment, cash banked, recovered from a staff member) stands.
+- **An entry that doesn't fit** makes the difference larger or turns it to the other side. Two forgotten entries of one day can each look like that. Staff are refused (`cash_sheet_shut_ask`): the message names up to three people who may manage cash, and never says how much is short or over, or which of the two. A person with `cash.manage` is shown both amounts and asked for a reason (`cash_sheet_shut`). The admin sends the same request again with the reason in the header `x-cash-sheet-reason`, and it is kept with the entry and shown on the sheet. What is then left stays open until someone settles it.
+- **Undoing or editing** such an entry is allowed. Undone, its row goes and the difference is back; edited, only the change counts, and the same amount keeps its reason. An entry that was counted with its day's sheet stays held by it (`cash_sheet_closed`, `undo_cash_sheet_closed`).
+- **No question is asked** of what no person entered at that moment, a job or a courier's message: its cash did move, and the difference is on the sheet. Opening balances and imported books are taken as they were kept.
+- **A day without a sheet** has nothing to explain: its cash goes on the sheet open now, or the next one. So does cash of today entered after today's sheet was closed.
+
+**Example.** The box should have held ₹14,000 and held ₹12,000: ₹2,000 short. A cash payment of ₹5,000 and a cash sale of ₹3,000 had both been forgotten. The payment turns ₹2,000 short into ₹3,000 over, so a manager enters it with a reason. The sale then brings the difference to nothing.
+
+Everything is written in the entry's own transaction, after the box's turn is taken, so of two late entries at once the second is judged on what the first left. Each change of a sheet is in the edit log (`cash.sheet.late_entry`).
 
 ## Deposits and moves
 
@@ -141,7 +167,7 @@ A petty expense is paid from a box with its sheet open. It is numbered from the 
 - **An open sheet** for the box.
 - **A bill** above the amount set: a photo in the media library (`bill_not_found` for one that isn't there).
 - **A GST bill with our GSTIN**: the supplier's GSTIN, bill number, date (up to today) and rate; the tax inside the amount is split CGST and SGST within the State or IGST across, and posted as input GST. The return claims it once GSTR-2B shows the bill, like any other supplier's ([GST returns](./gst-returns.md#what-books-input-tax)). The rate must be one RS-GST puts in force on the bill's date (`gst_rate_not_in_force` names the rates that work); the contract keeps only a technical bound.
-- **Whether its tax is claimed**: the person says whether the bill shows our GSTIN. Without it nothing can be claimed (`petty_claim_needs_our_gstin_on_bill`), and the tax stays in the expense. A head whose credit is usually blocked (`RS-ITC-BLOCKED`, by the bill's date) starts as not claimed, names the clause, and is claimed only with a reason (`petty_claim_needs_reason`), which the expense keeps. A location with no GST registration can record the bill and claims nothing (`petty_gst_needs_our_gstin`). The list of petty expenses shows what was claimed; an expense paid before the question was asked stays as posted.
+- **Whether its tax is claimed**: the person says whether the bill shows our GSTIN. Without it nothing can be claimed (`petty_claim_needs_our_gstin_on_bill`), and the tax stays in the expense. A head whose credit is usually blocked (`RS-ITC-BLOCKED`, by the bill's date) starts as not claimed, names the clause, and is claimed only with a reason (`petty_claim_needs_reason`), which the expense keeps. When the bill shows our GSTIN, its supplier reports it, so GSTR-3B shows the tax that stayed in the expense in 4(A)(5) and takes it out in 4(B)(1) ([Tax that is never credit](./gst-returns.md#tax-that-is-never-credit)). A location with no GST registration can record the bill and claims nothing (`petty_gst_needs_our_gstin`). The list of petty expenses shows what was claimed; an expense paid before the question was asked stays as posted.
 - **A service on which we pay the GST**: a GST bill at 0% on a head that holds a service the reverse-charge list puts on the buyer whoever supplies it (`RS-RCM`, by the bill's date) is refused (`petty_reverse_charge_needs_bill`). Petty cash books no reverse-charge tax: the bill is entered as an [expense bill](./expense-bills.md#a-bill-on-which-we-pay-the-gst) and paid in cash there.
 - **The same payment again**: a payment that names no supplier's GST bill is refused when the same payee was already paid the same amount that day from any box (`petty_same_payment`, naming that payment), until the person says why it is another one (`sameAgainReason`, kept in the edit log). It is checked in the payee's own turn inside the payment's transaction.
 - **A paper used once**: the GST bill (by the supplier's GSTIN, number and the GST year of its date, and under the party that holds that GSTIN) and the bill photo are held in the one register of supplier papers, so the same bill or photo cannot be paid again from petty cash, nor stand as a purchase entry, an expense bill or a staff claim (`bill_seen_before`, naming that document; [Purchases and stock](../admin/purchases-and-stock.md#one-register-of-supplier-papers)). A petty expense has no undo, so its keys stay.
@@ -150,7 +176,7 @@ A fixed float is refilled from a bank back to its float: the refill shows what w
 
 ## Expense claims
 
-An expense claim is a staff member's own-pocket spend with its bill, numbered `EC/26-27/000001`. A manager may claim for another. The bill's photo is held in the register of supplier papers from the claim to its rejection, so the same photo cannot be claimed twice or also be paid from petty cash. A manager approves (never their own claim, unless the Administrator role) and chooses how it is paid back:
+An expense claim is a staff member's own-pocket spend with its bill, numbered `EC/26-27/000001`. A manager may claim for another ([a claim made late](#a-claim-made-late)). The bill's photo is held in the register of supplier papers from the claim to its rejection, so the same photo cannot be claimed twice or also be paid from petty cash. A manager approves and chooses how it is paid back. Nobody decides their own claim (`claim_own_approval`) or one they entered for somebody else (`claim_filed_approval`), unless they have the Administrator role:
 
 | How                                    | Posts                                                        |
 | -------------------------------------- | ------------------------------------------------------------ |
@@ -159,7 +185,15 @@ An expense claim is a staff member's own-pocket spend with its bill, numbered `E
 | By bank                                | Staff reimbursements payable Dr · Bank Cr: the claim is paid |
 | With the next salary                   | Taken by the next payroll to be approved, beside the wages   |
 
+### A claim made late
+
+A person may claim a spend from today back to the oldest day of **Staff claims may be for a day up to** (Settings › Date rules, 90 days at the start); the window names that day, and the calendar takes none before it. An older spend is entered by a manager **for** the person: **New claim** then asks **Why it is claimed late**, and the claim isn't sent without it (`claim_late_reason_required`). The reason is kept with the claim (`lateReason`), shown on its page to whoever approves it, and written to its line in the edit log. A manager's own claim follows the person's limit: somebody else enters it for them. A reason sent for a day within the limit is not kept.
+
+### Approved, rejected, paid back
+
 A rejected claim keeps its reason. A claim paid back from a box is cash to the staff member: above the day's limit it is paid only with an answer ([Cash paid to one person](#cash-paid-to-one-person)), which the claim's page shows.
+
+A claim is a cost of the day the money was spent. Its approval is dated **Spent on**, whenever it is approved, and each payment the day it is made: ₹600 of auto fare on 28 March, approved on 5 April and paid back on 6 April, is a cost of March and a payment of April. When the month of the spend is shut, the approval's entry goes to the first open day by itself, with the day of the spend in its narration; the manager is not asked. Two kinds of claim saved before the [date rules](../admin/date-rules.md) are booked inside the days the books take: one spent before the books start on their first day, one dated after today on the day of the approval.
 
 **With the next salary** needs the login to be an employee's (`claim_staff_has_no_employee`) who has not left (`claim_staff_has_left`). The claim stays **Approved, with salary** until a payroll run takes it: the next one to be approved, so a claim approved once the month's run is approved goes with the month after ([Payroll runs and payslips](../payroll/payroll-runs-and-payslips.md)). The run's posting clears Staff reimbursements payable at the claim's location, and the claim is **Paid back** when the run is paid. Until a run takes it, the claim's page can still pay it back from petty cash or by bank (**Pay back now**), for someone who leaves before the next payroll.
 
@@ -184,8 +218,12 @@ Version 3 of the shared chart (`CH-COMMON`) adds the Petty expenses group with e
 | POST      | `/admin/cash/claims`                                                                       | `expense_claim.create`                              |
 | POST      | `/admin/cash/claims/:id/decide`                                                            | `cash.manage`                                       |
 
+**Whose cash box a person may use.** Out of a cash box, or into one, only at a location they work at; a cash ledger that is no box belongs to no location and is open to everybody, and somebody who works at every location may use every box. It is one rule (`othersBoxLedgers` in `apps/api/src/cash/cash-books.ts`), read anew on every save: for payments to suppliers, salaries, money given back to a buyer, an asset bought and a voucher typed by hand, and for money that comes in: a refund the buyer returned, what a courier or a carrier paid, money paid back after a lost dispute, the price of an asset sold. The refusal (`location_out_of_scope`, marked `cashBox`) is shown as "That cash box is at a location you don't work at. Choose another." Money the system moves by itself has no person and is not asked.
+
 Cash follows the person's locations through [the place guard](../backend/security-and-identity.md). The lists, today's sheet and the petty check cover the locations the person works at, and are refused (`403 location_out_of_scope`) for someone who works at none. A sheet, a box's refill and a claim open at a location the person may see, and every step on them (opening a sheet on a box, counting, submitting, settling, a move and receiving it, a refill, deciding a claim) needs the person to work at the record's location. A new claim names its location (`location_needed` without one). Saving the settings, and releasing the suspense amounts that are due (every location's at once), need every location.
+
+A new box, a count, a cash move typed on the sheet, a petty expense, a refill and a claim each carry a one-time key. Pressed twice, or sent again after a lost answer, they count once and answer as the first time ([Saves that add something once](../backend/adds-once.md)).
 
 ## Collections
 
-`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per box, person's day (paid or paying) and order, so two cash payments at once are judged in turn; a day's rows remove themselves a week later).
+`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per [turn](../maintenance/any-number-of-copies.md#turns): a box, a person's day (paid or paying) and an order here, so two cash payments at once are judged one after the other; a day's rows remove themselves a week later). The books and other parts of the admin keep their turns there as well, such as a month's, a ledger role's and a business account's.

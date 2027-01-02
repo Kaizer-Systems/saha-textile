@@ -474,6 +474,53 @@ export const TDS_SECTIONS_V4: TaxRuleSetContent = {
 };
 
 /* ---------------------------------------------------------------------------------------------- */
+/* RS-TDS v5: what an e-commerce operator deducts from the company                                   */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** Sales through an e-commerce operator's platform: the operator deducts from what it pays the seller, never the seller. */
+const operatorSales = (period: Pick<Period, 'code' | 'from' | 'to' | 'ratePercent' | 'source'>): TaxRuleEntry =>
+	tdsEntry(
+		'ecommerce_operator_sales',
+		'Sales through an e-commerce operator',
+		// The Act sets no limit for a company or a firm: a TDS entry states its limit, here none.
+		{ ...period, limitINR: 0, limitPer: null },
+		terms({ deductedFrom: 'us' }),
+	);
+
+/**
+ * RS-TDS v5: v4's entries, and the section an e-commerce operator deducts under from what it pays the company for sales
+ * through its platform, in both Acts. Only a customer's receipt or set-off offers it, to name what was held back: no rate
+ * is worked out from it, and no payment of the company's own can deduct under it.
+ */
+export const TDS_SECTIONS_V5: TaxRuleSetContent = {
+	...TDS_SECTIONS_V4,
+	entries: [
+		...TDS_SECTIONS_V4.entries,
+		operatorSales({
+			code: '194-O',
+			from: FROM,
+			to: RATES_CUT,
+			ratePercent: 1,
+			source: `Income-tax Act 1961 s.194-O(1), in force since 1 October 2020 (CBDT Circular 17/2020), at the "one per cent." it said until the Finance (No. 2) Act 2024 (Act 15 of 2024), s.61; ${CA}`,
+		}),
+		operatorSales({
+			code: '194-O',
+			from: '2024-10-01',
+			to: ACT_1961_END,
+			ratePercent: 0.1,
+			source: `Income-tax Act 1961 s.194-O(1) as changed from 1 October 2024 by the Finance (No. 2) Act 2024 (Act 15 of 2024), s.61; ${CA}`,
+		}),
+		operatorSales({
+			code: '393',
+			from: ACT_2025_FROM,
+			to: null,
+			ratePercent: 0.1,
+			source: `Income-tax Act 2025 s.393(1) Table Sl. No. 8(v) (wm.incometaxindia.gov.in/w/section-393-6, read 2 Jan 2027); s.393(4) Table Sl. No. 11 has an exception for a seller who is an individual or HUF; ${CA}`,
+		}),
+	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
 /* RS-LIMITS v3 (F-01): the 1961 Act's rows for FY 2025-26 and earlier, and the TDS turnover tests   */
 /* ---------------------------------------------------------------------------------------------- */
 
@@ -983,6 +1030,53 @@ export const GST_LAW_V2: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * RS-GST v3: until when a sale left out of a filed return can still be put into a later one, for GSTR-1 (s.37(3)) and
+ * for the return the tax is paid with (s.39(9)). The entries come last, so an entry a document kept by its place in an
+ * earlier version stays the same one.
+ */
+export const GST_LAW_V3: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...GST_LAW_V2.entries,
+		entry({
+			key: 'sales_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'A sale left out of a filed GSTR-1: reported by the September return after its year (or the annual return, if filed earlier)',
+			from: '2017-07-01',
+			to: '2021-03-31',
+			due: afterYearEnd('GSTR-3B', 20, 7),
+			source: `CGST Act 2017 s.37(3) proviso as enacted; ${CA}`,
+		}),
+		entry({
+			key: 'sales_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'A sale left out of a filed GSTR-1: reported by 30 November after its year (or the annual return, if filed earlier)',
+			from: '2021-04-01',
+			due: afterYearEnd('GSTR-1', 30, 8),
+			source: `CGST Act 2017 s.37(3) proviso as amended by the Finance Act 2022 s.103 (in force 1 October 2022, Notification 18/2022-Central Tax), for sales from 2021-22; ${CA}`,
+		}),
+		entry({
+			key: 'return_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'Tax left out of a filed return: paid by the September return after its year (or the annual return, if filed earlier)',
+			from: '2017-07-01',
+			to: '2021-03-31',
+			due: afterYearEnd('GSTR-3B', 20, 7),
+			source: `CGST Act 2017 s.39(9) proviso as enacted; ${CA}`,
+		}),
+		entry({
+			key: 'return_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'Tax left out of a filed return: paid by 30 November after its year (or the annual return, if filed earlier)',
+			from: '2021-04-01',
+			due: afterYearEnd('GSTR-3B', 30, 8),
+			source: `CGST Act 2017 s.39(9) proviso as amended by the Finance Act 2022 s.105 (in force 1 October 2022, Notification 18/2022-Central Tax), for returns from 2021-22; ${CA}`,
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-HSN-RATES v1: the GST rate by HSN and price band (today's `gstRateFor`, exactly)              */
 /* ---------------------------------------------------------------------------------------------- */
@@ -1263,6 +1357,43 @@ export const DOCUMENT_FIELDS: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * v2 ("When a detail changes", approved 31 Dec 2026): a company that changed its name prints the former one beside it for
+ * two years, on the letters, bills and notices that leave it. The GST papers (the tax invoice first) and Form 16 wait for
+ * the CA's answer: with a yes they join `papers` in a version of their own.
+ */
+export const DOCUMENT_FIELDS_V2: TaxRuleSetContent = {
+	...DOCUMENT_FIELDS,
+	entries: [
+		...DOCUMENT_FIELDS.entries,
+		entry({
+			key: 'former_name',
+			name: 'The company’s former name beside the new one, for two years',
+			kinds: ['private_limited', 'private_limited_opc'],
+			from: '2014-04-01',
+			field: {
+				documents: 'named',
+				papers: [
+					'commercialNote',
+					'returnNote',
+					'packingSlip',
+					'purchaseOrder',
+					'purchaseReturnNote',
+					'paymentVoucher',
+					'revisionLetter',
+					'payslip',
+					'commissionStatement',
+				],
+				line: 'formerName',
+				print: 'locked',
+			},
+			count: { value: 2, unit: 'years' },
+			source: `Companies Act 2013 s.12(3), first proviso (business letters, billheads, letter papers, notices); ${CA}`,
+			testedOn: 'document_date',
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-YEARS v1: the month each law's year starts in (income tax, GST, a company's books)             */
 /* ---------------------------------------------------------------------------------------------- */
@@ -1338,6 +1469,27 @@ export const LAW_YEARS_V2: TaxRuleSetContent = {
 			from: '2026-12-24',
 			testedOn: 'document_date',
 			source: 'The company’s own rule (owner, 24 December 2026); no law fixes it.',
+		}),
+	],
+};
+
+/**
+ * RS-YEARS v3 (developer, 26 December 2026, the approved "TDS return filed"): how long a correction of a TDS return is
+ * taken, in years from the end of the income-tax year in which the return was due. Read by the quarter's last day: a
+ * quarter of the 1961 Act has no entry until its limit is confirmed, so no last day is shown for one.
+ */
+export const LAW_YEARS_V3: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...LAW_YEARS_V2.entries,
+		entry({
+			key: 'tds_correction_years',
+			name: 'A correction of a TDS return is taken for two years after the tax year in which the return was due',
+			count: { value: 2, unit: 'years' },
+			from: ACT_2025_FROM,
+			testedOn: 'document_date',
+			source: `Income-tax Act 2025 s.397(3)(f) (wm.incometaxindia.gov.in/w/section-397-6, read 25 Dec 2026); ${CA}`,
 		}),
 	],
 };
@@ -1570,6 +1722,42 @@ export const LABOUR_LAW: TaxRuleSetContent = {
 			count: { value: 18, unit: 'years' },
 			from: '2016-07-30',
 			source: `Child and Adolescent Labour (Prohibition and Regulation) Act 1986 s.2(i) and s.3A; ${CA}`,
+		}),
+	],
+};
+
+/**
+ * RS-LABOUR v2: the age at which somebody stops being a member of the pension scheme. The Employees' Pension Scheme 2026
+ * names no age of its own: it ends "on attaining the age of superannuation" (para 7), and takes that word from the Code.
+ * With it, the age up to which somebody who puts the pension off may go on paying into the scheme, and how the month of
+ * either birthday is worked.
+ */
+export const LABOUR_LAW_V2: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...LABOUR_LAW.entries,
+		labour({
+			key: 'pension_scheme_age_upto',
+			name: 'Somebody is in the pension scheme (EPS) until they reach this age',
+			count: { value: 58, unit: 'years' },
+			from: '2025-11-21',
+			source: `Code on Social Security 2020 s.2(82), proviso (in force from 21 Nov 2025, S.O. 5319(E)); Employees’ Pension Scheme 2026 (G.S.R. 527(E)) para 2(2) and para 7 (read 26 Dec 2026); ${CA}`,
+		}),
+		labour({
+			key: 'pension_put_off_age_upto',
+			name: 'Somebody who puts the pension off may go on paying into the scheme until this age',
+			count: { value: 60, unit: 'years' },
+			from: '2026-06-29',
+			source: `Employees’ Pension Scheme 2026 (G.S.R. 527(E) of 29 Jun 2026) para 12(9) (read 26 Dec 2026); ${CA}`,
+		}),
+		labour({
+			key: 'pension_age_month',
+			// `by_days`, `whole_month` (the pension share is paid for all of it) or `none` (it isn't paid for any of it).
+			code: 'by_days',
+			name: 'The month somebody reaches one of these ages: the pension share is paid on the wages of the days before the birthday',
+			from: '2025-11-21',
+			source: `No official text found. Our reading: the age is reached on the day before the birthday (Prabhu Dayal Sesma, Supreme Court, 1986), the last day in the scheme (EPS 2026 para 7: “on attaining the age”); the month by its days, as the EPFO worked September 2026’s two ceilings; ${CA}`,
 		}),
 	],
 };

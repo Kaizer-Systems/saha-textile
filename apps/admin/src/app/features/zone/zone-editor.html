@@ -1,4 +1,9 @@
 <div class="container-fluid">
+	@if (opened.missing()) {
+	<app-record-missing words="setup_problem_zone_not_found" />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else {
 	<div class="row g-2">
 		<div class="col-xxl-8">
 			<div class="card">
@@ -122,9 +127,11 @@
 							[class.srb-err]="problemsOf(rule).length > 0"
 						>
 							<div class="srb-step-head">
-								<span class="srb-num">{{ i + 1 }}</span>
+								<span class="srb-num flex-shrink-0">{{ i + 1 }}</span>
+								<!-- The size lets the name give way on a phone; the number, the switch and the handle keep their room. -->
 								<input
 									class="form-control"
+									size="1"
 									maxlength="80"
 									[attr.aria-label]="'zone_rule_name' | transloco"
 									[placeholder]="'zone_rule_name' | transloco"
@@ -133,7 +140,7 @@
 									(change)="update(rule, { name: $any($event.target).value })"
 								/>
 								<label
-									class="switch mb-0"
+									class="switch mb-0 flex-shrink-0"
 									[title]="(rule.enabled ? 'zone_rule_on' : 'zone_rule_off') | transloco"
 								>
 									<input
@@ -179,17 +186,12 @@
 							<div class="srb-line">
 								<span class="srb-kw">{{ 'zone_for' | transloco }}</span>
 								<div class="flex-grow-1">
-									<select2
-										class="custom-select"
-										[data]="productOptions()"
-										[value]="productIdsOf(rule)"
-										[multiple]="true"
-										[customSearchEnabled]="true"
-										[disabled]="readOnly()"
-										[placeholder]="'zone_pick_products' | transloco"
-										[noResultMessage]="'no_data_found' | transloco"
-										(search)="searchProducts($event)"
-										(update)="setProducts(rule, $event)"
+									<app-pick-box
+										[boxId]="'zone_products_' + rule.id"
+										[chosen]="productIdsOf(rule)"
+										[locked]="readOnly()"
+										[placeholder]="'zone_pick_products'"
+										(chosenChange)="setProducts(rule, $event)"
 									/>
 								</div>
 							</div>
@@ -265,21 +267,20 @@
 
 							<div class="srb-line">
 								<span class="srb-kw">{{ 'zone_then_adjust' | transloco }}</span>
-								<select
-									class="form-select"
-									[attr.aria-label]="'zone_rounding' | transloco"
+								<select2
+									class="custom-select min-w-cls keep-case"
+									[title]="'zone_rounding' | transloco"
+									[value]="rule.rounding"
 									[disabled]="readOnly()"
-									(change)="update(rule, { rounding: $any($event.target).value })"
+									(update)="update(rule, { rounding: $any($event.value) })"
 								>
 									@for (item of ['none', 'upToTen', 'endingInNine']; track item) {
-									<option
+									<ng-option
 										[value]="item"
-										[selected]="rule.rounding === item"
-									>
-										{{ 'zone_rounding_' + item | transloco }}
-									</option>
+										[label]="'zone_rounding_' + item | transloco"
+									/>
 									}
-								</select>
+								</select2>
 								<div class="input-group">
 									<span class="input-group-text">{{ 'zone_floor' | transloco }} ₹</span>
 									<input
@@ -337,32 +338,20 @@
 										(change)="update(rule, { minQuantityPerLine: amount($any($event.target).value) || null })"
 									/>
 								</div>
-								<div class="input-group">
-									<span class="input-group-text">{{ 'zone_valid_from' | transloco }}</span>
-									<app-date-box
-										class="flex-grow-1"
-										field="zoneRule.validFrom"
-										[label]="'zone_valid_from' | transloco"
-										[disabled]="readOnly()"
-										[value]="toLocal(rule.validFrom)"
-										[saved]="savedAt(rule, 'validFrom')"
-										[end]="toLocal(rule.validUntil)"
-										(valueChange)="update(rule, { validFrom: fromLocal($event) })"
-									/>
-								</div>
-								<div class="input-group">
-									<span class="input-group-text">{{ 'zone_valid_until' | transloco }}</span>
-									<app-date-box
-										class="flex-grow-1"
-										field="zoneRule.validUntil"
-										[label]="'zone_valid_until' | transloco"
-										[disabled]="readOnly()"
-										[value]="toLocal(rule.validUntil)"
-										[saved]="savedAt(rule, 'validUntil')"
-										[start]="toLocal(rule.validFrom)"
-										(valueChange)="update(rule, { validUntil: fromLocal($event) })"
-									/>
-								</div>
+								<app-range-box
+									class="flex-grow-1"
+									fromField="zoneRule.validFrom"
+									toField="zoneRule.validUntil"
+									[boxId]="'zone_window_' + rule.id"
+									[label]="'cpn_window' | transloco"
+									[noEnd]="true"
+									[disabled]="readOnly()"
+									[from]="toLocal(rule.validFrom)"
+									[to]="toLocal(rule.validUntil)"
+									[savedFrom]="savedAt(rule, 'validFrom')"
+									[savedTo]="savedAt(rule, 'validUntil')"
+									(changed)="setWindow(rule, $event)"
+								/>
 							</div>
 							@for (problem of problemsOf(rule); track problem) {
 							<p class="srb-err small mb-0">
@@ -428,6 +417,7 @@
 								<h5>{{ 'zone_in_plain_words' | transloco }}</h5>
 							</div>
 						</div>
+						@if (!opened.waiting()) {
 						<div class="srb-words">
 							<p class="small text-muted">{{ 'zone_words_intro' | transloco }}</p>
 							<ol class="small mb-0 ps-3">
@@ -437,6 +427,7 @@
 							</ol>
 							<p class="small text-muted mt-2 mb-0">{{ 'zone_words_otherwise' | transloco }}</p>
 						</div>
+						}
 					</div>
 				</div>
 				<div class="card">
@@ -524,4 +515,5 @@
 			</div>
 		</div>
 	</div>
+	}
 </div>

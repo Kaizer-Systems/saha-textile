@@ -21,7 +21,6 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { isLocaleCode } from '@saha-textile/core-domain/languages';
 import { estimateVersionBytes, looksLikeHeic } from '@saha-textile/core-domain/media-files';
 import { PHOTO_KIND_TYPES, type PhotoKind, photoKindOf } from '@saha-textile/core-domain/photo-header';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { type Observable, lastValueFrom } from 'rxjs';
@@ -48,6 +47,7 @@ import {
 	injectNightlyCheckQuery,
 	injectMediaTreeQuery,
 } from '@data-access/queries/media-library.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NearEndDirective } from '@shared/directives/near-end.directive';
@@ -74,6 +74,7 @@ import {
 	NO_SELECTION,
 	blockedTargets,
 	commonPlace,
+	heldInTrash,
 	isPicked,
 	pickHow,
 	pickItem,
@@ -217,6 +218,7 @@ export class FileManager {
 	private readonly modals = inject(NgbModal);
 	private readonly notifications = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	private readonly toastr = inject(ToastrService);
 	private searchTimer: ReturnType<typeof setTimeout> | null = null;
 	readonly mainRef = viewChild<ElementRef<HTMLElement>>('fmMain');
@@ -753,7 +755,7 @@ export class FileManager {
 			});
 			(progress.componentInstance as FmReplaceProgress).start(file.id, file.name, picked.name);
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		} finally {
 			// Never-run line removed: the address is read once, so the timer keeps the one it was given.
 			const url = preview.url;
@@ -797,7 +799,7 @@ export class FileManager {
 			await done;
 			this.toastr.success(this.transloco.translate(crops.length ? 'fm_focal_saved_remaking' : 'fm_focal_saved'));
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		}
 	}
 
@@ -877,7 +879,7 @@ export class FileManager {
 			);
 			this.uploads.watchZip(zip);
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		}
 	}
 
@@ -944,7 +946,7 @@ export class FileManager {
 			}
 			void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		}
 	}
 
@@ -969,7 +971,7 @@ export class FileManager {
 			}
 		} catch (error) {
 			tab?.close();
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		}
 	}
 
@@ -1090,7 +1092,7 @@ export class FileManager {
 			this.undoToast(this.transloco.translate('fm_renamed'), result.undoId);
 			void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });
 		} catch (error) {
-			this.renameError.set(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.renameError.set(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		} finally {
 			this.saving.set(false);
 		}
@@ -1149,7 +1151,9 @@ export class FileManager {
 		viaKey: boolean,
 	): Promise<void> {
 		if (!folders.length && !files.length) return;
-		const body: MediaSelection = { folderIds: folders.map((row) => row.id), fileIds: files.map((row) => row.id) };
+		// Upper folders first: sent in parts, a folder then takes along what lies in it, and all of that comes back with it.
+		const topDown = [...folders].sort((a, b) => a.ancestors.length - b.ancestors.length);
+		const body: MediaSelection = { folderIds: topDown.map((row) => row.id), fileIds: files.map((row) => row.id) };
 		if (folders.length || files.some((row) => row.usedOn > 0)) {
 			const check = await this.change(this.gateway.checkTrash(body));
 			if (!check) return;
@@ -1598,22 +1602,14 @@ export class FileManager {
 
 	// --- Trash (A18, A19) ------------------------------------------------------------------------
 
-	/** Puts an item back. A file whose folder is in Trash too asks where it should go first (A19). */
+	/** Puts an item back. A file whose folder is in Trash too, or inside one that is, asks where it should go first (A19). */
 	async restoreItem(item: TrashItem): Promise<void> {
-		const parent =
-			item.type === 'file' && item.folderId
-				? this.result()?.folders.find((row) => row.id === item.folderId)
+		const folderName =
+			item.type === 'file'
+				? heldInTrash(item.folderId, this.result()?.folders ?? [], this.tree.data()?.folders ?? [])
 				: null;
 		this.restoreChoice.set('restore_folder');
-		if (
-			parent &&
-			!(await this.confirm({
-				kind: 'restore',
-				item,
-				folderName: parent.location === '' ? parent.name : `${parent.location} › ${parent.name}`,
-			}))
-		)
-			return;
+		if (folderName && !(await this.confirm({ kind: 'restore', item, folderName }))) return;
 		await this.run(
 			this.gateway.restore({ ...selection(item), whenFolderGone: this.restoreChoice() }),
 			'fm_restored',
@@ -1622,7 +1618,9 @@ export class FileManager {
 
 	async deleteItem(item: TrashItem): Promise<void> {
 		if (!(await this.confirm({ kind: 'delete', item }))) return;
-		await this.run(this.gateway.deleteForever(selection(item)), 'fm_deleted_for_good');
+		const result = await this.change(this.gateway.deleteForever(selection(item)));
+		void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });
+		if (result) this.deletedForGood(result);
 	}
 
 	/** Deletes for good everything in Trash (or all a search in it finds), however far the list is scrolled. */
@@ -1641,7 +1639,13 @@ export class FileManager {
 			{ fileIds, folderIds },
 			(part) => this.gateway.deleteForever(part),
 		);
-		if (result) this.notifications.showSuccess(this.transloco.translate('fm_deleted_for_good'));
+		if (result) this.deletedForGood(result);
+	}
+
+	/** What a page or a product uses by now stayed in Trash, and the admin is told. */
+	private deletedForGood({ done, inUse }: Pick<MediaOperationResult, 'done' | 'inUse'>): void {
+		if (done) this.notifications.showSuccess(this.transloco.translate('fm_deleted_for_good'));
+		if (inUse.length) this.notifications.showError(this.translateCount('fm_kept_in_use', inUse.length));
 	}
 
 	/** Every file of the view, loaded or not; null after saying that they can't be read. */
@@ -1706,7 +1710,7 @@ export class FileManager {
 				undoIds: answers.flatMap((answer) => (answer.undoId ? [answer.undoId] : [])),
 			};
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 			return null;
 		} finally {
 			void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });
@@ -1721,7 +1725,7 @@ export class FileManager {
 		try {
 			return await lastValueFrom(work);
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 			return null;
 		}
 	}
@@ -1731,7 +1735,7 @@ export class FileManager {
 			await lastValueFrom(work);
 			this.notifications.showSuccess(this.transloco.translate(done));
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		} finally {
 			// The lists refresh in the background; the toast does not wait for them.
 			void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });

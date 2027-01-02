@@ -6,6 +6,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ShopEvents } from '@core/events/shop-events';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
 import { CartFacade } from '@core/state/cart/cart.facade';
@@ -39,7 +40,8 @@ const PAGE: ShopGiftCardPage = {
 	maxINR: 50_000,
 	validityMonths: 12,
 	validUntil: '2027-12-07',
-	sendUntil: '2027-12-07T18:29:59.999Z',
+	sendUntil: '2027-03-07T18:29:59.999Z',
+	sendWithinDays: 90,
 	buyerRefundDays: 7,
 	occasions: [
 		{
@@ -55,6 +57,11 @@ const PAGE: ShopGiftCardPage = {
 		{ id: 'occ_birthday', name: 'Birthday', kind: 'any_time', inSeason: false, designs: [] },
 	],
 } as unknown as ShopGiftCardPage;
+
+/** The server's clock, 11:30 am in India; this computer's own is never asked. */
+const clock = signal(0);
+const NOW = Date.parse('2026-12-07T06:00:00Z');
+clock.set(NOW);
 
 const currency = signal<{ code: string; symbol?: string; exchange_rate?: number } | null>(null);
 
@@ -84,6 +91,7 @@ const render = (addToBag = vi.fn(() => of({})), locale = 'en') => {
 			{ provide: CartFacade, useValue: cart },
 			{ provide: TranslocoService, useValue: { translate: t, selectTranslate: () => of('') } },
 			{ provide: ACTIVE_LOCALE, useValue: locale },
+			{ provide: ShopEvents, useValue: { now: clock } },
 		],
 	});
 	TestBed.overrideComponent(GiftCardPage, { set: { imports: [], template: '' } });
@@ -104,7 +112,7 @@ afterEach(() => {
 	pageData.set(undefined);
 	currency.set(null);
 	lists.set(LISTS);
-	vi.useRealTimers();
+	clock.set(NOW);
 });
 
 describe('the gift card page (brief S1)', () => {
@@ -186,9 +194,12 @@ describe('the gift card page (brief S1)', () => {
 	});
 
 	it('asks for the name, their email address and mobile number, and a time to come before the card goes in the bag', () => {
-		vi.useFakeTimers({ toFake: ['Date'] });
-		vi.setSystemTime(new Date('2026-12-07T06:00:00Z'));
+		// Opened forty minutes before midnight in India, and used the next morning.
+		clock.set(Date.parse('2026-12-06T23:20:00+05:30'));
 		const { page } = render();
+		expect(page.firstDay()).toBe('2026-12-06');
+		clock.set(NOW);
+		expect(page.firstDay()).toBe('2026-12-07');
 		pageData.set(PAGE);
 		expect(page.shownProblems()).toEqual({});
 		page.tried.set(true);
@@ -211,12 +222,14 @@ describe('the gift card page (brief S1)', () => {
 		page.time.set('');
 		expect(page.problems()['when']).toBe('gc_when_needed');
 		page.time.set('08:00');
-		// 2062 typed for 2026: past the last day the server takes, whose box says so before anything is sent.
-		expect(page.lastDay()).toBe('2027-12-07');
+		// Past the last day the server takes: the form says so before anything is sent.
+		expect(page.lastDay()).toBe('2027-03-07');
 		page.day.set('2062-12-20');
-		expect(page.problems()['when']).toBe('gc_when_late(7 Dec 2027)');
+		expect(page.problems()['when']).toBe('gc_when_late(7 Mar 2027)');
 		expect(page.choice()).toBeNull();
-		page.day.set('2027-12-07');
+		page.day.set('2027-03-08');
+		expect(page.problems()['when']).toBe('gc_when_late(7 Mar 2027)');
+		page.day.set('2027-03-07');
 		expect(page.problems()).toEqual({});
 		page.day.set('2026-12-20');
 		page.pickWhen('date');
@@ -239,6 +252,31 @@ describe('the gift card page (brief S1)', () => {
 			recipientMobile: null,
 			sendAt: null,
 		});
+	});
+
+	it('offers the days and times still to come by the server’s clock, and says when the chosen one has passed', () => {
+		const { page } = render();
+		pageData.set(PAGE);
+		fill(page);
+		page.pickWhen('date');
+		expect([page.firstDay(), page.day(), page.firstTime()]).toEqual(['2026-12-07', '2026-12-08', '']);
+		// Today: from the next quarter hour, so 8:00 am is gone.
+		page.day.set('2026-12-07');
+		expect(page.firstTime()).toBe('11:45');
+		expect(page.problems()).toEqual({ when: 'gc_when_past' });
+		expect(page.choice()).toBeNull();
+		page.time.set('11:45');
+		expect(page.choice()?.sendAt).toBe('2026-12-07T06:15:00.000Z');
+		// The page is left open until then.
+		clock.set(NOW + 15 * 60_000);
+		expect(page.firstTime()).toBe('12:00');
+		expect(page.problems()).toEqual({ when: 'gc_when_past' });
+		// In the day's last quarter hour nothing of today is left to pick.
+		clock.set(Date.parse('2026-12-07T23:50:00+05:30'));
+		expect(page.firstDay()).toBe('2026-12-08');
+		page.day.set('');
+		page.pickWhen('date');
+		expect(page.day()).toBe('2026-12-08');
 	});
 
 	it('takes their mobile with the address form’s code picker: 10 digits in India, the country’s lengths abroad', () => {

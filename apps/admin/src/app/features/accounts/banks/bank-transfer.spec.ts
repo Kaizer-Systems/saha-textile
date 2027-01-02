@@ -21,6 +21,7 @@ import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testi
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
+import { choose, chosenIn, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { BanksListPage } from './banks-list';
 import { BankTransferPopup } from './transfer-popup';
@@ -74,12 +75,14 @@ function popup(transfer: () => unknown = () => of({ id: 'jv_1' })) {
 	fixture.detectChanges();
 	const el = fixture.nativeElement as HTMLElement;
 	const find = <T extends HTMLElement>(selector: string) => el.querySelector(selector) as T;
-	const options = (selector: string) =>
-		[...find<HTMLSelectElement>(selector).querySelectorAll('option')].map((o) => [o.value, o.textContent?.trim()]);
-	const enter = async (selector: string, value: string, event = 'input') => {
+	const options = (selector: string) => optionsOf(find(selector)).map((o) => [o.value, o.textContent]);
+	const enter = async (selector: string, value: string) => {
 		const box = find<HTMLInputElement>(selector);
-		box.value = value;
-		box.dispatchEvent(new Event(event));
+		if (isList(box)) choose(box, value);
+		else {
+			box.value = value;
+			box.dispatchEvent(new Event('input'));
+		}
 		await settle(fixture);
 	};
 	return { fixture, transfer: fixture.componentInstance, modal, gateway, el, find, options, enter };
@@ -106,8 +109,8 @@ describe('the transfer pop-up (B6)', () => {
 			['', '—'],
 			['b2', 'ICICI OD · XXb2'],
 		]);
-		expect(find<HTMLSelectElement>('#bank_transfer_from').value).toBe('b1');
-		await enter('#bank_transfer_from', 'b2', 'change');
+		expect(chosenIn(find('#bank_transfer_from'))).toBe('b1');
+		await enter('#bank_transfer_from', 'b2');
 		expect([transfer.fromId(), options('#bank_transfer_to').map(([value]) => value)]).toEqual(['b2', ['', 'b1']]);
 		expect(find('small.text-muted').textContent?.trim()).toBe('bank_transfer_help');
 	});
@@ -120,7 +123,7 @@ describe('the transfer pop-up (B6)', () => {
 		expect([transfer.ready(), button.disabled]).toEqual([false, true]);
 		transfer.fromId.set('b1');
 		expect(transfer.ready()).toBe(false);
-		await enter('#bank_transfer_to', 'b1', 'change');
+		await enter('#bank_transfer_to', 'b1');
 		await enter('#bank_transfer_amount', '1500.5');
 		// The same account on both sides is no transfer.
 		expect([transfer.toId(), transfer.amount(), transfer.ready()]).toEqual(['b1', 1500.5, false]);
@@ -150,7 +153,7 @@ describe('the transfer pop-up (B6)', () => {
 		const { fixture, transfer, modal, gateway, find, enter } = popup(() => done);
 		transfer.start(ACCOUNTS, 'b1');
 		await settle(fixture);
-		await enter('#bank_transfer_to', 'b2', 'change');
+		await enter('#bank_transfer_to', 'b2');
 		// B11-ED3T: the box takes two decimals at most, so the third is never typed.
 		await enter('#bank_transfer_amount', '1234.565');
 		expect(find<HTMLInputElement>('#bank_transfer_amount').value).toBe('1234.56');
@@ -301,8 +304,8 @@ describe('Transfer on the bank accounts list (B6)', () => {
 	});
 });
 
-describe('the bank gateway’s transfer and location links (B6, B7)', () => {
-	it('posts a transfer, and puts exactly the accounts used at a location', () => {
+describe('the bank gateway’s transfer (B6)', () => {
+	it('posts it as it was typed', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [provideHttpClient(), provideHttpClientTesting()],
@@ -323,10 +326,6 @@ describe('the bank gateway’s transfer and location links (B6, B7)', () => {
 		const post = http.expectOne((req) => req.method === 'POST' && req.urlWithParams === `${api}/transfer`);
 		expect(post.request.body).toEqual(write);
 		post.flush({});
-		gateway.linkLocation('loc/b', ['b1', 'b2']).subscribe();
-		const put = http.expectOne((req) => req.method === 'PUT' && req.urlWithParams === `${api}/location/loc%2Fb`);
-		expect(put.request.body).toEqual({ bankIds: ['b1', 'b2'] });
-		put.flush([]);
 		http.verify();
 	});
 });

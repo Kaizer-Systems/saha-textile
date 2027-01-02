@@ -32,6 +32,7 @@ const toEvent = (doc: ShopEventDoc): ShopEvent =>
 		cancelledAt: iso(doc.cancelledAt),
 		messageQueuedAt: iso(doc.messageQueuedAt),
 		messageSentAt: iso(doc.messageSentAt),
+		launchList: doc.launchList ?? null,
 		launchReport: doc.launchReport ?? null,
 		saleRecord: doc.saleRecord ?? null,
 		revision: doc.revision ?? 0,
@@ -62,7 +63,10 @@ const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]
 
 export class MongoShopEventRepository implements ShopEventRepository {
 	async findById(id: string): Promise<ShopEvent | null> {
-		const doc = await ShopEventModel.findById(id).lean<ShopEventDoc>().exec();
+		const doc = await ShopEventModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<ShopEventDoc>()
+			.exec();
 		return doc ? toEvent(doc) : null;
 	}
 
@@ -139,15 +143,37 @@ export class MongoShopEventRepository implements ShopEventRepository {
 		await ShopEventModel.updateOne(
 			{ _id: id, messageSentAt: null },
 			{ $set: { messageSentAt: new Date(at) } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 
-	async noteLaunch(id: string, report: LaunchReport): Promise<void> {
-		await ShopEventModel.updateOne({ _id: id, launchReport: null }, { $set: { launchReport: report } }).exec();
+	async noteLaunched(id: string, productId: string): Promise<boolean> {
+		const noted = await ShopEventModel.updateOne(
+			{
+				_id: id,
+				status: 'live',
+				launchReport: null,
+				'launchList.productIds': productId,
+				'launchList.liveProductIds': { $ne: productId },
+			},
+			{ $push: { 'launchList.liveProductIds': productId } },
+			{ session: sessionFrom() },
+		).exec();
+		return noted.matchedCount === 1;
+	}
+
+	async noteLaunch(id: string, report: LaunchReport): Promise<boolean> {
+		const noted = await ShopEventModel.updateOne(
+			{ _id: id, launchReport: null },
+			{ $set: { launchReport: report } },
+			{ session: sessionFrom() },
+		).exec();
+		return noted.matchedCount === 1;
 	}
 
 	async remove(id: string): Promise<boolean> {
-		return (await ShopEventModel.deleteOne({ _id: id, status: 'draft' }).exec()).deletedCount === 1;
+		const options = { session: sessionFrom() };
+		return (await ShopEventModel.deleteOne({ _id: id, status: 'draft' }, options).exec()).deletedCount === 1;
 	}
 
 	async setPreview(id: string, tokenHash: string, expiresAt: string): Promise<void> {

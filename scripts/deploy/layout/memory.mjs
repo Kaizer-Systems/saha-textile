@@ -17,6 +17,9 @@
  * change of copies changes only the app parts' ceilings (they are swapped anyway); the database's stays, so it is not
  * restarted.
  *
+ * A refusal says what would fit: the most copies of the API, the worker and the shop this server has room for, and the
+ * smallest server that holds the copies asked for (`stepsOf`).
+ *
  * A part the scaler changes by itself (scaling mode `on`) is counted at its maximum (scaling.mjs peakCopies): its
  * ceilings are worked out for that many copies, so a copy the scaler or a person starts later has room, and a maximum
  * that does not fit is refused like a count that does not fit.
@@ -33,14 +36,20 @@ import { SCALED_PARTS, peakCopies } from './scaling.mjs';
  * Each server size's figures, smallest first. A server takes the largest row its memory reaches (the smallest below
  * 1 GB). The 4 GB and 8 GB rows follow the load test (8 GB: MongoDB with a 1.5 GB cache, shop 640 MB with a 512 MB
  * heap, worker 1 GB; 4 GB: MongoDB 1 GB with a 0.5 GB cache). The whole stack on 8 GB has room for 3 shop and 3 API
- * copies (owner, SC6: both 2 to 3 on 4 vCPU / 8 GB, so MongoDB keeps 2.25 GB and each API copy 512 MB), on 4 GB for 2
- * and 2.
+ * copies (owner, SC6: both 2 to 3 on 4 vCPU / 8 GB, so MongoDB keeps 2.25 GB and each API copy 512 MB), on 4 GB for one
+ * of each.
+ *
+ * Two figures don't shrink with the server (measured 27 to 31 Dec 2026 on the image we ship); never lower one without
+ * measuring the same again. An API copy has 512 MB at least: a gift card design saved while an Excel file of 20,000 rows is
+ * written, an ordinary minute in the admin, ended a copy of 384 MB and left 108 MB free of 512 MB. With 256 MB it is ended by
+ * the kernel as it starts. A worker with less than 1 GB prints an invoice, but not the longest papers that print today, and
+ * doesn't make a photo of 50 megapixels.
  * @type {MemorySize[]}
  */
 export const MEMORY_SIZES = [
-	{ gb: 1, systemMb: 192, perCopy: { mongo: 384, redis: 128, search: 192, api: 256, worker: 384, shop: 256 } },
-	{ gb: 2, systemMb: 256, perCopy: { mongo: 640, redis: 160, search: 256, api: 320, worker: 448, shop: 320 } },
-	{ gb: 4, systemMb: 256, perCopy: { mongo: 1024, redis: 192, search: 320, api: 384, worker: 576, shop: 384 } },
+	{ gb: 1, systemMb: 192, perCopy: { mongo: 384, redis: 128, search: 192, api: 512, worker: 1024, shop: 256 } },
+	{ gb: 2, systemMb: 256, perCopy: { mongo: 640, redis: 160, search: 256, api: 512, worker: 1024, shop: 320 } },
+	{ gb: 4, systemMb: 256, perCopy: { mongo: 1024, redis: 192, search: 320, api: 512, worker: 1024, shop: 384 } },
 	{ gb: 8, systemMb: 448, perCopy: { mongo: 2304, redis: 256, search: 512, api: 512, worker: 1024, shop: 640 } },
 	{ gb: 16, systemMb: 768, perCopy: { mongo: 5632, redis: 512, search: 1024, api: 768, worker: 1536, shop: 896 } },
 ];
@@ -119,40 +128,86 @@ export function amount(mb) {
 }
 
 /**
- * One server's memory: each service's ceiling, the release.env settings Compose reads them from, and whether its
- * parts fit with their copies.
- * @param {{ name: string, size: string, parts: string[] }} server
- * @param {{ copies: Record<string, number>, edge: boolean, link: boolean, scaler?: boolean, sentinel?: boolean }} context
- *   scaler: the server runs the scaler (a part that scales, or a server of several); its 96 MB never come out of the
- *   system's reserve. Beside the apps they come out of search's figure, so MongoDB keeps its load-tested figure and
- *   cache and no app copy goes below its own (lead, 19 Dec); with no search there, out of what is left for the apps. On
- *   a server of data parts only, out of the first data part's figure (MongoDB's, else Redis's, else search's)
- *   sentinel: the server runs one of Redis's Sentinels
- * @returns {ServerMemory}
+ * How a count reads in a refusal: "one shop", from five on "5 shop". @param {number} count @param {string} part
  */
-export function serverMemory(server, { copies, edge, link, scaler = false, sentinel = false }) {
-	const copiesOf = (/** @type {string} */ part) => copies[part] ?? PARTS[part].copies.default;
-	const memoryMb = memoryOfSize(server.size);
-	/** @type {ServerMemory} */
-	const out = {
-		server: server.name,
-		size: server.size,
-		fits: false,
-		memoryMb,
-		systemMb: 0,
-		usableMb: 0,
-		neededMb: 0,
-		ceilings: [],
-		settings: {},
-		problem: null,
-	};
-	if (memoryMb === null) {
-		out.problem = `Server ${server.name}: its size ${server.size} names no memory (write one such as s-4vcpu-8gb), so its parts' memory cannot be fitted.`;
-		return out;
+const counted = (count, part) =>
+	`${['one', 'two', 'three', 'four'][count - 1] ?? count} ${part === 'api' ? 'API' : part}`;
+/** "one shop, one API and one worker". @param {Record<string, number>} copies @param {string[]} parts */
+const countsInWords = (copies, parts) => {
+	const words = parts.map((part) => counted(copies[part], part));
+	return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0];
+};
+
+/** The parts a refusal counts, as it names them. */
+const COUNTED = ['shop', 'api', 'worker'];
+
+/**
+ * The most copies of the shop, the API and the worker, up to those asked for, that a server of this size has room for beside its
+ * other parts: the most in all, then the most even, then the shop's first. Null when not even one of each fits.
+ * @param {{ size: string, parts: string[] }} server
+ * @param {Parameters<typeof serverMemory>[1]} context
+ * @returns {Record<string, number> | null}
+ */
+export function copiesThatFit(server, context) {
+	const parts = COUNTED.filter((part) => server.parts.includes(part));
+	/** @type {Record<string, number>[]} */
+	let choices = [{}];
+	for (const part of parts) {
+		const asked = context.copies[part] ?? PARTS[part].copies.default;
+		choices = choices.flatMap((choice) =>
+			Array.from({ length: asked }, (_, n) => ({ ...choice, [part]: asked - n })),
+		);
 	}
+	const weigh = (/** @type {Record<string, number>} */ choice) => {
+		const counts = Object.values(choice);
+		// The more even of two with as many copies has the smaller sum of squares.
+		return [
+			counts.reduce((sum, count) => sum + count, 0),
+			-counts.reduce((sum, count) => sum + count * count, 0),
+			...counts,
+		];
+	};
+	return (
+		choices
+			.filter((choice) => fit(server, { ...context, copies: { ...context.copies, ...choice } })?.fits)
+			.sort((a, b) => {
+				const [one, other] = [weigh(a), weigh(b)];
+				const at = one.findIndex((figure, n) => figure !== other[n]);
+				return at === -1 ? 0 : other[at] - one[at];
+			})[0] ?? null
+	);
+}
+
+/** Sizes a refusal may name, in GB: DigitalOcean's steps. */
+const SERVER_SIZES_GB = [1, 2, 4, 8, 16, 32, 64, 128];
+
+/**
+ * The next step for a server that can't hold its parts: what it has room for, and the smallest server for what was asked.
+ * @param {{ size: string, parts: string[] }} server
+ * @param {Parameters<typeof serverMemory>[1]} context
+ */
+function stepsOf(server, context) {
+	const here = `On ${amount(/** @type {number} */ (memoryOfSize(server.size)))}`;
+	const bigger = SERVER_SIZES_GB.find((gb) => fit({ ...server, size: `${gb}gb` }, context)?.fits);
+	const needs = bigger ? `a server of ${bigger} GB` : 'more than one server';
+	const parts = COUNTED.filter((part) => server.parts.includes(part));
+	const room = copiesThatFit(server, context);
+	if (room && parts.length > 0)
+		return `${here} there is room for ${countsInWords(room, parts)}; what is asked for needs ${needs}.`;
+	return `${here} not even one copy of each part fits; what is asked for needs ${needs}.`;
+}
+
+/**
+ * What a server's parts need against what it has: the size's row, the parts' figures, and whether they fit. Null when the size names
+ * no memory.
+ * @param {{ size: string, parts: string[] }} server
+ * @param {Parameters<typeof serverMemory>[1]} context
+ */
+function fit(server, { copies, edge, link, scaler = false, sentinel = false }) {
+	const memoryMb = memoryOfSize(server.size);
+	if (memoryMb === null) return null;
 	const row = sizeRow(memoryMb);
-	out.systemMb = row.systemMb;
-	out.usableMb = memoryMb - row.systemMb;
+	const copiesOf = (/** @type {string} */ part) => copies[part] ?? PARTS[part].copies.default;
 	/** @type {Ceiling[]} */
 	const fixed = [];
 	const fix = (/** @type {string} */ service, /** @type {string} */ part, /** @type {number} */ count) =>
@@ -165,8 +220,9 @@ export function serverMemory(server, { copies, edge, link, scaler = false, senti
 	if (link) fix('link', 'link', 1);
 	if (scaler) fix('scaler', 'scaler', 1);
 	if (sentinel) fix('redis-sentinel', 'sentinel', 1);
-	const total = (/** @type {Ceiling[]} */ list) => list.reduce((sum, item) => sum + item.mb * item.copies, 0);
-	let left = out.usableMb - total(fixed);
+	const fixedMb = fixed.reduce((sum, item) => sum + item.mb * item.copies, 0);
+	const usableMb = memoryMb - row.systemMb;
+	const left = usableMb - fixedMb;
 	const data = DATA_FITTED.filter((part) => server.parts.includes(part));
 	const apps = APP_FITTED.filter((part) => server.parts.includes(part));
 	// The part whose figure makes room for the scaler: search beside the apps, else the first data part.
@@ -175,18 +231,69 @@ export function serverMemory(server, { copies, edge, link, scaler = false, senti
 		row.perCopy[/** @type {keyof MemorySize['perCopy']} */ (part)] - (part === lender ? FIXED_MB.scaler : 0);
 	const dataFigures = data.reduce((sum, part) => sum + figure(part), 0);
 	const appFigures = apps.reduce((sum, part) => sum + figure(part) * copiesOf(part), 0);
-	out.neededMb = total(fixed) + dataFigures + appFigures;
 	// Alone on a server, the data parts share what is left; beside the apps, each keeps its figure.
 	const dataScale = apps.length === 0 && data.length > 0 ? left / dataFigures : 1;
-	if (dataScale < 1 || left < dataFigures + appFigures) {
+	return {
+		...{
+			memoryMb,
+			systemMb: row.systemMb,
+			usableMb,
+			left,
+			copiesOf,
+			fixed,
+			data,
+			apps,
+			figure,
+			dataScale,
+			appFigures,
+		},
+		neededMb: fixedMb + dataFigures + appFigures,
+		fits: dataScale >= 1 && left >= dataFigures + appFigures,
+	};
+}
+
+/**
+ * One server's memory: each service's ceiling, the release.env settings Compose reads them from, and whether its
+ * parts fit with their copies.
+ * @param {{ name: string, size: string, parts: string[] }} server
+ * @param {{ copies: Record<string, number>, edge: boolean, link: boolean, scaler?: boolean, sentinel?: boolean }} context
+ *   scaler: the server runs the scaler (a part that scales, or a server of several); its 96 MB never come out of the
+ *   system's reserve. Beside the apps they come out of search's figure, so MongoDB keeps its load-tested figure and
+ *   cache and no app copy goes below its own (lead, 19 Dec); with no search there, out of what is left for the apps. On
+ *   a server of data parts only, out of the first data part's figure (MongoDB's, else Redis's, else search's)
+ *   sentinel: the server runs one of Redis's Sentinels
+ * @returns {ServerMemory}
+ */
+export function serverMemory(server, context) {
+	const asked = fit(server, context);
+	/** @type {ServerMemory} */
+	const out = {
+		server: server.name,
+		size: server.size,
+		fits: asked?.fits ?? false,
+		memoryMb: asked?.memoryMb ?? null,
+		systemMb: asked?.systemMb ?? 0,
+		usableMb: asked?.usableMb ?? 0,
+		neededMb: asked?.neededMb ?? 0,
+		ceilings: [],
+		settings: {},
+		problem: null,
+	};
+	if (!asked) {
+		out.problem = `Server ${server.name}: its size ${server.size} names no memory (write one such as s-4vcpu-8gb), so its parts' memory cannot be fitted.`;
+		return out;
+	}
+	const { copiesOf, fixed, data, apps, figure, dataScale, appFigures } = asked;
+	if (!asked.fits) {
 		const parts = [
 			...fixed.map((item) => `${item.service} ${item.copies > 1 ? `${item.copies} × ` : ''}${amount(item.mb)}`),
 			...data.map((part) => `${part} ${amount(figure(part))}`),
 			...apps.map((part) => `${part} ${copiesOf(part) > 1 ? `${copiesOf(part)} × ` : ''}${amount(figure(part))}`),
 		];
-		out.problem = `Server ${server.name} (${server.size}) cannot hold its parts with these copies: ${parts.join(', ')} need ${amount(out.neededMb)}, and it has ${amount(out.usableMb)} once ${amount(out.systemMb)} is kept for the system. Run fewer copies, move a part, or give it a bigger size.`;
+		out.problem = `Server ${server.name} (${server.size}) cannot hold its parts with these copies: ${parts.join(', ')} need ${amount(out.neededMb)}, and it has ${amount(out.usableMb)} once ${amount(out.systemMb)} is kept for the system. ${stepsOf(server, context)} Run fewer copies, move a part, or give it a bigger size.`;
 		return out;
 	}
+	let { left } = asked;
 	/** @type {Ceiling[]} */
 	const fitted = [];
 	for (const part of data) {
@@ -203,7 +310,6 @@ export function serverMemory(server, { copies, edge, link, scaler = false, senti
 			mb: down32(figure(part) * growth),
 		});
 	}
-	out.fits = true;
 	out.ceilings = [...fitted, ...fixed];
 	out.settings = settingsOf(fitted, server, { copies: copiesOf });
 	return out;

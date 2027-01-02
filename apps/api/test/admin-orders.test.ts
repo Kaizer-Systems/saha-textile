@@ -18,6 +18,7 @@ import { AdminOrdersService, attentionTimesOf, paymentDetailOf } from '../src/ad
 import { OrderNoticesService } from '../src/admin-orders/order-notices.service';
 import { accountHoldOn } from './account-hold-memory';
 import { refusalsInWords } from './refusals-in-words';
+import { waitingMessagesInMemory } from './waiting-messages-copy';
 
 refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
@@ -675,6 +676,7 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 		});
 	const notices = (fail = false) => {
 		const sent: NotificationMessage[] = [];
+		const waiting = waitingMessagesInMemory();
 		const svc = new OrderNoticesService(
 			{
 				send: async (message: NotificationMessage) => {
@@ -685,8 +687,16 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 				isChannelEnabled: async () => true,
 			},
 			{ media: { shopOrigin: 'https://shop.example' } } as never,
+			waiting.service,
+			null,
+			{
+				statusesOf: async (keys) =>
+					Object.fromEntries(
+						sent.flatMap(({ idempotencyKey: key }) => (key && keys.includes(key) ? [[key, 'sent']] : [])),
+					),
+			},
 		);
-		return { svc, sent };
+		return { svc, sent, waiting };
 	};
 	const upi = (amountINR: number, revision: number) => ({
 		method: 'upi' as const,
@@ -704,16 +714,21 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 	it('sends Order shipped by email and SMS once saved, with the courier, and lists both in the history', async () => {
 		const told = notices();
 		const { svc, current } = service(person(), told.svc);
-		await svc.changeStatus('ord_1', shipped, actor);
+		const answer = await svc.changeStatus('ord_1', shipped, actor);
 		expect(told.sent.map((row) => [row.templateKey, row.channel])).toEqual([
 			['order_shipped', 'email'],
 			['order_shipped', 'sms'],
 		]);
 		expect(told.sent[0]?.variables).toMatchObject({ courier_name: 'DTDC', tracking_number: 'D47512398' });
-		expect(current().history.at(-1)?.messages).toEqual([
-			{ channel: 'email', template: 'order_shipped' },
-			{ channel: 'sms', template: 'order_shipped' },
-		]);
+		const place = String(current().statusTimeline.length);
+		const listed = [
+			{ channel: 'email', template: 'order_shipped', place },
+			{ channel: 'sms', template: 'order_shipped', place },
+		];
+		expect(current().history.at(-1)?.messages).toEqual(listed);
+		// What became of them is read for the page, and is not in the order.
+		expect(answer.order.history.at(-1)?.messages).toEqual(listed.map((row) => ({ ...row, went: 'sent' })));
+		expect(told.waiting.rows.size).toBe(0);
 	});
 
 	it('tells nothing for a quiet step, and a message that fails never undoes the change', async () => {
@@ -724,10 +739,19 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 		expect(placed.current().history.at(-1)?.messages).toEqual([]);
 		const broken = notices(true);
 		const { svc, current } = service(person(), broken.svc);
-		await expect(svc.changeStatus('ord_1', shipped, actor)).resolves.toMatchObject({
-			order: { status: 'shipped' },
-		});
+		const { order } = await svc.changeStatus('ord_1', shipped, actor);
+		expect(order.status).toBe('shipped');
+		expect(order.history.at(-1)?.messages.map(({ went }) => went)).toEqual(['waiting', 'waiting']);
 		expect(current().status).toBe('shipped');
+		// Written down with the change, so the round sends it.
+		const place = String(current().statusTimeline.length);
+		expect([...broken.waiting.rows.values()]).toEqual([
+			expect.objectContaining({
+				id: `order:ord_1:order_shipped:${place}`,
+				recordId: 'ord_1',
+				about: { template: 'order_shipped', place, shipmentId: expect.any(String) },
+			}),
+		]);
 	});
 
 	it('sends Order confirmed when a payment places the order, without a second receipt email', async () => {
@@ -757,6 +781,8 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 			['payment', 0],
 			['status', 2],
 		]);
+		const page = await svc.detail('ord_1');
+		expect(page.order.history.at(-1)?.messages.map(({ went }) => went)).toEqual(['sent', 'sent']);
 	});
 
 	it('emails a receipt for money received on an order already placed (od08)', async () => {
@@ -784,7 +810,26 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 			idempotencyKey: `order:ord_1:payment_receipt:email:${payments[0]?.id}`,
 			variables: { amount: '₹9,000', method_line: 'UPI · ref 402112345678' },
 		});
-		expect(current().history.at(-1)?.messages).toEqual([{ channel: 'email', template: 'payment_receipt' }]);
+		expect(current().history.at(-1)?.messages).toEqual([
+			{ channel: 'email', template: 'payment_receipt', place: payments[0]?.id },
+		]);
+		expect(told.waiting.rows.size).toBe(0);
+	});
+
+	it('writes the receipt email down with the payment, and Order confirmed with the change that places the order', async () => {
+		const broken = notices(true);
+		const order = person({ status: 'delivered', paymentStatus: 'due_on_delivery', placedWith: 'cashOnDelivery' });
+		const { svc, payments } = service(order, broken.svc);
+		await svc.recordPayment('ord_1', upi(9_000, 0), actor);
+		const paymentId = String(payments[0]?.id);
+		const ids = () => [...broken.waiting.rows.keys()];
+		expect(ids()).toEqual([`order:ord_1:payment_receipt:${paymentId}`]);
+		const placed = person({
+			status: 'placed',
+			statusTimeline: [{ status: 'placed', at: '2026-11-20T06:00:00.000Z' }],
+		});
+		await svc.keepTold(person({ status: 'open' }), placed, {});
+		expect(ids().slice(1)).toEqual(['order:ord_1:order_confirmed:1']);
 	});
 });
 

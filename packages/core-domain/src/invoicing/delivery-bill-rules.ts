@@ -1,13 +1,15 @@
 import type {
 	BillParcelRow,
-	BillParcels,
+	BillParcelsView,
 	CreditNoteLine,
 	ExpenseBill,
-	ParcelRowReason,
+	KeptParcelRow,
+	Shipment,
 	TaxInvoice,
 } from '@saha-textile/contracts';
 
 import { monthEnd } from '../days/days';
+import type { ParcelCharge, ParcelSums, PlainParcelRow } from '../ports/index';
 
 import { splitTax } from './tax-invoice-rules';
 
@@ -28,169 +30,143 @@ export interface ParcelFact {
 	chargedINR: number | null;
 }
 
+/** A parcel with the delivery charge our issued invoice put on it. `invoices`: those of any of the parcels at hand. */
+export function parcelFact(
+	parcel: Pick<Shipment, 'id' | 'orderId' | 'number' | 'trackingNumber' | 'shippedOn'>,
+	invoices: readonly Pick<TaxInvoice, 'shipmentId' | 'status' | 'shippingINR' | 'lines' | 'interState'>[],
+): ParcelFact {
+	const invoice = invoices.find(({ shipmentId, status }) => shipmentId === parcel.id && status === 'issued');
+	return {
+		shipmentId: parcel.id,
+		orderId: parcel.orderId,
+		parcelNumber: parcel.number,
+		trackingNumber: parcel.trackingNumber,
+		sentOn: parcel.shippedOn,
+		chargedINR: invoice ? invoiceShipping(invoice).taxableINR : null,
+	};
+}
+
 /** A tracking number as lists write it: case, spaces, dashes and a spreadsheet's leading apostrophe don't count. */
 export function trackingKey(tracking: string): string {
 	return tracking.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-const matched = (parcel: ParcelFact, amountINR: number, matchedBy: 'tracking' | 'hand'): BillParcelRow => ({
-	trackingNumber: parcel.trackingNumber,
-	amountINR,
-	shipmentId: parcel.shipmentId,
-	orderId: parcel.orderId,
-	parcelNumber: parcel.parcelNumber,
-	sentOn: parcel.sentOn,
-	chargedINR: parcel.chargedINR,
-	reason: null,
-	note: null,
-	matchedBy,
+const paise = (rupees: number) => Math.round(rupees * 100);
+const rupees = (amount: number | null) => (amount === null ? null : amount / 100);
+
+/**
+ * What a row keeps of the parcel it is matched to. The parcel's number, its day and what its invoice charged stay as they
+ * were when the row was matched, on purpose: the bill is judged by them.
+ */
+export const ofParcel = (parcel: ParcelFact | null) => ({
+	shipmentId: parcel?.shipmentId ?? null,
+	orderId: parcel?.orderId ?? null,
+	parcelNumber: parcel?.parcelNumber ?? null,
+	sentOn: parcel?.sentOn ?? null,
+	chargedPaise: parcel && parcel.chargedINR !== null ? paise(parcel.chargedINR) : null,
+});
+
+/** A row as the card shows it. */
+export const shownParcelRow = (row: KeptParcelRow): BillParcelRow => ({
+	id: row.id,
+	trackingNumber: row.trackingNumber,
+	amountINR: rupees(row.amountPaise),
+	shipmentId: row.shipmentId,
+	orderId: row.orderId,
+	parcelNumber: row.parcelNumber,
+	sentOn: row.sentOn,
+	chargedINR: rupees(row.chargedPaise),
+	reason: row.reason,
+	note: row.note,
+	matchedBy: row.matchedBy,
 });
 
 /**
- * The partner's list against our parcels: each row whose tracking number is one of ours is matched; the others keep a
- * reason given on an earlier upload of the same list, or wait for one. Parcels picked by hand stay unless the list now
- * has a row for them.
+ * Parcels picked by hand as rows of the bill. `standing`: the first row the bill has for each of them already. Such a row
+ * takes the new amount and stands plain again; the others are new rows after all that stand.
  */
-export function matchUpload(
-	rows: readonly { trackingNumber: string; amountINR: number }[],
-	parcels: readonly ParcelFact[],
-	previous: readonly BillParcelRow[],
-): BillParcelRow[] {
-	const byKey = new Map(parcels.map((parcel) => [trackingKey(parcel.trackingNumber), parcel]));
-	const reasons = new Map(
-		previous.filter((row) => row.reason).map((row) => [trackingKey(row.trackingNumber), row] as const),
-	);
-	// A parcel charged for twice keeps its reason on the row that had it: the first or the second of that number.
-	const nth = new Map<string, number>();
-	const earlierAt = (key: string) => {
-		const at = nth.get(key) ?? 0;
-		nth.set(key, at + 1);
-		return previous.filter((row) => trackingKey(row.trackingNumber) === key)[at];
-	};
-	const listed = rows.map((row): BillParcelRow => {
-		const key = trackingKey(row.trackingNumber);
-		const parcel = byKey.get(key);
-		const same = earlierAt(key);
-		if (parcel)
-			return {
-				...matched(parcel, row.amountINR, 'tracking'),
-				...(same?.shipmentId === parcel.shipmentId ? { reason: same.reason, note: same.note } : {}),
-			};
-		const earlier = reasons.get(key);
-		return {
-			trackingNumber: row.trackingNumber,
-			amountINR: row.amountINR,
-			shipmentId: null,
-			orderId: null,
-			parcelNumber: null,
-			sentOn: null,
-			chargedINR: null,
-			reason: earlier?.reason ?? null,
-			note: earlier?.note ?? null,
-			matchedBy: null,
-		};
-	});
-	const onList = new Set(listed.map((row) => row.shipmentId).filter(Boolean));
-	const byHand = previous.filter((row) => row.matchedBy === 'hand' && !onList.has(row.shipmentId));
-	return [...listed, ...byHand];
-}
-
-/** Parcels picked by hand join the rows; one already on the bill takes the new amount. */
-export function addPicked(
-	rows: readonly BillParcelRow[],
+export function pickedRows(
+	expenseBillId: string,
+	standing: readonly KeptParcelRow[],
 	picked: readonly { parcel: ParcelFact; amountINR: number }[],
-): BillParcelRow[] {
-	const next = [...rows];
-	for (const { parcel, amountINR } of picked) {
-		const at = next.findIndex((row) => row.shipmentId === parcel.shipmentId);
-		// A parcel the list matched stays matched by tracking number; only its amount changes.
-		const byList = at >= 0 && next[at]?.matchedBy === 'tracking';
-		const row = matched(parcel, amountINR, byList ? 'tracking' : 'hand');
-		if (at >= 0) next[at] = row;
-		else next.push(row);
+	now: Date,
+): { changed: KeptParcelRow[]; added: KeptParcelRow[] } {
+	const rowOf = new Map(standing.map((row) => [row.shipmentId, row]));
+	const changed: KeptParcelRow[] = [];
+	const added: KeptParcelRow[] = [];
+	// A parcel named twice in one save counts with what was said last.
+	const once = new Map(picked.map((one) => [one.parcel.shipmentId, one]));
+	for (const [at, { parcel, amountINR }] of [...once.values()].entries()) {
+		const before = rowOf.get(parcel.shipmentId);
+		const charged = { ...ofParcel(parcel), amountPaise: paise(amountINR), reason: null, note: null };
+		if (before) changed.push({ ...before, ...charged });
+		else
+			added.push({
+				...charged,
+				id: `${expenseBillId}:${parcel.shipmentId}`,
+				expenseBillId,
+				listId: null,
+				place: now.getTime() + at,
+				key: trackingKey(parcel.trackingNumber) || null,
+				time: 1,
+				trackingNumber: parcel.trackingNumber,
+				matchedBy: 'hand',
+			});
 	}
-	return next;
+	return { changed, added };
 }
 
-/** A parcel's row nobody has given a reason: it stands as the charge for that parcel. */
-const plainCharge = (row: BillParcelRow): row is BillParcelRow & { shipmentId: string } =>
-	!!row.shipmentId && !row.reason;
-
-/** One row whose parcel is charged for again: on another row of its own list (null), or on another bill's. */
+/** One row whose parcel is charged for again: on another row of its own bill (null), or on another bill. */
 export interface RepeatedRow {
-	row: number;
+	row: string;
 	expenseBillId: string | null;
 }
 
 /**
  * Audit A-53: a courier may charge for a parcel a second time (a weight difference, its way back), but only with a
- * reason. Of all the rows for one parcel, on this list and on the other bills that stand, one may be without a reason;
- * while two are, each is a repeat and neither counts as matched. `others`: the links of the other bills that stand and
- * list any of these parcels.
+ * reason. Of all the rows for one parcel, on this bill and on the others that stand, one may be without a reason; while
+ * two are, each is a repeat and neither counts as matched. `rows`: matched rows of this bill without a reason; `charges`:
+ * what the bills that stand charged for their parcels, in the order they are to be named in.
  */
-export function repeatedRows(link: BillParcels, others: readonly BillParcels[]): RepeatedRow[] {
-	if (link.mode !== 'itemised') return [];
+export function repeatedRows(
+	rows: readonly Omit<PlainParcelRow, 'place'>[],
+	charges: readonly Omit<ParcelCharge, 'supplierId' | 'paise'>[],
+	expenseBillId: string,
+): RepeatedRow[] {
+	const here = new Set<string>();
 	const elsewhere = new Map<string, string>();
-	for (const other of others)
-		if (other.id !== link.id && other.mode === 'itemised')
-			for (const row of other.rows)
-				if (plainCharge(row) && !elsewhere.has(row.shipmentId))
-					elsewhere.set(row.shipmentId, other.expenseBillId);
-	const here = new Map<string, number>();
-	for (const row of link.rows) if (plainCharge(row)) here.set(row.shipmentId, (here.get(row.shipmentId) ?? 0) + 1);
-	return link.rows.flatMap((row, at) => {
-		if (!plainCharge(row)) return [];
-		const bill = elsewhere.get(row.shipmentId);
-		return bill || (here.get(row.shipmentId) as number) > 1 ? [{ row: at, expenseBillId: bill ?? null }] : [];
+	for (const charge of charges) {
+		if (charge.expenseBillId === expenseBillId) {
+			if (charge.plain > 1) here.add(charge.shipmentId);
+		} else if (charge.plain && !elsewhere.has(charge.shipmentId))
+			elsewhere.set(charge.shipmentId, charge.expenseBillId);
+	}
+	return rows.flatMap(({ id, shipmentId }) => {
+		const bill = elsewhere.get(shipmentId);
+		return bill || here.has(shipmentId) ? [{ row: id, expenseBillId: bill ?? null }] : [];
 	});
 }
 
 /**
- * Q4 A: a reason (or none) on the rows of that tracking number that match no parcel, or on the one row named by its
- * place, which may also be a parcel charged for again; null when there is no such row.
- */
-export function giveReason(
-	rows: readonly BillParcelRow[],
-	tracking: string,
-	reason: ParcelRowReason | null,
-	note: string | null,
-	place?: number,
-): BillParcelRow[] | null {
-	const key = trackingKey(tracking);
-	const given = { reason, note: reason === 'other' ? note : null };
-	if (place !== undefined) {
-		const row = rows[place];
-		if (!row || trackingKey(row.trackingNumber) !== key) return null;
-		return rows.map((each, at) => (at === place ? { ...each, ...given } : each));
-	}
-	if (!rows.some((row) => !row.shipmentId && trackingKey(row.trackingNumber) === key)) return null;
-	return rows.map((row) => (!row.shipmentId && trackingKey(row.trackingNumber) === key ? { ...row, ...given } : row));
-}
-
-const paise = (rupees: number) => Math.round(rupees * 100);
-
-/**
  * What the card says under its rows: how many matched, have a reason or are charged for again without one, and whether
- * they add up to the bill.
+ * they add up to the bill. `sums`: null for a bill that is kept as one sum or not matched yet.
  */
 export function billParcelTotals(
-	match: BillParcels | null,
+	sums: ParcelSums | null,
 	billTaxableINR: number,
-	repeats: readonly RepeatedRow[] = [],
-) {
-	const rows = match?.mode === 'itemised' ? match.rows : [];
-	const rowsPaise = rows.reduce((sum, row) => sum + paise(row.amountINR), 0);
-	const repeated = match?.mode === 'itemised' ? repeats.length : 0;
-	const withReason = rows.filter((row) => row.reason).length;
-	const matchedRows = rows.filter(plainCharge).length - repeated;
+	repeated: number,
+): BillParcelsView['totals'] {
+	if (!sums) return { rows: 0, matched: 0, withReason: 0, repeated: 0, open: 0, rowsINR: 0, differenceINR: 0 };
+	const withReason = sums.reasons.reduce((sum, { rows }) => sum + rows, 0);
+	const rowsPaise = Number(sums.paise);
 	return {
-		rows: rows.length,
-		matched: matchedRows,
+		rows: sums.rows,
+		matched: sums.plain - repeated,
 		withReason,
 		repeated,
-		open: rows.length - matchedRows - withReason - repeated,
+		open: sums.rows - sums.plain - withReason,
 		rowsINR: rowsPaise / 100,
-		differenceINR: match?.mode === 'itemised' ? (rowsPaise - paise(billTaxableINR)) / 100 : 0,
+		differenceINR: (rowsPaise - paise(billTaxableINR)) / 100,
 	};
 }
 

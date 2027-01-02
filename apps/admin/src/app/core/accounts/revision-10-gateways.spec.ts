@@ -117,6 +117,18 @@ describe('the gateways of revision 10', () => {
 		]);
 	});
 
+	it('reads where a quarter’s TDS return stands, on a day or today, and marks it filed', async () => {
+		const { http } = setup();
+		const tds = TestBed.inject(TdsGateway);
+		expect(TDS_KEYS.filing('2026-Q3')).toEqual(['tds', 'filing', '2026-Q3', '']);
+		expect(TDS_KEYS.filing('2026-Q3', '2027-01-25')).toEqual(['tds', 'filing', '2026-Q3', '2027-01-25']);
+		await expectCalls(http, [
+			[tds.filing('2026-Q3'), 'GET', '/filings?quarter=2026-Q3'],
+			[tds.filing('2026-Q3', '2027-01-25'), 'GET', '/filings?quarter=2026-Q3&on=2027-01-25'],
+			[tds.markFiled({ quarter: '2026-Q3' } as never), 'POST', '/filings', { quarter: '2026-Q3' }],
+		]);
+	});
+
 	it('lists TDS customers deducted and ticks it in 26AS (H7)', async () => {
 		const { http } = setup();
 		const tds = TestBed.inject(TdsGateway);
@@ -131,6 +143,13 @@ describe('the gateways of revision 10', () => {
 				{ fileName: '26as.txt', content: '^PART-I^' },
 			],
 		]);
+	});
+
+	it('reads the sections a customer can have deducted under by the receipt’s day (H7)', async () => {
+		const { http } = setup();
+		const tds = TestBed.inject(TdsGateway);
+		expect(TDS_KEYS.fromUs('2026-04-01')).toEqual(['tds', 'from-us', '2026-04-01']);
+		await expectCalls(http, [[tds.fromUs('2026-04-01'), 'GET', '/admin/accounts/tds/from-us?day=2026-04-01']]);
 	});
 
 	it('lists, books, saves and matches providers’ monthly fee invoices (H8)', async () => {

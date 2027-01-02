@@ -4,7 +4,7 @@ wide: true
 description: How shipping is priced by rule sets built in the admin rule builder, which rule set applies to each line, and how the invoice address and payment gateway are chosen.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/shipping-rules.ts
     - packages/core-domain/src/shipping
@@ -53,6 +53,8 @@ Each line then goes, in this order, to:
 
 An exception can use another rule set, ship free, refuse the zone, or leave the zone's site-wide choice in place. When one cart's lines fall under different rule sets, each rule set prices its own lines and the totals are added up; a setting can charge only the highest instead.
 
+A category that a rule set or an exception names can't be deleted: see [the catalogue's setup](../admin/catalogue-setup.md).
+
 ## Charges on categories and products
 
 A rule set's "product's own charge" reads three values: the domestic charge per unit, the international first-unit charge and the international further-unit charge. Each comes from the product if it sets one, else its main category, else the main category's parents, nearest first, else the shop-wide default. Weight and box size follow the same chain. Chargeable weight is the larger of the actual weight and the volumetric weight (length × width × height ÷ 5,000).
@@ -97,7 +99,7 @@ The currency decides the gateway: rupees go to the one INR gateway the admin has
 | `shippingExceptions`      | Category and product exceptions, per zone                                                                                                        |
 | `shippingProviderConfigs` | One document: home country, how each zone is priced, how mixed rule sets combine, shop-wide default charges, and the path for orders sent abroad |
 
-Every save names the revision it started from, so a second admin's save over newer work is refused rather than overwriting it. Stored bodies are parsed with the contracts on every read. The release step `0008-shipping-premade-rule-sets` writes the seven pre-made rule sets once: Add up per unit, Highest charge only, First and further units, Free above an amount, Weight bands, Flat per order, and Courier quote. Zone settings are not seeded; until a shop sets them, checkout reports that shipping isn't set up. A new shop's path for orders sent abroad is India only.
+Every save names the revision it started from (an exception: when it was last saved), so a second admin's save over newer work is refused rather than overwriting it. Stored bodies are parsed with the contracts on every read. The release step `0008-shipping-premade-rule-sets` writes the seven pre-made rule sets once: Add up per unit, Highest charge only, First and further units, Free above an amount, Weight bands, Flat per order, and Courier quote. Zone settings are not seeded; until a shop sets them, checkout reports that shipping isn't set up. A new shop's path for orders sent abroad is India only.
 
 ## Admin API
 

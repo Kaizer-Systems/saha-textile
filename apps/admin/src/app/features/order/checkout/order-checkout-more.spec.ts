@@ -395,8 +395,12 @@ describe('admin checkout: paying (ck03–ck07, K9)', () => {
 		// £/$ links (owner, 1 Dec): the quote names the hours a pound or dollar link lasts.
 		quote.set(priced({ currency: 'GBP', linkValidHours: 24, totals: { totalINR: 7_400, total: 66 } } as never));
 		expect(page.linkValidUntil()).toMatch(/ord_valid_until_hours.*24/);
+		// The button names what the request asks for, in the order's own currency.
+		page.method.set('paymentLink');
+		expect(page.placeWords()).toBe('ord_place_request_amount(£66.00)');
 		expect(page.mrpLine({ mrpINR: 9_800, unitPriceINR: 6_800, unitPrice: 61 } as never)).toContain('£');
 		quote.set(undefined);
+		expect(page.placeWords()).toBe('ord_place_paymentLink');
 		expect(page.linkValidUntil()).toBe('');
 		expect(page.shipWhy()).toBeNull();
 		expect(page.refusalWords({ code: 'C', refusal: 'doesNotCombine' })).toBe(

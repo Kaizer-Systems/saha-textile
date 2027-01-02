@@ -3,7 +3,16 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { COUNTER_CODES, COUNTER_NAMED, counterProblemKey, counterRefusalKey } from './counter-refusal';
+import { refusedDay } from '@core/date-rules/day-limits.testing';
+
+import {
+	COUNTER_CODES,
+	COUNTER_NAMED,
+	counterProblem,
+	counterProblemKey,
+	counterRefusalKey,
+	unpricedReason,
+} from './counter-refusal';
 
 describe('the words of a counter refusal', () => {
 	it.each(['en', 'bn'])('has a sentence for every code, in %s', (lang) => {
@@ -47,6 +56,37 @@ describe('the words of a counter refusal', () => {
 		expect(
 			counterProblemKey('counter_sale_already_made', { number: 'ST-9', invoice: 'TI/26-27/000154' }).params,
 		).toEqual({ number: 'ST-9', invoice: 'TI/26-27/000154' });
+	});
+
+	it('says a leaf of a paper book as the book’s own page does, and a refused day with the days that work', () => {
+		const known = (key: string) => (key.startsWith('pbk_problem_leaf') ? 'words' : key);
+		const refused = (code: string, params: object) => ({
+			error: { issues: [{ path: '', code, message: 'x', params }] },
+		});
+		expect(counterProblem(refused('leaf_used', { number: 'HB/0041', order: 'ST-9' }), known)).toEqual({
+			key: 'pbk_problem_leaf_used',
+			params: { number: 'HB/0041', order: 'ST-9' },
+		});
+		expect(counterProblem(refusedDay('paperLeaf.day', '2027-11-28', 'after_today'), known).key).toMatch(
+			/^date_refused_/,
+		);
+		expect(counterProblem({ error: { message: 'cash_handed_short' } }, known).key).toBe(
+			'counter_problem_cash_handed_short',
+		);
+		// No network: it says to try again.
+		expect(counterProblem(new Error('down'), known).key).toBe('something_went_wrong_please_try_again');
+	});
+
+	it('says why a bill has no price only when the API said so', () => {
+		const words = { translate: (key: string) => (key.startsWith('pbk_problem_leaf') ? 'words' : key) } as never;
+		const reason = (message: string) => unpricedReason({ error: { message } }, words)?.key;
+		expect(['location_unknown', 'leaf_used'].map(reason)).toEqual([
+			'counter_problem_location_unknown',
+			'pbk_problem_leaf_used',
+		]);
+		expect(
+			[null, new Error('down'), { error: { error: { issues: [] } } }].map((e) => unpricedReason(e, words)),
+		).toEqual([null, null, null]);
 	});
 
 	it('takes the returns screens’, the invoice’s and the cash screens’ words for theirs', () => {

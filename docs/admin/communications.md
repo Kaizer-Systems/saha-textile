@@ -4,7 +4,7 @@ wide: true
 description: The Settings › Communications screen, the list of messages and channels, the rules the API applies to each switch, and how every sender obeys them.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/communication-use.ts
     - packages/core-domain/src/communications/communication-rules.ts
@@ -50,7 +50,7 @@ The emails of the tax invoice and of the payment reminder start on, as every oth
 - **Red and unavailable cells** are refused (`locked`, `unavailable`).
 - **Code rows** (sign-up, sign-in, code before a sensitive change, code to a new email or mobile number): email cannot be turned off (`email_required`), and SMS and WhatsApp cannot both be off (`phone_channel_required`).
 
-A refusal is a domain refusal: `400` with one issue whose `path` is `request` and whose `code` is the rule. The page shows its own translated sentence for each code. Every change that moves a switch writes an audit row, `communication.switch.change`, with the cell, the old and new state and whether a password was confirmed. The password itself is never stored or logged.
+A refusal is a domain refusal: `400` with one issue whose `path` is `request` and whose `code` is the rule. The page shows its own translated sentence for each code. Every change that moves a switch writes an audit row in the same step, `communication.switch.change`, with the cell, the old and new state and whether a password was confirmed. The password itself is never stored or logged.
 
 ## Senders obey the switches
 

@@ -2,6 +2,7 @@ import { Order, OrderSettings, type OrderPayment, type PaymentRequest, Shipment 
 import { describe, expect, it } from 'vitest';
 
 import { PaymentRequestsService, hashPayToken } from '../src/admin-orders/payment-requests.service';
+import type { OrderPictures } from '../src/orders/order-pictures';
 import { cancelClaims } from './payment-request-claims';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -62,7 +63,7 @@ const order = Order.parse({
 
 function harness(
 	gatewayPayments: Array<{ gatewayReference: string; amountMinor: number }> = [],
-	stored: { order?: Order; parcels?: Shipment[] } = {},
+	stored: { order?: Order; parcels?: Shipment[]; pictures?: Pick<OrderPictures, 'today'> } = {},
 ) {
 	const requests: PaymentRequest[] = [];
 	const payments: OrderPayment[] = [];
@@ -146,6 +147,7 @@ function harness(
 		stored.parcels
 			? ({ listByOrder: async (id: string) => (id === 'ord_1' ? stored.parcels : []) } as never)
 			: undefined,
+		stored.pictures,
 	);
 	return { svc, requests, payments, cancelled, settled, sent, tells };
 }
@@ -291,6 +293,8 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 				channel: 'sms',
 				templateKey: 'order_payment_link',
 				destination: '+91 9830012345',
+				// The key the order's history finds it by.
+				idempotencyKey: `order:ord_1:order_payment_link:sms:${request.id}:1`,
 				// Readable for the email: what the link asks, and its end in India time.
 				variables: { total: '₹30,000', valid_until: '27 Nov 2026, 11:30 India time' },
 			},
@@ -335,6 +339,19 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 				},
 			},
 		]);
+	});
+
+	it('sends the email with the lines’ photos as they are today', async () => {
+		const pictures = {
+			today: async (one: Order) => ({
+				...one,
+				lines: one.lines.map((line) => ({ ...line, imageUrl: 'https://cdn.example.test/new.webp' })),
+			}),
+		};
+		const { svc, sent } = harness([], { pictures });
+		const request = await svc.create('ord_1', { amountINR: 30_000, revision: 0 }, actor, NOW);
+		await svc.sendMessage('ord_1', request.id, 'email', actor, NOW);
+		expect(sent).toMatchObject([{ variables: { items: [{ image: 'https://cdn.example.test/new.webp' }] } }]);
 	});
 
 	it('sends the email’s rows for a part payment on a split order: version 1.0 still reads only what it did', async () => {

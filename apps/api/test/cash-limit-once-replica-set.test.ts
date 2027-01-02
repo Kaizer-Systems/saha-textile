@@ -27,6 +27,7 @@ import { CashReceiptLimit } from '../src/cash/cash-receipt-limit';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
 import { BusinessesService } from '../src/orders-setup/businesses.service';
 
+import { cashPaymentsOver } from './cash-box-people';
 import { cashChart } from './cash-memory';
 import { NO_OPENINGS } from './no-openings';
 
@@ -218,6 +219,9 @@ function copy() {
 		adminOrders,
 		null,
 		limit,
+		undefined,
+		// No cash ledger here is a location's box, so anybody may use it.
+		cashPaymentsOver(async () => []),
 	);
 	return { adminOrders, receipts, accounts, disputes };
 }

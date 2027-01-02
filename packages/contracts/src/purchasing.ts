@@ -5,12 +5,13 @@ import {
 	EnteredINR,
 	hasAtMostTwoDecimals,
 	Id,
+	IsoDate,
 	IsoDateTime,
-	isCalendarDate,
 	LINE_UNITS_MAX,
 	PriceINR,
 	UNIT_PRICE_INR_MAX,
 } from './common';
+import { DetailChange, DetailRow } from './dated-details';
 import { Gstin, GstStateCode, HsnCode, OUTSIDE_INDIA_STATE, Pan, UdyamNumber } from './gst';
 import { ShopOnDocument } from './shop-details';
 
@@ -23,12 +24,13 @@ import { ShopOnDocument } from './shop-details';
  * sold by the metre (P11). Money is rupees with two decimals; the server works it out.
  */
 
-/** A calendar date with no time, `YYYY-MM-DD` (bill dates, due dates, books-closed date). */
-export const IsoDate = z
-	.string()
-	.regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' })
-	.refine(isCalendarDate, { message: 'date_shape' });
-export type IsoDate = z.infer<typeof IsoDate>;
+export { IsoDate };
+
+/**
+ * A day as a saved record holds it. A day is judged when it is written (`IsoDate`, the date rules), never when it is
+ * read: 31 June could be saved before 19 December 2026, and such an entry still has to open to be put right.
+ */
+export const SavedDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' });
 
 /** A stock quantity in the product's unit (pieces, or tenths of a metre). */
 export const StockUnits = z.number().int();
@@ -122,6 +124,19 @@ export const SupplierMsme = z.object({
 });
 export type SupplierMsme = z.infer<typeof SupplierMsme>;
 
+/**
+ * What papers print of a business or a supplier, from a day on ("When a detail changes", approved 31 Dec 2026). One
+ * record is both, so both forms write these rows.
+ */
+export const PartyDetails = DetailRow.extend({
+	legalName: z.string(),
+	gstin: z.string().nullable(),
+	pan: z.string().nullable(),
+	stateCode: z.string(),
+	address: SupplierAddress,
+});
+export type PartyDetails = z.infer<typeof PartyDetails>;
+
 export const Supplier = z.object({
 	id: Id,
 	legalName: z.string(),
@@ -163,6 +178,10 @@ export const Supplier = z.object({
 	notes: z.string().nullable(),
 	active: z.boolean(),
 	taxType: PurchaseTaxType,
+	/** Every earlier name, GSTIN and address with the day it held from; absent before the first change. */
+	details: z.array(PartyDetails).optional(),
+	/** Raised by every save of either form: a save over somebody else's newer one is refused. */
+	revision: z.number().int().nonnegative().optional(),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 });
@@ -200,6 +219,10 @@ export const SupplierWrite = z
 		msme: SupplierMsme.nullable().optional(),
 		notes: OptionalText(1000),
 		active: z.boolean().default(true),
+		/** The copy that was edited; asked when a saved supplier is changed. */
+		revision: z.number().int().nonnegative().optional(),
+		/** What kind of change a new name, GSTIN or address is; asked when papers carry the old one. */
+		change: DetailChange.nullable().optional(),
 	})
 	.superRefine((value, ctx) => {
 		if (value.kind !== 'unregistered' && !value.gstin) {
@@ -454,7 +477,8 @@ export const SupplierOnPaper = z.object({
 	address: z.object({ line: z.string(), city: z.string(), pin: z.string() }),
 	phone: z.string().nullable(),
 	email: z.string().nullable(),
-	copied: z.enum(['atIssue', 'atMigration']),
+	/** `beforeChange`: a draft that was left out when the supplier's details changed goes out with the ones from before. */
+	copied: z.enum(['atIssue', 'atMigration', 'beforeChange']),
 });
 export type SupplierOnPaper = z.infer<typeof SupplierOnPaper>;
 
@@ -485,6 +509,8 @@ export const PurchaseOrder = z.object({
 	shopSnapshot: ShopOnDocument.nullable().default(null),
 	/** C-04: the supplier as the order was first sent to them; a re-send and every later print show it. */
 	supplierOnPaper: SupplierOnPaper.nullable().optional(),
+	/** Ticked when the supplier's details changed: the next sending carries the ones of its day. */
+	sendNewDetails: z.boolean().optional(),
 	closedAt: IsoDateTime.nullable(),
 	closedReason: z.string().nullable(),
 	linkedEntryIds: z.array(Id),
@@ -524,6 +550,10 @@ export const PurchaseOrderWrite = z.object({
 	version: z.number().int().optional(),
 });
 export type PurchaseOrderWrite = z.infer<typeof PurchaseOrderWrite>;
+
+/** `PUT /admin/purchase-orders/:id`: a change always names the version the form loaded. */
+export const PurchaseOrderUpdate = PurchaseOrderWrite.extend({ version: z.number().int() });
+export type PurchaseOrderUpdate = z.infer<typeof PurchaseOrderUpdate>;
 
 export const PurchaseOrderSend = z.object({
 	via: z.enum(['email', 'pdf']),
@@ -694,6 +724,38 @@ export const BusinessSetOffShare = z.object({
 });
 export type BusinessSetOffShare = z.infer<typeof BusinessSetOffShare>;
 
+/**
+ * One item of a bill entered after a stock count that had its goods in hand already (developer, 26 Dec 2026). The bill
+ * took the place of `units` the count had found over, so they are counted once, at the bill's cost.
+ */
+export const EntryAgainstCount = z.object({
+	countId: Id,
+	/** Copied values, kept as issued on purpose: the count's number and the day the item was counted. */
+	number: z.string(),
+	day: IsoDate,
+	variantId: Id,
+	units: z.number().int().positive(),
+	/** What of the count's gain was turned back; null for anyone without `stock.cost`. */
+	gainINR: z.number().nonnegative().nullable(),
+	/** The count's cost layer they came off, and the bill's layers that stand in for those already gone from it. */
+	countLayerId: Id,
+	swapped: z.array(z.object({ layerId: Id, units: z.number().int().positive() })),
+});
+export type EntryAgainstCount = z.infer<typeof EntryAgainstCount>;
+
+/** An item of a bill that a stock count after its goods' day didn't see: it came into stock, and is counted again. */
+export const EntryCountAgain = z.object({
+	variantId: Id,
+	units: z.number().int().positive(),
+	countId: Id,
+	/** Copied values, kept as issued on purpose: the count's number and the day the item was counted. */
+	countNumber: z.string(),
+	countDay: IsoDate,
+	/** The posted count that counted it since, set and taken off in that count's own transaction; null while it waits. */
+	countedIn: Id.nullable(),
+});
+export type EntryCountAgain = z.infer<typeof EntryCountAgain>;
+
 export const PurchaseEntry = z.object({
 	id: Id,
 	number: z.string().nullable(),
@@ -748,6 +810,10 @@ export const PurchaseEntry = z.object({
 	voidedAt: IsoDateTime.nullable(),
 	voidReason: z.string().nullable(),
 	returnDraftIds: z.array(Id),
+	/** The stock counts that had its goods already, as pieces found over, and what each gave up to it. */
+	againstCounts: z.array(EntryAgainstCount).optional(),
+	/** Its items a stock count after the goods' day didn't see: on the list to count again until one counts them. */
+	countAgain: z.array(EntryCountAgain).optional(),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 	updatedBy: Id.nullable().default(null),
@@ -763,8 +829,39 @@ export type PurchaseEntry = z.infer<typeof PurchaseEntry>;
 export const PurchaseEntryBooked = z.object({ on: IsoDate, inputTaxClaimedOn: IsoDate.nullable() });
 export type PurchaseEntryBooked = z.infer<typeof PurchaseEntryBooked>;
 
-/** One entry as its page reads it: the entry, and where a late one was booked. */
-export const PurchaseEntryRead = PurchaseEntry.extend({ booked: PurchaseEntryBooked.nullable().default(null) });
+/** A month in a purchase's answer, `YYYY-MM`: worked out here and never sent in, so a person is never refused by it. */
+const Month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+/**
+ * The two places a supplier's bill goes, which a late one can part (developer, 26 Dec 2026): its day in the books and the
+ * return its GST credit is claimed in. Worked out each time it is read, never kept.
+ */
+export const PurchaseTwoPlaces = z.object({
+	/** The day the goods came, while the books take it there; null when they don't, and before they are set up. */
+	booksOn: IsoDate.nullable(),
+	/** Whether that day's month still takes purchases (a posted bill's month may have been shut since). */
+	booksOpen: z.boolean(),
+	/** The return its credit is claimed in (a quarter by its last month); null with no credit, or none left to claim. */
+	creditIn: Month.nullable(),
+	/** The return its credit would have been in, filed already; null when it goes there. */
+	filedMonth: Month.nullable(),
+});
+export type PurchaseTwoPlaces = z.infer<typeof PurchaseTwoPlaces>;
+
+/** The two days of a bill being entered; the credit needs its supplier and the place its goods came to as well. */
+export const PurchaseTwoPlacesQuery = z.object({
+	billDate: IsoDate,
+	goodsReceivedOn: IsoDate,
+	supplierId: Id.optional(),
+	locationId: Id.optional(),
+});
+export type PurchaseTwoPlacesQuery = z.infer<typeof PurchaseTwoPlacesQuery>;
+
+/** One entry as its page reads it: the entry, where a late one was booked, and a posted one's two places. */
+export const PurchaseEntryRead = PurchaseEntry.extend({
+	booked: PurchaseEntryBooked.nullable().default(null),
+	twoPlaces: PurchaseTwoPlaces.nullable().default(null),
+});
 export type PurchaseEntryRead = z.infer<typeof PurchaseEntryRead>;
 
 export const PurchaseEntryLineWrite = z.object({
@@ -871,8 +968,51 @@ export const PurchasePost = z.object({
 	 * when the goods-received month is shut for purchases. The entry keeps its bill and goods-received dates.
 	 */
 	bookOn: IsoDate.nullable().optional(),
+	/**
+	 * Whether goods that came on the very day of a stock count were counted. Asked only when that count found some of
+	 * them over; the preview says so (`PurchaseCountMet.asks`), and posting without the answer is refused.
+	 */
+	counted: z.boolean().nullable().optional(),
 });
 export type PurchasePost = z.infer<typeof PurchasePost>;
+
+/** The answer the posting window already has, for its preview. */
+export const PurchasePostPreviewQuery = z.object({ counted: z.enum(['true', 'false']).optional() });
+export type PurchasePostPreviewQuery = z.infer<typeof PurchasePostPreviewQuery>;
+
+/** An item of the bill that a posted stock count counted on or after the day its goods came, before it is posted. */
+export const PurchaseCountMet = z.object({
+	variantId: Id,
+	sku: z.string(),
+	soldBy: z.enum(['piece', 'metre']),
+	/** How many of it the bill brings. */
+	units: z.number().int().positive(),
+	/** The count, and the day it counted the item. */
+	number: z.string(),
+	day: IsoDate,
+	/** What the count still has over, what of it the bill takes the place of, and what the count didn't see. */
+	found: z.number().int().nonnegative(),
+	takes: z.number().int().nonnegative(),
+	unseen: z.number().int().nonnegative(),
+	/** The count's gain on `takes`, turned back; null for anyone without `stock.cost`. */
+	gainINR: z.number().nonnegative().nullable(),
+	/** The goods came on the count's own day and it found some over: a person says whether they were counted. */
+	asks: z.boolean(),
+});
+export type PurchaseCountMet = z.infer<typeof PurchaseCountMet>;
+
+/** One item to count again: goods a stock count didn't see, whose bill was entered after it. */
+export const CountAgainItem = z.object({
+	item: PurchaseItemOption,
+	locationId: Id.nullable(),
+	units: z.number().int().positive(),
+	entryId: Id,
+	entryNumber: z.string().nullable(),
+	goodsOn: IsoDate,
+	countNumber: z.string(),
+	countDay: IsoDate,
+});
+export type CountAgainItem = z.infer<typeof CountAgainItem>;
 
 export const PurchaseVoid = z.object({ reason: z.string().trim().min(3).max(500) });
 export type PurchaseVoid = z.infer<typeof PurchaseVoid>;
@@ -944,6 +1084,7 @@ export const PurchaseImportRow = z.object({
 	quantity: z.number(),
 	unitPriceINR: z.number(),
 	hsn: z.string().trim().max(10).default(''),
+	/** Null when the sheet gives none; below nothing when it gives one that can't be read, which is named as a problem. */
 	gstRatePct: z.number().nullable().default(null),
 });
 export type PurchaseImportRow = z.infer<typeof PurchaseImportRow>;
@@ -957,7 +1098,13 @@ export const PurchaseImportResult = z.object({
 			code: z.string(),
 			result: z.enum(['ready', 'needs_product', 'problem']),
 			problem: z
-				.enum(['repeated_at_other_price', 'quantity_below_one', 'price_invalid', 'blocked_product'])
+				.enum([
+					'repeated_at_other_price',
+					'quantity_below_one',
+					'price_invalid',
+					'gst_rate_invalid',
+					'blocked_product',
+				])
 				.nullable(),
 			match: PurchaseItemOption.nullable(),
 			quantity: z.number(),
@@ -1346,6 +1493,10 @@ export const PurchaseReturnWrite = z.object({
 });
 export type PurchaseReturnWrite = z.infer<typeof PurchaseReturnWrite>;
 
+/** `PUT /admin/purchase-returns/:id`: a change always names the version the form loaded. */
+export const PurchaseReturnUpdate = PurchaseReturnWrite.extend({ version: z.number().int() });
+export type PurchaseReturnUpdate = z.infer<typeof PurchaseReturnUpdate>;
+
 export const PurchaseReturnSend = z.object({
 	courier: OptionalText(80),
 	docket: OptionalText(80),
@@ -1531,7 +1682,6 @@ export const InventorySettings = z.object({
 	priceChangeWarnPct: z.number().min(0).max(500).default(10),
 	marginFloorPct: z.number().min(0).max(100).default(20),
 	heldReminderDays: z.number().int().min(1).max(365).default(21),
-	booksClosedUpTo: IsoDate.nullable().default(null),
 	unpaidAlertDays: z.number().int().min(1).max(365).default(150),
 	defaultPaymentTermsDays: z.number().int().min(0).max(365).default(30),
 	/** Kept so settings saved before §1 still read; new orders take `defaultDeliverToLocationId`. */
@@ -1587,11 +1737,20 @@ export const InventorySettingsWrite = InventorySettings.omit({
 }).extend({
 	/** `updatedAt` of the copy the page read: saved only over that one, so nobody's change is lost. Null: never saved. */
 	expectedUpdatedAt: IsoDateTime.nullable(),
+	/** The last day purchases and stock are closed up to (ruling 25: it sets the month locks); null opens them all. */
+	booksClosedUpTo: IsoDate.nullable().default(null),
+	/**
+	 * The day the page showed. Locks also change on Accounts › Periods and locks, so a day that is no longer the one
+	 * shown is changed by nobody; left out by a page of an older version, which can then change nothing about it.
+	 */
+	booksClosedSeen: IsoDate.nullable().optional(),
 });
 export type InventorySettingsWrite = z.infer<typeof InventorySettingsWrite>;
 
 /** x02 as the admin reads it: the settings, the step roles' names, and whether this reader may change the steps. */
 export const InventorySettingsView = InventorySettings.extend({
+	/** Read from the month locks of purchases and stock at every reading, never kept: the last day both are shut up to. */
+	booksClosedUpTo: IsoDate.nullable().default(null),
 	stepRoleLabels: z.record(z.string(), z.string()).default({}),
 	canChangeSteps: z.boolean().default(false),
 });

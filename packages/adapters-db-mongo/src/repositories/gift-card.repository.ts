@@ -19,6 +19,7 @@ import {
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { CustomerModel } from '../models/customer.model';
 import {
 	GiftCardDesignModel,
 	GiftCardEntryModel,
@@ -190,13 +191,43 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 		return typeof doc?.['codeSealed'] === 'string' ? doc['codeSealed'] : null;
 	}
 
+	/** The accounts that hold a card and are named like this today. Read from the cards: far fewer hold one than have an account. */
+	private async holdersNamed(text: RegExp): Promise<string[]> {
+		const found = await GiftCardModel.aggregate<{ _id: string }>([
+			{ $match: { 'heldBy.customerId': { $type: 'string' } } },
+			{ $group: { _id: '$heldBy.customerId' } },
+			{
+				$lookup: {
+					from: CustomerModel.collection.name,
+					localField: '_id',
+					foreignField: '_id',
+					pipeline: [{ $match: { displayName: text, status: { $ne: 'deleted' } } }, { $project: { _id: 1 } }],
+					as: 'account',
+				},
+			},
+			{ $match: { 'account.0': { $exists: true } } },
+			{ $project: { _id: 1 } },
+		]).exec();
+		return found.map((account) => account._id);
+	}
+
 	async listCards(query: GiftCardListQuery): Promise<{ items: GiftCard[]; total: number }> {
 		const search = query.search.trim();
 		const text = search ? new RegExp(escape(search), 'i') : null;
+		// A holder is found by the name their account has now, and by the one the card was added under.
+		const named = text ? await this.holdersNamed(text) : [];
 		const filter = {
 			...filterQuery(query.filter, query.soonUntil),
 			...(text
-				? { $or: [{ last4: text }, { 'boughtBy.name': text }, { 'heldBy.name': text }, { orderNumber: text }] }
+				? {
+						$or: [
+							{ last4: text },
+							{ 'boughtBy.name': text },
+							{ 'heldBy.name': text },
+							{ 'heldBy.customerId': { $in: named } },
+							{ orderNumber: text },
+						],
+					}
 				: {}),
 		};
 		const [docs, total] = await Promise.all([
@@ -532,79 +563,109 @@ function occasionOf(doc: AggregateDoc): GiftCardOccasion {
 	return GiftCardOccasion.parse({ ...rest, id: _id });
 }
 
+/** Settings join a transaction only when the caller hands its context over (see `role.repository.ts`). */
+const within = (context?: TransactionContext) => (context ? sessionFrom(context) : undefined);
+
 /** Sets each document's position to its place in `ids`. */
-async function reorder(target: typeof GiftCardDesignModel, ids: readonly string[]): Promise<void> {
+async function reorder(
+	target: typeof GiftCardDesignModel,
+	ids: readonly string[],
+	context?: TransactionContext,
+): Promise<void> {
 	await target.bulkWrite(
 		ids.map((id, position) => ({ updateOne: { filter: { _id: id }, update: { $set: { position } } } })),
+		{ session: within(context) },
 	);
 }
 
 /** The gift card product's occasions and their designs, and Settings › Gift cards, in Mongo. */
 export class MongoGiftCardDesignRepository implements GiftCardDesignRepository {
-	async listOccasions(): Promise<GiftCardOccasion[]> {
-		const docs = await GiftCardOccasionModel.find({}).sort({ position: 1, _id: 1 }).lean<AggregateDoc[]>().exec();
+	async listOccasions(context?: TransactionContext): Promise<GiftCardOccasion[]> {
+		const docs = await GiftCardOccasionModel.find({})
+			.sort({ position: 1, _id: 1 })
+			.session(within(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(occasionOf);
 	}
 
-	async getOccasion(id: string): Promise<GiftCardOccasion | null> {
-		const doc = await GiftCardOccasionModel.findById(id).lean<AggregateDoc>().exec();
+	async getOccasion(id: string, context?: TransactionContext): Promise<GiftCardOccasion | null> {
+		const doc = await GiftCardOccasionModel.findById(id)
+			.session(within(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? occasionOf(doc) : null;
 	}
 
-	async insertOccasion(occasion: GiftCardOccasion): Promise<GiftCardOccasion> {
+	async insertOccasion(occasion: GiftCardOccasion, context?: TransactionContext): Promise<GiftCardOccasion> {
 		const { id, ...rest } = occasion;
-		await GiftCardOccasionModel.create({ _id: id, ...rest });
+		await GiftCardOccasionModel.create([{ _id: id, ...rest }], { session: within(context) });
 		return occasion;
 	}
 
-	async saveOccasion(occasion: GiftCardOccasion): Promise<GiftCardOccasion> {
+	async saveOccasion(occasion: GiftCardOccasion, context?: TransactionContext): Promise<GiftCardOccasion> {
 		const { id, ...rest } = occasion;
-		await GiftCardOccasionModel.replaceOne({ _id: id }, rest).exec();
+		await GiftCardOccasionModel.replaceOne({ _id: id }, rest, { session: within(context) }).exec();
 		return occasion;
 	}
 
-	reorderOccasions(ids: readonly string[]): Promise<void> {
-		return reorder(GiftCardOccasionModel, ids);
+	reorderOccasions(ids: readonly string[], context?: TransactionContext): Promise<void> {
+		return reorder(GiftCardOccasionModel, ids, context);
 	}
 
-	async list(occasionId?: string): Promise<GiftCardDesign[]> {
+	async list(occasionId?: string, context?: TransactionContext): Promise<GiftCardDesign[]> {
 		const docs = await GiftCardDesignModel.find(occasionId ? { occasionId } : {})
 			.sort({ position: 1, _id: 1 })
+			.session(within(context) ?? null)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map(designOf);
 	}
 
-	async get(id: string): Promise<GiftCardDesign | null> {
-		const doc = await GiftCardDesignModel.findById(id).lean<AggregateDoc>().exec();
+	async get(id: string, context?: TransactionContext): Promise<GiftCardDesign | null> {
+		const doc = await GiftCardDesignModel.findById(id)
+			.session(within(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? designOf(doc) : null;
 	}
 
-	async insert(design: GiftCardDesign): Promise<GiftCardDesign> {
+	async insert(design: GiftCardDesign, context?: TransactionContext): Promise<GiftCardDesign> {
 		const { id, ...rest } = design;
-		await GiftCardDesignModel.create({ _id: id, ...rest });
+		await GiftCardDesignModel.create([{ _id: id, ...rest }], { session: within(context) });
 		return design;
 	}
 
-	async save(design: GiftCardDesign): Promise<GiftCardDesign> {
+	async save(design: GiftCardDesign, context?: TransactionContext): Promise<GiftCardDesign> {
 		const { id, ...rest } = design;
-		await GiftCardDesignModel.replaceOne({ _id: id }, rest).exec();
+		await GiftCardDesignModel.replaceOne({ _id: id }, rest, { session: within(context) }).exec();
 		return design;
 	}
 
-	reorder(ids: readonly string[]): Promise<void> {
-		return reorder(GiftCardDesignModel, ids);
+	async namesFile(key: string): Promise<boolean> {
+		const places = ['art', 'history'].flatMap((art) => [`${art}.assetId`, `${art}.masterKey`, `${art}.sizes.key`]);
+		return !!(await GiftCardDesignModel.exists({ $or: places.map((place) => ({ [place]: key })) }));
 	}
 
-	async settings(): Promise<GiftCardSettings | null> {
-		const doc = await GiftCardSettingModel.findById(SETTINGS_ID).lean<AggregateDoc>().exec();
+	reorder(ids: readonly string[], context?: TransactionContext): Promise<void> {
+		return reorder(GiftCardDesignModel, ids, context);
+	}
+
+	async settings(context?: TransactionContext): Promise<GiftCardSettings | null> {
+		const doc = await GiftCardSettingModel.findById(SETTINGS_ID)
+			.session(within(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		if (!doc) return null;
 		const { _id: _id, ...rest } = doc;
 		return GiftCardSettings.parse(rest);
 	}
 
-	async saveSettings(settings: GiftCardSettings): Promise<GiftCardSettings> {
-		await GiftCardSettingModel.replaceOne({ _id: SETTINGS_ID }, settings, { upsert: true }).exec();
+	async saveSettings(settings: GiftCardSettings, context?: TransactionContext): Promise<GiftCardSettings> {
+		await GiftCardSettingModel.replaceOne({ _id: SETTINGS_ID }, settings, {
+			upsert: true,
+			session: within(context),
+		}).exec();
 		return settings;
 	}
 }

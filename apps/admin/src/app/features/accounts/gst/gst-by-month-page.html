@@ -4,33 +4,35 @@
 	[title]="'gst_by_month_title'"
 >
 	<div class="d-flex align-items-center justify-content-end mb-3 flex-wrap gap-2">
-		<input
-			class="form-control w-auto"
-			id="gst_month_from"
-			type="month"
-			[attr.aria-label]="'gst_from' | transloco"
-			[ngModel]="from()"
-			(ngModelChange)="from.set($event)"
+		<app-date-box
+			boxId="gst_month_from"
+			field="booksView.month"
+			[label]="'gst_from' | transloco"
+			[required]="true"
+			[(value)]="from"
 		/>
-		<input
-			class="form-control w-auto"
-			id="gst_month_to"
-			type="month"
-			[attr.aria-label]="'gst_to' | transloco"
-			[ngModel]="to()"
-			(ngModelChange)="to.set($event)"
+		<app-date-box
+			boxId="gst_month_to"
+			field="booksView.month"
+			[label]="'gst_to' | transloco"
+			[required]="true"
+			[start]="from()"
+			[(value)]="to"
 		/>
-		<select
-			class="form-select w-auto"
+		<select2
+			class="custom-select min-w-cls keep-case"
 			id="gst_month_registration"
-			[attr.aria-label]="'gst_registration' | transloco"
-			[ngModel]="registrationId()"
-			(ngModelChange)="registrationId.set($event)"
+			[title]="'gst_registration' | transloco"
+			[value]="registrationId()"
+			(update)="registrationId.set($any($event.value))"
 		>
 			@for (r of active(); track r.id) {
-			<option [value]="r.id">GSTIN: {{ r.gstin }}</option>
+			<ng-option
+				[value]="r.id"
+				[label]="'GSTIN: ' + r.gstin"
+			/>
 			}
-		</select>
+		</select2>
 		<button
 			type="button"
 			class="btn btn-outline"
@@ -42,6 +44,9 @@
 			{{ 'export' | transloco }}
 		</button>
 	</div>
+	@if (unread(); as failed) {
+	<app-read-failed (again)="failed.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
 			class="all-package theme-table no-footer table"
@@ -83,7 +88,7 @@
 						<small class="d-block text-muted">{{ split(r.carried) }}</small>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (answered()) {
 				<tr>
 					<td
 						colspan="6"
@@ -92,9 +97,10 @@
 						{{ 'gst_by_month_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<small class="help-text d-block">{{ 'gst_by_month_help' | transloco }}</small>
 </app-page-wrapper>

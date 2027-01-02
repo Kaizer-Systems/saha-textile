@@ -5,6 +5,7 @@ import type {
 	GstReturnFiling,
 	JournalVoucher,
 	Ledger,
+	OldDaySignOff,
 	PeriodLock,
 	VoucherDraft,
 	VoucherKind,
@@ -24,15 +25,35 @@ import type { PlaceSet } from '../locations/location-rules';
  */
 export interface GeneralLedgerRepository {
 	chart(): Promise<ChartOfAccounts>;
+	/** The chart as the step of `context` sees it: what the step itself added to it included. */
+	chartIn(context: TransactionContext): Promise<ChartOfAccounts>;
 	/** First run only: writes the starting chart when there is none (a second call changes nothing). */
 	seedChart(chart: ChartOfAccounts): Promise<boolean>;
-	saveGroup(group: AccountGroup): Promise<void>;
-	/** Refused with `StaleRevisionError` when `expectedUpdatedAt` no longer matches. */
-	saveLedger(ledger: Ledger, expectedUpdatedAt: string | null): Promise<void>;
+	saveGroup(group: AccountGroup, context?: TransactionContext): Promise<void>;
+	/** A new ledger, saved with the step of `context`. Refused with `StaleRevisionError` when its id or key is taken. */
+	addLedger(ledger: Ledger, context: TransactionContext): Promise<void>;
+	/**
+	 * A change to a ledger, saved with the step of `context`. Refused with `StaleRevisionError` when `expectedUpdatedAt`
+	 * no longer matches.
+	 */
+	changeLedger(ledger: Ledger, expectedUpdatedAt: string, context: TransactionContext): Promise<void>;
+	/** The ledgers of these groups as the step of `context` sees them: its own, and nobody else's saved since it began. */
+	ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]>;
+	/** These ledgers, as the step of `context` sees them. */
+	ledgersOf(ids: readonly string[], context: TransactionContext): Promise<Ledger[]>;
+	/** New ledgers in one go, saved with the step of `context`; nobody else sees them before that step is saved. */
+	addLedgers(ledgers: readonly Ledger[], context: TransactionContext): Promise<void>;
 	findVoucherByKey(idempotencyKey: string, context?: TransactionContext): Promise<JournalVoucher | null>;
 	/** Writes the voucher and one line row per line; a repeated idempotency key throws `duplicate_voucher_key`. */
 	insertVoucher(voucher: JournalVoucher, context?: TransactionContext): Promise<void>;
 	markReversed(voucherId: string, reversedById: string, context?: TransactionContext): Promise<void>;
+	/**
+	 * Takes these entries for the bank line being matched to them in this transaction: a write on the records an edit, a
+	 * reversal and any other line's match share, so of two at one moment the second starts again and reads what the
+	 * first one did. Nothing of the entry itself changes. False when a later version took one's place, or one isn't
+	 * there: the match is refused then.
+	 */
+	claimForBankLine(voucherIds: readonly string[], context: TransactionContext): Promise<boolean>;
 	/**
 	 * E1: the version a later one replaces, with the voucher that reverses it: both become `replaced` (they and their
 	 * line rows leave the lists and statements, never the balances), and the earlier version names its successor and
@@ -66,7 +87,7 @@ export interface GeneralLedgerRepository {
 	 * special meaning: "every location" is said in so many words and an empty list reads nothing (audit IB-1: an
 	 * empty list read as "no filter" showed every location's ledger to a person with none).
 	 */
-	balanceBefore(ledgerId: string, day: string, locations: PlaceSet): Promise<number>;
+	balanceBefore(ledgerId: string, day: string, locations: PlaceSet, context?: TransactionContext): Promise<number>;
 	statementLines(ledgerId: string, from: string, to: string, locations: PlaceSet): Promise<StatementLine[]>;
 	/** Debit minus credit of every ledger up to and including a day (Q1 balances), at a set of locations. */
 	/** Year-closing entries (T3) never count here, so every report reads a closed year as it was. */
@@ -74,7 +95,7 @@ export interface GeneralLedgerRepository {
 	/** Vouchers set to undo themselves on or before a day and not yet reversed (Q3 reversal date). */
 	dueReversals(day: string): Promise<JournalVoucher[]>;
 	/** Whether any posted line uses the ledger (a used ledger is switched off, never removed). */
-	ledgerInUse(ledgerId: string): Promise<boolean>;
+	ledgerInUse(ledgerId: string, context?: TransactionContext): Promise<boolean>;
 	/** Q3 drafts: not posted, no number. */
 	listDrafts(): Promise<VoucherDraft[]>;
 	getDraft(id: string): Promise<VoucherDraft | null>;
@@ -96,18 +117,43 @@ export interface GeneralLedgerRepository {
 	): Promise<VoucherDraft | null>;
 	/** The vouchers a source posted (its own and their reversals), oldest first. */
 	vouchersOfSource(type: string, id: string, context?: TransactionContext): Promise<JournalVoucher[]>;
-	/** The vouchers these kinds of source posted between two days and that still stand: not reversed, and no reversal. */
-	standingFrom(types: readonly string[], from: string, to: string): Promise<JournalVoucher[]>;
+	/**
+	 * The vouchers these kinds of source posted between two days and that still stand: not reversed, and no reversal.
+	 * With `moved`, only those dated off their document's own day (`ownDate`), whose month was shut.
+	 */
+	standingFrom(
+		types: readonly string[],
+		from: string,
+		to: string,
+		only?: { moved: boolean },
+	): Promise<JournalVoucher[]>;
+	/** Every day a posted voucher is dated, as saved, once each. */
+	voucherDays(): Promise<string[]>;
+	/** The vouchers dated on these days that still stand: not reversed, no reversal, and at their latest version. */
+	standingOn(days: readonly string[]): Promise<JournalVoucher[]>;
+}
+
+/** Entries on a day the date rules refuse that can't be undone, signed off with a reason ("Days to put right"). */
+export interface OldDayRepository {
+	signOffs(): Promise<OldDaySignOff[]>;
+	/** Keeps a sign-off; false, with nothing written, when the entry is signed off already. */
+	sign(signOff: OldDaySignOff, context?: TransactionContext): Promise<boolean>;
 }
 
 export interface PeriodLockRepository {
-	list(): Promise<PeriodLock[]>;
+	/** Every row, as the step of `context` sees them. */
+	list(context?: TransactionContext): Promise<PeriodLock[]>;
 	/**
 	 * Saves the rows. A-14: with `expectedAt` (each row's `at` as it was read, null for a month and part with no row,
-	 * keyed `<month>:<part>`), every row is replaced only while it still stands as read, all of them or none (one
-	 * transaction); `StaleRevisionError` when someone changed one meanwhile.
+	 * keyed `<month>:<part>`), every row is replaced only while it still stands as read; `StaleRevisionError` when
+	 * someone changed one meanwhile. All of them or none, in the step of `context`: the months' turns
+	 * (`booksMonthTurn`) are taken in it, so no entry lands in them unseen.
 	 */
-	save(locks: readonly PeriodLock[], expectedAt?: ReadonlyMap<string, string | null>): Promise<void>;
+	save(
+		locks: readonly PeriodLock[],
+		expectedAt: ReadonlyMap<string, string | null> | undefined,
+		context: TransactionContext,
+	): Promise<void>;
 }
 
 /** Who takes a document: a lock as claimed, before anyone asks its holder to let it go. */
@@ -121,18 +167,25 @@ export interface DocumentLockRepository {
 	 */
 	acquire(lock: DocumentLockClaim, staleBefore: string): Promise<DocumentLock>;
 	/** Moves the lock to another person regardless of the holder (a take-over, logged by the caller). */
-	takeOver(lock: DocumentLockClaim): Promise<DocumentLock>;
+	takeOver(lock: DocumentLockClaim, context?: TransactionContext): Promise<DocumentLock>;
 	touch(documentType: string, documentId: string, holderId: string, at: string): Promise<boolean>;
 	release(documentType: string, documentId: string, holderId: string): Promise<void>;
 	/** B7: records that someone asked the holder to let it go; false when nobody holds it. */
-	askRelease(documentType: string, documentId: string, askedBy: string, at: string): Promise<boolean>;
+	askRelease(
+		documentType: string,
+		documentId: string,
+		askedBy: string,
+		at: string,
+		context?: TransactionContext,
+	): Promise<boolean>;
 	/** Brief 26 N2: the documents a person holds, for the worklist row of a release asked of them. */
 	heldBy(holderId: string): Promise<DocumentLock[]>;
 }
 
 /** Returns marked filed (G8): one per GSTIN, return and month. */
 export interface GstReturnRepository {
-	list(): Promise<GstReturnFiling[]>;
+	/** Every filing, as the step of `context` sees them. */
+	list(context?: TransactionContext): Promise<GstReturnFiling[]>;
 	/** Refused with `duplicate_gst_filing` when that return is already marked filed. */
 	insert(filing: GstReturnFiling, context?: TransactionContext): Promise<void>;
 	/** Takes a filing marked by mistake off, as it was read (`at`); false when it no longer stands as read. */
@@ -218,8 +271,8 @@ export interface BooksImportRepository {
 
 export interface YearCloseRepository {
 	get(year: string, context?: TransactionContext): Promise<YearCloseRecord | null>;
-	/** Every year that has a record (C-10: which years are closed or finalised). */
-	list(): Promise<YearCloseRecord[]>;
+	/** Every year that has a record (C-10: which years are closed or finalised), as the step of `context` sees them. */
+	list(context?: TransactionContext): Promise<YearCloseRecord[]>;
 	/**
 	 * Saves the record as its next revision, only while the stored revision is still the record's own (a new record's
 	 * is 0); `StaleRevisionError` otherwise. Answers the record as saved. Joins the caller's transaction when given.
@@ -236,7 +289,11 @@ export interface ExpenseBillRepository {
 		from?: string;
 		to?: string;
 	}): Promise<ExpenseBill[]>;
-	get(id: string): Promise<ExpenseBill | null>;
+	get(id: string, context?: TransactionContext): Promise<ExpenseBill | null>;
+	/** Every day a posted bill is dated, as saved, once each. */
+	postedDays(): Promise<string[]>;
+	/** The posted bills dated on these days. */
+	postedOn(days: readonly string[]): Promise<ExpenseBill[]>;
 	/** Refused with `expense_bill_changed` when the stored version isn't `expectedVersion` (null: a new bill). */
 	save(bill: ExpenseBill, expectedVersion: number | null, context?: TransactionContext): Promise<ExpenseBill>;
 }

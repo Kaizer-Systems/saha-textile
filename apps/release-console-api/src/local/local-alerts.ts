@@ -310,7 +310,12 @@ export class LocalAlerts {
 	evaluate(r: Readings, now = Date.now()): void {
 		if (r.requests) this.requestLog = true;
 		const at = new Date(now).toISOString();
-		const { found, judged } = findings(r);
+		this.store.step(() => this.judge(findings(r), at, new Date(now - KEEP_MS).toISOString()));
+		this.checkedAt = at;
+	}
+
+	/** Alerts that start, change and end with one reading; those that ended before `until` are let go. */
+	private judge({ found, judged }: ReturnType<typeof findings>, at: string, until: string): void {
 		const db = this.store.db();
 		const open = db.prepare('SELECT * FROM alerts WHERE resolved_at IS NULL').all() as unknown as AlertRow[];
 		const seen = new Set<string>();
@@ -338,10 +343,7 @@ export class LocalAlerts {
 		for (const a of open)
 			if (judged.has(a.rule as AlertRule) && !seen.has(`${a.rule}|${a.subject}`))
 				db.prepare('UPDATE alerts SET resolved_at = ? WHERE id = ?').run(at, a.id);
-		db.prepare('DELETE FROM alerts WHERE resolved_at IS NOT NULL AND resolved_at < ?').run(
-			new Date(now - KEEP_MS).toISOString(),
-		);
-		this.checkedAt = at;
+		db.prepare('DELETE FROM alerts WHERE resolved_at IS NOT NULL AND resolved_at < ?').run(until);
 	}
 
 	/**
@@ -350,14 +352,16 @@ export class LocalAlerts {
 	 */
 	acknowledge(id: number, now = Date.now(), by: { device: Told; method: string | null } | null = null): Alert {
 		const at = new Date(now).toISOString();
-		const done = this.store
-			.db()
-			.prepare(
-				'UPDATE alerts SET acknowledged_at = ? WHERE id = ? AND resolved_at IS NULL AND acknowledged_at IS NULL',
-			)
-			.run(at, id);
-		if (Number(done.changes) > 0 && by) this.deliveries.acknowledged(id, by.device, by.method, at);
-		return this.one(id);
+		return this.store.step(() => {
+			const done = this.store
+				.db()
+				.prepare(
+					'UPDATE alerts SET acknowledged_at = ? WHERE id = ? AND resolved_at IS NULL AND acknowledged_at IS NULL',
+				)
+				.run(at, id);
+			if (Number(done.changes) > 0 && by) this.deliveries.acknowledged(id, by.device, by.method, at);
+			return this.one(id);
+		});
 	}
 
 	/** Keeps an open alert out of Attention and the badges for a while (D2.6 Snooze 1 h). */

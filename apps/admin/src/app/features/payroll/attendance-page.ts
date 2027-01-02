@@ -7,6 +7,7 @@ import { NgbModal, NgbOffcanvas, type NgbModalRef } from '@ng-bootstrap/ng-boots
 import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { dayLetter, daysOfMonth, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
@@ -144,6 +145,8 @@ export interface DayForm {
 	outTime: string;
 	reason: string;
 	was: string;
+	/** The day as it was opened, by its version (null: not kept yet); its save goes over that one only. */
+	version: number | null;
 }
 
 /** "10:05" on a day in India, as the instant the API keeps. */
@@ -180,6 +183,8 @@ export function fileBase64(file: Blob): Promise<string> {
 		ToolItemDirective,
 		ToolChoice,
 		TimeBox,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './attendance-page.html',
 })
@@ -284,6 +289,8 @@ export class AttendancePage {
 	readonly days = computed(() => (/^\d{4}-\d{2}$/.test(this.month()) ? daysOfMonth(this.month()) : []));
 	readonly locked = computed(() => !!this.grid.data()?.lockedAt);
 	readonly mayEdit = computed(() => this.auth.permissions().includes('attendance.edit'));
+	/** Whether a change to this person's day applies at once; one's own waits for somebody else. */
+	readonly atOnce = (person: Person) => this.mayEdit() && !person.own;
 	/** Older than whoever reads it may change (Settings › Date rules): the day only shows. */
 	private readonly changeFrom = computed(() => this.grid.data()?.changeFrom ?? '');
 	readonly tooOld = (day: string) => day < this.changeFrom();
@@ -464,31 +471,35 @@ export class AttendancePage {
 				header: [t('payroll_col_name'), ...this.days().map((d) => String(this.dayNumber(d)))],
 				rows: grid.people.map((p) => [p.name, ...this.days().map((d) => this.cell(p, d).letter)]),
 			};
-		if (report === 'late')
+		if (report === 'late') {
+			const late = grid.people.flatMap((p) =>
+				p.days.filter((d) => d.lateMinutes > 0).map((d) => ({ ...d, person: p.employeeId, name: p.name })),
+			);
 			return {
 				...base,
 				header: [t('payroll_col_name'), t('date'), t('att_in'), t('att_late_minutes')],
-				rows: grid.people.flatMap((p) =>
-					p.days
-						.filter((d) => d.lateMinutes > 0)
-						.map((d) => [p.name, d.day, d.inAt ? istTime(d.inAt) : '', d.lateMinutes]),
-				),
+				rows: late.map((d) => [d.name, d.day, d.inAt ? istTime(d.inAt) : '', d.lateMinutes]),
+				groups: late.map((d) => d.person),
 			};
+		}
 		if (report === 'absences') {
 			// Days marked absent, and days on the person's roll nobody marked, up to today (none still to come).
 			const today = todayInIndia();
+			const missed = grid.people.flatMap((p) =>
+				this.days()
+					.filter((d) => this.cell(p, d).kind === 'absent' || (p.unmarkedDays.includes(d) && d <= today))
+					.map((day) => ({
+						person: p.employeeId,
+						name: p.name,
+						day,
+						absent: this.cell(p, day).kind === 'absent',
+					})),
+			);
 			return {
 				...base,
 				header: [t('payroll_col_name'), t('date'), t('att_day')],
-				rows: grid.people.flatMap((p) =>
-					this.days()
-						.filter((d) => this.cell(p, d).kind === 'absent' || (p.unmarkedDays.includes(d) && d <= today))
-						.map((d) => [
-							p.name,
-							d,
-							this.cell(p, d).kind === 'absent' ? t('att_status_absent') : t('att_not_marked'),
-						]),
-				),
+				rows: missed.map((d) => [d.name, d.day, d.absent ? t('att_status_absent') : t('att_not_marked')]),
+				groups: missed.map((d) => d.person),
 			};
 		}
 		return {
@@ -868,9 +879,9 @@ export class AttendancePage {
 
 	readonly form = signal<DayForm | null>(null);
 
-	/** AT3: open a day; a locked month opens only for someone who may edit. */
+	/** AT3: open a day; a locked month opens only for a change that applies at once. */
 	openDay(template: TemplateRef<unknown>, person: Person, day: string): void {
-		if (!this.mayAsk() || (this.locked() && !this.mayEdit())) return;
+		if (!this.mayAsk() || (this.locked() && !this.atOnce(person))) return;
 		const c = this.cell(person, day);
 		if (!c.open || this.tooOld(day)) return;
 		const r = c.record;
@@ -894,6 +905,7 @@ export class AttendancePage {
 								? 'att_cal_kind_upcoming'
 								: 'att_not_marked',
 			),
+			version: person.days.find((kept) => kept.day === day)?.version ?? null,
 		});
 		this.modal = this.modals.open(template, { centered: true });
 	}
@@ -919,9 +931,12 @@ export class AttendancePage {
 					inAt: this.worked(f) ? instantOf(f.day, f.inTime) : null,
 					outAt: this.worked(f) ? instantOf(f.day, f.outTime) : null,
 					reason: f.reason.trim(),
+					version: f.version,
 				}),
 			);
-			this.notifier.showSuccess(this.transloco.translate(this.mayEdit() ? 'att_day_saved' : 'att_change_asked'));
+			this.notifier.showSuccess(
+				this.transloco.translate(this.atOnce(f.person) ? 'att_day_saved' : 'att_change_asked'),
+			);
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {

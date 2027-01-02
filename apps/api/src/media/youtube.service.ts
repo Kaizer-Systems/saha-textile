@@ -16,9 +16,11 @@ import {
 	type MediaJobQueuePort,
 	type SiteSettingsRepository,
 	type StoragePort,
+	type TransactionContext,
 	type YouTubePort,
 } from '@saha-textile/core-domain';
 
+import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { MEDIA_JOB_QUEUE, SITE_SETTINGS_REPOSITORY, STORAGE_PORT, YOUTUBE_PORT } from '../infra/tokens';
 
 /** The product video check, the home rail and `/videos` (owner log § Media → Video and YouTube). */
@@ -29,6 +31,8 @@ export class YouTubeService {
 		@Inject(SITE_SETTINGS_REPOSITORY) private readonly settings: SiteSettingsRepository,
 		@Inject(MEDIA_JOB_QUEUE) private readonly queue: MediaJobQueuePort,
 		@Inject(STORAGE_PORT) private readonly storage: Pick<StoragePort, 'getUrl'>,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	/**
@@ -70,21 +74,27 @@ export class YouTubeService {
 		};
 	}
 
-	async getSettings(): Promise<YouTubeSettings> {
-		return (await this.settings.get('youtube')) ?? DEFAULT_YOUTUBE_SETTINGS;
+	async getSettings(context?: TransactionContext): Promise<YouTubeSettings> {
+		return (await this.settings.get('youtube', context)) ?? DEFAULT_YOUTUBE_SETTINGS;
 	}
 
 	/** A changed handle forgets the resolved playlist, so the next refresh resolves it again. */
-	async updateSettings(update: YouTubeSettingsUpdate): Promise<YouTubeSettings> {
-		const current = await this.getSettings();
-		const handleChanged = update.channelHandle !== undefined && update.channelHandle !== current.channelHandle;
-		const next: YouTubeSettings = {
-			...current,
-			...update,
-			...(handleChanged ? { channelId: null, uploadsPlaylistId: null } : {}),
-		};
-		await this.settings.set('youtube', next);
-		return next;
+	updateSettings(update: YouTubeSettingsUpdate, by: string | null): Promise<YouTubeSettings> {
+		return this.log.step(
+			{ action: 'settings.youtube.update', entityType: 'youtube_settings', by, retentionTier: 'catalog_admin' },
+			async (context) => {
+				const current = await this.getSettings(context);
+				const handleChanged =
+					update.channelHandle !== undefined && update.channelHandle !== current.channelHandle;
+				const next: YouTubeSettings = {
+					...current,
+					...update,
+					...(handleChanged ? { channelId: null, uploadsPlaylistId: null } : {}),
+				};
+				await this.settings.set('youtube', next, context);
+				return { result: next, diffs: changedFields(current, next) };
+			},
+		);
 	}
 
 	/** The cached rail for a placement; empty when the placement is not switched on. */

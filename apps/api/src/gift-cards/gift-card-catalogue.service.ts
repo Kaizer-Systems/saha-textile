@@ -5,11 +5,15 @@ import {
 	type CartGiftCard,
 	type DateLimit,
 	GIFT_CARD_BUYER_REFUND_DAYS,
+	type GiftCardArt,
 	type GiftCardChoice,
 	type GiftCardDesign,
+	type GiftCardDesignUpdate,
 	type GiftCardDesignWrite,
 	type GiftCardOccasion,
+	type GiftCardOccasionUpdate,
 	type GiftCardOccasionWrite,
+	type GiftCardOrderWrite,
 	type GiftCardSeason,
 	GiftCardSettings,
 	type GiftCardSettingsWrite,
@@ -28,19 +32,65 @@ import {
 	shopOccasions,
 	soldCardExpiry,
 	istDay,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy, refuseOlderOrder } from '../common/coded-refusal';
 import { CountryOffer } from '../countries/country-offer';
 import { CurrencyService } from '../currency/currency.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { GEO_DATA_PORT, GIFT_CARD_DESIGN_REPOSITORY } from '../infra/tokens';
+import {
+	changedFields,
+	NO_SETTINGS_LOG,
+	type SavedSetting,
+	SettingsLog,
+	type SettingsSteps,
+} from '../infra/settings-log';
+import { GEO_DATA_PORT, GIFT_CARD_DESIGN_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import { addingOnce } from '../common/once/adding-once';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (amount: number): number => roundMoney(amount);
 
 /** A name in the page's language, else English. */
 const named = (name: Record<string, string>, locale: string): string => name[locale] || name['en'] || '';
+
+/** A picture made ready for a design. Its version is given in the step that saves it. */
+export type MadeArt = Omit<GiftCardArt, 'version'>;
+export const newDesignId = (): string => `gcd_${randomUUID()}`;
+
+/** A design given a new picture: the next version, with the one before it in its history. */
+function withArt({ art, history }: Pick<GiftCardDesign, 'art' | 'history'>, made: MadeArt) {
+	const before = art ? [art, ...history] : history;
+	return { art: { ...made, version: Math.max(0, ...before.map(({ version }) => version)) + 1 }, history: before };
+}
+
+/** The saves of an occasion and of a design, as the edit log names them. */
+const OCCASION_LINE = { entityType: 'gift_card_occasion', retentionTier: 'catalog_admin' } as const;
+const DESIGN_LINE = { entityType: 'gift_card_design', retentionTier: 'catalog_admin' } as const;
+
+/** An occasion's or a design's save for the edit log. A picture's versions are named by number: its files are the storage's. */
+function logged<T extends GiftCardOccasion | GiftCardDesign>(before: T | null, after: T): SavedSetting<T> {
+	const shown = (value: T) =>
+		'art' in value ? { ...value, art: value.art?.version ?? null, history: undefined } : value;
+	return {
+		result: after,
+		entityId: after.id,
+		metadata: { name: named(after.name, 'en') },
+		diffs: changedFields(before && shown(before), shown(after)),
+	};
+}
+
+/** The order before and after, by name. */
+const orderOf = (before: readonly { name: Record<string, string> }[], after: typeof before) => {
+	const names = (rows: typeof before) => ({ order: rows.map(({ name }) => named(name, 'en')) });
+	return changedFields(names(before), names(after));
+};
+
+/** How the rows that an order names stand now. */
+const placesOf = (rows: readonly { id: string }[], ids: readonly string[]): string[] =>
+	rows.map(({ id }) => id).filter((id) => ids.includes(id));
 
 /** A gift card on the bag line, priced: what the shop shows and the rupees the card will hold. */
 export interface PricedGiftCard {
@@ -64,23 +114,35 @@ export class GiftCardCatalogueService {
 		@Inject(GEO_DATA_PORT) private readonly geo: Pick<GeoDataPort, 'mobileLengths'>,
 		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseMobile'>,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange' | 'limits'>,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/* ------------------------------------------------------------------ settings */
 
-	async settings(): Promise<GiftCardSettings> {
-		return (await this.store.settings()) ?? GiftCardSettings.parse({});
+	async settings(context?: TransactionContext): Promise<GiftCardSettings> {
+		return (await this.store.settings(context)) ?? GiftCardSettings.parse({});
 	}
 
-	async saveSettings(write: GiftCardSettingsWrite, by: string | null, now = new Date()): Promise<GiftCardSettings> {
-		return this.store.saveSettings(
-			GiftCardSettings.parse({
-				...write,
-				amountsINR: [...new Set(write.amountsINR)].sort((a, b) => a - b),
-				updatedAt: now.toISOString(),
-				updatedBy: by,
-			}),
-		);
+	/** Saved only from the settings the page was filled from. */
+	saveSettings(write: GiftCardSettingsWrite, by: string | null, now = new Date()): Promise<GiftCardSettings> {
+		const line = { entityType: 'gift_card_settings', retentionTier: 'financial_security' } as const;
+		return this.log.step({ ...line, action: 'settings.gift_card.update', by }, async (context) => {
+			const stored = await this.settings(context);
+			refuseOlderCopy(write.expectedUpdatedAt, stored.updatedAt);
+			const saved = await this.store.saveSettings(
+				GiftCardSettings.parse({
+					...write,
+					amountsINR: [...new Set(write.amountsINR)].sort((a, b) => a - b),
+					updatedAt: now.toISOString(),
+					updatedBy: by,
+				}),
+				context,
+			);
+			return { result: saved, diffs: changedFields(stored, saved) };
+		});
 	}
 
 	/* ------------------------------------------------------------------ occasions and designs */
@@ -89,23 +151,43 @@ export class GiftCardCatalogueService {
 		return this.store.listOccasions();
 	}
 
-	async addOccasion(write: GiftCardOccasionWrite, now = new Date()): Promise<GiftCardOccasion> {
+	async addOccasion(write: GiftCardOccasionWrite, by: string | null, now = new Date()): Promise<GiftCardOccasion> {
 		await this.checkSeason(write.season, null, now);
 		const at = now.toISOString();
-		const position = (await this.store.listOccasions()).length;
-		return this.store.insertOccasion({
-			id: `gco_${randomUUID()}`,
-			...write,
-			position,
-			createdAt: at,
-			updatedAt: at,
-		});
+		const line = { ...OCCASION_LINE, action: 'settings.gift_card_occasion.create', by };
+		return addingOnce(
+			this.transactions,
+			'giftCardOccasion',
+			() =>
+				this.log.step(line, async (context) => {
+					const position = (await this.store.listOccasions(context)).length;
+					const made = await this.store.insertOccasion(
+						{ id: `gco_${randomUUID()}`, ...write, position, createdAt: at, updatedAt: at },
+						context,
+					);
+					return logged(null, made);
+				}),
+			({ id, name }) => ({ id, number: named(name, 'en') }),
+		);
 	}
 
-	async updateOccasion(id: string, write: GiftCardOccasionWrite, now = new Date()): Promise<GiftCardOccasion> {
-		const occasion = await this.occasion(id);
-		await this.checkSeason(write.season, occasion.season, now);
-		return this.store.saveOccasion({ ...occasion, ...write, updatedAt: now.toISOString() });
+	/** Changes an occasion, over the copy the form or the Live switch was filled from: an older one is refused. */
+	async updateOccasion(
+		id: string,
+		{ expectedUpdatedAt, ...write }: GiftCardOccasionUpdate,
+		by: string | null,
+		now = new Date(),
+	): Promise<GiftCardOccasion> {
+		await this.checkSeason(write.season, (await this.occasion(id)).season, now);
+		return this.log.step(
+			{ ...OCCASION_LINE, action: 'settings.gift_card_occasion.update', by },
+			async (context) => {
+				const stored = await this.occasion(id, context);
+				refuseOlderCopy(expectedUpdatedAt, stored.updatedAt);
+				const next = { ...stored, ...write, updatedAt: now.toISOString() };
+				return logged(stored, await this.store.saveOccasion(next, context));
+			},
+		);
 	}
 
 	/**
@@ -126,54 +208,85 @@ export class GiftCardCatalogueService {
 		);
 	}
 
-	reorderOccasions(ids: readonly string[]): Promise<void> {
-		return this.store.reorderOccasions(ids);
+	reorderOccasions({ ids, expectedIds }: GiftCardOrderWrite, by: string | null): Promise<void> {
+		return this.log.step({ ...OCCASION_LINE, action: 'settings.gift_card_occasion.order', by }, async (context) => {
+			const before = await this.store.listOccasions(context);
+			refuseOlderOrder(expectedIds, placesOf(before, ids));
+			await this.store.reorderOccasions(ids, context);
+			return { result: undefined, diffs: orderOf(before, await this.store.listOccasions(context)) };
+		});
 	}
 
 	listDesigns(occasionId?: string): Promise<GiftCardDesign[]> {
 		return this.store.list(occasionId);
 	}
 
-	async addDesign(write: GiftCardDesignWrite, now = new Date()): Promise<GiftCardDesign> {
+	/** `made`: the id its picture was made under, and the picture. */
+	async addDesign(
+		write: Omit<GiftCardDesignWrite, 'artKey'>,
+		by: string | null,
+		now = new Date(),
+		made?: { id: string; art: MadeArt },
+	): Promise<GiftCardDesign> {
 		await this.occasion(write.occasionId);
 		const at = now.toISOString();
-		const position = (await this.store.list(write.occasionId)).length;
-		return this.store.insert({
-			id: `gcd_${randomUUID()}`,
-			...write,
-			position,
-			art: null,
-			history: [],
-			createdAt: at,
-			updatedAt: at,
+		const line = { ...DESIGN_LINE, action: 'settings.gift_card_design.create', by };
+		return addingOnce(
+			this.transactions,
+			'giftCardDesign',
+			() =>
+				this.log.step(line, async (context) => {
+					const position = (await this.store.list(write.occasionId, context)).length;
+					const { id, art } = made ?? { id: newDesignId(), art: null };
+					const none = { art: null, history: [] };
+					const pictures = art ? withArt(none, art) : none;
+					const design = { id, ...write, position, ...pictures, createdAt: at, updatedAt: at };
+					return logged(null, await this.store.insert(design, context));
+				}),
+			// A design may have no name of its own.
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** Changes a design, over the copy its form was filled from: an older one is refused. `art` is its new picture. */
+	async updateDesign(
+		id: string,
+		{ expectedUpdatedAt, ...write }: Omit<GiftCardDesignUpdate, 'artKey'>,
+		by: string | null,
+		now = new Date(),
+		art?: MadeArt,
+	): Promise<GiftCardDesign> {
+		await this.occasion(write.occasionId);
+		const line = { ...DESIGN_LINE, action: 'settings.gift_card_design.update', by };
+		return this.log.step(line, async (context) => {
+			const stored = await this.design(id, context);
+			refuseOlderCopy(expectedUpdatedAt, stored.updatedAt);
+			const next = { ...stored, ...write, ...(art && withArt(stored, art)), updatedAt: now.toISOString() };
+			return logged(stored, await this.store.save(next, context));
 		});
 	}
 
-	async updateDesign(id: string, write: GiftCardDesignWrite, now = new Date()): Promise<GiftCardDesign> {
-		const design = await this.design(id);
-		await this.occasion(write.occasionId);
-		return this.store.save({ ...design, ...write, updatedAt: now.toISOString() });
+	reorderDesigns({ ids, expectedIds }: GiftCardOrderWrite, by: string | null): Promise<void> {
+		return this.log.step({ ...DESIGN_LINE, action: 'settings.gift_card_design.order', by }, async (context) => {
+			const these = async () => (await this.store.list(undefined, context)).filter(({ id }) => ids.includes(id));
+			const before = await these();
+			refuseOlderOrder(expectedIds, placesOf(before, ids));
+			await this.store.reorder(ids, context);
+			return { result: undefined, diffs: orderOf(before, await these()) };
+		});
 	}
 
-	reorderDesigns(ids: readonly string[]): Promise<void> {
-		return this.store.reorder(ids);
-	}
-
-	async occasion(id: string): Promise<GiftCardOccasion> {
-		const occasion = await this.store.getOccasion(id);
+	async occasion(id: string, context?: TransactionContext): Promise<GiftCardOccasion> {
+		const occasion = await this.store.getOccasion(id, context);
 		if (!occasion)
 			throw new NotFoundException(codedRefusal('gift_card_occasion_not_found', 'No such occasion', 'id'));
 		return occasion;
 	}
 
-	async design(id: string): Promise<GiftCardDesign> {
-		const design = await this.store.get(id);
+	async design(id: string, context?: TransactionContext): Promise<GiftCardDesign> {
+		const design = await this.store.get(id, context);
 		if (!design) throw new NotFoundException(codedRefusal('gift_card_design_not_found', 'No such design', 'id'));
 		return design;
-	}
-
-	saveDesign(design: GiftCardDesign): Promise<GiftCardDesign> {
-		return this.store.save(design);
 	}
 
 	/* ------------------------------------------------------------------ the shop */
@@ -190,6 +303,8 @@ export class GiftCardCatalogueService {
 			this.store.list(),
 			this.dates.limits('giftCard.sendAt', { person: null, now }),
 		]);
+		// A plan always has a last day (`DATE_MEANING_RULES`).
+		const furthest = sending.last as DateLimit;
 		const groups = shopOccasions(
 			occasions,
 			designs.map((design) => ({ ...design, hasArt: !!design.art })),
@@ -202,8 +317,8 @@ export class GiftCardCatalogueService {
 			maxINR: settings.maxINR,
 			validityMonths: settings.validityMonths,
 			validUntil: soldCardExpiry(today, settings.validityMonths),
-			// A plan always has a last day (`DATE_MEANING_RULES`).
-			sendUntil: (sending.last as DateLimit).on,
+			sendUntil: furthest.on,
+			sendWithinDays: furthest.ahead?.count ?? null,
 			buyerRefundDays: GIFT_CARD_BUYER_REFUND_DAYS,
 			occasions: groups.map(({ occasion, inSeason, designs: own }) => ({
 				id: occasion.id,
@@ -237,7 +352,8 @@ export class GiftCardCatalogueService {
 			);
 		if (choice.delivery === 'send') await this.checkMobile(choice.recipientMobile);
 		const settings = await this.settings();
-		// "On a date": a moment still to come (India time, chosen in the shop), and no further ahead than plans go.
+		// "On a date": a moment still to come (India time, chosen in the shop), and no further ahead than gift cards may be
+		// sent. Judged again at the checkout, so a card kept in the bag goes by the day of the order.
 		if (choice.delivery === 'send' && choice.sendAt)
 			await this.dates.check('giftCard.sendAt', choice.sendAt, { person: null, now, path: 'sendAt' });
 		if (!settings.sellOnWebsite)

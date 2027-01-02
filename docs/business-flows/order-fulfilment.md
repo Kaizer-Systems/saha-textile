@@ -3,7 +3,7 @@ title: Order fulfilment
 description: The path of a paid order to a delivered parcel, covering where it goes from, kept stock, the stock-out note and its check, the tax invoice made from the note, pieces left out and the money held for them, parcels and split shipments, delivery challans, the supplementary invoice for an extra delivery charge, whole rupees, cancelling, and the refusals each step can give.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: fulfilment stock-out note check pieces good can't go left out swap spare make the tax invoice packed parcel split shipment delivery challan supplementary invoice debit note extra delivery round off whole rupees held money cancel and refund credit note not sent order_status_changed parcel_status_changed stale tab waiting to ship kept stock reserved
 source_of_truth:
     - packages/contracts/src/stock-out-notes.ts
@@ -63,7 +63,7 @@ An order has one status. The status machine (`status-machine.ts`) lists what may
 | `awaiting_payment` | Saved and waiting for its money.                                                             | Pay on the shop, or Create order with a payment link or a bank transfer that has not arrived.                                           | Placed, Cancelled                   |
 | `placed`           | Paid, on account or due on delivery.                                                         | The payment, or Create order with a payment that settles it.                                                                            | Processing, Cancelled               |
 | `processing`       | Its pieces are being checked.                                                                | The first print or mark of a stock-out note; or the status menu.                                                                        | Packed, Cancelled                   |
-| `packed`           | Every piece is on a tax invoice or left out.                                                 | The last stock-out note decided, with at least one tax invoice. With tax invoices off, the status menu.                                 | Shipped, Cancelled                  |
+| `packed`           | Every piece is on a tax invoice or left out.                                                 | The last stock-out note decided, with at least one tax invoice. Never the status menu while a piece is undecided.                       | Shipped, Cancelled                  |
 | `shipped`          | The first parcel has left.                                                                   | **Shipped** on the status menu, with the courier and tracking number.                                                                   | Out for delivery, Delivered         |
 | `out_for_delivery` | A connected courier reports the parcel out for delivery.                                     | A courier's message.                                                                                                                    | Delivered                           |
 | `delivered`        | Every piece has shipped, no parcel is on its way, and at least one parcel reached the buyer. | **Delivered** on the status menu or on the last parcel; or the last parcel on its way coming back or being lost beside a delivered one. | None                                |
@@ -76,6 +76,7 @@ A step the order cannot take is listed greyed with its reason (`StatusBlockReaso
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `notPaid`                   | Placed needs the order paid, on account or due on delivery.                                                        |
 | `closeOpenOrderFirst`       | An open order with no line cannot be placed.                                                                       |
+| `giftCardsOnly`             | The order holds only gift cards, so it has nothing to check or pack. It is Delivered when its last card has gone.  |
 | `addInvoiceAddressFirst`    | Packed needs the Indian invoice address on an order that needs one.                                                |
 | `invoiceFirst`              | Tax invoices are on and a piece is neither on a tax invoice nor left out: Packed comes from the stock-out notes.   |
 | `taxInvoicesOff`            | The Tax invoices feature is off and a piece is neither on a tax invoice nor left out. Packed waits for the switch. |
@@ -120,7 +121,7 @@ The note follows the order. When the order stops going from a place, that place'
 
 ### Checking a piece
 
-Staff print the note (`GET …/stock-out-notes/:noteId/pdf`) or mark the first piece. Either moves a Placed order to Processing. Then each piece is taken off the shelf and marked (`PUT …/rows/:rowId`).
+Staff print the note (`GET …/stock-out-notes/:noteId/pdf`) or mark the first piece. Either moves a Placed order to Processing. The note keeps who printed it first and when, and the order's History shows it. Then each piece is taken off the shelf and marked (`PUT …/rows/:rowId`).
 
 | Mark         | Needs                                                                                                                                                                                               |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -177,7 +178,7 @@ The pop-up asks what happens to it: **Hold it** until the buyer decides, refund 
 | Bank transfer               | The same route, by bank.                                                                                                                  |
 | **Use it for another item** | Opens Create order for the buyer with the money counted first, as a payment of its own (`heldMoney`). Needs an account, and Create order. |
 
-Giving it back needs **See orders** and **Give money back** (`order.index`, `refund.action`). Held money cannot be counted against what a business buyer owes on unpaid invoices. It shows on the order's **Held** card, on the customer's or business's page, and on the Worklist's Orders tab (for people with `order.edit` and `refund.action`, from the places they work at), each worked out from the orders at every read.
+Giving it back needs **See orders** and **Give money back** (`order.index`, `refund.action`). Held money cannot be counted against what a business buyer owes on unpaid invoices. It shows on the order's **Held** card, on the customer's or business's page, and on the Worklist's Orders tab (for people with `order.index` and `refund.action`, from the places they work at), each worked out from the orders at every read.
 
 A new order made with held money may go in the first order's parcel, with no delivery charge of its own, only while that order still has pieces in no parcel and both go to the same delivery address. The server decides this (`sameParcelPossible`); the screen only offers the tick.
 
@@ -201,13 +202,13 @@ Every tax invoice in force is listed on the buyer's order page with a Download l
 - **One parcel is the default**: every piece still waiting goes in it.
 - **A split shipment**: lower a line's number in the pop-up and those pieces wait for a later parcel. **Send another parcel** (`POST /admin/orders/:id/parcels`) sends pieces still at the shop once the order has shipped.
 - **Only invoiced pieces leave.** A piece on a stock-out note that has not become an invoice is refused (`parcel_needs_invoice`). A piece already on its note's tax invoice was sold there, so the parcel neither sells nor invoices it: the invoice is tied to the parcel.
-- **Left-out pieces never ship.** A parcel counts each line without them.
+- **Left-out pieces never ship.** A parcel counts each line without them, and a line left out whole is in no parcel. The order ships, is delivered and closes without it.
 - **The person works at the place.** A parcel takes pieces only from locations the person works at.
 - **A parcel abroad** while export is on needs its shipping bill and port code (`export_details_needed`).
 
 Each parcel keeps its own courier, tracking number and link, and moves through its own statuses: Shipped, Out for delivery, Delivered (`POST …/parcels/:shipmentId/status`). A parcel only moves forward. The courier details can be corrected on any parcel that is still on its way.
 
-The order keeps one status, worked out from its parcels by one rule (`orderStatusFromParcels` in `shipments.ts`). It becomes **Delivered** by itself when every piece has shipped, no parcel is on its way and at least one parcel reached the buyer. Marking the order Delivered as a whole delivers the one parcel still on its way; with more than one on its way, each is marked on its own. A parcel that came back or was lost is not on its way: it is never delivered by that step, and it does not hold the order open. The orders list has **Part shipped** and **Part delivered** filters, read from `order.parcelState`. Each parcel has its own return window ([Returns and credit notes](../accounts/returns-and-credit-notes.md)).
+The order keeps one status, worked out from its parcels by one rule (`orderStatusFromParcels` in `shipments.ts`). It becomes **Delivered** by itself when every piece that was not left out has shipped, no parcel is on its way and at least one parcel reached the buyer. Marking the order Delivered as a whole delivers the one parcel still on its way; with more than one on its way, each is marked on its own. A parcel that came back or was lost is not on its way: it is never delivered by that step, and it does not hold the order open. The orders list has **Part shipped** and **Part delivered** filters, read from `order.parcelState`. Each parcel has its own return window ([Returns and credit notes](../accounts/returns-and-credit-notes.md)).
 
 ### How a parcel ends
 
@@ -236,7 +237,7 @@ A courier's wrong scan, or a wrong press, is put right with **Set back to Shippe
 
 ### The day a parcel left
 
-**Shipped on** and **Delivered on** are picked in the calendar, which offers only the days that can be true ([Date rules](../admin/date-rules.md)). The shipped day is never before the day the order was made and never after today in India (`shipped_on_before_order`, `shipped_on_after_today`). It is the parcel's own fact and the day on its delivery challan. It never dates a tax invoice or a supplementary invoice, which carry the day they are made. A shipped day earlier than the parcel's tax invoice is accepted: the invoice was made after the courier took the parcel. It is listed in Accounts › Reports › **Audit report** as `order.shipped_before_invoice`, with the parcel, the day it left, the invoice with its own day, and the GST of the parcel's pieces on it. A parcel keyed on a later day whose invoice came first is listed there as `order.shipped_on`, a delivery keyed later as `order.delivered_on`, and a courier's delivery day that can't be right as `order.courier_day_off`. Each row is written in the same transaction as the parcel.
+**Shipped on** and **Delivered on** are picked in the calendar, which offers only the days that can be true ([Date rules](../admin/date-rules.md)). The shipped day is never before the day the order was made and never after today in India (`shipped_on_before_order`, `shipped_on_after_today`). It is the parcel's own fact and the day on its delivery challan. It never dates a tax invoice or a supplementary invoice, which carry the day they are made. A shipped day earlier than the parcel's tax invoice is accepted: the invoice was made after the courier took the parcel. It is listed in Accounts › Reports › **Audit report** as `order.shipped_before_invoice`, with the parcel, the day it left, the invoice with its own day, and the GST of the parcel's pieces on it. A parcel keyed on a later day whose invoice came first is listed there as `order.shipped_on`, a delivery keyed later as `order.delivered_on`, and a courier's delivery day that can't be right as `order.courier_day_off`. Each row is written in the same transaction as the parcel. A parcel that left before its invoice, or was keyed later than the level in Settings › Date rules, is also on [Accounts › Keyed late](../accounts/keyed-late.md) until the accountant has looked at it.
 
 The delivered day is never before the parcel's own shipped day and never after today (`delivered_before_shipped`). Where one step marks several parcels delivered, the day must fit each of them.
 
@@ -245,7 +246,7 @@ The delivered day is never before the parcel's own shipped day and never after t
 Shipped waits (`eDocumentsMissing`) for:
 
 - the e-invoice IRN on a business order, while the order setting `eInvoiceRequired` is on and the GST registration is enabled for e-invoices;
-- the e-way bill number when the goods reach Rule 138's limit, read from the rule set `RS-GST` for the day and the States of the movement. This applies to shop orders too.
+- the e-way bill number when the goods are worth more than Rule 138's limit, read from the rule set `RS-GST` for the day and the States of the movement. Goods of exactly the limit need none ([what the limit is compared with](../gst-edocs/overview.md#where-each-applies)). Left-out pieces do not count towards it: they never travel. This applies to shop orders too.
 
 **Generate e-invoice** and **Generate e-way bill** on the order page use the path chosen in Settings › E-invoice and e-way bill, or open a pop-up to type the result by hand. Both need `edocs.generate`. See [E-invoices and e-way bills](../gst-edocs/overview.md).
 
@@ -257,6 +258,7 @@ When the pieces of one tax invoice leave in more than one parcel, each of those 
 - It carries the parcel's share of the invoice, line by line. Each figure of an invoice line (taxable value, CGST, SGST, IGST) is shared by pieces cumulatively: the pieces sent so far get the figure × sent ÷ quantity, rounded, and a parcel takes the difference its own pieces add. The challans of a line therefore add up exactly to the line, whatever order the parcels go in.
 - The invoice's delivery charge goes with the invoice's first parcel.
 - The challan is dated the day the parcel left, never before its invoice's day.
+- Table 13 of GSTR-1 lists the challan in the month of its day. When that month's GSTR-1 is closed by the time Shipped is keyed, the next one of the GSTIN that isn't lists it (`reportedIn` on the number's line in the register, from `PaperMonths`, in the parcel's own transaction); the challan keeps its day. See [A sale entered late](../accounts/gst-returns.md#a-sale-entered-late).
 - One invoice in one parcel gets no challan.
 
 ### An extra delivery charge for a split
@@ -429,7 +431,7 @@ The admin words each refusal in English and Bengali, and Make the tax invoice li
 
 - **A new reason a piece can't go**: add it to `StockOutReason` in the contract, to `cantGoStock` (what its stock does), to the words in `piece-holds.ts` and to both languages of the admin.
 - **A new status rule**: add the reason to `StatusBlockReason` and the check to `blockFor` in the status machine. The menu shows whatever the machine answers.
-- **A new History kind**: add it to `OrderHistoryEntry.kind`. The order page's words are a map over that list, so a kind without words does not compile.
+- **A new History kind**: add it to `OrderHistoryEntry.kind`. The order page's words are a map over that list, so a kind without words does not compile. A step another record already keeps with its person and time, such as a stock-out note's first print, is read from that record (`historyWithPrints` in `admin-orders.service.ts`) and not stored on the order again.
 - **A new step on the order**: give its route a place mark and, when it touches one place's part, check that place in the service.
 
 ## Limitations

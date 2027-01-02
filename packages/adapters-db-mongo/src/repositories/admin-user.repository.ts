@@ -111,10 +111,11 @@ export class MongoAdminUserRepository implements AdminUserRepository {
 		};
 	}
 
-	async namesOf(ids: readonly string[]): Promise<Map<string, string>> {
+	async namesOf(ids: readonly string[], context?: TransactionContext): Promise<Map<string, string>> {
 		if (!ids.length) return new Map();
 		const docs = await AdminUserModel.find({ _id: { $in: [...ids] } })
 			.select({ displayName: 1, email: 1 })
+			.session(sessionFrom(context) ?? null)
 			.lean<Pick<AdminUserDoc, '_id' | 'displayName' | 'email'>[]>()
 			.exec();
 		return new Map(docs.map((doc) => [doc._id, doc.displayName?.trim() || doc.email || doc._id]));

@@ -11,6 +11,7 @@ import {
 	type PlaceSet,
 } from '@saha-textile/core-domain';
 
+import { BooksViewDays } from '../date-rules/books-view-days';
 import { GENERAL_LEDGER_REPOSITORY, GST_RETURN_DRAFT_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { GstLocations } from './gst-locations';
@@ -31,9 +32,12 @@ export class GstByMonthService {
 		@Inject(GST_RETURN_DRAFT_REPOSITORY)
 		private readonly drafts: Pick<GstReturnDraftRepository, 'listForRegistration'>,
 		@Inject(Gstr2bService) private readonly twoB: Pick<Gstr2bService, 'view'>,
+		/** The months a report on the books may cover. */
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'checkRange'> | null = null,
 	) {}
 
 	async months(query: GstMonthQuery): Promise<GstMonthRow[]> {
+		await this.viewed?.checkRange(query, 'booksView.month');
 		const here = [...(await this.places.under(query.gstRegistrationId)).here];
 		// No location bills under the GSTIN: nothing to read.
 		if (!here.length) throw new BadRequestException(accountsRefusal('gst_registration_no_location'));

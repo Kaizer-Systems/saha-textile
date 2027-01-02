@@ -5,16 +5,20 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CompanyGateway } from '@core/company/company.gateway';
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { LocationsListPage, matchesSearch, underChip } from './locations-list';
+
+import type { ExportPartsPopup } from '@shared/ui/export-menu/export-parts-popup';
 
 const opened: Blob[] = [];
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
@@ -325,6 +329,55 @@ describe('the locations list (K1)', () => {
 		expect(call.request.body.rows[0].c5).toBeNull();
 		call.flush(new Blob(['%PDF']));
 		await done;
+	});
+
+	it('opens the first file of a stock too long for one PDF, and the pop-up gives the others to open', async () => {
+		const items = Array.from({ length: 3_500 }, (_, i) => ({ ...stockPage(1).items[0]!, variantId: `v${i}` }));
+		const read = vi.fn((_: string, { page, pageSize }: { page: number; pageSize: number }) =>
+			of({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length }),
+		);
+		const { fixture, page, http } = setup(read as never);
+		const start = vi.fn<ExportPartsPopup['start']>();
+		vi.spyOn(TestBed.inject(NgbModal), 'open').mockReturnValue({
+			componentInstance: { start },
+			result: new Promise(() => undefined),
+		} as never);
+		await settle(fixture);
+		const done = page.printStock(page.rows()[0]!);
+		const file = async () => vi.waitFor(() => http.expectOne((r) => r.url.endsWith('/admin/exports')));
+		const first = await file();
+		expect(first.request.body.fileName).toBe('stock-bar-rows-1-to-3333-part-1-of-2');
+		first.flush(new Blob(['%PDF']));
+		await done;
+		expect(opened).toHaveLength(1);
+		const [{ files }, , , maker] = start.mock.calls[0]!;
+		const next = maker.make(files[1]!);
+		const second = new Blob(['%PDF']);
+		(await file()).flush(second);
+		expect(await next).toBe(second);
+		maker.give(files[1]!, second);
+		expect(opened).toHaveLength(2);
+	});
+
+	it('waits out too many calls, its printer busy meanwhile', async () => {
+		const seen: (string | null)[] = [];
+		const read = vi.fn(
+			refusedOnce(
+				(_id: string, query: { page: number }) => query.page === 2,
+				(_id: string, query: { page: number }) => of(stockPage(query.page)),
+				() => seen.push(page.printing()),
+			),
+		);
+		const { fixture, page, http, notifier } = setup(read);
+		await settle(fixture);
+		const done = page.printStock(page.rows()[0]!);
+		const call = await vi.waitFor(() => http.expectOne((r) => r.url.endsWith('/admin/exports')));
+		expect(call.request.body.rows).toHaveLength(150);
+		call.flush(new Blob(['%PDF']));
+		await done;
+		expect(read.mock.calls.map(([, query]) => query.page)).toEqual([1, 2, 2]);
+		expect(seen).toEqual(['loc_bar']);
+		expect(notifier.showError).not.toHaveBeenCalled();
 	});
 
 	it('stops at an empty page, and says in words when the export fails', async () => {

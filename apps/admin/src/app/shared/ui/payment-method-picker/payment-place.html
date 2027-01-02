@@ -2,36 +2,32 @@
 <label
 	class="form-label"
 	[for]="idPrefix() + '_place'"
+	[id]="idPrefix() + '_place_label'"
 >
 	{{ 'pm_place_label' | transloco }}
 </label>
-<select
-	class="form-select"
+<select2
+	class="custom-select keep-case"
 	[id]="idPrefix() + '_place'"
+	[ariaLabelledby]="idPrefix() + '_place_label'"
 	[value]="choice()"
-	(change)="choose($any($event.target).value)"
+	(update)="choose($any($event.value))"
 >
-	<option
+	<ng-option
 		value=""
-		[selected]="choice() === ''"
+		[label]="'pm_place_choose' | transloco"
 		disabled
-	>
-		{{ 'pm_place_choose' | transloco }}
-	</option>
+	/>
 	@for (store of stores(); track store.id) {
-	<option
+	<ng-option
 		[value]="store.id"
-		[selected]="choice() === store.id"
-	>
-		{{ store.name }}
-	</option>
+		[label]="store.name"
+	/>
 	}
-	<option
+	<ng-option
 		[value]="notAtAStore"
-		[selected]="choice() === notAtAStore"
-	>
-		{{ 'pm_place_online' | transloco }}
-	</option>
-</select>
+		[label]="'pm_place_online' | transloco"
+	/>
+</select2>
 <p class="help-text mb-0">{{ 'pm_place_help' | transloco }}</p>
 }

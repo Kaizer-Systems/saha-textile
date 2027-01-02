@@ -1,16 +1,20 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, PLATFORM_ID, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { quoteBundle } from '@saha-textile/core-domain/bundle';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { OpenedRecord } from '@core/state/opened-record';
 import { BundleService } from '@data-access/services/bundle.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { omit } from '@shared/util/omit';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
@@ -38,7 +42,17 @@ const blank = (): BundlePriceMethodWrite => ({
 @Component({
 	selector: 'app-price-method-builder',
 	templateUrl: './price-method-builder.html',
-	imports: [BundleRuleRows, FormsModule, HasPermissionDirective, PageWrapper, RouterModule, TranslocoModule],
+	imports: [
+		BundleRuleRows,
+		HasPermissionDirective,
+		PageWrapper,
+		ReadFailed,
+		RecordMissing,
+		RouterModule,
+		Select2,
+		Select2OptionDirective,
+		TranslocoModule,
+	],
 })
 export class PriceMethodBuilder {
 	private readonly route = inject(ActivatedRoute);
@@ -48,6 +62,7 @@ export class PriceMethodBuilder {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly id = this.route.snapshot.paramMap.get('id') ?? 'new';
+	readonly opened = new OpenedRecord();
 	readonly method = signal<BundlePriceMethodWrite>(blank());
 	readonly lang = signal<'en' | 'bn'>('en');
 	/** Try it: three sample pieces, priced with this method as it stands. */
@@ -79,12 +94,15 @@ export class PriceMethodBuilder {
 	});
 
 	constructor() {
-		if (isPlatformBrowser(inject(PLATFORM_ID)) && this.id !== 'new') void this.load();
+		if (isPlatformBrowser(inject(PLATFORM_ID)) && this.id !== 'new') this.load();
 	}
 
-	private async load(): Promise<void> {
-		const row = await firstValueFrom(this.bundles.method(this.id));
-		this.method.set(omit(row, 'id', 'seeded', 'version', 'usedBy', 'createdAt', 'updatedAt'));
+	private load(): void {
+		this.opened
+			.read(this.bundles.method(this.id))
+			.subscribe((row) =>
+				this.method.set(omit(row, 'id', 'seeded', 'version', 'usedBy', 'createdAt', 'updatedAt')),
+			);
 	}
 
 	set(patch: Partial<BundlePriceMethodWrite>): void {
@@ -140,6 +158,7 @@ export class PriceMethodBuilder {
 		});
 	}
 
+	/** Its only way in is the Save button, which is off until the method is read. */
 	async save(): Promise<void> {
 		const body = this.method();
 		try {
@@ -147,8 +166,9 @@ export class PriceMethodBuilder {
 			else await firstValueFrom(this.bundles.updateMethod(this.id, body));
 			this.notifier.showSuccess(this.transloco.translate('bundle_method_saved'));
 			void this.router.navigate(['/product/bundle-price-methods']);
-		} catch {
-			this.notifier.showError(this.transloco.translate('bundle_method_not_saved'));
+		} catch (error) {
+			// The notice of the failed call says a reason that has words.
+			if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('bundle_method_not_saved'));
 		}
 	}
 }

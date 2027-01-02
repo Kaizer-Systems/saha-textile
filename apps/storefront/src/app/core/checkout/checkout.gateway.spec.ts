@@ -1,4 +1,4 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HTTP_INTERCEPTORS, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
@@ -6,6 +6,9 @@ import { firstValueFrom } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { BACKGROUND_REQUEST } from '@core/interceptors/background-request';
+import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
+import { NotificationService } from '@data-access/services/notification.service';
 
 import { CheckoutGateway, followHandoff } from './checkout.gateway';
 
@@ -38,9 +41,42 @@ describe('CheckoutGateway: the shop checkout’s calls to the API', () => {
 			[firstValueFrom(gateway.payPageWallet('t/1')), 'GET', '/storefront/pay/t%2F1/wallet'],
 			[firstValueFrom(gateway.payWithWallet('t/1', body)), 'POST', '/storefront/pay/t%2F1/wallet'],
 		];
-		for (const [, method, path] of calls) http.expectOne({ method, url: api(path) }).flush({});
+		const saidByThePage: string[] = [];
+		for (const [, method, path] of calls) {
+			const call = http.expectOne({ method, url: api(path) });
+			if (call.request.context.get(BACKGROUND_REQUEST)) saidByThePage.push(path);
+			call.flush({});
+		}
+		// The page or the pop-up says why these were refused; a notice beside it would say the same a second time.
+		expect(saidByThePage).toEqual([
+			'/storefront/checkout/quote',
+			'/storefront/checkout/place',
+			'/storefront/account/address-book',
+			'/storefront/account/address-book/adr%201',
+		]);
 		await Promise.all(calls.map(([done]) => done));
 		http.verify();
+	});
+
+	it('leaves a refused Pay to the page: no notice says the line above Pay a second time', async () => {
+		const showError = vi.fn();
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			providers: [
+				provideHttpClient(withInterceptorsFromDi()),
+				provideHttpClientTesting(),
+				{ provide: HTTP_INTERCEPTORS, useClass: GlobalErrorHandlerInterceptor, multi: true },
+				{ provide: NotificationService, useValue: { showError } },
+			],
+		});
+		const placed = firstValueFrom(TestBed.inject(CheckoutGateway).place({ currency: 'INR' } as never));
+		const gone = { error: { code: 'bad_request', message: 'x', issues: [{ code: 'address_missing' }] } };
+		TestBed.inject(HttpTestingController)
+			.expectOne(api('/storefront/checkout/place'))
+			.flush(gone, { status: 400, statusText: 'Bad Request' });
+		// The page still gets the refusal, which it says where it belongs.
+		await expect(placed).rejects.toMatchObject({ status: 400, error: gone });
+		expect(showError).not.toHaveBeenCalled();
 	});
 });
 

@@ -248,6 +248,7 @@ export class SandboxService implements OnModuleInit {
 			phoneVerified: false,
 			displayName: SANDBOX_CUSTOMER.name,
 			status: 'active',
+			activatedAt: new Date().toISOString(),
 			identities: [],
 			addresses: [],
 			contacts: [],

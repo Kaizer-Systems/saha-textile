@@ -136,6 +136,14 @@ function build(lines: BankLine[], vouchers: Voucher[] = [], options: Options = {
 					.filter((l) => l.bankAccountId === accountId && statuses.includes(l.status))
 					.flatMap((l) => l.match?.voucherIds ?? []),
 			),
+		heldByAnother: async (line: { id: string; bankAccountId: string }, ids: string[]) =>
+			[...store.values()].some(
+				(l) =>
+					l.id !== line.id &&
+					l.bankAccountId === line.bankAccountId &&
+					l.status === 'accepted' &&
+					!!l.match?.voucherIds.some((id) => ids.includes(id)),
+			),
 		linesHolding: vi.fn(async (voucherId: string) =>
 			[...store.values()].filter((l) => l.status === 'accepted' && l.match?.voucherIds.includes(voucherId)),
 		),
@@ -158,6 +166,7 @@ function build(lines: BankLine[], vouchers: Voucher[] = [], options: Options = {
 						})),
 				),
 		getVoucher: async (id: string) => vouchers.find((v) => v.id === id) ?? null,
+		claimForBankLine: async () => true,
 		balanceBefore: async () => 0,
 	};
 	const ledger = {

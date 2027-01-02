@@ -21,6 +21,7 @@
 				<label
 					class="form-label-title"
 					[for]="'ml_' + item.field"
+					[id]="'ml_' + item.field + '_label'"
 				>
 					{{ (item.field === 'receivedByUpi' ? 'ml_received_by_methods' : 'ml_' + item.field) | transloco }}
 				</label>
@@ -40,20 +41,25 @@
 					{{ 'ml_methods_own_setting' | transloco }}
 				</span>
 				} @else {
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					[id]="'ml_' + item.field"
+					[ariaLabelledby]="'ml_' + item.field + '_label'"
+					[value]="f[item.field] ?? ''"
 					[disabled]="!canEdit()"
-					[ngModel]="f[item.field] ?? ''"
-					(ngModelChange)="set(item.field, $event)"
+					(update)="set(item.field, $any($event.value))"
 				>
-					<option value="">
-						{{ (item.offers === 'bank' ? 'ml_choose_bank' : 'ml_role_own') | transloco }}
-					</option>
+					<ng-option
+						value=""
+						[label]="(item.offers === 'bank' ? 'ml_choose_bank' : 'ml_role_own') | transloco"
+					/>
 					@for (l of options(item.offers); track l.id) {
-					<option [value]="l.id">{{ l.name }}</option>
+					<ng-option
+						[value]="l.id"
+						[label]="l.name"
+					/>
 					}
-				</select>
+				</select2>
 				}
 			</div>
 			}

@@ -1,4 +1,4 @@
-import type { AccountGroup, ChartOfAccounts, Ledger } from '@saha-textile/contracts';
+import type { AccountGroup, CashBox, ChartOfAccounts, Ledger } from '@saha-textile/contracts';
 import { rolesOf } from '@saha-textile/core-domain';
 
 /**
@@ -25,6 +25,19 @@ export function ledgersUnder(chart: ChartOfAccounts, role: string): Ledger[] {
 /** A bank or overdraft ledger. */
 export function isBank(chart: ChartOfAccounts, ledgerId: string): boolean {
 	return [...ledgersUnder(chart, 'bank_accounts'), ...ledgersUnder(chart, 'bank_od')].some((l) => l.id === ledgerId);
+}
+
+/**
+ * The one rule for whose cash a person may pay out (audit R4-18): out of a cash box, only at a location they work at.
+ * These are the ledgers of the boxes they may not pay out of. A cash ledger that is no box belongs to no location, so it
+ * is open to everybody; so is every box to somebody who works at every location. Whatever pays in cash asks here:
+ * `CashPayments.leaves` for the payments of a document, `LedgerService` for a voucher typed by hand.
+ */
+export function othersBoxLedgers(
+	boxes: readonly Pick<CashBox, 'ledgerId' | 'locationId'>[],
+	works: { all: boolean; ids: readonly string[] },
+): string[] {
+	return works.all ? [] : boxes.filter((box) => !works.ids.includes(box.locationId)).map((box) => box.ledgerId);
 }
 
 /**

@@ -21,6 +21,7 @@ const REASONS: Readonly<Record<DateWhy, string>> = {
 	after_end: 'is not before the end',
 	before_now: 'has already passed',
 	beyond_horizon: 'is further ahead than plans go',
+	beyond_own_limit: 'is further ahead than this day may lie',
 	beyond_next_year: 'is after the end of next year',
 	under_age: 'is before the youngest working age',
 	past_role_limit: 'is further back than you may date an entry',
@@ -29,6 +30,8 @@ const REASONS: Readonly<Record<DateWhy, string>> = {
 	nothing_older: 'is older than the oldest entry',
 	not_ended: 'is not over yet',
 	too_long: 'makes the range too long',
+	not_year_end: 'is not the last day of this GST year or the next',
+	not_month_end: "is not a month's last day",
 };
 
 /** Days with a first and no last, or the other way round, read as "from" and "up to". */

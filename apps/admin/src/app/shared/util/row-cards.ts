@@ -4,10 +4,12 @@ import { NarrowScreen } from './narrow-screen';
 
 /**
  * The tables whose rows may become cards. Left out: a table that keeps its first column in place and scrolls
- * (`table-sticky-first`), a calendar, the Media page's own list, and one that says it stays a table (`stays-table`: a
- * financial statement, whose figures are read down a column).
+ * (`table-sticky-first`), a calendar, the Media page's own lists, and one that says it stays a table (`stays-table`: a
+ * financial statement, whose figures are read down a column). A file's links (`fm-links`) are cards though they look like
+ * those lists: a frame in a Media pop-up doesn't scroll, so that the menus in it aren't cut off.
  */
-const TABLES = 'table.theme-table:not(.table-sticky-first, .cal-month, .fm-table, .stays-table)';
+const TABLES =
+	'table.theme-table:not(.table-sticky-first, .cal-month, .fm-table, .stays-table), table.theme-table.fm-links';
 /** The kinds of column that name a row, as `holds-*` says them (_table.scss). */
 const NAMES = ['name', 'person', 'number', 'text', 'label'];
 

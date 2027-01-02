@@ -262,6 +262,13 @@ describe('the "Give back" pop-up', () => {
 		expect([c.bankLedgers(), c.cashLedgers()]).toEqual([[], []]);
 	});
 
+	it('offers no cash out of a box of a location the person doesn’t work at, and says so (R4-18)', async () => {
+		const { c } = popup(undefined, () => of({ ...chart, othersCashBoxes: ['l_cash'] }));
+		await c.start(detail(), 'own');
+		expect([c.cashLedgers(), c.bankLedgers().map((l) => l.id)]).toEqual([[], ['l_bank']]);
+		expect([c.noCash(), c.noLedgers()]).toEqual(['none_here', 'none']);
+	});
+
 	it('starts on the way it was paid when the wallet was pressed for a buyer with no account', async () => {
 		const { c } = popup();
 		await c.start(detail({}, { buyer: { kind: 'person', name: 'Guest' } }), 'wallet');

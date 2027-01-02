@@ -1,4 +1,4 @@
-import { NotFoundException, RequestMethod } from '@nestjs/common';
+import { ConflictException, NotFoundException, RequestMethod } from '@nestjs/common';
 import { type AuditLog, Product, type ProductTag, type ProductTagUse, ProductTagWrite } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -54,7 +54,10 @@ function office(options: { uses?: Record<string, ProductTagUse[]>; products?: Pr
 	};
 	const products = { findById: vi.fn(async (id: string) => shelf.get(id) ?? null) };
 	const transactions = { withTransaction: vi.fn(async (work: () => Promise<unknown>) => work()) };
-	const catalog = { pricesMoved: vi.fn(async (_products: Product[]) => undefined) };
+	const catalog = {
+		pricesMoved: vi.fn(async (_productIds: readonly string[]) => undefined),
+		askForSearch: vi.fn(async (_productIds: readonly string[]) => undefined),
+	};
 	const written: AuditLog[] = [];
 	const audit = { append: vi.fn(async (entry: AuditLog) => void written.push(entry)) };
 	const service = new ProductTagsService(
@@ -95,6 +98,40 @@ describe('the Tags page', () => {
 			none,
 		);
 		await expect(service.remove('ptag_gone', 'adm')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('does not delete a tag something still uses: the refusal names the first use, and the page of a layout', async () => {
+		const layout = { kind: 'page' as const, id: 'lay_1', name: 'Winter weddings', pageType: 'home' };
+		const { service, tags, written } = office({
+			uses: {
+				[puja.id]: [layout, { ...layout, id: 'lay_2' }],
+				[slow.id]: [{ kind: 'coupon', id: 'cpn_1', name: 'CLEAR10' }],
+			},
+		});
+		const refused = async (id: string) => {
+			const error = (await service.remove(id, 'adm').catch((caught: unknown) => caught)) as ConflictException;
+			expect(error).toBeInstanceOf(ConflictException);
+			return (error.getResponse() as { issues: unknown[] }).issues;
+		};
+		expect(await refused(puja.id)).toEqual([
+			{
+				path: 'id',
+				message: 'Winter weddings uses Puja 2027',
+				code: 'product_tag_in_use',
+				params: {
+					tag: 'Puja 2027',
+					use: 'Winter weddings',
+					kind: 'page',
+					useId: 'lay_1',
+					others: 1,
+					pageType: 'home',
+				},
+			},
+		]);
+		expect(await refused(slow.id)).toMatchObject([
+			{ params: { tag: 'Slow movers', use: 'CLEAR10', kind: 'coupon', useId: 'cpn_1', others: 0 } },
+		]);
+		expect([tags.remove.mock.calls, written]).toEqual([[], []]);
 	});
 
 	it('records who added, renamed and deleted a tag, with the old name of a rename only', async () => {
@@ -145,7 +182,7 @@ describe('tags for many products at once', () => {
 	});
 
 	it('changes them, records which, and has a sale that picks by the tag price them again', async () => {
-		const { service, catalog, written, products } = office({
+		const { service, catalog, written } = office({
 			products: shelf(),
 			uses: { [puja.id]: [{ kind: 'sale', id: 'evt_1', name: 'Puja sale' }] },
 		});
@@ -159,17 +196,7 @@ describe('tags for many products at once', () => {
 			}),
 		]);
 		expect(catalog.pricesMoved).toHaveBeenCalledTimes(1);
-		expect(catalog.pricesMoved.mock.calls[0]?.[0].map((product) => [product.id, product.tags])).toEqual([
-			['p1', [puja.id]],
-			['p3', [puja.id]],
-		]);
-		// One deleted between the change and the new prices has none to work out.
-		products.findById.mockClear();
-		products.findById.mockImplementation(async (id: string) =>
-			products.findById.mock.calls.length > 2 ? null : saree(id, []),
-		);
-		await service.change({ ids: ['p1', 'p3'], putOn: [], takeOff: [puja.id], dryRun: false }, 'adm');
-		expect(catalog.pricesMoved).toHaveBeenLastCalledWith([]);
+		expect(catalog.pricesMoved).toHaveBeenCalledWith(['p1', 'p3']);
 	});
 
 	it('leaves prices alone when only a coupon or a launch picks by the tag', async () => {
@@ -184,6 +211,15 @@ describe('tags for many products at once', () => {
 		});
 		await service.change({ ids: ['p1'], putOn: [puja.id], takeOff: [], dryRun: false }, 'adm');
 		expect(catalog.pricesMoved).not.toHaveBeenCalled();
+	});
+
+	it('writes nothing and asks for nothing when somebody else had just made the same change', async () => {
+		const { service, tags, catalog, written } = office({ products: shelf() });
+		tags.changeOnProduct.mockResolvedValue(false);
+		await service.change({ ids: ['p1'], putOn: [puja.id], takeOff: [], dryRun: false }, 'adm');
+		expect(tags.changeOnProduct).toHaveBeenCalledTimes(1);
+		expect(catalog.askForSearch).not.toHaveBeenCalled();
+		expect(written).toEqual([]);
 	});
 
 	it('changes no product when one of the tags to put on was deleted meanwhile', async () => {

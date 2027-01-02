@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	BusinessAddressRemoval,
 	BusinessAddressWrite,
 	BusinessReceiptWrite,
 	AdminCartPlaces,
@@ -50,6 +51,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { seeList } from '../locations/location-reach.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
@@ -201,10 +203,13 @@ export class AdminOrdersController {
 	@RequirePermissions('order.create')
 	@ApiOperation({
 		operationId: 'searchOrderCustomers',
-		summary: 'Shop customers for the Create order picker, found by name, phone or email',
+		summary:
+			'Shop customers for the Create order picker, by name, phone or email, or the names of saved ones by ids',
 	})
 	searchCustomers(@Query(new ZodValidationPipe(CustomerBuyerQuery)) query: CustomerBuyerQuery) {
-		return this.checkout.searchCustomers(query.q, query.limit);
+		return 'ids' in query
+			? this.checkout.customerNames(query.ids)
+			: this.checkout.searchCustomers(query.q, query.limit);
 	}
 
 	@NotPlaceBound('a buyer’s saved addresses: buyers belong to the company, not to a location')
@@ -304,6 +309,7 @@ export class AdminOrdersController {
 
 	@AtPlace('order', 'act')
 	@Post(':id/parcels')
+	@AddsOnce<AdminOrdersController>('orderParcel', ({ orders }, { params }) => orders.detail(String(params.id)))
 	@HttpCode(200)
 	@RequirePermissions('order.ship')
 	@ApiOperation({
@@ -337,6 +343,7 @@ export class AdminOrdersController {
 
 	@AtPlace('order', 'act')
 	@Post(':id/comments')
+	@AddsOnce<AdminOrdersController>('orderComment', ({ orders }, { params }) => orders.detail(String(params.id)))
 	@HttpCode(200)
 	@RequirePermissions('order.edit')
 	@ApiOperation({ operationId: 'commentOnAdminOrder', summary: 'Add a staff comment to the order history' })
@@ -402,6 +409,7 @@ export class AdminOrdersController {
 
 	@AtPlace('order', 'act')
 	@Post(':id/payments')
+	@AddsOnce<AdminOrdersController>('orderPayment', ({ orders }, { params }) => orders.detail(String(params.id)))
 	@HttpCode(200)
 	@RequirePermissions('order.payment')
 	@ApiOperation({
@@ -541,6 +549,14 @@ export class AdminOrdersController {
 
 	@AtPlace('order', 'act')
 	@Post(':id/requests/:requestId/send')
+	@AddsOnce<AdminOrdersController>('paymentRequestMessage', ({ paymentRequests }, { id, params, body }) =>
+		paymentRequests.messageSent(
+			String(params.id),
+			String(params.requestId),
+			(body as PaymentRequestSendWrite).channel,
+			id,
+		),
+	)
 	@HttpCode(200)
 	@RequirePermissions('order.send')
 	@ApiOperation({
@@ -558,6 +574,7 @@ export class AdminOrdersController {
 
 	@AtPlace('order', 'act')
 	@Post(':id/open/lines')
+	@AddsOnce<AdminOrdersController>('openOrderLines', ({ orders }, { params }) => orders.detail(String(params.id)))
 	@HttpCode(200)
 	@RequirePermissions('order.open')
 	@ApiOperation({ operationId: 'addOpenOrderLines', summary: 'Add pieces to an open order (kept from now on)' })
@@ -710,6 +727,7 @@ export class AdminBusinessReceiptsController {
 	}
 
 	@Post(':id/receipts')
+	@AddsOnce<AdminBusinessReceiptsController>('businessReceipt', ({ receipts }, { id }) => receipts.recorded(id))
 	@RequirePermissions('order.payment')
 	@ApiOperation({
 		operationId: 'recordBusinessReceipt',
@@ -733,10 +751,17 @@ export class AdminBusinessAddressesController {
 	constructor(private readonly addresses: BusinessAddressesService) {}
 
 	@Post(':id/addresses')
+	@AddsOnce<AdminBusinessAddressesController>('businessAddress', ({ addresses }, { id, params }) =>
+		addresses.withAddress(String(params.id), id),
+	)
 	@RequirePermissions('business.edit')
 	@ApiOperation({ operationId: 'addBusinessAddress', summary: 'Add a delivery address to a business' })
-	add(@Param('id') id: string, @Body(new ZodValidationPipe(BusinessAddressWrite)) body: BusinessAddressWrite) {
-		return this.addresses.add(id, body);
+	add(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(BusinessAddressWrite)) body: BusinessAddressWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.addresses.add(id, body, actorOf(principal).id);
 	}
 
 	@Put(':id/addresses/:addressId')
@@ -746,14 +771,20 @@ export class AdminBusinessAddressesController {
 		@Param('id') id: string,
 		@Param('addressId') addressId: string,
 		@Body(new ZodValidationPipe(BusinessAddressWrite)) body: BusinessAddressWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.addresses.replace(id, addressId, body);
+		return this.addresses.replace(id, addressId, body, actorOf(principal).id);
 	}
 
 	@Delete(':id/addresses/:addressId')
 	@RequirePermissions('business.edit')
 	@ApiOperation({ operationId: 'removeBusinessAddress', summary: 'Remove one of a business’s delivery addresses' })
-	remove(@Param('id') id: string, @Param('addressId') addressId: string) {
-		return this.addresses.remove(id, addressId);
+	remove(
+		@Param('id') id: string,
+		@Param('addressId') addressId: string,
+		@Query(new ZodValidationPipe(BusinessAddressRemoval)) { revision }: BusinessAddressRemoval,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.addresses.remove(id, addressId, revision, actorOf(principal).id);
 	}
 }

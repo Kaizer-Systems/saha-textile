@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { Order, OrderPayment, RefundVoucher } from '@saha-textile/contracts';
+import type { CreditNote, Order, OrderPayment, RefundVoucher } from '@saha-textile/contracts';
 import { type MoneyNote, orderMoney } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../src/ledger/accounts-refusal';
@@ -21,6 +21,8 @@ export class RefundMemory {
 	readonly vouchers: RefundVoucher[] = [];
 	/** Credit notes the order money rule counts (a test's own notes, and what a step made). */
 	readonly notes: MoneyNote[] = [];
+	/** The order's credit notes as they stand, with what their refunds claimed of each payment. */
+	readonly creditNotes: CreditNote[] = [];
 	/** Each payment as a refund left it, in order. */
 	readonly settled: OrderPayment[] = [];
 	/** The order steps asked for, with their arguments up to the callback. */
@@ -32,6 +34,8 @@ export class RefundMemory {
 	aheadINR: number | null | undefined;
 	/** The voucher's save finds a copy someone else saved. */
 	staleSave = false;
+	/** A fault of the store when a voucher is saved. */
+	saveFails: Error | null = null;
 
 	constructor(
 		order: Row,
@@ -74,6 +78,7 @@ export class RefundMemory {
 		}),
 		payments: this.payments,
 		vouchers: this.vouchers,
+		creditNotes: this.creditNotes,
 	});
 
 	/** A step in its transaction: a callback that throws leaves the order, the vouchers and the caps as they were. */
@@ -199,6 +204,7 @@ export class RefundMemory {
 		list: async () => ({ items: this.vouchers, total: this.vouchers.length }),
 		save: async (voucher: RefundVoucher, expected: string) => {
 			const at = this.vouchers.findIndex((v) => v.id === voucher.id);
+			if (this.saveFails) throw this.saveFails;
 			if (this.staleSave || this.vouchers[at]?.updatedAt !== expected) throw new Error('refund_voucher_changed');
 			this.vouchers[at] = voucher;
 		},

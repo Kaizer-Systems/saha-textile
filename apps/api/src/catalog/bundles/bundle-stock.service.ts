@@ -23,12 +23,13 @@ export class BundleStockService {
 
 	/**
 	 * Every set a stock change of this product reaches, by product id: the sets that hold it as a piece or an extra,
-	 * the sets with a level filled from one of its categories, and the product itself when it is a set.
+	 * the sets with a level filled from one of its categories, or from one it has just left (`leftCategoryIds`), and the
+	 * product itself when it is a set.
 	 */
-	async setsOf(productId: string): Promise<string[]> {
+	async setsOf(productId: string, leftCategoryIds: readonly string[] = []): Promise<string[]> {
 		const product = await this.products.findById(productId, 'admin');
 		const holding = await this.bundles.listContaining(productId);
-		const filled = product ? await this.bundles.listFilledFrom(product.categoryIds) : [];
+		const filled = await this.bundles.listFilledFrom([...(product?.categoryIds ?? []), ...leftCategoryIds]);
 		return [
 			...new Set([
 				...(product?.type === 'bundle' ? [productId] : []),

@@ -1,13 +1,17 @@
 import type { MediaAsset, MediaCutRegion, MediaVersion } from '@saha-textile/contracts';
 
 import type { ImageCutPort } from '../ports/image-codec.port';
+import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type { MediaAssetRepository, MediaCutRepository } from '../ports/media.repository';
 import type { StoragePort } from '../ports/storage.port';
 
+import { FILES_WAIT_MS } from './delete-files';
+import { maxPhotoBytes } from './policy';
 import type { ProcessOutcome } from './process-asset';
-import { versionIdOf } from './profiles';
+import { toBeMade, versionIdOf } from './profiles';
 import { KEEP_REPLACED_DAYS } from './replace-photo';
 import { originalStorageKey } from './storage-keys';
+import { originalToOpen } from './stored-photo';
 
 /**
  * Swatch cuts (owner, 21 Nov 2026, product page brief P11/P12). A swatch shows the fabric, not the whole product
@@ -142,12 +146,13 @@ export function planCut(input: {
 }
 
 export interface CutSwatchDeps {
-	assets: Pick<MediaAssetRepository, 'findById' | 'update'>;
-	storage: Pick<StoragePort, 'download' | 'upload'>;
+	assets: Pick<MediaAssetRepository, 'findById' | 'change'>;
+	storage: Pick<StoragePort, 'listKeys' | 'download' | 'upload'>;
 	cutter: ImageCutPort;
 	now: () => Date;
 	/** Makes the cut's swatch sizes from its new original (the worker's own processing). */
 	process: (assetId: string) => Promise<ProcessOutcome>;
+	warn?: (message: string) => void;
 }
 
 export type CutOutcome = { status: 'made'; px: number } | { status: 'gone' } | { status: 'no_photo' } | ProcessOutcome;
@@ -155,14 +160,40 @@ export type CutOutcome = { status: 'made'; px: number } | { status: 'gone' } | {
 /**
  * The image worker's "cut" job: cut the square from the photo's original into the cut's own original, then make its
  * swatch sizes. Run again after a Replace of the photo, it cuts the same square from the new original; the files it
- * made before are kept 7 days, as a Replace keeps them, so pages already open keep their pictures.
+ * made before are kept 7 days, as a Replace keeps them, so pages already open keep their pictures. A photo that may not be opened
+ * isn't cut: a cut that has its pictures keeps them, a new one ends as failed.
  */
 export async function cutSwatch(deps: CutSwatchDeps, input: { assetId: string }): Promise<CutOutcome> {
 	const cut = await deps.assets.findById(input.assetId);
 	if (!cut?.cutFrom || !cut.originalStorageKey || cut.deletedAt) return { status: 'gone' };
+	const waits = (version: MediaVersion): boolean => version.state === 'making';
+	/** The pictures it has are what it shows, so its versions are no longer on their way. */
+	const keepsItsPictures = async (): Promise<void> => {
+		const versions = (cut.versions ?? []).map((row) => (waits(row) ? { ...row, state: 'ready' as const } : row));
+		if (cut.versions?.some(waits)) await deps.assets.change(cut.id, { versions });
+	};
 	const photo = await deps.assets.findById(cut.cutFrom.assetId);
-	if (!photo?.originalStorageKey) return { status: 'no_photo' };
-	const square = await deps.cutter.cut(await deps.storage.download(photo.originalStorageKey), cut.cutFrom.region);
+	if (!photo?.originalStorageKey) {
+		if (cut.derivatives.length) await keepsItsPictures();
+		return { status: 'no_photo' };
+	}
+	const original = await originalToOpen(deps.storage, {
+		key: photo.originalStorageKey,
+		contentType: photo.originalFormat,
+		limit: maxPhotoBytes(photo.purpose),
+		said: 0,
+	});
+	if ('refused' in original) {
+		const reason = original.refused;
+		deps.warn?.(`Cut ${cut.id} not made from photo ${photo.id} (${reason})`);
+		if (cut.derivatives.length) await keepsItsPictures();
+		else {
+			const versions = (cut.versions ?? []).map((row) => ({ ...row, state: 'failed' as const, error: reason }));
+			await deps.assets.change(cut.id, { versions, processing: { state: 'failed', error: reason } });
+		}
+		return { status: 'rejected', reason };
+	}
+	const square = await deps.cutter.cut(original.bytes, cut.cutFrom.region);
 	await deps.storage.upload({
 		key: cut.originalStorageKey,
 		body: square.bytes,
@@ -182,16 +213,14 @@ export async function cutSwatch(deps: CutSwatchDeps, input: { assetId: string })
 				},
 			]
 		: cut.keptFiles;
-	await deps.assets.update({
-		...cut,
+	await deps.assets.change(cut.id, {
 		width: square.width,
 		height: square.height,
 		originalByteSize: square.bytes.byteLength,
 		derivatives: [],
 		...(kept ? { keptFiles: kept } : {}),
-		versions: (cut.versions ?? []).map((version) => ({ ...version, state: 'making' as const, error: null })),
-		processing: { ...cut.processing, state: 'queued', error: null },
-		updatedAt: now.toISOString(),
+		versions: toBeMade(cut),
+		processing: { state: 'queued', error: null },
 	});
 	const outcome = await deps.process(cut.id);
 	return outcome.status === 'ready' ? { status: 'made', px: square.width } : outcome;
@@ -212,7 +241,7 @@ export function swatchesLeftBehind(
 export interface DropCutDeps {
 	assets: Pick<MediaAssetRepository, 'findById' | 'countReferences' | 'hardDelete'>;
 	storage: Pick<StoragePort, 'getUrl'>;
-	queue: { enqueue(job: { type: 'delete-objects'; keys: string[]; urls: string[] }): Promise<void> };
+	queue: Pick<MediaJobQueuePort, 'enqueue'>;
 }
 
 export type DropCutOutcome = 'dropped' | 'in_use' | 'not_a_cut' | 'gone';
@@ -233,9 +262,10 @@ export async function dropUnusedCut(deps: DropCutDeps, input: { assetId: string 
 	];
 	const keys = cut.originalStorageKey ? [...sizes, cut.originalStorageKey] : sizes;
 	const urls = cut.visibility === 'public' ? sizes.map((key) => deps.storage.getUrl(key)) : [];
-	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls });
-	await deps.assets.hardDelete(cut.id);
-	return 'dropped';
+	// Asked for first, so that a stop leaves no file behind; the files go once their record has gone.
+	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls }, { delayMs: FILES_WAIT_MS });
+	// Asked for twice at the same moment, one of the two deletes it.
+	return (await deps.assets.hardDelete(cut.id)) ? 'dropped' : 'gone';
 }
 
 /** A cut made in the pop-up but never saved on a value is swept after this long. */

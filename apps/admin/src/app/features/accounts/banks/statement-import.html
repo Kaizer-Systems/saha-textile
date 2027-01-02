@@ -56,19 +56,24 @@
 					<label
 						class="form-label-title"
 						for="bank_columns_date_format"
+						id="bank_columns_date_format_label"
 					>
 						{{ 'bank_columns_date_format' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="bank_columns_date_format"
-						[ngModel]="dateFormat()"
-						(ngModelChange)="dateFormat.set($event)"
+						ariaLabelledby="bank_columns_date_format_label"
+						[value]="dateFormat()"
+						(update)="dateFormat.set($any($event.value))"
 					>
 						@for (f of dateFormats; track f) {
-						<option [value]="f">{{ f }}</option>
+						<ng-option
+							[value]="f"
+							[label]="f"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-4">
 					<span class="form-label-title d-block">{{ 'bank_columns_money' | transloco }}</span>
@@ -218,7 +223,7 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th class="holds-entry">{{ 'date' | transloco }}</th>
+					<th class="holds-choice">{{ 'date' | transloco }}</th>
 					<th class="holds-choice">{{ 'description' | transloco }}</th>
 					<th class="holds-choice">{{ 'reference' | transloco }}</th>
 					<th class="holds-entry text-end">{{ 'bank_col_out' | transloco }}</th>
@@ -235,7 +240,7 @@
 					(keydown.enter)="line.already || editing.set(i)"
 				>
 					@if (editing() === i) {
-					<td>
+					<td style="min-width: 210px">
 						<app-date-box
 							field="bankStatement.lineDate"
 							[record]="id()"

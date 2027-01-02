@@ -14,8 +14,10 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { counterProblemKey } from '@core/counter/counter-refusal';
 import { CounterGateway } from '@core/counter/counter.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { paperBooks } from '@core/orders/paper-books.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { CounterDesk, addressLine, counterWrites } from './counter-desk';
 import { CounterPayment, rupeesTyped, type CounterPaymentStart } from './counter-payment';
@@ -179,6 +181,7 @@ function setup(
 				},
 			},
 			{ provide: OrdersGateway, useValue: orders },
+			paperBooks().provider,
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['cash.count']) } },
@@ -235,14 +238,12 @@ describe('the Sold at the counter switch (P1, picture 12)', () => {
 		two.desk.toggle(true);
 		await settle(two.fixture);
 		expect(two.desk.store()).toBeNull();
-		const select = two.fixture.nativeElement.querySelector('#counter_store') as HTMLSelectElement;
-		select.value = 'loc_bar';
-		select.dispatchEvent(new Event('change'));
+		const select = two.fixture.nativeElement.querySelector('#counter_store') as HTMLElement;
+		choose(select, 'loc_bar');
 		await settle(two.fixture);
 		expect(two.desk.store()).toEqual(BAR);
 		expect(two.fixture.nativeElement.textContent).toContain('counter_sheet_not_open');
-		select.value = '';
-		select.dispatchEvent(new Event('change'));
+		choose(select, '');
 		expect(two.desk.picked()).toBeNull();
 
 		const chip = setup({ stores: [GAR, BAR], current: 'loc_bar' });
@@ -299,6 +300,7 @@ describe('the counter’s bill (P1, picture 12)', () => {
 			'INR',
 			null,
 			'loc_gar',
+			false,
 		);
 		expect(desk.lines().map((l) => [l.productId, l.variationId, l.quantity, !!l.bundle])).toEqual([
 			['p_tnt', null, 10, false],
@@ -323,7 +325,13 @@ describe('the counter’s bill (P1, picture 12)', () => {
 		expect(desk.store()).toBeNull();
 		expect(desk.write()).toBeNull();
 		await desk.add(card({ hasVariants: true }));
-		expect(instance.start).toHaveBeenCalledWith(expect.objectContaining({ hasVariants: true }), 'INR', null, null);
+		expect(instance.start).toHaveBeenCalledWith(
+			expect.objectContaining({ hasVariants: true }),
+			'INR',
+			null,
+			null,
+			false,
+		);
 	});
 
 	it('prices the bill with its tax, and lets payment start only for lines the invoice can take', async () => {
@@ -343,7 +351,7 @@ describe('the counter’s bill (P1, picture 12)', () => {
 		desk.toggle(true);
 		desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
 		// Its price is still on the way.
-		expect([desk.total(), desk.taxable(), desk.gst(), desk.rows()[0]?.priced]).toEqual([0, 0, 0, null]);
+		expect([desk.total(), desk.taxable(), desk.gst(), desk.rows()[0]?.priced]).toEqual([null, null, null, null]);
 		await settle(fixture);
 		expect([desk.total(), desk.taxable(), desk.gst()]).toEqual([30_000, 28_571.43, 1428.57]);
 		expect(desk.rows()[0]?.priced?.sku).toBe('S0');

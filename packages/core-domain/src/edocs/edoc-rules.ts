@@ -1,10 +1,10 @@
 import type { EDocDocumentType, EWayBillPartB, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { OUTSIDE_INDIA_STATE } from '../company/gst-identity';
-import { turnoverChecks } from '../company/registration-limits';
+import { registrationChecks } from '../company/registration-limits';
 import { roundMoney } from '../pricing/money';
 import { entriesInForce, entryInForce, entryTestedOn } from '../templates/rule-lookup';
-import { gstYearOf } from '../templates/law-values';
+import { gstYearOf, gstYearsBefore } from '../templates/law-values';
 
 import {
 	addDays,
@@ -15,6 +15,7 @@ import {
 	istDay,
 	readDayMonthYear,
 } from '../days/days';
+import { aboveEWayBillLimit } from './eway-limit';
 
 /**
  * E-invoice and e-way bill rules (accounts brief addendum 2; owner 23 Nov 2026). Pure: the API builds the
@@ -128,6 +129,9 @@ const HOUR = 3_600_000;
 /** An IRN can be cancelled within 24 hours of its acknowledgement (and only with no active e-way bill). */
 export const irnCancelOpenUntil = (ackDateIso: string): string =>
 	new Date(new Date(ackDateIso).getTime() + 24 * HOUR).toISOString();
+/** An IRN acknowledged after this moment can still be cancelled now. */
+export const irnCancelOpenSince = (nowIso: string): string =>
+	new Date(new Date(nowIso).getTime() - 24 * HOUR).toISOString();
 /** An e-way bill can be cancelled by its generator within 24 hours. */
 export const eWayBillCancelOpenUntil = (generatedAtIso: string): string =>
 	new Date(new Date(generatedAtIso).getTime() + 24 * HOUR).toISOString();
@@ -350,6 +354,8 @@ export function buildEWayBillJson(
 
 export type EDocProblem =
 	| 'einvoice_not_enabled'
+	| 'einvoice_turnover_unconfirmed'
+	| 'einvoice_turnover_incomplete'
 	| 'einvoice_buyer_needs_gstin'
 	| 'einvoice_document_type'
 	| 'doc_number_shape'
@@ -382,7 +388,7 @@ export function withinGovTolerance(passed: number, calculated: number): boolean 
 const DOC_NUMBER = /^[a-zA-Z1-9][a-zA-Z0-9/-]{0,15}$/;
 
 /**
- * Rule 138 (owner lock, 12 Dec 2026): the goods value from which a movement needs an e-way bill on its day, from RS-GST:
+ * Rule 138 (owner lock, 12 Dec 2026): the goods value above which a movement needs an e-way bill on its day, from RS-GST:
  * for goods moving within one State, that State's own limit (`ewaybill_value_limit_state` naming it) first; otherwise,
  * or without one, the general limit (`ewaybill_value_limit`). Null with neither in force (no e-way bill then).
  */
@@ -401,27 +407,55 @@ export function eWayBillLimitOn(
 	return (own ?? entryInForce(law, 'ewaybill_value_limit', day))?.limitINR ?? null;
 }
 
+/** What the law asks of e-invoices on a day, and what is still missing to say so. */
+export interface EInvoiceDuty {
+	/** A confirmed year is above the limit. False while that isn't known: no e-invoice is made then. */
+	applies: boolean;
+	reportWithinDays: number | null;
+	/** Whether any year before the day's is confirmed. */
+	turnoverConfirmed: boolean;
+	/** The turnover above which e-invoices are needed on the day; null when no limit is in force. */
+	limitINR: number | null;
+	/** The first year the limit looks at; null when no GST year was over before the day. */
+	since: string | null;
+	/**
+	 * The years the limit looks at that nobody confirmed, oldest first. With one of them the answer isn't known yet;
+	 * none when a confirmed year already settles it, or when no limit is in force.
+	 */
+	missingYears: string[];
+}
+
 /**
  * Owner lock (12 Dec 2026): what the law asks of e-invoices on a document's day, from the company's PAN turnover of
  * each confirmed year (`turnovers`) and the dated rule data: e-invoicing applies when the turnover of any GST financial
  * year before the day's (RS-YEARS) is above RS-LIMITS' `einvoice_turnover` in force that day; and a document must
  * reach the IRP within RS-GST's `einvoice_report_days` when that turnover meets `einvoice_30_days_turnover` (null days:
- * no such limit). No turnover confirmed yet: the law can't be read as applying.
+ * no such limit). With no confirmed year above the limit the law is read as not applying, but it is only known not to
+ * once every year since GST's first is confirmed: `missingYears` names those still to come, `turnoverConfirmed` says
+ * whether there is any year at all.
  */
 export function eInvoiceDuty(input: {
 	day: string;
 	turnovers: readonly { financialYear: string; turnoverINR: number }[];
 	limits: readonly TaxRuleEntry[];
 	law: readonly TaxRuleEntry[];
-}): { applies: boolean; reportWithinDays: number | null } {
+}): EInvoiceDuty {
 	const year = gstYearOf(input.law, input.day);
 	const before = input.turnovers.filter((t) => year !== null && t.financialYear < year.label);
 	const highest = Math.max(0, ...before.map((t) => t.turnoverINR));
-	const checks = turnoverChecks(highest, '', input.day, input.limits);
+	const checks = registrationChecks(highest, '', input.day, input.limits);
 	const days = entryInForce(input.law, 'einvoice_report_days', input.day)?.days ?? null;
+	const applies = before.length > 0 && checks.eInvoice.holds;
+	const { limitINR } = checks.eInvoice;
+	const years = gstYearsBefore(input.law, input.day);
+	const settled = applies || limitINR === null;
 	return {
-		applies: before.length > 0 && checks.eInvoice,
-		reportWithinDays: before.length > 0 && checks.eInvoiceThirtyDays ? days : null,
+		applies,
+		reportWithinDays: before.length > 0 && checks.eInvoiceThirtyDays.holds ? days : null,
+		turnoverConfirmed: before.length > 0,
+		limitINR,
+		since: years[0] ?? null,
+		missingYears: settled ? [] : years.filter((label) => !before.some((t) => t.financialYear === label)),
 	};
 }
 
@@ -429,14 +463,25 @@ export function eInvoiceDuty(input: {
  * Before an e-invoice is sent (or its portal file made): what the IRP would refuse. E-invoicing must apply by law on
  * the document's day (`lawApplies`, `eInvoiceDuty`) and, when the date the portal enabled the GSTIN is recorded, the
  * document must not be dated before it (the later governs); a document older than the IRP's reporting days for the
- * company (`reportWithinDays`) is refused. No date floor lives in code.
+ * company (`reportWithinDays`) is refused. No date floor lives in code. While no year's turnover is confirmed
+ * (`turnoverConfirmed` false) nobody can say whether the law applies, so that is said instead of "doesn't apply" (NB-40);
+ * the same while some earlier years are not confirmed and none of the others is above the limit (`missingYears`).
  */
 export function eInvoiceProblems(
 	sale: EDocSale,
-	context: { lawApplies: boolean; enabledFrom: string | null; reportWithinDays: number | null; todayIst: string },
+	context: {
+		lawApplies: boolean;
+		turnoverConfirmed?: boolean;
+		missingYears?: readonly string[];
+		enabledFrom: string | null;
+		reportWithinDays: number | null;
+		todayIst: string;
+	},
 ): EDocProblem[] {
 	const problems: EDocProblem[] = [];
-	if (!context.lawApplies || (context.enabledFrom !== null && sale.date < context.enabledFrom))
+	if (!context.lawApplies && context.turnoverConfirmed === false) problems.push('einvoice_turnover_unconfirmed');
+	else if (!context.lawApplies && context.missingYears?.length) problems.push('einvoice_turnover_incomplete');
+	else if (!context.lawApplies || (context.enabledFrom !== null && sale.date < context.enabledFrom))
 		problems.push('einvoice_not_enabled');
 	if (!GOV_DOC_TYPE[sale.documentType]) problems.push('einvoice_document_type');
 	if (sale.supplyType === 'B2B' && !sale.buyer.gstin) problems.push('einvoice_buyer_needs_gstin');
@@ -501,7 +546,7 @@ export function eWayBillProblems(
 	},
 ): EDocProblem[] {
 	const problems: EDocProblem[] = [];
-	if (sale.totals.totalINR < context.thresholdINR && sale.documentType !== 'deliveryChallan')
+	if (!aboveEWayBillLimit(sale.totals.totalINR, context.thresholdINR) && sale.documentType !== 'deliveryChallan')
 		problems.push('ewb_below_threshold');
 	if (!sale.lines.some((l) => !l.isService)) problems.push('ewb_goods_needed');
 	problems.push(...addressProblems(sale));
@@ -525,12 +570,12 @@ export function eWayBillProblems(
 	return [...new Set(problems)];
 }
 
-/** Whether a document needs an e-way bill at all (goods of the threshold or more on the move). */
+/** Whether a document needs an e-way bill at all (goods above the threshold on the move). */
 export function eWayBillNeeded(
 	sale: Pick<EDocSale, 'lines' | 'totals' | 'documentType'>,
 	thresholdINR: number,
 ): boolean {
-	return sale.lines.some((l) => !l.isService) && sale.totals.totalINR >= thresholdINR;
+	return sale.lines.some((l) => !l.isService) && aboveEWayBillLimit(sale.totals.totalINR, thresholdINR);
 }
 
 /** Whether a document needs an e-invoice: business buyer, export or SEZ, from an enabled GSTIN. */

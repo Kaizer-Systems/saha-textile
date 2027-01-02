@@ -49,8 +49,10 @@ describe('every list table names what each column holds', () => {
 			headings
 				.filter((heading) => {
 					const kind = /\bholds-([a-z]+)/.exec(heading)?.[1];
-					// The shared list writes its kind from the list's own columns, which must name one (ITableColumn).
-					return !heading.includes("'holds-' + columnHead.holds") && !(kind && kinds.includes(kind));
+					// Two tables write their kind from their own columns, whose type is the kinds (TableColumnKind): the shared
+					// list and a tax rule set's table.
+					const typed = /'holds-' \+ (columnHead\.holds|columnHolds\[column\])/.test(heading);
+					return !typed && !(kind && kinds.includes(kind));
 				})
 				.map((heading) => `${file}: ${heading.replace(/\s+/g, ' ')}`),
 		);
@@ -61,5 +63,33 @@ describe('every list table names what each column holds', () => {
 		const rules = readFileSync(STYLES, 'utf8').replace(/^\s*\/\/.*$/gm, '');
 		expect(rules).toMatch(/> thead:has\(\s*> tr/);
 		expect(rules).not.toMatch(/:has\(\s*> thead\s*>/);
+	});
+
+	it('never asks a whole table what one of its rows holds: every compact table would be styled again at each row', () => {
+		const rules = readFileSync(STYLES, 'utf8').replace(/^\s*\/\/.*$/gm, '');
+		expect(rules).not.toMatch(/\.theme-table[\w.-]*:has\(/);
+	});
+
+	it('gives a cell one rule for its most width, whatever its column holds', () => {
+		const rules = readFileSync(STYLES, 'utf8').replace(/^\s*\/\/.*$/gm, '');
+		expect(rules.match(/max-width: var\(--column-#\{\$place\}-most\);/g)).toHaveLength(1);
+		expect(rules).toMatch(/holds-#\{\$kind\}\) ~ tbody \{\s*--column-#\{\$place\}-most: #\{\$most\};/);
+		// A table inside a cell starts without the widths of the table around it.
+		expect(rules).toMatch(/> tbody \{\s*--column-#\{\$place\}-most: none;/);
+	});
+
+	it("closes up only the parcels' table on the order page, the one compact table there with a column of numbers", () => {
+		const rule = 'app-details .theme-table.table-sm > thead:has(> tr > th.holds-number)';
+		expect(readFileSync(STYLES, 'utf8').split(rule)).toHaveLength(3);
+		const numbered = tables.filter(
+			({ file, opening, headings }) =>
+				file.startsWith('features/order/details/') &&
+				opening.includes('table-sm') &&
+				headings.some((heading) => heading.includes('holds-number')),
+		);
+		expect(numbered.map(({ file, headings }) => [file, headings.length])).toEqual([
+			// "From" among them, which shows once the parcels left from more than one place.
+			['features/order/details/details.html', 8],
+		]);
 	});
 });

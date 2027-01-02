@@ -22,9 +22,6 @@ vi.mock('@data-access/queries/search-term.queries', () => ({
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (params: () => unknown) => (params(), { data: () => undefined }),
 }));
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (params: () => unknown) => (params(), { data: () => undefined }),
-}));
 
 const translate = (key: string, params?: { words?: string }) => (params?.words ? `${key}: ${params.words}` : key);
 
@@ -75,7 +72,6 @@ describe('the search word form edges', () => {
 		const save = vi.fn(() => of({ shared: [] }));
 		const { page } = render(FormSearchTerm, { save });
 		expect(page.categories()).toEqual([]);
-		expect(page.productOptions()).toEqual([]);
 		page.selectCategories(null as never);
 		page.fields.load({ name: { en: 'Puja' }, spellings: {} });
 		page.form.patchValue({ products: null, status: false });

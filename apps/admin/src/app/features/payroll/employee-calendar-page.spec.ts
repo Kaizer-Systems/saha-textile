@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
@@ -44,14 +45,14 @@ const EMPLOYEE = {
 };
 
 async function page(
-	options: { employee?: Partial<typeof EMPLOYEE>; fails?: boolean; seasons?: unknown[]; noStores?: boolean } = {},
+	options: { employee?: Partial<typeof EMPLOYEE>; fails?: unknown; seasons?: unknown[]; noStores?: boolean } = {},
 ) {
 	TestBed.resetTestingModule();
 	const params = new BehaviorSubject(convertToParamMap({ id: 'rina' }));
 	const gateway = {
 		personCalendar: vi.fn(() =>
 			options.fails
-				? throwError(() => ({ status: 403 }))
+				? throwError(() => options.fails)
 				: of({ employee: { ...EMPLOYEE, ...options.employee } } as unknown as PersonCalendarData),
 		),
 		stores: vi.fn(() => (options.noStores ? NEVER : of([{ id: 'g', name: 'Gariahat store' }]))),
@@ -84,7 +85,7 @@ async function page(
 			}),
 		],
 		providers: [
-			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })),
 			provideRouter([]),
 			{ provide: ActivatedRoute, useValue: { paramMap: params } },
 			{ provide: AttendanceGateway, useValue: gateway },
@@ -102,6 +103,9 @@ async function page(
 	const fixture = TestBed.createComponent(EmployeeCalendarPage);
 	fixture.detectChanges();
 	await settle(fixture);
+	// A failed reading is asked for again first: the page speaks when that is over.
+	if (options.fails) await vi.waitFor(() => expect(fixture.componentInstance.cal.isError()).toBe(true));
+	fixture.detectChanges();
 	const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 	const find = <T extends HTMLElement = HTMLElement>(s: string) => fixture.nativeElement.querySelector(s) as T | null;
 	return { fixture, p: fixture.componentInstance, gateway, navigate, find, params };
@@ -149,7 +153,7 @@ describe('Employees › a person › Calendar (K A)', () => {
 			},
 		});
 		expect(own.p.line()).toBe('ST-002 · Gariahat store · 09:00–18:00 · cal_joined');
-		const refused = await page({ fails: true });
+		const refused = await page({ fails: new HttpErrorResponse({ status: 403 }) });
 		expect([text(refused.find('#cal_person_none h4')), refused.p.line(), refused.p.initials()]).toEqual([
 			'att_no_access',
 			'',
@@ -160,11 +164,25 @@ describe('Employees › a person › Calendar (K A)', () => {
 		expect(refused.navigate).not.toHaveBeenCalled();
 	});
 
+	it('says that the person is gone, or that the reading failed, instead of that attendance is closed to the reader', async () => {
+		const said = async (status: number) => {
+			const { find } = await page({ fails: new HttpErrorResponse({ status }) });
+			return text(find('#cal_person_none h4'));
+		};
+		expect(await said(404)).toBe('payroll_problem_employee_not_found');
+		expect(await said(500)).toBe('something_went_wrong_please_try_again');
+	});
+
 	it('moves by month or year, picks a season, and opens the organisation calendar for the other views', async () => {
-		const { p, navigate } = await page();
+		const { p, navigate, find, fixture } = await page();
+		// On a phone the month's own calendar names the month; the year's doesn't, so the header does.
+		const labelBelow = () => (find('app-cal-header') as HTMLElement & { labelBelow: boolean }).labelBelow;
+		expect(labelBelow()).toBe(false);
 		p.move(-1);
 		expect(p.anchor()).toBe('2026-11-01');
 		p.view.set('year');
+		await settle(fixture);
+		expect(labelBelow()).toBe(true);
 		p.move(1);
 		expect(p.anchor()).toBe('2027-11-01');
 		p.move(0);

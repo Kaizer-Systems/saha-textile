@@ -1,7 +1,12 @@
 import { randomInt } from 'node:crypto';
 
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
-import type { DocumentNumberingSettings, NumberHolder, NumberedDocumentType } from '@saha-textile/contracts';
+import type {
+	DocumentNumberingSettings,
+	NumberHolder,
+	NumberedDocumentType,
+	PaperReturnMonth,
+} from '@saha-textile/contracts';
 import {
 	COMPANY_NUMBER_SCOPE,
 	DuplicateOrderKeyError,
@@ -10,6 +15,7 @@ import {
 	NumberingSettingsUnreadableError,
 	countFits,
 	firstMomentOf,
+	handedCounters,
 	istDay,
 	moneyPaper,
 	orderMoneyNature,
@@ -69,6 +75,8 @@ export type NumberFor<Type extends NumberedDocumentType> = {
 	holder?: NumberHolder;
 	/** Who takes the number. */
 	by?: string | null;
+	/** The GSTR-1 whose table 13 lists a paper entered late (`PaperMonths.monthsFor`), for the register. */
+	reportedIn?: PaperReturnMonth;
 } & (Type extends RegistrationSeriesType | VoucherType
 	? { gstRegistrationId: string | null }
 	: { gstRegistrationId?: never });
@@ -213,7 +221,13 @@ export class DocumentNumbersService {
 				this.allocator.issue(
 					key,
 					(count) => renderSeriesNumber(format, year, count),
-					{ day, holder: on.holder ?? null, by: on.by ?? null, at: new Date().toISOString() },
+					{
+						day,
+						holder: on.holder ?? null,
+						by: on.by ?? null,
+						at: new Date().toISOString(),
+						reportedIn: on.reportedIn,
+					},
 					context,
 				),
 			type,
@@ -355,6 +369,17 @@ export class DocumentNumbersService {
 				codedRefusal('number_already_issued', error.message, 'number', { number: error.number, series }),
 			);
 		}
+	}
+
+	/**
+	 * For a save that found no paper of ours with a detail on it and goes on as if there were none: it meets every step
+	 * that is issuing one at this moment on the counter its number comes from, so one of the two runs again and sees what
+	 * the other saved. Called after the papers were looked up, in the save's own step; no number is taken.
+	 */
+	async meetIssuing(gstRegistrationIds: readonly string[], context: TransactionContext): Promise<void> {
+		const { series } = await this.settings();
+		const keys = handedCounters(series, gstRegistrationIds, istDay(new Date()), await this.years());
+		await this.allocator.meet(keys, context);
 	}
 
 	/** The number the next document of a series would get, without taking it (accounts brief E1's note). */

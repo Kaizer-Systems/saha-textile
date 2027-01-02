@@ -1,0 +1,118 @@
+@if (about(); as a) {
+<div class="modal-header">
+	<h5 class="modal-title">
+		{{ (a.lastFiledOn ? 'tds_mark_corrected_title' : 'tds_mark_filed_title') | transloco: { quarter: a.quarter } }}
+	</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="row g-3">
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="tds_receipt_number"
+			>
+				{{ 'tds_receipt_number' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="tds_receipt_number"
+				inputmode="numeric"
+				maxlength="20"
+				[ngModel]="receipt()"
+				(ngModelChange)="receipt.set($event)"
+			/>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="tds_filed_on"
+			>
+				{{ 'accounts_filed_on' | transloco }}
+			</label>
+			<app-date-box
+				boxId="tds_filed_on"
+				field="tdsFiling.filedOn"
+				[follows]="after()"
+				[required]="true"
+				[filled]="true"
+				[(value)]="filedOn"
+				#filedDay
+			/>
+		</div>
+	</div>
+	<span class="form-label-title d-block mt-3">{{ 'accounts_acknowledgement' | transloco }}</span>
+	@if (acknowledgement(); as file) {
+	<div class="d-flex align-items-center small gap-2">
+		<i class="ri-attachment-2"></i>
+		{{ file.name }}
+		<a
+			href="javascript:void(0)"
+			[title]="'accounts_remove_attachment' | transloco"
+			(click)="acknowledgement.set(null)"
+		>
+			<i class="ri-close-line"></i>
+		</a>
+	</div>
+	} @else {
+	<a
+		href="javascript:void(0)"
+		class="text-decoration-underline small"
+		id="tds_ack"
+		(click)="attachAck()"
+	>
+		<i class="ri-attachment-2"></i>
+		{{ 'accounts_add_file' | transloco }}
+	</a>
+	}
+	<b class="d-block small mt-3">{{ 'accounts_what_changes' | transloco }}</b>
+	<ul class="list-unstyled small mb-0">
+		<li class="border-bottom py-2">
+			<i class="ri-file-copy-line me-1"></i>
+			<b>{{ 'tds_change_kept' | transloco }}</b>
+			@if (held.data(); as h) {
+			<div
+				class="text-muted"
+				id="tds_filed_figures"
+			>
+				{{ (h.count === 1 ? 'tds_change_kept_body_one' : 'tds_change_kept_body') | transloco: { count: h.count,
+				amount: inr(h.amountINR) } }}
+			</div>
+			}
+		</li>
+		<li class="border-bottom py-2">
+			<i class="ri-file-list-3-line me-1"></i>
+			<b>{{ 'tds_change_list' | transloco }}</b>
+			<div class="text-muted">{{ 'tds_change_list_body' | transloco }}</div>
+		</li>
+		<li class="border-bottom py-2">
+			<i class="ri-history-line me-1"></i>
+			<b>{{ 'accounts_gst_change_log' | transloco }}</b>
+			<div class="text-muted">{{ 'tds_change_log_body' | transloco }}</div>
+		</li>
+	</ul>
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="tds_filed_save"
+		[disabled]="!ready() || filedDay.invalid()"
+		(click)="filedDay.invalid() || save()"
+	>
+		{{ 'tds_mark_filed_save' | transloco }}
+	</button>
+</div>
+}

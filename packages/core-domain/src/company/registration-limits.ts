@@ -4,8 +4,8 @@ import type { GstRegistrationTerms, TaxRuleEntry } from '@saha-textile/contracts
  * What last year's turnover sets for a GST registration (G1), as dated rule data (owner lock 12 Dec 2026: "no hard
  * coding"; second pass: `turnoverChecks`' thresholds and the special-category State list were constants). These entries
  * are part of the limits rule set (RS-LIMITS): v1 holds the e-invoice, GSTR-9 and GSTR-9C limits, v3 adds the rest. The
- * API reads the company's installed RS-LIMITS; the functions below fall back to these shipped entries when none are
- * passed (the admin form, until it reads them from the API). Kept here, beside the checks, so this folder stays whole on
+ * API reads the company's installed RS-LIMITS, and the admin's form reads the checks from the API; the functions below fall
+ * back to these shipped entries when none are passed. Kept here, beside the checks, so this folder stays whole on
  * its own (the admin imports it as `@saha-textile/core-domain/company`).
  */
 
@@ -143,22 +143,57 @@ export function registrationLimitsFrom(installed: readonly TaxRuleEntry[]): TaxR
 /** The newest law: every entry with no end (what a check with no day reads). */
 const NEWEST = '9999-12-31';
 
-/** A limit in rupees in force on a day for a State (an entry naming States only for those), or null. */
-function limitOf(entries: readonly TaxRuleEntry[], key: string, day: string, state: string | null): number | null {
-	const entry = entries.find(
-		(e) =>
-			e.key === key &&
-			e.from <= day &&
-			(e.to === null || e.to >= day) &&
-			(!e.states?.length || (state !== null && e.states.includes(state))),
-	);
-	return entry?.limitINR ?? null;
+/** SA-18: one thing last year's turnover sets, with the limit that set it (none in force: null, and it doesn't hold). */
+export interface RegistrationCheck {
+	/** The limit's key in RS-LIMITS. */
+	key: string;
+	holds: boolean;
+	limitINR: number | null;
+	/** What the entry calls it, for a person to read. */
+	name: string | null;
 }
 
 /**
- * What last year's turnover sets for a registration (G1); the owner or the CA confirms each April. Every figure comes from
- * `entries` (RS-LIMITS) in force on `day` (the terms' first day; with none, the newest law). A State with its own lower
- * composition limit uses it. A limit with no entry in force allows nothing it gates.
+ * What last year's turnover sets for a registration, each with the limit it was worked out with. Every figure comes from
+ * `entries` (RS-LIMITS) in force on `day`. A State with its own lower composition limit uses it; for any other State the
+ * lower one is told too (`lowerINR`).
+ */
+export function registrationChecks(
+	turnoverINR: number,
+	stateCode: string,
+	day: string,
+	entries: readonly TaxRuleEntry[],
+) {
+	const inForce = (key: string) =>
+		entries.filter((entry) => entry.key === key && entry.from <= day && (entry.to === null || entry.to >= day));
+	const check = (key: string, holds: (limitINR: number) => boolean): RegistrationCheck => {
+		const [entry] = inForce(key);
+		const limitINR = entry?.limitINR ?? null;
+		return { key, holds: limitINR !== null && holds(limitINR), limitINR, name: entry?.name ?? null };
+	};
+	const above = (key: string) => check(key, (limitINR) => turnoverINR > limitINR);
+	const within = (key: string) => check(key, (limitINR) => turnoverINR <= limitINR);
+	const [lower] = inForce('composition_turnover_lower');
+	const special = !!lower?.states?.includes(stateCode);
+	return {
+		eInvoice: above('einvoice_turnover'),
+		eInvoiceThirtyDays: check('einvoice_30_days_turnover', (limitINR) => turnoverINR >= limitINR),
+		annualReturn: above('gstr9_turnover'),
+		reconciliationStatement: above('gstr9c_turnover'),
+		quarterly: within('qrmp_turnover'),
+		composition: {
+			...within(special ? 'composition_turnover_lower' : 'composition_turnover'),
+			lowerINR: special ? null : (lower?.limitINR ?? null),
+		},
+		// The law asks 6 digits above ₹5 crore and 4 below; the owner chose 6 on every invoice from day one (B2.1).
+		hsnDigits: 6 as 4 | 6,
+	};
+}
+
+/**
+ * What last year's turnover sets for a registration (G1), yes or no each (`registrationChecks` has the limits); the owner
+ * or the CA confirms each April. `day` is the terms' first day; with none, the newest law. A limit with no entry in force
+ * allows nothing it gates.
  */
 export function turnoverChecks(
 	turnoverINR: number,
@@ -166,24 +201,15 @@ export function turnoverChecks(
 	day: string = NEWEST,
 	entries: readonly TaxRuleEntry[] = REGISTRATION_LIMITS,
 ) {
-	const above = (key: string) => {
-		const value = limitOf(entries, key, day, null);
-		return value !== null && turnoverINR > value;
-	};
-	const within = (value: number | null) => value !== null && turnoverINR <= value;
-	const thirty = limitOf(entries, 'einvoice_30_days_turnover', day, null);
+	const checks = registrationChecks(turnoverINR, stateCode, day, entries);
 	return {
-		eInvoice: above('einvoice_turnover'),
-		eInvoiceThirtyDays: thirty !== null && turnoverINR >= thirty,
-		annualReturn: above('gstr9_turnover'),
-		reconciliationStatement: above('gstr9c_turnover'),
-		// The law asks 6 digits above ₹5 crore and 4 below; the owner chose 6 on every invoice from day one (B2.1).
-		hsnDigits: 6 as 4 | 6,
-		qrmpAllowed: within(limitOf(entries, 'qrmp_turnover', day, null)),
-		compositionAllowed: within(
-			limitOf(entries, 'composition_turnover_lower', day, stateCode) ??
-				limitOf(entries, 'composition_turnover', day, null),
-		),
+		eInvoice: checks.eInvoice.holds,
+		eInvoiceThirtyDays: checks.eInvoiceThirtyDays.holds,
+		annualReturn: checks.annualReturn.holds,
+		reconciliationStatement: checks.reconciliationStatement.holds,
+		hsnDigits: checks.hsnDigits,
+		qrmpAllowed: checks.quarterly.holds,
+		compositionAllowed: checks.composition.holds,
 	};
 }
 
@@ -200,10 +226,17 @@ export function termsProblems(
 	stateCode: string,
 	entries: readonly TaxRuleEntry[] = REGISTRATION_LIMITS,
 ): TermsProblem[] {
+	return termsProblemsBy(terms, turnoverChecks(terms.lastYearTurnoverINR, stateCode, terms.from, entries));
+}
+
+/** The same, by what the turnover allows, already worked out (the admin's form has it from the API). */
+export function termsProblemsBy(
+	terms: Pick<GstRegistrationTerms, 'kind' | 'scheme' | 'compositionRatePercent'>,
+	allowed: { qrmpAllowed: boolean; compositionAllowed: boolean },
+): TermsProblem[] {
 	const problems: TermsProblem[] = [];
-	const checks = turnoverChecks(terms.lastYearTurnoverINR, stateCode, terms.from, entries);
-	if (terms.scheme === 'qrmp' && !checks.qrmpAllowed) problems.push('qrmp_over_limit');
-	if (terms.kind === 'composition' && !checks.compositionAllowed) problems.push('composition_over_limit');
+	if (terms.scheme === 'qrmp' && !allowed.qrmpAllowed) problems.push('qrmp_over_limit');
+	if (terms.kind === 'composition' && !allowed.compositionAllowed) problems.push('composition_over_limit');
 	if (terms.kind === 'composition' && terms.compositionRatePercent === null) problems.push('composition_rate_needed');
 	if (terms.kind === 'isd' && terms.scheme !== 'monthly') problems.push('isd_monthly_only');
 	return problems;

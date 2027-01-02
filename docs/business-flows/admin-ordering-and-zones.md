@@ -3,7 +3,7 @@ title: Admin ordering, zones and payments
 description: The overview of orders in the admin, covering what an order is and the path it takes from Create order or the shop's Pay to a delivered parcel, with the pages that own each part, the customer messages, the order settings and how a shop order is paid.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: admin orders overview create order order page fulfilment routing zones payments payment request customer messages order settings open orders paying at the shop checkout quote order_confirmed order_shipped
 source_of_truth:
     - packages/contracts/src/order.ts
@@ -79,6 +79,8 @@ An order can be cancelled until its first parcel leaves; how depends on whether 
 
 Every business that buys from the shop has one zone, its buyer level. **RETAIL** is the system zone with no rules: a business on RETAIL pays the shop's price, sale events included. Other zones price each piece by rules written in a rule builder, for orders staff place; the shop's own prices never change. A coupon applies to a zone-priced line only when the coupon's **Usable on zone prices** switch is on, and to sets while its **Sets (bundles)** switch is on.
 
+A category that a zone's rule or a coupon names can't be deleted while the rule or coupon can still count: see [the catalogue's setup](../admin/catalogue-setup.md).
+
 The rules and the screens are in [Businesses and zones](../admin/businesses-and-zones.md#how-a-zone-prices-a-piece).
 
 ## Kept stock
@@ -121,7 +123,8 @@ An order change tells the customer only at the steps below, through `Notificatio
 | A receipt on a business's customer account, to its accounts contact                                                 | `payment_receipt`         | Email      |
 
 - **Who it goes to:** the billing contact: the buyer's email, and the billing address's mobile. The SMS goes to a mobile in any country: an Indian number through DLT, a foreign one through MSG91's international route with the same template. Core's `smsDestination` takes `+` and 8 to 15 digits (an Indian number still +91 and 10 digits starting 6 to 9). The SMS has the order number without hyphens (`ST2611482190`) and amounts in whole rupees.
-- **The history** lists, under each change, the messages that had somewhere to go. Settings › Communications and the channel switches can still hold one back when it is sent.
+- **A parcel that isn't the last** of its order goes by email only: its Shipped and Delivered messages have no approved SMS text of their own. The last parcel, and an order in one parcel, send both.
+- **The history** shows a chip for each message under its change: **Email** or **SMS** once it went, "Email: Waiting" while it is still to go, "Email: Failed" when it could not be delivered, and none for one held back on purpose, such as a message switched off in Settings › Communications ([History](../admin/orders-list-and-order-page.md#history)).
 - **Not sent automatically:** a payment that places an order gets Order confirmed, not a second receipt; payment requests are sent by the gateway itself, and the shop's own payment-link SMS and email go only when staff press **Send as SMS** or **Send as email**.
 - **Email variables** are formatted by the server (money, dates, the shipping reason in the shop checkout's words); item lists and yes/no flags are passed to MSG91 as JSON for the templates' `{{#each}}` and `{{#if}}`.
 
@@ -164,14 +167,14 @@ Nothing saved yet is not an error: the defaults apply until the first save.
 
 The setup screens read and write through `apps/api/src/orders-setup`. Each area's page lists its routes in full.
 
-| Area                         | Routes under                                | Permissions                                                         | Page                                                           |
-| ---------------------------- | ------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Coupons                      | `/admin/coupons`                            | `coupon.index`, `coupon.create`, `coupon.edit`, `coupon.destroy`    | [Coupons](../admin/coupons.md)                                 |
-| Zones                        | `/admin/zones`                              | `price_zone.index`, `.create`, `.edit`, `.destroy`                  | [Businesses and zones](../admin/businesses-and-zones.md#zones) |
-| Businesses                   | `/admin/businesses`                         | `business.index`, `.create`, `.edit`, `.hold`, `.assign`, `.settle` | [Businesses and zones](../admin/businesses-and-zones.md)       |
-| Order settings               | `/admin/order-settings`                     | `setting.index`, `setting.edit`                                     | This page                                                      |
-| Document numbers             | `/admin/order-settings/numbering`           | `setting.index`, `setting.edit`                                     | [Document numbering](../admin/document-numbering.md)           |
-| A customer's saved addresses | `/admin/customers/:customerId/address-book` | The customer page's own                                             | [Customers](../admin/customers.md)                             |
+| Area                         | Routes under                                | Permissions                                                                    | Page                                                           |
+| ---------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| Coupons                      | `/admin/coupons`                            | `coupon.index`, `coupon.create`, `coupon.edit`, `coupon.destroy`               | [Coupons](../admin/coupons.md)                                 |
+| Zones                        | `/admin/zones`                              | `price_zone.index`, `.create`, `.edit`, `.destroy`                             | [Businesses and zones](../admin/businesses-and-zones.md#zones) |
+| Businesses                   | `/admin/businesses`                         | `business.index`, `.create`, `.edit`, `.credit`, `.hold`, `.assign`, `.settle` | [Businesses and zones](../admin/businesses-and-zones.md)       |
+| Order settings               | `/admin/order-settings`                     | `setting.index`, `setting.edit`                                                | This page                                                      |
+| Document numbers             | `/admin/order-settings/numbering`           | `setting.index`, `setting.edit`                                                | [Document numbering](../admin/document-numbering.md)           |
+| A customer's saved addresses | `/admin/customers/:customerId/address-book` | The customer page's own                                                        | [Customers](../admin/customers.md)                             |
 
 `DocumentNumbersService` issues each number inside the save that makes the document, so a draft or a refused save never uses one up.
 
@@ -179,7 +182,7 @@ The setup screens read and write through `apps/api/src/orders-setup`. Each area'
 
 The checkout page is for signed-in shoppers: guest checkout is not offered, so a guest who opens it is sent to sign in and comes back after. The pay page behind a payment link (`/pay/<token>`) stays open to anyone with the link.
 
-**Pay** (`POST /storefront/checkout/place`) saves the order from the same figures the quote showed, takes its number, holds its pieces for 15 minutes and sends the browser to the gateway: the INR gateway for rupees, PayPal for any other currency. New addresses ticked **Save to my addresses** are saved at this point. The same key pressed again reuses the order: a double press gets the same hand-off, and a press after an unfinished payment holds the pieces again and starts a new attempt.
+**Pay** (`POST /storefront/checkout/place`) saves the order from the same figures the quote showed, takes its number, holds its pieces for 15 minutes and sends the browser to the gateway: the INR gateway for rupees, PayPal for any other currency. New addresses ticked **Save to my addresses** are saved in the same step as the order, unless the customer has them already. The same key pressed again reuses the order: a double press gets the same hand-off, and a press after an unfinished payment holds the pieces again and starts a new attempt.
 
 - **Attempts.** Each press is an attempt with its own id (`ST2611482190-1`, `-2`…), sent to the gateway as its order id. The attempt keeps the amount and currency it was sent, PayPal's order id, the gateway's reference once known, and when to ask again.
 - **Answers.** CCAvenue's return (`POST /payments/ccavenue/return`, then the shop's return page), its order status echo (`POST /payments/ccavenue/notify`), PayPal's return through the shop's return page, and PayPal's webhook (`POST /payments/paypal/webhook`, checked with `PAYPAL_WEBHOOK_ID` over PayPal's own bytes) all only name an attempt. The status enquiry decides, through core `decidePaymentResult`.
@@ -193,14 +196,12 @@ The checkout page is for signed-in shoppers: guest checkout is not offered, so a
 
 For a signed-in shopper's own cart the quote returns the shipping line with its reason, the optional **Address in India** step when both addresses are abroad on the export-off path, coupons, a quiet "Pay in ₹ instead" note for buyers billed in India paying in another currency, the currency picker with the buyer's own currency first while the INR gateway doesn't take cards issued abroad (an order setting), and the reason Pay stays off: an empty cart, a line problem, a piece that can't go to the delivery country, delivery abroad not offered, or no gateway for the currency.
 
+## Credit reminders
+
+The tax invoice of an order on account keeps the business's credit days of that day and the day its money is due, counted from the invoice date. **Send tax invoice** on the order page emails the invoice to the business's accounts contact, and starts the reminders: while money is still due, an email with the invoice attached goes weekly from that first send, then 7 and 3 days before the due day, on it, and every other day past it, at most one message a day. The message has its own switch in Settings › Communications, which starts on. See [Tax invoices](../accounts/tax-invoices.md#an-invoice-on-credit-and-its-reminders).
+
 ## Limitations
 
 - The order settings have no admin screen.
 - No courier is connected: parcels are booked outside the software and their details typed in.
 - Guest checkout is not offered on the shop.
-
-## Planned
-
-These are design intent and are not available.
-
-- **Credit reminders.** The tax invoice of an order on account keeps the business's credit days of that day and the day its money is due, counted from the invoice date. **Send tax invoice** on the order page emails the invoice to the business's accounts contact, and starts the reminders: while money is still due, an email with the invoice attached goes weekly from that first send, then 7 and 3 days before the due day, on it, and every other day past it, at most one message a day. The message has its own switch in Settings › Communications, which starts on. See [Tax invoices](../accounts/tax-invoices.md#an-invoice-on-credit-and-its-reminders).

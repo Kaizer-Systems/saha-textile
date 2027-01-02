@@ -3,11 +3,12 @@ title: Payroll runs and payslips
 description: A month's payroll run from the locked attendance to the paid payslip - how each person's pay is worked out, editing payslips and their checks, Approve, Post, Mark paid, what posts to the books, Sales commission in a run, and the payslip documents.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: payroll run prepare draft approve publish post mark paid payslip edit payslip checks blocking gross net pf esi professional tax tds advance recovery arrears extra day pay journal salary payable payroll voucher payslip number PS series sales commission take back keep figures payroll-drafts
 source_of_truth:
     - packages/contracts/src/payroll.ts
     - packages/core-domain/src/payroll/payroll-rules.ts
+    - packages/core-domain/src/payroll/pf-shares.ts
     - packages/core-domain/src/payroll/payroll-statutory.ts
     - packages/core-domain/src/payroll/payslip-edits.ts
     - packages/core-domain/src/payroll/run-changes.ts
@@ -88,21 +89,23 @@ Reading a draft (`GET /admin/payroll/runs/:month`) works the month out again wit
 
 Approve makes the same comparison itself and refuses with `payroll_prepare_again` (409), then saves the attendance sheet over the version it compared, so attendance put right at the same moment either lands first or is refused. A change that moves no figure (a phone number, a sale whose commission stays on hold) leaves the draft right.
 
+A new PF wage ceiling makes a draft out of date only for somebody whose PF would differ. A row that doesn't name the wages its PF was worked on (`pfBasePaise`) is compared by its PF wages within the ceiling of the version its run used, and a version that differs from that one in the ceiling alone is no change by itself. A run that has left `draft` is never compared.
+
 ### A month's pay
 
 `monthPay` in `packages/core-domain/src/payroll/payroll-rules.ts` is the one function that turns a salary and paid days into pay. Every rate, cap and limit comes from the rules version in force.
 
-| Figure                    | How it is worked out                                                                                                                                                                |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Earned pay                | The six heads together, times paid days over the days in the month, to the whole rupee                                                                                              |
-| Gross                     | Earned pay, plus arrears, plus extra-day pay, plus the Sales commission earning                                                                                                     |
-| PF wages                  | Basic and DA for the days paid, never under half the earned pay; the Code's wage heads instead when the version switches that on. Arrears' PF wages are added                       |
-| PF, employee and employer | The PF rate on the PF wages up to the wage ceiling, each to the whole rupee. The pension share is the pension rate on the same wages up to its cap, inside the employer's share     |
-| ESI                       | Due when the full month's salary in force is within the ESI limit, however few days are paid. The employee's and employer's rates on the wages, each rounded up to the whole rupee  |
-| Professional tax          | The State's slab for the gross, by the person's State set                                                                                                                           |
-| TDS                       | The month's share of the year's tax, at most the gross                                                                                                                              |
-| Advance recovery          | What was asked, at most what the deduction limit leaves after PF, ESI, professional tax and TDS, rounded down to the whole rupee                                                    |
-| Net                       | Gross less PF, ESI, professional tax, TDS and the advance; then less the employee's welfare fund share and a commission take-back deducted from salary; plus staff claims paid back |
+| Figure                    | How it is worked out                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Earned pay                | The six heads together, times paid days over the days in the month, to the whole rupee                                                                                                                                                                                                                                                                                                                                                         |
+| Gross                     | Earned pay, plus arrears, plus extra-day pay, plus the Sales commission earning                                                                                                                                                                                                                                                                                                                                                                |
+| PF wages                  | Basic and DA for the days paid, never under half the earned pay; the Code's wage heads instead when the version switches that on. Arrears' PF wages are added                                                                                                                                                                                                                                                                                  |
+| PF, employee and employer | The PF rate on the PF wages up to the wage ceiling (by the day in [a month it changes in](./statutory-returns-and-tax.md#a-month-the-ceiling-changes-in)), each to the whole rupee. The row keeps those wages (`pfBasePaise`). The pension share is the pension rate on the same wages up to its cap, inside the employer's share, until [the scheme ends for the person](./statutory-returns-and-tax.md#the-month-the-pension-scheme-ends-in) |
+| ESI                       | Due when the full month's salary in force is within the ESI limit, however few days are paid. The employee's and employer's rates on the wages, each rounded up to the whole rupee                                                                                                                                                                                                                                                             |
+| Professional tax          | The State's slab for the gross, by the person's State set                                                                                                                                                                                                                                                                                                                                                                                      |
+| TDS                       | The month's share of the year's tax, at most the gross                                                                                                                                                                                                                                                                                                                                                                                         |
+| Advance recovery          | What was asked, at most what the deduction limit leaves after PF, ESI, professional tax and TDS, rounded down to the whole rupee                                                                                                                                                                                                                                                                                                               |
+| Net                       | Gross less PF, ESI, professional tax, TDS and the advance; then less the employee's welfare fund share and a commission take-back deducted from salary; plus staff claims paid back                                                                                                                                                                                                                                                            |
 
 PF and ESI are taken only from a person whose **PF** or **ESI** tick is on, and never while the scheme's Feature switch is off. Arrears and extra-day pay are wages for the ESI contribution without taking anyone out of ESI.
 
@@ -128,7 +131,7 @@ On top, the employer pays PF ₹1,344 (₹933 of it to the pension scheme), ESI 
 
 **Edit** on a row of a draft opens `/payroll/runs/:month/payslips/:employeeId/edit` (`payroll.edit`). Every line can be changed and lines added; the page works the payslip out again as you type, with the same function the server uses (`payslipFromLines`), and shows **By the rules** beside **This payslip**.
 
-What can be changed (`PUT /admin/payroll/runs/:month/rows/:employeeId/edits`, body `PayslipEditsInput`):
+What can be changed (`PUT /admin/payroll/runs/:month/rows/:employeeId/edits`, body `PayslipEditsWrite`: the edits, and the `version` of the run the page read):
 
 - **A head typed over** (`heads`), in paise for this payslip.
 - **A deduction typed over** (`deductions`): PF, ESI, professional tax, income tax (TDS), the advance recovery.
@@ -155,6 +158,7 @@ What follows from an edit:
 - **The payslip by the rules is kept** on the row (`byRules`) the first time it is edited. Undoing every edit gives the run's figures back, and **Back to the rules** restores a line.
 - **The employer's EPF charges** are worked out again for the run.
 - Each save writes `payroll.payslip.edit` to the audit trail: who, the lines changed, the reasons, the net before and after.
+- A save over a run that somebody else has changed since the page read it is refused (`payroll_run_changed`), and what was typed stays on the page.
 
 **A tax adjustment is income tax.** A line added as **Tax adjustment** is tax taken from the person beside the TDS line (`incomeTaxDeducted` in `packages/core-domain/src/payroll/payslip-edits.ts`). It stays a line of its own on the payslip, and everywhere else it counts with the TDS: Post credits it to TDS payable, the year's working counts it as tax already deducted (so later months deduct less), and it is in the month's salary TDS on Accounts › TDS payable, in the salary TDS return and in Form 16.
 
@@ -181,22 +185,61 @@ A payslip with a blocking check holds the run: Approve and Publish are off on th
 
 The run page shows the four statuses as one path. Its buttons follow the status.
 
-| Step                  | Button (who sees it)                                           | Refused when                                                                                                                                                                                                                                                           |
-| --------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `draft` → `approved`  | **Approve** (`payroll.approve`)                                | Not a draft, the person lacks `payroll.approve` (`payroll_approver_only`), a State set is missing, someone is paid beyond their employment, a payslip has a blocking check, the draft is out of date, the commission changed, an advance recovery is above what is due |
-| `approved` → `posted` | **Post** (`payroll.post`)                                      | Not approved; the month's last day hasn't come in India (`payroll_month_not_over`), since the entry carries that day; the books lack a ledger the journal needs (`books_not_set_up`)                                                                                   |
-| `posted` → `paid`     | **Mark paid**, with **Paid from** and the day (`payroll.post`) | Not posted; no ledger or day sent (`payroll_bank_needed`)                                                                                                                                                                                                              |
+| Step                  | Button (who sees it)                                           | Refused when                                                                                                                                                                                                                                                                                                        |
+| --------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `draft` → `approved`  | **Approve** (`payroll.approve`)                                | Not a draft, the person lacks `payroll.approve` (`payroll_approver_only`), nobody is on the run (`payroll_wrong_step`), a State set is missing, someone is paid beyond their employment, a payslip has a blocking check, the draft is out of date, the commission changed, an advance recovery is above what is due |
+| `approved` → `posted` | **Post** (`payroll.post`)                                      | Not approved; the month isn't over (`payroll_month_not_over`, see [The day it is booked on](#the-day-it-is-booked-on)); the books lack a ledger the journal needs (`books_not_set_up`)                                                                                                                              |
+| `posted` → `paid`     | **Mark paid**, with **Paid from** and the day (`payroll.post`) | Not posted; no ledger or day sent (`payroll_bank_needed`)                                                                                                                                                                                                                                                           |
 
 Every step is `POST /admin/payroll/runs/:month/step` with `to` and the run's `version`. A step out of order is refused with `payroll_wrong_step`; a run saved by someone else since it was read with `payroll_run_changed` (409).
 
+### The day it is booked on
+
+A month's payroll entry carries the month's last day, in India, and is posted from that day on.
+
+It can be posted earlier once only closed days are left in the month for everybody on the run. The entry then carries the day it is posted on, so the salary cost, PF and TDS stay in their month and no entry lies ahead. 31 January 2027 is a Sunday: a shop that shuts on Sundays books and pays its salaries on Saturday, 30 January.
+
+Each person's own calendar decides (`onlyClosedDaysLeft` in `apps/api/src/payroll/attendance-days.ts`, the same days the [attendance calendars](./attendance-and-leave.md) draw):
+
+- **Closed** is a weekly off, a holiday, a day the company closed, or a day after the person has left.
+- **Not closed** is a working day, a day of leave, and an extra working day at the location, also for whoever has it off.
+- **With two shops, one of them open**, the run waits for both.
+- **A Sunday nobody has set as the weekly off** counts as a working day, although the attendance takes it off. So does every day of somebody without a record.
+
+Until then the run page says that the month isn't over yet and that its payroll can be posted from the month's last day on, or earlier once only days off are left for everyone on the run (`payroll_month_not_over`).
+
+**When a run keeps waiting before a Sunday the shop is shut**, the weekly off isn't set. Set it in one of these places:
+
+| Where                                                            | What to set                                                 | For whom                          |
+| ---------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------- |
+| [The location](../admin/locations.md), **Open**                  | Sunday not open                                             | Everybody there without own times |
+| [Payroll rules](../accounts/payroll-rules.md), the store's shift | Sunday as a weekly off, for a location without opening days | Everybody there without own times |
+| [The employee](./employees-and-pay.md), own times                | Sunday as a weekly off                                      | That person                       |
+
+Undone and posted again on or after the month's last day, the entry carries the last day.
+
+### Paid in the next month
+
+Salaries may be paid on any day from the first of their month up to today, so a shop that pays on the 2nd or the 5th of the next month does nothing special. The cost stays in the month worked, **Salary payable** holds the net pay until the payment, and the payment carries its own day, which is the day the bank's line shows. PF and TDS are those of the month worked, due in the next. The payslip takes its number in the financial year of the day paid.
+
 ### Publish
 
-**Publish** on a draft is Approve and Post in one press. When the run holds edited payslips it asks twice first:
+**Publish** on a draft is Approve and Post in one press. It first reads the month again and asks two things. Can the month be posted today, by the rules Post itself follows: is it over, or are [only closed days left](#the-day-it-is-booked-on), and do the books take the entry? And is the draft still right, or has it gone [out of date](#a-draft-that-is-out-of-date) since the page was opened? If either stops it, it says why, with the people an out-of-date draft would change for, asks nothing and approves nothing. Approve alone is still open before that day.
+
+When the run holds edited payslips it then asks twice:
 
 1. **The figures have changed** lists every changed line by person, by the rules and as edited, and the net. Cancel goes back with nothing changed.
 2. **Keep the new figures for next month?** Yes or No.
 
-It then approves, posts and, on Yes, keeps the figures.
+The second question is asked only of someone who may edit payroll (`payroll.edit`), as keeping the figures changes salaries.
+
+It then approves and posts. These are two requests, so the approval carries `publish` with the people whose figures are kept, and the API doesn't rely on the page:
+
+- The approval is refused, with the run left a draft, while the month can't be posted (`payroll_month_not_over`, or the books' own refusal).
+- The answer is saved on the run with the approval (`keepFigures`). Post keeps the figures once the entry is in the books, in the approver's name, and empties the answer. A posting that failed, or that someone makes days later, still does it; if something stops in between, Mark paid does. Undoing the posting empties whatever was left of the answer.
+- The answer of the step lists what became of each person (`kept`), and the page names whoever was refused.
+
+`GET /admin/payroll/runs/:month` gives a draft's `postHold`: why it couldn't be posted today, or null.
 
 ### Keeping the figures for next month
 
@@ -205,7 +248,9 @@ It then approves, posts and, on Yes, keeps the figures.
 - A head typed for the days paid is scaled to a whole month.
 - Lines added as **Every month** (taxable or exempt earnings) are added to the Other allowance. One-off lines are never carried.
 - The result is saved as a revision by heads from the first day of the next month, with the reason "Kept from the payslip of" and the month; the old salary is kept as a dated version. Somebody who leaves before that day is refused (`revision_after_leaving`).
-- An advance recovery typed becomes the monthly recovery.
+- An advance recovery typed becomes the monthly recovery, with its line in the edit log (`payroll.employee.details`).
+
+Everything kept for one person is saved together, or none of it. The same request sent again changes nothing more ([Saves that add something once](../backend/adds-once.md)).
 
 A person refused keeps the refusal on their result and the others go on. A draft is refused with `payroll_run_not_published`.
 
@@ -253,7 +298,7 @@ A line of nothing is left out. The administration charges and EDLI are shared be
 
 In the same transaction the amount each person's advance was recovered by comes off what they owe, and the run becomes `posted` with the voucher's id. The journal belongs to the Payroll part of the books, so a month closed or locked for that part refuses it ([Periods and locks](../accounts/general-ledger.md#periods-and-locks)).
 
-The payroll ledgers are found by their role, else by name in their group, and made the first time they are needed:
+The payroll ledgers are found by their role, else by name in their group, and made the first time they are needed. Each is made under a fixed id, so two people who post the first payroll at the same moment make it once:
 
 | Group             | Ledgers                                                                                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -261,7 +306,7 @@ The payroll ledgers are found by their role, else by name in their group, and ma
 | Duties and taxes  | PF payable, ESI payable, Professional tax payable, Labour welfare fund payable                                                                                             |
 | Provisions        | Salary payable, Provision for gratuity, Bonus payable, Other salary deductions payable                                                                                     |
 
-The expense ledgers carry a role, so one renamed on Accounts › Ledgers is still found. TDS payable and Staff advance come from the chart by their roles (`tds_payable`, `staff_advance`).
+The expense ledgers carry a role, and the others are known by that fixed id, so one renamed on Accounts › Ledgers is still found. A ledger under Duties and taxes or Provisions that was made under another id is found by its name alone. TDS payable and Staff advance come from the chart by their roles (`tds_payable`, `staff_advance`).
 
 The example payslip above, for a business of one employee below the gratuity and bonus headcounts, posts:
 
@@ -277,7 +322,7 @@ The example payslip above, for a business of one employee below the gratuity and
 
 ### What Mark paid writes
 
-A payment voucher on the day paid, narration "Salaries paid for" and the month, key `payrollPay:<month>`. For each location with net pay, Salary payable is debited and the ledger paid from is credited with that location's net pay, both lines at that location. Post credited Salary payable location by location with the same amounts, so the payable of every location comes to nothing.
+A payment voucher on the day paid, narration "Salaries paid for" and the month, key `payrollPay:<month>`. For each location with net pay, Salary payable is debited and the ledger paid from is credited with that location's net pay, both lines at that location. Post credited Salary payable location by location with the same amounts, so the payable of every location comes to nothing. When nobody has net pay (advances took it, or nobody was paid for a day) no voucher is made and `payVoucherId` stays null; the run is paid and its payslips get their numbers all the same. A run without any amount is posted without a voucher in the same way.
 
 The ledger paid from must be a bank or overdraft account or cash in hand, found by the role its group plays; any other ledger is refused with `pay_from_cash_or_bank`. The day paid is one from the first of the pay month (`date_before_event`; pay can go out before the month is over) to today in India (`paid_in_future`), and somebody without the Post vouchers permission (`accounts.post`) may date it back only as many days as the date rules give staff, and the refusal (`date_past_role_limit`) names who may enter an older one. All of it is checked before anything is posted. The page offers the bank and cash ledgers.
 
@@ -308,27 +353,28 @@ The run page shows a **Sales commission** column, and **Sales commission taken b
 - **Deductions**: Provident fund (with the wages it was worked on), ESI, Professional tax, Income tax (TDS), Labour welfare fund, Advance recovery (with which recovery of how many), Sales commission taken back, and each deduction added on the edit page.
 - **Reimbursements**, paid beside the pay: those added on the edit page, and each staff claim paid back, by its head and number.
 - **Net pay**, in figures and words, the bank and the account's last four digits, and the day paid.
+- **The person beside the figures**: the salary by head, the designation, the department, the workplace's name on the month's last day and the leaving date when it is not after the month, kept on the row when the run is approved, and the account's last four digits when it is paid (`onPayslip`). A payslip printed again says these, whatever the employee's or the location's record says today; PAN, UAN, the ESI number and the birth and joining dates are today's. A row without them takes the salary of its month and the rest from the records ([When a detail changes](../admin/detail-changes.md#which-detail-a-paper-reads)).
 - **Rules used**: the first day of the pay rules and scheme rules the run used. A reprint always shows these.
 - Under **Sales commission**, a small line naming the sales it was earned on: each sale day, how many days after its sale each fell due, and what was taken back from the month's commission and why ("Sales of 2 Feb and 14 Mar (paid after 90 and 60 days), less ₹20.00 taken back for a return"). Up to three sale days are each named; more read as the first to the last. The line is read from the commission entries the row names; a paid entry's sale day and pay date never change, so a reprint reads the same.
 - A note of Sales commission still on hold for later months, by the month each part falls due, and how the commission counts: whether TDS is worked on it, and whether it is counted in PF wages and bonus wages. That sentence is said from the reading the run kept on the row (`commission.counts`, from the payroll rules version of the month), so a payslip of a month under other rules says what those rules said.
 
-**Print payslips** on the run page downloads every payslip of the run in one PDF, each on its own page (`GET /admin/payroll/runs/:month/payslips.pdf`); `?employeeId=` gives one person's. The PDF is drawn on the active payslip format of Settings › Document formats: the standard A4 one, or a compact A5 one without the employer's share and the tax working. Besides what the screen shows it can print the monthly rate and the year to date of each head and deduction, what the employer pays on top, the income-tax working the run used, and the signature block ([Document formats](../admin/document-formats.md)). Aadhaar is never printed; the PAN shows its first two and last two characters and the bank account its last four digits.
+**Print payslips** on the run page downloads every payslip of the run in one PDF, each on its own page (`GET /admin/payroll/runs/:month/payslips.pdf`); `?employeeId=` gives one person's. The PDF is drawn on the active payslip format of Settings › Document formats: the standard A4 one, or a compact A5 one without the employer's share and the tax working. Besides what the screen shows it can print the monthly rate and the year to date of each head and deduction (the year's earlier runs that are posted or paid, this one, and pay brought in from before the books start), what the employer pays on top, the income-tax working the run used, and the signature block ([Document formats](../admin/document-formats.md)). Aadhaar is never printed; the PAN shows its first two and last two characters and the bank account its last four digits.
 
 ## API
 
 Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
-| Method | Path                                  | Permission                                                       | What it does                                        |
-| ------ | ------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------- |
-| GET    | `/runs`                               | `payroll.index`                                                  | Every run                                           |
-| GET    | `/runs/:month`                        | `payroll.index`                                                  | A month's run and whether a draft is out of date    |
-| POST   | `/runs/:month`                        | `payroll.edit`                                                   | Prepare the month                                   |
-| POST   | `/runs/:month/step`                   | `payroll.approve` or `payroll.post`; each step then asks its own | Approve, post or mark paid (`PayrollStep`)          |
-| POST   | `/runs/:month/posting/undo`           | `payroll.post`                                                   | Undo a posted run's posting (`PayrollPostingUndo`)  |
-| PUT    | `/runs/:month/rows/:employeeId/edits` | `payroll.edit`                                                   | Edit a payslip on a draft                           |
-| POST   | `/runs/:month/keep-figures`           | `payroll.edit`                                                   | Keep a published run's edited figures as the salary |
-| GET    | `/runs/:month/payslips/:employeeId`   | `payroll.index`                                                  | One person's payslip                                |
-| GET    | `/runs/:month/payslips.pdf`           | `payroll.index`                                                  | The run's payslips, or one person's, as a PDF       |
+| Method | Path                                  | Permission                                                       | What it does                                                                        |
+| ------ | ------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| GET    | `/runs`                               | `payroll.index`                                                  | Every run                                                                           |
+| GET    | `/runs/:month`                        | `payroll.index`                                                  | A month's run; on a draft, whether it is out of date and why it can't be posted yet |
+| POST   | `/runs/:month`                        | `payroll.edit`                                                   | Prepare the month                                                                   |
+| POST   | `/runs/:month/step`                   | `payroll.approve` or `payroll.post`; each step then asks its own | Approve, post or mark paid (`PayrollStep`)                                          |
+| POST   | `/runs/:month/posting/undo`           | `payroll.post`                                                   | Undo a posted run's posting (`PayrollPostingUndo`)                                  |
+| PUT    | `/runs/:month/rows/:employeeId/edits` | `payroll.edit`                                                   | Edit a payslip on a draft                                                           |
+| POST   | `/runs/:month/keep-figures`           | `payroll.edit`                                                   | Keep a published run's edited figures as the salary                                 |
+| GET    | `/runs/:month/payslips/:employeeId`   | `payroll.index`                                                  | One person's payslip                                                                |
+| GET    | `/runs/:month/payslips.pdf`           | `payroll.index`                                                  | The run's payslips, or one person's, as a PDF                                       |
 
 ## Refusals
 
@@ -338,7 +384,7 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 | `payroll_run_approved`             | The run has left `draft`: it cannot be prepared again or edited                                                                                |
 | `payroll_run_not_found` (404)      | The month has no run                                                                                                                           |
 | `payroll_run_changed` (409)        | Someone changed the run since it was read                                                                                                      |
-| `payroll_wrong_step`               | That step cannot come next                                                                                                                     |
+| `payroll_wrong_step`               | That step cannot come next, or nobody is on the run                                                                                            |
 | `payroll_approver_only`            | Approving needs the Approve payroll permission                                                                                                 |
 | `payroll_payer_only`               | Posting and marking paid need the Pay payroll permission                                                                                       |
 | `payroll_state_rules_missing`      | Someone works in a State the rules do not cover. Add its set, then prepare again                                                               |
@@ -376,7 +422,7 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
 - A run covers the whole company for the month. There is no run for one location, no second run in a month and no final-settlement run.
 - A run that has left `draft` is never worked out again: undoing a posting takes it back to `approved`, not to `draft`. A mistake found later is put right in a later month, as arrears, as an advance, or as money paid over.
-- An added **Exempt allowance** is salary for the year's tax like any other earning, and a **Deduction before tax** does not lower it: the two kinds decide only where the line is listed and which ledger it posts to.
+- A **Deduction before tax** does not lower the year's tax: the kind decides only where the line is listed and which ledger it posts to.
 
 ## Related pages
 

@@ -4,6 +4,7 @@ import { monthPlus } from '../packages/core-domain/src/days/days';
 
 import {
 	AdminApi,
+	billedAt,
 	ensureShopMakesTaxInvoices,
 	giveHsnAndCost,
 	gstinFor,
@@ -108,7 +109,7 @@ test.describe('Set-off with a business that also sells to us', () => {
 			active: true,
 		});
 		business = made.id;
-		const form = await api.ok<{ locations: { id: string }[]; ledgers: { id: string }[] }>(
+		const form = await api.ok<{ locations: { id: string; gstin: string | null }[]; ledgers: { id: string }[] }>(
 			'GET',
 			'/admin/expense-bills/form',
 		);
@@ -116,7 +117,7 @@ test.describe('Set-off with a business that also sells to us', () => {
 			supplierId: business,
 			billNumber: `SW/${run}`,
 			billDate: today,
-			locationId: form.locations[0]?.id,
+			locationId: billedAt(form),
 			lines: [
 				{
 					expenseLedgerId: form.ledgers[0]?.id,
@@ -230,6 +231,7 @@ test.describe('Set-off with a business that also sells to us', () => {
 		// A script is refused for each part by its name, and for a day still to come.
 		const whole = {
 			mode: 'agreement',
+			revision: 0,
 			reference: 'Letter of 1 Dec',
 			signedOn: today,
 			validUntil: null,
@@ -261,8 +263,10 @@ test.describe('Set-off with a business that also sells to us', () => {
 
 	test('switched on, it settles the bill and part of the order, once for two presses', async ({ page }) => {
 		await switchSetOff(api, true);
+		const { revision } = await api.ok<{ revision: number }>('GET', `/admin/businesses/${business}`);
 		await api.ok('POST', `/admin/businesses/${business}/set-off-setting`, {
 			mode: 'agreement',
+			revision,
 			reference: 'Letter of 1 Dec',
 			signedOn: today,
 			validUntil: null,

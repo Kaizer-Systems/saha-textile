@@ -65,6 +65,8 @@ describe('goLiveGaps', () => {
 			{ field: 'swatch_colour:c:x', locale: null },
 		]);
 		expect(run(complete({ optionGroups: groups('color_swatch', { hex: '#112233' }) }))).toEqual([]);
+		const several = { hex: '#112233', moreHex: ['#ffffff'] };
+		expect(run(complete({ optionGroups: groups('color_swatch', several) }))).toEqual([]);
 		expect(run(complete({ optionGroups: groups('image_swatch', {}) }))).toEqual([
 			{ field: 'swatch_image:c:x', locale: null },
 		]);

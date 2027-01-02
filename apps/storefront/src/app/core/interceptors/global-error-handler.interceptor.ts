@@ -8,14 +8,14 @@ import {
 } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
-import { isDomainRefusal } from '@saha-textile/http-transport';
+import { isDomainRefusal, lostCodeOf } from '@saha-textile/http-transport';
 import { Observable, catchError, tap, throwError } from 'rxjs';
 
 import { ErrorService } from '@data-access/services/error.service';
 import { LoggingService } from '@data-access/services/logging.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { BACKGROUND_REQUEST } from './background-request';
+import { BACKGROUND_REQUEST, LOST_ANSWER_ON_PAGE } from './background-request';
 import { environment } from '../../../../public/environments/environment';
 
 @Injectable()
@@ -54,6 +54,13 @@ export class GlobalErrorHandlerInterceptor implements HttpInterceptor {
 				// the API's English fallback on top of that — two messages, one of them contradicting
 				// the other and neither in the reader's language twice.
 				if (isDomainRefusal(error)) return throwError(() => error);
+
+				// Ended by the page itself, or because the person is leaving it: nobody waits for its answer.
+				const lost = lostCodeOf(error);
+				if (error.status === 0 && !lost) return throwError(() => error);
+
+				// No answer came, and the page says so itself: once is enough.
+				if (lost && request.context.get(LOST_ANSWER_ON_PAGE)) return throwError(() => error);
 
 				// Background catalogue and banner reads have their own empty state. Toasting
 				// every one of them put a repeating box on each navigation. A shopper action

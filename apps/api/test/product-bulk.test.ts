@@ -1,11 +1,14 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Product, ProductDraftWrite, ProductVariant, ShopEvent } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CatalogService } from '../src/catalog/catalog.service';
 import { ProductBulkService } from '../src/catalog/product-bulk.service';
 import { ProductDraftsService } from '../src/catalog/product-drafts.service';
+import { runWithRequest } from '../src/common/request-context';
 import { EventProductsService } from '../src/events/event-products.service';
+import { changeThrough } from './change-through';
+import { OnceKeysInMemory } from './once-keys-in-memory';
 
 const both = { en: 'Maroon Saree', bn: 'মেরুন শাড়ি' };
 const product = (id: string, over: Record<string, unknown> = {}) =>
@@ -57,6 +60,8 @@ const bulk = (
 		})),
 		removeNeverLive: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+		holdCategories: vi.fn(async (ids: readonly string[]) => [...ids]),
+		optionsToCopy: vi.fn(async (row: Product) => row.optionGroups),
 		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		copyExtras: vi.fn(async () => undefined),
@@ -66,6 +71,7 @@ const bulk = (
 		gapsFor: vi.fn(async () => options.gaps ?? []),
 		goLive: vi.fn(async () => ({ live: true, gaps: [] })),
 		freeSlug: vi.fn(async (base: string) => base),
+		holdPriceMethod: vi.fn(async () => true),
 	};
 	const products = {
 		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
@@ -176,6 +182,35 @@ describe('ProductBulkService', () => {
 		expect(gone.rows[0]).toMatchObject({ outcome: 'refused', reason: 'failed' });
 	});
 
+	it('finds a copy made by the same press before, and makes only the ones that failed', async () => {
+		const rows = [product('p1'), product('p2')];
+		const { service, products } = bulk(rows);
+		products.save.mockImplementation(async (row: unknown) => {
+			rows.push(row as Product);
+			return row;
+		});
+		const pendingSave = {
+			kind: 'product',
+			of: { person: 'adm', route: 'POST /bulk/duplicate', key: 'one-press' },
+			contents: '',
+			keys: new OnceKeysInMemory(),
+			open: false,
+			done: false,
+		};
+		Reflect.set(service, 'transactions', pendingSave.keys);
+		const press = () =>
+			runWithRequest({ id: 'req_1', pendingSave } as never, () =>
+				service.duplicate({ ids: ['p1', 'p2'], dryRun: false }, 'adm'),
+			);
+		products.save.mockRejectedValueOnce(new Error('the line is refused'));
+		const [failed, copied] = (await press()).rows;
+		expect([failed?.outcome, copied?.outcome]).toEqual(['refused', 'done']);
+		const [made, found] = (await press()).rows;
+		expect(made).toMatchObject({ outcome: 'done', copyId: expect.stringMatching(/^prd_/) });
+		expect(found).toMatchObject({ outcome: 'done', copyId: copied?.copyId, copySku: copied?.copySku });
+		expect(rows).toHaveLength(4);
+	});
+
 	it('copies a product as not live yet, with fresh codes and no stock', async () => {
 		const { service, products, variants, catalog } = bulk([product('p1', { status: 'live', featured: true })]);
 		const dry = await service.duplicate({ ids: ['p1'], dryRun: true }, null);
@@ -200,13 +235,15 @@ describe('ProductBulkService', () => {
 	});
 
 	it('copies a bundle’s levels and refuses a discontinued product', async () => {
-		const { service, bundles } = bulk([
+		const { service, bundles, builder } = bulk([
 			product('p3', { type: 'bundle' }),
 			product('p4', { status: 'discontinued' }),
 		]);
 		const result = await service.duplicate({ ids: ['p3', 'p4'], dryRun: false }, null);
 		expect(result.rows.map((row) => row.reason)).toEqual([null, 'discontinued']);
 		expect(bundles.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'draft' }));
+		// The price method of the copy can't be deleted while the copy is saved.
+		expect(builder.holdPriceMethod).toHaveBeenCalledWith('bpm_pieces_added_up');
 	});
 
 	it('deletes only products that were never live, stocked, ordered or named in an event', async () => {
@@ -237,10 +274,11 @@ describe('ProductBulkService', () => {
 
 describe('CatalogService bulk helpers', () => {
 	const build = () => {
-		const products = { save: vi.fn(async (row: unknown) => row), deleteById: vi.fn(async () => undefined) };
+		const save = vi.fn(async (row: unknown) => row);
+		const products = { save, change: changeThrough(save), deleteById: vi.fn(async () => undefined) };
 		const variants = {
 			listForProduct: vi.fn(async () => [variant('p1')]),
-			deleteById: vi.fn(async () => undefined),
+			deleteForProduct: vi.fn(async () => undefined),
 		};
 		const audit = { append: vi.fn(async () => undefined) };
 		const relations = {
@@ -302,13 +340,27 @@ describe('CatalogService bulk helpers', () => {
 		expect(products.save).toHaveBeenCalled();
 		// Its search entry and the sets holding it, in the save's own transaction.
 		expect(outbox.requestStockMoved).toHaveBeenCalledWith(['p1'], expect.any(Date));
-		expect(audit.append).toHaveBeenCalledWith(expect.objectContaining({ action: 'catalog.product.take-off' }));
+		expect(audit.append).toHaveBeenCalledWith(
+			expect.objectContaining({ action: 'catalog.product.take-off' }),
+			undefined,
+		);
+	});
+
+	it('leaves a product as somebody else left it when it was taken off or discontinued since it was read', async () => {
+		const { service, products, audit, outbox } = build();
+		const read = product('p1', { status: 'live' });
+		const left = product('p1', { status: 'discontinued' });
+		products.change.mockResolvedValueOnce(null);
+		Object.assign(products, { findById: vi.fn(async () => left) });
+		expect(await service.takeOff(read, 'adm')).toBe(left);
+		expect(products.change.mock.calls[0]?.[2]).toMatchObject({ while: { status: 'live' } });
+		expect([audit.append.mock.calls, outbox.requestStockMoved.mock.calls]).toEqual([[], []]);
 	});
 
 	it('removes a never-live product with its rows, links and own questions', async () => {
 		const { service, products, variants, relations, faqs } = build();
 		await service.removeNeverLive(product('p1'), 'adm');
-		expect(variants.deleteById).toHaveBeenCalledWith('var_p1');
+		expect(variants.deleteForProduct).toHaveBeenCalledWith('p1', undefined);
 		expect(relations.deleteById).toHaveBeenCalledTimes(3);
 		expect(relations.disableForTarget).toHaveBeenCalledWith('p1');
 		expect(products.deleteById).toHaveBeenCalledWith('p1');
@@ -366,6 +418,7 @@ describe('ProductDraftsService', () => {
 			),
 		};
 		const catalog = {
+			inTransaction: (work: (context: object) => Promise<unknown>) => work({}),
 			record: vi.fn(async () => undefined),
 			thumbnailsFor: vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, `https://cdn/${id}.jpg`]))),
 		};
@@ -380,7 +433,15 @@ describe('ProductDraftsService', () => {
 		expect(first).toMatchObject({ kind: 'new', createdBy: 'adm_1', title: 'Kantha' });
 		const again = await service.save(first.id, write({ title: 'Kantha Silk' }), principal());
 		expect(again).toMatchObject({ id: first.id, title: 'Kantha Silk', createdAt: first.createdAt });
-		expect(catalog.record).toHaveBeenCalledWith('adm_1', 'catalog.product-draft.save', first.id, expect.anything());
+		expect(catalog.record).toHaveBeenCalledWith(
+			'adm_1',
+			'catalog.product-draft.save',
+			first.id,
+			expect.anything(),
+			undefined,
+			// In the draft's own step.
+			{},
+		);
 	});
 
 	it('keeps one draft of changes per product per person, and its start', async () => {
@@ -415,10 +476,12 @@ describe('ProductDraftsService', () => {
 		await expect(service.save(null, write({ kind: 'edit', productId: 'p2' }), principal())).rejects.toThrow(
 			BadRequestException,
 		);
-		await expect(service.save(null, write({ kind: 'edit', productId: 'p9' }), principal())).rejects.toThrow(
-			NotFoundException,
-		);
-		await expect(service.get('missing')).rejects.toThrow(NotFoundException);
+		await expect(service.save(null, write({ kind: 'edit', productId: 'p9' }), principal())).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_not_found' }] },
+		});
+		await expect(service.get('missing')).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_draft_not_found' }] },
+		});
 	});
 
 	it('lists drafts with their product, picture and who saved them', async () => {
@@ -564,10 +627,10 @@ describe('EventProductsService', () => {
 		const ended = build(event({ status: 'ended' }));
 		await expect(
 			ended.service.addProducts({ eventId: 'evt_1', dryRun: true, lines: [line('p1')] }, principal()),
-		).rejects.toThrow(BadRequestException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'sale_has_ended' }] } });
 		const launch = build(event({ type: 'launch' }));
 		await expect(
 			launch.service.addProducts({ eventId: 'evt_1', dryRun: true, lines: [line('p1')] }, principal()),
-		).rejects.toThrow(BadRequestException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'event_not_a_sale' }] } });
 	});
 });

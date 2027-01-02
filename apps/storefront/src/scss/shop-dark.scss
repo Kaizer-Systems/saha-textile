@@ -263,3 +263,43 @@ html.dark .alert-danger {
 	border-color: #7a2a2f;
 	color: #ffb4ab;
 }
+
+// A pop-up list (the phone buy bar's colours, "Share it"): its words are light in dark mode, so its ground is the dark
+// card's (developer, 2 Jan 2027). The arrow follows, because Bootstrap draws it from the same colours.
+html.dark .popover {
+	--bs-popover-bg: var(--st-surface);
+	--bs-popover-body-color: var(--st-text);
+	--bs-popover-border-color: var(--st-border-strong);
+}
+
+// Toasts in dark mode: a white card with a coloured edge (see base/_reset.scss).
+html.dark #toast-container {
+	> .ngx-toastr {
+		--toast-fill: #fff;
+		--toast-edge: #e2e8e6;
+		--toast-text: #1f2b29;
+		--toast-close: #3d4a47;
+		--toast-close-opacity: 0.75;
+		--toast-shadow: rgba(16, 40, 34, 0.16);
+	}
+
+	> .toast-success {
+		--toast-side: #0da487;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%230da487%22%2F%3E%3Cpath%20d%3D%22M7%2012.5l3.2%203.2L17%209%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E');
+	}
+
+	> .toast-warning {
+		--toast-side: #e8a317;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%202.8L22.3%2020.5H1.7z%22%20fill%3D%22%23e8a317%22%20stroke%3D%22%23e8a317%22%20stroke-width%3D%221.5%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M12%209v5.2%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2217.4%22%20r%3D%221.3%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E');
+	}
+
+	> .toast-error {
+		--toast-side: #e03e3e;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%23e03e3e%22%2F%3E%3Cpath%20d%3D%22M8.5%208.5l7%207M15.5%208.5l-7%207%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E');
+	}
+
+	> .toast-info {
+		--toast-side: #0369a1;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%230369a1%22%2F%3E%3Cpath%20d%3D%22M12%2011v6%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%227.6%22%20r%3D%221.3%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E');
+	}
+}

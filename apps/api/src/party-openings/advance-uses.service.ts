@@ -29,7 +29,6 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { advanceUseFacts, billPaidFacts, entryOwedFacts } from '../date-rules/records-books';
 import { ADVANCES_TO_SUPPLIERS, SupplierPrepaymentsService } from '../expense-bills/supplier-prepayments';
 import {
@@ -59,6 +58,7 @@ interface AdvancePaper {
 	owed: DateRecordFacts;
 	leftINR: number;
 	locationId: string | null;
+	party: string;
 }
 
 /**
@@ -89,9 +89,9 @@ export class AdvanceUsesService {
 			const opening = await this.openings.get(id);
 			if (opening?.businessId !== supplierId || !isOpeningBillOwed(opening))
 				throw new NotFoundException(accountsRefusal('opening_not_found'));
-			const { number, date, locationId } = opening;
+			const { number, date, locationId, partyName: party } = opening;
 			const owed = billPaidFacts({ billDate: date });
-			return { kind, id, number, owed, leftINR: openingLeft(opening), locationId };
+			return { kind, id, number, owed, leftINR: openingLeft(opening), locationId, party };
 		}
 		const entry = await this.entries.findById(id);
 		if (entry?.supplierId !== supplierId || entry.status !== 'posted')
@@ -103,6 +103,7 @@ export class AdvanceUsesService {
 			owed: entryOwedFacts(entry),
 			leftINR: entryOutstanding(entry),
 			locationId: entry.locationId,
+			party: entry.supplierName,
 		};
 	}
 
@@ -117,9 +118,9 @@ export class AdvanceUsesService {
 		const at = now.toISOString();
 		const useId = `adv_${write.requestKey}`;
 		const advancesId = await this.ledger.ensureRoleLedger(...ADVANCES_TO_SUPPLIERS, by);
-		const made = await this.transactions.withTransaction(async (context) => {
+		await this.transactions.withTransaction(async (context) => {
 			await this.suppliers.claimPrepayments(supplierId, context);
-			if (await this.ledger.voucherByKey(useKey(useId), context)) return null;
+			if (await this.ledger.voucherByKey(useKey(useId), context)) return;
 			const paper = await this.paper(supplierId, write.kind, write.id);
 			const { advancesFrom } = await this.prepayments.view(supplierId);
 			const stamp = await checkDay(this.dates, 'advanceUse.date', write.date, principal, {
@@ -138,6 +139,8 @@ export class AdvanceUsesService {
 					lines: advanceSetOffPosting(write.amountINR, advancesId).map((line) => ({ ...line, locationId })),
 					source: { type: 'advanceUse', id: supplierId, number: paper.number },
 					idempotencyKey: useKey(useId),
+					stamp,
+					about: { party: paper.party },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					// A shut month is refused in words, never moved: the paper keeps the same day as its entry.
 					late: 'never',
@@ -154,17 +157,16 @@ export class AdvanceUsesService {
 			};
 			if (paper.kind === 'openingBill') await this.openingBills.settle(paper.id, share, at, context);
 			else await this.changeEntry(paper.id, at, by, context, (entry) => withSetOff(entry, share));
-			return { number: paper.number, stamp };
-		});
-		if (made)
 			await this.log.append(
 				by,
 				'supplier.advanceUse',
 				'supplier',
 				supplierId,
 				[],
-				stamped({ number: made.number, amountINR: write.amountINR }, made.stamp),
+				{ number: paper.number, amountINR: write.amountINR },
+				context,
 			);
+		});
 		return this.prepayments.view(supplierId);
 	}
 
@@ -181,11 +183,11 @@ export class AdvanceUsesService {
 		const on = istDay(now);
 		const hold = await this.ledger.undoHold([useKey(useId)], on, on);
 		if (hold) throw stopped(hold);
-		const undone = await this.transactions.withTransaction(async (context) => {
+		await this.transactions.withTransaction(async (context) => {
 			await this.suppliers.claimPrepayments(supplierId, context);
 			const use = (await this.prepayments.view(supplierId)).uses.find((each) => each.useId === useId);
 			if (!use) {
-				if (await this.ledger.voucherByKey(`${useKey(useId)}:undo`, context)) return null;
+				if (await this.ledger.voucherByKey(`${useKey(useId)}:undo`, context)) return;
 				throw new NotFoundException(accountsRefusal('advance_use_not_found'));
 			}
 			const reversal = await this.ledger.undoByKeys(
@@ -198,14 +200,16 @@ export class AdvanceUsesService {
 			const row = { on, reason: write.reason, at, by, number: reversal?.number ?? null };
 			if (use.kind === 'openingBill') await this.openingBills.unsettle(use.id, useId, row, at, context);
 			else await this.changeEntry(use.id, at, by, context, (entry) => withoutSetOff(entry, useId, row) ?? entry);
-			return use;
+			await this.log.append(
+				by,
+				'supplier.advanceUse.undo',
+				'supplier',
+				supplierId,
+				[],
+				{ number: use.number, amountINR: use.amountINR, reason: write.reason },
+				context,
+			);
 		});
-		if (undone)
-			await this.log.append(by, 'supplier.advanceUse.undo', 'supplier', supplierId, [], {
-				number: undone.number,
-				amountINR: undone.amountINR,
-				reason: write.reason,
-			});
 		return this.prepayments.view(supplierId);
 	}
 

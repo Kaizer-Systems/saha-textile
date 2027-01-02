@@ -1,7 +1,9 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { onceFor } from '@core/interceptors/once-saves';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { QUIET } from '@core/purchasing/purchasing.gateway';
 
 import type {
@@ -13,6 +15,7 @@ import type {
 	BonusUndo,
 	DocumentUndo,
 	BonusYear,
+	DetailChange,
 	EmployeeLoginChoice,
 	LateContribution,
 	OverpaymentRecord,
@@ -35,7 +38,8 @@ import type {
 	PayrollRun,
 	PayrollRunView,
 	PayrollStep,
-	PayslipEditsInputValue,
+	PayrollStepResult,
+	PayslipEditsWriteInput,
 	Payslip,
 	SalaryRevisionInputValue,
 	SalaryRevisionPreview,
@@ -48,6 +52,8 @@ import type {
 	StatutoryReturn,
 	StructurePreview,
 	StructurePreviewInputValue,
+	WageNoticeView,
+	WageNoticeWrite,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -73,7 +79,10 @@ export const PAYROLL_KEYS = {
 	incrementPlans: ['payroll', 'increment-plans'] as const,
 };
 
-/** Payroll (accounts brief S). */
+/**
+ * Payroll (accounts brief S). A save goes out `QUIET`: its page says why it failed, whatever failed (`payrollRefusal`), and
+ * the admin's general message, which has no words for payroll's codes, stays away.
+ */
 @Injectable({ providedIn: 'root' })
 export class PayrollGateway {
 	private readonly http = inject(HttpClient);
@@ -94,15 +103,19 @@ export class PayrollGateway {
 	}
 
 	createEmployee(write: EmployeeWriteInput): Observable<EmployeeView> {
-		return this.http.post<EmployeeView>(this.api('employees'), write);
+		return this.http.post<EmployeeView>(this.api('employees'), write, QUIET);
 	}
 
-	updateEmployee(id: string, write: EmployeeWriteInput & { version: number }): Observable<EmployeeView> {
-		return this.http.put<EmployeeView>(this.api(`employees/${encodeURIComponent(id)}`), write);
+	/** `change`: what kind of change a new name is, once payslips carry the old one. */
+	updateEmployee(
+		id: string,
+		write: EmployeeWriteInput & { version: number; change?: DetailChange },
+	): Observable<EmployeeView> {
+		return this.http.put<EmployeeView>(this.api(`employees/${encodeURIComponent(id)}`), write, QUIET);
 	}
 
 	/** Brief 26 PE2: a draft payslip's edits saved; the run comes back worked out again. */
-	editPayslip(month: string, employeeId: string, edits: PayslipEditsInputValue): Observable<PayrollRun> {
+	editPayslip(month: string, employeeId: string, edits: PayslipEditsWriteInput): Observable<PayrollRun> {
 		// Payfix (T A, bug 5): the run and payslip pages explain a refusal in their own words; no second message.
 		return this.http.put<PayrollRun>(
 			this.api(`runs/${month}/rows/${encodeURIComponent(employeeId)}/edits`),
@@ -119,6 +132,7 @@ export class PayrollGateway {
 		return this.http.post<{ employeeId: string; ok: boolean; problem: string | null }[]>(
 			this.api(`runs/${month}/keep-figures`),
 			{ employeeIds },
+			QUIET,
 		);
 	}
 
@@ -128,7 +142,7 @@ export class PayrollGateway {
 	}
 
 	saveIncrementPlan(write: IncrementPlanWriteInput): Observable<IncrementPlan> {
-		return this.http.put<IncrementPlan>(this.api('increment-plans'), write);
+		return this.http.put<IncrementPlan>(this.api('increment-plans'), write, QUIET);
 	}
 
 	deleteIncrementPlan(id: string): Observable<void> {
@@ -140,7 +154,20 @@ export class PayrollGateway {
 	}
 
 	acceptIncrements(input: IncrementRowsInputValue): Observable<IncrementRowResult[]> {
-		return this.http.post<IncrementRowResult[]>(this.api('increments/accept'), input);
+		return this.http.post<IncrementRowResult[]>(this.api('increments/accept'), input, QUIET);
+	}
+
+	/** A State's minimum-wage notice: who is below it before it is saved, saved, and as it stands now. */
+	wageNoticePreview(write: WageNoticeWrite): Observable<WageNoticeView> {
+		return this.http.post<WageNoticeView>(this.api('wage-notices/preview'), write);
+	}
+
+	saveWageNotice(write: WageNoticeWrite): Observable<WageNoticeView> {
+		return this.http.post<WageNoticeView>(this.api('wage-notices'), write, QUIET);
+	}
+
+	wageNotice(id: string): Observable<WageNoticeView> {
+		return this.http.get<WageNoticeView>(this.api(`wage-notices/${encodeURIComponent(id)}`));
 	}
 
 	/** Brief 26 SR2: a revision worked out, and accepted. */
@@ -152,7 +179,11 @@ export class PayrollGateway {
 	}
 
 	reviseSalary(employeeId: string, input: SalaryRevisionInputValue): Observable<EmployeeView> {
-		return this.http.post<EmployeeView>(this.api(`employees/${encodeURIComponent(employeeId)}/revision`), input);
+		return this.http.post<EmployeeView>(
+			this.api(`employees/${encodeURIComponent(employeeId)}/revision`),
+			input,
+			QUIET,
+		);
 	}
 
 	/** Brief 26 N12: the revision letters issued to a person (kept as issued). */
@@ -206,8 +237,8 @@ export class PayrollGateway {
 	step(
 		month: string,
 		write: Partial<PayrollStep> & { to: PayrollStep['to']; version: number },
-	): Observable<PayrollRun> {
-		return this.http.post<PayrollRun>(this.api(`runs/${month}/step`), write, QUIET);
+	): Observable<PayrollStepResult> {
+		return this.http.post<PayrollStepResult>(this.api(`runs/${month}/step`), write, QUIET);
 	}
 
 	rules(): Observable<PayrollRulesVersion[]> {
@@ -220,7 +251,7 @@ export class PayrollGateway {
 	}
 
 	addRules(write: PayrollRulesWriteInput): Observable<PayrollRulesVersion> {
-		return this.http.post<PayrollRulesVersion>(this.api('rules'), write);
+		return this.http.post<PayrollRulesVersion>(this.api('rules'), write, QUIET);
 	}
 
 	/** PS4: a run's payslips (or one person's) on the active payslip format. */
@@ -263,12 +294,14 @@ export class PayrollGateway {
 		return this.http.post<StructurePreview>(this.api('structures/preview'), input);
 	}
 
-	createStructure(write: SalaryTemplateWriteInput): Observable<SalaryTemplate> {
-		return this.http.post<SalaryTemplate>(this.api('structures'), write);
+	/** `opening` names the opening of the form: its page stays open over several new structures. */
+	createStructure(write: SalaryTemplateWriteInput, opening: string): Observable<SalaryTemplate> {
+		const context = onceFor(opening, new HttpContext().set(QUIET_ERRORS, true));
+		return this.http.post<SalaryTemplate>(this.api('structures'), write, { context });
 	}
 
 	updateStructure(id: string, write: SalaryTemplateWriteInput & { version: number }): Observable<SalaryTemplate> {
-		return this.http.put<SalaryTemplate>(this.api(`structures/${encodeURIComponent(id)}`), write);
+		return this.http.put<SalaryTemplate>(this.api(`structures/${encodeURIComponent(id)}`), write, QUIET);
 	}
 
 	payslip(month: string, employeeId: string): Observable<Payslip> {
@@ -311,7 +344,7 @@ export class PayrollGateway {
 	}
 
 	markFiled(kind: StatutoryKind, period: string, write: StatutoryFiling): Observable<StatutoryReturn> {
-		return this.http.post<StatutoryReturn>(this.api(`statutory/${kind}/${period}/filed`), write);
+		return this.http.post<StatutoryReturn>(this.api(`statutory/${kind}/${period}/filed`), write, QUIET);
 	}
 
 	advances(): Observable<AdvanceSchedule[]> {
@@ -346,7 +379,7 @@ export class PayrollGateway {
 	}
 
 	giveAdvance(employeeId: string, write: Omit<AdvanceGive, 'note'> & { note?: string }): Observable<AdvanceSchedule> {
-		return this.http.post<AdvanceSchedule>(this.api(`advances/${encodeURIComponent(employeeId)}`), write);
+		return this.http.post<AdvanceSchedule>(this.api(`advances/${encodeURIComponent(employeeId)}`), write, QUIET);
 	}
 
 	/** Undo an advance given by mistake; the pop-up says why it is refused, so nothing else does. */

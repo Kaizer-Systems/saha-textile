@@ -5,12 +5,14 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { istDay } from '@saha-textile/core-domain/days';
-import { of, throwError, type Observable } from 'rxjs';
+import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { of, Subject, throwError, type Observable } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TdsGateway } from '@core/accounts/tds.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { BusinessSetOffPopup } from './business-setoff-popup';
 
@@ -57,6 +59,11 @@ const choices = (on: string): SetOffChoices => ({
 const YEAR_START = '2026-04-01';
 /** Before 1 April one section is in force, from that day another, and `both` on either side. */
 const inForce = (day: string) => [{ key: day < YEAR_START ? 'old_contract' : 'contract' }, { key: 'both' }];
+/** What they may have deducted under: one key in both Acts, under each one's number. */
+const fromUs = (day: string) => [
+	{ key: 'goods', name: 'Goods', code: day < YEAR_START ? '194Q' : '393' },
+	{ key: 'fees', name: 'Fees', code: day < YEAR_START ? '194J' : '393' },
+];
 
 async function open() {
 	const quote = vi.fn((query: { day: string; baseINR: number }): Observable<unknown> => {
@@ -69,6 +76,7 @@ async function open() {
 		});
 	});
 	const recordSetOff = vi.fn((_id: string, _body: unknown) => of([{ id: 'led_1' }]));
+	const theirs = vi.fn((day: string): Observable<ReturnType<typeof fromUs>> => of(fromUs(day)));
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [
@@ -87,7 +95,15 @@ async function open() {
 				provide: BusinessesGateway,
 				useValue: { setOffChoices: vi.fn((_id: string, on: string) => of(choices(on))), recordSetOff },
 			},
-			{ provide: TdsGateway, useValue: { choices: vi.fn((day: string) => of(inForce(day))), quote } },
+			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+			{
+				provide: TdsGateway,
+				useValue: {
+					choices: vi.fn((day: string) => of(inForce(day))),
+					quote,
+					fromUs: theirs,
+				},
+			},
 		],
 	});
 	const fixture = TestBed.createComponent(BusinessSetOffPopup);
@@ -105,9 +121,7 @@ async function open() {
 	const box = page.querySelector('app-tds-deduct') as HTMLElement;
 	const tick = box.querySelector('input[type=checkbox]') as HTMLInputElement;
 	const pick = async (key: string) => {
-		const section = box.querySelector('select') as HTMLSelectElement;
-		section.value = key;
-		section.dispatchEvent(new Event('change'));
+		choose(box.querySelector('select2'), key);
 		await settle();
 	};
 	tick.click();
@@ -116,7 +130,7 @@ async function open() {
 		c.setDay(value);
 		await settle();
 	};
-	return { c, page, settle, pick, day, quote, recordSetOff, tick };
+	return { c, page, settle, pick, day, quote, recordSetOff, theirs, tick };
 }
 
 describe('a set-off with TDS, and then another day', () => {
@@ -193,7 +207,8 @@ describe('a set-off with TDS, and then another day', () => {
 	});
 
 	it('asks the TDS they deducted beside ours, with its section, and says what their orders are settled by', async () => {
-		const { c, page, settle, pick, recordSetOff } = await open();
+		const { c, page, settle, pick, day, recordSetOff } = await open();
+		await day('2026-04-01');
 		await pick('both');
 		const typed = page.querySelector('#setoff_their_tds') as HTMLInputElement;
 		expect(page.textContent).not.toContain('biz_setoff_their_tds_help');
@@ -202,14 +217,50 @@ describe('a set-off with TDS, and then another day', () => {
 		await settle();
 		expect(page.textContent).toContain('biz_setoff_their_tds_help');
 		const section = page.querySelector('#setoff_their_tds_section') as HTMLSelectElement;
-		expect([...section.options].map((option) => option.value)).toEqual(c.theirSections);
-		section.value = '194J';
+		const offered = () => [...section.options].map((option) => option.textContent?.trim());
+		expect(offered()).toEqual(['393 · Goods', '393 · Fees']);
+		// Every name begins with the same number, so the list has the whole line: beside the amount, two names look alike.
+		expect(section.classList).toContain('w-100');
+		section.value = 'fees';
 		section.dispatchEvent(new Event('change'));
-		await settle();
+		// A day before 1 April 2026: the same section, under the number it had then.
+		await day('2026-03-31');
+		await vi.waitFor(async () => {
+			await settle();
+			expect([offered(), section.value]).toEqual([['194Q · Goods', '194J · Fees'], 'fees']);
+		});
 		await c.save();
 		expect(recordSetOff.mock.calls[0]?.[1]).toMatchObject({
 			tds: { key: 'both' },
-			tdsDeducted: { amountINR: 100, section: '194J' },
+			tdsDeducted: { amountINR: 100, section: '194J', key: 'fees' },
+		});
+	});
+
+	it('records no TDS they deducted under the sections of the day before, while the new day’s are read', async () => {
+		const { c, day, settle, recordSetOff, theirs } = await open();
+		await day('2026-04-01');
+		c.setTheirTds('100');
+		await vi.waitFor(async () => {
+			await settle();
+			expect(c.theirTdsUnder.saved()).toEqual({ section: '393', key: 'goods' });
+		});
+		const later = new Subject<ReturnType<typeof fromUs>>();
+		theirs.mockReturnValueOnce(later);
+		await day('2026-03-31');
+		c.tds.set(null);
+		c.tdsAsking.set(null);
+		expect([c.theirTdsUnder.key(), c.canSave()]).toEqual(['goods', false]);
+		await c.save();
+		expect(recordSetOff).not.toHaveBeenCalled();
+		// Without TDS the sections hold nothing up.
+		c.setTheirTds('');
+		expect(c.canSave()).toBe(true);
+		c.setTheirTds('100');
+		later.next(fromUs('2026-03-31'));
+		later.complete();
+		await vi.waitFor(async () => {
+			await settle();
+			expect([c.theirTdsUnder.saved(), c.canSave()]).toEqual([{ section: '194Q', key: 'goods' }, true]);
 		});
 	});
 });

@@ -28,6 +28,9 @@ export function logWhen(iso: string): string {
 	return `${day} ${time}`;
 }
 
+/** The fields of a change that are money; any other is shown as it was written. */
+const MONEY_FIELDS: ReadonlySet<string> = new Set(['taxable', 'total']);
+
 /** A field as Q11 names it: `quantity:Cotton Handloom Saree` → "Cotton Handloom Saree · qty". */
 function fieldName(field: string, t: Translate): string {
 	if (field.startsWith('quantity:')) return `${field.slice('quantity:'.length)} · ${t('log_field_qty')}`;
@@ -38,9 +41,13 @@ function fieldName(field: string, t: Translate): string {
 function posted(metadata: Record<string, unknown>, t: Translate, inr: (value: number) => string): string {
 	const stock = (metadata['stock'] as { sku: string; quantity: number }[]).map((s) => `+${s.quantity} ${s.sku}`);
 	const inputTax = Number(metadata['inputTaxINR']);
+	// Date rules, QG: a commercial note lowers no output tax; it names the GST we bear instead.
+	const borne = metadata['gstBorneINR'];
 	return [
 		...(stock.length ? [t('log_posted_stock', { items: stock.join(', ') })] : []),
-		t('log_posted_tax', { amount: inr(Number(metadata['outputTaxINR'])) }),
+		borne === undefined
+			? t('log_posted_tax', { amount: inr(Number(metadata['outputTaxINR'])) })
+			: t('log_posted_gst_borne', { amount: inr(Number(borne)) }),
 		...(inputTax > 0 ? [t('log_posted_input_tax', { amount: inr(inputTax) })] : []),
 		t(`log_posted_refund_${String(metadata['refund'])}`, { amount: inr(Number(metadata['totalINR'])) }),
 	].join(' · ');
@@ -48,6 +55,19 @@ function posted(metadata: Record<string, unknown>, t: Translate, inr: (value: nu
 
 /** One log entry's rows, before the table adds when and who. */
 type EntryRow = Omit<EditLogRow, 'when' | 'who'>;
+
+/** What an undone credit note took off the gift card again, and what was no longer there: a row, when it had given any. */
+function promoRow(
+	base: EntryRow,
+	m: Record<string, unknown>,
+	t: Translate,
+	inr: (value: number) => string,
+): EntryRow[] {
+	const said = (['promoTakenBackINR', 'promoNotTakenBackINR'] as const)
+		.filter((key) => m[key] !== undefined)
+		.map((key) => t(`log_${key}`, { amount: inr(Number(m[key])) }));
+	return said.length ? [{ ...base, field: t('log_field_promo'), after: said.join(' · ') }] : [];
+}
 
 /** One audit entry as Q11's rows: one per changed field (the table) or one line each (the History). */
 function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => string): EntryRow[] {
@@ -65,15 +85,18 @@ function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => st
 			});
 			break;
 		case 'creditNote.save':
+		case 'selfInvoice.save':
 			if (!entry.diffs.length) rows.push({ ...base, what: t('log_saved') });
-			for (const diff of entry.diffs)
+			for (const diff of entry.diffs) {
+				const shown = (value: unknown) => (MONEY_FIELDS.has(diff.field) ? inr(Number(value)) : text(value));
 				rows.push({
 					...base,
 					what: t('log_edited'),
 					field: fieldName(diff.field, t),
-					before: text(diff.before),
-					after: text(diff.after),
+					before: shown(diff.before),
+					after: shown(diff.after),
 				});
+			}
 			break;
 		case 'creditNote.issue':
 			rows.push({ ...base, what: t('log_issued'), field: t('log_field_number'), after: text(m['number']) });
@@ -97,6 +120,7 @@ function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => st
 			break;
 		case 'creditNote.cancel':
 			rows.push({ ...base, what: t('log_cancelled'), why: text(m['reason']) });
+			rows.push(...promoRow({ ...base, what: t('log_cancelled') }, m, t, inr));
 			break;
 		case 'creditNote.refund':
 			rows.push({
@@ -126,6 +150,7 @@ function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => st
 				after: text(m['number']),
 				why: text(m['reason']),
 			});
+			rows.push(...promoRow({ ...base, what: t('log_debit_note') }, m, t, inr));
 			break;
 		case 'document.lock.take_over': {
 			const holder = entry.diffs[0];
@@ -178,19 +203,6 @@ function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => st
 		}
 		case 'selfInvoice.create':
 			rows.push({ ...base, what: t('log_drafted'), after: `${text(m['supplier'])} · ${text(m['what'])}` });
-			break;
-		case 'selfInvoice.save':
-			if (!entry.diffs.length) rows.push({ ...base, what: t('log_saved') });
-			for (const diff of entry.diffs) {
-				const shown = (value: unknown) => (diff.field === 'taxable' ? inr(Number(value)) : text(value));
-				rows.push({
-					...base,
-					what: t('log_edited'),
-					field: fieldName(diff.field, t),
-					before: shown(diff.before),
-					after: shown(diff.after),
-				});
-			}
 			break;
 		case 'selfInvoice.delete':
 			rows.push({ ...base, what: t('log_deleted_draft') });

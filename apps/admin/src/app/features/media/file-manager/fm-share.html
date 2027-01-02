@@ -299,7 +299,7 @@
 					<td>{{ (link.who === 'admins' ? 'fm_share_admins' : 'fm_share_anyone') | transloco }}</td>
 					<td>
 						@if (changing()?.id === link.id) { @if (changing(); as change) {
-						<div class="d-flex gap-2">
+						<div class="d-flex flex-wrap gap-2">
 							<select2
 								class="custom-select min-w-cls keep-case"
 								[attr.aria-label]="'fm_share_stops' | transloco"

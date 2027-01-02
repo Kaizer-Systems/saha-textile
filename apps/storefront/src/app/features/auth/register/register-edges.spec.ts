@@ -134,6 +134,47 @@ describe('Register phone codes (Countries we don’t offer)', () => {
 	});
 });
 
+describe('Register’s phone box', () => {
+	/** What is sent for a number typed beside a code. */
+	const sentFor = async (country_code: string, phone: string) => {
+		const { screen, gateway } = await render();
+		screen.form.patchValue({ email: '', country_code, phone });
+		await screen.verify('phone');
+		return (gateway.startSignup.mock.calls as unknown as [{ phone?: string }][])[0]?.[0].phone;
+	};
+
+	it.each([
+		['91', '98300 12345', '+919830012345'],
+		['91', '৯৮৩০০ ১২৩৪৫', '+919830012345'],
+		['44', ' +91 98300-12345 ', '+919830012345'],
+		['44', '07700 900123', '+4407700900123'],
+		// Not a number of its country: the server says so.
+		['91', '98300', '+9198300'],
+	])('sends a number with its code, as it was typed or pasted: +%s, %s', async (code, typed, sent) => {
+		expect(await sentFor(code, typed)).toBe(sent);
+	});
+
+	it('sends nothing that is not a number, and says so at the box', async () => {
+		const { screen, gateway } = await render();
+		screen.form.patchValue({ phone: 'call me' });
+		await screen.verify('phone');
+		expect(gateway.startSignup).not.toHaveBeenCalled();
+		expect(screen.form.get('phone')).toMatchObject({ touched: true, errors: { pattern: expect.anything() } });
+	});
+
+	it('shows the number the server read, and asks for the code sent to it', async () => {
+		const { screen, gateway } = await render();
+		const read = record({ phone: fieldState('+447700900123', { codeSent: true }) });
+		gateway.startSignup.mockReturnValue(of(read));
+		gateway.requestSignupOtp.mockReturnValue(of(read));
+		lists.set({ ...LISTS, countries: [...LISTS.countries, listed('GB', 'United Kingdom', '44')] });
+		screen.form.patchValue({ country_code: '44', phone: '07700 900123' });
+		await screen.verify('phone');
+		expect(screen.form.getRawValue()).toMatchObject({ country_code: '44', phone: '7700900123' });
+		expect(screen.codeSentFor('phone')).toBe(true);
+	});
+});
+
 describe('Register on the server', () => {
 	it('asks nothing, because only a browser holds the signup cookie', async () => {
 		const { gateway } = await render(null, 'server');

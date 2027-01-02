@@ -18,11 +18,14 @@ import {
 	samplesDocument,
 	stylesheetLinks,
 	warmPaths,
+	warmSitemapFiles,
 } from '../critical-css';
 import { SharedAnswers } from '../critical-css-shared';
 import { COPY_HOLDER, CriticalCssStoreClient, criticalCssStoreSettings } from '../critical-css-store';
 import { pageQueue } from '../page-queue';
 
+/** The worker ends after this long with nothing to work out, and with it the memory it holds; the next new page starts another. */
+export const WORKER_QUIET_MS = 5 * 60_000;
 /** At most this many answers are kept (page type × language × stylesheet set; a handful in practice). */
 const MAX_ENTRIES = 32;
 
@@ -181,6 +184,8 @@ export default function criticalCss(nitroApp: NitroAppLike): void {
 	/** The worker has a run now. */
 	let busy = false;
 	let worker: Worker | null = null;
+	/** Ends a worker that has had no run for a while. */
+	let quiet: NodeJS.Timeout | undefined;
 
 	/** Plans a run. Only called for a key with no run planned or in progress (the page waits otherwise). */
 	const work = (key: string, job: Work) => {
@@ -191,7 +196,15 @@ export default function criticalCss(nitroApp: NitroAppLike): void {
 
 	/** Hands the worker its next run once it is free: the first one a visitor waits for, else the oldest. */
 	const next = () => {
-		if (busy || order.length === 0) return;
+		if (busy) return;
+		clearTimeout(quiet);
+		if (order.length === 0) {
+			quiet = setTimeout(() => {
+				void worker?.terminate();
+				worker = null;
+			}, WORKER_QUIET_MS).unref();
+			return;
+		}
 		const first = order.findIndex((run) => run.job.visitor);
 		const [run] = order.splice(Math.max(first, 0), 1) as [{ key: string; job: Work }];
 		busy = true;
@@ -346,7 +359,10 @@ export default function criticalCss(nitroApp: NitroAppLike): void {
 			if (tries) await pause(WARM_RETRY_MS);
 			sitemap = await open('/sitemap.xml');
 		}
-		const { homes, rest } = warmPaths(sitemap);
+		// A long catalogue's sitemap names its files; the pages are in those.
+		let listed = sitemap;
+		for (const file of warmSitemapFiles(sitemap)) listed += await open(file);
+		const { homes, rest } = warmPaths(listed);
 		if (homes.length + rest.length === 0) {
 			console.warn(
 				'critical CSS: no sitemap after two minutes; pages are worked out on their first visits instead',

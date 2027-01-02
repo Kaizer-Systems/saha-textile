@@ -177,6 +177,32 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 			expect(await repo.revokeFamily(`${P}family`, 'reuse_detected', at)).toBe(1);
 			expect(await repo.revokeAllForUser(`${P}user`, 'password_changed', at)).toBe(1);
 		});
+
+		it('ends every other session of the person in the same app, and never the one that is kept', async () => {
+			const own = { userId: `${P}keeper` };
+			for (const [name, over] of [
+				['k1', own],
+				['k2', own],
+				['k3', own],
+				['k_admin', { ...own, audience: 'admin' }],
+				['k_gone', { ...own, revokedAt: at, revokeReason: 'logout' }],
+				['k_other', { userId: `${P}neighbour` }],
+			] as const)
+				await repo.create(session(name, { ...over, refreshFamilyId: `${P}${name}` }));
+			const keep = { id: `${P}k1`, userId: own.userId, audience: 'storefront' } as const;
+			const reasonOf = async (name: string) => (await repo.findById(`${P}${name}`))?.revokeReason ?? null;
+
+			expect(await repo.revokeOthers(keep, 'logout_all', at)).toBe(2);
+			expect(await repo.revokeOthers(keep, 'logout_all', at)).toBe(0);
+			expect(await Promise.all(['k1', 'k2', 'k3', 'k_admin', 'k_gone', 'k_other'].map(reasonOf))).toEqual([
+				null,
+				'logout_all',
+				'logout_all',
+				null,
+				'logout',
+				null,
+			]);
+		});
 	});
 
 	describe('OTP challenges', () => {
@@ -567,6 +593,19 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 			expect(await repo.findAuthStateByEmail(`${P}none@example.test`)).toBeNull();
 		});
 
+		it('finds a mobile by the number read from it or the text typed, and opens the number’s own account first', async () => {
+			const number = `7702${Date.now().toString().slice(-6)}`;
+			const [read, typed] = [`+44${number}`, `+440${number}`];
+			const row = (_id: string, held: string) =>
+				({ _id, phone: held, displayName: 'D', status: 'active' }) as never;
+			await CustomerModel.create(row(`${P}typed`, typed));
+			expect((await repo.findAuthStateByIdentifier(read, typed))?.id).toBe(`${P}typed`);
+			expect(await repo.findAuthStateByIdentifier(read)).toBeNull();
+			await CustomerModel.create(row(`${P}read`, read));
+			expect((await repo.findAuthStateByIdentifier(read, ` ${typed} `))?.id).toBe(`${P}read`);
+			expect((await repo.findAuthStateByIdentifier(typed))?.id).toBe(`${P}typed`);
+		});
+
 		it('fills the gaps in an old row', async () => {
 			expect(await repo.findAuthStateById(`${P}bare`)).toMatchObject({
 				email: null,
@@ -575,6 +614,16 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 				tokenVersion: 0,
 				failedLoginAttempts: 0,
 			});
+		});
+
+		it('holds an account for a sign-in only as it was when the proof was checked', async () => {
+			expect(await repo.holdForSignIn(id, 0)).toBe(true);
+			expect(await repo.holdForSignIn(id, 1)).toBe(false);
+			// An account saved before the version was kept.
+			expect(await repo.holdForSignIn(`${P}bare`, 0)).toBe(true);
+			expect(await repo.holdForSignIn(`${P}none`, 0)).toBe(false);
+			await insertRaw(CustomerModel, { _id: `${P}off`, status: 'locked', displayName: 'O', tokenVersion: 0 });
+			expect(await repo.holdForSignIn(`${P}off`, 0)).toBe(false);
 		});
 
 		it('sets a password and bumps the token version', async () => {
@@ -638,8 +687,12 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 
 		it('sets a status and records a login', async () => {
 			await repo.setStatus(id, 'locked');
+			const changed = (await CustomerModel.findById(id).lean().exec())?.updatedAt;
 			await repo.recordSuccessfulLogin(id, at);
 			expect((await repo.findAuthStateById(id))?.status).toBe('locked');
+			// Signing in is no change of the record: a form staff have open is not an older copy by it.
+			const row = await CustomerModel.findById(id).lean().exec();
+			expect([row?.lastLoginAt, row?.updatedAt]).toEqual([new Date(at), changed]);
 		});
 	});
 
@@ -683,6 +736,12 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 				pinLockedUntil: null,
 				pinRevalidationRequiredAt: null,
 			});
+		});
+
+		it('holds an account for a sign-in, and says its level and permission version', async () => {
+			expect(await repo.holdForSignIn(id, 0)).toEqual({ role: 'staff', permissionsVersion: 0 });
+			expect(await repo.holdForSignIn(id, 1)).toBeNull();
+			expect(await repo.holdForSignIn(`${P}bare`, 0)).toEqual({ role: 'staff', permissionsVersion: 0 });
 		});
 
 		it('sets a password, a PIN and a login method', async () => {
@@ -738,8 +797,12 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 			await repo.lockPinUntil(id, future);
 			await repo.recordSuccessfulLogin(id, at, 'pin');
 			expect((await repo.findAuthStateById(id))?.pinLockedUntil).toBe(future);
+			const changed = (await repo.findStanding(id))?.updatedAt;
 			await repo.recordSuccessfulLogin(id, at, 'password');
 			expect((await repo.findAuthStateById(id))?.pinLockedUntil).toBeNull();
+			// Signing in is no change of the account: an Edit user form somebody has open is not an older copy by it.
+			const row = await AdminUserModel.findById(id).lean().exec();
+			expect([row?.lastLoginAt, row?.updatedAt?.toISOString()]).toEqual([new Date(at), changed]);
 		});
 
 		it('removes a PIN', async () => {

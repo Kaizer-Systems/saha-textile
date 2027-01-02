@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { type OrderPayment, RefundVoucher } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -42,6 +42,8 @@ interface Options {
 	noBuyer?: boolean;
 	noOrder?: boolean;
 	staleSave?: boolean;
+	/** What the store throws when a voucher is saved. */
+	saveFails?: Error;
 	/** OD11 Q2: what the order shows as paid ahead after the pieces went (null: no balance). */
 	paidAheadINR?: number | null;
 	noCreditNotes?: boolean;
@@ -98,6 +100,7 @@ function setup(options: Options = {}) {
 	);
 	memory.aheadINR = options.paidAheadINR;
 	memory.staleSave = options.staleSave ?? false;
+	memory.saveFails = options.saveFails ?? null;
 	const gateway = refundGateway({ answer: options.answer, listed: options.listed });
 	const service = new RefundVouchersService(
 		memory.adminOrders as never,
@@ -597,7 +600,15 @@ describe('a refund voucher afterwards (C2)', () => {
 		expect(noReference.gateway.read).toEqual([]);
 		const raced = setup({ staleSave: true });
 		raced.vouchers.push({ ...failed! });
-		await expect(raced.service.retry(failed!.id, null, NOW)).rejects.toBeInstanceOf(ConflictException);
+		await expect(raced.service.retry(failed!.id, null, NOW)).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'refund_voucher_changed' },
+		});
+		// A fault of the store is no refusal: MongoDB runs its step again by it.
+		const fault = new Error('the disk is full');
+		const down = setup({ saveFails: fault });
+		down.vouchers.push({ ...failed! });
+		await expect(down.service.retry(failed!.id, null, NOW)).rejects.toBe(fault);
 		await made.service.printed(failed!.id, 'adm_1');
 		expect(made.logged.at(-1)?.action).toBe('refundVoucher.print');
 	});
@@ -778,6 +789,7 @@ describe('refund voucher routes and print', () => {
 			id: 'rf_1',
 			locationId: 'loc_bar',
 			issuedAt: voucher.createdAt,
+			day: voucher.date,
 		});
 		const { locationId: _here, ...nowhere } = voucher;
 		const own = {
@@ -794,17 +806,19 @@ describe('refund voucher routes and print', () => {
 		await routes.retry('rf_1');
 		await routes.byHand('rf_1', { ledgerId: 'led_hdfc', reference: 'NEFT0001' }, principal);
 		await routes.byHand('rf_1', { ledgerId: 'led_hdfc', reference: 'NEFT0001' });
-		expect(calls.map((c) => [c[0], c.at(-1)])).toEqual([
-			['cancelAndRefund', { id: 'adm_1', name: null }],
-			['cancelAndRefund', { id: null, name: null }],
-			['cancelWaitingPieces', { id: 'adm_1', name: null }],
-			['giveBackLeft', { id: 'adm_1', name: null }],
+		// R4-18: a refund that may leave a cash box is handed the person, whose locations say which boxes are theirs.
+		const now = expect.any(Date);
+		expect(calls.map(([name, _id, ...rest]) => [name, ...rest])).toEqual([
+			['cancelAndRefund', write(), { id: 'adm_1', name: null }, now, principal],
+			['cancelAndRefund', write(), { id: null, name: null }, now, undefined],
+			['cancelWaitingPieces', write(), { id: 'adm_1', name: null }, now, principal],
+			['giveBackLeft', expect.anything(), { id: 'adm_1', name: null }, now, principal],
 			['printed', 'adm_1'],
 			['printed', null],
-			['retry', 'adm_1'],
-			['retry', null],
-			['byHand', 'adm_1'],
-			['byHand', null],
+			['retry', 'adm_1', now, principal],
+			['retry', null, now, undefined],
+			['byHand', expect.anything(), 'adm_1', now, principal],
+			['byHand', expect.anything(), null, now, undefined],
 		]);
 		expect(rendered).toEqual(['refundVoucher', 'refundVoucher']);
 	});
@@ -963,6 +977,20 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 		const made = setup({ payments: [payment({ currency: 'USD', amount: 31.2, amountINR: 2_600 })] });
 		const [voucher] = (await made.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).vouchers;
 		expect(voucher).toMatchObject({ amountINR: 1_000, currency: 'USD', amount: 12 });
+	});
+
+	it('gives all that credit notes’ refunds left of a foreign payment, to the cent (FX8)', async () => {
+		const made = setup({
+			payments: [payment({ currency: 'USD', amount: 31.21, amountINR: 2_600, refundClaimedINR: 1_600 })],
+		});
+		// Two notes gave ₹800 back each: $9.60 of the $31.21. By its share of it the last ₹1,000 is $12.00.
+		const claims = [{ paymentId: 'pay_1', paise: 80_000, gatewayReference: 'CN1', amountMinor: 960 }];
+		made.memory.creditNotes.push(
+			{ id: 'cn_1', refund: { status: 'paid', claims } } as never,
+			{ id: 'cn_2', refund: { status: 'due', sending: { claims } } } as never,
+		);
+		const [voucher] = (await made.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).vouchers;
+		expect(voucher).toMatchObject({ amountINR: 1_000, currency: 'USD', amount: 12.01 });
 	});
 
 	it('drafts a credit note for invoiced pieces and refunds only what is left over from vouchers', async () => {

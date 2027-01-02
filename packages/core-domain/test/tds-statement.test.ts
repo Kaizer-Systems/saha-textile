@@ -66,7 +66,19 @@ const receivable = (id: string, over: Partial<TdsReceivable> = {}): TdsReceivabl
 
 describe('reading Form 26AS as TRACES exports it', () => {
 	it('reads Part I’s deductors and their transactions, and nothing of the other parts', () => {
-		expect(read26asText(FORM_26AS)).toEqual([
+		const read = read26asText(FORM_26AS);
+		expect(read?.unread).toEqual([
+			{
+				deductor: 'BHARAT WEAVES PRIVATE LIMITED',
+				tan: 'CALB12345C',
+				section: '194Q',
+				status: 'F',
+				date: null,
+				taxINR: 1,
+				line: 12,
+			},
+		]);
+		expect(read?.rows).toEqual([
 			{
 				deductor: 'BHARAT WEAVES PRIVATE LIMITED',
 				tan: 'CALB12345C',
@@ -100,9 +112,22 @@ describe('reading Form 26AS as TRACES exports it', () => {
 	it('is no 26AS without its Part I, and keeps a deductor with no TAN or status', () => {
 		expect(read26asText('just some text')).toBeNull();
 		// A deductor line cut short, and a transaction line too short to read, read as far as they go.
-		expect(read26asText(['^PART-I - Details^', '1^Roy Boutique', '^1^194Q'].join('\n'))).toEqual([]);
+		expect(read26asText(['^PART-I - Details^', '1^Roy Boutique', '^1^194Q'].join('\n'))).toEqual({
+			rows: [],
+			unread: [
+				{
+					deductor: 'Roy Boutique',
+					tan: null,
+					section: '194Q',
+					status: null,
+					date: null,
+					taxINR: null,
+					line: 3,
+				},
+			],
+		});
 		expect(
-			read26asText(['^PART-I - Details^', '1^Roy Boutique^^', '^1^^01-Jan-2027^^^^1000^1^1^'].join('\r\n')),
+			read26asText(['^PART-I - Details^', '1^Roy Boutique^^', '^1^^01-Jan-2027^^^^1000^1^1^'].join('\r\n'))?.rows,
 		).toEqual([
 			{
 				deductor: 'Roy Boutique',
@@ -127,11 +152,26 @@ describe('reading the AIS as a CSV', () => {
 			',,Q3 (Oct-Dec),31-12-2026,"10,000.00",10.00,',
 			'TDS-194C,STUDIO TANT,Q3 (Oct-Dec),2026-10-05,12000,120,',
 			',,,,not money,1,',
+			',,,06/10/2026,not money,1,Active',
+			',,,Date of Payment/Credit,Amount Paid/Credited,TDS Deducted,Status',
 			// A row with a code only, cut short.
 			'TDS-194J',
 			'',
 		].join('\n');
-		expect(readAisCsv(csv)).toEqual([
+		const read = readAisCsv(csv);
+		// Named by its line; a source's own line, a total and a heading repeated list no deduction.
+		expect(read?.unread).toEqual([
+			{
+				deductor: 'STUDIO TANT',
+				tan: null,
+				section: '194C',
+				status: 'ACTIVE',
+				date: '2026-10-06',
+				taxINR: 1,
+				line: 8,
+			},
+		]);
+		expect(read?.rows).toEqual([
 			{
 				deductor: 'BHARAT WEAVES PRIVATE LIMITED',
 				tan: 'CALB12345C',
@@ -165,7 +205,7 @@ describe('reading the AIS as a CSV', () => {
 	it('takes a TAN column, quotes inside quotes, and a last line with no line end', () => {
 		const csv =
 			'Name of Deductor,TAN,Section,Transaction Date,Amount Paid,Tax Deducted\r\n"Roy ""Boutique""",CALR22222R,u/s 194Q,01-Jan-2027,1000,1';
-		expect(readAisCsv(csv)).toEqual([
+		expect(readAisCsv(csv)?.rows).toEqual([
 			{
 				deductor: 'Roy "Boutique"',
 				tan: 'CALR22222R',
@@ -274,6 +314,14 @@ describe('matching a statement to what customers deducted', () => {
 			periodOf,
 		);
 		expect(result.ticked.map((t) => t.receivableId)).toEqual(['tr_1', 'tr_2', 'tr_3']);
+	});
+
+	it('matches a receipt booked as 393 to any name a statement gives its section, and one booked before to 393', () => {
+		const ours = ['194Q', '393(1)', '1031', 'TDS-1031', ''].map((section) => row({ section }));
+		const booked = ours.map((_, at) => receivable(`tr_${at}`, { section: '393', key: 'purchase_of_goods' }));
+		expect(matchTdsStatement(booked, ours, periodOf).ticked).toHaveLength(5);
+		const before = ours.slice(0, 4).map((_, at) => receivable(`tr_${at}`, { section: '194Q' }));
+		expect(matchTdsStatement(before, ours.slice(0, 4), periodOf).ticked).toHaveLength(4);
 	});
 
 	it('takes a 2025 Act payment code (1001–1099) as section 393 too, bare or as the AIS writes it, and nothing else of four digits', () => {

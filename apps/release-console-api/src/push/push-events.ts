@@ -160,7 +160,8 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 	http: EventsHttp = live;
 	private timer: ReturnType<typeof setInterval> | null = null;
 	private running = false;
-	private ready: DatabaseSync | null = null;
+	/** The round of pushes being sent now, and those that wait behind it. */
+	private sending: Promise<void> = Promise.resolve();
 	private certsAt = 0;
 	/** Each environment's API address, read now and then: `owner/repo target` → host, and when. */
 	private readonly hosts = new Map<string, { host: string | null; at: number }>();
@@ -190,17 +191,14 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 	}
 
 	private db(): DatabaseSync {
-		const db = this.store.db();
-		if (this.ready !== db) {
+		return this.store.tables('push-events', (db) => {
 			db.exec(TABLE);
 			const have = new Set(
 				(db.prepare('PRAGMA table_info(push_events)').all() as { name: string }[]).map((c) => c.name),
 			);
 			for (const [name, type] of Object.entries(ADDED))
 				if (!have.has(name)) db.exec(`ALTER TABLE push_events ADD COLUMN ${name} ${type}`);
-			this.ready = db;
-		}
-		return db;
+		});
 	}
 
 	/** Keeps an event once; answers whether it is new. */
@@ -223,24 +221,27 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 	 * acknowledged, it is not pushed again; snoozed, it is pushed again in an hour if it still holds. Recorded.
 	 */
 	act(id: string, action: 'acknowledge' | 'snooze', device: { id: string; name: string }, now = Date.now()): void {
-		const row = this.db().prepare('SELECT title, body FROM push_events WHERE id = ?').get(id) as
-			{ title: string; body: string } | undefined;
-		if (!row) throw new NotFoundException('This push is no longer kept. Open the console.');
-		const done =
-			action === 'acknowledge'
-				? this.db()
-						.prepare('UPDATE push_events SET acked_at = ? WHERE id = ? AND acked_at IS NULL')
-						.run(new Date(now).toISOString(), id)
-				: this.db()
-						.prepare('UPDATE push_events SET snoozed_until = ? WHERE id = ? AND acked_at IS NULL')
-						.run(new Date(now + SNOOZE_MS).toISOString(), id);
-		// Recorded only when it changed something (a press again, or a snooze after an acknowledgement, does not).
-		if (Number(done.changes) === 0) return;
-		this.store.audit(
-			null,
-			action === 'acknowledge' ? 'push-acknowledged' : 'push-snoozed',
-			`${row.title} · ${row.body} · ${action === 'acknowledge' ? 'acknowledged' : 'snoozed 1 h'} from a notification on ${device.name}`,
-		);
+		const db = this.db();
+		this.store.step(() => {
+			const row = db.prepare('SELECT title, body FROM push_events WHERE id = ?').get(id) as
+				{ title: string; body: string } | undefined;
+			if (!row) throw new NotFoundException('This push is no longer kept. Open the console.');
+			const done =
+				action === 'acknowledge'
+					? db
+							.prepare('UPDATE push_events SET acked_at = ? WHERE id = ? AND acked_at IS NULL')
+							.run(new Date(now).toISOString(), id)
+					: db
+							.prepare('UPDATE push_events SET snoozed_until = ? WHERE id = ? AND acked_at IS NULL')
+							.run(new Date(now + SNOOZE_MS).toISOString(), id);
+			// Recorded only when it changed something (a press again, or a snooze after an acknowledgement, does not).
+			if (Number(done.changes) === 0) return;
+			this.store.audit(
+				null,
+				action === 'acknowledge' ? 'push-acknowledged' : 'push-snoozed',
+				`${row.title} · ${row.body} · ${action === 'acknowledge' ? 'acknowledged' : 'snoozed 1 h'} from a notification on ${device.name}`,
+			);
+		});
 	}
 
 	/** A snoozed push whose hour is up, still holding and not acknowledged, goes out again. */
@@ -540,8 +541,17 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 		);
 	}
 
-	/** Sends every kept event not sent yet: critical at once, the rest once quiet hours end, nothing older than 12 h. */
-	async flush(now = Date.now()): Promise<void> {
+	/**
+	 * Sends every kept event not sent yet: critical at once, the rest once quiet hours end, nothing older than 12 h. One
+	 * round at a time, each reading the events anew, so none is sent by two of them.
+	 */
+	flush(now = Date.now()): Promise<void> {
+		const round = this.sending.then(() => this.send(now));
+		this.sending = round.catch(() => undefined);
+		return round;
+	}
+
+	private async send(now: number): Promise<void> {
 		const rows = this.db()
 			.prepare('SELECT id, kind, title, body, named, url, at FROM push_events WHERE sent = 0 ORDER BY at')
 			.all() as unknown as {

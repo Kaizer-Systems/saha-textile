@@ -2,10 +2,10 @@ import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { Select2 } from 'ng-select2-component';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { CalHeader } from './cal-header';
 
@@ -25,9 +25,9 @@ function header(inputs: Record<string, unknown> = {}) {
 			}),
 		],
 	});
-	// The theme's select2 and the admin's period picker are their own components; the header drives them.
+	// The admin's period picker is its own component; the header drives it.
 	TestBed.overrideComponent(CalHeader, {
-		remove: { imports: [Select2, PeriodPicker] },
+		remove: { imports: [PeriodPicker] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(CalHeader);
@@ -101,9 +101,8 @@ describe('the calendars’ shared header (K A)', () => {
 
 	it('picks a team, a person (cleared: none), a view, the dates and a season', () => {
 		const { h, out, find, fixture } = header({ team: 'Sales', person: 'rina', season: 'puja', view: 'week' });
-		const team = find<HTMLSelectElement>('#cal_team') as HTMLSelectElement;
-		team.value = 'Warehouse';
-		team.dispatchEvent(new Event('change'));
+		const team = find<HTMLElement>('#cal_team') as HTMLElement;
+		choose(team, 'Warehouse');
 		expect(out.team).toHaveBeenCalledWith('Warehouse');
 		expect(h.teamEntries().map((e) => [e.id, e.active])).toEqual([
 			['cal_more_team_all', false],
@@ -113,9 +112,9 @@ describe('the calendars’ shared header (K A)', () => {
 		h.teamEntries()[0]?.run();
 		h.teamEntries()[2]?.run();
 		expect(out.team.mock.calls.slice(1)).toEqual([[''], ['Warehouse']]);
-		expect([h.hasPerson(), h.personData()]).toEqual([
-			true,
-			[{ value: 'rina', label: 'Rina Das', data: { sub: 'Gariahat store · ST-002' } }],
+		expect(h.hasPerson()).toBe(true);
+		expect(h.personData()).toMatchObject([
+			{ value: 'rina', label: 'Rina Das', data: { sub: 'Gariahat store · ST-002' } },
 		]);
 		h.pickPerson({ value: 'rina' } as never);
 		h.pickPerson({ value: null } as never);
@@ -131,9 +130,8 @@ describe('the calendars’ shared header (K A)', () => {
 		find<HTMLButtonElement>('#cal_today')?.click();
 		find<HTMLButtonElement>('#cal_later')?.click();
 		expect(out.move.mock.calls).toEqual([[-1], [0], [1]]);
-		const season = find<HTMLSelectElement>('#cal_season') as HTMLSelectElement;
-		season.value = '';
-		season.dispatchEvent(new Event('change'));
+		const season = find<HTMLElement>('#cal_season') as HTMLElement;
+		choose(season, '');
 		h.seasonEntries()[0]?.run();
 		h.seasonEntries()[1]?.run();
 		expect(out.season.mock.calls).toEqual([[''], [''], ['puja']]);
@@ -143,5 +141,17 @@ describe('the calendars’ shared header (K A)', () => {
 		expect(out.range.mock.calls).toEqual([[{ from: '2026-11-16', to: '2026-12-13' }]]);
 		expect(out.view.mock.calls.slice(2)).toEqual([['custom'], ['custom']]);
 		expect(h.customWord()).toBe('');
+	});
+
+	it('names the days shown beside the buttons, and on a phone under them, unless the calendar below does', () => {
+		const { find, fixture } = header();
+		const shown = (id: string) => [find(id)?.textContent?.trim(), find(id)?.className];
+		expect(shown('#cal_label')).toEqual(['October 2026', 'd-none d-sm-block ms-1 text-nowrap']);
+		expect(shown('#cal_label_phone')).toEqual(['October 2026', 'd-block d-sm-none mb-2']);
+		// On the one line only the parts that fit a phone are left: no heading before "Find a person" there.
+		expect(find('#cal_person')?.previousElementSibling?.className).toBe('ins-fbar-label d-none d-sm-inline');
+		fixture.componentRef.setInput('labelBelow', false);
+		fixture.detectChanges();
+		expect([find('#cal_label_phone'), find('#cal_label')?.textContent?.trim()]).toEqual([null, 'October 2026']);
 	});
 });

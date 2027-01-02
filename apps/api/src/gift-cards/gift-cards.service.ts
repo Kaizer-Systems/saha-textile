@@ -79,6 +79,7 @@ import {
 	type OrderPaymentRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	type WaitingMessage,
 	addDays,
 	daysBetween,
 } from '@saha-textile/core-domain';
@@ -104,7 +105,14 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { GiftCardCatalogueService } from './gift-card-catalogue.service';
 import { GIFT_CARD_CODES, GIFT_CARD_SEND_QUEUE } from './gift-card-tokens';
 import type { GiftCardCodes } from './gift-card-codes';
-import { GiftCardNotices } from './gift-card-notices';
+import { type CardDelivery, GiftCardNotices } from './gift-card-notices';
+import { addingOnce } from '../common/once/adding-once';
+import {
+	type WaitingList,
+	type WaitingMessageOutcome,
+	WaitingMessages,
+	withoutWaiting,
+} from '../infra/waiting-messages';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
@@ -120,6 +128,12 @@ const giftCardLines = (order: Pick<Order, 'giftCards'>): OrderGiftCard[] => orde
  * is taken over by the next round.
  */
 const ISSUE_CLAIM_MS = 2 * 60_000;
+
+/** A card somebody bought that still holds good: stopped, paid back or given away by us, it isn't sent. */
+const mayBeSent = ({ blocked, refundedAt, kind }: GiftCard): boolean => !blocked && !refundedAt && kind === 'sold';
+/** Who a card sent again goes to: whoever has added it to an account, else the person it was bought for. */
+const holderOr = ({ heldBy }: GiftCard): 'holder' | 'recipient' => (heldBy ? 'holder' : 'recipient');
+const notSent = () => new ConflictException(codedRefusal('gift_card_not_sent', 'The card could not be sent', 'id'));
 
 /** Lots read at a time when the round looks for reminders to send. */
 const REMIND_PAGE = 200;
@@ -163,7 +177,7 @@ export class GiftCardsService {
 		private readonly log: EditLogService,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: AdminOrderRepository,
 		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: OrderPaymentRepository,
-		@Inject(CUSTOMER_REPOSITORY) private readonly customers: Pick<CustomerRepository, 'findById'>,
+		@Inject(CUSTOMER_REPOSITORY) private readonly customers: Pick<CustomerRepository, 'findById' | 'findManyByIds'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly journal: Pick<GeneralLedgerRepository, 'balancesAt'>,
 		@Optional() @Inject(GiftCardNotices) private readonly notices: GiftCardNotices | null = null,
 		/** Cards set for a moment go by a delayed job (owner, 7 Dec 2026); the round catches any it missed. */
@@ -174,7 +188,10 @@ export class GiftCardsService {
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 		/** Which day a promotional card may end on. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
-	) {}
+		@Inject(WaitingMessages) private readonly waiting: WaitingList = withoutWaiting(),
+	) {
+		waiting.onSend('gift_card', (message) => this.sendLate(message));
+	}
 
 	/* ------------------------------------------------------------------ the ledger */
 
@@ -229,13 +246,12 @@ export class GiftCardsService {
 		return lots.filter((lot) => !stopped.has(lot.cardId));
 	}
 
+	/** One line of a card's history. Its key is unique in the database: a second one undoes the whole step it is in. */
 	private async entry(
 		input: Omit<GiftCardEntry, 'id' | 'promotional' | 'note' | 'by' | 'voucherNumber' | 'until' | 'party'> &
 			Partial<Pick<GiftCardEntry, 'promotional' | 'note' | 'by' | 'voucherNumber' | 'until' | 'party'>>,
 		context?: TransactionContext,
 	): Promise<GiftCardEntry> {
-		const earlier = await this.cards.findEntryByKey(input.key, context);
-		if (earlier) return earlier;
 		const amount = Math.abs(input.amountINR);
 		return this.cards.insertEntry(
 			{
@@ -247,7 +263,7 @@ export class GiftCardsService {
 				until: null,
 				party: null,
 				...input,
-				amountINR: OUT.has(input.kind) ? -amount : amount,
+				amountINR: OUT.has(input.kind) ? 0 - amount : amount,
 			},
 			context,
 		);
@@ -500,12 +516,14 @@ export class GiftCardsService {
 
 	/**
 	 * A card goes out now unless it waits for its moment (a delayed job then sends it; the round catches any the job
-	 * missed); "give it yourself" goes to the buyer at once.
+	 * missed, so an order is complete also when the queue doesn't take one); "give it yourself" goes to the buyer at once.
 	 */
 	private async sendIfDue(card: GiftCard, now: Date): Promise<void> {
 		if (card.sentAt || card.kind !== 'sold') return;
 		if (card.delivery === 'send' && card.sendAt && Date.parse(card.sendAt) > now.getTime()) {
-			await this.queue?.schedule(card.id, new Date(card.sendAt));
+			await this.queue?.schedule(card.id, new Date(card.sendAt)).catch((error: unknown) => {
+				this.logger.warn(`Gift card ${card.id} goes with the round: ${(error as Error).message}`);
+			});
 			return;
 		}
 		await this.send(card, now);
@@ -514,36 +532,44 @@ export class GiftCardsService {
 	/** The delayed job's work: the card goes now if its moment has come and it hasn't gone (sends nothing twice). */
 	async sendScheduled(cardId: string, now = new Date()): Promise<boolean> {
 		const card = await this.cards.getCard(cardId);
-		if (!card || card.sentAt || card.blocked || card.refundedAt || card.kind !== 'sold') return false;
+		if (!card || card.sentAt || !mayBeSent(card)) return false;
 		if (card.sendAt && Date.parse(card.sendAt) > now.getTime()) return false;
 		return this.send(card, now);
 	}
 
-	/** Sends the card and records it; a failure leaves it for the next round. */
-	private async send(card: GiftCard, now: Date, to: 'recipient' | 'holder' = 'recipient'): Promise<boolean> {
+	/** Where a card goes and what it carries; null when its code can't be read. */
+	private async delivery(card: GiftCard, to: 'recipient' | 'holder'): Promise<CardDelivery | null> {
 		const sealed = await this.cards.sealedCode(card.id);
 		const code = sealed ? this.codes.unseal(sealed) : null;
-		if (!code || !this.notices) return false;
-		const buyerEmail =
-			card.boughtBy?.customerId && card.delivery === 'self'
-				? ((await this.customers.findById(card.boughtBy.customerId))?.email ?? null)
-				: null;
-		const holderEmail =
-			to === 'holder' && card.heldBy?.customerId
-				? ((await this.customers.findById(card.heldBy.customerId))?.email ?? null)
-				: null;
-		const sent = await this.notices.sendCard(card, {
+		if (!code) return null;
+		const self = card.delivery === 'self' && to === 'recipient';
+		const account = to === 'holder' ? card.heldBy?.customerId : self ? card.boughtBy?.customerId : null;
+		const ofAccount = account ? ((await this.customers.findById(account))?.email ?? null) : null;
+		return {
 			code,
 			link: this.codes.link(card.id),
-			email: to === 'holder' ? holderEmail : card.delivery === 'self' ? buyerEmail : card.recipientEmail,
-			mobile: to === 'holder' || card.delivery === 'self' ? null : card.recipientMobile,
-			self: card.delivery === 'self' && to === 'recipient',
-		});
-		if (!sent) return false;
+			email: to === 'holder' || self ? ofAccount : card.recipientEmail,
+			mobile: to === 'holder' || self ? null : card.recipientMobile,
+			self,
+		};
+	}
+
+	/** Sends the card and records it; a failure leaves it for the next round. */
+	private async send(
+		card: GiftCard,
+		now: Date,
+		to: 'recipient' | 'holder' = 'recipient',
+		again?: string,
+	): Promise<boolean> {
+		const delivery = this.notices && (await this.delivery(card, to));
+		if (!delivery) return false;
+		const sent = await this.notices.sendCard(card, { ...delivery, again });
+		// A card sent again is as it was.
+		if (!sent || card.sentAt) return sent;
 		// The email takes time: only the moment it went is written, so a claim, a spend or a stop made meanwhile stays.
-		if (!card.sentAt) await this.cards.markCardSent(card.id, now.toISOString());
+		await this.cards.markCardSent(card.id, now.toISOString());
 		await this.refresh(card.id, istDay(now));
-		if (!card.sentAt && card.orderId) await this.closeOrder(card.orderId, now);
+		if (card.orderId) await this.closeOrder(card.orderId, now);
 		return true;
 	}
 
@@ -595,6 +621,7 @@ export class GiftCardsService {
 			await this.cards.saveCard(
 				{
 					...current,
+					// The name of the day, on purpose: the admin's list and page read the account's name of now (`holdersNow`).
 					heldBy: { customerId, name: customer?.displayName ?? '' },
 					addedAt: at,
 					updatedAt: at,
@@ -1082,8 +1109,8 @@ export class GiftCardsService {
 					voucherNumber: input.document.number,
 					until: lot.until,
 					by: input.by,
-					// A promotional lot's move has its own key: it may share its card and day with a money lot.
-					key: `${input.document.type}:${input.document.id}:refund${input.round ? `~${input.round}` : ''}:${card.id}:${lot.until}${promotional ? ':promo' : ''}`,
+					// By the lot the money was drawn from: two lots of one card can end on one day, and each is its own line.
+					key: `${input.document.type}:${input.document.id}:refund${input.round ? `~${input.round}` : ''}:${draw.lotId}`,
 					at,
 				},
 				context,
@@ -1123,17 +1150,9 @@ export class GiftCardsService {
 		const draws = (order.giftCardDiscounts ?? []).map((draw) => ({ ...draw }));
 		const backs: GiftCardPromoBack[] = [];
 		const document = input.document ?? { type: 'order' as const, id: order.id, number: order.orderNumber };
-		const parts = promoBackShares(order.giftCardDiscounts ?? [], sharePaise, today);
-		let valueLeft = input.valuePaise ?? 0;
-		for (const [index, part] of parts.entries()) {
+		for (const part of promoBackShares(order.giftCardDiscounts ?? [], sharePaise, today, input.valuePaise)) {
 			const draw = draws.find((d) => d.lotId === part.draw.lotId) as GiftCardDraw;
 			draw.refundedINR = rupees(paise(draw.refundedINR) + part.paise);
-			// Each part carries its share of the pieces' value, the last what rounding leaves.
-			const value =
-				index === parts.length - 1
-					? valueLeft
-					: Math.round(((input.valuePaise ?? 0) * part.paise) / sharePaise);
-			valueLeft -= value;
 			const back = {
 				drawLotId: draw.lotId,
 				cardId: draw.cardId,
@@ -1144,7 +1163,7 @@ export class GiftCardsService {
 				reason: input.reason,
 				document,
 				round: input.round ?? 0,
-				valueINR: rupees(value),
+				valueINR: rupees(part.valuePaise),
 				on: today,
 				at,
 				by: input.by,
@@ -1222,29 +1241,39 @@ export class GiftCardsService {
 	 * B7-ED5 for B10-PROMO (the approved rule "Gift card: only while the new lot is unspent"): a credit note's refund
 	 * undone takes its promotional lots back off the cards while whole, in the undo's own transaction: each lot emptied
 	 * (refused, `credit_note_refund_undo_refused:gift_card_spent`, when any of it went meanwhile), its card refreshed, a promotional `refund_undone` entry
-	 * once per key. Returns the order's draws with what came back lowered again by every part (an ended one too, so the
-	 * next refund works it out afresh); the caller marks the parts undone on the order in this same transaction.
+	 * once per key. A credit note undone by a debit note takes back what is still on the lot (`spentStays`) and is never
+	 * refused: its entry says how much was no longer there, and one that took nothing stays off the holder's statement.
+	 * Returns what came off each part in paise (all of an ended one, so the next refund works it out afresh) and the
+	 * order's draws lowered by it; the caller marks the parts undone on the order in this same transaction.
 	 */
 	async takeBackPromo(
 		order: Pick<Order, 'id' | 'orderNumber' | 'giftCardDiscounts'>,
 		backs: readonly GiftCardPromoBack[],
-		input: { key: string; by: string | null },
+		input: { key: string; by: string | null; spentStays?: boolean },
 		context: TransactionContext,
 		now: Date,
-	): Promise<GiftCardDraw[]> {
+	): Promise<{ draws: GiftCardDraw[]; taken: number[] }> {
 		const today = istDay(now);
 		const at = now.toISOString();
 		const draws = (order.giftCardDiscounts ?? []).map((draw) => ({ ...draw }));
+		const taken: number[] = [];
 		for (const back of backs) {
-			const draw = draws.find((d) => d.lotId === back.drawLotId);
-			if (draw) draw.refundedINR = rupees(Math.max(0, paise(draw.refundedINR) - paise(back.amountINR)));
-			if (!back.lotId) continue;
+			const asked = paise(back.amountINR);
 			const key = `${input.key}:${back.lotId}`;
-			if (await this.cards.findEntryByKey(key, context)) continue;
-			if (!(await this.cards.takeFromLot(back.lotId, paise(back.amountINR), context)))
+			const earlier = back.lotId ? await this.cards.findEntryByKey(key, context) : null;
+			const off = earlier
+				? paise(-earlier.amountINR)
+				: back.lotId && input.spentStays
+					? await this.leftOnLot(back.cardId, back.lotId, context)
+					: asked;
+			taken.push(off);
+			const draw = draws.find((d) => d.lotId === back.drawLotId);
+			if (draw) draw.refundedINR = rupees(Math.max(0, paise(draw.refundedINR) - off));
+			if (!back.lotId || earlier) continue;
+			if (off > 0 && !(await this.cards.takeFromLot(back.lotId, off, context)))
 				throw new ConflictException(accountsRefusal('credit_note_refund_undo_refused:gift_card_spent'));
 			const card = await this.refresh(back.cardId, today, context);
-			const holder = card.heldBy?.customerId ?? null;
+			const holder = off > 0 ? (card.heldBy?.customerId ?? null) : null;
 			await this.entry(
 				{
 					cardId: card.id,
@@ -1253,7 +1282,8 @@ export class GiftCardsService {
 					customerId: holder,
 					kind: 'refund_undone',
 					promotional: true,
-					amountINR: back.amountINR,
+					amountINR: rupees(off),
+					...(asked > off ? { notTakenINR: rupees(asked - off) } : {}),
 					cardBalanceINR: card.leftINR,
 					balanceINR: holder ? await this.balanceOf(holder, today, context) : 0,
 					orderId: order.id,
@@ -1266,7 +1296,13 @@ export class GiftCardsService {
 				context,
 			);
 		}
-		return draws;
+		return { draws, taken };
+	}
+
+	/** What a card's lot still holds, in paise. */
+	private async leftOnLot(cardId: string, lotId: string, context: TransactionContext): Promise<number> {
+		const lot = (await this.cards.lotsOfCard(cardId, context)).find((row) => row.id === lotId);
+		return paise(lot?.leftINR ?? 0);
 	}
 
 	/* ------------------------------------------------------------------ the shopper's views */
@@ -1367,6 +1403,7 @@ export class GiftCardsService {
 			this.ledgerBalance(today),
 		]);
 		const outstandingCards = counts.not_added + counts.active;
+		const heldBy = await this.holdersNow(page.items);
 		return {
 			tiles: {
 				outstandingINR: rupees(outstandingPaise),
@@ -1390,7 +1427,7 @@ export class GiftCardsService {
 				expiresOn: card.expiresOn,
 				nextExpiresOn: card.nextExpiresOn,
 				boughtBy: card.boughtBy,
-				heldBy: card.heldBy,
+				heldBy: heldBy(card),
 				promo: card.promo,
 				orderNumber: card.orderNumber,
 				expiringSoon: card.status === 'active' && !!card.nextExpiresOn && card.nextExpiresOn <= soonUntil,
@@ -1399,6 +1436,16 @@ export class GiftCardsService {
 			page: query.page,
 			pageSize: query.pageSize,
 		};
+	}
+
+	/** Who holds these cards, by the name their account has now; a deleted account's card keeps the name it was added under. */
+	private async holdersNow(cards: readonly GiftCard[]): Promise<(card: GiftCard) => GiftCard['heldBy']> {
+		const ids = [...new Set(cards.flatMap((card) => card.heldBy?.customerId ?? []))];
+		const accounts = ids.length ? await this.customers.findManyByIds(ids) : [];
+		const names = new Map<string | null, string | undefined>(
+			accounts.map(({ id, displayName }) => [id, displayName]),
+		);
+		return ({ heldBy }) => heldBy && { ...heldBy, name: names.get(heldBy.customerId) ?? heldBy.name };
 	}
 
 	/** The Gift cards outstanding ledger's balance today (credit as positive); null before the books have one. */
@@ -1422,14 +1469,15 @@ export class GiftCardsService {
 		const design = designs.find((candidate) => candidate.id === card.designId);
 		const art = [design?.art, ...(design?.history ?? [])].find((a) => a?.version === card.designVersion);
 		const own = lots.find((lot) => lot.kind !== 'refund');
+		const heldBy = await this.holdersNow([card]);
 		return {
-			card,
+			card: { ...card, heldBy: heldBy(card) },
 			lots,
 			entries: [...entries].reverse(),
 			sizes: art?.sizes ?? [],
 			remindOn: own ? reminderDays(own.expiresOn) : [],
 			can: {
-				resend: !card.blocked && !card.refundedAt && card.kind === 'sold',
+				resend: mayBeSent(card),
 				block: !card.blocked && !card.refundedAt && lots.some((lot) => spendable(lot, today)),
 				refundToBuyer: buyerRefundAllowed(card, now),
 			},
@@ -1447,15 +1495,51 @@ export class GiftCardsService {
 		return card;
 	}
 
-	/** Resend to holder: the recipient again while nobody has added it, else the holder by email. */
+	/**
+	 * Resend to holder: the recipient again while nobody has added it, else the holder by email. Who asked for it is saved
+	 * first, with the message still to go; then it goes, once for the press.
+	 */
 	async resend(id: string, actor: Actor, now = new Date()): Promise<GiftCard> {
-		const card = await this.card(id);
-		if (card.blocked || card.refundedAt || card.kind !== 'sold')
-			throw new ConflictException(codedRefusal('gift_card_cannot_resend', 'This card can’t be sent', 'id'));
-		const sent = await this.send(card, now, card.heldBy ? 'holder' : 'recipient');
-		if (!sent) throw new ConflictException(codedRefusal('gift_card_not_sent', 'The card could not be sent', 'id'));
-		await this.log.append(actor.id, 'giftCard.resend', 'giftCard', id, [], { last4: card.last4 });
+		const messageId = `gift_card:${randomUUID()}`;
+		const asked = await this.cardToResend(id);
+		if (!(await this.delivery(asked, holderOr(asked)))?.email) throw notSent();
+		await addingOnce(
+			this.tx,
+			'giftCardMessage',
+			async (context) => {
+				const { last4 } = await this.cardToResend(id, context);
+				await this.log.append(actor.id, 'giftCard.resend', 'giftCard', id, [], { last4 }, context);
+				await this.waiting.keep({ id: messageId, kind: 'gift_card', recordId: id, about: { last4 } }, context);
+			},
+			() => ({ id: messageId }),
+		);
+		return this.resent(id, messageId, now);
+	}
+
+	/**
+	 * Sends a card that was asked for again. The same press again comes here too: its key in the message outbox sends it
+	 * once.
+	 */
+	async resent(id: string, messageId: string, now = new Date()): Promise<GiftCard> {
+		const card = await this.cardToResend(id);
+		const sent = await this.send(card, now, holderOr(card), messageId);
+		await this.waiting.done(messageId);
+		if (!sent) throw notSent();
 		return this.card(id);
+	}
+
+	/** A card a stopped server left behind: nothing goes once it was stopped or paid back. */
+	private async sendLate({ id, recordId }: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const card = await this.cards.getCard(recordId);
+		if (card && mayBeSent(card)) await this.send(card, new Date(), holderOr(card), id);
+		return 'done';
+	}
+
+	private async cardToResend(id: string, context?: TransactionContext): Promise<GiftCard> {
+		const card = await this.card(id, context);
+		if (!mayBeSent(card))
+			throw new ConflictException(codedRefusal('gift_card_cannot_resend', 'This card can’t be sent', 'id'));
+		return card;
 	}
 
 	/**
@@ -1496,10 +1580,17 @@ export class GiftCardsService {
 				},
 				context,
 			);
+			await this.log.append(
+				actor.id,
+				'giftCard.block',
+				'giftCard',
+				id,
+				[],
+				{ last4: saved.last4, reason },
+				context,
+			);
 			return saved;
 		});
-		await this.queue?.cancel(id);
-		await this.log.append(actor.id, 'giftCard.block', 'giftCard', id, [], { last4: blocked.last4, reason });
 		return blocked;
 	}
 
@@ -1540,7 +1631,6 @@ export class GiftCardsService {
 			);
 		const [lot] = await this.cards.lotsOfCard(id, context);
 		await this.cards.takeFromLot((lot as GiftCardLot).id, paise((lot as GiftCardLot).leftINR), context);
-		await this.queue?.cancel(id);
 		const saved = await this.refresh(id, istDay(now), context);
 		const voucher = await this.books.giftCardSaleUndone(
 			{ id, last4: card.last4, amountINR: card.amountINR, orderNumber: card.orderNumber ?? '' },
@@ -1638,7 +1728,7 @@ export class GiftCardsService {
 			createdAt: at,
 			updatedAt: at,
 		};
-		const saved = await this.tx.withTransaction(async (context) => {
+		const issue = async (context: TransactionContext) => {
 			await this.cards.insertCard(
 				card,
 				{ codeHash: this.codes.hash(code), codeSealed: this.codes.seal(code) },
@@ -1685,15 +1775,35 @@ export class GiftCardsService {
 				},
 				context,
 			);
+			await this.log.append(
+				actor.id,
+				'giftCard.promo_issue',
+				'giftCard',
+				id,
+				[],
+				{
+					last4: card.last4,
+					amountINR: write.amountINR,
+					reason: write.reason,
+					customerId: write.customerId,
+				},
+				context,
+			);
 			return this.refresh(id, today, context);
-		});
-		await this.log.append(actor.id, 'giftCard.promo_issue', 'giftCard', id, [], {
-			last4: card.last4,
-			amountINR: write.amountINR,
-			reason: write.reason,
-			customerId: write.customerId,
-		});
+		};
+		const saved = await addingOnce(this.tx, 'giftCard', issue, ({ last4 }) => ({ id, number: last4 }));
 		return { card: saved, code };
+	}
+
+	/**
+	 * A promotional card that was issued, as it is now: the second answer to the save that issued it. Its code goes with
+	 * it, as the first answer, which had it, may never have arrived; only whoever issued the card can ask with that
+	 * save's own key.
+	 */
+	async promotional(id: string): Promise<PromotionalGiftCardIssued> {
+		const card = await this.card(id);
+		const sealed = await this.cards.sealedCode(id);
+		return { card, code: (sealed && this.codes.unseal(sealed)) || '' };
 	}
 
 	/* ------------------------------------------------------------------ the daily round */
@@ -1727,19 +1837,28 @@ export class GiftCardsService {
 		} while (after);
 	}
 
-	/** Lots past their last day: emptied into Gift cards lapsed, one journal per last day, all in one step per day. */
+	/** The key of a lot's next "expired" line: a lot that was given money back after it lapsed lapses again. */
+	private async lapseKey(lotId: string, context: TransactionContext): Promise<string> {
+		const first = `lot:${lotId}:expired`;
+		let key = first;
+		for (let more = 2; await this.cards.findEntryByKey(key, context); more += 1) key = `${first}:${more}`;
+		return key;
+	}
+
+	/** Lots past their last day: emptied into Gift cards lapsed, one step per last day with its journal. */
 	private async lapse(today: string): Promise<number> {
 		const due = await this.cards.lapseDue(today, 500);
 		const days = [...new Set(due.map((lot) => lot.expiresOn))].sort();
 		let count = 0;
 		for (const day of days) {
 			const lots = due.filter((lot) => lot.expiresOn === day);
-			await this.tx.withTransaction(async (context) => {
+			count += await this.tx.withTransaction(async (context) => {
+				let gone = 0;
 				let owed = 0;
 				for (const lot of lots) {
 					const taken = await this.cards.lapseLot(lot.id, day, context);
 					if (!taken) continue;
-					count += 1;
+					gone += 1;
 					if (lot.kind !== 'promotional') owed += taken;
 					const card = await this.refresh(lot.cardId, today, context);
 					await this.entry(
@@ -1756,7 +1875,7 @@ export class GiftCardsService {
 							orderId: lot.source.orderId,
 							orderNumber: lot.source.orderNumber,
 							document: null,
-							key: `lot:${lot.id}:expired`,
+							key: await this.lapseKey(lot.id, context),
 							at: lastMomentOf(day),
 						},
 						context,
@@ -1764,6 +1883,7 @@ export class GiftCardsService {
 				}
 				if (owed > 0)
 					await this.books.giftCardsLapsed(day, owed, { id: await this.outstandingLedger() }, context);
+				return gone;
 			});
 		}
 		return count;

@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type {
+	AuditLog,
 	PayrollRulesVersion,
 	SalaryTemplate,
 	SalaryTemplateWrite,
@@ -16,9 +17,11 @@ import {
 	PayrollRulesService,
 	rulesOf,
 } from '../src/payroll/payroll-rules.service';
+import { SettingsLog } from '../src/infra/settings-log';
 import { PayrollSetupController } from '../src/payroll/payroll-setup.controller';
 import { SalaryTemplatesService } from '../src/payroll/salary-templates.service';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
+import { inSteps, STEP } from './steps';
 
 /** Payroll rules (accounts brief S1), structure templates (S4) and the setup routes. */
 
@@ -54,11 +57,12 @@ function rulesBuild(
 		store as never,
 		{ list: async () => options.runs ?? [] } as never,
 		audit as never,
+		inSteps,
 		null,
 		null,
 		null,
 		options.shop === undefined ? null : ({ get: async () => options.shop } as never),
-		{ limitOn: async () => 2_500 } as never,
+		{ limitOn: async () => 2_500, ruleSetEntries: async () => [] } as never,
 		dateRulesOver(),
 	);
 	return { service, store, audit };
@@ -110,8 +114,15 @@ describe('payroll rule versions (S1)', () => {
 
 	it('lists every version oldest first with the built-in one, and uses the one in force on a month’s last day', async () => {
 		const { service } = rulesBuild({ stored: [version('2027-04-01'), version('2026-10-01')] });
-		expect((await service.list()).map((v) => v.id)).toEqual(['prs_built_in', 'prs_2026-10-01', 'prs_2027-04-01']);
-		expect((await service.forMonth('2026-09')).from).toBe('2026-04-01');
+		expect((await service.list()).map((v) => v.id)).toEqual([
+			'prs_built_in',
+			// The PF wage ceiling of 17 September 2026 (`PF_WAGE_CEILINGS`).
+			'prs_built_in_2026-09-17',
+			'prs_2026-10-01',
+			'prs_2027-04-01',
+		]);
+		expect((await service.forMonth('2026-08')).from).toBe('2026-04-01');
+		expect((await service.forMonth('2026-09')).from).toBe('2026-09-17');
 		expect((await service.forMonth('2026-10')).pay.esiGrossLimitPaise).toBe(25_000_00);
 		expect((await service.forMonth('2027-05')).from).toBe('2027-04-01');
 		// Before the built-in version began: the built-in rules as they stood then (audit V-07).
@@ -149,7 +160,7 @@ describe('payroll rule versions (S1)', () => {
 		const { id: _id, builtIn: _b, createdBy: _c, createdAt: _a, ...write } = version('2026-11-01');
 		const added = await service.add(write, ca, now);
 		expect(added).toMatchObject({ id: 'prs_2026-11-01', builtIn: false, createdBy: 'adm_ca', createdAt: at });
-		expect(store.insert).toHaveBeenCalledWith(added);
+		expect(store.insert).toHaveBeenCalledWith(added, STEP);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({
 				actorUserId: 'adm_ca',
@@ -160,6 +171,7 @@ describe('payroll rule versions (S1)', () => {
 				metadata: { from: '2026-11-01' },
 				createdAt: at,
 			}),
+			STEP,
 		);
 		expect((await service.add(write, undefined)).createdBy).toBeNull();
 	});
@@ -262,11 +274,12 @@ describe('payroll rule versions (S1)', () => {
 				{ list: async () => [], insert: async () => undefined } as never,
 				{ list: async () => [] } as never,
 				{ append: async () => undefined } as never,
+				inSteps,
 				null,
 				null,
 				null,
 				null,
-				{ limitOn: async () => 2_500 } as never,
+				{ limitOn: async () => 2_500, ruleSetEntries: async () => [] } as never,
 				{ check } as never,
 			).add(write, ca, now);
 			expect(check.mock.calls.map(([field, day, how]) => [field, day, (how as { path?: string }).path])).toEqual([
@@ -310,7 +323,10 @@ describe('salary structure templates (S4)', () => {
 				return { ...t, version: expectedVersion + 1 };
 			}),
 		};
-		return { service: new SalaryTemplatesService(store as never, { forMonth: vi.fn() } as never), store };
+		const append = vi.fn(async (line: AuditLog) => line);
+		const rules = { forMonth: vi.fn() } as never;
+		const log = new SettingsLog(inSteps, { append });
+		return { service: new SalaryTemplatesService(store as never, rules, null, inSteps, log), store, append };
 	};
 
 	it('previews ₹20,000 on the template: the fixed amount typed in rupees, the rest taking what is left', () => {
@@ -333,19 +349,40 @@ describe('salary structure templates (S4)', () => {
 	});
 
 	it('lists, adds and changes templates over the version read', async () => {
-		const { service, store } = templatesBuild();
+		const { service, store, append } = templatesBuild();
 		expect((await service.list()).map((t) => t.id)).toEqual(['sst_1']);
 		const { id: _id, createdAt: _c, updatedAt: _u, version: _v, ...write } = template();
-		const added = await service.create({ ...write, name: 'Office staff' }, now);
+		const added = await service.create({ ...write, name: 'Office staff' }, ca, now);
 		expect(added).toMatchObject({ name: 'Office staff', createdAt: at, updatedAt: at, version: 0 });
 		expect(added.id).toMatch(/^sst_/);
-		expect(store.insert).toHaveBeenCalledWith(added);
+		expect(store.insert).toHaveBeenCalledWith(added, STEP);
 		expect((await service.create(write)).name).toBe('Shop staff');
-		expect(await service.update('sst_1', { ...write, name: 'Counter staff', version: 2 }, now)).toMatchObject({
+		// The second answer to the save that made it.
+		expect((await service.one('sst_1')).id).toBe('sst_1');
+		await expect(service.one('sst_gone')).rejects.toMatchObject({ status: 404 });
+		expect(await service.update('sst_1', { ...write, name: 'Counter staff', version: 2 }, ca, now)).toMatchObject({
 			name: 'Counter staff',
 			updatedAt: at,
 			version: 3,
 		});
+		// Each with its line: who, what it is called, and what changed.
+		expect(append.mock.calls.map(([line]) => line)).toMatchObject([
+			{
+				action: 'payroll.structure.add',
+				actorUserId: 'adm_ca',
+				entityId: added.id,
+				metadata: { name: 'Office staff' },
+			},
+			{ action: 'payroll.structure.add', actorUserId: null, metadata: { name: 'Shop staff' } },
+			{
+				action: 'payroll.structure.change',
+				entityType: 'salaryTemplate',
+				entityId: 'sst_1',
+				metadata: { name: 'Counter staff' },
+				diffs: [{ field: 'name', before: 'Shop staff', after: 'Counter staff' }],
+			},
+		]);
+		expect(append.mock.calls[0]?.[0].diffs).toContainEqual({ field: 'name', before: null, after: 'Office staff' });
 		const stale = service.update('sst_1', { ...write, version: 1 });
 		await expect(stale).rejects.toBeInstanceOf(ConflictException);
 		await expect(stale).rejects.toMatchObject(refusal('salary_template_changed'));
@@ -400,8 +437,8 @@ describe('the payroll setup routes', () => {
 			c.schemes('2026-11'),
 			c.structures(),
 			c.preview(preview),
-			c.createStructure(structure),
-			c.updateStructure('sst_1', change),
+			c.createStructure(structure, ca),
+			c.updateStructure('sst_1', change, ca),
 			c.payslip('2026-11', 'emp_1'),
 			c.statutory(),
 			c.statutoryFile('pf', '2026-11', null),
@@ -422,8 +459,8 @@ describe('the payroll setup routes', () => {
 			['returns', 'schemes', '2026-11'],
 			['templates', 'list'],
 			['templates', 'preview', [], 20_000],
-			['templates', 'create', structure],
-			['templates', 'update', 'sst_1', change],
+			['templates', 'create', structure, ca],
+			['templates', 'update', 'sst_1', change, ca],
 			['returns', 'payslip', '2026-11', 'emp_1'],
 			['returns', 'returns'],
 			['returns', 'file', 'pf', '2026-11', null],

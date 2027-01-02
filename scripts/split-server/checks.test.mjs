@@ -12,6 +12,7 @@ import {
 	takesOutOnly,
 	verdictFits,
 	verdictOn,
+	watcherSays,
 } from './checks.mjs';
 import { standIns } from './stand-in.mjs';
 
@@ -84,4 +85,34 @@ test('a watcher takes out the server that is away and no other, and never keeps 
 	assert.equal(takesOutOnly(matrix({ 'split-a': 'unwell', 'split-b': 'well' }), 'split-b'), false);
 	assert.equal(takesOutOnly(matrix({ 'split-a': 'well' }), 'split-b'), false);
 	assert.equal(takesOutOnly(null, 'split-b'), false);
+});
+
+test('a failed check names the part that is unwell, as the watchers heard it', () => {
+	const heard = (/** @type {string} */ detail, ok = false) => ({ ok, detail });
+	const matrix = {
+		servers: [
+			{
+				server: 'split-a',
+				verdict: 'unwell',
+				views: { 'split-a': heard('api answered 503'), 'split-c': heard('api answered 503') },
+			},
+			{
+				server: 'split-b',
+				verdict: 'kept',
+				views: { 'split-a': heard('shop did not answer'), 'split-c': heard('admin answered 502') },
+			},
+			// One watcher alone doesn't make a server unwell, so what it heard isn't said.
+			{
+				server: 'split-c',
+				verdict: 'well',
+				views: { 'split-a': heard('ready', true), 'split-c': heard('shop did not answer') },
+			},
+			{ server: 'split-d', verdict: 'unknown' },
+		],
+	};
+	assert.equal(
+		watcherSays('split-a', matrix),
+		'split-a says split-a unwell (api answered 503), split-b kept (shop did not answer, admin answered 502), split-c well, split-d unknown',
+	);
+	assert.equal(watcherSays('split-c', null), 'split-c says nothing');
 });

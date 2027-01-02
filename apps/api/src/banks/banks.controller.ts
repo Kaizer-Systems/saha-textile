@@ -12,8 +12,7 @@ import {
 	DraftConfirm,
 	DraftsConfirm,
 	IfscQuery,
-	LocationBanksWrite,
-	MatchRuleWrite,
+	MatchRuleSave,
 	ReconcilePeriod,
 	ReconcileQuery,
 	StatementPreviewWrite,
@@ -24,6 +23,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { seesBooks } from '../ledger/may-post';
@@ -31,6 +31,9 @@ import { BanksService } from './banks.service';
 import { ReconcileService } from './reconcile.service';
 import { StatementsService } from './statements.service';
 import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
+
+/** A rule or a layout sent without an id is a new one; with one it is saved over the one there is. */
+const isNew = (body: unknown): boolean => !(body as { id?: string | null } | null)?.id;
 
 /** Bank accounts, their statements and reconciling them (accounts brief BA1–BA10). */
 @ApiTags(API_TAGS.accounts)
@@ -54,10 +57,11 @@ export class BanksController {
 
 	@NotPlaceBound('the matching rules of bank statements are one setting for the whole company')
 	@Put('matching-rules')
+	@AddsOnce<BanksController>('bankMatchRule', ({ reconcile }, { id }) => reconcile.rule(id), { when: isNew })
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankMatchRuleSave', summary: 'Add or change a matching rule' })
 	saveMatchRule(
-		@Body(new ZodValidationPipe(MatchRuleWrite)) body: MatchRuleWrite,
+		@Body(new ZodValidationPipe(MatchRuleSave)) body: MatchRuleSave,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.reconcile.saveRule(body, principal);
@@ -201,10 +205,16 @@ export class BanksController {
 
 	@NotPlaceBound('the saved layouts of bank statement files are one setting for the whole company')
 	@Put('layouts')
+	@AddsOnce<BanksController>('bankLayout', ({ statements }, { id }) => statements.layout(id), {
+		when: isNew,
+	})
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankLayoutSave', summary: 'Save a statement layout, once per bank' })
-	saveLayout(@Body(new ZodValidationPipe(BankLayoutWrite)) body: BankLayoutWrite) {
-		return this.statements.saveLayout(body);
+	saveLayout(
+		@Body(new ZodValidationPipe(BankLayoutWrite)) body: BankLayoutWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.statements.saveLayout(body, principal);
 	}
 
 	@AtPlace('bankAccount', 'see')
@@ -267,6 +277,7 @@ export class BanksController {
 	@PlaceNamed('act', 'body', 'locationIds', { required: false })
 	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Post()
+	@AddsOnce<BanksController>('bankAccount', ({ banks }, { id }) => banks.account(id))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({
 		operationId: 'bankAccountAdd',
@@ -306,20 +317,5 @@ export class BanksController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.banks.transfer(body, principal);
-	}
-
-	@PlaceNamed('act', 'params', 'locationId')
-	@Put('location/:locationId')
-	@RequirePermissions('accounts.edit')
-	@ApiOperation({
-		operationId: 'bankLocationLinks',
-		summary: 'The bank accounts used at a location, from its form',
-	})
-	linkLocation(
-		@Param('locationId') locationId: string,
-		@Body(new ZodValidationPipe(LocationBanksWrite)) body: LocationBanksWrite,
-		@Principal() principal?: AuthenticatedPrincipal,
-	) {
-		return this.banks.linkLocation(locationId, body.bankIds, principal);
 	}
 }

@@ -8,6 +8,8 @@ import {
 	type AuthPort,
 	type RoleRepository,
 	type AdminUserRoleAssignmentRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 	evaluatePassword,
 } from '@saha-textile/core-domain';
 
@@ -17,6 +19,7 @@ import {
 	AUTH_PORT,
 	ROLE_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from './infra/tokens';
 
 /**
@@ -94,9 +97,11 @@ export interface FirstAdminDependencies {
 	models: {
 		AdminUserModel: {
 			findOne(filter: Record<string, unknown>): { lean(): { exec(): Promise<unknown> } };
-			create(docs: unknown[]): Promise<unknown>;
+			create(docs: unknown[], options: { session?: unknown }): Promise<unknown>;
 		};
 	};
+	/** The database's session of a running step: the account is made in it. */
+	sessionFrom: (context: TransactionContext) => unknown;
 	ensureSystemRoles: () => Promise<unknown>;
 	administratorRoleKey: string;
 }
@@ -145,36 +150,8 @@ export async function bootstrapFirstAdmin(
 	const now = new Date();
 
 	const passwordHash = await auth.hashPassword(password);
-	await deps.models.AdminUserModel.create([
-		{
-			_id: userId,
-			email: emailNormalized,
-			emailVerified: true,
-			role: 'admin',
-			status: 'active',
-			permissions: [],
-			tokenVersion: 0,
-			permissionsVersion: 0,
-			createdAt: now,
-			updatedAt: now,
-		},
-	]);
 	const adminAuth = app.get<AdminUserAuthRepository>(ADMIN_USER_AUTH_REPOSITORY);
-	await adminAuth.setPasswordHash(userId, passwordHash);
-
-	await assignments.assign({
-		id: `ura_${randomUUID()}`,
-		userId,
-		roleId: administrator.id,
-		// Null, not the new user: nobody granted this, the operator bootstrapped it. Recording
-		// the account as its own grantor would fabricate a delegation that never happened.
-		assignedByUserId: null,
-		assignedAt: now.toISOString(),
-		revokedAt: null,
-		revokedByUserId: null,
-		revokeReason: null,
-	});
-
+	const transactions = app.get<TransactionManagerPort>(TRANSACTION_MANAGER);
 	const entry: AuditLog = {
 		id: `audit_${randomUUID()}`,
 		actorUserId: null,
@@ -197,7 +174,43 @@ export async function bootstrapFirstAdmin(
 		userAgentHash: null,
 		createdAt: now.toISOString(),
 	};
-	await audit.append(entry);
+	// One step: an account left without its password or its role would refuse every later run, and nobody could sign in.
+	await transactions.withTransaction(async (context) => {
+		await deps.models.AdminUserModel.create(
+			[
+				{
+					_id: userId,
+					email: emailNormalized,
+					emailVerified: true,
+					role: 'admin',
+					status: 'active',
+					permissions: [],
+					tokenVersion: 0,
+					permissionsVersion: 0,
+					createdAt: now,
+					updatedAt: now,
+				},
+			],
+			{ session: deps.sessionFrom(context) },
+		);
+		await adminAuth.setPasswordHash(userId, passwordHash, context);
+		await assignments.assign(
+			{
+				id: `ura_${randomUUID()}`,
+				userId,
+				roleId: administrator.id,
+				// Null, not the new user: nobody granted this, the operator bootstrapped it. Recording
+				// the account as its own grantor would fabricate a delegation that never happened.
+				assignedByUserId: null,
+				assignedAt: now.toISOString(),
+				revokedAt: null,
+				revokedByUserId: null,
+				revokeReason: null,
+			},
+			context,
+		);
+		await audit.append(entry, context);
+	});
 
 	return { userId, email: emailNormalized, password, roleKey: administrator.key };
 }

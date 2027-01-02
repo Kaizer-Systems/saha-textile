@@ -1,3 +1,4 @@
+import { HttpContext } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 
@@ -8,6 +9,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { ONCE_ITEM } from '@core/interceptors/request-flags';
 import { type AdminBuilderPage, PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -49,6 +51,7 @@ const page: AdminBuilderPage = {
 	],
 	templates: [],
 	settings: { title: {}, description: {}, heading: {}, headingShown: false, shareImage: null },
+	settingsUpdatedAt: null,
 	settingsGaps: { bn: ['title', 'description', 'heading'] },
 	shareImageUrl: null,
 	builderOn: true,
@@ -158,15 +161,25 @@ describe('Page Builder › Home (A1)', () => {
 		const load = vi.fn(() => of(page));
 		const { page: home, toastr } = setup(PageBuilderHome, { page: load, createLayout } as never);
 		await home.duplicate(page.layouts[1] as never);
-		expect(createLayout).toHaveBeenCalledWith('home', {
-			name: 'pb_copy_name:Winter weddings',
-			start: 'copy',
-			copyOf: 'lay_winter',
-			template: null,
-			bringPictures: true,
-		});
+		expect(createLayout).toHaveBeenCalledWith(
+			'home',
+			{
+				name: 'pb_copy_name:Winter weddings',
+				start: 'copy',
+				copyOf: 'lay_winter',
+				template: null,
+				bringPictures: true,
+			},
+			expect.any(HttpContext),
+		);
+		// The page stays open: the copy of another layout is another save.
+		await home.duplicate(page.layouts[0] as never);
+		expect(createLayout.mock.calls.map((call: unknown[]) => (call[2] as HttpContext).get(ONCE_ITEM))).toEqual([
+			'lay_winter',
+			page.layouts[0]?.layout.id,
+		]);
 		expect(toastr.success).toHaveBeenCalledWith('pb_layout_created');
-		expect(load).toHaveBeenCalledTimes(2);
+		expect(load).toHaveBeenCalledTimes(3);
 	});
 });
 
@@ -265,6 +278,7 @@ describe('Page settings (P3, SG-6, SG-7)', () => {
 			headingShown: false,
 			shareImage: { assetId: 'med_share', versionId: 'link_preview.blur' },
 		},
+		settingsUpdatedAt: '2027-01-01T04:30:00.000Z',
 		settingsGaps: {},
 		shareImageUrl: 'https://cdn/share.jpg',
 	};
@@ -297,6 +311,7 @@ describe('Page settings (P3, SG-6, SG-7)', () => {
 				title: saved.settings.title,
 				headingShown: false,
 				shareImage: { assetId: 'med_new', versionId: 'link_preview.as_is' },
+				expectedUpdatedAt: saved.settingsUpdatedAt,
 			}),
 		);
 		expect(settings.refused()).toEqual([{ locale: 'bn', field: 'heading' }]);
@@ -399,9 +414,14 @@ describe('Page Builder › Home export, import and sales (SG-22, SG-23)', () => 
 		const { page: home, toastr } = setup(PageBuilderHome, gateway as unknown as Partial<PageBuilderGateway>);
 		const file = { format: 'saha-textile.page-layout', version: 1, pageType: 'home', name: 'X', sections: [] };
 		const input = (text: string) =>
-			({ files: [{ text: async () => text }], value: 'x' }) as unknown as HTMLInputElement;
+			({
+				files: [{ name: 'winter.layout.json', text: async () => text }],
+				value: 'x',
+			}) as unknown as HTMLInputElement;
 		await home.importLayout(input(JSON.stringify(file)));
-		expect(gateway.importLayout).toHaveBeenCalledWith('home', file);
+		expect(gateway.importLayout).toHaveBeenCalledWith('home', file, expect.any(HttpContext));
+		const [, , named] = gateway.importLayout.mock.calls[0] as unknown as [string, unknown, HttpContext];
+		expect(named.get(ONCE_ITEM)).toBe('winter.layout.json');
 		expect(toastr.success).toHaveBeenCalledWith('pb_imported');
 		await home.importLayout(input('not json'));
 		expect(toastr.error).toHaveBeenCalledWith('pb_import_refused');

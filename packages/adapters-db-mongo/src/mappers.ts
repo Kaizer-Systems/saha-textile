@@ -59,6 +59,7 @@ export function toCategory(doc: CategoryDoc): Category {
 		description: doc.description ?? {},
 		seo: doc.seo as Category['seo'],
 		media: doc.media as Category['media'],
+		updatedAt: iso(doc.updatedAt),
 	};
 }
 
@@ -277,6 +278,8 @@ export function toOrder(doc: OrderDoc): Order {
 		// at a counter, and counter bills from before salesmen were kept, have none.
 		...(row.salesman ? { salesman: row.salesman as Order['salesman'] } : {}),
 		// The exchanges made on a counter bill, each under the key its page sent.
+		// The buyer as it was before a change of its details the order took: receipts made before still name it so.
+		...(row.buyerBefore ? { buyerBefore: row.buyerBefore as Order['buyerBefore'] } : {}),
 		...(row.counterExchanges ? { counterExchanges: row.counterExchanges as Order['counterExchanges'] } : {}),
 		revision: (row.revision ?? 0) as number,
 		createdAt: iso(doc.createdAt),
@@ -316,6 +319,7 @@ export function toCustomer(doc: CustomerDoc, identities: Customer['identities'] 
 		phone: doc.phone ?? null,
 		phoneVerified: doc.phoneVerified ?? false,
 		status: (doc.status as Customer['status']) ?? 'active',
+		activatedAt: isoOrNull(doc.activatedAt),
 		displayName: doc.displayName,
 		identities,
 		addresses: ((doc.addresses ?? []) as Customer['addresses']).map(savedAddressOf),

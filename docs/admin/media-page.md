@@ -4,7 +4,7 @@ wide: true
 description: The admin Media page as a file manager — views kept in the address, picking items, the right-click and ⋮ menus, Move to, Rename, Trash with the in-use block, Undo, dragging onto folders, keyboard keys, uploading with the duplicate and storage checks, the upload tray, sharing, storage details, Preview and Download.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/media-library.ts
     - packages/core-domain/src/media/library.ts
@@ -83,18 +83,21 @@ F2 or the menu's Rename opens a popup with the name selected. A file's extension
 
 Move to Trash comes from the menu, the bulk bar or the Delete key.
 
-- An image the website uses cannot go to Trash (a product draft's photos count as used). Whenever a folder or a used image is picked, the page asks `POST /trash/check` first. If anything is used, a popup lists each image with where it is used and offers to move the others; a folder holding a used image stays with everything in it. When nothing else could go, the popup only closes.
+- An image the website uses cannot go to Trash (a product draft's photos count as used, those of its variants too, and so do the logos of the Brand Kit and the bills, proofs and other papers kept with a purchase, a payment, a voucher, a return or a stock record). Whenever a folder or a used image is picked, the page asks `POST /trash/check` first. If anything is used, a popup lists each image with where it is used and offers to move the others; a folder holding a used image stays with everything in it. When nothing else could go, the popup only closes.
 - Otherwise a folder, or the Delete key, asks first ("Move this folder to Trash?", with its files and size). Files picked from a menu or the bulk bar go at once, and Undo brings them back.
-- Items stay in Trash for 30 days. Trash lists folders and files with where they were and the days left, and each row restores or deletes for good. Restoring a file whose folder is also in Trash asks whether to restore the folder too or use My files.
+- Items stay in Trash for 30 days. Trash lists folders and files with where they were and the days left, and each row restores or deletes for good. A file deleted for good is gone from Trash at once, and the worker then deletes what is stored of it; one that another admin restores in that moment stays whole. One that something uses by then, for example a page that was open while the file went to Trash, stays in Trash, also in the nightly purge, and the page says so. Restoring a file whose folder is also in Trash, or lies inside one that is, asks whether to restore the folder too or use My files.
+- A folder comes back with everything that went to Trash in the same action: its files, its sub-folders and theirs, each in its place, in one step with the folders' figures and the edit log's line. What was in Trash on its own before stays there and is restored by itself. A sub-folder whose own folder was deleted for good meanwhile comes back at the top level, with its files in it. One action is known by its moment (`trashedAt`), which is why a folder already in Trash with the one above it is not marked again.
 - **Empty Trash** counts and deletes everything the view holds, also what isn't loaded yet; with a search in Trash, everything the search finds. When the list can't be read to its end, nothing is deleted.
 
 ## Bulk changes
 
-Moves, Trash, Empty Trash and Undo of a big change run in parts of 50, folders first. A change still running after 0.3 s gets a row in the tray that counts as each part is answered (“31 of 48”) and then reads Done; a quicker one shows no bar.
+Moves, Trash, Empty Trash and Undo of a big change run in parts of 50, folders first and upper folders before the folders in them. A change still running after 0.3 s gets a row in the tray that counts as each part is answered (“31 of 48”) and then reads Done; a quicker one shows no bar.
 
 ## Undo
 
-A move, a rename or a Trash shows the theme's toast with **Undo** for 8 seconds. ⌘/Ctrl+Z undoes the same change until the next one. The server undoes a change once, and only for the admin who made it. The toast is `FmUndoToast`, ngx-toastr's own toast with one link; its words are plain text.
+A step the API refuses is said in the admin's language, with the limit it breaks (`media_refused_<code>` in both language files, found by the call's address through `MEDIA_PAGES` in `core/accounts/page-refusals.ts`). The limits come with the refusal from the ingest policy or the image profile, so no sentence holds a figure of its own.
+
+A move, a rename or a Trash shows the theme's toast with **Undo** for 8 seconds. ⌘/Ctrl+Z undoes the same change until the next one. The server undoes a change once, and only for the admin who made it. A file that got another name on the way (“photo (1).jpg”) gets its own back with its folder. What somebody else has moved, renamed or put in Trash since stays as they left it; when nothing is left to put back, the page says that it can’t be undone any more. The toast is `FmUndoToast`, ngx-toastr's own toast with one link; its words are plain text.
 
 ## Dragging onto a folder
 
@@ -119,7 +122,7 @@ Rows, thumbnails and folder cards can be dragged onto a folder card. Dragging so
 The Upload button at the top left offers Upload files, Upload a folder and New folder. The folder header has **Upload here**, an empty folder shows the same buttons, and files or whole folders dropped on the page from the computer upload into the folder shown. From Recent, Favourites or Trash, uploads go into My files.
 
 1. **The upload popup** lists every picked file with its size, type and the folders it sits in, and says where it goes, how many folders will be made and the total size. Rows can be unticked or removed. Files a computer leaves in folders (`.DS_Store`, `Thumbs.db`, `._` files, hidden folders) are left out.
-    - **Photos** upload with image profiles in every type the worker reads: JPEG, PNG, WebP, GIF (its first frame), AVIF, TIFF (its first page), SVG, JPEG XL, JPEG 2000, BMP, ICO and PSD (see [Photo types](#photo-types)). The popup reads each photo's size in the browser and suggests the first profile it already fits (Product 3:4, then Blog cover 2:1, Store photo 4:3, Hero 21:9, Hero 16:9, Phone banner 4:5, Square 1:1). The **Image profiles** column lists the picks as chips; its menu ticks any switched-on profile, and a profile of another shape offers its fills, each ticked fill becoming its own version. The bar above the table adds or removes one profile on every ticked photo.
+    - **Photos** upload with image profiles in every type the worker reads: JPEG, PNG, WebP, GIF (its first frame), AVIF, TIFF (its first page), SVG, JPEG XL, JPEG 2000, BMP, ICO and PSD (see [Photo types](#photo-types)). The popup reads each photo's size in the browser and suggests the first profile it already fits (Product 3:4, then Blog cover 2:1, Store photo 4:3, Hero 21:9, Hero 16:9, Phone banner 4:5, Square 1:1). The **Image profiles** column lists the picks as chips, four at most, and **+N more** opens the rest. Its menu has a search box and ticks any switched-on profile. A profile of another shape has its fills under it; ticking a fill also ticks its profile, and each ticked fill becomes its own version. The bar above the table adds or removes one profile on every ticked photo.
     - **Notes and refusals.** Notes in yellow (a different shape, smaller than the profile asks) need a confirmation before upload; refusals in red (too small for a refusing profile, over a profile's limit, a photo the browser cannot read, over 100 MB) keep that photo out. Photos over 100 MB are also listed in a popup before anything uploads.
     - **HEIC and HEIF** photos (iPhone, many Android phones) are turned into full-size JPEGs in the browser first, one at a time, at quality 100, which is never lowered, with the photo's own colour profile put back, so wide-colour reds and pinks keep their colour (`heicToJpeg`, shared rules in `core-domain/media-files`). The row says so, and the duplicate check uses the file as picked. The shop's review photos use the same conversion, stepping the quality down to 95 and 90 only when needed to fit their 25 MB.
     - **Other pictures.** A picture of any other type (an `image/…` file the worker does not read, such as a GIMP `.xcf`) is listed with its tick box off and a note that its type is not handled; the API refuses such an upload with `photo_type_waits`. Camera RAW files are not photos here; they upload as files.
@@ -151,7 +154,9 @@ The worker makes versions from these types (`PHOTO_FORMATS` in `media-files.ts`)
 | PSD                   | `ag-psd`, its flattened picture (Photoshop saves it with Maximise compatibility); a PSD without one is kept as a plain file with a note             |
 | HEIC, HEIF            | turned into a JPEG in the browser before it uploads                                                                                                 |
 
-The extra decoders live in `packages/adapters-image-sharp/src/extra-decoders.ts`. `SharpImageCodec` reads each photo once per job: its header (`measureFromHeader`) must show a picture inside the 50-megapixel limit before anything is decoded, then the file becomes a lossless PNG that every size is made from.
+A photo may be 8192 px on its long edge and have 50 megapixels. Three kinds take far more of the worker's memory while they are unpacked, and have a limit of their own: JPEG XL 8 megapixels, JPEG 2000 16 and AVIF 20 (`MEGAPIXELS_BY_TYPE`). A photo over its limit is refused before the upload starts, and once more in the worker, by what the file itself says. Saved as a JPEG, WebP or PNG it can have all 50.
+
+The extra decoders live in `packages/adapters-image-sharp/src/extra-decoders.ts`. `SharpImageCodec` reads each photo once per job: its header must show a picture inside the limit of its kind before anything is decoded, then the file becomes a lossless PNG that every size is made from. JPEG XL and JPEG 2000 each get a new decoder for every file, which gives its memory back once the file is unpacked.
 
 In the browser, a picked file's first 4 KB say what it is (`sniffPhotoKind` in `@saha-textile/core-domain/photo-header`). A photo the name or type missed becomes a photo, and the type the API is told follows the bytes, so a `.jpg` that is really a PNG uploads as a PNG. TIFF, SVG, JPEG XL, JPEG 2000, BMP, ICO and PSD are measured from their header instead of being drawn; an SVG gives the size it will be drawn at. Rows for types a browser cannot draw (TIFF, JPEG XL, JPEG 2000, PSD) show their type's icon. Camera RAW files stay plain files whatever their bytes say. Replace takes the same types.
 
@@ -191,7 +196,7 @@ Inside the .zip each file keeps its name in Media, with the stored file's ending
 
 - **Versions** (photos) is the photo's tree: the private original, then each version (profile · fill, its number of sizes and bytes, and a badge while it is being made or if it failed). Every level opens and closes with its arrow and only the first version starts open; a version opens to its size families, a family to its files, each with **Copy address** and **Open**. The pictures made once per photo (link preview, status card, feed square, email picture) are listed last. The tree scrolls inside its own box. Under it, **Add versions**, **Download original** and **Share** close the popup and carry on from the Media page.
 - **Activity** lists that item's own trail (`GET /activity?entityId=`), the Media page's entries and the image pipeline's together, newest first. A file other than a photo opens on it.
-- **Text** (photos) holds the photo's default alt text and caption in each language, behind the Language switch. The default alt text is what every page uses unless it writes its own for that photo (a product can), so an empty one shows as a red to-do; the caption is optional. **Save** sends both with `PATCH /admin/media/:id`, the route the Image details popup of the image fields (`MediaDetailsModal`) also uses; a save taking longer than 0.3 s shows the thin bar under the header and waits with the fields off. Neither popup offers the photo's Title.
+- **Text** (photos) holds the photo's default alt text and caption in each language, behind the Language switch. The default alt text is what every page uses unless it writes its own for that photo (a product can), so an empty one shows as a red to-do; the caption is optional. **Save** sends both with `PATCH /admin/media/:id`, the route the Image details popup of the image fields (`MediaDetailsModal`) also uses; a save taking longer than 0.3 s shows the thin bar under the header and waits with the fields off. Both popups send the words, and the web file name, as they read them (`asRead`): when somebody else changed those meanwhile, the save is refused (`409 stale_revision`), the page says "Someone else saved this first. Reload to see their changes." and what was typed stays. Sizes made or a new name given meanwhile refuse nothing. Neither popup offers the photo's Title.
 
 ## Reprocess: adding versions
 
@@ -217,7 +222,7 @@ A Crop version in the details tree has a **Focal point** button. The popup (`FmF
 
 ## Changing the web file name
 
-A photo's web file name (its `slug`) is the start of every picture file's address, such as `red-banarasi-front-card-400w-1f3a9c2e.webp`. It is changed in **Image details**: the left list shows it as **Web file name** with **Change**, which opens a small popup like Rename, with the red line about remaking every size. Save sends `PATCH /admin/media/:assetId` with the new `slug`, the route `MediaDetailsModal` also uses. On a photo with versions a new name runs like a Replace: the worker makes every version and the pictures made once per photo again under the new name, from the same original; the pages switch when the new files are in place, and the name on the photo changes with them. The old files are kept 7 days. One tray row ("Renaming the files of …") follows it, and the photo's row on the Media page says **Renaming the files** meanwhile. While versions are being made or a Replace runs, the save is refused before anything is written, with a message saying to wait. A failure keeps the old name and files. A photo without versions is renamed by a reprocess job instead (`reason: 'slug'`).
+A photo's web file name (its `slug`) is the start of every picture file's address, such as `red-banarasi-front-card-400w-1f3a9c2e.webp`. It is changed in **Image details**: the left list shows it as **Web file name** with **Change**, which opens a small popup like Rename, with the red line about remaking every size. Save sends `PATCH /admin/media/:assetId` with the new `slug`, the route `MediaDetailsModal` also uses. On a photo with versions a new name runs like a Replace: the worker makes every version and the pictures made once per photo again under the new name, from the same original; the pages switch when the new files are in place, and the name on the photo changes with them. The old files are kept 7 days. One tray row ("Renaming the files of …") follows it, and the photo's row on the Media page says **Renaming the files** meanwhile. While versions are being made or a Replace runs, the save is refused before anything is written, with a message saying to wait. A failure keeps the old name and files. A photo without versions is renamed by a reprocess job instead (`reason: 'slug'`); while the worker is making its files, the save is refused in the same words.
 
 ## Bring older versions up to date
 
@@ -229,17 +234,19 @@ Image fields open the Media manager as a picker (`FmPicker`): the page's sidebar
 
 Every other image field opens the same picker through the shared image field (`ImageUpload`): its **+** asks for the profile the place needs and how many pictures it holds.
 
-| Image field                                     | Profile asked for                                        |
-| ----------------------------------------------- | -------------------------------------------------------- |
-| Category image                                  | Category 3:4                                             |
-| Category icon                                   | Square 1:1                                               |
-| Blog cover and share picture                    | Blog cover 2:1                                           |
-| Store photos                                    | Store photo 4:3 (up to 8)                                |
-| Event popup pictures                            | Phone banner 4:5 (up to 5)                               |
-| Home banners                                    | Banner (keep shape)                                      |
-| Brand Kit logos, seals and link preview picture | Logo (keep shape)                                        |
-| Brand Kit icon                                  | Browser icon 1:1, chosen by version, never by pixel size |
-| Swatches and the legal pages' share picture     | Any photo                                                |
+| Image field                                                                           | Profile asked for                                        |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Category image                                                                        | Category 3:4                                             |
+| Category icon                                                                         | Square 1:1                                               |
+| Blog cover and share picture                                                          | Blog cover 2:1                                           |
+| Store photos                                                                          | Store photo 4:3 (up to 8)                                |
+| Event popup pictures                                                                  | Phone banner 4:5 (up to 5)                               |
+| Home banners                                                                          | Banner (keep shape)                                      |
+| Brand Kit logos, seals and link preview picture                                       | Logo (keep shape)                                        |
+| Brand Kit icon                                                                        | Browser icon 1:1, chosen by version, never by pixel size |
+| Page Builder pictures                                                                 | Banner (keep shape) (up to 10 a piece)                   |
+| A Page Builder page's share picture                                                   | Link preview 1.91:1                                      |
+| Swatches, a bundle's styled photo, and the share pictures of products and legal pages | Any photo                                                |
 
 A tile names its version when it isn't As is, and a many-picture field shows how many are left.
 
@@ -248,7 +255,7 @@ The version each picture shows is stored with the record that shows it, and the 
 - **Records with pictures** store the version by photo id (`imageVersions` on the Brand Kit, home banners, blog posts, stores and events; `media.versions` on categories, as on products), pruned to the record's own pictures.
 - **A swatch** keeps its version beside its photo (`swatchVersionId` next to `swatchAssetId`, on an attribute's values and on a product's option values). A product swatch made from one of the product's own photos stores no version of its own: the shop draws the version the product's gallery stores.
 - **A legal page** keeps its version beside its share picture (`metaImageVersionId`, cleared with the picture).
-- **A product's Meta image** (Blog cover 2:1 in the field, any photo) is its share picture with its version (`media.shareImage {assetId, versionId}`): link previews use that version's JPEG size nearest 1200 wide and state its own size, and without one they use the main photo's 1200×630 card.
+- **A product's Meta image** (any photo) is its share picture with its version (`media.shareImage {assetId, versionId}`): link previews use that version's JPEG size nearest 1200 wide and state its own size, and without one they use the main photo's 1200×630 card.
 - **A variant's Variation image** is its own picture with its version (`media.primaryAssetId` + `primaryVersionId` on the variant): when the variant is chosen the shop's gallery starts at it, and a picture that isn't in the product's gallery, or is at another version, is added after it. A compound product's variant leads with its own photo group instead. A picture with no chosen version stores `primaryVersionId: null` and shows the picture's own default; release step `0027-variant-picture-version` adds the key as `null` to variants stored without it.
 
 A save that leaves the Meta image or the Variation image out keeps what is stored; an empty field clears it.
@@ -284,11 +291,19 @@ From 85% of the storage plan the Media page shows the theme's warning banner wit
 
 When a Media picture fails to load on the shop or in the admin (a deleted or missing file), it becomes the bundled placeholder: a grey box with the image icon, in the shape nearest the picture's box (3:4, 4:5, 9:16, 1:1, 4:3, 16:9, 1.91:1, 2:1 or 21:9), light or dark with the page. The box keeps its size, so nothing moves; each picture is swapped once, and pictures that failed before the app started are swapped too. Only Media pictures (`…/media/med_…/…`) are swapped. The shape choice is `@saha-textile/core-domain/media-placeholder`; each app installs `installPictureFallback` at start-up, and the files are in `public/assets/images/placeholder/`. The swap happens in the browser only. Nothing at the edge replaces a missing file: email pictures are never deleted, and search engines and link previews get a true "not found".
 
-Every night at 04:15 IST the worker runs the Spaces check: it lists what Spaces holds under `media/` (`StoragePort.listKeys`) and keeps one result in the `media_nightly_check` setting. It names the photos the website uses whose files are gone, with where they are used, and counts the files Spaces holds that no record knows (made by other tools, or left behind). It changes nothing. The Media page shows the missing pictures in a warning banner, the bell counts them for people who use Media, and Storage details lists the files without a record (`GET /nightly-check`).
+Every night at 04:15 IST the worker runs the Spaces check: it lists what Spaces holds under `media/` (`StoragePort.listKeys`) and keeps one result in the `media_nightly_check` setting. It names the photos the website uses whose files are gone, with where they are used, and counts the files Spaces holds that no record knows (made by other tools, or left behind). It changes nothing in Spaces. The Media page shows the missing pictures in a warning banner, the bell counts them for people who use Media, and Storage details lists the files without a record (`GET /nightly-check`).
+
+## What a folder says it holds
+
+The number of files and the size on a folder card, in the picker and in the sidebar are kept on the folder (`mediaFolders.files`, `.bytes`): its own files and those of every folder in it, without what is in Trash. They follow the files:
+
+- **A move, Move to Trash, a restore, Undo and a finished upload** count the folders they touch, and the folders above those, in the database step that moves the files and writes the line in Activity. All of it is saved or none, and of two moves at one moment the later one counts what the first saved.
+- **A photo's made sizes** count once the worker has made them.
+- **The nightly Spaces check** works every folder's figures out from its files and counts again the folders that are wrong (`recountWrong`), for whatever a stop or a clean-up left out.
 
 ## On a phone
 
-Below 576 px wide (the same width the Media styles switch at) the screens change for a phone. The sidebar becomes a strip of buttons. The folder's own **New folder** and **Upload here** buttons sit under the breadcrumb, side by side. Files are rows rather than the wide table: picture or type, name, size and type, places used, a state line while a file is not ready, the star and **⋮** (`FmPhone`). Trash keeps its table, which scrolls sideways inside its card. The selection bar wraps onto a second line. The upload review lists each file as a card: tick, file and remove, then size and shape with the checks, then a photo's profiles. The picker keeps a margin inside its popup and shows three Recent photos, with **See all** for the rest. The floating .zip box and the tray span the width. Nothing on these screens scrolls the page sideways at 390 px; the e2e test checks it.
+Below 576 px wide (the same width the Media styles switch at) the screens change for a phone. The sidebar becomes a strip of buttons. The folder's own **New folder** and **Upload here** buttons sit under the breadcrumb, side by side. Files are rows rather than the wide table: picture or type, name, size and type, places used, a state line while a file is not ready, the star and **⋮** (`FmPhone`). Trash keeps its table, which scrolls sideways inside its card. The selection bar wraps onto a second line. The upload review lists each file as a card: tick, file and remove, then size and shape with the checks, then a photo's profiles. It does so on a tablet too (below 1200 px), where its pop-up is narrower than the table, and there the links of a file are cards as well: a frame in a Media pop-up doesn't scroll sideways, so that the menus in its table aren't cut off. The picker keeps a margin inside its popup and shows three Recent photos, with **See all** for the rest. The floating .zip box and the tray span the width. Nothing on these screens scrolls the page sideways at 390 px; the e2e test checks it.
 
 ## Code
 

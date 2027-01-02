@@ -4,6 +4,7 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { backgroundRequest, lostAnswerOnPage } from '@core/interceptors/background-request';
 
 import type {
 	CheckoutConfirm,
@@ -50,12 +51,18 @@ export class CheckoutGateway {
 		return this.http.get<{ lines: CheckoutCartLine[] }>(this.api('/cart/current'));
 	}
 
+	/** The page says above Pay why there is no price, so a refused quote gets no notice of its own. */
 	quote(body: CheckoutRequest): Observable<CheckoutQuote> {
-		return this.http.post<CheckoutQuote>(this.api('/storefront/checkout/quote'), body);
+		return this.http.post<CheckoutQuote>(this.api('/storefront/checkout/quote'), body, {
+			context: backgroundRequest(),
+		});
 	}
 
+	/** Why Pay was refused, or got no answer, stands on the page where it belongs, so it gets no notice of its own. */
 	place(body: CheckoutPlace): Observable<CheckoutHandoff> {
-		return this.http.post<CheckoutHandoff>(this.api('/storefront/checkout/place'), body);
+		return this.http.post<CheckoutHandoff>(this.api('/storefront/checkout/place'), body, {
+			context: backgroundRequest(),
+		});
 	}
 
 	attempt(attemptId: string): Observable<CheckoutPaymentOutcome> {
@@ -64,17 +71,25 @@ export class CheckoutGateway {
 		);
 	}
 
+	/** The return page says itself that the payment could not be checked, and where to look. */
 	confirm(attemptId: string, body: CheckoutConfirm): Observable<CheckoutPaymentOutcome> {
 		return this.http.post<CheckoutPaymentOutcome>(
 			this.api(`/storefront/checkout/attempts/${encodeURIComponent(attemptId)}/confirm`),
 			body,
+			{ context: lostAnswerOnPage() },
 		);
 	}
 
-	/** Saved addresses with the country rules (shop15, shop16, shop17 "Save to my addresses"). */
+	/**
+	 * Saved addresses with the country rules (shop15, shop16, shop17 "Save to my addresses"). The pop-up says why one was
+	 * not saved, so it gets no notice of its own.
+	 */
 	saveAddress(addressId: string | null, body: SavedAddressWrite): Observable<unknown> {
 		const base = this.api('/storefront/account/address-book');
-		return addressId ? this.http.put(`${base}/${encodeURIComponent(addressId)}`, body) : this.http.post(base, body);
+		const options = { context: backgroundRequest() };
+		return addressId
+			? this.http.put(`${base}/${encodeURIComponent(addressId)}`, body, options)
+			: this.http.post(base, body, options);
 	}
 
 	/** The currencies the API prices in; the currency popups keep to these (shop04, shop05). */
@@ -92,11 +107,15 @@ export class CheckoutGateway {
 		return this.http.get<PayPageWallet>(this.api(`/storefront/pay/${encodeURIComponent(token)}/wallet`));
 	}
 
-	/** Q7: pay the link with the wallet ticked, sending what the screen showed to be checked again (W5). */
+	/**
+	 * Q7: pay the link with the wallet ticked, sending what the screen showed to be checked again (W5). The line above Pay
+	 * says it when no answer came.
+	 */
 	payWithWallet(token: string, body: PayPageWalletPay): Observable<PayPageWalletResult> {
 		return this.http.post<PayPageWalletResult>(
 			this.api(`/storefront/pay/${encodeURIComponent(token)}/wallet`),
 			body,
+			{ context: lostAnswerOnPage() },
 		);
 	}
 }

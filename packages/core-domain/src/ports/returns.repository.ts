@@ -25,14 +25,22 @@ export interface CreditNoteListQuery {
 	pageSize: number;
 }
 
+/** Asks for the notes that reduce no GST beside those that do (date rules, QG). */
+export interface AlsoCommercial {
+	commercial: true;
+}
+
 /** Credit notes (B4–B11): drafts are edited by version; issued ones change only by cancelling or refunding. */
 export interface CreditNoteRepository {
 	insert(note: CreditNote, context?: TransactionContext): Promise<void>;
 	get(id: string, context?: TransactionContext): Promise<CreditNote | null>;
 	listForOrder(orderId: string): Promise<CreditNote[]>;
 	listForInvoice(invoiceId: string, context?: TransactionContext): Promise<CreditNote[]>;
-	/** A GSTIN's numbered credit notes dated between two days (GSTR-1 9B). */
-	listForGstin(gstin: string, from: string, to: string): Promise<CreditNote[]>;
+	/**
+	 * A GSTIN's numbered credit notes dated between two days (GSTR-1 9B). Commercial ones reduce no GST and are left out
+	 * here, once for every GST reader; what reads the shop's own figures asks for them.
+	 */
+	listForGstin(gstin: string, from: string, to: string, also?: AlsoCommercial): Promise<CreditNote[]>;
 	list(query: CreditNoteListQuery): Promise<{ items: CreditNote[]; total: number }>;
 	/** Refused with `credit_note_changed` when its version moved on; the saved note carries version + 1. */
 	save(note: CreditNote, expectedVersion: number, context?: TransactionContext): Promise<CreditNote>;
@@ -45,8 +53,8 @@ export interface DebitNoteRepository {
 	insert(note: DebitNote, context?: TransactionContext): Promise<void>;
 	get(id: string): Promise<DebitNote | null>;
 	listForOrder(orderId: string): Promise<DebitNote[]>;
-	/** A GSTIN's debit notes dated between two days (GSTR-1 9B). */
-	listForGstin(gstin: string, from: string, to: string): Promise<DebitNote[]>;
+	/** A GSTIN's debit notes dated between two days (GSTR-1 9B); one undoing a commercial credit note only when asked. */
+	listForGstin(gstin: string, from: string, to: string, also?: AlsoCommercial): Promise<DebitNote[]>;
 }
 
 export interface RefundVoucherListQuery {

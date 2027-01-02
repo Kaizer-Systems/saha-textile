@@ -13,20 +13,28 @@
 			<label
 				class="form-label-title"
 				for="petty_head"
+				id="petty_head_label"
 			>
 				{{ 'cash_expense_head' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="petty_head"
-				[ngModel]="head()"
-				(ngModelChange)="head.set($event)"
+				ariaLabelledby="petty_head_label"
+				[value]="head()"
+				(update)="head.set($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (h of heads(); track h.id) {
-				<option [value]="h.id">{{ h.name }}</option>
+				<ng-option
+					[value]="h.id"
+					[label]="h.name"
+				/>
 				}
-			</select>
+			</select2>
 			<small class="text-muted">
 				{{ heads().map((h) => h.name).join(' · ') }} {{ 'cash_heads_editable' | transloco }}
 			</small>
@@ -108,7 +116,7 @@
 			<input
 				class="form-control"
 				disabled
-				[value]="'cash_bill_not_needed' | transloco: { amount: inr(checks.data()?.billOverPaise ?? 0) }"
+				[value]="'cash_bill_not_needed' | transloco: { amount: inr(checks.data()?.billOverPaise) }"
 			/>
 			}
 		</div>
@@ -161,20 +169,28 @@
 			<label
 				class="form-label-title"
 				for="petty_rate"
+				id="petty_rate_label"
 			>
 				{{ 'cash_gst_rate' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="petty_rate"
-				[ngModel]="rate() ?? ''"
-				(ngModelChange)="setRate($event)"
+				ariaLabelledby="petty_rate_label"
+				[value]="rate() ?? ''"
+				(update)="setRate($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (r of rates(); track r) {
-				<option [value]="r">{{ r }}%</option>
+				<ng-option
+					[value]="r"
+					[label]="r + '%'"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-4">
 			<label

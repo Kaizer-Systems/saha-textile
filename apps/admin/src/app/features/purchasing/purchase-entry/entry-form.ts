@@ -4,10 +4,10 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
-import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { todayInIndia } from '@saha-textile/core-domain/days';
+import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, tap } from 'rxjs';
 
 import { everyItem } from '@core/lists/every-row';
 import { fieldRefusals, purchaseRefusal } from '@core/purchasing/purchase-refusal';
@@ -15,6 +15,7 @@ import { RupeesPipe, StockQuantityPipe, apiIssues, apiStatus } from '@core/purch
 import { PURCHASING_KEYS, PurchasingGateway, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -23,6 +24,8 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { DraftProductPopup } from './draft-product-popup';
 import {
@@ -43,6 +46,7 @@ import { ImportPopup } from './import-popup';
 import { LineSearch } from '../shared/line-search';
 import { injectPurchasePlaces, receivingTaxType } from '../shared/purchase-places';
 import { linesQuantity } from '../shared/purchasing-labels';
+import { TwoPlaces } from '../shared/two-places';
 import { VariantGrid, parseQuantity, type GridPick } from '../shared/variant-grid';
 
 import type {
@@ -85,6 +89,7 @@ export function freightRate(lines: readonly EntryFormLine[]): number {
 	imports: [
 		NumberDirective,
 		DateBox,
+		TwoPlaces,
 		FormFields,
 		FormsModule,
 		HasPermissionDirective,
@@ -96,6 +101,8 @@ export function freightRate(lines: readonly EntryFormLine[]): number {
 		Select2,
 		StockQuantityPipe,
 		TranslocoModule,
+		ReadFailed,
+		RecordMissing,
 	],
 })
 export class EntryForm {
@@ -108,7 +115,10 @@ export class EntryForm {
 	private readonly queryClient = inject(QueryClient);
 	private readonly auth = inject(AuthStore);
 
-	readonly today = istDay(new Date());
+	/** Read when it is used: the page may stay open past midnight. */
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly entry = signal<PurchaseEntry | null>(null);
 	readonly canSeeCost = computed(() => this.auth.permissions().includes('stock.cost'));
 	/** A draft product needs both purchase and product rights (the API checks both). */
@@ -132,6 +142,7 @@ export class EntryForm {
 	readonly attachment = signal<{ assetId: string; name: string } | null>(null);
 	readonly lines = signal<EntryFormLine[]>([]);
 
+	readonly opened = new OpenedRecord();
 	readonly saving = signal(false);
 	readonly dirty = signal(false);
 	readonly touched = signal(false);
@@ -156,7 +167,12 @@ export class EntryForm {
 		);
 		const chosen = this.supplier();
 		if (chosen && !rows.some((row) => row.id === chosen.id)) rows.unshift(chosen);
-		return rows.map((row) => ({ value: row.id, label: row.shortName || row.legalName }));
+		const options: Select2Data = rows.map((row) => ({ value: row.id, label: row.shortName || row.legalName }));
+		// A draft opens before its supplier is in the list; without its option the box would read "Pick a supplier".
+		const saved = this.entry();
+		if (saved && saved.supplierId === this.supplierId() && !rows.some((row) => row.id === saved.supplierId))
+			options.unshift({ value: saved.supplierId, label: saved.supplierName });
+		return options;
 	});
 
 	/* the supplier's open orders, for the first field (p02) */
@@ -201,7 +217,6 @@ export class EntryForm {
 	readonly settings = computed(() => ({
 		priceChangeWarnPct: this.settingsQuery.data()?.priceChangeWarnPct ?? 10,
 		marginFloorPct: this.settingsQuery.data()?.marginFloorPct ?? 20,
-		booksClosedUpTo: this.settingsQuery.data()?.booksClosedUpTo ?? null,
 	}));
 
 	/**
@@ -242,13 +257,31 @@ export class EntryForm {
 	);
 	readonly warningCount = computed(() => this.preview().warnings.length + this.serverWarnings().length);
 	readonly problems = computed(() => this.lines().map(lineProblem));
-	readonly dates = computed(() =>
+	readonly dateWarnings = computed(() =>
 		dateNotes({
 			billDate: this.billDate(),
 			goodsReceivedOn: this.goodsReceivedOn(),
 			today: this.today,
-			booksClosedUpTo: this.settings().booksClosedUpTo,
 		}),
+	);
+	/** Its day in the books and the return its GST credit is claimed in, said before anything is saved. */
+	private readonly placesQuery = injectQuery(() => {
+		const days = {
+			billDate: this.billDate(),
+			goodsReceivedOn: this.goodsReceivedOn(),
+			...(this.supplierId() ? { supplierId: this.supplierId() } : {}),
+			...(this.locationId() ? { locationId: this.locationId() } : {}),
+		};
+		return {
+			queryKey: [...PURCHASING_KEYS.entries, 'two-places', days],
+			queryFn: () => firstValueFrom(this.gateway.twoPlaces(days)),
+			enabled: !!days.billDate && !!days.goodsReceivedOn,
+			// The lines change in place when a day is picked, instead of going and coming back.
+			placeholderData: keepPreviousData,
+		};
+	});
+	readonly twoPlaces = computed(() =>
+		this.billDate() && this.goodsReceivedOn() ? (this.placesQuery.data() ?? null) : null,
 	);
 	readonly totals = computed(() => this.preview().totals);
 	readonly totalMismatch = computed(() => {
@@ -262,11 +295,14 @@ export class EntryForm {
 		if (!this.billDate()) list.push('pe_bill_date_required');
 		if (!this.goodsReceivedOn()) list.push('pe_received_required');
 		if (!this.locationId()) list.push('pe_received_at_required');
-		if (this.dates().refusal) list.push('books_closed');
 		return list;
 	});
 	readonly canSave = computed(
-		() => !this.saving() && this.headerProblems().length === 0 && this.problems().every((p) => !p),
+		() =>
+			!this.saving() &&
+			!this.opened.waiting() &&
+			this.headerProblems().length === 0 &&
+			this.problems().every((p) => !p),
 	);
 	/** Check goods waits for lines, a typed bill total, and a match within ₹1 (p02, p06). */
 	readonly checkBlock = computed<string | null>(() => {
@@ -351,17 +387,21 @@ export class EntryForm {
 	}
 
 	private async load(id: string): Promise<void> {
+		const refused = (error: unknown) => this.notifier.showError(purchaseRefusal(error, this.transloco));
+		const read = this.gateway.entry(id).pipe(tap({ error: refused }));
+		const entry = await firstValueFrom(this.opened.read(read), { defaultValue: null });
+		if (!entry) return;
+		if (entry.status === 'posted' || entry.status === 'void') {
+			void this.router.navigate(['/purchase-entries', id], { replaceUrl: true });
+			return;
+		}
+		this.fill(entry);
+		await this.useSupplier(entry.supplierId);
+		if (!entry.purchaseOrderId) return;
 		try {
-			const entry = await firstValueFrom(this.gateway.entry(id));
-			if (entry.status === 'posted' || entry.status === 'void') {
-				void this.router.navigate(['/purchase-entries', id], { replaceUrl: true });
-				return;
-			}
-			this.fill(entry);
-			await this.useSupplier(entry.supplierId);
-			if (entry.purchaseOrderId) this.order.set(await firstValueFrom(this.gateway.order(entry.purchaseOrderId)));
+			this.order.set(await firstValueFrom(this.gateway.order(entry.purchaseOrderId)));
 		} catch (error) {
-			this.notifier.showError(purchaseRefusal(error, this.transloco));
+			refused(error);
 		}
 	}
 
@@ -691,7 +731,8 @@ export class EntryForm {
 			const message = purchaseRefusal(error, this.transloco);
 			// Entered already as another purchase entry, posted or a draft: named, with a link to it.
 			const duplicate = apiIssues(error).find((issue) => issue.code.startsWith('duplicate_bill'));
-			if (apiStatus(error) === 409) this.conflict.set(message);
+			// Changed by someone else: the message offers to read theirs. A new entry has nothing to read again.
+			if (apiStatus(error) === 409 && current) this.conflict.set(message);
 			else if (duplicate) this.duplicate.set({ message, id: duplicate.target });
 			else {
 				this.fieldErrors.set(fieldRefusals(error, this.transloco));

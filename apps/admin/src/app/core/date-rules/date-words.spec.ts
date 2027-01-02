@@ -6,7 +6,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setDateLanguage } from '@core/i18n/date-language';
 
 import { DATE_NAMED, dateRefusal, dateSaid, problemText } from './date-refusal';
-import { dateText, dayMonthText, monthText, spanText, timeText, weekdayText, yearText } from './date-text';
+import {
+	dateText,
+	dayMonthText,
+	monthNameText,
+	monthText,
+	spanText,
+	timeText,
+	weekdayText,
+	yearText,
+} from './date-text';
 import { limitReason, limitsLine, postingText, reasonText, rowNote, type Say } from './date-words';
 import bn from '../../../../public/assets/i18n/bn.json';
 import en from '../../../../public/assets/i18n/en.json';
@@ -92,9 +101,11 @@ describe('how dates are written', () => {
 		expect(dayMonthText('2027-03-31')).toBe('31 March');
 		expect(monthText('2026-05-31T20:00:00.000Z')).toBe('June 2026');
 		expect(monthText('2025-26')).toBe('2025-26');
-		expect(inBengali(() => [weekdayText('2026-05-04'), monthText('2026-05')])).toEqual([
+		expect([monthNameText('2026-11-28'), monthNameText('2026-12')]).toEqual(['November', 'December']);
+		expect(inBengali(() => [weekdayText('2026-05-04'), monthText('2026-05'), monthNameText('2026-11')])).toEqual([
 			'সোম, 4 মে 2026',
 			'মে 2026',
+			'নভেম্বর',
 		]);
 	});
 
@@ -160,6 +171,19 @@ describe('why a day is grey', () => {
 		expect(reasonText({ why: 'moon_phase' as DateWhy, on: '2026-05-04' }, say)).toBe('4 May 2026');
 	});
 
+	it('a start that is something that happened is named, on a grey day and in the line of limits', () => {
+		const start: DateLimit = { on: '2026-05-10', why: 'before_start', event: 'ewb_made' };
+		expect(reasonText(limitReason(start, bounds(), '2026-05-09'), say)).toBe(
+			'Before the day the e-way bill was made (Sun, 10 May 2026)',
+		);
+		expect(limitsLine(bounds({ first: start, last: null }), view, say)).toEqual({
+			strong: 'From 10 May 2026:',
+			rest: 'the limit is the day the e-way bill was made.',
+		});
+		// A range's own start has no other name.
+		expect(reasonText({ why: 'before_start', on: '2026-05-10' }, say)).toBe('Not after the start (10 May 2026)');
+	});
+
 	it('a running month says when it opens', () => {
 		const note = (limit: DateLimit | null, about = '2026-05') =>
 			rowNote({ why: 'not_ended', on: about, about }, limit, say);
@@ -197,6 +221,26 @@ describe('the one line of limits', () => {
 		expect(line({ last })).toBe('4 May 2026 – 8 May 2027: from the order day to your planning horizon.');
 	});
 
+	it('says how far ahead a day with a limit of its own may lie', () => {
+		const now: DateLimit = { on: '2026-05-08', why: 'before_now' };
+		const card: DateLimit = {
+			on: '2029-05-08',
+			why: 'beyond_own_limit',
+			ahead: { count: 36, unit: 'months' },
+		};
+		expect(line({ first: now, last: card })).toBe('From now to 8 May 2029 (up to 36 months ahead).');
+		expect(inBengali((bangla) => line({ first: now, last: card }, bangla))).toBe(
+			'এখন থেকে 8 মে 2029 পর্যন্ত (আজ থেকে 36 মাস পর্যন্ত)।',
+		);
+		const sent: DateLimit = { on: '2026-08-06', why: 'beyond_own_limit', ahead: { count: 90, unit: 'days' } };
+		expect(line({ first: now, last: sent })).toBe('From now to 6 Aug 2026 (up to 90 days ahead).');
+		expect(line({ last: sent })).toBe('4 May – 6 Aug 2026: from the order day to the last day it may have.');
+		// From now on, but ending for another reason: both ends are named, and nothing is said of how far ahead.
+		expect(line({ first: now, last: { on: '2026-05-20', why: 'after_today' } })).toBe(
+			"8 May – 20 May 2026: from now to the entry's own day.",
+		);
+	});
+
 	it('says which day a list starts on, and an entry’s own day ahead', () => {
 		const books: DateLimit = { on: '2025-03-31', why: 'before_books' };
 		expect(line({ meaning: 'view', first: books })).toBe(
@@ -226,6 +270,21 @@ describe('the one line of limits', () => {
 		// Shut days before the limit's own first day, or after it, leave the line as it is.
 		for (const shut of [year, [{ ...april, from: '2026-05-06', to: '2026-05-07' }]])
 			expect(line({ shut })).toBe('4 May – 8 May 2026: from the order day to today.');
+	});
+
+	it('starts at the first month’s end where only a month’s last day can be picked', () => {
+		const ends = {
+			first: { on: '2026-04-01', why: 'before_books' },
+			last: { on: '2026-05-31', why: 'not_ended' },
+			shut: [
+				{ from: '2026-05-01', to: '2026-05-30', why: 'not_month_end' },
+				{ from: '2026-04-01', to: '2026-04-29', why: 'not_month_end' },
+			],
+		} satisfies Partial<DateBounds>;
+		expect(line(ends)).toBe("30 Apr – 31 May 2026: from the first month's end to the last one that is over.");
+		expect(inBengali((bangla) => line(ends, bangla))).toBe(
+			'30 এপ্রিল – 31 মে 2026: প্রথম মাসের শেষ দিন থেকে শেষ হয়ে যাওয়া শেষটা পর্যন্ত।',
+		);
 	});
 
 	it('says a limit on one side only, and nothing where there is none', () => {
@@ -379,6 +438,21 @@ describe('a refusal in words', () => {
 		});
 		expect(dateRefusal(extended, say)).toBe(
 			'New valid until 8 May 2026, 11:59 pm is before its present validity is over (9 May 2026, 12:00 am). Choose a time from 9 May 2026, 12:00 am on.',
+		);
+	});
+
+	it('an e-way bill’s end names its making: a minute comes after it, a day may be the same day', () => {
+		const madeOn = (field: string, sent: string, boundary: string) =>
+			refused('date_before_start', { field, sent, boundary, event: 'ewb_made', first: boundary });
+		const minute = madeOn('transfer.ewayBillValidUntil', '2026-05-08T04:37:00.000Z', '2026-05-08T04:37:00.000Z');
+		expect(dateRefusal(minute, say)).toBe(
+			'Valid until 8 May 2026, 10:07 am is not after the e-way bill was made (8 May 2026, 10:07 am). Choose a time from 8 May 2026, 10:07 am on.',
+		);
+		expect(inBengali((bangla) => dateRefusal(minute, bangla))).toContain(
+			'কিন্তু ই-ওয়ে বিল তৈরি হয়েছে 8 মে 2026, 10:07 am-এ।',
+		);
+		expect(dateRefusal(madeOn('eWayBill.validUntil', '2026-05-07', '2026-05-08'), say)).toBe(
+			'Valid until 7 May 2026 is before the e-way bill was made (8 May 2026). Choose a day from 8 May 2026 on.',
 		);
 	});
 

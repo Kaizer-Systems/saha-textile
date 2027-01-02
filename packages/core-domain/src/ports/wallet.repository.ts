@@ -24,6 +24,13 @@ export interface WalletRepository {
 	/** The balance in rupees; 0 for a customer with no wallet yet. */
 	balance(customerId: string, context?: TransactionContext): Promise<number>;
 	/**
+	 * Takes the wallet's turn: writes its row though no money moves, so that a step which adds or spends money at the same
+	 * moment runs again and sees what this one saved. A customer with no wallet yet gets an empty row, which no list shows.
+	 */
+	takeTurn(customerId: string, context: TransactionContext): Promise<void>;
+	/** Every entry of a wallet in the order its balance moved, the oldest first. */
+	entriesInTurn(customerId: string, context?: TransactionContext): Promise<WalletEntry[]>;
+	/**
 	 * Holds rupees of the balance (positive) or lets them go (negative) while a payment dispute is open (30 Nov 2026):
 	 * held money can't be spent. Refused with `wallet_hold_short` when the hold would be more than the balance not held,
 	 * or less than nothing. Returns what is held after.
@@ -36,7 +43,7 @@ export interface WalletRepository {
 	list(customerId: string, query: WalletPageQuery): Promise<{ items: WalletEntry[]; total: number }>;
 	/** The balance after the last entry before `at` (an instant): a statement's opening balance; 0 when there is none. */
 	balanceBefore(customerId: string, at: string): Promise<number>;
-	listForOrder(orderId: string): Promise<WalletEntry[]>;
+	listForOrder(orderId: string, context?: TransactionContext): Promise<WalletEntry[]>;
 	/** Every wallet holding a balance, in rupees ("Customer money we hold", picture 20). */
 	positiveBalances?(): Promise<Array<{ customerId: string; balanceINR: number }>>;
 }

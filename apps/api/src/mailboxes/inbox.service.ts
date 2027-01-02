@@ -49,22 +49,30 @@ import {
 	type MailboxPort,
 	type MailboxRepository,
 	type MailboxTokenStore,
+	type MailedOrder,
+	type OutboxStatus,
+	type TransactionContext,
 	ACTION_RIGHT,
 	type MailboxFeature,
+	type TransactionManagerPort,
 	deletableForever,
 	labelChange,
 	mailboxRights,
 } from '@saha-textile/core-domain';
 
+import { addingOnce } from '../common/once/adding-once';
 import {
 	MAILBOX_ACCESS_REPOSITORY,
 	MAILBOX_OUTBOX_REPOSITORY,
 	MAILBOX_PORT,
 	MAILBOX_REPOSITORY,
 	MAILBOX_TOKEN_STORE,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { UnsentOrders } from '../purchasing/unsent-orders';
 import {
+	GMAIL_REFUSED,
 	MESSAGE_SENT,
 	MailboxBookkeeping,
 	attachmentsTooLarge,
@@ -108,9 +116,17 @@ export const attribution = (message: InboxMessage): string =>
 const oldest = (dates: readonly string[]): string | null =>
 	dates.reduce<string | null>((first, date) => (first === null || date < first ? date : first), null);
 
+const queuedAs = ({ id, draftId, sendAt }: OutboxItem): InboxSendQueued => ({ outboxId: id, draftId, sendAt });
+
 interface Opened {
 	mailbox: Mailbox;
 	credentials: MailboxCredentials;
+}
+
+/** A mail that is finished and waits among the mailbox's Drafts; `drop` takes it away again. */
+export interface ReadyMail {
+	item: OutboxItem;
+	drop: () => Promise<void>;
 }
 
 /**
@@ -127,6 +143,10 @@ export class InboxService {
 		@Inject(MAILBOX_TOKEN_STORE) private readonly tokens: MailboxTokenStore,
 		private readonly books: MailboxBookkeeping,
 		@Inject(MAILBOX_OUTBOX_REPOSITORY) private readonly outbox: MailboxOutboxRepository,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** What a purchase order says when its mail can't go after all. Not optional where the app wires it. */
+		@Inject(UnsentOrders) private readonly unsentOrders: Pick<UnsentOrders, 'takeBack'> | null = null,
 	) {}
 
 	/**
@@ -155,7 +175,7 @@ export class InboxService {
 					const now = Date.now();
 					const last = mailbox.lastSyncAt ? Date.parse(mailbox.lastSyncAt) : 0;
 					if (now - last >= SYNC_WRITE_MS) {
-						await this.mailboxes.save({ ...mailbox, lastSyncAt: new Date(now).toISOString() });
+						await this.mailboxes.change(mailbox, { lastSyncAt: new Date(now).toISOString() });
 					}
 					return { ...base, status: 'connected', unread };
 				} catch (error) {
@@ -337,8 +357,8 @@ export class InboxService {
 	}
 
 	/**
-	 * Sends at once, for callers that need Gmail's answer straight away (purchase orders). The
-	 * Inbox uses `queueSend`, which waits for Undo.
+	 * Sends at once and answers with what Gmail said. The Inbox uses `queueSend`, which waits for Undo; a mail that a
+	 * record of ours speaks of uses `readyMail`, `keepMail` and `sendKept`.
 	 */
 	async send(
 		adminUserId: string,
@@ -366,6 +386,21 @@ export class InboxService {
 		if (request.draftId && (await this.outbox.findActiveForDraft(mailboxId, request.draftId))) {
 			throw new ConflictException(accountsRefusal('already_sending'));
 		}
+		const { item, drop } = await this.draftToSend(adminUserId, mailboxId, request);
+		const queued = await addingOnce(
+			this.transactions,
+			'mailMessage',
+			(context) => this.outbox.create(item, context),
+			({ id }) => ({ id }),
+		).catch(async (error: unknown) => {
+			await drop();
+			throw error;
+		});
+		return queuedAs(queued);
+	}
+
+	/** The finished message as a Gmail draft, and the outbox row that will send it. */
+	private async draftToSend(adminUserId: string, mailboxId: string, request: InboxSendRequest): Promise<ReadyMail> {
 		const { mailbox, credentials, from, outgoing } = await this.prepare(adminUserId, mailboxId, request);
 		// Send-as addresses are email addresses (the contract checks them), so the domain part is always there.
 		const messageId = `outbox-${randomUUID()}@${from.address.split('@')[1] as string}`;
@@ -392,7 +427,7 @@ export class InboxService {
 			throw error;
 		}
 		const now = new Date();
-		const item = await this.outbox.create({
+		const item: OutboxItem = {
 			id: `obx_${randomUUID()}`,
 			mailboxId,
 			draftId: draft.draftId,
@@ -410,17 +445,58 @@ export class InboxService {
 				recipients: request.to.length + request.cc.length + request.bcc.length,
 				reply: Boolean(request.threadId),
 			},
-		});
-		return { outboxId: item.id, draftId: item.draftId, sendAt: item.sendAt };
+		};
+		return {
+			item,
+			// The draft made for it stays behind in Gmail otherwise, as if somebody had written it.
+			drop: async () => {
+				if (draft.draftId !== draftId)
+					await this.gmail.deleteDraft(credentials, draft.draftId).catch(() => undefined);
+			},
+		};
+	}
+
+	/**
+	 * A mail a purchase order says it was sent with. It is finished first, so what can be wrong with it is said before
+	 * anything is saved. The order's own step keeps it (`keepMail`), and it goes right after (`sendKept`). This copy holds
+	 * it from the start: when it stops in between, the round finds the mail and sends it.
+	 */
+	async readyMail(adminUserId: string, mailboxId: string, request: InboxSendRequest): Promise<ReadyMail> {
+		const { item, drop } = await this.draftToSend(adminUserId, mailboxId, request);
+		return { item: { ...item, status: 'sending', sendAt: item.createdAt, claimedAt: item.createdAt }, drop };
+	}
+
+	/** Writes a ready mail down in the step of the order that speaks of it. */
+	keepMail(item: OutboxItem, order: MailedOrder, context: TransactionContext): Promise<OutboxItem> {
+		return this.outbox.create({ ...item, meta: { ...item.meta, order } }, context);
+	}
+
+	/**
+	 * Sends a kept mail. One the mailbox refuses is given up and leaves no draft, and its refusal is thrown; one Gmail is too
+	 * busy for, or does not answer, still goes with a later round.
+	 */
+	async sendKept(item: OutboxItem, drop: ReadyMail['drop']): Promise<void> {
+		const { status, why } = await this.deliver(item);
+		if (status !== 'failed') return;
+		await drop();
+		throw why;
+	}
+
+	/** A message just sent off, still in its ten seconds or gone: the second answer to its Send. */
+	async queued(adminUserId: string, mailboxId: string, outboxId: string): Promise<InboxSendQueued> {
+		return queuedAs(await this.ownOutboxItem(adminUserId, mailboxId, outboxId));
 	}
 
 	/** Undo: stops a queued message; it stays in Drafts. 409 once it is on its way. Writer only. */
 	async cancelSend(adminUserId: string, mailboxId: string, outboxId: string): Promise<{ draftId: string }> {
 		await this.ownOutboxItem(adminUserId, mailboxId, outboxId);
-		const cancelled = await this.outbox.cancel(outboxId);
-		if (!cancelled) throw new ConflictException(accountsRefusal('already_sent'));
-		await this.books.record(adminUserId, 'mailbox.send_undone', mailboxId, { outboxId });
-		return { draftId: cancelled.draftId };
+		return this.books.inOneStep(async (context) => {
+			const cancelled = await this.outbox.cancel(outboxId, context);
+			if (!cancelled) throw new ConflictException(accountsRefusal('already_sent'));
+			await this.takeBack(cancelled, context);
+			await this.books.record(adminUserId, 'mailbox.send_undone', mailboxId, { outboxId }, context);
+			return { draftId: cancelled.draftId };
+		});
 	}
 
 	/** What became of a queued message, for the "Sent" or "Not sent" note after the countdown. */
@@ -453,48 +529,63 @@ export class InboxService {
 	async dispatchDue(now = new Date()): Promise<number> {
 		let sent = 0;
 		for (const item of await this.outbox.claimDue(now.toISOString(), 20)) {
-			if (await this.deliver(item)) sent += 1;
+			if ((await this.deliver(item)).status === 'sent') sent += 1;
 		}
 		// A sender that stopped part way (the API restarted): what happened is looked up, not guessed.
 		for (const item of await this.outbox.listByStatus('sending', 50)) {
 			const claimed = Date.parse(item.claimedAt ?? item.sendAt);
-			if (now.getTime() - claimed > OUTBOX_STALE_MS) await this.outbox.setStatus(item.id, 'uncertain');
+			if (now.getTime() - claimed > OUTBOX_STALE_MS) await this.outbox.setStatus(item, 'uncertain');
 		}
 		for (const item of await this.outbox.listByStatus('uncertain', 20)) await this.reconcile(item, now);
 		return sent;
 	}
 
-	private async deliver(item: OutboxItem): Promise<boolean> {
+	/** Sends one message, and says how it stands now; `why` is what stopped one that hasn't gone. */
+	private async deliver(item: OutboxItem): Promise<{ status: OutboxStatus; why?: unknown }> {
+		const not = async (status: Exclude<OutboxStatus, 'sent'>, attempts: number, why?: unknown) => {
+			await this.stands(item, status, attempts);
+			return { status, why };
+		};
 		let opened: Opened;
 		try {
 			// Rights are read again at the moment of sending: someone removed meanwhile sends nothing.
 			await this.requireRight(item.adminUserId, item.mailboxId, 'send');
 			opened = await this.credentialsFor(item.mailboxId);
-		} catch {
-			await this.outbox.setStatus(item.id, 'failed');
-			return false;
+		} catch (error) {
+			return not('failed', 0, error);
 		}
 		try {
 			const result = await this.books.guard(opened.mailbox, () =>
 				this.gmail.sendDraft(opened.credentials, item.draftId),
 			);
-			if (!result) {
-				// The draft is gone: sent already, or deleted in Gmail. Looked up on the next round.
-				await this.outbox.setStatus(item.id, 'uncertain');
-				return false;
-			}
-			await this.outbox.markSent(item.id, result);
+			// The draft is gone: sent already, or deleted in Gmail. Looked up on the next round.
+			if (!result) return not('uncertain', 0);
 			await this.recordQueuedSent(item, result);
-			return true;
+			return { status: 'sent' };
 		} catch (error) {
 			const status = error instanceof HttpException ? error.getStatus() : 502;
 			// Busy: Gmail refused before sending, so trying again is safe (three times at most).
-			if (status === 429) await this.outbox.setStatus(item.id, item.attempts >= 2 ? 'failed' : 'queued', 1);
+			if (status === 429) return not(item.attempts >= 2 ? 'failed' : 'queued', 1, error);
 			// No answer: it may have gone. Checked in Sent before anything is tried again.
-			else if (status >= 500) await this.outbox.setStatus(item.id, 'uncertain', 1);
-			else await this.outbox.setStatus(item.id, 'failed', 1);
-			return false;
+			const unanswered = status >= 500 && (error as Error).message !== GMAIL_REFUSED;
+			return not(unanswered ? 'uncertain' : 'failed', 1, error);
 		}
+	}
+
+	/** A mail that won't go: its purchase order no longer says it did. */
+	private async takeBack({ meta: { order } }: OutboxItem, context: TransactionContext): Promise<void> {
+		if (order) await this.unsentOrders?.takeBack(order, context);
+	}
+
+	/**
+	 * Moves a message on from where it was read. One that won't go is taken back from its purchase order in the same step;
+	 * one that somebody else moved meanwhile is theirs to settle.
+	 */
+	private stands(item: OutboxItem, status: Exclude<OutboxStatus, 'sent'>, attempts = 0): Promise<void> {
+		return this.books.inOneStep(async (context) => {
+			const moved = await this.outbox.setStatus(item, status, attempts, context);
+			if (moved && (status === 'failed' || status === 'gone')) await this.takeBack(item, context);
+		});
 	}
 
 	/**
@@ -508,18 +599,17 @@ export class InboxService {
 				this.gmail.findByMessageId(credentials, item.messageId),
 			);
 			if (found) {
-				await this.outbox.markSent(item.id, found);
 				await this.recordQueuedSent(item, found);
 				return;
 			}
 			const draft = await this.books.guard(mailbox, () => this.gmail.getDraft(credentials, item.draftId));
 			if (draft) {
-				await this.outbox.setStatus(item.id, item.attempts >= 3 ? 'failed' : 'queued');
+				await this.stands(item, item.attempts >= 3 ? 'failed' : 'queued');
 				return;
 			}
 			// Gmail's search can lag a few seconds behind a send, so "gone" waits a minute.
 			if (now.getTime() - Date.parse(item.claimedAt ?? item.sendAt) > OUTBOX_GONE_AFTER_MS) {
-				await this.outbox.setStatus(item.id, 'gone');
+				await this.stands(item, 'gone');
 			}
 		} catch {
 			// Gmail is not answering: it stays uncertain and is looked at again on the next round.
@@ -533,12 +623,22 @@ export class InboxService {
 		return this.credentials(mailbox);
 	}
 
+	/**
+	 * Gmail has sent it: the row says so in one step with the line that names who sent it. A stop before that leaves the
+	 * row `sending`, and the next rounds find the message in Sent. One that is marked already has its line. A purchase
+	 * order's mail never waited for Undo, so its line doesn't say so.
+	 */
 	private recordQueuedSent(item: OutboxItem, sent: { id: string; threadId: string }): Promise<void> {
-		return this.books.record(item.adminUserId, MESSAGE_SENT, item.mailboxId, {
-			...item.meta,
+		const { order, ...counts } = item.meta;
+		const facts = {
+			...counts,
 			gmailMessageId: sent.id,
 			threadId: sent.threadId,
-			undoable: true,
+			...(order ? {} : { undoable: true }),
+		};
+		return this.books.inOneStep(async (context) => {
+			if (!(await this.outbox.markSent(item.id, sent, context))) return;
+			await this.books.record(item.adminUserId, MESSAGE_SENT, item.mailboxId, facts, context);
 		});
 	}
 
@@ -857,7 +957,7 @@ export class InboxService {
 		if (!(error instanceof HttpException) || error.getStatus() !== 502) return;
 		const sendAs = await this.gmail.listSendAs(credentials).catch(() => null);
 		if (!sendAs || sendAs.some((entry) => entry.address === address)) return;
-		await this.mailboxes.save({ ...mailbox, sendAs });
+		await this.mailboxes.change(mailbox, { sendAs });
 		throw new BadRequestException(accountsRefusal('from_not_allowed'));
 	}
 
@@ -884,7 +984,7 @@ export class InboxService {
 	private async credentials(mailbox: Mailbox): Promise<Opened> {
 		const refreshToken = await this.tokens.get(mailbox.id);
 		if (!refreshToken) {
-			await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+			await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
 			throw needsReconnect(mailbox.address);
 		}
 		return { mailbox, credentials: { address: mailbox.address, refreshToken } };

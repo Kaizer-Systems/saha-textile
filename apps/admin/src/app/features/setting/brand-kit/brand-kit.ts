@@ -8,7 +8,10 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BrandGateway } from '@core/brand/brand.gateway';
 import { applyThemeColor } from '@core/brand/theme-color';
 import { MediaGateway } from '@core/media/media.gateway';
+import { pictureById } from '@core/media/saved-pictures';
+import { OpenedRecord } from '@core/state/opened-record';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -22,7 +25,7 @@ import type {
 	BrandAppStore,
 	BrandLoader,
 	BrandLogoSet,
-	BrandSettings,
+	BrandSettingsWrite,
 	BrandSocialNetwork,
 } from '@saha-textile/contracts';
 
@@ -91,6 +94,8 @@ export class BrandKit implements OnDestroy {
 	private readonly fb = inject(FormBuilder).nonNullable;
 	private readonly page = inject(DOCUMENT);
 
+	/** Saved whole: before it is read, or unread, a save would empty every logo, link and colour. */
+	readonly opened = new OpenedRecord();
 	readonly networks = NETWORKS;
 	readonly stores = STORES;
 
@@ -127,8 +132,12 @@ export class BrandKit implements OnDestroy {
 	readonly loaders = signal<BrandLoader[]>([]);
 	readonly loaderUrls = signal<Record<string, string>>({});
 
+	/** The kit's `updatedAt` as the form was filled from it: the save names it, so somebody else's newer one stays. */
+	private expectedUpdatedAt: string | null = null;
+	readonly saving = signal(false);
+
 	constructor() {
-		this.gateway.settings().subscribe((value) => {
+		this.opened.read(this.gateway.settings()).subscribe((value) => {
 			this.form.patchValue(value);
 			const versions = value.imageVersions ?? {};
 			for (const slot of SET_SLOTS) {
@@ -142,6 +151,7 @@ export class BrandKit implements OnDestroy {
 			this.loaders.set(value.loaders ?? []);
 			this.loaderUrls.set(value.loaderUrls ?? {});
 			this.savedAdminColour = value.adminThemeColor;
+			this.expectedUpdatedAt = value.updatedAt;
 		});
 	}
 
@@ -174,11 +184,12 @@ export class BrandKit implements OnDestroy {
 		versions: Readonly<Record<string, string>> = {},
 	) {
 		if (assetId)
-			this.media
-				.get(assetId)
-				.subscribe((image) =>
+			this.media.get(assetId).subscribe({
+				next: (image) =>
 					target.set(versions[assetId] ? ({ ...image, versionId: versions[assetId] } as IAttachment) : image),
-				);
+				// It stays saved, so its tile shows there is one: whoever sees it can take it off.
+				error: () => target.set(pictureById(assetId, versions[assetId])),
+			});
 	}
 
 	/** Keeps the version a picture was chosen with (media step 4d). */
@@ -254,17 +265,27 @@ export class BrandKit implements OnDestroy {
 	}
 
 	save() {
+		if (this.opened.waiting() || this.saving()) return;
 		if (!this.appLinksReady()) {
 			this.notifier.showError(this.transloco.translate('app_link_check_first'));
 			return;
 		}
-		this.gateway.save({ ...this.form.getRawValue(), loaders: this.loaders() } as BrandSettings).subscribe({
-			next: () => {
+		const { expectedUpdatedAt } = this;
+		const kit = { ...this.form.getRawValue(), loaders: this.loaders(), expectedUpdatedAt } as BrandSettingsWrite;
+		this.saving.set(true);
+		this.gateway.save(kit).subscribe({
+			next: ({ updatedAt }) => {
+				this.saving.set(false);
+				this.expectedUpdatedAt = updatedAt;
 				this.savedAdminColour = this.form.controls.adminThemeColor.value;
 				void this.queryClient.invalidateQueries({ queryKey: ['brand'] });
 				this.notifier.showSuccess(this.transloco.translate('brand_saved'));
 			},
-			error: () => this.notifier.showError(this.transloco.translate('brand_rejected')),
+			error: (error: unknown) => {
+				this.saving.set(false);
+				// The one notice for a failed call has said which address is wrong, or that somebody else saved first.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('brand_rejected'));
+			},
 		});
 	}
 }

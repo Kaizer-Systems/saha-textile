@@ -3,7 +3,7 @@ title: Live CA questionnaire
 description: How the portal's live questionnaire works, where its questions and answers come from, how people sign in, and how to run it on the Mac.
 status: implemented
 audience: [operator, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/portal-service
     - apps/developer-portal/src/components/CaQuestionnaire
@@ -12,6 +12,7 @@ source_of_truth:
     - scripts/ca-questionnaire/live-questions.mjs
     - scripts/ca-questionnaire/live-links.json
     - scripts/ca-questionnaire/live-boxes.mjs
+    - scripts/ca-questionnaire/pictures.mjs
     - scripts/serve-developer-portal-persistent.mjs
     - docs/engineering-live-context/questions-for-our-ca.mdx
     - scripts/portal/mac-door.mjs
@@ -45,6 +46,26 @@ source_of_truth:
 The questions are never typed twice. The plugin reads the round pages in `docs/engineering-live-context` at every portal build, so a reworded question shows on the live page with the next build. Each question has a key (`r2:A1.1`, `r4:W1.2`), its options (a part and a letter, such as `ia`), the empty table cells to fill in, and a hash of its words. An answer keeps the hash it was given for: when the words change, the card says the question was reworded until someone saves again.
 
 With all questions showing, the page holds every word of the round page: its opening, each section's own text and headings, and a section that only tells something and asks nothing. Under Unanswered or Answered, each question that shows brings the opening of its section and its heading with it. `scripts/ca-questionnaire/live-questions.test.mjs` compares the round pages with the questions file word by word, and `sectionParts` in `logic.ts` decides what a section shows.
+
+### Pictures
+
+A question can show pictures, as W1.18 in round 4 does. On the round page, a picture is a paragraph of its own: an image linked to itself, and under it, with no empty line between, what the picture shows.
+
+```md
+[![The form of today, with two sarees](/img/ca-questions/w1-18/form-today-desktop.webp)](/img/ca-questions/w1-18/form-today-desktop.webp)
+**Picture 1. The form today.** Staff can lower the faulty saree by at most its price.
+```
+
+Each picture is four files in `apps/developer-portal/static/img/ca-questions`, made from one original:
+
+| File                  | Used by                                  |
+| --------------------- | ---------------------------------------- |
+| `<name>-desktop.webp` | The round page, and the card's full size |
+| `<name>-tablet.webp`  | The card, which is as narrow as a tablet |
+| `<name>-phone.webp`   | The card on a phone                      |
+| `<name>-word.png`     | The Word form, which can't show WebP     |
+
+Pictures that follow each other show one at a time on the card, with Back and Next picture, or a swipe. Each opens at full size. In the Word form each is as wide as the text. A changed line under a picture rewords the question; a changed picture alone does not, so change its line too when the picture says something new. The reader refuses a picture with another name, without a description or without a line, and a test checks that all four files are there.
 
 ## Answers
 

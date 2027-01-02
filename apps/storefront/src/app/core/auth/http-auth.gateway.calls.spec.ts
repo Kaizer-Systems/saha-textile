@@ -33,13 +33,13 @@ describe('HttpStorefrontAuthGateway calls', () => {
 		gateway = TestBed.inject(HttpStorefrontAuthGateway);
 	});
 
-	it('reads the current user, and treats any failure as signed out', async () => {
+	it('reads the current user or a guest, and hands on a refusal or a missing answer', async () => {
 		get.mockReturnValueOnce(of({ user: { id: 'c1' } }));
 		await expect(firstValueFrom(gateway.currentUser())).resolves.toEqual({ id: 'c1' });
 		get.mockReturnValueOnce(of({}));
 		await expect(firstValueFrom(gateway.currentUser())).resolves.toBeNull();
 		get.mockReturnValueOnce(throwError(() => new Error('401')));
-		await expect(firstValueFrom(gateway.currentUser())).resolves.toBeNull();
+		await expect(firstValueFrom(gateway.currentUser())).rejects.toThrow('401');
 	});
 
 	it('remembers the CSRF token', async () => {

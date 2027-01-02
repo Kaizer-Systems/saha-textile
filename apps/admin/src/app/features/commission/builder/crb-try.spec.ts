@@ -23,7 +23,8 @@ const row = (id: string) => ({ id, title: `Saree ${id}`, sku: `SKU-${id}` });
 const worked = (over: object = {}) => ({ status: 'worked', totalINR: 250, lines: [], ...over });
 const refused = { error: { error: { message: 'commission_try_line_unpriced' } } };
 
-function setup(inputs: Record<string, unknown> = {}, permissions = ['cash.count']) {
+/** The page with the day its box puts in (today in India); `day` empty is before the box has. */
+function setup(inputs: Record<string, unknown> = {}, permissions = ['cash.count'], day = '2026-11-21') {
 	const gateway = { tryIt: vi.fn(() => of(worked()) as never) };
 	const products = { searchProducts: vi.fn(() => of({ items: [row('p1'), row('p2')] }) as never) };
 	TestBed.resetTestingModule();
@@ -47,6 +48,7 @@ function setup(inputs: Record<string, unknown> = {}, permissions = ['cash.count'
 	for (const [name, value] of Object.entries({ body: BODY, shops: SHOPS, ...inputs }))
 		fixture.componentRef.setInput(name, value);
 	const c = fixture.componentInstance;
+	c.saleDate.set(day);
 	const wait = (ms: number) => {
 		fixture.detectChanges();
 		vi.advanceTimersByTime(ms);
@@ -60,15 +62,20 @@ beforeEach(() => vi.useFakeTimers({ now: new Date('2026-11-20T20:00:00Z') }));
 afterEach(() => vi.useRealTimers());
 
 describe('the sale that is tried', () => {
-	it('starts at the first shop, today in India, with the first products listed', () => {
-		const { c, products } = setup();
-		expect([c.locationId(), c.saleDate()]).toEqual(['loc_1', '2026-11-21']);
+	it('starts at the first shop with the first products listed, and its day is the box’s to put in', () => {
+		const { c, products } = setup({}, [], '');
+		expect([c.locationId(), c.saleDate()]).toEqual(['loc_1', '']);
 		expect(products.searchProducts).toHaveBeenCalledWith('');
 		expect(c.productOptions()).toEqual([
 			{ value: 'p1', label: 'Saree p1 · SKU-p1' },
 			{ value: 'p2', label: 'Saree p2 · SKU-p2' },
 		]);
 		expect(c.request()).toBeNull();
+		// A product picked and still no day: nothing is asked.
+		c.pick('p1');
+		expect(c.request()).toBeNull();
+		c.saleDate.set('2026-11-21');
+		expect(c.request()?.saleDate).toBe('2026-11-21');
 		expect(setup({ shops: [] }).c.locationId()).toBe('');
 	});
 

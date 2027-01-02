@@ -1,5 +1,7 @@
 import type { Address, Customer, CustomerListQuery, Paginated, CustomerStatus } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+
 /** A customer identifier that the database enforces as unique. */
 export type UniqueCustomerIdentifier = 'email' | 'phone';
 
@@ -39,6 +41,8 @@ export type CustomerUpdateInput = {
 	email?: string;
 	phone?: string | null;
 	status?: CustomerStatus;
+	/** Only for an account that is active and has no moment kept, from before it was. */
+	activatedAt?: string;
 };
 
 /**
@@ -61,6 +65,14 @@ export type SignInAddressChange = {
  */
 export interface CustomerRepository {
 	findById(id: string): Promise<Customer | null>;
+	/**
+	 * The customer as they are in this step, for a step that saves something about their email or mobile beside them. It
+	 * also writes the customer's own row, so an address changed in the same moment meets this step: one of the two runs
+	 * again and sees the other. Null when there is no such customer, or they are deleted.
+	 */
+	hold(id: string, context: TransactionContext): Promise<Customer | null>;
+	/** Those of these ids that are not deleted, whatever else their status is. */
+	findManyByIds(ids: readonly string[]): Promise<Customer[]>;
 	findByEmail(email: string): Promise<Customer | null>;
 	/**
 	 * Resolves a customer by phone number.
@@ -68,8 +80,11 @@ export interface CustomerRepository {
 	 * Phone became a first-class login credential under `DEC-SIGNUP-VERIFICATION`, so it must be
 	 * resolvable the same way an email is. Soft-deleted rows are excluded by the same partial
 	 * unique index that lets a released number be reclaimed.
+	 *
+	 * `typed` is the same phone as somebody typed it, for an account saved before numbers were read (`+4407700900123`).
+	 * With both there, the account of `phone` is the one. It is one look-up whichever of them exists.
 	 */
-	findByPhone(phone: string): Promise<Customer | null>;
+	findByPhone(phone: string, typed?: string): Promise<Customer | null>;
 	findCredentialByEmail(email: string): Promise<CustomerCredential | null>;
 	/** Paginated CRM directory with optional status filter and S1 prefix search. */
 	list(query: CustomerListQuery): Promise<Paginated<Customer>>;

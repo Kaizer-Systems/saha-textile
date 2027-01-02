@@ -3,7 +3,7 @@ title: Accounts and tax
 description: The front door of the accounts section, with the books, money, sales and purchase documents, GST, TDS and e-invoices, and the page that documents each part.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: accounts books accounting ledger vouchers bank cash settlements invoices credit notes refunds expense bills GST TDS e-invoice e-way bill returns periods locks year close reports statements transfers commission overview map
 source_of_truth:
     - apps/admin/src/app/shared/data/menu.ts
@@ -24,16 +24,17 @@ The section is for the people who keep and read the books (the accountant, the b
 
 ### The books
 
-| Page                                                              | What it answers                                                                                                             |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| [General ledger](./general-ledger.md)                             | How the chart of accounts, vouchers and their lines work, how documents post, and how months and documents are locked       |
-| [Accounts menu, lists and Overview](./accounts-lists.md)          | What the Overview, the Day book, Sales and purchases and the Vouchers tabs show, and how the voucher form works             |
-| [Accounts templates](./accounts-templates.md)                     | How charts of accounts, tax rule sets and report layouts are kept as dated templates, and how books are installed from them |
-| [Periods and locks](./periods-and-locks.md)                       | How a month is closed for staff and locked part by part, what a filed GST return shuts, and where a late document posts     |
-| [Financial statements](./financial-statements.md)                 | How the profit and loss account, the balance sheet and profit and loss by location are worked out and printed               |
-| [Reports and the report builder](./reports-and-report-builder.md) | Which reports the library holds, and how a report is built, saved and opened by others                                      |
-| [Year close](./year-close.md)                                     | Which checks a financial year passes before it closes, what the closing entries are, and where the year's profit goes       |
-| [Books import and export](./books-import-and-export.md)           | How opening balances come in from another accounting program, and how the books are exported                                |
+| Page                                                              | What it answers                                                                                                                        |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [General ledger](./general-ledger.md)                             | How the chart of accounts, vouchers and their lines work, how documents post, and how months and documents are locked                  |
+| [Accounts menu, lists and Overview](./accounts-lists.md)          | What the Overview, the Day book, Sales and purchases and the Vouchers tabs show, and how the voucher form works                        |
+| [Accounts templates](./accounts-templates.md)                     | How charts of accounts, tax rule sets and report layouts are kept as dated templates, and how books are installed from them            |
+| [Periods and locks](./periods-and-locks.md)                       | How a month is closed for staff and locked part by part, what a filed GST return shuts, and where a late document posts                |
+| [Keyed late](./keyed-late.md)                                     | Which entries were keyed long after they happened, which parcels left before their invoice, and how the accountant marks each one seen |
+| [Financial statements](./financial-statements.md)                 | How the profit and loss account, the balance sheet and profit and loss by location are worked out and printed                          |
+| [Reports and the report builder](./reports-and-report-builder.md) | Which reports the library holds, and how a report is built, saved and opened by others                                                 |
+| [Year close](./year-close.md)                                     | Which checks a financial year passes before it closes, what the closing entries are, and where the year's profit goes                  |
+| [Books import and export](./books-import-and-export.md)           | How opening balances come in from another accounting program, and how the books are exported                                           |
 
 ### Money
 

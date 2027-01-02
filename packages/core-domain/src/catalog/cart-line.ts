@@ -110,13 +110,14 @@ function baseRow(page: CatalogProductPage, variationId: string | null): BaseRow 
 /**
  * The one place a cart line gets its price. It reads the same page model the product page shows,
  * so a shopper is charged what they saw, and nothing the browser sends can change it.
+ * `sold`: it was sold already, at an amount of its own (a paper leaf's), so one without a price is read as well.
  */
-export function priceCartLine(page: CatalogProductPage, choice: CartLineChoice): CartLinePricing {
+export function priceCartLine(page: CatalogProductPage, choice: CartLineChoice, sold = false): CartLinePricing {
 	// A set (bundle builder brief, approved 2026-11-22): priced by core's engine; its pieces become children.
 	if (page.bundle) {
 		const set = priceBundleLine(page.bundle, choice.bundle ?? NO_CHOICE);
 		if (!set.ok) return { ok: false, reason: set.reason };
-		if (!hasPrice(set.totalINR)) return { ok: false, reason: 'no_price' };
+		if (!sold && !hasPrice(set.totalINR)) return { ok: false, reason: 'no_price' };
 		return {
 			ok: true,
 			line: {
@@ -143,7 +144,7 @@ export function priceCartLine(page: CatalogProductPage, choice: CartLineChoice):
 	if (!free.ok) return { ok: false, reason: free.reason };
 	const base = baseRow(page, choice.variationId);
 	if (!base) return { ok: false, reason: 'unknown_variant' };
-	if (!hasPrice(base.basePriceINR)) return { ok: false, reason: 'no_price' };
+	if (!sold && !hasPrice(base.basePriceINR)) return { ok: false, reason: 'no_price' };
 
 	const groups = page.optionGroups.filter((group) => group.role === 'named_add_on');
 	const fields = page.measurements?.fields ?? [];

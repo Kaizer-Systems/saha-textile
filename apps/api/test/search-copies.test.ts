@@ -12,7 +12,7 @@ import { MeilisearchSearch, SEARCH_COPY_LAG_GRACE_MS, searchCopyName } from '../
 const A = 'http://search-a.test';
 const B = 'http://search-b.test';
 
-type CopyMode = 'ready' | 'missing' | 'unbuilt' | 'unrecorded' | 'blank' | 'down' | 'refuses' | 'frozen';
+type CopyMode = 'ready' | 'missing' | 'unbuilt' | 'unrecorded' | 'blank' | 'down' | 'refuses' | 'frozen' | 'fills up';
 
 const reply = (status: number, body: unknown = {}) =>
 	new Response(status === 204 ? null : JSON.stringify(body), { status });
@@ -20,6 +20,7 @@ const reply = (status: number, body: unknown = {}) =>
 /** Each copy's behaviour, and every request each received. */
 function copies(modes: Record<string, CopyMode>) {
 	const calls: Array<{ copy: string; method: string; path: string; body: unknown }> = [];
+	const built: Record<string, number> = {};
 	const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {
 		const copy = [A, B].find((host) => url.startsWith(host)) as string;
 		const path = url.slice(copy.length);
@@ -49,7 +50,15 @@ function copies(modes: Record<string, CopyMode>) {
 			return reply(200, { hits: [{ id: `p-${copy}` }], estimatedTotalHits: 1 });
 		if (path === '/multi-search') return reply(200, { results: [{ copy }] });
 		if (path.startsWith('/indexes/products_v1/documents?fields=id'))
-			return reply(200, { results: [{ id: `p-${copy}` }] });
+			return reply(200, { results: [{ id: `p-${copy}` }], total: 1 });
+		if (path === '/indexes/products_v1_next/documents' && mode === 'fills up' && method === 'POST')
+			return reply(507);
+		if (path === '/indexes/products_v1_next/documents')
+			built[copy] =
+				method === 'POST' ? (built[copy] ?? 0) + (JSON.parse(String(init.body)) as unknown[]).length : 0;
+		if (path.startsWith('/indexes/products_v1_next/documents?fields=id'))
+			return reply(200, { results: [], total: built[copy] });
+		if (path === '/indexes/products_v1/documents/fetch') return reply(200, { results: [{ id: `p-${copy}` }] });
 		if (path === '/indexes?limit=1000') return reply(200, { results: [] });
 		return reply(202, { taskUid: 1 });
 	});
@@ -129,7 +138,7 @@ describe('several Meilisearch copies: writes', () => {
 	it('rebuilds the copies named, records each build in that copy, and refuses when none was built', async () => {
 		const { calls, modes } = copies({ [A]: 'ready', [B]: 'missing' });
 		const search = make();
-		await expect(search.rebuildCopies([entry('a')], [B])).resolves.toEqual([B]);
+		await expect(search.rebuildCopies([[entry('a')]], [B])).resolves.toEqual([B]);
 		expect(written(calls, '/swap-indexes')).toEqual([B]);
 		expect(written(calls, '/indexes/products_builds/documents')).toEqual([B]);
 		await search.recordCatchUp(new Date(5), [B]);
@@ -139,6 +148,13 @@ describe('several Meilisearch copies: writes', () => {
 		modes[A] = 'down';
 		modes[B] = 'down';
 		await expect(search.rebuildCopies([], [A, B])).rejects.toBeInstanceOf(SearchUnavailableError);
+	});
+
+	it('goes on with the copies that take every page, and leaves the index of the one that does not', async () => {
+		const { calls } = copies({ [A]: 'fills up', [B]: 'ready' });
+		await expect(make().rebuildCopies([[entry('a')], [entry('b')]])).resolves.toEqual([B]);
+		expect(written(calls, '/indexes/products_v1_next/documents').filter((copy) => copy === A)).toHaveLength(2);
+		expect(written(calls, '/swap-indexes')).toEqual([B]);
 	});
 
 	it('reads each copy on its own: its state, its build record and its document ids', async () => {
@@ -154,7 +170,8 @@ describe('several Meilisearch copies: writes', () => {
 		await expect(search.buildState()).rejects.toBeInstanceOf(SearchUnavailableError);
 		modes[A] = 'ready';
 		modes[B] = 'ready';
-		expect(await search.indexedIds(B)).toEqual([`p-${B}`]);
+		await expect(search.indexedIds(B).next()).resolves.toMatchObject({ value: [`p-${B}`] });
+		expect(await search.indexedAmong(['a'], B)).toEqual([`p-${B}`]);
 		expect(await search.buildRecord(B)).toBeNull();
 	});
 

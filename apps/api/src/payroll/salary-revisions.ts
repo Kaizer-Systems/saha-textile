@@ -19,7 +19,9 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	IsoDate,
 	SalaryRevisionInput,
+	AuditLog,
 	type Employee,
+	type IssuedDocument,
 	type PayrollRun,
 	type SalaryRevisionPreview,
 	type SalaryVersion,
@@ -33,6 +35,7 @@ import {
 	gratuityProvision,
 	minimumWageShortfall,
 	monthPay,
+	payInsideMonth,
 	ptPersonOf,
 	revisedCtc,
 	statePt,
@@ -55,6 +58,8 @@ import {
 	type RevisionWay,
 	type SalaryStructure,
 	type SalaryTemplateRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 	type WageHead,
 	monthPlus,
 } from '@saha-textile/core-domain';
@@ -62,6 +67,8 @@ import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { addingEachOnce, addingOnce } from '../common/once/adding-once';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -76,6 +83,7 @@ import {
 	PAYROLL_RUN_REPOSITORY,
 	SALARY_TEMPLATE_REPOSITORY,
 	ISSUED_DOCUMENT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { revisionLetterData } from '../documents/revision-letter';
@@ -88,7 +96,7 @@ import { NotPlaceBound } from '../locations/place.decorator';
 const paise = (inr: number) => Math.round(inr * 100);
 const inr = (p: number) => p / 100;
 const HEADS: readonly WageHead[] = ['basic', 'da', 'hra', 'conveyance', 'special', 'other'];
-const paiseOf = (s: Employee['structure']): SalaryStructure => ({
+export const paiseOf = (s: Employee['structure']): SalaryStructure => ({
 	basic: paise(s.basic),
 	da: paise(s.da),
 	hra: paise(s.hra),
@@ -96,7 +104,7 @@ const paiseOf = (s: Employee['structure']): SalaryStructure => ({
 	conveyance: paise(s.conveyance),
 	other: paise(s.other),
 });
-const rupeesOf = (s: SalaryStructure): Employee['structure'] => ({
+export const rupeesOf = (s: SalaryStructure): Employee['structure'] => ({
 	basic: inr(s.basic),
 	da: inr(s.da),
 	hra: inr(s.hra),
@@ -128,11 +136,19 @@ function ownSplit(now: SalaryStructure, ctcPaise: number): CtcComponent[] {
 		.concat({ head: rest, how: 'rest', value: 0 });
 }
 
+/** A revision worked out and checked: all that its one step saves. */
+interface ReadyRevision {
+	readonly employee: Employee;
+	readonly lines: readonly AuditLog[];
+	readonly letter: IssuedDocument | null;
+}
+
 /**
  * Revising one person's pay (brief 26 SR2, SR4; approved 2026-11-26): four ways in (a %, an amount, a new CTC kept
  * locked, the heads typed), the person's structure splitting the new CTC, heads typed over after, a breakup of now
- * and new, arrears for months already paid, and the checks. Accept keeps the old salary as a dated version, saves the
- * new one from its day, and writes the audit record; a decrease needs the person's agreement or notice.
+ * and new, arrears for months already paid, and the checks. Accept keeps the old salary as a dated version and saves the
+ * new one from its day, its line in the edit log and its letter with it in one step; a decrease needs the person's
+ * agreement or notice.
  */
 @Injectable()
 export class SalaryRevisionsService {
@@ -166,6 +182,8 @@ export class SalaryRevisionsService {
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** The one accepting, named as Users names them: their display name, else username, else email; '' if unknown. */
@@ -204,7 +222,12 @@ export class SalaryRevisionsService {
 		const location = (await this.locations.list()).find((l) => l.id === e.locationId);
 		return revisionLetterData({
 			// Locations brief §9b: the person's work location.
-			seller: await formats.sellerOf({ doc: 'revisionLetter', id: null, locationId: e.locationId ?? null }),
+			seller: await formats.sellerOf({
+				doc: 'revisionLetter',
+				id: null,
+				locationId: e.locationId ?? null,
+				issuedAt: null,
+			}),
 			employee: e,
 			locationName: location?.name ?? '',
 			before: before.structure,
@@ -213,11 +236,11 @@ export class SalaryRevisionsService {
 		});
 	}
 
-	/** N12: keep the letter of a revision just accepted, on the format in use, as issued. */
-	private async issueLetter(e: Employee, before: SalaryVersion, version: SalaryVersion): Promise<void> {
-		if (!this.issued || !this.formats) return;
+	/** N12: the letter of a revision being accepted, on the format in use, kept as issued. */
+	private async letterOf(e: Employee, before: SalaryVersion, version: SalaryVersion): Promise<IssuedDocument | null> {
+		if (!this.issued || !this.formats) return null;
 		const format = await this.formats.activeFormat('revisionLetter');
-		await this.issued.save({
+		return {
 			id: `idoc_${randomUUID()}`,
 			employeeId: e.id,
 			kind: 'revisionLetter',
@@ -228,7 +251,7 @@ export class SalaryRevisionsService {
 			paper: format.paper,
 			blocks: format.blocks,
 			data: (await this.letterData(e, before, version)) as unknown as Record<string, unknown>,
-		});
+		};
 	}
 
 	/** N12: the letters issued to a person, newest first. */
@@ -322,8 +345,20 @@ export class SalaryRevisionsService {
 		// A revision starts after the last one (or after joining, before any): said here, so Revise pay and an
 		// increment cycle show it before Accept, and Accept refuses it as `revision_not_after_last`.
 		const lastFrom = e.salaryHistory?.at(-1)?.from ?? e.joinedOn;
+		// A day inside a month: the run pays that month whole on the new pay, so a cut can't start there.
+		const { joinedOn, leftOn } = e;
+		const inside = payInsideMonth({ from: input.from, now, next, joinedOn, leftOn, after: lastFrom });
 		const checks: SalaryRevisionPreview['checks'] = [
 			...(input.from <= lastFrom ? [{ code: 'not_after_last' as const, blocking: true, inr: 0 }] : []),
+			...(inside
+				? [
+						{
+							code: inside.cut ? ('cut_inside_month' as const) : ('rise_inside_month' as const),
+							blocking: inside.cut,
+							inr: inr(Math.abs(inside.fullPaise - inside.byDaysPaise)),
+						},
+					]
+				: []),
 			...(split.fits ? [] : [{ code: 'rest_below_zero' as const, blocking: true, inr: 0 }]),
 			...(decrease && !input.agreed
 				? [{ code: 'decrease_needs_agreement' as const, blocking: true, inr: 0 }]
@@ -368,6 +403,13 @@ export class SalaryRevisionsService {
 						}
 					: null,
 			checks,
+			insideMonth: inside && {
+				from: input.from,
+				daysBefore: inside.daysBefore,
+				fullINR: inr(inside.fullPaise),
+				byDaysINR: inr(inside.byDaysPaise),
+				starts: inside.starts,
+			},
 		};
 		return { preview, next, nextCtc, template, decrease };
 	}
@@ -384,6 +426,109 @@ export class SalaryRevisionsService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<Employee> {
+		const ready = await this.ready(employeeId, input, principal, now);
+		return addingOnce(
+			this.transactions,
+			'salaryRevision',
+			(context) => this.save(ready, context),
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** SR3: one row of an increment cycle, accepted as `accept` does, and found when the cycle's form had saved it. */
+	acceptRow(
+		employeeId: string,
+		input: SalaryRevisionInput,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<Employee> {
+		return addingEachOnce(
+			this.transactions,
+			'salaryRevision',
+			{ name: employeeId, contents: input },
+			(context, ready: ReadyRevision) => this.save(ready, context),
+			({ id }) => ({ id }),
+			(id) => this.accepted(id),
+			() => this.ready(employeeId, input, principal, now),
+		);
+	}
+
+	/**
+	 * PE4: what was typed on a payslip kept as the person's pay, in one step: the new salary where a head was typed (as
+	 * `accept` saves it), and an advance's instalment. Found when the same press had saved it.
+	 */
+	keepFigures(
+		employeeId: string,
+		typed: { revision: SalaryRevisionInput | null; advancePerMonthINR?: number },
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<Employee> {
+		return addingEachOnce(
+			this.transactions,
+			'keptFigures',
+			{ name: employeeId },
+			(context, ready: ReadyRevision) => this.save(ready, context),
+			({ id }) => ({ id }),
+			(id) => this.accepted(id),
+			() => this.figuresReady(employeeId, typed, principal, now),
+		);
+	}
+
+	private async figuresReady(
+		employeeId: string,
+		{ revision, advancePerMonthINR }: { revision: SalaryRevisionInput | null; advancePerMonthINR?: number },
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<ReadyRevision> {
+		const ready: ReadyRevision = revision
+			? await this.ready(employeeId, revision, principal, now)
+			: { employee: await this.employee(employeeId), lines: [], letter: null };
+		if (advancePerMonthINR === undefined) return ready;
+		const { employee, lines } = ready;
+		const at = now.toISOString();
+		const instalment = AuditLog.parse({
+			id: `aud_${randomUUID()}`,
+			actorUserId: principal?.userId ?? null,
+			audience: 'admin',
+			action: 'payroll.employee.details',
+			entityType: 'employee',
+			entityId: employeeId,
+			retentionTier: 'financial_security',
+			diffs: [{ field: 'advancePerMonthINR', before: employee.advancePerMonthINR, after: advancePerMonthINR }],
+			metadata: { name: employee.name },
+			createdAt: at,
+		});
+		return {
+			...ready,
+			employee: { ...employee, advancePerMonthINR, updatedAt: at },
+			lines: [...lines, instalment],
+		};
+	}
+
+	/** The person as they are now: the second answer to a revision that is saved. */
+	async accepted(employeeId: string): Promise<Employee> {
+		return this.employee(employeeId);
+	}
+
+	/** The person on their new pay, the line in the edit log and the letter, saved together or not at all. */
+	private async save({ employee, lines, letter }: ReadyRevision, context: TransactionContext): Promise<Employee> {
+		const saved = await this.employees.save(employee, employee.version, context).catch((error: unknown): never => {
+			if (error instanceof Error && error.message === 'employee_changed')
+				throw new ConflictException(accountsRefusal('employee_changed'));
+			throw error;
+		});
+		for (const line of lines) await this.audit.append(line, context);
+		if (letter) await this.issued?.save(letter, context);
+		return saved;
+	}
+
+	/** Works a revision out and checks it, up to what is saved. */
+	private async ready(
+		employeeId: string,
+		input: SalaryRevisionInput,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<ReadyRevision> {
 		const e = await this.employee(employeeId);
 		await this.dates?.check('payChange.from', input.from, {
 			person: datePersonOf(principal),
@@ -426,25 +571,15 @@ export class SalaryRevisionsService {
 			// XA-D4: kept as chosen, by the one who accepted it (named as Users names them), and fixed from now on.
 			...(extraINR > 0 ? { arrearsOn: input.arrearsOn, acceptedByName: await this.nameOf(principal) } : {}),
 		};
-		let saved: Employee;
-		try {
-			saved = await this.employees.save(
-				{
-					...e,
-					structure: version.structure,
-					ctcYearINR,
-					templateId: w.template?.id ?? e.templateId ?? null,
-					salaryHistory: [...history, version],
-					updatedAt: at,
-				},
-				e.version,
-			);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'employee_changed')
-				throw new ConflictException(accountsRefusal('employee_changed'));
-			throw error;
-		}
-		await this.audit.append({
+		const employee: Employee = {
+			...e,
+			structure: version.structure,
+			ctcYearINR,
+			templateId: w.template?.id ?? e.templateId ?? null,
+			salaryHistory: [...history, version],
+			updatedAt: at,
+		};
+		const line: AuditLog = {
 			id: `aud_${randomUUID()}`,
 			actorUserId: version.acceptedBy,
 			targetUserId: null,
@@ -469,9 +604,12 @@ export class SalaryRevisionsService {
 			ipHash: null,
 			userAgentHash: null,
 			createdAt: at,
-		});
-		await this.issueLetter(saved, history.at(-1) as SalaryVersion, version);
-		return saved;
+		};
+		return {
+			employee,
+			lines: [line],
+			letter: await this.letterOf(employee, history.at(-1) as SalaryVersion, version),
+		};
 	}
 
 	/**
@@ -513,7 +651,7 @@ export class SalaryRevisionsService {
 )
 @Controller('admin/payroll/employees/:id/revision')
 export class SalaryRevisionsController {
-	constructor(private readonly revisions: SalaryRevisionsService) {}
+	constructor(readonly revisions: SalaryRevisionsService) {}
 
 	@Post('preview')
 	@RequirePermissions('payroll.edit')
@@ -550,6 +688,7 @@ export class SalaryRevisionsController {
 	}
 
 	@Post()
+	@AddsOnce<SalaryRevisionsController>('salaryRevision', ({ revisions }, { id }) => revisions.accepted(id))
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollRevisionAccept', summary: 'Accept a pay revision (SR2)' })
 	accept(

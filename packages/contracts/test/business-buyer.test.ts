@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { CheckoutBuyer, CheckoutPlace, CheckoutRequest, OrderBuyer, TaxInvoiceParty } from '../src/index';
+import {
+	BuyerSearchQuery,
+	CheckoutBuyer,
+	CheckoutPlace,
+	CheckoutRequest,
+	CustomerBuyerQuery,
+	LIST_IDS_MAX,
+	OrderBuyer,
+	TaxInvoiceParty,
+} from '../src/index';
 
 /** Buying as a business at the shop checkout (owner OD7, 27 Nov). */
 
@@ -60,5 +69,20 @@ describe('paying with the wallet at the shop (review B11)', () => {
 				CheckoutPlace.safeParse({ ...place, useWallet, expected: { total: 100, walletTakes: 50 } }).success,
 			).toBe(true);
 		}
+	});
+});
+
+describe('finding the buyers a form offers or has saved', () => {
+	it.each([
+		['businesses', BuyerSearchQuery],
+		['customers', CustomerBuyerQuery],
+	])('asks for %s by what is typed, or by the ids already saved, up to one read’s limit', (_name, query) => {
+		expect(query.parse({ q: ' asha ' })).toEqual({ q: 'asha', limit: 10 });
+		expect(query.parse({ q: 'asha', limit: '25' })).toEqual({ q: 'asha', limit: 25 });
+		expect(query.parse({ ids: 'b1,b2,b1' })).toEqual({ ids: ['b1', 'b2'] });
+		const ids = (count: number) => Array.from({ length: count }, (_, at) => `b${at}`).join(',');
+		expect(query.safeParse({ ids: ids(LIST_IDS_MAX) }).success).toBe(true);
+		for (const wrong of [{ ids: ids(LIST_IDS_MAX + 1) }, { ids: '' }, { q: ' ' }, { q: 'a', limit: 26 }, {}])
+			expect(query.safeParse(wrong).success).toBe(false);
 	});
 });

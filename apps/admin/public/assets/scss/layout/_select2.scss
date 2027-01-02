@@ -26,6 +26,12 @@
 		}
 	}
 
+	// The arrow lies over the end of the box: a long value stops before it, and a list standing in a line is never only
+	// as wide as its word. (The calling code beside a phone number has a width of its own.)
+	&:not(.intl-tel-input) .select2-selection--single .select2-selection__rendered {
+		margin-inline-end: 24px;
+	}
+
 	.select2-dropdown {
 		top: -10px;
 	}

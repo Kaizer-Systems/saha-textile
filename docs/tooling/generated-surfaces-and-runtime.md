@@ -3,7 +3,7 @@ title: Generated surfaces and persistent portal runtime
 description: How Storybook, TypeDoc, Scalar, the database catalogue and the route inventory are built and served.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/developer-portal
     - apps/developer-portal-storybook
@@ -48,7 +48,7 @@ Every tool has a Docusaurus bridge page. The Tools menu opens that page, and its
 corepack pnpm docs:routes
 ```
 
-`scripts/portal/route-inventory.mjs` reads every controller in `apps/api/src` through `scripts/api-controllers.mjs`, the reader that `check:route-authorization` and `check:route-contracts` also use, and formats the page with the repository's Prettier settings. The words around the tables, the rule that puts each route in its group, and the purposes that replace a route's summary are in `scripts/portal/route-inventory-text.md`; the comment at the top of the script explains that file. A route that no group's rule takes, or a purpose for a route that was removed, stops the command and leaves the page as it was.
+`scripts/portal/route-inventory.mjs` reads every controller in `apps/api/src` through `scripts/api-controllers.mjs`, the reader that `check:route-authorization`, `check:route-contracts`, `check:adds-once` and `check:day-rules` also use, and formats the page with the repository's Prettier settings. The words around the tables, the rule that puts each route in its group, and the purposes that replace a route's summary are in `scripts/portal/route-inventory-text.md`; the comment at the top of the script explains that file. A route that no group's rule takes, or a purpose for a route that was removed, stops the command and leaves the page as it was.
 
 `pnpm check:route-inventory`, part of `pnpm lint` and `pnpm lint:shop`, fails when the page differs from what `docs:routes` would write. It names each route added, removed or changed, or the first line whose words differ, and asks you to run `docs:routes`. The page's `last_verified` date stays while nothing else on it changes, and becomes the day of the rewrite when something does.
 
@@ -82,7 +82,7 @@ The tools open dark, like the portal. Storybook's `managerHead` and `previewHead
 
 ## Storybook coverage
 
-Stories render real Angular classes. `scripts/check-component-coverage.mjs` scans both applications and runs before Storybook development, the Storybook build, its type check and its lint, and again in the persistent portal's build:
+Stories render real Angular classes. `apps/developer-portal-storybook/scripts/check-component-coverage.mjs` scans both applications and runs before Storybook development, the Storybook build, its type check and its lint, and again in the persistent portal's build:
 
 ```bash
 corepack pnpm --filter @saha-textile/developer-portal-storybook check:coverage
@@ -91,6 +91,8 @@ corepack pnpm --filter @saha-textile/developer-portal-storybook check:coverage
 A component is reusable when it sits under `shared/ui/`, under `layout/`, or in a `widgets/` folder of the storefront or admin. The gate follows the imports of every `*.stories.ts` file, and fails with the list of reusable components that no story reaches. The shop and the admin each need a story for every one of theirs. Route shells and pages that only coordinate navigation or server state belong in integration and Playwright tests. A feature component outside those folders gets a story when it has a meaningful visual state on its own.
 
 Deterministic state and query shims supply data without live services. Shared preview providers supply routing, translations, NgRx state, TanStack Query, ng-bootstrap, HTTP data, currency formatting and no-op animations.
+
+Both applications use the same import names, such as `@data-access/…`. A running Storybook opens the file of the application the importing file belongs to. The type check can't tell them apart and takes the storefront's file first. A module of which the admin needs more is therefore named under `paths` in both `tsconfig.json` and `tsconfig.typecheck.json`.
 
 Loading stories are deliberately permanent, because they show the loading UI itself. They sit under **Feedback** or **Skeletons**, and their names say they are placeholders.
 
@@ -192,6 +194,6 @@ A successful sign-in sets the session-only cookie `st_portal_session` as `HttpOn
 
 ## Limitations
 
-- The local server is for one user on one machine. It has no user store and no connection to the Saha Textile API.
+- The local server is for one user on one machine. Its logins are those of `pnpm portal:logins`, and it has no connection to the Saha Textile API.
 - Most answers in the OpenAPI document have no schema. See [OpenAPI and Scalar](/api/openapi-and-scalar#limitations) and [Transactions and generated catalogue](/database/transactions-and-generation#limitations).
 - A sandbox that blocks local listening can make Storybook report `expected options to have a port`, even though its configuration is valid.

@@ -3,7 +3,6 @@ import { Component, type TemplateRef, computed, inject, signal, viewChild } from
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { lastDayOf, lastMomentOf } from '@saha-textile/core-domain/days';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
@@ -19,6 +18,7 @@ import {
 } from '@core/media-library/media-library.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { MEDIA_LIBRARY_KEY } from '@data-access/queries/media-library.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
@@ -51,6 +51,7 @@ export class FmShare {
 	private readonly gateway = inject(MediaLibraryGateway);
 	private readonly queries = inject(QueryClient);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	private readonly auth = inject(AuthStore);
 	/**
 	 * Making a link, changing its end and stopping it ask Make share links since 23 Dec 2026 (they asked Edit files
@@ -212,6 +213,6 @@ export class FmShare {
 
 	private words(error: unknown): string {
 		const refused = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
-		return refused ?? readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed');
+		return refused ?? this.errors.getClientErrorMessage(error, 'fm_action_failed');
 	}
 }

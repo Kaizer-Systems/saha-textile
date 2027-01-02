@@ -178,7 +178,10 @@ test('links: each linked server gets its certificate and settings, and nginx -t 
 		writeFileSync(join(s.root, 'docker/production/parts/link.yaml'), '    image: nginx:one\n');
 		writeFileSync(
 			join(s.root, LAYOUTS_DIR, 'production.yaml'),
-			grouped.replace(/ {2}web-1: .*\n/, '').replace('[api, worker]', '[api, worker, shop, admin]'),
+			// Every app part on one server at its scaling maximum needs 8 GB.
+			grouped
+				.replace(/ {2}web-1: .*\n/, '')
+				.replace(/(app-1: .*)s-2vcpu-4gb(.*)\[api, worker\]/, '$1s-4vcpu-8gb$2[api, worker, shop, admin]'),
 		);
 		const one = collect();
 		assert.equal(checkLinks({ ...one, root: s.root, run: () => ({ status: 0, stdout: '', stderr: '' }) }), 0);

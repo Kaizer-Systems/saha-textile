@@ -44,15 +44,24 @@ export type GovCorrectionReturn = z.infer<typeof GovCorrectionReturn>;
 /** A financial year's name: `2023-24`, or `2026` for a year starting in January. */
 const YearLabel = z.string().regex(/^\d{4}(-\d{2})?$/, { message: 'year_shape' });
 
+/** The same as it is written: a name of two years names two that follow each other, so 2026-99 is none. */
+const YearWrite = YearLabel.refine(
+	(year) => year.length === 4 || (Number(year.slice(0, 4)) + 1) % 100 === Number(year.slice(5)),
+	{ message: 'year_shape' },
+);
+
+const periodNamed = (year: typeof YearLabel) =>
+	z.discriminatedUnion('kind', [
+		z.object({ kind: z.literal('year'), year }),
+		z.object({ kind: z.literal('quarter'), year, quarter: z.number().int().min(1).max(4) }),
+		z.object({
+			kind: z.literal('month'),
+			month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month_shape' }),
+		}),
+	]);
+
 /** The period it belongs to: a financial year, a quarter of one, or a month. */
-export const GovCorrectionPeriod = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('year'), year: YearLabel }),
-	z.object({ kind: z.literal('quarter'), year: YearLabel, quarter: z.number().int().min(1).max(4) }),
-	z.object({
-		kind: z.literal('month'),
-		month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month_shape' }),
-	}),
-]);
+export const GovCorrectionPeriod = periodNamed(YearLabel);
 export type GovCorrectionPeriod = z.infer<typeof GovCorrectionPeriod>;
 
 const Paise = z.number().int().nonnegative().max(10_000_000_000_000);
@@ -169,7 +178,7 @@ export type GovCorrection = z.infer<typeof GovCorrection>;
 export const GovCorrectionWrite = z.object({
 	tax: GovCorrectionTax,
 	form: GovCorrectionForm,
-	period: GovCorrectionPeriod,
+	period: periodNamed(YearWrite),
 	returnType: GovCorrectionReturn.nullable().default(null),
 	foundBy: GovCorrectionFoundBy,
 	order: GovCorrectionOrder.nullable().default(null),

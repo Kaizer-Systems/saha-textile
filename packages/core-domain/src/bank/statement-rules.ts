@@ -118,26 +118,41 @@ export function statementLines(
 	return { lines, problems };
 }
 
-/** What makes a line the same line when a statement is imported again. */
-export function lineKey(line: Pick<ParsedLine, 'date' | 'outPaise' | 'inPaise' | 'reference' | 'description'>): string {
-	const text = (line.reference || line.description).replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 60);
+type LineSaid = Pick<ParsedLine, 'date' | 'outPaise' | 'inPaise' | 'reference' | 'description'>;
+
+/** What makes a line the same line when a statement is imported again: its whole text, never only its start. */
+export function lineKey(line: LineSaid): string {
+	const text = (line.reference || line.description).replace(/\s+/g, ' ').trim().toUpperCase();
 	return `${line.date}|${line.outPaise}|${line.inPaise}|${text}`;
 }
 
 /**
- * Audit 2, B-08 (12 Dec 2026): each line's key in one file, a repeat of the same key numbered (`…|#2`, `…|#3`), so two
+ * For each line of a file, the key to save it under, or null when the account holds it already (`stored`: its saved lines
+ * on the file's days). Audit 2, B-08 (12 Dec 2026): a repeat of the same line is numbered (`…|#2`, `…|#3`), so two
  * genuine identical lines (two ATM withdrawals of ₹500 on one day) are both kept, while the same file imported again,
  * or a later file that holds the same day's lines, still finds every line it already has.
+ *
+ * Held is asked of what the saved lines say, not of the keys they were saved under: until 31 Dec 2026 a key held only the
+ * first 60 letters of the text, so a line that differed after them was taken for one already held and left out.
  */
-export function lineKeys(
-	lines: readonly Pick<ParsedLine, 'date' | 'outPaise' | 'inPaise' | 'reference' | 'description'>[],
-): string[] {
-	const counts = new Map<string, number>();
+export function newLineKeys(
+	lines: readonly LineSaid[],
+	stored: readonly (LineSaid & { key: string })[],
+): (string | null)[] {
+	const held = new Map<string, number>();
+	for (const line of stored) held.set(lineKey(line), (held.get(lineKey(line)) ?? 0) + 1);
+	const taken = new Set(stored.map((line) => line.key));
 	return lines.map((line) => {
-		const key = lineKey(line);
-		const n = (counts.get(key) ?? 0) + 1;
-		counts.set(key, n);
-		return n === 1 ? key : `${key}|#${n}`;
+		const said = lineKey(line);
+		const left = held.get(said);
+		if (left) {
+			held.set(said, left - 1);
+			return null;
+		}
+		let key = said;
+		for (let n = 2; taken.has(key); n++) key = `${said}|#${n}`;
+		taken.add(key);
+		return key;
 	});
 }
 

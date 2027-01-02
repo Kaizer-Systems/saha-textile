@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 import { type AdminApi, indianToday, type Json, UPI_METHOD } from './business-setup';
 import { withDatabase } from './database';
-import { ADMIN, typeInPicker } from './support';
+import { ADMIN, openDropdown, pickFrom, typeInPicker } from './support';
 
 /**
  * An order worked through the admin API, for the specs that look at what comes after: placed for one piece, packed from
@@ -15,7 +15,8 @@ export interface StockOutNote {
 	id: string;
 	status: string;
 	revision: number;
-	rows: Array<{ rowId: string; check: string }>;
+	locationId: string;
+	rows: Array<{ rowId: string; variantId: string; check: string }>;
 }
 
 /** Who buys, and where it goes: a person's or a business's saved address. */
@@ -23,6 +24,9 @@ export interface OrderFor {
 	buyer: { kind: 'person'; customerId: string } | { kind: 'business'; businessId: string };
 	savedAddressId: string;
 	productId: string;
+	/** Other products on the same order, one piece of each unless said. */
+	also?: Array<{ productId: string; quantity?: number }>;
+	couponCodes?: string[];
 	/** Rupees unless said. */
 	currency?: string;
 }
@@ -60,7 +64,7 @@ export const paidByCheque = (amountINR: number): Json => ({
 });
 
 /**
- * An order for one piece, placed by staff; its id. It is paid in full by UPI, at the total the checkout's quote gives,
+ * An order for one piece, with the other products asked for, placed by staff; its id. It is paid in full by UPI, at the total the checkout's quote gives,
  * unless another payment is given: one worked from that total, or one of its own.
  */
 export async function placeOrder(
@@ -73,11 +77,16 @@ export async function placeOrder(
 		cart: {
 			buyer: order.buyer,
 			currency: order.currency ?? 'INR',
-			lines: [{ productId: order.productId, variationId: null, quantity: 1, addons: [] }],
+			lines: [{ productId: order.productId }, ...(order.also ?? [])].map((line) => ({
+				productId: line.productId,
+				variationId: null,
+				quantity: 'quantity' in line ? (line.quantity ?? 1) : 1,
+				addons: [],
+			})),
 		},
 		billing: null,
 		indianInvoiceAddress: null,
-		couponCodes: [],
+		couponCodes: order.couponCodes ?? [],
 		payment: pay,
 		comment: null,
 		idempotencyKey: `e2e-order-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
@@ -93,6 +102,38 @@ export async function placeOrder(
 }
 
 /**
+ * Picks the shop's own UPI on a payment screen. In a shop with one location the screen knows where the money is taken; with
+ * more of them, which another spec may add at any moment, someone on "All locations" says it first. "Not at a store"
+ * stands in that list whatever the shop's locations are (a warehouse is not among them), and it is what this payment is:
+ * sent to the UPI ID on the shop's invoices.
+ */
+export async function takeByUpi(on: Page | Locator, form: 'pay_ck' | 'pay' | 'receipt' = 'pay_ck'): Promise<void> {
+	const where = on.locator(`#${form}_place`);
+	// Create order draws its own cards; the pop-ups share theirs.
+	const upi = on.locator(form === 'pay_ck' ? `#pay_${UPI_METHOD}` : `#${form}_method_${UPI_METHOD}`);
+	await expect(where.or(upi).first()).toBeVisible();
+	if (await where.isVisible()) await pickFrom(where, 'Not at a store');
+	await upi.check();
+}
+
+/**
+ * The buyer's list on Create order. It has no name of its own, so it is found by the field it stands in, whose label
+ * offers "Add customer" or "Add business"; the currency stands beside it as the same kind of list.
+ */
+export const buyerList = (page: Page): Locator =>
+	page
+		.locator('app-order-buyer-card .col-xl-4', { has: page.locator('#order_add_customer, #order_add_business') })
+		.locator('select2');
+
+/** Picks the buyer on Create order by email, from the row that shows `shown`. A closed list keeps its search box too. */
+export async function pickBuyer(page: Page, email: string, shown = email): Promise<void> {
+	const buyers = buyerList(page);
+	await openDropdown(buyers);
+	await typeInPicker(page, email, buyers.locator('.select2-search__field'));
+	await buyers.locator('.select2-results__option', { hasText: shown }).click();
+}
+
+/**
  * Create order on its screens, up to its last button: one piece for a seeded shopper, paid in full by UPI. Hands back
  * the button that places it.
  */
@@ -100,17 +141,44 @@ export async function checkoutByUpi(page: Page, customerId: string, reference: s
 	await page.goto(`${ADMIN}/order/create`);
 	await page.waitForLoadState('networkidle');
 	const buyer = await withDatabase((db) => db.collection('customers').findOne({ _id: customerId as never }));
-	await page.locator('app-order-buyer-card .select2-selection').click();
-	await typeInPicker(page, String(buyer?.['email']));
-	await page.locator('.select2-results__option', { hasText: String(buyer?.['email']) }).click();
+	await pickBuyer(page, String(buyer?.['email']));
 	await page.locator('app-order-product-card button.add-button:not([disabled])').first().click();
 	await expect(page.locator('.cart-listing li')).toHaveCount(1);
 	await page.locator('a.payment-btn', { hasText: /checkout/i }).click();
-	await page.locator(`#pay_${UPI_METHOD}`).check();
+	await takeByUpi(page);
 	await expect(page.locator('#pay_amount_ck')).not.toHaveValue('');
 	await page.locator('#pay_ref_ck').fill(reference);
 	return page.locator('button.payment-btn');
 }
+
+/** Pieces of a product put at a place, as a recount found them: a correction, never a purchase. */
+export async function stockAt(api: AdminApi, variantId: string, locationId: string, quantity: number): Promise<void> {
+	await api.ok('POST', '/admin/stock/adjustments', {
+		variantId,
+		action: 'add',
+		quantity,
+		reasonCode: 'manual_recount_correction',
+		note: 'Pieces for this test',
+		requestKey: `e2e-stock-${variantId}-${locationId}`,
+		locationId,
+	});
+}
+
+/** One mark on a stock-out note's piece, over the note as it was read; the note after it. */
+export const markPiece = (
+	api: AdminApi,
+	orderId: string,
+	note: StockOutNote,
+	rowId: string,
+	mark: Json,
+): Promise<StockOutNote> =>
+	api.ok('PUT', `/admin/orders/${orderId}/stock-out-notes/${note.id}/rows/${rowId}`, {
+		...mark,
+		revision: note.revision,
+	});
+
+/** A piece with a stain, left out of its order. */
+export const STAINED = { check: 'cant_go', reason: 'stained', comment: 'Tea stain on the pallu', outcome: 'leave_out' };
 
 /** One step of an order's status, over its newest revision. */
 export async function moveOrder(api: AdminApi, orderId: string, to: string, extra: Json = {}): Promise<void> {

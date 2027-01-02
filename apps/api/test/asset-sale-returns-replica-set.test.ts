@@ -10,7 +10,6 @@ import {
 	GstReturnFilingWrite,
 	GstReturnPrepare,
 	LocationWrite,
-	ShopDetailsWrite,
 } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +20,6 @@ import { CompanyService } from '../src/company/company.service';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { LocationsService } from '../src/locations/locations.service';
-import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { Books, bootOn, canRun, gstin, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -91,17 +89,6 @@ describe.skipIf(!canRun())('fixed assets sold with GST, in the returns', () => {
 				OWNER_ID,
 			)
 		).id;
-		await service(app, ShopDetailsService).update(
-			ShopDetailsWrite.parse({
-				legalName,
-				gstin: gstin('19', PAN),
-				address: '2 Hatibagan Road',
-				city: 'Kolkata',
-				pin: '700004',
-			}),
-			OWNER_ID,
-			{ canEdit: true },
-		);
 		await service(app, LedgerService).setUpBooks(OWNER_ID);
 		await service(app, BanksService).add(
 			BankAccountWrite.parse({

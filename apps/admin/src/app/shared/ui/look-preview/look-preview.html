@@ -34,6 +34,7 @@
 			<span
 				class="lp-dot"
 				[style.background-color]="value.hex || null"
+				[style.background-image]="value.hex | swatchFill: value.moreHex"
 			></span>
 			} @if (picture()) { @if (value.picture && value.crop) {
 			<span

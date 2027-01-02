@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { palette, tipRow, type Words } from './base';
+import { paintOf, palette, tipRow, type Words } from './base';
 import {
 	allowedTypes,
 	builderOption,
@@ -316,6 +316,12 @@ describe('builderOption: donut and treemap', () => {
 			{ name: 'Tant', value: 50, itemStyle: { color: palette(['k1', 'k2'], t).get('k2') } },
 		]);
 		expect(at(donut, 'series.0.universalTransition')).toEqual({ enabled: true, divideShape: 'clone' });
+	});
+
+	it('paints a value of several colours in all of them', () => {
+		const both = { swatch: '#000000', moreSwatches: ['#2e7d32'] };
+		const data = { ...kinds, rows: [row('black-green', 9, both)] };
+		expect(at(option('donut', data), 'series.0.data.0.itemStyle.color')).toEqual(paintOf(both));
 	});
 
 	it('draws a treemap of the same pieces with the same id, so a change of type morphs', () => {

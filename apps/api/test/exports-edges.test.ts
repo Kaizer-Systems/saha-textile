@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+
 import {
 	EXPORT_BODY_MAX_BYTES,
 	EXPORT_PDF_CELLS_MAX,
@@ -144,6 +146,42 @@ describe('a list as long as one file takes', () => {
 		expect(sheet.getColumn(2).values.slice(5)).toEqual(Array.from({ length: 1_200 }, (_, i) => dayBook(i)['c1']));
 	});
 
+	it('leaves the server free to answer others while the widths are measured and while the rows are written', async () => {
+		let turns = 0;
+		const turn = () => {
+			turns += 1;
+			next = setImmediate(turn);
+		};
+		let next = setImmediate(turn);
+		await exportXlsx(long(2_000), 'K.R. Marketing');
+		clearImmediate(next);
+		// Four pauses in each: one after every 500 rows.
+		expect(turns).toBeGreaterThanOrEqual(8);
+	});
+
+	it('makes a column as wide as its longest value shows, wherever it stands, the balance before and the totals too', async () => {
+		const amounts = (over: Partial<ExportRequest>) =>
+			request({
+				columns: [
+					{ key: 'sku', label: 'SKU', kind: 'text' },
+					{ key: 'day', label: 'Day', kind: 'date' },
+					{ key: 'paid', label: 'Paid', kind: 'money' },
+				],
+				rows: Array.from({ length: 501 }, () => ({ sku: 'SAR-1', day: '2027-03-01', paid: 5 })),
+				...over,
+			});
+		const widths = async (over: Partial<ExportRequest>) => {
+			const book = new ExcelJS.Workbook();
+			await book.xlsx.load(new Uint8Array(await exportXlsx(amounts(over), 'K.R. Marketing')).buffer);
+			return [1, 2, 3].map((n) => book.worksheets[0]?.getColumn(n).width);
+		};
+		const long = { sku: 'A saree', day: '2027-03-31', paid: 1_23_45_678.9 };
+		const wide = ['A saree'.length + 4, '31 Mar 2027'.length + 4, '₹1,23,45,678.90'.length + 4];
+		expect(await widths({})).toEqual([10, '1 Mar 2027'.length + 4, 10]);
+		expect(await widths({ opening: long })).toEqual(wide);
+		expect(await widths({ totals: long })).toEqual(wide);
+	});
+
 	it('is refused as a PDF, which is laid out whole, with the rows one takes; one that fits is drawn', async () => {
 		const renderer = { renderPdf: vi.fn(async () => new Uint8Array([1])) };
 		const audit = { append: vi.fn(async () => undefined) };
@@ -255,6 +293,8 @@ describe('a cell whose kind doesn’t match its column', () => {
 		expect(shownCell(7, column('text'))).toBe('7');
 		expect(shownCell('', column('money'))).toBe('');
 		expect(shownCell('31/03/2027', column('date'))).toBe('31/03/2027');
+		// No such month: it stays as it is written.
+		expect(shownCell('2027-13-01', column('date'))).toBe('2027-13-01');
 	});
 });
 
@@ -291,6 +331,7 @@ describe('the exports service and its route', () => {
 		const exports = { file: vi.fn(async () => file) };
 		const sent: { headers: Record<string, string>; body?: unknown } = { headers: {} };
 		const reply = {
+			raw: Object.assign(new EventEmitter(), { writableFinished: false }),
 			header(name: string, value: string) {
 				sent.headers[name] = value;
 				return reply;
@@ -303,7 +344,7 @@ describe('the exports service and its route', () => {
 		const body = request({ format: 'csv' });
 		const principal = { userId: 'adm_1' } as never;
 		await new ExportsController(exports as never).file(body, reply as never, principal);
-		expect(exports.file).toHaveBeenCalledWith(body, principal);
+		expect(exports.file).toHaveBeenCalledWith(body, principal, expect.any(Date), expect.any(AbortSignal));
 		expect(sent).toEqual({
 			headers: {
 				'Content-Type': 'text/csv; charset=utf-8',

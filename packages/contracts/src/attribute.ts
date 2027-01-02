@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { CatalogRupee, I18nString, Id, LocalizedText, Slug } from './common';
+import { CatalogRupee, filledFrom, I18nString, Id, LocalizedText, Slug } from './common';
+import { SWATCH_COLOURS_MAX } from './values';
 
 /**
  * Per-product business meaning of an option group (owner lock 2026-07-04).
@@ -62,28 +63,44 @@ export type AttributeValueType = z.infer<typeof AttributeValueType>;
 export const FacetDisplayStyle = z.enum(['checkbox', 'swatch', 'range', 'rating', 'toggle', 'chips', 'radio']);
 export type FacetDisplayStyle = z.infer<typeof FacetDisplayStyle>;
 
+/** One colour of a value. */
+export const HexColour = z.string().regex(/^#([0-9a-fA-F]{6})$/, 'must be a 6-digit hex colour');
+
+/** The colours of a value after its first (`hex`), in the order the swatch draws them; left out when it has one. */
+export const MoreHexColours = z
+	.array(HexColour)
+	.min(1)
+	.max(SWATCH_COLOURS_MAX - 1);
+
 /** One reusable term of a global attribute definition (with search aliases/transliterations). */
-export const AttributeDefinitionTerm = z.object({
-	code: z.string().min(1),
-	label: I18nString,
-	slug: Slug,
-	/** Optional second line under the name, in each language ("Medium", "Waist 29–31 in"); drawn by `size_v2`. */
-	subLabel: LocalizedText.optional(),
-	/** Required when rendered as `color_swatch` or `colour_chip`. */
-	hex: z
-		.string()
-		.regex(/^#([0-9a-fA-F]{6})$/, 'must be a 6-digit hex colour')
-		.optional(),
-	/** Required when rendered as `image_swatch` or `picture_chip`; drawn by `image_tile` and `picture_row` too. */
-	swatchAssetId: Id.optional(),
-	/** The version of the swatch picture (media brief: a place stores the photo and its version). */
-	swatchVersionId: Id.optional(),
-	aliases: z.array(z.string()).default([]),
-	/** Base/material-only term (e.g. `no_stitching`, `no_blouse`) — maps to `isBaseVariant`. */
-	isBase: z.boolean().default(false),
-	/** Kept for products already using it, but no longer offered for new ones. */
-	hidden: z.boolean().default(false),
-});
+export const AttributeDefinitionTerm = z
+	.object({
+		code: z.string().min(1),
+		label: I18nString,
+		slug: Slug,
+		/** Optional second line under the name, in each language ("Medium", "Waist 29–31 in"); drawn by `size_v2`. */
+		subLabel: LocalizedText.optional(),
+		/** Required when rendered as `color_swatch` or `colour_chip`. A value of several colours has its first here. */
+		hex: HexColour.optional(),
+		/** The second to fourth colour of a value of several ("Black and green"), drawn in the same circle. */
+		moreHex: MoreHexColours.optional(),
+		/** Required when rendered as `image_swatch` or `picture_chip`; drawn by `image_tile` and `picture_row` too. */
+		swatchAssetId: Id.optional(),
+		/** The version of the swatch picture (media brief: a place stores the photo and its version). */
+		swatchVersionId: Id.optional(),
+		aliases: z.array(z.string()).default([]),
+		/** Base/material-only term (e.g. `no_stitching`, `no_blouse`) — maps to `isBaseVariant`. */
+		isBase: z.boolean().default(false),
+		/** Kept for products already using it, but no longer offered for new ones. */
+		hidden: z.boolean().default(false),
+	})
+	.superRefine(({ hex, moreHex = [] }, ctx) => {
+		const colours = [...(hex ? [hex] : []), ...moreHex].map((colour) => colour.toLowerCase());
+		if (moreHex.length && !hex)
+			ctx.addIssue({ code: 'custom', message: 'the first colour belongs in `hex`', path: ['hex'] });
+		if (new Set(colours).size !== colours.length)
+			ctx.addIssue({ code: 'custom', message: 'a value names each colour once', path: ['moreHex'] });
+	});
 export type AttributeDefinitionTerm = z.infer<typeof AttributeDefinitionTerm>;
 
 /** Reusable filter defaults on a definition — public sidebar exposure is decided by `CategoryFacetConfig`. */
@@ -184,19 +201,23 @@ export const AddonTemplateFieldWrite = z
 	})
 	.superRefine(({ min, max, step }, ctx) => {
 		if (min === null || max === null || (min === 0 && max === 0)) return;
-		if (min >= max) ctx.addIssue({ code: 'custom', message: 'min must be below max', path: ['min'] });
+		if (min >= max) ctx.addIssue({ code: 'custom', message: 'measure_min_above_max', path: ['min'] });
 		if (step && !Number.isInteger(Number(((max - min) / step).toFixed(6)))) {
-			ctx.addIssue({ code: 'custom', message: 'the range must divide evenly by the step', path: ['step'] });
+			ctx.addIssue({ code: 'custom', message: 'measure_step_uneven', path: ['step'] });
 		}
 	});
 export type AddonTemplateFieldWrite = z.infer<typeof AddonTemplateFieldWrite>;
 
-/** A priced add-on and what it measures. Whole rupees. A product may override this amount. */
+/**
+ * A priced add-on and what it measures. Whole rupees. A product may override this amount. Its code names it, so the same
+ * route adds one and saves one: `expectedUpdatedAt` is null for a new one.
+ */
 export const AddonTemplateWrite = z.object({
 	code: z.string().min(1),
 	label: z.record(z.string(), z.string()),
 	priceINR: CatalogRupee,
 	fields: z.array(AddonTemplateFieldWrite).max(30).default([]),
 	sizeGuide: z.array(SizeGuideRow).max(20).default([]),
+	...filledFrom,
 });
 export type AddonTemplateWrite = z.infer<typeof AddonTemplateWrite>;

@@ -16,8 +16,10 @@ import type {
 	MessageOutboxClaim,
 	MessageOutboxFilter,
 	MessageOutboxRepository,
+	MessageOutcomes,
 	NotificationPlanChoices,
 	NotificationSettingsRepository,
+	NotificationTemplateChanges,
 	NotificationTemplateRepository,
 	Paginated,
 	TransactionContext,
@@ -33,6 +35,7 @@ import {
 	NotificationTemplateModel,
 	type NotificationTemplateDoc,
 } from '../models/index';
+import { insertInGroups } from '../insert-in-groups';
 import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date): string => new Date(value).toISOString();
@@ -72,6 +75,15 @@ export class MongoAuditLogRepository implements AuditLogRepository {
 		return entry;
 	}
 
+	async appendAll(entries: readonly AuditLog[], context: TransactionContext): Promise<void> {
+		await insertInGroups(
+			AuditLogModel,
+			entries,
+			({ id, createdAt, ...rest }) => ({ _id: id, ...rest, createdAt: new Date(createdAt) }),
+			sessionFrom(context),
+		);
+	}
+
 	async list(query: AuditLogListQuery): Promise<Paginated<AuditLog>> {
 		const filter: Record<string, unknown> = {};
 		if (query.actorUserId) filter.actorUserId = query.actorUserId;
@@ -102,6 +114,14 @@ export class MongoAuditLogRepository implements AuditLogRepository {
 		]);
 
 		return { items: docs.map(toAuditLog), total, page: query.page, pageSize: query.pageSize };
+	}
+
+	async findById(id: string): Promise<AuditLog | null> {
+		const doc = await AuditLogModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<AuditLogDoc>()
+			.exec();
+		return doc ? toAuditLog(doc) : null;
 	}
 
 	/** Retention job: one tier at a time, because the windows differ (7 years vs 5). */
@@ -187,11 +207,12 @@ export class MongoNotificationSettingsRepository implements NotificationSettings
 	async saveChoices(
 		row: Pick<NotificationChannelSettings, 'channel' | 'category'>,
 		choices: Partial<NotificationPlanChoices>,
+		context?: TransactionContext,
 	): Promise<NotificationChannelSettings | null> {
 		const doc = await NotificationChannelSettingsModel.findOneAndUpdate(
 			{ channel: row.channel, category: row.category },
 			{ $set: withDates(choices) },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom(context) },
 		)
 			.lean<NotificationChannelSettingsDoc>()
 			.exec();
@@ -305,8 +326,15 @@ const toTemplate = (doc: NotificationTemplateDoc): NotificationTemplate =>
 	}) as NotificationTemplate;
 
 export class MongoNotificationTemplateRepository implements NotificationTemplateRepository {
-	async findByKey(key: string, channel: NotificationChannel): Promise<NotificationTemplate | null> {
-		const doc = await NotificationTemplateModel.findOne({ key, channel }).lean<NotificationTemplateDoc>().exec();
+	async findByKey(
+		key: string,
+		channel: NotificationChannel,
+		context?: TransactionContext,
+	): Promise<NotificationTemplate | null> {
+		const doc = await NotificationTemplateModel.findOne({ key, channel })
+			.session(sessionFrom(context) ?? null)
+			.lean<NotificationTemplateDoc>()
+			.exec();
 		return doc ? toTemplate(doc) : null;
 	}
 
@@ -318,15 +346,24 @@ export class MongoNotificationTemplateRepository implements NotificationTemplate
 		return docs.map(toTemplate);
 	}
 
-	/**
-	 * Keyed by message and channel, the unique index (`once-per.ts`), so two saves of a new row racing end with one row:
-	 * MongoDB retries an upsert that meets its own duplicate on that key. A new row takes the template's id.
-	 */
 	async upsert(template: NotificationTemplate, context?: TransactionContext): Promise<NotificationTemplate> {
 		const { id, key, channel, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = template;
+		return this.saveChanges({ id, key, channel }, rest, context);
+	}
+
+	/**
+	 * Keyed by message and channel, the unique index (`once-per.ts`), so two saves of a new row racing end with one row:
+	 * MongoDB retries an upsert that meets its own duplicate on that key, and a transaction runs again. A new row takes
+	 * the id given, and what the changes don't name from the model's defaults.
+	 */
+	async saveChanges(
+		{ id, key, channel }: Pick<NotificationTemplate, 'id' | 'key' | 'channel'>,
+		changes: NotificationTemplateChanges,
+		context?: TransactionContext,
+	): Promise<NotificationTemplate> {
 		const doc = await NotificationTemplateModel.findOneAndUpdate(
 			{ key, channel },
-			{ $set: rest, $setOnInsert: { _id: id } },
+			{ $set: changes, $setOnInsert: { _id: id } },
 			{ upsert: true, setDefaultsOnInsert: true, returnDocument: 'after', session: sessionFrom(context) },
 		)
 			.lean<NotificationTemplateDoc>()
@@ -352,7 +389,7 @@ const toOutboxEntry = (doc: MessageOutboxDoc): MessageOutboxEntry =>
 		...(doc.deliveryReportedAt ? { deliveryReportedAt: iso(doc.deliveryReportedAt) } : {}),
 	}) as MessageOutboxEntry;
 
-export class MongoMessageOutboxRepository implements MessageOutboxRepository, MessageDeliveryRecorder {
+export class MongoMessageOutboxRepository implements MessageOutboxRepository, MessageDeliveryRecorder, MessageOutcomes {
 	async append(
 		entry: MessageOutboxEntry & { idempotencyKey?: string | null },
 		context?: TransactionContext,
@@ -431,6 +468,16 @@ export class MongoMessageOutboxRepository implements MessageOutboxRepository, Me
 	async findByIdempotencyKey(key: string): Promise<MessageOutboxEntry | null> {
 		const doc = await MessageOutboxModel.findOne({ idempotencyKey: key }).lean<MessageOutboxDoc>().exec();
 		return doc ? toOutboxEntry(doc) : null;
+	}
+
+	async statusesOf(idempotencyKeys: readonly string[]): Promise<Record<string, MessageOutboxEntry['status']>> {
+		const rows = await MessageOutboxModel.find(
+			{ idempotencyKey: { $in: [...idempotencyKeys] } },
+			{ idempotencyKey: 1, status: 1 },
+		)
+			.lean<Pick<MessageOutboxDoc, 'idempotencyKey' | 'status'>[]>()
+			.exec();
+		return Object.fromEntries(rows.map(({ idempotencyKey, status }) => [idempotencyKey, status]));
 	}
 
 	async updateStatus(input: {

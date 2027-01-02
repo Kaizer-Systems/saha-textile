@@ -10,6 +10,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReportsGateway } from '@core/accounts/reports.gateway';
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
@@ -157,6 +158,7 @@ describe('outstanding with ageing (U5)', () => {
 				['Shantipur Looms', 0, 250, 0, 0, 3_000, 3_250],
 				['total', 1_000, 250, 500, 0, 3_000, 4_750],
 			],
+			{ total: { sums: [1, 2, 3, 4, 5, 6] } },
 		]);
 	});
 
@@ -217,6 +219,19 @@ describe('the audit report (U8)', () => {
 			'Customer returned the order',
 		]);
 		expect(cells(rows[1])).toEqual([whenText('2026-11-24T10:45:00.000Z'), '—', '', 'period.unlocked', '—']);
+		// The document's number stays on one line, however narrow its column is.
+		expect(rows[0]?.querySelector('td:nth-child(3) .text-nowrap')?.textContent).toBe('INV/26-27/000041');
+	});
+
+	it('lets a long id of the system’s own go on a second line at its underscores, and nothing else of it', async () => {
+		const ledger = row('a3', { entityType: 'ledger', entityId: 'led_role_payment_method_clearing_pm_upi' });
+		const odd = row('a4', { entityType: 'ledger', entityId: '<b>x</b>' });
+		const { fixture } = mount(AuditPage, { audit: vi.fn(() => of({ ...AUDIT, rows: [ledger, odd] })) });
+		await settle(fixture);
+		const [cell, other] = all(fixture, 'tbody td:nth-child(3)');
+		expect(cell?.textContent).toBe('ledger led_role_payment_method_clearing_pm_upi');
+		expect(cell?.innerHTML).toBe('ledger led_<wbr>role_<wbr>payment_<wbr>method_<wbr>clearing_<wbr>pm_<wbr>upi');
+		expect(other?.textContent).toBe('ledger <b>x</b>');
 	});
 
 	it('goes back to page one on a new kind, period or search, and searches only for words typed', async () => {
@@ -231,6 +246,13 @@ describe('the audit report (U8)', () => {
 		expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
 		(el(fixture, '#audit_chip_edits') as HTMLButtonElement).click();
 		expect([page.chip(), page.page()]).toEqual(['edits', 1]);
+		// Backdated says by which levels it counts, with the way to them; no other chip does.
+		fixture.detectChanges();
+		expect(el(fixture, '#audit_backdated_levels')).toBeNull();
+		page.chip.set('backdated');
+		fixture.detectChanges();
+		expect(el(fixture, '#audit_backdated_levels a')?.getAttribute('href')).toBe('/setting/date-rules');
+		page.chip.set('edits');
 		page.page.set(3);
 		page.setPeriod({ period: 'custom', from: '2026-10-01', to: '2026-10-31' });
 		expect([page.range(), page.page()]).toEqual([{ from: '2026-10-01', to: '2026-10-31' }, 1]);
@@ -269,7 +291,11 @@ describe('the audit report (U8)', () => {
 		const { from, to } = page.range();
 		// EX1: the Export menu fetches the rows through the same code, then the CSV still writes them.
 		expect(el(fixture, '#audit_export')).not.toBeNull();
-		expect((await page.exportSource())?.fileName).toBe(`audit_${from}_${to}.csv`);
+		expect(await page.exportSource()).toMatchObject({
+			fileName: `audit_${from}_${to}.csv`,
+			days: ['2026-11-24', '2026-11-24'],
+			asked: { from, to },
+		});
 		await page.export();
 		expect(audit).toHaveBeenLastCalledWith({ from, to, chip: 'all', page: 1, pageSize: 500 });
 		expect(vi.mocked(downloadCsv).mock.lastCall).toEqual([
@@ -285,6 +311,8 @@ describe('the audit report (U8)', () => {
 				],
 				['2026-11-24 16:15:00', '', '', 'period.unlocked', ''],
 			],
+			// Too long for a PDF, it is cut after a whole day.
+			{ days: ['2026-11-24', '2026-11-24'], asked: { from, to } },
 		]);
 		page.pick('cancelled');
 		page.q.set(' Nadia ');
@@ -324,6 +352,20 @@ describe('the audit report (U8)', () => {
 		});
 		const during = await page.exportSource();
 		expect(during?.rows.map((row) => row[3])).toEqual(changes(1_204).map((row) => row.action));
+	});
+
+	it('waits out too many calls', async () => {
+		const audit = vi.fn(
+			refusedOnce(
+				(q: { page: number; pageSize?: number }) => q.pageSize === 500 && q.page === 2,
+				paged(() => changes(700)),
+			),
+		);
+		const { fixture, page } = mount(AuditPage, { audit });
+		await settle(fixture);
+		audit.mockClear();
+		expect((await page.exportSource())?.rows).toHaveLength(700);
+		expect(audit.mock.calls.map(([q]) => q.page)).toEqual([1, 2, 2]);
 	});
 
 	it('writes no file when a page can’t be read, or the period holds more than the server reads for a report', async () => {

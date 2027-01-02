@@ -3,7 +3,7 @@ title: Maintenance overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - package.json
     - apps/api/package.json
@@ -12,6 +12,8 @@ source_of_truth:
     - scripts/check-icon-titles.mjs
     - scripts/check-single-copy.mjs
     - scripts/check-query-fields.mjs
+    - scripts/check-steps-read-inside.mjs
+    - scripts/check-saves-whole.mjs
     - scripts/check-permission-registry.mjs
     - apps/api/src/locations/place.decorator.ts
 ---
@@ -48,14 +50,14 @@ Follow [Migration discipline](/database/transactions-and-generation#migration-di
 
 ## Adding a permission
 
-1. Add the code to `PERMISSION_CODES` in `packages/contracts/src/permission-codes.ts`, in alphabetical order; its resource and action are declared in `packages/contracts/src/permission.ts`.
+1. Add the code to `PERMISSION_CODES` in `packages/contracts/src/permission-codes.ts`, in alphabetical order; its resource and action are declared in `packages/contracts/src/permission.ts`. Raise the count in `packages/contracts/test/permission.test.ts`.
 2. Declare it on the route with `@RequirePermissions`.
 3. Give the route its place mark from `apps/api/src/locations/place.decorator.ts`: `@AtPlace`, `@PlaceNamed`, `@WithinReach` or `@EveryPlaceOnly` for a route that reads or changes a location's records, or `@NotPlaceBound('<why>')` for one that belongs to the whole company. `apps/api/test/place-marks.test.ts` fails on an admin route with no mark.
-4. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when the registry and the codes the admin menu uses differ; a code that only the server checks goes in `SERVER_ONLY_PERMISSION_CODES` in `permission.ts`, with its reason. Add the code to the menu entry it opens, or to that list. `pnpm check:route-authorization` fails when an admin route declares no permission.
+4. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when the registry and the codes the admin menu uses differ; a code that only the server checks goes in `SERVER_ONLY_PERMISSION_CODES` in `permission.ts`, with its reason. Add the code to the menu entry it opens, or to that list. `pnpm check:route-authorization` fails when an admin route declares no permission, unless the script lists the route as one a role alone opens, with its reason.
 
 ## API compatibility
 
-Follow the [evolution rules](/backend/contracts-and-validation#evolution-rules). Run `pnpm --filter @saha-textile/api check:openapi` after route changes.
+Follow the [evolution rules](/backend/contracts-and-validation#evolution-rules). After a route change, run `pnpm --filter @saha-textile/api generate:openapi`: it builds the API, writes the OpenAPI document and checks it. `check:openapi` alone only reads the document written last.
 
 ## Translations
 
@@ -97,9 +99,71 @@ The Mongo connection drops, without an error, a filter on a path the model's sch
 
 A list of `{ model, path }` that a query walks (the media owner registry) is named in the script's `REGISTRIES`, and each of its entries is cast on its own model.
 
+## What a step reads and saves
+
+A step (`withTransaction`) is saved whole or not at all, and it runs again when another step changed a row it writes. Both hold only for reads and saves that carry the step's session. `pnpm check:steps-read-inside` (part of `pnpm lint` and CI) follows every step of the API to the store methods it calls and fails when a query there carries none, or when two of them are sent side by side on the session, which takes one at a time. When it fails, put the step on the query (`.session(sessionFrom(context) ?? null)` on a read, `{ session: sessionFrom(context) }` on a write) and await a step's reads one after the other, a list with `readEach`. Where nothing can be lost, the place stands in `scripts/reads-outside-steps.json` with its reason. To add one:
+
+1. Take the two names from the finding: the store method, and the API function that calls it in a step.
+2. Under `places`, add the function to the store method's entry when its reason holds there too. Else add an entry:
+
+    ```json
+    {
+    	"store": "MongoCashMoveRepository.list",
+    	"in": ["CashService.takeFromBox"],
+    	"reason": "The box has its turn first, so a second payment out of it waits."
+    }
+    ```
+
+3. Say in the reason what happens when somebody else saves at that moment, not what the function does.
+4. Run the check again. The person who reviews the change reads the reason.
+
+It also refuses waiting work that is handed over inside a step (`WaitingMessages.send`), wherever the call stands: the work would begin before the step is saved, also when the step is undone. For that there is no entry: call it after the step.
+
+`everywhere` holds the store methods that no step decides by against somebody else (who is asking, a setting), and names no function. `together` holds the functions whose `Promise.all` looks as if it asked twice at once and doesn't, with no store method. An entry that nothing matches any more fails too, and is deleted with the change that ended it. `node scripts/check-steps-read-inside.mjs --all` prints every place found, listed or not, as JSON. [Transaction rules](/database/transactions-and-generation#transaction-rules) gives the rule in full.
+
+## What is saved in one step
+
+An operation is saved whole or not at all. `pnpm check:saves-whole` (part of `pnpm lint` and CI) works out for every function of the API how often one way through it saves. A transaction counts as one save however much is saved in it, and so does one query outside a transaction. It follows the calls through services, ports and the functions handed on; of an `if` and its `else` the longer one counts. It fails in two cases:
+
+| Kind      | What was found                                             |
+| --------- | ---------------------------------------------------------- |
+| `several` | Two saves or more, one after the other, each by itself     |
+| `each`    | One save made again for each row of a list, each by itself |
+
+The finding names the two places and the way that leads to them: a route, a timed job, a command or a release step. When it fails, put one `withTransaction` round all of it and hand the context on to every store method. For a setting and its line in the edit log, use `SettingsLog.step`. A mail, a payment, a file or a search index can't be undone: write a queued job in the transaction, or claim the item first and send its key.
+
+Rows written down in a step for another system, and handed over after it, are no second save. The check (`scripts/kept-rows.mjs`) accepts the hand-over only where the code shows all three:
+
+- a list of rows is written in the step, every one of them with that step's own context (`WaitingMessages.keep`, or `WaitingMediaJobs.keep` in front of it);
+- the step gives back that very list, itself or through the functions between;
+- `send` is given the list by its name, and nothing was added to it or changed in it on the way.
+
+It refuses a row made after the step, one never kept or kept without the step's context, one sent before the step, a loop over other rows, and a save written inside the brackets of `send(…)`: with an optional service (`this.follows?.send(await save())`) such a save never runs. A single row kept by itself isn't followed, and its function gives its reason in the list. A `send` that stands inside a step is refused by `check:steps-read-inside`.
+
+Where a stop between two saves loses nothing, name the function in `scripts/saves-not-whole.json`, under `several` or `each`, with the reason:
+
+```json
+{
+	"in": ["nightlySearchCheck"],
+	"reason": "The nightly check asks for each difference it finds, and the next night finds what is left."
+}
+```
+
+A save that stands for itself, such as a list written at its first reading, goes under `byItself` with its reason: it then counts for nobody who calls it.
+
+The places older than the check stand under `toDo`, by the part of the code they belong to, each with how often it saves. That list only gets shorter. A new place is refused, and so is an older one that saves more often than its number says. After a repair, `node scripts/check-saves-whole.mjs --tidy` takes the places off; it never adds one.
+
+The Release Console's API is read the same way, by `ConsoleStore.step` in place of `withTransaction`. Its reasons stand in a list of their own, `scripts/console-saves-not-whole.json`, which holds no `toDo`.
+
+Say in the reason what a server that stops between the two saves leaves behind, and what puts it right. An entry that nothing matches any more fails too, and is deleted with the change that ended it. `node scripts/check-saves-whole.mjs --all` prints every place found, listed or not, as JSON.
+
 ## Security
 
-- Run `pnpm audit` regularly.
+- Run `pnpm audit` regularly, and `pnpm audit --prod` for what ships. Read the release notes for a change of behaviour, then take the fixed version by the first of these that works:
+    1. A package the repository asks for itself: raise it in that `package.json`.
+    2. A package that comes through another one and whose asker allows the fixed version: `pnpm update -r --depth Infinity --no-save <package>` changes the lock file alone.
+    3. An asker that still names the old version: raise the asker, or else name the fixed version under `overrides` in `pnpm-workspace.yaml` with its reason, and take the entry out once the asker moves on.
+- pnpm takes no version younger than a day, so that a harmful release is found before it is installed. Leave that setting alone; a fix that is hours old waits. The exact versions under `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` are the only exceptions.
 - Rotate secrets through Infisical and a deploy with `rotate`, and at once after a suspected leak. See [Deploy and recovery](/deployment/deploy-and-recovery#secrets).
 - Keep Docker base images pinned.
 

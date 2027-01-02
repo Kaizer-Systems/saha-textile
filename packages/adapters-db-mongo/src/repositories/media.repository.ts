@@ -1,5 +1,9 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
+
 import type { MediaAsset, MediaReplacement, SpotLuminance } from '@saha-textile/contracts';
 import {
+	type MediaAssetChange,
 	type MediaAssetFilter,
 	type MediaAssetRepository,
 	type MediaCutRepository,
@@ -12,12 +16,29 @@ import {
 } from '@saha-textile/core-domain';
 
 import { IS_TEXT, MediaAssetModel, type MediaAssetDoc } from '../models/index';
-import { MEDIA_OWNER_REGISTRY } from './media-owner-registry';
+import { photoIdsIn } from '../photo-ids';
+import { sessionFrom } from '../transaction-manager';
+import { MEDIA_OWNER_REGISTRY, type MediaOwnerEntry } from './media-owner-registry';
 
 const iso = (value?: Date): string | undefined => (value ? new Date(value).toISOString() : undefined);
 const isoOrNull = (value?: Date | null): string | null => (value ? new Date(value).toISOString() : null);
 const dateOrNull = (value: string | null): Date | null => (value ? new Date(value) : null);
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Every text that begins with `med_`, as a range an index can answer: the backtick comes right after the underscore. */
+const PHOTO_ID = { $gte: 'med_', $lt: 'med`' } as const;
+
+/** What "used by" says of a record after the kind it is (`MediaOwnerEntry.says`). */
+const whoItIs = (says: MediaOwnerEntry['says'], record: Record<string, unknown>): string => {
+	if (says === 'nothing') return '';
+	const named =
+		says === 'name' &&
+		((record['title'] as Record<string, string> | undefined)?.['en'] ??
+			(record['name'] as Record<string, string> | undefined)?.['en'] ??
+			(record['key'] as string | undefined) ??
+			(record['slug'] as string | undefined));
+	return named || String(record['_id']);
+};
 
 const toAsset = (doc: MediaAssetDoc): MediaAsset =>
 	({
@@ -51,7 +72,7 @@ const toAsset = (doc: MediaAssetDoc): MediaAsset =>
 		renditions: doc.renditions ?? [],
 		hlsPlaylistKey: doc.hlsPlaylistKey ?? null,
 		durationSeconds: doc.durationSeconds ?? null,
-		text: doc.text ?? { alt: {}, title: {}, caption: {} },
+		text: { alt: {}, title: {}, caption: {}, ...doc.text },
 		status: doc.status,
 		uploadedBy: doc.uploadedBy ?? null,
 		deletedAt: isoOrNull(doc.deletedAt),
@@ -96,6 +117,28 @@ const olderVersionsFilter = (profileKey: string, version: number) => ({
 	versions: { $elemMatch: { profileKey, state: 'ready', profileVersion: { $lt: version } } },
 });
 
+/** A run that waits for a photo's files to be deleted asks again this often. */
+const HELD_ASK_MS = 250;
+
+/**
+ * A Replace cleared in one write: the file of its new photo goes among the kept files, due now, so that nothing that stops
+ * afterwards can leave it behind. A Replace on the photo's own original (a focal point, a new name, a refresh) leaves no file.
+ */
+const clearedReplace = (now: string) => {
+	const kept = { $ifNull: ['$keptFiles', []] };
+	const left = { keys: ['$replacing.key'], bytes: 0, deleteAfter: now, reason: '$replacing.reason' };
+	return {
+		replacing: null,
+		keptFiles: {
+			$cond: [
+				{ $eq: ['$replacing.key', { $ifNull: ['$originalStorageKey', null] }] },
+				kept,
+				{ $concatArrays: [kept, [left]] },
+			],
+		},
+	};
+};
+
 export class MongoMediaAssetRepository
 	implements MediaAssetRepository, MediaBrowseRepository, WordSpotsRepository, MediaCutRepository
 {
@@ -108,12 +151,25 @@ export class MongoMediaAssetRepository
 	}
 
 	async findById(assetId: string): Promise<MediaAsset | null> {
-		const doc = await MediaAssetModel.findById(assetId).lean<MediaAssetDoc>().exec();
+		const doc = await MediaAssetModel.findById(assetId)
+			.session(sessionFrom() ?? null)
+			.lean<MediaAssetDoc>()
+			.exec();
 		return doc ? toAsset(doc) : null;
 	}
 
 	async findManyByIds(assetIds: readonly string[]): Promise<MediaAsset[]> {
 		const docs = await MediaAssetModel.find({ _id: { $in: [...assetIds] } })
+			.session(sessionFrom() ?? null)
+			.lean<MediaAssetDoc[]>()
+			.exec();
+		return docs.map(toAsset);
+	}
+
+	async listAfter(assetId: string, limit: number): Promise<MediaAsset[]> {
+		const docs = await MediaAssetModel.find({ _id: { $gt: assetId } })
+			.sort({ _id: 1 })
+			.limit(limit)
 			.lean<MediaAssetDoc[]>()
 			.exec();
 		return docs.map(toAsset);
@@ -148,13 +204,34 @@ export class MongoMediaAssetRepository
 	}
 
 	async create(asset: MediaAsset): Promise<MediaAsset> {
-		await MediaAssetModel.create([{ _id: asset.id, ...toDoc(asset) }]);
+		await MediaAssetModel.create([{ _id: asset.id, ...toDoc(asset) }], { session: sessionFrom() });
 		return asset;
 	}
 
-	async update(asset: MediaAsset): Promise<MediaAsset> {
-		await MediaAssetModel.updateOne({ _id: asset.id }, { $set: toDoc(asset) }).exec();
-		return asset;
+	async change(
+		assetId: string,
+		{ processing, text, ...fields }: MediaAssetChange,
+		from?: readonly MediaAsset['processing']['state'][],
+	): Promise<MediaAsset | null> {
+		const named = (part: object | undefined, under = ''): [string, unknown][] =>
+			Object.entries(part ?? {})
+				.filter(([, value]) => value !== undefined)
+				.map(([field, value]) => [`${under}${field}`, value]);
+		const doc = await MediaAssetModel.findOneAndUpdate(
+			{ _id: assetId, ...(from ? { 'processing.state': { $in: [...from] } } : {}) },
+			// The model reads `processedAt`, given as text, as the moment it is.
+			{
+				$set: Object.fromEntries([
+					...named(fields),
+					...named(processing, 'processing.'),
+					...named(text, 'text.'),
+				]),
+			},
+			{ returnDocument: 'after', session: sessionFrom() },
+		)
+			.lean<MediaAssetDoc>()
+			.exec();
+		return doc ? toAsset(doc) : null;
 	}
 
 	/**
@@ -166,6 +243,7 @@ export class MongoMediaAssetRepository
 	async findCutsOf(photoId: string): Promise<MediaAsset[]> {
 		const docs = await MediaAssetModel.find({ 'cutFrom.assetId': photoId, deletedAt: null, trashedAt: null })
 			.sort({ createdAt: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<MediaAssetDoc[]>()
 			.exec();
 		return docs.map(toAsset);
@@ -184,22 +262,83 @@ export class MongoMediaAssetRepository
 	}
 
 	async countReferences(assetId: string): Promise<number> {
-		const counts = await Promise.all(
-			MEDIA_OWNER_REGISTRY.map((owner) => owner.model.countDocuments({ [owner.path]: assetId }).exec()),
-		);
-		return counts.reduce((sum, count) => sum + count, 0);
+		let count = 0;
+		// Straight to the collection: a place the model doesn't declare would be dropped from mongoose's own filter,
+		// and every record would count. One after the other, as it may be asked inside a step.
+		for (const { model, path } of MEDIA_OWNER_REGISTRY)
+			count += await model.collection.countDocuments({ [path]: assetId } as never, { session: sessionFrom() });
+		return count;
 	}
 
 	async claimForProcessing(assetId: string, options?: { allowReady?: boolean }): Promise<MediaAsset | null> {
 		const states = ['queued', 'failed', ...(options?.allowReady ? ['ready'] : [])];
 		const doc = await MediaAssetModel.findOneAndUpdate(
 			{ _id: assetId, 'processing.state': { $in: states }, deletedAt: null },
-			{ $set: { 'processing.state': 'processing' }, $inc: { 'processing.attempts': 1 } },
-			{ returnDocument: 'after' },
+			[
+				{
+					$set: {
+						'processing.state': 'processing',
+						'processing.attempts': {
+							$cond: [
+								{ $eq: ['$processing.state', 'ready'] },
+								1,
+								{ $add: [{ $ifNull: ['$processing.attempts', 0] }, 1] },
+							],
+						},
+					},
+				},
+			],
+			{ returnDocument: 'after', updatePipeline: true },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
-		return doc ? toAsset(doc) : null;
+		if (!doc) return null;
+		await this.filesGone(assetId);
+		return toAsset(doc);
+	}
+
+	/** The time of a change stays as it was: the safety net puts waiting work back by it. */
+	async holdFiles(assetIds: readonly string[], ms: number): Promise<string> {
+		const hold = randomUUID();
+		const running = {
+			$filter: {
+				input: { $ifNull: ['$filesHeld', []] },
+				as: 'one',
+				cond: { $gt: ['$$one.until', '$$NOW'] },
+			},
+		};
+		await MediaAssetModel.updateMany(
+			{ _id: { $in: [...assetIds] } },
+			[{ $set: { filesHeld: { $concatArrays: [running, [{ hold, until: { $add: ['$$NOW', ms] } }]] } } }],
+			{ updatePipeline: true, timestamps: false },
+		).exec();
+		return hold;
+	}
+
+	async releaseFiles(assetIds: readonly string[], hold: string): Promise<void> {
+		await MediaAssetModel.updateMany(
+			{ _id: { $in: [...assetIds] } },
+			{ $pull: { filesHeld: { hold } } },
+			{ timestamps: false },
+		).exec();
+	}
+
+	/**
+	 * Answers once no deletion of the photo's files is under way. Asked after the photo was taken, so that a deletion that
+	 * starts later sees in the record that its pictures are being made.
+	 */
+	private async filesGone(assetId: string): Promise<void> {
+		const held = { _id: assetId, $expr: { $gt: [{ $max: '$filesHeld.until' }, '$$NOW'] } };
+		while (await MediaAssetModel.exists(held).exec()) await pause(HELD_ASK_MS);
+	}
+
+	/** One entry a file, so that the write that ends the run can take off exactly its own. The time of a change stays. */
+	async aboutToWrite(assetId: string, { key, bytes }: { key: string; bytes: number }, now: string): Promise<void> {
+		await MediaAssetModel.updateOne(
+			{ _id: assetId },
+			{ $push: { keptFiles: { keys: [key], bytes, deleteAfter: now, reason: 'removed' } } },
+			{ timestamps: false },
+		).exec();
 	}
 
 	async settleVersions(input: Parameters<MediaAssetRepository['settleVersions']>[0]): Promise<MediaAsset | null> {
@@ -219,7 +358,12 @@ export class MongoMediaAssetRepository
 			{
 				$set,
 				...(input.addDerivatives.length
-					? { $push: { derivatives: { $each: [...input.addDerivatives] } } }
+					? {
+							$push: { derivatives: { $each: [...input.addDerivatives] } },
+							$pull: {
+								keptFiles: { keys: { $in: input.addDerivatives.map((file) => [file.storageKey]) } },
+							},
+						}
 					: {}),
 			},
 			{ arrayFilters, returnDocument: 'after' },
@@ -263,7 +407,7 @@ export class MongoMediaAssetRepository
 		const doc = await MediaAssetModel.findOneAndUpdate(
 			{ _id: input.assetId, deletedAt: null, $and: guards },
 			[{ $set: { versions: { $concatArrays: [kept, { $literal: [...input.add] }] } } }],
-			{ returnDocument: 'after', updatePipeline: true },
+			{ returnDocument: 'after', updatePipeline: true, session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -279,7 +423,7 @@ export class MongoMediaAssetRepository
 				'versions.state': { $ne: 'making' },
 			},
 			{ $set: { replacing } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -291,17 +435,26 @@ export class MongoMediaAssetRepository
 		from: readonly MediaReplacement['phase'][],
 		change: Partial<MediaReplacement> | null,
 	): Promise<MediaAsset | null> {
-		const $set: Record<string, unknown> = {};
-		if (change === null) $set['replacing'] = null;
-		else for (const [field, value] of Object.entries(change)) $set[`replacing.${field}`] = value;
-		const doc = await MediaAssetModel.findOneAndUpdate(
-			{ _id: assetId, 'replacing.phase': { $in: [...from] } },
-			{ $set },
-			{ returnDocument: 'after' },
-		)
-			.lean<MediaAssetDoc>()
-			.exec();
-		return doc ? toAsset(doc) : null;
+		const inPhase = { _id: assetId, 'replacing.phase': { $in: [...from] } };
+		const moving = change
+			? MediaAssetModel.findOneAndUpdate(
+					inPhase,
+					{
+						$set: Object.fromEntries(
+							Object.entries(change).map(([field, value]) => [`replacing.${field}`, value]),
+						),
+					},
+					{ returnDocument: 'after', session: sessionFrom() },
+				)
+			: MediaAssetModel.findOneAndUpdate(inPhase, [{ $set: clearedReplace(new Date().toISOString()) }], {
+					returnDocument: 'after',
+					updatePipeline: true,
+					session: sessionFrom(),
+				});
+		const doc = await moving.lean<MediaAssetDoc>().exec();
+		if (!doc) return null;
+		if (change?.phase === 'making') await this.filesGone(assetId);
+		return toAsset(doc);
 	}
 
 	async finishReplace(input: Parameters<MediaAssetRepository['finishReplace']>[0]): Promise<MediaAsset | null> {
@@ -316,7 +469,7 @@ export class MongoMediaAssetRepository
 					replacing: null,
 				},
 			},
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -354,7 +507,7 @@ export class MongoMediaAssetRepository
 	}
 
 	async setFocal(assetId: string, focal: { x: number; y: number } | null): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { focal } }).exec();
+		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { focal } }, { session: sessionFrom() }).exec();
 	}
 
 	async listKeptDue(before: string, limit: number): Promise<MediaAsset[]> {
@@ -372,11 +525,40 @@ export class MongoMediaAssetRepository
 		).exec();
 	}
 
-	async removeVersion(assetId: string, versionId: string): Promise<MediaAsset | null> {
+	async removeVersion(assetId: string, versionId: string, now: string): Promise<MediaAsset | null> {
+		const versions = { $ifNull: ['$versions', []] };
+		const derivatives = { $ifNull: ['$derivatives', []] };
+		const own = { $filter: { input: derivatives, as: 'd', cond: { $eq: ['$$d.versionId', versionId] } } };
+		const gone = {
+			keys: { $map: { input: own, as: 'd', in: '$$d.storageKey' } },
+			bytes: { $sum: { $map: { input: own, as: 'd', in: '$$d.byteSize' } } },
+			deleteAfter: now,
+			reason: 'removed',
+		};
 		const doc = await MediaAssetModel.findOneAndUpdate(
-			{ _id: assetId, versions: { $elemMatch: { id: versionId, state: { $ne: 'making' } } } },
-			{ $pull: { versions: { id: versionId }, derivatives: { versionId } } },
-			{ returnDocument: 'before' },
+			{
+				_id: assetId,
+				versions: { $elemMatch: { id: versionId, state: { $ne: 'making' } } },
+				// A Replace that is being made writes every version at once.
+				'replacing.phase': { $nin: ['queued', 'making'] },
+			},
+			[
+				{
+					$set: {
+						versions: { $filter: { input: versions, as: 'v', cond: { $ne: ['$$v.id', versionId] } } },
+						derivatives: {
+							$filter: { input: derivatives, as: 'd', cond: { $ne: ['$$d.versionId', versionId] } },
+						},
+						keptFiles: {
+							$concatArrays: [
+								{ $ifNull: ['$keptFiles', []] },
+								{ $cond: [{ $eq: [own, []] }, [], [gone]] },
+							],
+						},
+					},
+				},
+			],
+			{ returnDocument: 'after', updatePipeline: true, session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -428,11 +610,19 @@ export class MongoMediaAssetRepository
 	}
 
 	async softDelete(assetId: string, at: string): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { deletedAt: new Date(at) } }).exec();
+		await MediaAssetModel.updateOne(
+			{ _id: assetId },
+			{ $set: { deletedAt: new Date(at) } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async restore(assetId: string): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { deletedAt: null } }).exec();
+		await MediaAssetModel.updateOne(
+			{ _id: assetId },
+			{ $set: { deletedAt: null } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	/**
@@ -440,9 +630,23 @@ export class MongoMediaAssetRepository
 	 * must have confirmed `countReferences === 0` and that the grace period elapsed;
 	 * removing the Spaces objects is the caller's job too, since storage is a separate port.
 	 */
-	async hardDelete(assetId: string): Promise<void> {
-		await MediaAssetModel.deleteOne({ _id: assetId }).exec();
+	async hardDelete(assetId: string, from?: readonly MediaAsset['processing']['state'][]): Promise<boolean> {
+		const { deletedCount } = await MediaAssetModel.deleteOne(
+			{ _id: assetId, ...(from ? { 'processing.state': { $in: [...from] } } : {}) },
+			{ session: sessionFrom() },
+		).exec();
+		return deletedCount > 0;
 	}
+
+	async hardDeleteTrashed(photos: ReadonlyArray<{ id: string; trashedAt: string }>): Promise<void> {
+		await MediaAssetModel.bulkWrite(
+			photos.map(({ id, trashedAt }) => ({
+				deleteOne: { filter: { _id: id, trashedAt: new Date(trashedAt) } },
+			})),
+			{ ordered: false, session: sessionFrom() },
+		);
+	}
+
 	// --- The Media page (step 1) ------------------------------------------------------------
 
 	async browse(filter: MediaBrowseFilter): Promise<Paginated<MediaAsset>> {
@@ -537,6 +741,7 @@ export class MongoMediaAssetRepository
 	async namesIn(folderId: string | null): Promise<string[]> {
 		const docs = await MediaAssetModel.find({ folderId, deletedAt: null, trashedAt: null })
 			.select({ displayName: 1, slug: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<Pick<MediaAssetDoc, 'displayName' | 'slug'>[]>()
 			.exec();
 		return docs.map((doc) => doc.displayName ?? doc.slug);
@@ -559,11 +764,19 @@ export class MongoMediaAssetRepository
 	}
 
 	async moveTo(ids: readonly string[], folderId: string | null): Promise<void> {
-		await MediaAssetModel.updateMany({ _id: { $in: [...ids] } }, { $set: { folderId } }).exec();
+		await MediaAssetModel.updateMany(
+			{ _id: { $in: [...ids] } },
+			{ $set: { folderId } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async rename(id: string, name: string): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: id }, { $set: { displayName: name } }).exec();
+		await MediaAssetModel.updateOne(
+			{ _id: id },
+			{ $set: { displayName: name } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async setTrashed(
@@ -572,15 +785,22 @@ export class MongoMediaAssetRepository
 		from: ReadonlyMap<string, string | null>,
 		restoreTo?: ReadonlyMap<string, string | null>,
 	): Promise<void> {
+		// One write for all the files of one place, so a folder with thousands of them takes as many writes as it has
+		// folders in it. `undefined`: the file comes back where it lies.
+		const places = new Map<string | null | undefined, string[]>();
 		for (const id of ids) {
-			const set = at
-				? { trashedAt: new Date(at), trashedFrom: from.get(id) ?? null }
-				: {
-						trashedAt: null,
-						trashedFrom: null,
-						...(restoreTo?.has(id) ? { folderId: restoreTo.get(id) ?? null } : {}),
-					};
-			await MediaAssetModel.updateOne({ _id: id }, { $set: set }).exec();
+			const place = at ? (from.get(id) ?? null) : restoreTo?.get(id);
+			const files = places.get(place);
+			if (files) files.push(id);
+			else places.set(place, [id]);
+		}
+		for (const [place, files] of places) {
+			const back = { trashedAt: null, trashedFrom: null, ...(place === undefined ? {} : { folderId: place }) };
+			await MediaAssetModel.updateMany(
+				{ _id: { $in: files } },
+				{ $set: at ? { trashedAt: new Date(at), trashedFrom: place } : back },
+				{ session: sessionFrom() },
+			).exec();
 		}
 	}
 
@@ -644,7 +864,8 @@ export class MongoMediaAssetRepository
 	async referencedIds(): Promise<string[]> {
 		const found = new Set<string>();
 		for (const entry of MEDIA_OWNER_REGISTRY) {
-			for (const value of await entry.model.collection.distinct(entry.path)) {
+			const named = { [entry.path]: PHOTO_ID } as never;
+			for (const value of await entry.model.collection.distinct(entry.path, named)) {
 				if (typeof value === 'string' && value.startsWith('med_')) found.add(value);
 			}
 		}
@@ -672,20 +893,12 @@ export class MongoMediaAssetRepository
 			const owners = await entry.model.collection
 				.find({ [entry.path]: { $in: [...ids] } } as never, {
 					projection: { [entry.path]: 1, title: 1, name: 1, key: 1, slug: 1 },
+					session: sessionFrom(),
 				})
 				.toArray();
 			for (const owner of owners) {
-				const name =
-					(owner['title'] as Record<string, string> | undefined)?.['en'] ??
-					(owner['name'] as Record<string, string> | undefined)?.['en'] ??
-					(owner['key'] as string | undefined) ??
-					(owner['slug'] as string | undefined) ??
-					String(owner['_id']);
-				const label = `${entry.owner} · ${name}`;
-				// The owner was found by one of these ids at this path, so its JSON always holds at least one.
-				const values = JSON.stringify(owner).match(/"(med_[^"]+)"/g) as RegExpMatchArray;
-				for (const quoted of new Set(values)) {
-					const id = quoted.slice(1, -1);
+				const label = [entry.owner, whoItIs(entry.says, owner)].filter(Boolean).join(' · ');
+				for (const id of photoIdsIn(owner)) {
 					if (!wanted.has(id)) continue;
 					const list = found.get(id) ?? [];
 					if (!list.includes(label)) list.push(label);
@@ -696,8 +909,20 @@ export class MongoMediaAssetRepository
 		return found;
 	}
 
+	async trashedIn(folderIds: readonly string[]): Promise<Array<{ id: string; trashedAt: string }>> {
+		const docs = await MediaAssetModel.find(
+			{ folderId: { $in: [...folderIds] }, trashedAt: { $ne: null }, deletedAt: null },
+			{ trashedAt: 1 },
+		)
+			.session(sessionFrom() ?? null)
+			.lean<Array<{ _id: string; trashedAt: Date }>>()
+			.exec();
+		return docs.map((doc) => ({ id: doc._id, trashedAt: doc.trashedAt.toISOString() }));
+	}
+
 	async listInFolders(folderIds: readonly string[]): Promise<MediaAsset[]> {
 		const docs = await MediaAssetModel.find({ folderId: { $in: [...folderIds] }, deletedAt: null })
+			.session(sessionFrom() ?? null)
 			.lean<MediaAssetDoc[]>()
 			.exec();
 		return docs.map(toAsset);

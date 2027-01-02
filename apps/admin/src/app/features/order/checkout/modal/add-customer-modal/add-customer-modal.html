@@ -78,7 +78,7 @@
 					</ng-template>
 				</select2>
 				<input
-					type="number"
+					type="tel"
 					class="form-control intl-input-padding"
 					formControlName="phone"
 					placeholder="{{ 'enter_phone_number' | transloco }}"
@@ -152,13 +152,13 @@
 					[id]="'cancel_customer_btn'"
 					(click)="modal.dismiss('Cancel')"
 				>
-					{{ 'Cancel' | transloco }}
+					{{ 'cancel' | transloco }}
 				</app-button>
 				<app-button
 					[class]="'btn-theme btn-md fw-bold btn'"
 					[id]="'submit_customer_btn'"
 				>
-					{{ 'Submit' | transloco }}
+					{{ 'submit' | transloco }}
 				</app-button>
 			</div>
 		</form>

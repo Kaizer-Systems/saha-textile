@@ -25,7 +25,6 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import type { DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { PURCHASE_ENTRY_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
 import { PurchaseOrdersService } from './purchase-orders.service';
@@ -67,8 +66,9 @@ export class StockReportsService {
 		private readonly orders: PurchaseOrdersService,
 		private readonly support: PurchasingSupport,
 		@Inject(SupplierDues) private readonly dues: Pick<SupplierDues, 'open'>,
-		/** The date rules: a day the stock is looked at on. */
-		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** The date rules: a day the stock is looked at on, and the days a report on it covers. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check' | 'checkRange'> | null = null,
 	) {}
 
 	private async everything(): Promise<StockItemFacts[]> {
@@ -93,7 +93,7 @@ export class StockReportsService {
 			.map((fact) => ({
 				fact,
 				verdict: reorderSuggestion({
-					free: fact.onHand - fact.held,
+					free: fact.onHand - fact.held - fact.reserved,
 					lowLevel: fact.lowStockLevel,
 					soldLast60: sold.get(fact.variantId) ?? 0,
 					soldBy: fact.soldBy,
@@ -117,7 +117,7 @@ export class StockReportsService {
 					optionsLabel: fact.optionsLabel,
 					imageUrl: fact.galleryAssetId ? (images.get(fact.galleryAssetId) ?? null) : null,
 					soldBy: fact.soldBy,
-					freeToSell: fact.onHand - fact.held,
+					freeToSell: fact.onHand - fact.held - fact.reserved,
 					soldLast60Days: sold.get(fact.variantId) ?? 0,
 					daysLeft: verdict.daysLeft,
 					lastSupplierId: bought?.supplierId ?? null,
@@ -171,6 +171,11 @@ export class StockReportsService {
 			[...groups.entries()].map(([supplierId, groupLines]) => ({ supplierId, lines: groupLines })),
 			actorOf(principal),
 		);
+	}
+
+	/** The orders a reorder list made, as they are now. */
+	reordered(ids: readonly string[]): Promise<PurchaseOrder[]> {
+		return Promise.all(ids.map((id) => this.orders.get(id)));
 	}
 
 	/** i08: value in four age bands by the day each piece was received, with what to do per row. */
@@ -318,6 +323,11 @@ export class StockReportsService {
 
 	/** Every stock movement, filtered: the movements report. */
 	async movements(query: MovementReportQuery) {
+		await this.dates?.checkRange(
+			{ from: 'stockReport.asOn', to: 'stockReport.asOn' },
+			{ from: query.from ?? null, to: query.to ?? null },
+			{ person: null, paths: { from: 'from', to: 'to' } },
+		);
 		let variantId: string | undefined;
 		if (query.q) {
 			const found = await this.stock.search(query.q, 2);

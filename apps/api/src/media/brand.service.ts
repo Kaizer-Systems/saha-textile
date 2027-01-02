@@ -7,9 +7,11 @@ import {
 	type BrandLoaderFile,
 	type BrandLoaderUpload,
 	BrandSettings,
+	type BrandSettingsWrite,
 	LOADER_FILE_MAX_BYTES,
 	type BrandImage,
 	type BrandLogoSet,
+	type PaymentLogo,
 	type ResolvedBrandLogos,
 	type ResolvedImage,
 	type StorefrontBrand,
@@ -24,10 +26,14 @@ import {
 	type SiteSettingsRepository,
 	type StoragePort,
 	servesProfile,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { refuseOlderCopy } from '../common/coded-refusal';
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
+import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { MEDIA_ASSET_REPOSITORY, MEDIA_ROLE_REPOSITORY, SITE_SETTINGS_REPOSITORY, STORAGE_PORT } from '../infra/tokens';
+import { StorageNotConfiguredError } from '../infra/unconfigured-storage.adapter';
 import { paymentLogos } from './payment-logos';
 
 /** The profiles a Brand Kit picture comes from: the logos and seals, and the browser icon (R4-2, D17). */
@@ -118,6 +124,8 @@ export class BrandService {
 		@Inject(STORAGE_PORT) private readonly storage: StoragePort,
 		@Inject(MEDIA_ROLE_REPOSITORY) private readonly roles: MediaRoleRepository,
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {
 		const build = () => this.build();
 		this.kit = signals
@@ -125,18 +133,24 @@ export class BrandService {
 			: new SignalledValue(build, BRAND_MAX_AGE_MS);
 	}
 
-	async settingsValue(): Promise<BrandSettings> {
-		return (await this.settings.get('brand')) ?? EMPTY;
+	async settingsValue(context?: TransactionContext): Promise<BrandSettings> {
+		return (await this.settings.get('brand', context)) ?? EMPTY;
 	}
 
 	/** The kit for the admin's screen: each loader file's CDN address comes with it, for the previews. */
 	async adminView(): Promise<BrandKitView> {
-		const value = await this.settingsValue();
-		const keys = (value.loaders ?? []).flatMap((loader) => [loader.lightKey, loader.darkKey]);
-		return { ...value, loaderUrls: Object.fromEntries(keys.map((key) => [key, this.storage.getUrl(key)])) };
+		const { value, updatedAt } = await this.settings.stored('brand');
+		return this.viewOf(value ?? EMPTY, updatedAt);
 	}
 
-	async save(input: BrandSettings): Promise<BrandSettings> {
+	private viewOf(value: BrandSettings, updatedAt: string | null): BrandKitView {
+		const keys = (value.loaders ?? []).flatMap((loader) => [loader.lightKey, loader.darkKey]);
+		const loaderUrls = Object.fromEntries(keys.map((key) => [key, this.storage.getUrl(key)]));
+		return { ...value, loaderUrls, updatedAt };
+	}
+
+	/** Saved only from the kit the form was filled from: an older one would put a changed name, logo or link back. */
+	async save({ expectedUpdatedAt, ...input }: BrandSettingsWrite, by: string | null): Promise<BrandKitView> {
 		await Promise.all(assetIds(input).map((id) => this.requireBrandAsset(id)));
 		// Only the pictures the kit points at keep a stored version. The schema defaults the versions to {}.
 		const used = new Set(assetIds(input));
@@ -146,13 +160,27 @@ export class BrandService {
 				Object.entries(input.imageVersions).filter(([assetId]) => used.has(assetId)),
 			),
 		};
-		const before = await this.settingsValue();
-		await this.settings.set('brand', value);
-		// The link-preview cards carry the logo on their strip: a new logo redraws them in the background.
-		if (before.logoAssetId !== value.logoAssetId) await refreshBrandStrips(this.roles);
+		const updatedAt = await this.log.step(
+			{ action: 'settings.brand.update', entityType: 'brand_kit', by, retentionTier: 'catalog_admin' },
+			async (context) => {
+				const stored = await this.settings.stored('brand', context);
+				refuseOlderCopy(expectedUpdatedAt, stored.updatedAt);
+				const before = stored.value ?? EMPTY;
+				await this.settings.set('brand', value, context);
+				// The link-preview cards carry the logo on their strip: a new logo redraws them in the background.
+				if (before.logoAssetId !== value.logoAssetId) await refreshBrandStrips(this.roles);
+				const { updatedAt } = await this.settings.stored('brand', context);
+				return { result: updatedAt, diffs: changedFields(before, value) };
+			},
+		);
+		await this.changed();
+		return this.viewOf(value, updatedAt);
+	}
+
+	/** After a save of the kit, here or of its X account on Storefront settings: every copy of the API reads it again. */
+	async changed(): Promise<void> {
 		this.kit.invalidate();
 		await this.signals?.bump(BRAND_TOPIC);
-		return value;
 	}
 
 	/** One loading animation file: an SVG is rebuilt from an allowlist, a WebP kept byte for byte (owner, 1 Dec 2026). */
@@ -216,9 +244,22 @@ export class BrandService {
 			themeColor: value.themeColor ?? EMPTY.themeColor,
 			adminThemeColor: value.adminThemeColor ?? EMPTY.adminThemeColor,
 			loaders: this.activeLoaders(value),
-			paymentLogos: paymentLogos((key) => this.storage.getUrl(key)),
+			paymentLogos: this.paymentLogos(),
 		};
 		return brand;
+	}
+
+	/**
+	 * The payment logos stand only in object storage. A server started without its keys (`MAY_DEPLOY_BLANK`) shows none of
+	 * them and still answers with the rest of the brand; any other failure stays one.
+	 */
+	private paymentLogos(): PaymentLogo[] {
+		try {
+			return paymentLogos((key) => this.storage.getUrl(key));
+		} catch (error) {
+			if (error instanceof StorageNotConfiguredError) return [];
+			throw error;
+		}
 	}
 
 	/** The loaders the shop may play, with their files' CDN addresses; inactive ones stay in the kit only. */

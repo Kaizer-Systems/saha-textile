@@ -44,7 +44,7 @@ describe('admin idle vs soft-lock', () => {
 });
 
 describe('SessionService.isLiveSession', () => {
-	const service = new SessionService(config, {} as never, {} as never, {} as never, {} as never);
+	const service = new SessionService(config, {} as never, {} as never, {} as never, {} as never, {} as never);
 
 	it('accepts a live matching session', () => {
 		expect(service.isLiveSession(session(), { userId: 'user_1', audience: 'storefront' })).toBe(true);

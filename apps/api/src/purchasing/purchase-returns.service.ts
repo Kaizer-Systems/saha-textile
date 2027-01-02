@@ -8,6 +8,7 @@ import type {
 	PurchaseReturnListResponse,
 	PurchaseReturnSend,
 	PurchaseReturnSettle,
+	PurchaseReturnUpdate,
 	PurchaseReturnWrite,
 	ReturnableLine,
 	ReturnCreditNoteQuery,
@@ -18,13 +19,14 @@ import {
 	type PurchaseReturnRepository,
 	roundMoney,
 	type SearchOutboxRepository,
+	type StockHoldRecord,
 	type StockHoldRepository,
 	type StockMovementPort,
 	StockMovementRefusedError,
 	type StockReadRepository,
 	type SupplierRepository,
 	type TransactionContext,
-	booksClosedProblem,
+	billedUnitValue,
 	computeReturnTotals,
 	creditNoteShare,
 	CreditNoteUsedMeanwhileError,
@@ -39,6 +41,7 @@ import {
 	keepsCheckedLines,
 	keptOutAtCheck,
 	leavesPiecesFree,
+	returnByItsBill,
 	returnsCredit,
 	returnCreditNoteKey,
 	settlementOpen,
@@ -58,11 +61,12 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import { sentBackFacts, supplierNoteFacts } from '../date-rules/records-books';
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchaseLocations } from './purchase-locations';
-import { PurchasingSupport, missing, refuse, refuseProblem } from './purchasing-support';
+import { PurchasingSupport, missing, refuse } from './purchasing-support';
 
 /** How many times a settlement is run again when another return takes a share of the same credit note meanwhile. */
 const NOTE_ATTEMPTS = 4;
@@ -83,16 +87,21 @@ const SETTLED_WORDS: Record<PurchaseReturnSettle['how'], string> = {
 	written_off: 'written off (they refused)',
 };
 
-/** What one stock unit of an entry line cost (per piece, or per tenth of a metre). */
-const lineUnitCost = (line: PurchaseEntry['lines'][number]): number =>
-	line.soldBy === 'metre' ? (line.unitCostINR ?? 0) / 10 : (line.unitCostINR ?? 0);
-
 /** Nothing of a variant at a location. */
 const NONE = { onHand: 0, held: 0, reserved: 0 } as const;
 
 /** Whether sending moves stock: goods that were in stock, not pieces kept out at the goods check. */
 const movesStock = (doc: Pick<PurchaseReturn, 'kind' | 'origin'>): boolean =>
 	doc.kind === 'return_goods' && doc.origin !== 'goods_check';
+
+/** How many pieces a return's lines come to together. */
+const piecesOf = (doc: Pick<PurchaseReturn, 'lines'>): number =>
+	doc.lines.reduce((sum, line) => sum + line.quantity, 0);
+
+const holdClosed = () => refuse('hold_closed', 'That hold is no longer open.', 'holdId');
+
+const piecesMoved = () =>
+	refuse('return_pieces_moved', 'Those pieces are no longer free to return. Reload to see what can go back now.');
 
 /**
  * Purchase returns and their notes (r01–r04). A return always starts from a posted entry, so the
@@ -134,8 +143,8 @@ export class PurchaseReturnsService {
 		return this.supplierStore;
 	}
 
-	private async load(id: string): Promise<PurchaseReturn> {
-		const doc = await this.returns.findById(id);
+	private async load(id: string, context?: TransactionContext): Promise<PurchaseReturn> {
+		const doc = await this.returns.findById(id, context);
 		if (!doc) throw missing('Purchase return');
 		return doc;
 	}
@@ -206,8 +215,7 @@ export class PurchaseReturnsService {
 			// Layers placed before locations count as the default stock location's (F4).
 			this.places.defaultId(),
 		]);
-		if (holdId && (!hold || hold.status !== 'open'))
-			throw refuse('hold_closed', 'That hold is no longer open.', 'holdId');
+		if (holdId && (!hold || hold.status !== 'open')) throw holdClosed();
 		// Held pieces leave from where they are held, everything else from where the entry took it in, unless chosen.
 		const here = locationId ?? hold?.locationId ?? entry.locationId ?? home;
 		const place = { here, home };
@@ -275,7 +283,7 @@ export class PurchaseReturnsService {
 					held: stock.held,
 					inOrders: stock.reserved,
 					freeToReturn: verdict.max,
-					unitCostINR: lineUnitCost(line),
+					unitCostINR: billedUnitValue(line),
 					gstRatePct: line.gstRatePct,
 					capReason: verdict.capReason,
 					keptOutAtCheck: {
@@ -344,13 +352,12 @@ export class PurchaseReturnsService {
 					{ sku: open.line.sku },
 				);
 		}
-		const totals = computeReturnTotals(
-			entry.taxType,
-			picked.map(({ row, line }) => ({
-				quantity: row.quantity,
-				unitCostPerStockUnitINR: lineUnitCost(line),
-				gstRatePct: line.gstRatePct,
-			})),
+		// By the returns in force as they are read here; worked out again in the step that sends it.
+		const { lines: figures, ...totals } = computeReturnTotals(
+			entry,
+			write.lines,
+			await this.returns.forEntry(entry.id),
+			existing?.id ?? null,
 		);
 		const now = new Date().toISOString();
 		return {
@@ -362,15 +369,17 @@ export class PurchaseReturnsService {
 			purchaseEntryId: entry.id,
 			purchaseEntryNumber: entry.number,
 			supplierId: entry.supplierId,
-			supplierName: entry.supplierName,
+			// A change of their details may have left the draft their new name, or the details from before it.
+			supplierName: existing?.supplierName ?? entry.supplierName,
+			...(existing?.supplierOnPaper ? { supplierOnPaper: existing.supplierOnPaper } : {}),
 			locationId: place.id,
 			taxType: entry.taxType,
 			reason: write.kind === 'short_supply' ? 'short_supplied' : write.reason,
 			noteToSupplier: write.noteToSupplier,
 			photoAssetIds: write.photoAssetIds,
 			lines: picked.map(({ row, line }, index) => ({
-				// computeReturnTotals gives one row per picked line, in order.
-				...Object.assign({ taxableINR: 0, taxINR: 0, totalINR: 0 }, totals.lines[index]),
+				// One row of figures for each picked line, in order.
+				...(figures[index] as (typeof figures)[number]),
 				lineId: existing?.lines.find((old) => old.entryLineId === line.lineId)?.lineId ?? `prl_${randomUUID()}`,
 				entryLineId: line.lineId,
 				productId: line.productId,
@@ -381,14 +390,9 @@ export class PurchaseReturnsService {
 				soldBy: line.soldBy,
 				imageUrl: line.imageUrl,
 				quantity: row.quantity,
-				unitCostINR: lineUnitCost(line),
 				gstRatePct: line.gstRatePct,
 			})),
-			taxableINR: totals.taxableINR,
-			cgstINR: totals.cgstINR,
-			sgstINR: totals.sgstINR,
-			igstINR: totals.igstINR,
-			totalINR: totals.totalINR,
+			...totals,
 			challanNumber: null,
 			courier: null,
 			docket: null,
@@ -414,20 +418,30 @@ export class PurchaseReturnsService {
 		principal: AuthenticatedPrincipal | null = null,
 	): Promise<PurchaseReturn> {
 		const doc = await this.build(write, null, actor, principal);
-		const version = await this.returns.save(doc, null);
-		await this.support.record({
-			actor,
-			action: 'purchase.return.create',
-			entityType: 'purchase_return',
-			entityId: doc.id,
-			text: `${await this.support.nameOf(actor)} made a ${doc.kind === 'short_supply' ? 'short-supply claim' : 'return'} draft for ${doc.supplierName} from ${doc.purchaseEntryNumber}: ${doc.lines.map((line) => `${formatQuantity(line.quantity, line.soldBy)} × ${line.sku}`).join(', ')}, ${formatRupees(doc.totalINR)}, reason ${REASON_WORDS[doc.reason]}.`,
-		});
-		return { ...doc, version };
+		const by = await this.support.nameOf(actor);
+		return this.support.adding(
+			'purchaseReturn',
+			async (context) => {
+				const version = await this.returns.save(doc, null, context);
+				await this.support.record(
+					{
+						actor,
+						action: 'purchase.return.create',
+						entityType: 'purchase_return',
+						entityId: doc.id,
+						text: `${by} made a ${doc.kind === 'short_supply' ? 'short-supply claim' : 'return'} draft for ${doc.supplierName} from ${doc.purchaseEntryNumber}: ${doc.lines.map((line) => `${formatQuantity(line.quantity, line.soldBy)} × ${line.sku}`).join(', ')}, ${formatRupees(doc.totalINR)}, reason ${REASON_WORDS[doc.reason]}.`,
+					},
+					context,
+				);
+				return { ...doc, version };
+			},
+			(made) => made,
+		);
 	}
 
 	async update(
 		id: string,
-		write: PurchaseReturnWrite,
+		write: PurchaseReturnUpdate,
 		actor: string | null,
 		principal: AuthenticatedPrincipal | null = null,
 	): Promise<PurchaseReturn> {
@@ -439,7 +453,7 @@ export class PurchaseReturnsService {
 		const doc = keptOutAtCheck(existing)
 			? this.checkedEdit(write, existing, actor)
 			: await this.build(write, existing, actor, principal);
-		const version = await this.support.guardStale(() => this.returns.save(doc, write.version ?? existing.version));
+		const version = await this.support.guardStale(() => this.returns.save(doc, write.version));
 		return { ...doc, version };
 	}
 
@@ -471,21 +485,28 @@ export class PurchaseReturnsService {
 		};
 	}
 
+	/** A draft and its line in the edit log go in one step; one sent or deleted meanwhile is refused. */
 	async remove(id: string, actor: string | null): Promise<void> {
-		const doc = await this.load(id);
-		if (doc.status !== 'draft') throw refuse('return_sent_stays', 'A sent return stays for the books.');
-		if (keptOutAtCheck(doc))
-			throw refuse(
-				'goods_check_return_stays',
-				'The goods check made this return for pieces kept out of stock, so it can’t be deleted. Send it, or say that the supplier will not take them back.',
+		const name = await this.support.nameOf(actor);
+		await this.support.inTransaction(async (context) => {
+			const doc = await this.load(id, context);
+			if (doc.status !== 'draft') throw refuse('return_sent_stays', 'A sent return stays for the books.');
+			if (keptOutAtCheck(doc))
+				throw refuse(
+					'goods_check_return_stays',
+					'The goods check made this return for pieces kept out of stock, so it can’t be deleted. Send it, or say that the supplier will not take them back.',
+				);
+			await this.returns.remove(id, context);
+			await this.support.record(
+				{
+					actor,
+					action: 'purchase.return.delete',
+					entityType: 'purchase_return',
+					entityId: id,
+					text: `${name} deleted a return draft for ${doc.supplierName} (${formatRupees(doc.totalINR)}).`,
+				},
+				context,
 			);
-		await this.returns.remove(id);
-		await this.support.record({
-			actor,
-			action: 'purchase.return.delete',
-			entityType: 'purchase_return',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} deleted a return draft for ${doc.supplierName} (${formatRupees(doc.totalINR)}).`,
 		});
 	}
 
@@ -532,11 +553,7 @@ export class PurchaseReturnsService {
 						actor,
 						principal,
 					);
-		const settings = await this.support.settings();
 		const today = this.support.today();
-		const closed = booksClosedProblem([today], settings.booksClosedUpTo);
-		if (closed) throw refuseProblem(closed);
-		const hold = doc.holdId ? await this.holds.findById(doc.holdId) : null;
 		const layers = movesStock(doc) ? await this.stock.layersForEntry(doc.purchaseEntryId) : [];
 		const place = { here: fresh.locationId, home: await this.places.defaultId() };
 		const now = new Date().toISOString();
@@ -551,7 +568,7 @@ export class PurchaseReturnsService {
 		// Both are numbered on the day the return is sent.
 		const holder = { kind: 'purchaseReturn', id: doc.id };
 
-		const sent = await this.support
+		return this.support
 			.guardStale(() =>
 				this.support.inTransaction(async (context) => {
 					if ((await this.returns.claimSendKey(body.requestKey, doc.id, context)) === 'seen') {
@@ -573,20 +590,20 @@ export class PurchaseReturnsService {
 					// The layers each line's pieces leave, kept on it so an undo puts them back on exactly those.
 					const drawnBy = new Map<string, NonNullable<PurchaseReturn['lines'][number]['drawn']>>();
 					if (movesStock(doc)) {
+						const hold = await this.holdToEmpty(fresh, context);
 						for (const line of fresh.lines) {
 							const drawn = drawEntryPieces(layers, line.entryLineId, place, line.quantity);
 							if (!drawn) throw new StockMovementRefusedError(line.variantId);
 							for (const part of drawn)
 								await this.movement.consumeLayer(part.layerId, part.quantity, context);
 							drawnBy.set(line.lineId, drawn);
-							const fromHold =
-								hold && hold.variantId === line.variantId ? Math.min(hold.quantity, line.quantity) : 0;
 							await this.movement.move(
 								{
 									variantId: line.variantId,
 									productId: line.productId,
 									quantityDelta: -line.quantity,
-									heldDelta: -fromHold,
+									// Every line of a return from a hold is on the hold's own item (`returnable`).
+									heldDelta: hold ? -line.quantity : 0,
 									source: 'purchase_return',
 									reasonCode: null,
 									note: doc.noteToSupplier,
@@ -605,11 +622,7 @@ export class PurchaseReturnsService {
 							);
 						}
 						if (hold) {
-							const left =
-								hold.quantity -
-								fresh.lines
-									.filter((line) => line.variantId === hold.variantId)
-									.reduce((sum, line) => sum + line.quantity, 0);
+							const left = hold.quantity - piecesOf(fresh);
 							await this.holds.save(
 								left > 0
 									? { ...hold, quantity: left }
@@ -620,14 +633,19 @@ export class PurchaseReturnsService {
 					}
 					// C-04: the supplier as the return is sent, read in this transaction. Copied value: kept as issued on
 					// purpose; the note and the challan print it from now on, whatever the supplier record says later.
+					// A draft left out when their details changed already keeps the ones from before.
 					const supplier = await this.suppliers.findById(doc.supplierId, context);
+					// What is left of the bill is read in this step, which writes the entry too (`creditEntry`): of two returns
+					// sent at the same moment, the second is worked out after the first.
+					const figured = returnByItsBill(fresh, entry, await this.returns.forEntry(entry.id, context));
 					const next: PurchaseReturn = {
-						...fresh,
-						lines: fresh.lines.map((line) => {
+						...figured,
+						lines: figured.lines.map((line) => {
 							const drawn = drawnBy.get(line.lineId);
 							return drawn ? { ...line, drawn } : line;
 						}),
-						supplierOnPaper: supplier ? supplierOnPaper(supplier, 'atIssue') : null,
+						supplierOnPaper:
+							fresh.supplierOnPaper ?? (supplier ? supplierOnPaper(supplier, 'atIssue') : null),
 						status: 'sent',
 						number,
 						// Copied values: the paper and the challan's registration are kept as issued on purpose.
@@ -659,6 +677,11 @@ export class PurchaseReturnsService {
 						},
 						context,
 					);
+					if (movesStock(doc))
+						await this.searchOutbox?.request(
+							[...new Set(doc.lines.map((line) => line.productId))],
+							new Date(),
+						);
 					return { ...next, version };
 				}),
 			)
@@ -666,22 +689,22 @@ export class PurchaseReturnsService {
 				if (error instanceof StockMovementRefusedError) {
 					const line = fresh.lines.find((row) => row.variantId === error.variantId);
 					const short = await this.places.shortHere(error, line);
-					throw (
-						short ??
-						refuse(
-							'return_pieces_moved',
-							'Those pieces are no longer free to return. Reload to see what can go back now.',
-						)
-					);
+					throw short ?? piecesMoved();
 				}
 				throw error;
 			});
-		if (movesStock(doc)) {
-			await this.searchOutbox
-				?.request([...new Set(doc.lines.map((line) => line.productId))], new Date())
-				.catch(() => undefined);
-		}
-		return sent;
+	}
+
+	/**
+	 * The hold a return takes its pieces from, read in the step that sends it: another return, a release or a write-off
+	 * may have taken from it since the return was checked. Refused when it is closed, or no longer covers the pieces.
+	 */
+	private async holdToEmpty(doc: PurchaseReturn, context: TransactionContext): Promise<StockHoldRecord | null> {
+		if (!doc.holdId) return null;
+		const hold = await this.holds.findById(doc.holdId, context);
+		if (hold?.status !== 'open') throw holdClosed();
+		if (piecesOf(doc) > hold.quantity) throw piecesMoved();
+		return hold;
 	}
 
 	/** Recomputes an entry's credit from its returns and saves its payment status. */
@@ -692,7 +715,7 @@ export class PurchaseReturnsService {
 	): Promise<void> {
 		const entry = await this.entries.findById(entryId, context);
 		if (!entry) return;
-		const all = (await this.returns.forEntry(entryId)).map(
+		const all = (await this.returns.forEntry(entryId, context)).map(
 			(doc) => changed.find((row) => row.id === doc.id) ?? doc,
 		);
 		const next: PurchaseEntry = { ...entry, creditedINR: returnsCredit(all), updatedAt: new Date().toISOString() };
@@ -721,13 +744,10 @@ export class PurchaseReturnsService {
 			});
 		}
 		if (body.amountINR <= 0) throw refuse('amount_positive', 'The amount must be more than ₹0.', 'amountINR');
-		await checkDay(this.dates, 'purchaseReturn.settledOn', body.date, principal, {
+		const stamp = await checkDay(this.dates, 'purchaseReturn.settledOn', body.date, principal, {
 			record: sentBackFacts(doc),
 			path: 'date',
 		});
-		const settings = await this.support.settings();
-		const closed = booksClosedProblem([body.date], settings.booksClosedUpTo);
-		if (closed) throw refuseProblem(closed, 'date');
 		const credit = await this.creditNoteOf(doc, body, principal);
 		const receivedInLedgerId =
 			body.how === 'refund' ? await this.books.supplierBank(body.receivedInLedgerId) : null;
@@ -756,24 +776,36 @@ export class PurchaseReturnsService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
+		const settle = async (context: TransactionContext): Promise<PurchaseReturn> => {
+			if (credit) await this.takeShare(doc, credit, body, context);
+			const version = await this.returns.save(next, doc.version, context);
+			await this.creditEntry(doc.purchaseEntryId, [next], context);
+			const booked = await this.books.purchaseReturnSettled(next, settlement, context, actor, stamp);
+			await this.support.record(
+				{
+					actor,
+					action: 'purchase.return.settle',
+					entityType: 'purchase_return',
+					entityId: doc.id,
+					text: `${await this.support.nameOf(actor)} settled ${formatRupees(body.amountINR)} of ${doc.number} with ${SETTLED_WORDS[body.how]}${body.reference ? ` ${body.reference}` : ''}.${done ? '' : ` ${formatRupees(settlementOpen(doc.totalINR, settledINR))} stays open.`}`,
+					// A refund's entry says the day in its own line; a credit note or a later bill posts none here.
+					facts: stamped({}, booked ? null : stamp, {
+						what: 'purchaseReturn',
+						documentId: doc.id,
+						number: String(doc.number),
+						party: doc.supplierName,
+						amountPaise: Math.round(body.amountINR * 100),
+						locationId: doc.locationId,
+						voucherId: null,
+						reason: null,
+					}),
+				},
+				context,
+			);
+			return { ...next, version };
+		};
 		return this.sharingNote(() =>
-			this.support.inTransaction(async (context) => {
-				if (credit) await this.takeShare(doc, credit, body, context);
-				const version = await this.returns.save(next, doc.version, context);
-				await this.creditEntry(doc.purchaseEntryId, [next], context);
-				await this.books.purchaseReturnSettled(next, settlement, context, actor);
-				await this.support.record(
-					{
-						actor,
-						action: 'purchase.return.settle',
-						entityType: 'purchase_return',
-						entityId: doc.id,
-						text: `${await this.support.nameOf(actor)} settled ${formatRupees(body.amountINR)} of ${doc.number} with ${SETTLED_WORDS[body.how]}${body.reference ? ` ${body.reference}` : ''}.${done ? '' : ` ${formatRupees(settlementOpen(doc.totalINR, settledINR))} stays open.`}`,
-					},
-					context,
-				);
-				return { ...next, version };
-			}),
+			this.support.adding('purchaseReturnSettlement', settle, () => ({ id: settlement.id })),
 		);
 	}
 

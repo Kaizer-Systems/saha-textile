@@ -44,3 +44,36 @@ export function signatureAt(
 	for (const entry of history) if (Date.parse(entry.from) <= when) found = entry.id;
 	return found;
 }
+
+type SignedBlock = Pick<DocumentBlock, 'signatureId' | 'signatureHistory'>;
+
+/** The block whose signature a format prints: the first one shown, else the first one it has. */
+const signedBlockOf = (blocks: readonly DocumentBlock[]): DocumentBlock | undefined => {
+	const all = blocks.filter((block) => block.type === 'signature');
+	return all.find((block) => !block.hidden) ?? all[0];
+};
+
+/** What a format signed with from when on; one stamped before histories were kept signed so from the start. */
+const historyOf = (block: SignedBlock | undefined): NonNullable<DocumentBlock['signatureHistory']> =>
+	block?.signatureHistory?.length
+		? block.signatureHistory
+		: block?.signatureId
+			? [{ id: block.signatureId, from: new Date(0).toISOString() }]
+			: [];
+
+/**
+ * The blocks of a format that is switched on, with the signatures its document was issued with until now ("When a detail
+ * changes", approved 31 Dec 2026: an old paper printed again keeps its own signature, on today's layout): what the format
+ * in use signed with, each from its day, then this one's own from now on. Null when neither ever signed.
+ */
+export function signaturesOnSwitch(
+	off: readonly DocumentBlock[],
+	on: readonly DocumentBlock[],
+	now: string,
+): DocumentBlock[] | null {
+	const signs = signedBlockOf(on);
+	const until = historyOf(signedBlockOf(off));
+	if (!signs || (!until.length && !signs.signatureId)) return null;
+	const signatureHistory = [...until, { id: signs.signatureId ?? null, from: now }];
+	return on.map((block) => (block === signs ? { ...block, signatureHistory } : block));
+}

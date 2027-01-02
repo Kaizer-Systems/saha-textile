@@ -1,10 +1,11 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { GST_STATES } from '@saha-textile/core-domain/company';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
@@ -12,10 +13,12 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { BookOnDeclined } from '@features/accounts/book-on';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { GstCalendarChip, GstCalendarRow, GstReturnChange } from '@saha-textile/contracts';
 
@@ -54,6 +57,7 @@ const GST_PROBLEMS = new Set([
 	'gst_return_qrmp_later',
 	'gstr2b_file_unreadable',
 	'gstr2b_line_unreadable',
+	'gst_paper_amount_unreadable',
 	'gstr2b_other_gstin',
 	'gstr2b_month_filed',
 	'gstr2b_not_imported',
@@ -71,6 +75,9 @@ const GST_PROBLEMS = new Set([
 	'gst_earlier_period_unapproved',
 	'gst_earlier_period_unfiled',
 	'gst_filing_quarter_month',
+	'gst_period_before_registration',
+	'gst_period_before_books',
+	'gst_period_not_begun',
 	'gst_period_not_over',
 	'gst_filed_in_future',
 	'gst_filed_before_period_end',
@@ -142,18 +149,23 @@ export function gstProblem(error: unknown): string {
 /**
  * A failed GST call in the reader's words. A day that may not be used says which days work. A refusal that names a
  * period ("April 2026 comes first") has the month written out in the reader's language; one about figures that don't
- * add up names both amounts (sent in paise).
+ * add up names both amounts (sent in paise); one about an amount in a file from the portal, the document it stands on.
  */
 export function gstProblemWords(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
 ): string {
+	// A day offered for the entry of a payment in a shut month, and declined.
+	if (error instanceof BookOnDeclined) return transloco.translate(error.message);
+	const lost = lostCodeOf(error);
+	if (lost) return transloco.translate(lost);
 	const day = dateRefusal(error, (key, params) => transloco.translate(key, params));
 	if (day) return day;
-	const { used, paid } = apiIssueParams(error);
+	const { used, paid, number, supplier } = apiIssueParams(error);
 	return gstRefusalWords(apiProblem(error, ''), transloco, {
 		...(typeof used === 'number' ? { used: rupees(used) } : {}),
 		...(typeof paid === 'number' ? { paid: rupees(paid) } : {}),
+		...(typeof number === 'string' ? { number, supplier: typeof supplier === 'string' ? supplier : '' } : {}),
 	});
 }
 
@@ -176,7 +188,7 @@ export function gstRefusalWords(
  */
 @Component({
 	selector: 'app-gst-returns-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [PageWrapper, TranslocoModule, HasPermissionDirective, ReadFailed, Select2, Select2OptionDirective],
 	templateUrl: './gst-returns-page.html',
 })
 export class GstReturnsPage {
@@ -214,6 +226,11 @@ export class GstReturnsPage {
 		};
 	});
 
+	/** Whether it is known what is due: the calendar has come, or the company has no GSTIN to read one for. */
+	readonly answered = computed(
+		() => !!this.calendar.data() || (!!this.registrations.data() && !this.active().length),
+	);
+
 	/** Why the calendar can't show: due dates not installed has its own words. */
 	readonly calendarProblem = computed(() => {
 		const error = this.calendar.error();
@@ -232,6 +249,10 @@ export class GstReturnsPage {
 
 	day(date: string): string {
 		return shortDate(date);
+	}
+
+	month(month: string): string {
+		return monthLabel(month, this.transloco.getActiveLang());
 	}
 
 	/** GSTR-6 not started: the row waiting for its GSTR-6A file, chosen from this computer. */

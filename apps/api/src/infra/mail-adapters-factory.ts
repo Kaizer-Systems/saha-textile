@@ -1,6 +1,6 @@
 import { MongoMailboxTokenStore } from '@saha-textile/adapters-db-mongo';
-import { GmailMailbox } from '@saha-textile/adapters-mail-gmail';
-import type { MailboxPort, MailboxTokenStore } from '@saha-textile/core-domain';
+import { GmailMailbox, GmailMailDrop } from '@saha-textile/adapters-mail-gmail';
+import type { MailboxPort, MailboxTokenStore, MailDropPort } from '@saha-textile/core-domain';
 
 import type { AppConfig } from '../config/app-config';
 import type { SharedLimit } from './cluster/shared-limit';
@@ -35,4 +35,10 @@ export function buildMailboxPort(config: AppConfig, limit?: Pick<SharedLimit, 't
 					: {}),
 			})
 		: new UnavailableMailboxAdapter();
+}
+
+/** The way into Gmail that needs no connected mailbox, for Contact Us messages; null without its key. */
+export function buildMailDrop(config: AppConfig): MailDropPort | null {
+	const { contactKey: key, contactAddress: address } = config.mail;
+	return key && address ? new GmailMailDrop({ key, address }) : null;
 }

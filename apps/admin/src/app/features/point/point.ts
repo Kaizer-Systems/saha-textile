@@ -65,7 +65,7 @@ export class Point {
 		columns: [
 			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
 			{ title: 'points', dataField: 'amount', holds: 'count' },
-			{ title: 'type', dataField: 'type_status', holds: 'pill' },
+			{ title: 'type', dataField: 'type_status', holds: 'pill', html: true },
 			{ title: 'remark', dataField: 'detail', holds: 'text' },
 			{ title: 'created_at', dataField: 'created_at', holds: 'date', type: 'date' },
 		],

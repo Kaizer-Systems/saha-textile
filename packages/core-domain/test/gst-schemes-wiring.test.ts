@@ -5,7 +5,7 @@ import { dueFromRules } from '../src/gst/gst-calendar';
 import { gstr1 } from '../src/gst/gstr1-rules';
 import { gstr3b, isdCreditInBooks, setOff, setOffPostings, type Gstr3bInput } from '../src/gst/gstr3b-rules';
 import { buildInvoiceLines } from '../src/invoicing/tax-invoice-rules';
-import { DUE_DATES_V2 } from '../src/templates/starter-packs';
+import { DUE_DATES_V2, DUE_DATES_V3 } from '../src/templates/starter-packs';
 import { GST_LAW, GSTR1_DOCUMENT_ROWS, HSN_RATES } from '../src/templates/law-packs';
 
 import type { CreditNote, TaxInvoice } from '@saha-textile/contracts';
@@ -15,8 +15,8 @@ const today = { on: '2026-01-15', rates: HSN_RATES.entries };
 
 /**
  * QRMP, composition and the ISD wired through the returns: the due dates of RS-DUE v2 (IFF on the 13th and PMT-06 on
- * the 25th in a quarter's first two months, CMP-08 on the 18th after the quarter, GSTR-4 by 30 April, GSTR-6 on the
- * 13th); a quarter's GSTR-1 leaving out what IFF reported; GSTR-3B taking ISD credit in 4A(4) and paying from the
+ * the 25th in a quarter's first two months, CMP-08 on the 18th after the quarter, GSTR-6 on the 13th) and v3 (GSTR-4 by
+ * 30 June from 2024-25); a quarter's GSTR-1 leaving out what IFF reported; GSTR-3B taking ISD credit in 4A(4) and paying from the
  * PMT-06 deposits first; composition's bills of supply without tax and no sale outside its State.
  */
 
@@ -68,6 +68,19 @@ describe('RS-DUE version 2', () => {
 		expect(dueFromRules(RULES, 'GSTR-1', '2026-11', 'qrmp', WB)).toBeNull();
 		expect(dueFromRules(RULES, 'GSTR-1', '2026-12', 'qrmp', WB)).toBe('2027-01-13');
 		expect(dueFromRules(RULES, 'GSTR-3B', '2026-12', 'qrmp', WB)).toBe('2027-01-24');
+	});
+});
+
+describe('RS-DUE version 3', () => {
+	it('falls GSTR-4 due on 30 April for the years to 2023-24, and on 30 June from 2024-25', () => {
+		const due = (month: string) => dueFromRules(DUE_DATES_V3.entries, 'GSTR-4', month, 'monthly', WB);
+		expect(['2023-03', '2024-03', '2025-03', '2026-03', '2027-03'].map(due)).toEqual([
+			'2023-04-30',
+			'2024-04-30',
+			'2025-06-30',
+			'2026-06-30',
+			'2027-06-30',
+		]);
 	});
 });
 

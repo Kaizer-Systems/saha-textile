@@ -147,8 +147,14 @@ function build(
 		saved?: { notes: Record<string, string>; version: number } | null;
 		credit?: [string, number][];
 		saveFails?: unknown;
+		/** Where the books start; no company profile when left out. */
+		booksStartOn?: string | null;
 		/** The rule entries read (RS-GST and RS-YEARS by default). */
 		law?: unknown[];
+		/** More returns marked filed. */
+		filings?: unknown[];
+		/** The GSTIN's kind, regular by default. */
+		terms?: unknown[];
 	} = {},
 ) {
 	let saved = options.saved === undefined ? null : options.saved;
@@ -186,10 +192,20 @@ function build(
 		returns as never,
 		inputs as never,
 		{
-			getRegistration: async (id: string) => (id === 'reg_wb' ? { id, gstin: GSTIN, stateCode: '19' } : null),
+			getRegistration: async (id: string) =>
+				id === 'reg_wb'
+					? {
+							id,
+							gstin: GSTIN,
+							stateCode: '19',
+							terms: options.terms ?? [{ from: '2024-07-01', kind: 'regular' }],
+						}
+					: null,
+			getProfile: async () =>
+				options.booksStartOn === undefined ? null : { booksStartOn: options.booksStartOn },
 		} as never,
 		{ listForRegistration: async () => DRAFTS } as never,
-		{ list: async () => FILINGS } as never,
+		{ list: async () => [...FILINGS, ...(options.filings ?? [])] } as never,
 		notes as never,
 		selfInvoices as never,
 		{ ruleSetEntries: async () => options.law ?? [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
@@ -210,6 +226,9 @@ describe('GSTR-9 against the books (G9)', () => {
 			'2026-04-01',
 			'2027-03-31',
 			'2027-03',
+			undefined,
+			// The books' side of the year goes by each paper's own day, whichever return took it.
+			'day',
 		);
 		expect(inputs.reversedFor).toHaveBeenCalledWith('reg_wb', '2026-04-01', '2027-03-31');
 		expect(inputs.creditTaken).toHaveBeenCalledWith('reg_wb', '2026-04-01', '2027-03-31');
@@ -282,6 +301,40 @@ describe('GSTR-9 against the books (G9)', () => {
 	});
 });
 
+describe('the year’s GSTR-9 marked filed (SB-16)', () => {
+	const after = new Date('2027-03-31T18:31:00.000Z');
+	const filed = (options: Parameters<typeof build>[0], now = after) =>
+		build(options)
+			.service.view(query, now)
+			.then((annual) => annual.filing);
+
+	it('can be marked from the day after the year ends, under its last month', async () => {
+		const open = { month: '2027-03', arn: null, filedOn: null, canTakeBack: false };
+		expect(await filed({}, new Date('2027-03-31T18:00:00.000Z'))).toEqual({ ...open, canMark: false });
+		expect(await filed({})).toEqual({ ...open, canMark: true });
+	});
+
+	it('is offered to a GSTIN that was a regular one in the year, never to one that was composition all through', async () => {
+		const composition = { from: '2024-07-01', kind: 'composition' };
+		expect((await filed({ terms: [composition] })).canMark).toBe(false);
+		const changed = [composition, { from: '2027-03-15', kind: 'regular' }];
+		expect((await filed({ terms: changed })).canMark).toBe(true);
+	});
+
+	it('shows its ARN and day once, and is the last of the GSTIN’s returns to be taken back', async () => {
+		const annual = { ...filing('reg_wb', 'GSTR-9', '2027-03'), filedOn: '2027-10-16' };
+		const shown = { month: '2027-03', arn: 'AA1912261234567', filedOn: '2027-10-16', canMark: false };
+		expect(await filed({ filings: [annual, filing('reg_tr', 'GSTR-9', '2028-03')] })).toEqual({
+			...shown,
+			canTakeBack: true,
+		});
+		expect(await filed({ filings: [annual, filing('reg_wb', 'GSTR-9', '2028-03')] })).toEqual({
+			...shown,
+			canTakeBack: false,
+		});
+	});
+});
+
 describe('why a GSTR-9 table differs from the books (G9)', () => {
 	const note = (over: Record<string, unknown> = {}) =>
 		({ gstRegistrationId: 'reg_wb', year: YEAR, table: '4', note: 'Sample sarees', version: 0, ...over }) as never;
@@ -299,6 +352,31 @@ describe('why a GSTR-9 table differs from the books (G9)', () => {
 			0,
 		);
 		expect(second.version).toBe(1);
+	});
+
+	it('saves no note for a GSTIN or a year the books don’t know', async () => {
+		const { service, notes } = build();
+		await expect(service.note(note({ gstRegistrationId: 'reg_x' }))).rejects.toMatchObject(
+			refusal('gst_registration_unknown'),
+		);
+		await expect(service.note(note({ year: '1999-00' }))).rejects.toMatchObject(refusal('gst_year_not_in_rules'));
+		expect(notes.save).not.toHaveBeenCalled();
+	});
+
+	it('saves no note for a year still to come, or one that ended before the GSTIN or the books', async () => {
+		const now = new Date('2026-12-26T06:00:00.000Z');
+		const at = (year: string, booksStartOn?: string | null) =>
+			build({ booksStartOn }).service.note(note({ year }), now);
+		await expect(at('2031-32')).rejects.toMatchObject(refusal('gst_period_not_begun:2031-04'));
+		await expect(at('2023-24')).rejects.toMatchObject(refusal('gst_period_before_registration:2024-07'));
+		await expect(at('2025-26', '2026-04-01')).rejects.toMatchObject(refusal('gst_period_before_books:2026-04'));
+		// The running year, the GSTIN's first, and any year since it while the books' start isn't set.
+		for (const [year, start] of [
+			['2026-27', '2026-04-01'],
+			['2024-25', '2024-04-01'],
+			['2025-26', null],
+		] as const)
+			await expect(at(year, start), year).resolves.toMatchObject({ year });
 	});
 
 	it('refuses a version someone saved over, before or while saving, and passes on any other failure', async () => {

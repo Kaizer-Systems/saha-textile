@@ -74,7 +74,7 @@
 		"footer": {
 			"footer_style": "light_mode",
 			"footer_copyright": true,
-			"copyright_content": "©2026 Saha Textile. All rights reserved",
+			"copyright_content": "©{{year}} Saha Textile. All rights reserved",
 			"about_address": "No. 29, KB Basu Rd, Champadali, Haritala, Barasat, Kolkata, West Bengal 700124",
 			"about_email": "wecare@sahatextile.com",
 			"help_center": [
@@ -244,7 +244,7 @@
 			"detail_1": {
 				"label": "Phone",
 				"icon": "ri-phone-line",
-				"text": "(+1) 618 190 496"
+				"text": "+91 98366 63137"
 			},
 			"detail_2": {
 				"label": "Email",

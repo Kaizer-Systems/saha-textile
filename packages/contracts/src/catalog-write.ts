@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { AttributeDefinition } from './attribute';
-import { Id, ListIds, LocaleCode, Slug } from './common';
+import { filledFrom, Id, IsoDateTime, ListIds, LocaleCode, Slug } from './common';
 import { FreeWith } from './free-with';
 import { BundleStockSummary } from './product-bundle';
 import { ProductShippingDefaults, ProductStatus, ProductType, QuickLength } from './product';
@@ -88,7 +88,7 @@ export type ProductContentWrite = z.infer<typeof ProductContentWrite>;
 export const ReplacementPath = z
 	.string()
 	.trim()
-	.regex(/^\/(product\/[a-z0-9-]+|collections(\/[a-z0-9-]+)+)$/, 'Use /product/{slug} or /collections/{path}');
+	.regex(/^\/(product\/[a-z0-9-]+|collections(\/[a-z0-9-]+)+)$/, 'replacement_address_wrong');
 
 export const DiscontinueProduct = z.object({
 	replacementPath: ReplacementPath.nullable().optional(),
@@ -115,7 +115,7 @@ export const AdminVariantWrite = z
 	})
 	.refine((row) => row.mrpINR === null || row.sellingINR <= row.mrpINR, {
 		path: ['sellingINR'],
-		message: 'The selling price may not be above the MRP',
+		message: 'selling_above_mrp',
 	});
 export type AdminVariantWrite = z.infer<typeof AdminVariantWrite>;
 
@@ -181,23 +181,23 @@ export const ProductMerchandisingWrite = z
 			ctx.addIssue({
 				code: 'custom',
 				path: ['madeToOrder'],
-				message: 'Only a live product can be made to order',
+				message: 'made_to_order_live_only',
 			});
 		}
 		if (body.madeToOrder && !body.estimatedDeliveryText) {
 			ctx.addIssue({
 				code: 'custom',
 				path: ['estimatedDeliveryText'],
-				message: 'Enter the lead time for a made-to-order product',
+				message: 'lead_time_needed',
 			});
 		}
 		if (body.pinnedBadges.some((code) => body.hiddenBadges.includes(code))) {
-			ctx.addIssue({ code: 'custom', path: ['hiddenBadges'], message: 'A badge cannot be pinned and hidden' });
+			ctx.addIssue({ code: 'custom', path: ['hiddenBadges'], message: 'badge_pinned_and_hidden' });
 		}
 		const ids = body.variants.map((row) => row.id);
 		const skus = body.variants.map((row) => row.sku);
 		if (new Set(ids).size !== ids.length || new Set(skus).size !== skus.length) {
-			ctx.addIssue({ code: 'custom', path: ['variants'], message: 'Each variant and SKU may appear once' });
+			ctx.addIssue({ code: 'custom', path: ['variants'], message: 'variant_sku_twice' });
 		}
 	});
 export type ProductMerchandisingWrite = z.infer<typeof ProductMerchandisingWrite>;
@@ -355,27 +355,33 @@ export const AdminReplacementTarget = z.object({
 });
 export type AdminReplacementTarget = z.infer<typeof AdminReplacementTarget>;
 
-export const FaqWrite = z
-	.object({
-		id: z.string().min(1).optional(),
-		question: z.object({ en: z.string().min(1), bn: z.string().optional() }),
-		answer: z.object({ en: z.string().min(1), bn: z.string().optional() }),
-		scope: z.enum(['global', 'category', 'product', 'mixed']).default('global'),
-		categoryIds: z.array(z.string()).default([]),
-		productIds: z.array(z.string()).default([]),
-		status: z.enum(['draft', 'live']).default('draft'),
-		displayOrder: z.number().int().default(0),
-	})
-	.superRefine((row, ctx) => {
-		if (row.status === 'live' && (!row.question.bn?.trim() || !row.answer.bn?.trim())) {
-			ctx.addIssue({
-				code: 'custom',
-				message: 'English and Bengali are required before publish',
-				path: ['question'],
-			});
-		}
-	});
+const faqFields = {
+	question: z.object({ en: z.string().min(1), bn: z.string().optional() }),
+	answer: z.object({ en: z.string().min(1), bn: z.string().optional() }),
+	scope: z.enum(['global', 'category', 'product', 'mixed']).default('global'),
+	categoryIds: z.array(z.string()).default([]),
+	productIds: z.array(z.string()).default([]),
+	status: z.enum(['draft', 'live']).default('draft'),
+};
+
+/** A live entry is written in both languages. */
+const liveInBoth = (
+	row: { status: 'draft' | 'live'; question: { bn?: string }; answer: { bn?: string } },
+	ctx: z.RefinementCtx,
+): void => {
+	if (row.status === 'live' && (!row.question.bn?.trim() || !row.answer.bn?.trim()))
+		ctx.addIssue({ code: 'custom', message: 'english_and_bengali_needed', path: ['question'] });
+};
+
+/** `POST /admin/catalog/faq`: a new entry; the API gives it its id. */
+export const FaqWrite = z.object({ ...faqFields, displayOrder: z.number().int().default(0) }).superRefine(liveInBoth);
 export type FaqWrite = z.infer<typeof FaqWrite>;
+
+/** `POST /admin/catalog/faq/:id`: a saved entry, over the copy it was made from. Left out, it keeps its place. */
+export const FaqUpdate = z
+	.object({ ...faqFields, displayOrder: z.number().int().optional(), ...filledFrom })
+	.superRefine(liveInBoth);
+export type FaqUpdate = z.infer<typeof FaqUpdate>;
 
 export const QuestionWrite = z.object({
 	productSlug: z.string().min(1),
@@ -441,6 +447,10 @@ export const AdminCategoryWrite = z.object({
 });
 export type AdminCategoryWrite = z.infer<typeof AdminCategoryWrite>;
 
+/** `POST /admin/catalog/categories/:id`: the form of a saved category, over the copy it was filled from. */
+export const AdminCategoryUpdate = AdminCategoryWrite.extend(filledFrom);
+export type AdminCategoryUpdate = z.infer<typeof AdminCategoryUpdate>;
+
 /** F03: which products a category HSN change would reach, and which keep their own code. */
 export const CategoryHsnImpact = z.object({
 	categoryHsn: z.string().nullable(),
@@ -481,8 +491,37 @@ export const AdminCategoryRow = z.object({
 	hsnCode: z.string().nullable().default(null),
 	returnable: z.boolean().default(true),
 	shipping: CategoryShipping.nullable().default(null),
+	updatedAt: IsoDateTime.nullable().default(null),
 });
 export type AdminCategoryRow = z.infer<typeof AdminCategoryRow>;
 
-export const AdminAttributeWrite = AttributeDefinition.omit({ createdAt: true, updatedAt: true, id: true });
+/**
+ * What can still name a category when it is to be deleted: a sale or launch that has not ended, a coupon inside its
+ * dates, a price zone's rule, a delivery exception, a delivery or commission rule set with a condition on it, a set with
+ * a step filled from it, a live question, a search word, the shop search's "Show first", or a page's layout with a row
+ * of its products. The refusal of the delete names each with `category_in_use`.
+ */
+export const CategoryUseKind = z.enum([
+	'sale',
+	'launch',
+	'coupon',
+	'zone',
+	'delivery_exception',
+	'delivery_rules',
+	'commission_rules',
+	'set',
+	'faq',
+	'search_word',
+	'show_first',
+	'page',
+]);
+export type CategoryUseKind = z.infer<typeof CategoryUseKind>;
+
+/**
+ * An attribute as its form saves it, found by its code. `expectedUpdatedAt` is the `updatedAt` of the attribute the form
+ * was filled from, null for a new one: refused when somebody saved it since, and when a new one's code is in use.
+ */
+export const AdminAttributeWrite = AttributeDefinition.omit({ createdAt: true, updatedAt: true, id: true }).extend({
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type AdminAttributeWrite = z.infer<typeof AdminAttributeWrite>;

@@ -77,7 +77,7 @@ describe('the dialogs that change the cloud', () => {
 		await asked(api, {
 			method: 'PUT',
 			path: '/api/projects/proj_1/ssh-emails',
-			body: { emails: ['owner@example.test'] },
+			body: { emails: ['owner@example.test'], was: ['owner@example.test'] },
 		});
 		c.draft.set([]);
 		TestBed.tick();

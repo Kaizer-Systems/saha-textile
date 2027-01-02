@@ -4,7 +4,7 @@ wide: true
 description: How the admin home page reads its figures, how each widget is authorized, and the rules behind periods and stock states.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/dashboard
     - apps/admin/src/app/shared/ui/period-picker
@@ -60,7 +60,7 @@ sequenceDiagram
 | Recent Orders        | `dashboard.orders`       | `GET /admin/dashboard/orders/recent`            | The 5 newest orders in any status                                                                                  |
 | Total Customers      | `dashboard.customers`    | `GET /admin/dashboard/customers`                | Customer accounts, leaving out deleted ones                                                                        |
 | Top Selling Products | `dashboard.top_products` | `GET /admin/dashboard/top-products`             | The 4 products with the most pieces sold in the chosen period: average price, pieces in N orders, stock and amount |
-| Product Stock Report | `dashboard.stock`        | `GET /admin/dashboard/stock`                    | The 8 live variants with the lowest stock, optionally in one category                                              |
+| Product Stock Report | `dashboard.stock`        | `GET /admin/dashboard/stock`                    | The 8 live variants with the fewest pieces free to sell, optionally in one category                                |
 | Latest reviews       | `dashboard.reviews`      | `GET /admin/dashboard/reviews`                  | The 4 newest reviews in any moderation state                                                                       |
 | Total Stores         | `setting.index`          | Settings › Stores (`injectStoreLocationsQuery`) | Active store locations                                                                                             |
 | Latest blogs         | `blog.index`             | `GET /admin/blog/posts`                         | The 2 newest blog posts                                                                                            |
@@ -79,6 +79,7 @@ The category filter on Product Stock Report reads categories, so it shows only w
 - The chart has its own period picker (`?period=` on `revenue/monthly`): **Last 12 months**, **This financial year** (from its first month to now), **Last financial year** (all twelve months) and **Custom range** (every month the range touches). The financial year starts in the month set in Settings › Company ("Financial year starts"); the API reads it through `yearStartMonthOf` and `resolveDashboardMonths` (`packages/core-domain/src/dashboard/period.ts`), so no month is assumed in code.
 - **Sales by store** sits to the right of the chart. It adds up the last 12 months' purchased orders by the location they ship from (`shipsFromLocationId`); an order with no location counts for the default stock location (`defaultStockLocation`), and when the business has no warehouse, those orders show apart as "No location yet". Every active store and warehouse is listed, the best first, each with a bar against the best one, its amount and its order count, and the card links to Insights › Sales.
 - **Top Selling Products** ranks products by pieces sold. A cut of fabric is one piece, a set's own line is none, and a piece left out of its order is not sold. **Avg. price** is the amount divided by the pieces, or by the metres of fabric, in whole rupees; **Pieces** says how many were sold, the metres for fabric, and in how many orders, each order counted once however many of its lines carry the product; **Amount** adds up every line after its coupon.
+- Sales by store, Top Selling Products, Recent Orders and Product Stock Report say "No Records Found" only when there are none. One that can't be read says so, with **Try again**.
 - From 1200 px wide, Top Selling Products and Recent Orders share the row half and half, and the home page's table columns take only the room they need, with words one pixel smaller than elsewhere, so neither card scrolls sideways. Recent Orders gives the day and the month of an order ("25 Dec") and heads its status column **Status**.
 
 ### Periods
@@ -112,6 +113,7 @@ The picker is `app-period-picker` in `shared/ui/period-picker`, shared by the ho
 | `displayMonths` | How many months the custom range calendar shows side by side (one by default).                                                                                          |
 | `placement`     | Where the menu opens (below, then above, by default).                                                                                                                   |
 | `single`        | One click picks the day.                                                                                                                                                |
+| `ends`          | The limits of each end, when the calendar is the one of `app-range-box`; see [the calendars](./date-rules.md#the-calendars).                                            |
 | `rangeOnAnchor` | False keeps "Custom range…" on the link after dates are picked, for a page that shows the dates itself (the order globe card).                                          |
 
 The attendance calendars' Custom button shows two months and opens its menu below it, running right over the calendar where it fits.
@@ -120,7 +122,7 @@ Custom range shows one box and the calendar inside the menu. The first click set
 
 ### Stock states
 
-`dashboardStockState` gives each variant one state, using the same rule as the storefront's Low stock badge:
+`dashboardStockState` gives each variant one state, using the same rule as the storefront's Low stock badge. The quantity is the pieces free to sell: in stock, less held, less kept for orders.
 
 1. A quantity of zero or less is **Out of stock**.
 2. Otherwise the threshold is the variant's `lowStockThreshold`, else the product's, else `SHOP_LOW_STOCK_THRESHOLD` (2).

@@ -7,6 +7,7 @@ import {
 	HttpStatus,
 	Inject,
 	Injectable,
+	Logger,
 	Optional,
 } from '@nestjs/common';
 import type {
@@ -23,6 +24,7 @@ import type {
 	PageLayout,
 	PageSection,
 	PageSettings,
+	PageSettingsUpdate,
 	PageTypeKey,
 	RenameLayoutRequest,
 	SaveLayoutDraft,
@@ -30,6 +32,8 @@ import type {
 	WordsMap,
 	WordsMapBand,
 	WordsMapQuery,
+	LayoutExport,
+	LayoutRevision,
 } from '@saha-textile/contracts';
 import {
 	WARM_AFTER_MS,
@@ -66,9 +70,14 @@ import {
 	type ContentBlockRepository,
 	type SiteSettingsRepository,
 	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { withCatalogLocale } from '../catalog/catalog-locale';
+import { CatalogPublicService } from '../catalog/catalog-public.service';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -78,9 +87,13 @@ import {
 	PAGE_LAYOUT_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { WaitingMediaJobs } from '../infra/waiting-media-jobs';
 import { LanguageStore } from '../languages/language-store';
 import { gone, movedOn, notYours } from './page-builder-refusals';
+import { PageRowNotes } from './page-row-notes';
+import { addingOnce } from '../common/once/adding-once';
 
 const WHOLE_PAGE = 'page';
 
@@ -131,6 +144,8 @@ export function pictureFacts(asset: MediaAsset | null, versionId: string | null)
  */
 @Injectable()
 export class PageBuilderService {
+	private readonly logger = new Logger(PageBuilderService.name);
+
 	constructor(
 		@Inject(PAGE_LAYOUT_REPOSITORY) private readonly layouts: PageLayoutRepository,
 		private readonly languages: LanguageStore,
@@ -142,7 +157,23 @@ export class PageBuilderService {
 		@Inject(CONTENT_BLOCK_REPOSITORY) private readonly banners: Pick<ContentBlockRepository, 'list'>,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 		@Optional() @Inject(MEDIA_JOB_QUEUE) private readonly queue: Pick<MediaJobQueuePort, 'enqueue'> | null = null,
+		// The worker, which draws no page, has none.
+		@Optional()
+		@Inject(CatalogPublicService)
+		private readonly catalog: Pick<CatalogPublicService, 'rowCards'> | null = null,
+		@Optional()
+		@Inject(PageRowNotes)
+		private readonly notes: Pick<PageRowNotes, 'of'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs | null = null,
 	) {}
+
+	/** One step for what one press saves, its line in the edit log with it. What the step decides on is read in it. */
+	inOneStep<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
+	}
 
 	/** P1: every registered page type, with what shows now and the next switch. */
 	async pages(now = new Date()): Promise<AdminBuilderPageRow[]> {
@@ -189,6 +220,7 @@ export class PageBuilderService {
 			nextSwitchAt: next ? next.toISOString() : null,
 			layouts: await Promise.all(layouts.map((layout) => this.row(layout, schedule, now))),
 			settings,
+			settingsUpdatedAt: page?.settingsUpdatedAt ?? null,
 			settingsGaps: pageSettingsGaps(settings, this.languages.shop()),
 			shareImageUrl: await this.shareImageUrl(settings),
 			builderOn: drawsBuilder(switches?.[pageType], live, page?.safeMode ?? null),
@@ -218,7 +250,7 @@ export class PageBuilderService {
 	async saveSettings(
 		actor: string | null,
 		type: string,
-		write: PageSettings,
+		write: PageSettingsUpdate,
 		now = new Date(),
 	): Promise<AdminBuilderPage> {
 		const pageType = this.requireType(type);
@@ -237,11 +269,21 @@ export class PageBuilderService {
 				})),
 			});
 		}
-		await this.layouts.saveSettings(pageType, WHOLE_PAGE, settings, now.toISOString());
-		await this.record(actor, 'page_builder.settings.save', `${pageType}:${WHOLE_PAGE}`, {
-			pageType,
-			headingShown: settings.headingShown,
-			shareImage: settings.shareImage?.assetId ?? null,
+		await this.inOneStep(async (context) => {
+			const stored = await this.layouts.page(pageType, WHOLE_PAGE);
+			refuseOlderCopy(write.expectedUpdatedAt, stored?.settingsUpdatedAt ?? null);
+			await this.layouts.saveSettings(pageType, WHOLE_PAGE, settings, now.toISOString());
+			await this.record(
+				actor,
+				'page_builder.settings.save',
+				`${pageType}:${WHOLE_PAGE}`,
+				{
+					pageType,
+					headingShown: settings.headingShown,
+					shareImage: settings.shareImage?.assetId ?? null,
+				},
+				context,
+			);
 		});
 		return this.page(pageType, now);
 	}
@@ -313,7 +355,6 @@ export class PageBuilderService {
 		now = new Date(),
 	): Promise<AdminLayoutView> {
 		const pageType = this.requireType(type);
-		const at = now.toISOString();
 		let sections: PageSection[] = [];
 		if (request.start === 'copy') {
 			const source = await this.requireLayout(request.copyOf ?? '');
@@ -332,12 +373,47 @@ export class PageBuilderService {
 				await this.templateContext(request.bringPictures),
 			);
 		}
+		const id = await this.addLayout(
+			actor,
+			{ pageType, name: request.name, template, sections: sections.length ? sections : null },
+			() => [['page_layout.create', { pageType, start: request.start, copyOf: request.copyOf, template }]],
+			now,
+		);
+		return this.layoutView(id);
+	}
+
+	/** SG-22: a layout file from another environment becomes a new layout of this page. */
+	async importLayout(
+		actor: string | null,
+		pageType: PageTypeKey,
+		file: LayoutExport,
+		now: Date,
+	): Promise<AdminLayoutView> {
+		const id = await this.addLayout(
+			actor,
+			{ pageType, name: file.name, template: null, sections: file.sections },
+			(draft) => [
+				['page_layout.create', { pageType, start: 'blank', copyOf: null, template: null }],
+				['page_layout.save_draft', { revision: draft?.number }],
+				['page_layout.import', { sections: file.sections.length, exportedAt: file.exportedAt }],
+			],
+			now,
+		);
+		return this.layoutView(id, actor, now);
+	}
+
+	/** A layout with its first draft (null: none yet) and its lines in the edit log, in one step; answers its id. */
+	private addLayout(
+		actor: string | null,
+		{ sections, ...named }: Pick<PageLayout, 'pageType' | 'name' | 'template'> & { sections: PageSection[] | null },
+		logged: (draft: LayoutRevision | null) => readonly (readonly [string, Record<string, unknown>])[],
+		now: Date,
+	): Promise<string> {
+		const at = now.toISOString();
 		const layout: PageLayout = {
+			...named,
 			id: `lay_${randomUUID()}`,
-			pageType,
 			target: WHOLE_PAGE,
-			name: request.name,
-			template,
 			draftRevisionId: null,
 			lastLiveRevisionId: null,
 			createdAt: at,
@@ -345,20 +421,40 @@ export class PageBuilderService {
 			updatedBy: actor,
 			reviewRequest: null,
 		};
-		await this.layouts.createLayout(layout);
-		if (sections.length) {
-			await this.layouts.saveDraft({ layoutId: layout.id, sections, expectedDraftId: null, by: actor, at });
-		}
-		await this.record(actor, 'page_layout.create', layout.id, {
-			pageType,
-			start: request.start,
-			copyOf: request.copyOf,
-			template,
-		});
-		return this.layoutView(layout.id);
+		return addingOnce(
+			this.transactions,
+			'pageLayout',
+			async (context) => {
+				await this.layouts.createLayout(layout);
+				const draft = sections
+					? await this.layouts.saveDraft({
+							layoutId: layout.id,
+							sections,
+							expectedDraftId: null,
+							by: actor,
+							at,
+						})
+					: null;
+				for (const [action, metadata] of logged(draft))
+					await this.record(actor, action, layout.id, metadata, context);
+				return layout.id;
+			},
+			(id) => ({ id, number: layout.name }),
+		);
 	}
 
-	/** A layout open in the builder: its draft, what holds its Go Live, what Add section offers and who is editing. */
+	/** A layout just added, for someone who may still build this page: the second answer to its save. */
+	async addedLayout(
+		permissions: readonly string[],
+		pageType: string,
+		id: string,
+		viewer: string | null = null,
+	): Promise<AdminLayoutView> {
+		await this.assertMayDraft(permissions, { pageType });
+		return this.layoutView(id, viewer);
+	}
+
+	/** A layout open in the builder: its draft, what holds its Go Live, what to say of its rows, and who is editing. */
 	async layoutView(id: string, viewer: string | null = null, now = new Date()): Promise<AdminLayoutView> {
 		const layout = await this.requireLayout(id);
 		const held = await this.layouts.currentLock(id, new Date(now.getTime() - LOCK_MS).toISOString());
@@ -373,6 +469,7 @@ export class PageBuilderService {
 			updatedByName: await this.adminName(layout.updatedBy),
 			allowedSections: [...(rules?.slots['main'] ?? [])],
 			lock: held ? await this.lockView(held, viewer) : null,
+			rowNotes: this.notes ? await this.notes.of(sections) : [],
 		};
 	}
 
@@ -398,21 +495,45 @@ export class PageBuilderService {
 		];
 	}
 
+	/** Every switch on this page in the next day. */
+	private async switchesOn(pageType: PageTypeKey, now: Date): Promise<Date[]> {
+		const page = await this.layouts.page(pageType, WHOLE_PAGE);
+		return switchesWithin(page?.schedule ?? [], now);
+	}
+
 	/**
-	 * FX-8: queues a warm just after each switch on this page in the next day (and one now, after a change that
-	 * shows at once). One job per page and moment, however often the schedule is saved; the nightly check queues the
-	 * next day's again, in case the queue lost one. Without a queue (tests, scripts) nothing is queued.
+	 * FX-8: the shop is asked for the page just after each switch in the next day, and now after a change that shows at
+	 * once. Kept in the step of that change, whose schedule it reads: nothing on the page says whether it was asked for.
+	 * `sendWarms` hands the rows over after the step.
 	 */
-	async warmSwitches(pageType: string, now = new Date(), includeNow = false): Promise<number> {
+	async keepWarms(
+		pageType: PageTypeKey,
+		now: Date,
+		showsNow: boolean,
+		context: TransactionContext | undefined,
+	): Promise<readonly WaitingMessage[]> {
+		if (!this.follows) return [];
+		const moments = [...(showsNow ? [now] : []), ...(await this.switchesOn(pageType, now))];
+		const warms = moments.map((at) => ({ type: 'page-warm' as const, pageType, at: at.toISOString() }));
+		return this.follows.keep(warms, context);
+	}
+
+	async sendWarms(rows: readonly WaitingMessage[]): Promise<void> {
+		await this.follows?.send(rows);
+	}
+
+	/**
+	 * The nightly check queues the next day's warms again, in case the queue lost one. One job per page and moment,
+	 * however often it is queued. Without a queue (tests, scripts) nothing is queued.
+	 */
+	async warmSwitches(pageType: PageTypeKey, now = new Date()): Promise<number> {
 		if (!this.queue) return 0;
-		const page = await this.layouts.page(pageType as PageTypeKey, WHOLE_PAGE);
-		const moments = switchesWithin(page?.schedule ?? [], now);
-		if (includeNow) moments.unshift(now);
+		const moments = await this.switchesOn(pageType, now);
 		for (const moment of moments) {
 			await this.queue
 				.enqueue(
 					{ type: 'page-warm', pageType, at: moment.toISOString() },
-					{ delayMs: Math.max(0, moment.getTime() - now.getTime()) + WARM_AFTER_MS },
+					{ delayMs: moment.getTime() - now.getTime() + WARM_AFTER_MS },
 				)
 				.catch(() => undefined);
 		}
@@ -520,18 +641,35 @@ export class PageBuilderService {
 
 	/**
 	 * Saves the draft over the revision the editor started from. A save over a newer one (another admin, another
-	 * tab) is refused with who saved it and when (FX-11); nothing is lost, the editor keeps its changes.
+	 * tab) is refused with who saved it and when (FX-11); nothing is lost, the editor keeps its changes. `also` are the
+	 * lines the edit log gets beside the draft's own.
 	 */
 	async saveDraft(
 		actor: string | null,
 		id: string,
 		request: SaveLayoutDraft,
 		now = new Date(),
+		also: readonly (readonly [string, Record<string, unknown>])[] = [],
 	): Promise<AdminLayoutView> {
-		const layout = await this.requireLayout(id);
-		// Another admin is editing (E4): this one may look and preview, not save over them.
-		const held = await this.layouts.currentLock(id, new Date(now.getTime() - LOCK_MS).toISOString());
-		if (held && held.holder !== actor) {
+		const { held, older } = await this.inOneStep(async (context) => {
+			const layout = await this.requireLayout(id);
+			// Another admin is editing (E4): this one may look and preview, not save over them.
+			const lock = await this.layouts.currentLock(id, new Date(now.getTime() - LOCK_MS).toISOString());
+			if (lock && lock.holder !== actor) return { held: lock };
+			const saved = await this.layouts.saveDraft({
+				layoutId: id,
+				sections: request.sections,
+				expectedDraftId: request.expectedDraftId,
+				by: actor,
+				at: now.toISOString(),
+			});
+			if (!saved) return { older: layout };
+			await this.record(actor, 'page_layout.save_draft', id, { revision: saved.number }, context);
+			for (const [action, metadata] of also) await this.record(actor, action, id, metadata, context);
+			return {};
+		});
+		// Nothing was saved: who holds it, or saved it last, is looked up for the words alone.
+		if (held) {
 			throw new HttpException(
 				codedRefusal('layout_locked', 'Someone else is editing this layout', 'layout', {
 					holderName: (await this.adminName(held.holder)) ?? '',
@@ -540,18 +678,7 @@ export class PageBuilderService {
 				HttpStatus.LOCKED,
 			);
 		}
-		const saved = await this.layouts.saveDraft({
-			layoutId: id,
-			sections: request.sections,
-			expectedDraftId: request.expectedDraftId,
-			by: actor,
-			at: now.toISOString(),
-		});
-		if (!saved) {
-			const current = await this.requireLayout(id);
-			throw await this.movedOn(current);
-		}
-		await this.record(actor, 'page_layout.save_draft', layout.id, { revision: saved.number });
+		if (older) throw await this.movedOn(older);
 		return this.layoutView(id, actor, now);
 	}
 
@@ -566,9 +693,11 @@ export class PageBuilderService {
 		request: RenameLayoutRequest,
 		now = new Date(),
 	): Promise<AdminLayoutView> {
-		const layout = await this.requireLayout(id);
-		await this.layouts.renameLayout(id, request.name, layout.template, actor, now.toISOString());
-		await this.record(actor, 'page_layout.rename', id, { from: layout.name, to: request.name });
+		await this.inOneStep(async (context) => {
+			const layout = await this.requireLayout(id);
+			await this.layouts.renameLayout(id, request.name, layout.template, actor, now.toISOString());
+			await this.record(actor, 'page_layout.rename', id, { from: layout.name, to: request.name }, context);
+		});
 		return this.layoutView(id);
 	}
 
@@ -602,8 +731,9 @@ export class PageBuilderService {
 	}
 
 	/**
-	 * A revision as the shop draws it in one language: every picture resolved to its stored version, and the next
-	 * moment the answer may change. Shared by the live page and the preview of a draft (step 6).
+	 * A revision as the shop draws it in one language: every picture resolved to its stored version, the products of its
+	 * rows by category, by tag or picked, and the next moment the answer may change. Shared by the live page and the
+	 * preview of a draft (step 6).
 	 */
 	async drawn(
 		pageType: PageTypeKey,
@@ -646,10 +776,38 @@ export class PageBuilderService {
 		return {
 			pageType,
 			revisionId: revision?.id ?? null,
-			sections: resolved,
+			sections: await this.withRowCards(sections, resolved, locale),
 			refreshAt: refreshAt ? refreshAt.toISOString() : null,
 			settings: pageSettings,
 		};
+	}
+
+	/**
+	 * The page's product rows with the cards they name, all read here, so the shop asks once for the whole page. What a
+	 * row names comes from the revision: the shop's answer never says which tag. A row that can't be read stays empty,
+	 * and so undrawn, instead of taking the page down with it.
+	 */
+	private async withRowCards(
+		sections: readonly PageSection[],
+		resolved: StorefrontPageLayout['sections'],
+		locale: string,
+	): Promise<StorefrontPageLayout['sections']> {
+		const { catalog } = this;
+		if (!catalog) return resolved;
+		const rows = new Map(sections.map((section) => [section.id, section]));
+		return withCatalogLocale(locale, () =>
+			Promise.all(
+				resolved.map(async (section) => {
+					const row = rows.get(section.id);
+					if (row?.type !== 'product_row') return section;
+					const products = await catalog.rowCards(row).catch((error: unknown) => {
+						this.logger.warn(`Product row ${row.id} not read: ${String(error)}`);
+						return [];
+					});
+					return { ...section, products };
+				}),
+			),
+		);
 	}
 
 	private requireType(type: string): PageTypeKey {
@@ -716,6 +874,8 @@ export class PageBuilderService {
 		action: string,
 		entityId: string,
 		metadata: Record<string, unknown>,
+		/** The step's own transaction, so that what it saves and its line are saved together. */
+		context?: TransactionContext,
 	): Promise<void> {
 		if (!this.audit) return;
 		const entry: AuditLog = {
@@ -735,6 +895,6 @@ export class PageBuilderService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

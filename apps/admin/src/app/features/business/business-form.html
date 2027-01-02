@@ -3,7 +3,13 @@
 <ng-container [ngTemplateOutlet]="businessForm" />
 } @else {
 <app-page-wrapper [title]="id() ? 'biz_edit_business' : 'biz_add_business'">
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else {
 	<ng-container [ngTemplateOutlet]="businessForm" />
+	}
 </app-page-wrapper>
 }
 <ng-template #businessForm>
@@ -48,15 +54,13 @@
 			[label]="'biz_type'"
 			[for]="'biz_type'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="biz_type"
+				[title]="'biz_type' | transloco"
+				[data]="typeOptions()"
 				formControlName="businessType"
-			>
-				@for (type of types; track type) {
-				<option [value]="type">{{ 'biz_type_' + type | transloco }}</option>
-				}
-			</select>
+			/>
 			<p class="help-text mb-0">{{ 'biz_type_help' | transloco }}</p>
 		</app-form-fields>
 
@@ -65,15 +69,13 @@
 			[for]="'biz_kind'"
 			[required]="true"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="biz_kind"
+				[title]="'biz_gst_registration' | transloco"
+				[data]="kindOptions()"
 				formControlName="kind"
-			>
-				<option value="regular">{{ 'supplier_kind_regular_long' | transloco }}</option>
-				<option value="composition">{{ 'supplier_kind_composition_long' | transloco }}</option>
-				<option value="unregistered">{{ 'supplier_kind_unregistered_long' | transloco }}</option>
-			</select>
+			/>
 		</app-form-fields>
 
 		<app-form-fields
@@ -162,15 +164,22 @@
 					@if (abroad(); as outside) {
 					<p class="form-control-plaintext mb-0">{{ outside.place }}</p>
 					} @else {
-					<select
-						class="form-select"
-						formControlName="stateCode"
-						[attr.aria-label]="'ord_state' | transloco"
+					<select2
+						class="custom-select keep-case"
+						id="biz_state"
+						[title]="'ord_state' | transloco"
+						[value]="stateCode()"
+						[disabled]="form.controls.stateCode.disabled"
+						[minCountForSearch]="0"
+						(update)="pick('stateCode', $any($event.value))"
 					>
 						@for (state of states(); track state.code) {
-						<option [value]="state.code">{{ state.name }}</option>
+						<ng-option
+							[value]="state.code"
+							[label]="state.name"
+						/>
 						}
-					</select>
+					</select2>
 					}
 				</div>
 				<div class="col-md-3">
@@ -187,6 +196,7 @@
 			</div>
 			<!-- bz02: delivery addresses beside the billing address, the shared address popup and its country rules. -->
 			<a
+				*hasPermission="id() ? '' : 'business.edit'"
 				class="small fw-bold d-inline-block mt-2"
 				href="javascript:void(0)"
 				(click)="openAddress()"
@@ -213,18 +223,27 @@
 										<span class="text-title">{{ 'cust_card_address' | transloco }}:</span>
 										{{ addressLine(row) }}
 									</p>
+									@for (words of refusedOn(row, 'address'); track words) {
+									<div class="invalid-feedback d-block">{{ words }}</div>
+									}
 								</li>
 								<li>
 									<h6 class="text-content">
 										<span class="text-title">{{ postalLabelKey(row) | transloco }}:</span>
 										{{ row.postalCode }}
 									</h6>
+									@for (words of refusedOn(row, 'postalCode'); track words) {
+									<div class="invalid-feedback d-block">{{ words }}</div>
+									}
 								</li>
 								<li>
 									<h6 class="text-content mb-0">
 										<span class="text-title">{{ 'phone' | transloco }} :</span>
 										{{ phoneText(row) }}
 									</h6>
+									@for (words of refusedOn(row, 'phone'); track words) {
+									<div class="invalid-feedback d-block">{{ words }}</div>
+									}
 								</li>
 								<li class="d-flex mt-2 gap-3">
 									<a
@@ -256,12 +275,12 @@
 			[for]="'biz_contact_0'"
 		>
 			<div formArrayName="contacts">
-				@for (contact of contacts.controls; track $index; let i = $index) {
+				@for (contact of contacts.controls; track contact; let i = $index) {
 				<div
-					class="row g-2 align-items-center mb-2"
+					class="row g-2 align-items-center mb-3"
 					[formGroupName]="i"
 				>
-					<div class="col-md-3">
+					<div class="col-md-6">
 						<input
 							class="form-control"
 							type="text"
@@ -272,7 +291,7 @@
 							[attr.aria-label]="'biz_contact_name' | transloco"
 						/>
 					</div>
-					<div class="col-md-4">
+					<div class="col-md-6">
 						<input
 							class="form-control"
 							type="email"
@@ -281,12 +300,13 @@
 							[attr.aria-label]="'ord_email' | transloco"
 						/>
 					</div>
-					<div class="col-md-3">
+					<div class="col-md-7">
 						<div class="input-group">
 							<span class="input-group-text">+</span>
 							<input
-								class="form-control w-25 flex-grow-0"
+								class="form-control w-auto flex-shrink-0 flex-grow-0"
 								inputmode="numeric"
+								size="4"
 								maxlength="4"
 								formControlName="callingCode"
 								[attr.aria-label]="'addr_calling_code' | transloco"
@@ -300,7 +320,7 @@
 							/>
 						</div>
 					</div>
-					<div class="col-md-2 d-flex align-items-center gap-2">
+					<div class="col-md-5 d-flex align-items-center gap-2">
 						@if (contact.value.isAccounts) {
 						<span class="badge badge-theme">{{ 'biz_accounts' | transloco }}</span>
 						} @else {
@@ -400,37 +420,48 @@
 			[label]="'biz_zone'"
 			[for]="'biz_zone'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="biz_zone"
-				formControlName="zoneId"
-				[attr.disabled]="mayAssignZone() ? null : true"
+				[title]="'biz_zone' | transloco"
+				[value]="zoneId()"
+				[disabled]="!mayAssignZone()"
+				(update)="pick('zoneId', $any($event.value))"
 			>
 				@for (zone of zoneRows(); track zone.id) {
-				<option [value]="zone.id">
-					{{ zone.name }}@if (zone.status !== 'live') { ({{ 'biz_zone_not_live' | transloco }}) }
-				</option>
+				<ng-option
+					[value]="zone.id"
+					[label]="zone.name + (zone.status === 'live' ? '' : ' (' + ('biz_zone_not_live' | transloco) + ')')"
+				/>
 				} @empty {
-				<option [value]="form.controls.zoneId.value">{{ 'biz_zone_retail' | transloco }}</option>
+				<ng-option
+					[value]="zoneId()"
+					[label]="'biz_zone_retail' | transloco"
+				/>
 				}
-			</select>
+			</select2>
 			<p class="help-text">{{ (mayAssignZone() ? 'biz_zone_help' : 'biz_zone_needs_permission') | transloco }}</p>
+			@if (serverErrors()['customer.zoneId']; as problem) {
+			<div class="invalid-feedback d-block">{{ problem }}</div>
+			}
 		</app-form-fields>
 
 		<app-form-fields
 			[label]="'biz_standing'"
 			[for]="'biz_standing_select'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="biz_standing_select"
-				formControlName="standing"
-			>
-				<option value="active">{{ 'ord_standing_active' | transloco }}</option>
-				<option value="creditOnHold">{{ 'ord_standing_creditOnHold' | transloco }}</option>
-				<option value="blocked">{{ 'ord_standing_blocked' | transloco }}</option>
-			</select>
-			<p class="help-text">{{ 'biz_standing_help' | transloco }}</p>
+				[title]="'biz_standing' | transloco"
+				[data]="standingOptions()"
+				[value]="standing()"
+				[disabled]="!maySetStanding()"
+				(update)="form.controls.standing.setValue($any($event.value))"
+			/>
+			<p class="help-text">
+				{{ (maySetStanding() ? 'biz_standing_help' : 'biz_standing_needs_permission') | transloco }}
+			</p>
 		</app-form-fields>
 		}
 
@@ -531,6 +562,8 @@
 				</div>
 				} @if (!setOffOn()) {
 				<p class="small text-muted mb-0">{{ 'biz_setoff_closed' | transloco }}</p>
+				} @if (serverErrors()['setOff.mode']; as problem) {
+				<div class="invalid-feedback d-block">{{ problem }}</div>
 				}
 			</app-form-fields>
 			@if (setOffMode() === 'agreement') {
@@ -569,6 +602,8 @@
 						/>
 						@if (setOffTried() && setOffLacks().signedOn) {
 						<div class="invalid-feedback d-block">{{ 'biz_setoff_signed_on_required' | transloco }}</div>
+						} @if (serverErrors()['setOff.signedOn']; as problem) {
+						<div class="invalid-feedback d-block">{{ problem }}</div>
 						}
 					</div>
 					<div
@@ -584,6 +619,9 @@
 							[value]="setOffValidUntil()"
 							(valueChange)="setOffValidUntil.set($event)"
 						/>
+						@if (serverErrors()['setOff.validUntil']; as problem) {
+						<div class="invalid-feedback d-block">{{ problem }}</div>
+						}
 					</div>
 				</div>
 				<div class="d-flex align-items-center mt-2 gap-2">

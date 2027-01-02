@@ -19,6 +19,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { AdminCommissionRuleSetRow } from '@saha-textile/contracts';
 
@@ -38,7 +39,7 @@ export function commissionRuleSetNameKey(ruleSet: { kind: string; premadeKey: st
 @Component({
 	selector: 'app-commission-rule-sets',
 	templateUrl: './commission-rule-sets.html',
-	imports: [NgTemplateOutlet, PageWrapper, RouterLink, TranslocoModule],
+	imports: [NgTemplateOutlet, PageWrapper, ReadFailed, RouterLink, TranslocoModule],
 })
 export class CommissionRuleSets {
 	private readonly gateway = inject(CommissionGateway);
@@ -70,8 +71,8 @@ export class CommissionRuleSets {
 	};
 	readonly rows = computed(() => (this.query.data() ?? []).filter(this.matches[this.filter()]));
 
-	count(filter: Filter): number {
-		return (this.query.data() ?? []).filter(this.matches[filter]).length;
+	count(filter: Filter): number | '—' {
+		return this.query.data()?.filter(this.matches[filter]).length ?? '—';
 	}
 
 	inUse(row: AdminCommissionRuleSetRow): boolean {
@@ -110,12 +111,15 @@ export class CommissionRuleSets {
 		const name = key ? this.transloco.translate(key) : row.ruleSet.name;
 		try {
 			const copy = await firstValueFrom(
-				this.gateway.create({
-					name: this.transloco.translate('ship_copy_name', { name }).slice(0, 80),
-					description: row.ruleSet.description,
-					use: row.ruleSet.use,
-					copyFromId: row.ruleSet.id,
-				}),
+				this.gateway.create(
+					{
+						name: this.transloco.translate('ship_copy_name', { name }).slice(0, 80),
+						description: row.ruleSet.description,
+						use: row.ruleSet.use,
+						copyFromId: row.ruleSet.id,
+					},
+					row.ruleSet.id,
+				),
 			);
 			void this.queryClient.invalidateQueries({ queryKey: COMMISSION_KEY });
 			void this.router.navigate(['/setting/commission-rules', copy.ruleSet.id]);

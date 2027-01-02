@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { AdminNotificationsGateway } from '@core/admin-notifications/admin-notifications.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { AdminUsersGateway } from '@core/admin-users/admin-users.gateway';
@@ -47,9 +48,7 @@ const q = {
 	channels: signal<unknown>(undefined),
 	templates: signal<unknown>(undefined),
 	categories: signal<unknown>(undefined),
-	products: signal<unknown>(undefined),
 };
-const productSearches: unknown[] = [];
 const customerSearches: unknown[] = [];
 const userSearches: unknown[] = [];
 const call = (...getters: (undefined | (() => unknown))[]) => getters.forEach((getter) => getter?.());
@@ -104,9 +103,6 @@ vi.mock('@data-access/queries/admin-customers.queries', () => ({
 }));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (params: () => unknown) => (call(params), { data: q.categories }),
-}));
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (params: () => unknown) => (productSearches.push(params), { data: q.products }),
 }));
 vi.mock('@data-access/queries/admin-notifications.queries', () => ({
 	injectNotificationProviderQuery: () => ({ data: q.provider }),
@@ -277,17 +273,29 @@ describe('FormRole', () => {
 
 	it('updates a loaded role', async () => {
 		const { page, gateway, router } = setup({ type: 'edit' }, { id: 'r1' });
-		q.role.set({ id: 'r1', name: 'Packer', key: 'packer', baseRole: 'staff', permissions: ['a'] });
+		const saved = { id: 'r1', name: 'Packer', key: 'packer', baseRole: 'staff', permissions: ['a'] };
+		q.role.set({ ...saved, updated_at: '2026-12-31T10:00:00.000Z' });
 		TestBed.tick();
 		page.form.patchValue({ description: 'D' });
 		page.submit();
 		await settle();
-		expect(gateway.update).toHaveBeenCalledWith('r1', { label: 'Packer', permissions: ['a'], description: 'D' });
+		expect(gateway.update).toHaveBeenCalledWith('r1', {
+			label: 'Packer',
+			permissions: ['a'],
+			description: 'D',
+			expectedUpdatedAt: '2026-12-31T10:00:00.000Z',
+		});
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/role');
+		// A role read without the time of its last save goes out with none, which the API refuses.
+		q.role.set(saved);
+		TestBed.tick();
 		page.form.patchValue({ description: '' });
 		page.submit();
 		await settle();
-		expect(gateway.update).toHaveBeenLastCalledWith('r1', expect.objectContaining({ description: null }));
+		expect(gateway.update).toHaveBeenLastCalledWith(
+			'r1',
+			expect.objectContaining({ description: null, expectedUpdatedAt: '' }),
+		);
 	});
 });
 
@@ -521,19 +529,54 @@ describe('FormTag', () => {
 
 	it('fills from a saved tag', () => {
 		const { page } = render(FormTag, tagProviders().providers, { type: 'edit' }, { id: '3' });
-		q.tag.set({ name: 'New', description: 'D', status: false });
+		const blog = { id: '3', slug: 'new', name: { en: 'New' }, description: { en: 'D' }, status: 'draft' };
+		q.tag.set({ name: 'New', blog });
 		TestBed.tick();
-		expect(page.form.value).toMatchObject({ name: 'New', status: false });
+		expect(page.form.value).toEqual({ name: 'New', description: 'D', slug: 'new', status: false });
 		expect(page.tag).toMatchObject({ name: 'New' });
 	});
 
+	it('follows the saved tag until something is typed, and its save names the copy it was filled from', () => {
+		const setup = tagProviders(() => throwError(() => refusedWith('stale_revision')) as never);
+		const { page } = render(FormTag, setup.providers, { type: 'edit' }, { id: 'btag_1' });
+		const saved = (name: string, minute: number) => ({
+			name,
+			blog: {
+				id: 'btag_1',
+				slug: 'silk',
+				name: { en: name, bn: 'রেশম' },
+				description: {},
+				status: 'live',
+				updatedAt: `2026-12-31T10:0${minute}:00.000Z`,
+			},
+		});
+		q.tag.set(saved('Silk', 0));
+		TestBed.tick();
+		q.tag.set(saved('Pure silk', 1));
+		TestBed.tick();
+		expect(page.form.value.name).toBe('Pure silk');
+		page.form.patchValue({ slug: null, status: false });
+		q.tag.set(saved('Their silk', 2));
+		TestBed.tick();
+		expect(page.form.value).toMatchObject({ name: 'Pure silk', status: false });
+		page.submit();
+		expect(setup.blogs.saveTerm).toHaveBeenCalledWith('tags', 'btag_1', {
+			name: { en: 'Pure silk', bn: 'রেশম' },
+			description: { en: '' },
+			slug: 'pure-silk',
+			status: 'draft',
+			expectedUpdatedAt: '2026-12-31T10:01:00.000Z',
+		});
+		expect(page.form.value.name).toBe('Pure silk');
+	});
+
 	it('fills a blog tag in every language', () => {
-		const blog = { id: 'btag_1', slug: 'silk', name: { en: 'Silk', bn: 'রেশম' }, description: {}, status: 'live' };
+		const blog = { id: 'btag_1', slug: 'silk', name: { en: 'Silk', bn: 'রেশম' }, description: {} };
 		const { page } = render(FormTag, tagProviders().providers, { type: 'edit' }, { id: 'btag_1' });
-		q.tag.set({ name: 'Silk', slug: 'silk', status: '0', blog });
+		q.tag.set({ name: 'Silk', blog: { ...blog, status: 'draft' } });
 		TestBed.tick();
 		expect(page.form.value.status).toBe(false);
-		q.tag.set({ name: 'Silk', slug: 'silk', status: '1', blog });
+		q.tag.set({ name: 'Silk', blog: { ...blog, status: 'live' } });
 		TestBed.tick();
 		expect(page.form.value.status).toBe(true);
 		page.switchLanguage('bn');
@@ -554,6 +597,7 @@ describe('FormTag', () => {
 			description: { en: '' },
 			slug: 'wedding-wear',
 			status: 'live',
+			expectedUpdatedAt: null,
 		});
 		expect(router.navigateByUrl).toHaveBeenLastCalledWith('/blog/tag');
 	});
@@ -579,6 +623,12 @@ describe('FormTag', () => {
 		other.page.form.patchValue({ name: 'Silk' });
 		other.page.submit();
 		expect(failing.toasts.showError).toHaveBeenCalledWith('blog_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const named = tagProviders(() => throwError(() => refusedWith('web_address_taken')) as never);
+		const last = render(FormTag, named.providers);
+		last.page.form.patchValue({ name: 'Silk' });
+		last.page.submit();
+		expect(named.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -595,10 +645,10 @@ describe('FormFaq', () => {
 	});
 
 	it('fills from a saved question', () => {
-		const { page } = setup({ id: 1 }, [
+		const { page } = setup({ id: 'f1' }, [
+			{ id: 'f0', title: 'Another question', description: 'Another answer' },
 			{
-				id: 1,
-				faqId: 'f1',
+				id: 'f1',
 				title: 'Q',
 				description: 'A',
 				scope: 'product',
@@ -613,33 +663,22 @@ describe('FormFaq', () => {
 			productIds: ['p', 'q'],
 		});
 		expect(page.selectedCategories()).toEqual(['c']);
-		q.products.set({ items: [{ id: 'p', title: 'Red saree' }] });
-		expect(page.productOptions()).toEqual([
-			{ value: 'q', label: 'q' },
-			{ value: 'p', label: 'Red saree' },
-		]);
-		q.products.set(undefined);
 	});
 
-	it('fills the defaults for a sparse or missing row', () => {
-		expect(setup({ id: 1 }, [{ id: 1 }]).page.form.value).toMatchObject({
+	it('fills the defaults for a sparse row', () => {
+		expect(setup({ id: 'f1' }, [{ id: 'f1' }]).page.form.value).toMatchObject({
 			scope: 'global',
 			categoryIds: [],
 			productIds: [],
 		});
-		expect(setup({ id: 9 }, []).page.faq).toBeNull();
 	});
 
-	it('does not read without an id, and searches products as typed', () => {
+	it('lists the categories once they are read', () => {
 		const { page } = setup();
 		expect(page.categoryOptions()).toEqual([]);
 		q.categories.set({ data: [{ id: 'c1', name: 'Sarees' }] });
 		expect(page.categoryOptions()).toEqual([{ id: 'c1', name: 'Sarees' }]);
 		q.categories.set(undefined);
-		page.searchProducts({ search: 'silk' } as never);
-		expect((productSearches.at(-1) as () => unknown)()).toEqual({ search: 'silk', pageSize: 50 });
-		page.searchProducts({} as never);
-		expect((productSearches.at(-1) as () => unknown)()).toEqual({ search: undefined, pageSize: 50 });
 	});
 
 	it('does not read without an id', () => {
@@ -674,9 +713,16 @@ describe('FormFaq', () => {
 			descriptionBn: '',
 			categoryIds: ['c1', 'c2'],
 			productIds: [],
-			faqId: undefined,
+			id: undefined,
 		});
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/faq');
+	});
+
+	it('names the copy the form was filled from', () => {
+		const updatedAt = '2027-01-01T04:30:00.000Z';
+		const { page, service } = setup({ id: 'f1' }, [{ id: 'f1', title: 'Q', description: 'A', updatedAt }]);
+		page.submit();
+		expect((service.save.mock.lastCall as unknown[])[0]).toMatchObject({ id: 'f1', updatedAt });
 	});
 
 	it('asks only for what is missing, and saves English alone', () => {
@@ -691,8 +737,8 @@ describe('FormFaq', () => {
 	});
 
 	it('keeps the Bengali text of a saved question', () => {
-		const { page } = setup({ id: 1 }, [
-			{ id: 1, title: 'Q', titleBn: 'Question', description: 'A', descriptionBn: 'R' },
+		const { page } = setup({ id: 'f1' }, [
+			{ id: 'f1', title: 'Q', titleBn: 'Question', description: 'A', descriptionBn: 'R' },
 		]);
 		page.switchLanguage('bn');
 		expect(page.form.value).toMatchObject({ title: 'Question', description: 'R' });
@@ -890,7 +936,7 @@ describe('NotificationSettings', () => {
 		const channel = { ...plan, planLimit: 500, planPeriod: 'month' } as never;
 		const typed = (value: string) =>
 			({ target: Object.assign(document.createElement('input'), { value }) }) as never;
-		expect(page.periods().map((period) => period.value)).toEqual(['day', 'week', 'month']);
+		expect(page.periods).toEqual(['day', 'week', 'month']);
 		page.setPeriod(channel, 'month');
 		page.setPeriod(channel, 'fortnight');
 		page.setLimit(channel, typed('500'));
@@ -966,7 +1012,12 @@ describe('NotificationSettings', () => {
 
 	it('saves the message with both boxes, then resets the form', async () => {
 		const { page, gateway } = setup();
-		page.editMessage(shipped as never);
+		const [first, last] = ['2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'];
+		page.editMessage({
+			...shipped,
+			sms: { ...shipped.sms, updatedAt: last },
+			email: { ...shipped.email, updatedAt: first },
+		} as never);
 		page.templateForm.patchValue({ msg91SmsTemplateId: 'm1', whatsappTemplateId: 'wa_1' });
 		page.submitTemplate();
 		await settle();
@@ -982,6 +1033,8 @@ describe('NotificationSettings', () => {
 			},
 			email: { status: 'approved', emailTemplateId: 'saha_textile_email_order_shipped' },
 			whatsappTemplateId: 'wa_1',
+			// The message's newest row.
+			expectedUpdatedAt: last,
 		});
 		expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['admin-notifications', 'templates'] });
 		expect(page.editing()).toBeNull();
@@ -1000,6 +1053,7 @@ describe('NotificationSettings', () => {
 			sms: { status: 'draft', dltHeaderId: null, dltTemplateId: null, msg91SmsTemplateId: null },
 			email: null,
 			whatsappTemplateId: null,
+			expectedUpdatedAt: null,
 		});
 		page.templateForm.patchValue({ key: 'staff_note', name: 'Note', smsStatus: '', emailStatus: 'draft' });
 		page.submitTemplate();

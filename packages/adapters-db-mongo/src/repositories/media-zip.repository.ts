@@ -1,6 +1,7 @@
 import type { MediaZipPatch, MediaZipRecord, MediaZipRepository } from '@saha-textile/core-domain';
 
 import { MediaZipModel, type MediaZipDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null): string | null => (value ? value.toISOString() : null);
 
@@ -25,26 +26,34 @@ function toRecord(doc: MediaZipDoc): MediaZipRecord {
 /** `MediaZipRepository` on the `mediaZips` collection (media step 5). */
 export class MongoMediaZipRepository implements MediaZipRepository {
 	async create(zip: MediaZipRecord): Promise<void> {
-		await MediaZipModel.create({
-			_id: zip.id,
-			userId: zip.userId,
-			name: zip.name,
-			state: zip.state,
-			fileIds: zip.fileIds,
-			folderIds: zip.folderIds,
-			storageKey: zip.storageKey,
-			files: zip.files,
-			bytes: zip.bytes,
-			createdAt: new Date(zip.createdAt),
-			readyAt: zip.readyAt ? new Date(zip.readyAt) : null,
-			expiresAt: zip.expiresAt ? new Date(zip.expiresAt) : null,
-			error: zip.error,
-			swept: false,
-		});
+		await MediaZipModel.create(
+			[
+				{
+					_id: zip.id,
+					userId: zip.userId,
+					name: zip.name,
+					state: zip.state,
+					fileIds: zip.fileIds,
+					folderIds: zip.folderIds,
+					storageKey: zip.storageKey,
+					files: zip.files,
+					bytes: zip.bytes,
+					createdAt: new Date(zip.createdAt),
+					readyAt: zip.readyAt ? new Date(zip.readyAt) : null,
+					expiresAt: zip.expiresAt ? new Date(zip.expiresAt) : null,
+					error: zip.error,
+					swept: false,
+				},
+			],
+			{ session: sessionFrom() },
+		);
 	}
 
 	async find(id: string): Promise<MediaZipRecord | null> {
-		const doc = await MediaZipModel.findById(id).lean<MediaZipDoc>().exec();
+		const doc = await MediaZipModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<MediaZipDoc>()
+			.exec();
 		return doc ? toRecord(doc) : null;
 	}
 
@@ -64,7 +73,7 @@ export class MongoMediaZipRepository implements MediaZipRepository {
 	}
 
 	async setState(id: string, state: MediaZipRecord['state']): Promise<void> {
-		await MediaZipModel.updateOne({ _id: id }, { $set: { state } }).exec();
+		await MediaZipModel.updateOne({ _id: id }, { $set: { state } }, { session: sessionFrom() }).exec();
 	}
 
 	async listForUser(userId: string, since: string): Promise<MediaZipRecord[]> {

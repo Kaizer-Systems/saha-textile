@@ -13,11 +13,13 @@ import {
 	checkReceiptSplit,
 	roundMoney,
 	type TdsRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { TDS_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
@@ -26,7 +28,7 @@ import { BusinessesService } from '../orders-setup/businesses.service';
 import { OpeningBills } from '../party-openings/opening-bills';
 import { AccountMoneyService } from '../party-openings/account-money.service';
 import { AdminOrdersService, type Actor } from './admin-orders.service';
-import { OrderNoticesService } from './order-notices.service';
+import { BusinessReceiptEmail } from './business-receipt-email';
 
 /**
  * Recording a receipt on a business's customer account (brief bz06): it settles the oldest open
@@ -43,7 +45,9 @@ export class BusinessReceiptsService {
 		/** The papers a receipt settles, opening bills among them. */
 		private readonly account: AccountMoneyService,
 		private readonly openings: OpeningBills,
-		@Optional() @Inject(OrderNoticesService) private readonly notices: OrderNoticesService | null = null,
+		/** Its email, written down with it. The app always wires it: a missing provider stops the start. */
+		@Inject(BusinessReceiptEmail)
+		private readonly emails: Pick<BusinessReceiptEmail, 'keep' | 'send'> | null = null,
 		/** Brief 26 revision 9 (F4): the method and instrument picked on the receipt. */
 		@Optional()
 		@Inject(PaymentMethodsService)
@@ -81,6 +85,11 @@ export class BusinessReceiptsService {
 		return { open, allocations };
 	}
 
+	/** A receipt recorded before, as `record` answered it. */
+	recorded(entryId: string): Promise<LedgerEntry> {
+		return this.businesses.receiptRow(entryId);
+	}
+
 	async record(businessId: string, input: BusinessReceiptWrite, actor: Actor): Promise<LedgerEntry> {
 		// Revision 9 (F4): a method picked from Settings › Payment methods is checked there (a cheque is a transfer's
 		// kind); a card machine's receipt needs one, since the fixed list has no machine.
@@ -105,7 +114,9 @@ export class BusinessReceiptsService {
 			);
 		const business = await this.businesses.get(businessId);
 		// Money that came before any bill is an advance on the account, so only the books' start and today limit its day.
-		await this.dates?.check('businessReceipt.receivedOn', input.receivedOn, { person: actor.dates ?? null });
+		const stamp = await this.dates?.check('businessReceipt.receivedOn', input.receivedOn, {
+			person: actor.dates ?? null,
+		});
 		// Each paper's part that was cash: the TDS they deducted settles it too, and is no cash.
 		const cashOf = (shareINR: number): number =>
 			input.method === 'cash'
@@ -115,7 +126,7 @@ export class BusinessReceiptsService {
 						Math.round((input.tdsDeducted?.amountINR ?? 0) * 100),
 					) / 100
 				: 0;
-		const { entry, open, allocations } = await this.transactions.withTransaction(async (context) => {
+		const step = async (context: TransactionContext) => {
 			// In the account's turn, so of two receipts at once the second sees what the first one paid.
 			await this.account.takeTurn(businessId, context);
 			const { open, allocations } = await this.splitOf(businessId, input);
@@ -151,7 +162,7 @@ export class BusinessReceiptsService {
 				context,
 				actor.id,
 				// In a month shut for receipts the books offer the first open day; taken once it is sent back.
-				{ mayPostWhenClosed: actor.mayPostWhenClosed, bookOn: input.bookOn },
+				{ mayPostWhenClosed: actor.mayPostWhenClosed, bookOn: input.bookOn, stamp },
 			);
 			if (picked) await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
 			if (input.tdsDeducted && this.tds)
@@ -161,8 +172,8 @@ export class BusinessReceiptsService {
 						date: input.receivedOn,
 						businessId,
 						partyName: business.legalName,
-						section: input.tdsDeducted.section,
-						amountINR: input.tdsDeducted.amountINR,
+						// The section as its certificate names it, the rule set's entry it was picked as, and the tax.
+						...input.tdsDeducted,
 						receiptId: entry.documentId,
 						receiptNumber: entry.documentNumber ?? '',
 						createdAt: new Date().toISOString(),
@@ -199,20 +210,15 @@ export class BusinessReceiptsService {
 					context,
 				);
 			}
-			return { entry, open, allocations };
-		});
+			await this.emails?.keep(entry, context);
+			return entry;
+		};
+		const entry = await addingOnce(this.transactions, 'businessReceipt', step, ({ id, documentNumber }) => ({
+			id,
+			number: documentNumber,
+		}));
 		// The receipt email goes once the receipt is saved, never for one that was rolled back.
-		if (this.notices) {
-			const numbers = new Map(open.map((row) => [row.orderId, row.orderNumber]));
-			await this.notices.sendBusinessReceipt(
-				business,
-				entry,
-				input,
-				// checkReceiptSplit took only open orders, so each share has its order's number.
-				allocations.map((share) => String(numbers.get(share.orderId))),
-				await this.businesses.receivableINR(businessId),
-			);
-		}
+		await this.emails?.send(entry);
 		return entry;
 	}
 }

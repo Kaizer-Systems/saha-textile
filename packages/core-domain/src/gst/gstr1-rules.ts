@@ -196,6 +196,8 @@ export interface IssuedPaper {
 	cancelled: boolean;
 	/** A number a person typed, in no series counted here: a line of its own (`year` and `count` say nothing). */
 	typed?: boolean;
+	/** The paper invoice book its leaf is from: each book is a series of its own (rule 46(b)), so a line of its own. */
+	book?: string;
 }
 
 /** One line of table 13: a series of one nature of document in the period. */
@@ -214,21 +216,22 @@ export interface DocumentsIssuedRow {
  * one GST registration dated in the period: a number that was refused or never issued has no line, so it is not
  * counted, and a paper cancelled since still has its line and counts as cancelled. `rows` are RS-GSTR1-DOCS' entries
  * (`gstr1_documents_issued`): the row a paper's series is listed in on the paper's own date; a paper with no entry in
- * force is not listed. One line per row, series and year: a late paper of last year is a series of its own, and a
- * series that carried on from another system starts at the first number issued here. A typed number is a line by itself: no
- * range can be claimed for a series nobody counts here.
+ * force is not listed. One line per row, series, paper invoice book and year: a late paper of last year is a series of
+ * its own, and a series that carried on from another system starts at the first number issued here. A typed number is a
+ * line by itself: no range can be claimed for a series nobody counts here.
  */
 export function documentsIssued(papers: readonly IssuedPaper[], rows: readonly TaxRuleEntry[]): DocumentsIssuedRow[] {
 	const groups = new Map<
 		string,
-		{ kind: number; series: string; year: string; typed: string; papers: IssuedPaper[] }
+		{ kind: number; series: string; book: string; year: string; typed: string; papers: IssuedPaper[] }
 	>();
 	for (const paper of papers) {
 		const kind = entryInForce(rows, 'gstr1_documents_issued', paper.day, undefined, paper.series)?.tableRow;
 		if (!kind) continue;
 		const typed = paper.typed ? paper.number : '';
-		const key = `${kind}|${paper.series}|${paper.year}|${typed}`;
-		const group = groups.get(key) ?? { kind, series: paper.series, year: paper.year, typed, papers: [] };
+		const book = paper.book ?? '';
+		const key = `${kind}|${paper.series}|${book}|${paper.year}|${typed}`;
+		const group = groups.get(key) ?? { kind, series: paper.series, book, year: paper.year, typed, papers: [] };
 		group.papers.push(paper);
 		groups.set(key, group);
 	}
@@ -238,6 +241,7 @@ export function documentsIssued(papers: readonly IssuedPaper[], rows: readonly T
 				a.kind - b.kind ||
 				Number(!!a.typed) - Number(!!b.typed) ||
 				a.series.localeCompare(b.series) ||
+				a.book.localeCompare(b.book) ||
 				a.year.localeCompare(b.year) ||
 				a.typed.localeCompare(b.typed),
 		)

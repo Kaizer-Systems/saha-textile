@@ -38,9 +38,11 @@ import {
 	type LocationUsePort,
 	type PayrollRunRepository,
 	type ProductRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { TemplateInstallsService } from '../accounts-templates/template-installs.service';
+import { ContactChangeNotices } from '../auth/contact-change-notices';
 import { Principal } from '../auth/ownership';
 import { Audience, ResolvePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -54,9 +56,11 @@ import {
 	LOCATION_USE,
 	PAYROLL_RUN_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
+import { StuckPhotoWork } from '../media/stuck-photo-work';
 import { PageGoLiveService } from '../page-builder/page-go-live.service';
 import { CashMovesService } from '../cash/cash-moves.service';
 import { MoneyHeldService } from '../admin-orders/money-held.service';
@@ -64,9 +68,11 @@ import { PaymentDisputesService } from '../disputes/payment-disputes.service';
 import { ClaimsService } from '../cash/claims.service';
 import { TransfersService } from '../transfers/transfers.service';
 import { AttendanceDaysService } from './attendance-days';
+import { isOwnRecord } from './own-record';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SetupChecksService } from './setup-checks';
 import { LedgerService } from '../ledger/ledger.service';
+import { PaperBooksService } from '../orders-setup/paper-books.service';
 import { SmallSuppliersService } from '../purchasing/small-suppliers.service';
 import { HsnRateCheck } from '../catalog/hsn-rate-check.service';
 import { listReach } from '../locations/location-reach.guard';
@@ -145,6 +151,7 @@ export class WorklistService {
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(ADJUSTMENT_REQUEST_REPOSITORY) private readonly stock: Pick<AdjustmentRequestRepository, 'list'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		// Brief 26 N2: transfers to approve and expense claims to decide (optional, so older compositions start).
 		@Optional()
 		@Inject(TransfersService)
@@ -203,6 +210,13 @@ export class WorklistService {
 		/** Small suppliers' bills to pay by their last legal day. Not optional where the app wires it. */
 		@Inject(SmallSuppliersService)
 		private readonly smallSuppliers: Pick<SmallSuppliersService, 'toPaySoon'> | null = null,
+		/** Paper invoice books with a leaf missing (the Accounts tab). Not optional where the app wires it. */
+		@Inject(PaperBooksService) private readonly paperBooks: Pick<PaperBooksService, 'missing'> | null = null,
+		/** Work on photos that failed as often as it is tried (the Content tab). Not optional where the app wires it. */
+		@Inject(StuckPhotoWork) private readonly photoWork: Pick<StuckPhotoWork, 'worklistRows'> | null = null,
+		/** Customers nobody told of a changed email or phone (the Access tab). Not optional where the app wires it. */
+		@Inject(ContactChangeNotices)
+		private readonly contactNotices: Pick<ContactChangeNotices, 'worklistRows'> | null = null,
 	) {}
 
 	/**
@@ -300,6 +314,30 @@ export class WorklistService {
 			askedBy: null,
 			since: v.day,
 			open: { path: ['/accounts/vouchers', v.id], query: {} },
+			answerable: false,
+		}));
+	}
+
+	/** A paper invoice book with a leaf nobody entered or marked cancelled: one row for each book, opened on its missing leaves. */
+	private async paperLeafRows(
+		books: Pick<PaperBooksService, 'missing'>,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<WorklistRow[]> {
+		return (await books.missing(principal)).map((book) => ({
+			id: `paper_leaf_missing:${book.id}`,
+			kind: 'paper_leaf_missing',
+			needs: 'fix',
+			area: 'accounts',
+			params: {
+				first: book.firstNumber,
+				last: book.lastNumber,
+				shop: book.shop,
+				count: book.count,
+				number: book.first,
+			},
+			askedBy: null,
+			since: book.since,
+			open: { path: ['/setting/document-numbering/paper-book', book.id], query: { tab: 'missing' } },
 			answerable: false,
 		}));
 	}
@@ -460,10 +498,18 @@ export class WorklistService {
 		const may = (code: PermissionCode) => !!principal?.permissions.includes(code);
 		const people = may('attendance.approve') || may('payroll.edit') ? await this.employees.list() : [];
 		const name = (id: string) => people.find((e) => e.id === id)?.name ?? id;
+		// What is asked about the reader's own days is for somebody else to answer.
+		const own = (id: string) =>
+			!!principal &&
+			isOwnRecord(
+				principal,
+				people.find((e) => e.id === id),
+			);
 		const out: WorklistRow[] = [];
 		if (may('attendance.approve'))
 			for (const a of asksOf(await this.attendance.pending(principal))) {
 				const d = a.first;
+				if (own(d.employeeId)) continue;
 				out.push({
 					id: `${a.leave ? 'leave_asked' : 'attendance_change'}:${d.id}`,
 					kind: a.leave ? 'leave_asked' : 'attendance_change',
@@ -487,6 +533,7 @@ export class WorklistService {
 		if (may('attendance.approve'))
 			for (const { record, correction } of await this.attendance.waitingPenalties(principal)) {
 				const c = correction.change;
+				if (own(record.employeeId)) continue;
 				out.push({
 					id: `penalty_correction:${record.employeeId}.${record.month}.${correction.id}`,
 					kind: 'penalty_correction',
@@ -579,6 +626,13 @@ export class WorklistService {
 					return [];
 				})),
 			);
+		if (may('accounts.post') && this.paperBooks)
+			out.push(
+				...(await this.paperLeafRows(this.paperBooks, principal).catch((error: unknown) => {
+					this.logger.warn(`Paper book rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
 		if (may('purchase.payment'))
 			out.push(
 				...(await this.payByLawRows(principal, now).catch((error: unknown) => {
@@ -597,6 +651,20 @@ export class WorklistService {
 			out.push(
 				...(await this.templateGoneRows(this.products, now).catch((error: unknown) => {
 					this.logger.warn(`Measurement template rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('attachment.edit') && this.photoWork)
+			out.push(
+				...(await this.photoWork.worklistRows().catch((error: unknown) => {
+					this.logger.warn(`Photo work left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('customer.update') && this.contactNotices)
+			out.push(
+				...(await this.contactNotices.worklistRows().catch((error: unknown) => {
+					this.logger.warn(`Customer rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);
@@ -800,28 +868,38 @@ export class WorklistService {
 		// Users and Roles round 2: accepting opening leave is preparing payroll.
 		if (!principal?.permissions.includes('payroll.edit'))
 			throw new ForbiddenException(accountsRefusal('forbidden'));
-		const e = await this.employees.get(employeeId);
-		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
-		const accepted = [...new Set([...(e.openingLeaveAccepted ?? []), typeKey])];
-		await this.employees.save({ ...e, openingLeaveAccepted: accepted, updatedAt: now.toISOString() }, e.version);
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: principal.userId,
-			targetUserId: null,
-			audience: 'admin',
-			action: 'payroll.opening_leave.accept',
-			entityType: 'employee',
-			entityId: e.id,
-			severity: 'info',
-			retentionTier: 'financial_security',
-			diffs: [],
-			metadata: { typeKey },
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: now.toISOString(),
+		return this.transactions.withTransaction(async (context) => {
+			// Read in the step: of two types accepted at the same moment the second is added to the first.
+			const e = await this.employees.get(employeeId, context);
+			if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
+			const accepted = [...new Set([...(e.openingLeaveAccepted ?? []), typeKey])];
+			await this.employees.save(
+				{ ...e, openingLeaveAccepted: accepted, updatedAt: now.toISOString() },
+				e.version,
+				context,
+			);
+			await this.audit.append(
+				{
+					id: `aud_${randomUUID()}`,
+					actorUserId: principal.userId,
+					targetUserId: null,
+					audience: 'admin',
+					action: 'payroll.opening_leave.accept',
+					entityType: 'employee',
+					entityId: e.id,
+					severity: 'info',
+					retentionTier: 'financial_security',
+					diffs: [],
+					metadata: { typeKey },
+					requestId: null,
+					ipHash: null,
+					userAgentHash: null,
+					createdAt: now.toISOString(),
+				},
+				context,
+			);
+			return { done: true };
 		});
-		return { done: true };
 	}
 
 	/** The bell's count. */
@@ -879,8 +957,11 @@ export class WorklistService {
 			kind === 'leave_asked'
 				? asksOf(await this.attendance.pending(principal)).find((a) => a.first.id === ref)
 				: undefined;
-		for (const d of ask?.days ?? [{ employeeId: ref.slice(0, at), day: ref.slice(at + 1) }])
-			await this.attendance.decide(principal, d.employeeId, d.day, approve);
+		const asked = ask?.days ?? [{ employeeId: ref.slice(0, at), day: ref.slice(at + 1) }];
+		// One request has one answer: all its days are answered in one step, or none is and the row stays.
+		await this.transactions.withTransaction(async () => {
+			for (const d of asked) await this.attendance.decide(principal, d.employeeId, d.day, approve);
+		});
 		return { done: true };
 	}
 }

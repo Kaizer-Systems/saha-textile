@@ -17,6 +17,7 @@ import { accountsHint, accountsRange } from '@features/accounts/accounts-period'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { DraftEditPopup } from './draft-edit-popup';
 import { GATEWAY_NAMES } from './gateway-names';
@@ -65,7 +66,7 @@ export function hasDraft(row: Pick<ReconcileRow, 'status' | 'draft'>): boolean {
  */
 @Component({
 	selector: 'app-reconcile-page',
-	imports: [PageWrapper, TranslocoModule, RouterLink, PeriodPicker, NgTemplateOutlet],
+	imports: [PageWrapper, TranslocoModule, RouterLink, PeriodPicker, NgTemplateOutlet, ReadFailed],
 	templateUrl: './reconcile-page.html',
 })
 export class ReconcilePage {
@@ -306,21 +307,19 @@ export class ReconcilePage {
 		if (ok) this.notifier.showSuccess(this.transloco.translate('bank_accepted_n', { count }));
 	}
 
-	/** BA8: a suggestion is turned down first, then the line is linked to the entries picked. */
+	/** BA8: the line is linked to the entries picked, and its suggestion turned down with it; closed, nothing changes. */
 	async relink(row: ReconcileRow): Promise<void> {
-		let removed: string | null = null;
-		if (row.match) {
-			removed = this.matchText(row);
-			const ok = await this.run(() => firstValueFrom(this.gateway.reject(this.id(), row.id, this.range())), null);
-			if (!ok) return;
-		}
 		const popup = this.modals.open(LinkPopup, {
 			centered: true,
 			size: 'lg',
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'bank_link_title',
 		});
-		(popup.componentInstance as LinkPopup).start({ bankAccountId: this.id(), line: row, removed });
+		(popup.componentInstance as LinkPopup).start({
+			bankAccountId: this.id(),
+			line: row,
+			suggested: row.match ? { match: this.matchText(row), period: this.range() } : null,
+		});
 		const linked = await popup.result.catch(() => false);
 		if (linked) await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 	}

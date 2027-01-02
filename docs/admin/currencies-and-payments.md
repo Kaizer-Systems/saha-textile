@@ -4,7 +4,7 @@ wide: true
 description: Exchange rates (PayPal's own rates or the stored rates), the PayPal markup, the daily rate fetch, and which payment gateway takes each currency.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/fx.ts
     - packages/core-domain/src/fx/rates.ts
@@ -88,10 +88,10 @@ Two switches turn the shopper popups on and off (`popups` in the settings). `pay
 
 Tabs for PayPal, CCAvenue and Razorpay each show the same rows:
 
-- **Status**: whether the gateway takes new payments. A gateway takes no payments, and its switch stays off, until keys are set on the server and a bank is chosen; the tab names the gateway in a warning.
+- **Status**: whether the gateway takes new payments. A gateway takes no payments, and its switch stays off, until keys are set on the server and a bank is chosen; the tab names the gateway in a warning. The API refuses to switch on a gateway without its keys (`pay_keys_needed`); one that is on already when its keys go keeps its saved state, and checkout doesn't offer it meanwhile.
 - **Test mode**: a switch stored for each gateway (`testMode`).
 - **Keys**: keys are never typed into the admin. The row only says whether they are set on the server.
-- **Pays into (required)**: the bank account the gateway's payouts land in. A change takes effect from the day entered with it (`paysInto`, oldest first, each `from` later than the one before), so earlier payouts keep their bank. A gateway with no bank also appears on the Worklist under **Setup to finish**, and the row opens that gateway's tab.
+- **Pays into (required)**: the bank account the gateway's payouts land in. A change takes effect from the day entered with it (`paysInto`, oldest first, each `from` later than the one before), so earlier payouts keep their bank. That day is picked from today on, or back to the last payout the old bank received, and no further than the planning horizon of the [date rules](./date-rules.md). A bank that a payout went into can't be taken off the list. A gateway with no bank also appears on the Worklist under **Setup to finish**, and the row opens that gateway's tab.
 - **Money waits in**: the clearing account made for that gateway the first time its bank is chosen, so two gateways' money is never mixed in one account.
 - **Charges we expect**: the agreed charge for each way of paying (**Credit and debit cards**, **UPI**, **Net banking**, **Wallets**): a percentage, a flat rupee amount and, when one is agreed, the GST percentage on it. It is stored for CCAvenue and Razorpay.
 
@@ -116,7 +116,7 @@ Every change is written to the audit log.
 
 ### Refusals
 
-A refusal the page explains in its own words travels as `issues[0].code`: the envelope's own `code` is only the transport outcome (`validation_failed`), because the API's exception filter keeps nothing else from an exception (`apps/api/src/common/coded-refusal.ts`). The codes are `stale_revision` (409, someone else saved first; built with `staleSaveRefusal`, it carries `params.changedBy`, `params.changedAt` and `params.changedByYou`, so the toast reads "Manager changed these settings at 01:01" or "You changed these settings in another tab at 01:01"), `super_admin_only` (403), `fxaas_not_approved`, `rate_required`, `home_currency`, `unknown_currency`, `gateway_not_built`, `pay_bank_needed` (a gateway switched on without a bank) and `pay_bank_unknown` (a bank account that does not exist), all 400. The admin reads them with `refusalCodes` and shows its own translated words; these saves are marked `QUIET_ERRORS`, so the global error toast doesn't add a second notice.
+A refusal the page explains in its own words travels as `issues[0].code`: the envelope's own `code` is only the transport outcome (`validation_failed`), because the API's exception filter keeps nothing else from an exception (`apps/api/src/common/coded-refusal.ts`). The codes are `stale_revision` (409, someone else saved first; built with `staleSaveRefusal`, it carries `params.changedBy`, `params.changedAt` and `params.changedByYou`, so the toast reads "Manager changed these settings at 01:01" or "You changed these settings in another tab at 01:01"), `super_admin_only` (403), `fxaas_not_approved`, `rate_required`, `home_currency`, `unknown_currency`, `gateway_not_built`, `pay_bank_needed` (a gateway switched on without a bank), `pay_bank_unknown` (a bank account that does not exist), `pay_keys_needed` (a gateway switched on without its keys on the server) and `pay_bank_paid_into` (a bank taken off the list after a payout went into it), all 400. The admin reads them with `refusalCodes` and shows its own translated words, those of `unknown_currency` and the payment codes from the list every page shares (`shared/util/said-refusals.ts`); these saves are marked `QUIET_ERRORS`, so the global error toast doesn't add a second notice.
 
 ## Data
 

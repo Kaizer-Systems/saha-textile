@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { HttpClient } from '@angular/common/http';
 import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -25,9 +29,6 @@ import { FormProduct } from './form-product';
  */
 
 const h = vi.hoisted(() => ({ sees: [] as (() => boolean)[] }));
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (p: () => unknown) => (p(), { data: () => undefined }),
-}));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (p: () => unknown) => (p(), { data: () => undefined }),
 }));
@@ -97,6 +98,11 @@ const detail = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
+/** The switch as the form's own template writes it. */
+const MADE_TO_ORDER = /<input[^>]*id="made_to_order"[^>]*>/.exec(
+	readFileSync(resolve(__dirname, 'form-product.html'), 'utf8'),
+)?.[0];
+
 const EVERY_RIGHT = ['product.price', 'product.publish', 'shipping.index'];
 
 function open(options: { product?: unknown; draft?: unknown; rights?: string[] } = {}) {
@@ -149,12 +155,19 @@ function open(options: { product?: unknown; draft?: unknown; rights?: string[] }
 			},
 		],
 	});
-	TestBed.overrideComponent(FormProduct, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(FormProduct, {
+		set: { imports: [ReactiveFormsModule], template: `<form [formGroup]="form">${MADE_TO_ORDER}</form>` },
+	});
 	const fixture = TestBed.createComponent(FormProduct);
 	fixture.componentRef.setInput('type', options.product ? 'edit' : 'create');
 	fixture.detectChanges();
 	TestBed.tick();
-	return { page: fixture.componentInstance, service, bundles, toasts, router, permissions };
+	const madeToOrder = () => {
+		fixture.detectChanges();
+		const { checked, disabled } = fixture.nativeElement.querySelector('#made_to_order') as HTMLInputElement;
+		return { checked, greyed: disabled };
+	};
+	return { page: fixture.componentInstance, service, bundles, toasts, router, permissions, madeToOrder };
 }
 
 const settle = async () => {
@@ -188,6 +201,46 @@ describe('what a person may change on the product form', () => {
 			[false, false, false, true],
 			[true, true, false],
 		]);
+	});
+
+	it('greys Made to order unless the product is live and stays live', () => {
+		expect(open().madeToOrder()).toEqual({ checked: false, greyed: true });
+		const { page, madeToOrder } = open({ product: detail({ status: 'live', madeToOrder: true }) });
+		expect(madeToOrder()).toEqual({ checked: true, greyed: false });
+		page.form.patchValue({ status: 'disabled' });
+		expect(madeToOrder()).toEqual({ checked: false, greyed: true });
+		page.form.patchValue({ status: 'live' });
+		expect(madeToOrder()).toEqual({ checked: false, greyed: false });
+	});
+
+	it('saves a greyed Made to order as it was', () => {
+		for (const madeToOrder of [true, false]) {
+			const made = detail({ madeToOrder, content: { ...content, estimatedDeliveryText: { en: '3 days' } } });
+			const { page, service, madeToOrder: box } = open({ product: made });
+			expect(box()).toEqual({ checked: madeToOrder, greyed: true });
+			page.submit();
+			expect(service.saveCatalogProduct.mock.lastCall?.[1]).toMatchObject({ madeToOrder });
+		}
+	});
+
+	it('greys Made to order when a draft switches the product off', async () => {
+		const typed = open({ product: detail({ status: 'live' }) });
+		await settle();
+		typed.page.form.patchValue({ status: 'disabled' });
+		const { page, madeToOrder } = open({
+			product: detail({ status: 'live' }),
+			draft: {
+				id: 'pdr_1',
+				kind: 'edit',
+				productId: 'p1',
+				form: typed.page.snapshot(),
+				changes: [{ path: 'raw.status', from: 'live' }],
+				updatedAt: 'u',
+				createdAt: 'c',
+			},
+		});
+		await settle();
+		expect([page.form.getRawValue().status, madeToOrder()]).toEqual(['disabled', { checked: false, greyed: true }]);
 	});
 
 	it('reads the shop’s shipping set-up only for someone who may see it', () => {

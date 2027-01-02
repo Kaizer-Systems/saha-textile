@@ -5,9 +5,11 @@ import { kindEffects } from '../src/company/company-rules';
 import {
 	CARO_LIMITS,
 	DOCUMENT_FIELDS,
+	DOCUMENT_FIELDS_V2,
 	GST_LAW,
 	HSN_RATES,
 	LABOUR_LAW,
+	LABOUR_LAW_V2,
 	LAW_YEARS,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
@@ -19,6 +21,7 @@ import {
 	daysAfter,
 	documentFieldsOn,
 	gstYearOf,
+	gstYearsBefore,
 	hsnRateOn,
 	incomeTaxYearOf,
 	lawYearOf,
@@ -218,6 +221,8 @@ describe('the lines GST documents print (RS-DOC-FIELDS)', () => {
 			{ line: 'gstin', print: 'locked' },
 			{ line: 'pan', print: 'ticked' },
 		]);
+		// The former name is for papers named one by one, none of them a GST document.
+		expect(documentFieldsOn(DOCUMENT_FIELDS_V2.entries, 'gst', '2025-01-01')).toHaveLength(5);
 		expect(documentFieldsOn(DOCUMENT_FIELDS.entries, 'gst', '2017-06-30')).toEqual([]);
 		expect(documentFieldsOn(GST_LAW.entries, 'gst', '2025-01-01')).toEqual([]);
 	});
@@ -249,6 +254,10 @@ describe('the years the laws count in (RS-YEARS), apart from the books year', ()
 		expect(incomeTaxYearOf(years, '2026-04-01')?.label).toBe('2026-27');
 		expect(gstYearOf(years, '2025-02-28')).toEqual({ label: '2024-25', from: '2024-04-01', to: '2025-03-31' });
 		expect(gstYearOf(years, '2017-06-30')).toBeNull();
+		// Back to the year GST began in, which the data says; none before it, and none without the data.
+		expect(gstYearsBefore(years, '2020-04-01')).toEqual(['2017-18', '2018-19', '2019-20']);
+		expect(gstYearsBefore(years, '2018-03-31')).toEqual([]);
+		expect([gstYearsBefore(years, '2017-06-30'), gstYearsBefore([], '2026-12-10')]).toEqual([[], []]);
 		expect(lawYearOf(years, 'nothing', '2025-01-01')).toBeNull();
 		expect(yearFrom('2025-02-10', 1)).toEqual({ label: '2025', from: '2025-01-01', to: '2025-12-31' });
 		expect(yearFrom('2024-03-01', 3).to).toBe('2025-02-28');
@@ -295,5 +304,22 @@ describe('the second pass’s law values (Part 9 brief)', () => {
 		expect(entryInForce(labour, 'bonus_payment_months', '2025-11-21')?.source).toContain('Code on Wages');
 		expect(entryInForce(labour, 'youngest_working_age', '2025-01-01')?.count).toEqual({ value: 14, unit: 'years' });
 		expect(entryInForce(labour, 'adolescent_age_upto', '2025-01-01')?.count?.value).toBe(18);
+	});
+
+	it('the pension scheme ends at the Code’s own age, from the day the Code is in force', () => {
+		const labour = LABOUR_LAW_V2.entries;
+		expect(labour.slice(0, LABOUR_LAW.entries.length)).toEqual(LABOUR_LAW.entries);
+		expect(entryInForce(labour, 'pension_scheme_age_upto', '2025-11-20')).toBeNull();
+		const inForce = entryInForce(labour, 'pension_scheme_age_upto', '2025-11-21');
+		expect(inForce?.count).toEqual({ value: 58, unit: 'years' });
+		expect(inForce?.source).toContain('s.2(82)');
+		// The scheme of 2026 names how long somebody who puts the pension off may pay on.
+		expect(entryInForce(labour, 'pension_put_off_age_upto', '2026-06-28')).toBeNull();
+		expect(entryInForce(labour, 'pension_put_off_age_upto', '2026-06-29')?.count?.value).toBe(60);
+		// How the month of either birthday is worked is our own reading, and says so.
+		expect(entryInForce(labour, 'pension_age_month', '2025-11-21')).toMatchObject({
+			code: 'by_days',
+			source: expect.stringContaining('No official text found. Our reading'),
+		});
 	});
 });

@@ -17,6 +17,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	InboxAllQuery,
 	InboxBulkRequest,
+	InboxDraftUpdate,
 	InboxDraftWrite,
 	InboxLabelId,
 	InboxLabelWrite,
@@ -28,12 +29,13 @@ import {
 	MailboxSignatureWrite,
 	MailboxVacationWrite,
 	SavedReplyCreate,
-	SavedReplyWrite,
+	SavedReplyUpdate,
 } from '@saha-textile/contracts';
 import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { InboxService } from './inbox.service';
@@ -111,7 +113,7 @@ export class AdminInboxController {
 		@Body(new ZodValidationPipe(MailboxSignatureWrite)) body: MailboxSignatureWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.settings.saveSignature(me(principal), mailboxId, body.html);
+		return this.settings.saveSignature(me(principal), mailboxId, body);
 	}
 
 	@Get()
@@ -183,6 +185,12 @@ export class AdminInboxController {
 	}
 
 	@Post(':mailboxId/send')
+	// The Gmail draft it is written over is none of the message: the box may have saved itself since the first try.
+	@AddsOnce<AdminInboxController>(
+		'mailMessage',
+		({ inbox }, { id, principal, params }) => inbox.queued(me(principal), String(params.mailboxId), id),
+		{ apart: ['draftId', 'keepDraftAttachments'] },
+	)
 	@HttpCode(200)
 	@RequirePermissions('mailbox.use')
 	@ApiOperation({
@@ -236,6 +244,9 @@ export class AdminInboxController {
 	}
 
 	@Post(':mailboxId/saved-replies')
+	@AddsOnce<AdminInboxController>('savedReply', ({ savedReplies }, { id, principal, params }) =>
+		savedReplies.added(me(principal), String(params.mailboxId), id),
+	)
 	@RequirePermissions('mailbox.use')
 	@ApiOperation({ operationId: 'createSavedReply', summary: 'Add a shared (Settings right) or personal saved reply' })
 	createSavedReply(
@@ -252,7 +263,7 @@ export class AdminInboxController {
 	updateSavedReply(
 		@Param('mailboxId') mailboxId: string,
 		@Param('replyId') replyId: string,
-		@Body(new ZodValidationPipe(SavedReplyWrite)) body: SavedReplyWrite,
+		@Body(new ZodValidationPipe(SavedReplyUpdate)) body: SavedReplyUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.savedReplies.update(me(principal), mailboxId, replyId, body);
@@ -312,7 +323,7 @@ export class AdminInboxController {
 	saveDraft(
 		@Param('mailboxId') mailboxId: string,
 		@Param('draftId') draftId: string,
-		@Body(new ZodValidationPipe(InboxDraftWrite)) body: InboxDraftWrite,
+		@Body(new ZodValidationPipe(InboxDraftUpdate)) body: InboxDraftUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.inbox.saveDraft(me(principal), mailboxId, draftId, body);

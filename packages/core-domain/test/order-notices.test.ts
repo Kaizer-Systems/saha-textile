@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { isIndianMobile, plannedNotices, smsDestination, statusNotices } from '../src/orders/order-notices';
+import {
+	isIndianMobile,
+	type LateNoticeFacts,
+	lateNotice,
+	nextStatusPlace,
+	orderNoticeKey,
+	plannedNotices,
+	smsDestination,
+	statusNoticePlace,
+	statusNotices,
+} from '../src/orders/order-notices';
 
 describe('order messages (orders brief: status table, od06, od08)', () => {
 	it('tells the customer only at the steps the brief names, and nothing when the status stays', () => {
@@ -77,5 +87,72 @@ describe('order messages (orders brief: status table, od06, od08)', () => {
 		]) {
 			expect(smsDestination(value)).toBeNull();
 		}
+	});
+});
+
+describe('a message a stopped server left behind', () => {
+	const at = '2026-12-31T06:00:00.000Z';
+	/** The answer for each of these facts, one letter each: Send, Later, Drop. */
+	const answers = (template: string, ...cases: Partial<LateNoticeFacts>[]) =>
+		cases.map((facts) => lateNotice(template, { status: 'placed', ...facts })[0]).join('');
+
+	it('is named by the place of the status that tells it, wherever the order has got to', () => {
+		const life = ['awaiting_payment', 'placed', 'processing', 'shipped'] as const;
+		const statusTimeline = life.map((status) => ({ status, at }));
+		expect(statusNoticePlace({ statusTimeline }, 'order_confirmed')).toBe('2');
+		expect(statusNoticePlace({ statusTimeline }, 'order_shipped')).toBe('4');
+		expect(statusNoticePlace({ statusTimeline }, 'order_cancelled')).toBe('0');
+	});
+
+	it('has one key, and its place is known before the order takes the status', () => {
+		const statusTimeline = [{ status: 'awaiting_payment' as const, at }];
+		const place = nextStatusPlace({ statusTimeline });
+		const placed = [...statusTimeline, { status: 'placed' as const, at }];
+		expect(place).toBe(statusNoticePlace({ statusTimeline: placed }, 'order_confirmed'));
+		expect(orderNoticeKey('ord_1', { channel: 'sms', template: 'order_confirmed', place })).toBe(
+			'order:ord_1:order_confirmed:sms:2',
+		);
+	});
+
+	it('says an order is confirmed or cancelled only while it is', () => {
+		const statuses = ['placed', 'shipped', 'open', 'awaiting_payment', 'cancelled'] as const;
+		expect(answers('order_confirmed', ...statuses.map((status) => ({ status })))).toBe('ssddd');
+		expect(answers('order_cancelled', ...statuses.map((status) => ({ status })))).toBe('dddds');
+	});
+
+	it('says a parcel is on its way or has come only while that is so', () => {
+		const parcels = ['shipped', 'out_for_delivery', 'delivered', 'returned', null] as const;
+		expect(answers('order_shipped', ...parcels.map((parcel) => ({ parcel })), {})).toBe('ssdddd');
+		expect(answers('order_delivered', ...parcels.map((parcel) => ({ parcel })))).toBe('ddsdd');
+		// With no parcel named, the order itself says so.
+		expect(answers('order_delivered', { status: 'delivered' }, { status: 'shipped' })).toBe('sd');
+	});
+
+	it('says money has come only while its payment stands', () => {
+		expect(answers('payment_receipt', { payment: 'received' }, { payment: 'void' }, { payment: null })).toBe('sdd');
+	});
+
+	it.each(['refund_processed', 'order_refunded_sold_out'])(
+		'waits with %s until the money has gone back',
+		(template) => {
+			const refunds = [
+				{ status: 'refunded', how: 'gateway' },
+				{ status: 'refunded', how: 'wallet' },
+				{ status: 'to_send', how: 'gateway' },
+				{ status: 'waiting_for_gateway', how: 'gateway' },
+				{ status: 'failed', how: 'gateway' },
+				{ status: 'refunded', how: 'bank_transfer' },
+			] as const;
+			expect(answers(template, ...refunds.map((refund) => ({ refund })), { refund: null })).toBe('ssllddd');
+		},
+	);
+
+	it('says a payment did not go through only while the order waits for one and nobody is paying again', () => {
+		const status = 'awaiting_payment' as const;
+		expect(answers('payment_not_completed', { status }, { status, paidAgain: true }, {})).toBe('sdd');
+	});
+
+	it('knows no other message', () => {
+		expect(answers('something_else', {})).toBe('d');
 	});
 });

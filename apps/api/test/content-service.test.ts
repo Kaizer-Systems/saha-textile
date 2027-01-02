@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { HttpException } from '@nestjs/common';
+import type { FaqUpdate } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CatalogRateLimit } from '../src/catalog/catalog-rate-limit';
@@ -10,6 +11,8 @@ import {
 	QuestionsController,
 } from '../src/catalog/content.controller';
 import { ContentService } from '../src/catalog/content.service';
+import type { PickedCategories } from '../src/catalog/picked-categories';
+import { waitingMessagesInMemory, wholeRound } from './waiting-messages-copy';
 
 const product = { id: 'prd_1', slug: 'red-saree', title: { en: 'Red saree', bn: 'লাল শাড়ি' } };
 
@@ -27,6 +30,7 @@ const build = (
 			{ id: 'f1', question: { en: 'Q' }, answer: { en: 'A' }, status: 'live' },
 		]),
 		list: vi.fn(async () => ({ items: ['row'], total: 1, page: 1, pageSize: 200 })),
+		findById: vi.fn(async () => null),
 		save: vi.fn(async (entry: unknown) => entry),
 		deleteById: vi.fn(async () => {}),
 	};
@@ -77,6 +81,7 @@ const build = (
 	};
 	const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
 	const audit = { append: vi.fn(async () => {}) };
+	const waiting = waitingMessagesInMemory();
 	const service =
 		overrides.withAll === false
 			? new ContentService(products as never)
@@ -87,11 +92,19 @@ const build = (
 					notifications as never,
 					audit as never,
 					{ media: { shopOrigin: 'https://shop.example/' } } as never,
+					undefined,
+					undefined,
+					waiting.service,
 				);
-	return { service, products, faqs, questions, notifications, audit };
+	return { service, products, faqs, questions, notifications, audit, waiting };
 };
 
-const entry = { id: 'f1', scope: 'global', status: 'live' } as never;
+const entry = { id: 'f1', scope: 'global', categoryIds: [], status: 'live' } as never;
+/** What the form of an entry sends. */
+const faqWrite = (over: Partial<FaqUpdate> = {}): FaqUpdate => ({
+	...{ question: { en: 'Q' }, answer: { en: 'A' }, scope: 'global', categoryIds: [], productIds: [] },
+	...{ status: 'draft', expectedUpdatedAt: null, ...over },
+});
 const ask = {
 	productSlug: 'red-saree',
 	question: 'Q?',
@@ -105,7 +118,8 @@ describe('FAQ', () => {
 		const { service } = build({ withAll: false });
 		expect(await service.publicFaq({})).toEqual([]);
 		expect(await service.adminFaq()).toMatchObject({ items: [], total: 0 });
-		await expect(service.saveFaq(entry, 'a')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.addFaq(entry, 'a')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.saveFaq('f1', faqWrite(), 'a')).rejects.toThrow('FAQ is unavailable');
 		await expect(service.removeFaq('f1', 'a')).rejects.toBeInstanceOf(NotFoundException);
 	});
 
@@ -121,7 +135,7 @@ describe('FAQ', () => {
 
 	it('audits saves and removals', async () => {
 		const { service, audit } = build();
-		await service.saveFaq(entry, 'a1');
+		await service.addFaq(entry, 'a1');
 		await service.removeFaq('f1', null);
 		expect(audit.append.mock.calls.map((call: unknown[]) => (call[0] as { action: string }).action)).toEqual([
 			'catalog.faq.save',
@@ -131,9 +145,69 @@ describe('FAQ', () => {
 	});
 
 	it('works without an audit log', async () => {
-		const faqs = { save: vi.fn(async (row: unknown) => row) };
+		const faqs = { findById: async () => null, save: vi.fn(async (row: unknown) => row) };
 		const service = new ContentService({} as never, faqs as never);
-		await expect(service.saveFaq(entry, 'a')).resolves.toBe(entry);
+		await expect(service.addFaq(entry, 'a')).resolves.toBe(entry);
+	});
+
+	it('saves an entry over the copy the form was filled from, and refuses an older one or one deleted since', async () => {
+		const updatedAt = '2027-01-01T04:30:00.000Z';
+		const stored = { ...faqWrite(), id: 'f1', displayOrder: 4, updatedAt };
+		const faqs = {
+			findById: vi.fn(async (): Promise<unknown> => stored),
+			save: vi.fn(async (row: unknown) => row),
+		};
+		const service = new ContentService({} as never, faqs as never);
+		const words = { question: { en: 'Do you ship?' } };
+		const older = { response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] } };
+		await expect(service.saveFaq('f1', faqWrite(words), 'a')).rejects.toMatchObject(older);
+		const saved = await service.saveFaq('f1', faqWrite({ ...words, expectedUpdatedAt: updatedAt }), 'a');
+		expect(saved).toMatchObject({ ...words, id: 'f1', displayOrder: 4 });
+		expect(saved).not.toHaveProperty('expectedUpdatedAt');
+		const first = faqWrite({ displayOrder: 1, expectedUpdatedAt: updatedAt });
+		expect(await service.saveFaq('f1', first, 'a')).toMatchObject({ displayOrder: 1 });
+		faqs.findById.mockResolvedValue(null);
+		await expect(service.saveFaq('f1', first, 'a')).rejects.toMatchObject({
+			response: { issues: [{ code: 'question_not_found' }] },
+		});
+		expect(faqs.save).toHaveBeenCalledTimes(2);
+	});
+
+	it('loses a category that was deleted before the save, unless it is newly picked or the only one', async () => {
+		const named = (...categoryIds: string[]) => faqWrite({ scope: 'category', categoryIds, status: 'live' });
+		const stored = { ...named('silk', 'gone'), id: 'f1', displayOrder: 0 };
+		const faqs = {
+			findById: vi.fn(async (): Promise<unknown> => stored),
+			save: vi.fn(async (row: unknown) => row),
+		};
+		const picked = {
+			holding: async (
+				ids: readonly string[],
+				whenGone: (gone: string[]) => Error | null,
+				save: (gone: readonly string[]) => Promise<unknown>,
+			) => {
+				const gone = ids.filter((id) => id !== 'silk');
+				const refusal = gone.length ? whenGone(gone) : null;
+				if (refusal) throw refusal;
+				return save(gone);
+			},
+		};
+		const service = new ContentService(
+			{} as never,
+			faqs as never,
+			null,
+			null,
+			null,
+			null,
+			picked as unknown as PickedCategories,
+		);
+		expect(await service.saveFaq('f1', named('silk', 'gone'), 'a')).toMatchObject({ categoryIds: ['silk'] });
+		const refused = { response: { issues: [{ code: 'picked_category_not_found', path: 'categoryIds' }] } };
+		for (const write of [named('silk', 'linen'), named('gone')])
+			await expect(service.saveFaq('f1', write, 'a')).rejects.toMatchObject(refused);
+		// A new entry has picked every category it names.
+		await expect(service.addFaq(stored, 'a')).rejects.toMatchObject(refused);
+		expect(faqs.save).toHaveBeenCalledOnce();
 	});
 });
 
@@ -151,7 +225,9 @@ describe('product questions', () => {
 
 	it('refuses to take a question it cannot store', async () => {
 		await expect(build({ withAll: false }).service.ask(ask, null)).rejects.toThrow('Questions are unavailable');
-		await expect(build({ found: null }).service.ask(ask, null)).rejects.toThrow('Product not found');
+		await expect(build({ found: null }).service.ask(ask, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_not_found' }] },
+		});
 	});
 
 	it('stores a new question, and answers a repeat with the first row', async () => {
@@ -195,14 +271,19 @@ describe('product questions', () => {
 		await service.removeQuestion('q1', null);
 		expect(questions.deleteById).toHaveBeenCalledWith('q1');
 		expect(audit.append).toHaveBeenCalledTimes(2);
-		await expect(service.reject('missing', 'a')).rejects.toThrow('Question not found');
-		await expect(build({ withAll: false }).service.removeQuestion('q1', 'a')).rejects.toThrow('Question not found');
+		await expect(service.reject('missing', 'a')).rejects.toMatchObject({
+			response: { issues: [{ code: 'question_not_found' }] },
+		});
+		await expect(build({ withAll: false }).service.removeQuestion('q1', 'a')).rejects.toMatchObject({
+			response: { issues: [{ code: 'question_not_found' }] },
+		});
 	});
 
 	it('does not email again when an answer is corrected', async () => {
-		const { service, notifications } = build({ before: { id: 'q1', status: 'answered' } });
+		const { service, notifications, waiting } = build({ before: { id: 'q1', status: 'answered' } });
 		expect((await service.answer('q1', 'Better answer', 'a')).emailStatus).toBe('not_sent');
 		expect(notifications.send).not.toHaveBeenCalled();
+		expect(waiting.rows.size).toBe(0);
 	});
 
 	it('refuses an answer it cannot record', async () => {
@@ -210,12 +291,15 @@ describe('product questions', () => {
 			'Questions are unavailable',
 		);
 		await expect(build().service.answer('q1', 'Yes', null)).rejects.toThrow('Sign in to answer');
-		await expect(build({ saved: null }).service.answer('q1', 'Yes', 'a')).rejects.toThrow('Question not found');
+		await expect(build({ saved: null }).service.answer('q1', 'Yes', 'a')).rejects.toMatchObject({
+			response: { issues: [{ code: 'question_not_found' }] },
+		});
 	});
 
 	it('emails the asker once', async () => {
-		const { service, notifications, audit } = build();
+		const { service, notifications, audit, waiting } = build();
 		expect(await service.answer('q1', 'Yes', 'a')).toEqual({ id: 'q1', status: 'answered', emailStatus: 'sent' });
+		expect(waiting.rows.size).toBe(0);
 		expect(notifications.send).toHaveBeenCalledWith(
 			expect.objectContaining({
 				templateKey: 'product_question_answered',
@@ -232,10 +316,24 @@ describe('product questions', () => {
 		expect(audit.append).toHaveBeenCalledTimes(1);
 	});
 
+	it('says "sent" only when the email went', async () => {
+		const went = async (status: string) => {
+			const { service, notifications, waiting } = build();
+			notifications.send.mockResolvedValue({ status });
+			return [(await service.answer('q1', 'Yes', 'a')).emailStatus, waiting.rows.size];
+		};
+		expect(await went('failed')).toEqual(['failed', 0]);
+		expect(await went('suppressed_use_disabled')).toEqual(['not_sent', 0]);
+		// Another copy is sending it: nobody knows yet.
+		expect(await went('queued')).toEqual(['waiting', 1]);
+	});
+
 	it('still answers when the email fails, the asker is a guest, or the product is gone', async () => {
 		const failing = build();
 		failing.notifications.send.mockRejectedValue(new Error('no template'));
-		expect((await failing.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('not_sent');
+		expect((await failing.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('waiting');
+		// Ours could not: the next round tries it again.
+		expect([...failing.waiting.rows.keys()]).toEqual(['question_answer:q1']);
 		const guest = build({
 			saved: { id: 'q1', productId: 'prd_1', question: 'Q?', askerEmail: 'a@example.test', userId: null },
 		});
@@ -245,6 +343,66 @@ describe('product questions', () => {
 		const gone = build({ found: null });
 		expect((await gone.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('not_sent');
 		expect(gone.notifications.send).not.toHaveBeenCalled();
+		expect(gone.waiting.rows.size).toBe(0);
+	});
+
+	describe('whose email a stopped server left behind', () => {
+		const answered = {
+			id: 'q1',
+			productId: 'prd_1',
+			question: 'Q?',
+			askerEmail: 'a@example.test',
+			status: 'answered',
+		};
+		/** The answer is saved and its email written down; what the question reads then is `now`. */
+		const left = async (now: unknown) => {
+			const made = build();
+			made.notifications.send.mockRejectedValueOnce(new Error('the server stopped'));
+			await made.service.answer('q1', 'Yes', 'a');
+			made.questions.findById.mockResolvedValue(now as never);
+			made.notifications.send.mockClear();
+			const round = async () => {
+				for (const row of made.waiting.rows.values()) row.heldUntil = 0;
+				await made.waiting.service.round(wholeRound);
+				return [made.notifications.send.mock.calls.length, made.waiting.rows.size];
+			};
+			return { ...made, round };
+		};
+
+		it('sends it in the next round, once', async () => {
+			const { round } = await left(answered);
+			expect(await round()).toEqual([1, 0]);
+			expect(await round()).toEqual([1, 0]);
+		});
+
+		it('sends nothing for a question hidden or deleted meanwhile', async () => {
+			expect(await (await left({ ...answered, status: 'rejected' })).round()).toEqual([0, 0]);
+			expect(await (await left(null)).round()).toEqual([0, 0]);
+		});
+
+		it('leaves it to the copy that is sending it', async () => {
+			const { round, service, notifications } = await left(answered);
+			notifications.send.mockResolvedValue({ status: 'queued' });
+			expect(await round()).toEqual([1, 1]);
+			expect((await service.answer('q1', 'Yes', 'a')).emailStatus).toBe('not_sent');
+		});
+
+		it('has nothing to send where no questions are kept', async () => {
+			const waiting = waitingMessagesInMemory();
+			const wired = [undefined, undefined, undefined, undefined, undefined, undefined, undefined] as const;
+			expect(new ContentService({} as never, ...wired, waiting.service)).toBeDefined();
+			await waiting.service.keep(
+				{ id: 'question_answer:q1', kind: 'question_answer', recordId: 'q1', about: {} },
+				{},
+			);
+			await waiting.service.send({
+				id: 'question_answer:q1',
+				kind: 'question_answer',
+				recordId: 'q1',
+				about: {},
+			});
+			expect(waiting.rows.size).toBe(0);
+		});
 	});
 
 	it('links to the page alone on a computer with no shop address', async () => {
@@ -276,7 +434,8 @@ describe('content controllers', () => {
 		publicFaq: vi.fn(async () => 'faq'),
 		adminFaq: vi.fn(async () => 'admin-faq'),
 		removeFaq: vi.fn(async () => undefined),
-		saveFaq: vi.fn(async (row: unknown) => row),
+		addFaq: vi.fn(async (row: unknown) => row),
+		saveFaq: vi.fn(async () => 'saved'),
 		publicQuestions: vi.fn(async () => 'questions'),
 		ask: vi.fn(async () => 'asked'),
 		adminQuestions: vi.fn(async () => 'admin-questions'),
@@ -310,10 +469,17 @@ describe('content controllers', () => {
 			status: 'draft',
 			displayOrder: 0,
 		};
-		const fresh = (await controller.save(body as never, undefined)) as unknown as { id: string };
-		expect(fresh.id).toMatch(/^faq_/);
-		const kept = (await controller.save({ ...body, id: 'faq_1' } as never, signedIn)) as unknown as { id: string };
-		expect(kept.id).toBe('faq_1');
+		expect(await controller.add(body as never, undefined)).toEqual({ id: expect.stringMatching(/^faq_/) });
+		expect(content.addFaq).toHaveBeenLastCalledWith(expect.objectContaining(body), null);
+		await controller.add(body as never, signedIn);
+		expect(content.addFaq).toHaveBeenLastCalledWith(expect.objectContaining(body), 'u1');
+		for (const [who, actor] of [
+			[signedIn, 'u1'],
+			[undefined, null],
+		] as const) {
+			expect(await controller.save('faq_1', faqWrite(), who)).toBe('saved');
+			expect(content.saveFaq).toHaveBeenLastCalledWith('faq_1', faqWrite(), actor);
+		}
 	});
 
 	it('rate limits a question by person, or by email for a guest', async () => {

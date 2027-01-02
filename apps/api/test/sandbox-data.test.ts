@@ -65,7 +65,7 @@ describe('the sandbox data tool', () => {
 		const result = await run(['snapshot', '--output', file]);
 		expect(result.out).toContain('Saved 2 documents in 2 collections of saha_textile_sandbox');
 		expect(h.exportCollections).toHaveBeenCalledWith({
-			exclude: ['authSessions', 'authRateLimits', 'sandboxOutbox', 'searchOutbox'],
+			exclude: ['authSessions', 'authRateLimits', 'sandboxOutbox', 'searchOutbox', 'searchRequestLists'],
 		});
 		expect(await readSnapshotFile(file)).toEqual(snapshot);
 		expect(h.disconnect).toHaveBeenCalled();

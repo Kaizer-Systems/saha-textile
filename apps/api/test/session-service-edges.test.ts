@@ -57,18 +57,21 @@ const harness = (overrides: Record<string, unknown> = {}) => {
 		revoke: vi.fn(async () => {}),
 		rotate: vi.fn(async () => session() as unknown),
 		revokeAllForUser: vi.fn(async () => 3),
+		revokeOthers: vi.fn(async () => 1),
 		updateDeviceLabel: vi.fn(async () => {}),
 		listActiveForUser: vi.fn(async () => [] as unknown[]),
 		create: vi.fn(async (row: unknown) => row),
 	};
 	const customerAuth = {
 		findAuthStateById: vi.fn(async () => ({ id: 'cus_1', status: 'active', tokenVersion: 1 }) as unknown),
+		holdForSignIn: vi.fn(async () => true),
 	};
 	const adminAuth = {
 		findAuthStateById: vi.fn(
 			async () =>
 				({ id: 'adm_1', status: 'active', role: 'admin', tokenVersion: 1, permissionsVersion: 2 }) as unknown,
 		),
+		holdForSignIn: vi.fn(async () => ({ role: 'staff', permissionsVersion: 7 }) as unknown),
 	};
 	const service = new SessionService(
 		config,
@@ -76,6 +79,7 @@ const harness = (overrides: Record<string, unknown> = {}) => {
 		sessions as never,
 		customerAuth as never,
 		adminAuth as never,
+		{ withTransaction: (work: (context: object) => unknown) => work({}) } as never,
 	);
 	return { service, auth, sessions, customerAuth, adminAuth };
 };
@@ -166,6 +170,29 @@ describe('refresh', () => {
 		await expect(run({})).rejects.toThrow('No refresh token');
 	});
 
+	it('takes the guest’s bag along with a shop session that is over, never when it is not known to be', async () => {
+		const cleared = async (audience: 'storefront' | 'admin', cookies: Record<string, string>) => {
+			const answer = { ...reply(), request: { cookieAudience: audience } };
+			const asked = h.service.refresh({ request: request(cookies), reply: answer as never, audience });
+			await expect(asked).rejects.toThrow();
+			return answer.setCookie.mock.calls.map(([name, value]) => [name, value]);
+		};
+		const theirs = { [names.refresh]: 'r', [names.guest]: 'bag' };
+		h.sessions.findByRefreshTokenHash.mockResolvedValueOnce(null);
+		expect(await cleared('storefront', theirs)).toContainEqual([names.guest, '']);
+		h.sessions.findByPreviousRefreshTokenHash.mockResolvedValueOnce(session());
+		expect(await cleared('storefront', theirs)).toContainEqual([names.guest, '']);
+
+		// The store did not answer, nobody was signed in here, or it was the admin's session.
+		h.sessions.findByRefreshTokenHash.mockRejectedValueOnce(new Error('the database did not answer'));
+		expect(await cleared('storefront', theirs)).toEqual([]);
+		expect(await cleared('storefront', { [names.guest]: 'bag' })).toEqual([]);
+		h.sessions.findByRefreshTokenHash.mockResolvedValueOnce(null);
+		const admin = await cleared('admin', { [cookieNames(config, 'admin').refresh]: 'r', [names.guest]: 'bag' });
+		expect(admin.map(([name]) => name)).not.toContain(names.guest);
+		expect(admin).toHaveLength(3);
+	});
+
 	it('refuses a reused token', async () => {
 		h.sessions.findByPreviousRefreshTokenHash.mockResolvedValue(session());
 		await expect(run()).rejects.toThrow('Session revoked');
@@ -235,13 +262,14 @@ describe('refresh', () => {
 });
 
 describe('establishing a session', () => {
-	const establish = (headers: Record<string, unknown>) =>
+	const establish = (headers: Record<string, unknown>, over: object = {}) =>
 		h.service.establish({
 			user: { id: 'cus_1', role: null, tokenVersion: 1, permissionsVersion: 0 },
 			audience: 'storefront',
 			request: request({}, headers),
 			reply: reply() as never,
 			persistent: true,
+			...over,
 		});
 
 	it('reads a user agent given as a list, and copes with none', async () => {
@@ -250,6 +278,27 @@ describe('establishing a session', () => {
 		const device = (h.sessions.create.mock.calls[1] as unknown as [{ device: { userAgentHash: unknown } }])[0]
 			.device;
 		expect(device.userAgentHash).toBeNull();
+	});
+
+	it('gives an operator the level and permissions of that moment, and saves what goes with the sign-in', async () => {
+		const alongside = vi.fn(async () => {});
+		const user = { id: 'adm_1', role: 'admin', tokenVersion: 1, permissionsVersion: 2 };
+		const { session } = await establish({}, { audience: 'admin', user, alongside });
+		expect(h.adminAuth.holdForSignIn).toHaveBeenCalledWith('adm_1', 1, {});
+		expect(session.roleAtLogin).toBe('staff');
+		expect(h.auth.signAccessToken).toHaveBeenCalledWith(
+			expect.objectContaining({ role: 'staff', tokenVersion: 1, permissionsVersion: 7 }),
+		);
+		expect(alongside).toHaveBeenCalledOnce();
+	});
+
+	it('opens nothing for an account that changed since the check', async () => {
+		h.customerAuth.holdForSignIn.mockResolvedValue(false);
+		h.adminAuth.holdForSignIn.mockResolvedValue(null);
+		await expect(establish({})).rejects.toThrow('Invalid credentials');
+		await expect(establish({}, { audience: 'admin' })).rejects.toThrow('Invalid credentials');
+		expect(h.sessions.create).not.toHaveBeenCalled();
+		expect(h.auth.signAccessToken).not.toHaveBeenCalled();
 	});
 });
 
@@ -321,9 +370,12 @@ describe('own sessions', () => {
 	});
 
 	it('keeps the current session when revoking the rest', async () => {
-		h.sessions.listActiveForUser.mockResolvedValue([session(), session({ id: 's2' })]);
 		expect(await h.service.revokeOtherSessions(principal)).toBe(1);
-		expect(h.sessions.revoke).toHaveBeenCalledWith('s2', 'logout_all', expect.any(String));
+		expect(h.sessions.revokeOthers).toHaveBeenCalledExactlyOnceWith(
+			{ id: 's1', userId: 'cus_1', audience: 'storefront' },
+			'logout_all',
+			expect.any(String),
+		);
 	});
 
 	it('finds by the refresh cookie', async () => {

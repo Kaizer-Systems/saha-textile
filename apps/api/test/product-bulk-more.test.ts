@@ -54,6 +54,8 @@ const bulk = (
 		})),
 		removeNeverLive: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+		holdCategories: vi.fn(async (ids: readonly string[]) => [...ids]),
+		optionsToCopy: vi.fn(async (row: Product) => row.optionGroups),
 		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		copyExtras: vi.fn(async () => undefined),
@@ -63,6 +65,7 @@ const bulk = (
 		gapsFor: vi.fn(async () => options.gaps ?? []),
 		goLive: vi.fn(async () => ({ live: true, gaps: [] })),
 		freeSlug: vi.fn(async (base: string) => base),
+		holdPriceMethod: vi.fn(async () => true),
 	};
 	const products = {
 		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),

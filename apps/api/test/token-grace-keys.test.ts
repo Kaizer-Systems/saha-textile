@@ -116,6 +116,22 @@ describe('guest carts across a key change', () => {
 		expect(found?.guestToken).toBe(service.hashGuestToken('guest-raw'));
 		expect(repo.save).toHaveBeenCalledTimes(1);
 		expect(() => service.assertCartAccess(cart(oldHash), { guestToken: 'guest-raw' } as never)).not.toThrow();
+
+		// Another request stored it under the current key, or joined it to an account, before this one could.
+		const newHash = service.hashGuestToken('guest-raw');
+		let asked = 0;
+		repo.findByGuestToken.mockImplementation(async (hash) => {
+			asked += 1;
+			return hash === (asked > 2 ? newHash : oldHash) ? cart(hash) : null;
+		});
+		expect((await service.findGuestCart('guest-raw'))?.guestToken).toBe(newHash);
+		asked = 0;
+		repo.findByGuestToken.mockImplementation(async (hash) => {
+			asked += 1;
+			return asked < 3 && hash === oldHash ? cart(hash) : null;
+		});
+		expect(await service.findGuestCart('guest-raw')).toBeNull();
+		expect(repo.save).toHaveBeenCalledTimes(1);
 	});
 
 	it('returns a cart found under the current key without saving it', async () => {

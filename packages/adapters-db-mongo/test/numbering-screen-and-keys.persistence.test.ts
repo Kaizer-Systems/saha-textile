@@ -1,5 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { DEFAULT_DOCUMENT_NUMBERING, type FixedAsset, type NumberSeriesKey } from '@saha-textile/contracts';
-import { StaleRevisionError } from '@saha-textile/core-domain';
+import { StaleRevisionError, type TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { isDuplicateKeyError, raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -14,7 +16,7 @@ import { SequenceModel } from '../src/models/purchasing.model';
 import { MongoFixedAssetRepository } from '../src/repositories/fixed-asset.repository';
 import { MongoDocumentNumberingRepository } from '../src/repositories/orders-build.repository';
 import { MongoNumberAllocator, counterId } from '../src/repositories/purchasing.repository';
-import { MongoTransactionManager } from '../src/transaction-manager';
+import { MongoTransactionManager, sessionFrom } from '../src/transaction-manager';
 
 import { hasMongoEnv, insertRaw, runPrefix } from './mongo-test-env';
 
@@ -25,11 +27,16 @@ import { hasMongoEnv, insertRaw, runPrefix } from './mongo-test-env';
  *  - release step 0054 builds "one parcel number per order" and "one payment request number per order" only when no
  *    order holds a number twice, twice or by two copies at once, and after it two saves of one number save one;
  *  - two fixed assets saved with one tag save one, so the service can try the next tag;
+ *  - a save that found no paper and a paper being issued at that moment meet on the counter, begun or not, so the later of
+ *    the two runs again;
  *  - where a series stands (the Document numbering screen) agrees with the count the allocator gives next, and the
  *    register's period read places a line by its own day, or by its moment when it has no day.
  * It works on the shared settings record and builds indexes, so run it on a test database of its own:
  *   node scripts/secrets/test-login.mjs run saha_textile_s3c_test -- pnpm --filter @saha-textile/adapters-db-mongo exec vitest run test/numbering-screen-and-keys.persistence.test.ts
  */
+/** Taken before any step runs: what is done through it never joins the transaction of a step under way. */
+const outside = AsyncLocalStorage.snapshot();
+
 describe.skipIf(!hasMongoEnv())('document numbering: the screen and the once-only keys (integration, rs0)', () => {
 	const scope = runPrefix('n8');
 	const year = String(3000 + Math.floor(Math.random() * 6000));
@@ -40,12 +47,12 @@ describe.skipIf(!hasMongoEnv())('document numbering: the screen and the once-onl
 		year,
 	});
 	const print = (of: NumberSeriesKey) => (count: number) => `${of.series}/${of.year}/${count}`;
-	const issue = (of: NumberSeriesKey, day: string) =>
+	const issue = (of: NumberSeriesKey, day: string, reportedIn?: string) =>
 		transactions.withTransaction((context) =>
 			new MongoNumberAllocator().issue(
 				of,
 				print(of),
-				{ day, holder: null, by: 'adm_test', at: `${day}T06:00:00.000Z` },
+				{ day, holder: null, by: 'adm_test', at: `${day}T06:00:00.000Z`, reportedIn },
 				context,
 			),
 		);
@@ -61,6 +68,71 @@ describe.skipIf(!hasMongoEnv())('document numbering: the screen and the once-onl
 		for (const model of [ShipmentModel, PaymentRequestModel, FixedAssetModel])
 			await model.deleteMany({ _id: { $regex: `^${scope}` } });
 		await disconnectMongo();
+	});
+
+	describe('a save that meets a number being issued', () => {
+		const allocator = new MongoNumberAllocator();
+		const counter = (name: string) => key('taxInvoice', `${scope}${name}`);
+		const met = (of: NumberSeriesKey) => transactions.withTransaction((context) => allocator.meet([of], context));
+		/** How often a step ran that had read the database before `other` was saved whole. */
+		const runs = async (
+			other: () => Promise<unknown>,
+			write: (context: TransactionContext) => Promise<unknown>,
+		) => {
+			let ran = 0;
+			await transactions.withTransaction(async (context) => {
+				ran += 1;
+				await SequenceModel.exists({ _id: 'read-first' })
+					.session(sessionFrom(context) ?? null)
+					.exec();
+				if (ran === 1) await outside(other);
+				await write(context);
+			});
+			return ran;
+		};
+		const taken = (of: NumberSeriesKey) => (context: TransactionContext) =>
+			allocator.issue(
+				of,
+				print(of),
+				{ day: '2026-11-20', holder: null, by: null, at: '2026-11-20T06:00:00.000Z' },
+				context,
+			);
+
+		it('runs again when the number came first, and the number’s step when the save did', async () => {
+			for (const begun of [true, false]) {
+				const [first, second] = [counter(`first${begun}`), counter(`second${begun}`)];
+				if (begun) for (const of of [first, second]) await issue(of, '2026-11-02');
+				expect(
+					await runs(
+						() => issue(first, '2026-11-20'),
+						(context) => allocator.meet([first], context),
+					),
+				).toBe(2);
+				expect(await runs(() => met(second), taken(second))).toBe(2);
+				// No count was moved or skipped by it.
+				const next = begun ? 3 : 2;
+				expect([await allocator.peek(first), await allocator.peek(second)]).toEqual([next, next]);
+			}
+		});
+
+		it('leaves a series that hasn’t begun as it was, so its opening number can still be given', async () => {
+			const [fresh, opened] = [counter('fresh'), counter('opened')];
+			const opening = {
+				...{ ...opened, series: 'taxInvoice' as const, lastNumber: 41 },
+				...{ note: 'from the bill book', setBy: null, setAt: '2026-12-23T06:00:00.000Z' },
+			};
+			expect((await allocator.setOpeningNumber(opening, null)).outcome).toBe('set');
+			await transactions.withTransaction((context) => allocator.meet([fresh, opened], context));
+			expect(await SequenceModel.exists({ _id: counterId(fresh) })).toBeNull();
+			expect((await allocator.stands([opened]))[0]).toMatchObject({
+				...{ nextCount: 42, opening: { lastNumber: 41, note: 'from the bill book' } },
+			});
+			expect(
+				(await allocator.setOpeningNumber({ ...opening, ...fresh, lastNumber: 7 } as never, null)).outcome,
+			).toBe('set');
+			expect(await allocator.peek(fresh)).toBe(8);
+			await expect(allocator.meet([fresh], {})).rejects.toThrow('number_outside_transaction');
+		});
 	});
 
 	it('saves one of two go-live answers given at once, with and without a saved numbering record', async () => {
@@ -215,5 +287,40 @@ describe.skipIf(!hasMongoEnv())('document numbering: the screen and the once-onl
 				to: '2027-12-31',
 			}),
 		).toEqual([]);
+	});
+
+	it('reads a return’s papers by the month a late one carries, and every other one by its day', async () => {
+		const allocator = new MongoNumberAllocator();
+		const own = key('taxInvoice', `${scope}late`);
+		await issue(own, '2026-11-20');
+		await issue(own, '2026-11-28', '2026-12');
+		await issue(own, '2026-11-29', 'none');
+		await issue(own, '2026-12-02');
+		const found = { ...own, count: 30, number: `taxInvoice/${year}/30`, holder: null, issuedBy: null };
+		await insertRaw(IssuedNumberModel, {
+			_id: `taxInvoice|${own.scope}|${found.number}`,
+			...found,
+			day: null,
+			issuedAt: '2026-12-10T06:00:00.000Z',
+			source: 'found',
+		});
+		const read = async (month: string, last: string, months?: string[]) =>
+			(
+				await allocator.issuedBetween({
+					series: ['taxInvoice'],
+					scopes: [own.scope],
+					from: `${month}-01`,
+					to: `${month}-${last}`,
+					months,
+				})
+			).map((line) => [line.count, line.reportedIn]);
+		expect(await read('2026-11', '30', ['2026-11'])).toEqual([[1, undefined]]);
+		expect(await read('2026-12', '31', ['2026-12'])).toEqual([
+			[2, '2026-12'],
+			[4, undefined],
+			[30, undefined],
+		]);
+		// By the days alone, each line is on its own.
+		expect((await read('2026-11', '30')).map(([count]) => count)).toEqual([1, 2, 3]);
 	});
 });

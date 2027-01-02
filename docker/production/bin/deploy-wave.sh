@@ -114,8 +114,7 @@ check_layout_running() {
 set -eu
 fetch() { curl -fsS $(ca_option) --max-time 20 "\$1"; }
 case "$REACHES" in *' api '*)
-	fetch "$api/health/ready" | jq -e '[.dependencies[] | select(.name != "search") | .status] | all(. == "up")' >/dev/null
-	fetch "$api/health/ready" | jq -e '[.dependencies[] | select(.name == "search") | .status] | all(. == "up" or . == "degraded")' >/dev/null ;;
+	fetch "$api/health/ready" | jq -e '$READY_ENOUGH' >/dev/null ;;
 esac
 case "$REACHES" in *' shop '*)
 	fetch "$site/config.json" | jq -e '.apiUrl == "$api"' >/dev/null

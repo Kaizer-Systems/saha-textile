@@ -59,6 +59,27 @@ export const MEDIA_INGEST_POLICY = {
 	gcRecencyGuardHours: 48,
 } as const;
 
+/**
+ * The photo types that may have fewer megapixels than `maxMegapixels`, because the worker needs more memory to open them than any
+ * other type: beside itself and 100 MB kept free, a worker of 1 GB has 664 MB for a photo. Measured on 31 Dec 2026.
+ */
+export const MEGAPIXELS_BY_TYPE: Readonly<Record<string, number>> = {
+	/** 50 to 74 bytes a pixel, most of it for one saved in passes: 574 MB at 8 megapixels, 714 MB at 10. */
+	'image/jxl': 8,
+	/** 23 bytes a pixel, and 29 with 10 or 12 bits a colour. */
+	'image/avif': 20,
+	/** 23 to 28 bytes a pixel, and 35 with more than 8 bits a colour. */
+	'image/jp2': 16,
+};
+
+/** The most megapixels a photo of this type may have. */
+export const maxMegapixels = (contentType: string): number =>
+	MEGAPIXELS_BY_TYPE[contentType.toLowerCase()] ?? MEDIA_INGEST_POLICY.maxMegapixels;
+
+/** The largest file a photo for this purpose may be. */
+export const maxPhotoBytes = (purpose: MediaPurpose): number =>
+	purpose === 'review' ? MEDIA_INGEST_POLICY.reviewMaxBytes : MEDIA_INGEST_POLICY.maxBytes;
+
 /** Cache header for content-hashed, never-overwritten derivative keys. */
 export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
@@ -79,7 +100,7 @@ export type IngestWarning = 'aspect_off_target' | 'below_recommended_size';
 
 /**
  * The limits every photo uploaded with image profiles (media step 2) meets, whatever it is for: one of the types the
- * worker reads (`PHOTO_FORMATS`), and the policy's `maxBytes`, `maxLongEdge` and `maxMegapixels`. Each profile's own
+ * worker reads (`PHOTO_FORMATS`), the policy's `maxBytes` and `maxLongEdge`, and its type's `maxMegapixels`. Each profile's own
  * rules come on top. Uploads without profiles (customer review photos) keep the shorter `acceptedTypes` list in `checkIngest`.
  */
 export const checkCaps = (input: {
@@ -91,11 +112,12 @@ export const checkCaps = (input: {
 	const policy = MEDIA_INGEST_POLICY;
 	if (!isProcessedPhoto(input.contentType)) return { code: 'type_not_accepted' };
 	if (input.byteSize > policy.maxBytes) return { code: 'too_large', maxBytes: policy.maxBytes };
+	const megapixels = maxMegapixels(input.contentType);
 	if (
 		Math.max(input.width, input.height) > policy.maxLongEdge ||
-		input.width * input.height > policy.maxMegapixels * 1_000_000
+		input.width * input.height > megapixels * 1_000_000
 	) {
-		return { code: 'too_many_pixels', maxLongEdge: policy.maxLongEdge, maxMegapixels: policy.maxMegapixels };
+		return { code: 'too_many_pixels', maxLongEdge: policy.maxLongEdge, maxMegapixels: megapixels };
 	}
 	return null;
 };
@@ -119,9 +141,8 @@ export const checkIngest = (input: {
 	if (caps) return { refusal: caps, warnings: [] };
 	const longEdge = Math.max(input.width, input.height);
 	const shortEdge = Math.min(input.width, input.height);
-	if (input.purpose === 'review' && input.byteSize > policy.reviewMaxBytes) {
-		return { refusal: { code: 'too_large', maxBytes: policy.reviewMaxBytes }, warnings: [] };
-	}
+	const maxBytes = maxPhotoBytes(input.purpose);
+	if (input.byteSize > maxBytes) return { refusal: { code: 'too_large', maxBytes }, warnings: [] };
 	const floor = policy.minShortEdge[input.purpose];
 	if (floor && shortEdge < floor) {
 		return { refusal: { code: 'below_minimum', minShortEdge: floor }, warnings: [] };

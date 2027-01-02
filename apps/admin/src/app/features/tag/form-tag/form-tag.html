@@ -1,3 +1,8 @@
+@if (opened.missing()) {
+<app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="tagQuery.refetch()" />
+} @else {
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"
@@ -78,5 +83,11 @@
 		</div>
 		<p class="help-text">{{ 'blog_term_status_help' | transloco }}</p>
 	</app-form-fields>
-	<app-button [id]="'tag_btn'">{{ (type() === 'create' ? 'save_tag' : 'update_tag') | transloco }}</app-button>
+	<app-button
+		[id]="'tag_btn'"
+		[disabled]="opened.waiting()"
+	>
+		{{ (type() === 'create' ? 'save_tag' : 'update_tag') | transloco }}
+	</app-button>
 </form>
+}

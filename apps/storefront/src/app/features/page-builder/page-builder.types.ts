@@ -1,3 +1,4 @@
+import type { ApiCard } from '@core/catalog/from-api';
 import type { ResolvedBanner } from '@data-access/queries/banner.queries';
 
 /**
@@ -47,6 +48,8 @@ export interface ResolvedPageSectionView {
 	sourceIds: string[];
 	cards: number | null;
 	leaveOutSoldOut: boolean | null;
+	/** A row by category, by tag or of picked products: its cards, in order. Older API builds leave it out. */
+	products?: ApiCard[];
 }
 
 /** A page's own settings in the page's language (Page Builder P3); null fields keep the shop's own words. */

@@ -151,6 +151,19 @@ export const CatalogSeoRouteQuery = z.object({
 });
 export type CatalogSeoRouteQuery = z.infer<typeof CatalogSeoRouteQuery>;
 
+/** Which part of the shop's addresses. A sitemap index names at most 50,000 files, so there is never a later part. */
+export const CatalogSitemapQuery = z.object({
+	part: z.coerce.number().int().positive().max(50_000).default(1),
+});
+export type CatalogSitemapQuery = z.infer<typeof CatalogSitemapQuery>;
+
+/** One part of the shop's addresses, each with its language, and how many parts there are. */
+export const CatalogSitemap = z.object({
+	paths: z.array(z.string().min(1)),
+	parts: z.number().int().positive(),
+});
+export type CatalogSitemap = z.infer<typeof CatalogSitemap>;
+
 export const CatalogCardsQuery = z.object({
 	slug: z.union([Slug, z.array(Slug).max(50)]).optional(),
 	/** Product ids, for lists kept by id (a guest's wishlist, the compare list). Order is kept. */
@@ -230,6 +243,8 @@ const PageOptionTerm = z.object({
 	subLabel: z.string().nullable().default(null),
 	isBase: z.boolean(),
 	hex: z.string().nullable(),
+	/** The second to fourth colour of a value of several, in order; left out when it has one. */
+	moreHex: z.array(z.string()).optional(),
 	image: swatchImage,
 	priceDeltaINR: money.nullable(),
 	requiresMeasurements: z.boolean(),

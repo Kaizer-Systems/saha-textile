@@ -9,15 +9,16 @@ import {
 	type IncrementRowPreview,
 	type IncrementRowResult,
 } from '@saha-textile/contracts';
-import type { IncrementPlanRepository } from '@saha-textile/core-domain';
+import type { IncrementPlanRepository, TransactionManagerPort } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
-import { refusalCodeOf } from '../common/coded-refusal';
+import { refusalCodeOf, refuseOlderCopy } from '../common/coded-refusal';
+import { AddsEachOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { INCREMENT_PLAN_REPOSITORY } from '../infra/tokens';
+import { INCREMENT_PLAN_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { SalaryRevisionsService } from './salary-revisions';
 import { NotPlaceBound } from '../locations/place.decorator';
@@ -25,13 +26,15 @@ import { NotPlaceBound } from '../locations/place.decorator';
 /**
  * Increments many at once (brief 26 SR3; approved 2026-11-26): plans saved by name and reused (by rating band, the
  * same %, or the same amount), each row of a cycle worked out as SR2 works one person, and Accept saving each row
- * as SR2 does, a refusal kept on its row instead of stopping the rest.
+ * as SR2 does, a refusal kept on its row instead of stopping the rest. The same cycle sent again finds the rows it had saved.
  */
 @Injectable()
 export class IncrementsService {
 	constructor(
 		@Inject(INCREMENT_PLAN_REPOSITORY) private readonly plans: IncrementPlanRepository,
-		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'preview' | 'accept'>,
+		@Inject(SalaryRevisionsService)
+		private readonly revisions: Pick<SalaryRevisionsService, 'preview' | 'acceptRow'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
@@ -39,10 +42,13 @@ export class IncrementsService {
 		return this.plans.list();
 	}
 
-	/** A plan is kept by its name: saving the same name again replaces it. */
-	savePlan(write: IncrementPlanWrite, now = new Date()): Promise<IncrementPlan> {
+	/** A plan is kept by its name: saving the same name again replaces it, over the copy the page has of it. */
+	savePlan({ expectedUpdatedAt, ...write }: IncrementPlanWrite, now = new Date()): Promise<IncrementPlan> {
 		const id = `inc_${createHash('sha256').update(write.name.trim().toLowerCase()).digest('hex').slice(0, 16)}`;
-		return this.plans.save({ ...write, id, updatedAt: now.toISOString() });
+		return this.transactions.withTransaction(async (context) => {
+			refuseOlderCopy(expectedUpdatedAt, (await this.plans.get(id, context))?.updatedAt ?? null);
+			return this.plans.save({ ...write, id, updatedAt: now.toISOString() }, context);
+		});
 	}
 
 	deletePlan(id: string): Promise<void> {
@@ -52,7 +58,7 @@ export class IncrementsService {
 	private revision(input: IncrementRowsInput, row: IncrementRowsInput['rows'][number]) {
 		return {
 			way: row.way,
-			from: input.from,
+			from: row.from ?? input.from,
 			templateId: null,
 			typed: {},
 			lockCtc: true,
@@ -97,7 +103,7 @@ export class IncrementsService {
 		const out: IncrementRowResult[] = [];
 		for (const row of input.rows) {
 			try {
-				await this.revisions.accept(row.employeeId, this.revision(input, row), principal, now);
+				await this.revisions.acceptRow(row.employeeId, this.revision(input, row), principal, now);
 				out.push({ employeeId: row.employeeId, ok: true, problem: null });
 			} catch (error) {
 				out.push({ employeeId: row.employeeId, ok: false, problem: refusalCodeOf(error) });
@@ -146,6 +152,7 @@ export class IncrementsController {
 	}
 
 	@Post('increments/accept')
+	@AddsEachOnce('salaryRevision')
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollIncrementsAccept', summary: 'Accept an increment cycle’s rows (SR3)' })
 	accept(

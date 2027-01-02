@@ -46,10 +46,13 @@ test('it writes the questions file at build time from this commit’s round page
 		assert.ok(IGNORE.includes(`!docs/engineering-live-context/tax-compliance-questionnaire-${page}.mdx`), page);
 });
 
-test('it keeps word.mjs where dist’s relative import finds it', () => {
+test('it keeps word.mjs where dist’s relative import finds it, and the pictures where word.mjs does', () => {
 	assert.ok(RUN_STAGE.includes('COPY --from=build /out/portal-service /app/apps/portal-service'));
 	assert.ok(RUN_STAGE.includes('COPY --from=build /out/ca-questionnaire /app/scripts/ca-questionnaire'));
 	assert.ok(RUN_STAGE.includes('WORKDIR /app/apps/portal-service'));
+	const pictures = 'apps/developer-portal/static/img/ca-questions';
+	assert.ok(IGNORE.includes(`\n!${pictures}/**/*-word.png\n`));
+	assert.ok(RUN_STAGE.includes(`COPY --from=build /repo/${pictures} /app/${pictures}`));
 	assert.match(
 		read('apps/portal-service/src/word-export.ts'),
 		/'\.\.\/\.\.\/\.\.\/scripts\/ca-questionnaire\/word\.mjs'/,

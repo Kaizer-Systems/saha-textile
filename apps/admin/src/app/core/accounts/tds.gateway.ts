@@ -8,6 +8,8 @@ import type {
 	TdsChallan,
 	TdsChallanWrite,
 	TdsChoice,
+	TdsFilingState,
+	TdsFilingWrite,
 	TdsQuarterRow,
 	TdsInterestRates,
 	TdsPayableRow,
@@ -16,6 +18,7 @@ import type {
 	TdsQuoteQuery,
 	TdsReceivable,
 	TdsReceivableMark,
+	TdsSectionFromUs,
 	TdsStatementImport,
 	TdsStatementImportResult,
 } from '@saha-textile/contracts';
@@ -27,10 +30,13 @@ const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 export const TDS_KEYS = {
 	all: ['tds'] as const,
 	choices: (day: string) => ['tds', 'choices', day] as const,
+	fromUs: (day: string) => ['tds', 'from-us', day] as const,
 	payable: ['tds', 'payable'] as const,
 	quarters: ['tds', 'quarters'] as const,
 	interestRates: (day: string) => ['tds', 'interest-rates', day] as const,
 	quarter: (quarter: string) => ['tds', '26q', quarter] as const,
+	/** `on`: the day the return was filed, empty for today. */
+	filing: (quarter: string, on = '') => ['tds', 'filing', quarter, on] as const,
 	receivable: (quarter: string) => ['tds', 'receivable', quarter] as const,
 };
 
@@ -42,6 +48,11 @@ export class TdsGateway {
 
 	choices(day: string): Observable<TdsChoice[]> {
 		return this.http.get<TdsChoice[]>(this.api('choices'), { params: { day } });
+	}
+
+	/** The sections a customer can have deducted under from what it paid us on a day. */
+	fromUs(day: string): Observable<TdsSectionFromUs[]> {
+		return this.http.get<TdsSectionFromUs[]>(this.api('from-us'), { params: { day } });
 	}
 
 	quote(query: TdsQuoteQuery): Observable<TdsQuote> {
@@ -59,7 +70,7 @@ export class TdsGateway {
 	}
 
 	challan(write: TdsChallanWrite): Observable<TdsChallan> {
-		return this.http.post<TdsChallan>(this.api('challans'), write);
+		return this.http.post<TdsChallan>(this.api('challans'), write, QUIET);
 	}
 
 	/** NB-01: undo a challan recorded wrongly. */
@@ -77,6 +88,16 @@ export class TdsGateway {
 
 	quarter(quarter: string): Observable<TdsQuarterRow[]> {
 		return this.http.get<TdsQuarterRow[]>(this.api('26q'), { params: { quarter } });
+	}
+
+	/** Where a quarter's return stands: what one filed on a day holds (today when none is given), and what came after. */
+	filing(quarter: string, on = ''): Observable<TdsFilingState> {
+		return this.http.get<TdsFilingState>(this.api('filings'), { params: { quarter, ...(on ? { on } : {}) } });
+	}
+
+	/** Marks a quarter's return, or its next correction, as filed on the portal. */
+	markFiled(write: TdsFilingWrite): Observable<TdsFilingState> {
+		return this.http.post<TdsFilingState>(this.api('filings'), write, QUIET);
 	}
 
 	/** Revision 10, H7: TDS customers deducted from us, dated from–to. */

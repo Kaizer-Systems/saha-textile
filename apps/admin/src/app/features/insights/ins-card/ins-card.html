@@ -104,6 +104,41 @@
 					[title]="'ins_d6_pick' | transloco"
 					(update)="pickEvent($event.value)"
 				/>
+				} @if (widget() === 'D30' && data.data()) {
+				<!-- The country whose States the card shows (ins-d30): the closed box names it alone. -->
+				<span
+					class="ins-mini"
+					id="ins_d30_country_label"
+				>
+					{{ 'ins_dim_country' | transloco }}
+				</span>
+				<select2
+					class="custom-select keep-case min-w-cls ins-pick d-block"
+					id="ins_d30_country"
+					ariaLabelledby="ins_d30_country_label"
+					[data]="countryOptions()"
+					[value]="countryChosen()"
+					[templates]="{ option: countryOption, templateSelection: countryShown }"
+					(update)="pickCountry($event.value)"
+				>
+					<ng-template
+						#countryOption
+						let-data="data"
+						let-label="label"
+					>
+						<!-- One run of words: the row is a flex box, which would set name and note beside each other. -->
+						<span>
+							{{ label }}
+							<small class="text-nowrap opacity-75">· {{ data.note }}</small>
+						</span>
+					</ng-template>
+					<ng-template
+						#countryShown
+						let-label="label"
+					>
+						{{ label }}
+					</ng-template>
+				</select2>
 				} @if (canNote()) {
 				<button
 					type="button"
@@ -225,7 +260,7 @@
 					<tr>
 						<th>{{ 'ins_saree' | transloco }}</th>
 						@if (!compact()) {
-						<th class="ins-n">{{ 'ins_in_stock' | transloco }}</th>
+						<th class="ins-n">{{ 'free_to_sell' | transloco }}</th>
 						<th class="ins-n">{{ 'ins_sells_a_week' | transloco }}</th>
 						}
 						<th>{{ 'ins_lasts' | transloco }}</th>

@@ -40,6 +40,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
@@ -293,6 +294,7 @@ export class StockCountsController {
 
 	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Post()
+	@AddsOnce<StockCountsController>('stockCount', (counts, { id, principal }) => counts.get(id, principal))
 	@HttpCode(200)
 	@RequirePermissions('stock_count.create')
 	@Returns(StockCount)
@@ -362,7 +364,7 @@ export class StockCountsController {
 		@Body(new ZodValidationPipe(StockCountRecount)) body: StockCountRecount,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.counts.recount(id, body.variantIds, actorOf(principal));
+		return this.counts.recount(id, body.variantIds, actorOf(principal), principal);
 	}
 
 	@AtPlace('stockCount', 'actEvery')
@@ -453,6 +455,9 @@ export class StockReportsController {
 
 	@EveryPlaceOnly('act')
 	@Post('reorder/orders')
+	@AddsOnce<StockReportsController>('purchaseOrder', ({ reports }, { added }) =>
+		reports.reordered(added.map(({ id }) => id)),
+	)
 	@HttpCode(200)
 	@RequirePermissions('stock_report.index', 'purchase_order.create')
 	@ApiOperation({ operationId: 'reorderToOrders', summary: 'Ticked lines become one draft order per supplier' })
@@ -535,7 +540,10 @@ export class InventorySettingsController {
 		@Body(new ZodValidationPipe(InventorySettingsWrite)) body: InventorySettingsWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		await this.settings.update(body, actorOf(principal), { superAdmin: principal?.administrator === true });
+		await this.settings.update(body, actorOf(principal), {
+			superAdmin: principal?.administrator === true,
+			principal,
+		});
 		return this.settings.view(principal?.administrator === true);
 	}
 }
@@ -561,7 +569,8 @@ export class ShopDetailsController {
 
 	@Get('impact')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('shop_details.edit')
+	// The form of a GST registration asks it before the home registration takes another GSTIN.
+	@RequirePermissions('company.edit')
 	@Returns(ShopDetailsImpact)
 	@ApiOperation({ operationId: 'shopDetailsImpact', summary: 'What a new GSTIN changes: State and suppliers' })
 	impact(@Query('gstin') gstin: string | undefined) {

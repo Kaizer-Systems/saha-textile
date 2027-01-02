@@ -115,7 +115,7 @@ export const ListIds = z.preprocess(
 export const Slug = z
 	.string()
 	.min(1)
-	.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'must be a lowercase, hyphen-separated slug');
+	.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'web_address_shape');
 export type Slug = z.infer<typeof Slug>;
 
 /**
@@ -169,7 +169,7 @@ export const SignedEnteredINR = z.number().finite().refine(hasAtMostTwoDecimals,
  * A catalog price in whole rupees. Paise are not a saree price. Foreign
  * currencies may still show decimals; that conversion is never written back here.
  */
-export const CatalogRupee = PriceINR.refine(Number.isInteger, { message: 'catalog prices are whole rupees' });
+export const CatalogRupee = PriceINR.refine(Number.isInteger, { message: 'price_whole_rupees' });
 export type CatalogRupee = z.infer<typeof CatalogRupee>;
 
 /** ISO 4217 currency code (uppercase alpha-3), e.g. `INR`, `USD`. */
@@ -210,6 +210,19 @@ export const IsoDateTime = z
 	.refine((text) => isCalendarDate(text) && !Number.isNaN(Date.parse(text)), 'must be an ISO 8601 datetime')
 	.describe('ISO 8601 datetime string');
 export type IsoDateTime = z.infer<typeof IsoDateTime>;
+
+/** A calendar date with no time, `YYYY-MM-DD` (bill dates, due dates, books-closed date). */
+export const IsoDate = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' })
+	.refine(isCalendarDate, { message: 'date_shape' });
+export type IsoDate = z.infer<typeof IsoDate>;
+
+/**
+ * What a save over a record names: `updatedAt` of the copy its form was filled from, null when nobody had saved one yet.
+ * The API refuses an older copy, so nobody writes over what somebody else has saved meanwhile.
+ */
+export const filledFrom = { expectedUpdatedAt: IsoDateTime.nullable() };
 
 /** SEO metadata block (localized title/description, optional). */
 export const SeoMeta = z.object({

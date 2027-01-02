@@ -1,14 +1,15 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { PAYMENT_KIND_ICON, PAYMENT_METHOD_KEYS, PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { apiIssues } from '@core/purchasing/purchasing-format';
@@ -17,10 +18,13 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import type {
+	DateFieldId,
 	GatewayCharge,
 	PaymentChargeWay,
 	PaymentMethodKind,
@@ -44,6 +48,8 @@ export const WAYS_BY_KIND: Readonly<Partial<Record<PaymentMethodKind, readonly P
 const NO_CHARGE: GatewayCharge = { percent: 0, flatINR: 0, gstPercent: null };
 
 export interface MethodForm {
+	/** Add only: this opening of the form on the page, which stays open over the next one. */
+	opening: number;
 	id: string | null;
 	version: number;
 	parentId: string | null;
@@ -61,7 +67,7 @@ export interface MethodForm {
 	upiId: string;
 	ownCharges: boolean;
 	charges: Partial<Record<PaymentChargeWay, GatewayCharge>>;
-	/** Add only: the bank it pays into from the start. */
+	/** Add only: the bank it pays into from the start; the day is empty until its box fills in the API's today. */
 	bankId: string;
 	bankFrom: string;
 	used: boolean;
@@ -72,7 +78,8 @@ export interface MethodForm {
 	movesOn: string;
 }
 
-const blank = (parent: PaymentMethodRowView | null): MethodForm => ({
+const blank = (parent: PaymentMethodRowView | null, opening: number): MethodForm => ({
+	opening,
 	id: null,
 	version: 0,
 	parentId: parent?.id ?? null,
@@ -92,11 +99,11 @@ const blank = (parent: PaymentMethodRowView | null): MethodForm => ({
 	ownCharges: false,
 	charges: {},
 	bankId: '',
-	bankFrom: todayInIndia(),
+	bankFrom: '',
 	used: false,
 	system: false,
 	isDefault: false,
-	movesOn: todayInIndia(),
+	movesOn: '',
 });
 
 /**
@@ -109,7 +116,18 @@ const FEE_SUPPLIERS = { filter: 'all', page: 1, pageSize: 100 } as const;
 
 @Component({
 	selector: 'app-payment-methods-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, AdvancedDropdown, LanguageSwitch],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		AdvancedDropdown,
+		LanguageSwitch,
+		DateBox,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './payment-methods-page.html',
 })
 export class PaymentMethodsPage {
@@ -155,10 +173,12 @@ export class PaymentMethodsPage {
 	/** Rows with something inside start open, as drawn; a click closes one. */
 	readonly closed = signal<ReadonlySet<string>>(new Set());
 	readonly form = signal<MethodForm | null>(null);
+	private openings = 0;
 	readonly locale = signal<string>('en');
 	/** Edit only: a new bank chosen for the row, from a day. */
 	readonly newBank = signal<{ bankId: string; from: string } | null>(null);
 	readonly busy = signal(false);
+	private readonly dayBoxes = viewChildren(DateBox);
 
 	/** F6: Setup to finish opens the page with a row's card open (`?open=<row>`), once the rows are in. */
 	private readonly opening = this.route.snapshot.queryParamMap.get('open');
@@ -265,6 +285,22 @@ export class PaymentMethodsPage {
 		const after = form.ownPlaces ? { online: form.online, locationIds: form.locationIds } : null;
 		return JSON.stringify(before) !== JSON.stringify(after);
 	});
+	/** A day that can't be saved yet: none is picked, or it is one its box refuses. */
+	private waits(day: string, field: DateFieldId): boolean {
+		return !day || this.dayBoxes().some((box) => box.invalid() && box.field() === field);
+	}
+	/** A new row's bank, or the move of a used one, waits for its day. */
+	readonly dayWaits = computed(() => {
+		const form = this.form();
+		if (!form) return false;
+		if (!form.id) return !!form.bankId && this.waits(form.bankFrom, 'paymentMethod.bankFrom');
+		return this.moving() && this.waits(form.movesOn, 'paymentMethod.movesOn');
+	});
+	/** Another bank for a saved row waits for the account or its day. */
+	readonly bankWaits = computed(() => {
+		const choice = this.newBank();
+		return !choice?.bankId || this.waits(choice.from, 'paymentMethod.bankFrom');
+	});
 	readonly hasRows = (id: string) => (this.view.data()?.rows ?? []).some((row) => row.parentId === id);
 	/** F1/F6: "needs a bank" on a row that takes payments itself; a row holding others leaves it to them. */
 	readonly waitsForBank = (row: PaymentMethodRowView) => row.off === 'no_bank' && !this.hasRows(row.id);
@@ -350,7 +386,7 @@ export class PaymentMethodsPage {
 		this.fees.set(null);
 		this.newBank.set(null);
 		this.locale.set('en');
-		this.form.set(blank(null));
+		this.form.set(blank(null, (this.openings += 1)));
 		revealOpened(document, 'pm_form_name');
 	}
 
@@ -358,13 +394,13 @@ export class PaymentMethodsPage {
 		this.fees.set(null);
 		this.newBank.set(null);
 		this.locale.set('en');
-		this.form.set(blank(row));
+		this.form.set(blank(row, (this.openings += 1)));
 		revealOpened(document, 'pm_form_name');
 	}
 
-	/** A bank of its own, from today unless another day is typed (a change asks the day it applies from). */
+	/** A bank of its own, from today unless another day is picked (a change asks the day it applies from). */
 	chooseOwnBank(): void {
-		this.newBank.set({ bankId: '', from: todayInIndia() });
+		this.newBank.set({ bankId: '', from: '' });
 	}
 
 	edit(row: PaymentMethodRowView): void {
@@ -372,6 +408,7 @@ export class PaymentMethodsPage {
 		this.newBank.set(null);
 		this.locale.set('en');
 		this.form.set({
+			opening: 0,
 			id: row.id,
 			version: row.version,
 			parentId: row.parentId,
@@ -390,11 +427,11 @@ export class PaymentMethodsPage {
 			ownCharges: !!row.charges,
 			charges: { ...(row.charges ?? {}) },
 			bankId: '',
-			bankFrom: todayInIndia(),
+			bankFrom: '',
 			used: row.used,
 			system: !!row.systemKey,
 			isDefault: !!row.defaultAt?.length,
-			movesOn: todayInIndia(),
+			movesOn: '',
 		});
 		revealOpened(document, 'pm_form_name');
 	}
@@ -456,14 +493,14 @@ export class PaymentMethodsPage {
 
 	async save(): Promise<void> {
 		const form = this.form();
-		if (!form || !this.canEdit()) return;
+		if (!form || !this.canEdit() || this.dayWaits()) return;
 		await this.run(async () => {
 			if (form.id) {
 				const movesOn = this.moving() ? { movesOn: form.movesOn } : {};
 				await firstValueFrom(
 					this.gateway.edit(form.id, { ...this.write(form), version: form.version, ...movesOn }),
 				);
-			} else await firstValueFrom(this.gateway.add(this.write(form)));
+			} else await firstValueFrom(this.gateway.add(this.write(form), String(form.opening)));
 			this.form.set(null);
 		});
 	}
@@ -472,7 +509,7 @@ export class PaymentMethodsPage {
 	async saveBank(): Promise<void> {
 		const form = this.form();
 		const choice = this.newBank();
-		if (!form?.id || !choice?.bankId) return;
+		if (!form?.id || !choice || this.bankWaits()) return;
 		await this.run(async () => {
 			const view = await firstValueFrom(
 				this.gateway.setBank(form.id as string, {
@@ -517,9 +554,10 @@ export class PaymentMethodsPage {
 			await this.queryClient.invalidateQueries({ queryKey: PAYMENT_METHOD_KEYS.all });
 			this.notifier.showSuccess(this.transloco.translate('pm_saved'));
 		} catch (error) {
+			const say = (name: string, params = {}) => this.transloco.translate(name, params);
 			const key = `pm_refused_${apiIssues(error)[0]?.code ?? ''}`;
-			const words = this.transloco.translate(key);
-			this.notifier.showError(words === key ? this.transloco.translate('pm_save_failed') : words);
+			const words = dateRefusal(error, say) ?? say(key);
+			this.notifier.showError(words === key ? say('pm_save_failed') : words);
 		} finally {
 			this.busy.set(false);
 		}

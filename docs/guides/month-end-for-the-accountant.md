@@ -3,7 +3,7 @@ title: Month end for the accountant
 description: Bring a month of the books to a close in order - expense bills, cash sheets, bank reconciliation, gateway and courier payouts, depreciation and drafts - then close the month for staff and lock it.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: month end close the month accountant bank reconciliation import statement match accept confirm draft entry bank reconciliation statement BRS cash sheet difference settle petty expense refill expense claim expense bill post record payment settlement payout gateway courier COD card machine fee invoice depreciation recurring entry draft voucher periods and locks lock a month closed for staff locked reopen GSTR-3B mark filed
 source_of_truth:
     - apps/admin/src/app/features/accounts/periods.html
@@ -48,7 +48,7 @@ The **Accountant** role holds every permission the preparation needs. It does no
 
 Two more things must be true:
 
-- **Locations.** The books belong to the whole company. The lock, the checks before it and **Mark filed** answer only to a person whose **Reach** is **Works at every location** (set on the person's page in **Users**; only an Administrator gives it). Bank accounts, cash sheets and expense bills follow the locations a person works at: you match, settle and post only at those.
+- **Locations.** The books belong to the whole company. The lock, the checks before it and **Mark filed** answer only to a person whose **Reach** is **Works at every location** (set on the person's page in **Users**; only an Administrator gives it). Bank accounts, cash sheets and expense bills follow the locations a person works at: you match, settle and post only at those, and pay cash only out of a box there.
 - **The books are set up.** **Settings › Company** has been saved and the books made ([Set up a new shop](./set-up-a-new-shop.md)).
 
 ## The month at a glance
@@ -72,7 +72,7 @@ An expense bill is a supplier's bill for something that is not stock: rent, soft
 3. On each line choose the **Expense** ledger, say **What** it is, type the SAC, the taxable value and the **GST** rate, and set **Credit** to **Claim** or **Blocked**. Press **Add a line** for another line. Once the SAC and the value are typed the form fills the GST rate in force on the bill's date; a SAC it does not know leaves the rate for you to pick.
 4. Press **Save draft**. A draft is not in the books and has no number.
 5. Press **Post**. The bill takes its number, each expense is debited, the claimable input tax is debited at the billed location and the supplier is credited the total. The screen confirms "Posted as" with the number.
-6. When the bill is paid, open it and press **Record payment**. Type the amount, **Paid on**, **How** and the **Reference**, choose **Paid from**, and press **Pay and issue the voucher**. The payment and its voucher go into the books together. A payment that takes one person's cash of the day above the income-tax limit asks **What is this payment?** first ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
+6. When the bill is paid, open it and press **Record payment**. Type the amount, **Paid on**, **How** and the **Reference**, choose **Paid from**, and press **Pay and issue the voucher**. The payment and its voucher go into the books together. For a supplier outside India, whatever currency they bill in, the pop-up also asks for one of three things before it pays: the **Form 15CA acknowledgement number**, the CA's Form 15CB certificate as a file, or a tick at **Form 15CA / 15CB not needed**. A payment that takes one person's cash of the day above the income-tax limit asks **What is this payment?** first ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
 
 A supplier without a GSTIN cannot charge GST. On a few services, such as shop rent from such a landlord, goods transport or an advocate's fees, the business pays the GST itself (reverse charge). When a line may be one of these, the form asks **Reverse charge?**: pick the rule it falls under, or choose **Not under reverse charge** and say why. For a supplier with a GSTIN, enter the bill as it is, with the GST rate at 0%, and the form asks the same. Posting then books the GST and makes the self-invoice.
 
@@ -85,8 +85,10 @@ Every cash box has a sheet for each day. A sheet that the cashier closed with a 
 1. Open **Cash › Cash sheets** and look for sheets of the month whose status is **Open** or **Difference**.
 2. Ask the cashier, or a manager at that location, to close each open sheet with **Close the day**.
 3. Open **Cash › Differences to resolve**. Open each sheet listed. Under **How it is settled** choose **What happened** (a counting mistake, a missed payment, cash banked and not recorded, a write-off and so on), fill in what that answer asks for, such as the **Ledger it went to or came from**, and press **Resolve**. The software posts the entry that the answer calls for and marks the sheet **Settled**.
-4. Open **Cash › Expense claims**. Open each claim that waits, choose **How** under **Pay it back** (a petty cash box, their next salary or a bank transfer) and press **Approve**, or press **Reject** and say why. Nobody but an Administrator decides their own claim. A claim approved to go with a salary waits for that person's next payroll; for someone who leaves before it, open the claim, choose another way and press **Pay back now**.
+4. Open **Cash › Expense claims**. Open each claim that waits, choose **How** under **Pay it back** (a petty cash box, their next salary or a bank transfer) and press **Approve**, or press **Reject** and say why. Nobody but an Administrator decides their own claim, or one they entered for somebody else. A claim approved to go with a salary waits for that person's next payroll; for someone who leaves before it, open the claim, choose another way and press **Pay back now**.
 5. Open **Cash › Petty expenses** to see the month's petty spending. A petty cash box of the kind **Fixed float, refilled** has a **Refill** button there: it shows what was spent since the last refill, and choosing **Refill from** a bank brings the box back to its float.
+
+When a receipt or a payment of a closed day turns up, enter it with its own day before you settle: the sheet then says what it explains and what is **Left to settle**. If it doesn't fit what was short or over, a person who may manage cash can enter it all the same and says why.
 
 What each of the ways of settling posts is in [Cash](../accounts/cash.md#settling-a-difference).
 
@@ -128,9 +130,9 @@ Money taken through a payment gateway, a card machine or a courier's cash on del
 
 1. Open **Accounts › Settlements** and press **Import payout file**.
 2. Choose **Payout from**: **Gateway payouts**, **Courier COD** or **Card machine**. Choose **Which** provider, the **Store** where one is asked for, and check **Paid into**, which comes from the provider's settings.
-3. Choose the **File** (a CSV from the provider's dashboard) and the **Date format**, match the file's columns to the fields, and press **Next**.
+3. Choose the **File** (a CSV from the provider's dashboard) and the **Date format**, match the file's columns to the fields, and press **Next**. A payout named in red there waits, with the rows that hold it back: correct those rows in the file and choose it again ([Payouts that wait](../accounts/settlements.md#payouts-that-wait)).
 4. On the check step read each payout: what **Reached the bank**, what **We expected**, and how many payments are **Matched**. A payout the books already hold reads "Imported already: skipped". A payment that was already paid out says so, with what is left of it: tick **Import this payout all the same** only when the money did reach the bank, otherwise that payout is left out.
-5. Press **Import**. Each payout posts the bank, the provider's charges and the GST on them against the account the payments waited in.
+5. Press **Import**. Each payout posts the bank, the provider's charges and the GST on them against the account the payments waited in. The money of a gateway's or a courier's row whose payment isn't found waits in the ledger **Payouts not matched** under Suspense. The software looks for its payment again every hour and clears it once it is found; a row still waiting at the month's end needs a person to find out what it was.
 
 A payout imported by mistake is taken back from its row: press **View**, then **Undo**. Its entry is turned round, its payments wait for a payout again and the file can be imported again. A match of its month's fee invoice is undone first.
 

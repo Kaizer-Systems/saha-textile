@@ -12,8 +12,11 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	type AdjustmentRequestRepository,
+	type CashRepository,
+	type PurchaseEntryRepository,
 	roundMoney,
 	StaleVersionError,
+	STOCK_COUNT_TURN,
 	type StockCountRepository,
 	StockMovementRefusedError,
 	type StockOutNoteRepository,
@@ -25,6 +28,7 @@ import {
 	formatQuantity,
 	formatRupees,
 	istDay,
+	latestKnownCostINR,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -32,6 +36,8 @@ import { YearEndStockService } from '../ledger/year-end-stock';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
+	CASH_REPOSITORY,
+	PURCHASE_ENTRY_REPOSITORY,
 	STOCK_COUNT_REPOSITORY,
 	STOCK_OUT_NOTE_REPOSITORY,
 	STOCK_READ_REPOSITORY,
@@ -43,6 +49,21 @@ import { StockWriter, type StockChangeResult } from './stock-writer';
 
 /** How many times a counter's save is merged and retried when another phone saved first. */
 const COUNT_SAVE_ATTEMPTS = 6;
+
+/** The lines not counted yet the books expect nothing on, as they stand when the count is read (V-17). */
+const emptyLinesOf = (count: StockCount): StockCountLine[] =>
+	count.lines.filter((line) => line.counted === null && line.expected === 0);
+
+/** The reason lines stay uncounted, with who gave it and when; none once every line is counted (V-17, SB-04). */
+function uncountedWith(
+	lines: number,
+	reason: string | null | undefined,
+	given: { by: string | null; byName: string; at?: string },
+): Pick<StockCount, 'uncountedReason' | 'uncountedGiven'> {
+	if (!lines || !reason) return { uncountedReason: null, uncountedGiven: null };
+	const { by, byName, at = new Date().toISOString() } = given;
+	return { uncountedReason: reason, uncountedGiven: { by, byName, at, lines } };
+}
 
 /**
  * Stock counts (c01–c03, g02): counted without closing the shop. Expected = stock at the start +
@@ -69,19 +90,32 @@ export class StockCountsService {
 		@Optional()
 		@Inject(STOCK_OUT_NOTE_REPOSITORY)
 		private readonly notes: Pick<StockOutNoteRepository, 'openPieces' | 'invoicedAwaitingDispatch'> | null = null,
+		/**
+		 * The items waiting to be counted again: what a posted count counted leaves the list. Not optional to the API (a
+		 * missing provider stops the start); a service built by hand without it keeps the list as it is.
+		 */
+		@Inject(PURCHASE_ENTRY_REPOSITORY)
+		private readonly entries: Pick<PurchaseEntryRepository, 'settleCountAgain'> | null = null,
+		/** Its turn with the bills being posted (`STOCK_COUNT_TURN`); as above, only a service built by hand lacks it. */
+		@Inject(CASH_REPOSITORY)
+		private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
 	) {}
 
-	/** V-17: a count of everything near an open year's end, whose blank lines need a reason at Finish and Post. */
-	private async yearEndCount(count: StockCount): Promise<boolean> {
-		if (count.scope.kind !== 'all' || !this.yearEnd) return false;
-		const near = await this.yearEnd.nearestYearEnd(istDay(count.startedAt));
-		return !!near && near.within && !near.closed;
+	/**
+	 * A-27, V-17: the end of an open year a count was taken near; null near none, or near one closed already. A count of
+	 * everything within the distance is a year-end count: its blank lines need a reason at Finish and Post.
+	 */
+	private async openYearEnd(count: StockCount): Promise<NonNullable<StockCount['nearYearEnd']> | null> {
+		const near = this.yearEnd ? await this.yearEnd.nearestYearEnd(istDay(count.startedAt)) : null;
+		if (!near || near.closed) return null;
+		const { closed: _open, ...open } = near;
+		return { ...open, reasonForUncounted: count.scope.kind === 'all' && near.within };
 	}
 
 	/** V-17: lines not counted refuse a year-end count without a reason; the count says how many are not counted. */
 	private async uncounted(count: StockCount, reason: string | null | undefined): Promise<number> {
 		const blank = count.lines.filter((line) => line.counted === null).length;
-		if (blank && !reason && (await this.yearEndCount(count)))
+		if (blank && !reason && (await this.openYearEnd(count))?.reasonForUncounted)
 			throw refuse(
 				'count_uncounted_reason',
 				`${blank} line${blank === 1 ? ' is' : 's are'} not counted on a year-end count. Say why, or count them.`,
@@ -94,81 +128,61 @@ export class StockCountsService {
 	/**
 	 * V-17: the empty lines confirmed in one logged step, "none found for the rest": every line not counted that the
 	 * books expect nothing on is counted as nought, by this person, now. Lines with stock in the books, below nought
-	 * too, still need counting.
+	 * too, still need counting. The count is read, saved and logged in one step, so a figure somebody saved a moment
+	 * before is kept, and a second press finds nothing left to count.
 	 */
 	async confirmZeroLines(id: string, principal: AuthenticatedPrincipal | undefined): Promise<StockCount> {
 		const actor = actorOf(principal);
-		const count = await this.load(id);
-		if (count.status !== 'counting') throw refuse('count_not_open', 'This count is no longer open for counting.');
-		if (
-			count.counterIds.length &&
-			actor &&
-			!count.counterIds.includes(actor) &&
-			!holds(principal, 'stock_count.post')
-		)
-			throw refuse('not_a_counter', 'You are not one of the counters on this count.');
-		const fresh = await this.refreshed(count, false);
-		const empty = new Set(
-			fresh.lines.filter((line) => line.counted === null && line.expected === 0).map((line) => line.variantId),
-		);
-		if (!empty.size) throw refuse('no_empty_lines', 'Every line with nothing in the books is counted already.');
-		const now = new Date().toISOString();
 		const name = await this.support.nameOf(actor);
-		const next: StockCount = {
-			...count,
-			lines: count.lines.map((line) =>
-				empty.has(line.variantId)
-					? { ...line, counted: 0, countedBy: actor, countedAt: now, recount: false }
-					: line,
-			),
-			zeroLinesConfirmed: {
-				by: actor,
-				byName: name,
-				at: now,
-				lines: (count.zeroLinesConfirmed?.lines ?? 0) + empty.size,
-			},
-			updatedBy: actor,
-		};
-		const version = await this.support.guardStale(() => this.counts.save(next, count.version));
-		await this.support.record({
-			actor,
-			action: 'stock.count.none_found',
-			entityType: 'stock_count',
-			entityId: id,
-			text: `${name} confirmed none found for the rest of ${count.number}: ${empty.size} line${empty.size === 1 ? '' : 's'} with nothing in the books counted as nought.`,
-		});
+		const version = await this.support.guardStale(() =>
+			this.support.inTransaction(async (context) => {
+				const count = await this.load(id, context);
+				if (count.status !== 'counting')
+					throw refuse('count_not_open', 'This count is no longer open for counting.');
+				if (
+					count.counterIds.length &&
+					actor &&
+					!count.counterIds.includes(actor) &&
+					!holds(principal, 'stock_count.post')
+				)
+					throw refuse('not_a_counter', 'You are not one of the counters on this count.');
+				const empty = new Set(emptyLinesOf(await this.refreshed(count, false)).map((line) => line.variantId));
+				if (!empty.size)
+					throw refuse('no_empty_lines', 'Every line with nothing in the books is counted already.');
+				const now = new Date().toISOString();
+				const saved = await this.counts.save(
+					{
+						...count,
+						lines: count.lines.map((line) =>
+							empty.has(line.variantId)
+								? { ...line, counted: 0, countedBy: actor, countedAt: now, recount: false }
+								: line,
+						),
+						zeroLinesConfirmed: {
+							by: actor,
+							byName: name,
+							at: now,
+							lines: (count.zeroLinesConfirmed?.lines ?? 0) + empty.size,
+						},
+						updatedBy: actor,
+					},
+					count.version,
+					context,
+				);
+				await this.support.record(
+					{
+						actor,
+						action: 'stock.count.none_found',
+						entityType: 'stock_count',
+						entityId: id,
+						text: `${name} confirmed none found for the rest of ${count.number}: ${empty.size} line${empty.size === 1 ? '' : 's'} with nothing in the books counted as nought.`,
+					},
+					context,
+				);
+				return saved;
+			}),
+		);
 		return { ...(await this.get(id, principal)), version };
-	}
-
-	/**
-	 * A-27 (second-pass review): late goods receipts. The surplus posted counts found on items, from a day on, at a
-	 * location: a receipt dated on or before a count but entered after it brings pieces the count already added, so the
-	 * receipt must take them from that surplus, never add them again.
-	 */
-	async countedSurplus(
-		variantIds: readonly string[],
-		receivedOn: string,
-		locationId: string | null,
-	): Promise<{ countId: string; number: string; variantId: string; surplus: number }[]> {
-		const out: { countId: string; number: string; variantId: string; surplus: number }[] = [];
-		const wanted = new Set(variantIds);
-		for (let page = 1; ; page += 1) {
-			const { items, total } = await this.counts.list({ filter: 'posted', page, pageSize: 100 });
-			for (const summary of items) {
-				if (istDay(summary.startedAt) < receivedOn || summary.reversal) continue;
-				if (summary.locationId !== null && locationId !== null && summary.locationId !== locationId) continue;
-				const count = await this.counts.findById(summary.id);
-				for (const line of count?.lines ?? [])
-					if (wanted.has(line.variantId) && (line.difference ?? 0) > 0)
-						out.push({
-							countId: summary.id,
-							number: summary.number,
-							variantId: line.variantId,
-							surplus: line.difference as number,
-						});
-			}
-			if (!items.length || page * 100 >= total) return out;
-		}
 	}
 
 	private async load(id: string, context?: TransactionContext): Promise<StockCount> {
@@ -254,12 +268,14 @@ export class StockCountsService {
 			updatedBy: actor,
 			zeroLinesConfirmed: null,
 			uncountedReason: null,
+			uncountedGiven: null,
 			yearEnd: null,
 			version: 1,
 		});
+		const by = await this.support.nameOf(actor);
 		// The number is taken in the same transaction as the count's save (numbering review, 23 Dec 2026): a count that
 		// fails to save uses none. It is numbered in the year of the day it is started.
-		const count = await this.support.inTransaction(async (context) => {
+		const save = async (context: TransactionContext): Promise<StockCount> => {
 			const made = started(
 				await this.numbers.issue(
 					'stockCount',
@@ -268,17 +284,19 @@ export class StockCountsService {
 				),
 			);
 			await this.counts.save(made, null, context);
+			await this.support.record(
+				{
+					actor,
+					action: 'stock.count.start',
+					entityType: 'stock_count',
+					entityId: id,
+					text: `${by} started count ${made.number} (${made.label}): ${made.lines.length} SKUs, ${body.blind ? 'blind' : 'expected figures shown'}.`,
+				},
+				context,
+			);
 			return made;
-		});
-		const { number } = count;
-		await this.support.record({
-			actor,
-			action: 'stock.count.start',
-			entityType: 'stock_count',
-			entityId: count.id,
-			text: `${await this.support.nameOf(actor)} started count ${number} (${count.label}): ${count.lines.length} SKUs, ${body.blind ? 'blind' : 'expected figures shown'}.`,
-		});
-		return count;
+		};
+		return this.support.adding('stockCount', save, (count) => count);
 	}
 
 	/**
@@ -314,17 +332,9 @@ export class StockCountsService {
 			});
 			let valueINR: number | null = null;
 			if (seeCost && difference) {
-				const own = layers.filter((layer) => layer.variantId === line.variantId);
-				if (difference < 0)
-					valueINR = -fifoDraw(
-						here.filter((layer) => layer.variantId === line.variantId),
-						-difference,
-						line.soldBy,
-					).valueINR;
-				else {
-					const latest = [...own].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
-					valueINR = roundMoney(difference * (latest?.unitCostINR ?? 0));
-				}
+				const ofItem = (layer: { variantId: string }) => layer.variantId === line.variantId;
+				if (difference < 0) valueINR = -fifoDraw(here.filter(ofItem), -difference, line.soldBy).valueINR;
+				else valueINR = roundMoney(difference * latestKnownCostINR(layers.filter(ofItem)));
 			} else if (seeCost) valueINR = 0;
 			return {
 				...line,
@@ -344,7 +354,14 @@ export class StockCountsService {
 	/** A counter on a blind count sees what to count, never what is expected (c02). */
 	async get(id: string, principal: AuthenticatedPrincipal | undefined): Promise<StockCount> {
 		const seeCost = canSeeCost(principal);
-		const count = await this.refreshed(await this.load(id), seeCost);
+		const fresh = await this.refreshed(await this.load(id), seeCost);
+		const open = fresh.status !== 'posted' && fresh.status !== 'cancelled';
+		// What the page asks before Finish and Post (SB-04, SB-05), worked out here and never kept.
+		const count: StockCount = {
+			...fresh,
+			...(fresh.status === 'counting' ? { emptyLines: emptyLinesOf(fresh).length } : {}),
+			...(open ? { nearYearEnd: await this.openYearEnd(fresh) } : {}),
+		};
 		const reviewer = holds(principal, 'stock_count.post');
 		if (!count.blind || reviewer || count.status === 'posted') return count;
 		return {
@@ -430,10 +447,10 @@ export class StockCountsService {
 		}
 	}
 
-	/** Counting is done: the count goes to review. */
 	/**
 	 * Counting done: the count goes to review. Audit 2 S-10: the reviewer is shown the differences as they stand now
-	 * (sales during the count added back), as Approve will post them, never the stored lines' empty ones.
+	 * (sales during the count added back), as Approve will post them, never the stored lines' empty ones. Saved and
+	 * logged in one step.
 	 */
 	async finish(
 		id: string,
@@ -441,50 +458,80 @@ export class StockCountsService {
 		principal?: AuthenticatedPrincipal,
 		body: StockCountFinish = {},
 	): Promise<StockCount> {
-		const count = await this.load(id);
-		if (count.status !== 'counting') throw refuse('count_not_open', 'This count is no longer open for counting.');
-		// V-17: blank lines are said out loud, and a year-end count needs the reason.
-		const blank = await this.uncounted(count, body.reason);
-		const uncountedReason = blank ? (body.reason ?? null) : null;
-		const version = await this.support.guardStale(() =>
-			this.counts.save({ ...count, status: 'review', uncountedReason, updatedBy: actor }, count.version),
+		const name = await this.support.nameOf(actor);
+		const { blank, saved } = await this.support.guardStale(() =>
+			this.support.inTransaction(async (context) => {
+				const count = await this.load(id, context);
+				if (count.status !== 'counting')
+					throw refuse('count_not_open', 'This count is no longer open for counting.');
+				// V-17: blank lines are said out loud, and a year-end count needs the reason.
+				const left = await this.uncounted(count, body.reason);
+				const reviewed: StockCount = {
+					...count,
+					status: 'review',
+					...uncountedWith(left, body.reason, { by: actor, byName: name }),
+					updatedBy: actor,
+				};
+				const version = await this.counts.save(reviewed, count.version, context);
+				await this.support.record(
+					{
+						actor,
+						action: 'stock.count.review',
+						entityType: 'stock_count',
+						entityId: id,
+						text: `${name} finished counting ${count.number}: ${count.lines.length - left} of ${count.lines.length} SKUs counted.${reviewed.uncountedReason ? ` Not counted because: ${reviewed.uncountedReason}` : ''}`,
+					},
+					context,
+				);
+				return { blank: left, saved: { ...reviewed, version } };
+			}),
 		);
-		await this.support.record({
-			actor,
-			action: 'stock.count.review',
-			entityType: 'stock_count',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} finished counting ${count.number}: ${count.lines.length - blank} of ${count.lines.length} SKUs counted.${uncountedReason ? ` Not counted because: ${uncountedReason}` : ''}`,
-		});
-		const done = principal ? await this.get(id, principal) : { ...count, status: 'review' as const, version };
-		return blank ? { ...done, uncountedReason, warning: { code: 'lines_uncounted', uncounted: blank } } : done;
+		const done = principal ? await this.get(id, principal) : saved;
+		return blank ? { ...done, warning: { code: 'lines_uncounted', uncounted: blank } } : done;
 	}
 
-	/** c03 Recount: the differing lines go back to the counters, cleared. */
-	async recount(id: string, variantIds: readonly string[], actor: string | null): Promise<StockCount> {
-		const count = await this.load(id);
-		if (count.status !== 'review')
-			throw refuse('count_send_back_review_only', 'Only a count under review can be sent back.');
-		const wanted = new Set(variantIds);
-		const next: StockCount = {
-			...count,
-			status: 'counting',
-			lines: count.lines.map((line) =>
-				wanted.has(line.variantId)
-					? { ...line, counted: null, countedBy: null, countedAt: null, recount: true }
-					: line,
-			),
-			updatedBy: actor,
-		};
-		const version = await this.support.guardStale(() => this.counts.save(next, count.version));
-		await this.support.record({
-			actor,
-			action: 'stock.count.recount',
-			entityType: 'stock_count',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} sent ${wanted.size} line${wanted.size === 1 ? '' : 's'} of ${count.number} back for a recount.`,
-		});
-		return { ...next, version };
+	/**
+	 * c03 Recount: the differing lines go back to the counters, cleared, saved and logged in one step. Somebody reading
+	 * the answer is shown the count as they may see it, with what it asks before Finish.
+	 */
+	async recount(
+		id: string,
+		variantIds: readonly string[],
+		actor: string | null,
+		principal?: AuthenticatedPrincipal,
+	): Promise<StockCount> {
+		const name = await this.support.nameOf(actor);
+		const sent = await this.support.guardStale(() =>
+			this.support.inTransaction(async (context) => {
+				const count = await this.load(id, context);
+				if (count.status !== 'review')
+					throw refuse('count_send_back_review_only', 'Only a count under review can be sent back.');
+				const wanted = new Set(variantIds);
+				const next: StockCount = {
+					...count,
+					status: 'counting',
+					lines: count.lines.map((line) =>
+						wanted.has(line.variantId)
+							? { ...line, counted: null, countedBy: null, countedAt: null, recount: true }
+							: line,
+					),
+					updatedBy: actor,
+				};
+				const version = await this.counts.save(next, count.version, context);
+				await this.support.record(
+					{
+						actor,
+						action: 'stock.count.recount',
+						entityType: 'stock_count',
+						entityId: id,
+						text: `${name} sent ${wanted.size} line${wanted.size === 1 ? '' : 's'} of ${count.number} back for a recount.`,
+					},
+					context,
+				);
+				return { ...next, version };
+			}),
+		);
+		return principal ? this.get(id, principal) : sent;
 	}
 
 	/**
@@ -501,9 +548,11 @@ export class StockCountsService {
 		if (loaded.status !== 'review') throw refuse('count_finish_first', 'Finish counting before posting.');
 		const reason = body.reason ?? loaded.uncountedReason;
 		const blank = await this.uncounted(loaded, reason);
+		// A reason given at Finish keeps who gave it; a new one is the poster's.
+		const given = reason === loaded.uncountedReason ? loaded.uncountedGiven : null;
 		const count: StockCount = {
 			...loaded,
-			uncountedReason: blank ? (reason ?? null) : null,
+			...uncountedWith(blank, reason, given ?? { by: actor, byName: await this.support.nameOf(actor) }),
 			yearEnd: await this.yearEndChoice(loaded, body, principal),
 		};
 		if (count.yearEnd !== (loaded.yearEnd ?? null) || count.uncountedReason !== (loaded.uncountedReason ?? null))
@@ -599,9 +648,8 @@ export class StockCountsService {
 		body: StockCountPost,
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<StockCount['yearEnd']> {
-		const near = this.yearEnd ? await this.yearEnd.nearestYearEnd(istDay(count.startedAt)) : null;
-		const choice = !!near && near.days > 0 && !near.closed;
-		if (!choice) {
+		const near = await this.openYearEnd(count);
+		if (!near || near.days <= 0) {
 			if (body.differencesTo)
 				throw refuse('count_not_after_year_end', 'This count was not taken after an open year’s end.');
 			return null;
@@ -613,9 +661,11 @@ export class StockCountsService {
 		return {
 			year: near.year,
 			yearEnd: near.yearEnd,
+			newYear: near.newYear,
 			differencesTo,
 			reason: body.yearEndReason ?? '',
 			by: actorOf(principal),
+			byName: await this.support.nameOf(actorOf(principal)),
 			at: new Date().toISOString(),
 			mayPostLocked: holds(principal, 'accounts.lock'),
 		};
@@ -639,28 +689,32 @@ export class StockCountsService {
 		selfApproved: boolean,
 		alongside?: (context: TransactionContext) => Promise<void>,
 	): Promise<StockCount> {
-		const fresh = await this.refreshed(await this.load(countId), true);
-		if (fresh.status !== 'review' && fresh.status !== 'awaiting_approval') {
-			throw fresh.status === 'posted'
-				? refuse('count_already_posted', `Count ${fresh.number} is already posted.`, null, {
-						number: fresh.number,
-					})
-				: refuse('count_still_open', `Count ${fresh.number} is still being counted.`, null, {
-						number: fresh.number,
-					});
-		}
-		const differing = fresh.lines.filter(
-			(line): line is DifferingLine => line.difference !== null && line.difference !== 0,
-		);
-		const notCounted = fresh.lines.filter((line) => line.counted === null).length;
-		const now = new Date().toISOString();
-		const books = differing.length ? this.adjustmentBooks : null;
-		// A-27: differences booked to the closing year are dated its last day; the input tax goes into the first open
-		// GST month from there, naming the count.
-		const closingYear = fresh.yearEnd?.differencesTo === 'closing_year' ? fresh.yearEnd : null;
-		const booksAt = closingYear ? new Date(`${closingYear.yearEnd}T06:30:00.000Z`) : new Date(now);
 		const posted = await this.support
 			.inTransaction(async (context) => {
+				await this.turns?.takeTurns([STOCK_COUNT_TURN], null, context);
+				const read = await this.load(countId, context);
+				if (read.status !== 'review' && read.status !== 'awaiting_approval') {
+					throw read.status === 'posted'
+						? refuse('count_already_posted', `Count ${read.number} is already posted.`, null, {
+								number: read.number,
+							})
+						: refuse('count_still_open', `Count ${read.number} is still being counted.`, null, {
+								number: read.number,
+							});
+				}
+				// Read once this transaction has its turn: a bill or a sale booked just before is in the figures, a bill
+				// waits for the count, and a sale that takes a differing item from now on makes the whole step run again.
+				const fresh = await this.refreshed(read, true);
+				const differing = fresh.lines.filter(
+					(line): line is DifferingLine => line.difference !== null && line.difference !== 0,
+				);
+				const notCounted = fresh.lines.filter((line) => line.counted === null).length;
+				const now = new Date().toISOString();
+				const books = differing.length ? this.adjustmentBooks : null;
+				// A-27: differences booked to the closing year are dated its last day; the input tax goes into the first open
+				// GST month from there, naming the count.
+				const closingYear = fresh.yearEnd?.differencesTo === 'closing_year' ? fresh.yearEnd : null;
+				const booksAt = closingYear ? new Date(`${closingYear.yearEnd}T06:30:00.000Z`) : new Date(now);
 				// The stock adjustment number is taken first, so the stock rows and the vouchers carry it.
 				const adjustmentNumber = books
 					? await books.number(context, booksAt, { holder: { kind: 'stockCount', id: fresh.id }, by: actor })
@@ -757,6 +811,15 @@ export class StockCountsService {
 					updatedBy: actor,
 				};
 				const version = await this.counts.save(next, fresh.version, context);
+				// Copied value, in the count's own transaction: a bill's goods an earlier count didn't see are counted now.
+				await this.entries?.settleCountAgain(
+					{
+						countedIn: fresh.id,
+						variantIds: lines.filter((line) => line.counted !== null).map((line) => line.variantId),
+						locationId: fresh.locationId ?? null,
+					},
+					context,
+				);
 				if (alongside) await alongside(context);
 				await this.support.record(
 					{
@@ -781,7 +844,7 @@ export class StockCountsService {
 			})
 			.catch(async (error: unknown) => {
 				if (error instanceof StockMovementRefusedError) {
-					const line = fresh.lines.find((row) => row.variantId === error.variantId);
+					const line = (await this.load(countId)).lines.find((row) => row.variantId === error.variantId);
 					const short = line ? await this.writer.shortHere(error, line) : null;
 					throw (
 						short ??
@@ -804,6 +867,7 @@ function settled(count: StockCount, seeCost: boolean): StockCount {
 		valueINR: seeCost ? (line.valueINR ?? 0) : null,
 		beingChecked: 0,
 		soldToShip: 0,
+		...(line.cameWith && !seeCost ? { cameWith: line.cameWith.map((bill) => ({ ...bill, gainINR: null })) } : {}),
 	}));
 	return { ...count, lines, totals: totalsOf(lines, seeCost) };
 }

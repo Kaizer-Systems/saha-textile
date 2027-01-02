@@ -94,6 +94,7 @@ describe.skipIf(!canRun())('a staff advance undone', { timeout: 90_000 }, () => 
 					name,
 					locationId: shop.storeId,
 					joinedOn: START,
+					dateOfBirth: '1990-05-01',
 					ptState: '19',
 					structure: { basic: 10_000, special: 10_000 },
 				}),
@@ -123,6 +124,7 @@ describe.skipIf(!canRun())('a staff advance undone', { timeout: 90_000 }, () => 
 				],
 				denominations: view.settings.denominations,
 				rules: view.settings.rules,
+				expectedUpdatedAt: view.settings.updatedAt,
 			}),
 			OWNER_ID,
 		);

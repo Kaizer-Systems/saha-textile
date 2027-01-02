@@ -213,7 +213,7 @@ describe('an advance given by mistake', () => {
 	it('has an undo with its name beside it, and links to its entry; the others have none; those undone are listed', async () => {
 		const { fixture } = await show();
 		const buttons = all(fixture, 'button[id^="adv_undo_"]');
-		expect(buttons.map((b) => [b.id, b.title])).toEqual([['adv_undo_adv_1', 'undo']]);
+		expect(buttons.map((b) => [b.id, b.title])).toEqual([['adv_undo_adv_1', 'undo_this']]);
 		expect(all(fixture, 'a[href^="/accounts/vouchers/"]').map((a) => a.getAttribute('href'))).toEqual([
 			'/accounts/vouchers/jv_1',
 			'/accounts/vouchers/jv_2',

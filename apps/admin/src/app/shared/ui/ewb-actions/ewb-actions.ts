@@ -5,12 +5,15 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { GST_STATES } from '@saha-textile/core-domain/company';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { EDOC_KEYS, EDocsGateway } from '@core/edocs/edocs.gateway';
 import { dateWords } from '@core/i18n/date-language';
+import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -28,6 +31,9 @@ import type {
 
 type Action = 'partB' | 'extend' | 'cancel';
 type Move = 'road' | 'rail' | 'air' | 'ship';
+
+/** A refusal whose words are not under its own code: the system's own, whose sentence follows the colon. */
+const EWB_NAMED: Readonly<Record<string, string>> = { ewb_refused: 'ewb_problem_refused' };
 
 /** "3 Dec, 11:59 pm", India time, the way the portal counts the day. */
 export function ewbWhen(iso: string | null | undefined): string {
@@ -48,12 +54,12 @@ export function ewbWhen(iso: string | null | undefined): string {
 
 /** A date and time typed in India time (`2026-12-05T23:59`) as the instant the server keeps. */
 export function istInstant(local: string): string | undefined {
-	return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local) ? new Date(`${local}:00+05:30`).toISOString() : undefined;
+	return istInputToUtc(local) ?? undefined;
 }
 
 /** The other way: a kept instant as the India date and time a date-and-time field shows (EW6B). */
 export function istLocal(iso: string | null | undefined): string {
-	return iso ? new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 16) : '';
+	return iso ? utcToIstInput(iso) : '';
 }
 
 /**
@@ -64,7 +70,16 @@ export function istLocal(iso: string | null | undefined): string {
  */
 @Component({
 	selector: 'app-ewb-actions',
-	imports: [ActsAtDirective, DateBox, NumberDirective, TranslocoModule, FormsModule, NgTemplateOutlet],
+	imports: [
+		ActsAtDirective,
+		DateBox,
+		NumberDirective,
+		TranslocoModule,
+		FormsModule,
+		NgTemplateOutlet,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './ewb-actions.html',
 })
 export class EWayBillActionsView {
@@ -246,7 +261,10 @@ export class EWayBillActionsView {
 		return { reason: form.cancelReason, remark: form.remark.trim(), byHand: this.byHand() };
 	}
 
-	/** Sends the pop-up; a refusal stays in it in words, an outage turns it into the by-hand pop-up. */
+	/**
+	 * Sends the pop-up; a refusal stays in it in words, an outage of the portal turns it into the by-hand pop-up. Our own
+	 * API not answering is no outage of the portal: the step may have gone through.
+	 */
 	async submit(action: Action, documentId: string): Promise<void> {
 		this.busy.set(true);
 		this.problem.set(null);
@@ -263,6 +281,11 @@ export class EWayBillActionsView {
 			this.ref?.close();
 			this.notifier.showSuccess(this.transloco.translate(`ewb_saved_${action}`));
 		} catch (error) {
+			const lost = lostCodeOf(error);
+			if (lost) {
+				this.problem.set(this.transloco.translate(lost));
+				return;
+			}
 			const code = apiIssues(error)[0]?.message ?? 'edoc_unavailable';
 			if (code === 'edoc_unavailable') this.byHand.set(true);
 			this.problem.set(
@@ -276,9 +299,10 @@ export class EWayBillActionsView {
 
 	/** A refusal in words: a closed action names why, the system's own refusal keeps its words. */
 	problemText(code: string): string {
-		const [head, rest = ''] = code.split(/:(.*)/s);
-		if (head === 'ewb_refused') return this.transloco.translate('ewb_problem_refused', { message: rest });
-		if (head?.endsWith('_closed')) return this.transloco.translate(`ewb_why_${rest}`);
+		const [head = '', rest = ''] = code.split(/:(.*)/s);
+		const named = EWB_NAMED[head];
+		if (named) return this.transloco.translate(named, { message: rest });
+		if (head.endsWith('_closed')) return this.transloco.translate(`ewb_why_${rest}`);
 		const key = `ewb_problem_${head}`;
 		const text = this.transloco.translate(key);
 		// A field the server refused without a code of its own (an empty place, a number too long).

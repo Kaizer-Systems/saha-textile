@@ -46,9 +46,12 @@ services:
   # the same outbox: the worker builds its senders with the same SANDBOX_MODE switch.
   sandbox-worker:
     <<: *sandbox
-    command: ['node', 'dist/worker.js']
+    command: ['node', '--expose-gc', 'dist/worker.js']
+    # Clears away what is left of an ended browser, as the shop's worker has it.
+    init: true
     cpus: 0.5
-    mem_limit: 512m
+    # The least a worker prints and makes photos with, as MEMORY_SIZES in scripts/deploy/layout/memory.mjs has it.
+    mem_limit: 1g
     healthcheck:
       disable: true
     depends_on:

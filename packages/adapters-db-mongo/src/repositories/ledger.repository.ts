@@ -8,6 +8,7 @@ import {
 	JournalVoucher,
 	LawUpdateSettings,
 	Ledger,
+	OldDaySignOff,
 	PeriodLock,
 	InvoiceReminder,
 	TaxInvoice,
@@ -21,13 +22,16 @@ import {
 	type DocumentLockClaim,
 	type MoneyLandingRepository,
 	type OnCreditQuery,
+	type PapersOfReturn,
 	type DocumentLockRepository,
 	type GeneralLedgerRepository,
 	type GstReturnRepository,
 	type LawUpdatesRepository,
+	type OldDayRepository,
 	type PeriodLockRepository,
 	type PlaceSet,
 	type PostedDays,
+	type ReminderClaim,
 	StaleRevisionError,
 	type StatementLine,
 	type TaxInvoiceRepository,
@@ -35,6 +39,7 @@ import {
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { IS_TEXT } from '../models/is-text';
 import {
 	AccountGroupModel,
 	AccountsTemplateModel,
@@ -44,13 +49,15 @@ import {
 	JournalLineModel,
 	JournalVoucherModel,
 	LedgerModel,
+	OldDaySignOffModel,
 	PeriodLockModel,
 	TaxInvoiceModel,
 	TemplateInstallModel,
 	VoucherDraftModel,
 } from '../models/ledger.model';
 import type { AggregateDoc } from '../models/purchasing.model';
-import { sessionFrom } from '../transaction-manager';
+import { insertInGroups } from '../insert-in-groups';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 import { withOrderListed } from './insight-order-changes';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
@@ -63,9 +70,15 @@ const voucherOf = (doc: AggregateDoc): JournalVoucher => JournalVoucher.parse({ 
 /** Every location, or exactly these: an empty list matches nothing (audit IB-1). */
 const locationFilter = (set: PlaceSet) => (set.every ? {} : { locationId: { $in: [...set.ids] } });
 
+const chartOf = (groups: readonly AggregateDoc[], ledgers: readonly AggregateDoc[]): ChartOfAccounts => ({
+	groups: groups.map((doc) => AccountGroup.parse({ ...strip(doc), id: doc._id })),
+	ledgers: ledgers.map((doc) => Ledger.parse({ ...strip(doc), id: doc._id })),
+});
+
 /**
  * The general ledger in Mongo (accounts brief Q, T). A voucher and its line rows are written in the caller's
- * session, so a document and its posting commit together; posted rows are never updated except the reversal link.
+ * session, so a document and its posting commit together; posted rows are never updated except the reversal link and the
+ * count of bank lines matched to them.
  */
 export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 	async chart(): Promise<ChartOfAccounts> {
@@ -73,24 +86,42 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			AccountGroupModel.find({}).sort({ order: 1, name: 1 }).lean<AggregateDoc[]>().exec(),
 			LedgerModel.find({}).sort({ name: 1 }).lean<AggregateDoc[]>().exec(),
 		]);
-		return {
-			groups: groups.map((doc) => AccountGroup.parse({ ...strip(doc), id: doc._id })),
-			ledgers: ledgers.map((doc) => Ledger.parse({ ...strip(doc), id: doc._id })),
-		};
+		return chartOf(groups, ledgers);
 	}
 
+	async chartIn(context: TransactionContext): Promise<ChartOfAccounts> {
+		const session = sessionFrom(context);
+		// A step's session takes one read at a time.
+		const groups = await AccountGroupModel.find({}, null, { session })
+			.sort({ order: 1, name: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		const ledgers = await LedgerModel.find({}, null, { session }).sort({ name: 1 }).lean<AggregateDoc[]>().exec();
+		return chartOf(groups, ledgers);
+	}
+
+	/**
+	 * The groups and their ledgers in one transaction: a chart whose groups are there is never seeded again. Apart from
+	 * any step that asks for it, which may be undone while the chart stays.
+	 */
 	async seedChart(chart: ChartOfAccounts): Promise<boolean> {
-		if (await AccountGroupModel.exists({}).exec()) return false;
 		try {
-			await AccountGroupModel.insertMany(
-				chart.groups.map(({ id, ...rest }) => ({ _id: id, ...rest })),
-				{ ordered: true },
+			return await new MongoTransactionManager().withTransaction(
+				async (context) => {
+					const session = sessionFrom(context);
+					if (await AccountGroupModel.findOne({}, { _id: 1 }, { session }).lean()) return false;
+					await AccountGroupModel.insertMany(
+						chart.groups.map(({ id, ...rest }) => ({ _id: id, ...rest })),
+						{ ordered: true, session },
+					);
+					await LedgerModel.insertMany(
+						chart.ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),
+						{ ordered: true, session },
+					);
+					return true;
+				},
+				{ apart: true },
 			);
-			await LedgerModel.insertMany(
-				chart.ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),
-				{ ordered: true },
-			);
-			return true;
 		} catch (error) {
 			// Another request seeded first (unique system keys): theirs stands.
 			if ((error as { code?: number }).code === 11000) return false;
@@ -98,32 +129,56 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		}
 	}
 
-	async saveGroup(group: AccountGroup): Promise<void> {
+	async saveGroup(group: AccountGroup, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = group;
-		await AccountGroupModel.replaceOne({ _id: id }, rest, { upsert: true }).exec();
+		const session = sessionFrom(context);
+		await AccountGroupModel.replaceOne({ _id: id }, rest, { upsert: true, session }).exec();
 	}
 
-	async saveLedger(ledger: Ledger, expectedUpdatedAt: string | null): Promise<void> {
+	async addLedger(ledger: Ledger, context: TransactionContext): Promise<void> {
 		const { id, ...rest } = ledger;
-		if (expectedUpdatedAt === null) {
-			try {
-				await LedgerModel.create({ _id: id, ...rest });
-				return;
-			} catch (error) {
-				if ((error as { code?: number }).code === 11000) throw new StaleRevisionError('ledger', id);
-				throw error;
-			}
+		try {
+			await LedgerModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+		} catch (error) {
+			if ((error as { code?: number }).code === 11000) throw new StaleRevisionError('ledger', id);
+			throw error;
 		}
-		const result = await LedgerModel.replaceOne({ _id: id, updatedAt: expectedUpdatedAt }, rest).exec();
-		if (result.matchedCount !== 1) {
-			const now = await LedgerModel.findById(id).lean<AggregateDoc>().exec();
-			throw new StaleRevisionError(
-				'ledger',
-				id,
-				(now?.['updatedBy'] as string | null | undefined) ?? null,
-				(now?.['updatedAt'] as string | null | undefined) ?? null,
-			);
-		}
+	}
+
+	async changeLedger(ledger: Ledger, expectedUpdatedAt: string, context: TransactionContext): Promise<void> {
+		const session = sessionFrom(context);
+		const { id, ...rest } = ledger;
+		const result = await LedgerModel.replaceOne({ _id: id, updatedAt: expectedUpdatedAt }, rest, {
+			session,
+		}).exec();
+		if (result.matchedCount === 1) return;
+		const now = await LedgerModel.findById(id, null, { session }).lean<AggregateDoc>().exec();
+		throw new StaleRevisionError(
+			'ledger',
+			id,
+			(now?.['updatedBy'] as string | null | undefined) ?? null,
+			(now?.['updatedAt'] as string | null | undefined) ?? null,
+		);
+	}
+
+	ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]> {
+		return this.ledgersThat({ groupId: { $in: [...groupIds] } }, context);
+	}
+
+	ledgersOf(ids: readonly string[], context: TransactionContext): Promise<Ledger[]> {
+		return this.ledgersThat({ _id: { $in: [...ids] } }, context);
+	}
+
+	private async ledgersThat(wanted: Record<string, object>, context: TransactionContext): Promise<Ledger[]> {
+		const docs = await LedgerModel.find(wanted, null, { session: sessionFrom(context) })
+			.sort({ name: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => Ledger.parse({ ...strip(doc), id: doc._id }));
+	}
+
+	async addLedgers(ledgers: readonly Ledger[], context: TransactionContext): Promise<void> {
+		await insertInGroups(LedgerModel, ledgers, ({ id, ...rest }) => ({ _id: id, ...rest }), sessionFrom(context));
 	}
 
 	async findVoucherByKey(idempotencyKey: string, context?: TransactionContext): Promise<JournalVoucher | null> {
@@ -143,8 +198,10 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			if ((error as { code?: number }).code === 11000) throw new Error('duplicate_voucher_key', { cause: error });
 			throw error;
 		}
-		await JournalLineModel.insertMany(
-			voucher.lines.map((line, index) => ({
+		await insertInGroups(
+			JournalLineModel,
+			voucher.lines,
+			(line, index) => ({
 				_id: `${id}:${index}`,
 				voucherId: id,
 				number: voucher.number,
@@ -157,8 +214,8 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 				...(voucher.replaced ? { replaced: true } : {}),
 				...(voucher.ownDate ? { ownDate: voucher.ownDate } : {}),
 				...line,
-			})),
-			{ session, ordered: true },
+			}),
+			session,
 		);
 	}
 
@@ -169,6 +226,18 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			{ session: sessionFrom(context) },
 		).exec();
 		if (result.matchedCount !== 1) throw new Error('already_reversed');
+	}
+
+	async claimForBankLine(voucherIds: readonly string[], context: TransactionContext): Promise<boolean> {
+		// One order of ids for every match, as in `claimForPayout`.
+		const ids = [...new Set(voucherIds)].sort();
+		if (!ids.length) return true;
+		const taken = await JournalVoucherModel.updateMany(
+			{ _id: { $in: ids }, replaced: { $ne: true } },
+			{ $inc: { bankLineRevision: 1 } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return taken.matchedCount === ids.length;
 	}
 
 	async replaceVersion(
@@ -238,6 +307,25 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return { items: docs.map(voucherOf), total };
 	}
 
+	async voucherDays(): Promise<string[]> {
+		return (await JournalVoucherModel.distinct('date').exec()).map(String);
+	}
+
+	async standingOn(days: readonly string[]): Promise<JournalVoucher[]> {
+		if (!days.length) return [];
+		const docs = await JournalVoucherModel.find({
+			date: { $in: [...days] },
+			replaced: { $ne: true },
+			// A missing field and null are one to this match: neither undone, nor the undoing of another.
+			reversedById: null,
+			reversalOfId: null,
+		})
+			.sort({ date: -1, number: -1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(voucherOf);
+	}
+
 	async postedDays(): Promise<PostedDays[]> {
 		type Row = { _id: { kind: string; sourceType?: string | null }; first: string; last: string };
 		const byKind = { kind: '$kind', sourceType: '$source.type' };
@@ -270,11 +358,18 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		}));
 	}
 
-	async balanceBefore(ledgerId: string, day: string, locations: PlaceSet): Promise<number> {
+	async balanceBefore(
+		ledgerId: string,
+		day: string,
+		locations: PlaceSet,
+		context?: TransactionContext,
+	): Promise<number> {
 		const [row] = await JournalLineModel.aggregate<{ debit: number; credit: number }>([
 			{ $match: { ledgerId, date: { $lt: day }, ...locationFilter(locations) } },
 			{ $group: { _id: null, debit: { $sum: '$debitPaise' }, credit: { $sum: '$creditPaise' } } },
-		]).exec();
+		])
+			.session(sessionFrom(context) ?? null)
+			.exec();
 		return row ? row.debit - row.credit : 0;
 	}
 
@@ -316,8 +411,10 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return docs.map(voucherOf);
 	}
 
-	async ledgerInUse(ledgerId: string): Promise<boolean> {
-		return !!(await JournalLineModel.exists({ ledgerId }).exec());
+	async ledgerInUse(ledgerId: string, context?: TransactionContext): Promise<boolean> {
+		return !!(await JournalLineModel.exists({ ledgerId })
+			.session(sessionFrom(context) ?? null)
+			.exec());
 	}
 
 	async listDrafts(): Promise<VoucherDraft[]> {
@@ -390,13 +487,19 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return docs.map(voucherOf);
 	}
 
-	async standingFrom(types: readonly string[], from: string, to: string): Promise<JournalVoucher[]> {
+	async standingFrom(
+		types: readonly string[],
+		from: string,
+		to: string,
+		only: { moved: boolean } = { moved: false },
+	): Promise<JournalVoucher[]> {
 		const docs = await JournalVoucherModel.find({
 			date: { $gte: from, $lte: to },
 			'source.type': { $in: [...types] },
 			reversedById: null,
 			reversalOfId: null,
 			replaced: { $ne: true },
+			...(only.moved ? { ownDate: { $type: 'string' } } : {}),
 		})
 			.sort({ date: 1, number: 1 })
 			.lean<AggregateDoc[]>()
@@ -407,13 +510,22 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 
 /** Month locks per part of the books (T1, T2). */
 export class MongoPeriodLockRepository implements PeriodLockRepository {
-	async list(): Promise<PeriodLock[]> {
-		const docs = await PeriodLockModel.find({}).sort({ month: 1, part: 1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<PeriodLock[]> {
+		const docs = await PeriodLockModel.find({})
+			.session(sessionFrom(context) ?? null)
+			.sort({ month: 1, part: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => PeriodLock.parse(strip(doc)));
 	}
 
-	async save(locks: readonly PeriodLock[], expectedAt?: ReadonlyMap<string, string | null>): Promise<void> {
+	async save(
+		locks: readonly PeriodLock[],
+		expectedAt: ReadonlyMap<string, string | null> | undefined,
+		context: TransactionContext,
+	): Promise<void> {
 		if (!locks.length) return;
+		const session = sessionFrom(context);
 		const keyOf = (lock: PeriodLock) => `${lock.month}:${lock.part}`;
 		if (!expectedAt) {
 			await PeriodLockModel.bulkWrite(
@@ -424,32 +536,25 @@ export class MongoPeriodLockRepository implements PeriodLockRepository {
 						upsert: true,
 					},
 				})),
+				{ session },
 			);
 			return;
 		}
 		// A-14: each row is replaced only while it stands as it was read (its `at`; a missing row is put in), and all
 		// of them or none. A row someone changed meanwhile matches nothing; putting it in then collides with the row
 		// that is there, and the whole save is turned back.
-		const session = await PeriodLockModel.db.startSession();
-		try {
-			await session.withTransaction(async () => {
-				for (const lock of locks) {
-					const _id = keyOf(lock);
-					try {
-						await PeriodLockModel.replaceOne(
-							{ _id, at: expectedAt.get(_id) ?? null },
-							{ _id, ...lock },
-							{ upsert: true, session },
-						).exec();
-					} catch (error) {
-						if ((error as { code?: number }).code === 11000)
-							throw new StaleRevisionError('periodLock', _id);
-						throw error;
-					}
-				}
-			});
-		} finally {
-			await session.endSession();
+		for (const lock of locks) {
+			const _id = keyOf(lock);
+			try {
+				await PeriodLockModel.replaceOne(
+					{ _id, at: expectedAt.get(_id) ?? null },
+					{ _id, ...lock },
+					{ upsert: true, session },
+				).exec();
+			} catch (error) {
+				if ((error as { code?: number }).code === 11000) throw new StaleRevisionError('periodLock', _id);
+				throw error;
+			}
 		}
 	}
 }
@@ -490,9 +595,10 @@ export class MongoDocumentLockRepository implements DocumentLockRepository {
 		return docs.map((doc) => DocumentLock.parse(strip(doc)));
 	}
 
-	async takeOver(lock: DocumentLockClaim): Promise<DocumentLock> {
+	async takeOver(lock: DocumentLockClaim, context?: TransactionContext): Promise<DocumentLock> {
 		const _id = this.key(lock.documentType, lock.documentId);
-		await DocumentLockModel.replaceOne({ _id }, { _id, ...lock }, { upsert: true }).exec();
+		const session = sessionFrom(context);
+		await DocumentLockModel.replaceOne({ _id }, { _id, ...lock }, { upsert: true, session }).exec();
 		return DocumentLock.parse(lock);
 	}
 
@@ -508,19 +614,48 @@ export class MongoDocumentLockRepository implements DocumentLockRepository {
 		await DocumentLockModel.deleteOne({ _id: this.key(documentType, documentId), holderId }).exec();
 	}
 
-	async askRelease(documentType: string, documentId: string, askedBy: string, at: string): Promise<boolean> {
+	async askRelease(
+		documentType: string,
+		documentId: string,
+		askedBy: string,
+		at: string,
+		context?: TransactionContext,
+	): Promise<boolean> {
 		const result = await DocumentLockModel.updateOne(
 			{ _id: this.key(documentType, documentId) },
 			{ $set: { releaseAskedBy: askedBy, releaseAskedAt: at } },
+			{ session: sessionFrom(context) },
 		).exec();
 		return result.matchedCount === 1;
 	}
 }
 
+/** "Days to put right": what was signed off, and by whom. */
+export class MongoOldDayRepository implements OldDayRepository {
+	async signOffs(): Promise<OldDaySignOff[]> {
+		const docs = await OldDaySignOffModel.find({}).sort({ at: -1 }).lean<AggregateDoc[]>().exec();
+		return docs.map((doc) => OldDaySignOff.parse({ ...strip(doc), id: doc._id }));
+	}
+
+	async sign({ id, ...rest }: OldDaySignOff, context?: TransactionContext): Promise<boolean> {
+		// The entry is the document's own key, so two people at once leave one sign-off: the second writes nothing.
+		const { upsertedCount } = await OldDaySignOffModel.updateOne(
+			{ _id: id },
+			{ $setOnInsert: rest },
+			{ upsert: true, session: sessionFrom(context) },
+		).exec();
+		return upsertedCount === 1;
+	}
+}
+
 /** Returns marked filed (G8). */
 export class MongoGstReturnRepository implements GstReturnRepository {
-	async list(): Promise<GstReturnFiling[]> {
-		const docs = await GstReturnModel.find({}).sort({ month: -1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<GstReturnFiling[]> {
+		const docs = await GstReturnModel.find({})
+			.session(sessionFrom(context) ?? null)
+			.sort({ month: -1 })
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => GstReturnFiling.parse(strip(doc)));
 	}
 
@@ -550,6 +685,18 @@ export class MongoGstReturnRepository implements GstReturnRepository {
 }
 
 const invoiceOf = (doc: AggregateDoc): TaxInvoice => TaxInvoice.parse({ ...strip(doc), id: doc._id });
+
+/** The invoices a return's period reads: by the month a paper carries, else by its own day. */
+const papersOfReturn = (ofDays: Record<string, unknown>, { take, months }: PapersOfReturn): Record<string, unknown> =>
+	take === 'moved'
+		? {
+				$or: [
+					{ reportedIn: { $in: [...months] } },
+					{ taxIn: { $in: [...months] } },
+					{ ...ofDays, $or: [{ reportedIn: IS_TEXT }, { taxIn: IS_TEXT }] },
+				],
+			}
+		: { $or: [{ [take]: { $in: [...months] } }, { ...ofDays, [take]: null }] };
 
 /** Tax invoices (accounts brief D1). */
 export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
@@ -587,8 +734,9 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		return docs.map(invoiceOf);
 	}
 
-	async listForGstin(gstin: string, from: string, to: string): Promise<TaxInvoice[]> {
-		const docs = await TaxInvoiceModel.find({ gstin, date: { $gte: from, $lte: to } })
+	async listForGstin(gstin: string, from: string, to: string, of?: PapersOfReturn): Promise<TaxInvoice[]> {
+		const ofDays = { date: { $gte: from, $lte: to } };
+		const docs = await TaxInvoiceModel.find({ gstin, ...(of ? papersOfReturn(ofDays, of) : ofDays) })
 			.setOptions({ strictQuery: false })
 			.sort({ date: 1, number: 1 })
 			.lean<AggregateDoc[]>()
@@ -602,6 +750,15 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 			.lean<AggregateDoc>()
 			.exec();
 		return doc ? invoiceOf(doc) : null;
+	}
+
+	async findByShipments(shipmentIds: readonly string[]): Promise<TaxInvoice[]> {
+		if (!shipmentIds.length) return [];
+		// The index holds the invoices of a parcel alone, and is used only where the query says that it asks for no others.
+		const docs = await TaxInvoiceModel.find({ shipmentId: { $in: [...shipmentIds], $type: 'string' } })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(invoiceOf);
 	}
 
 	async linkShipment(id: string, shipmentId: string, context?: TransactionContext): Promise<void> {
@@ -662,7 +819,7 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 	 * invoice on the same day, so of two API copies (or two runs, or two presses) asking at once exactly one is
 	 * answered true, and an invoice gets one message a day.
 	 */
-	async claimReminder(id: string, reminder: InvoiceReminder): Promise<boolean> {
+	async claimReminder(id: string, reminder: InvoiceReminder, context?: TransactionContext): Promise<boolean> {
 		const result = await TaxInvoiceModel.updateOne(
 			{
 				_id: id,
@@ -671,7 +828,7 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 				...(reminder.sentOn ? { 'reminders.sentOn': { $ne: reminder.sentOn } } : {}),
 			},
 			{ $push: { reminders: reminder } },
-			{ strict: false },
+			{ strict: false, session: sessionFrom(context) },
 		)
 			.setOptions({ strictQuery: false })
 			.exec();
@@ -698,8 +855,8 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 			.exec();
 	}
 
-	async releaseReminder(id: string, key: string): Promise<void> {
-		await TaxInvoiceModel.updateOne({ _id: id }, { $pull: { reminders: { key } } }, { strict: false })
+	async releaseReminder(id: string, { key, sentOn }: ReminderClaim): Promise<void> {
+		await TaxInvoiceModel.updateOne({ _id: id }, { $pull: { reminders: { key, sentOn } } }, { strict: false })
 			.setOptions({ strictQuery: false })
 			.exec();
 	}
@@ -753,16 +910,20 @@ export class MongoAccountsTemplateRepository implements AccountsTemplateReposito
 
 /** Which version of each template the books were installed from (T2). */
 export class MongoTemplateInstallRepository implements TemplateInstallRepository {
-	async list(): Promise<TemplateInstall[]> {
-		const docs = await TemplateInstallModel.find({}).sort({ _id: 1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<TemplateInstall[]> {
+		const docs = await TemplateInstallModel.find({})
+			.sort({ _id: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => TemplateInstall.parse(strip(doc)));
 	}
 
-	async save(install: TemplateInstall): Promise<void> {
+	async save(install: TemplateInstall, context?: TransactionContext): Promise<void> {
 		await TemplateInstallModel.replaceOne(
 			{ _id: install.code },
 			{ _id: install.code, ...install },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom(context) },
 		).exec();
 	}
 }
@@ -774,12 +935,16 @@ export class MongoLawUpdatesRepository implements LawUpdatesRepository {
 		return LawUpdateSettings.parse(doc ? strip(doc) : {});
 	}
 
-	async save(settings: LawUpdateSettings, expectedUpdatedAt: string | null): Promise<void> {
+	async save(
+		settings: LawUpdateSettings,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
 		try {
 			const result = await LedgerSettingModel.updateOne(
 				{ _id: 'lawUpdates', updatedAt: expectedUpdatedAt },
 				{ $set: settings },
-				{ upsert: expectedUpdatedAt === null },
+				{ upsert: expectedUpdatedAt === null, session: sessionFrom(context) },
 			).exec();
 			if (result.matchedCount + result.upsertedCount !== 1) throw new Error('law_updates_changed');
 		} catch (error) {

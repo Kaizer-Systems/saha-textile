@@ -3,10 +3,12 @@ import {
 	type EDocKeyStore,
 	type EDocListFilter,
 	type EDocRepository,
+	type EDocumentChange,
 	type EDocSecrets,
 	type EDocSession,
 	type EDocSessionStore,
 	StaleVersionError,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
@@ -20,6 +22,10 @@ import {
 } from '../models/edocs.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { open, seal, type Sealed } from '../sealing';
+import { sessionFrom } from '../transaction-manager';
+
+/** A read or write joins a transaction only when the caller hands its context over (see `role.repository.ts`). */
+const within = (context?: TransactionContext) => (context ? sessionFrom(context) : undefined);
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
 	const { _id, ...rest } = doc;
@@ -30,18 +36,25 @@ const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]
 
 /** Settings, the IRN / e-way bill records and the activity log (accounts brief addendum 2). */
 export class MongoEDocRepository implements EDocRepository {
-	async getSettings(gstin: string): Promise<EDocSettings | null> {
-		const doc = await EDocSettingsModel.findById(gstin).lean<AggregateDoc>().exec();
+	async getSettings(gstin: string, context?: TransactionContext): Promise<EDocSettings | null> {
+		const doc = await EDocSettingsModel.findById(gstin)
+			.session(within(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? EDocSettings.parse({ ...strip(doc), gstin: doc._id }) : null;
 	}
 
-	async saveSettings(settings: EDocSettings, expectedUpdatedAt: string | null): Promise<EDocSettings> {
+	async saveSettings(
+		settings: EDocSettings,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<EDocSettings> {
 		const { gstin, ...rest } = settings;
 		try {
 			const result = await EDocSettingsModel.updateOne(
 				{ _id: gstin, updatedAt: expectedUpdatedAt },
 				{ $set: rest },
-				{ upsert: expectedUpdatedAt === null },
+				{ upsert: expectedUpdatedAt === null, session: within(context) },
 			).exec();
 			if (result.matchedCount === 1 || result.upsertedCount === 1) return settings;
 		} catch (error) {
@@ -56,7 +69,11 @@ export class MongoEDocRepository implements EDocRepository {
 	}
 
 	async findActive(kind: 'eInvoice' | 'eWayBill', documentId: string): Promise<EDocument | null> {
-		const doc = await EDocumentModel.findOne({ kind, documentId, status: 'active' }).lean<AggregateDoc>().exec();
+		const doc = await EDocumentModel.findOne({ kind, documentId, status: 'active' }, null, {
+			session: sessionFrom(),
+		})
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? EDocument.parse({ ...strip(doc), id: doc._id }) : null;
 	}
 
@@ -88,12 +105,26 @@ export class MongoEDocRepository implements EDocRepository {
 
 	async insert(doc: EDocument): Promise<void> {
 		const { id, ...rest } = doc;
-		await EDocumentModel.create({ _id: id, ...rest });
+		await EDocumentModel.create([{ _id: id, ...rest }], { session: sessionFrom() });
 	}
 
-	async replace(doc: EDocument): Promise<void> {
-		const { id, ...rest } = doc;
-		await EDocumentModel.replaceOne({ _id: id }, rest).exec();
+	async change(id: string, { partB, ...fields }: EDocumentChange): Promise<EDocument | null> {
+		// `$literal`: what a person typed is kept as typed, never read as a field's name.
+		const set: Record<string, unknown> = Object.fromEntries(
+			Object.entries(fields)
+				.filter(([, value]) => value !== undefined)
+				.map(([field, value]) => [field, { $literal: value }]),
+		);
+		// A bill that has no Part B yet starts one, with no distance known.
+		if (partB) set['partB'] = { $mergeObjects: [{ $literal: { distanceKm: 0 } }, '$partB', { $literal: partB }] };
+		const doc = await EDocumentModel.findOneAndUpdate({ _id: id, status: 'active' }, [{ $set: set }], {
+			new: true,
+			updatePipeline: true,
+			session: sessionFrom(),
+		})
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? EDocument.parse({ ...strip(doc), id: doc._id }) : null;
 	}
 
 	async list(filter: EDocListFilter): Promise<{ rows: EDocument[]; total: number }> {
@@ -134,7 +165,7 @@ export class MongoEDocRepository implements EDocRepository {
 
 	async logCall(call: EDocCall): Promise<void> {
 		const { id, ...rest } = call;
-		await EDocCallModel.create({ _id: id, ...rest });
+		await EDocCallModel.create([{ _id: id, ...rest }], { session: sessionFrom() });
 	}
 
 	async listCalls(
@@ -177,16 +208,19 @@ export class MongoEDocKeyStore implements EDocKeyStore {
 		this.previousKey = previousKey ? Buffer.from(previousKey) : null;
 	}
 
-	async put(gstin: string, path: string, secrets: EDocSecrets): Promise<void> {
+	async put(gstin: string, path: string, secrets: EDocSecrets, context?: TransactionContext): Promise<void> {
 		await EDocKeysModel.updateOne(
 			{ _id: `${gstin}:${path}` },
 			{ $set: { sealed: seal(this.key, JSON.stringify(secrets)) } },
-			{ upsert: true },
+			{ upsert: true, session: within(context) },
 		).exec();
 	}
 
-	async get(gstin: string, path: string): Promise<EDocSecrets | null> {
-		const doc = await EDocKeysModel.findById(`${gstin}:${path}`).lean<AggregateDoc>().exec();
+	async get(gstin: string, path: string, context?: TransactionContext): Promise<EDocSecrets | null> {
+		const doc = await EDocKeysModel.findById(`${gstin}:${path}`)
+			.session(within(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		const sealed = doc?.['sealed'] as Sealed | undefined;
 		if (!sealed) return null;
 		const current = open(this.key, sealed);
@@ -194,12 +228,12 @@ export class MongoEDocKeyStore implements EDocKeyStore {
 		const previous = this.previousKey ? open(this.previousKey, sealed) : null;
 		if (previous === null) return null;
 		const secrets = JSON.parse(previous) as EDocSecrets;
-		await this.put(gstin, path, secrets);
+		await this.put(gstin, path, secrets, context);
 		return secrets;
 	}
 
-	async remove(gstin: string, path: string): Promise<void> {
-		await EDocKeysModel.deleteOne({ _id: `${gstin}:${path}` }).exec();
+	async remove(gstin: string, path: string, context?: TransactionContext): Promise<void> {
+		await EDocKeysModel.deleteOne({ _id: `${gstin}:${path}` }, { session: within(context) }).exec();
 	}
 }
 

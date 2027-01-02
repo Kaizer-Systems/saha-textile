@@ -3,7 +3,7 @@ title: Database overview
 description: How MongoDB is used, what the adapter holds, and where to find database documentation.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/contracts/src
@@ -35,7 +35,7 @@ The [MongoDB catalogue](/tools/database-catalogue) is the generated reference: f
 
 The adapter defines a model for every collection below. [Mongo adapter map](./current-adapter-map) lists each collection by name.
 
-- Catalogue: categories, placements, facets, attributes, products, product tags, variants, bundles and their price methods, relations, drafts, redirects, SEO routes and add-on templates.
+- Catalogue: categories, placements, facets, attributes, products, product tags, variants, bundles and their price methods, relations, drafts, redirects, SEO routes, add-on templates, and the changes of attributes that products have yet to follow.
 - Commerce: carts, orders, stock-out notes, promotions, coupons, price zones and currencies.
 - Payments and shipments: payments, payment requests and attempts, shipments, payment methods, payment disputes and PayPal refunds.
 - Wallet and gift cards: a balance per customer and every entry that moved it; gift cards with their lots, entries, occasions, designs and settings.
@@ -72,7 +72,7 @@ Enum values in Mongoose schemas derive from shared contract and domain option se
 
 - Schema Nebula shows 16 planned stars: tax rules, exchange-rate history, gateway configuration and analytics events among them. Returns and refunds are stored in `orderReturns`, `creditNotes` and `refundVouchers`, so the planned `returns` and `refunds` stars have no model under those names. `searchOutbox` has a model but stays on the map as planned, because the map keeps runtime machinery out of its solid stars.
 - Some models use `Mixed` nested fields, which the catalogue flags as having no fixed shape. The accounts families are loose documents, so the catalogue lists only the few fields their schemas declare.
-- MongoDB integration tests run only with `RUN_DB_IT=1`. `pnpm coverage`, which CI runs, sets it.
+- MongoDB integration tests run only with `RUN_DB_IT=1`. `pnpm coverage`, which CI runs, sets it. In a working copy (git worktree) it stops for a workspace with database tests until `MONGODB_HOST` and `MONGODB_PORT` name a test server, because it would otherwise run on the main folder's own.
 - Backups run nightly, and before each production deploy, so a total disk loss can lose up to a day of orders. A restore replaces the whole shop database. See [Deploy and recovery](/deployment/deploy-and-recovery#backups).
 
 ## Where to go next

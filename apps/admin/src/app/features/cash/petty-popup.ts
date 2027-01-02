@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
@@ -30,7 +31,15 @@ import type { CashBox, PettyExpense, PettyExpenseWrite } from '@saha-textile/con
  */
 @Component({
 	selector: 'app-cash-petty-popup',
-	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule, TitleCaseDirective],
+	imports: [
+		DateBox,
+		NumberDirective,
+		TranslocoModule,
+		FormsModule,
+		TitleCaseDirective,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './petty-popup.html',
 })
 export class CashPettyPopup {
@@ -61,7 +70,7 @@ export class CashPettyPopup {
 	readonly reason = signal('');
 	readonly busy = signal(false);
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
-	readonly inr = (paise: number) => rupees(paise);
+	readonly inr = (paise: number | undefined) => (paise === undefined ? '—' : rupees(paise));
 	readonly time = istTime;
 
 	readonly paise = computed(() => paiseOf(this.amount()));
@@ -131,8 +140,8 @@ export class CashPettyPopup {
 		this.creditChosen.set(credit);
 	}
 
-	setRate(rate: string): void {
-		this.rate.set(rate === '' ? null : Number(rate));
+	setRate(rate: number | ''): void {
+		this.rate.set(rate === '' ? null : rate);
 	}
 
 	async pickBill(): Promise<void> {

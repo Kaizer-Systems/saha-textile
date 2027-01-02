@@ -4,6 +4,7 @@ import type {
 	CustomerRepository,
 	CustomerUpdateInput,
 	SignInAddressChange,
+	TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { asDuplicateIdentifier } from '../duplicate-key';
@@ -13,6 +14,7 @@ import {
 	AuthIdentityModel,
 	type CustomerDoc,
 	CustomerModel,
+	heldAs,
 	loadPasswordHash,
 	loadPublicIdentities,
 	UNIQUENESS_HOLDING_STATUSES,
@@ -80,16 +82,40 @@ const PATCHABLE_ADDRESS_FIELDS = [
 
 export class MongoCustomerRepository implements CustomerRepository {
 	async findById(id: string): Promise<Customer | null> {
-		const doc = await CustomerModel.findById(id).lean<CustomerDoc>().exec();
+		const doc = await CustomerModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<CustomerDoc>()
+			.exec();
 		return doc ? mapCustomer(doc) : null;
 	}
 
-	async findByPhone(phone: string): Promise<Customer | null> {
-		// Excludes tombstones so a reclaimed number resolves to whoever holds it NOW, matching
-		// the partial unique index that released it.
-		const doc = await CustomerModel.findOne({ phone, ...HOLDS_ADDRESS })
+	/** The row's own save counter goes up, as `holdForSignIn` does it; the day it was last changed stays as it was. */
+	async hold(id: string, context: TransactionContext): Promise<Customer | null> {
+		const doc = await CustomerModel.findOneAndUpdate(
+			{ _id: id, ...NOT_DELETED },
+			{ $inc: { __v: 1 } },
+			{ returnDocument: 'after', session: sessionFrom(context), timestamps: false },
+		)
 			.lean<CustomerDoc>()
 			.exec();
+		return doc ? mapCustomer(doc) : null;
+	}
+
+	async findManyByIds(ids: readonly string[]): Promise<Customer[]> {
+		const docs = await CustomerModel.find({ _id: { $in: [...ids] }, ...NOT_DELETED })
+			.lean<CustomerDoc[]>()
+			.exec();
+		return mapCustomers(docs);
+	}
+
+	async findByPhone(phone: string, typed = phone): Promise<Customer | null> {
+		// Excludes tombstones so a reclaimed number resolves to whoever holds it NOW, matching
+		// the partial unique index that released it.
+		const docs = await CustomerModel.find({ phone: { $in: [phone, typed] }, ...HOLDS_ADDRESS })
+			.session(sessionFrom() ?? null)
+			.lean<CustomerDoc[]>()
+			.exec();
+		const doc = heldAs(phone, docs);
 		return doc ? mapCustomer(doc) : null;
 	}
 
@@ -170,10 +196,15 @@ export class MongoCustomerRepository implements CustomerRepository {
 		if (patch.email !== undefined) $set.email = patch.email;
 		if (patch.phone !== undefined) $set.phone = patch.phone;
 		if (patch.status !== undefined) $set.status = patch.status;
+		if (patch.activatedAt !== undefined) $set.activatedAt = new Date(patch.activatedAt);
 		if (Object.keys($set).length === 0) {
 			return this.findById(customerId);
 		}
-		const doc = await CustomerModel.findByIdAndUpdate(customerId, { $set }, { returnDocument: 'after' })
+		const doc = await CustomerModel.findByIdAndUpdate(
+			customerId,
+			{ $set },
+			{ returnDocument: 'after', session: sessionFrom() },
+		)
 			.lean<CustomerDoc>()
 			.exec();
 		return doc ? mapCustomer(doc) : null;
@@ -321,6 +352,7 @@ export class MongoCustomerRepository implements CustomerRepository {
 		// mistyped update document. It applies only to the default-claiming branch above.
 		const doc = await CustomerModel.findByIdAndUpdate(customerId, update, {
 			returnDocument: 'after',
+			session: sessionFrom(),
 			updatePipeline: Array.isArray(update),
 		})
 			.lean<CustomerDoc>()
@@ -393,7 +425,7 @@ export class MongoCustomerRepository implements CustomerRepository {
 		const doc = await CustomerModel.findOneAndUpdate(
 			{ _id: customerId, 'addresses.id': addressId },
 			{ $pull: { addresses: { id: addressId } } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<CustomerDoc>()
 			.exec();
@@ -408,7 +440,7 @@ export class MongoCustomerRepository implements CustomerRepository {
 			set['addresses.$[other].isDefault'] = false;
 			arrayFilters.push({ 'other.id': { $ne: address.id } });
 		}
-		const options: Record<string, unknown> = { returnDocument: 'after', arrayFilters };
+		const options: Record<string, unknown> = { returnDocument: 'after', session: sessionFrom(), arrayFilters };
 		const doc = await CustomerModel.findOneAndUpdate(
 			{ _id: customerId, 'addresses.id': address.id },
 			{ $set: set },

@@ -9,7 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { escapeHtml, pill, shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { monthLabel } from '@features/payroll/payroll-format';
+import { monthLabel, returnName } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { Table } from '@shared/ui/table/table';
 
@@ -86,7 +86,7 @@ export class StatutoryDuesPage {
 				? due.kind
 				: due.area === 'tds'
 					? t('dues_tds_payment')
-					: t(`payroll_return_${due.kind}`);
+					: returnName(due, this.transloco);
 		return due.of
 			? `${escapeHtml(name)}<small class="text-muted d-block">${escapeHtml(due.of)}</small>`
 			: escapeHtml(name);
@@ -98,11 +98,11 @@ export class StatutoryDuesPage {
 		return {
 			// Columns sized to what they hold; below desktop width each due is a small card.
 			columns: [
-				{ title: 'dues_col_what', dataField: 'what', holds: 'text' },
-				{ title: 'dues_col_period', dataField: 'period', holds: 'label' },
-				{ title: 'dues_col_due', dataField: 'due', holds: 'date' },
-				{ title: 'dues_col_owed', dataField: 'owed', holds: 'money', align: 'end' },
-				{ title: 'status', dataField: 'status', holds: 'pill' },
+				{ title: 'dues_col_what', dataField: 'what', holds: 'text', html: true },
+				{ title: 'dues_col_period', dataField: 'period', holds: 'label', html: true },
+				{ title: 'dues_col_due', dataField: 'due', holds: 'date', html: true },
+				{ title: 'dues_col_owed', dataField: 'owed', holds: 'money', align: 'end', html: true },
+				{ title: 'status', dataField: 'status', holds: 'pill', html: true },
 			],
 			data: rows.map((due, index) => ({
 				id: `${due.area}:${due.kind}:${due.period}:${due.of ?? ''}:${index}`,

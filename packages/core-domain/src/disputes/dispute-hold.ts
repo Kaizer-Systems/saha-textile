@@ -7,14 +7,14 @@ import type { Order, PaymentDispute, StatusBlockReason } from '@saha-textile/con
  *
  * - A draft from a gateway's notice, or a case recorded by hand, holds the order from that moment.
  * - Confirming a draft changes nothing: staff who let the order go before that meant it.
- * - Won: the hold ends.
+ * - Won, or a draft discarded: the hold ends.
  * - Lost: the order waits while money is still to come for it, whatever was let go while the case was open.
  * - Let go by staff, with a reason: that dispute holds the order no more.
  */
 export type DisputeHold = NonNullable<Order['disputeHolds']>[number];
 
 /** What happened to a dispute, as its hold reads it. */
-export type DisputeHoldStep = 'draft' | 'recorded' | 'won' | 'lost' | 'letGo';
+export type DisputeHoldStep = 'draft' | 'recorded' | 'won' | 'lost' | 'letGo' | 'discarded';
 
 export function disputeHoldsAfter(
 	holds: readonly DisputeHold[] | undefined,
@@ -24,7 +24,7 @@ export function disputeHoldsAfter(
 ): DisputeHold[] {
 	const mine = holds?.find((hold) => hold.disputeId === dispute.id);
 	const others = (holds ?? []).filter((hold) => hold.disputeId !== dispute.id);
-	if (step === 'won' || step === 'letGo') return others;
+	if (step === 'won' || step === 'letGo' || step === 'discarded') return others;
 	return [
 		...others,
 		{

@@ -17,7 +17,10 @@ import {
 import {
 	type AdminOrderRepository,
 	type CartRepository,
+	MAX_PIECES_PER_LINE,
 	type PricedCartLine,
+	type TransactionManagerPort,
+	accountCartId,
 	cartLineTotalINR,
 	cartQuantityProblem,
 	piecesKept,
@@ -28,8 +31,10 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
 import { catalogLocale } from '../catalog/catalog-locale';
 import type { StockReach } from '../catalog/catalog-read-model';
+import { codedRefusal } from '../common/coded-refusal';
 import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
-import { ADMIN_ORDER_REPOSITORY, CART_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { ADMIN_ORDER_REPOSITORY, CART_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { CartService, lineKey } from './cart.service';
 
 export interface CartOwner {
@@ -53,6 +58,11 @@ const UNSELLABLE = new Set<CartViewLine['problem']>(['unavailable', 'out_of_stoc
  * The pieces a shopper's own unpaid orders keep are free for them (OD1: the hold is theirs), so after Back from the
  * payment page their bag still sells them, changed or not: Pay goes back to that order or takes its place. Everyone
  * else, and every product page, reads them as sold.
+ *
+ * A bag is saved whole, so every change reads it in the step that saves it: of two taps, two tabs or two servers at the
+ * same moment neither loses a line of the other, and lines an order took out meanwhile don't come back. Prices are read
+ * before the step. Known rest: two first lines a guest's browser sends at once, before it holds a cookie, open two bags,
+ * and it keeps the one whose cookie arrived last.
  */
 @Injectable()
 export class CartLinesService {
@@ -63,6 +73,7 @@ export class CartLinesService {
 		/** Gift cards (brief "Gift cards", 7 Dec 2026): a card in the bag is priced by its own rules, not the catalogue. */
 		private readonly giftCards: GiftCardCatalogueService,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'listKeepingPieces'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	async current(owner: CartOwner): Promise<CartView> {
@@ -71,7 +82,6 @@ export class CartLinesService {
 
 	async add(input: AddCartLineRequest, owner: CartOwner): Promise<CartWrite> {
 		if (input.productId === GIFT_CARD_PRODUCT_ID || input.giftCard) return this.addGiftCard(input, owner);
-		const { cart, guestTokenRaw } = await this.findOrStart(owner);
 		const line: CartLine = {
 			id: `line_${randomUUID()}`,
 			productId: input.productId,
@@ -85,13 +95,24 @@ export class CartLinesService {
 		const priced = await this.price(line, reach);
 		line.addons = savedChoices(priced);
 		line.variationId = pricedVariation(priced);
-		const same = cart.lines.find((row) => lineKey(row) === lineKey(line));
-		const quantity = line.quantity + (same?.quantity ?? 0);
-		assertQuantity(priced, quantity);
-		assertStock(priced, quantity);
-		if (same) same.quantity = quantity;
-		else cart.lines.push(line);
-		return { view: await this.view(await this.carts.save(cart), reach), guestTokenRaw };
+		const { cart, guestTokenRaw } = await this.adding(owner, (lines) => {
+			const same = lines.find((row) => lineKey(row) === lineKey(line));
+			const quantity = line.quantity + (same?.quantity ?? 0);
+			assertQuantity(priced, quantity);
+			assertStock(priced, quantity);
+			if (same) same.quantity = quantity;
+			else lines.push(line);
+		});
+		return { view: await this.view(cart, reach), guestTokenRaw };
+	}
+
+	/** Adds to the bag as it stands in the step that saves it, or to a new one. */
+	private adding(owner: CartOwner, add: (lines: CartLine[]) => void) {
+		return this.transactions.withTransaction(async (context) => {
+			const { cart, guestTokenRaw } = await this.findOrStart(owner);
+			add(cart.lines);
+			return { cart: await this.carts.save(cart, context), guestTokenRaw };
+		});
 	}
 
 	/**
@@ -106,14 +127,11 @@ export class CartLinesService {
 			choice.designId !== input.variationId ||
 			input.quantity !== 1
 		)
-			throw new BadRequestException({
-				issues: [
-					{ path: 'giftCard', message: 'That gift card is not complete', code: 'gift_card_line_invalid' },
-				],
-			});
+			throw new BadRequestException(
+				codedRefusal('gift_card_line_invalid', 'That gift card is not complete', 'giftCard'),
+			);
 		await this.giftCards.price(choice, catalogLocale());
-		const { cart, guestTokenRaw } = await this.findOrStart(owner);
-		cart.lines.push({
+		const card: CartLine = {
 			id: `line_${randomUUID()}`,
 			productId: GIFT_CARD_PRODUCT_ID,
 			variationId: choice.designId,
@@ -122,21 +140,23 @@ export class CartLinesService {
 			bundle: null,
 			free: [],
 			giftCard: choice,
-		});
-		return { view: await this.view(await this.carts.save(cart), await this.reachOf(owner)), guestTokenRaw };
+		};
+		const { cart, guestTokenRaw } = await this.adding(owner, (lines) => lines.push(card));
+		return { view: await this.view(cart, await this.reachOf(owner)), guestTokenRaw };
 	}
 
-	/** Sets a line's quantity, and its choices when an edit sends them. Equal lines become one. */
+	/**
+	 * Sets a line's quantity, and its choices when an edit sends them. Equal lines become one. A line whose choices
+	 * somebody changed while this edit was being priced is priced again as it is now.
+	 */
 	async update(lineId: string, input: UpdateCartLineRequest, owner: CartOwner): Promise<CartView> {
-		const cart = await this.find(owner);
-		const line = cart?.lines.find((row) => row.id === lineId);
-		if (!cart || !line) throw new NotFoundException('Cart not found');
+		const { cart, line } = await this.lineOf(owner, lineId);
 		// A gift card line holds one card; it is changed by removing it and choosing again.
 		if (line.giftCard) {
 			if (input.quantity !== 1)
-				throw new BadRequestException({
-					issues: [{ path: 'quantity', message: 'One gift card a line', code: 'gift_card_one_per_line' }],
-				});
+				throw new BadRequestException(
+					codedRefusal('gift_card_one_per_line', 'One gift card a line', 'quantity'),
+				);
 			return this.view(cart, await this.reachOf(owner));
 		}
 		const next: CartLine = {
@@ -151,19 +171,35 @@ export class CartLinesService {
 		const priced = await this.price(next, reach);
 		next.addons = savedChoices(priced);
 		next.variationId = pricedVariation(priced);
-		const twin = cart.lines.find((row) => row.id !== lineId && lineKey(row) === lineKey(next));
-		next.quantity += twin?.quantity ?? 0;
-		assertQuantity(priced, next.quantity);
-		assertStock(priced, next.quantity);
-		cart.lines = cart.lines.filter((row) => row.id !== twin?.id).map((row) => (row.id === lineId ? next : row));
-		return this.view(await this.carts.save(cart), reach);
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const now = await this.lineOf(owner, lineId);
+			if (lineKey(now.line) !== lineKey(line)) return null;
+			const { lines } = now.cart;
+			const twin = lines.find((row) => row.id !== lineId && lineKey(row) === lineKey(next));
+			const quantity = next.quantity + (twin?.quantity ?? 0);
+			assertQuantity(priced, quantity);
+			assertStock(priced, quantity);
+			const kept = lines.filter((row) => row.id !== twin?.id);
+			const changed = kept.map((row) => (row.id === lineId ? { ...next, quantity } : row));
+			return this.carts.save({ ...now.cart, lines: changed }, context);
+		});
+		return saved ? this.view(saved, reach) : this.update(lineId, input, owner);
 	}
 
 	async remove(lineId: string, owner: CartOwner): Promise<CartView> {
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const { cart } = await this.lineOf(owner, lineId);
+			return this.carts.save({ ...cart, lines: cart.lines.filter((row) => row.id !== lineId) }, context);
+		});
+		return this.view(saved, await this.reachOf(owner));
+	}
+
+	private async lineOf(owner: CartOwner, lineId: string): Promise<{ cart: Cart; line: CartLine }> {
 		const cart = await this.find(owner);
-		if (!cart?.lines.some((row) => row.id === lineId)) throw new NotFoundException('Cart not found');
-		cart.lines = cart.lines.filter((row) => row.id !== lineId);
-		return this.view(await this.carts.save(cart), await this.reachOf(owner));
+		const line = cart?.lines.find((row) => row.id === lineId);
+		if (!cart || !line)
+			throw new NotFoundException(codedRefusal('cart_line_not_found', 'That piece is not in the bag', 'lineId'));
+		return { cart, line };
 	}
 
 	private async find(owner: CartOwner): Promise<Cart | null> {
@@ -179,7 +215,7 @@ export class CartLinesService {
 		const guest = signedIn ? null : this.ownership.mintGuestToken();
 		return {
 			cart: CartSchema.parse({
-				id: `cart_${randomUUID()}`,
+				id: signedIn ? accountCartId(signedIn) : `cart_${randomUUID()}`,
 				userId: signedIn,
 				guestToken: guest?.hash ?? null,
 				currency: 'INR',
@@ -191,13 +227,13 @@ export class CartLinesService {
 
 	private async price(line: CartLine, reach: StockReach): Promise<PricedCartLine> {
 		const read = await this.catalog.cartRead(line.productId, reach);
-		if (!read?.page) throw new NotFoundException('Product not found');
+		if (!read?.page) throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
 		const priced = priceCartLine(read.page, line);
-		if (!priced.ok) {
-			throw new BadRequestException({
-				issues: [{ path: 'addons', message: 'That choice is not available', code: priced.reason }],
-			});
-		}
+		// The bag may hold several things, so the refusal names the one it is about.
+		if (!priced.ok)
+			throw new BadRequestException(
+				codedRefusal(priced.reason, 'That choice is not available', 'addons', { name: read.title }),
+			);
 		return priced.line;
 	}
 
@@ -216,6 +252,7 @@ export class CartLinesService {
 		const lines = await Promise.all((cart?.lines ?? []).map((line) => this.lineView(line, reach)));
 		return CartView.parse({
 			id: cart?.id ?? null,
+			ofAccount: Boolean(cart?.userId),
 			currency: 'INR',
 			lines,
 			subtotalINR: lines
@@ -373,9 +410,7 @@ function savedChoices(row: PricedCartLine): CartLine['addons'] {
 
 function assertStock({ available, buyable }: PricedCartLine, quantity: number): void {
 	if (buyable && (available === null || quantity <= available)) return;
-	throw new ConflictException({
-		issues: [{ path: 'quantity', message: 'Not enough stock', code: 'stock_limit' }],
-	});
+	throw new ConflictException(codedRefusal('stock_limit', 'Not enough stock', 'quantity'));
 }
 
 function lineProblem(row: PricedCartLine, quantity: number): CartViewLine['problem'] {
@@ -383,21 +418,14 @@ function lineProblem(row: PricedCartLine, quantity: number): CartViewLine['probl
 	return row.available !== null && quantity > row.available ? 'limited' : null;
 }
 
-/** Too many pieces, or a cut below the product's shortest (M04): refused before the cart changes. */
+/** Too many pieces, or a cut below the product's shortest (M04): refused before the cart changes, with the limit. */
 function assertQuantity(row: PricedCartLine, quantity: number): void {
 	const problem = cartQuantityProblem(row, quantity);
 	if (!problem) return;
-	throw new BadRequestException({
-		issues: [
-			{
-				path: 'quantity',
-				message:
-					problem === 'below_shortest_cut'
-						? // Only a product with a shortest cut refuses a length below it.
-							`The shortest cut is ${((row.shortestCutTenths as number) / 10).toFixed(1)} m`
-						: 'Up to 99 pieces on one line',
-				code: problem,
-			},
-		],
-	});
+	// Only a product with a shortest cut refuses a length below it.
+	const params: Record<string, number> =
+		problem === 'below_shortest_cut'
+			? { cutTenths: row.shortestCutTenths as number }
+			: { most: MAX_PIECES_PER_LINE };
+	throw new BadRequestException(codedRefusal(problem, 'That quantity is not sold', 'quantity', params));
 }

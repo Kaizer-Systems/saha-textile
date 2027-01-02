@@ -9,6 +9,12 @@ export const SAFETY_NET = 'worker-safety-net';
  */
 export const SAFETY_NET_EVERY_MS = 5 * 60_000;
 
+export const FILE_IMPORTS = 'worker-file-imports';
+/** Looks for files to go on with this often. A round goes on by itself for up to 20 seconds while there is work. */
+export const FILE_IMPORTS_EVERY_MS = 2_000;
+/** A worker that was killed leaves its files to another one after this. */
+export const FILE_IMPORTS_LEASE_MS = 30_000;
+
 /** A timed job the worker runs, as the API's Schedules read needs to know it: the API registers none of these. */
 export interface WorkerTimedJob {
 	/** The name of its lease and its run records. */
@@ -28,4 +34,5 @@ export const WORKER_TIMED_JOBS: readonly WorkerTimedJob[] = [
 		quiet: !recordsEveryRun(schedule),
 	})),
 	{ job: SAFETY_NET, when: { every: SAFETY_NET_EVERY_MS }, scheduler: null, quiet: true },
+	{ job: FILE_IMPORTS, when: { every: FILE_IMPORTS_EVERY_MS }, scheduler: null, quiet: true },
 ];

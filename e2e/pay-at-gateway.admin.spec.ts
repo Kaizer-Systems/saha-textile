@@ -5,7 +5,15 @@ import { withDatabase } from './database';
 import { placeOrder } from './order-steps';
 import { pastTheScreen } from './phone-width';
 import { ADMIN, SHOP, buyBoxReady, expect, openDropdown, test } from './support';
-import { emptyBag, gatewayTakesPayments, payAtTestGateway, payRequest, shopperBrowser, signIn } from './test-gateway';
+import {
+	disputeAtPaypal,
+	emptyBag,
+	gatewayTakesPayments,
+	payAtTestGateway,
+	payRequest,
+	shopperBrowser,
+	signIn,
+} from './test-gateway';
 import { wordKeysOn } from './word-keys';
 
 /**
@@ -19,7 +27,8 @@ import { wordKeysOn } from './word-keys';
  * Pay stays off until it is dealt with, without a reload.
  *
  * Last, orders staff take: a payment link ends when its order is cancelled, one that is paid is recorded when staff
- * check it, and a PayPal dispute holds the order it is about until staff let it go on.
+ * check it, and a PayPal dispute holds the order it is about until staff let it go on, or discard the draft PayPal's
+ * notice made.
  *
  * Pay needs a gateway, so this runs in the gateway round of `pnpm e2e:stack` alone (`playwright.config.ts`).
  */
@@ -42,6 +51,8 @@ const LINK = { product: 'prd_1016', customer: 'cus_seed_055', address: 'addr_see
 const PAID_LINK = { product: 'prd_1019', customer: 'cus_seed_049', address: 'addr_seed_049' };
 /** An order staff take for a shopper, paid in dollars through PayPal and then disputed. */
 const DISPUTED = { product: 'prd_1017', customer: 'cus_seed_053', address: 'addr_seed_053' };
+/** Another one, whose dispute PayPal reports and staff discard. */
+const REPORTED = { product: 'prd_1028', customer: 'cus_seed_037', address: 'addr_seed_037' };
 /** The second thing in a bag that has to go on without the first. */
 const ALSO = 'prd_1012';
 
@@ -557,15 +568,18 @@ test('a paid payment link is recorded on its order when staff check it', async (
 	expect(problems).toEqual({ errors: [], failed: [] });
 });
 
-test('a PayPal dispute holds the order it is about, until staff let the order go on', async ({ page, problems }) => {
-	test.setTimeout(120_000);
-	const api = new AdminApi(page.request);
+/** An order staff take for a shopper in dollars, its page open, and its payment link paid at PayPal. */
+async function paidThroughPaypal(
+	page: Page,
+	api: AdminApi,
+	of: { product: string; customer: string; address: string },
+): Promise<string> {
 	const orderId = await placeOrder(
 		api,
 		{
-			buyer: { kind: 'person', customerId: DISPUTED.customer },
-			savedAddressId: DISPUTED.address,
-			productId: DISPUTED.product,
+			buyer: { kind: 'person', customerId: of.customer },
+			savedAddressId: of.address,
+			productId: of.product,
 			currency: 'USD',
 		},
 		{ method: 'paymentLink' },
@@ -584,6 +598,12 @@ test('a PayPal dispute holds the order it is about, until staff let the order go
 	await payRequest('paypal', gatewayRequestId);
 	await request.getByRole('button', { name: 'Check payment status' }).click();
 	await expect(request).toContainText('captured and verified by PayPal');
+	return orderId;
+}
+
+test('a PayPal dispute holds the order it is about, until staff let the order go on', async ({ page, problems }) => {
+	test.setTimeout(120_000);
+	await paidThroughPaypal(page, new AdminApi(page.request), DISPUTED);
 
 	await page.getByRole('button', { name: 'Record a PayPal dispute' }).click();
 	const popup = page.locator('.modal-content');
@@ -611,5 +631,44 @@ test('a PayPal dispute holds the order it is about, until staff let the order go
 	await expect(held).toHaveCount(0);
 	await expect(goOn).toHaveCount(0);
 	await expect(page.getByText('PayPal dispute open:')).toBeVisible();
+	expect(problems).toEqual({ errors: [], failed: [] });
+});
+
+test('a dispute PayPal reported that is none is discarded, and its order goes on', async ({ page, problems }) => {
+	test.setTimeout(120_000);
+	const api = new AdminApi(page.request);
+	const orderId = await paidThroughPaypal(page, api, REPORTED);
+	const { payments } = await api.ok<{ payments: Array<{ gateway: { reference: string } | null }> }>(
+		'GET',
+		`/admin/orders/${orderId}`,
+	);
+	const caseId = await disputeAtPaypal(payments.find(({ gateway }) => gateway)?.gateway?.reference ?? '');
+	await page.reload();
+	const held = page.getByText('The order waits until then: nothing is checked, invoiced, packed or sent.');
+	await expect(page.getByText('PayPal reported a dispute on this order.')).toBeVisible();
+	await expect(held).toBeVisible();
+	const card = page.locator('app-order-disputes div.rounded.border', { hasText: caseId });
+	await expect(card).toContainText('To confirm');
+	const discard = card.getByRole('button', { name: 'Discard the draft' });
+	const wide = page.viewportSize();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(discard).toBeVisible();
+	await expect.poll(() => pastTheScreen(page), 'what is out of reach at 390 wide').toEqual([]);
+	if (wide) await page.setViewportSize(wide);
+
+	await discard.click();
+	const popup = page.locator('.modal-content');
+	await expect(popup).toContainText(caseId);
+	expect(await wordKeysOn(page), 'keys where the words should be').toEqual([]);
+	const confirm = popup.locator('#reason_popup_confirm');
+	await expect(confirm).toBeDisabled();
+	await popup.locator('#reason_popup_text').fill('PayPal closed the case before it took money');
+	await confirm.click();
+	await expect(popup).toHaveCount(0);
+
+	await expect(held).toHaveCount(0);
+	await expect(discard).toHaveCount(0);
+	await expect(card).toContainText('PayPal closed the case before it took money');
+	await expect(page.getByText('Draft dispute discarded').first()).toBeVisible();
 	expect(problems).toEqual({ errors: [], failed: [] });
 });

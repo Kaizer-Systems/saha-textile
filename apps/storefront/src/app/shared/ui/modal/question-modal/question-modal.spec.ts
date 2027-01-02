@@ -4,10 +4,11 @@ import { TestBed } from '@angular/core/testing';
 import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AuthStore } from '@core/state/auth.store';
+import { ErrorService } from '@data-access/services/error.service';
 import { QuestionsAnswersService } from '@data-access/services/questions-answers.service';
 
 import { QuestionModal } from './question-modal';
@@ -15,8 +16,8 @@ import { QuestionModal } from './question-modal';
 const render = (email = '', platform = 'browser', result: Promise<unknown> = Promise.resolve('closed')) => {
 	const open = vi.fn(() => ({ result }));
 	const dismissAll = vi.fn();
-	const ask = vi.fn(() => of({}));
-	const toastr = { success: vi.fn() };
+	const ask = vi.fn(() => of<unknown>({}));
+	const toastr = { success: vi.fn(), error: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -25,6 +26,7 @@ const render = (email = '', platform = 'browser', result: Promise<unknown> = Pro
 			{ provide: AuthStore, useValue: { email: signal(email) } },
 			{ provide: PLATFORM_ID, useValue: platform },
 			{ provide: ToastrService, useValue: toastr },
+			{ provide: ErrorService, useValue: { getClientErrorMessage: () => 'sent already' } },
 			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
 		],
 	});
@@ -91,6 +93,27 @@ describe('QuestionModal.submit', () => {
 		expect(dismissAll).toHaveBeenCalledOnce();
 		expect(toastr.success).toHaveBeenCalledWith('question_sent');
 		expect(modal.question.value).toBe('');
+	});
+
+	it('says that the question was sent already and keeps what was typed; any other failure is said elsewhere', () => {
+		const { modal, ask, dismissAll, toastr } = filled();
+		const refusal = (path: string) => ({
+			error: {
+				error: {
+					code: 'unprocessable',
+					message: 'm',
+					issues: [{ path: [path], code: 'once_c', message: 'm' }],
+				},
+			},
+		});
+		ask.mockReturnValueOnce(throwError(() => refusal('request')));
+		modal.submit();
+		expect(toastr.error).toHaveBeenCalledExactlyOnceWith('sent already');
+		ask.mockReturnValueOnce(throwError(() => refusal('product')));
+		modal.submit();
+		expect(toastr.error).toHaveBeenCalledTimes(1);
+		expect(dismissAll).not.toHaveBeenCalled();
+		expect(modal.question.value).toBe('  Is it silk?  ');
 	});
 
 	it.each(['question', 'askerName', 'askerEmail'] as const)('needs %s', (field) => {

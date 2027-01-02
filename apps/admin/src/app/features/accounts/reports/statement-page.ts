@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { dayBefore, todayInIndia, wholeYear } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
@@ -160,7 +161,16 @@ export function capitalRows(ca: CapitalAccount, asAt: string): CapitalRow[] {
  */
 @Component({
 	selector: 'app-statement-page',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker],
+	imports: [
+		WholeNumbersPipe,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		PeriodPicker,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './statement-page.html',
 	styleUrl: './statement-page.scss',
 })

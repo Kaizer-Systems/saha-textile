@@ -7,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { languageName } from '@saha-textile/core-domain/languages';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { lastValueFrom, type Observable } from 'rxjs';
 
 import {
@@ -27,6 +28,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { LanguageArea, LanguageSettingsRow, ShippedLanguage } from '@saha-textile/contracts';
 
@@ -94,6 +96,9 @@ type Dialog =
 		FormFields,
 		HasPermissionDirective,
 		PluralPipe,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class LanguagesSettings {
@@ -119,7 +124,9 @@ export class LanguagesSettings {
 	readonly dialog = signal<Dialog | null>(null);
 	readonly saving = signal(false);
 	readonly error = signal<string | null>(null);
-	readonly addControl = new FormControl('', { nonNullable: true });
+	/** Why the to-do list of the open popup couldn't be read. */
+	readonly todoFailed = signal<string | null>(null);
+	readonly adding = signal('');
 	readonly eraseControl = new FormControl('', { nonNullable: true });
 
 	readonly areaLists = AREA_LISTS;
@@ -155,7 +162,7 @@ export class LanguagesSettings {
 	}
 
 	openAdd(): void {
-		this.addControl.setValue(this.addable().find((row) => row.inBoth)?.code ?? '');
+		this.adding.set(this.addable().find((row) => row.inBoth)?.code ?? '');
 		this.open({ kind: 'add' });
 	}
 
@@ -165,7 +172,7 @@ export class LanguagesSettings {
 	}
 
 	add(): void {
-		const code = this.addControl.value;
+		const code = this.adding();
 		if (!code) return;
 		this.run(() => this.gateway.add(code), true);
 	}
@@ -238,19 +245,22 @@ export class LanguagesSettings {
 		void this.router.navigate([list], { queryParams: { missing: code } });
 	}
 
-	private loadTodo(row: LanguageSettingsRow): void {
+	/** Reads what is left to write in a language, for the popup that is about it; Try again asks once more. */
+	loadTodo(row: LanguageSettingsRow): void {
+		this.todoFailed.set(null);
+		const asked = () => {
+			const dialog = this.dialog();
+			const lists = dialog?.kind === 'todo' || dialog?.kind === 'shop_blocked';
+			return lists && dialog.row.code === row.code ? dialog : null;
+		};
 		void lastValueFrom(this.gateway.todo(row.code)).then(
 			(todo) => {
-				const dialog = this.dialog();
-				if (
-					dialog &&
-					(dialog.kind === 'todo' || dialog.kind === 'shop_blocked') &&
-					dialog.row.code === row.code
-				) {
-					this.dialog.set({ ...dialog, todo });
-				}
+				const dialog = asked();
+				if (dialog) this.dialog.set({ ...dialog, todo });
 			},
-			() => this.error.set('lang_error_not_saved'),
+			(error: unknown) => {
+				if (asked()) this.todoFailed.set(this.refusalKey(error, 'something_went_wrong_please_try_again'));
+			},
 		);
 	}
 
@@ -294,10 +304,10 @@ export class LanguagesSettings {
 		});
 	}
 
-	private refusalKey(error: unknown): string {
-		if (!(error instanceof HttpErrorResponse)) return 'lang_error_not_saved';
+	private refusalKey(error: unknown, unnamed = 'lang_error_not_saved'): string {
+		if (!(error instanceof HttpErrorResponse)) return unnamed;
 		if (error.status === 404) return 'lang_error_unknown_language';
 		const code: unknown = error.error?.error?.issues?.[0]?.code;
-		return (typeof code === 'string' && REFUSAL_KEYS[code]) || 'lang_error_not_saved';
+		return (typeof code === 'string' && REFUSAL_KEYS[code]) || unnamed;
 	}
 }

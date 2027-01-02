@@ -1,4 +1,4 @@
-import type { MediaProfile, MediaProfileUpdate, MediaProfileWrite } from '@saha-textile/contracts';
+import type { MediaProfile, MediaProfileWrite } from '@saha-textile/contracts';
 
 import { MEDIA_INGEST_POLICY } from './policy';
 
@@ -85,7 +85,7 @@ export const newProfile = (
  */
 export const applyProfileUpdate = (
 	current: MediaProfile,
-	update: MediaProfileUpdate,
+	update: Partial<MediaProfileWrite>,
 ): { profile: MediaProfile; changed: boolean } | { refusal: ProfileRefusal } => {
 	if (current.builtIn && update.name !== undefined && update.name !== current.name)
 		return { refusal: 'built_in_name' };

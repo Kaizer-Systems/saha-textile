@@ -172,6 +172,7 @@ describe('every install logged (RI)', () => {
 				},
 				createdAt: NOW.toISOString(),
 			}),
+			{},
 		);
 	});
 
@@ -221,6 +222,7 @@ describe('every install logged (RI)', () => {
 				entityId: 'RS-STOCK',
 				metadata: expect.objectContaining({ decision: 'first_use' }),
 			}),
+			{},
 		);
 	});
 

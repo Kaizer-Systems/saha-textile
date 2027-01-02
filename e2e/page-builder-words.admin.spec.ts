@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { withDatabase } from './database';
-import { ADMIN } from './support';
+import { ADMIN, pickedIn } from './support';
 
 /**
  * The words map in a picture's fields (Page Builder P5, SG-1) on the real builder. A photo version is laid in the
@@ -147,9 +147,10 @@ test.describe('the words map in the picture popup (P5)', () => {
 		await page.getByTitle("This picture's words and link").first().click();
 		const map = page.locator('#pb_words_map');
 		await expect(map).toBeVisible();
-		// The colour and backing selects show what is stored (not their first option).
-		await expect(page.locator('#pb_ink')).toHaveValue('white');
-		await expect(page.locator('#pb_backing')).toHaveValue('none');
+		// The colour and backing lists show what is stored (not their first row).
+		const ink = pickedIn(page.locator('#pb_ink'));
+		await expect(ink).toHaveText('White');
+		await expect(pickedIn(page.locator('#pb_backing'))).toHaveText('None');
 
 		// The computer version and, without a phone version, the same picture for phones.
 		await expect(map.locator('.pb-words-map')).toHaveCount(2);
@@ -166,7 +167,8 @@ test.describe('the words map in the picture popup (P5)', () => {
 		await expect(map.locator('[data-move="middle_center"]')).toBeVisible();
 		const first = (await fixes.first().getAttribute('data-fix')) ?? '';
 		await fixes.first().click();
-		await expect(page.locator('#pb_ink')).toHaveValue(first.split('|')[0] ?? '');
+		const colours = { ink: 'Dark ink', brand: 'Brand colour', brand_dark: 'Darker brand colour', white: 'White' };
+		await expect(ink).toHaveText(colours[first.split('|')[0] as keyof typeof colours]);
 		await expect(desktop.locator('.pb-words-cell.is-here.is-hard')).toHaveCount(0);
 		await expect(map.locator('#pb_words_fixes')).toHaveCount(0);
 

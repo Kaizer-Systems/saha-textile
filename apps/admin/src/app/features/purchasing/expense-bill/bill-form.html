@@ -2,6 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="id() ? 'eb_title' : 'eb_new'"
 >
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="bill.refetch()" />
+	} @else {
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
 			<h5 class="mb-1">
@@ -177,7 +182,7 @@
 	<div class="card">
 		<div class="card-body theme-form theme-form-2">
 			<div class="row g-3 mb-3">
-				<div class="col-md-4">
+				<div class="col-md-6 col-xxl-4">
 					<label
 						class="form-label-title"
 						for="eb_supplier"
@@ -202,7 +207,7 @@
 					</p>
 					}
 				</div>
-				<div class="col-md-4">
+				<div class="col-md-6 col-xxl-4">
 					<label
 						class="form-label-title"
 						for="eb_bill_no"
@@ -237,7 +242,7 @@
 						</div>
 					</div>
 				</div>
-				<div class="col-md-4">
+				<div class="col-md-6 col-xxl-4">
 					<label
 						class="form-label-title"
 						for="eb_location"
@@ -312,7 +317,7 @@
 					<tbody>
 						@for (line of lines(); track $index; let i = $index) {
 						<tr>
-							<td>
+							<td style="min-width: 210px">
 								<!-- Revision 10, H5: a line is an expense or equipment (a fixed asset). -->
 								<select
 									class="form-select mb-1"
@@ -595,6 +600,9 @@
 					{{ 'eb_paid_of' | transloco: { paid: inr(v.paidINR), total: inr(v.totalINR) } }}
 				</small>
 			</div>
+			@if (vouchers.isLoadingError()) {
+			<app-read-failed (again)="vouchers.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -661,7 +669,7 @@
 							<td class="text-end text-nowrap">{{ inr(s.amountINR) }}</td>
 							<td></td>
 						</tr>
-						} @if (!vouchers.data()?.length && !v.setOffs?.length && !v.businessSetOffs?.length) {
+						} @if (vouchers.data()?.length === 0 && !v.setOffs?.length && !v.businessSetOffs?.length) {
 						<tr>
 							<td
 								colspan="6"
@@ -674,6 +682,7 @@
 					</tbody>
 				</table>
 			</div>
+			}
 		</div>
 	</div>
 	} } @if (bill.data(); as v) { @if (v.status === 'posted') {
@@ -685,7 +694,7 @@
 		<div class="card-body">
 			<app-attachments-box
 				idPrefix="eb"
-				[files]="files.data() ?? []"
+				[files]="keptFiles()"
 				[readOnly]="v.status === 'cancelled' || !canPost()"
 				(changed)="keepFiles(v, $event)"
 			/>
@@ -882,7 +891,7 @@
 			<div class="row g-2">
 				<!-- Brief 26 revision 10, H2: a bill from abroad is paid in its currency, the rupees charged typed beside it. -->
 				@if (payForeign()) {
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="eb_pay_foreign"
@@ -903,7 +912,7 @@
 					</div>
 				</div>
 				}
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="eb_pay_amount"
@@ -923,7 +932,7 @@
 						/>
 					</div>
 				</div>
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="eb_pay_paid_on"
@@ -940,7 +949,7 @@
 						#payDay
 					/>
 				</div>
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="eb_pay_mode"
@@ -1005,6 +1014,8 @@
 				(exchange() >= 0 ? 'eb_pay_exchange_gain' : 'eb_pay_exchange_loss') | transloco: { amount:
 				inr(exchange() >= 0 ? exchange() : -exchange()) } }}
 			</p>
+			} @if (payAbroad()) {
+			<!-- F-12: asked of every supplier abroad, in whatever currency it bills; Confirm waits for one of the three. -->
 			<div class="row g-2 mb-2">
 				<div class="col-md-6">
 					<label
@@ -1051,6 +1062,14 @@
 						</label>
 					</div>
 				</div>
+				<div class="col-12">
+					<p
+						class="help-text"
+						id="eb_pay_15_rule"
+					>
+						{{ 'eb_problem_expense_bill_remittance_needed' | transloco }}
+					</p>
+				</div>
 			</div>
 			} @else {
 			<app-tds-deduct
@@ -1089,4 +1108,5 @@
 		</div>
 		}
 	</ng-template>
+	}
 </app-page-wrapper>

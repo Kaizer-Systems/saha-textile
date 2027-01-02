@@ -3,7 +3,7 @@ title: Choose your path
 description: Select the reading path for your role.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - docs/_data/portal-manifest.json
     - docs/_data/instruments/first-flight.json

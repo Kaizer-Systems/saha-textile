@@ -1,14 +1,16 @@
-import { Component, DestroyRef, computed, inject, signal, viewChildren } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
+import { istInputKept } from '@core/i18n/ist-time';
 import { PageBuilderGateway, type WordsMapBand } from '@core/page-builder/page-builder.gateway';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 
 import { WORD_SPOTS, linkAllowed } from './builder-state';
-import { fromLocalInput, toLocalInput } from './pb-section-form';
+import { toLocalInput } from './pb-section-form';
 
 import type { PiecePicture } from '@saha-textile/contracts';
 
@@ -48,7 +50,7 @@ const written = (text: Record<string, string> | undefined): boolean =>
 @Component({
 	selector: 'app-pb-picture',
 	templateUrl: './pb-picture.html',
-	imports: [DateBox, TranslocoModule],
+	imports: [RangeBox, Select2, Select2OptionDirective, TranslocoModule],
 })
 export class PbPicture {
 	readonly modal = inject(NgbActiveModal);
@@ -64,9 +66,9 @@ export class PbPicture {
 	readonly locale = signal('en');
 	readonly readOnly = signal(false);
 	readonly linkError = signal(false);
-	private readonly days = viewChildren(DateBox);
+	private readonly days = viewChild(RangeBox);
 	/** The link or a day can't be used, so the picture isn't handed back. */
-	readonly held = computed(() => this.linkError() || this.days().some((box) => box.invalid()));
+	readonly held = computed(() => this.linkError() || !!this.days()?.invalid());
 	readonly spots = SPOTS;
 	readonly inks = INKS;
 	readonly backings = BACKINGS;
@@ -244,8 +246,9 @@ export class PbPicture {
 		return value ? toLocalInput(value) : '';
 	}
 
-	setWhen(field: 'from' | 'until', value: string): void {
-		this.patch({ [field]: value ? fromLocalInput(value) : null } as Partial<PiecePicture>);
+	setDays({ from, to }: RangeDays): void {
+		const picture = this.picture();
+		this.patch({ from: istInputKept(from, picture?.from), until: istInputKept(to, picture?.until) });
 	}
 
 	done(): void {

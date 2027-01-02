@@ -2,6 +2,7 @@ import { BrandSettings } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangeSignals } from '../src/infra/cluster/change-signals';
+import { UnconfiguredStorageAdapter } from '../src/infra/unconfigured-storage.adapter';
 import { BRAND_MAX_AGE_MS, BRAND_TOPIC, BrandService } from '../src/media/brand.service';
 import { paymentLogos } from '../src/media/payment-logos';
 import { clusterHarness } from './cluster-harness';
@@ -29,12 +30,18 @@ const asset = (id: string, purpose = 'brand') => ({
 	],
 });
 
+/** When the stored kit was last saved. */
+const SAVED_AT = '2026-12-31T10:00:00.000Z';
+/** The kit as its form sends it, from the copy that is stored. */
+const sent = (value: Partial<BrandSettings> = {}) => ({ ...kit(value), expectedUpdatedAt: SAVED_AT });
+
 /** A full Brand Kit value: the phone logo makes the icons unless a test says otherwise. */
 const kit = (value: Partial<BrandSettings> = {}): BrandSettings => ({ ...BrandSettings.parse({}), ...value });
 
 const build = (stored: unknown, assets: Record<string, unknown> = {}, youtube: unknown = null) => {
 	const settings = {
 		get: vi.fn(async (key: string) => (key === 'youtube' ? youtube : stored)),
+		stored: vi.fn(async () => ({ value: stored, updatedAt: SAVED_AT })),
 		set: vi.fn(async () => {}),
 	};
 	const repository = { findById: vi.fn(async (id: string) => assets[id] ?? null) };
@@ -60,9 +67,9 @@ describe('BrandService', () => {
 			{ shopName: 'Shop', logoAssetId: 'old', sealAssetId: null },
 			{ old: asset('old'), new: asset('new') },
 		);
-		await service.save(kit({ shopName: 'Renamed', logoAssetId: 'old', sealAssetId: null }));
+		await service.save(sent({ shopName: 'Renamed', logoAssetId: 'old', sealAssetId: null }), null);
 		expect(roles.save).not.toHaveBeenCalled();
-		await service.save(kit({ shopName: 'Shop', logoAssetId: 'new', sealAssetId: null }));
+		await service.save(sent({ shopName: 'Shop', logoAssetId: 'new', sealAssetId: null }), null);
 		expect(roles.save).toHaveBeenCalledExactlyOnceWith({ key: 'share', brandStrip: true, version: 4 });
 	});
 
@@ -83,6 +90,24 @@ describe('BrandService', () => {
 			loaders: [],
 			paymentLogos: paymentLogos((key) => `https://cdn.test/${key}`),
 		});
+	});
+
+	it('answers without the payment logos where object storage is not set up, and hides no other fault of it', async () => {
+		const over = (storage: unknown) =>
+			new BrandService(
+				{ get: async (key: string) => (key === 'brand' ? kit({ shopName: 'Shop' }) : null) } as never,
+				{} as never,
+				storage as never,
+				{} as never,
+			);
+		const brand = await over(new UnconfiguredStorageAdapter()).storefront();
+		expect([brand.shopName, brand.paymentLogos]).toEqual(['Shop', []]);
+		const broken = {
+			getUrl: () => {
+				throw new Error('The address of the CDN is no address');
+			},
+		};
+		await expect(over(broken).storefront()).rejects.toThrow('The address of the CDN is no address');
 	});
 
 	it('gives the shop its active loaders with their files on the CDN, and nothing for a kit saved before loaders', async () => {
@@ -221,12 +246,16 @@ describe('BrandService', () => {
 			vi.setSystemTime(Date.now() + BRAND_MAX_AGE_MS);
 			await service.storefront();
 			expect(reads()).toBe(2);
-			expect(await service.save(value)).toEqual(value);
-			expect(settings.set).toHaveBeenCalledWith('brand', value);
-			// The save reads the old logo once; the next page read is fresh, not cached.
-			expect(reads()).toBe(3);
+			expect(await service.save(sent({ shopName: 'Shop' }), null)).toEqual({
+				...value,
+				loaderUrls: {},
+				updatedAt: SAVED_AT,
+			});
+			expect(settings.set).toHaveBeenCalledWith('brand', value, undefined);
+			// The next page read is fresh, not cached.
+			expect(reads()).toBe(2);
 			await service.storefront();
-			expect(reads()).toBe(4);
+			expect(reads()).toBe(3);
 		} finally {
 			vi.useRealTimers();
 		}
@@ -253,7 +282,7 @@ describe('BrandService', () => {
 			parts.settings.get.mockImplementation(async (key: string) =>
 				key === 'youtube' ? null : kit({ shopName: 'Saha Textile' }),
 			);
-			await here.save(kit({ shopName: 'Saha Textile' }));
+			await here.save(sent({ shopName: 'Saha Textile' }), null);
 			expect(a.records.versionsOf.get(BRAND_TOPIC)).toBe(1);
 			await vi.waitFor(async () => expect((await there.storefront()).shopName).toBe('Saha Textile'));
 		} finally {
@@ -357,32 +386,47 @@ describe('BrandService', () => {
 		expect(withApp.apps).toEqual({ android, ios: '' });
 	});
 
+	it('is saved only from the kit its form was filled from', async () => {
+		const { service, settings } = build(kit({ shopName: 'Saha Textile' }));
+		for (const expectedUpdatedAt of ['2026-12-30T10:00:00.000Z', null])
+			await expect(service.save({ ...sent({ shopName: 'Old' }), expectedUpdatedAt }, null)).rejects.toMatchObject(
+				{
+					response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+				},
+			);
+		expect(settings.set).not.toHaveBeenCalled();
+	});
+
 	it('refuses an image uploaded for something else', async () => {
 		const { service, settings } = build(null, { p: asset('p', 'product'), b: asset('b') });
-		await expect(service.save(kit({ shopName: '', logoAssetId: 'p', sealAssetId: null }))).rejects.toThrow();
-		await expect(service.save(kit({ shopName: '', logoAssetId: 'gone', sealAssetId: null }))).rejects.toThrow();
+		await expect(service.save(sent({ shopName: '', logoAssetId: 'p', sealAssetId: null }), null)).rejects.toThrow();
+		await expect(
+			service.save(sent({ shopName: '', logoAssetId: 'gone', sealAssetId: null }), null),
+		).rejects.toThrow();
 		expect(settings.set).not.toHaveBeenCalled();
-		await expect(service.save(kit({ faviconAssetId: 'p' }))).rejects.toThrow();
-		await expect(service.save(kit({ admin: { ...kit().admin, logoDarkAssetId: 'p' } }))).rejects.toThrow();
-		await expect(service.save(kit({ shareImageAssetId: 'p' }))).rejects.toThrow();
+		await expect(service.save(sent({ faviconAssetId: 'p' }), null)).rejects.toThrow();
+		await expect(service.save(sent({ admin: { ...kit().admin, logoDarkAssetId: 'p' } }), null)).rejects.toThrow();
+		await expect(service.save(sent({ shareImageAssetId: 'p' }), null)).rejects.toThrow();
 		expect(settings.set).not.toHaveBeenCalled();
-		await service.save(kit({ shopName: '', logoAssetId: 'b', sealAssetId: 'b', faviconAssetId: 'b' }));
+		await service.save(sent({ shopName: '', logoAssetId: 'b', sealAssetId: 'b', faviconAssetId: 'b' }), null);
 		expect(settings.set).toHaveBeenCalled();
 	});
 
 	it('keeps the version each picture was chosen with, for the pictures the kit uses only (R4-1, step 4d)', async () => {
 		const { service, settings } = build(null, { b: asset('b') });
 		await service.save(
-			kit({
+			sent({
 				shopName: '',
 				logoAssetId: 'b',
 				sealAssetId: null,
 				imageVersions: { b: 'logo_keep_shape.as_is', gone: 'x.y' },
 			}),
+			null,
 		);
 		expect(settings.set).toHaveBeenCalledWith(
 			'brand',
 			expect.objectContaining({ imageVersions: { b: 'logo_keep_shape.as_is' } }),
+			undefined,
 		);
 	});
 
@@ -398,8 +442,8 @@ describe('BrandService', () => {
 		const reused = { ...asset('r', 'product'), versions: [ready('product_3x4'), ready('logo_keep_shape')] };
 		const plain = { ...asset('p', 'product'), versions: [ready('product_3x4')] };
 		const { service, settings } = build(null, { r: reused, p: plain });
-		await expect(service.save(kit({ shopName: '', logoAssetId: 'p', sealAssetId: null }))).rejects.toThrow();
-		await service.save(kit({ shopName: '', logoAssetId: 'r', sealAssetId: null }));
+		await expect(service.save(sent({ shopName: '', logoAssetId: 'p', sealAssetId: null }), null)).rejects.toThrow();
+		await service.save(sent({ shopName: '', logoAssetId: 'r', sealAssetId: null }), null);
 		expect(settings.set).toHaveBeenCalled();
 	});
 });

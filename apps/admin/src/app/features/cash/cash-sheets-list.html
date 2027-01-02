@@ -5,6 +5,7 @@
 	<p class="small text-muted mb-3">{{ (differences ? 'cash_differences_sub' : 'cash_sheets_sub') | transloco }}</p>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="list"
 		[searchPlaceholder]="'cash_sheets_search'"
 		(tableChanged)="onTableChange($event)"
 		(rowClicked)="open($event)"
@@ -35,18 +36,24 @@
 				[hint]="hint"
 				(picked)="setPeriod($event)"
 			/>
-			<select
-				class="form-select form-select-sm w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="cash_location"
-				[attr.aria-label]="'al_every_location' | transloco"
-				[ngModel]="location() ?? ''"
-				(ngModelChange)="setLocation($event)"
+				[title]="'al_every_location' | transloco"
+				[value]="location() ?? ''"
+				(update)="setLocation($any($event.value))"
 			>
-				<option value="">{{ 'al_every_location' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'al_every_location' | transloco"
+				/>
 				@for (place of choices.data()?.locations ?? []; track place.id) {
-				<option [value]="place.id">{{ place.name }}</option>
+				<ng-option
+					[value]="place.id"
+					[label]="place.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 	</app-table>
 </app-page-wrapper>

@@ -60,6 +60,9 @@ describe('bundle stock kept current', () => {
 		bundles.listFilledFrom.mockResolvedValueOnce([{ productId: 'prd_set_b' }, { productId: 'prd_set_c' }]);
 		expect(await service.setsOf('prd_set_a')).toEqual(['prd_set_a', 'prd_set_b', 'prd_set_c']);
 		expect(await service.setsOf('prd_unknown')).toEqual(['prd_set_b']);
+		// And those filled from a category it has just left.
+		bundles.listFilledFrom.mockImplementation(async (ids) => ids.map((id) => ({ productId: `set_of_${id}` })));
+		expect(await service.setsOf('prd_unknown', ['cat_left'])).toEqual(['prd_set_b', 'set_of_cat_left']);
 	});
 });
 

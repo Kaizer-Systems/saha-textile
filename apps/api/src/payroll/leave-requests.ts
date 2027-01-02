@@ -32,7 +32,6 @@ import {
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AttendanceDayRepository,
-	type AttendanceRepository,
 	type EmployeeRepository,
 	type LeaveRule,
 	type LeaveType,
@@ -49,7 +48,6 @@ import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	ATTENDANCE_DAY_REPOSITORY,
-	ATTENDANCE_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	ROLE_REPOSITORY,
@@ -58,7 +56,9 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { AttendanceDaysService, blankDay, changedDay, isLeave } from './attendance-days';
 import { monthsOf } from './attendance-calendars';
+import { isOwnRecord } from './own-record';
 import { AtPlace, NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** The day after the last any leave can be asked for. */
@@ -112,7 +112,6 @@ export class LeaveRequestsService {
 		@Inject(AttendanceDaysService) private readonly attendance: AttendanceDaysService,
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
 		@Inject(ATTENDANCE_DAY_REPOSITORY) private readonly days: Pick<AttendanceDayRepository, 'get' | 'range'>,
-		@Inject(ATTENDANCE_REPOSITORY) private readonly months: Pick<AttendanceRepository, 'get'>,
 		@Inject(LOCATION_REPOSITORY)
 		private readonly locations: Pick<LocationRepository, 'list' | 'allAdminUserLocations'>,
 		// Who answers a request (optional: without them none is named).
@@ -133,7 +132,7 @@ export class LeaveRequestsService {
 		const e = (await this.employees.list()).find((x) => x.id === employeeId && (!x.leftOn || x.leftOn >= today));
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.attendance.inScope(principal, e.locationId);
-		return { e, viewer: who.userId, direct: who.permissions.includes('attendance.edit') };
+		return { e, viewer: who.userId, direct: this.attendance.atOnce(who, e), own: isOwnRecord(who, e) };
 	}
 
 	/** Whose form it is, who reads it, and what their Save does. */
@@ -146,7 +145,8 @@ export class LeaveRequestsService {
 			const { e, userId } = await this.attendance.me(principal, now);
 			return { e, viewer: userId, outcome: 'self' };
 		}
-		const { e, viewer, direct } = await this.someone(principal, employeeId, now);
+		const { e, viewer, direct, own } = await this.someone(principal, employeeId, now);
+		if (own) return { e, viewer, outcome: 'self' };
 		return { e, viewer, outcome: direct ? 'direct' : 'worklist' };
 	}
 
@@ -172,7 +172,7 @@ export class LeaveRequestsService {
 			today,
 			open: await this.attendance.openDays(leaveField(outcome === 'self'), principal, e, now),
 			outcome,
-			approvers: await this.approvers(e.locationId, outcome === 'direct' ? null : viewer),
+			approvers: await this.approvers(e, outcome === 'direct' ? null : viewer),
 			types: leave.map(({ type, rule, taken, waiting, left }) => ({
 				key: type.key,
 				name: type.name,
@@ -193,14 +193,16 @@ export class LeaveRequestsService {
 
 	/**
 	 * Who answers a request at a location: the people whose role may approve attendance and who work there, else
-	 * those who see every location (an administrator, or someone set to see all); never the person asking. Named as
-	 * Users names them, with the role that lets them.
+	 * those who see every location (an administrator, or someone set to see all); never the person asking, nor the
+	 * one whose leave it is. Named as Users names them, with the role that lets them.
 	 */
-	private async approvers(locationId: string, asker: string | null): Promise<LeaveFormView['approvers']> {
+	private async approvers(e: Employee, asker: string | null): Promise<LeaveFormView['approvers']> {
 		const { access, users } = this;
 		if (!access || !users) return [];
 		// Whoever holds Approve attendance in effect, by their role or as an extra permission (`AccessService`).
-		const holding = (await access.holdersOf('attendance.approve')).filter((holder) => holder.userId !== asker);
+		const holding = (await access.holdersOf('attendance.approve')).filter(
+			(holder) => holder.userId !== asker && !isOwnRecord(holder, e),
+		);
 		const roleOf = new Map(holding.map((holder) => [holder.userId, holder.roleLabel ?? '']));
 		const administrators = new Set(holding.filter((holder) => holder.administrator).map((holder) => holder.userId));
 		const holders = [...roleOf.keys()];
@@ -208,7 +210,7 @@ export class LeaveRequestsService {
 		const at = (userId: string) => places.find((p) => p.userId === userId);
 		// Looking adds no approver: only an Administrator, or someone who WORKS at every location, answers for all.
 		const all = (id: string) => administrators.has(id) || everyPlaceOf(at(id)) === 'work';
-		const local = holders.filter((id) => !all(id) && !!at(id)?.worksAt.includes(locationId));
+		const local = holders.filter((id) => !all(id) && !!at(id)?.worksAt.includes(e.locationId));
 		const chosen = local.length ? local : holders.filter(all);
 		const named = await Promise.all(chosen.map(async (id) => ({ id, user: await users.findById(id) })));
 		return named
@@ -226,15 +228,15 @@ export class LeaveRequestsService {
 		return this.request(principal, { e, userId, self: true, direct: false }, write, now);
 	}
 
-	/** Leave for someone else: at once for those who may change days, else it waits on the worklist. */
+	/** Leave for someone else: at once for those who may change days, else, or for oneself, it waits on the worklist. */
 	async askFor(
 		principal: AuthenticatedPrincipal | undefined,
 		employeeId: string,
 		write: LeaveRequestWrite,
 		now = new Date(),
 	) {
-		const { e, viewer, direct } = await this.someone(principal, employeeId, now);
-		return this.request(principal, { e, userId: viewer, self: false, direct }, write, now);
+		const { e, viewer, direct, own } = await this.someone(principal, employeeId, now);
+		return this.request(principal, { e, userId: viewer, self: own, direct }, write, now);
 	}
 
 	/** Every rule the form shows, checked again here, then each day counted kept (or asked for) as one request. */
@@ -245,18 +247,14 @@ export class LeaveRequestsService {
 		now: Date,
 	): Promise<AttendanceDay[]> {
 		const today = istDay(now);
-		const context = await this.attendance.monthContext(today.slice(0, 7));
-		const asked = (await this.attendance.leaveOf(e, today, context.leaveTypes(e.locationId))).find(
-			(l) => l.type.key === write.leaveKey,
-		);
-		if (!asked) throw refuse('leave_type_unknown');
+		const types = (await this.attendance.monthContext(today.slice(0, 7))).leaveTypes(e.locationId);
 		const picks = [...write.days].sort((a, b) => a.day.localeCompare(b.day));
 		const from = (picks[0] as LeavePick).day;
 		const to = (picks.at(-1) as LeavePick).day;
+		const months = monthsOf(from, to);
 		const offDays: string[] = [];
-		const lockedMonths: string[] = [];
 		const shifts = new Map<string, Shift>();
-		for (const month of monthsOf(from, to)) {
+		for (const month of months) {
 			const inMonth = await this.attendance.monthContext(month);
 			const calendar = inMonth.calendarFor(e);
 			shifts.set(month, inMonth.shiftFor(e));
@@ -265,75 +263,85 @@ export class LeaveRequestsService {
 				...calendar.holidays.map((h) => h.day),
 				...calendar.closures.map((c) => c.day),
 			);
-			if ((await this.months.get(month))?.lockedAt) lockedMonths.push(month);
 		}
-		const saved = new Map((await this.days.range(e.id, from, to)).map((d) => [d.day, d] as const));
-		const check = checkLeave(
-			{
-				halfDays: asked.rule.taking.halfDays,
-				noticeDays: asked.rule.taking.noticeDays ?? null,
-				countOffsBetween: asked.rule.taking.countOffsBetween,
-				most: leaveMost({
-					onRequestDays: asked.rule.credit.kind === 'on_request' ? asked.rule.credit.days : null,
-					left: asked.left,
-					waiting: asked.waiting,
-					canGoNegative: asked.rule.taking.canGoNegative,
-				}),
-			},
-			picks,
-			{
-				today,
-				roll: { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null },
-				open: await this.attendance.openDays(leaveField(self), principal, e, now),
-				offDays,
-				asked: [...saved.values()].filter((d) => !!d.pending).map((d) => d.day),
-				lockedMonths,
-			},
-		);
-		const problem = check.problems[0];
-		if (problem) throw refuse(problem);
+		const open = await this.attendance.openDays(leaveField(self), principal, e, now);
 		const askedAt = now.toISOString();
 		const reason = write.reason || 'Leave asked for';
-		const out: AttendanceDay[] = [];
-		for (const p of check.counted) {
-			const before = saved.get(p.day) ?? null;
-			const change: DayChange = {
-				status: p.part === 'full' ? 'leave' : 'half',
-				leaveKey: write.leaveKey,
-				inAt: null,
-				outAt: null,
-				reason,
-				halfOf: p.part === 'full' ? null : p.part,
-			};
-			const base = before ?? blankDay(e, p.day);
-			out.push(
-				await this.attendance.saveOrConflict(
-					direct
+		return this.attendance.requestOnce(e.id, async (step) => {
+			const asked = (await this.attendance.leaveOf(e, today, types)).find((l) => l.type.key === write.leaveKey);
+			if (!asked) throw refuse('leave_type_unknown');
+			const lockedMonths = await this.attendance.lockedOf(months, step);
+			const saved = new Map((await this.days.range(e.id, from, to)).map((d) => [d.day, d] as const));
+			const check = checkLeave(
+				{
+					halfDays: asked.rule.taking.halfDays,
+					noticeDays: asked.rule.taking.noticeDays ?? null,
+					countOffsBetween: asked.rule.taking.countOffsBetween,
+					most: leaveMost({
+						onRequestDays: asked.rule.credit.kind === 'on_request' ? asked.rule.credit.days : null,
+						left: asked.left,
+						waiting: asked.waiting,
+						canGoNegative: asked.rule.taking.canGoNegative,
+					}),
+				},
+				picks,
+				{
+					today,
+					roll: { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null },
+					open,
+					offDays,
+					asked: [...saved.values()].filter((d) => !!d.pending).map((d) => d.day),
+					lockedMonths,
+				},
+			);
+			const problem = check.problems[0];
+			if (problem) throw refuse(problem);
+			const next: { day: AttendanceDay; over: number | null }[] = [];
+			for (const p of check.counted) {
+				const before = saved.get(p.day) ?? null;
+				const change: DayChange = {
+					status: p.part === 'full' ? 'leave' : 'half',
+					leaveKey: write.leaveKey,
+					inAt: null,
+					outAt: null,
+					reason,
+					halfOf: p.part === 'full' ? null : p.part,
+				};
+				const base = before ?? blankDay(e, p.day);
+				next.push({
+					day: direct
 						? {
 								...changedDay(base, change, shifts.get(p.day.slice(0, 7)) as Shift, true),
 								changedBy: userId,
 								pending: null,
 							}
 						: { ...base, pending: { ...change, askedBy: userId, askedAt } },
-					before ? before.version : null,
-				),
+					over: before ? before.version : null,
+				});
+			}
+			const done = await this.attendance.saveDays(next, step);
+			await this.attendance.log(
+				userId,
+				direct ? 'attendance.leave.apply' : 'attendance.leave.ask',
+				{ type: 'employee', id: e.id },
+				[],
+				{
+					leaveKey: write.leaveKey,
+					days: check.counted.map((p) => (p.part === 'full' ? p.day : `${p.day} ${p.part} half`)),
+					skipped: check.skipped,
+					total: check.days,
+					reason: write.reason,
+				},
+				now,
+				step,
 			);
-		}
-		await this.attendance.log(
-			userId,
-			direct ? 'attendance.leave.apply' : 'attendance.leave.ask',
-			{ type: 'employee', id: e.id },
-			[],
-			{
-				leaveKey: write.leaveKey,
-				days: check.counted.map((p) => (p.part === 'full' ? p.day : `${p.day} ${p.part} half`)),
-				skipped: check.skipped,
-				total: check.days,
-				reason: write.reason,
-			},
-			now,
-		);
-		return out;
+			return done;
+		});
+	}
+
+	/** The days of a request that was saved, as they are now: the second answer to it. */
+	requested(added: readonly { readonly id: string }[]): Promise<AttendanceDay[]> {
+		return this.attendance.requested(added);
 	}
 
 	/** Withdraw my own waiting request (the one holding the day). */
@@ -362,16 +370,23 @@ export class LeaveRequestsService {
 		const list = (await this.days.range(e.id, e.joinedOn, FAR)).filter(
 			(d) => !!d.pending && isLeave(d.pending) && requestKey(d) === key,
 		);
-		for (const d of list) await this.attendance.saveOrConflict({ ...d, pending: null }, d.version);
-		await this.attendance.log(
-			userId,
-			'attendance.leave.withdraw',
-			{ type: 'employee', id: e.id },
-			[],
-			{ leaveKey: held.pending.leaveKey, days: list.map((d) => d.day) },
-			now,
-		);
-		return { withdrawn: list.length };
+		const { leaveKey } = held.pending;
+		return this.attendance.inStep(async (step) => {
+			await this.attendance.saveDays(
+				list.map((d) => ({ day: { ...d, pending: null }, over: d.version })),
+				step,
+			);
+			await this.attendance.log(
+				userId,
+				'attendance.leave.withdraw',
+				{ type: 'employee', id: e.id },
+				[],
+				{ leaveKey, days: list.map((d) => d.day) },
+				now,
+				step,
+			);
+			return { withdrawn: list.length };
+		});
 	}
 }
 
@@ -393,6 +408,7 @@ export class LeaveRequestsController {
 
 	@NotPlaceBound('the reader asks for their own leave')
 	@Post('me/leave/requests')
+	@AddsOnce<LeaveRequestsController>('leaveRequest', ({ leave }, { added }) => leave.requested(added))
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceAskMyLeave', summary: 'Ask for leave, days apart or together (L A)' })
 	askMine(
@@ -424,6 +440,7 @@ export class LeaveRequestsController {
 
 	@AtPlace('employee', 'act', 'employeeId')
 	@Post('leave/:employeeId/requests')
+	@AddsOnce<LeaveRequestsController>('leaveRequest', ({ leave }, { added }) => leave.requested(added))
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendanceLeaveRequestFor', summary: 'Apply leave for someone, or ask for it (L A)' })
 	askFor(

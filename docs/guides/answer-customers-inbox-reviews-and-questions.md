@@ -3,7 +3,7 @@ title: Answer customers in the Inbox, reviews and questions
 description: Read and answer customers' mail in the Inbox, including Contact Us messages, approve or reject product reviews with their photos, and answer the questions shoppers ask on a product page.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: customer support inbox mailbox reply reply all forward saved replies undo send contact us message attach bin archive label search reviews approve reject review photos moderation questions and answers answer reject question waiting for an answer
 source_of_truth:
     - apps/admin/src/app/features/inbox
@@ -59,7 +59,7 @@ With no mailbox given, the Inbox says "You have not been given any mailbox yet. 
 3. Choose a folder on the left: **Inbox**, **Starred**, **Important**, **Sent**, **Drafts**, **All mail**, **Spam** or **Bin**. The mailbox's own labels are listed below the folders.
 4. Press a conversation to read it. The messages shown are marked as read; the rest of the conversation stays unread until it is shown.
 
-A message that came through the shop's Contact Us form is marked "Sent through the Contact Us form". It arrives unread, shows the customer as its sender, and says which language to reply in.
+A message that came through the shop's Contact Us form is marked "Sent through the Contact Us form". It arrives unread, shows the customer as its sender, and says which language to reply in. When the address typed in the form is one of the shop's own, the sender is "Contact Us form" instead, and the mail's first line names the address that was typed: the form can't prove who wrote it.
 
 The list checks for new mail every minute, and **Refresh** checks at once. New conversations wait behind "… new · Show" when you are not at the top of the first page, so the list never moves under your pointer.
 
@@ -126,12 +126,12 @@ A shopper asks a question on a product page. It is saved as **Waiting for an ans
 3. Write the answer in the box marked "Write the answer the customer will see". Everyone who opens the product page reads it, so write it for every shopper, not only for the person who asked.
 4. Press **Submit**.
 
-| What you do                  | What happens                                                                                                                                                                |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Answer for the first time    | The question and its answer show on the product page, and the person who asked gets an email with a link to the product. "Answer published. The customer has been emailed." |
-| Change an answer later       | The new answer replaces the old one on the shop. No second email is sent. "Answer updated."                                                                                 |
-| **Reject** (asks to confirm) | The question is hidden for good. "Question rejected. It will not be shown."                                                                                                 |
-| **Delete**                   | The question is removed. "Question deleted."                                                                                                                                |
+| What you do                  | What happens                                                                                                                                                                                                                                                                                                          |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Answer for the first time    | The question and its answer show on the product page, and the person who asked gets an email with a link to the product. "Answer published. The customer has been emailed." If the email did not go, the screen says "Email: Failed"; the answer is published all the same. "Email: Waiting" means it goes by itself. |
+| Change an answer later       | The new answer replaces the old one on the shop. No second email is sent. "Answer updated."                                                                                                                                                                                                                           |
+| **Reject** (asks to confirm) | The question is hidden for good. "Question rejected. It will not be shown."                                                                                                                                                                                                                                           |
+| **Delete**                   | The question is removed. "Question deleted."                                                                                                                                                                                                                                                                          |
 
 When the product was deleted after the question was asked, the answer is saved and no email is sent.
 
@@ -147,20 +147,21 @@ The role also reads orders and customers, adds a note or the invoice address to 
 
 ## When something goes wrong
 
-| What you see                                                                                                                 | Why                                                             | What to do                                                                       |
-| ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| "You have not been given any mailbox yet…"                                                                                   | No mailbox's access list names you.                             | Ask whoever sets up mailboxes to add you in **Settings › Mailboxes**.            |
-| "You can read this mailbox. Ask the super admin for Send access."                                                            | You hold the Read right and not Send.                           | Ask for the Send right in that mailbox.                                          |
-| "… needs reconnecting. Ask the super admin to reconnect it in Settings › Mailboxes. Gmail on the web still works meanwhile." | The shop's link to that Gmail mailbox has lapsed.               | Ask for the mailbox to be reconnected. Mail is not lost; it is waiting in Gmail. |
-| "Gmail is not answering. Try again in a minute; Gmail on the web still works."                                               | Gmail did not answer.                                           | Wait a minute and press **Refresh**.                                             |
-| A mailbox's unread count shows "—"                                                                                           | Gmail did not answer for that mailbox, so the count is unknown. | Nothing. It is not zero; it fills in at the next check.                          |
-| "Add at least one address in To." / "Add a subject."                                                                         | A new message has no recipient or no subject.                   | Fill the field.                                                                  |
-| "Attach at most 10 files." / "The attachments are over 10 MB in all."                                                        | Too many or too large files.                                    | Send fewer or smaller files, or send a link.                                     |
-| "Too late to undo: the message is already on its way."                                                                       | The ten seconds had passed.                                     | Write a follow-up.                                                               |
-| "Gmail did not confirm the send. Check Sent in a minute before sending again."                                               | The answer to the send was lost on the way.                     | Look in **Sent** first. Send again only when the message is not there.           |
-| "Not sent: Gmail did not answer."                                                                                            | The message could not be sent and is still in Drafts.           | Open it from **Drafts** and send again.                                          |
-| "The review could not be approved or rejected. Try again."                                                                   | The decision was not saved.                                     | Reload **Reviews** and try the row again.                                        |
-| **Approve**, **Reject** or **Answer** is missing on a row                                                                    | You can see the list and may not change it.                     | Ask for the permission in the table at the top.                                  |
+| What you see                                                                                                                 | Why                                                                                       | What to do                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| "You have not been given any mailbox yet…"                                                                                   | No mailbox's access list names you.                                                       | Ask whoever sets up mailboxes to add you in **Settings › Mailboxes**.                |
+| "You can read this mailbox. Ask the super admin for Send access."                                                            | You hold the Read right and not Send.                                                     | Ask for the Send right in that mailbox.                                              |
+| "… needs reconnecting. Ask the super admin to reconnect it in Settings › Mailboxes. Gmail on the web still works meanwhile." | The shop's link to that Gmail mailbox has lapsed.                                         | Ask for the mailbox to be reconnected. Mail is not lost; it is waiting in Gmail.     |
+| "Gmail is not answering. Try again in a minute; Gmail on the web still works."                                               | Gmail did not answer.                                                                     | Wait a minute and press **Refresh**.                                                 |
+| A mailbox's unread count shows "—"                                                                                           | Gmail did not answer for that mailbox, so the count is unknown.                           | Nothing. It is not zero; it fills in at the next check.                              |
+| "Add at least one address in To." / "Add a subject."                                                                         | A new message has no recipient or no subject.                                             | Fill the field.                                                                      |
+| "Attach at most 10 files." / "The attachments are over 10 MB in all."                                                        | Too many or too large files.                                                              | Send fewer or smaller files, or send a link.                                         |
+| "Too late to undo: the message is already on its way."                                                                       | The ten seconds had passed.                                                               | Write a follow-up.                                                                   |
+| "Gmail did not confirm the send. Check Sent in a minute before sending again."                                               | The answer to the send was lost on the way.                                               | Look in **Sent** first. Send again only when the message is not there.               |
+| "This message went off the first time you pressed Send, as you had written it then. …"                                       | The answer to the first Send was lost, and you changed the text before pressing it again. | Look in **Sent** or **Drafts** for what went, and write a follow-up if it needs one. |
+| "Not sent: Gmail did not answer."                                                                                            | The message could not be sent and is still in Drafts.                                     | Open it from **Drafts** and send again.                                              |
+| "The review could not be approved or rejected. Try again."                                                                   | The decision was not saved.                                                               | Reload **Reviews** and try the row again.                                            |
+| **Approve**, **Reject** or **Answer** is missing on a row                                                                    | You can see the list and may not change it.                                               | Ask for the permission in the table at the top.                                      |
 
 ## Behind this guide
 

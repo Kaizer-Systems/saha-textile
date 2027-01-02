@@ -91,7 +91,7 @@ describe('settings, sign-in and operations: the last cases', () => {
 		};
 		const controller = new CompanyController(company as never);
 		controller.saveProfile({ profile: {}, expectedUpdatedAt: null } as never, undefined);
-		expect(company.saveProfile).toHaveBeenCalledWith({}, null, false, null);
+		expect(company.saveProfile).toHaveBeenCalledWith({}, null, false, null, undefined);
 		expect(controller.addRegistration({} as never, undefined)).toEqual({
 			id: null,
 			made: expect.stringMatching(/^gst_/),

@@ -2,6 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="type() +'_category'"
 >
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="opened.again()" />
+	} @else {
 	<form
 		class="theme-form theme-form-2 mega-form"
 		[formGroup]="form"
@@ -114,14 +119,13 @@
 			[for]="'category_returnable'"
 			[required]="false"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="category_returnable"
+				[title]="'can_be_returned' | transloco"
+				[data]="returnableOptions()"
 				formControlName="returnable"
-			>
-				<option value="yes">{{ 'yes' | transloco }}</option>
-				<option value="no">{{ 'no' | transloco }}</option>
-			</select>
+			/>
 			<p class="help-text">{{ 'category_returnable_help' | transloco }}</p>
 		</app-form-fields>
 		<h5 class="mt-4 mb-3">{{ 'shipping' | transloco }}</h5>
@@ -320,8 +324,12 @@
 			<p class="help-text">{{ 'blog_term_status_help' | transloco }}</p>
 			}
 		</app-form-fields>
-		<app-button [id]="'category_btn'">
+		<app-button
+			[id]="'category_btn'"
+			[disabled]="opened.waiting()"
+		>
 			{{ (type() === 'create' ? 'save_category' : 'update_category') | transloco }}
 		</app-button>
 	</form>
+	}
 </app-page-wrapper>

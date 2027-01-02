@@ -8,22 +8,20 @@ import {
 	type AuditLogRepository,
 	type CustomerAuthRepository,
 	type CustomerRepository,
-	type NotificationPort,
 	type PendingContactChange,
 	type PendingContactChangeRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AuthService, type CodeSendReservation } from '../auth/auth.service';
+import { ContactChangeNotices } from '../auth/contact-change-notices';
 import { CountryOffer } from '../countries/country-offer';
-import { contactChangeWarnings } from './contact-change-warnings';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import {
 	AUDIT_LOG_REPOSITORY,
 	CUSTOMER_AUTH_REPOSITORY,
 	CUSTOMER_REPOSITORY,
-	NOTIFICATION_PORT,
 	PENDING_CONTACT_CHANGE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
@@ -56,7 +54,7 @@ export class ContactChangeService {
 		@Inject(PENDING_CONTACT_CHANGE_REPOSITORY) private readonly pending: PendingContactChangeRepository,
 		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
 		@Inject(CUSTOMER_AUTH_REPOSITORY) private readonly customerAuth: CustomerAuthRepository,
-		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
+		private readonly notices: ContactChangeNotices,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly auth: AuthService,
@@ -83,7 +81,10 @@ export class ContactChangeService {
 	}): Promise<PendingContactChangeState> {
 		await this.auth.assertStepUp(input.customerId, input.proof);
 
-		const newValue = this.normalise(input.field, input.rawValue);
+		const newValue =
+			input.field === 'email'
+				? this.auth.normalizeEmail(input.rawValue)
+				: this.auth.phoneToSave(input.rawValue, 'newPhone');
 		const customer = await this.auth.publicCustomer(input.customerId);
 
 		// Refusing this is not a disclosure — it is the caller's own value, which they can
@@ -98,23 +99,22 @@ export class ContactChangeService {
 
 		const budget = await this.reserveSend(input.customerId, input.field, newValue, input.ip);
 		const now = Date.now();
-		const record = await this.pending.start({
-			id: `pcc_${randomUUID()}`,
-			customerId: input.customerId,
-			field: input.field,
-			newValue,
-			sends: 0,
-			lastSentAt: null,
-			createdAt: new Date(now).toISOString(),
-			expiresAt: new Date(now + SLIDING_TTL_MS).toISOString(),
-			absoluteExpiresAt: new Date(now + ABSOLUTE_TTL_MS).toISOString(),
+		// The warning to the old details is part of the record's own step: no change is in flight unannounced.
+		const record = await this.transactions.withTransaction(async (context) => {
+			const started = await this.pending.start({
+				id: `pcc_${randomUUID()}`,
+				customerId: input.customerId,
+				field: input.field,
+				newValue,
+				sends: 0,
+				lastSentAt: null,
+				createdAt: new Date(now).toISOString(),
+				expiresAt: new Date(now + SLIDING_TTL_MS).toISOString(),
+				absoluteExpiresAt: new Date(now + ABSOLUTE_TTL_MS).toISOString(),
+			});
+			await this.notices.keep(ContactChangeNotices.asked(started), context);
+			return started;
 		});
-
-		// The OLD value is told a change was asked for, which is the matrix's "old email
-		// notification". It is the one message that reaches the person an attacker is trying to
-		// displace, so it goes out at the START and not at the swap — by the swap it is too late
-		// to be a warning.
-		await this.notifyPrevious(customer, input.field, newValue);
 
 		return this.toState(await this.send(record, budget));
 	}
@@ -162,7 +162,15 @@ export class ContactChangeService {
 	}
 
 	/**
-	 * Dispatches a code, or declines to — and the difference must not be observable.
+	 * Warns the old details, then dispatches a code, or declines to — and the difference must not be observable.
+	 *
+	 * The OLD value is told a change was asked for, which is the matrix's "old email notification". It is the one message
+	 * that reaches the person an attacker is trying to displace, so it goes before the first code and not at the swap —
+	 * by the swap it is too late to be a warning. An email change warns the old email address. A mobile change warns the
+	 * old number by SMS and, since the owner's decision of 22 Dec 2026 (templates brief question d), the account's email
+	 * address too, so a customer whose old number is lost or abroad is still warned. Every send of a code asks for it,
+	 * and it goes once: a "send again" after a server stopped before the warning sends the warning first. A warning that
+	 * fails does not fail the change the person is legitimately making; the outbox shows it.
 	 *
 	 * The budget and the backoff move IDENTICALLY whether or not a message actually goes out.
 	 * When the wanted value already belongs to another account nothing is dispatched, because
@@ -175,6 +183,7 @@ export class ContactChangeService {
 	 * others send nothing, get their share of the limits back and are told a code was just sent.
 	 */
 	private async send(record: PendingContactChange, budget: CodeSendReservation): Promise<PendingContactChange> {
+		await this.notices.send(ContactChangeNotices.asked(record));
 		const claimed = await this.pending.claimSend(record.id, {
 			newValue: record.newValue,
 			sendsBefore: record.sends,
@@ -215,8 +224,8 @@ export class ContactChangeService {
 	 *
 	 * ## The writes commit together
 	 *
-	 * Spending the proof, moving the value, ending the older links and codes, and recording the audit
-	 * are ONE transaction. Run in
+	 * Spending the proof, moving the value, ending the older links and codes, signing the other devices out
+	 * (`endOtherDevices`) and recording the audit are ONE transaction. Run in
 	 * sequence they each failed differently and badly: a failed write left the proof spent and
 	 * the account unchanged, forcing the whole step-up dance again; and a failed audit left the
 	 * credential MOVED, the caller told it had not been, and no record of it — a changed recovery
@@ -225,7 +234,12 @@ export class ContactChangeService {
 	 * If the transaction aborts, the pending record is still there and the account is untouched:
 	 * the person needs a new code, not a new proof of identity.
 	 */
-	async confirm(customerId: string, code: string, ip: string): Promise<Customer> {
+	async confirm(
+		customerId: string,
+		code: string,
+		ip: string,
+		endOtherDevices: () => Promise<unknown>,
+	): Promise<Customer> {
 		const record = await this.require(customerId);
 
 		const verified = await this.auth.tryOtp({
@@ -267,6 +281,7 @@ export class ContactChangeService {
 				}
 				// Whatever was already sent to the old address stops working with the change, not after it.
 				await this.auth.endLinksAndCodes(customerId, new Date().toISOString());
+				await endOtherDevices();
 				// Same transaction: the switch's address follows the account's, and that channel's offers stop.
 				await this.consents?.contactChanged(
 					customerId,
@@ -328,36 +343,16 @@ export class ContactChangeService {
 		return owner !== null && owner.id !== record.customerId;
 	}
 
-	private normalise(field: ContactField, raw: string): string {
-		return field === 'email' ? this.auth.normalizeEmail(raw) : raw.trim();
-	}
-
 	/** The sliding extension, clamped so activity can never push past the absolute ceiling. */
 	private slide(record: PendingContactChange): string {
 		const wanted = Date.now() + SLIDING_TTL_MS;
 		return new Date(Math.min(wanted, Date.parse(record.absoluteExpiresAt))).toISOString();
 	}
 
-	/**
-	 * Tells the person being displaced that a replacement was requested.
-	 *
-	 * An email change warns the old email address. A mobile change warns the old number by SMS and, since the owner's
-	 * decision of 22 Dec 2026 (templates brief question d), the account's email address too, so a customer whose old
-	 * number is lost or abroad is still warned. Both messages use `contact_change_requested` on their own channel; each
-	 * is sent from that channel's template row (the email as `saha_textile_email_contact_change_requested`).
-	 *
-	 * Best-effort on purpose: a bounced warning must not fail the change the person is legitimately
-	 * making. Each send is already recorded in the outbox, so a delivery failure is visible there
-	 * rather than lost.
-	 */
-	private async notifyPrevious(customer: Customer, field: ContactField, newValue: string): Promise<void> {
-		const warnings = contactChangeWarnings(customer, field, newValue);
-		await Promise.all(warnings.map((message) => this.notifications.send(message).catch(() => undefined)));
-	}
-
 	private async recordAudit(previous: Customer, consumed: PendingContactChange): Promise<void> {
 		await this.audit.append({
-			id: `aud_${randomUUID()}`,
+			// By it the warning finds what was changed, should it not have gone yet.
+			id: ContactChangeNotices.lineOf(consumed),
 			actorUserId: previous.id,
 			targetUserId: previous.id,
 			audience: 'storefront',

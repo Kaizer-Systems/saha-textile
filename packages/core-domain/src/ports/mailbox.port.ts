@@ -12,7 +12,10 @@ import type {
 	MailboxFilterWrite,
 	MailboxSendAs,
 	MailboxVacation,
+	PurchaseOrder,
 } from '@saha-textile/contracts';
+
+import type { TransactionContext } from './transaction-manager.port';
 
 /** A mailbox the API may act on: its address and a way to get a fresh access token. */
 export interface MailboxCredentials {
@@ -81,6 +84,8 @@ export interface ImportedMail {
 	 * found again with `findByMessageId` instead of being imported twice.
 	 */
 	messageId: string;
+	/** When the customer wrote it: the mail's Date. The mailbox lists the mail by when it was placed. */
+	writtenAt: string;
 }
 
 /** Why a mailbox call failed, in words the API can act on. */
@@ -89,6 +94,31 @@ export class MailboxAccessRevoked extends Error {
 		super(`Google no longer allows access to ${address}`);
 		this.name = 'MailboxAccessRevoked';
 	}
+}
+
+/**
+ * The mail service refused the add-only key itself, or its right to this mailbox. Nothing was placed, so another way may
+ * carry the mail. `reason` is the service's own error code or status, never a key or a token.
+ */
+export class MailDropRefused extends Error {
+	constructor(readonly reason: string) {
+		super(`The mail service refused the add-only key: ${reason}`);
+		this.name = 'MailDropRefused';
+	}
+}
+
+/**
+ * Places mail in a mailbox of the shop's own domain with a key that may only add mail: it can't read, send or delete, and
+ * the mailbox need not be connected. Nobody can look with it whether an earlier mail arrived.
+ */
+export interface MailDropPort {
+	/** Where mail goes when no mailbox is chosen. */
+	readonly address: string;
+	/**
+	 * Places the mail in this address's Inbox, unread. `MailDropRefused` only when nothing was placed for certain. Once the
+	 * service says it has the mail, this never fails: a repeat would place it again. `id` is null when it gave none.
+	 */
+	place(address: string, mail: ImportedMail): Promise<{ id: string | null }>;
 }
 
 /**
@@ -197,12 +227,22 @@ export interface MailboxPort {
 	updateSignature(credentials: MailboxCredentials, address: string, html: string): Promise<void>;
 }
 
+/** What a call to Google can change of a mailbox's record. */
+export type MailboxNews = Partial<Pick<Mailbox, 'status' | 'lastSyncAt' | 'sendAs'>>;
+
 /** Mailboxes (`mailboxes`). The refresh token is not here: see `MailboxTokenStore`. */
 export interface MailboxRepository {
 	list(): Promise<Mailbox[]>;
 	findById(id: string): Promise<Mailbox | null>;
 	findByAddress(address: string): Promise<Mailbox | null>;
+	/** The whole mailbox, when it is connected or switched off. Joins the caller's step. */
 	save(mailbox: Mailbox): Promise<Mailbox>;
+	/**
+	 * Saves what Google said of a mailbox, and nothing else of it, only while it is still connected as `read` says: the
+	 * same sign-in, in the same state. Null when somebody switched it off or connected it again while Google was asked;
+	 * nothing is written then. Joins the caller's step.
+	 */
+	change(read: Mailbox, changes: MailboxNews): Promise<Mailbox | null>;
 }
 
 /** Who may open which mailbox (`mailboxAccess`). */
@@ -213,7 +253,7 @@ export interface MailboxAccessRepository {
 	version(mailboxId: string): Promise<number>;
 	/**
 	 * Replaces the whole list for one mailbox, only if it is still at `expectedVersion`. Returns the
-	 * new version, or null when someone else saved first (nothing is written then).
+	 * new version, or null when someone else saved first (nothing is written then). Runs in the caller's step.
 	 */
 	replaceForMailbox(
 		mailboxId: string,
@@ -239,23 +279,39 @@ export interface ClaimedContactMessage {
 	previous: ContactMessage['status'];
 }
 
+/** A Contact Us message that never arrived, and the moment the database deletes it. */
+export interface LeavingContactMessage {
+	id: string;
+	createdAt: string;
+	leavesAt: string;
+}
+
 /** Contact Us messages (`contactMessages`), deleted by the database 12 months after arrival. */
 export interface ContactMessageRepository {
 	save(message: ContactMessage): Promise<ContactMessage>;
 	findById(id: string): Promise<ContactMessage | null>;
 	/** A message with the same content hash since `since`, to skip a repeat. */
 	findRecentByHash(contentHash: string, since: string): Promise<ContactMessage | null>;
-	/** Queued or failed messages, and held ones whose time ran out, due another attempt, oldest first. */
-	listPending(limit: number): Promise<ContactMessage[]>;
+	/**
+	 * Queued or failed messages, and held ones whose time ran out, that were not tried since `since`. They take turns: the
+	 * one tried longest ago comes first, so a message that is refused every time never stands before the others.
+	 */
+	listPending(since: string, limit: number): Promise<ContactMessage[]>;
+	/** How many messages have not arrived yet, and what the newest try of any of them ended with. */
+	waiting(): Promise<{ count: number; lastError: string | null }>;
+	/** Messages that still wait, are deleted by the database within `withinMs`, and were not said to be (`saidLeaving`). */
+	listLeaving(withinMs: number, limit: number): Promise<LeavingContactMessage[]>;
+	/** Notes that the log has named these. */
+	saidLeaving(ids: readonly string[]): Promise<void>;
 	/**
 	 * Takes the message for one delivery attempt, `queued`/`failed` (or `sending` past its
-	 * `claimUntil`) → `sending`, held by `holder` for `forMs` of database time. One conditional
+	 * `claimUntil`) → `sending`, held by `holder` for `forMs` of database time, and notes the try (`triedAt`). One conditional
 	 * write, so of two copies asking at once exactly one gets it; null for the other.
 	 */
 	claim(id: string, holder: string, forMs: number): Promise<ClaimedContactMessage | null>;
 	/**
 	 * Saves the attempt's outcome and lets go of the message, only while `holder` still holds it.
-	 * Null when the hold ran out and another copy took the message over.
+	 * Null when the hold ran out and another copy took the message over. Joins the caller's step.
 	 */
 	settle(message: ContactMessage, holder: string): Promise<ContactMessage | null>;
 }
@@ -274,7 +330,7 @@ export interface StoredSavedReply {
 	updatedAt: string;
 }
 
-/** Saved replies (`savedReplies`). Content typed by staff; never mail content. */
+/** Saved replies (`savedReplies`). Content typed by staff; never mail content. A change joins the caller's step. */
 export interface SavedReplyRepository {
 	listShared(mailboxId: string): Promise<StoredSavedReply[]>;
 	listPersonal(adminUserId: string): Promise<StoredSavedReply[]>;
@@ -289,6 +345,18 @@ export interface SavedReplyRepository {
 
 /** Where a message waiting for Undo Send stands (C4). */
 export type OutboxStatus = 'queued' | 'sending' | 'sent' | 'cancelled' | 'uncertain' | 'failed' | 'gone';
+
+/**
+ * The purchase order that says a mail was sent. When the mail can't go after all, the order says again what it said
+ * before; one changed meanwhile (another `version`) is left alone.
+ */
+export interface MailedOrder {
+	id: string;
+	/** The order's version as it was saved with the mail. */
+	version: number;
+	/** When, how and by whom it was sent the last time; null for a draft. */
+	before: Pick<PurchaseOrder, 'sentAt' | 'sentVia' | 'sentBy'> | null;
+}
 
 /** A message waiting in Gmail's drafts until `sendAt`, so Undo can stop it. No message content here. */
 export interface OutboxItem {
@@ -307,7 +375,7 @@ export interface OutboxItem {
 	sentMessageId: string | null;
 	threadId: string | null;
 	/** For the audit row once sent: counts and the From address, never addresses typed in mail. */
-	meta: { from: string; recipients: number; reply: boolean };
+	meta: { from: string; recipients: number; reply: boolean; order?: MailedOrder };
 }
 
 /**
@@ -315,14 +383,21 @@ export interface OutboxItem {
  * two API instances never send the same message twice and Undo never races a send.
  */
 export interface MailboxOutboxRepository {
-	create(item: OutboxItem): Promise<OutboxItem>;
+	create(item: OutboxItem, context?: TransactionContext): Promise<OutboxItem>;
 	findById(id: string): Promise<OutboxItem | null>;
 	/** Moves up to `limit` due rows from queued to sending, one at a time, and returns them. */
 	claimDue(now: string, limit: number): Promise<OutboxItem[]>;
 	/** queued → cancelled; null when it already left the queue. */
-	cancel(id: string): Promise<OutboxItem | null>;
-	markSent(id: string, sent: { id: string; threadId: string }): Promise<void>;
-	setStatus(id: string, status: Exclude<OutboxStatus, 'sent'>, attemptsDelta?: number): Promise<void>;
+	cancel(id: string, context?: TransactionContext): Promise<OutboxItem | null>;
+	/** It went, once: false when it was marked before, by whoever looked it up first. */
+	markSent(id: string, sent: { id: string; threadId: string }, context?: TransactionContext): Promise<boolean>;
+	/** Moves a message on from where `from` read it: false for one that somebody else moved meanwhile, which stays as it is. */
+	setStatus(
+		from: OutboxItem,
+		status: Exclude<OutboxStatus, 'sent'>,
+		attemptsDelta?: number,
+		context?: TransactionContext,
+	): Promise<boolean>;
 	listByStatus(status: OutboxStatus, limit: number): Promise<OutboxItem[]>;
 	/** A row of this draft still waiting or being sent, so one draft is never queued twice. */
 	findActiveForDraft(mailboxId: string, draftId: string): Promise<OutboxItem | null>;

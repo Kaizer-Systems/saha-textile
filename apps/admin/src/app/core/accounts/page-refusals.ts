@@ -1,5 +1,6 @@
 import { purchaseWords } from '@core/purchasing/purchase-refusal';
 import { placedRecordKey, placeRefusalKey } from '@shared/util/place-refusal';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 import { type RefusalWords, apiSentence, refusalWords } from './books-refusal';
 
@@ -15,6 +16,12 @@ export const SETUP_NAMED: Readonly<Record<string, string>> = {
 	stale_revision: 'ship_err_stale_revision',
 	supplier_side_unavailable: 'pur_problem_part_not_set_up',
 	welcome_coupon_taken: 'cpn_problem_welcome_coupon_taken',
+};
+
+/** Refusals of the paper invoice books whose words are not under `pbk_problem_<code>`. */
+export const PAPER_BOOKS_NAMED: Readonly<Record<string, string>> = {
+	paper_book_not_found: 'location_problem_not_found',
+	stale_revision: 'ship_err_stale_revision',
 };
 
 /** Refusals of the Insights pages whose words are not under `ins_problem_<code>`. */
@@ -36,6 +43,7 @@ export const LOCATIONS_NAMED: Readonly<Record<string, string>> = {
 export const PAGE_BUILDER_NAMED: Readonly<Record<string, string>> = {
 	ends_before_start: 'pb_go_live_ends_before_start',
 	hand_back_refused: 'pb_go_live_hand_back',
+	stale_revision: 'ship_err_stale_revision',
 	starts_in_past: 'pb_go_live_starts_in_past',
 };
 
@@ -76,7 +84,15 @@ export const MAILBOXES_NAMED: Readonly<Record<string, string>> = {
 	mailbox_right_missing_settings: 'inbox_settings_no_right',
 	message_needed: 'inbox_vacation_need_message',
 	signature_has_pictures: 'inbox_signature_pictures',
+	stale_revision: 'ship_err_stale_revision',
 	too_many_saved_replies: 'inbox_reply_too_many',
+};
+
+/** Refusals of the Media pages whose words are not under `media_refused_<code>`. */
+export const MEDIA_NAMED: Readonly<Record<string, string>> = {
+	rename_waits: 'file_name_rename_waits',
+	zip_empty: 'fm_zip_empty',
+	zip_not_ready: 'fm_zip_link_gone',
 };
 
 type Words = Pick<TranslocoService, 'translate'>;
@@ -105,6 +121,14 @@ export const SETUP_PAGES: RefusingPages = {
 	calls: /\/admin\/((coupons|zones|order-settings)(\/|\?|$)|businesses(\/[^/?]+(\/(standing|zone|ledger|documents\/.+|set-off-setting|balances))?)?(\?|$))/,
 	failed: 'ord_action_failed',
 	also: purchaseWords,
+};
+
+/** Settings › Document numbering › Paper invoice books, and a book's leaves. */
+export const PAPER_BOOK_PAGES: RefusingPages = {
+	prefix: 'pbk_problem_',
+	named: PAPER_BOOKS_NAMED,
+	calls: /\/admin\/paper-books(\/|\?|$)/,
+	failed: 'ord_action_failed',
 };
 
 export const INSIGHTS_PAGES: RefusingPages = {
@@ -154,15 +178,34 @@ export const MAILBOXES_PAGES: RefusingPages = {
 	failed: 'inbox_gmail_unavailable',
 };
 
-/** Every group, for a call's address (`pageCallWords`). */
+/** Settings › Image profiles. */
+export const IMAGE_PROFILE_PAGES: RefusingPages = {
+	prefix: 'profile_error_',
+	named: {},
+	calls: /\/admin\/media\/profiles(\/|\?|$)/,
+	failed: 'profile_error_unknown',
+};
+
+/** The Media page and every upload, a swatch cut from a photo, the home page's banners and the shop's YouTube videos. */
+export const MEDIA_PAGES: RefusingPages = {
+	prefix: 'media_refused_',
+	named: MEDIA_NAMED,
+	calls: /\/admin\/(media|content-blocks|youtube)(\/|\?|$)/,
+	failed: 'fm_action_failed',
+};
+
+/** Every group, for a call's address (`pageCallWords`); the first that fits is used. */
 const PAGES: readonly RefusingPages[] = [
 	SETUP_PAGES,
+	PAPER_BOOK_PAGES,
 	INSIGHTS_PAGES,
 	LOCATIONS_PAGES,
 	PAGE_BUILDER_PAGES,
 	REPORTS_PAGES,
 	DOCUMENT_FORMATS_PAGES,
 	MAILBOXES_PAGES,
+	IMAGE_PROFILE_PAGES,
+	MEDIA_PAGES,
 ];
 
 /**
@@ -181,9 +224,13 @@ export function pageWords(error: unknown, transloco: Words, pages: RefusingPages
 	return also ?? (placed ? say(placed) : null);
 }
 
-/** `pageWords`, else the API's own sentence for a code this admin doesn't know, else that the step `failed`. */
+/**
+ * `pageWords`, else the words every page has for the code, else the API's own sentence for a code this admin doesn't know,
+ * else that the step `failed`.
+ */
 export function pageProblem(error: unknown, transloco: Words, pages: RefusingPages, failed = pages.failed): string {
-	return pageWords(error, transloco, pages) ?? apiSentence(error, transloco.translate(failed));
+	const said = pageWords(error, transloco, pages) ?? saidRefusal(error, transloco);
+	return said ?? apiSentence(error, transloco.translate(failed));
 }
 
 /** Why a step or a read was refused, as a word key and its values, for a page that keeps it on screen; else `failed`. */

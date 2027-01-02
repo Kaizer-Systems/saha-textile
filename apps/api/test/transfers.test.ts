@@ -1,17 +1,19 @@
 import type { BadRequestException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { StockTransfer } from '@saha-textile/contracts';
-import { StockMovementRefusedError } from '@saha-textile/core-domain';
+import { HSN_RATES, StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import type { EWayBillChange } from '../src/edocs/edocs.service';
+import type { LedgerService } from '../src/ledger/ledger.service';
 import { TransfersController } from '../src/transfers/transfers.controller';
 import { TransfersModule } from '../src/transfers/transfers.module';
 import { TransfersService } from '../src/transfers/transfers.service';
 import { dateRulesCopy } from './date-rules-copy';
 import { refusedDay } from './date-rules-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { mostAtOnce } from './most-at-once';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('tr_problem_');
@@ -157,6 +159,8 @@ function setup(
 		dates?: Parameters<typeof dateRulesCopy>[0];
 		/** The stock store refusing a move: someone took the pieces between the check and it. */
 		moveRefused?: Error;
+		/** What a location was at a moment; nothing else is known of any when left out. */
+		versionAt?: (id: string, at: string) => Promise<object | null>;
 	} = {},
 ) {
 	const store = new Map<string, StockTransfer>();
@@ -260,7 +264,7 @@ function setup(
 			list: vi.fn(async () => ({ items: [FACTS['v_kan'], FACTS['v_mul'], FACTS['v_odd']], total: 3 })),
 		} as never,
 		{ save: async (hold: Record<string, unknown>) => void holds.push(hold) } as never,
-		{ list: async () => LOCATIONS } as never,
+		{ list: async () => LOCATIONS, versionAt: options.versionAt ?? (async () => null) } as never,
 		{
 			getRegistration: async (id: string) => REGISTRATIONS.find((r) => r.id === id) ?? null,
 			findRegistrationByGstin: async (gstin: string) => REGISTRATIONS.find((r) => r.gstin === gstin) ?? null,
@@ -581,6 +585,31 @@ describe('packing and dispatch (N5)', () => {
 		expect(s.audit.slice(-2)).toEqual(['transfer.pack', 'transfer.pack']);
 	});
 
+	it('refuses a step from a page opened before somebody else saved the transfer, in words', async () => {
+		const s = setup();
+		const changed = { status: 409, response: { message: 'transfer_changed' } };
+		const asked = await s.service.request(ask(), s.principal, NOW);
+		for (const approve of [true, false])
+			await expect(
+				s.service.decide(asked.id, { approve, reason: 'Needed here', version: 9 }, s.principal, NOW),
+			).rejects.toMatchObject(changed);
+		const older = await packing(s);
+		const kept = await s.service.pack(older.id, pack(older, { dispatch: false }), s.principal, NOW);
+		for (const dispatch of [true, false])
+			await expect(s.service.pack(older.id, pack(older, { dispatch }), s.principal, NOW)).rejects.toMatchObject(
+				changed,
+			);
+		const { version } = older;
+		await expect(
+			s.service.cancel(older.id, { reason: 'Not needed', version }, s.principal, NOW),
+		).rejects.toMatchObject(changed);
+		await s.service.pack(older.id, pack(kept), s.principal, NOW);
+		const lines = older.lines.map(({ lineId, quantity }) => ({ lineId, arrived: quantity, damaged: 0, note: '' }));
+		await expect(
+			s.service.receive(older.id, { lines, short: 'carrier_claim', version }, s.principal, NOW),
+		).rejects.toMatchObject(changed);
+	});
+
 	it('dispatches within one GSTIN: layers leave oldest first at the sender, a delivery challan, transit in the books', async () => {
 		const s = setup();
 		const t = await packing(s);
@@ -615,7 +644,7 @@ describe('packing and dispatch (N5)', () => {
 		const t = await packing(s);
 		const sent = await s.service.pack(t.id, pack(t), s.principal, NOW);
 		expect(sent.status).toBe('in_transit');
-		expect((await s.service.view(t.id, s.principal)).ewayBillFromINR).toBeNull();
+		expect(await s.service.view(t.id, s.principal)).toMatchObject({ ewayBillFromINR: null, ewayBillNeeded: false });
 		const stock = await s.service.stockByLocation(
 			{ chip: 'all', page: 1, pageSize: 20 } as never,
 			s.principal,
@@ -661,6 +690,57 @@ describe('packing and dispatch (N5)', () => {
 		await s.service.request(ask(), s.principal, NOW);
 		const asked = [...s.store.values()].find((x) => x.status === 'requested') as StockTransfer;
 		await expect(s.service.pack(asked.id, pack(asked), s.principal, NOW)).rejects.toThrow('transfer_not_packing');
+	});
+
+	it('needs no e-way bill for a consignment of exactly the limit, and one a paisa above it, on a challan and an invoice', async () => {
+		// Two sarees cost ₹8,200; a branch invoice adds 5% to them.
+		for (const [toLocationId, value] of [
+			['loc_sl', 8_200],
+			['loc_aga', 8_610],
+			['loc_wb2', 8_610],
+		] as const) {
+			const at = setup({ threshold: value });
+			const free = await packing(at, ask({ toLocationId }));
+			expect(await at.service.view(free.id, at.principal)).toMatchObject({
+				ewayBillFromINR: value,
+				ewayValueINR: value,
+				ewayBillNeeded: false,
+			});
+			expect((await at.service.pack(free.id, pack(free), at.principal, NOW)).status).toBe('in_transit');
+			// Once it has left, its papers say the same.
+			expect((await at.service.view(free.id, at.principal)).ewayBillNeeded).toBe(false);
+
+			const over = setup({ threshold: value - 0.01 });
+			const held = await packing(over, ask({ toLocationId }));
+			expect((await over.service.view(held.id, over.principal)).ewayBillNeeded).toBe(true);
+			await expect(over.service.pack(held.id, pack(held), over.principal, NOW)).rejects.toThrow(
+				'transfer_cannot_dispatch:eway_bill_missing',
+			);
+			const sent = await over.service.pack(
+				held.id,
+				pack(held, { ewayBillNumber: '341012345678' }),
+				over.principal,
+				NOW,
+			);
+			expect((await over.service.view(sent.id, over.principal)).ewayBillNeeded).toBe(true);
+		}
+	});
+
+	it('judges two lines of one item on the invoice itself, whose second line draws on a dearer layer', async () => {
+		const s = setup({ threshold: 8_500 });
+		const line = { variantId: 'v_kan', quantity: 1 };
+		const t = await packing(s, ask({ toLocationId: 'loc_aga', lines: [line, line] }));
+		const { stock } = s.service as unknown as { stock: { consumeLayer: (id: string, q: number) => Promise<void> } };
+		stock.consumeLayer = async (id, quantity) => {
+			s.layers['v_kan'] = (s.layers['v_kan'] as { id: string; quantityRemaining: number }[]).map((layer) =>
+				layer.id === id ? { ...layer, quantityRemaining: layer.quantityRemaining - quantity } : layer,
+			);
+		};
+		// Each alone would take the ₹4,000 layer: ₹8,400 with tax. Together they come to ₹8,610.
+		expect(await s.service.view(t.id, s.principal)).toMatchObject({ ewayValueINR: 8_400, ewayBillNeeded: false });
+		await expect(s.service.pack(t.id, pack(t), s.principal, NOW)).rejects.toThrow(
+			'transfer_cannot_dispatch:eway_bill_missing',
+		);
 	});
 
 	it('prints the HSN the piece is sold under when it leaves, not the one it was asked for with (R5-08)', async () => {
@@ -1163,13 +1243,39 @@ describe('the transfer’s print (N7, N8)', () => {
 				doc: 'deliveryChallan',
 				id: sent.id,
 				locationId: 'loc_bar',
-				issuedAt: sent.createdAt,
+				issuedAt: NOW.toISOString(),
 			}),
 		]);
 		expect(cross.sellers).toEqual([expect.objectContaining({ doc: 'taxInvoice', locationId: 'loc_bar' })]);
 		const far = setup({ scope: { all: false, ids: ['loc_nogst'] } });
 		far.store.set('t', gone);
 		await expect(far.service.print('t', far.principal)).rejects.toThrow('location_out_of_scope');
+	});
+
+	it('prints both shops as they were when the goods left, however often either has moved since', async () => {
+		const versionAt = vi.fn(async (id: string, at: string) => ({
+			...LOCATIONS.find((l) => l.id === id),
+			name: `${id} of ${at.slice(0, 10)}`,
+			address: `${id} old road`,
+			city: 'Kolkata',
+			pin: '700001',
+		}));
+		const s = setup({ versionAt });
+		const asked = await packing(s);
+		const sent = await s.service.pack(asked.id, pack(asked), s.principal, new Date('2026-11-25T06:30:00.000Z'));
+		s.store.set(sent.id, { ...sent, createdAt: '2026-11-20T06:30:00.000Z' });
+		await s.service.print(sent.id, s.principal);
+		const left = '2026-11-25T06:30:00.000Z';
+		expect(versionAt.mock.calls).toEqual([
+			['loc_bar', left],
+			['loc_sl', left],
+		]);
+		expect(s.printed[0]![1]).toMatchObject({
+			values: { purpose: expect.stringContaining('from loc_bar of 2026-11-25 to our own loc_sl of 2026-11-25') },
+			parties: { consignee: { lines: ['loc_sl of 2026-11-25', 'loc_sl old road, Kolkata, 700001'] } },
+		});
+		// The sender's own details are those of that moment too, not of the day the transfer was asked for.
+		expect(s.sellers).toEqual([expect.objectContaining({ locationId: 'loc_bar', issuedAt: left })]);
 	});
 });
 
@@ -1305,7 +1411,31 @@ describe('States and GSTINs (REQUEST-37)', () => {
 		expect([doc, data.taxHeading]).toEqual(['taxInvoice', 'CGST + SGST']);
 	});
 
-	it('wants the e-way bill when the branch invoice with its tax reaches the limit, though the cost alone is below it', async () => {
+	it('keeps each line’s rate and tax with the invoice, so a rate list corrected later never parts a reprint’s lines from its totals', async () => {
+		const s = setup();
+		const t = await packing(s, ask({ toLocationId: 'loc_aga' }));
+		const sent = await s.service.pack(t.id, pack(t), s.principal, NOW);
+		const { lineId } = sent.lines[0]!;
+		expect(sent.branchInvoice?.lines).toEqual([{ lineId, ratePercent: 5, igstINR: 410, cgstINR: 0, sgstINR: 0 }]);
+		await s.service.print(sent.id, s.principal);
+		const corrected = HSN_RATES.entries.map((entry) => ({ ...entry, ratePercent: 12 }));
+		const list = vi.spyOn(hsnRateTemplates, 'ruleSetEntries').mockResolvedValue(corrected);
+		try {
+			await s.service.print(sent.id, s.principal);
+			// One from before the lines were kept is worked out from the list as it stands, as ever.
+			s.store.set(sent.id, { ...sent, branchInvoice: { ...sent.branchInvoice!, lines: undefined } });
+			await s.service.print(sent.id, s.principal);
+		} finally {
+			list.mockRestore();
+		}
+		const papers = s.printed.map(([, data]) => data as { rows: { cells: Record<string, string> }[] });
+		const taxed = papers.map(({ rows }) => [rows[0]!.cells['gstRate'], rows[0]!.cells['amount']]);
+		expect(taxed[1]).toEqual(taxed[0]);
+		expect(taxed.map(([rate]) => rate)).toEqual(['5%', '5%', '12%']);
+		expect(papers[1]).toEqual(papers[0]);
+	});
+
+	it('wants the e-way bill when the branch invoice with its tax is above the limit, though the cost alone is below it', async () => {
 		// Cost 8,200 is under 8,500; with 5% IGST the consignment is 8,610.
 		const s = setup({ threshold: 8_500 });
 		const t = await packing(s, ask({ toLocationId: 'loc_aga' }));
@@ -1314,6 +1444,7 @@ describe('States and GSTINs (REQUEST-37)', () => {
 			crossGstin: true,
 			estimatedValueINR: 8_200,
 			ewayValueINR: 8_610,
+			ewayBillNeeded: true,
 		});
 		await expect(s.service.pack(t.id, pack(t), s.principal, NOW)).rejects.toThrow(
 			'transfer_cannot_dispatch:eway_bill_missing',
@@ -1580,6 +1711,11 @@ describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW
 			expect(await refusedDay(s.service.enterEWayBill(sent.id, write(patch), s.principal, NOW))).toMatchObject({
 				code,
 			});
+		// The refusal names what the end is measured from, so its words can say "before it was made".
+		const endsFirst = write({ ewayBillValidUntil: '2026-11-24T05:30:00.000Z' });
+		await expect(s.service.enterEWayBill(sent.id, endsFirst, s.principal, NOW)).rejects.toMatchObject({
+			response: { issues: [{ params: { event: 'ewb_made', boundary: '2026-11-24T05:30:00.000Z' } }] },
+		});
 		await expect(
 			s.service.enterEWayBill(
 				sent.id,
@@ -1718,6 +1854,15 @@ describe('turning a transfer round (brief "Refunds, fees and draft entries" B7-E
 		await expect(s.service.undo(t.id, undo(done), s.principal, NOW)).rejects.toThrow('transfer_not_in_transit');
 	});
 
+	it('asks the books one thing at a time, since the step has one session', async () => {
+		const s = setup();
+		const t = await inTransit(s);
+		const ledger = Reflect.get(s.service, 'ledger') as Pick<LedgerService, 'dayOpenFor' | 'voucherByKey'>;
+		const most = mostAtOnce(ledger, 'dayOpenFor', 'voucherByKey');
+		await s.service.undo(t.id, undo(t), s.principal, NOW);
+		expect(most()).toBe(1);
+	});
+
 	it('"Return to sender" is dated the day they came back, from the day they left to today, with how they came', async () => {
 		const s = setup();
 		const t = await inTransit(s);
@@ -1831,9 +1976,11 @@ describe('turning a transfer round (brief "Refunds, fees and draft entries" B7-E
 		expect(page.back).toEqual({
 			route: 'challan',
 			nextNumber: 'TR/26-27/000099',
+			rates: [],
 			lines: [
 				{
 					lineId: got.lines[0]!.lineId,
+					hsn: '5007',
 					received: 2,
 					free: 2,
 					most: 2,
@@ -1981,7 +2128,10 @@ describe('turning a transfer round (brief "Refunds, fees and draft entries" B7-E
 			ratePercent: 5,
 		};
 		s.store.set(got.id, { ...got, crossGstin: true, branchInvoice: invoice });
-		expect((await s.service.view(got.id, s.principal)).back!.route).toBe('igst');
+		const igst = (await s.service.view(got.id, s.principal)).back!;
+		expect([igst.route, igst.lines[0]!.hsn]).toEqual(['igst', '5007']);
+		// The rates of its own HSN's chapter in force today, so the pop-up judges the e-way bill limit with the tax; no others.
+		expect(igst.rates.map((rate) => [rate.code, rate.ratePercent])).toEqual([['50', 5]]);
 		s.store.set(got.id, { ...got, crossGstin: true, branchInvoice: { ...invoice, toGstin: '19DBYPS6736R2ZY' } });
 		expect((await s.service.view(got.id, s.principal)).back!.route).toBe('cgst_sgst');
 	});

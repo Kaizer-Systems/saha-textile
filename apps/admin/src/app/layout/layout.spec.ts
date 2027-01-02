@@ -7,6 +7,8 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { bellReads } from '@core/bell/bell-reads.testing';
+import { ImportRuns } from '@core/file-imports/import-runs';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { LoaderStore } from '@core/state/loader.store';
@@ -86,6 +88,21 @@ vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 	},
 }));
 
+// 2 Jan 2027: files that are brought in have tests of their own (`import-bell.spec.ts`); nothing is told of any here.
+vi.mock('@core/file-imports/file-imports.gateway', async (original) => ({
+	...(await original<object>()),
+	injectImportsToTellQuery: () => ({ data: () => undefined }),
+}));
+
+const keyedLate = signal<{ count: number } | undefined>(undefined);
+const keyedLateAsked = vi.hoisted(() => ({ enabled: (() => false) as () => boolean }));
+vi.mock('@core/accounts/keyed-late.gateway', () => ({
+	injectKeyedLateWaitingQuery: (enabled: () => boolean) => {
+		keyedLateAsked.enabled = enabled;
+		return { data: keyedLate };
+	},
+}));
+
 const bare = <T>(type: new () => T, providers: unknown[] = []) => {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -99,6 +116,7 @@ const bare = <T>(type: new () => T, providers: unknown[] = []) => {
 				},
 			},
 			{ provide: QueryClient, useValue: { invalidateQueries: () => Promise.resolve() } },
+			{ provide: ImportRuns, useValue: {} },
 			{
 				provide: StockGateway,
 				useValue: {
@@ -108,6 +126,7 @@ const bare = <T>(type: new () => T, providers: unknown[] = []) => {
 					},
 				},
 			},
+			bellReads().provider,
 			...(providers as never[]),
 		] as never[],
 	});
@@ -173,6 +192,15 @@ describe('shell pieces', () => {
 		expect(menu.setGroupBadge).toHaveBeenLastCalledWith(24, 4);
 		expect(menu.setBadge).toHaveBeenLastCalledWith('/stock/approvals', 4);
 		stockAlerts.set(undefined);
+		// Accounts › Keyed late: what is still to look at, for whoever may see the books.
+		expect(menu.setBadge).toHaveBeenCalledWith('/accounts/keyed-late', 0);
+		expect(keyedLateAsked.enabled()).toBe(false);
+		permissions.set(['accounts.index']);
+		expect(keyedLateAsked.enabled()).toBe(true);
+		keyedLate.set({ count: 6 });
+		TestBed.tick();
+		expect(menu.setBadge).toHaveBeenLastCalledWith('/accounts/keyed-late', 6);
+		keyedLate.set(undefined);
 		// Products › Drafts: your drafts, counted once you may see products.
 		permissions.set(['product.index']);
 		TestBed.tick();

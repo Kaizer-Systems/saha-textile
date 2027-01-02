@@ -1,5 +1,5 @@
 import { SECTION_COMMON_DEFAULTS } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
 import {
@@ -16,6 +16,7 @@ import { MongoFaqRepository } from '../src/repositories/content.repository';
 import { MongoInventoryRepository } from '../src/repositories/inventory.repository';
 import { MongoLanguageCoverageRepository } from '../src/repositories/language-coverage.repository';
 import { MongoSearchOutboxRepository } from '../src/repositories/search-outbox.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv, insertRaw, runPrefix } from './mongo-test-env';
 
 /**
@@ -135,6 +136,29 @@ describe.runIf(hasMongoEnv())('language coverage and older rows (rs0)', () => {
 			.exec();
 		expect(after?.title).toEqual({ en: 'Silk' });
 		expect(after?.media.altOverrides).toEqual({ med_1: { en: 'one' }, med_2: null, med_3: 'plain' });
+	});
+
+	it('keeps what somebody saves in a product while its words in a language are erased', async () => {
+		const size = { code: 'size', label: { en: 'Size', zz: 'Zize' }, terms: [] };
+		const colour = { code: 'colour', label: { en: 'Colour', zz: 'Zolour' }, terms: [] };
+		const _id = `${P}busy`;
+		await insertRaw(ProductModel as never, {
+			...{ _id, type: 'simple', sku: `${P}B`, slug: `${P}b`, title: { en: 'Busy' } },
+			optionGroups: [size],
+		});
+		const begin = MongoTransactionManager.prototype.withTransaction;
+		const spy = vi.spyOn(MongoTransactionManager.prototype, 'withTransaction');
+		spy.mockImplementationOnce(async function (this: MongoTransactionManager, work) {
+			await ProductModel.collection.updateOne({ _id } as never, { $set: { optionGroups: [size, colour] } });
+			return begin.call(this, work) as never;
+		});
+		await coverage.erase('zz');
+		spy.mockRestore();
+		const after = await ProductModel.collection.findOne({ _id } as never);
+		expect(after?.optionGroups).toEqual([
+			{ ...size, label: { en: 'Size' } },
+			{ ...colour, label: { en: 'Colour' } },
+		]);
 	});
 
 	it('creates a session with its last activity and lock times', async () => {

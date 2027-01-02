@@ -10,6 +10,7 @@ export const SANDBOX_RUNTIME_COLLECTIONS: readonly string[] = [
 	'authRateLimits',
 	'sandboxOutbox',
 	'searchOutbox',
+	'searchRequestLists',
 ];
 
 const gzipped = (path: string) => path.endsWith('.gz');

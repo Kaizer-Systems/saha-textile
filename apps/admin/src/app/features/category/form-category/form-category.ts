@@ -14,10 +14,12 @@ import { ActiveLanguages } from '@core/i18n/active-languages';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { BlogService } from '@data-access/services/blog.service';
 import { CategoryService } from '@data-access/services/category.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askYesNo } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -26,8 +28,11 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
-import type { AdminCategoryRow, AdminCategoryWrite, BlogCategory } from '@saha-textile/contracts';
+import type { AdminCategoryRow, AdminCategoryUpdate, BlogCategory } from '@saha-textile/contracts';
 
 const LANGUAGE_FIELDS = ['name', 'description', 'seo_title', 'seo_description'];
 
@@ -57,6 +62,8 @@ const picked = (id: unknown): string | null => (id ? String(id) : null);
 		Button,
 		TranslocoModule,
 		RouterLink,
+		ReadFailed,
+		RecordMissing,
 	],
 })
 export class FormCategory {
@@ -72,6 +79,11 @@ export class FormCategory {
 	private transloco = inject(TranslocoService);
 	private modals = inject(NgbModal);
 	private shipping = inject(ShippingGateway);
+
+	readonly returnableOptions = translatedOptions(() => [
+		{ value: 'yes', key: 'yes' },
+		{ value: 'no', key: 'no' },
+	]);
 	/** "Used by 214 products: 209 inherit these values, 5 set their own" (brief cat01); null when unknown. */
 	readonly shippingUsage = signal<{ products: number; ownCharges: number } | null>(null);
 	/** This category's own exception per zone, for the "Shipping rules" row (brief cat01). */
@@ -88,7 +100,10 @@ export class FormCategory {
 	/** The version each chosen picture shows, by photo id (R4-1; media step 4d). */
 	private imageVersions: Record<string, string> = {};
 	public id: string;
+	/** `updatedAt` of the category the form was filled from, which its save names. */
+	private copy: string | null = null;
 
+	readonly opened = new OpenedRecord();
 	readonly locales = inject(ActiveLanguages).list();
 	readonly fields: LocalizedFields;
 	/** The tree beside this form follows its language. */
@@ -142,9 +157,11 @@ export class FormCategory {
 				.pipe(
 					switchMap((params) =>
 						params['id']
-							? this.blogs
-									.getTerms('categories')
-									.pipe(map((rows) => rows.find((row) => row.id === params['id']) ?? null))
+							? this.opened.read(
+									this.blogs
+										.getTerms('categories')
+										.pipe(map((rows) => rows.find((row) => row.id === params['id']) ?? null)),
+								)
 							: of(null),
 					),
 					takeUntil(this.destroy$),
@@ -159,15 +176,17 @@ export class FormCategory {
 			.pipe(
 				switchMap((params) => {
 					if (!params['id']) return of();
-					return this.categoryService
-						.getCategoryRows()
-						.pipe(map((rows) => rows.find((row) => row.id == params['id']) ?? null));
+					return this.opened.read(
+						this.categoryService
+							.getCategoryRows()
+							.pipe(map((rows) => rows.find((row) => row.id == params['id']) ?? null)),
+					);
 				}),
 				takeUntil(this.destroy$),
 			)
 			.subscribe((row) => {
-				if (!row) return;
 				this.id = row.id;
+				this.copy = row.updatedAt;
 				this.savedHsn = row.hsnCode ?? null;
 				this.form.patchValue({
 					slug: row.slug,
@@ -185,6 +204,8 @@ export class FormCategory {
 					category_image_id: row.image?.id ?? '',
 					category_icon_id: row.icon?.id ?? '',
 				});
+				// A picture chosen for the category open before this one, and not saved, says nothing about this one's.
+				this.form.markAsPristine();
 				this.imageVersions = { ...(row.imageVersions ?? {}) };
 				this.category = {
 					...this.category,
@@ -239,6 +260,7 @@ export class FormCategory {
 
 	private loadBlog(row: BlogCategory) {
 		this.id = row.id;
+		this.copy = row.updatedAt ?? null;
 		this.form.patchValue({ slug: row.slug, status: row.status === 'live' });
 		this.fields.load({ name: row.name, description: row.description });
 	}
@@ -296,6 +318,7 @@ export class FormCategory {
 		if (!Array.isArray(value)) {
 			this.keepVersion(data);
 			this.form.controls['category_image_id'].setValue(data ? data.id : '');
+			this.form.controls['category_image_id'].markAsDirty();
 		}
 	}
 
@@ -304,6 +327,7 @@ export class FormCategory {
 		if (!Array.isArray(value)) {
 			this.keepVersion(data);
 			this.form.controls['category_icon_id'].setValue(data ? data.id : '');
+			this.form.controls['category_icon_id'].markAsDirty();
 		}
 	}
 
@@ -336,7 +360,17 @@ export class FormCategory {
 		});
 	}
 
+	/**
+	 * A picture somebody chose or took off here. Any other is left out, and stays as it is saved: one that can't be
+	 * shown (deleted from the library, or still being made ready) reads as none, and would be taken off unseen.
+	 */
+	private pickedPicture(name: 'category_image_id' | 'category_icon_id'): string | null | undefined {
+		const control = this.form.controls[name];
+		return control.dirty ? picked(control.value) : undefined;
+	}
+
 	submit() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		const name = this.fields.text('name');
 		const english = name['en']?.trim();
@@ -354,7 +388,7 @@ export class FormCategory {
 		const parent = raw['parent_id'];
 		const also = raw['also_under'];
 		const hsn = String(raw['hsn_code'] ?? '').trim() || null;
-		const body: AdminCategoryWrite = {
+		const body: AdminCategoryUpdate = {
 			hsnCode: hsn,
 			returnable: raw['returnable'] !== 'no',
 			shipping: {
@@ -374,9 +408,10 @@ export class FormCategory {
 			slug: String(raw['slug']),
 			parentId: typeof parent === 'string' && parent ? parent : null,
 			alsoUnder: Array.isArray(also) ? also.map(String) : [],
-			imageId: picked(raw['category_image_id']),
-			iconId: picked(raw['category_icon_id']),
+			imageId: this.pickedPicture('category_image_id'),
+			iconId: this.pickedPicture('category_icon_id'),
 			imageVersions: this.imageVersions,
+			expectedUpdatedAt: this.copy,
 		};
 		// F03: a changed HSN on a saved category first asks about the products that follow it.
 		if (this.id && hsn !== this.savedHsn) {
@@ -388,7 +423,7 @@ export class FormCategory {
 		this.send(body);
 	}
 
-	private send(body: AdminCategoryWrite) {
+	private send(body: AdminCategoryUpdate) {
 		this.categoryService.saveCategory(this.id ?? null, body).subscribe({
 			next: ({ hsnWithoutRate }) => {
 				void this.queryClient.invalidateQueries({ queryKey: ['categories'] });
@@ -403,7 +438,10 @@ export class FormCategory {
 					);
 				void this.router.navigateByUrl('/category');
 			},
-			error: () => this.notifier.showError(this.transloco.translate('category_rejected')),
+			error: (error: unknown) => {
+				// The notice of the failed call says a reason that has words.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('category_rejected'));
+			},
 		});
 	}
 
@@ -423,6 +461,7 @@ export class FormCategory {
 			description: this.fields.text('description'),
 			slug,
 			status: raw['status'] ? ('live' as const) : ('draft' as const),
+			expectedUpdatedAt: this.copy,
 		};
 		this.blogs.saveTerm('categories', this.id ?? null, body).subscribe({
 			next: () => {
@@ -433,7 +472,7 @@ export class FormCategory {
 			error: (error: unknown) => {
 				const gaps = gapsFromError(error);
 				if (!gaps.length) {
-					this.notifier.showError(this.transloco.translate('category_rejected'));
+					if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('category_rejected'));
 					return;
 				}
 				goLiveToast(

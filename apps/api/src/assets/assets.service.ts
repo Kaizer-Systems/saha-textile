@@ -9,6 +9,7 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
+	type DateStamp,
 	type FixedAssetCreate,
 	FixedAssetWrite,
 	type AssetCorrection,
@@ -38,6 +39,7 @@ import {
 	correctionKey,
 	correctionLines,
 	creditNoteDeadline,
+	dayBefore,
 	depreciationToDay,
 	disposalFigures,
 	disposalKey,
@@ -47,6 +49,7 @@ import {
 	FIXED_ASSETS_GROUP,
 	istDay,
 	mistakenAssetLedgers,
+	monthEnd,
 	monthPlus,
 	monthsBehind,
 	monthsFrom,
@@ -73,6 +76,7 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { payingChart } from '../cash/cash-books';
+import { CashPayments } from '../cash/cash-payments';
 import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
 import { BooksViewDays } from '../date-rules/books-view-days';
@@ -92,6 +96,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { mayPostWhenClosed } from '../ledger/may-post';
+import { refuseOthersCashBox } from '../returns/refund-cash-box';
 import {
 	carriesRun,
 	chargedInBooks,
@@ -106,13 +111,6 @@ import {
 const refuse = (code: string, params?: Record<string, string>) =>
 	new BadRequestException(accountsRefusal(code, params));
 const previousMonth = (month: string) => monthPlus(month, -1);
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
-
-/** "2026-04-01" → "2026-03-31". */
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /** Whether a group is Fixed assets or sits within it (by the chart's system key, never a name). */
 const underFixedAssets = (chart: Pick<ChartOfAccounts, 'groups'>) => {
@@ -134,6 +132,8 @@ interface DueRow {
 
 /** What a disposal will post, worked out before anything is written. */
 interface DisposalPlan {
+	/** The day typed and how late, for Accounts › Keyed late. */
+	stamp: DateStamp | null;
 	depreciation: DisposalDepreciation;
 	figures: AssetDisposalFigures;
 	/** The registration its GST is reported under; null without GST. */
@@ -156,6 +156,19 @@ const goneOn = (asset: FixedAsset): string | null => asset.disposal?.bookedOn ??
  */
 /** How many tags a new asset tries when others are being added at the same moment. */
 const TAG_ATTEMPTS = 5;
+
+const tagTaken = (error: unknown): boolean => error instanceof Error && error.message === 'fixed_asset_tag_taken';
+
+/** A new asset judged and complete but for its tag, which it gets as it is saved. */
+export interface NewAsset {
+	id: string;
+	write: FixedAssetWrite;
+	opening: { accumulatedPaise: number; depreciatedThrough: string | null };
+	assetLedgerId: string;
+	by: string | null;
+	/** A-22: the signed-in person may post into a month closed for staff. */
+	mayPost: boolean;
+}
 
 @Injectable()
 export class AssetsService {
@@ -189,6 +202,8 @@ export class AssetsService {
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 		/** A day only looked at: not after today, nor before the books and their oldest entry. */
 		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
+		/** R4-18: an asset is bought out of, and sold into, only a cash box of a location the person works at. */
+		@Inject(CashPayments) private readonly cash: Pick<CashPayments, 'leaves'> | null = null,
 	) {}
 
 	/** The day the company's books start (Settings › Company), when set. */
@@ -228,8 +243,10 @@ export class AssetsService {
 	 * H5: an asset line of a posted expense bill added to the register: its purchase is already in the books (the bill),
 	 * with its kind's Schedule II life, tax rate and the suggested residual. One put to use before the books start (an
 	 * old bill entered now) first comes into any books by this bill, so the earlier ones charged nothing on it.
+	 *
+	 * Everything is read and checked here, before the bill's step; `addForBill` then saves it in that step.
 	 */
-	async fromBill(
+	async forBill(
 		input: {
 			name: string;
 			categoryKey: string;
@@ -237,18 +254,17 @@ export class AssetsService {
 			costINR: number;
 			putToUseOn: string;
 			inputGst: 'claimed' | 'blocked';
-			reference: string;
 		},
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
-	): Promise<FixedAsset> {
+	): Promise<NewAsset> {
 		// The presets in force on the day it was put to use (dated rule data).
 		const rules = assetRulesOn(input.putToUseOn);
 		const preset = rules.categories.find((c) => c.key === input.categoryKey);
 		if (!preset) throw refuse('asset_category_unknown');
 		const booksStartOn = await this.booksStart();
 		const older = booksStartOn !== null && input.putToUseOn < booksStartOn;
-		return this.create(
+		return this.checked(
 			FixedAssetWrite.parse({
 				...input,
 				method: 'slm',
@@ -266,7 +282,25 @@ export class AssetsService {
 			}),
 			principal,
 			now,
+			`fa_${randomUUID()}`,
 		);
+	}
+
+	/**
+	 * The equipment of a posted bill, saved in the step that posts it: the bill is never in the books without it.
+	 * `reference` is the bill's number and supplier, kept as issued on purpose: a posted bill keeps both.
+	 */
+	async addForBill(
+		{ write, ...rest }: NewAsset,
+		reference: string,
+		now: Date,
+		context: TransactionContext,
+	): Promise<FixedAsset> {
+		try {
+			return await this.insertTagged({ ...rest, write: { ...write, reference } }, now, context);
+		} catch (error) {
+			throw tagTaken(error) ? new ConflictException(accountsRefusal('fixed_asset_changed')) : error;
+		}
 	}
 
 	/** F-06: a ledger the person named, refused unless it sits under Fixed assets (or a group within it). */
@@ -441,13 +475,13 @@ export class AssetsService {
 		return earlier;
 	}
 
-	/** An asset's tag, its ledger, and its purchase posted when it isn't in the books yet. */
-	async create(
+	/** A new asset judged against the rules and the books before anything of it is saved, with the ledger it sits in. */
+	private async checked(
 		write: FixedAssetWrite,
 		principal: AuthenticatedPrincipal | undefined,
-		now = new Date(),
-		id = `fa_${randomUUID()}`,
-	): Promise<FixedAsset> {
+		now: Date,
+		id: string,
+	): Promise<NewAsset> {
 		this.check(write, write.costINR, write.putToUseOn);
 		await checkDay(this.dates, 'asset.putToUseOn', write.putToUseOn, principal, { now });
 		const booksStartOn = await this.booksStart();
@@ -459,6 +493,8 @@ export class AssetsService {
 			throw refuse('asset_earlier_depreciation_needed', { tag: write.name });
 		if (opening.depreciatedThrough && !write.acquisition.ledgerId) throw refuse('asset_cost_ledger_needed');
 		const by = principal?.userId ?? null;
+		if (write.acquisition.kind === 'post')
+			await refuseOthersCashBox(this.cash, await this.ledger.chart(), write.acquisition.ledgerId, by, principal);
 		const assetLedgerId =
 			write.acquisition.kind === 'books' && write.acquisition.ledgerId
 				? await this.fixedAssetLedger(write.acquisition.ledgerId)
@@ -467,25 +503,25 @@ export class AssetsService {
 						FIXED_ASSET_LEDGERS[write.categoryKey] as { role: string; name: string },
 						by,
 					);
-		const { acquisition, ...fields } = write;
+		return { id, write, opening, assetLedgerId, by, mayPost: mayPostWhenClosed(principal) };
+	}
+
+	/** An asset's tag, its ledger, and its purchase posted when it isn't in the books yet. */
+	async create(
+		write: FixedAssetWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+		id = `fa_${randomUUID()}`,
+	): Promise<FixedAsset> {
+		const asset = await this.checked(write, principal, now, id);
 		// The tag is the count of assets plus one, and one asset per tag is a unique key (`once-per.ts`). Two assets saved
 		// at the same moment read the same count: the second's whole save is undone by the key and tried again with the
 		// next tag, so neither is refused and no tag is given twice. A tag is not a GST number, so it may skip one.
 		for (let attempt = 1; ; attempt++) {
 			try {
-				return await this.createTagged(
-					id,
-					write,
-					fields,
-					acquisition,
-					opening,
-					assetLedgerId,
-					by,
-					now,
-					mayPostWhenClosed(principal),
-				);
+				return await this.transactions.withTransaction((context) => this.insertTagged(asset, now, context));
 			} catch (error) {
-				if (!(error instanceof Error && error.message === 'fixed_asset_tag_taken')) throw error;
+				if (!tagTaken(error)) throw error;
 				// The key that was taken may be this asset's own id: the same form, sent twice at the same moment.
 				const earlier = await this.assets.get(id);
 				if (earlier) return this.sameAsset(earlier, write);
@@ -494,72 +530,67 @@ export class AssetsService {
 		}
 	}
 
-	/** One try at saving a new asset under the next tag: its purchase posted and the asset written, all or nothing. */
-	private async createTagged(
-		id: string,
-		write: FixedAssetWrite,
-		fields: Omit<FixedAssetWrite, 'acquisition'>,
-		acquisition: FixedAssetWrite['acquisition'],
-		opening: ReturnType<AssetsService['earlier']>,
-		assetLedgerId: string,
-		by: string | null,
+	/**
+	 * One try at saving a new asset under the next tag: its purchase posted and the asset written, in the running step.
+	 * The assets are counted in that step too, so each of two on one bill gets a tag of its own.
+	 */
+	private async insertTagged(
+		{ id, write, opening, assetLedgerId, by, mayPost }: NewAsset,
 		now: Date,
-		/** A-22: the signed-in person may post into a month closed for staff. */
-		mayPost = false,
+		context: TransactionContext,
 	): Promise<FixedAsset> {
-		const tag = `FA-${String((await this.assets.count()) + 1).padStart(4, '0')}`;
-		return this.transactions.withTransaction(async (context) => {
-			const voucher =
-				acquisition.kind === 'post'
-					? await this.ledger.post(
-							{
-								kind: 'journal',
-								date: write.putToUseOn,
-								narration: `Fixed asset ${tag} · ${write.name}`,
-								source: { type: 'fixedAsset', id, number: tag },
-								idempotencyKey: `fixedAsset:${id}`,
-								mayPostWhenClosed: mayPost,
-								lines: [
-									{
-										ledger: { id: assetLedgerId },
-										locationId: write.locationId,
-										debitPaise: paise(write.costINR),
-									},
-									{
-										ledger: { id: acquisition.ledgerId },
-										locationId: write.locationId,
-										creditPaise: paise(write.costINR),
-									},
-								],
-							},
-							context,
-							by,
-						)
-					: null;
-			const asset: FixedAsset = {
-				...fields,
-				id,
-				tag,
-				status: 'active',
-				disposedOn: null,
-				disposalINR: null,
-				charges: [],
-				disposal: null,
-				disposalRuns: 0,
-				salesTakenBack: [],
-				cancellation: null,
-				...opening,
-				assetLedgerId,
-				acquisitionVoucherId: voucher?.id ?? null,
-				createdBy: by,
-				createdAt: now.toISOString(),
-				updatedAt: now.toISOString(),
-				version: 0,
-			};
-			// Refused with `fixed_asset_tag_taken` when another asset took the tag meanwhile: `create` tries the next.
-			await this.assets.insert(asset, context);
-			return asset;
-		});
+		const { acquisition, ...fields } = write;
+		const tag = `FA-${String((await this.assets.count(context)) + 1).padStart(4, '0')}`;
+		const voucher =
+			acquisition.kind === 'post'
+				? await this.ledger.post(
+						{
+							kind: 'journal',
+							date: write.putToUseOn,
+							narration: `Fixed asset ${tag} · ${write.name}`,
+							source: { type: 'fixedAsset', id, number: tag },
+							idempotencyKey: `fixedAsset:${id}`,
+							mayPostWhenClosed: mayPost,
+							lines: [
+								{
+									ledger: { id: assetLedgerId },
+									locationId: write.locationId,
+									debitPaise: paise(write.costINR),
+								},
+								{
+									ledger: { id: acquisition.ledgerId },
+									locationId: write.locationId,
+									creditPaise: paise(write.costINR),
+								},
+							],
+						},
+						context,
+						by,
+					)
+				: null;
+		const asset: FixedAsset = {
+			...fields,
+			id,
+			tag,
+			status: 'active',
+			disposedOn: null,
+			disposalINR: null,
+			charges: [],
+			disposal: null,
+			disposalRuns: 0,
+			salesTakenBack: [],
+			cancellation: null,
+			...opening,
+			assetLedgerId,
+			acquisitionVoucherId: voucher?.id ?? null,
+			createdBy: by,
+			createdAt: now.toISOString(),
+			updatedAt: now.toISOString(),
+			version: 0,
+		};
+		// Refused with `fixed_asset_tag_taken` when another asset took the tag meanwhile: `create` tries the next.
+		await this.assets.insert(asset, context);
+		return asset;
 	}
 
 	private async save(asset: FixedAsset, version: number, context?: TransactionContext) {
@@ -612,22 +643,25 @@ export class AssetsService {
 	}
 
 	/**
-	 * The GST side of a sale: money goes with a price and into a cash box or a bank; GST (and any more payable on the
-	 * sale) needs a registration the asset's location falls under, not on composition that day, and a rate in force
-	 * that day. Another State than the registration's means IGST.
+	 * The GST side of a sale: money goes with a price and into a bank or a cash box, a box only of a location the person
+	 * works at (R4-18). GST (and any more payable on the sale) needs a registration the asset's location falls under,
+	 * not on composition that day, and a rate in force that day. Another State than the registration's means IGST.
 	 */
 	private async saleOf(
 		asset: FixedAsset,
 		write: AssetDisposal,
+		principal: AuthenticatedPrincipal | undefined,
 	): Promise<{ sale: { gstRatePct: number; interState: boolean } | null; gstRegistrationId: string | null }> {
 		const priced = write.proceedsINR > 0;
 		if (priced && !write.receivedInLedgerId) throw refuse('asset_sale_ledger_needed');
 		if (!priced && (write.sale || write.receivedInLedgerId)) throw refuse('asset_sale_without_price');
-		if (
-			write.receivedInLedgerId &&
-			!payingChart(await this.ledger.chart()).ledgers.some((l) => l.id === write.receivedInLedgerId)
-		)
-			throw refuse('asset_sale_ledger_not_money');
+		if (write.receivedInLedgerId) {
+			const chart = await this.ledger.chart();
+			if (!payingChart(chart).ledgers.some((l) => l.id === write.receivedInLedgerId))
+				throw refuse('asset_sale_ledger_not_money');
+			const by = principal?.userId ?? null;
+			await refuseOthersCashBox(this.cash, chart, write.receivedInLedgerId, by, principal);
+		}
 		if (!write.sale && !write.extraGst) return { sale: null, gstRegistrationId: null };
 		const registrationId = (await this.gstPlaces?.registrationOf(asset.locationId)) ?? null;
 		const registration = registrationId ? await this.company?.getRegistration(registrationId) : null;
@@ -674,7 +708,7 @@ export class AssetsService {
 		if (current.status === 'cancelled') throw refuse('fixed_asset_cancelled');
 		// An asset marked disposed while a disposal posted nothing has no entry yet; it is posted now.
 		if (current.disposal) throw refuse('fixed_asset_disposed');
-		await checkDay(this.dates, 'assetDisposal.on', write.on, principal, {
+		const stamp = await checkDay(this.dates, 'assetDisposal.on', write.on, principal, {
 			now,
 			record: inUseFacts(current),
 			path: 'on',
@@ -696,7 +730,7 @@ export class AssetsService {
 			monthsBehind(asset, write.on).filter((month) => chargedByRun(current.run, month, yearStart)),
 		);
 		if (first) throw refuse('asset_disposal_month_first', { month: first });
-		const { sale, gstRegistrationId } = await this.saleOf(current, write);
+		const { sale, gstRegistrationId } = await this.saleOf(current, write, principal);
 		const depreciation = depreciationToDay(asset, write.on, yearStart);
 		const figures = disposalFigures({
 			costPaise: asset.costPaise,
@@ -706,6 +740,7 @@ export class AssetsService {
 			extraGst: write.extraGst,
 		});
 		return {
+			stamp,
 			depreciation,
 			figures,
 			gstRegistrationId,
@@ -775,6 +810,8 @@ export class AssetsService {
 						: `Fixed asset ${current.tag} scrapped · ${current.name}`,
 					source: { type: 'fixedAsset', id, number: current.tag },
 					idempotencyKey: disposalKey(id, run),
+					stamp: plan.stamp,
+					about: { party: write.sale?.buyerName },
 					mayPostWhenClosed: mayPostWhenClosed(principal),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					lines: plan.lines(accumulatedLedgerId).map((line) => ({ ...line, locationId: current.locationId })),
@@ -1001,7 +1038,7 @@ export class AssetsService {
 			!current.disposedOn
 		)
 			throw refuse('asset_note_no_sale');
-		await checkDay(this.dates, 'assetSaleNote.on', write.on, principal, {
+		const stamp = await checkDay(this.dates, 'assetSaleNote.on', write.on, principal, {
 			now,
 			record: soldFacts(current.disposedOn),
 			path: 'on',
@@ -1035,6 +1072,8 @@ export class AssetsService {
 						),
 					source: { type: 'fixedAsset', id, number: current.tag },
 					idempotencyKey: saleNoteKey(id, run),
+					stamp,
+					about: { party: entry.sale?.buyerName, reason: write.reason },
 					mayPostWhenClosed: mayPostWhenClosed(principal),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					lines: lines.map((line) => ({ ...line, locationId: current.locationId })),
@@ -1077,7 +1116,7 @@ export class AssetsService {
 		const current = await this.get(id);
 		if (current.status === 'cancelled') throw refuse('fixed_asset_cancelled');
 		if (current.status === 'disposed') throw refuse('fixed_asset_disposed');
-		await checkDay(this.dates, 'assetCorrection.on', write.on, principal, {
+		const stamp = await checkDay(this.dates, 'assetCorrection.on', write.on, principal, {
 			now,
 			record: inUseFacts(current),
 			path: 'on',
@@ -1102,6 +1141,8 @@ export class AssetsService {
 					),
 					source: { type: 'fixedAsset', id, number: current.tag },
 					idempotencyKey: correctionKey(id),
+					stamp,
+					about: { reason: write.reason },
 					mayPostWhenClosed: mayPostWhenClosed(principal),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					lines: correctionLines({

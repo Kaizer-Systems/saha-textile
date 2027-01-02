@@ -1,8 +1,9 @@
 import { DocumentSignature } from '@saha-textile/contracts';
-import type { DocumentSignatureRepository } from '@saha-textile/core-domain';
+import type { DocumentSignatureRepository, TransactionContext } from '@saha-textile/core-domain';
 
 import { DocumentSignatureModel } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { sessionFrom } from '../transaction-manager';
 
 /** PD6 (payroll documents brief, approved 2 Dec 2026): signatures saved for document formats, newest first. */
 export class MongoDocumentSignatureRepository implements DocumentSignatureRepository {
@@ -18,9 +19,9 @@ export class MongoDocumentSignatureRepository implements DocumentSignatureReposi
 		return DocumentSignature.parse({ ...rest, id: _id });
 	}
 
-	async create(signature: DocumentSignature): Promise<DocumentSignature> {
+	async create(signature: DocumentSignature, context?: TransactionContext): Promise<DocumentSignature> {
 		const { id, ...rest } = signature;
-		await DocumentSignatureModel.create({ _id: id, ...rest });
+		await DocumentSignatureModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 		return signature;
 	}
 }

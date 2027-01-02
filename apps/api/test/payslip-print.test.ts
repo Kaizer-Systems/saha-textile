@@ -80,6 +80,7 @@ const MEERA: PayslipInput['employee'] = {
 	uan: '100200300400',
 	esiNumber: '3101234567',
 	bankAccount: '5010-0012-3456-78',
+	ifsc: 'HDFC0000123',
 	dateOfBirth: '1990-08-15',
 	structure: { basic: 16_000, da: 0, hra: 6_000, special: 10_000, conveyance: 0, other: 0 },
 };
@@ -193,6 +194,13 @@ describe('a payslip’s figures (PS2)', () => {
 			'5',
 		]);
 		expect(data.payTables?.leaveBalance?.rows).toEqual([{ cells: { kind: 'Days not paid', taken: '2' } }]);
+	});
+
+	it('names the last day in the pension scheme on its line, in the month it ends', () => {
+		const line = (pensionTo?: string | null) =>
+			cells(payslipData(input({ row: { ...input().row, pensionTo } })), 'employerShare')?.[1]?.[0];
+		expect(line('2026-11-09')).toEqual({ head: 'Pension (EPS), to 9 Nov 2026', thisMonth: '₹1,250.00' });
+		expect(line(null)).toMatchObject({ head: 'Pension (EPS)' });
 	});
 
 	it('prints what it can for someone no longer in the register, an unpaid run and a row with nothing kept', () => {
@@ -375,17 +383,16 @@ const PEOPLE = [
 	{ ...MEERA, id: 'emp_priya', name: 'Priya Sen', pan: '', bankAccount: '' },
 ] as Employee[];
 
-function returns(people: Employee[] = PEOPLE) {
+function returns(people: Employee[] = PEOPLE, runs: PayrollRun[] = RUNS) {
 	const formats = {
 		sellerOf: vi.fn(async (_ref: unknown) => ({ name: 'K.R. Marketing', lines: [] })),
 		renderActiveCopies: vi.fn(async (_doc: string, _pages: DocumentData[]) => new Uint8Array([37, 80, 68, 70])),
 	};
 	const service = new PayrollReturnsService(
-		{ list: async () => RUNS, get: async (month: string) => RUNS.find((r) => r.month === month) ?? null } as never,
+		{ list: async () => runs, get: async (month: string) => runs.find((r) => r.month === month) ?? null } as never,
 		{ list: async () => people } as never,
 		{ list: async () => [], insert: vi.fn() } as never,
 		{ get: async (id: string) => (id === 'loc_bar' ? { id, name: 'Barasat' } : null) } as never,
-		{ get: async () => null } as never,
 		{ forMonth: vi.fn() } as never,
 		{ schedule: vi.fn() } as never,
 		formats as never,
@@ -416,12 +423,58 @@ describe('payslips as a PDF (PS4)', () => {
 			['Gone', 'Barasat', '99', '', 'Paid 1 Dec 2026'],
 		]);
 		expect(pages(formats).every((p) => p.seller.name === 'K.R. Marketing')).toBe(true);
-		// Locations brief §9b: each payslip prints its person's work location; nobody's on the register: the default.
+		// Locations brief §9b: each payslip prints the place its person worked at in the month, where they work today or not.
 		expect(formats.sellerOf.mock.calls.map(([ref]) => ref)).toEqual([
-			{ doc: 'payslip', id: '2026-11:emp_meera', locationId: 'loc_mad' },
-			{ doc: 'payslip', id: '2026-11:emp_priya', locationId: null },
-			{ doc: 'payslip', id: '2026-11:emp_gone', locationId: null },
+			{ doc: 'payslip', id: '2026-11:emp_meera', locationId: 'loc_bar', issuedAt: NOVEMBER.approvedAt },
+			{ doc: 'payslip', id: '2026-11:emp_priya', locationId: 'loc_gone', issuedAt: NOVEMBER.approvedAt },
+			{ doc: 'payslip', id: '2026-11:emp_gone', locationId: 'loc_bar', issuedAt: NOVEMBER.approvedAt },
 		]);
+	});
+
+	it('prints a month still being prepared as no issued payslip, and one approved before its moment was kept as of its making', async () => {
+		const meera = [row('emp_meera')];
+		const { service, formats } = returns(PEOPLE, [
+			runOf('2026-08', meera, { status: 'draft', approvedAt: null }),
+			runOf('2026-09', meera, { approvedAt: null, createdAt: '2026-09-30T06:00:00.000Z' }),
+		]);
+		await service.payslipsPdf('2026-08', null);
+		await service.payslipsPdf('2026-09', null);
+		expect(formats.sellerOf.mock.calls.map(([ref]) => (ref as { issuedAt: string | null }).issuedAt)).toEqual([
+			null,
+			'2026-09-30T06:00:00.000Z',
+		]);
+	});
+
+	it('prints the salary, the post and the account the month was paid with, whatever her record says since', async () => {
+		const onPayslip = {
+			ratesPaise: { basic: 12_000_00, hra: 3_000_00 },
+			designation: 'Trainee',
+			department: 'Cotton',
+			workplace: 'Barasat, as it was called',
+			leftOn: null,
+			paidTo: { account: 'XXXX4821', ifsc: 'SBIN0000001' },
+		};
+		const { service, formats } = returns(PEOPLE, [runOf('2026-11', [{ ...MEERA_NOV, onPayslip }])]);
+		await service.payslipsPdf('2026-11', 'emp_meera');
+		const [page] = pages(formats);
+		expect(page?.values).toMatchObject({
+			designation: 'Trainee',
+			department: 'Cotton',
+			location: 'Barasat, as it was called',
+			// Her record says she left since; that month she had not.
+			leftOn: '',
+			paidTo: 'XXXX4821',
+			// Numbers that belong to her and not to a month: today's.
+			pan: 'ABXXXXXX4F',
+			uan: '100200300400',
+		});
+		const rates = page?.payTables?.earnings?.rows.map(({ cells }) => [cells['head'], cells['monthlyRate']]);
+		expect(rates?.slice(0, 3)).toEqual([
+			['Basic', '₹12,000.00'],
+			['Dearness allowance', '₹0.00'],
+			['House rent allowance', '₹3,000.00'],
+		]);
+		expect(page?.payTables?.earnings?.rows.at(-1)?.cells['monthlyRate']).toBe('₹15,000.00');
 	});
 
 	it('prints one person’s payslip with the year to date from this year’s earlier runs only', async () => {
@@ -431,6 +484,18 @@ describe('payslips as a PDF (PS4)', () => {
 		expect(pages(formats)).toHaveLength(1);
 		const gross = pages(formats)[0]?.payTables?.earnings?.rows.at(-1)?.cells;
 		// October and November: not last March, not December.
+		expect(gross?.['yearToDate']).toBe('₹64,000.00');
+	});
+
+	it('leaves an earlier month that is not posted yet out of the year to date', async () => {
+		const earlier = [
+			runOf('2026-08', [row('emp_meera', { grossPaise: 5_000_00 })], { status: 'draft' }),
+			runOf('2026-09', [row('emp_meera', { grossPaise: 6_000_00 })], { status: 'approved' }),
+		];
+		const { service, formats } = returns(PEOPLE, [...earlier, ...RUNS]);
+		await service.payslipsPdf('2026-11', 'emp_meera');
+		const gross = pages(formats)[0]?.payTables?.earnings?.rows.at(-1)?.cells;
+		// October, which is paid, and November: neither August's draft nor September's approved run.
 		expect(gross?.['yearToDate']).toBe('₹64,000.00');
 	});
 

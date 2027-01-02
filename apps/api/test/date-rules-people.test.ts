@@ -13,6 +13,8 @@ const NOW = new Date('2026-12-26T05:00:00.000Z');
 const AGES: Omit<EmployeeDayRules, 'today'> = {
 	youngest: [{ from: '2016-07-30', to: null, years: 14 }],
 	adult: [{ from: '2016-07-30', to: null, years: 18 }],
+	pensionUntil: [{ from: '2025-11-21', to: null, years: 58 }],
+	pensionPutOffUntil: [{ from: '2026-06-29', to: null, years: 60 }],
 	own: null,
 };
 /** Asha: joined on 1 June 2025, first pay change from 1 April 2026, first advance that stands on 3 March 2026. */

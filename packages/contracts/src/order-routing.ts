@@ -69,7 +69,7 @@ export const ShipsFromView = z.object({
 			lineId: z.string(),
 			sku: z.string(),
 			title: z.string(),
-			/** The line's picture as the order keeps it, for the card's small-screen cards; absent reads as none. */
+			/** The line's picture as the order shows it, for the card's small-screen cards; absent reads as none. */
 			imageUrl: z.string().nullable().optional(),
 			quantity: z.number().int(),
 			/** Free pieces (on hand − held − kept for other orders) per location id. */

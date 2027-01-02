@@ -22,7 +22,7 @@ export abstract class MediaProfilesGateway {
 	abstract list(): Observable<MediaProfileListItem[]>;
 	abstract get(key: string): Observable<MediaProfileListItem>;
 	abstract create(write: MediaProfileWrite): Observable<MediaProfile>;
-	/** Any part of a profile; the list's Status switch sends `enabled` alone. */
+	/** Any part of a profile; the list's Status switch sends `enabled` with its copy alone. */
 	abstract update(key: string, update: MediaProfileUpdate): Observable<MediaProfile>;
 	abstract remove(key: string): Observable<void>;
 	/** “Bring older versions up to date” (F02): what it would remake, and runs under way. */

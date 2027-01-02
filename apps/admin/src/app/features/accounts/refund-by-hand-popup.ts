@@ -42,15 +42,21 @@ export class RefundByHandPopup {
 	readonly noLedgers = signal<NoLedgers | null>(null);
 	readonly busy = signal(false);
 
-	/** The voucher to pay, and the ledgers to pay it from (read from the chart when the caller has none yet). */
+	/**
+	 * The voucher to pay, and the ledgers to pay it from (read from the chart when the caller has none yet): none is the
+	 * cash box of a location the person doesn't work at.
+	 */
 	async start(voucherId: string, payFrom: readonly Ledger[] = []): Promise<readonly Ledger[]> {
 		this.voucherId.set(voucherId);
 		if (payFrom.length) this.payFrom.set(payFrom);
 		else {
-			const { all, why } = await readPayingLedgers(this.ledgers, this.auth.permissions());
-			this.payFrom.set(all);
+			const { payFrom: own, why } = await readPayingLedgers(this.ledgers, this.auth.permissions());
+			this.payFrom.set(own);
 			this.noLedgers.set(why);
 		}
+		// The only one there is needs no choosing.
+		const [first, ...others] = this.payFrom();
+		if (first && !others.length) this.ledgerId.set(first.id);
 		return this.payFrom();
 	}
 

@@ -803,8 +803,8 @@ describe('refund voucher routes and print', () => {
 			['giveBackLeft', expect.anything(), { id: 'adm_1', name: null }, now, principal],
 			['printed', 'adm_1'],
 			['printed', null],
-			['retry', 'adm_1'],
-			['retry', null],
+			['retry', 'adm_1', now, principal],
+			['retry', null, now, undefined],
 			['byHand', expect.anything(), 'adm_1', now, principal],
 			['byHand', expect.anything(), null, now, undefined],
 		]);

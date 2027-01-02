@@ -35,7 +35,7 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { OrderShipEarly } from './order-ship-early';
-import { readPayingLedgers, type NoLedgers } from '../../accounts/cash-bank-ledgers';
+import { readPayingLedgers, type NoCash, type NoLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundByHandPopup } from '../../accounts/refund-by-hand-popup';
 import { RefundWaysTable } from '../../accounts/refund-ways-table';
 import { SetOffChoice } from '../../accounts/set-off-choice';
@@ -201,6 +201,7 @@ export class OrderStatusPopup {
 	readonly bankLedgers = signal<Ledger[]>([]);
 	/** Why a way back has no account to pay from, once they were read. */
 	readonly noLedgers = signal<NoLedgers | null>(null);
+	readonly noCash = signal<NoCash | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	/** Read when it is used: the page may stay open past midnight. */
@@ -865,10 +866,11 @@ export class OrderStatusPopup {
 
 	/** The ledgers money paid back by hand leaves from, read once when the popup has rupee money to give back. */
 	private async readLedgers(): Promise<void> {
-		const { cash, bank, why } = await readPayingLedgers(this.ledgerGateway, this.auth.permissions());
+		const { cash, bank, why, whyCash } = await readPayingLedgers(this.ledgerGateway, this.auth.permissions());
 		this.bankLedgers.set(bank);
 		this.cashLedgers.set(cash);
 		this.noLedgers.set(why);
+		this.noCash.set(whyCash);
 	}
 
 	readonly cancelReasons: ReadonlyArray<NonNullable<StatusChangeWrite['cancel']>['reason']> = [

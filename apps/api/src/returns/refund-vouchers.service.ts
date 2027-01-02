@@ -1385,13 +1385,29 @@ export class RefundVouchersService {
 	 * is tried again with the same reference. A voucher waiting for the gateway's answer first has the gateway's own
 	 * refund list read: a refund the gateway made is recorded, one it did not make is recorded as refused, one it is
 	 * still deciding keeps waiting; only when the gateway holds none (or cannot say) is the refund asked for again, with
-	 * the same reference. It never makes a second voucher.
+	 * the same reference. It never makes a second voucher. One still to send out of a cash box is sent only by somebody of
+	 * the box's own location (R4-18), whoever asked for it: the cash leaves now.
 	 */
-	async retry(id: string, actorId: string | null, now = new Date()): Promise<RefundVoucherView> {
+	async retry(
+		id: string,
+		actorId: string | null,
+		now = new Date(),
+		principal?: AuthenticatedPrincipal,
+	): Promise<RefundVoucherView> {
 		const voucher = await this.get(id);
 		const actions = refundVoucherActions(voucher);
 		const done = async (): Promise<RefundVoucher> => {
-			if (actions.includes('send')) return this.send(voucher, actorId, now);
+			if (actions.includes('send')) {
+				if (voucher.ledgerId)
+					await refuseOthersCashBox(
+						this.cash,
+						await this.ledger.chart(),
+						voucher.ledgerId,
+						actorId,
+						principal,
+					);
+				return this.send(voucher, actorId, now);
+			}
 			if (!actions.includes('ask_gateway')) throw this.nothingToDo(voucher);
 			if (voucher.status === 'failed') return this.send(voucher, actorId, now);
 			const read = statusAfterLookup(await this.lookup(await this.payment(voucher.paymentId), voucher.reference));

@@ -356,6 +356,33 @@ describe('Cancel and refund a paid order (C1)', () => {
 		expect(unpaid.refundsOnCancel()).toBe(false);
 	});
 
+	it('offers no cash out of a box of a location the person doesn’t work at, and waits for another way (R4-18)', async () => {
+		const { popup, chart } = setup();
+		const books = {
+			groups: [
+				{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null },
+				{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
+			],
+			ledgers: [
+				{ id: 'led_hdfc', name: 'HDFC', groupId: 'g_bank', active: true },
+				{ id: 'led_cash', name: 'Gariahat till', groupId: 'g_cash', active: true },
+			],
+			othersCashBoxes: ['led_cash'],
+		};
+		chart.mockReturnValueOnce(of(books));
+		popup.start(detail({ payments: [{ ...gatewayPayment, method: 'cash', gateway: null }] }));
+		await settled();
+		popup.to.set('cancelled');
+		await vi.waitFor(() => expect(popup.noCash()).toBe('none_here'));
+		expect([popup.cashLedgers(), popup.noLedgers()]).toEqual([[], 'none']);
+		popup.rowChoices.set({ pay_1: { ...ownChoice('cash'), reference: 'Till 2 slip' } });
+		expect(popup.canSave()).toBe(false);
+		popup.rowChoices.set({
+			pay_1: { ...ownChoice('cash'), open: true, how: 'bank_transfer', reference: 'UTR0001' },
+		});
+		expect(popup.canSave()).toBe(true);
+	});
+
 	it('pays nothing by hand when the books can’t be read: the row waits for a ledger', async () => {
 		const { popup, chart } = setup();
 		chart.mockReturnValueOnce(throwError(() => new Error('down')));

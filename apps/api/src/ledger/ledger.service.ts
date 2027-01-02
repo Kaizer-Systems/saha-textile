@@ -145,7 +145,7 @@ import { CompanyService } from '../company/company.service';
 import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { payingChart } from '../cash/cash-books';
+import { othersBoxLedgers, payingChart } from '../cash/cash-books';
 import { adminNames } from '../common/admin-names';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
@@ -343,8 +343,10 @@ export class LedgerService {
 		private readonly numbers: DocumentNumbersService,
 		private readonly locations: LocationsService,
 		private readonly templates: AccountsTemplatesService,
-		/** Cash sheets a month lock waits for (T2, accounts brief O); last so older callers keep working. */
-		@Optional()
+		/**
+		 * Cash sheets a month lock waits for (T2, accounts brief O), and whose each cash box is (R4-18); last so older
+		 * callers keep working. Not optional where the app wires it: without it a box's own people could not be told.
+		 */
 		@Inject(CASH_REPOSITORY)
 		private readonly cash: Pick<CashRepository, 'unfinishedIn' | 'boxes' | 'sheetOn' | 'lastSheetOn'> | null = null,
 		/** Transfers still on the way a month lock waits for (T2, accounts brief N). */
@@ -585,6 +587,26 @@ export class LedgerService {
 	/** The chart as a pay form reads it for a person who does not see the books: the ledgers money is paid from only. */
 	async payingChart(): Promise<ChartOfAccounts> {
 		return payingChart(await this.chart());
+	}
+
+	/** The cash boxes' ledgers this person may not pay out of (`othersBoxLedgers`), as they stand now. */
+	async othersCashBoxes(principal: AuthenticatedPrincipal | undefined): Promise<string[]> {
+		return othersBoxLedgers((await this.cash?.boxes()) ?? [], await this.locations.scope(principal));
+	}
+
+	/**
+	 * R4-18: a voucher typed by hand takes cash out of a cash box only at a location the person works at, as every other
+	 * payment in cash does. Its lines may name a location of theirs and the box of another. An edit is judged by the cash
+	 * it takes beyond the version `before`, so words can still be put right on an entry whose cash stays as it is.
+	 */
+	private async refuseOthersCash(
+		lines: JournalVoucherWrite['lines'],
+		principal: AuthenticatedPrincipal | undefined,
+		before: readonly JournalLine[] = [],
+	): Promise<void> {
+		const taken = (from: Parameters<typeof netOn>[0], box: string) => Math.max(0, -netOn(from, box));
+		if ((await this.othersCashBoxes(principal)).some((box) => taken(lines, box) > taken(before, box)))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 	}
 
 	async addGroup(write: AccountGroupWrite, by: string | null): Promise<AccountGroup> {
@@ -1203,7 +1225,7 @@ export class LedgerService {
 		};
 	}
 
-	/** Q3, Q4: a voucher typed by hand, only at locations the person may see. */
+	/** Q3, Q4: a voucher typed by hand, only at locations the person may see; cash only out of a box there (R4-18). */
 	async postByHand(
 		write: JournalVoucherWrite,
 		principal: AuthenticatedPrincipal | undefined,
@@ -1211,6 +1233,7 @@ export class LedgerService {
 		const scope = await this.locations.scope(principal);
 		if (write.lines.some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		await this.refuseOthersCash(write.lines, principal);
 		const stamp = await checkDay(this.dates, 'voucher.date', write.date, principal);
 		await this.checkReverseOn(write, principal);
 		const lines = await this.stampLines(write.lines);
@@ -1348,6 +1371,7 @@ export class LedgerService {
 		const scope = await this.locations.scope(principal);
 		if ([...previous.lines, ...write.lines].some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		await this.refuseOthersCash(write.lines, principal, previous.lines);
 		await this.refuseOwedByStaff(previous);
 		const stamp = await checkDay(this.dates, 'voucher.date', write.date, principal, { saved: previous.date });
 		await this.checkReverseOn(write, principal, previous.reverseOn);

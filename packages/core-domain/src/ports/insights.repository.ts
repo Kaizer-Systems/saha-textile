@@ -197,8 +197,8 @@ export interface InsightsRepository {
 	): Promise<{ orders: Record<string, string>; customers: Record<string, string> }>;
 
 	labels(dim: InsightBuilderDimension, keys: readonly string[]): Promise<Record<string, InsightLabel>>;
-	/** Each colour term's swatch (`#rrggbb`), for the terms that have one. */
-	swatches(keys: readonly string[]): Promise<Record<string, string>>;
+	/** Each colour term's colours (`#rrggbb`), its first one first, for the terms that have any. */
+	swatches(keys: readonly string[]): Promise<Record<string, string[]>>;
 	kinds(level: number): Promise<Array<{ id: string; label: I18nString }>>;
 	attributes(): Promise<Array<{ code: string; name: I18nString }>>;
 

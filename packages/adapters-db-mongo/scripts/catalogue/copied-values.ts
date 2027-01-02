@@ -61,7 +61,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'employees.salaryHistory.acceptedByName': asIssued('adminUsers.displayName', `${API}/payroll/salary-revisions.ts`),
 
 	// Catalogue, search, pictures
-	// The names always; a shade, picture or second line where the product still has what the attribute had. The products
+	// The names always; colours, a picture or a second line where the product still has what the attribute had. The products
 	// follow part by part (`followAttributeChanges`), each whole in its part's step; one that is saved or copied before its
 	// turn takes all of it in its own step (`CatalogService.optionsNamedNow`).
 	'products.optionGroups': queue(

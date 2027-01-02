@@ -203,6 +203,12 @@ export function totalsOf(sums: InsightSums, returns: number, cost: boolean): Ins
 	};
 }
 
+/** A colour row's own colours, for its bar: the first, and the others of a value of several. */
+export const swatchOf = ([swatch, ...more]: readonly string[] = []): Pick<
+	InsightBreakdownRow,
+	'swatch' | 'moreSwatches'
+> => ({ ...(swatch ? { swatch } : {}), ...(more.length ? { moreSwatches: more } : {}) });
+
 /** The expense heads couriers are paid from: their bills, and parcels paid for from petty cash. */
 export const COURIER_HEADS = ['courier_charges', 'courier_postage'];
 
@@ -379,7 +385,7 @@ export class InsightsSalesService {
 		const [labels, splitLabels, swatches, kindLabels] = await Promise.all([
 			this.repo.labels(query.dim, keys),
 			split ? this.repo.labels(split, splitKeys) : Promise.resolve<Record<string, InsightLabel>>({}),
-			query.dim === 'colour' ? this.repo.swatches(keys) : Promise.resolve<Record<string, string>>({}),
+			query.dim === 'colour' ? this.repo.swatches(keys) : Promise.resolve<Record<string, string[]>>({}),
 			kindKeys.length ? this.repo.labels('kind', kindKeys) : Promise.resolve<Record<string, InsightLabel>>({}),
 		]);
 		const kindOfRow = (kinds: Map<string, string | null>, key: string | null) => {
@@ -393,7 +399,7 @@ export class InsightsSalesService {
 			splitLabel: row.split === null ? null : (splitLabels[row.split] ?? row.split),
 			value: value(row.sums),
 			compareValue: compareGroups ? (compareOf.get(`${row.key}\u0000${row.split}`) ?? 0) : null,
-			...(row.key !== null && swatches[row.key] ? { swatch: swatches[row.key] } : {}),
+			...swatchOf(row.key === null ? undefined : swatches[row.key]),
 			...(kindOf ? kindOfRow(kindOf, row.key) : {}),
 		}));
 		return InsightBreakdownResponse.parse({

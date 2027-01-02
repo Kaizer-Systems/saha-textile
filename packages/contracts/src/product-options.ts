@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { OptionDisplayStyle, SemanticRole } from './attribute';
+import { HexColour, MoreHexColours, OptionDisplayStyle, SemanticRole } from './attribute';
 import { CatalogRupee, I18nString, Id, LocalizedText } from './common';
 
 /**
@@ -17,10 +17,9 @@ export const ProductOptionTerm = z.object({
 	subLabel: LocalizedText.optional(),
 	/** Material-only / opt-out term ("No Stitching", "No Blouse", "No Design"). */
 	isBase: z.boolean().default(false),
-	hex: z
-		.string()
-		.regex(/^#([0-9a-fA-F]{6})$/, 'must be a 6-digit hex colour')
-		.optional(),
+	/** The value's colour, and the others of a value of several: one choice, copied from the attribute together. */
+	hex: HexColour.optional(),
+	moreHex: MoreHexColours.optional(),
 	swatchAssetId: Id.optional(),
 	/** The version of the swatch picture (media brief: a place stores the photo and its version). */
 	swatchVersionId: Id.optional(),

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { HexColour, MoreHexColours } from './attribute';
 import { I18nString, Id, IsoDateTime } from './common';
 import { OrderChannel } from './order';
 import { INSIGHT_SEASON_MAX_DAYS } from './values';
@@ -554,10 +555,9 @@ export const InsightBreakdownRow = z.object({
 	value: z.number(),
 	compareValue: z.number().nullable(),
 	/** A colour row's own swatch, so the bar is painted in that colour (E13). */
-	swatch: z
-		.string()
-		.regex(/^#[0-9a-fA-F]{6}$/)
-		.optional(),
+	swatch: HexColour.optional(),
+	/** The other colours of a value of several: the bar is painted in all of them. */
+	moreSwatches: MoreHexColours.optional(),
 	/** The group's kind of saree, when asked for (`withKind`). */
 	kindKey: z.string().nullable().optional(),
 	kindLabel: InsightLabel.nullable().optional(),

@@ -1,9 +1,11 @@
 import { type Model, Schema, model, models } from 'mongoose';
 
-/** One corrected look of a value: a field the value didn't have, or no longer has, is null. */
+/** One corrected look of a value: a text, or the list of its further colours. One it didn't have, or no longer has, is null. */
+type StoredLook = string | readonly string[] | null;
+
 export interface AttributeChangeCorrectionDoc {
 	termCode: string;
-	fields: { field: string; was: string | null; becomes: string | null }[];
+	fields: { field: string; was: StoredLook; becomes: StoredLook }[];
 }
 
 /**
@@ -36,8 +38,8 @@ const AttributeChangeSchema = new Schema<AttributeChangeDoc>(
 							new Schema<AttributeChangeCorrectionDoc['fields'][number]>(
 								{
 									field: { type: String, required: true },
-									was: { type: String, default: null },
-									becomes: { type: String, default: null },
+									was: { type: Schema.Types.Mixed, default: null },
+									becomes: { type: Schema.Types.Mixed, default: null },
 								},
 								{ _id: false },
 							),

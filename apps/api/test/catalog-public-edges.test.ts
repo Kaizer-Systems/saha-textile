@@ -270,6 +270,27 @@ describe('product page', () => {
 		expect(page.variants[0]?.selections).toEqual({ colour: 'red' });
 	});
 
+	it('sends every colour of a value of several, and nothing more for one of a single colour', async () => {
+		const row = product({
+			optionGroups: [
+				{
+					attributeCode: 'colour',
+					label: { en: 'Colour' },
+					semanticRole: 'variation_axis',
+					displayStyle: 'color_swatch',
+					terms: [
+						{ code: 'black-green', label: { en: 'Black and green' }, hex: '#000000', moreHex: ['#2e7d32'] },
+						{ code: 'black', label: { en: 'Black' }, hex: '#000000' },
+					],
+				},
+			],
+		});
+		const [both, one] = (await build({ rows: [row] }).service.page('red-saree')).optionGroups[0]!.terms;
+		expect(both).toMatchObject({ hex: '#000000', moreHex: ['#2e7d32'] });
+		expect(one).toMatchObject({ hex: '#000000' });
+		expect(one).not.toHaveProperty('moreHex');
+	});
+
 	it('draws a swatch from the version the product stored, not the one the website would pick', async () => {
 		const swatch = {
 			...asset('sw2', 'swatch_image'),

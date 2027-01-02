@@ -5,28 +5,44 @@ import type {
 	ProductOptionTerm,
 } from '@saha-textile/contracts';
 
+/** What one look of a value holds: a text, the list of its further colours, or nothing when it isn't there. */
+type Look = string | readonly string[] | undefined;
+
 /**
- * Something about an attribute's value that was corrected, besides its name: its shade, its default picture or its
+ * Something about an attribute's value that was corrected, besides its name: its colours, its default picture or its
  * second line. Both sides name the same fields, the second line one for each language (`subLabel.bn`); undefined stands
  * for a field that isn't there.
  */
 export interface ValueCorrection {
 	termCode: string;
-	was: Readonly<Record<string, string | undefined>>;
-	becomes: Readonly<Record<string, string | undefined>>;
+	was: Readonly<Record<string, Look>>;
+	becomes: Readonly<Record<string, Look>>;
 }
 
-type ValueLooks = Pick<AttributeDefinitionTerm, 'code' | 'hex' | 'swatchAssetId' | 'swatchVersionId' | 'subLabel'>;
+type ValueLooks = Pick<
+	AttributeDefinitionTerm,
+	'code' | 'hex' | 'moreHex' | 'swatchAssetId' | 'swatchVersionId' | 'subLabel'
+>;
 
 /** Before the language of a second line, in the name of its field. */
 const SECOND_LINE = 'subLabel.';
 
-const looksOf = ({ hex, swatchAssetId, swatchVersionId, subLabel = {} }: ValueLooks): ValueCorrection['was'] => ({
+const looksOf = ({
 	hex,
+	moreHex,
+	swatchAssetId,
+	swatchVersionId,
+	subLabel = {},
+}: ValueLooks): ValueCorrection['was'] => ({
+	hex,
+	moreHex,
 	swatchAssetId,
 	swatchVersionId,
 	...Object.fromEntries(Object.entries(subLabel).map(([language, text]) => [`${SECOND_LINE}${language}`, text])),
 });
+
+/** Two looks are the same when they say the same; further colours also stand in the same order. */
+const same = (one: Look, other: Look): boolean => JSON.stringify(one) === JSON.stringify(other);
 
 const only = (looks: ValueCorrection['was'], fields: readonly string[]) =>
 	Object.fromEntries(fields.map((field) => [field, looks[field]]));
@@ -34,7 +50,7 @@ const only = (looks: ValueCorrection['was'], fields: readonly string[]) =>
 /**
  * What a save of an attribute corrects in the products that offer its values. A product whose value still has what the
  * attribute had (`was`) follows; one that chose a shade or a picture of its own keeps it. A picture and its cut are one
- * choice, so they follow together or not at all.
+ * choice, and so are all the colours of a value, so they follow together or not at all.
  */
 export function valueCorrections(before: readonly ValueLooks[], after: readonly ValueLooks[]): ValueCorrection[] {
 	return after.flatMap((value) => {
@@ -43,8 +59,8 @@ export function valueCorrections(before: readonly ValueLooks[], after: readonly 
 		const was = looksOf(old);
 		const becomes = looksOf(value);
 		const secondLines = Object.keys({ ...was, ...becomes }).filter((field) => field.startsWith(SECOND_LINE));
-		return [['hex'], ['swatchAssetId', 'swatchVersionId'], ...secondLines.map((field) => [field])]
-			.filter((fields) => fields.some((field) => was[field] !== becomes[field]))
+		return [['hex', 'moreHex'], ['swatchAssetId', 'swatchVersionId'], ...secondLines.map((field) => [field])]
+			.filter((fields) => fields.some((field) => !same(was[field], becomes[field])))
 			.map((fields) => ({ termCode: value.code, was: only(was, fields), becomes: only(becomes, fields) }));
 	});
 }
@@ -53,7 +69,14 @@ export function valueCorrections(before: readonly ValueLooks[], after: readonly 
 function withLooks(value: ProductOptionTerm, looks: ValueCorrection['becomes']): ProductOptionTerm {
 	const all = Object.entries({ ...looksOf(value), ...looks }).filter(([, look]) => look !== undefined);
 	const secondLine = all.filter(([field]) => field.startsWith(SECOND_LINE));
-	const { hex: _hex, swatchAssetId: _asset, swatchVersionId: _version, subLabel: _subLabel, ...rest } = value;
+	const {
+		hex: _hex,
+		moreHex: _moreHex,
+		swatchAssetId: _asset,
+		swatchVersionId: _version,
+		subLabel: _subLabel,
+		...rest
+	} = value;
 	return {
 		...rest,
 		...Object.fromEntries(all.filter(([field]) => !field.startsWith(SECOND_LINE))),
@@ -80,7 +103,7 @@ export function withCorrections(
 		terms: group.terms.map((term) =>
 			corrections.reduce((value, { code, correction: { termCode, was, becomes } }) => {
 				const has = looksOf(value);
-				const still = Object.entries(was).every(([field, look]) => has[field] === look);
+				const still = Object.entries(was).every(([field, look]) => same(has[field], look));
 				return code === group.attributeCode && termCode === value.code && still
 					? withLooks(value, becomes)
 					: value;
@@ -155,7 +178,7 @@ function withPictureThere(
 
 /**
  * The option groups as a save of a product's form writes them. The form carries its own copy of every name, as old as
- * the moment it was opened, so the names come from the attributes instead, and the shade and second line of a value,
+ * the moment it was opened, so the names come from the attributes instead, and the colours and second line of a value,
  * which the form can't change, from the product as stored or, for a value picked now, from its attribute. So does a
  * picture of the form that is gone from Media (`gonePictures`): the attribute's default picture was replaced while the
  * form was open, and nothing used the old cut any more.
@@ -183,14 +206,15 @@ export function optionGroupsAsSaved(
 					attribute: label.en || group.attributeCode,
 					value: (before ?? term).label.en || term.code,
 				});
-			const { hex, subLabel } = before ?? known ?? term;
-			const { code, label: named, subLabel: _subLabel, isBase, hex: _hex, ...choices } = term;
+			const { hex, moreHex, subLabel } = before ?? known ?? term;
+			const { code, label: named, subLabel: _subLabel, isBase, hex: _hex, moreHex: _moreHex, ...choices } = term;
 			return {
 				code,
 				label: (known ?? before)?.label ?? named,
 				...(subLabel ? { subLabel } : {}),
 				isBase,
 				...(hex ? { hex } : {}),
+				...(moreHex ? { moreHex } : {}),
 				...choices,
 			};
 		});

@@ -28,6 +28,24 @@ describe('what a save of an attribute corrects in the products that offer its va
 		]);
 	});
 
+	it('is all the colours of a value together, whichever of them changed, came, went or changed places', () => {
+		const both = { code: 'red', hex: '#b00020', moreHex: ['#2e7d32'] };
+		const was = { hex: '#b00020', moreHex: ['#2e7d32'] };
+		expect(valueCorrections([both], [{ ...both, moreHex: ['#2e7d32'] }])).toEqual([]);
+		for (const becomes of [
+			{ hex: '#b00020', moreHex: ['#1b5e20'] },
+			{ hex: '#b00020', moreHex: ['#2e7d32', '#ffffff'] },
+			{ hex: '#2e7d32', moreHex: ['#b00020'] },
+			{ hex: '#b00020' },
+		])
+			expect(valueCorrections([both], [{ code: 'red', ...becomes }])).toEqual([
+				{ termCode: 'red', was, becomes: { moreHex: undefined, ...becomes } },
+			]);
+		expect(valueCorrections([{ code: 'red', hex: '#b00020' }], [both])).toEqual([
+			{ termCode: 'red', was: { hex: '#b00020', moreHex: undefined }, becomes: was },
+		]);
+	});
+
 	it('is the picture and its cut together, whichever of the two changed', () => {
 		const was = { swatchAssetId: 'med_1', swatchVersionId: 'cut_1' };
 		expect(valueCorrections([red], [{ ...red, swatchVersionId: 'cut_2' }])).toEqual([
@@ -105,10 +123,26 @@ describe('the option groups a save of the product form writes', () => {
 		expect(colours(old, [value('red')])).toEqual([value('red', { label: { en: 'Ruby', bn: 'চুনি' } })]);
 	});
 
+	it('keep the further colours of a value with its first one, whatever an older form says of them', () => {
+		const two = attribute('colour', 'Colour', [
+			{ code: 'red', label: { en: 'red' }, hex: '#9b111e', moreHex: ['#ffffff'] },
+		]);
+		const own = value('red', { hex: '#111111', moreHex: ['#222222'] });
+		const terms = (asked: ProductOptionTerm, stored: ProductOptionTerm[]) =>
+			optionGroupsAsSaved([options('colour', [asked])], [options('colour', stored)], [two]).groups[0]?.terms;
+		expect(terms(value('red', { hex: '#333333' }), [own])).toEqual([own]);
+		expect(terms(own, [])).toEqual([value('red', { hex: '#9b111e', moreHex: ['#ffffff'] })]);
+		// A product whose value has one colour gets no second one from a form.
+		expect(terms(own, [value('red', { hex: '#333333' })])).toEqual([value('red', { hex: '#333333' })]);
+	});
+
 	it('come in the order of fields a product is stored with, so that nothing looks changed that is not', () => {
 		const full = value('red', { label: { en: 'Ruby', bn: 'চুনি' }, hex: '#9b111e', swatchAssetId: 'med_1' });
 		const { code, label, isBase, hex, ...rest } = full;
-		const stored = [options('colour', [{ code, label, subLabel: { en: 'Deep' }, isBase, hex, ...rest }], 'Shade')];
+		const moreHex = ['#ffffff'];
+		const stored = [
+			options('colour', [{ code, label, subLabel: { en: 'Deep' }, isBase, hex, moreHex, ...rest }], 'Shade'),
+		];
 		expect(JSON.stringify(optionGroupsAsSaved(stored, stored, [colour]).groups)).toBe(JSON.stringify(stored));
 	});
 
@@ -174,6 +208,27 @@ describe('the option groups a save of the product form writes', () => {
 			expect(withCorrections(corrected, both)).toEqual(corrected);
 			expect(withCorrections(groups, of('weave', red, ruby))).toEqual(groups);
 			expect(withCorrections(groups, [])).toEqual(groups);
+		});
+
+		it('carry all the colours of a value, or none where the product has others of its own', () => {
+			const two = { hex: '#b00020', moreHex: ['#2e7d32'] };
+			const three = { hex: '#b00020', moreHex: ['#2e7d32', '#ffffff'] };
+			const steps = of(
+				'colour',
+				{ code: 'red', hex: '#b00020' },
+				{ code: 'red', ...two },
+				{ code: 'red', ...three },
+			);
+			const after = (asked: Partial<ProductOptionTerm>) =>
+				withCorrections([options('colour', [value('red', asked)])], steps)[0]?.terms;
+			expect(after({ hex: '#b00020' })).toEqual([value('red', three)]);
+			expect(after(two)).toEqual([value('red', three)]);
+			const own = { hex: '#b00020', moreHex: ['#111111'] };
+			expect(after(own)).toEqual([value('red', own)]);
+			const back = of('colour', { code: 'red', ...three }, { code: 'red', hex: '#b00020' });
+			expect(withCorrections([options('colour', [value('red', three)])], back)[0]?.terms).toEqual([
+				value('red', { hex: '#b00020' }),
+			]);
 		});
 
 		it('keep what the product chose itself, and lose what the attribute no longer has', () => {

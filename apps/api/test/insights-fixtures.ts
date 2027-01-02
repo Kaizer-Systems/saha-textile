@@ -41,6 +41,9 @@ export const principal = (
 	administrator: userId === 'u-owner',
 });
 
+/** The colours with a swatch; one of them has two. */
+const PAINTED: Record<string, string[]> = { red: ['#b22222'], 'black-green': ['#000000', '#2e7d32'] };
+
 export type FakeRepo = { [K in keyof InsightsRepository]: ReturnType<typeof vi.fn> };
 
 export function fakeRepo(over: Partial<FakeRepo> = {}): FakeRepo {
@@ -65,7 +68,7 @@ export function fakeRepo(over: Partial<FakeRepo> = {}): FakeRepo {
 			Object.fromEntries(keys.filter((key) => key !== 'unlabelled').map((key) => [key, { en: `L:${key}` }])),
 		),
 		swatches: vi.fn(async (keys: string[]) =>
-			Object.fromEntries(keys.filter((key) => key === 'red').map((key) => [key, '#b22222'])),
+			Object.fromEntries(keys.filter((key) => key in PAINTED).map((key) => [key, PAINTED[key] as string[]])),
 		),
 		kinds: vi.fn(async () => []),
 		attributes: vi.fn(async () => [{ code: 'fabric', name: { en: 'Fabric' } }]),

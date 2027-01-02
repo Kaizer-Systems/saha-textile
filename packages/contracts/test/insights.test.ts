@@ -104,6 +104,10 @@ describe('breakdowns and series', () => {
 		expect(InsightBreakdownRow.parse({ ...row, swatch: '#B22222' }).swatch).toBe('#B22222');
 		expect(InsightBreakdownRow.parse(row).swatch).toBeUndefined();
 		expect(InsightBreakdownRow.safeParse({ ...row, swatch: 'red' }).success).toBe(false);
+		// A value of several colours brings them all.
+		const several = { ...row, swatch: '#000000', moreSwatches: ['#2e7d32'] };
+		expect(InsightBreakdownRow.parse(several)).toMatchObject(several);
+		expect(InsightBreakdownRow.safeParse({ ...several, moreSwatches: ['green'] }).success).toBe(false);
 	});
 
 	it('keeps a chart’s second number, or none', () => {

@@ -137,6 +137,24 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 		expect(await waiting()).toEqual(['p_as_picked', 'p_own_cut', 'p_own_shade']);
 	});
 
+	it('take all the colours of a value together, and a product with other colours of its own keeps every one', async () => {
+		const one = { ...red, hex: '#000000' };
+		const two = { ...one, moreHex: ['#2e7d32'] };
+		const own = { ...one, moreHex: ['#111111'] };
+		await save(colour(one));
+		await offers('p_as_picked', one);
+		await offers('p_own_shade', own);
+		const terms = async (id: string) => (await group(id))?.terms;
+		await save(colour(two));
+		expect(await terms('p_as_picked')).toMatchObject([two]);
+		expect(await terms('p_own_shade')).toMatchObject([own]);
+		// The second colour is taken off again: none of it stays behind.
+		await save(colour(one));
+		expect((await terms('p_as_picked'))?.[0]).not.toHaveProperty('moreHex');
+		expect(await terms('p_as_picked')).toMatchObject([one]);
+		expect(await terms('p_own_shade')).toMatchObject([own]);
+	});
+
 	it('keep a value from being taken off it, and the attribute from being deleted, until none offers it', async () => {
 		await offers('p_as_picked', red);
 		const without = AdminAttributeWrite.parse({

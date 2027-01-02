@@ -77,3 +77,6 @@ export const bankInvoiceOf = (ledgerId: string): string => `${BANK_INVOICE}${led
 /** The ledger of the bank account a fee invoice is for; null when a payment method's provider sent it. */
 export const bankOfFeeInvoice = (methodRowId: string): string | null =>
 	methodRowId.startsWith(BANK_INVOICE) ? methodRowId.slice(BANK_INVOICE.length) : null;
+
+/** The most colours one round swatch draws. A value with more of them takes a picture look. */
+export const SWATCH_COLOURS_MAX = 4;

@@ -1425,17 +1425,17 @@ export class MongoInsightsRepository implements InsightsRepository {
 		}
 	}
 
-	async swatches(keys: readonly string[]): Promise<Record<string, string>> {
+	async swatches(keys: readonly string[]): Promise<Record<string, string[]>> {
 		if (!keys.length) return {};
 		const list = [...keys];
 		const docs = await AttributeDefinitionModel.find({ 'terms.code': { $in: list } }, { terms: 1 })
 			.sort({ code: 1 })
-			.lean<Array<{ terms: Array<{ code: string; hex?: string | null }> }>>()
+			.lean<Array<{ terms: Array<{ code: string; hex?: string | null; moreHex?: string[] }> }>>()
 			.exec();
-		const out: Record<string, string> = {};
+		const out: Record<string, string[]> = {};
 		for (const doc of docs)
-			for (const term of doc.terms)
-				if (term.hex && list.includes(term.code) && !out[term.code]) out[term.code] = term.hex;
+			for (const { code, hex, moreHex = [] } of doc.terms)
+				if (hex && list.includes(code) && !out[code]) out[code] = [hex, ...moreHex];
 		return out;
 	}
 

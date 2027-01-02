@@ -432,7 +432,10 @@ export class PayPalSimulator {
 		};
 	}
 
-	/** Opens a dispute (or chargeback) on a capture, as PayPal lists it and as its webhook carries it. */
+	/**
+	 * Opens a dispute (or chargeback) on a capture, as PayPal lists it and as its webhook carries it. The payment of a
+	 * payment request is one too, by its own reference.
+	 */
 	openDispute(
 		captureId: string,
 		value: string | null,
@@ -441,12 +444,13 @@ export class PayPalSimulator {
 	): Record<string, unknown> | null {
 		const store = this.#deps.store;
 		const order = Object.values(store.state.paypal).find((entry) => entry.captureId === captureId);
-		if (!order) return null;
+		const taken = order ?? this.#requestPayment(captureId);
+		if (!taken) return null;
 		const dispute = {
 			id: id('PP-D-', 8),
 			captureId,
-			currency: order.currency,
-			value: value ?? order.value,
+			currency: taken.currency,
+			value: value ?? taken.value,
 			reason,
 			stage: chargeback ? ('CHARGEBACK' as const) : ('INQUIRY' as const),
 			createdAt: new Date().toISOString(),
@@ -454,6 +458,16 @@ export class PayPalSimulator {
 		store.state.disputes.push(dispute);
 		store.save();
 		return this.#disputeResource(dispute.id);
+	}
+
+	/** What a payment of a payment request took, by the payment's reference. */
+	#requestPayment(reference: string): { currency: string; value: string } | undefined {
+		return Object.values(this.#deps.store.state.invoices)
+			.filter(({ gateway }) => gateway === 'paypal')
+			.flatMap(({ currency, payments }) =>
+				payments.map((one) => ({ reference: one.reference, currency, value: one.amount })),
+			)
+			.find((one) => one.reference === reference);
 	}
 
 	#disputeResource(disputeId: string): Record<string, unknown> | null {

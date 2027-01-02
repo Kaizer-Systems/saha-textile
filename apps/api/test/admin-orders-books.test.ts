@@ -569,7 +569,10 @@ describe('the order page service', () => {
 
 	it('names who made the order’s wallet entries, PayPal refunds and disputes (W12–W18)', async () => {
 		const names = Object.fromEntries(
-			['w', 'r', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6'].map((id) => [`adm_${id}`, { displayName: `Name ${id}` }]),
+			['w', 'r', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].map((id) => [
+				`adm_${id}`,
+				{ displayName: `Name ${id}` },
+			]),
 		);
 		const dispute = {
 			createdBy: 'adm_d1',
@@ -587,6 +590,8 @@ describe('the order page service', () => {
 				disputes: [
 					dispute,
 					{ createdBy: null, confirmedBy: null, close: null, recoveries: [], writeOff: null },
+					// One staff discarded names who did.
+					{ discards: [{ by: 'adm_d7' }, { by: null }], close: null, recoveries: [], writeOff: null },
 				],
 			},
 		});

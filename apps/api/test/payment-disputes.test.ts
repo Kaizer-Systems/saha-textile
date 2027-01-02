@@ -1398,6 +1398,208 @@ describe('what a customer still owes after a lost dispute (wallet brief W19)', (
 	});
 });
 
+describe('a draft that is no dispute of ours, discarded', () => {
+	const notice = (caseId: string, patch: Record<string, unknown> = {}) => ({
+		gateway: 'paypal',
+		caseId,
+		paymentReference: 'CAP-1',
+		amount: 100,
+		currency: 'GBP',
+		reason: 'UNAUTHORISED',
+		kind: 'dispute' as const,
+		source: 'webhook' as const,
+		openedOn: '2026-11-30',
+		...patch,
+	});
+	const reason = 'PayPal closed the case before it took money';
+	const LATER = new Date('2026-12-02T09:00:00.000Z');
+	const at = (when: Date) => when.toISOString();
+	const discard = (made: ReturnType<typeof setup>, record: PaymentDispute, when = NOW) =>
+		made.service.discard(record.id, { version: record.version, reason }, 'adm_1', when);
+	const drafted = async (made: ReturnType<typeof setup>, caseId = 'PP-D-1', patch: Record<string, unknown> = {}) =>
+		(await made.service.draft(notice(caseId, patch), NOW)) as PaymentDispute;
+	const worklist = (made: ReturnType<typeof setup>) =>
+		made.service.worklistRows({ userId: 'adm_1', permissions: ['accounts.post'] } as never);
+
+	it('lets go of the order, the wallet money and the worklist line, says who and why, and posts nothing', async () => {
+		const made = setup({ walletLeft: 300 });
+		const draft = await drafted(made);
+		expect([made.holds().length, (await worklist(made)).length]).toEqual([1, 1]);
+		const gone = await discard(made, draft);
+		expect(gone).toMatchObject({
+			id: draft.id,
+			status: 'discarded',
+			walletHeldINR: 0,
+			version: 1,
+			discards: [
+				{
+					at: at(NOW),
+					by: 'adm_1',
+					reason,
+					caseId: 'PP-D-1',
+					kind: 'dispute',
+					currency: 'GBP',
+					amount: 100,
+					gatewayReason: 'UNAUTHORISED',
+				},
+			],
+		});
+		expect([made.holds(), await worklist(made), made.posted]).toEqual([[], [], []]);
+		expect(made.released).toEqual([['cus_1', 300, { tx: 1 }]]);
+		expect(made.settled.at(-1)).toEqual(['cus_1', 'ord_1', { tx: 1 }]);
+		expect(made.orderUpdates.at(-1)?.history.at(-1)).toMatchObject({
+			kind: 'dispute',
+			to: 'discarded',
+			comment: reason,
+			detail: { caseId: 'PP-D-1', kind: 'dispute' },
+		});
+		const about = { caseId: 'PP-D-1', reason };
+		expect(made.logged.at(-1)).toEqual(['adm_1', 'paymentDispute.discard', 'order', 'ord_1', [], about, { tx: 1 }]);
+		// Pressed once more, from the copy read before: nothing changes, and nothing is refused.
+		const before = [made.logged.length, made.orderUpdates.length, made.released.length];
+		expect(await discard(made, draft)).toMatchObject({ status: 'discarded', version: 1 });
+		expect([made.logged.length, made.orderUpdates.length, made.released.length]).toEqual(before);
+	});
+
+	it('a buyer with no account has no wallet to let go of', async () => {
+		const made = setup({ customerId: null });
+		expect(await discard(made, await drafted(made))).toMatchObject({ status: 'discarded' });
+		expect([made.released, made.settled]).toEqual([[], []]);
+	});
+
+	it('is refused for a case that is confirmed, one that changed since it was read, and none at all', async () => {
+		const made = setup();
+		const draft = await drafted(made);
+		const write = { version: 4, reason };
+		expect(await code(made.service.discard(draft.id, write, 'adm_1', NOW))).toBe('payment_dispute_changed');
+		expect(await code(made.service.discard('pdp_none', write, 'adm_1', NOW))).toBe('payment_dispute_not_found');
+		const confirmed = await made.service.confirm(draft.id, { version: 0, ...open }, 'adm_1', NOW);
+		expect(await code(discard(made, confirmed))).toBe('payment_dispute_discard_not_draft');
+		expect(made.records.get(draft.id)?.status).toBe('open');
+		expect(made.logged.map((row) => row[1])).not.toContain('paymentDispute.discard');
+	});
+
+	it('says so when someone else saved the order meanwhile, and lets other failures through', async () => {
+		const options: Options = {};
+		const made = setup(options);
+		const draft = await drafted(made);
+		options.orderError = new StaleRevisionError('order', 'ord_1');
+		expect(await code(discard(made, draft))).toBe('payment_dispute_changed');
+		options.orderError = new Error('database down');
+		expect(await code(discard(made, draft))).toBe('database down');
+		expect(made.records.get(draft.id)?.status).toBe('draft');
+	});
+
+	it('stays away when the gateway says the same again, and comes back on its record with news', async () => {
+		const made = setup({ walletLeft: 300 });
+		const gone = await discard(made, await drafted(made));
+		const lines_ = made.logged.length;
+		for (const source of ['webhook', 'scheduled'] as const)
+			expect(await made.service.draft(notice('PP-D-1', { source, openedOn: '2026-12-02' }), LATER)).toBe(gone);
+		expect([made.logged.length, made.records.size, made.holds()]).toEqual([lines_, 1, []]);
+		// The same of a payment that is not found any more: still the discarded one.
+		const nowhere = notice('PP-D-1', { amount: 60, paymentReference: 'CAP-none' });
+		expect(await made.service.draft(nowhere, LATER)).toBe(gone);
+
+		const back = (await made.service.draft(notice('PP-D-1', { kind: 'chargeback' }), LATER)) as PaymentDispute;
+		expect(back).toMatchObject({
+			id: gone.id,
+			status: 'draft',
+			kind: 'chargeback',
+			walletHeldINR: 300,
+			version: 2,
+			createdAt: at(LATER),
+			discards: gone.discards,
+		});
+		expect([made.records.size, made.holds()]).toEqual([1, [[gone.id, 'open']]]);
+		expect(await worklist(made)).toMatchObject([{ since: at(LATER) }]);
+		// Discarded again: neither of the two it was told for brings it back.
+		const again = await discard(made, back, LATER);
+		expect(again.discards?.map(({ kind }) => kind)).toEqual(['dispute', 'chargeback']);
+		for (const kind of ['dispute', 'chargeback'] as const)
+			expect(await made.service.draft(notice('PP-D-1', { kind }), LATER)).toBe(again);
+	});
+
+	it('takes the other number of the same chargeback with it, and gives a case about another part its turn', async () => {
+		const made = setup();
+		const first = await drafted(made, 'PP-D-1', { amount: 40 });
+		await drafted(made, '8AB-REV', { amount: 40, kind: 'chargeback' });
+		const named = await drafted(made, 'PP-D-2', { amount: 60 });
+		const gone = await discard(made, named);
+		expect(gone.discards?.map(({ caseId, kind }) => [caseId, kind])).toEqual([
+			['PP-D-1', 'dispute'],
+			['8AB-REV', 'chargeback'],
+		]);
+		const next = [...made.records.values()].at(-1) as PaymentDispute;
+		expect(next).toMatchObject({ status: 'draft', caseId: 'PP-D-2', amount: 60 });
+		expect(made.holds()).toEqual([[next.id, 'open']]);
+		// Told again, each number is known.
+		const known = [
+			['PP-D-1', 40, 'dispute', first.id],
+			['8AB-REV', 40, 'chargeback', first.id],
+			['PP-D-2', 60, 'dispute', next.id],
+		] as const;
+		for (const [caseId, amount, kind, id] of known)
+			expect(await made.service.draft(notice(caseId, { amount, kind }), LATER)).toMatchObject({ id });
+		expect(made.records.size).toBe(2);
+	});
+
+	it('waits with its news while another case of the payment stands, and has its turn when that one closes', async () => {
+		const made = setup();
+		const gone = await discard(made, await drafted(made, 'PP-D-1', { amount: 40 }));
+		const second = await drafted(made, 'PP-D-2', { amount: 30 });
+		const news = notice('PP-D-1', { amount: 50 });
+		expect(await made.service.draft(news, LATER)).toMatchObject({
+			id: second.id,
+			otherCases: [{ caseId: 'PP-D-1', amount: 50 }],
+		});
+		// Told again while it waits: kept once.
+		expect((await made.service.draft(news, LATER))?.otherCases).toHaveLength(1);
+		expect(made.records.get(gone.id)?.status).toBe('discarded');
+		await discard(made, made.records.get(second.id) as PaymentDispute, LATER);
+		expect(made.records.get(gone.id)).toMatchObject({ status: 'draft', amount: 50, discards: [{ amount: 40 }] });
+		expect(made.records.size).toBe(2);
+	});
+
+	it('is known again by the amount its gateway named, also when its draft was for less', async () => {
+		const made = setup();
+		const first = await made.service.open('ord_1', { ...open, amount: 40, heldINR: 4_000 }, 'adm_1', NOW);
+		const ended = { outcome: 'lost' as const, version: 0, on: '2026-11-30', creditNoteId: null, note: '' };
+		await made.service.close(first.id, ended, 'adm_1', NOW);
+		const draft = await drafted(made);
+		expect(draft).toMatchObject({ amount: 60, reportedAmount: 100 });
+		const gone = await discard(made, draft);
+		expect(gone.discards).toMatchObject([{ amount: 100 }]);
+		expect(await made.service.draft(notice('PP-D-1'), LATER)).toBe(gone);
+	});
+
+	it('is recorded by hand on its own record when staff find it was one after all, but not on another payment', async () => {
+		const other = paypal({ id: 'pay_2', gateway: { id: 'paypal', reference: 'CAP-2' } });
+		const made = setup({ payments: [paypal(), other] });
+		const gone = await discard(made, await drafted(made));
+		const byHand = { ...open, caseId: 'PP-D-1', paymentId: 'pay_pp' };
+		const saved = await made.service.open('ord_1', byHand, 'adm_2', LATER);
+		expect(saved).toMatchObject({
+			id: gone.id,
+			status: 'open',
+			source: 'staff',
+			createdBy: 'adm_2',
+			version: 2,
+			discards: gone.discards,
+		});
+		expect(made.posted).toMatchObject([{ idempotencyKey: `paymentDispute:${gone.id}:open` }]);
+		expect([made.records.size, made.holds()]).toEqual([1, [[gone.id, 'open']]]);
+
+		// The database keeps one record for each case, whatever payment it is typed on.
+		const wrong = setup({ payments: [paypal(), other], insertError: 'duplicate_payment_dispute' });
+		wrong.records.set(gone.id, gone);
+		expect(await code(wrong.service.open('ord_1', { ...byHand, paymentId: 'pay_2' }, 'adm_2', LATER))).toBe(
+			'payment_dispute_recorded',
+		);
+		expect(wrong.records.get(gone.id)).toBe(gone);
+	});
+});
+
 describe('the order a dispute holds (audit A-46)', () => {
 	const notice = {
 		gateway: 'paypal',
@@ -1539,6 +1741,9 @@ describe('payment dispute routes', () => {
 		calls.splice(-2, 2);
 		expect(await controller.letGo('pdp_1', {} as never, who)).toBe('letGo');
 		expect(await controller.letGo('pdp_1', {} as never)).toBe('letGo');
+		expect(calls.splice(-2, 2).map((c) => c.at(-1))).toEqual(['adm_1', null]);
+		expect(await controller.discard('pdp_1', {} as never, who)).toBe('discard');
+		expect(await controller.discard('pdp_1', {} as never)).toBe('discard');
 		expect(calls.splice(-2, 2).map((c) => c.at(-1))).toEqual(['adm_1', null]);
 		expect(await controller.recover('pdp_1', {} as never)).toBe('recover');
 		expect(await controller.writeOff('pdp_1', {} as never, who)).toBe('writeOff');

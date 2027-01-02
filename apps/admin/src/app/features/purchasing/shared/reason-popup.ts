@@ -17,6 +17,8 @@ export interface ReasonAsk {
 	help?: string;
 	/** The reason may be left empty (`act` is then handed ''); what is typed still has the shortest length. */
 	optional?: boolean;
+	/** The shortest reason this one takes, where the API asks for more than `MIN_REASON`. */
+	least?: number;
 	/** The body is a warning, in the pop-up's own yellow box. */
 	warns?: boolean;
 	confirm: string;
@@ -61,8 +63,9 @@ export class ReasonPopup {
 
 	canConfirm(): boolean {
 		const typed = this.reason().trim().length;
+		const { least = MIN_REASON, optional = false } = this.ask() ?? {};
 		return (
-			(typed >= MIN_REASON || (typed === 0 && !!this.ask()?.optional)) &&
+			(typed >= least || (typed === 0 && optional)) &&
 			!this.busy() &&
 			this.ask()?.day?.value() !== '' &&
 			!this.dayBox()?.invalid()

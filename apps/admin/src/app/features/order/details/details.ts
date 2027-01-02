@@ -51,7 +51,7 @@ import { orderLocations } from '@shared/util/location-reach';
 import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
 import { OrderCreditReminders } from './order-credit-reminders';
 import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
-import { OrderDisputes, type DisputeAction } from './order-disputes';
+import { LET_GO_LEAST, OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
 import { HISTORY_WORDS, emailWent, flowHistoryLine } from './order-history-words';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
@@ -668,7 +668,9 @@ export class Details {
 				entry.to === 'open'
 					? t('ord_hist_dispute_held', { amount: amount('heldINR'), caseId: str('caseId') })
 					: '',
-				entry.to === 'draft' ? t('ord_hist_dispute_case', { caseId: str('caseId') }) : '',
+				entry.to === 'draft' || entry.to === 'discarded'
+					? t('ord_hist_dispute_case', { caseId: str('caseId') })
+					: '',
 				entry.to === 'won' ? t('ord_hist_dispute_back', { amount: amount('backINR') }) : '',
 				entry.to === 'lost' && num('owedINR') ? t('ord_hist_dispute_owed', { amount: amount('owedINR') }) : '',
 				entry.to === 'lost' && num('walletINR')
@@ -1297,6 +1299,7 @@ export class Details {
 	async onDisputeAction(action: DisputeAction): Promise<void> {
 		if (action.kind === 'printReceipt') return this.printDisputeReceipt(action.dispute.id, action.index ?? 0);
 		if (action.kind === 'letGo') return this.letDisputeHoldGo(action.dispute);
+		if (action.kind === 'discard') return this.discardDispute(action.dispute);
 		if (action.kind !== 'approve') return this.disputePopup(action.kind, action.dispute);
 		this.busy.set('approve');
 		try {
@@ -1322,6 +1325,7 @@ export class Details {
 			body: 'dsp_let_go_text',
 			params: { what: this.t(`dsp_what_${dispute.kind}`), caseId: dispute.caseId },
 			label: 'dsp_let_go_why',
+			least: LET_GO_LEAST,
 			confirm: 'dsp_let_go_button',
 			act: (reason) =>
 				inOrderWords(this.transloco, () =>
@@ -1329,6 +1333,31 @@ export class Details {
 				),
 		});
 		if (done) await this.refresh('dsp_let_go_done');
+		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
+	}
+
+	/** A draft that is no dispute of ours, discarded with why: the order and the wallet money it held are let go. */
+	private async discardDispute(dispute: PaymentDispute): Promise<void> {
+		// The same chargeback told under another number ends with it, so the pop-up names it.
+		const { amount, reportedAmount = amount, otherCases = [] } = dispute;
+		const others = otherCases.filter((other) => other.amount === reportedAmount).map(({ caseId }) => caseId);
+		const done = await askReason(this.modals, {
+			title: 'dsp_discard_title',
+			body: others.length ? 'dsp_discard_text_others' : 'dsp_discard_text',
+			params: {
+				what: this.t(`dsp_what_${dispute.kind}`),
+				caseId: dispute.caseId,
+				others: others.join(', '),
+			},
+			label: 'dsp_discard_why',
+			confirm: 'dsp_discard_button',
+			confirmClass: 'btn-danger',
+			act: (reason) =>
+				inOrderWords(this.transloco, () =>
+					firstValueFrom(this.gateway.discardDispute(dispute.id, { version: dispute.version, reason })),
+				),
+		});
+		if (done) await this.refresh('dsp_discarded');
 		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 	}
 

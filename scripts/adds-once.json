@@ -353,6 +353,7 @@
 			"POST /admin/customers/:customerId/restore",
 			"POST /admin/disputes/:id/close",
 			"POST /admin/disputes/:id/confirm",
+			"POST /admin/disputes/:id/discard",
 			"POST /admin/disputes/:id/let-go",
 			"POST /admin/disputes/:id/write-off",
 			"POST /admin/disputes/:id/write-off/approve",

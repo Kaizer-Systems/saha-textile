@@ -69,7 +69,7 @@ const hasWords = (code: string): code is keyof typeof REASONS => Object.hasOwn(R
 /** The boxes of an address these parts name, by the last step of their path that is one (`addresses.1.mobile.number`). */
 export function refusedBoxes(parts: readonly RefusedPart[]): RefusedBox[] {
 	return parts.flatMap(({ path, ...why }) => {
-		const box = path.findLast(isBox);
+		const box = path.filter(isBox).at(-1);
 		return box ? [{ ...why, box }] : [];
 	});
 }

@@ -19,6 +19,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	AdminOrderCreate,
+	type AdminOrderDetail,
 	type CashBox,
 	CashSettingsWrite,
 	JournalVoucherWrite,
@@ -678,7 +679,7 @@ describe.skipIf(!canRun())('saves of the order, cash, customer and business page
 		const place = (copy: 0 | 1, body: object) => ask(copies[copy], person, { url: '/admin/orders', body });
 		const idOf = ({ refusal, body }: Answer): string => {
 			expect(refusal).toBeNull();
-			return (body as { id: string }).id;
+			return (body as AdminOrderDetail).order.id;
 		};
 		/** The customer's orders, the names of their saved addresses, and the edit log's lines about them. */
 		const standing = async (customerId: string) => {

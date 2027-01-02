@@ -577,6 +577,19 @@ describe('saving Edit user', () => {
 		});
 	});
 
+	it('names no copy of the locations next time when none are left of them', async () => {
+		const { c, gateway, places } = await open({
+			id: 'u1',
+			answers: { savePerson: () => of(person({ places: null, updatedAt: SAVED })) },
+		});
+		for (const marked of ['look', 'work'] as const) {
+			places().mark('mad', marked);
+			await c.save();
+		}
+		const copies = gateway.savePerson.mock.calls.map(([, { places }]) => places?.expectedUpdatedAt);
+		expect(copies).toEqual([null, null]);
+	});
+
 	it('says there is nothing to save, and needs a first name', async () => {
 		const { c, gateway, notifier } = await open({ id: 'u1', noPlaces: true });
 		await c.save();

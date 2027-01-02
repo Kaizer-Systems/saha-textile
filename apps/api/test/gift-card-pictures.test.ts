@@ -722,9 +722,9 @@ describe('a design’s art and a sent card’s picture', () => {
 		expect(none.storage.deleteMany).toHaveBeenCalledExactlyOnceWith(none.written());
 		// Saved, and only the answer was lost.
 		made.storage.deleteMany.mockReset();
-		const save = made.catalogue.updateDesign.getMockImplementation() as (...sent: never[]) => Promise<never>;
+		const save = made.catalogue.updateDesign.getMockImplementation();
 		made.catalogue.updateDesign.mockImplementationOnce(async (...sent) => {
-			await save(...(sent as never[]));
+			await save?.(...sent);
 			throw failed;
 		});
 		await expect(made.change('gift-cards/uploads/1')).rejects.toBe(failed);

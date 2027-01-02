@@ -20,7 +20,7 @@ source_of_truth:
 
 # Cart, sign-in return and offline behaviour
 
-A cart belongs to a guest or to a signed-in customer. This page covers how each is held and priced, how a guest cart joins an account at sign-in, how a visitor who must sign in returns to the page they were on, the one action that is kept and finished after sign-in (Notify me), and what the cart page does without a connection.
+A cart belongs to a guest or to a signed-in customer. This page covers how each is held and priced, how a guest cart joins an account at sign-in, which ways of signing in return a visitor to the page they were on, the one action that is kept and finished after sign-in (Notify me), and what the cart page does without a connection.
 
 The server cart is authoritative. The API holds it with guest or user ownership and prices every line from the live catalogue on each read. The storefront writes it through `/cart/current`. Classic NgRx keeps a browser copy (`ngrx_cart` in `localStorage`: the lines, the total and whether the cart is a customer's) for drawing the page before the API answers. The shop empties a customer's copy when it learns that their session is over, also at a normal sign-out; a guest's copy stays (`leaveAccountBag$`).
 
@@ -83,7 +83,7 @@ A line of a made-to-order product reads `madeToOrder` in the priced cart, from t
 
 ## Proceed to checkout
 
-Checkout is for signed-in shoppers. A guest who opens it meets the auth guard, which keeps the address they were on (`redirectUrl`) and sends them to sign in; after sign-in or sign-up the shopper returns to that address.
+Checkout is for signed-in shoppers. A guest who opens it meets the auth guard, which keeps the address they were on (`redirectUrl`) and sends them to sign in. A sign-in with a password or a one-time code returns to that address. Signing in with Google or Facebook opens Home and a new account opens `/account/dashboard`: the cart is merged all the same, and the shopper presses **Proceed to checkout** again. The address is kept in the page's memory, so a reload of the sign-in page forgets it and the sign-in then opens `/account/dashboard`.
 
 At sign-in, sign-up, the social and OTP flows and each session refresh, the API adopts the guest cart (`mergeGuestCartForUser`) and then clears the `st_guest` cookie. The guest cart is claimed and its lines added in one step in the store, so two tabs or two API copies doing it at once add its lines once:
 
@@ -103,11 +103,11 @@ Pieces the shopper's own unpaid orders keep count as in stock in their bag, whet
 
 ## Account-bound actions
 
-| Action              | Guest behaviour                                                                                              | After sign-in                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| Wishlist            | Saved in the `st_wishlist` session cookie                                                                    | The guest list merges into the account and the cookie is cleared |
-| Proceed to checkout | The guard asks for sign-in                                                                                   | The shopper returns to checkout with the merged cart             |
-| Notify me           | The product and variant are kept in `sessionStorage` (`st_notify_intent`) and the shopper is sent to sign in | The shop sends the request by itself and says that it is saved   |
+| Action              | Guest behaviour                                                                                              | After sign-in                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Wishlist            | Saved in the `st_wishlist` session cookie                                                                    | The guest list merges into the account and the cookie is cleared      |
+| Proceed to checkout | The guard asks for sign-in                                                                                   | The cart is merged; a password or a one-time code returns to checkout |
+| Notify me           | The product and variant are kept in `sessionStorage` (`st_notify_intent`) and the shopper is sent to sign in | The shop sends the request by itself and says that it is saved        |
 
 ### Notify me across sign-in
 
@@ -131,7 +131,7 @@ The cart page follows the browser's connection (`OnlineStatus`). Offline, it dra
 ## Limitations
 
 - Save-for-later does not exist.
-- Notify me is the only guest action finished after sign-in. Any other account-bound action is taken again on the page the guard returns the shopper to.
+- Notify me is the only guest action finished after sign-in. Any other account-bound action the shopper takes again, on the page a password or a one-time code returns them to ([Proceed to checkout](#proceed-to-checkout)).
 - Cart changes are not queued offline; a change needs a connection.
 - Merged quantities are not capped at available stock; a line over stock reads `limited`.
 

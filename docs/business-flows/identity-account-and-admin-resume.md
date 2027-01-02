@@ -160,6 +160,6 @@ Complex product, order and invoice forms need enough draft metadata to rebuild c
 
 ## Limitations
 
-- A guest's wishlist moves into the account at sign-in. One guest action is finished after sign-in: a Notify me request kept for the sign-in page ([Notify me across sign-in](./cart-and-intent.md#notify-me-across-sign-in)). For anything else the guard returns the shopper to the page they were on.
+- A guest's wishlist moves into the account at sign-in. One guest action is finished after sign-in: a Notify me request kept for the sign-in page ([Notify me across sign-in](./cart-and-intent.md#notify-me-across-sign-in)). For anything else, a sign-in with a password or a one-time code returns the shopper to the page they were on, and the other ways don't ([Proceed to checkout](./cart-and-intent.md#proceed-to-checkout)).
 - Wishlist, reviews, orders (`GET /orders/mine`), saved addresses and the wallet use the API. In My account, refunds, notifications and points read JSON data files.
 - Reload and crash recovery for complex admin forms is not built.

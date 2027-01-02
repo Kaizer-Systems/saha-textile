@@ -58,7 +58,7 @@ Every route is served under the page language (`/en/…`, `/bn/…`) and is neve
 | `/gift-cards`, `/gift-cards/add/<link>` | Buy a gift card, add a received one       | None; adding asks for sign-in               |
 | `/offers?stop=…`, `/offers?confirm=…`   | Stop offers, confirm a newsletter sign-up | None: the link is the key                   |
 
-`AuthGuard` sends a signed-out shopper to `/auth/login` and remembers the route asked for (the router's own internal address, never an absolute one), so sign-in returns there. `guestOnlyGuard` sends a signed-in shopper to `/account/dashboard`. Both guards decide what to draw, not what may be read: the API authorizes every request against the session.
+`AuthGuard` sends a signed-out shopper to `/auth/login` and remembers the route asked for (the router's own internal address, never an absolute one), so a sign-in with a password or a one-time code returns there. `guestOnlyGuard` sends a signed-in shopper to `/account/dashboard`. Both guards decide what to draw, not what may be read: the API authorizes every request against the session.
 
 The shop's server never receives the session cookie, so it cannot say who is asking for a guarded address such as `/checkout` or `/account/dashboard`. It draws a loader there (`Login.asking`), never the sign-in form, and the browser then shows the page asked for, or the form to a guest. `/auth/login` asked for by its own address is drawn whole.
 
@@ -110,7 +110,7 @@ Signing in also triggers three follow-ups elsewhere in the app:
 
 The provider buttons (`shared/ui/social-sign-in`) show only on an empty sign-up page and on the sign-in page. Their scripts load on those pages alone.
 
-- A provider account the shop knows signs the shopper in. When that account is blocked, the page shows the support message (`account_not_accessible`) instead.
+- A provider account the shop knows signs the shopper in and opens Home. When that account is blocked, the page shows the support message (`account_not_accessible`) instead.
 - An unknown one starts a sign-up on the server and opens `/auth/register`, which reads it back: the name and email are filled in, a Google address is locked and already verified, the password fields and the provider buttons are hidden, and a banner says what is left ("Continuing with Google. Your email is already verified — confirm your phone number to finish."). A Facebook address arrives unproven and takes a code like any other.
 - A Google address that already has an account starts nothing. The sign-in page opens in its one-time-code mode with the address filled in and the line "This email already has an account. Send yourself a code to sign in, then connect Google from Sign-in methods." The address travels in the navigation state, never in the URL.
 - Leaving a Google sign-up unfinished also hands Google's consent for this site back, so Google's button does not greet a returning customer who has no account here.
@@ -142,7 +142,7 @@ A link that did nothing lands on Home with the reason: "This link has already be
 
 Every failed password sign-in gets the same sentence, whatever the cause, and a code request answers the same for a known and an unknown identifier. While no sign-in code can go to anybody on that channel (it is switched off, or its template has no MSG91 ID), the request is refused for every identifier alike (`otp_not_sent`) and the page says so instead of opening the code box. The resend wait on this page follows the fixed schedule, because a wait computed from a real challenge would exist only for accounts that exist.
 
-After a sign-in the shopper returns to the route a guard interrupted, else to `/account/dashboard`. When a leaked key has made the shop sign everyone out, the page says so above the form to each browser whose session was one of them, for 30 days: "For your security, we signed everyone out on …. Please log in again." (`GET /auth/storefront/session-notice`).
+After a sign-in with a password or a one-time code the shopper returns to the route a guard interrupted, else to `/account/dashboard`. Google and Facebook open Home. When a leaked key has made the shop sign everyone out, the page says so above the form to each browser whose session was one of them, for 30 days: "For your security, we signed everyone out on …. Please log in again." (`GET /auth/storefront/session-notice`).
 
 `/auth/otp` is a second, smaller door to the same one-time-code sign-in by email: the address on the first step, the code on the second.
 

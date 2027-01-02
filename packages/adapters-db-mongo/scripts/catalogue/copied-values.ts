@@ -45,18 +45,11 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		'adminUsers.displayName',
 		`${API}/documents/document-signatures.service.ts`,
 	),
-	'insightCharts.ownerName': open('adminUsers.displayName', `${STORE}/insights.repository.ts`, 'Shows the old name.'),
-	'insightBoards.ownerName': open('adminUsers.displayName', `${STORE}/insights.repository.ts`, 'Shows the old name.'),
-	'reportDefinitions.createdByName': open(
-		'adminUsers.displayName',
-		`${API}/reports/report-builder.service.ts`,
-		'Shows the old name.',
-	),
-	'voucherDrafts.createdByName': open(
-		'adminUsers.displayName',
-		`${API}/ledger/ledger.service.ts`,
-		'Shows the old name.',
-	),
+	// The four below are never shown while the account is there: the pages read the name it has now (`adminNames`).
+	'insightCharts.ownerName': asIssued('adminUsers.displayName', `${STORE}/insights.repository.ts`),
+	'insightBoards.ownerName': asIssued('adminUsers.displayName', `${STORE}/insights.repository.ts`),
+	'reportDefinitions.createdByName': asIssued('adminUsers.displayName', `${API}/reports/report-builder.service.ts`),
+	'voucherDrafts.createdByName': asIssued('adminUsers.displayName', `${API}/ledger/ledger.service.ts`),
 	'oldDaySignOffs.byName': asIssued('adminUsers.displayName', `${API}/cash/cash.service.ts`),
 	'employees.salaryHistory.acceptedByName': asIssued('adminUsers.displayName', `${API}/payroll/salary-revisions.ts`),
 

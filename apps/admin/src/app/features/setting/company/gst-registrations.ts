@@ -19,7 +19,7 @@ import { debounceTime, firstValueFrom } from 'rxjs';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { limitSaid } from '@core/company/limit-said';
 import { dateRefusal } from '@core/date-rules/date-refusal';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { SHIPPING_KEY, ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -37,6 +37,14 @@ const REGISTRATION_REFUSALS: readonly string[] = [
 	'gst_registration_not_found',
 	'gstin_already_registered',
 	'company_edit_needed',
+];
+/** What the terms may not have (`gst_problem_…`): said under the form, and by a save the API refused over it. */
+const TERMS_REFUSALS: readonly string[] = [
+	'qrmp_over_limit',
+	'composition_over_limit',
+	'composition_rate_needed',
+	'isd_monthly_only',
+	'dates_out_of_order',
 ];
 
 /** What the turnover allows; until the API has answered, nothing is held against the terms. */
@@ -315,8 +323,12 @@ export class GstRegistrationsSettings {
 		} catch (error) {
 			const say = (key: string, params = {}) => this.transloco.translate(key, params);
 			const code = apiProblem(error, '');
+			const { limitINR } = apiIssueParams(error);
 			this.notifier.showError(
 				dateRefusal(error, say) ??
+					(TERMS_REFUSALS.includes(code)
+						? say(`gst_problem_${code}`, { limit: limitINR ? limitSaid(Number(limitINR), say) : '' })
+						: null) ??
 					say(
 						REGISTRATION_REFUSALS.includes(code)
 							? `co_problem_${code}`

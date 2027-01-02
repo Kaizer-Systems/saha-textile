@@ -47,6 +47,19 @@ const COMPANY_REFUSALS: readonly string[] = [
 	'company_profile_needed',
 	'company_edit_needed',
 	'kind_locked_books_exist',
+	// What the page finds itself before it sends (`companyProblems`), should the API find it all the same.
+	'proprietor_needed',
+	'partners_two_or_more',
+	'partner_shares_total_100',
+	'llp_two_designated_partners',
+	'opc_one_shareholder',
+	'opc_nominee_needed',
+	'company_two_directors',
+	'company_one_director',
+	'cin_needed',
+	'llpin_needed',
+	'paid_up_over_authorised',
+	'deed_dates_out_of_order',
 ];
 
 /** The book profit of the note's example ("on ₹10 lakh of book profit"), as its words write it. */

@@ -27,22 +27,36 @@ type Row = Record<string, unknown>;
 const at = '2026-11-20T05:00:00.000Z';
 const TODAY = '2026-11-24';
 
-const entryLine = (o: Row = {}): Row => ({
-	lineId: 'l1',
-	productId: 'p1',
-	variantId: 'v1',
-	sku: 'SAR-1',
-	title: 'Saree',
-	optionsLabel: 'Red',
-	soldBy: 'piece',
-	imageUrl: null,
-	gstRatePct: 5,
-	quantity: 10,
-	accepted: 10,
-	missing: 0,
-	unitCostINR: 100,
-	...o,
-});
+/** A line of the bill, charged at its cost for each unit (a metre is ten of them) and 5% GST. */
+const entryLine = (o: Row = {}): Row => {
+	const line = {
+		lineId: 'l1',
+		productId: 'p1',
+		variantId: 'v1',
+		sku: 'SAR-1',
+		title: 'Saree',
+		optionsLabel: 'Red',
+		soldBy: 'piece',
+		imageUrl: null,
+		gstRatePct: 5,
+		quantity: 10,
+		accepted: 10,
+		missing: 0,
+		unitCostINR: 100 as number | null,
+		...o,
+	};
+	const taxableINR = ((line.unitCostINR ?? 0) * line.quantity) / (line.soldBy === 'metre' ? 10 : 1);
+	return { taxableINR, taxINR: taxableINR / 20, freightShareINR: 0, ...line };
+};
+const LINES = [
+	entryLine(),
+	entryLine({ lineId: 'l2', variantId: 'v2', sku: 'MTR-1', soldBy: 'metre', unitCostINR: 400 }),
+];
+/** The bill's GST, in its two halves. */
+const gstOf = (lines: Row[]) => {
+	const half = lines.reduce((sum, line) => sum + (line['taxINR'] as number), 0) / 2;
+	return { cgstINR: half, sgstINR: half, igstINR: 0 };
+};
 const entryOf = (o: Row = {}): Row => ({
 	id: 'pe_1',
 	number: 'PE/26-27/000007',
@@ -51,8 +65,8 @@ const entryOf = (o: Row = {}): Row => ({
 	supplierName: 'Bose Textiles',
 	taxType: 'intra_state',
 	itcClaimable: true,
-	lines: [entryLine(), entryLine({ lineId: 'l2', variantId: 'v2', sku: 'MTR-1', soldBy: 'metre', unitCostINR: 400 })],
-	totals: { totalINR: 5_000 },
+	lines: LINES,
+	totals: { totalINR: 5_000, ...gstOf((o['lines'] as Row[] | undefined) ?? LINES) },
 	paidINR: 0,
 	creditedINR: 0,
 	paymentStatus: 'unpaid',
@@ -82,6 +96,9 @@ const returnOf = (o: Row = {}): Row => ({
 			sku: 'SAR-1',
 			soldBy: 'piece',
 			quantity: 2,
+			taxableINR: 200,
+			taxINR: 10,
+			totalINR: 210,
 		},
 	],
 	taxableINR: 200,
@@ -551,6 +568,7 @@ describe('return drafts', () => {
 							sku: 'MTR-1',
 							soldBy: 'metre',
 							unitCostINR: 400,
+							quantity: 30,
 							accepted: 30,
 						}),
 					],
@@ -769,6 +787,27 @@ describe('sending a debit note', () => {
 		expect(await refusal(setup({ outbox: 'fails' }).service.send('pr_1', send(), null))).toEqual(['queue down']);
 		const gone = setup({ layersGoneLater: true });
 		expect(await refusal(gone.service.send('pr_1', send(), null))).toEqual(['return_pieces_moved']);
+	});
+
+	it('gives back what the returns sent before it left of the bill, whatever its draft said', async () => {
+		// Three pieces for ₹100 and ₹5 GST, each on a draft of its own at ₹33.33; the last one sent takes the rest.
+		const third = entryLine({ quantity: 3, accepted: 3, unitCostINR: 33.3333, taxableINR: 100, taxINR: 5 });
+		const draft = (id: string) => {
+			const [line] = returnOf()['lines'] as Row[];
+			const lines = [{ ...line, quantity: 1, taxableINR: 33.33, taxINR: 1.67, totalINR: 35 }];
+			return returnOf({ id, lines, taxableINR: 33.33, cgstINR: 0.84, sgstINR: 0.83, totalINR: 35 });
+		};
+		const { service, returns, entrySaves } = setup({
+			entries: [entryOf({ lines: [third] })],
+			returns: [draft('pr_1'), draft('pr_2'), draft('pr_3')],
+		});
+		for (const id of ['pr_1', 'pr_2', 'pr_3']) await service.send(id, send(`send-key-${id}`), null);
+		const sent = [...returns.values()];
+		expect(sent.map((doc) => doc['taxableINR'])).toEqual([33.33, 33.34, 33.33]);
+		const all = (column: string) =>
+			sent.reduce((sum, doc) => sum + Math.round((doc[column] as number) * 100), 0) / 100;
+		expect([all('taxableINR'), all('cgstINR'), all('sgstINR'), all('totalINR')]).toEqual([100, 2.5, 2.5, 105]);
+		expect(entrySaves.at(-1)).toMatchObject({ creditedINR: 105 });
 	});
 
 	it('turns stock gone meanwhile into words, and passes other failures on', async () => {

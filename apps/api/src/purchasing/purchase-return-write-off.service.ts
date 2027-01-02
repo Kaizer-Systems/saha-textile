@@ -75,8 +75,8 @@ export class PurchaseReturnWriteOffService {
 	 * saves: a write-off saves it over the version read here, so one sent or cancelled meanwhile stops it. A return that
 	 * was sent and then cancelled keeps the figures of its paper.
 	 */
-	private async figured(doc: PurchaseReturn, entry: PurchaseEntry): Promise<PurchaseReturn> {
-		return doc.status === 'draft' ? returnByItsBill(doc, entry, await this.returns.forEntry(entry.id)) : doc;
+	private figured(doc: PurchaseReturn, entry: PurchaseEntry, returned: readonly PurchaseReturn[]): PurchaseReturn {
+		return doc.status === 'draft' ? returnByItsBill(doc, entry, returned) : doc;
 	}
 
 	/** Whether the books take the entries that day: the stock part, and the purchases part when input tax moves. */
@@ -92,7 +92,12 @@ export class PurchaseReturnWriteOffService {
 		const { doc, entry } = await this.load(id);
 		const on = this.support.today();
 		const { valueINR, inputTaxINR } =
-			doc.writeOff ?? keptOutWriteOffPosting(await this.figured(doc, entry), entry.itcClaimable, doc.reason);
+			doc.writeOff ??
+			keptOutWriteOffPosting(
+				this.figured(doc, entry, await this.returns.forEntry(entry.id)),
+				entry.itcClaimable,
+				doc.reason,
+			);
 		const open = await this.booksOpen(doc, on, inputTaxINR, mayPost);
 		const held = doc.writeOff ? await this.ledger.undoHold(keptOutWriteOffKeys(doc.id, doc.writeOff.id), on) : null;
 		const booksOpen = open && !held;
@@ -114,11 +119,10 @@ export class PurchaseReturnWriteOffService {
 		const actor = principal?.userId ?? null;
 		const mayPost = mayPostWhenClosed(principal);
 		const { doc: drafted, entry } = await this.load(id);
-		const doc = await this.figured(drafted, entry);
-		if (!canWriteOffKeptOut(doc))
+		if (!canWriteOffKeptOut(drafted))
 			throw refuse(
-				doc.writeOff ? 'return_already_written_off' : 'return_write_off_not_allowed',
-				doc.writeOff
+				drafted.writeOff ? 'return_already_written_off' : 'return_write_off_not_allowed',
+				drafted.writeOff
 					? 'This return is already written off.'
 					: 'Only a return made by a goods check, and not sent, can be written off here.',
 			);
@@ -128,7 +132,8 @@ export class PurchaseReturnWriteOffService {
 				'Its purchase entry is not posted, so there is no cost to write off.',
 			);
 		// A sent claim that was cancelled left its missing pieces free to claim again: claimed twice, they are not a loss.
-		const taken = claimedBesides(doc, await this.returns.forEntry(entry.id), entry.lines);
+		const returned = await this.returns.forEntry(entry.id);
+		const taken = claimedBesides(drafted, returned, entry.lines);
 		if (taken)
 			throw refuse(
 				'return_claimed_again',
@@ -137,6 +142,7 @@ export class PurchaseReturnWriteOffService {
 				{ sku: taken },
 			);
 		const on = this.support.today();
+		const doc = this.figured(drafted, entry, returned);
 		const { valueINR, inputTaxINR } = keptOutWriteOffPosting(doc, entry.itcClaimable, doc.reason);
 		if (!(await this.booksOpen(doc, on, inputTaxINR, mayPost))) throw refuse('return_books_locked', BOOKS_LOCKED);
 		const name = await this.support.nameOf(actor);

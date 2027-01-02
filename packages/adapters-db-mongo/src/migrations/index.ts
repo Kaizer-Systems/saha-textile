@@ -6,3 +6,4 @@ export * from './split-admin-users';
 export * from './media-versions';
 export * from './email-pictures-first-home';
 export * from './demo-tags-off-products';
+export * from './photos-of-product-drafts';

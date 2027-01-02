@@ -3,6 +3,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
 import { IS_TEXT } from './is-text';
+import { photoKey } from './photo-key';
 
 /** Bank accounts (accounts brief BA): one per bank ledger; an IFSC and number only once. */
 const BankAccountSchema = new Schema<AggregateDoc>(
@@ -263,4 +264,9 @@ BooksImportSchema.index(BOOKS_IMPORT_KEY.key, {
 	partialFilterExpression: BOOKS_IMPORT_KEY.partialFilterExpression,
 });
 export const BooksImportModel = reuse('BooksImport', BooksImportSchema);
-export const ExpenseBillModel = payrollModel('ExpenseBill', COLLECTION_NAMES.ExpenseBill);
+const ExpenseBillSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.ExpenseBill },
+);
+photoKey(ExpenseBillSchema, 'attachments.assetId');
+export const ExpenseBillModel = reuse('ExpenseBill', ExpenseBillSchema);

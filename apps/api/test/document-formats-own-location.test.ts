@@ -10,6 +10,7 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	DOCUMENT_FIELDS_RULE_SET,
+	type DocumentIssuerRepository,
 	type DocumentRenderRequest,
 	ourBlocks,
 	seedDocumentFormats,
@@ -81,6 +82,8 @@ const LINE_ENTRIES = (
 ).entries;
 const TODAY_RULES = { entries: LINE_ENTRIES, day: '2026-12-12' };
 
+type KeptWhen = Parameters<DocumentIssuerRepository['keep']>[2];
+
 interface Options {
 	/** The installed document-line rules (default: the library's); null: an older composition without them. */
 	lineEntries?: TaxRuleEntry[] | null;
@@ -92,7 +95,7 @@ interface Options {
 	company?: 'none' | 'fails';
 	/** What the company's record says, where a test needs more than the usual one. */
 	profile?: Record<string, unknown>;
-	kept?: 'none' | 'findFails' | 'keepFails' | 'keepEmpty';
+	kept?: 'none' | 'findFails' | 'keepFails' | 'slipMeanwhile';
 	signatures?: 'none' | 'fails' | 'missing';
 	brandFails?: boolean;
 	logo?: boolean;
@@ -199,17 +202,19 @@ function setup(options: Options = {}) {
 					}),
 				};
 	const keptRows = new Map<string, { issuer: DocumentIssuer; keptAt: string }>();
+	let slips = 0;
 	const kept =
 		options.kept === 'none'
 			? null
 			: {
 					find: vi.fn(async (key: string) => {
 						if (options.kept === 'findFails') throw new Error('down');
-						return keptRows.get(key) ?? null;
+						return { kept: keptRows.get(key) ?? null, slips };
 					}),
-					keep: vi.fn(async (key: string, issuer: DocumentIssuer, when: { at: string; issuedAt: string }) => {
+					keep: vi.fn(async (key: string, issuer: DocumentIssuer, when: KeptWhen) => {
 						if (options.kept === 'keepFails') throw new Error('down');
-						if (options.kept === 'keepEmpty') return null;
+						if (options.kept === 'slipMeanwhile') slips = 1;
+						if (when.slips !== slips) return null;
 						const before = keptRows.get(key);
 						const row = before && before.keptAt >= when.issuedAt ? before : { issuer, keptAt: when.at };
 						keptRows.set(key, row);
@@ -268,6 +273,7 @@ describe('a document’s seller details from its own location (§9b)', () => {
 		expect(made.kept?.keep).toHaveBeenCalledWith('taxInvoice:ti_1', issuerOf(seller), {
 			at: expect.any(String),
 			issuedAt: '2026-11-20T05:00:00.000Z',
+			slips: 0,
 		});
 		// Printed again after the location moved: the kept copy, as issued.
 		made.keptRows.set('taxInvoice:ti_1', {
@@ -612,19 +618,15 @@ describe('a document’s seller details from its own location (§9b)', () => {
 		).toMatchObject({
 			locationId: 'loc_bar',
 		});
-		const empty = setup({ kept: 'keepEmpty' });
-		expect(
-			issuerOf(
-				await empty.service.sellerOf({
-					doc: 'receipt',
-					id: 'rc_1',
-					locationId: 'loc_bar',
-					issuedAt: '2026-11-20T05:00:00.000Z',
-				}),
-			),
-		).toMatchObject({
-			locationId: 'loc_bar',
-		});
+	});
+
+	it('reads the details again when a slip put the paper right while they were read', async () => {
+		const { service, kept, keptRows } = setup({ kept: 'slipMeanwhile' });
+		const paper = { doc: 'receipt', id: 'rc_1', locationId: 'loc_bar' } as const;
+		const seller = await service.sellerOf({ ...paper, issuedAt: '2026-11-20T05:00:00.000Z' });
+		expect(issuerOf(seller)).toMatchObject({ locationId: 'loc_bar' });
+		expect(kept?.keep.mock.calls.map(([, , when]) => when.slips)).toEqual([0, 1]);
+		expect(keptRows.get('receipt:rc_1')?.issuer).toEqual(issuerOf(seller));
 	});
 
 	it('gives the shop’s own seller as the default stock location’s once the locations are known', async () => {

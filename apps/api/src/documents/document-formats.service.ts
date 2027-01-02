@@ -269,26 +269,28 @@ export class DocumentFormatsService {
 	/** The same details by name, for a paper that is sent and not printed; not `whole` when one of the records could not be read. */
 	async detailsOf(ref: DocumentRef): Promise<{ issuer: DocumentIssuer; whole: boolean }> {
 		const { id, issuedAt } = ref;
-		const kept = await this.keptOf(ref);
+		const { kept, slips } = await this.keptOf(ref);
 		if (kept) return { issuer: kept, whole: true };
 		const { issuer, whole } = await this.issuerOf(ref);
-		if (!id || !issuedAt || !this.kept || !whole) return { issuer, whole };
-		const at = new Date().toISOString();
-		const saved = await this.kept.keep(paperKey(ref.doc, id), issuer, { at, issuedAt }).catch(() => null);
-		return { issuer: saved?.issuer ?? issuer, whole };
+		if (!id || !issuedAt || !this.kept || !whole || slips === null) return { issuer, whole };
+		const when = { at: new Date().toISOString(), issuedAt, slips };
+		const saved = await this.kept.keep(paperKey(ref.doc, id), issuer, when).catch(() => ({ issuer }));
+		// A slip put this paper right while its details were being read: they are read again.
+		return saved ? { issuer: saved.issuer, whole } : this.detailsOf(ref);
 	}
 
 	/** The same for a screen that shows the paper: looking at it is not printing it, so nothing is kept. */
 	async shownOf(ref: DocumentRef): Promise<DocumentIssuer> {
-		return (await this.keptOf(ref)) ?? (await this.issuerOf(ref)).issuer;
+		return (await this.keptOf(ref)).kept ?? (await this.issuerOf(ref)).issuer;
 	}
 
-	/** The copy kept at the paper's first print. */
-	private async keptOf({ doc, id, issuedAt }: DocumentRef): Promise<DocumentIssuer | null> {
-		if (!id || !issuedAt || !this.kept) return null;
-		const kept = await this.kept.find(paperKey(doc, id)).catch(() => null);
+	/** The copy kept at the paper's first print, and the slips that put it right until now; null when that can't be read. */
+	private async keptOf(ref: DocumentRef): Promise<{ kept: DocumentIssuer | null; slips: number | null }> {
+		const { doc, id, issuedAt } = ref;
+		if (!id || !issuedAt || !this.kept) return { kept: null, slips: null };
+		const { kept, slips } = await this.kept.find(paperKey(doc, id)).catch(() => ({ kept: null, slips: null }));
 		// A copy from before the issue came from a draft's print: it is not the paper's, and its next print replaces it.
-		return kept && kept.keptAt >= issuedAt ? kept.issuer : null;
+		return { kept: kept && kept.keptAt >= issuedAt ? kept.issuer : null, slips };
 	}
 
 	/** A document's details from what can be read now; not `whole` when one of the records could not be. */

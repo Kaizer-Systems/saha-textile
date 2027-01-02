@@ -217,8 +217,8 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 			// Its payment is gone, and a kind nobody has a page for.
 			register('lost', 'receipt', 'payment'),
 			register('odd', 'debitNote', 'disputeRecovery'),
-			insertRaw(DocumentIssuerModel, { _id: `creditNote:${id('ccn')}` }),
-			insertRaw(DocumentIssuerModel, { _id: `taxInvoice:${id('i2')}` }),
+			insertRaw(DocumentIssuerModel, { _id: `creditNote:${id('ccn')}`, issuer: {} }),
+			insertRaw(DocumentIssuerModel, { _id: `taxInvoice:${id('i2')}`, issuer: {} }),
 			put(EDocumentModel, 'e1', { kind: 'eInvoice', status: 'active', documentId: id('i1'), ackDate: AT }),
 			put(EDocumentModel, 'e2', { kind: 'eInvoice', status: 'active', documentId: id('cn'), ackDate: AT }),
 			put(EDocumentModel, 'w2', { kind: 'eWayBill', status: 'active', documentId: id('cn') }),
@@ -238,9 +238,8 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 
 	it('reads the company’s from the register of numbers, its sent orders and its payslips', async () => {
 		const company = { kind: 'company' } as const;
-		const mine = (await papers.list(company, { skip: 0, limit: 500, without: [] })).filter((paper) =>
-			paper.number.startsWith(P),
-		);
+		const all = await papers.list(company, { skip: 0, limit: 500, without: [] });
+		const mine = all.filter((paper) => paper.number.startsWith(P));
 		// A transfer's own number is on no paper but its challan; a draft order is no paper yet.
 		expect(numbers(mine).sort()).toEqual(
 			[
@@ -296,8 +295,10 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 		expect(await papers.carried(company, '2099-03-10')).toBe(true);
 		expect(await papers.carried(company, '2099-03-11')).toBe(false);
 		const { issued, since } = await papers.count(company, '2099-01-01');
-		expect(since).toBe(15);
-		expect(issued).toBeGreaterThanOrEqual(15);
+		// The papers of other tests are the company's too: what is counted is what is listed.
+		expect(since).toBe(all.filter(({ day }) => day >= '2099-01-01').length);
+		expect(since).toBeGreaterThanOrEqual(15);
+		expect(issued).toBe(all.length);
 		expect(await papers.openCount(company)).toBeGreaterThanOrEqual(6);
 	});
 
@@ -377,6 +378,9 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 			papers.notHandedOut(places, 2, { keys, context }),
 		);
 		expect(numbers(inStep)).toEqual(['pv']);
+		// Put right by a slip, it still hasn't been printed.
+		await papers.putRight([`paymentVoucher:${id('pv')}`]);
+		expect(await free(places)).toContain('pv');
 		// Of several collections the newest few, in the order they have outside a step.
 		const some = ['ch1', 'rv', 'si'].map(id);
 		const asked = (await papers.notHandedOut(places, 100)).filter(({ number }) => some.includes(number));

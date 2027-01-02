@@ -22,14 +22,14 @@ const NOW = new Date('2027-01-02T06:00:00.000Z');
 const TODAY = '2027-01-02';
 const MADE = '2026-04-01T05:00:00.000Z';
 
+const at = { address: '12 Example Street', city: 'Kolkata', pin: '700004', stateCode: '19' };
 const place = (id: string, gstRegistrationId: string | null, more: object = {}) =>
 	Location.parse({
 		id,
 		name: id,
 		shortCode: id.toUpperCase().slice(0, 6),
 		warehouse: true,
-		stateCode: '19',
-		...{ address: '12 Example Street', city: 'Kolkata', pin: '700004' },
+		...at,
 		gstRegistrationId,
 		createdAt: MADE,
 		updatedAt: MADE,
@@ -93,6 +93,7 @@ function setup({
 		notHandedOut: vi.fn(async (_of: DetailPapersOf, _limit: number, only?: { keys: readonly string[] }) =>
 			kept.filter((number) => !only || only.keys.includes(`taxInvoice:${number}`)).map((number) => paper(number)),
 		),
+		putRight: vi.fn(async () => undefined),
 		freshEInvoices: vi.fn(async () => fresh),
 	} satisfies DetailPapersPort;
 	const access = { isAdministrator: vi.fn(async () => administrator) };
@@ -216,8 +217,11 @@ describe('what a save must answer once papers carry the old detail', () => {
 			keys: ['taxInvoice:A1'],
 			context: undefined,
 		});
+		expect(papers.putRight.mock.calls).toEqual([[['taxInvoice:A1'], undefined]]);
 		// Printed while the window was open.
-		await expect(setup().service.keep(save(change))).rejects.toMatchObject(refused('detail_paper_handed_out'));
+		const printed = setup();
+		await expect(printed.service.keep(save(change))).rejects.toMatchObject(refused('detail_paper_handed_out'));
+		expect(printed.papers.putRight).not.toHaveBeenCalled();
 		// A business's own name stays on its issued papers: nothing of it can be put right.
 		await expect(service.keep(save(change, { subject: { kind: 'business', id: 'biz_1' } }))).rejects.toMatchObject(
 			refused('detail_paper_handed_out'),
@@ -287,7 +291,7 @@ describe('whose papers carry a detail', () => {
 		const locations = [
 			place('hat', 'gst_1'),
 			// Billed under it until it moved to another registration.
-			place('gar', 'gst_2', { places: [{ ...row(null), name: 'gar', gstRegistrationId: 'gst_1' }] }),
+			place('gar', 'gst_2', { places: [{ ...row(null), ...at, name: 'gar', gstRegistrationId: 'gst_1' }] }),
 			place('sil', 'gst_2'),
 		];
 		const { service, asked } = setup({ newest: null, locations });

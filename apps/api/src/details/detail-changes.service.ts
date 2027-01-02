@@ -239,6 +239,7 @@ export class DetailChangesService {
 				'One of these papers has been given to somebody',
 				'change.putRight',
 			);
+		await this.papers.putRight(keys, context);
 	}
 
 	/** What the window shows from the record: its rows, and a business's or a supplier's open work. */

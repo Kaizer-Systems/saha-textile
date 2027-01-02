@@ -4,23 +4,31 @@ import type { DocumentIssuerRepository } from '@saha-textile/core-domain';
 import { DocumentIssuerModel } from '../models/locations.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 
-const toDetails = (doc: AggregateDoc): IssuedDetails =>
-	IssuedDetails.parse({
-		key: doc._id,
-		issuer: (doc as { issuer?: unknown }).issuer,
-		keptAt: (doc as { keptAt?: unknown }).keptAt,
-	});
+/** A row holds the copy, or so far only the count of slips that put the paper right. */
+type KeptDoc = AggregateDoc & { issuer?: unknown; keptAt?: unknown; slips?: number };
+
+const toDetails = ({ _id: key, issuer, keptAt }: KeptDoc): IssuedDetails =>
+	IssuedDetails.parse({ key, issuer, keptAt });
 
 /** Locations brief §9b: issued documents' seller details, each kept once and never changed. */
 export class MongoDocumentIssuerRepository implements DocumentIssuerRepository {
-	async find(key: string): Promise<IssuedDetails | null> {
-		const doc = await DocumentIssuerModel.findById(key).lean<AggregateDoc>().exec();
-		return doc ? toDetails(doc) : null;
+	async find(key: string): Promise<{ kept: IssuedDetails | null; slips: number }> {
+		const doc = await DocumentIssuerModel.findById(key).lean<KeptDoc>().exec();
+		return { kept: doc?.issuer ? toDetails(doc) : null, slips: doc?.slips ?? 0 };
 	}
 
-	async keep(key: string, issuer: DocumentIssuer, when: { at: string; issuedAt: string }): Promise<IssuedDetails> {
+	async keep(
+		key: string,
+		issuer: DocumentIssuer,
+		when: { at: string; issuedAt: string; slips: number },
+	): Promise<IssuedDetails | null> {
 		// One statement decides and writes, so of two first prints at the same moment one copy is kept for both.
-		const fromDraft = { $lt: [{ $ifNull: ['$keptAt', ''] }, when.issuedAt] };
+		const fromDraft = {
+			$and: [
+				{ $lt: [{ $ifNull: ['$keptAt', ''] }, when.issuedAt] },
+				{ $eq: [{ $ifNull: ['$slips', 0] }, when.slips] },
+			],
+		};
 		await DocumentIssuerModel.updateOne(
 			{ _id: key },
 			[
@@ -33,7 +41,6 @@ export class MongoDocumentIssuerRepository implements DocumentIssuerRepository {
 			],
 			{ upsert: true, updatePipeline: true },
 		).exec();
-		const kept = await DocumentIssuerModel.findById(key).lean<AggregateDoc>().exec();
-		return toDetails(kept as AggregateDoc);
+		return (await this.find(key)).kept;
 	}
 }

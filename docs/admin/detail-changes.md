@@ -46,7 +46,7 @@ The form is saved first without asking. The API answers `detail_change_needed` w
 Under the question stands what happens: how many papers are issued and how many are not issued yet, and the papers themselves behind **See the papers**. Papers that can still be put right come first:
 
 - an e-invoice that can still be cancelled, with the moment until which it can (the hours come from the e-invoice rules);
-- a paper of ours that nobody has received: no copy was printed, no e-invoice or e-way bill is registered for it, and it didn't go out with goods. Ticked, its first print takes the right text. Its key stands in `papers` on the new row; the paper's record isn't touched.
+- a paper of ours that nobody has received: no copy was printed, no e-invoice or e-way bill is registered for it, and it didn't go out with goods. Ticked, its first print takes the right text. Its key stands in `papers` on the new row; the paper's record isn't touched. If it is printed for the first time while the slip is being saved, either the print comes first and the save is refused, or the print takes the right text.
 
 For a business, the orders without an invoice are listed, ticked or not, with a note where the new State makes the tax IGST; what the customer pays stays the same. For a supplier, the purchase orders and returns not sent yet are listed, and an order already sent can be sent again with the new details. Work left out keeps the details from before the change. Messages about an order go to the new phone and email in any case.
 

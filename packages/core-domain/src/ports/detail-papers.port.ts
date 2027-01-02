@@ -54,6 +54,11 @@ export interface DetailPapersPort {
 		limit: number,
 		only?: { keys: readonly string[]; context?: TransactionContext },
 	): Promise<CarryingPaper[]>;
+	/**
+	 * Marks papers a slip puts right, in the step that saves it. A first print at the same moment either came first, and
+	 * the step runs again and finds the paper handed out, or finds the mark and reads the details again.
+	 */
+	putRight(keys: readonly string[], context?: TransactionContext): Promise<void>;
 	/** The ones whose e-invoice was acknowledged after a moment, still stands and has no e-way bill. */
 	freshEInvoices(of: DetailPapersOf, after: string): Promise<(CarryingPaper & { ackDate: string })[]>;
 }

@@ -14,6 +14,7 @@ import { EDocumentModel } from '../models/edocs.model';
 import { IssuedNumberModel } from '../models/issued-number.model';
 import { IS_TEXT } from '../models/is-text';
 import { TaxInvoiceModel } from '../models/ledger.model';
+import { DocumentIssuerModel } from '../models/locations.model';
 import { OrderModel } from '../models/order.model';
 import { LedgerEntryModel, PaymentModel, ShipmentModel } from '../models/orders-build.model';
 import { PurchaseOrderModel, PurchaseReturnModel } from '../models/purchasing.model';
@@ -543,7 +544,8 @@ export class MongoDetailPapers implements DetailPapersPort {
 					from: COLLECTION_NAMES.DocumentIssuer,
 					localField: 'key',
 					foreignField: '_id',
-					pipeline: [{ $project: { _id: 1 } }],
+					// A row without a copy only counts the slips that put the paper right.
+					pipeline: [{ $match: { issuer: { $exists: true } } }, { $project: { _id: 1 } }],
 					as: 'printed',
 				},
 			},
@@ -566,6 +568,13 @@ export class MongoDetailPapers implements DetailPapersPort {
 		return only
 			? rows.map(({ page: _page, pageId: _pageId, ...paper }) => ({ ...(paper as CarryingPaper), opens: null }))
 			: withPages(rows);
+	}
+
+	async putRight(keys: readonly string[], context?: TransactionContext): Promise<void> {
+		await DocumentIssuerModel.bulkWrite(
+			keys.map((key) => ({ updateOne: { filter: { _id: key }, update: { $inc: { slips: 1 } }, upsert: true } })),
+			{ session: sessionFrom(context) },
+		);
 	}
 
 	async freshEInvoices(of: DetailPapersOf, after: string): Promise<(CarryingPaper & { ackDate: string })[]> {

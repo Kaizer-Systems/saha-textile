@@ -11,6 +11,7 @@ import type {
 	AuditLogRepository,
 	CompanyRepository,
 	DetailPapersPort,
+	DocumentIssuerRepository,
 	LocationRepository,
 } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +19,13 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { AuditLogsService } from '../src/admin/audit-logs.service';
 import { CompanyService } from '../src/company/company.service';
 import { DocumentFormatsService } from '../src/documents/document-formats.service';
-import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, DETAIL_PAPERS, LOCATION_REPOSITORY } from '../src/infra/tokens';
+import {
+	AUDIT_LOG_REPOSITORY,
+	COMPANY_REPOSITORY,
+	DETAIL_PAPERS,
+	DOCUMENT_ISSUER_REPOSITORY,
+	LOCATION_REPOSITORY,
+} from '../src/infra/tokens';
 import { LocationsService } from '../src/locations/locations.service';
 import { bootOn, canRun, gstin, OWNER_ID, refusal, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
@@ -162,6 +169,19 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		await saveName(NEW, { ...slip, putRight: ['taxInvoice:INV-1'] });
 		expect((await printed('INV-1', issuedAt)).name).toBe(NEW);
 		expect((await printed('INV-2', issuedAt)).name).toBe(OLD);
+	});
+
+	it('gives a ticked paper the right name when it is being printed as the slip is saved', async () => {
+		await issue('INV-1');
+		at('2026-12-20T06:00:00.000Z');
+		const slip = { kind: 'slip', reason: 'A letter was missing', putRight: ['taxInvoice:INV-1'] };
+		const issuers = app.get<DocumentIssuerRepository>(DOCUMENT_ISSUER_REPOSITORY, { strict: false });
+		// The print has read the old name and is about to keep it.
+		const printing = meanwhile(issuers, 'keep', 'before', () => saveName(NEW, slip));
+		const issuedAt = '2026-12-01T06:00:00.000Z';
+		expect((await printed('INV-1', issuedAt)).name).toBe(NEW);
+		expect(printing.calls()).toBe(2);
+		expect((await printed('INV-1', issuedAt)).name).toBe(NEW);
 	});
 
 	it('takes back a name still to come once, and not one whose day has come', async () => {

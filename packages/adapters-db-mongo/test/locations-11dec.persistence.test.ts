@@ -16,6 +16,7 @@ import {
 } from '../src/models/index';
 import { DocumentIssuerModel, LocationModel, LocationVersionModel } from '../src/models/locations.model';
 import { StockTransferModel } from '../src/models/transfer.model';
+import { MongoDetailPapers } from '../src/repositories/detail-papers.repository';
 import { MongoDocumentFormatRepository } from '../src/repositories/document-format.repository';
 import { MongoDocumentIssuerRepository } from '../src/repositories/document-issuer.repository';
 import { MongoLocationRepository } from '../src/repositories/location.repository';
@@ -279,12 +280,12 @@ describe.skipIf(!hasMongoEnv())('locations brief parts 7 and 8 (integration, rs0
 		expect(await LocationVersionModel.countDocuments({ locationId: id('loc_v') })).toBe(2);
 	});
 
-	it('keeps an issued document’s details once, never changed by a later print (§9b)', async () => {
-		const issuer = DocumentIssuer.parse({
+	const printedBy = (legalName: string) =>
+		DocumentIssuer.parse({
 			locationId: 'loc_aga',
 			locationName: 'Agartala store',
 			nameOnDocuments: 'company',
-			legalName: 'Ananya Sen',
+			legalName,
 			tradeName: 'K.R. Marketing',
 			addressLines: ['12 Road'],
 			city: 'Agartala',
@@ -292,7 +293,7 @@ describe.skipIf(!hasMongoEnv())('locations brief parts 7 and 8 (integration, rs0
 			stateCode: '16',
 			stateName: 'Tripura',
 			gstin: '16DBYPS6736R1Z5',
-			registeredName: 'Ananya Sen',
+			registeredName: legalName,
 			phone: '',
 			email: '',
 			jurisdiction: 'Agartala',
@@ -301,26 +302,33 @@ describe.skipIf(!hasMongoEnv())('locations brief parts 7 and 8 (integration, rs0
 			signature: null,
 			asOf: '2026-12-11T05:00:00.000Z',
 		});
+
+	it('keeps an issued document’s details once, never changed by a later print (§9b)', async () => {
+		const issuer = printedBy('Ananya Sen');
 		const key = id('taxInvoice:ti_1');
-		expect(await issuers.find(key)).toBeNull();
+		expect(await issuers.find(key)).toEqual({ kept: null, slips: 0 });
 		const issuedAt = '2026-12-11T05:00:00.000Z';
-		expect(await issuers.keep(key, issuer, { at: '2026-12-11T06:00:00.000Z', issuedAt })).toEqual({
+		expect(await issuers.keep(key, issuer, { at: '2026-12-11T06:00:00.000Z', issuedAt, slips: 0 })).toEqual({
 			key,
 			issuer,
 			keptAt: '2026-12-11T06:00:00.000Z',
 		});
-		const later = { at: '2026-12-12T06:00:00.000Z', issuedAt };
+		const later = { at: '2026-12-12T06:00:00.000Z', issuedAt, slips: 0 };
 		const again = await issuers.keep(key, { ...issuer, city: 'Elsewhere' }, later);
 		expect(again).toMatchObject({ issuer: { city: 'Agartala' }, keptAt: '2026-12-11T06:00:00.000Z' });
-		expect((await issuers.find(key))?.issuer.city).toBe('Agartala');
+		expect((await issuers.find(key)).kept?.issuer.city).toBe('Agartala');
 
 		// A copy from before the issue came from a draft's print: it gives way, to one copy for prints at the same moment.
 		const note = id('creditNote:cn_1');
-		await issuers.keep(note, issuer, { at: '2026-12-11T06:00:00.000Z', issuedAt });
+		await issuers.keep(note, issuer, { at: '2026-12-11T06:00:00.000Z', issuedAt, slips: 0 });
 		const issued = '2026-12-20T06:00:00.000Z';
 		const both = await Promise.all(
 			['First', 'Second'].map((city, second) =>
-				issuers.keep(note, { ...issuer, city }, { at: `2026-12-20T07:00:0${second}.000Z`, issuedAt: issued }),
+				issuers.keep(
+					note,
+					{ ...issuer, city },
+					{ at: `2026-12-20T07:00:0${second}.000Z`, issuedAt: issued, slips: 0 },
+				),
 			),
 		);
 		expect(both[0]).toEqual(both[1]);
@@ -329,9 +337,22 @@ describe.skipIf(!hasMongoEnv())('locations brief parts 7 and 8 (integration, rs0
 		const odd = await issuers.keep(
 			id('receipt:pay_1'),
 			{ ...issuer, city: '$keptAt' },
-			{ at: '2026-12-20T07:00:00.000Z', issuedAt: issued },
+			{ at: '2026-12-20T07:00:00.000Z', issuedAt: issued, slips: 0 },
 		);
-		expect(odd.issuer.city).toBe('$keptAt');
+		expect(odd?.issuer.city).toBe('$keptAt');
+	});
+
+	it('keeps no copy whose details were read before a slip put the paper right', async () => {
+		const key = id('taxInvoice:ti_slip');
+		const issuer = printedBy('Ananya Sen');
+		const when = { at: '2026-12-11T06:00:00.000Z', issuedAt: '2026-12-11T05:00:00.000Z' };
+		await new MongoDetailPapers().putRight([key]);
+		expect(await issuers.find(key)).toEqual({ kept: null, slips: 1 });
+		expect(await issuers.keep(key, issuer, { ...when, slips: 0 })).toBeNull();
+		expect(await issuers.find(key)).toEqual({ kept: null, slips: 1 });
+		const right = printedBy('Ananya Sen and Sons');
+		expect(await issuers.keep(key, right, { ...when, slips: 1 })).toMatchObject({ issuer: right });
+		expect(await issuers.find(key)).toMatchObject({ kept: { issuer: right }, slips: 1 });
 	});
 
 	it('runs release steps 0024 and 0025: formats say PDF, seller lines, the jurisdiction tick, first versions', async () => {

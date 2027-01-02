@@ -1,3 +1,5 @@
+import { webcrypto } from 'node:crypto';
+
 import { HttpClient } from '@angular/common/http';
 import { FormControl } from '@angular/forms';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
@@ -5,7 +7,7 @@ import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { gstinCheckCharacter } from '@saha-textile/contracts';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { BanksGateway } from '@core/accounts/banks.gateway';
@@ -17,9 +19,11 @@ import { CompanyGateway } from '@core/company/company.gateway';
 import { CounterGateway } from '@core/counter/counter.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { EDocsGateway } from '@core/edocs/edocs.gateway';
+import { FileImportsGateway } from '@core/file-imports/file-imports.gateway';
 import { FxGateway } from '@core/fx/fx.gateway';
 import { InsightsGateway } from '@core/insights/insights.gateway';
 import { YouTubeGateway } from '@core/media/content-blocks.gateway';
+import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
 import { PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -147,11 +151,11 @@ const PAGES: Record<string, Press> = {
 			inputs: { billId: 'bill_1' },
 		});
 		await readFirst(() => page.view());
-		const row = { shipmentId: null, trackingNumber: 'DL1', note: null } as never;
-		page.setNote(row, 0, 'Weighed twice');
-		await page.giveReason(row, 0, 'other' as never);
-		await page.saveNote(row, 0);
-		return { said: notices[0], kept: page.noteOf(row, 0) === 'Weighed twice', waits: page.busy() };
+		const row = { id: 'row_1', shipmentId: null, trackingNumber: 'DL1', note: null } as never;
+		page.setNote(row, 'Weighed twice');
+		await page.giveReason(row, 'other');
+		await page.saveNote(row);
+		return { said: notices[0], kept: page.noteOf(row) === 'Weighed twice', waits: page.busy() };
 	},
 	'parcels picked for a bill': async (lang, failure) => {
 		const { page } = refusedScreen(BillParcelsPickPopup, lang, failure, {
@@ -162,15 +166,14 @@ const PAGES: Record<string, Press> = {
 		await page.save();
 		return { said: page.error(), kept: page.picked()['shp_1'] === '82', waits: page.busy() };
 	},
-	'a parcel list read from a file': async (lang, failure) => {
+	'a parcel list sent as a file': async (lang, failure) => {
 		const { page } = refusedScreen(BillParcelsUploadPopup, lang, failure, {
-			gateways: gatewayOf([DeliveryBillsGateway]),
+			gateways: gatewayOf([DeliveryBillsGateway], [FileImportsGateway], [MediaLibraryGateway]),
 		});
 		page.start(PARCELS as never);
-		await page.readFile({ name: 'list.csv', text: async () => 'AWB,Amount\nDL1,82\n' } as never);
-		page.columns.set({ tracking: 0, amount: 1 });
-		await page.save();
-		return { said: page.error(), kept: page.fileName() === 'list.csv', waits: page.busy() };
+		page.chosen.set(new File(['AWB,Amount\nDL1,82\n'], 'list.csv'));
+		await page.send();
+		return { said: page.error(), kept: page.chosen()?.name === 'list.csv', waits: page.busy() };
 	},
 	'a cheque that bounced': async (lang, failure) => {
 		const { page } = refusedScreen(ReceiptBouncedPopup, lang, failure, {
@@ -380,6 +383,10 @@ const PAGES: Record<string, Press> = {
 const CHANGED = ['stale_revision', 'routing_changed', 'bank_layout_changed'];
 
 describe.each(['en', 'bn'] as const)('a button pressed while no answer comes, in %s', (lang) => {
+	// A file that is sent is marked by its bytes, and the page of the tests has no digest of its own.
+	beforeAll(() => void vi.stubGlobal('crypto', webcrypto));
+	afterAll(() => void vi.unstubAllGlobals());
+
 	it.each(Object.entries(PAGES))('%s', async (_name, press) => {
 		const lost = { said: LOST_SENTENCES.no_answer_save[lang], kept: true, waits: false };
 		expect(await press(lang, noAnswer('no_answer_save'))).toEqual(lost);

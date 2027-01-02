@@ -52,6 +52,8 @@ import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
  * - `stockCount`: a stock count being posted, and goods counted before their bill was entered;
  * - `openingStock`, `broughtInBalances`: the day the books start, and the balances brought in from before it;
  * - `attendance:<month>`: a month of attendance being locked, and every mark, change, request or penalty of its days;
+ * - `leave:<employee>`: the days of leave one person has left, for each request for their leave;
+ * - `storeLocations`: which place in the list of stores is the last, for each new store;
  * - `companyKind`: the kind of business, for a save that changes it and the set-up of the books for it;
  * - `home-state`: the State of the shop's GSTIN, for the save that changes it and each supplier or business saved with a
  *   tax type worked out from it;

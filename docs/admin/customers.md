@@ -79,7 +79,7 @@ Orders keep the customer's name as it was when they were placed. Renaming the cu
 
 Staff with `customer.update` see **Stop at the customer's request** on a channel that is on. The dialog ticks which offers to stop (one that is off can't be ticked), asks how the customer asked (**Phone call**, **Email**, **In a store**, **Letter**) and takes an optional note. **Stop offers** saves one history row with the staff member's name (`POST /admin/customers/:customerId/offers/stop`). Staff never turn offers on: only the customer can. The rules are in [Marketing consent](/business-flows/marketing-consent).
 
-**Login and security** lets staff send the activation again, choosing the channels. It calls `POST /admin/customers/:customerId/activation/resend`, which ends the links sent before and makes a new one for each channel chosen. The form does not carry over the channels of an earlier send, so it asks each time.
+**Login and security** lets staff send the activation again, choosing the channels. It calls `POST /admin/customers/:customerId/activation/resend`, which makes a fresh link for each channel chosen and ends the links sent before. One press sends one message on each channel, and a server that stops in between leaves it for another to send. The form does not carry over the channels of an earlier send, so it asks each time.
 
 Under the customer's page are up to three cards. The first shows money held for the customer, order by order, only while some is held, and gives it back from there. The other two are read only: the wallet, and, only while something is owed, what the customer still owes after a lost PayPal dispute. The rules of those two are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 

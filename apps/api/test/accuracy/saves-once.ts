@@ -26,6 +26,8 @@ export interface OnceRoute {
 	refused?(save: Save): Save;
 	/** Whether the record has a number, which a changed save is told; the pattern where it may hold no digit. */
 	numbered?: true | RegExp;
+	/** Fields that say how far the work is at that moment (a message being sent): two answers may differ in them. */
+	underWay?: readonly string[];
 }
 
 /** Everything the tests ask of: two copies of the API on one database, and who is signed in. */
@@ -77,6 +79,11 @@ const saysTheSame = (second: Answer, first: Answer): void => {
 	expect(second.body).toMatchObject(saidIn(first.body) as object);
 };
 
+const without = (answer: Answer, fields: readonly string[]): Answer => ({
+	...answer,
+	body: Object.fromEntries(Object.entries(answer.body as object).filter(([field]) => !fields.includes(field))),
+});
+
 /** Of two answers to one save, the one that says less first. */
 const lessFirst = (answers: readonly Answer[]): Answer[] => [...answers].sort((one, other) => size(one) - size(other));
 const size = (answer: Answer): number => JSON.stringify(saidIn(answer)).length;
@@ -90,7 +97,7 @@ export const formKey = (): Record<string, string> => ({ [ONCE_KEY_HEADER]: `"${r
  * second try changes not one document, and is answered as the first was.
  */
 export function savesOnce(on: () => Copies, routes: readonly OnceRoute[]): void {
-	describe.each(routes)('$route', ({ route, make, changed: change, refused, numbered }) => {
+	describe.each(routes)('$route', ({ route, make, changed: change, refused, numbered, underWay = [] }) => {
 		const method = route.startsWith('PUT ') ? 'PUT' : 'POST';
 		const send = (copy: 0 | 1, save: Save, headers: Record<string, string>) =>
 			ask(on().copies[copy], on().person, { ...save, method, headers });
@@ -109,7 +116,7 @@ export function savesOnce(on: () => Copies, routes: readonly OnceRoute[]): void 
 			const answers = both.map((run) => (run.ok ? run.value : Promise.reject(run.error as Error)));
 			const [first, second] = lessFirst(await Promise.all(answers)) as [Answer, Answer];
 			expect(first).toMatchObject({ status: one.status, refusal: null });
-			saysTheSame(second, first);
+			saysTheSame(second, underWay.length ? without(first, underWay) : first);
 			expect(gained(start, await everything())).toEqual(adds);
 		});
 

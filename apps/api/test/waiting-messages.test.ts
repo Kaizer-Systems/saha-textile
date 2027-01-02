@@ -4,7 +4,12 @@ import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type JobDefinition, ScheduledJobs } from '../src/infra/cluster';
-import { sendAndTell, WaitingMessages, type WaitingMessageOutcome } from '../src/infra/waiting-messages';
+import {
+	sendAndTell,
+	WaitingMessages,
+	type WaitingMessageOutcome,
+	withoutWaiting,
+} from '../src/infra/waiting-messages';
 import { waitingMessagesInMemory, wholeRound } from './waiting-messages-copy';
 
 const message = (id: string, over: Partial<WaitingMessage> = {}): WaitingMessage => ({
@@ -147,5 +152,21 @@ describe('messages that follow a change', () => {
 		await expect(jobs[0]?.run(wholeRound as never)).resolves.toBeUndefined();
 		// Without the schedule (a script), it registers nothing.
 		expect(() => made.service.onModuleInit()).not.toThrow();
+	});
+});
+
+describe('a service made by hand, with no list', () => {
+	it('sends its message at once, and one nobody sends goes nowhere', async () => {
+		const list = withoutWaiting();
+		const told: string[] = [];
+		list.onSend('order', async ({ id }) => {
+			told.push(id);
+			return 'done';
+		});
+		await list.keep(message('m1'), step);
+		await list.send(message('m1'));
+		await list.send(message('m2', { kind: 'gift_card' }));
+		await list.done('m1');
+		expect(told).toEqual(['m1']);
 	});
 });

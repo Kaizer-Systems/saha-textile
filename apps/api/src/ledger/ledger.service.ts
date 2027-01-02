@@ -43,7 +43,7 @@ import {
 	type VoucherAttachment,
 	type VoucherDetail,
 	VoucherDraft,
-	type VoucherDraftWrite,
+	VoucherDraftWrite,
 	type VoucherEdit,
 	type VoucherHistory,
 	type VoucherKind,
@@ -152,6 +152,7 @@ import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { savedUnlessMoved } from '../infra/saved-unless-moved';
+import { changedFields } from '../infra/settings-log';
 import { type LateFacts, stamped } from '../date-rules/date-stamp';
 import { periodOverFacts, reversalFacts, reverseOnFacts, taxPaidFacts } from '../date-rules/records-books';
 import {
@@ -311,6 +312,9 @@ type PostedListener = (
 	context: TransactionContext,
 	undone: JournalVoucher | undefined,
 ) => Promise<void>;
+
+/** What a draft says; who made it and when is the record's own. */
+const DraftContent = VoucherDraftWrite.omit({ expectedUpdatedAt: true });
 
 /**
  * The general ledger (accounts brief Q, T, D10; owner-approved 2026-11-23). Every voucher is checked by the core
@@ -1377,24 +1381,29 @@ export class LedgerService {
 			updatedBy: principal?.userId ?? null,
 			key: current ? current.key : (options.key ?? null),
 		});
+		const keep = async (context: TransactionContext): Promise<VoucherDraft> => {
+			await this.books.saveDraft(draft, current ? expectedUpdatedAt : null, context);
+			const diffs = changedFields(current && DraftContent.parse(current), DraftContent.parse(draft));
+			if (diffs.length)
+				await this.log(
+					draft.updatedBy,
+					current ? 'accounts.draft.change' : 'accounts.draft.add',
+					'voucherDraft',
+					draft.id,
+					diffs,
+					{ kind: draft.kind, date: draft.date, narration: draft.narration },
+					context,
+				);
+			return draft;
+		};
 		// One made inside a caller's step is that step's own; any other new one is a save by itself, and is added once.
 		if (!current && !options.context)
-			return addingOnce(
-				this.tx,
-				'voucherDraft',
-				async (context) => {
-					await this.books.saveDraft(draft, null, context);
-					return draft;
-				},
-				({ id: added }) => ({ id: added }),
-			);
-		try {
-			await this.books.saveDraft(draft, current ? expectedUpdatedAt : null, options.context);
-		} catch (error) {
+			return addingOnce(this.tx, 'voucherDraft', keep, ({ id: added }) => ({ id: added }));
+		const saved = options.context ? keep(options.context) : this.tx.withTransaction(keep);
+		return saved.catch((error: unknown) => {
 			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('draft_changed'));
 			throw error;
-		}
-		return draft;
+		});
 	}
 
 	async deleteDraft(id: string, principal: AuthenticatedPrincipal | undefined): Promise<void> {

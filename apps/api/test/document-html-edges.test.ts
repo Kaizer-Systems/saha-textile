@@ -204,6 +204,9 @@ describe('the stock-out note’s boxes (Order to Invoice brief, picture 21)', ()
 		expect(html).toContain('Take from');
 		expect(html).toContain('If it can’t go: what is wrong');
 		expect(html).toContain('<div class="dz-write"></div>');
+		// Its words are not broken over two lines, whatever their length.
+		expect(html).toContain('<th class="dz-one-line">Can’t go</th>');
+		expect(html).toContain('.dz-one-line{white-space:nowrap}');
 		expect(html).toContain('<span class="dz-tick">✓</span>');
 		expect(html).toContain('Damaged or torn');
 		expect(html).toContain('Checked and packed by');

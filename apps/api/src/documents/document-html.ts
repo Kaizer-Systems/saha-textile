@@ -385,7 +385,9 @@ function tableBlock(block: DocumentBlock, data: DocumentData): string {
 		.map((column) => {
 			const label =
 				column === 'tax' ? (data.taxHeading ?? COLUMN_LABELS['tax']) : (COLUMN_LABELS[column] ?? column);
-			return `<th class="${NUMERIC.has(column) ? 'dz-num' : ''}">${e(label)}</th>`;
+			// "Can't go" over its boxes stays on one line: the column is as wide as the words (picture 21).
+			const shape = NUMERIC.has(column) ? 'dz-num' : column === 'cantGo' ? 'dz-one-line' : '';
+			return `<th class="${shape}">${e(label)}</th>`;
 		})
 		.join('');
 	return cutBetweenRows(
@@ -703,6 +705,7 @@ body{margin:0;font-family:${FONT};font-size:${page.base};color:#1f2933;line-heig
 .dz-paper-roll80 .dz-totals,.dz-paper-roll80 .dz-hsn{width:100%}
 .dz-paper-roll80 .dz-table{font-size:.86em}.dz-paper-roll80 .dz-table th,.dz-paper-roll80 .dz-table td{padding:3px 2px}
 /* Picture 21: the stock-out note's rows leave room to write by hand, on every paper size; no other document's do. */
+.dz-one-line{white-space:nowrap}
 .dz-table.dz-by-hand td{padding-top:10px;padding-bottom:10px}
 .dz-paper-roll80 .dz-sub,.dz-paper-roll80 .dz-elbow{display:none}.dz-paper-roll80 .dz-depth-1{padding-left:6px!important}.dz-paper-roll80 .dz-depth-2{padding-left:10px!important}
 .dz-paper-roll80 .dz-head{flex-direction:column}.dz-paper-roll80 .dz-title{text-align:left}

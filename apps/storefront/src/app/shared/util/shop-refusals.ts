@@ -10,6 +10,8 @@ import type { TranslocoService } from '@jsverse/transloco';
  * deleted or taken out meanwhile, in another tab or by the shop, a PDF that couldn't be made, a form that was saved
  * already (`once_…`, which the form itself says), a piece the bag can't take, or an address we can't use. The one notice
  * for a failed call says the others (`ErrorService`). `pnpm check:refusal-words` reads this list and the one below.
+ * The admin has such a file too, `said-refusals.ts`, whose functions answer differently: the component book checks the types
+ * of both apps together and finds a shared file by its name, so the two names differ.
  */
 export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'address_not_found',

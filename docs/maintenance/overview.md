@@ -50,14 +50,14 @@ Follow [Migration discipline](/database/transactions-and-generation#migration-di
 
 ## Adding a permission
 
-1. Add the code to `PERMISSION_CODES` in `packages/contracts/src/permission-codes.ts`, in alphabetical order; its resource and action are declared in `packages/contracts/src/permission.ts`.
+1. Add the code to `PERMISSION_CODES` in `packages/contracts/src/permission-codes.ts`, in alphabetical order; its resource and action are declared in `packages/contracts/src/permission.ts`. Raise the count in `packages/contracts/test/permission.test.ts`.
 2. Declare it on the route with `@RequirePermissions`.
 3. Give the route its place mark from `apps/api/src/locations/place.decorator.ts`: `@AtPlace`, `@PlaceNamed`, `@WithinReach` or `@EveryPlaceOnly` for a route that reads or changes a location's records, or `@NotPlaceBound('<why>')` for one that belongs to the whole company. `apps/api/test/place-marks.test.ts` fails on an admin route with no mark.
-4. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when the registry and the codes the admin menu uses differ; a code that only the server checks goes in `SERVER_ONLY_PERMISSION_CODES` in `permission.ts`, with its reason. Add the code to the menu entry it opens, or to that list. `pnpm check:route-authorization` fails when an admin route declares no permission.
+4. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when the registry and the codes the admin menu uses differ; a code that only the server checks goes in `SERVER_ONLY_PERMISSION_CODES` in `permission.ts`, with its reason. Add the code to the menu entry it opens, or to that list. `pnpm check:route-authorization` fails when an admin route declares no permission, unless the script lists the route as one a role alone opens, with its reason.
 
 ## API compatibility
 
-Follow the [evolution rules](/backend/contracts-and-validation#evolution-rules). Run `pnpm --filter @saha-textile/api check:openapi` after route changes.
+Follow the [evolution rules](/backend/contracts-and-validation#evolution-rules). After a route change, run `pnpm --filter @saha-textile/api generate:openapi`: it builds the API, writes the OpenAPI document and checks it. `check:openapi` alone only reads the document written last.
 
 ## Translations
 
@@ -108,9 +108,9 @@ A step (`withTransaction`) is saved whole or not at all, and it runs again when 
 
     ```json
     {
-    	"store": "MongoGeneralLedgerRepository.seedChart",
-    	"in": ["LedgerService.ensureChart"],
-    	"reason": "First use: the starting chart is put in once; it is right whether the step stays or not."
+    	"store": "MongoCashMoveRepository.list",
+    	"in": ["CashService.takeFromBox"],
+    	"reason": "The box has its turn first, so a second payment out of it waits."
     }
     ```
 
@@ -134,10 +134,12 @@ Where a stop between two saves loses nothing, name the function in `scripts/save
 
 ```json
 {
-	"in": ["FxFetch.fetchRatesNow"],
-	"reason": "Each currency's rate stands by itself; the next fetch brings those a stop left out."
+	"in": ["nightlySearchCheck"],
+	"reason": "The nightly check asks for each difference it finds, and the next night finds what is left."
 }
 ```
+
+A save that stands for itself, such as a list written at its first reading, goes under `byItself` with its reason: it then counts for nobody who calls it.
 
 The places older than the check stand under `toDo`, by the part of the code they belong to, each with how often it saves. That list only gets shorter. A new place is refused, and so is an older one that saves more often than its number says. After a repair, `node scripts/check-saves-whole.mjs --tidy` takes the places off; it never adds one.
 
@@ -149,7 +151,7 @@ Say in the reason what a server that stops between the two saves leaves behind, 
     1. A package the repository asks for itself: raise it in that `package.json`.
     2. A package that comes through another one and whose asker allows the fixed version: `pnpm update -r --depth Infinity --no-save <package>` changes the lock file alone.
     3. An asker that still names the old version: raise the asker, or else name the fixed version under `overrides` in `pnpm-workspace.yaml` with its reason, and take the entry out once the asker moves on.
-- pnpm takes no version younger than a day, so that a harmful release is found before it is installed. Leave that setting alone; a fix that is hours old waits.
+- pnpm takes no version younger than a day, so that a harmful release is found before it is installed. Leave that setting alone; a fix that is hours old waits. The exact versions under `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` are the only exceptions.
 - Rotate secrets through Infisical and a deploy with `rotate`, and at once after a suspected leak. See [Deploy and recovery](/deployment/deploy-and-recovery#secrets).
 - Keep Docker base images pinned.
 

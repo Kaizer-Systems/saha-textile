@@ -9,7 +9,7 @@ import { AccountStore } from '@core/state/account.store';
 import { splitPhone } from '@data-access/adapters/customer-to-account-user';
 import { ICustomerAddress } from '@data-access/interfaces/customer.interface';
 import { ShopAddressForm, type PostalAddressDraft } from '@shared/ui/shop-address-form/shop-address-form';
-import { saidRefusal, type SaidRefusal } from '@shared/util/said-refusals';
+import { saidRefusal, type SaidRefusal } from '@shared/util/shop-refusals';
 
 import type { PostalAddressInput } from '@saha-textile/contracts';
 

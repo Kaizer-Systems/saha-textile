@@ -152,6 +152,16 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 				issues: [{ code: 'qrmp_over_limit', params: { limitINR: 50_000_000 } }],
 			},
 		});
+		// Before quarterly returns began no limit is in force, so the refusal names none.
+		const early = { ...terms, from: '2020-12-01', scheme: 'qrmp' } as const;
+		await expect(
+			service.saveRegistration(
+				null,
+				{ gstin: GSTIN, legalName: '', tradeName: '', terms: early, active: true },
+				true,
+				() => 'gst_2',
+			),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'qrmp_over_limit', params: {} }] } });
 	});
 
 	it('starts no terms inside a month whose return the GSTIN filed, and keeps the same terms sent again', async () => {

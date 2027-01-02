@@ -535,6 +535,9 @@ describe('folders and moves: the remaining cases', () => {
 			inUse: [],
 			undoId: null,
 		});
+		await h.service.undo('adm_1', moved.undoId as string);
+		expect(h.files.get('med_x')).toMatchObject({ folderId: 'fld_b', displayName: 'x.jpg' });
+		expect(h.files.get('med_root')?.folderId ?? null).toBeNull();
 	});
 
 	it('refuses moving files into a folder in Trash', async () => {

@@ -12,7 +12,7 @@ import { CheckoutGateway } from '@core/checkout/checkout.gateway';
 import { AccountStore } from '@core/state/account.store';
 import { CartFacade } from '@core/state/cart/cart.facade';
 import { SettingStore } from '@core/state/setting.store';
-import { ADDRESS_SENTENCES, refusedCall, spoken } from '@shared/util/said-refusals.testing';
+import { ADDRESS_SENTENCES, refusedCall, spoken } from '@shared/util/shop-refusals.testing';
 
 import { Checkout } from './checkout';
 

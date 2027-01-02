@@ -252,6 +252,17 @@ export function moneyTakenBefore(
 }
 
 /**
+ * What notes gave back on their invoice, by the totals of their lines, the delivery charge among them, before any round
+ * off: what `creditNoteProblems` measures the next note by. Never by a note's taxable value and GST added up. A part of a
+ * line has each of those rounded alone, so for some prices they come to a paisa more than the part's own total, and the
+ * last piece of the line would then be refused.
+ */
+export function creditedByLines(notes: readonly { lines: readonly Pick<CreditNoteLine, 'totalINR'>[] }[]): number {
+	const lines = notes.flatMap((note) => note.lines);
+	return rupees(lines.reduce((sum, line) => sum + paise(line.totalINR), 0));
+}
+
+/**
  * What a part of an invoice line is worth, as the buyer paid for it: its share of the line's own total, to the paisa,
  * which is what a credit note for that part gives back. Never the line's unit price times the quantity: cloth's price
  * per tenth of a metre is rounded, so 25 m at ₹175.55 came to ₹4,390 for a line of ₹4,388.75.
@@ -538,9 +549,9 @@ export function creditNoteProblems(input: {
 	invoice: Pick<TaxInvoice, 'totalINR' | 'lines'> & { roundOffINR?: number };
 	creditedINR: number;
 	/**
-	 * What the earlier notes' lines came to before their round offs. Given with the invoice's own round off, the
-	 * "never more than was invoiced" check compares the lines with the invoice's lines, paisa for paisa: an invoice
-	 * rounded down to the rupee can then be credited in full (its lines add up to a few paise more than its total).
+	 * What the earlier notes' lines came to before their round offs (`creditedByLines`). Given with the invoice's own
+	 * round off, the "never more than was invoiced" check compares the lines with the invoice's lines, paisa for paisa: an
+	 * invoice rounded down to the rupee can then be credited in full (its lines add up to a few paise more than its total).
 	 */
 	creditedExactINR?: number;
 	creditedPieces: ReadonlyMap<string, number>;

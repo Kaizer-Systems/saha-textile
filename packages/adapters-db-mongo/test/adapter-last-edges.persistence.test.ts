@@ -185,7 +185,8 @@ describe.runIf(hasMongoEnv())('the adapter’s last reads and writes (rs0)', () 
 		});
 		const rules = new MongoShippingRuleRepository();
 		expect((await rules.listExceptions()).find((row) => row.id === `${P}exc`)).toMatchObject({ note: '' });
-		vi.spyOn(ShippingProviderConfigModel, 'findById').mockReturnValueOnce({
+		const older = {
+			session: (): unknown => older,
 			lean: () => ({
 				exec: async () => ({
 					_id: 'zones',
@@ -201,7 +202,8 @@ describe.runIf(hasMongoEnv())('the adapter’s last reads and writes (rs0)', () 
 					updatedAt: at,
 				}),
 			}),
-		} as never);
+		};
+		vi.spyOn(ShippingProviderConfigModel, 'findById').mockReturnValueOnce(older as never);
 		expect(await rules.getSettings()).toMatchObject({ revision: 0, updatedBy: null });
 	});
 });

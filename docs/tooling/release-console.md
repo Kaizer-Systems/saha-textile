@@ -98,11 +98,11 @@ flowchart LR
     Helper --> Mac["This Mac, Docker,<br/>the local stack"]
     Agent["Server agent<br/>one per server"] -- "signed frames" --> API
     API --> Vendors["GitHub, DigitalOcean,<br/>Cloudflare"]
-    API --> Ops["Shop API<br/>/ops (read-only)"]
+    API --> Ops["Shop API<br/>/ops (its own key)"]
     Infisical[("Infisical")] -- "key file" --> API
 ```
 
-The console is not part of the shop. The shop's apps never import it, and it reads the shop only through the shop API's read-only operations address.
+The console is not part of the shop. The shop's apps never import it, and it asks the shop's API through the operations address alone, with a key of its own (`OPS_CONSOLE_TOKEN` on the shop's side). That key opens counts and statuses, and one change: the notice that background jobs are paused, which a Redis move puts up for an hour at most.
 
 ## Start it
 
@@ -116,18 +116,18 @@ From the repository's main folder, this writes the console's key file from Infis
 
 ## The rules the console keeps
 
-| Rule                                      | What it means                                                                                                                                                                                     |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An account and a PIN for each person      | Everyone signs in with their own email or login ID and a 6-digit PIN, and has the same full rights. Five wrong tries lock that account for 15 minutes                                             |
-| Every change asks again                   | Reading needs a session. Every change that reaches beyond the console asks for your PIN, your password or the device's passkey again: the **device check**                                        |
-| Keys never pass through the console       | Vendor keys are saved in Infisical and read from a key file. The console's database holds only links, and no answer of its API contains a key value                                               |
-| Secret values are never read              | Secrets screens show names and states only. A value typed for saving is handed on through standard input and never kept                                                                           |
-| Fixed commands only                       | The Mac helper and each server's agent run a fixed list of read-only tools. Neither takes a typed command, and the agent takes no command at all                                                  |
-| The container never holds Docker's socket | On the Mac the helper reads Docker for the console. On a server the agent reads it, through six read-only calls                                                                                   |
-| Everything is audited                     | Every change writes a line to the audit with the name of the person who made it, never with a password, a token or a secret's value                                                               |
-| Two steps on the server                   | On the console's own server, a change to servers, DNS, Cloudflare or a secret shows what it changes and waits 5 seconds before the device check, and every other device is told                   |
-| Refused by design                         | Removing the project's live domain, revoking the token the console uses, emptying a bucket, opening SSH or the database ports to the internet, load-testing production, and making a key or token |
-| Figures are never invented                | A figure nothing measured is "—", never 0                                                                                                                                                         |
+| Rule                                      | What it means                                                                                                                                                                                                     |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An account and a PIN for each person      | Everyone signs in with their own email or login ID and a 6-digit PIN, and has the same full rights. Five wrong tries lock that account for 15 minutes                                                             |
+| Every change asks again                   | Reading needs a session. Every change that reaches beyond the console asks for your PIN, your password or the device's passkey again: the **device check**                                                        |
+| Keys never pass through the console       | Vendor keys are saved in Infisical and read from a key file. The console's database holds only links, and no answer of its API contains a key value                                                               |
+| Secret values are never read              | Secrets screens show names and states only. A value typed for saving is handed on through standard input and never kept                                                                                           |
+| Fixed commands only                       | The Mac helper runs a fixed list of commands: its read-only tools, and the jobs that start, stop and build on the Mac. It never runs a typed command. Each server's agent only reads, and takes no command at all |
+| The container never holds Docker's socket | On the Mac the helper reads Docker for the console. On a server the agent reads it, through six read-only calls                                                                                                   |
+| Everything is audited                     | Every change writes a line to the audit with the name of the person who made it, never with a password, a token or a secret's value                                                                               |
+| Two steps on the server                   | On the console's own server, a change to servers, DNS, Cloudflare or a secret shows what it changes and waits 5 seconds before the device check, and every other device is told                                   |
+| Refused by design                         | Removing the project's live domain, revoking the token the console uses, emptying a bucket, opening SSH or the database ports to the internet, load-testing production, and making a key or token                 |
+| Figures are never invented                | A figure nothing measured is "—", never 0                                                                                                                                                                         |
 
 ## Map of the screens
 
@@ -246,7 +246,7 @@ A repository's menu holds the groups below. A screen's address is `/p/:project/r
 
 ## Checks
 
-The shop's CI skips the console. A separate `console` job runs `pnpm check:console` (lint, types, tests and build) only when a pull request changes the console's packages or shared setup files. The console's browser tests run with `pnpm e2e:console`. [Developing the console](./release-console/developing-the-console.md#checks) has the details.
+In CI, one job runs the console's tests at 100% coverage when its code changed, and another runs `pnpm check:console` (lint, types, tests and build) when the console's packages or shared setup files changed. The shop's own lint and type check leave its app, API and contracts out. The console's browser tests run with `pnpm e2e:console`. [Developing the console](./release-console/developing-the-console.md#checks) has the details.
 
 ## Limitations
 

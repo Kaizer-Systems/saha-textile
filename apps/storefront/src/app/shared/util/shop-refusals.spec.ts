@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { apiIssueCode } from './api-issue';
-import { PRODUCT_REFUSALS, SAID_NAMED, SAID_REFUSALS, saidRefusal } from './said-refusals';
-import { refusedCall as refused, spoken } from './said-refusals.testing';
+import { PRODUCT_REFUSALS, SAID_NAMED, SAID_REFUSALS, saidRefusal } from './shop-refusals';
+import { refusedCall as refused, spoken } from './shop-refusals.testing';
 import bn from '../../../../public/assets/i18n/bn.json';
 import en from '../../../../public/assets/i18n/en.json';
 

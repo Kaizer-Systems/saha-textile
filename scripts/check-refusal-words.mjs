@@ -76,7 +76,7 @@ const ALLOWED = 'scripts/refusal-words-allowlist.json';
 export const SAID = {
 	admin: [`${ADMIN}/shared/util/said-refusals.ts`, 'SAID_REFUSALS'],
 	adminNamed: [`${ADMIN}/shared/util/said-refusals.ts`, 'SAID_NAMED'],
-	shop: [`${SHOP}/shared/util/said-refusals.ts`, 'SAID_REFUSALS'],
+	shop: [`${SHOP}/shared/util/shop-refusals.ts`, 'SAID_REFUSALS'],
 };
 /** What the shop says on every page (`saidRefusal`): the cart, the address pop-up, the checkout, a failed call's notice. */
 const SHOP_SAYS = { prefix: 'refused_', words: SHOP_WORDS, listed: SAID.shop, named: [SAID.shop[0], 'SAID_NAMED'] };

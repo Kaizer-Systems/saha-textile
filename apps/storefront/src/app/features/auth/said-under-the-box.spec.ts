@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
-import { CUSTOM_ELEMENTS_SCHEMA, PLATFORM_ID, signal, type Type } from '@angular/core';
+import { Directive, forwardRef, NO_ERRORS_SCHEMA, PLATFORM_ID, signal, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { type ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { Router, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -24,6 +25,17 @@ import type { CountryListResponse } from '@saha-textile/contracts';
 
 const lists = signal<CountryListResponse>({ version: '', countries: [], notOffered: [] });
 vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
+
+/** The phone-code picker's place in the form: the form sets its code, and it draws nothing. */
+@Directive({
+	selector: 'select2',
+	providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => CodePickerDirective), multi: true }],
+})
+class CodePickerDirective implements ControlValueAccessor {
+	writeValue(): void {}
+	registerOnChange(): void {}
+	registerOnTouched(): void {}
+}
 
 /** Signing in by phone or with a code: what the form can't send, it says under the box. */
 
@@ -76,11 +88,11 @@ function draw<T>(type: Type<T>, lang: 'en' | 'bn') {
 	});
 	TestBed.overrideComponent(Login, {
 		remove: { imports: [SocialSignIn, Select2] },
-		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+		add: { imports: [CodePickerDirective], schemas: [NO_ERRORS_SCHEMA] },
 	});
 	TestBed.overrideComponent(ForgotPassword, {
 		remove: { imports: [Select2] },
-		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+		add: { imports: [CodePickerDirective], schemas: [NO_ERRORS_SCHEMA] },
 	});
 	vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
 	const fixture = TestBed.createComponent(type);

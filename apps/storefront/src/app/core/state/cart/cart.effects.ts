@@ -11,7 +11,7 @@ import { catchError } from 'rxjs/operators';
 import { AuthStore } from '@core/state/auth.store';
 import { CartService } from '@data-access/services/cart.service';
 import { NotificationService } from '@data-access/services/notification.service';
-import { saidRefusal } from '@shared/util/said-refusals';
+import { saidRefusal } from '@shared/util/shop-refusals';
 
 import { ApiCartView, cartItem, lineChoice } from './cart-view';
 import { CartActions } from './cart.actions';

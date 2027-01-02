@@ -183,7 +183,7 @@ it was made from, and the API refuses an older one:
    first one wrote. It answers 409 `stale_revision` and says nothing of what the record holds.
 3. **The form remembers what it was filled from.** A newer copy that arrives fills it again only while nothing was changed.
    After that what was typed stays, and the save is refused with "Someone else saved this first. Reload to see their
-   changes." (`saidRefusalKey`, the same on every page).
+   changes." (`saidRefusal`, the same on every page).
 4. **A replica-set test has two people open the record**: the first saves, the second is refused, and what the first one
    saved stands.
 

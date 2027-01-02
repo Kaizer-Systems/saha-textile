@@ -26,6 +26,7 @@ import {
 	type StockReadRepository,
 	type SupplierRepository,
 	type TransactionContext,
+	billedUnitValue,
 	computeReturnTotals,
 	creditNoteShare,
 	CreditNoteUsedMeanwhileError,
@@ -40,6 +41,7 @@ import {
 	keepsCheckedLines,
 	keptOutAtCheck,
 	leavesPiecesFree,
+	returnByItsBill,
 	returnsCredit,
 	returnCreditNoteKey,
 	settlementOpen,
@@ -84,10 +86,6 @@ const SETTLED_WORDS: Record<PurchaseReturnSettle['how'], string> = {
 	later_bill: 'taken off a later bill',
 	written_off: 'written off (they refused)',
 };
-
-/** What one stock unit of an entry line cost (per piece, or per tenth of a metre). */
-const lineUnitCost = (line: PurchaseEntry['lines'][number]): number =>
-	line.soldBy === 'metre' ? (line.unitCostINR ?? 0) / 10 : (line.unitCostINR ?? 0);
 
 /** Nothing of a variant at a location. */
 const NONE = { onHand: 0, held: 0, reserved: 0 } as const;
@@ -285,7 +283,7 @@ export class PurchaseReturnsService {
 					held: stock.held,
 					inOrders: stock.reserved,
 					freeToReturn: verdict.max,
-					unitCostINR: lineUnitCost(line),
+					unitCostINR: billedUnitValue(line),
 					gstRatePct: line.gstRatePct,
 					capReason: verdict.capReason,
 					keptOutAtCheck: {
@@ -354,13 +352,12 @@ export class PurchaseReturnsService {
 					{ sku: open.line.sku },
 				);
 		}
-		const totals = computeReturnTotals(
-			entry.taxType,
-			picked.map(({ row, line }) => ({
-				quantity: row.quantity,
-				unitCostPerStockUnitINR: lineUnitCost(line),
-				gstRatePct: line.gstRatePct,
-			})),
+		// By the returns in force as they are read here; worked out again in the step that sends it.
+		const { lines: figures, ...totals } = computeReturnTotals(
+			entry,
+			write.lines,
+			await this.returns.forEntry(entry.id),
+			existing?.id ?? null,
 		);
 		const now = new Date().toISOString();
 		return {
@@ -381,8 +378,8 @@ export class PurchaseReturnsService {
 			noteToSupplier: write.noteToSupplier,
 			photoAssetIds: write.photoAssetIds,
 			lines: picked.map(({ row, line }, index) => ({
-				// computeReturnTotals gives one row per picked line, in order.
-				...Object.assign({ taxableINR: 0, taxINR: 0, totalINR: 0 }, totals.lines[index]),
+				// One row of figures for each picked line, in order.
+				...(figures[index] as (typeof figures)[number]),
 				lineId: existing?.lines.find((old) => old.entryLineId === line.lineId)?.lineId ?? `prl_${randomUUID()}`,
 				entryLineId: line.lineId,
 				productId: line.productId,
@@ -393,14 +390,9 @@ export class PurchaseReturnsService {
 				soldBy: line.soldBy,
 				imageUrl: line.imageUrl,
 				quantity: row.quantity,
-				unitCostINR: lineUnitCost(line),
 				gstRatePct: line.gstRatePct,
 			})),
-			taxableINR: totals.taxableINR,
-			cgstINR: totals.cgstINR,
-			sgstINR: totals.sgstINR,
-			igstINR: totals.igstINR,
-			totalINR: totals.totalINR,
+			...totals,
 			challanNumber: null,
 			courier: null,
 			docket: null,
@@ -643,9 +635,12 @@ export class PurchaseReturnsService {
 					// purpose; the note and the challan print it from now on, whatever the supplier record says later.
 					// A draft left out when their details changed already keeps the ones from before.
 					const supplier = await this.suppliers.findById(doc.supplierId, context);
+					// What is left of the bill is read in this step, which writes the entry too (`creditEntry`): of two returns
+					// sent at the same moment, the second is worked out after the first.
+					const figured = returnByItsBill(fresh, entry, await this.returns.forEntry(entry.id, context));
 					const next: PurchaseReturn = {
-						...fresh,
-						lines: fresh.lines.map((line) => {
+						...figured,
+						lines: figured.lines.map((line) => {
 							const drawn = drawnBy.get(line.lineId);
 							return drawn ? { ...line, drawn } : line;
 						}),
@@ -720,7 +715,7 @@ export class PurchaseReturnsService {
 	): Promise<void> {
 		const entry = await this.entries.findById(entryId, context);
 		if (!entry) return;
-		const all = (await this.returns.forEntry(entryId)).map(
+		const all = (await this.returns.forEntry(entryId, context)).map(
 			(doc) => changed.find((row) => row.id === doc.id) ?? doc,
 		);
 		const next: PurchaseEntry = { ...entry, creditedINR: returnsCredit(all), updatedAt: new Date().toISOString() };

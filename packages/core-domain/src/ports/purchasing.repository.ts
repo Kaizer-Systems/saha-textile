@@ -289,7 +289,8 @@ export interface PurchaseReturnRepository {
 	list(filter: DocumentListFilter): Promise<ListPage<PurchaseReturn> & { counts: Record<string, number> }>;
 	save(doc: PurchaseReturn, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
 	remove(id: string, context?: TransactionContext): Promise<void>;
-	forEntry(entryId: string): Promise<PurchaseReturn[]>;
+	/** `context`: read in a step that writes the entry too, so two returns of one bill never count on the same rest. */
+	forEntry(entryId: string, context?: TransactionContext): Promise<PurchaseReturn[]>;
 	forSupplier(supplierId: string): Promise<PurchaseReturn[]>;
 	/** What one supplier credit note settles across returns, by its key; null for a note not used yet. */
 	creditNote(key: string, context?: TransactionContext): Promise<ReturnCreditNote | null>;

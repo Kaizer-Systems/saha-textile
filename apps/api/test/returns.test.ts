@@ -440,10 +440,14 @@ const startWrite = (lines: { lineId: string; quantity: number }[]) => ({
 });
 
 /** A return asked, received and checked; then its credit note draft. */
-async function checkedDraft(made: ReturnType<typeof setup>, outcome: 'restock' | 'damaged' | 'write_off' = 'restock') {
-	const asked = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), 'adm_1', NOW);
+async function checkedDraft(
+	made: ReturnType<typeof setup>,
+	outcome: 'restock' | 'damaged' | 'write_off' = 'restock',
+	lineId = 'a',
+) {
+	const asked = await made.service.start('ord_1', startWrite([{ lineId, quantity: 1 }]), 'adm_1', NOW);
 	await made.service.step(asked.id, { to: 'received' }, 'adm_1', NOW);
-	await made.service.check(asked.id, { lines: [{ lineId: 'a', outcome, note: 'Zari pulled' }] }, 'adm_1', NOW);
+	await made.service.check(asked.id, { lines: [{ lineId, outcome, note: 'Zari pulled' }] }, 'adm_1', NOW);
 	return { asked, draft: await made.service.fromReturn(asked.id, 'adm_1', NOW) };
 }
 
@@ -1285,16 +1289,55 @@ describe('issuing a credit note (B4 → B5)', () => {
 	it.each([999, 1_650, 2_500, 3_300])(
 		'issues both of two drafts at ₹%d a piece that were written before either was issued',
 		async (priceINR) => {
-			const { made } = twoAt(priceINR);
+			const { sold, made } = twoAt(priceINR);
 			const { draft: first } = await checkedDraft(made);
 			const { draft: second } = await checkedDraft(made);
-			for (const { id } of [first, second])
-				expect(await made.service.issue(id, 0, null, NOW)).toMatchObject({
-					status: 'issued',
-					totalINR: priceINR,
-				});
+			expect(await made.service.issue(first.id, 0, null, NOW)).toMatchObject({
+				status: 'issued',
+				totalINR: priceINR,
+			});
+			// The other draft follows in the same step: both pieces together are the line, in every column.
+			const { version } = await made.service.creditNote(second.id);
+			expect(await made.service.issue(second.id, version, null, NOW)).toMatchObject({
+				status: 'issued',
+				totalINR: priceINR,
+			});
+			for (const column of ['taxableINR', 'cgstINR', 'sgstINR', 'totalINR'] as const)
+				expect(
+					made.notes.reduce((sum, note) => sum + Math.round((note.lines[0]?.[column] ?? 0) * 100), 0),
+				).toBe(Math.round(sold[column] * 100));
 		},
 	);
+
+	it('works the other drafts of an invoice out again when a note is issued or undone, and says so in their log', async () => {
+		const { made } = twoAt(999);
+		const { draft: first } = await checkedDraft(made);
+		const { draft: second } = await checkedDraft(made);
+		expect([first.taxableINR, second.taxableINR]).toEqual([951.44, 951.44]);
+		const issued = await made.service.issue(first.id, 0, null, NOW);
+		const followed = await made.service.creditNote(second.id);
+		expect(followed).toMatchObject({ status: 'draft', version: 1, taxableINR: 951.42, totalINR: 999 });
+		const lines = () => made.logged.filter((row) => row.action === 'creditNote.save');
+		expect(lines().at(-1)).toMatchObject({
+			diffs: [{ field: 'taxable', before: 951.44, after: 951.42 }],
+		});
+		// Whoever had the older figures open is told, and can issue it once it is opened again.
+		await expect(made.service.issue(second.id, 0, null, NOW)).rejects.toThrow('credit_note_changed');
+		// The issued note undone: the draft is for the first piece again, as it was written.
+		await made.service.cancel(
+			issued.id,
+			{ reason: 'Wrong piece' },
+			{ userId: 'adm_super', permissions: [] } as never,
+			NOW,
+		);
+		expect(await made.service.creditNote(second.id)).toMatchObject({
+			version: 2,
+			taxableINR: 951.44,
+			cgstINR: 23.78,
+		});
+		expect(lines()).toHaveLength(2);
+		expect(await made.service.issue(second.id, 2, null, NOW)).toMatchObject({ totalINR: 999 });
+	});
 
 	it('refuses an issued note, a stale version, a lost note, more than the invoice, and a piece with no stock record', async () => {
 		const made = setup();
@@ -1303,8 +1346,9 @@ describe('issuing a credit note (B4 → B5)', () => {
 		await expect(made.service.issue(draft.id, 5, null, NOW)).rejects.toThrow('credit_note_changed');
 		await made.service.issue(draft.id, 0, null, NOW);
 		await expect(made.service.issue(draft.id, 1, null, NOW)).rejects.toThrow('credit_note_not_draft');
+		// One of the two pieces came back with its ₹4,680: as much is left on the line for a price cut.
 		const discount = {
-			lines: [{ lineId: 'a', lowerByINR: 9_000 }],
+			lines: [{ lineId: 'a', lowerByINR: 4_500 }],
 			reason: 'x',
 			refundTo: 'original_payment' as const,
 		};
@@ -1312,7 +1356,7 @@ describe('issuing a credit note (B4 → B5)', () => {
 		const second = await made.service.priceAdjustment('ord_1', discount, null, NOW);
 		await made.service.issue(first.id, 0, null, NOW);
 		await expect(made.service.issue(second.id, 0, null, NOW)).rejects.toThrow(
-			'credit_note_problem:more_than_invoiced',
+			'credit_note_problem:more_than_the_line:BAN-3 ₹180',
 		);
 		const lost = setup({ noVariant: true, delivered: null });
 		const parcel = await lost.service.undelivered('ord_1', 'shp_1', null, NOW);
@@ -1687,14 +1731,13 @@ describe('a credit note after the last day to lower GST: a commercial one', () =
 		});
 		expect(made.numbered).toEqual([{ type: 'commercialCreditNote' }]);
 		expect(made.ensured).toEqual(['gst_borne_on_credit_notes']);
-		// One of two sarees invoiced at 8,914.29 + 222.85 + 222.86 = ₹9,360. Its half: 4,457.15 (from .145, half up) +
-		// 111.43 (from .425) + 111.43 = 4,680.01, so 0.01 of rounding comes off. The GST inside it is the shop's cost.
+		// One of two sarees invoiced at 8,914.29 + 222.85 + 222.86 = ₹9,360. The piece that stays keeps its half of the
+		// GST, 111.43 + 111.43, so 111.42 + 111.43 goes back, and 4,457.15 of the price: ₹4,680. The GST is the shop's cost.
 		const posted = rows(made.posted[0]);
 		expect(posted).toEqual([
 			['sales_returns', 445_715],
-			['gst_borne_on_credit_notes', 22_286],
+			['gst_borne_on_credit_notes', 22_285],
 			['debtors_control', -468_000],
-			['rounding_off', -1],
 			['stock_in_hand', 312_000],
 			['cost_of_goods_sold', -312_000],
 		]);
@@ -1704,7 +1747,7 @@ describe('a credit note after the last day to lower GST: a commercial one', () =
 			expect.objectContaining({ quantityDelta: 1, reasonCode: 'restock', on: '2027-12-01' }),
 		]);
 		expect(made.returns.find((r) => r.id === asked.id)?.status).toBe('credit_note');
-		expect(made.logged.at(-1)?.metadata).toMatchObject({ outputTaxINR: 0, gstBorneINR: 222.86 });
+		expect(made.logged.at(-1)?.metadata).toMatchObject({ outputTaxINR: 0, gstBorneINR: 222.85 });
 	});
 
 	it('says what a draft would be today, and never issues a kind the person has not seen', async () => {
@@ -1869,8 +1912,8 @@ describe('Refund now (B5)', () => {
 			amountINR: 20_000,
 		},
 	];
-	const issuedFrom = async (made: ReturnType<typeof setup>) => {
-		const { asked, draft } = await checkedDraft(made);
+	const issuedFrom = async (made: ReturnType<typeof setup>, lineId = 'a') => {
+		const { asked, draft } = await checkedDraft(made, 'restock', lineId);
 		return { asked, note: await made.service.issue(draft.id, 0, null, NOW) };
 	};
 
@@ -2112,6 +2155,61 @@ describe('Refund now (B5)', () => {
 		await expect(
 			off.service.refund((await issuedFrom(off)).note.id, { how: 'gateway' }, null, NOW),
 		).rejects.toThrow('credit_note_refund_gateway_unavailable');
+	});
+
+	it('gives the last part of a payment in another currency all that is left of it, to the cent (FX8)', async () => {
+		// One payment of an odd number of cents for two or three notes of ₹4,680 each.
+		for (const [parts, asked] of [
+			[2, [5_001, 5_000]],
+			[3, [3_334, 3_334, 3_333]],
+		] as const) {
+			const refundCalls: { amountMinor: number; currency: string }[] = [];
+			const dollars = {
+				id: 'pm_usd',
+				method: 'gateway',
+				gateway: { id: 'ccavenue', reference: 'CCA-9' },
+				state: 'received',
+				currency: 'USD',
+				amount: 100.01,
+				amountINR: 4_680 * parts,
+			};
+			const made = setup({ payments: [dollars], refundCalls });
+			for (const [index, minor] of asked.entries()) {
+				// Line a has two pieces, line b one, each at the same price.
+				const { note } = await issuedFrom(made, index < 2 ? 'a' : 'b');
+				const refunded = await made.service.refund(note.id, { how: 'gateway' }, null, NOW);
+				expect(refunded.refund).toMatchObject({
+					currency: 'USD',
+					amount: minor / 100,
+					claims: [{ paymentId: 'pm_usd', paise: 468_000, amountMinor: minor }],
+				});
+			}
+			expect(refundCalls.map((call) => [call.amountMinor, call.currency])).toEqual(
+				asked.map((minor) => [minor, 'USD']),
+			);
+		}
+	});
+
+	it('counts what the order’s refund vouchers took of the payment too (FX8)', async () => {
+		const refundCalls: { amountMinor: number }[] = [];
+		const dollars = {
+			id: 'pm_usd',
+			method: 'gateway',
+			gateway: { id: 'ccavenue', reference: 'CCA-9' },
+			state: 'received',
+			currency: 'USD',
+			amount: 100.01,
+			amountINR: 9_360,
+		};
+		const voucher = (amountINR: number, amount: number) => ({ paymentId: 'pm_usd', amountINR, amount });
+		const made = setup({ payments: [dollars], refundCalls, refunds: [voucher(4_680, 50.01)] });
+		await made.service.refund((await issuedFrom(made)).note.id, { how: 'gateway' }, null, NOW);
+		expect(refundCalls.map((call) => call.amountMinor)).toEqual([5_000]);
+		// The voucher took so much that the note’s rupees are not there any more.
+		const short = setup({ payments: [dollars], refunds: [voucher(4_680.01, 50.01)] });
+		await expect(
+			short.service.refund((await issuedFrom(short)).note.id, { how: 'gateway' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_more_than_payment');
 	});
 
 	it('refunds a PayPal-paid order only to the customer’s wallet, in full, never through PayPal (owner, 29 Nov)', async () => {

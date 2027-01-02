@@ -28,6 +28,9 @@ export function logWhen(iso: string): string {
 	return `${day} ${time}`;
 }
 
+/** The fields of a change that are money; any other is shown as it was written. */
+const MONEY_FIELDS: ReadonlySet<string> = new Set(['taxable', 'total']);
+
 /** A field as Q11 names it: `quantity:Cotton Handloom Saree` → "Cotton Handloom Saree · qty". */
 function fieldName(field: string, t: Translate): string {
 	if (field.startsWith('quantity:')) return `${field.slice('quantity:'.length)} · ${t('log_field_qty')}`;
@@ -82,15 +85,18 @@ function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => st
 			});
 			break;
 		case 'creditNote.save':
+		case 'selfInvoice.save':
 			if (!entry.diffs.length) rows.push({ ...base, what: t('log_saved') });
-			for (const diff of entry.diffs)
+			for (const diff of entry.diffs) {
+				const shown = (value: unknown) => (MONEY_FIELDS.has(diff.field) ? inr(Number(value)) : text(value));
 				rows.push({
 					...base,
 					what: t('log_edited'),
 					field: fieldName(diff.field, t),
-					before: text(diff.before),
-					after: text(diff.after),
+					before: shown(diff.before),
+					after: shown(diff.after),
 				});
+			}
 			break;
 		case 'creditNote.issue':
 			rows.push({ ...base, what: t('log_issued'), field: t('log_field_number'), after: text(m['number']) });
@@ -197,19 +203,6 @@ function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => st
 		}
 		case 'selfInvoice.create':
 			rows.push({ ...base, what: t('log_drafted'), after: `${text(m['supplier'])} · ${text(m['what'])}` });
-			break;
-		case 'selfInvoice.save':
-			if (!entry.diffs.length) rows.push({ ...base, what: t('log_saved') });
-			for (const diff of entry.diffs) {
-				const shown = (value: unknown) => (diff.field === 'taxable' ? inr(Number(value)) : text(value));
-				rows.push({
-					...base,
-					what: t('log_edited'),
-					field: fieldName(diff.field, t),
-					before: shown(diff.before),
-					after: shown(diff.after),
-				});
-			}
 			break;
 		case 'selfInvoice.delete':
 			rows.push({ ...base, what: t('log_deleted_draft') });

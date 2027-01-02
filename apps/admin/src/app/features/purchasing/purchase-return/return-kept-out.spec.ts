@@ -149,6 +149,7 @@ describe('the draft return the goods check made, opened to edit', () => {
 		returnDoc: vi.fn(() => of(draft)),
 		entry: vi.fn(() => of({ id: 'pe_1', taxType: 'intra_state', locationId: 'loc_1' })),
 		returnable: vi.fn(() => of(lines)),
+		returnsForEntry: vi.fn(() => of([])),
 	});
 
 	it('keeps its own pieces, whatever stock has free, and offers only reasons for goods that arrived', async () => {

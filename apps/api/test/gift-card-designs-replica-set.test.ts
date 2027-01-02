@@ -263,6 +263,7 @@ describe.skipIf(!canRun())('a gift card design saved with its picture', { timeou
 			};
 			const [saved] = await Promise.all([add(0, form({ name: { en: name }, artKey })), sweep()]);
 			expect(saved.refusal).toBeNull();
+			person = await signIn(copies[0], OWNER_ID);
 			const design = await stored((saved.body as GiftCardDesign).id);
 			expect(filesOf(design).filter((key) => !files.has(key))).toEqual([]);
 			expect(await named(name)).toBe(1);
